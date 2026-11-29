@@ -87,7 +87,12 @@ class InstanceKind(unittest.TestCase):
         bad(lambda s: s["fields"]["health"].update(state="probably"), "state is proven")
         bad(lambda s: s["fields"]["health"].update(reason="x"), "reason is the text of an unproven field")
         bad(lambda s: s["actions"].update(health={"doc": "x"}), "share a name")
-        bad(lambda s: s["actions"].update(heal={"doc": "x", "cost": 1}), "doc and arguments only")
+        bad(lambda s: s["actions"].update(heal={"doc": "x", "cost": 1}), "takes arguments, doc, pending, reason, receipt, state only")
+        bad(lambda s: s["actions"].update(heal={"doc": "x", "arguments": {"amount": {"type": "money"}}}), "needs a type")
+        bad(lambda s: s["actions"].update(heal={"doc": "x", "arguments": {"why": {"type": "enum"}}}), "an enum's values")
+        bad(lambda s: s["actions"].update(heal={"doc": "x", "arguments": {"n": {"type": "bool", "min": 1}}}), "min is a number")
+        bad(lambda s: s["actions"].update(heal={"doc": "x", "receipt": {"entity": "horse"}}), "receipt is an object")
+        bad(lambda s: s["actions"].update(heal={"doc": "x", "pending": 1}), "pending is true or false")
         # a definitions registry still takes none of it
         d = copy.deepcopy(MINI)
         d["kind"] = "sometimes"
@@ -134,15 +139,24 @@ class InstanceKind(unittest.TestCase):
             self.assertIn('global::Kiln.GateField<bool> Invulnerable', cs)
             self.assertIn('global::Kiln.GateField<string> Faction', cs)
             self.assertIn("a hold restores it after the step", cs)
-            self.assertIn('public static global::Kiln.GateAction Damage(global::Kiln.GateKey key, string arguments) =>', cs)
-            self.assertIn('new("creatureState[" + key + "].damage", arguments);', cs)
+            # actions (lane G10's framework): a typed builder per action
+            self.assertIn('public static global::Kiln.GateAction Damage(global::Kiln.GateKey key, double amount)', cs)
+            self.assertIn('a.Set("amount", amount);', cs)
+            self.assertIn('return global::Kiln.GateActions.Of(Name, key, "damage", a);', cs)
+            # ... and the binders' action fields and descriptors (gate_actions.h)
+            self.assertIn('#include "gate_actions.h"', native)
+            self.assertIn('{{"damage", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,', native)
+            self.assertIn("KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,", native)
+            self.assertIn('{{"amount", 6}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {nullptr, 0}},', native)
+            self.assertIn("inline constexpr KilnGateActionDesc kCreatureStateActions[] = {", native)
+            self.assertIn("inline constexpr uint32_t kCreatureStateActDamage = 0;", native)
             # its page
             doc = out[f"{rg.DOCS}/creatureState.md"]
             self.assertIn("# creatureState (instance registry)", doc)
             self.assertIn("| `health` | int", doc)
             self.assertIn("pin, min, max | step | world |", doc)
             self.assertIn("unproven: writes refused (the faction's write is not traced yet)", doc)
-            self.assertIn("| `damage` | `amount` |", doc)
+            self.assertIn("| `damage` | `amount` (number) |", doc)
             # deterministic
             self.assertEqual(out, rg.render(rg.load(t.root), t.lock()))
         finally:
@@ -170,6 +184,49 @@ class InstanceKind(unittest.TestCase):
         out = rg.render(m, rg.read_lock(REPO))
         self.assertEqual([], rg.stale(REPO, out))
 
+
+    def test_action_descriptors_compile(self):
+        """The binders' action descriptors (gate_schema.g.h) compile against gate_actions.h, with every argument type."""
+        import shutil, subprocess, tempfile
+        cxx = shutil.which("clang++") or shutil.which("g++")
+        if not cxx:
+            self.skipTest("no C++ compiler")
+        s = copy.deepcopy(CREATURE)
+        s["actions"]["spawn"] = {"doc": "Spawns one.", "pending": True, "receipt": {"entity": "key"}, "state": "proven", "arguments": {
+            "template": {"type": "id"}, "at": {"type": "vec3", "required": False}, "count": {"type": "int", "min": 1, "max": 8, "required": False},
+            "why": {"type": "enum", "values": ["test", "event"]}, "silent": {"type": "bool", "required": False},
+            "target": {"type": "key", "required": False}, "note": {"type": "string", "required": False, "doc": "a line"},
+            "extra": {"type": "json", "required": False}, "power": {"type": "number", "min": 0}}}
+        s["actions"]["poke"] = {"doc": "No arguments."}
+        t = self.tree(s)
+        try:
+            rg.update_lock(t.root)
+            out = rg.render(rg.load(t.root), t.lock())
+            native = out[rg.GATE_NATIVE]
+            cs = out[f"{rg.GATE_CS_DIR}/CreatureState.gen.cs"]
+        finally:
+            t.close()
+        self.assertIn("KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT", native)
+        self.assertIn('{"{\\"entity\\":\\"key\\"}", 16}', native)
+        self.assertIn("double power, global::System.Numerics.Vector3? at = null, long? count = null", cs)
+        self.assertIn("if (count != null) a.Set(\"count\", count.Value);", cs)
+        self.assertIn("if (at != null) a.Set(\"at\", at.Value.X, at.Value.Y, at.Value.Z);", cs)
+        self.assertIn("if (extra != null) a.SetJson(\"extra\", extra);", cs)
+        self.assertIn("public static global::Kiln.GateAction Poke(global::Kiln.GateKey key)", cs)
+        core = REPO / "native" / "core"
+        with tempfile.TemporaryDirectory() as d:
+            h = Path(d) / "gate_schema.g.h"
+            h.write_text(native, encoding="utf-8")
+            tu = Path(d) / "use.cpp"
+            tu.write_text('#include "gate_schema.g.h"\nusing namespace kiln::gate::schema;\n'
+                          "static_assert(kCreatureStateFieldDamage + 1 == kCreatureStateFieldSpawn);\n"
+                          "static_assert(kCreatureStateActionCount == 3 && kCreatureStateActSpawn == 1);\n"
+                          "static_assert(kCreatureStateActions[1].arg_count == 9 && kCreatureStateActions[2].args == nullptr);\n"
+                          "static_assert((kCreatureStateFields[kCreatureStateFieldPoke].flags & KILN_GATE_F_ACTION) != 0);\n"
+                          "int main() { return kCreatureStateFieldCount == kCreatureStateFieldPoke + 1 ? 0 : 1; }\n", encoding="utf-8")
+            r = subprocess.run([cxx, "-std=c++20", "-fsyntax-only", "-Wall", "-Werror", f"-I{core / 'src'}", f"-I{core / 'abi'}",
+                                f"-I{REPO / 'native' / 'third_party'}", f"-I{d}", str(tu)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr[-3000:])
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

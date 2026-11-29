@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MIT
+// Kiln.Gate's actions framework (lane G10) over fakes of kiln.gate and kiln.gate.actions: GateArgs' JSON, GateActions.Of/Act
+// (an ACTION write with its arguments), the catalog parsed from kiln.gate.actions' JSON, receipts and records, and the
+// kiln_gate_actions.h table layout.
+using System.Runtime.CompilerServices;
+using Kiln;
+using Xunit;
+
+// Gate's backends are static: the test classes of this assembly run one after another
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+namespace Kiln.GateTests;
+
+internal sealed class FakeActions : IGateActionsBackend
+{
+    public string Catalog = "[]";
+    public readonly Dictionary<ulong, string> Receipts = [];
+    public string Records = "{\"actions\":[],\"recent\":[]}";
+
+    public int CatalogJson(out string json)
+    {
+        json = Catalog;
+        return 0;
+    }
+
+    public int ReceiptJson(ulong ticket, out string json)
+    {
+        if (Receipts.TryGetValue(ticket, out var r))
+        {
+            json = r;
+            return 0;
+        }
+        json = "";
+        return 3;  // KILN_ERR_NOT_FOUND
+    }
+
+    public int RecordsJson(out string json)
+    {
+        json = Records;
+        return 0;
+    }
+}
+
+public sealed class GateActionsTests : IDisposable
+{
+    private readonly FakeGate _gate = new();
+    private readonly FakeActions _actions = new();
+
+    // what kiln.gate.actions' catalog_json gives (gate_actions_test.cpp checks the native side writes this form)
+    private const string Catalog = """
+        [{"action":"creatureState.damage","ref":"creatureState[<entity>].damage","field":41,"key":"entity","side":"server",
+          "world":"server","pending":false,"receipt":{"health":"int"},"arguments":{
+            "amount":{"type":"number","required":true,"min":0,"max":1000000,"doc":"health points"},
+            "kind":{"type":"enum","required":false,"values":["fire","frost"]}},"doc":"Damages the creature."},
+         {"action":"worldState.spawn","ref":"worldState[<world>].spawn","field":77,"key":"world","side":"server","world":"server",
+          "pending":true,"receipt":{"entity":"key"},"arguments":{"template":{"type":"id","required":true},
+            "at":{"type":"vec3","required":false}},"doc":"Spawns."}]
+        """;
+
+    public GateActionsTests()
+    {
+        Gate.SetBackend(_gate);
+        Gate.TestOwner = 0x777;
+        GateActions.SetBackend(_actions);
+        _actions.Catalog = Catalog;
+    }
+
+    public void Dispose()
+    {
+        Gate.SetBackend(null);
+        Gate.TestOwner = null;
+        GateActions.SetBackend(null);
+    }
+
+    [Fact]
+    public void ArgsAreOneJsonObject()
+    {
+        var a = new GateArgs().Set("amount", 25.5).Set("count", 3).Set("silent", true).Set("why", "a \"quoted\" line")
+            .Set("target", GateKey.Of(new EntityRef(new EntityId(4711), 3))).Set("at", 1, 2.5, -3).SetJson("extra", "{\"x\":[1,2]}")
+            .Set("skip", (string?)null);
+        Assert.Equal("{\"amount\":25.5,\"count\":3,\"silent\":true,\"why\":\"a \\u0022quoted\\u0022 line\",\"target\":\"e:4711.3\"," +
+                     "\"at\":[1,2.5,-3],\"extra\":{\"x\":[1,2]}}", a.ToString());
+        Assert.Equal("{\"amount\":2}", new GateArgs().Set("amount", 1).Set("amount", 2).ToString());  // a name once: the last wins
+        Assert.Throws<ArgumentException>(() => new GateArgs().Set("amount", double.NaN));
+        Assert.Throws<ArgumentException>(() => new GateArgs().SetJson("x", "{nope"));
+        Assert.Equal("{}", new GateArgs().ToString());
+    }
+
+    [Fact]
+    public void ActQueuesAnActionWriteWithItsArguments()
+    {
+        var key = GateKey.Of(new EntityRef(new EntityId(4711), 3));
+        var t = GateActions.Act("creatureState", key, "damage", new GateArgs().Set("amount", 25));
+        Assert.True(t.Ok);
+        var w = _gate.Writes[^1];
+        Assert.Equal(GateNative.Action, w.Kind);
+        Assert.Equal("creatureState[e:4711.3].damage", w.Ref);
+        Assert.Equal("{\"amount\":25}", w.Json);
+        Assert.Equal(0x777ul, _gate.LastOwner);
+        Assert.Equal("worldState[world].spawn", GateActions.Of("worldState", GateKey.World, "spawn").Ref);
+        Assert.Equal("{}", GateActions.Of("worldState", GateKey.World, "spawn").Arguments);
+        Assert.Throws<ArgumentException>(() => GateActions.Of("creatureState", key, "a.b"));
+        Assert.Throws<ArgumentException>(() => GateActions.Of("", key, "damage"));
+    }
+
+    [Fact]
+    public void TheCatalogIsReadFromKilnGateActions()
+    {
+        var all = GateActions.Catalog();
+        Assert.Equal(2, all.Count);
+        var d = GateActions.Find("creatureState.damage")!;
+        Assert.Equal("creatureState", d.Registry);
+        Assert.Equal("damage", d.Action);
+        Assert.Equal(GateKeyKind.Entity, d.Key);
+        Assert.False(d.Pending);
+        Assert.Equal("{\"health\":\"int\"}", d.Receipt);
+        Assert.Equal(2, d.Arguments.Count);
+        Assert.Equal(new[] { "amount", "kind" }, d.Arguments.Select(a => a.Name));
+        Assert.Equal(GateArgType.Number, d.Arguments[0].Type);
+        Assert.True(d.Arguments[0].Required);
+        Assert.Equal(0, d.Arguments[0].Min);
+        Assert.Equal(1000000, d.Arguments[0].Max);
+        Assert.Equal("health points", d.Arguments[0].Doc);
+        Assert.Equal(GateArgType.Enum, d.Arguments[1].Type);
+        Assert.Equal(new[] { "fire", "frost" }, d.Arguments[1].Values);
+        Assert.Equal("creatureState[e:5].damage", d.RefOf(GateKey.Of(new EntityId(5))));
+        var s = GateActions.Find("worldState.spawn")!;
+        Assert.True(s.Pending);
+        Assert.Equal(GateKeyKind.World, s.Key);
+        Assert.Equal(GateArgType.Vec3, s.Arguments.Single(a => a.Name == "at").Type);
+        Assert.Null(GateActions.Find("creatureState.nothing"));
+        _actions.Catalog = "not json";
+        Assert.Empty(GateActions.Catalog());
+        GateActions.SetBackend(null);
+        // a Kiln without kiln.gate.actions: an empty catalog, no receipt, empty records (Services finds no table in a test)
+        Assert.Empty(GateActions.Catalog());
+        Assert.Equal("{\"actions\":[],\"recent\":[]}", GateActions.Records());
+    }
+
+    [Fact]
+    public async Task ReceiptsAndRecords()
+    {
+        var t = GateActions.Act("worldState", GateKey.World, "spawn", new GateArgs().Set("template", "game:wolf"));
+        Assert.Null(GateActions.Receipt(t));  // not run yet
+        _gate.Results[t.Ticket] = new GateResult(GateOutcome.Applied, t.Ticket, 9, default, default, "");
+        _actions.Receipts[t.Ticket] = "{\"entity\":\"e:9120.1\"}";
+        Assert.Equal("{\"entity\":\"e:9120.1\"}", GateActions.Receipt(t));
+        var r = await t.ResultWithReceipt();
+        Assert.True(r.Ok);
+        Assert.Null(r.Reason);
+        Assert.Equal("e:9120.1", r.Get("entity"));
+        Assert.Null(r.Get("missing"));
+        // a refused call has no receipt, and says why
+        var bad = GateActions.Act("creatureState", GateKey.Of(new EntityId(1)), "damage", new GateArgs().Set("amount", -1));
+        _gate.Results[bad.Ticket] = new GateResult(GateOutcome.Refused, bad.Ticket, 9, default, default, "gate:range: damage: \"amount\" is number in [0, 1000000]");
+        var rb = await bad.ResultWithReceipt();
+        Assert.False(rb.Ok);
+        Assert.StartsWith("gate:range:", rb.Reason);
+        Assert.Null(rb.Receipt);
+        _actions.Records = "{\"actions\":[{\"action\":\"worldState.spawn\",\"who\":\"m\",\"calls\":1}],\"recent\":[]}";
+        Assert.Contains("\"worldState.spawn\"", GateActions.Records());
+    }
+
+    [Fact]
+    public unsafe void TheTableLayoutIsKilnGateActionsH()
+    {
+        // kiln_gate_actions.h: KilnGateActionsApi is 40 bytes, members at 8, 16, 24, 32
+        Assert.Equal(40, sizeof(GateActionsNative.Api));
+        GateActionsNative.Api a = default;
+        var b = (byte*)&a;
+        Assert.Equal(8, (byte*)&a.CatalogJson - b);
+        Assert.Equal(16, (byte*)&a.Find - b);
+        Assert.Equal(24, (byte*)&a.ReceiptJson - b);
+        Assert.Equal(32, (byte*)&a.RecordsJson - b);
+        Assert.Equal("kiln.gate.actions", GateActionsNative.Name);
+        Assert.Equal(1u, GateActionsNative.Version);
+    }
+}

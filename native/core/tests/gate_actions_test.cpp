@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: MIT
+// Host test of the Gate's actions framework (lane G10): a fake binder kind ("pawnState") with action fields served by
+// kiln::gate::actions::Table (src/gate_actions.h) over the real Gate core (src/services/gate_core.cpp) and the real
+// actions store (src/services/gate_actions_store.cpp): the catalog, arguments checked before a handler runs, receipts by
+// ticket, PENDING then complete, noted calls of old APIs, per (action, mod) counts, a gone kind's actions leaving the
+// catalog. Run by test-gate-actions.sh (ASan/UBSan).
+#include "gate_test_support.h"
+
+#include "../src/gate_actions.h"
+#include "../src/services/gate_actions_store.h"
+
+using namespace gt;
+using kiln::gate::ActionStore;
+using kiln::gate::Gate;
+namespace A = kiln::gate::actions;
+
+namespace {
+
+// ---- what registrygen writes for an instance registry with actions (gate_schema.g.h), by hand here ----
+const KilnGateActionArg kHealArgs[] = {
+    {{"amount", 6}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0, 1000, {nullptr, 0}, {"health points", 13}},
+    {{"silent", 6}, KILN_GATE_ARG_BOOL, 0, 1, 0, {nullptr, 0}, {nullptr, 0}},
+};
+const KilnGateActionArg kSpawnArgs[] = {
+    {{"template", 8}, KILN_GATE_ARG_ID, KILN_GATE_ARG_REQUIRED, 1, 0, {nullptr, 0}, {nullptr, 0}},
+    {{"at", 2}, KILN_GATE_ARG_VEC3, 0, 1, 0, {nullptr, 0}, {nullptr, 0}},
+    {{"count", 5}, KILN_GATE_ARG_INT, 0, 1, 8, {nullptr, 0}, {nullptr, 0}},
+};
+const KilnGateActionArg kKickArgs[] = {
+    {{"why", 3}, KILN_GATE_ARG_ENUM, KILN_GATE_ARG_REQUIRED, 1, 0, {"afk,cheat,full", 14}, {nullptr, 0}},
+    {{"note", 4}, KILN_GATE_ARG_STRING, 0, 1, 0, {nullptr, 0}, {nullptr, 0}},
+};
+// field indexes: 0 hp (value), 1 heal, 2 spawn, 3 kick (actions)
+const KilnGateActionDesc kPawnActions[] = {
+    {sizeof(KilnGateActionDesc), 1, {"heal", 4}, {"Heals the pawn.", 15}, {R"({"health": "int"})", 18}, kHealArgs, 2,
+     KILN_GATE_ACTION_F_RECEIPT},
+    {sizeof(KilnGateActionDesc), 2, {"spawn", 5}, {"Spawns a pawn next to it.", 25}, {R"({"entity": "key"})", 17}, kSpawnArgs, 3,
+     KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
+    {sizeof(KilnGateActionDesc), 3, {"kick", 4}, {"Kicks.", 6}, {nullptr, 0}, kKickArgs, 2, 0},
+};
+enum : uint32_t { kActHeal = 0, kActSpawn = 1, kActKick = 2 };
+
+// the store as kiln.internal.gate.actions (the service's tables, over a test store)
+ActionStore* g_store = nullptr;
+const KilnGateActionsInternalApi kInternal = {
+    {sizeof(KilnGateActionsInternalApi), KILN_GATE_ACTIONS_INTERNAL_VERSION},
+    sizeof(KilnGateActionDesc),
+    sizeof(KilnGateActionRecord),
+    [](KilnOwner s, const KilnGateKindDesc* k, uint32_t f, const KilnGateActionDesc* a, uint32_t n) -> KilnResult {
+        return g_store->register_actions(s, k, f, a, n);
+    },
+    [](const KilnGateActionRecord* r) -> KilnResult { return g_store->record(r); },
+};
+
+struct Pawns {
+    std::map<uint64_t, int64_t> hp;
+    std::vector<std::string> ran;  // handlers run: "heal 25"
+    std::vector<KilnGateFieldDesc> descs;
+    KilnGateKindDesc kind{};
+    uint32_t kind_id = 0, first = 0;
+    A::Table table{kPawnActions, 3};
+    uint64_t pending_ticket = 0;
+    KilnOwner pending_owner = 0;
+    KilnGateKey pending_key{};
+
+    void build() {
+        descs = {Creatures::fd("hp", 1, 0, KILN_GATE_CADENCE_STEP, 0, 0, 100000),
+                 Creatures::fd("heal", 1, 0, KILN_GATE_CADENCE_STEP, KILN_GATE_F_ACTION),
+                 Creatures::fd("spawn", 1, 0, KILN_GATE_CADENCE_STEP, KILN_GATE_F_ACTION),
+                 Creatures::fd("kick", 1, 0, KILN_GATE_CADENCE_STEP, KILN_GATE_F_ACTION)};
+        kind = KilnGateKindDesc{};
+        kind.size = sizeof kind;
+        kind.space = KILN_GATE_SPACE_INST;
+        kind.registry = ks("pawnState");
+        kind.fields = descs.data();
+        kind.field_count = static_cast<uint32_t>(descs.size());
+        kind.key_kind = KILN_GATE_KEY_ENTITY;
+        kind.world_kind = KILN_WORLD_SERVER;
+        kind.side = KILN_SIDE_SERVER;
+        kind.user = this;
+        kind.resolve_key = [](void*, KilnStr t, KilnGateKey* out) -> KilnResult {
+            unsigned long long a = 0, b = 0;
+            if (std::sscanf(std::string(t.ptr, t.len).c_str(), "e:%llu.%llu", &a, &b) != 2) return KILN_ERR_NOT_FOUND;
+            *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, a, b};
+            return KILN_OK;
+        };
+        kind.key_alive = [](void* u, const KilnGateKey* k) -> int32_t { return static_cast<Pawns*>(u)->hp.count(k->a) ? 1 : 0; };
+        kind.read = [](void* u, const KilnGateKey* k, uint32_t f, KilnContentValue* out) -> KilnResult {
+            auto* p = static_cast<Pawns*>(u);
+            if (f != 0 || !p->hp.count(k->a)) return KILN_ERR_NOT_FOUND;
+            *out = vi(p->hp[k->a]);
+            return KILN_OK;
+        };
+        kind.write = [](void* u, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult*) -> KilnResult {
+            auto* p = static_cast<Pawns*>(u);
+            if (w->field != 0) return KILN_ERR_INVALID_ARGUMENT;
+            p->hp[k->a] = w->value.i;
+            return KILN_OK;
+        };
+        // the binder's action callback forwards to its table
+        kind.action = [](void* u, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult* out) -> KilnResult {
+            return static_cast<Pawns*>(u)->table.dispatch(k, w, out);
+        };
+        table.on(kActHeal, [](void* u, A::Call& c) {
+            auto* p = static_cast<Pawns*>(u);
+            const double amount = c.args.number("amount");
+            p->ran.push_back("heal " + std::to_string(static_cast<int>(amount)) + (c.args.flag("silent") ? " silent" : ""));
+            c.before = vi(p->hp[c.key.a]);
+            p->hp[c.key.a] += static_cast<int64_t>(amount);
+            c.after = vi(p->hp[c.key.a]);
+            c.applied(R"({"health":)" + std::to_string(p->hp[c.key.a]) + "}");
+        }, this);
+        table.on(kActSpawn, [](void* u, A::Call& c) {
+            auto* p = static_cast<Pawns*>(u);
+            const A::Vec3 at = c.args.vec3("at", A::Vec3{1, 2, 3});
+            p->ran.push_back("spawn " + c.args.text("template") + " x" + std::to_string(c.args.integer("count", 1)) + " at " +
+                             std::to_string(static_cast<int>(at.x)) + "," + std::to_string(static_cast<int>(at.y)) + "," +
+                             std::to_string(static_cast<int>(at.z)));
+            p->pending_ticket = c.w.ticket;
+            p->pending_owner = c.w.owner;
+            p->pending_key = c.key;
+            c.pending();  // the game makes the entity during the next step
+        }, this);
+        table.on(kActKick, [](void* u, A::Call& c) {
+            auto* p = static_cast<Pawns*>(u);
+            p->ran.push_back("kick " + c.args.text("why"));
+            if (c.args.text("why") == "full") c.refuse("gate:refused: the server is not full");
+        }, this);
+    }
+    bool add(Gate& g, KilnOwner service) {
+        build();
+        if (g.register_kind(service, &kind, &kind_id, &first) != KILN_OK) return false;
+        return table.attach(&kInternal, service, kind, first) == KILN_OK;
+    }
+    static KilnGateKey key(uint64_t e) { return KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, e, 1}; }
+};
+
+struct Fixture {
+    Core core;
+    std::unique_ptr<Gate> g;
+    std::unique_ptr<ActionStore> store;
+    Pawns pw;
+    KilnOwner svc = 0;
+    uint64_t step = 0;
+    Fixture() {
+        core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
+        g = std::make_unique<Gate>(core.env(), kiln::gate::Config());
+        core.gate = g.get();
+        kiln::gate::ActionsEnv env;
+        env.user = this;
+        env.owner_label = [](void* u, KilnOwner o) {
+            KilnGateOwnerInfo info{};
+            info.size = sizeof info;
+            const KilnResult rc = static_cast<Fixture*>(u)->g->owner_info(o, &info);
+            return rc == KILN_OK || rc == KILN_ERR_REVOKED ? std::string(info.label) : std::string();
+        };
+        env.field_by_name = [](void* u, std::string_view r, std::string_view f) { return static_cast<Fixture*>(u)->g->field_by_name(r, f); };
+        env.now_us = [](void*) -> uint64_t { return 1000; };
+        env.log = [](void* u, int, const char* t) {
+            auto* f = static_cast<Fixture*>(u);
+            std::lock_guard l(f->core.log_mu);
+            f->core.log.emplace_back(t);
+        };
+        store = std::make_unique<ActionStore>(env);
+        g_store = store.get();
+        svc = core.make("service:kiln-pawns");
+        pw.hp[1] = 50;
+        pw.hp[2] = 70;
+        check(pw.add(*g, svc), "the binder registers its kind and attaches its actions");
+    }
+    void turn() { g->turn(KILN_WORLD_SERVER, ++step); }
+    KilnOwner mod(const std::string& id) { return core.make("mod:" + id); }
+    uint64_t act(KilnOwner o, uint32_t index, uint64_t ent, const std::string& args) {
+        KilnGateWrite w = wr(pw.table.field_of(index), Pawns::key(ent), KilnContentValue{}, KILN_GATE_OP_SET, KILN_GATE_ACTION);
+        w.json = ks(args);
+        uint64_t t = 0;
+        return g->write(o, &w, &t) == KILN_OK ? t : 0;
+    }
+    std::string receipt(uint64_t t) {
+        size_t len = 0;
+        if (store->receipt_json(t, nullptr, 0, &len) == KILN_ERR_NOT_FOUND) return "<none>";
+        std::string s(len + 1, '\0');
+        store->receipt_json(t, s.data(), s.size(), &len);
+        s.resize(len);
+        return s;
+    }
+    std::string text(KilnResult (ActionStore::*m)(char*, size_t, size_t*)) {
+        size_t len = 0;
+        (store.get()->*m)(nullptr, 0, &len);
+        std::string s(len + 1, '\0');
+        (store.get()->*m)(s.data(), s.size(), &len);
+        s.resize(len);
+        return s;
+    }
+};
+
+void test_catalog() {
+    Fixture f;
+    const std::string cat = f.text(&ActionStore::catalog_json);
+    check(has(cat, R"("action":"pawnState.heal","ref":"pawnState[<entity>].heal")"), "catalog: the action and its ref form");
+    check(has(cat, R"("amount":{"type":"number","required":true,"min":0,"max":1000,"doc":"health points"})"),
+          "catalog: an argument's type, required, range and doc");
+    check(has(cat, R"("why":{"type":"enum","required":true,"values":["afk","cheat","full"]})"), "catalog: an enum's values");
+    check(has(cat, R"("pending":true,"receipt":{"entity":"key"})"), "catalog: pending and the receipt's fields");
+    check(!has(cat, R"("action":"pawnState.hp")"), "catalog: a value field is not an action");
+    KilnGateActionInfo info{};
+    info.size = sizeof info;
+    check(f.store->find(ks("pawnState.spawn"), 0, &info) == KILN_OK && info.field == f.pw.table.field_of(kActSpawn) &&
+              info.arg_count == 3 && A::sv(info.args[1].name) == "at" && info.args[1].type == KILN_GATE_ARG_VEC3 &&
+              (info.flags & KILN_GATE_ACTION_F_PENDING) && info.key_kind == KILN_GATE_KEY_ENTITY,
+          "find by name: field handle, arguments, flags, key");
+    KilnGateActionInfo by{};
+    by.size = sizeof by;
+    check(f.store->find(KilnStr{nullptr, 0}, f.pw.table.field_of(kActKick), &by) == KILN_OK && A::sv(by.name) == "kick",
+          "find by field handle");
+    check(f.store->find(ks("pawnState.hp"), 0, &by) == KILN_ERR_NOT_FOUND, "find: a value field is no action");
+    // a descriptor naming a value field as an action is refused, loudly
+    const KilnGateActionDesc bad[] = {{sizeof(KilnGateActionDesc), 0, {"hp", 2}, {nullptr, 0}, {nullptr, 0}, nullptr, 0, 0}};
+    check(f.store->register_actions(f.svc, &f.pw.kind, f.pw.first, bad, 1) == KILN_ERR_INVALID_ARGUMENT &&
+              f.core.logged("not a KILN_GATE_F_ACTION field"),
+          "register_actions: a value field as an action is refused and logged");
+    check(f.store->catalog_size() == 3, "a refused registration leaves the registry's actions as they were");
+    // the kind goes (its service revoked / unregistered): its actions leave the catalog
+    f.g->unregister_kind(f.svc, f.pw.kind_id);
+    check(f.store->catalog_size() == 0 && !has(f.text(&ActionStore::catalog_json), "pawnState"), "a gone kind's actions leave the catalog");
+}
+
+void test_queued_calls() {
+    Fixture f;
+    const KilnOwner m = f.mod("medic"), k = f.mod("bouncer");
+    const uint64_t t1 = f.act(m, kActHeal, 1, R"({"amount": 25})");
+    check(t1 != 0 && f.pw.ran.empty(), "an action is queued, not run at the call");
+    f.turn();
+    check(f.pw.ran.size() == 1 && f.pw.ran[0] == "heal 25" && f.pw.hp[1] == 75, "at the turn: the handler ran with its arguments");
+    const KilnGateResult r1 = res(*f.g, t1);
+    check(r1.outcome == KILN_GATE_APPLIED && r1.before.i == 50 && r1.after.i == 75, "its result: APPLIED with before/after");
+    check(f.receipt(t1) == R"({"health":75})", "its receipt by ticket: " + f.receipt(t1));
+    // the arguments are checked before any handler runs: each refused with gate:range, the handler never called
+    const struct { const char* args; const char* why; } bad[] = {
+        {R"({})", "\"amount\" is required"},
+        {R"({"amount": "lots"})", "\"amount\" is number"},
+        {R"({"amount": 5000})", "in [0, 1000]"},
+        {R"({"amount": 5, "power": 9})", "no argument \"power\""},
+        {R"([1,2])", "one JSON object"},
+        {R"({"amount": 5, "silent": 1})", "\"silent\" is bool"},
+        {"not json", "not JSON"},
+    };
+    std::vector<uint64_t> ts;
+    for (const auto& b : bad) ts.push_back(f.act(m, kActHeal, 1, b.args));
+    const uint64_t tk = f.act(k, kActKick, 2, R"({"why": "rude"})");
+    const uint64_t ts1 = f.act(k, kActSpawn, 2, R"({"template": "wolf"})");
+    const uint64_t ts2 = f.act(k, kActSpawn, 2, R"({"template": "game:wolf", "at": [1, 2], "count": 3})");
+    const uint64_t ts3 = f.act(k, kActSpawn, 2, R"({"template": "game:wolf", "count": 2.5})");
+    f.pw.ran.clear();
+    f.turn();
+    check(f.pw.ran.empty(), "no handler ran for a call with bad arguments");
+    for (size_t i = 0; i < ts.size(); ++i) {
+        const KilnGateResult r = res(*f.g, ts[i]);
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:range: heal: ") && has(r.reason, bad[i].why),
+              std::string("bad arguments ") + bad[i].args + ": REFUSED (" + r.reason + ")");
+    }
+    check(has(res(*f.g, tk).reason, "one of afk,cheat,full"), "an enum argument outside its values: refused");
+    check(has(res(*f.g, ts1).reason, "a Kiln id"), "an id argument without its namespace: refused");
+    check(has(res(*f.g, ts2).reason, "[x, y, z]"), "a vec3 of two numbers: refused");
+    check(has(res(*f.g, ts3).reason, "a whole number"), "an int argument with a fraction: refused");
+    check(f.receipt(ts[0]) == "<none>", "a refused call has no receipt");
+    // a handler's own refusal
+    const uint64_t tf = f.act(k, kActKick, 2, R"({"why": "full", "note": "x"})");
+    const uint64_t ta = f.act(k, kActKick, 2, R"({"why": "afk"})");
+    f.turn();
+    check(res(*f.g, tf).outcome == KILN_GATE_REFUSED && has(res(*f.g, tf).reason, "gate:refused: the server is not full"),
+          "a handler's refusal is the call's result");
+    check(res(*f.g, ta).outcome == KILN_GATE_APPLIED && f.receipt(ta) == "<none>", "an action without a receipt: APPLIED, no receipt");
+    // a stale key: dropped by the core before the binder (no record of a call that never reached it)
+    const uint64_t tg = f.act(m, kActHeal, 9, R"({"amount": 1})");
+    f.turn();
+    check(res(*f.g, tg).outcome == KILN_GATE_DROPPED, "a call on a key that names nothing: DROPPED");
+    const std::string rec = f.text(&ActionStore::records_json);
+    check(has(rec, R"({"action":"pawnState.heal","who":"medic","calls":8,"noted":0,"refused":7,"pending":0,)"),
+          "records: per (action, mod) calls and refusals");
+    check(has(rec, R"({"action":"pawnState.kick","who":"bouncer","calls":3,"noted":0,"refused":2,)"), "records: another mod's action");
+    check(has(rec, R"("action":"pawnState.heal","key":"e:1.1","who":"medic","outcome":"applied","arguments":{"amount":25},"receipt":{"health":75})"),
+          "records: the recent ring names key, mod, arguments and receipt");
+}
+
+struct Shim {
+    static KilnResult complete(uint64_t ticket, const KilnGateResult* r) { return g->complete(ticket, r); }
+    static inline Gate* g = nullptr;
+};
+
+void test_pending_and_noted() {
+    Fixture f;
+    const KilnOwner m = f.mod("spawner");
+    const uint64_t t = f.act(m, kActSpawn, 1, R"({"template": "game:wolf", "at": [4, 5, 6], "count": 2})");
+    f.turn();
+    check(f.pw.ran.size() == 1 && f.pw.ran[0] == "spawn game:wolf x2 at 4,5,6", "a pending action's handler ran: " +
+          (f.pw.ran.empty() ? std::string("-") : f.pw.ran[0]));
+    check(res(*f.g, t).outcome == KILN_GATE_PENDING && f.receipt(t) == "<none>", "PENDING, no receipt yet");
+    check(has(f.text(&ActionStore::records_json), R"("calls":1,"noted":0,"refused":0,"pending":1)"), "records: one pending call");
+    // the game made it a step later: the binder answers
+    check(f.pw.table.complete(nullptr, t, kActSpawn, m, f.pw.pending_key, 2, KILN_GATE_APPLIED, "{}", "") ==
+              KILN_ERR_INVALID_ARGUMENT,
+          "complete without kiln.internal.gate: refused");
+    Shim::g = f.g.get();
+    KilnGateInternalApi gi{};
+    gi.header = {sizeof gi, KILN_GATE_INTERNAL_VERSION};
+    gi.complete = &Shim::complete;
+    check(f.pw.table.complete(&gi, t, kActSpawn, m, f.pw.pending_key, f.step + 1, KILN_GATE_APPLIED, R"({"entity":"e:9.1"})", "") ==
+              KILN_OK,
+          "complete: answered");
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && f.receipt(t) == R"({"entity":"e:9.1"})", "after complete: APPLIED with its receipt");
+    const std::string rec = f.text(&ActionStore::records_json);
+    check(has(rec, R"({"action":"pawnState.spawn","who":"spawner","calls":1,"noted":0,"refused":0,"pending":0,)"),
+          "records: the answer is not another call; pending back to 0");
+    check(has(rec, R"("outcome":"applied","arguments":{"at":[4,5,6],"count":2,"template":"game:wolf"},"receipt":{"entity":"e:9.1"})"),
+          "records: the recent row answered in place");
+    // an old API's immediate call (a generation-0 mod): noted, never queued, its numbers as today
+    const KilnOwner old = f.mod("oldmedic");
+    const size_t ran = f.pw.ran.size();
+    f.pw.hp[2] += 10;  // what the old API did itself
+    f.pw.table.noted(old, kActHeal, Pawns::key(2), f.step, R"({"amount":10})", R"({"health":80})", "Combat.Heal");
+    f.turn();
+    check(f.pw.ran.size() == ran && f.pw.hp[2] == 80, "a noted call runs no handler and changes nothing more");
+    check(has(f.text(&ActionStore::records_json), R"({"action":"pawnState.heal","who":"oldmedic","calls":1,"noted":1,)"),
+          "records: a noted call is counted for its mod");
+    check(has(f.text(&ActionStore::records_json), R"("key":"e:2.1","who":"oldmedic","outcome":"applied","arguments":{"amount":10},"receipt":{"health":80},"reason":"","step":)"),
+          "records: the noted call in the recent ring");
+}
+
+void test_bounds() {
+    Fixture f;
+    const KilnOwner m = f.mod("big");
+    std::string huge = R"({"amount": 1, "silent": false})";
+    huge.insert(1, std::string(70 * 1024, ' '));
+    const uint64_t t = f.act(m, kActHeal, 1, huge);
+    f.turn();
+    // the core refuses a JSON text past 64 KiB at the call; the framework's own bound says why if one gets through
+    check(t == 0 || has(res(*f.g, t).reason, "more than 64 KiB"), "arguments past 64 KiB: refused");
+    KilnGateBindWrite bw{};
+    bw.size = sizeof bw;
+    bw.field = 1;
+    bw.json = ks(huge);
+    KilnGateResult out{};
+    out.size = sizeof out;
+    const KilnGateKey k1 = Pawns::key(1);
+    f.pw.table.dispatch(&k1, &bw, &out);
+    check(out.outcome == KILN_GATE_REFUSED && has(out.reason, "more than 64 KiB"), "the framework's bound: past 64 KiB refused");
+    // the recent ring is bounded
+    for (int i = 0; i < 300; ++i) f.act(m, kActKick, 1, R"({"why": "afk"})");
+    f.turn();
+    const std::string rec = f.text(&ActionStore::records_json);
+    size_t rows = 0;
+    for (size_t at = rec.find("\"ticket\":"); at != std::string::npos; at = rec.find("\"ticket\":", at + 1)) ++rows;
+    check(rows == ActionStore::kRecent, "the recent ring keeps the last 256 calls (" + std::to_string(rows) + ")");
+    check(has(rec, R"({"action":"pawnState.kick","who":"big","calls":300,)"), "counts keep every call");
+}
+
+}  // namespace
+
+int main() {
+    test_catalog();
+    test_queued_calls();
+    test_pending_and_noted();
+    test_bounds();
+    return finish("gate_actions_test");
+}

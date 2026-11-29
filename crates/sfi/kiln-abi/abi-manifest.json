@@ -3166,6 +3166,56 @@
       },
       "sha256": "eb4222af3cdfdcc36133999a4aea76c063af3dd0b92123414681c5e669d88655"
     },
+    "native/core/abi/services/kiln_gate_actions.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnGateActionArg": {
+          "align": 8,
+          "fields": {
+            "doc": 56,
+            "flags": 20,
+            "max": 32,
+            "min": 24,
+            "name": 0,
+            "type": 16,
+            "values": 40
+          },
+          "size": 72
+        },
+        "KilnGateActionInfo": {
+          "align": 8,
+          "fields": {
+            "arg_count": 24,
+            "args": 96,
+            "doc": 64,
+            "field": 4,
+            "flags": 20,
+            "key_kind": 8,
+            "name": 48,
+            "receipt": 80,
+            "registry": 32,
+            "reserved": 28,
+            "side": 12,
+            "size": 0,
+            "world_kind": 16
+          },
+          "size": 104
+        },
+        "KilnGateActionsApi": {
+          "align": 8,
+          "fields": {
+            "catalog_json": 8,
+            "find": 16,
+            "header": 0,
+            "receipt_json": 24,
+            "records_json": 32
+          },
+          "size": 40
+        }
+      },
+      "sha256": "1e117251d302e66305606ff01471793cbd79c6ea181eae16435a289ec3a6a989"
+    },
     "native/core/abi/services/kiln_gemcraft.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -10861,7 +10911,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "8f9bc72061882e0bb7c90a66c0a920d5cd76c5f7817973b659074b65a99f5922",
+    "src/layout.rs": "d60150fbe82042402d1e6c633979bd9ccc809a84ea5251b1cf1c8ecd92cd199b",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
@@ -10890,6 +10940,7 @@
     "src/services/kiln_gamedata.rs": "360ad2a9d3415920e8811049fda81af8e695648887067c22ea4752b9f57df95c",
     "src/services/kiln_gameplay.rs": "697b6e9a231122dd29e33b1b96bc050afd822950077bc1ca2d5d1caabf70fe43",
     "src/services/kiln_gate.rs": "b997a2ccb959e047f14473e2d221d40b942584e1a26831167e4b4ca0b175795a",
+    "src/services/kiln_gate_actions.rs": "84d9d285174c4a4f5ca8c18636c1472e7057c882adad72d42422b3005b2b1ce5",
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
     "src/services/kiln_hooks.rs": "d3ff34a15e0da4580df5ffcdd09dafd5d31d949e3cafcfc3924bf9d2c729c1b6",
     "src/services/kiln_item_costs.rs": "03ee279dcc3e9f4d9ac01b84bc12943d37cfa7bdbf2c0a8b03b20e780582e43e",
@@ -10952,7 +11003,7 @@
     "src/services/kiln_world.rs": "3cb0272179db9c198f154ce6c008837e4bb95245a2ec62993be78879c4b330b8",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
-    "src/services/mod.rs": "e7b03f001f43e16819dd7e3750f632d898778f48adc7e0d782dd11c06a18b315"
+    "src/services/mod.rs": "17da094f58b42d4462524a8e623cc9d59e1f585a77c1cedecb9501c43f13bb80"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
