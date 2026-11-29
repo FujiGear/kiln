@@ -153,6 +153,26 @@ public sealed class RegistryStage
         if (!RegistrySchema.Versions.ContainsKey(registry)) throw new ArgumentException($"there is no registry {registry} in this Kiln's schema", nameof(registry));
         return new(this, registry, (id, cells) => new RegistryEntry(registry, id, cells));
     }
+    /// <summary>Edits through a registry view, by its paths (<c>"components[lifeTime].lifeTime"</c> of a template): each edit is
+    /// the registry edit of the field that covers that path (<see cref="RegistryViewField.CoveredBy"/>,
+    /// <see cref="RegistryViewField.Covers"/>: <c>impacts.lifetime</c>), with this mod as its owner, as if made through
+    /// <see cref="Entries"/>. A path no registry field covers one to one over the registry's own entries is read-only here
+    /// (<see cref="ArgumentException"/> naming why). A stable view's paths are its registry's fields. Since 0.2.0-dev.32.</summary>
+    /// <remarks>Views open after the registry stage, so an edit through a view works at <see cref="RegistryEntryPoint.WorldLoad"/>,
+    /// <see cref="RegistryEntryPoint.HotReload"/>, <see cref="RegistryEntryPoint.ModLoad"/> after the stage and in
+    /// <see cref="Registries.Change"/>, never inside <see cref="RegistryEntryPoint.GameStart"/>
+    /// (<see cref="InvalidOperationException"/>): there, edit the covering registry field itself.</remarks>
+    /// <param name="view">The view's name (<c>"template"</c>; <see cref="RegistryViews.Find"/>).</param>
+    /// <returns>The view's entries, for edits.</returns>
+    /// <exception cref="ArgumentException">The name is empty.</exception>
+    /// <example><code>
+    /// Registries.Change(stage =&gt; stage.View("template")["game:projectile_player_staff_fireball_1"].Set("components[lifeTime].lifeTime", 2.5));
+    /// </code></example>
+    public RegistryViewEdits View(string view)
+    {
+        Context.Ensure(); ArgumentException.ThrowIfNullOrEmpty(view);
+        return new(this, view);
+    }
     /// <summary>Authors new entries in the add pass. Entry creation is GameStart-only; later native points report RestartRequired.</summary>
     public void Add(Action<RegistryStage> entries) { ArgumentNullException.ThrowIfNull(entries); In(RegistryPhase.Add, () => entries(this)); }
     /// <summary>Authors ordinary field edits, once in the alter pass.</summary>
@@ -541,4 +561,113 @@ public sealed class RegistryEntries<T> where T : IRegistryEntry
         ArgumentNullException.ThrowIfNull(edit);
         _stage.In(RegistryPhase.Final, () => { foreach (var item in Select(pattern)) edit(item); });
     }
+}
+
+/// <summary>A view's entries for edits (<see cref="RegistryStage.View"/>): every edit is a registry edit of the field that covers
+/// the view's path. Since 0.2.0-dev.32.</summary>
+[Experimental("KILNX031"), RegistryThreadOnly]
+public sealed class RegistryViewEdits
+{
+    private readonly RegistryStage _stage;
+    internal RegistryViewEdits(RegistryStage stage, string view) => (_stage, View) = (stage, view);
+
+    /// <summary>The view's name.</summary>
+    public string View { get; }
+
+    /// <summary>One entry by its Kiln id (a template's id is its id in the impacts, creatures and storage registries too).</summary>
+    /// <exception cref="ArgumentException">The id is empty.</exception>
+    public RegistryViewEdit this[RegistryId id]
+    {
+        get
+        {
+            _stage.Context.Ensure();
+            if (id.Value is null) throw new ArgumentException("an empty registry id", nameof(id));
+            return new(_stage, View, id);
+        }
+    }
+
+    /// <summary>One entry by its textual Kiln id.</summary>
+    public RegistryViewEdit this[string id] => this[new RegistryId(id)];
+}
+
+/// <summary>One view entry for edits (<see cref="RegistryStage.View"/>). Since 0.2.0-dev.32.</summary>
+[Experimental("KILNX031"), RegistryThreadOnly]
+public sealed class RegistryViewEdit
+{
+    private readonly RegistryStage _stage;
+    internal RegistryViewEdit(RegistryStage stage, string view, RegistryId id) => (_stage, View, Id) = (stage, view, id);
+
+    /// <summary>The view's name.</summary>
+    public string View { get; }
+
+    /// <summary>The entry's Kiln id.</summary>
+    public RegistryId Id { get; }
+
+    /// <summary>The registry field an edit of <paramref name="path"/> makes for this entry (<c>"impacts.lifetime"</c>).</summary>
+    /// <param name="path">A view path, with an index or a kind where it has them (<c>"components[level].dataStorage[0]"</c>).</param>
+    /// <returns>The qualified registry field.</returns>
+    /// <exception cref="ArgumentException">The view or the path is not on this build, or the path is read-only here (the message
+    /// says why and which registry field to edit instead, if any).</exception>
+    /// <exception cref="InvalidOperationException">Inside GameStart, or where Kiln serves no views (they open after the registry stage).</exception>
+    public string Target(string path)
+    {
+        var (registry, field) = Resolve(path);
+        return registry + "." + field;
+    }
+
+    /// <summary>Edits the registry field that covers <paramref name="path"/> for this entry: the same edit as
+    /// <c>stage.Entries(registry)[id].Set(field, value)</c> (its value checked against that field's schema; a time takes a
+    /// <see cref="TimeSpan"/> or seconds). Kiln refuses it per entry, with the reason in registry.json, where the registry has no
+    /// such entry (a template without the component the registry needs).</summary>
+    /// <param name="path">A view path (<c>"components[lifeTime].lifeTime"</c>).</param>
+    /// <param name="value">The new value.</param>
+    /// <exception cref="ArgumentException">See <see cref="Target"/>, or the value does not fit the registry field.</exception>
+    /// <exception cref="InvalidOperationException">See <see cref="Target"/>.</exception>
+    public void Set(string path, object? value)
+    {
+        var (registry, field) = Resolve(path);
+        _stage.Entries(registry)[Id].Set(field, value);
+    }
+
+    /// <inheritdoc/>
+    public override string ToString() => $"{View}[{Id.Value}]";
+
+    private (string Registry, string Field) Resolve(string path)
+    {
+        _stage.Context.Ensure();
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var place = $"{View}[{Id.Value}].{path}";
+        if (_stage.Context.EntryPoint == RegistryEntryPoint.GameStart)
+            throw new InvalidOperationException($"{place}: an edit through a registry view does not work inside GameStart (views open after " +
+                "the registry stage). Make it at WorldLoad, HotReload or in Registries.Change, or edit the registry field that covers it " +
+                "(RegistryViewField.CoveredBy) here.");
+        RegistryView view;
+        try
+        {
+            view = RegistryViews.Find(View) ?? throw new ArgumentException($"there is no view {View} on this game build", nameof(path));
+        }
+        catch (KilnUnavailableException e)
+        {
+            throw new InvalidOperationException($"{place}: the registry views are not open here: {e.Message}", e);
+        }
+        if (view.Tier == RegistryViewTier.Stable) return (View, path);  // a registry's own fields
+        var row = view.Field(path) ?? throw new ArgumentException($"{View} has no field {RegistryView.KindGeneric(path)} on this game build", nameof(path));
+        var at = FirstOfKind(path);
+        string? by = null;
+        bool exact = false, entry = false, writable = false;
+        if (row.CoveredBy is { } whole && at == row.Path)
+            (by, exact, entry, writable) = (whole, row.Exact, row.Entry, !row.ReadOnly);
+        else if (row.Covers.FirstOrDefault(c => c.At == at) is { } cover)
+            (by, exact, entry, writable) = (cover.By, cover.Exact, cover.Entry, cover.Writable);
+        if (by is null)
+            throw new ArgumentException($"{View}.{at} is read-only: no registry field covers it (a member mods need to write becomes a registry field)", nameof(path));
+        if (!writable)
+            throw new ArgumentException($"{View}.{at} is read-only here: " + (!exact ? $"{by} covers it through a conversion (its own names, a formula): edit {by}"
+                : !entry ? $"{by} covers it, over entries of its own: edit {by}" : $"{by} takes no edits"), nameof(path));
+        var dot = by.IndexOf('.');
+        return (by[..dot], by[(dot + 1)..]);
+    }
+
+    // "components[lifeTime#0].x" -> "components[lifeTime].x": the first of a kind is the selector without a number
+    private static string FirstOfKind(string path) => path.Replace("#0]", "]", StringComparison.Ordinal);
 }

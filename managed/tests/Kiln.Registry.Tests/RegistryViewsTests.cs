@@ -18,12 +18,48 @@ internal sealed class FakeViews : RegistryViews.IBackend
     public int Views(out string text)
     {
         Calls++;
-        text = """{"format":1,"views":[{"name":"items","tier":"stable","fields":38,"registry":"items"},{"name":"creatures","tier":"stable","fields":1,"registry":"creatures"},{"name":"quest","tier":"advanced","fields":5}]}""";
+        text = """{"format":1,"views":[{"name":"items","tier":"stable","fields":38,"registry":"items"},{"name":"creatures","tier":"stable","fields":1,"registry":"creatures","entryView":"template"},{"name":"impacts","tier":"stable","fields":5,"registry":"impacts","entryView":"template"},{"name":"quest","tier":"advanced","fields":5},{"name":"template","tier":"advanced","fields":3}]}""";
+        return 0;
+    }
+    public int KindCalls;
+    public int KindFields(string view, string kind, out string text)
+    {
+        Calls++; KindCalls++;
+        if (view != "template") { text = view + " has no kinds"; return RegistryViews.NotFound; }
+        if (!kind.EndsWith(']')) { text = "name one kind of a variant field: template.<field>[<kind>]"; return RegistryViews.InvalidArgument; }
+        text = kind switch
+        {
+            "components[lifeTime]" => """
+                {"view":"template","field":"components","kind":"lifeTime","tier":"advanced","fields":[
+                {"path":"components[lifeTime].lifeTime","type":"time","readOnly":false,"state":"readable","coveredBy":"impacts.lifetime","exact":true,"entry":true}]}
+                """,
+            "components[level]" => """
+                {"view":"template","field":"components","kind":"level","tier":"advanced","fields":[
+                {"path":"components[level].dataStorage","type":"list","element":"int","readOnly":true,"state":"readable",
+                 "covers":[{"at":"components[level].dataStorage[0]","by":"creatures.level","exact":true,"entry":true,"writable":true}]}]}
+                """,
+            "components[faction]" => """
+                {"view":"template","field":"components","kind":"faction","tier":"advanced","fields":[
+                {"path":"components[faction].faction","type":"enum","values":["fogger"],"readOnly":true,"state":"readable","coveredBy":"creatures.faction","exact":false,"entry":true}]}
+                """,
+            _ => "",
+        };
+        if (text.Length == 0) { text = "template.components has no kind " + kind; return RegistryViews.NotFound; }
         return 0;
     }
     public int Fields(string view, out string text)
     {
         Calls++;
+        if (view == "template")
+        {
+            text = """
+                {"view":"template","tier":"advanced","fields":[
+                {"path":"name","type":"text","readOnly":true,"state":"readable"},
+                {"path":"components","type":"list","element":"variant","readOnly":true,"state":"readable","kinds":["faction","level","lifeTime"],
+                 "kindsRefused":{"health":"template.components[health] names more than one kind of value on this game build (ecsHealth, otherHealth): name one of those"}}]}
+                """;
+            return 0;
+        }
         if (view != "quest") { text = "there is no view " + view + " on this game build"; return RegistryViews.NotFound; }
         text = """
             {"view":"quest","tier":"advanced","fields":[
@@ -69,7 +105,7 @@ public sealed class RegistryViewsTests : IDisposable
     {
         Assert.True(RegistryViews.Available);
         var all = RegistryViews.All;
-        Assert.Equal(new[] { "items", "creatures", "quest" }, all.Select(v => v.Name));
+        Assert.Equal(new[] { "items", "creatures", "impacts", "quest", "template" }, all.Select(v => v.Name));
         Assert.Equal(RegistryViewTier.Stable, RegistryViews.Find("creatures")!.Tier);
         Assert.Equal(RegistryViewTier.Advanced, RegistryViews.Find("quest")!.Tier);
         Assert.Null(RegistryViews.Find("nope"));
@@ -154,6 +190,129 @@ public sealed class RegistryViewsTests : IDisposable
         Assert.Contains("events", snap.Refused.Keys);
         Assert.DoesNotContain("events", snap.Fields.Keys);
     }
+
+    // ---- dev.32 J1d: template components through the template view
+    [Fact]
+    public void AVariantFieldNamesItsKindsAndEachKindHasItsOwnFields()
+    {
+        var tmpl = RegistryViews.Find("template")!;
+        var comps = tmpl.Field("components")!;
+        Assert.Equal(RegistryViewFieldType.List, comps.Type);
+        Assert.Equal(RegistryViewFieldType.Variant, comps.Element);
+        Assert.True(comps.Readable);
+        Assert.Equal(new[] { "faction", "level", "lifeTime" }, comps.Kinds);
+        Assert.Contains("more than one kind", comps.KindsRefused["health"]);
+        var life = tmpl.Kind("components[lifeTime]")!;
+        Assert.Equal(("template", "components", "lifeTime"), (life.View, life.Field, life.Name));
+        var calls = _fake.KindCalls;
+        Assert.Same(life, tmpl.Kind("components[lifeTime#1]"));  // asked once per kind: the k-th of a kind is the same kind
+        Assert.Equal(calls, _fake.KindCalls);
+        var lt = tmpl.Field("components[lifeTime].lifeTime")!;
+        Assert.Equal(RegistryViewFieldType.Time, lt.Type);
+        Assert.Equal("impacts.lifetime", lt.CoveredBy);
+        Assert.True(lt.Exact && lt.Entry && !lt.ReadOnly);
+        Assert.Same(lt, tmpl.Field("components[lifeTime#2].lifeTime"));
+        var ds = tmpl.Field("components[level].dataStorage[0]")!;  // an index reads as the list's row, its covers per index
+        Assert.Equal("components[level].dataStorage", ds.Path);
+        Assert.Equal(new RegistryViewCover("components[level].dataStorage[0]", "creatures.level", true, true, true), Assert.Single(ds.Covers));
+        Assert.Null(tmpl.Field("components[lifeTime]"));       // a kind is no field: Kind() gives it
+        Assert.Null(tmpl.Field("components[lifeTime].nope"));
+        Assert.Null(tmpl.Kind("components[nope]"));
+        Assert.Throws<ArgumentException>(() => tmpl.Kind("components"));
+        Assert.Empty(RegistryViews.Find("quest")!.Field("xpReward")!.Kinds);
+    }
+
+    [Fact]
+    public void ReadsThroughKindsAreTypedAndARegistryEntryReachesItsTemplate()
+    {
+        _fake.Reads["template|game:fireball|components[lifeTime].lifeTime"] = (0, "5.0");
+        _fake.Reads["template|game:fireball|components[level].dataStorage[0]"] = (0, "7");
+        _fake.Reads["template|game:fireball|components[lifeTime]"] = (0, """{"$kind":"lifeTime","lifeTime":5.0}""");
+        var fireball = RegistryViews.Find("template")!["game:fireball"];
+        Assert.Equal(TimeSpan.FromSeconds(5), fireball.Get<TimeSpan>("components[lifeTime].lifeTime"));
+        Assert.Equal(7, fireball.Get<int>("components[level].dataStorage[0]"));
+        Assert.Equal("lifeTime", fireball.Get<JsonNode>("components[lifeTime]")!["$kind"]!.GetValue<string>());
+        // the registries whose entries are templates link the template's view entry (generated Template)
+        var entry = RegistryViews.EntryOf("impacts", new RegistryId("game:fireball"));
+        Assert.Equal(("template", "game:fireball"), (entry.View.Name, entry.Id.Value));
+        Assert.Equal(7, entry.Get<int>("components[level].dataStorage[0]"));
+        Assert.Throws<KilnUnavailableException>(() => RegistryViews.EntryOf("items", new RegistryId("game:wood")));
+        var context = Context(RegistryEntryPoint.WorldLoad);
+        using var scope = context.Enter();
+        Kiln.Registry.Registries.For(context).Alter(stage =>
+        {
+            Assert.Equal(TimeSpan.FromSeconds(5), stage.Impacts["game:fireball"].Template.Get<TimeSpan>("components[lifeTime].lifeTime"));
+            Assert.Equal("template", stage.Creatures["game:fireball"].Template.View.Name);
+        });
+        context.Close();
+        Assert.Null(typeof(ItemEntry).GetProperty("Template"));  // items are no templates
+    }
+
+    [Fact]
+    public void AnEditThroughAViewIsTheRegistryEditOfTheFieldThatCoversIt()
+    {
+        var context = Context(RegistryEntryPoint.Manual);
+        using var scope = context.Enter();
+        Kiln.Registry.Registries.For(context).Alter(stage =>
+        {
+            var fireball = stage.View("template")["game:fireball"];
+            Assert.Equal("impacts.lifetime", fireball.Target("components[lifeTime].lifeTime"));
+            fireball.Set("components[lifeTime].lifeTime", TimeSpan.FromSeconds(2.5));
+            fireball.Set("components[level#0].dataStorage[0]", 12);  // one index a registry field maps
+            stage.View("impacts")["game:fireball"].Set("lifetime", 3.0);  // a stable view's paths are its registry's
+            var ro = Assert.Throws<ArgumentException>(() => fireball.Set("components[level].dataStorage[1]", 3));
+            Assert.Contains("no registry field covers it", ro.Message);
+            Assert.Contains("no registry field covers it", Assert.Throws<ArgumentException>(() => fireball.Set("name", "x")).Message);
+            var conv = Assert.Throws<ArgumentException>(() => fireball.Set("components[faction].faction", "fogger"));
+            Assert.Contains("edit creatures.faction", conv.Message);
+            Assert.Contains("has no field", Assert.Throws<ArgumentException>(() => fireball.Set("components[lifeTime].nope", 1)).Message);
+            Assert.Throws<ArgumentException>(() => fireball.Set("components[lifeTime].lifeTime", "long"));  // the registry field's type
+        });
+        var edits = JsonNode.Parse(context.CaptureIr()!)!["edits"]!.AsArray();
+        Assert.Equal(3, edits.Count);
+        Assert.Equal(("impacts", "lifetime", 2.5), (edits[0]!["registry"]!.GetValue<string>(), edits[0]!["field"]!.GetValue<string>(), edits[0]!["op"]!.GetValue<double>()));
+        Assert.Equal(("creatures", "level", 12.0), (edits[1]!["registry"]!.GetValue<string>(), edits[1]!["field"]!.GetValue<string>(), edits[1]!["op"]!.GetValue<double>()));
+        Assert.Equal(("impacts", "lifetime"), (edits[2]!["registry"]!.GetValue<string>(), edits[2]!["field"]!.GetValue<string>()));
+        Assert.Contains("game:fireball", edits[0]!.ToJsonString());
+        context.Close();
+    }
+
+    [Fact]
+    public void AnEditThroughAViewIsRefusedInsideGameStartWithTheReason()
+    {
+        var context = Context(RegistryEntryPoint.GameStart);
+        using var scope = context.Enter();
+        Kiln.Registry.Registries.For(context).Alter(stage =>
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() => stage.View("template")["game:fireball"].Set("components[lifeTime].lifeTime", 2.0));
+            Assert.Contains("does not work inside GameStart", ex.Message);
+            Assert.Contains("views open after the registry stage", ex.Message);
+        });
+        Assert.Null(context.CaptureIr());
+        context.Close();
+    }
+
+    [Fact]
+    public void AnOlderTableWithoutKindsRefusesThemAndStillReads()
+    {
+        RegistryViews.Override = new OlderViews(_fake);
+        var tmpl = RegistryViews.Find("template")!;
+        Assert.Contains("older than", Assert.Throws<KilnUnavailableException>(() => tmpl.Kind("components[lifeTime]")).Message);
+        Assert.Equal(RegistryViewFieldType.Variant, tmpl.Field("components")!.Element);
+    }
+
+    private sealed class OlderViews(FakeViews inner) : RegistryViews.IBackend
+    {
+        public int Views(out string text) => inner.Views(out text);
+        public int Fields(string view, out string text) => inner.Fields(view, out text);
+        public int Read(string view, string id, string field, out string text) => inner.Read(view, id, field, out text);
+        public int Select(string view, string selector, out string text) => inner.Select(view, selector, out text);
+        public int Entry(string view, string id, out string text) => inner.Entry(view, id, out text);
+    }
+
+    private static RegistryContext Context(RegistryEntryPoint point) =>
+        new(HostAccess.CreateContext(new ModInfo("test", "Test", "1", "."), 77, "."), point, RegistryPhase.Alter, null, "views",
+            (_, _, field) => field == "lifetime" ? "5.0" : "0", (_, _) => ["game:fireball"]);
 
     [Fact]
     public void WithoutTheNativeTableTheViewsAreUnavailable()

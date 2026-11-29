@@ -17,6 +17,12 @@ public sealed partial class StorageEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "storage";
 
+    /// <summary>This entry's template in the registry views (<see cref="RegistryViews.EntryOf"/>): every component of
+    /// it, read-only, through its kinds (<c>Template.Get&lt;TimeSpan&gt;("components[lifeTime].lifeTime")</c>); edit one
+    /// through the registry field that covers it, or <see cref="RegistryStage.View"/>. Nothing is read until a field is;
+    /// a read throws <see cref="KilnUnavailableException"/> before the views open (inside GameStart). Since 0.2.0-dev.32.</summary>
+    public RegistryViewEntry Template => RegistryViews.EntryOf("storage", Id);
+
     /// <summary>The container counts as its base's crafting stock (its linked storage): a station's fill and crafting from base storage take from it. The game's Magic chests and the refilling fruit plants a player plants are; ordinary chests are not. Only a container can be made crafting stock (an entry without an inventory is refused). One made crafting stock starts with area deposits off: areaDeposit turns them on. False takes any container out, the game's own Magic chests too: what it holds stays in it and a saved world loads as before, but a player's own deposit switch on such a container goes with it (once it is crafting stock again, it follows areaDeposit). Every placed container of the entry follows from the next start, also those in a saved world.</summary>
     [RegistryField("storage.craftingStock", RegistryApplies.Restart, JoinedClient = "restart")]
     public bool CraftingStock { get => RegistryCells.Bool(_c, StorageFields.CraftingStock, _i); set => RegistryCells.Set(_c, StorageFields.CraftingStock, _i, value); }
