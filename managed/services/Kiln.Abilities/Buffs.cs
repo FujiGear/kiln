@@ -137,12 +137,15 @@ public static partial class Abilities
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(AbilitiesCaps.Buffs)]
+    [RequiresCapability(AbilitiesCaps.BuffList)]
     public static Task<EntityId> RenewBuff(EntityId target, uint buffId, TimeSpan duration, EntityId source = default)
     {
         if (BuffRenewal.Refusal(target, buffId, duration) is { } bad) return Task.FromException<EntityId>(bad);
         try
         {
             Game.AssertTickThread();
+            AbilitiesCaps.Require(AbilitiesCaps.Buffs);
+            AbilitiesCaps.Require(AbilitiesCaps.BuffList);
         }
         catch (Exception e)
         {
@@ -159,14 +162,18 @@ public static partial class Abilities
         /// <summary>The buff entity of this id on the target (its BuffContainer slot), or none.</summary>
         internal Func<EntityId, uint, EntityId> FindBuff = static (target, id) => PlayerStates.BuffEntityOf(target, id);
 
+        internal Func<EntityId, long?> ReadLifeTime = static buff =>
+            World.TryRead<long>(buff, "LifeTime", out var lifetime) ? lifetime : null;
+
         /// <summary>The buff entity's lifetime, in the game's nanoseconds: LifeTime.lifeTime (+0). False when it has none.
         /// Not BuffNetworkData, the replicated copy: its one writer is the game's buff_network program, which copies it
         /// from LifeTime every step (server and client exes' program tables), through the game's write tracking.</summary>
         internal Func<EntityId, long, bool> SetLifeTime = static (buff, ns) => World.WriteRaw(buff, "LifeTime", 0, ns);
 
         /// <summary>The game's applyBuff of this id (ApplyBuffById).</summary>
-        internal Func<EntityId, uint, TimeSpan, EntityId, Task<EntityId>> Apply = static (target, id, duration, source) =>
-            ApplyBuff(target, BuffRefOf(id), duration, source);
+        // ApplyBuff and RunProgram stage the impact synchronously on this tick and return a completed task.
+        internal Func<EntityId, uint, TimeSpan, EntityId, EntityId> Apply = static (target, id, duration, source) =>
+            ApplyBuff(target, BuffRefOf(id), duration, source).GetAwaiter().GetResult();
 
         /// <summary>What is wrong with the arguments, or null.</summary>
         internal static Exception? Refusal(EntityId target, uint buffId, TimeSpan duration) =>
@@ -187,8 +194,19 @@ public static partial class Abilities
                 // the new duration in the same call; Invalid refuses. So the lifetime goes first, and the game's own
                 // renewal does the rest.
                 var buff = FindBuff(target, buffId);
-                if (!buff.IsNone) SetLifeTime(buff, duration.Ticks * 100);
-                return Apply(target, buffId, duration, source);
+                if (buff.IsNone) return Task.FromResult(Apply(target, buffId, duration, source));
+                if (ReadLifeTime(buff) is not { } previous || !SetLifeTime(buff, duration.Ticks * 100))
+                    throw new InvalidOperationException($"RenewBuff: cannot update LifeTime on buff entity {buff}");
+                try
+                {
+                    return Task.FromResult(Apply(target, buffId, duration, source));
+                }
+                catch (Exception e)
+                {
+                    if (!SetLifeTime(buff, previous))
+                        throw new InvalidOperationException($"RenewBuff: could not restore LifeTime on buff entity {buff} after the impact failed", e);
+                    throw;
+                }
             }
             catch (Exception e)
             {

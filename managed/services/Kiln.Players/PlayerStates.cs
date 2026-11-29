@@ -651,15 +651,17 @@ public static unsafe partial class PlayerStates
     }
 
     /// <summary>The buff entity of <paramref name="buffId"/> on an entity (a player, a creature, an NPC), from its
-    /// BuffContainer slots; none when it has no such buff or it cannot be read. World's thread. Since 0.2.0-dev.31.34
+    /// BuffContainer slots; none when it has no such buff. World's thread. Since 0.2.0-dev.31.34
     /// (Abilities.RenewBuff).</summary>
     internal static EntityId BuffEntityOf(EntityId entity, uint buffId)
     {
         var t = T;
-        if (t == null || entity.IsNone || buffId == 0) return EntityId.None;
+        if (t == null) throw new KilnUnavailableException("abilities.buff_list", "kiln.playerstate is unavailable");
         var buf = stackalloc Native.Buff[40];
         uint n = 0;
-        if (t->GetBuffs(entity.Value, buf, 40, &n) is not (Native.Ok or Native.BufferTooSmall)) return EntityId.None;
+        var rc = t->GetBuffs(entity.Value, buf, 40, &n);
+        if (rc == Native.NotFound) return EntityId.None;
+        if (rc != Native.Ok) throw new InvalidOperationException($"RenewBuff: cannot read buff slots on entity {entity} (result {rc})");
         for (var i = 0; i < Math.Min(n, 40u); i++)
             if (buf[i].Id == buffId && buf[i].Entity != 0) return new EntityId(buf[i].Entity);
         return EntityId.None;

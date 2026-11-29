@@ -251,8 +251,9 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
   reaches the client the way the game's own renewals do. A food buff gets `duration` as it is: the game scales a new
   food buff's time by the player's food skills (`0x15e395`), not a renewal. A buff the entity does not have is applied, as `ApplyBuffById`. Same task as
   `ApplyBuffById` (the impact entity); read `BuffsOf` a step or two later for the new `Remaining`. Faults the task for
-  buff id 0, no target, a duration of 0 or less or over 7 days (it stays finite). Server, tick thread; capability
-  `abilities.buffs`.
+  buff id 0, no target, a duration of zero or less, or a duration over seven days. Renews on the server tick thread and requires
+  both `abilities.buffs` and `abilities.buff_list`. If Kiln cannot read the slots or update an existing buff's lifetime,
+  the task faults. If staging the impact fails, Kiln restores the previous lifetime.
   ```csharp
   await Abilities.RenewBuff(player, aura, TimeSpan.FromMinutes(10), player);   // the aura stays on, 10 min from now
   ```

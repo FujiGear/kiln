@@ -19,6 +19,7 @@ public sealed class RenewBuffTests
         public Abilities.BuffRenewal Renewal() => new()
         {
             FindBuff = (target, id) => target == Player && id == Aura ? Has : EntityId.None,
+            ReadLifeTime = _ => 123L,
             SetLifeTime = (buff, ns) =>
             {
                 Calls.Add($"lifetime {buff.Value} {ns}");
@@ -27,7 +28,7 @@ public sealed class RenewBuffTests
             Apply = (target, id, duration, source) =>
             {
                 Calls.Add($"apply {target.Value} 0x{id:x8} {duration.TotalSeconds} {source.Value}");
-                return Task.FromResult(new EntityId(500));
+                return new EntityId(500);
             },
         };
     }
@@ -48,6 +49,21 @@ public sealed class RenewBuffTests
         var g = new Game();
         await g.Renewal().Renew(Player, Aura, TimeSpan.FromSeconds(90), EntityId.None);
         Assert.Equal(["apply 7 0x9887fff3 90 0"], g.Calls);
+    }
+
+    [Fact]
+    public async Task A_failed_lifetime_write_stops_the_impact_and_a_failed_impact_restores_the_lifetime()
+    {
+        var g = new Game { Has = Buff };
+        var r = g.Renewal();
+        r.SetLifeTime = (_, _) => false;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => r.Renew(Player, Aura, TimeSpan.FromSeconds(5), Player));
+        Assert.Empty(g.Calls);
+
+        r = g.Renewal();
+        r.Apply = (_, _, _, _) => throw new InvalidOperationException("impact unavailable");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => r.Renew(Player, Aura, TimeSpan.FromSeconds(5), Player));
+        Assert.Equal(["lifetime 77 5000000000", "lifetime 77 123"], g.Calls);
     }
 
     [Fact]
