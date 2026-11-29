@@ -71,6 +71,14 @@ public sealed class VillagerFollowBotTestMod : Mod
         return Math.Sqrt(dx * dx + dy * dy + dz * dz);
     }
 
+    // Across the ground: a bot moved to a spot with no ground within 10 m hangs where it was put (no physics), and the
+    // villager teleported next to it lands on the ground below (seen 39 m under it at the 120 m spot).
+    private static double Flat(WorldPosition a, WorldPosition b)
+    {
+        double dx = a.X - b.X, dz = a.Z - b.Z;
+        return Math.Sqrt(dx * dx + dz * dz);
+    }
+
     private static string R(SurvivorResult r) =>
         $"{r.Completion} ok={r.Ok} effects={r.Effects} reason={r.Reason ?? "-"} bed {r.Before.Bed}->{r.After.Bed} home {r.After.Home}";
 
@@ -88,8 +96,8 @@ public sealed class VillagerFollowBotTestMod : Mod
         return r.Moved;
     }
 
-    // Samples the villager's distance to `to` and to home every 10 steps for `steps`: the largest distance to `to`, and
-    // whether he was ever back home.
+    // Samples the villager's distance across the ground to `to` and to home every 10 steps for `steps`: the largest
+    // distance to `to`, and whether he was ever back home.
     private async Task<(double MaxAway, bool WentHome)> Watch(EntityId npc, Func<WorldPosition> to, WorldPosition home, int steps)
     {
         double max = 0;
@@ -98,8 +106,8 @@ public sealed class VillagerFollowBotTestMod : Mod
         {
             await Steps(10);
             if (World.Position(npc) is not { } p) continue;
-            max = Math.Max(max, Dist(p, to()));
-            if (Dist(p, home) < 8) wentHome = true;
+            max = Math.Max(max, Flat(p, to()));
+            if (Flat(p, home) < 8) wentHome = true;
         }
         return (max, wentHome);
     }
@@ -155,7 +163,7 @@ public sealed class VillagerFollowBotTestMod : Mod
         lock (_events) _events.Clear();
         v.Follow(player.Entity, 4, 40);
         await Steps(50);
-        bool Near(WorldPosition to) => World.Position(npc) is { } p && Dist(p, World.Position(player.Entity) ?? to) < 15;
+        bool Near(WorldPosition to) => World.Position(npc) is { } p && Flat(p, World.Position(player.Entity) ?? to) < 15;
         await MovePlayer(player.Entity, far with { X = far.X + 4 });
         Check(await Until(() => Near(far), 400), $"Follow 120 m out: he catches up ({World.Position(npc)})");
         var w1 = await Watch(npc, () => World.Position(player.Entity) ?? far, home, 900);
