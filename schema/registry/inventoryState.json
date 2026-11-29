@@ -163,6 +163,16 @@
           "type": "id",
           "doc": "The item the slot must still hold (default: whatever it holds).",
           "required": false
+        },
+        "actionBar": {
+          "type": "bool",
+          "doc": "The stack may come from a player's action bar (the game's hotbar pages; default: refused there).",
+          "required": false
+        },
+        "equipped": {
+          "type": "bool",
+          "doc": "A slot the player has equipped or holds may move (default: refused).",
+          "required": false
         }
       },
       "receipt": {

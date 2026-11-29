@@ -34,7 +34,7 @@ public static class InventoryState
         return global::Kiln.GateActions.Of(Name, key, "take", a);
     }
     /// <summary>Moves a stack from one of the holder's slots into another holder (or one of its slots), keeping the item's own state, checked: the slot must still hold the item. The game finishes it in a later step (its result is pending first).</summary>
-    public static global::Kiln.GateAction Move(global::Kiln.GateKey key, long from, long to, long? toSlot = null, long? count = null, string? item = null)
+    public static global::Kiln.GateAction Move(global::Kiln.GateKey key, long from, long to, long? toSlot = null, long? count = null, string? item = null, bool? actionBar = null, bool? equipped = null)
     {
         var a = new global::Kiln.GateArgs();
         a.Set("from", from);
@@ -42,6 +42,8 @@ public static class InventoryState
         if (toSlot != null) a.Set("toSlot", toSlot.Value);
         if (count != null) a.Set("count", count.Value);
         if (item != null) a.Set("item", item);
+        if (actionBar != null) a.Set("actionBar", actionBar.Value);
+        if (equipped != null) a.Set("equipped", equipped.Value);
         return global::Kiln.GateActions.Of(Name, key, "move", a);
     }
     /// <summary>Puts on an item a player has, through the game's own equip (the holder is the player). The game finishes it in a later step (its result is pending first).</summary>

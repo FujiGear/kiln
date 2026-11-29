@@ -376,6 +376,10 @@
 ~[KILNX032]override Kiln.GateKey.Equals(object obj) -> bool
 ~[KILNX032]override Kiln.GateRawRef.Equals(object obj) -> bool
 ~[KILNX032]override Kiln.GateValue.Equals(object obj) -> bool
+[KILNX032]Kiln.PlayerKeys
+[KILNX032]static Kiln.PlayerKeys.Character(System.Guid characterId) -> Kiln.GateKey
+[KILNX032]static Kiln.PlayerKeys.Inventory(Kiln.EntityId holder) -> Kiln.GateKey
+[KILNX032]static Kiln.PlayerKeys.Of(Kiln.PlayerRef player) -> Kiln.GateKey
 [KILNX032]Kiln.CharacterState
 [KILNX032]const Kiln.CharacterState.Name = "playerState" -> string!
 [KILNX032]static readonly Kiln.CharacterState.Level -> Kiln.GateField<int>!
@@ -436,11 +440,7 @@
 [KILNX032]static readonly Kiln.InventoryState.Slots -> Kiln.GateField<string!>!
 [KILNX032]static Kiln.InventoryState.Give(Kiln.GateKey key, string! item, long? count = null, long? level = null, long? rarity = null, long? slot = null, bool? allOrNothing = null, bool? notify = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.InventoryState.Take(Kiln.GateKey key, string! item, long? count = null, long? slot = null) -> Kiln.GateAction!
-[KILNX032]static Kiln.InventoryState.Move(Kiln.GateKey key, long from, long to, long? toSlot = null, long? count = null, string? item = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.InventoryState.Move(Kiln.GateKey key, long from, long to, long? toSlot = null, long? count = null, string? item = null, bool? actionBar = null, bool? equipped = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.InventoryState.Equip(Kiln.GateKey key, long slot, long? equipmentSlot = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.InventoryState.Unequip(Kiln.GateKey key, long equipmentSlot) -> Kiln.GateAction!
 [KILNX032]static Kiln.InventoryState.Rename(Kiln.GateKey key, string! text) -> Kiln.GateAction!
-[KILNX032]Kiln.PlayerKeys
-[KILNX032]static Kiln.PlayerKeys.Character(System.Guid characterId) -> Kiln.GateKey
-[KILNX032]static Kiln.PlayerKeys.Inventory(Kiln.EntityId holder) -> Kiln.GateKey
-[KILNX032]static Kiln.PlayerKeys.Of(Kiln.PlayerRef player) -> Kiln.GateKey

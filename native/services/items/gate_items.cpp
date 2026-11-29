@@ -364,6 +364,8 @@ void a_move(void*, act::Call& c) {
     r.slot = static_cast<KilnSlotId>(c.args.integer("from"));
     r.to_slot = static_cast<KilnSlotId>(c.args.integer("toSlot"));
     r.count = static_cast<uint32_t>(c.args.integer("count"));
+    if (c.args.flag("actionBar")) r.flags |= KILN_ITEMS_MOVE_ACTIONBAR;
+    if (c.args.flag("equipped")) r.flags |= KILN_ITEMS_MOVE_EQUIPPED;
     KilnItemId expect = 0;
     if (!item_arg(c, "item", &expect)) return;
     Pend* p = pend(c);

@@ -33,6 +33,7 @@ struct Game {
     std::deque<std::function<void()>> queue;  // kiln.items' program: runs at the game's step, answers in Pre
     uint64_t step = 1;
     int gear_writes = 0;
+    uint32_t last_move_flags = 0;
     static Game* of(void* u) { return static_cast<Game*>(u); }
     gi::Backend backend() {
         gi::Backend b;
@@ -108,6 +109,7 @@ struct Game {
         };
         b.move = [](void* u, const KilnItemsMoveRequest& r, KilnItemId expect, gi::DoneFn done, void* ctx) -> KilnResult {
             Game* g = of(u);
+            g->last_move_flags = r.flags;
             g->queue.push_back([g, r, expect, done, ctx] {
                 gi::Done d;
                 auto& from = g->holders[r.from];
@@ -333,9 +335,11 @@ void test_inventory() {
     const uint64_t tu = f.act(m, "inventoryState[h:1].give", R"({"item":"game:nothing"})");
     f.turn();
     check(res(*f.g, tu).outcome == KILN_GATE_REFUSED && has(res(*f.g, tu).reason, "no item game:nothing"), "an unknown item id: refused");
-    const uint64_t tm = f.act(m, "inventoryState[h:1].move", R"({"from":4294967298,"to":300,"item":"game:wood"})");
+    const uint64_t tm = f.act(m, "inventoryState[h:1].move", R"({"from":4294967298,"to":300,"item":"game:wood","actionBar":true})");
     f.tick();
     check(res(*f.g, tm).outcome == KILN_GATE_APPLIED && f.game.holders[300].size() == 1, "move: the wood stack went to holder 300");
+    check((f.game.last_move_flags & KILN_ITEMS_MOVE_ACTIONBAR) && !(f.game.last_move_flags & KILN_ITEMS_MOVE_EQUIPPED),
+          "move: actionBar asks kiln.items for KILN_ITEMS_MOVE_ACTIONBAR");
     const uint64_t ts = f.act(m, "inventoryState[h:1].move", R"({"from":4294967298,"to":1})");
     f.turn();
     check(res(*f.g, ts).outcome == KILN_GATE_REFUSED, "move into the same holder: refused");

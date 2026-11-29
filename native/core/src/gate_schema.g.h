@@ -402,6 +402,8 @@ inline constexpr KilnGateActionArg kInventoryStateMoveArgs[] = {
     {{"toSlot", 6}, KILN_GATE_ARG_INT, 0u, 0.0, 1099511627775.0, {nullptr, 0}, {"The slot to put it in (the game's slot id (KilnSlotId: the 8-slot inventory entity in bits 0-31, the index in bits 32-39), as the slots view gives it; default: the game's choice).", 179}},
     {{"count", 5}, KILN_GATE_ARG_INT, 0u, 1.0, 100000.0, {nullptr, 0}, {"How many (default: the whole stack).", 36}},
     {{"item", 4}, KILN_GATE_ARG_ID, 0u, 1.0, 0.0, {nullptr, 0}, {"The item the slot must still hold (default: whatever it holds).", 63}},
+    {{"actionBar", 9}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"The stack may come from a player's action bar (the game's hotbar pages; default: refused there).", 96}},
+    {{"equipped", 8}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"A slot the player has equipped or holds may move (default: refused).", 68}},
 };
 inline constexpr uint32_t kInventoryStateFieldEquip = 4;
 inline constexpr uint32_t kInventoryStateActEquip = 3;
@@ -424,7 +426,7 @@ inline constexpr KilnGateActionDesc kInventoryStateActions[] = {
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
     {sizeof(KilnGateActionDesc), 2, {"take", 4}, {"Takes items out of the holder's inventories through the game's own transaction (all or nothing).", 96}, {"{\"status\":\"string\",\"taken\":\"int\",\"requested\":\"int\"}", 51}, kInventoryStateTakeArgs, 3u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 3, {"move", 4}, {"Moves a stack from one of the holder's slots into another holder (or one of its slots), keeping the item's own state, checked: the slot must still hold the item.", 161}, {"{\"status\":\"string\",\"moved\":\"int\"}", 33}, kInventoryStateMoveArgs, 5u,
+    {sizeof(KilnGateActionDesc), 3, {"move", 4}, {"Moves a stack from one of the holder's slots into another holder (or one of its slots), keeping the item's own state, checked: the slot must still hold the item.", 161}, {"{\"status\":\"string\",\"moved\":\"int\"}", 33}, kInventoryStateMoveArgs, 7u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
     {sizeof(KilnGateActionDesc), 4, {"equip", 5}, {"Puts on an item a player has, through the game's own equip (the holder is the player).", 86}, {"{\"status\":\"string\"}", 19}, kInventoryStateEquipArgs, 2u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
