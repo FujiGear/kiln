@@ -62,8 +62,10 @@ public sealed class GateClientLabMod : Mod
         }
         await Task.Delay(500);
         var rec = GateActions.Records();
-        Line(rec.Contains("\"action\":\"localCamera.apply\"", StringComparison.Ordinal) && rec.Contains("gate-client-lab", StringComparison.Ordinal),
-             "server: kiln.gate.actions records the refused client-owned call under this mod");
+        // a write refused before any binder (the side, the mapping) is in the Gate's report (refusals[]), not the actions' records
+        var report = Gate.Report().Json;
+        Line(report.Contains("gate:client_owned", StringComparison.Ordinal) && report.Contains("gate-client-lab", StringComparison.Ordinal),
+             "server: the Gate's report counts the refused client-owned call under this mod (refusals)");
         if (c.Source.IsPlayer)
             Line(rec.Contains("\"action\":\"playerCamera.mode\"", StringComparison.Ordinal), "server: ... and the player's camera mode calls");
         Log.Info("gate-client-lab: records " + rec);
