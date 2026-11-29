@@ -290,9 +290,10 @@ typedef struct KilnRulesStatus {
  * stage on the game's enemy01 program in the server world (kiln.world's program wraps) that writes the AI switch
  * (DynamicEnemy01BehaviorState.enabled) of every villager in the slice before enemy01 reads it. Until that stage is
  * active (the first world's first steps: kiln.world knows the world's programs from its first Pre) each Pre writes the
- * switch of every villager with a body Kiln has found (the world's index, every 25 steps). A mod's AI switch layer
- * (ai_switch off) keeps his brain off too. Nothing of this runs in a start without villager combat bodies (row
- * villagers.combat.body). Kiln never turns a brain on by itself. */
+ * switch of every villager with a body in the world's index (looked up at each Pre; every 25 steps once kiln.world
+ * refused the stage, every 250 while it runs). A mod's AI switch layer (ai_switch off) keeps his brain off too. Nothing
+ * of this runs in a start without villager combat bodies (row villagers.combat.body). Kiln never turns a brain on by
+ * itself. */
 
 /* KilnVillagerBrainsStatus.state */
 enum {
@@ -443,7 +444,9 @@ typedef struct KilnCreaturesApi {
     /* ---- since 0.2.0-dev.31.34: villager brains (see above). A reader checks header.size before these. ---- */
 
     /* A villager's enemy brain on (on 1) or off (0) as a layer of `owner`: on while any owner wants it on and no AI
-     * switch layer is off, from this call on (the switch is written now and by every enemy01 slice). Off is the default.
+     * switch layer is off. An on counts from the next Pre, so it starts on the same step as a kiln.routines hold asked
+     * with it (an order comes after every native Pre of its step); an off is written now. Then every enemy01 slice
+     * writes the switch (Pre does while the stage is not active). Off is the default.
      * Released with `owner`; ends with the entity or the world. KILN_ERR_INVALID_ARGUMENT: owner 0; KILN_ERR_NOT_FOUND:
      * no such entity; KILN_ERR_UNAVAILABLE: he is no villager with a combat body (no DynamicActiveNpcState or no
      * DynamicEnemy01BehaviorState), or the start has no villager combat bodies. Tick. */

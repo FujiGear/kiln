@@ -14,8 +14,12 @@
 //    found by the scan below.
 //  - until the stage is active (the first world: kiln.world knows the world's programs from its first Pre on, so the
 //    stage is asked for in that Pre and applied in a later one), every Pre writes the switch of every villager with a
-//    body the scan found (kiln.world's index of DynamicActiveNpcState, every 25 steps; every 250 once the stage runs).
-// A brain is on while any owner wants it on and no AI switch layer (ai_switch off, rules.cpp) holds the creature off.
+//    body the scan found (kiln.world's index of DynamicActiveNpcState, at each Pre while the stage is waiting or pending,
+//    every 25 steps once kiln.world refused it, every 250 once it runs).
+// A brain is on while any owner wants it on and no AI switch layer (ai_switch off, rules.cpp) holds the creature off. An
+// owner's "on" counts from the next Pre: an order comes from managed code, after every native Pre of its step, so
+// kiln.routines has published that step's holds and the worker skip asked with the order starts at the next Pre too (both
+// brains would move him for the rest of the step otherwise). An "off" is written at once (a step with neither is safe).
 // Nothing runs in a start without villager combat bodies (kiln.content's row villagers.combat.body).
 //
 // Threads: villager_brain and brains_pre on the tick thread (no slice runs: the published list can be swapped); the stage
@@ -36,7 +40,7 @@ namespace {
 constexpr char kBodyRow[] = "villagers.combat.body";  // kiln.content's: this start made villager combat bodies
 constexpr char kProgram[] = "enemy01";
 constexpr char kBrain[] = "DynamicEnemy01BehaviorState";
-constexpr uint64_t kScanSteps = 25, kScanStepsActive = 250;
+constexpr uint64_t kScanStepsFailed = 25, kScanStepsActive = 250;  // waiting or pending: every Pre
 constexpr int32_t kPriority = 1000000;  // first among the Befores: the switch is set before any other stage reads it
 
 const KilnWorldApi* W = nullptr;
@@ -52,6 +56,7 @@ const List* g_retired[2] = {nullptr, nullptr};
 
 struct Want {
     std::vector<KilnOwner> owners;
+    uint64_t since = 0;  // the step of the latest "on": it counts once a later Pre ran (g_step > since)
 };
 std::unordered_map<KilnEntity, Want> g_on;  // tick
 std::vector<KilnEntity> g_bodies;           // tick, sorted
@@ -90,9 +95,11 @@ bool has(const std::vector<KilnEntity>& v, KilnEntity e) { return std::binary_se
 // He has a combat body: a villager (DynamicActiveNpcState) with the enemy brain's per-entity state.
 bool is_body(KilnEntity e) { return h_npc && component(e, h_npc) && component(e, H::Dyn); }
 
+bool wanted(const Want& w) { return !w.owners.empty() && w.since < g_step; }
+
 bool brain_on(KilnEntity e) {
     auto it = g_on.find(e);
-    return it != g_on.end() && !it->second.owners.empty() && !rules_ai_off(e);
+    return it != g_on.end() && wanted(it->second) && !rules_ai_off(e);
 }
 
 // The switch now, written when it differs (tick: no slice runs). True when it wrote.
@@ -112,7 +119,7 @@ bool write_switch(KilnEntity e, bool on) {
 void publish() {
     auto next = std::make_unique<List>();
     for (const auto& [e, w] : g_on)
-        if (!w.owners.empty() && !rules_ai_off(e)) next->on.push_back(e);
+        if (wanted(w) && !rules_ai_off(e)) next->on.push_back(e);
     std::sort(next->on.begin(), next->on.end());
     next->bodies = g_bodies;
     const List* cur = g_live.load(std::memory_order_acquire);
@@ -314,7 +321,11 @@ void brains_pre() {
     if (!g_wrap && g_state != KILN_VILLAGER_BRAINS_FAILED) ask_for_stage();
     if (g_wrap && g_state != KILN_VILLAGER_BRAINS_FAILED) follow_stage();
     const bool active = g_state == KILN_VILLAGER_BRAINS_ACTIVE;
-    if (!g_scanned || g_step - g_last_scan >= (active ? kScanStepsActive : kScanSteps)) scan();
+    // Pre looks for villagers at each Pre while the stage waits or is pending (a world's first steps: Pre writes alone, and
+    // a villager loaded or made then must not start a step with his brain on), every 25 steps once kiln.world refused the
+    // stage (a villager made later may run his brain for those steps: villagers.combat is off then), every 250 once it runs
+    const uint64_t every = active ? kScanStepsActive : g_state == KILN_VILLAGER_BRAINS_FAILED ? kScanStepsFailed : 1;
+    if (!g_scanned || g_step - g_last_scan >= every) scan();
     // the stage writes the switch before every enemy01 update; until it runs, Pre does (no slice runs now)
     if (!active)
         for (KilnEntity e : g_bodies)
@@ -360,13 +371,17 @@ KilnResult KILN_CALL villager_brain_api(KilnOwner owner, KilnEntity e, uint32_t 
     if (g_armed != 1 || !is_body(e)) return KILN_ERR_UNAVAILABLE;
     auto& w = g_on[e];
     std::erase(w.owners, owner);
-    if (on) w.owners.push_back(owner);
+    if (on) {
+        // counts from the next Pre (see the top): a brain on already stays on
+        if (!wanted(w)) w.since = g_step;
+        w.owners.push_back(owner);
+    }
     if (w.owners.empty()) g_on.erase(e);
     if (!has(g_bodies, e)) {
         g_bodies.insert(std::lower_bound(g_bodies.begin(), g_bodies.end(), e), e);
         s_villagers.store(static_cast<uint32_t>(g_bodies.size()), std::memory_order_relaxed);
     }
-    write_switch(e, brain_on(e));  // now: the next enemy01 update reads it (the stage writes the same)
+    write_switch(e, brain_on(e));  // an off now (the stage writes the same); an on is the next Pre's
     publish();
     return KILN_OK;
 }

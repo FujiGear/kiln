@@ -340,9 +340,10 @@ void test_owners_turn_it_on() {
     g.tick = false;
     CHECK(villager_brain_api(5, 10, 1) == KILN_ERR_WRONG_THREAD);
     g.tick = true;
-    // on: written at once, and kept by every slice
+    // on: from the next Pre (test_on_from_the_next_pre), then kept by every slice
     CHECK(villager_brain_api(5, 10, 1) == KILN_OK);
-    CHECK(g.ents[10].enabled() == 1);
+    pre();
+    CHECK(g.ents[10].enabled() == 0);  // the stage writes it, before enemy01 reads it
     slice({10}, kVillagerArchetype);
     CHECK(g.ents[10].enabled() == 1 && status().on == 1);
     // two owners: on while any wants it
@@ -364,6 +365,79 @@ void test_owners_turn_it_on() {
     CHECK(g.ents[10].enabled() == 0 && status().on == 0);
     slice({10}, kVillagerArchetype);
     CHECK(g.ents[10].enabled() == 0);
+    stop_world();
+}
+
+void test_on_from_the_next_pre() {
+    // An order comes from managed code, after every native Pre of its step: kiln.routines published that step's holds
+    // already, so the worker skip asked with the order starts at the next Pre. The brain goes on with it, never a step
+    // before (both brains would move him on that step); off is at once (a step with neither brain is safe).
+    fresh();
+    g.directory = true;
+    villager(10);
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(villager_brain_api(5, 10, 1) == KILN_OK);
+    CHECK(g.ents[10].enabled() == 0);
+    slice({10}, kVillagerArchetype);  // the rest of this step
+    CHECK(g.ents[10].enabled() == 0 && status().on == 0);
+    pre();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 1 && status().on == 1);
+    // off: written now, and by this step's slices
+    CHECK(villager_brain_api(5, 10, 0) == KILN_OK);
+    CHECK(g.ents[10].enabled() == 0 && status().on == 0);
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 0);
+    // on again: off for the rest of the step; at the next Pre on, and a second owner's on keeps it on
+    CHECK(villager_brain_api(5, 10, 1) == KILN_OK);
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 0);
+    pre();
+    CHECK(villager_brain_api(6, 10, 1) == KILN_OK);
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 1);  // owner 5's on of the step before counts
+    // Pre writes (no stage) follow the same rule
+    stop_world();
+    fresh();
+    g.directory = true;
+    g.refuse_wrap = true;
+    villager(10);
+    pre();
+    CHECK(villager_brain_api(5, 10, 1) == KILN_OK);
+    CHECK(g.ents[10].enabled() == 0);
+    pre();
+    CHECK(g.ents[10].enabled() == 1);
+    stop_world();
+}
+
+void test_new_villagers_before_the_stage_runs() {
+    // Until the stage runs (a world's first steps: its program directory, then kiln.world's next Pre), only Pre writes the
+    // switch: it looks for villagers with a body at each Pre, so one loaded or made in those steps never starts a step
+    // with his brain on
+    fresh();
+    villager(10);
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_WAITING);
+    villager(11);
+    pre();
+    CHECK(g.ents[11].enabled() == 0);
+    g.directory = true;
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_PENDING);
+    villager(12);
+    pre();
+    CHECK(g.ents[12].enabled() == 0);
+    // the stage runs: a new one is its slices' (Kiln's own look every 250 steps)
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    const int finds = g.finds;
+    villager(13);
+    pre();
+    CHECK(g.finds == finds && g.ents[13].enabled() == 1);
+    slice({13}, kVillagerArchetype);
+    CHECK(g.ents[13].enabled() == 0);
     stop_world();
 }
 
@@ -453,6 +527,8 @@ int main() {
     test_no_bodies_no_gate();
     test_off_from_the_first_step();
     test_owners_turn_it_on();
+    test_on_from_the_next_pre();
+    test_new_villagers_before_the_stage_runs();
     test_unknown_archetype_gates_the_known();
     test_world_stop_forgets_and_the_stage_comes_back();
     test_a_stage_without_a_slot_fails_closed();
