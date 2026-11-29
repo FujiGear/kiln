@@ -286,6 +286,36 @@ int main() {
                   removed_outcome("assets[" + item_id + "@40:4].loaded") == "drifted",
               "changed since the Gate's own check: drifted, kept (no revert attempted)");
 
+    std::puts("-- 7: a Gate read of a reference never builds every entry (a world thread may read it; 10,000 layers)");
+    {
+        const KilnOwner many = g_core.make("mod:many-assets");
+        for (int i = 0; i < 10000; ++i) {
+            char g[40];
+            std::snprintf(g, sizeof g, "99999999-0000-0000-0000-%012d", i);
+            put(many, key(g, 0x51515151u), "P", KILN_ASSET_PUT_NEW);
+        }
+        const std::string decl = R"({"id": "fx-mod:vfx/burst", "asset": "game:resource.b5ce8765/22222222-3333-4444-5555-666666666666", "mod": "fx-mod"})";
+        gt::check(op_ref_declare(g_self, KilnStr{decl.data(), decl.size()}) == KILN_OK, "a reference declared (the registry changed)");
+        const auto r0 = std::chrono::steady_clock::now();
+        const std::string ref_kind = gate_json("assets[fx-mod:vfx/burst].kind");
+        const auto r1 = std::chrono::steady_clock::now();
+        put(many, key("99999999-0000-0000-0000-999999999999", 0x51515151u), "P", KILN_ASSET_PUT_NEW);  // changed again
+        const auto f0 = std::chrono::steady_clock::now();
+        const std::string all = store_registry_json();
+        const auto f1 = std::chrono::steady_clock::now();
+        const double ref_ms = std::chrono::duration<double, std::milli>(r1 - r0).count(),
+                     full_ms = std::chrono::duration<double, std::milli>(f1 - f0).count();
+        std::printf("COST 10,000 layers: a reference's Gate read after a change %.3f ms, every entry built %.1f ms\n", ref_ms, full_ms);
+        gt::check(ref_kind == R"("vfx")" && ref_ms * 10 < full_ms,
+                  "the reference's read builds that entry alone (" + std::to_string(ref_ms) + " ms against " + std::to_string(full_ms) + " ms): " + ref_kind);
+        const std::string ref_used = gate_json("assets[" + item_id + "].usedBy");
+        gt::check(ref_used.find("fx-mod:vfx/burst") != std::string::npos, "the asset it names lists it in usedBy: " + ref_used);
+        g_core.revoke(many);
+        op_revert_owner(many);
+        const std::string rid = "fx-mod:vfx/burst";
+        op_ref_remove(g_self, KilnStr{rid.data(), rid.size()});
+    }
+
     std::printf("gate-binder: %d passed, %d failed\n", gt::g_pass, gt::g_fail);
     g_gate.reset();
     return gt::g_fail ? 1 : 0;
