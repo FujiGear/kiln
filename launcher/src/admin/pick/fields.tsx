@@ -37,7 +37,7 @@ export function contentSpec(f: ContentField): ValueSpec {
   if (f.enumKind === "flags") return { kind: "flags", options: f.options ?? [] };
   if (f.valueType === "bool") return { kind: "bool" };
   if (f.valueType === "int") return { kind: "int", ...(intRange(f.type) ?? {}), step: 1 };
-  if (f.valueType === "float") return { kind: "float", step: 0.1 };
+  if (f.valueType === "float") return { kind: "float" };
   if (f.valueType === "time") return { kind: "time", min: 0, step: 0.25, unit: "s" };
   return { kind: "text" };
 }
@@ -70,7 +70,7 @@ export function gameDataSpec(type: string, value: unknown): ValueSpec {
   if (typeof value === "number") {
     const range = intRange(type);
     if (range) return { kind: "int", ...range, step: 1 };
-    if (/float|double/.test(t) || !Number.isInteger(value)) return { kind: "float", step: 0.1 };
+    if (/float|double/.test(t) || !Number.isInteger(value)) return { kind: "float" };
     return { kind: "int", step: 1 };
   }
   if (typeof value === "string") return { kind: "text" };
@@ -79,6 +79,12 @@ export function gameDataSpec(type: string, value: unknown): ValueSpec {
     if (value.every((v) => typeof v === "string")) return { kind: "list", of: "text" };
   }
   return { kind: "json" };
+}
+
+/** A fraction's step where its schema gives none: by the value's size (0.75 -> 0.05, 2.5 -> 0.1, 40 -> 1, 250 -> 5). */
+export function floatStep(value: number | null): number {
+  const a = Math.abs(value ?? 0);
+  return a < 1 ? 0.05 : a < 10 ? 0.1 : a < 100 ? 1 : 5;
 }
 
 const plain = (v: unknown) => v === null || typeof v !== "object";
@@ -174,7 +180,7 @@ export function TypedInput({ spec, value, onChange, disabled, "aria-label": aria
       // a small whole range (a byte, a percentage) reads best as a slider; anything wider as a stepper
       if (spec.kind === "int" && spec.min !== undefined && spec.max !== undefined && spec.max - spec.min <= 255 && n !== null)
         return <Slider aria-label={label} value={n} min={spec.min} max={spec.max} step={spec.step ?? 1} integer disabled={disabled} onCommit={onChange} />;
-      return <Stepper label={label} value={n} integer={spec.kind === "int"} min={spec.min} max={spec.max} step={spec.step} unit={spec.unit} disabled={disabled}
+      return <Stepper label={label} value={n} integer={spec.kind === "int"} min={spec.min} max={spec.max} step={spec.step ?? (spec.kind === "int" ? 1 : floatStep(n))} unit={spec.unit} disabled={disabled}
         onCommit={(v) => { if (v !== null) onChange(v); }} />;
     }
     case "list":

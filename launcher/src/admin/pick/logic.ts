@@ -39,16 +39,18 @@ export function fold(text: string): string {
 const words = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** 0: the name starts with what was typed; 1: a word of the name starts with its first word; 2: the id or a keyword
- *  does; 3: the name has it; 4: it is somewhere else; -1: no match. */
+ *  does; 3: the name has it; 4: it is somewhere else; -1: no match. Every typed word must be in the name, the id or
+ *  the small text; the keywords (a GUID, a faction) count only from three letters on, so that one letter does not
+ *  find every entry whose GUID happens to hold it. */
 function score(o: PickOption, query: string, parts: string[]): number {
   const name = fold(o.name);
   const id = fold(o.id);
-  const rest = fold(`${o.keywords ?? ""} ${o.sub ?? ""}`);
-  const all = `${name} ${id} ${rest}`;
-  if (!parts.every((p) => all.includes(p))) return -1;
+  const shown = `${name} ${id} ${fold(o.sub ?? "")}`;
+  const keys = fold(o.keywords ?? "");
+  if (!parts.every((p) => shown.includes(p) || (p.length >= 3 && keys.includes(p)))) return -1;
   if (name.startsWith(query)) return 0;
   if (words(name).some((w) => w.startsWith(parts[0]))) return 1;
-  if (id.startsWith(query) || words(`${id} ${rest}`).some((w) => w.startsWith(parts[0]))) return 2;
+  if (id.startsWith(query) || words(`${id} ${keys} ${fold(o.sub ?? "")}`).some((w) => w.startsWith(parts[0]))) return 2;
   if (name.includes(parts[0])) return 3;
   return 4;
 }

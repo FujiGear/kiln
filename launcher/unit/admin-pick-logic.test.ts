@@ -24,6 +24,9 @@ test("typing narrows the list: every word must be in the name, the id or the key
   expect(rankOptions(CREATURES, "ENEMY_VUKAH_BRUTE").map((x) => x.name)).toEqual(["Vukah Brute"]);
   expect(rankOptions(CREATURES, "478381c5-585f-4264-b373-dbb1ea596eca").map((x) => x.name)).toEqual(["Wolf"]);
   expect(rankOptions(CREATURES, "dragon")).toEqual([]);
+  // one or two letters are looked for in what is shown, not in the keywords: "5f" is not every entry whose GUID has it
+  expect(rankOptions(CREATURES, "wolf 5f")).toEqual([]);
+  expect(rankOptions(CREATURES, "wolf 585f").map((x) => x.name)).toEqual(["Wolf"]);
 });
 
 test("the list is shown in groups, each where its first entry stands, and says how many it left out", () => {

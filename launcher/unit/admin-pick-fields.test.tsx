@@ -3,7 +3,7 @@
 // schema; a value's text and back; lists as rows.   bun test unit/admin-pick-fields.test.tsx
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ListRows, TypedInput, contentSpec, flattenJson, gameDataSpec, intRange, parseContentValue, sameValue, showValue, toContentValue } from "../src/admin/pick/fields";
+import { ListRows, TypedInput, contentSpec, flattenJson, floatStep, gameDataSpec, intRange, parseContentValue, sameValue, showValue, toContentValue } from "../src/admin/pick/fields";
 import type { ContentField } from "../src/admin/types";
 
 const f = (o: Partial<ContentField> & { path: string }): ContentField => ({ type: "uint16", valueType: "int", writable: true, enumKind: "plain", ...o });
@@ -17,7 +17,7 @@ test("a content field's editor comes from its schema: enum, flags, bool, whole n
   expect(contentSpec(f({ path: "maxStackSize", type: "uint16" }))).toEqual({ kind: "int", min: 0, max: 65535, step: 1 });
   expect(contentSpec(f({ path: "rolls", type: "keen::uint8" }))).toEqual({ kind: "int", min: 0, max: 255, step: 1 });
   expect(contentSpec(f({ path: "offset", type: "sint8" }))).toMatchObject({ kind: "int", min: -128, max: 127 });
-  expect(contentSpec(f({ path: "weight", type: "float32", valueType: "float" }))).toEqual({ kind: "float", step: 0.1 });
+  expect(contentSpec(f({ path: "weight", type: "float32", valueType: "float" }))).toEqual({ kind: "float" });
   expect(contentSpec(f({ path: "useCooldown", type: "Time", valueType: "time" }))).toEqual({ kind: "time", min: 0, step: 0.25, unit: "s" });
   // a reference or a text the server cannot set is shown, not edited
   expect(contentSpec(f({ path: "objectId", type: "Guid", valueType: "guid", writable: false }))).toEqual({ kind: "readonly" });
@@ -39,11 +39,13 @@ test("a content value's text reads as its type and is sent as content_set takes 
 });
 
 test("a game data field's editor comes from its type and its value: numbers, switches, lists, and raw JSON for the rest", () => {
-  expect(gameDataSpec("keen::float32", 2.5)).toEqual({ kind: "float", step: 0.1 });
+  expect(gameDataSpec("keen::float32", 2.5)).toEqual({ kind: "float" });
   expect(gameDataSpec("keen::uint8", 3)).toEqual({ kind: "int", min: 0, max: 255, step: 1 });
   expect(gameDataSpec("keen::bool", true)).toEqual({ kind: "bool" });
   expect(gameDataSpec("", 12)).toEqual({ kind: "int", step: 1 });
-  expect(gameDataSpec("", 1.5)).toEqual({ kind: "float", step: 0.1 });
+  expect(gameDataSpec("", 1.5)).toEqual({ kind: "float" });
+  // a fraction without a step of its own steps by its size
+  expect([0.75, 2.5, 40, 250, null].map(floatStep)).toEqual([0.05, 0.1, 1, 5, 0.05]);
   expect(gameDataSpec("keen::Flags", ["Move", "Patrol"])).toEqual({ kind: "list", of: "text" });
   expect(gameDataSpec("", [1, 2])).toEqual({ kind: "list", of: "number" });
   expect(gameDataSpec("keen::Faction", "Fogger")).toEqual({ kind: "text" });

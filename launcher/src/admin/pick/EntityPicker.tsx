@@ -86,7 +86,9 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   const flat = useMemo(() => rows.flatMap((g) => g.options), [rows]);
   const typed = query.trim();
   const exact = !!typed && flat.some((o) => o.id.toLowerCase() === typed.toLowerCase() || fold(o.name) === fold(typed));
-  const offerTyped = !!typed && !exact && !tooShort;
+  // the raw-id row waits for a server search to answer (else it is the only row for a moment, and a click meant for a
+  // hit takes the text instead)
+  const offerTyped = !!typed && !exact && !tooShort && !(p.ranked && p.loading);
   const count = flat.length + (offerTyped ? 1 : 0);
 
   // keep the highlighted row in view
