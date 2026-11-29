@@ -171,5 +171,11 @@ void set_away(AwayFn fn);
 // `to` at the world's next turn, before its holds are checked, so the mods' hold handles keep working and the holds apply to
 // the item as it is now. A cell `to` already has: the holds and rows of owners it lacks join it (its own win). Any thread.
 KilnResult rekey(uint32_t world_kind, const KilnGateKey& from, const KilnGateKey& to);
+// An item named by its saved instance record ("i:<record id>", Kiln.Gate's GateKey.ItemRecord), which no binder reads: the
+// saves' live key of the item that carries the record now (true), or why not (*why: a gate: token and text). Asked by the
+// Gate's key resolution on the world's thread only (elsewhere such a ref is refused gate:wrong_thread); it must not call
+// the Gate. Process-wide; nullptr: none (such refs are refused gate:no_key).
+using RecordKeyFn = bool (*)(std::string_view registry, std::string_view text, KilnGateKey* out, std::string* why);
+void set_record_keys(RecordKeyFn fn);
 
 }  // namespace kiln::gate

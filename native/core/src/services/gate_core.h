@@ -176,6 +176,7 @@ public:
 
     // ---- gate_host.h (review of G8p: items a player carried away) ----
     static void set_away(AwayFn fn);  // process-wide, before a Gate exists too
+    static void set_record_keys(RecordKeyFn fn);
     KilnResult rekey(uint32_t world_kind, const KilnGateKey& from, const KilnGateKey& to);
 
     // ---- tests and tick-stats ----

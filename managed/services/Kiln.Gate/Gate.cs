@@ -86,7 +86,9 @@ public static unsafe class Gate
         field.Generation = Generation;
         handle = info.Handle;
         binary = k.Size == 0 ? new GateNative.Key { Size = (uint)sizeof(GateNative.Key), Kind = (uint)key.Kind, A = key.A, B = key.B } : k;
-        if (key.Text != null) Keys.TryAdd(text, (handle, binary));
+        // an item by its saved record (GateKey.ItemRecord) is the item that carries it now: another entity once its player
+        // left and came back, so it is looked up at every use (review of G8p)
+        if (key.Text != null && key.Kind != GateKeyKind.Item) Keys.TryAdd(text, (handle, binary));
         return true;
     }
 

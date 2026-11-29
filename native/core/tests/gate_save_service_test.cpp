@@ -49,6 +49,8 @@ KilnResult remove_absent(const Record&) { return KILN_ERR_UNAVAILABLE; }
 void report_unmatched(std::string_view, std::string_view, std::string_view, std::string_view) {}
 AwayFn g_away = nullptr;  // review of G8p
 void set_away(AwayFn fn) { g_away = fn; }
+RecordKeyFn g_record_keys = nullptr;
+void set_record_keys(RecordKeyFn fn) { g_record_keys = fn; }
 std::vector<std::pair<KilnGateKey, KilnGateKey>> g_rekeys;
 KilnResult rekey(uint32_t w, const KilnGateKey& from, const KilnGateKey& to) {
     if (w != KILN_WORLD_SERVER) return KILN_ERR_INVALID_ARGUMENT;
@@ -98,6 +100,11 @@ KilnResult KILN_CALL c_persist(void*, KilnStr, const KilnGateKey* live, char* bu
 }
 uint32_t KILN_CALL c_match(void*, KilnStr, KilnStr key, KilnGateKey* live) {
     ++g_match;
+    if (std::string(key.ptr, key.len) == "i:5f1c09aa31d2e0b4") {
+        *live = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ITEM, 9500, (2ull << 60) | 3};
+        return KILN_GATE_RECORDS_MATCHED;
+    }
+    if (std::string(key.ptr, key.len) == "i:00000000000000aa") return KILN_GATE_RECORDS_AWAY;
     if (std::string(key.ptr, key.len) != "world") return KILN_GATE_RECORDS_UNMATCHED;
     live->kind = KILN_GATE_KEY_WORLD;
     return KILN_GATE_RECORDS_MATCHED;
@@ -137,6 +144,11 @@ int main() {
     check(t->rekey && t->rekey(&sword, &back) == KILN_OK && kiln::gate::g_rekeys.size() == 1 && kiln::gate::g_rekeys[0].second.a == 9500 &&
               t->rekey(nullptr, &back) == KILN_ERR_INVALID_ARGUMENT,
           "rekey: an item back as another entity reaches the core's server world");
+    KilnGateKey rk{};
+    std::string why;
+    check(kiln::gate::g_record_keys && kiln::gate::g_record_keys("itemState", "i:5f1c09aa31d2e0b4", &rk, &why) && rk.a == 9500 &&
+              !kiln::gate::g_record_keys("itemState", "i:00000000000000aa", &rk, &why) && why.rfind("gate:stale_key", 0) == 0,
+          "set_host: an item by its record resolves through Kiln.Saves' match (a waiting one: stale_key)");
     check(t->session_end && t->session_end() == KILN_OK && kiln::gate::g_session_ends == 1,
           "session_end: a server stop reaches the core's server world (before the mods unload)");
 
@@ -199,7 +211,7 @@ int main() {
     check(t->stage(1, 0, nullptr, 0, nullptr) == KILN_ERR_INVALID_ARGUMENT, "stage: no length pointer is refused");
     set_core(nullptr);
     t->set_host(nullptr);
-    check(!kiln::gate::g_away, "set_host(null): the core asks no one any more");
+    check(!kiln::gate::g_away && !kiln::gate::g_record_keys, "set_host(null): the core asks no one any more");
     std::printf("gate_save_service_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

@@ -116,6 +116,35 @@ int32_t away(std::string_view registry, const KilnGateKey& key) {
                                                                                                                 : KILN_GATE_KEY_GONE;
 }
 
+// ... and resolves an item named by its saved record (i:<record id>, GateKey.ItemRecord) through Kiln.Saves' match: the live
+// key of the item that carries the record now (gate_host.h set_record_keys; the same rules: no lock, the world's thread)
+bool record_key(std::string_view registry, std::string_view text, KilnGateKey* out, std::string* why) {
+    if (!g_host.set || !g_host.h.match) {
+        *why = "gate:no_key: Kiln.Saves is not here to look up the record " + std::string(text);
+        return false;
+    }
+    KilnGateKey k{sizeof(KilnGateKey), 0, 0, 0};
+    const uint32_t m = g_host.h.match(g_host.h.user, KilnStr{registry.data(), registry.size()}, KilnStr{text.data(), text.size()}, &k);
+    if (m == KILN_GATE_RECORDS_MATCHED && k.kind == KILN_GATE_KEY_ITEM) {
+        *out = KilnGateKey{sizeof(KilnGateKey), k.kind, k.a, k.b};
+        return true;
+    }
+    const std::string t(text);
+    switch (m) {
+        case KILN_GATE_RECORDS_WAITING:
+        case KILN_GATE_RECORDS_AWAY:
+            *why = "gate:stale_key: the item of " + t + " is not here now (its player is not in game, or it was not found again yet)";
+            break;
+        case KILN_GATE_RECORDS_AMBIGUOUS:
+            *why = "gate:no_key: the record " + t + " was set aside: which item it is was not certain";
+            break;
+        default:
+            *why = "gate:no_key: no item carries the record " + t;
+            break;
+    }
+    return false;
+}
+
 KilnResult KILN_CALL t_set_host(const KilnGateRecordsHost* host) {
     std::lock_guard lock(g_mutex);
     if (host && host->size < offsetof(KilnGateRecordsHost, key_away)) return KILN_ERR_INVALID_ARGUMENT;
@@ -123,6 +152,7 @@ KilnResult KILN_CALL t_set_host(const KilnGateRecordsHost* host) {
     g_host.h = KilnGateRecordsHost{};
     if (host) std::memcpy(&g_host.h, host, std::min<size_t>(host->size, sizeof(KilnGateRecordsHost)));
     gate::set_away(g_host.set && g_host.h.key_away ? &away : nullptr);
+    gate::set_record_keys(g_host.set && g_host.h.match ? &record_key : nullptr);
     return KILN_OK;
 }
 

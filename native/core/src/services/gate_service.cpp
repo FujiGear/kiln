@@ -236,6 +236,7 @@ KilnResult note_raw(KilnOwner o, const RawNote& n) { return g_gate ? g_gate->not
 KilnResult raw_closed(KilnHandle p, std::string_view outcome) { return g_gate ? g_gate->raw_closed(p, outcome) : KILN_ERR_UNAVAILABLE; }
 void note_loader(std::string_view loader, std::string_view detail) { Gate::note_loader(loader, detail); }
 void set_away(AwayFn fn) { Gate::set_away(fn); }  // review of G8p
+void set_record_keys(RecordKeyFn fn) { Gate::set_record_keys(fn); }
 KilnResult rekey(uint32_t w, const KilnGateKey& from, const KilnGateKey& to) { return g_gate ? g_gate->rekey(w, from, to) : KILN_ERR_UNAVAILABLE; }
 
 // Both tables are in-core services: kiln.gate for every view; kiln.internal.gate only through the services' view (the

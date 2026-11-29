@@ -182,7 +182,10 @@ public readonly record struct GateKey
             "c:" + account.ToString("x16", CultureInfo.InvariantCulture) + "." + character.ToString("N"));
     }
 
-    /// <summary>An item instance by its saved record id.</summary>
+    /// <summary>An item instance by its saved instance record id (Kiln.Saves' InstanceData record, the 16 hex digits of
+    /// <c>ParkedInstance.RecordId</c> or <c>InstanceClaimResult.RecordId</c>; text <c>i:&lt;record id&gt;</c>): the item that carries
+    /// the record now, looked up at every use on the server's tick thread (elsewhere refused <c>gate:wrong_thread</c>);
+    /// <c>gate:stale_key</c> while its item is not here (its player is not in game), <c>gate:no_key</c> when no item carries it.</summary>
     public static GateKey ItemRecord(ulong record) => new(GateKeyKind.Item, record, 0, "i:" + record.ToString("x16", CultureInfo.InvariantCulture));
 
     /// <summary>A pet by its record id.</summary>

@@ -421,6 +421,7 @@ KilnResult restore(const Record& r, std::string* why) { return g_gate->restore(r
 KilnResult remove_absent(const Record& r) { return g_gate->remove_absent(r); }
 void report_unmatched(std::string_view r, std::string_view k, std::string_view m, std::string_view why) { g_gate->report_unmatched(r, k, m, why); }
 void set_away(AwayFn fn) { Gate::set_away(fn); }
+void set_record_keys(RecordKeyFn fn) { Gate::set_record_keys(fn); }
 KilnResult rekey(uint32_t w, const KilnGateKey& from, const KilnGateKey& to) { return g_gate->rekey(w, from, to); }
 }  // namespace kiln::gate
 
@@ -591,6 +592,36 @@ void test_leave_and_back() {
     check(!held(*f.g, 9600, serial5, "m"), "destroyed: the item is gone and Kiln.Saves keeps no record of it: its hold is dropped");
     Gate::set_away(nullptr);
 }
+
+// Kiln.Gate's GateKey.ItemRecord ("i:<record id>") names an item by its saved record: the binder cannot read that form, so the
+// Gate asks the saves (gate_host.h set_record_keys) for the item that carries the record now, on the world's thread
+bool record_key(std::string_view, std::string_view text, KilnGateKey* out, std::string* why) {
+    if (text == "i:5f1c09aa31d2e0b4") return *out = item(9120, (2ull << 60) | 7), true;
+    *why = "gate:no_key: no item carries the record " + std::string(text);
+    return false;
+}
+void test_item_by_record() {
+    Gate::set_record_keys(&record_key);
+    Fixture f;
+    f.g->set_mod_order(ks(R"([{"mod":"m","gate":1,"state":"loaded"}])"));
+    const KilnOwner m = f.mod("m");
+    KilnGateField fi{};
+    fi.size = sizeof fi;
+    KilnGateKey k{};
+    check(f.g->resolve(ks("itemState[i:5f1c09aa31d2e0b4].durability"), &fi, &k) == KILN_OK && k.kind == KILN_GATE_KEY_ITEM && k.a == 9120 &&
+              k.b == ((2ull << 60) | 7),
+          "record: itemState[i:<record id>] resolves to the item that carries the record now");
+    const uint64_t t = f.put(m, "itemState[i:5f1c09aa31d2e0b4].durability", vi(33));
+    f.tick();
+    f.tick();
+    check(f.game.items[9120].durability == 33 && res(*f.g, t).outcome == KILN_GATE_APPLIED, "record: a write by the record's ref writes that item");
+    fi = KilnGateField{};
+    fi.size = sizeof fi;
+    check(f.g->resolve(ks("itemState[i:0123456789abcdef].durability"), &fi, &k) == KILN_ERR_NOT_FOUND &&
+              std::string(fi.reason).find("no item carries") != std::string::npos,
+          "record: a record no item carries is refused, with the saves' reason");
+    Gate::set_record_keys(nullptr);
+}
 }  // namespace
 
 int main() {
@@ -601,5 +632,6 @@ int main() {
     test_front_callback_before_return();
     test_saved_with_the_world();
     test_leave_and_back();
+    test_item_by_record();
     return finish("gate_items_test");
 }

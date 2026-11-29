@@ -279,6 +279,8 @@ struct Rd {
 
 // Kiln.Saves' word on an item key its binder says names nothing now (gate_host.h set_away; review of G8p)
 std::atomic<AwayFn> g_away{nullptr};
+// ... and its live key of an item named by its record, i:<record id> (gate_host.h set_record_keys)
+std::atomic<RecordKeyFn> g_record_keys{nullptr};
 
 }  // namespace
 
@@ -1303,6 +1305,24 @@ struct Gate::Impl {
         if (k.desc.key_kind == KILN_GATE_KEY_EVENT) return KILN_OK;
         if (k.desc.resolve_key) {
             const KilnResult rc = k.desc.resolve_key(k.desc.user, KilnStr{text.data(), text.size()}, out);
+            // review of G8p: an item by its saved instance record (i:<record id>, GateKey.ItemRecord), which no binder reads:
+            // the saves' live key of the item that carries it now (gate_host.h set_record_keys), on the world's thread
+            if (rc != KILN_OK && k.desc.key_kind == KILN_GATE_KEY_ITEM && text.rfind("i:", 0) == 0)
+                if (const RecordKeyFn fn = g_record_keys.load(std::memory_order_acquire)) {
+                    if (!env.on_world_thread(env.user, world_of(k))) {
+                        *why = "gate:wrong_thread: an item named by its record (" + std::string(text) + ") is looked up on the " +
+                               k.registry + " world's thread only";
+                        return KILN_ERR_NOT_FOUND;
+                    }
+                    KilnGateKey live{sizeof(KilnGateKey), KILN_GATE_KEY_NONE, 0, 0};
+                    std::string because;
+                    if (fn(k.registry, text, &live, &because) && live.kind == k.desc.key_kind) {
+                        *out = KilnGateKey{sizeof(KilnGateKey), live.kind, live.a, live.b};
+                        return KILN_OK;
+                    }
+                    *why = because.empty() ? "gate:no_key: no item carries the record " + std::string(text) : because;
+                    return KILN_ERR_NOT_FOUND;
+                }
             if (rc != KILN_OK) {
                 *why = "gate:no_key: " + k.registry + " has no " + std::string(text);
                 return rc == KILN_ERR_INVALID_ARGUMENT ? rc : KILN_ERR_NOT_FOUND;
@@ -2158,8 +2178,10 @@ struct Gate::Impl {
         if (!guarded(b.kind_index, [&] { r = b.desc.key_alive(b.desc.user, &key); })) return 0;
         // review of G8p: an item whose entity went with its player is away while Kiln.Saves keeps its record waiting for the
         // character (gate_host.h set_away): its holds stay armed and saved, and move to the item's new key when it is back
+        // (asked on the world's thread only: Kiln.Saves' item data is that thread's)
         if (r == KILN_GATE_KEY_GONE && b.desc.key_kind == KILN_GATE_KEY_ITEM)
-            if (const AwayFn fn = g_away.load(std::memory_order_acquire); fn && fn(b.reg(), key) == KILN_GATE_KEY_AWAY)
+            if (const AwayFn fn = g_away.load(std::memory_order_acquire);
+                fn && env.on_world_thread(env.user, std::min<uint32_t>(b.desc.world_kind, 2)) && fn(b.reg(), key) == KILN_GATE_KEY_AWAY)
                 r = KILN_GATE_KEY_AWAY;
         return r;
     }
@@ -4660,6 +4682,7 @@ bool script_loader(const std::string& l) { return l == "set" || l == "shroudforg
 }  // namespace
 
 void Gate::set_away(AwayFn fn) { g_away.store(fn, std::memory_order_release); }
+void Gate::set_record_keys(RecordKeyFn fn) { g_record_keys.store(fn, std::memory_order_release); }
 KilnResult Gate::rekey(uint32_t world_kind, const KilnGateKey& from, const KilnGateKey& to) {
     if (world_kind >= KILN_WORLD_KINDS || from.kind == KILN_GATE_KEY_NONE || from.kind != to.kind) return KILN_ERR_INVALID_ARGUMENT;
     if (from.a == to.a && from.b == to.b) return KILN_OK;
