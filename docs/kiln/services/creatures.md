@@ -31,6 +31,8 @@ using Kiln;
 // catalog (any thread): every enemy-AI, wildlife, animal and villager template
 CreatureTemplate vukah = Creatures.Template("Vukah")!;          // name, display name or GUID
 var bosses = Creatures.Templates.Where(t => t.IsBoss).ToList();   // 54 on svn 1285601
+// since 0.2.0-dev.32 a template's level, levelMax, faction, scale, xp and loot slots are the creatures registry's values
+// wherever a mod changed them (registry edits, data packs), read again at each registry generation
 
 // one creature (tick thread); setters are layers of the calling mod
 CreatureRef c = Creatures.Of(entity);

@@ -49,17 +49,23 @@ public static unsafe partial class Creatures
 
     private static IReadOnlyList<CreatureTemplate>? _templates;
     private static Dictionary<Guid, CreatureTemplate>? _byId;
+    private static ulong _rowsGeneration;
 
     /// <summary>Every creature/NPC template Kiln knows (enemy AI, wildlife, animals, villagers), sorted by name. Any
-    /// thread. <see cref="CreatureTemplate.IsLoaded"/> is filled in once the world runs.</summary>
+    /// thread. <see cref="CreatureTemplate.IsLoaded"/> is filled in once the world runs. The values the creatures registry
+    /// covers (level, levelMax, faction, scale, xp, loot slots) are the registry's result wherever a writer changed them
+    /// (registry edits, data packs; since 0.2.0-dev.32, the Gate's one reader), read again at each registry generation.</summary>
     public static IReadOnlyList<CreatureTemplate> Templates
     {
         get
         {
             var list = _templates;
             var s = Status;
-            // reload once the LOADED bits are known (the engine check runs at the first steps)
-            if (list != null && (s is null || (list.Count == s.Catalog && list.Count(t => t.IsLoaded && !t.IsRuntime) == s.CatalogLoaded))) return list;
+            var rows = RegistryReads.Rows;
+            var generation = rows?.Generation ?? 0;
+            // reload once the LOADED bits are known (the engine check runs at the first steps), and at each registry generation
+            if (list != null && generation == _rowsGeneration &&
+                (s is null || (list.Count == s.Catalog && list.Count(t => t.IsLoaded && !t.IsRuntime) == s.CatalogLoaded))) return list;
             var t = CreaturesNative.T;
             if (t == null) return [];
             var n = t->TemplateCount();
@@ -69,9 +75,66 @@ public static unsafe partial class Creatures
                 var nt = new CreaturesNative.Template { Size = (uint)sizeof(CreaturesNative.Template) };
                 if (t->TemplateAt(i, &nt) == CreaturesNative.Ok) res.Add(Convert(in nt));
             }
+            if (rows is not null && rows.Any("creatures")) res = WithRegistry(res, rows);
             _byId = res.ToDictionary(x => x.Id);
+            _rowsGeneration = generation;
             return _templates = res;
         }
+    }
+
+    // ---- the creatures registry's values (the Gate's one reader)
+
+    /// <summary>The creatures registry's id of each template (its rule, schema/registry/creatures.json "ids"): the name in
+    /// lower case, game:template_&lt;first 8 hex digits of the GUID&gt; without one; of templates sharing a name, one whose
+    /// GUID-suffixed id the rows name takes that id, and the plain name is given only when one template is left for it.</summary>
+    internal static Dictionary<Guid, string> RegistryIds(IReadOnlyList<CreatureTemplate> list, RegistryRows rows)
+    {
+        var ids = new Dictionary<Guid, string>(list.Count);
+        foreach (var group in list.GroupBy(x => x.Name.Length > 0 ? "game:" + x.Name.ToLowerInvariant() : $"game:template_{x.Id.ToString("N")[..8]}", StringComparer.Ordinal))
+        {
+            var same = group.ToList();
+            if (same.Count == 1)
+            {
+                ids[same[0].Id] = group.Key;
+                continue;
+            }
+            var plain = new List<CreatureTemplate>();
+            foreach (var x in same)
+            {
+                var suffixed = $"{group.Key}~{x.Id.ToString("N")[..8]}";
+                if (rows.Entry("creatures", suffixed) is not null) ids[x.Id] = suffixed;
+                else plain.Add(x);
+            }
+            if (plain.Count == 1) ids[plain[0].Id] = group.Key;
+            else if (rows.Entry("creatures", group.Key) is not null)
+                RegistryReads.LogOnce(LogLevel.Warn, $"creatures: {plain.Count} templates are named {group.Key[5..]}: Creatures.Templates shows the game's values of them, not the registry's ({group.Key})");
+        }
+        return ids;
+    }
+
+    /// <summary>A template with the registry's result of each field a writer changed.</summary>
+    internal static CreatureTemplate WithRegistry(CreatureTemplate t, IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonNode?> f)
+    {
+        var r = t;
+        if (f.TryGetValue("level", out var level) && RegistryReads.Number(level) is { } lv) r = r with { Level = (int)lv };
+        if (f.TryGetValue("levelMax", out var levelMax) && RegistryReads.Number(levelMax) is { } lm) r = r with { LevelMax = (int)lm };
+        if (f.TryGetValue("faction", out var faction) && faction is System.Text.Json.Nodes.JsonValue fv && fv.TryGetValue(out string? fn) &&
+            Enum.TryParse<Faction>(fn, true, out var parsed) && Enum.IsDefined(parsed))
+            r = r with { Faction = parsed };
+        if (f.TryGetValue("scale", out var scale) && RegistryReads.Number(scale) is { } sc) r = r with { Scale = (float)sc };
+        if (f.TryGetValue("xp", out var xp) && RegistryReads.Number(xp) is { } x) r = r with { XpMod = (float)x };
+        if (f.TryGetValue("loot.slots.min", out var smin) && RegistryReads.Number(smin) is { } lo) r = r with { LootSlotsMin = (int)lo };
+        if (f.TryGetValue("loot.slots.max", out var smax) && RegistryReads.Number(smax) is { } hi) r = r with { LootSlotsMax = (int)hi };
+        return r;
+    }
+
+    private static List<CreatureTemplate> WithRegistry(List<CreatureTemplate> list, RegistryRows rows)
+    {
+        var ids = RegistryIds(list, rows);
+        for (var i = 0; i < list.Count; i++)
+            if (ids.TryGetValue(list[i].Id, out var id) && rows.Entry("creatures", id) is { } fields)
+                list[i] = WithRegistry(list[i], fields);
+        return list;
     }
 
     /// <summary>A catalog template by name ("Enemy_Vukah_Melee"), display name ("Vukah") or GUID text; null if none.</summary>
