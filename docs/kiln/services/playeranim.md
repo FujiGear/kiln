@@ -55,10 +55,17 @@ playeranim: mod <id> was reloaded: its player states stay as they were at this s
 ```
 One warning line per refused state.
 
+## The villager graph (since 0.2.0-dev.31.34)
+In a start with villager combat bodies (`villagers.combat.body`) the service also merges the player's combat machines into the
+villager graph `402df515` (villager combat), before the player merge and from the game's own two graphs, and serves it pinned.
+Capability `anim.villager_states`; the table's appended `villager_state`, `villager_graph_hash`, `villager_enters`. The whole
+story is [villager-moves.md](villager-moves.md).
+
 ## Files
-- `kiln/config/playeranim.json`: `"enabled"` (default true). `"testMissingField"` is a lab switch.
+- `kiln/config/playeranim.json`: `"enabled"` (default true; off turns off both merges), `"villager"` (default true: the villager
+  graph's merge). `"testMissingField"` and `"testVillagerMissingField"` are lab switches.
 - `kiln/data/playeranim/status.json`: the state, the hash, the capability row, every state with its status and reason,
-  the machines touched, the bytes before and after, the times in milliseconds.
+  the machines touched, the bytes before and after, the times in milliseconds; `"villager"`: the villager graph's merge.
 
 ## Limits
 - No hot reload, on purpose (above).

@@ -1,0 +1,108 @@
+# Villager combat: the villager graph and the move sets (since 0.2.0-dev.31.34)
+
+Kiln provides the framework for villager companions that fight: a villager on the player's skeleton plays the player's own
+combat moves. This page is the animation side: kiln.playeranim's merge of the player's combat machines into the villager
+graph, and the move sets (one arsenal per fight style) Kiln owns. The body and the death guard are
+`docs/kiln/services/villager-bodies.md` (lane vc-body); the orders (`VillagerCombat`) are on [npcs.md](npcs.md); the evidence and the plan are
+[docs/re/villager-combat.md](../../re/villager-combat.md) §1.5, §4.2 and §4.5. Asked for by Marshall (Living Legends).
+
+| Layer | Where |
+|---|---|
+| Reference | `tools/animcook/anicook/villagergraph.py` (tests `tools/animcook/tests/test_villagergraph.py`) |
+| Native | `native/services/playeranim/villager.cpp` (portable, the same bytes as the Python: `tests/run.sh`), wired in `playeranim.cpp` |
+| C table | `kiln.playeranim` v1, appended: `villager_state`, `villager_graph_hash`, `villager_enters` (`kiln_playeranim.h`) |
+| Managed | PlayerAnimStates' internal VillagerGraph, VillagerGraphHash and VillagerEnters (Kiln.PlayerAnim); `VillagerMoves` (Kiln.Creatures, internal) |
+| Join | `VillagerGraphGate` (Kiln.Network): a client must serve the server's villager graph |
+| Capability | `anim.villager_states` |
+| Tests | `native/services/playeranim/tests/test_villager.cpp`, `test_service.cpp`; `managed/tests/Kiln.PlayerAnim.Tests/VillagerTableTests.cs`, `Kiln.Blocks.Tests/VillagerMovesTests.cs`, `Kiln.Network.Tests/VillagerGraphGateTests.cs` |
+
+## The villager graph
+
+39 of the game's 58 villager templates use one animation graph, `402df515-5965-4b01-a17b-17d482a91af4`, on the player's
+skeleton (`87b29df6`). It has no combat states. In a start where a mod's `VillagerCombatBlock` gives at least one villager a
+combat body (`villagers.combat.body`), kiln.playeranim merges, once, when the game's resource service comes up and before
+the game reads the graph:
+
+- the player's `Idle_Combat_FullBody` (from `SM_Idle_FullBody`), and of `SM_Main`: `Melee_Attack_FullBody` (the melee machine with
+  every style: unarmed, sword and shield, greatsword, hammer, dual daggers), `Block_FullBody`, `Hit_FullBody`, `Stun_FullBody`,
+  `Die_FullBody` and `Die_Idle_Fullbody`, with every node they reach, and the player's hit flinch overlay `SM_Overlay`;
+- as one nested machine, `kiln.villager.Combat`, in a state of the villager's `Main` entered on one list of every id those
+  states are entered on (60 on Steam 26430253), the flinch overlay layered over it;
+- the graph's inputs the player's graph declares and the villager's does not (12 floats, 9 bools, 2 ids), `usedInputIds` by the
+  game's own rule, the player's sync pairs between two copied nodes.
+
+The copies keep the player's node ids and every field, the transplanted states and the overlay machine get their new parent.
+The villager's own nodes stay byte for byte, but `Main`, whose states and global transitions only grow (28 of 34 global
+transitions become 29). It is read from the game's own two graphs, never from a merged player graph, so a mod's player states
+do not reach villagers. kiln.log:
+
+```
+playeranim: villager graph: 437 node(s) of the player's combat machines nested under Main (60 entry ids), 25656 -> 87564 bytes, ... hash 879f3c947c7cb635
+playeranim: villager graph: no villager combat bodies in this start: the game's villager graph is untouched
+playeranim: villager graph: off: <reason>: the game's villager graph is untouched, villagers fight with no moves of their own
+```
+
+**It fails closed.** A state, machine or style the merge names that the game no longer has (or has twice), another skeleton, an id
+of the copies the villager graph already uses, an entry id the villager graph already compares, no room left in `Main`, a field the
+merge writes that the reflection lacks, a graph that does not encode back to its own bytes, a merged graph that fails its checks, or
+kiln.assets refusing the put (another owner already overrides the villager graph): no merged graph, the game's is served,
+`anim.villager_states` is unavailable with the reason, and villager combat refuses every style.
+
+**Cost:** about 25 ms of a boot (an optimized host build on the game's graphs: 24 ms), once. **Without bodies it costs nothing:** nothing is read, nothing is put, `anim.villager_states` is available ("no villager combat
+bodies in this start"). `kiln/config/playeranim.json`: `"villager": false` turns it off (policy), `"enabled": false` turns off
+both merges; `"testVillagerMissingField"` is a lab switch. `kiln/data/playeranim/status.json` has a `"villager"` part: the state,
+the reason, the hash, the capability row, the merge's report, the number of entry ids and the times.
+
+**Join.** The merged graph is the same bytes on every side with the same game build and the same boot mods. HELLO and WELCOME
+carry the villager graph's hash (`kiln.playeranim.villager`); a server refuses a client that serves another one (modSync off:
+a warning instead), as for the player graph.
+
+## The move sets
+
+`VillagerMoves` (Kiln.Creatures, internal) holds one arsenal per style, made of the player's own attack sequences, owned by Kiln
+(`kiln:villager-moves`), GUID `UUIDv5(kiln:arsenal:villager-<key>)`, written the first time a style is asked for in a process and
+never removed. Each move is the player's sequence for one attack state; light moves in Normal, Retaliate and CounterAttack with
+threat 3, the heavy one in Normal with threat 5 and half a metre more reach. No rules: the brain's tuning premade does the rest.
+
+| Style (`VillagerFightStyle`) | Key | Moves | Reach | Hits land |
+|---|---|---|---|---|
+| Unarmed | `unarmed` | `Attack_Unarmed_01`, `_02` | 1.8 m | yes |
+| SwordAndShield | `swordAndShield` | `Attack_Sword_Shield_01`, `_02`, `_03`, `Attack_Heavy` | 2.5 m | the three slashes; the heavy one needs a tag |
+| Greatsword | `greatsword` | `Attack_Greatsword_01`, `_02`, `_03`, `Attack_Greatsword_Heavy` | 3 m | needs a tag |
+| Hammer | `hammer` | `Attack_Hammer_OverHead_01`, `_02`, `Attack_Hammer_Whirl_01`, `Attack_Heavy_01` | 3 m | needs a tag |
+| DualDaggers | `dualDaggers` | `Attack_Dual_Daggers_01`, `_02`, `_03`, `Attack_Heavy` | 2 m | yes |
+
+The sequence of each state: among the player's sequences that enter only that state, those with an impact that needs no skill,
+then those whose impacts need no entity tag, then the fewest tagged events, then the lowest GUID (the script that picked them:
+`out/vc-anim/scripts/pick_moves.py`, on a lab's own server files). The sword's first slash is `112a4431`, the research's.
+
+**Tags.** The greatsword's, the hammer's and the sword's heavy hits spawn their impact only on an entity that carries an item
+sequence tag (`keen::ItemSequence.sequenceEntityTag`: the player's weapon sets it while its sequences play). A villager has
+none, so those moves play but do not hit. `VillagerMoves.CarryTags` (`f4e499fe-…` and `20106134-…`) are the two tags that make
+each of them land once; putting them on a body (its template's `EntityTagContainer`) is a body change, not made in this build.
+
+**Poses by weapon.** The player's hit, block, die, stun and combat idle poses are picked by the weapon set input `0x6287fe46`,
+which the game writes from `EquipmentAnimationSets.primaryAnimationSet` (`locomotion_animation`; `equipment_visuals` keeps it,
+for players only). `VillagerMoves.Style.PrimaryAnimationSet` and `AnimationSetId` say what each style needs. A villager has no
+such component: the poses take the select's default (the first, unarmed) until a body or an order sets it [hyp].
+
+## The internal contract (for `VillagerCombat`)
+
+| Member | Says |
+|---|---|
+| `VillagerMoves.Keys` | the styles in `VillagerFightStyle`'s order, camelCase: `Keys[(int)style]` |
+| `VillagerMoves.Find(key)`, `At(index)` | the `Style`: `Key`, `Index`, `Reach`, `PrimaryAnimationSet`, `AnimationSetId`, `Moves`, `Arsenal` (its fixed GUID), `Plain` |
+| `VillagerMoves.WhyNot(key)` | null when the style's moves can play here (the villager graph is merged and enters every move's state), else the reason: refuse the order with it (`NotCombatReady`) |
+| `VillagerMoves.Arsenal(key)` | tick thread: the style's arsenal GUID, written on the first ask; throws `InvalidOperationException(WhyNot)` when it can't play. Set it as the fighting villager's per-entity arsenal (`CreatureRef.Arsenal`) |
+| `VillagerMoves.CarryTags` | the entity tags that let the tagged moves land |
+| PlayerAnimStates' internal VillagerGraph, VillagerGraphHash, VillagerEnters(id) | the merge's state, the served graph's hash, whether it enters a state on an id |
+| native `kiln.playeranim`: `villager_state`, `villager_graph_hash`, `villager_enters` | the same for native code |
+
+`anim.villager_states` is decided when the resource service comes up, before mods load. A block's `Styles` are the styles a
+villager may fight with; the graph holds all five whenever any body was made (it is one graph for every villager on it).
+
+## Not seen in a real game yet
+
+The merge was run on the game's own graphs (Steam 26430253) on the host. Not seen: the moves drawn on a
+villager in a client, the gender variants (the player's clips carry female alternatives, which this graph's `hasGenderMapping`
+off does not pick: 8 nodes), the flinch overlay, poses by weapon set, and a hit from a move.

@@ -122,6 +122,7 @@ Since 0.2.0-dev.30.2 the list holds the release policy's `kiln-sfi.sf18`. `clien
 | `saves.instance_data` | managed, session | Kiln.Saves at its start and about once a second | `InstanceData` works: kiln.saves and an item source (`items.instances`, or kiln.spawn's) are here and the world's data is open; pending while it is not open (a hosted world before the game loads it) |
 | `saves.instance_data.carried` | managed, static | Kiln.Saves | always unavailable (`policy`): `Persist.Carried` is not in this release |
 | `anim.player_states` | native, static | kiln.playeranim, decided before the mods load and never pending | mods' states in the player's animation graph ([playeranim.md](playeranim.md)) |
+| `anim.villager_states` | native, static (since 0.2.0-dev.31.34) | kiln.playeranim, decided when the resource service comes up, before the mods load | the villager graph holds the player's combat machines (villager combat; available and untouched in a start without villager combat bodies, unavailable with the reason when the merge cannot be proven) ([villager-moves.md](villager-moves.md)) |
 | `blocks.weapon_moves` | managed, static | Kiln.Blocks, once, when the first item block compiles | a weapon's moves, a wand's and a staff cast's animation and `hitAt`: needs kiln.gamedata |
 | `blocks.animated_held` | managed, static | Kiln.Blocks, with the row above | a look's animated held model: needs kiln.gamedata and kiln.assets |
 
