@@ -14,7 +14,7 @@
 import "../theme/base.css";
 
 // the pages: all of them as routes, or one by one
-export { AdminRoutes, ADMIN_PAGES, ConfirmHost, adminBase } from "./index";
+export { AdminRoutes, ADMIN_PAGES, ConfirmHost, MapPickHost, adminBase } from "./index";
 export { default as AdminPlayersPage } from "./pages/AdminPlayersPage";
 export { default as AdminMapPage } from "./pages/AdminMapPage";
 export { default as AdminZonesPage } from "./pages/AdminZonesPage";

@@ -6,7 +6,8 @@ import { AdminProvider, useAdminQuery, useAdminServerId, useAdminState, useHasOp
 import type { ServerId } from "../api/shared";
 import { t as tr, useT } from "../i18n";
 import type { ItemHit } from "./types";
-import { Banner, Select, TextInput } from "./ui";
+import { pickSpot, useSpotPick } from "./pick/spot";
+import { Banner, Button, Select, TextInput } from "./ui";
 
 // ---------------------------------------------------------------- provider for pages mounted on their own
 
@@ -130,14 +131,24 @@ export function parseCoords(c: CoordText): { pos: AdminPos | null; error: string
   return { pos: v, error: null };
 }
 
-export function CoordInputs({ value, onChange, idPrefix }: { value: CoordText; onChange: (c: CoordText) => void; idPrefix?: string }) {
+/** A position: "Pick on the map" (the map dialog, where the admin routes mount one: pick/MapPick.tsx) and the three
+ *  number boxes, which stay as the raw way in. `what`: what the spot is for (the dialog's title). */
+export function CoordInputs({ value, onChange, idPrefix, what }: { value: CoordText; onChange: (c: CoordText) => void; idPrefix?: string; what?: string }) {
   const t = useT();
+  const canPick = useSpotPick((s) => s.hosted > 0);
+  const fromMap = async () => {
+    const p = await pickSpot(what ? t("admin.pick.spot.titleFor", { what }) : t("admin.pick.spot.title"));
+    if (p) onChange(coordText(p));
+  };
   return (
-    <div className="ka-coords">
-      {(["x", "y", "z"] as const).map((k) => (
-        <TextInput key={k} id={idPrefix ? `${idPrefix}-${k}` : undefined} inputMode="decimal" placeholder={k === "y" ? t("admin.common.yHeight") : k} aria-label={k} value={value[k]}
-          onChange={(e) => onChange({ ...value, [k]: e.target.value })} className="ka-coord" />
-      ))}
+    <div className="ka-coords-box">
+      <div className="ka-coords">
+        {(["x", "y", "z"] as const).map((k) => (
+          <TextInput key={k} id={idPrefix ? `${idPrefix}-${k}` : undefined} inputMode="decimal" placeholder={k === "y" ? t("admin.common.yHeight") : k} aria-label={k} value={value[k]}
+            onChange={(e) => onChange({ ...value, [k]: e.target.value })} className="ka-coord" />
+        ))}
+      </div>
+      {canPick ? <Button size="s" variant="ghost" onClick={fromMap}>{t("admin.pick.spot.button")}</Button> : null}
     </div>
   );
 }

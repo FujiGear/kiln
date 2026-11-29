@@ -182,3 +182,7 @@
 .ka-advanced { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; }
 .ka-advanced > :not(button) { align-self: stretch; }
 .ka-fields td.val .ka-stepper, .ka-fields td.val .k-slider-row { font-family: var(--k-font-ui); }
+/* a position: the three number boxes and "Pick on the map" */
+.ka-coords-box { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.ka-coords-box > .ka-coords { flex: 1; min-width: 180px; }
+.ka-mappick-hint { margin: 0 0 8px; }

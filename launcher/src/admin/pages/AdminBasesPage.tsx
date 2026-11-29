@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useAdminCall, useAdminQuery } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
-import { NeedsOp, playerName, steamIdError, usePlayers, withAdmin } from "../common";
+import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, steamIdError, usePlayers, withAdmin, type CoordText } from "../common";
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Badge, Banner, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, fmtAgo, fmtPos, toastError, toastOk } from "../ui";
@@ -201,7 +201,8 @@ export function LockObjectCard({ lock, teams, entity, onDone }: { lock: LockedOb
   const [byEntity, setByEntity] = useState(lock ? lock.entity != null : true);
   const [ent, setEnt] = useState<number | null>(lock?.entity ?? entity ?? null);
   const [tmpl, setTmpl] = useState(lock?.template ?? "");
-  const [pos, setPos] = useState(lock ? `${lock.pos.x}, ${lock.pos.y}, ${lock.pos.z}` : "");
+  // an existing lock's spot exactly as it is kept (the object is found by it)
+  const [pos, setPos] = useState<CoordText>(lock ? { x: String(lock.pos.x), y: String(lock.pos.y), z: String(lock.pos.z) } : coordText(null));
   const [deny, setDeny] = useState<ObjectDeny[]>(lock?.deny ?? [...OBJECT_DEFAULT_DENY]);
   const [team, setTeam] = useState<string | null>(lock?.team ?? null);
   const [players, setPlayers] = useState(lock?.players.join(", ") ?? "");
@@ -220,9 +221,9 @@ export function LockObjectCard({ lock, teams, entity, onDone }: { lock: LockedOb
       if (ent == null) return toastError({ message: t("admin.bases.needEntity") });
       where = { entity: ent };
     } else {
-      const c = pos.split(/[\s,]+/).filter(Boolean).map(Number);
-      if (c.length !== 3 || !c.every(Number.isFinite) || !/^[0-9a-f-]{36}$/i.test(tmpl.trim())) return toastError({ message: t("admin.bases.needTemplate") });
-      where = { template: tmpl.trim(), x: c[0], y: c[1], z: c[2] };
+      const c = parseCoords(pos).pos;
+      if (!c || !/^[0-9a-f-]{36}$/i.test(tmpl.trim())) return toastError({ message: t("admin.bases.needTemplate") });
+      where = { template: tmpl.trim(), x: c.x, y: c.y, z: c.z };
     }
     const a: ObjectProtectArgs = { ...where, id: lock?.id, deny, team: team ?? undefined, players: team ? undefined : ps, slots: sl ?? undefined, label: label.trim(), allowAdmins: admins };
     const p = objectProblem(a);
@@ -238,7 +239,7 @@ export function LockObjectCard({ lock, teams, entity, onDone }: { lock: LockedOb
           : (
             <div className="ka-inline">
               <Field label={t("admin.bases.template")}><TextInput value={tmpl} onChange={(e) => setTmpl(e.target.value)} mono style={{ width: 300 }} /></Field>
-              <Field label={t("admin.bases.position")}><TextInput value={pos} placeholder="x, y, z" onChange={(e) => setPos(e.target.value)} mono style={{ width: 180 }} /></Field>
+              <Field label={t("admin.bases.position")}><CoordInputs value={pos} onChange={setPos} what={t("admin.bases.position")} /></Field>
             </div>
           )}
         <Field label={t("admin.bases.refuses")}>

@@ -808,6 +808,14 @@
           "misc": "Other creatures"
         }
       },
+      "spot": {
+        "button": "Pick on the map",
+        "title": "Pick a spot on the map",
+        "titleFor": "Pick a spot on the map: {what}",
+        "hint": "Right-click a spot, or click a marker, a player, a waypoint or an altar, then choose “Use this spot”.",
+        "use": "Use this spot",
+        "picked": "Spot taken from the map"
+      },
       "entry": {
         "raw": "Entry name or 0x id",
         "all": "All"

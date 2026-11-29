@@ -141,7 +141,8 @@ interface MenuState {
   form?: ReactNode;
 }
 
-export function MapView({ height }: { height: number }) {
+/** `pick`: the map is shown to choose a spot (pick/MapPick.tsx): every menu then starts with "Use this spot". */
+export function MapView({ height, pick }: { height: number; pick?: (pos: AdminPos) => void }) {
   const t = useT();
   const id = useServerId();
   const nav = useNavigate();
@@ -383,6 +384,12 @@ export function MapView({ height }: { height: number }) {
       onMore={async () => { const y = await heightAt(pos, 0); useZoneDraft.getState().set({ x: pos.x, y: y ?? 0, z: pos.z }); nav("../zones"); }} /> });
   };
 
+  // choosing a spot for a form: the entry every menu starts with (a spot without a height of its own gets the ground's,
+  // or 0 without the map's height data: what is spawned or teleported there looks for the ground anyway)
+  const pickItems = (pos: Spot): MenuItem[] => (pick
+    ? [{ t: t("admin.pick.spot.use"), fn: async () => { const y = (await heightAt(pos, 1)) ?? pos.y ?? 0; pick({ x: +pos.x.toFixed(2), y: +y.toFixed(2), z: +pos.z.toFixed(2) }); } }, { sep: true, t: "" }]
+    : []);
+
   menuRef.current = (mt: MenuTarget, point) => {
     // another menu: a zone being drawn for the last one goes
     setZoneDraft(null);
@@ -391,6 +398,7 @@ export function MapView({ height }: { height: number }) {
       const to = { ...pos, name: `${Math.round(pos.x)}, ${Math.round(pos.z)}` };
       const spotSub = (y: number | null | undefined) => (y != null ? t("admin.map.spotSubGround", { x: Math.round(pos.x), z: Math.round(pos.z), h: Math.round(y) }) : t("admin.map.posXZ", { x: Math.round(pos.x), z: Math.round(pos.z) }));
       setMenu({ title: t("admin.map.thisSpot"), spot: true, sub: spotSub(pos.y), point, items: [
+        ...pickItems(pos),
         { t: t("admin.map.saveWaypointHere"), keep: true, fn: () => waypointForm(pos, "", point) },
         ...(canPlace ? [{ t: t("kwDeck.map.savePlaceHere"), keep: true, fn: () => placeForm(pos, point) }] : []),
         ...(hasZones ? [{ t: t("admin.map.protectHereMenu"), keep: true, fn: () => zoneForm(pos, point) }] : []),
@@ -402,7 +410,7 @@ export function MapView({ height }: { height: number }) {
       Height.exact(pos.x, pos.z).then((h) => { if (h != null) setMenu((m) => (m && m.spot && m.point === point ? { ...m, sub: spotSub(h) } : m)); });
     } else if (mt.kind === "marker") {
       const pos = mt.pos;
-      const items: MenuItem[] = [...originItems({ ...pos, name: mt.name }), { sep: true, t: "" }, { t: t("admin.map.saveWaypointHere"), keep: true, fn: () => waypointForm(pos, mt.name.slice(0, 40), point) },
+      const items: MenuItem[] = [...pickItems(pos), ...originItems({ ...pos, name: mt.name }), { sep: true, t: "" }, { t: t("admin.map.saveWaypointHere"), keep: true, fn: () => waypointForm(pos, mt.name.slice(0, 40), point) },
         ...(hasZones ? [{ t: t("admin.map.protectHereMenu"), keep: true, fn: () => zoneForm(pos, point, mt.name.slice(0, 64)) }] : []), ...teleportItems(pos, { kind: "to", name: mt.name })];
       if (mt.idx != null) {
         const f = uiRef.current.found.includes(mt.idx);
@@ -415,6 +423,7 @@ export function MapView({ height }: { height: number }) {
       const name = playerName(p);
       const others = players.filter((x) => x.entity !== mt.entity);
       setMenu({ title: name, sub: p.healthMax ? t("admin.map.playerSubHealth", { pos: posTxt(p.pos), health: Math.round(p.health ?? 0), max: Math.round(p.healthMax) }) : posTxt(p.pos), point, items: [
+        ...pickItems(p.pos),
         { t: uiRef.current.follow === mt.entity ? t("admin.map.stopFollowing") : t("admin.map.followOnMap"), fn: () => setUi({ follow: uiRef.current.follow === mt.entity ? null : mt.entity }) },
         { t: t("admin.map.routeFromTo", { from: name }), keep: true, fn: () => { setRoute({ from: { kind: "player", entity: mt.entity, name }, to: uiRef.current.route?.to ?? { ...p.pos!, name } }); toastOk(t("admin.map.clickDestination")); } },
         ...others.map((o) => ({ t: t("admin.map.routeFromToName", { from: playerName(o), to: name }), fn: () => setRoute({ from: { kind: "player", entity: o.entity, name: o.name }, to: { ...p.pos!, name } }) })),
@@ -425,6 +434,7 @@ export function MapView({ height }: { height: number }) {
       ] });
     } else if (mt.kind === "waypoint") {
       setMenu({ title: mt.name, sub: t("admin.map.waypointSub", { pos: posTxt(mt.pos) }), point, items: [
+        ...pickItems(mt.pos),
         ...originItems({ ...mt.pos, name: mt.name }),
         ...teleportItems(mt.pos, { kind: "to", name: mt.name }),
         { sep: true, t: "" },
@@ -433,6 +443,7 @@ export function MapView({ height }: { height: number }) {
     } else if (mt.kind === "grave") {
       const name = mt.name != null ? t("admin.map.graveOf", { name: mt.name }) : t("admin.map.graveSomeone");
       setMenu({ title: name, sub: `${agoS(mt.at)} · ${posTxt(mt.pos)}`, point, items: [
+        ...pickItems(mt.pos),
         ...originItems({ ...mt.pos, name }),
         ...teleportItems({ ...mt.pos, y: mt.pos.y + 1 }, { kind: "grave" }),
         { t: t("admin.map.saveWaypointHere"), keep: true, fn: () => waypointForm(mt.pos, (mt.name != null ? t("admin.map.graveWaypoint", { name: mt.name }) : t("admin.map.graveWaypointNone")).slice(0, 40), point) },
@@ -442,6 +453,7 @@ export function MapView({ height }: { height: number }) {
       if (!a) return;
       const pos = { x: a.x, z: a.z, y: a.y };
       setMenu({ title: a.title, sub: `${a.sub} · ${posTxt(pos)}`, point, items: [
+        ...pickItems(pos),
         ...teleportItems({ ...pos, y: a.y + 1 }, { kind: "to", name: a.title }),
         ...(hasZones ? [{ t: t("admin.map.protectHereMenu"), keep: true, fn: () => zoneForm(pos, point, a.title.slice(0, 64)) }] : []),
         { sep: true, t: "" },
@@ -452,6 +464,7 @@ export function MapView({ height }: { height: number }) {
       const z = (zones.data ?? []).find((x) => x.name === mt.name);
       if (!z) return;
       setMenu({ title: `⛉ ${z.name}`, sub: t("admin.map.zoneSub", { radius: Math.round(z.radius), deny: z.deny.map((a) => actionLabel(a)).join(", ") }), point, items: [
+        ...pickItems(z.pos),
         { t: t("admin.map.changeRadius"), keep: true, fn: () => {
           setZoneDraft({ pos: z.pos, radius: z.radius });
           setMenu({ title: t("admin.map.radiusOf", { name: z.name }), sub: posTxt(z.pos), point, items: [], form: <RadiusForm initial={z.radius} onRadius={(r) => setZoneDraft({ pos: z.pos, radius: r })} onCancel={closeMenu}
