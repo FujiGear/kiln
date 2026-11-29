@@ -23,3 +23,7 @@ override Kiln.VillagerRanges.GetHashCode() -> int
 override Kiln.VillagerRanges.ToString() -> string!
 static Kiln.VillagerRanges.operator !=(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool
 static Kiln.VillagerRanges.operator ==(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool
+const Kiln.Villagers.HomeCapability = "villagers.home" -> string!
+Kiln.Villager.Home.get -> Kiln.WorldPosition?
+Kiln.Villager.SetHome(Kiln.WorldPosition home) -> System.Threading.Tasks.Task<Kiln.WorldWriteResult!>!
+static Kiln.Villagers.CanSetHome.get -> bool

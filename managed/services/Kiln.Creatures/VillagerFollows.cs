@@ -80,7 +80,7 @@ internal sealed class VillagerFollows
         public double Distance, CatchUp;
         public long NextMs, Session;
         public object? Owner;
-        public WorldPosition? Home;      // as it was when Kiln took the villager
+        public WorldPosition? Home;      // his home, read again at each pump (Villager.SetHome)
         public double Leash = double.NaN;  // the leash the villager reads now
         public bool Widened;             // Kiln's layer is on
         public bool NoWiden;             // the copy was refused: not asked again
@@ -265,6 +265,9 @@ internal sealed class VillagerFollows
                 Stop(f.V.Entity);  // despawned
                 continue;
             }
+            // since 0.2.0-dev.31.33: his home as it is now (Villager.SetHome may have moved it), the one the game's leash
+            // measures from; an unreadable one keeps the last
+            if (_game.TryGetHome(f.V.Entity, out var home)) f.Home = home;
             WorldPosition to;
             if (f.Spot is { } spot) to = spot;
             else if (!_game.TryGetPosition(f.Target, out to))
@@ -329,7 +332,10 @@ internal sealed unsafe class GameVillagers : IVillagerGame
     public void Reset(Villager villager, WorldPosition at) => Villagers.Send(0, villager.NpcId, at, 0);
 
     // ActiveNpcStateSaved (48 B on 26430253): spawnPosition float3 at +0 (sigdb types; docs/re/creatures.md 7.6).
-    public bool TryGetHome(EntityId entity, out WorldPosition home)
+    public bool TryGetHome(EntityId entity, out WorldPosition home) => ReadHome(entity, out home);
+
+    /// <summary>Its home now; false when unreadable or zero (the game's "none"). Villager.Home reads it too.</summary>
+    internal static bool ReadHome(EntityId entity, out WorldPosition home)
     {
         home = default;
         if (!World.TryRead<System.Numerics.Vector3>(entity, "ActiveNpcStateSaved", out var h)) return false;

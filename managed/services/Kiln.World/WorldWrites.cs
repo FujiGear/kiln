@@ -472,8 +472,11 @@ internal static unsafe class WorldWrites
         };
     }
 
+    /// <param name="who">Since 0.2.0-dev.31.33: a Kiln service that writes under its own declared name (a native
+    /// service's <c>write_declare</c>, e.g. kiln.creatures for Villager.SetHome) instead of the calling mod's; null: the
+    /// mod's, as always.</param>
     internal static Task<WorldWriteResult> Submit(WorldWritesTable* t, EntityId entity, string component, int offset,
-        ReadOnlySpan<byte> data, bool whole, Change? change)
+        ReadOnlySpan<byte> data, bool whole, Change? change, string? who = null)
     {
         var mod = ModContext.CurrentMod;
         var cookie = Interlocked.Increment(ref _nextCookie);
@@ -495,7 +498,7 @@ internal static unsafe class WorldWrites
                 set.Add(cookie);
             }
         }
-        var id = Encoding.UTF8.GetBytes(mod?.Info.Id ?? "");
+        var id = Encoding.UTF8.GetBytes(who ?? mod?.Info.Id ?? "");
         ulong ticket = 0;
         int rc;
         fixed (byte* bytes = data, modId = id)
