@@ -2461,7 +2461,8 @@ void reconcile_registered_entries() {
     if (!g.in->entry_registered || !g.world) return;
     bool changed = false;
     for (const auto& [ref, definition] : g.entry_catalog) {
-        if (g.entry_failures.count(ref)) continue;
+        // G13 (review-gate-g13 R9): a declared registry's added entry is Kiln's, never the content store's to register
+        if (g.entry_failures.count(ref) || registry::declared::is_declared_name(ref.registry)) continue;
         std::string why;
         if (!g.in->entry_registered(ref, &why)) {
             g.entry_failures[ref] = "entry " + ref.registry + "[" + ref.id + "] did not register in this world: " + why;

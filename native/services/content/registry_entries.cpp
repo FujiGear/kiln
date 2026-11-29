@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Stable entry authoring lowers into kiln.content's existing definition/placeholder/sync path.
 #include "registry_live.h"
+#include "registry/declared.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -103,10 +104,13 @@ void registry_entries_prepare(RegistryLive* target) {
     const auto base_ids = in.ids;
     const auto base_nums = in.nums;
     std::map<registry::EntryRef, registry::json> defined;
+    // G13 (review-gate-g13 R9): a declared registry's entries are Kiln's (registry/declared.h): an entry another mod adds to one
+    // is no game entry, defined nowhere in the game here ("<mod>:<name> does not support entry add" refused it)
+    auto game_entry = [](const registry::EntryRef& ref) { return !registry::declared::is_declared_name(ref.registry); };
     for (;;) {
         in.ids = base_ids; in.nums = base_nums;
         for (const auto& [ref, definition] : in.result.definitions) {
-            if (!in.added_guid) continue;
+            if (!in.added_guid || !game_entry(ref)) continue;
             const std::string guid = in.added_guid(ref.registry, ref.id);
             uint8_t bytes[16]{};
             if (!guid_parse(guid, bytes)) continue;
@@ -116,6 +120,7 @@ void registry_entries_prepare(RegistryLive* target) {
         std::map<registry::EntryRef, std::string> failures;
         std::map<registry::EntryRef, registry::json> bodies;
         for (const auto& [ref, definition] : in.result.definitions) {
+            if (!game_entry(ref)) continue;
             std::string why;
             auto body = registry_entry_definition(ref, definition, in, &why);
             if (body.is_null()) failures[ref] = why;
@@ -125,6 +130,7 @@ void registry_entries_prepare(RegistryLive* target) {
         }
         if (failures.empty()) {
             for (const auto& ref : in.result.added) {
+                if (!game_entry(ref)) continue;
                 const auto& body = bodies.at(ref); // stage order, so a clone's like entry is queued before its dependents
                 if (const auto queued = defined.find(ref); queued != defined.end() && queued->second == body) continue;
                 std::string why;
