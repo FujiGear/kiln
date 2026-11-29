@@ -20,7 +20,7 @@ public sealed partial class SpawnerEntry : IRegistryEntry
     /// <summary>How many creatures one spawn brings.</summary>
     public SpawnerAmount Amount => new(_c, _i);
 
-    /// <summary>How many of the spawner's creatures may live at once.</summary>
+    /// <summary>How many of the spawner's creatures may live at once (0: no limit, the game's own value for most spawners).</summary>
     [RegistryField("spawns.maxAlive", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public int MaxAlive { get => RegistryCells.Int(_c, SpawnerFields.MaxAlive, _i); set => RegistryCells.Set(_c, SpawnerFields.MaxAlive, _i, value); }
 

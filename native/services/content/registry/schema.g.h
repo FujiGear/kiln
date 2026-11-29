@@ -78,7 +78,7 @@ inline constexpr Registry kRegistries[] = {
     {19, "storage", "0.1.0", true, false, "", false, 327, 3, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
     {20, "materials", "0.1.0", true, false, "", false, 330, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
     {21, "terrainMaterials", "0.1.0", true, false, "", false, 335, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
-    {22, "spawns", "0.1.0", true, false, "", true, 340, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it. Set maxAlive to 0 to stop it."},
+    {22, "spawns", "0.1.0", true, false, "", true, 340, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
 };
 
 inline constexpr Field kFields[] = {

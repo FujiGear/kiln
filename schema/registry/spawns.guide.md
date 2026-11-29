@@ -5,7 +5,8 @@ wolf pack's den, a scattering of critters). Its id is its template's, as a creat
 spawner reads its template's values at its next update, also spawners already in the world. Edits use the same shape as every
 registry ([items](items.md#edit-it-from-a-data-pack)):
 
-- `"field": "maxAlive", "op": 0`: the spawner brings no more creatures while the edit stands;
+- `"field": "maxAlive", "op": 2`: at most two of the spawner's creatures alive at once (`0` is no limit: the game's own value
+  for most spawners, every wolf den among them, so `{"mul": ...}` or `Math.Min` on a 0 keeps it unlimited);
 - `"field": "amount.max", "op": {"mul": 2}`: twice as many at most in one spawn (`amount.min`, `amount.max`: 0 to 255);
 - `"field": "timeout.min", "op": 120`: at least two minutes between spawns (`timeout.initial`, `.min`, `.max`, in seconds);
 - `"field": "range.max", "op": 40`: creatures appear up to 40 m from the spawner;
@@ -27,7 +28,7 @@ public sealed class FewerWolves : Mod
         registry.Alter(stage =>
         {
             foreach (var spawner in stage.Spawns.Select("game:spawnpoints_*wolf*"))
-                spawner.MaxAlive = Math.Min(spawner.MaxAlive, 2);
+                spawner.MaxAlive = spawner.MaxAlive == 0 ? 2 : Math.Min(spawner.MaxAlive, 2);  // 0: no limit
         });
     }
 }

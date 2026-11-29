@@ -337,7 +337,7 @@ results remain snapshots. A resolved `Registries.Read(stage => ...)` frame is ex
 | `stations` | Not supported: the game reads its stations once at start and every placed station names one; add a station as a placeable block | Not supported: placed stations in a saved world name it. Hide its recipes instead (`recipes` remove with `where: {station: ...}`) |
 | `storage` | Not supported: entries are the game's templates; a new container is a template of its own (a kiln.gamedata clone or a block), made crafting stock here by its id | Not supported: placed containers need their template. `craftingStock: false` takes a container out of the base's stock |
 | `materials`, `terrainMaterials` | Not supported: a mod adds a material with a `buildingMaterials` or `terrainMaterials` block (kiln.worldtables gives it one of the free ids) | Not supported: every saved world's cells name it |
-| `spawns` | Not supported: a spawner is a template the world's scene places; a mod adds one as a template of its own placed by its code | Not supported: the scene places it. `maxAlive: 0` stops one |
+| `spawns` | Not supported: a spawner is a template the world's scene places; a mod adds one as a template of its own placed by its code | Not supported: the scene places it (`maxAlive: 0` is the game's "no limit", not off) |
 
 A registry that takes no add or remove refuses one with its reason, in kiln.log and registry.json (`skills: entries are not
 added to this registry (A mod adds skill nodes through Kiln's skill tree service ...)`); each registry's page lists it under

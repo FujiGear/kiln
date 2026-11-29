@@ -27,7 +27,7 @@ Groups of fields:
 |---|---|---|---|---|---|---|---|
 | `amount.min` | int 0..255 | now | number | 0.1.0 | mapped | serverOnly | The fewest a spawn brings. |
 | `amount.max` | int 0..255 | now | number | 0.1.0 | mapped | serverOnly | The most a spawn brings. |
-| `maxAlive` | int 0..255 | now | number | 0.1.0 | mapped | serverOnly | How many of the spawner's creatures may live at once. |
+| `maxAlive` | int 0..255 | now | number | 0.1.0 | mapped | serverOnly | How many of the spawner's creatures may live at once (0: no limit, the game's own value for most spawners). |
 | `range.min` | float m 0..10000 | now | number | 0.1.0 | mapped | serverOnly | The nearest, in metres. |
 | `range.max` | float m 0..10000 | now | number | 0.1.0 | mapped | serverOnly | The farthest, in metres. |
 | `timeout.initial` | time s 0..86400 | now | number | 0.1.0 | mapped | serverOnly | Before its first spawn. |
@@ -39,7 +39,7 @@ Groups of fields:
 ## Entries
 
 - Add (stage add, id `<your mod id>:<name>`): no. A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.
-- Remove: no. A spawner is never removed: the world's scene places it. Set maxAlive to 0 to stop it.
+- Remove: no. A spawner is never removed: the world's scene places it.
 - Raw game paths in edits (the Advanced tier): allowed.
 
 ## Edit it from a data pack
@@ -49,7 +49,8 @@ wolf pack's den, a scattering of critters). Its id is its template's, as a creat
 spawner reads its template's values at its next update, also spawners already in the world. Edits use the same shape as every
 registry ([items](items.md#edit-it-from-a-data-pack)):
 
-- `"field": "maxAlive", "op": 0`: the spawner brings no more creatures while the edit stands;
+- `"field": "maxAlive", "op": 2`: at most two of the spawner's creatures alive at once (`0` is no limit: the game's own value
+  for most spawners, every wolf den among them, so `{"mul": ...}` or `Math.Min` on a 0 keeps it unlimited);
 - `"field": "amount.max", "op": {"mul": 2}`: twice as many at most in one spawn (`amount.min`, `amount.max`: 0 to 255);
 - `"field": "timeout.min", "op": 120`: at least two minutes between spawns (`timeout.initial`, `.min`, `.max`, in seconds);
 - `"field": "range.max", "op": 40`: creatures appear up to 40 m from the spawner;
@@ -71,7 +72,7 @@ public sealed class FewerWolves : Mod
         registry.Alter(stage =>
         {
             foreach (var spawner in stage.Spawns.Select("game:spawnpoints_*wolf*"))
-                spawner.MaxAlive = Math.Min(spawner.MaxAlive, 2);
+                spawner.MaxAlive = spawner.MaxAlive == 0 ? 2 : Math.Min(spawner.MaxAlive, 2);  // 0: no limit
         });
     }
 }

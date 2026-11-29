@@ -41,7 +41,7 @@
     "maxAlive": {
       "type": "int",
       "ops": "number",
-      "doc": "How many of the spawner's creatures may live at once.",
+      "doc": "How many of the spawner's creatures may live at once (0: no limit, the game's own value for most spawners).",
       "joinedClient": "serverOnly",
       "min": 0,
       "max": 255,
@@ -130,7 +130,7 @@
     "add": false,
     "addDoc": "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.",
     "remove": false,
-    "removeDoc": "A spawner is never removed: the world's scene places it. Set maxAlive to 0 to stop it."
+    "removeDoc": "A spawner is never removed: the world's scene places it."
   },
   "raw": "allowed"
 }

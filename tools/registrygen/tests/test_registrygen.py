@@ -967,6 +967,21 @@ class Repository(unittest.TestCase):
         self.assertTrue(all(f.applies == "now" and not f.read_only and f.spec["joinedClient"] == "serverOnly" for f in sp.rows))
         self.assertEqual(rows["spawns.timeout.min"].kind, "time")
 
+    def test_review_g11_spawns_max_alive_zero_is_no_limit(self):
+        """Review of G11: a spawner's maxEntitiesAlive 0 is the game's "no limit" (random_spawner skips its alive cap when the
+        byte is 0: server f0d824be 0x14010466b), and 583 of the 606 natural spawners hold 0 (every wolf den among them). So
+        the docs never tell a mod that maxAlive 0 stops a spawner, nor build an example that keeps a 0 as it is."""
+        m = rg.load(REPO)
+        sp = m.registries["spawns"]
+        rows = {f.path: f for f in sp.rows}
+        self.assertIn("0: no limit", rows["maxAlive"].spec["doc"])
+        self.assertNotIn("maxAlive", sp.doc["entry"]["removeDoc"])
+        guide = (REPO / "schema" / "registry" / "spawns.guide.md").read_text(encoding="utf-8")
+        self.assertNotIn('"field": "maxAlive", "op": 0', guide)
+        self.assertNotIn("spawner.MaxAlive = Math.Min(spawner.MaxAlive, 2);", guide)  # a 0 (no limit) would stay 0
+        readme = (REPO / "docs" / "kiln" / "modding" / "registries" / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("`maxAlive: 0` stops", readme)
+
 
 # dev.32 R2d (owner 11-27: "Add an open raw map too"): a raw map field, every config of an entry by the game's config id. Its
 # mechanics are Kiln's (proven per build like any field); what a key means differs per program and is not proven: the raw tier.
