@@ -33,6 +33,10 @@ test("a stepper for an optional value: empty is the game's own, and a set value 
   expect(empty.match(/<input[^>]*>/)![0]).toContain('placeholder="game&#x27;s"');
   expect(empty.match(/<input[^>]*>/)![0]).toContain('value=""');
   expect(empty).not.toContain("Back to the game");
+  // empty is not a mistake: a screen reader is not told "invalid" (a value out of range still is)
+  expect(empty.match(/<input[^>]*>/)![0]).not.toContain("aria-invalid");
+  const out = renderToStaticMarkup(<Stepper label="Level" value={150} min={1} max={100} integer onCommit={noop} />);
+  expect(out.match(/<input[^>]*>/)![0]).toContain('aria-invalid="true"');
   const set = renderToStaticMarkup(<Stepper label="Level" value={12} nullable placeholder="game's" min={1} max={100} integer onCommit={noop} />);
   expect(set).toMatch(/<button[^>]*aria-label="Back to the game&#x27;s value: Level"[^>]*>/);
 });
