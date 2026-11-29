@@ -1,0 +1,165 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.gameplay.protect (mod API 0.2.30): the player actions that need no interaction, read in Pre from PlayerInput against ServerConsumedPlayerInput like the discards (gameplay.discard), and refused by writing the new version into the consumed field. The offsets are captured from the game's own version compares and field reads in inventory_actions (S 0x1a5af0), its transfer handler (S 0x19e860), its sort handler (S 0x19f360) and base_player_action (S 0xc0950); static RE in docs/re/admin-protect.md section 3. Server 26430253 (f0d824be...), shared with the client (26430625).",
+  "symbols": {
+    "@gameplay/InventoryTransfer.ends": {
+      "comment": "the transfer handler's reads of InventoryTransferAction (PlayerInput +0x08): source and target owner entities, the target slot, the custom amount",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryTransfer",
+            "size": 2048
+          },
+          "pattern": "0F B6 7E 25 40 F6 C7 02 0F 84 ?? ?? ?? ?? 8B 7E {gameplay/pi.transfer.target:d8} 33 C0 8B 5E {gameplay/pi.transfer.source:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryTransfer",
+            "size": 2048
+          },
+          "pattern": "8B 7E {gameplay/pi.transfer.target:d8} 85 FF 75 ?? 4D 8B 87 ?? ?? ?? ?? 48 8D 4C 24 40 48 8B 56 {gameplay/pi.transfer.to_slot:d8} 4D 8B CC E8"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryTransfer",
+            "size": 2048
+          },
+          "pattern": "0F B7 46 {gameplay/pi.transfer.amount:d8} 48 8D 55 70 44 8B 4E {gameplay/pi.transfer.target:d8} 48 8D 4C 24 40 4C 8B 46 {gameplay/pi.transfer.slot:d8}"
+        }
+      ]
+    },
+    "@gameplay/InventoryActions.container_ops": {
+      "comment": "inventory_actions' version compares of SortInventoryAction (+0x70 / consumed +0x24), AreaDepositPermissionAction (+0x100, version +0x108 / consumed +0x48) and UpgradeStorageAction (+0x10c, version +0x144 / consumed +0x4c), with the fields each branch reads",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 8192
+          },
+          "pattern": "48 8B 45 ?? 8B 4B {gameplay/pi.sort.version:d8} 39 48 {gameplay/scpi.sort:d8} 74 ?? 48 8D 55 ?? 49 8B CD E8 {gameplay/InventorySort:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 8192
+          },
+          "pattern": "41 8B 8C 24 {gameplay/pi.deposit.version:d32} 39 48 {gameplay/scpi.deposit:d8} 0F 84 ?? ?? ?? ?? 41 8B 9C 24 {gameplay/pi.deposit.target:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 8192
+          },
+          "pattern": "C6 01 01 41 0F B6 84 24 {gameplay/pi.deposit.enable:d32} 88 41 01"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 8192
+          },
+          "pattern": "49 8D BC 24 {gameplay/pi.upgrade.storage:d32} 48 85 C9 74 ?? 0F B6 45 ?? 4C 8B 4D ?? 4C 8B 45 ?? 48 8B 55 ?? 88 44 24 28 0F B7 45 ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 45 ?? 41 8B 8C 24 {gameplay/pi.upgrade.version:d32} 39 48 {gameplay/scpi.upgrade:d8} 0F 84"
+        }
+      ]
+    },
+    "@gameplay/InventorySort.target": {
+      "comment": "the sort handler reads SortInventoryAction.targetInventoryId (PlayerInput +0x74)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/InventorySort",
+            "size": 96
+          },
+          "pattern": "48 8B 5A 10 4C 8B F2 48 8B 92 ?? ?? ?? ?? 48 8B F9 8B 5B {gameplay/pi.sort.target:d8} 44 8B C3 E8"
+        }
+      ]
+    },
+    "@gameplay/BasePlayerAction.altar": {
+      "comment": "base_player_action: FlameAltarAction (PlayerInput +0x214: base entity +0, version +4, type +8) against ServerConsumedPlayerInput +0x84, then the user group's CanExtendBase bit (0x10), its only test",
+      "find": [
+        {
+          "pattern": "41 8B 9E {gameplay/pi.altar.version:d32} 3B 98 {gameplay/scpi.altar:d32} 0F 84 ?? ?? ?? ?? 48 85 C9 74 ?? 0F B6 45 ?? 4C 8B 4D ?? 4C 8B 45 ?? 48 8B 55 ?? 88 44 24 28 0F B7 45 ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 45 ?? 89 98 {gameplay/scpi.altar:d32} F6 85 ?? ?? ?? ?? 10 0F 84 ?? ?? ?? ?? 41 0F B6 8E {gameplay/pi.altar.type:d32}"
+        },
+        {
+          "pattern": "48 8B 0E 41 8B 9E {gameplay/pi.altar.base:d32} 48 8B 7D 10 4C 89 7C 24 30 4C 89 7C 24 38 E8"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "gameplay/pi.transfer.source": { "min_votes": 1 },
+    "gameplay/pi.transfer.target": { "min_votes": 1 },
+    "gameplay/pi.transfer.to_slot": { "min_votes": 1 },
+    "gameplay/pi.transfer.amount": { "min_votes": 1 },
+    "gameplay/pi.sort.version": { "min_votes": 1 },
+    "gameplay/scpi.sort": { "min_votes": 1 },
+    "gameplay/pi.sort.target": { "min_votes": 1 },
+    "gameplay/pi.deposit.version": { "min_votes": 1 },
+    "gameplay/scpi.deposit": { "min_votes": 1 },
+    "gameplay/pi.deposit.target": { "min_votes": 1 },
+    "gameplay/pi.deposit.enable": { "min_votes": 1 },
+    "gameplay/pi.upgrade.version": { "min_votes": 1 },
+    "gameplay/scpi.upgrade": { "min_votes": 1 },
+    "gameplay/pi.upgrade.storage": { "min_votes": 1 },
+    "gameplay/pi.altar.version": { "min_votes": 1 },
+    "gameplay/scpi.altar": { "min_votes": 2 },
+    "gameplay/pi.altar.type": { "min_votes": 1 },
+    "gameplay/pi.altar.base": { "min_votes": 1 }
+  },
+  "features": {
+    "gameplay.transfer": {
+      "comment": "kiln.gameplay.protect: item moves (InventoryTransferAction One/Half/All/CustomAmount) seen and refusable in Pre: ContainerTransferEvent",
+      "symbols": [
+        "gameplay/InventoryActions",
+        "gameplay/InventoryTransfer"
+      ],
+      "constants": [
+        "gameplay/pi.transfer.version",
+        "gameplay/scpi.transfer",
+        "gameplay/pi.transfer.type",
+        "gameplay/pi.transfer.slot",
+        "gameplay/pi.transfer.source",
+        "gameplay/pi.transfer.target",
+        "gameplay/pi.transfer.to_slot",
+        "gameplay/pi.transfer.amount"
+      ]
+    },
+    "gameplay.container_ops": {
+      "comment": "kiln.gameplay.protect: sort, area deposit and storage upgrade seen and refusable in Pre: ContainerActionEvent",
+      "symbols": [
+        "gameplay/InventoryActions",
+        "gameplay/InventorySort"
+      ],
+      "constants": [
+        "gameplay/pi.sort.version",
+        "gameplay/scpi.sort",
+        "gameplay/pi.sort.target",
+        "gameplay/pi.deposit.version",
+        "gameplay/scpi.deposit",
+        "gameplay/pi.deposit.target",
+        "gameplay/pi.deposit.enable",
+        "gameplay/pi.upgrade.version",
+        "gameplay/scpi.upgrade",
+        "gameplay/pi.upgrade.storage"
+      ]
+    },
+    "gameplay.altar_actions": {
+      "comment": "kiln.gameplay.protect: Flame Altar actions (abandon, reclaim, remove water, set as spawn) seen and refusable in Pre: AltarActionEvent",
+      "constants": [
+        "gameplay/pi.altar.version",
+        "gameplay/scpi.altar",
+        "gameplay/pi.altar.type",
+        "gameplay/pi.altar.base"
+      ]
+    },
+    "gameplay.kinds": {
+      "comment": "kiln.gameplay.protect: an interaction host's kind from its components (InteractionKinds: InteractEvent.Kind, Gameplay.KindOf, ProtectionZone.Kinds)",
+      "symbols": [
+        "GetComponent"
+      ],
+      "constants": [
+        "world.storage"
+      ]
+    }
+  }
+}

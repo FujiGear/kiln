@@ -1,0 +1,182 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.combat.hostility (Kiln.PlayerHostility, mod API 0.2.30) on enshrouded_server.exe (server 26430253, f0d824be...), shared with the client (26430625, 5d9ef2f1...: the same server-world code, a hosting client runs it). The five impact natives that pick targets by faction are found where the server world's setup registers them by hash (RegisterNative, hash in edx, argc at [rsp+0x20]); the faction leaves, the program's faction read and the list helpers are the calls inside them, so each one is pinned to the native that uses it. The leaves are called once at start with fixed factions as a cross-check (docs/re/admin-protect.md 1.1). Static RE only: docs/re/admin-protect.md section 1.",
+  "symbols": {
+    "@combat/pvp.IsEnemy.register": {
+      "comment": "isEnemy (0x79b5a97b, argc 2): server-world setup S 0x23698e, client 0x49e8be",
+      "find": [
+        {
+          "pattern": "48 8B 8F ?? ?? ?? ?? 4C 8D 05 {combat/pvp.IsEnemy:rel32} BA 7B A9 B5 79 C6 44 24 20 02"
+        }
+      ]
+    },
+    "@combat/pvp.IsFriend.register": {
+      "comment": "isFriend (0xac31b17d, argc 2)",
+      "find": [
+        {
+          "pattern": "48 8B 8F ?? ?? ?? ?? 4C 8D 05 {combat/pvp.IsFriend:rel32} BA 7D B1 31 AC C6 44 24 20 02"
+        }
+      ]
+    },
+    "@combat/pvp.FilterFriends.register": {
+      "comment": "filterFriends (0xd6bb2b78, argc 4)",
+      "find": [
+        {
+          "pattern": "48 8B 8F ?? ?? ?? ?? 4C 8D 05 {combat/pvp.FilterFriends:rel32} BA 78 2B BB D6 C6 44 24 20 04"
+        }
+      ]
+    },
+    "@combat/pvp.FilterFaction.register": {
+      "comment": "filterFaction (0xf56c44f1, argc 5)",
+      "find": [
+        {
+          "pattern": "48 8B 8F ?? ?? ?? ?? 4C 8D 05 {combat/pvp.FilterFaction:rel32} BA F1 44 6C F5 C6 44 24 20 05"
+        }
+      ]
+    },
+    "@combat/pvp.HasFaction.register": {
+      "comment": "hasFaction (0x695e7565, argc 3)",
+      "find": [
+        {
+          "pattern": "48 8B 8F ?? ?? ?? ?? 4C 8D 05 {combat/pvp.HasFaction:rel32} BA 65 75 5E 69 C6 44 24 20 03"
+        }
+      ]
+    },
+    "@combat/pvp.IsEnemy.calls": {
+      "comment": "isEnemy: the iterator's current entity (arg 0 unconnected = the program's own entity), the program's faction read of both entities (S 0x186cf0: Faction, else the ImpactHierarchy root's), and isEnemyFaction (S 0x94a160)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "combat/pvp.IsEnemy",
+            "size": 208
+          },
+          "pattern": "49 8B 48 30 48 8D 54 24 40 48 8B 09 E8 {combat/pvp.IterSelf:rel32} 48 8B D0 8B 12 48 8B CE 8B 1B E8 {combat/pvp.FactionOf:rel32} 8B D3 48 8B CE 0F B6 F8 E8 ?? ?? ?? ?? 0F B6 D0 40 0F B6 CF E8 {combat/pvp.IsEnemyFaction:rel32}"
+        }
+      ]
+    },
+    "@combat/pvp.IsFriend.calls": {
+      "comment": "isFriend: isFriendFaction by values (S 0x94a6f0)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "combat/pvp.IsFriend",
+            "size": 208
+          },
+          "pattern": "8B 12 48 8B CE 8B 1B E8 {combat/pvp.FactionOf:rel32} 8B D3 48 8B CE 0F B6 F8 E8 ?? ?? ?? ?? 0F B6 D0 40 0F B6 CF E8 {combat/pvp.IsFriendFaction:rel32}"
+        }
+      ]
+    },
+    "@combat/pvp.FilterFriends.list": {
+      "comment": "filterFriends' loop: the list store ([iterator + list_mgr]), its count (S 0x9937a0), the element read (S 0x186b60: ctx, list, index, self), and the removal of element i (S 0x9901f0: store, impact id, list, index); [ctx + ctx_impact] is the instance's impact id",
+      "find": [
+        {
+          "scope": {
+            "symbol": "combat/pvp.FilterFriends",
+            "size": 432
+          },
+          "pattern": "8B 56 {combat/pvp.ctx_impact:d8} 4C 8B C3 45 0F B6 3F 48 8B A9 {combat/pvp.list_mgr:d32} 48 8B CD E8 {combat/pvp.ListCount:rel32} 85 C0 74 ?? 0F 1F 00 44 8B 4C 24 58 44 8B C7 48 8B D3 48 8B CE E8 {combat/pvp.ListElement:rel32} 8B D0 48 8B CE E8 {combat/pvp.FactionOf:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "combat/pvp.FilterFriends",
+            "size": 432
+          },
+          "pattern": "E8 {combat/pvp.IsFriendFaction:rel32} EB 05 E8 {combat/pvp.IsEnemyFaction:rel32} 84 C0 75 ?? 8B 56 40 4C 8B C3 44 8B CF 48 8B CD E8 {combat/pvp.ListRemove:rel32}"
+        }
+      ]
+    },
+    "@combat/pvp.FilterFaction.list": {
+      "comment": "filterFaction's loop: the same store, count, element read, faction read and removal as filterFriends'",
+      "find": [
+        {
+          "scope": {
+            "symbol": "combat/pvp.FilterFaction",
+            "size": 432
+          },
+          "pattern": "41 8B 56 40 4C 8B C3 48 8B CD 33 F6 E8 {combat/pvp.ListCount:rel32} 85 C0 74 ?? 44 8B 4C 24 58 44 8B C6 48 8B D3 49 8B CE E8 {combat/pvp.ListElement:rel32} 8B D0 49 8B CE E8 {combat/pvp.FactionOf:rel32} 0F B6 C8 B8 01 00 00 00 66 D3 E0 66 85 C7 74 ?? FF C6 EB ?? 41 8B 56 40 4C 8B C3 44 8B CE 48 8B CD E8 {combat/pvp.ListRemove:rel32}"
+        }
+      ]
+    },
+    "@combat/pvp.FactionOf.reads": {
+      "comment": "the program's faction read: the component storage of the iterator (combat/pvp.Storage), the read through an accessor slot of the iterator (combat/pvp.Read: out, storage, accessor, entity -> out[0] = the component or null); slot acc_faction is Faction, acc_hierarchy ImpactHierarchy, whose root is at root_field. Kiln resolves an attack's root player with the same read (the ECS bridge is not needed)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "combat/pvp.FactionOf",
+            "size": 208
+          },
+          "pattern": "48 8B F1 8B DA 48 8B 49 30 48 8B B9 {combat/pvp.acc_faction:d32} 48 8B 09 48 8B 09 E8 {combat/pvp.Storage:rel32} 48 8B D0 48 8D 4C 24 20 44 8B CB 4C 8B C7 E8 {combat/pvp.Read:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "combat/pvp.FactionOf",
+            "size": 208
+          },
+          "pattern": "48 8B 4E 30 48 8B B9 {combat/pvp.acc_hierarchy:d32} 48 8B 09 48 8B 09 E8 {combat/pvp.Storage:rel32} 48 8B D0 48 8D 4C 24 30 44 8B CB 4C 8B C7 E8 {combat/pvp.Read:rel32} 48 8B 18 48 85 DB 74 ?? 48 8B 4E 30 8B 5B {combat/pvp.root_field:d8}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "combat/pvp.list_mgr": {
+      "value": 272
+    },
+    "combat/pvp.ctx_impact": {
+      "value": 64
+    },
+    "combat/pvp.acc_faction": {
+      "min_votes": 1
+    },
+    "combat/pvp.acc_hierarchy": {
+      "min_votes": 1
+    },
+    "combat/pvp.root_field": {
+      "value": 4
+    }
+  },
+  "features": {
+    "combat.pvp": {
+      "comment": "kiln.combat.hostility: Before attachments on isEnemy, isFriend and filterFriends answer 'enemy' for a declared hostile pair of players (Kiln.PlayerHostility); filterFriends is answered with the game's own list helpers and leaves",
+      "symbols": [
+        "combat/pvp.IsEnemy",
+        "combat/pvp.IsFriend",
+        "combat/pvp.FilterFriends",
+        "combat/pvp.IterSelf",
+        "combat/pvp.FactionOf",
+        "combat/pvp.IsEnemyFaction",
+        "combat/pvp.IsFriendFaction",
+        "combat/pvp.ListCount",
+        "combat/pvp.ListElement",
+        "combat/pvp.ListRemove",
+        "combat/pvp.Storage",
+        "combat/pvp.Read"
+      ],
+      "constants": [
+        "combat/pvp.list_mgr",
+        "combat/pvp.ctx_impact",
+        "combat/pvp.acc_hierarchy",
+        "combat/pvp.root_field"
+      ]
+    },
+    "combat.pvp.masks": {
+      "comment": "kiln.combat.hostility: Before attachments on filterFaction and hasFaction count a hostile player as a member of every mask that holds a faction the game makes an enemy of players",
+      "symbols": [
+        "combat/pvp.FilterFaction",
+        "combat/pvp.HasFaction",
+        "combat/pvp.FactionOf",
+        "combat/pvp.ListCount",
+        "combat/pvp.ListElement",
+        "combat/pvp.ListRemove",
+        "combat/pvp.Storage",
+        "combat/pvp.Read"
+      ],
+      "constants": [
+        "combat/pvp.list_mgr",
+        "combat/pvp.ctx_impact",
+        "combat/pvp.acc_hierarchy",
+        "combat/pvp.root_field"
+      ]
+    }
+  }
+}
