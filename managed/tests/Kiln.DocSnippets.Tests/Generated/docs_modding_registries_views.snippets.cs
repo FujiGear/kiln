@@ -63,3 +63,24 @@ Registries.Change(stage => stage.View("template")["game:projectile_player_staff_
         }
     }
 }
+
+namespace DocSnippets.docs_modding_registries_views_4
+{
+    using static DocSnippets.docs_modding_registries_views_4.Stubs;
+    internal static class Stubs
+    {
+        public static System.Guid template => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 156 "docs/kiln/modding/registries/views.md"
+// template: a GUID a live API gave you (Kiln.Spawn's Template of a spawned entity, a boss kill's template)
+if (!RegistryViews.Available) return;                                                     // the views open after the stage
+if (RegistryViews.Find("template") is { } templates && templates.Select("guid:" + template) is [var id, ..])
+    Log.Info($"{id.Value}: level {templates[id].Get<int>("components[level].dataStorage[0]")}");
+#line default
+        }
+    }
+}

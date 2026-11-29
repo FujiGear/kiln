@@ -35,7 +35,7 @@ var maxStack = RegistryViews.Find("items")!["game:material_t1_wood_logs"].Get<in
 | `RegistryViews.All`, `Find(name)` | every view, stable ones first; one by its name |
 | `RegistryView.Tier` | `Stable` (a registry) or `Advanced` |
 | `RegistryView.Fields`, `Field(path)` | the fields on this build: Kiln path, type, element type, values, the view an id names (`Ref`), `ReadOnly`, `State` (`Readable`, `Unread`, `Removed`; a registry field `Mapped`, `Unmapped`, `Unproven`), `Reason`, and `CoveredBy` (`"items.maxStack"`: the registry field over the same member; of several, the one that maps it one to one, else the one whose own member it is, never a formula that only reads it), `Exact` when that field holds the same number or true/false (not an enum's own names, a formula or another conversion) |
-| `RegistryView.Select(selector)` | ids by an id, a case-insensitive glob over ids, or an entry's debug name (a stable view reads it as a registry edit does: `Material_T1_Wood_Logs` is `game:material_t1_wood_logs`, `Material_*` `game:material_*`) |
+| `RegistryView.Select(selector)` | ids by an id, a case-insensitive glob over ids, or an entry's debug name (a stable view reads it as a registry edit does: `Material_T1_Wood_Logs` is `game:material_t1_wood_logs`, `Material_*` `game:material_*`); on an advanced view also `guid:<GUID>`, the Kiln id of a GUID a live API gave you (below) |
 | `view[id].Get<T>(field)`, `TryGet<T>(field, out value, out reason)` | one field, typed (`int`, `long`, `double`, `bool`, `string`, `string[]`, `RegistryId`, `TimeSpan`, `JsonNode`) |
 | `view.TryRead(id, field, out JsonNode? value, out string? reason)` | one field as JSON |
 | `view[id].Snapshot()` | every field of one entry, and per field why the others did not read |
@@ -148,6 +148,21 @@ the field's schema type first.
 | entry ids | the registry's ([README.md](README.md#ids)) | the same rule: `game:<debug name in lower case>`, clash suffixes `~<8 hex>`; an entry without a name `game:<view in lower case>_<first 8 hex of its GUID>`; a resource in several parts is one entry per part (below). A GUID's text is the game's (`023b8911-d151-4d56-887b-40c0f09da660`, as the registries, the game's data and `Guid.ToString()` write it; before 0.2.0-dev.32 final the views wrote the first three groups' bytes the other way round) |
 | fields | the schema's | each member's name in lower camel case, dotted through structs (`setup.radius`); a list is a field of its own and its elements' fields are `<list>[].<field>`; read one with an index (`rewardItems[2].count`) |
 | values | the schema's | numbers, `true`/`false`, an enum's or flags' values in lower camel case, ids, text, lists |
+
+**The Kiln id of a GUID a live API gave you.** Live APIs name game data by GUID (a spawned entity's `Template`, a boss kill's
+template); `Select("guid:" + guid)` on an advanced view turns it into the entry's Kiln id, which every view and registry read takes:
+
+```csharp
+// template: a GUID a live API gave you (Kiln.Spawn's Template of a spawned entity, a boss kill's template)
+if (!RegistryViews.Available) return;                                                     // the views open after the stage
+if (RegistryViews.Find("template") is { } templates && templates.Select("guid:" + template) is [var id, ..])
+    Log.Info($"{id.Value}: level {templates[id].Get<int>("components[level].dataStorage[0]")}");
+```
+
+The GUID is its usual text in any case (`Guid.ToString()`, braces allowed); a GUID no entry has selects none, and a malformed one
+is `ArgumentException`. A resource in several parts gives part 0's id first, then its parts'. A template's id is its id in the
+impacts, creatures and storage registries too. A registry's own view takes no `guid:` selector (`ArgumentException`): use its
+entry view (`template`). Since 0.2.0-dev.32.
 
 **A resource in several parts** (the world scene: one resource of `sceneEntityChunk`, its 1,601 chunks as parts, part `z * 40 + x`
 for the 40 by 40 chunks of 256 m and part 1600 the global chunk with the map's spires, shrines and wells) is one entry per part,

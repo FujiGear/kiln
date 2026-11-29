@@ -84,6 +84,7 @@ class Service {
     struct Entries {
         std::vector<KilnAssetKey> keys;  // the type's resources they were made from
         std::vector<std::string> ids, names;
+        std::vector<std::string> guids;  // each entry's resource GUID (the game's text): a "guid:" selector (review of J1d)
         std::map<std::string, size_t> by_id, by_guid;
     };
     using Listing = std::shared_ptr<const Entries>;

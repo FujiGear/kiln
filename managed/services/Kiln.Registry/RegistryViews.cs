@@ -503,9 +503,12 @@ public sealed class RegistryView
     /// (<c>"game:quest_*"</c>, <c>"*"</c>), or an entry's debug name (a stable view reads it as a registry edit does:
     /// <c>"Material_T1_Wood_Logs"</c> is <c>game:material_t1_wood_logs</c>). A resource in several parts (the world scene's
     /// chunks) is one entry per part: part 0 has the resource's id, part k <c>"&lt;id&gt;.p&lt;k&gt;"</c>, and a debug name names
-    /// part 0 (since 0.2.0-dev.32). The first call on an advanced view lists its
+    /// part 0 (since 0.2.0-dev.32). On an advanced view, <c>"guid:&lt;GUID&gt;"</c> selects the entry of the resource with that
+    /// GUID (<c>"guid:" + spawned.Template</c>: the Kiln id of a GUID a live API gave you; part 0 first for a resource in parts;
+    /// since 0.2.0-dev.32). The first call on an advanced view lists its
     /// entries, a stable view's first call prepares the registry's values: make it off the game's thread.</summary>
-    /// <param name="selector">An id, a glob (<c>"game:quest_*"</c>, <c>"*"</c> for every entry), or an entry's debug name.</param>
+    /// <param name="selector">An id, a glob (<c>"game:quest_*"</c>, <c>"*"</c> for every entry), an entry's debug name, or
+    /// <c>"guid:&lt;GUID&gt;"</c> (an advanced view).</param>
     /// <returns>The matching ids, in the view's order; empty when nothing matches.</returns>
     /// <exception cref="ArgumentException"><paramref name="selector"/> is null or empty, or not a valid selector.</exception>
     /// <exception cref="KilnUnavailableException">Kiln serves no views here yet.</exception>

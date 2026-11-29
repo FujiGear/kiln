@@ -33,6 +33,20 @@ std::string guid_of(const uint8_t g[16]) {
 
 constexpr size_t kMaxNotes = 256;
 
+std::string lower_ascii(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+// 8-4-4-4-12 lower-case hex digits
+bool guid_text_ok(const std::string& g) {
+    if (g.size() != 36) return false;
+    for (size_t i = 0; i < g.size(); ++i) {
+        const bool dash = i == 8 || i == 13 || i == 18 || i == 23;
+        if (dash ? g[i] != '-' : !std::isxdigit(static_cast<unsigned char>(g[i]))) return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 Service::Service(ServiceEnv env) : env_(std::move(env)) {}
@@ -138,6 +152,7 @@ Service::Listing Service::entries(const View& v, std::string* why) {
             if (env_.member && env_.member(k, v.type, v.name_member, &n, &ignored) && n.is_string()) e.name = n.get<std::string>();
         }
         es->names.push_back(e.name);
+        es->guids.push_back(e.guid);
         parts.push_back(k.part);
         names_it.push_back(it);
         game.push_back(std::move(e));
@@ -392,6 +407,22 @@ KilnResult Service::select(const std::string& view, const std::string& selector,
     const View* v = catalog_.find(view);
     if (!v) return *out = no_view(view), KILN_ERR_NOT_FOUND;
     if (selector.empty()) return *out = "a selector is an id, a glob over ids or a name", KILN_ERR_INVALID_ARGUMENT;
+    // review of J1d (G3b): "guid:<GUID>" selects the entries of the resource with that GUID (the game's text, any case, braces
+    // allowed): the Kiln id of a GUID a live API gave (Spawn's Template, an event's template); a resource in parts gives part 0
+    // first, then its other parts in the view's order
+    const bool by_guid = selector.size() >= 5 && lower_ascii(selector.substr(0, 5)) == "guid:";
+    std::string guid;
+    if (by_guid) {
+        guid = lower_ascii(selector.substr(5));
+        if (guid.size() == 38 && guid.front() == '{' && guid.back() == '}') guid = guid.substr(1, 36);
+        if (!guid_text_ok(guid))
+            return *out = "a GUID selector is guid:<GUID>, its 32 hex digits as 8-4-4-4-12 (guid:023b8911-d151-4d56-887b-40c0f09da660)",
+                   KILN_ERR_INVALID_ARGUMENT;
+        if (v->stable)
+            return *out = view + " is a registry: guid:<GUID> selects an advanced view's entries (a template's: the template view, whose ids "
+                                 "are the template registries' too)",
+                   KILN_ERR_INVALID_ARGUMENT;
+    }
     if (v->stable) {
         if (!env_.registry_select) return *out = "the registry is not available here", KILN_ERR_UNAVAILABLE;
         // the old debug-name forms name game entries, as in a registry edit (D3): "Material_T1_Wood_Logs" is
@@ -406,6 +437,14 @@ KilnResult Service::select(const std::string& view, const std::string& selector,
     const Listing es = entries(*v, &why);
     if (!es) return *out = why, KILN_ERR_UNAVAILABLE;
     json a = json::array();
+    if (by_guid) {
+        const auto first = es->by_guid.find(guid);
+        if (first != es->by_guid.end()) a.push_back(es->ids[first->second]);
+        for (size_t i = 0; i < es->ids.size() && i < es->guids.size(); ++i)
+            if (es->guids[i] == guid && (first == es->by_guid.end() || i != first->second)) a.push_back(es->ids[i]);
+        *out = a.dump();
+        return KILN_OK;
+    }
     for (size_t i = 0; i < es->ids.size(); ++i)
         if (selects(selector, es->ids[i], es->names[i])) a.push_back(es->ids[i]);
     *out = a.dump();

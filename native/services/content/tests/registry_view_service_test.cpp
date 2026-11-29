@@ -687,6 +687,9 @@ int main() {
         CHECK(p.select("sceneEntityChunk", "game:scene_world.p*", &text) == KILN_OK && json::parse(text, nullptr, false).size() == 2);
         CHECK(p.entry("sceneEntityChunk", "game:scene_world.p2", &text) == KILN_OK && json::parse(text, nullptr, false)["fields"]["markers"] == 70);
         CHECK(p.read("quest", "game:quest_main", "rewardItems[0].item", &text) == KILN_OK && text == "\"game:scene_world\"");
+        // review of J1d (G3b): a GUID selects every part of its resource, part 0 (the resource's id) first
+        CHECK(p.select("sceneEntityChunk", "guid:" + guid(0x40), &text) == KILN_OK &&
+              json::parse(text, nullptr, false) == json::parse(R"(["game:scene_world","game:scene_world.p1","game:scene_world.p2"])"));
         CHECK(p.views(&text) == KILN_OK);
         {
             const json j = json::parse(text, nullptr, false);
@@ -731,6 +734,16 @@ int main() {
         CHECK(p.read("quest", "game:quest_main", "rewardItems[0].item", &text) == KILN_OK && text == "\"game:iteminfo_023b8911\"");
         CHECK(p.read("quest", "game:quest_main", "rewardItems[1].item", &text) == KILN_OK && text == "\"11111111-2222-4333-8444-555555555555\"");
         CHECK(p.read("itemInfo", "game:wood~a1b2c3d4", "maxStackSize", &text) == KILN_OK && text == "4");
+        // review of J1d (G3b): "guid:<GUID>" selects the entry of the resource with that GUID, the Kiln id of a GUID a live API
+        // gave (Spawn's Template, Guid.ToString(); any case, braces too); a GUID no entry has selects none; anything else after
+        // "guid:" is refused, and so is a registry's view (its ids are the registry's: its entry view or the registry has them)
+        CHECK(p.select("itemInfo", "guid:023b8911-d151-4d56-887b-40c0f09da660", &text) == KILN_OK &&
+              json::parse(text, nullptr, false) == json::parse(R"(["game:iteminfo_023b8911"])"));
+        CHECK(p.select("itemInfo", "guid:{A1B2C3D4-0000-4000-8000-000000000001}", &text) == KILN_OK &&
+              json::parse(text, nullptr, false) == json::parse(R"(["game:wood~a1b2c3d4"])"));
+        CHECK(p.select("itemInfo", "guid:11111111-2222-4333-8444-555555555555", &text) == KILN_OK && json::parse(text, nullptr, false) == json::array());
+        CHECK(p.select("itemInfo", "guid:023b8911", &text) == KILN_ERR_INVALID_ARGUMENT && text.find("guid:<GUID>") != std::string::npos);
+        CHECK(p.select("items", "guid:023b8911-d151-4d56-887b-40c0f09da660", &text) == KILN_ERR_INVALID_ARGUMENT);
     }
 
     std::printf("registry-view-service-test: %d passed, %d failed\n", g_pass, g_fail);
