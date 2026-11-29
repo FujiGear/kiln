@@ -7,6 +7,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <set>
 
 #include "live_table.h"
 #include "schema_ir.h"
@@ -68,7 +69,14 @@ KilnResult Service::prepare(std::string* why) {
     catalog_ = catalog(schema, types, aliases_, have_rm ? &rm : nullptr);
     for (const std::string& n : catalog_.notes) note(n);
     for (const auto& [name, why] : catalog_.refused) note(why + " (a maintainer pins it in the alias table, regmap/views.json)");
-    if (env_.exported) env_.exported(views_json(catalog_, {}, true));
+    if (env_.exported) {
+        // review of J1d (G3b): the catalog file says how many parts the resources of a view have (views_check.py: a change moves what
+        // the "<id>.p<k>" ids name)
+        if (env_.parts)
+            for (View& v : catalog_.views)
+                if (!v.stable) v.parts = env_.parts(v.type_hash);
+        env_.exported(views_json(catalog_, {}, true));
+    }
     built_ = true;  // catalog_, aliases_ and unbuilt_ never change from here on: read without the lock
     return KILN_OK;
 }
@@ -104,23 +112,38 @@ Service::Listing Service::entries(const View& v, std::string* why) {
     }
     auto es = std::make_shared<Entries>();
     es->keys = std::move(keys);
+    // review of J1d (G3b): a resource in several parts (a world scene's chunks) is one entry per part (views.h part_ids). Its name
+    // is read from the key that names it (part 0, or its first part when the listing has no part 0 of it) and given to that
+    // entry alone: a name selects the resource's part 0, and a reference by GUID names that entry.
+    std::set<std::string> whole;  // GUIDs listed with their part 0
+    for (const KilnAssetKey& k : es->keys)
+        if (k.part == 0) whole.insert(guid_of(k.guid));
     std::vector<map::GameEntry> game;
+    std::vector<uint32_t> parts;
+    std::vector<bool> names_it;
     game.reserve(es->keys.size());
+    std::set<std::string> named;
     for (const KilnAssetKey& k : es->keys) {
         map::GameEntry e;
         e.guid = guid_of(k.guid);
-        if (!v.name_member.empty()) {
+        const bool it = (k.part == 0 || !whole.count(e.guid)) && named.insert(e.guid).second;
+        if (it && !v.name_member.empty()) {
             json n;
             std::string ignored;
             if (env_.member && env_.member(k, v.type, v.name_member, &n, &ignored) && n.is_string()) e.name = n.get<std::string>();
         }
         es->names.push_back(e.name);
+        parts.push_back(k.part);
+        names_it.push_back(it);
         game.push_back(std::move(e));
     }
     std::vector<std::string> notes;
-    es->ids = ids(v, aliases_, game, &notes);
+    es->ids = part_ids(v, aliases_, game, parts, &notes);
     for (const std::string& n : notes) note(n);
-    for (size_t i = 0; i < es->ids.size(); ++i) es->by_id[es->ids[i]] = i, es->by_guid[game[i].guid] = i;
+    for (size_t i = 0; i < es->ids.size(); ++i) {
+        es->by_id[es->ids[i]] = i;
+        if (names_it[i]) es->by_guid[game[i].guid] = i;
+    }
     Listing done = std::move(es);
     std::lock_guard lock(mu_);
     entries_[v.name] = done;  // a call still holding the previous listing keeps it whole

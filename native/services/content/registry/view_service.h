@@ -36,6 +36,9 @@ struct ServiceEnv {
     std::function<std::optional<TypeDesc>(const std::string& type)> describe;
     // The resources of a type, in the archive's order (parts other than 0 left out).
     std::function<bool(uint32_t type_hash, std::vector<KilnAssetKey>* out)> list;
+    // review of J1d (G3b): the highest part number + 1 of a type's resources (1: each resource is one part; a world scene's chunks
+    // are parts), for the build's catalog file (views_check.py); unset: not named there
+    std::function<uint32_t(uint32_t type_hash)> parts;
     // One member of a resource (path "" = the whole resource) as rbytes::member_typed gives it (each variant with its "$type");
     // false + *why.
     std::function<bool(const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why)> member;

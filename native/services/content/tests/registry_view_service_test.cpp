@@ -631,6 +631,78 @@ int main() {
         fs::remove_all(dir, ec);
     }
 
+    // ---- review of J1d (G3b): a resource in several parts (the world scene: one GUID, its chunks as parts, the last part the global
+    // chunk) lists one entry per part, each reading its own part: part 0 keeps the resource's id, part k is "<id>.p<k>"; a name
+    // selects part 0, a reference by GUID names part 0; the catalog file says how many parts the view's resources have
+    {
+        Game h;
+        quests(h);
+        static constexpr uint32_t kChunk = 0x4444;
+        const auto part = [](uint8_t n, uint32_t p) {
+            KilnAssetKey k = key(n, kChunk);
+            k.part = p;
+            return k;
+        };
+        h.res[kChunk] = {{part(0x40, 0), json::parse(R"({"debugName": "Scene_World", "markers": 1})")},
+                         {part(0x40, 1), json::parse(R"({"debugName": "Scene_World", "markers": 2})")},
+                         {part(0x40, 2), json::parse(R"({"debugName": "Scene_World", "markers": 70})")},
+                         {part(0x41, 0), json::parse(R"({"debugName": "Scene_Dungeon", "markers": 5})")}};
+        // the quests' rewards name the scene by its GUID
+        h.res[kQuest][0].second["rewardItems"][0]["item"] = guid(0x40);
+        auto e = env(h);
+        auto plain = e.resource_types;
+        e.resource_types = [plain](std::string* why) {
+            auto t = plain(why);
+            t.emplace_back("keen::SceneEntityChunkResource", kChunk);
+            return t;
+        };
+        auto described = e.describe;
+        e.describe = [described](const std::string& type) -> std::optional<TypeDesc> {
+            if (type == "keen::SceneEntityChunkResource") return root(type, kChunk, {{"debugName", leaf(TypeKind::Text)}, {"markers", leaf(TypeKind::Int)}});
+            if (type == "keen::QuestResource")  // its reward names a scene here
+                return root(type, kQuest, {{"debugName", leaf(TypeKind::Text)}, {"rewardItems", list(st({{"item", ref("keen::SceneEntityChunkResource")}}))}});
+            return described(type);
+        };
+        e.member = [&h](const KilnAssetKey& k, const std::string&, const std::string& path, json* out, std::string* why) {
+            for (const auto& [kk, doc] : h.res[k.type])
+                if (std::memcmp(kk.guid, k.guid, 16) == 0 && kk.part == k.part) return path.empty() ? (*out = doc, true) : walk(doc, path, out, why);
+            return *why = "no such resource", false;
+        };
+        e.parts = [&h](uint32_t type) {
+            uint32_t n = 0;
+            for (const auto& [k, _] : h.res[type]) n = std::max(n, k.part + 1);
+            return n;
+        };
+        json file;
+        e.exported = [&file](const json& catalog) { file = catalog; };
+        views::Service p(std::move(e));
+        std::string text;
+        CHECK(p.select("sceneEntityChunk", "*", &text) == KILN_OK &&
+              json::parse(text, nullptr, false) == json::parse(R"(["game:scene_world","game:scene_world.p1","game:scene_world.p2","game:scene_dungeon"])"));
+        CHECK(p.read("sceneEntityChunk", "game:scene_world", "markers", &text) == KILN_OK && text == "1");
+        CHECK(p.read("sceneEntityChunk", "game:scene_world.p2", "markers", &text) == KILN_OK && text == "70");  // the part's own data
+        CHECK(p.read("sceneEntityChunk", "game:scene_world.p1", "markers", &text) == KILN_OK && text == "2");
+        CHECK(p.read("sceneEntityChunk", "game:scene_world.p3", "markers", &text) == KILN_ERR_NOT_FOUND);
+        CHECK(p.select("sceneEntityChunk", "Scene_World", &text) == KILN_OK && json::parse(text, nullptr, false) == json::parse(R"(["game:scene_world"])"));
+        CHECK(p.select("sceneEntityChunk", "game:scene_world.p*", &text) == KILN_OK && json::parse(text, nullptr, false).size() == 2);
+        CHECK(p.entry("sceneEntityChunk", "game:scene_world.p2", &text) == KILN_OK && json::parse(text, nullptr, false)["fields"]["markers"] == 70);
+        CHECK(p.read("quest", "game:quest_main", "rewardItems[0].item", &text) == KILN_OK && text == "\"game:scene_world\"");
+        CHECK(p.views(&text) == KILN_OK);
+        {
+            const json j = json::parse(text, nullptr, false);
+            bool counted = false;
+            for (const json& v : j["views"])
+                if (v["name"] == "sceneEntityChunk") counted = v.value("entries", 0) == 4 && !v.contains("parts");  // served as before
+            CHECK(counted);
+            bool parts = false, single = true;
+            for (const json& v : file["views"]) {
+                if (v["name"] == "sceneEntityChunk") parts = v.value("parts", 0) == 3;
+                if (v["name"] == "quest") single = !v.contains("parts");
+            }
+            CHECK(parts && single);
+        }
+    }
+
     std::printf("registry-view-service-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

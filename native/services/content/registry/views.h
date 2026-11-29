@@ -155,6 +155,7 @@ struct View {
     bool truncated = false;   // more fields than kMaxFields: the rest are left out (named in the catalog)
     std::string entry_view;   // stable: the advanced view whose entries are this registry's entries (a resource registry of that
                               // view's type: impacts, creatures and storage are templates), "" when none (dev.32 J1d)
+    uint32_t parts = 0;       // advanced: the highest part number + 1 of its resources, for the build's catalog file (review of J1d)
     const ViewField* field(const std::string& kiln_path) const;  // "a[3].b" reads as "a[].b"
 };
 
@@ -248,6 +249,15 @@ std::optional<std::string> concrete_game_path(const std::string& view, const Vie
 // unnamed form "<view in lower case>_<first 8 hex of the GUID>".
 std::vector<std::string> ids(const View& v, const Aliases& aliases, const std::vector<map::GameEntry>& entries,
                              std::vector<std::string>* notes);
+// review of J1d (G3b): the ids of a listing whose resources may come in several parts, one KilnAssetKey per part (a world scene's
+// chunks: one GUID, part = z * 40 + x, the last part the global chunk); entries[i] and parts[i] are the listing's i-th key (its
+// GUID, and its name where it names the resource: part 0, or a resource's first part listed without part 0). Each resource gets
+// the id ids() gives it over the resources' part 0 in the listing's order (a listing without parts keeps every id it had; a
+// resource listed without its part 0 comes after those, named by its first part), and so its part 0; part k is "<its id>.p<k>",
+// a clash suffix staying last ("game:scene~1a2b3c4d" -> "game:scene.p3~1a2b3c4d"); a part id another entry holds gets its GUID's
+// hex as the suffix, longer while that is taken. A pin or removal names a resource by its GUID: its parts follow its id.
+std::vector<std::string> part_ids(const View& v, const Aliases& aliases, const std::vector<map::GameEntry>& entries,
+                                  const std::vector<uint32_t>& parts, std::vector<std::string>* notes);
 // A selector of one entry: its id exactly, a case-insensitive glob over ids ("game:quest_*", "*"), or its debug name (the old
 // selector form, case-insensitive).
 bool selects(const std::string& selector, const std::string& id, const std::string& name);

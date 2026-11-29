@@ -12,7 +12,8 @@
  *    is readable when its member resolves on this build's reflection), not lab-proven; read-only here. A field a registry
  *    covers names that registry field ("coveredBy"), the stable way to the same data.
  * Ids are Kiln ids ("game:<stable name>", the debug name in lower case with the registries' clash suffixes; an entry without
- * a name "game:<view in lower case>_<first 8 hex digits of its GUID>"). Fields are Kiln paths ("xpReward", "rewardItems",
+ * a name "game:<view in lower case>_<first 8 hex digits of its GUID>"; since 0.2.0-dev.32 a resource in several parts, such as
+ * the world scene's chunks, is one entry per part: part 0 the resource's id, part k "<id>.p<k>"). Fields are Kiln paths ("xpReward", "rewardItems",
  * "rewardItems[2].count"; a list's element by index). No member of this table takes or gives a game type, member, offset or
  * address.
  *

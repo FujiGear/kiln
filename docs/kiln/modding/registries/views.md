@@ -145,9 +145,18 @@ the field's schema type first.
 | What | Stable view | Advanced view |
 |---|---|---|
 | view | the registry's name | the type's name without its namespaces and a `Resource` suffix, lower camel case (`npcDialog`); a name a registry holds, or that two or more types derive, is none of theirs: each gets its namespaced form (`ecsTemplate`) where only it derives that, else `<name>_<8 hex>` (below) |
-| entry ids | the registry's ([README.md](README.md#ids)) | the same rule: `game:<debug name in lower case>`, clash suffixes `~<8 hex>`; an entry without a name `game:<view in lower case>_<first 8 hex of its GUID>` |
+| entry ids | the registry's ([README.md](README.md#ids)) | the same rule: `game:<debug name in lower case>`, clash suffixes `~<8 hex>`; an entry without a name `game:<view in lower case>_<first 8 hex of its GUID>`; a resource in several parts is one entry per part (below) |
 | fields | the schema's | each member's name in lower camel case, dotted through structs (`setup.radius`); a list is a field of its own and its elements' fields are `<list>[].<field>`; read one with an index (`rewardItems[2].count`) |
 | values | the schema's | numbers, `true`/`false`, an enum's or flags' values in lower camel case, ids, text, lists |
+
+**A resource in several parts** (the world scene: one resource of `sceneEntityChunk`, its 1,601 chunks as parts, part `z * 40 + x`
+for the 40 by 40 chunks of 256 m and part 1600 the global chunk with the map's spires, shrines and wells) is one entry per part,
+each reading that part's own data. Part 0 has the resource's id (the id it always had), part k is `<that id>.p<k>`
+(`game:<scene>.p1600`; a clash suffix stays last: `game:<scene>.p3~1a2b3c4d`, and a part id another entry already holds takes
+its GUID's hex as the suffix). A selector by name, and an id field that names the resource by its GUID, name part 0;
+`Select("game:<scene>.p*")` lists the other parts. The part numbers are the game's: an alias-table pin names a resource by its
+GUID and its parts follow its id, and a game update that changes a resource's parts moves what those ids name (the maintainer's
+check below warns, and the release notes say so). Since 0.2.0-dev.32 (review of J1d); before, a view listed part 0 alone.
 
 The advanced names start as the game's on the first build Kiln maps and are Kiln's from then on: when a game update renames
 a type, a member or an enum's value, Kiln's alias table (`regmap/views.json`, Kiln's part like the rest of `regmap/`) keeps the
@@ -171,9 +180,11 @@ The catalog (`views_json`) lists every name a type derived but did not get (`col
 types got instead) and every advanced view's type hash (an identifier). kiln.content writes it for each game build to
 `<game>/kiln/data/content/registry/views-<side>-<exe sha256>.json`, and again when a Kiln update changes it (the registries and
 the alias table are Kiln's part of it); since 0.2.0-dev.32 the file also lists each view's variant fields' kinds with their type
-hashes. `tools/registrygen/views_check.py --old <proven build's> --new <new build's>` is the maintainer's check before a release (a
-view or kind name that names other data, a name the new build refuses or a registry took), and without arguments it checks the
-alias table (tools/check.sh).
+hashes, and how many parts a view's resources have (`"parts"`, when more than one). `tools/registrygen/views_check.py --old
+<proven build's> --new <new build's>` is the maintainer's check before a release (errors: a view or kind name that names other
+data, a name the new build refuses or a registry took; warnings: a name or kind gone, a view whose resources have other parts
+now), and without arguments it checks the alias table (tools/check.sh; an `ids` row that names a part, `<id>.p<k>`, is an
+error: pin the resource).
 
 ## Refusals
 
