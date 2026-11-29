@@ -23,7 +23,8 @@
       "save": "session",
       "replicates": "game",
       "state": "proven",
-      "doc": "The time of day in seconds after midnight, 0 to 86400 (the day/night clock moves it every step). A write jumps forward to the next time the clock shows it (wrapped into one day: add 3600 is an hour later); the game clock keeps counting, so weather keeps running. Not held: hold timeScale at 0 to stop the sun."
+      "doc": "The time of day in seconds after midnight, 0 to 86400 (the day/night clock moves it every step). A write jumps forward to the next time the clock shows it (wrapped into one day: add 3600 is an hour later); the game clock keeps counting, so weather keeps running. Not held: hold timeScale at 0 to stop the sun.",
+      "joinedClient": "now"
     },
     "timeScale": {
       "type": "float",
@@ -38,7 +39,8 @@
       "save": "world",
       "replicates": "game",
       "state": "proven",
-      "doc": "The day/night clock's speed: 0 stops it, 1 is the game's normal speed, more runs it faster. A write sets it once (the game changes it again while players sleep); a pin holds it and the game's own speed changes are refused while it holds (Time.SetSpeed's hold, of older mods, lies beneath a pin)."
+      "doc": "The day/night clock's speed: 0 stops it, 1 is the game's normal speed, more runs it faster. A write sets it once (the game changes it again while players sleep); a pin holds it and the game's own speed changes are refused while it holds (Time.SetSpeed's hold, of older mods, lies beneath a pin).",
+      "joinedClient": "now"
     },
     "dayLength": {
       "type": "time",
@@ -50,7 +52,8 @@
       "save": "session",
       "replicates": "game",
       "state": "proven",
-      "doc": "Real seconds the day phase lasts now (write settings.dayTimeDuration to change it)."
+      "doc": "Real seconds the day phase lasts now (write settings.dayTimeDuration to change it).",
+      "joinedClient": "now"
     },
     "nightLength": {
       "type": "time",
@@ -62,7 +65,8 @@
       "save": "session",
       "replicates": "game",
       "state": "proven",
-      "doc": "Real seconds the night phase lasts now (write settings.nightTimeDuration to change it)."
+      "doc": "Real seconds the night phase lasts now (write settings.nightTimeDuration to change it).",
+      "joinedClient": "now"
     },
     "isDay": {
       "type": "bool",
@@ -71,7 +75,8 @@
       "save": "session",
       "replicates": "game",
       "state": "proven",
-      "doc": "True in the day phase, as of the last step."
+      "doc": "True in the day phase, as of the last step.",
+      "joinedClient": "now"
     },
     "weather": {
       "type": "struct",
@@ -91,6 +96,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 0: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer1": {
@@ -106,6 +112,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 1: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer2": {
@@ -121,6 +128,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 2: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer3": {
@@ -136,6 +144,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 3: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer4": {
@@ -151,6 +160,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 4: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer5": {
@@ -166,6 +176,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 5: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer6": {
@@ -181,6 +192,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 6: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer7": {
@@ -196,6 +208,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 7: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer8": {
@@ -211,6 +224,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 8: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer9": {
@@ -226,6 +240,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 9: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer10": {
@@ -241,6 +256,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 10: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer11": {
@@ -256,6 +272,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 11: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer12": {
@@ -271,6 +288,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 12: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer13": {
@@ -286,6 +304,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 13: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer14": {
@@ -301,6 +320,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 14: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         },
         "layer15": {
@@ -316,6 +336,7 @@
           "save": "session",
           "replicates": "game",
           "state": "proven",
+          "joinedClient": "now",
           "doc": "Weather layer 15: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
         }
       }
@@ -341,7 +362,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "playerManaFactor": {
           "type": "float",
@@ -359,7 +381,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "playerStaminaFactor": {
           "type": "float",
@@ -377,7 +400,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "playerBodyHeatFactor": {
           "type": "float",
@@ -395,7 +419,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "playerDivingTimeFactor": {
           "type": "float",
@@ -413,7 +438,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "enableDurability": {
           "type": "bool",
@@ -426,7 +452,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "enableStarvingDebuff": {
           "type": "bool",
@@ -439,7 +466,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "foodBuffDurationFactor": {
           "type": "float",
@@ -457,7 +485,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "fromHungerToStarving": {
           "type": "time",
@@ -476,7 +505,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "shroudTimeFactor": {
           "type": "float",
@@ -494,7 +524,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "tombstoneMode": {
           "type": "int",
@@ -509,7 +540,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "enableGliderTurbulences": {
           "type": "bool",
@@ -522,7 +554,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "weatherFrequency": {
           "type": "int",
@@ -537,7 +570,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "fishingDifficulty": {
           "type": "int",
@@ -552,7 +586,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "miningDamageFactor": {
           "type": "float",
@@ -570,7 +605,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "plantGrowthSpeedFactor": {
           "type": "float",
@@ -588,7 +624,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "resourceDropStackAmountFactor": {
           "type": "float",
@@ -606,7 +643,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "factoryProductionSpeedFactor": {
           "type": "float",
@@ -624,7 +662,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "perkUpgradeRecyclingFactor": {
           "type": "float",
@@ -642,7 +681,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "perkCostFactor": {
           "type": "float",
@@ -660,7 +700,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "experienceCombatFactor": {
           "type": "float",
@@ -678,7 +719,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "experienceMiningFactor": {
           "type": "float",
@@ -696,7 +738,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "experienceExplorationQuestsFactor": {
           "type": "float",
@@ -714,7 +757,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "randomSpawnerAmount": {
           "type": "int",
@@ -729,7 +773,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "aggroPoolAmount": {
           "type": "int",
@@ -744,7 +789,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "enemyDamageFactor": {
           "type": "float",
@@ -762,7 +808,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "enemyHealthFactor": {
           "type": "float",
@@ -780,7 +827,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "enemyStaminaFactor": {
           "type": "float",
@@ -798,7 +846,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "enemyPerceptionRangeFactor": {
           "type": "float",
@@ -816,7 +865,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "bossDamageFactor": {
           "type": "float",
@@ -834,7 +884,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "bossHealthFactor": {
           "type": "float",
@@ -852,7 +903,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "threatBonus": {
           "type": "float",
@@ -870,7 +922,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "pacifyAllEnemies": {
           "type": "bool",
@@ -883,7 +936,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "tamingStartleRepercussion": {
           "type": "int",
@@ -898,7 +952,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "dayTimeDuration": {
           "type": "time",
@@ -917,7 +972,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "nightTimeDuration": {
           "type": "time",
@@ -936,7 +992,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "curseModifier": {
           "type": "int",
@@ -951,7 +1008,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "flameLevelFogRemoval": {
           "type": "int",
@@ -969,7 +1027,8 @@
           "applies": "now",
           "save": "world",
           "replicates": "game",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         }
       }
     },
@@ -983,7 +1042,8 @@
       "save": "world",
       "replicates": "game",
       "state": "proven",
-      "doc": "The Mother Flame's level (the world's progress). A write sets it through the game's own attribute functions in the next step; the game's formula limits it to its maximum (the result says CLAMPED then)."
+      "doc": "The Mother Flame's level (the world's progress). A write sets it through the game's own attribute functions in the next step; the game's formula limits it to its maximum (the result says CLAMPED then).",
+      "joinedClient": "now"
     }
   },
   "actions": {
