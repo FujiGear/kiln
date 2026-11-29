@@ -239,8 +239,8 @@ bool merge_registry(const Bytes& game, const Layouts& L, const std::vector<Tweak
 // restart fields are written into the terraforming registry's bytes by kiln.content's boot back-end before this merge reads
 // those bytes (kiln-content.dll registers for resources-ready first). A registry edit is a layer above the older writers
 // (docs/kiln/adding-a-registry.md 1), so a MaterialTweakBlock leaves out each strength field the registry wrote for that
-// material, and says so; the rest of the tweak applies. The registry fields by Kiln name, as a strength names them:
-// hardness, health, breaks, itemsPerBlocks, drops.
+// material, and says so; the rest of the tweak applies. The registries' fields and a strength's: hardness, health, breaks
+// (the same names), blocksPerLoot (a strength's itemsPerBlocks), loot (its drops).
 struct RegistryWrite {
     std::string registry, id, field, mod;  // "materials", "game:woodrough", "hardness", the mod whose edit decided it
 };
@@ -253,9 +253,11 @@ std::vector<RegistryWrite> registry_material_writes(const std::string& report, s
 // such material either). A tweak with nothing left is dropped. One line per field left out goes in *notes. Returns how many.
 size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryWrite>& written,
                          const std::function<int(const RegistryWrite&)>& cell_of, std::vector<std::string>* notes);
-// A game material's Kiln id in the materials registries: "game:" + its name (material_name, above) in lower case, or
-// "game:cell<id>" for a material no item places. The registries' id rule (regmap/common/materials.json) gives the same.
-std::string material_kiln_id(const std::string& name, int cell);
+// A game material's Kiln id in the materials registries (their id rule, regmap/common/materials.json and terrainMaterials.json):
+// game:building_<cell - 128 as 8 hex digits> for a building cell (128..255), game:terrain_<cell as 8 hex digits> for a terrain
+// one (1..127); and back (-1: not such an id).
+std::string material_kiln_id(int cell);
+int material_cell(const std::string& registry, const std::string& id);
 bool merge_world(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed, Bytes* out, std::string* why);
 // Live block items after their pool's own. A pool that would list more than kPoolCapacity items is false + *why, never served.
 bool merge_pools(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed, Bytes* out, std::string* why);

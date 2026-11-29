@@ -650,21 +650,6 @@ std::string registry_report() {
     return {};
 }
 
-// The registries' id of each game material (merge.h material_kiln_id): by the names of the items that place them, then
-// "game:cell<id>" for every cell.
-int registry_cell(const RegistryWrite& w) {
-    read_names();
-    for (const auto& [name, cell] : g_names.material)
-        if (material_kiln_id(name, cell) == w.id) return cell;
-    const std::string cell = "game:cell";
-    if (w.id.rfind(cell, 0) == 0 && w.id.size() > cell.size()) {
-        char* end = nullptr;
-        const long v = std::strtol(w.id.c_str() + cell.size(), &end, 10);
-        if (*end == 0 && v > 0 && v < 256) return static_cast<int>(v);
-    }
-    return -1;
-}
-
 void yield_tweaks_to_registry() {
     if (g_tweaks.empty()) return;
     const std::string report = registry_report();
@@ -674,7 +659,7 @@ void yield_tweaks_to_registry() {
     if (!why.empty()) WT_W("worldtables: %s: material tweaks apply as written", why.c_str());
     if (written.empty()) return;
     std::vector<std::string> notes;
-    const size_t n = yield_to_registry(&g_tweaks, written, &registry_cell, &notes);
+    const size_t n = yield_to_registry(&g_tweaks, written, [](const RegistryWrite& w) { return material_cell(w.registry, w.id); }, &notes);
     for (const std::string& line : notes) WT_I("worldtables: %s", line.c_str());
     if (n) WT_I("worldtables: %zu tweak field(s) left as the materials registries have them", n);
 }

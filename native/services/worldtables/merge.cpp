@@ -1830,18 +1830,35 @@ size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryW
         leave(t.strength.hardness, "hardness");
         leave(t.strength.health, "health");
         leave(t.strength.breaks, "breaks");
-        leave(t.strength.items_per_blocks, "itemsPerBlocks");
-        leave(t.strength.drops, "drops");
+        leave(t.strength.items_per_blocks, "blocksPerLoot");  // a block's itemsPerBlocks
+        leave(t.strength.drops, "loot");  // a block's drops
         if (t.strength.any()) kept.push_back(std::move(t));
     }
     *tweaks = std::move(kept);
     return n;
 }
 
-std::string material_kiln_id(const std::string& name, int cell) {
-    if (name.empty()) return "game:cell" + std::to_string(cell);
-    std::string id = "game:";
-    for (unsigned char c : name) id += static_cast<char>(std::tolower(c));
-    return id;
+std::string material_kiln_id(int cell) {
+    char buf[32];
+    if (cell >= 128 && cell <= 255) std::snprintf(buf, sizeof buf, "game:building_%08x", static_cast<unsigned>(cell - 128));
+    else if (cell >= 1 && cell <= 127) std::snprintf(buf, sizeof buf, "game:terrain_%08x", static_cast<unsigned>(cell));
+    else return {};
+    return buf;
+}
+
+int material_cell(const std::string& registry, const std::string& id) {
+    const bool building = registry == "materials";
+    if (!building && registry != "terrainMaterials") return -1;
+    const std::string prefix = building ? "game:building_" : "game:terrain_";
+    if (id.size() != prefix.size() + 8 || id.compare(0, prefix.size(), prefix) != 0) return -1;
+    uint32_t v = 0;
+    for (size_t i = prefix.size(); i < id.size(); ++i) {
+        const char c = id[i];
+        const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+        if (d < 0) return -1;
+        v = v * 16 + static_cast<uint32_t>(d);
+    }
+    const int cell = building ? static_cast<int>(v) + 128 : static_cast<int>(v);
+    return (building ? cell >= 128 && cell <= 255 : cell >= 1 && cell <= 127) ? cell : -1;
 }
 }  // namespace kwt
