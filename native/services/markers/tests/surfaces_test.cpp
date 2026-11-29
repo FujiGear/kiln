@@ -942,6 +942,19 @@ void pin_colors_are_the_games() {
         {0xffff00ffu, 4}, {0xffa500ffu, 4}, {0x00ffffffu, 6}, {0xff00ffffu, 5}, {0xffc0cbffu, 1}, {0x87ceebffu, 3},
         {0x008080ffu, 6}, {0x800080ffu, 5}, {0x006400ffu, 2}, {0xe6e6faffu, 0}};
     for (const auto& c : cases) CHECK_EQ(nearest_pin_color(c.rgba), c.scheme);
+    // what docs/kiln/services/markers.md "Map colours" and the Rgba doc comment tell modders: every strong red, orange or
+    // brown gives gold, a strong blue, navy or hot pink purple; only pale pinks and blues reach the game's Red and Blue,
+    // and the palest colours give white
+    struct { uint32_t rgba; uint8_t scheme; } told[] = {
+        {0x8b0000ffu, 4}, {0xdc143cffu, 4}, {0xb22222ffu, 4}, {0xa52a2affu, 4}, {0xff8c00ffu, 4}, {0x000080ffu, 5},
+        {0x4169e1ffu, 5}, {0xff69b4ffu, 5}, {0xfa8072ffu, 1}, {0xffb6c1ffu, 1}, {0xb0c4deffu, 3}, {0xadd8e6ffu, 0}};
+    for (const auto& c : told) CHECK_EQ(nearest_pin_color(c.rgba), c.scheme);
+    // never a byte outside the game's table (a byte the draw does not find gives a black base): the RGB cube in steps of 15
+    bool in_table = true;
+    for (uint32_t r = 0; r < 256; r += 15)
+        for (uint32_t g = 0; g < 256; g += 15)
+            for (uint32_t b = 0; b < 256; b += 15) in_table &= nearest_pin_color(r << 24 | g << 16 | b << 8 | 0xffu) < kPinColorCount;
+    CHECK(in_table);
     kmk_test::end("issue 162: the game's 8 pin colours, each its own nearest; white is scheme 0; the nearest by CIELAB distance, alpha ignored");
 }
 
