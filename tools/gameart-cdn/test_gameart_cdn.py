@@ -222,6 +222,35 @@ class UploadTests(unittest.TestCase):
         self.assertIn("refused: v1/items/1287369/manifest.json", err)
         self.assertFalse([c for c in r2.calls if c[0] == "PUT"])
 
+    def refused_before_any_call(self, why: str):
+        r2 = FakeR2()
+        code, _, err = run(["upload", str(self.root), "--go"], r2)
+        self.assertEqual(code, 2, err)
+        self.assertIn(why, err)
+        self.assertEqual(r2.calls, [])
+        # the dry run checks the pack too
+        self.assertEqual(run(["upload", str(self.root)], FakeR2())[0], 2)
+
+    def test_a_blob_whose_content_is_not_its_name_is_refused(self):
+        blob = next((self.root / "bucket/blobs").glob("*.webp"))
+        blob.write_bytes(blob.read_bytes() + b"x")
+        self.refused_before_any_call(f"blobs/{blob.name} is not its content's sha256")
+
+    def test_a_manifest_naming_a_blob_the_pack_lacks_is_refused(self):
+        m = json.loads((self.root / "bucket/v1/items/1287369/manifest.json").read_text())
+        sha = m["entries"]["Material_T2_Ore_Copper"]["sha256"]
+        (self.root / "bucket" / f"blobs/{sha}.webp").unlink()
+        self.refused_before_any_call(f"v1/items/1287369/manifest.json: Material_T2_Ore_Copper names blobs/{sha}.webp")
+
+    def test_a_manifest_of_another_build_is_refused(self):
+        p = self.root / "bucket/v1/items/1287369/manifest.json"
+        p.write_text(p.read_text().replace('"build":"1287369"', '"build":"1"', 1))
+        self.refused_before_any_call("v1/items/1287369/manifest.json is not items build 1287369")
+
+    def test_only_keys_this_tool_writes(self):
+        (self.root / "bucket/blobs/not-a-hash.webp").write_bytes(b"x")
+        self.refused_before_any_call("blobs/not-a-hash.webp: not a key this tool writes")
+
     def test_builds_merge_keeps_older_builds_and_latest_is_the_highest(self):
         cur = json.dumps({"format": 1, "kind": "items", "latest": "1290000", "builds": [{"build": "1290000"}, {"build": "1285601"}]}).encode()
         doc = g.merge_builds(cur, "items", {"build": "1287369", "count": 3})
@@ -229,6 +258,32 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(doc["latest"], "1290000")
         with self.assertRaises(SystemExit):
             g.merge_builds(b'{"format": 2}', "items", {"build": "1"})
+
+
+class CredentialTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="gameart-cdn-cred-"))
+        self.file = self.tmp / "kiln-gameart-r2.env"
+        self.file.write_text("CF_R2_TOKEN_ID=abc123\nCF_R2_TOKEN=the-token-value\nR2_ACCOUNT_ID=" + "0" * 32 + "\n")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def args(self):
+        return g.argparse.Namespace(token_file=str(self.file), account=None)
+
+    @unittest.skipUnless(g.os.name == "posix", "file modes")
+    def test_a_token_file_others_can_read_is_refused_without_showing_it(self):
+        self.file.chmod(0o644)
+        with self.assertRaises(SystemExit) as e:
+            g.credentials(self.args())
+        self.assertIn("chmod 600", str(e.exception.code))
+        self.assertNotIn("the-token-value", str(e.exception.code))
+
+    def test_the_token_files_id_and_the_sha256_of_its_value(self):
+        self.file.chmod(0o600)
+        account, access, secret = g.credentials(self.args())
+        self.assertEqual((account, access, secret), ("0" * 32, "abc123", g.sha256_hex(b"the-token-value")))
 
 
 class SigV4Tests(unittest.TestCase):

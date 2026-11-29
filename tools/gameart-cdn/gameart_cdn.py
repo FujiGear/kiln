@@ -21,10 +21,13 @@ Kinds: items (by the item's debug name, as item_search answers; 96 px and a 48 p
 language: items by item number, knowledge, skills, and creatures by template name where names.json has them).
 
 `upload` is a dry run unless --go: it lists what would be written. --check also asks the bucket (HEAD) what is there.
-It never overwrites a different file at an immutable path (blobs, manifests): a conflict stops it before it writes
+First, even in a dry run, it checks the pack itself: every blob is the sha256 its name says, every manifest is its
+kind's and the pack's build and names only blobs the pack has (a damaged pack never reaches an immutable path). It
+never overwrites a different file at an immutable path (blobs, manifests): a conflict stops it before it writes
 anything. builds.json (the published builds, per kind) is merged and written last, which is what publishes a build.
 Credentials (never printed): R2_ACCOUNT_ID plus R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY, or --token-file with
-CF_R2_TOKEN_ID and CF_R2_TOKEN (an API token for the bucket: the access key is its id, the secret its value's SHA-256).
+CF_R2_TOKEN_ID and CF_R2_TOKEN (an API token for the bucket: the access key is its id, the secret its value's SHA-256);
+a token file other users can read is refused.
 
 Tests: python3 -m unittest discover -s tools/gameart-cdn
 """
@@ -337,7 +340,10 @@ def credentials(a) -> tuple[str, str, str]:
     """(account id, access key id, secret access key) from the environment or a token file; never printed."""
     env = dict(os.environ)
     if a.token_file:
-        for line in Path(a.token_file).expanduser().read_text(encoding="utf-8").splitlines():
+        tf = Path(a.token_file).expanduser()
+        if os.name == "posix" and tf.stat().st_mode & 0o077:
+            raise SystemExit(f"{tf} can be read by other users (mode {tf.stat().st_mode & 0o777:o}): chmod 600 it first")
+        for line in tf.read_text(encoding="utf-8").splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1)
                 env.setdefault(k.strip(), v.strip().strip('"'))
@@ -360,6 +366,46 @@ def plan_upload(root: Path) -> list[tuple[str, Path]]:
     return sorted(keys, key=lambda kp: (not kp[0].startswith("blobs/"), kp[0]))
 
 
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def verify_pack(build: str, files: list[tuple[str, Path]], publish: dict) -> list[str]:
+    """What is wrong with a pack before anything of it goes up (empty: nothing). Every key is one this tool writes,
+    every blob is the sha256 its name says (an immutable path holds its content forever), every manifest is its kind's
+    and this build's and names only blobs the pack has, and every kind publish.json publishes has its manifest."""
+    problems: list[str] = []
+    keys = {k for k, _ in files}
+    manifests: dict[str, Path] = {}
+    for k, p in files:
+        if not IMMUTABLE.match(k):
+            problems.append(f"{k}: not a key this tool writes")
+        elif k.startswith("blobs/"):
+            if sha256_hex(p.read_bytes()) != k[len("blobs/"):].split(".", 1)[0]:
+                problems.append(f"{k} is not its content's sha256 (a damaged or edited pack: make it again)")
+        else:
+            manifests[k] = p
+    for k, p in sorted(manifests.items()):
+        _, kind, mbuild, _ = k.split("/")
+        try:
+            doc = json.loads(p.read_bytes())
+        except ValueError:
+            problems.append(f"{k} is not JSON")
+            continue
+        if mbuild != build or doc.get("kind") != kind or doc.get("build") != build or not isinstance(doc.get("entries"), dict):
+            problems.append(f"{k} is not {kind} build {build}")
+            continue
+        for id_, e in sorted(doc["entries"].items()):
+            for f in [e, *(e.get("variants") or {}).values()] if isinstance(e, dict) else [{}]:
+                ext = str(f.get("file", "")).rsplit(".", 1)[-1]
+                blob = f"blobs/{f.get('sha256')}.{ext}"
+                if not SHA256.match(str(f.get("sha256", ""))) or ext not in CONTENT_TYPES or blob not in keys:
+                    problems.append(f"{k}: {id_} names {blob}, which this pack does not have")
+    for kind in publish.get("kinds", {}):
+        if f"v1/{kind}/{build}/manifest.json" not in manifests:
+            problems.append(f"publish.json publishes {kind}, but the pack has no v1/{kind}/{build}/manifest.json")
+    return problems
+
+
 def merge_builds(current: bytes | None, kind: str, info: dict) -> dict:
     """builds.json with this build added (or its entry refreshed); latest is the highest build number published."""
     doc = json.loads(current) if current else {"format": 1, "kind": kind, "latest": None, "builds": []}
@@ -376,9 +422,12 @@ def cmd_upload(a, r2: R2 | None = None) -> int:
     files = plan_upload(root)
     total = sum(p.stat().st_size for _, p in files)
     print(f"pack {root.name}: {len(files)} files, {total / 1048576:.1f} MiB; kinds {', '.join(publish['kinds'])}")
-    for k, p in files:
-        if not (IMMUTABLE.match(k) or k.startswith("blobs/")):
-            raise SystemExit(f"{k}: not a key this tool writes")
+    problems = verify_pack(str(publish.get("build", "")), files, publish)
+    if problems:
+        for p in problems[:20]:
+            print(f"  refused: {p}", file=sys.stderr)
+        print(f"the pack is not one to upload ({len(problems)} problems): nothing was asked of the bucket", file=sys.stderr)
+        return 2
     if not (a.check or a.go):
         print("dry run: nothing was asked of the bucket. --check compares with the bucket, --go uploads.")
         return 0
