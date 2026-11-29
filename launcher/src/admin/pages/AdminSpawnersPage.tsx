@@ -8,8 +8,9 @@ import { t as tr, useT } from "../../i18n";
 import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, PlayerSelect, usePlayers, withAdmin, type CoordText } from "../common";
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
+import { Stepper } from "../pick/controls";
 import { CreaturePicker, useCreatureName } from "../pick/CreaturePicker";
-import { Badge, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, dur, fmtPos, toastError, toastOk, useNow } from "../ui";
+import { Badge, Button, Card, EmptyState, Field, Page, PageHeader, Select, Slider, Table, TextInput, Toggle, confirm, dur, fmtPos, toastError, toastOk, useNow } from "../ui";
 import {
   LIMITS, nameProblem, spawnerProblem, useAdminTopic, withLive,
   type CreatureSpawnResult, type Place, type Problem, type Spawner, type SpawnerInput, type SpawnersTopic,
@@ -100,24 +101,15 @@ export function useWhereChoice(players: AdminPlayer[], places: Place[], opts: { 
   } };
 }
 
-/** An optional number: empty = the game's. */
-function OptNumber({ value, onChange, min, max, integer, label, step }: { value: number | null; onChange: (v: number | null) => void; min: number; max: number; integer?: boolean; label: string; step?: number }) {
-  const t = useT();
-  return (
-    <span className="ka-inline" style={{ gap: 4 }}>
-      <NumberInput aria-label={label} placeholder={t("admin.spawners.gameValue")} value={value} integer={integer} min={min} max={max} step={step} onCommit={(v) => onChange(Number.isFinite(v) ? v : null)} style={{ width: 84 }} />
-      {value != null ? <Button size="s" variant="ghost" onClick={() => onChange(null)} aria-label={t("admin.spawners.clear", { field: label })}>×</Button> : null}
-    </span>
-  );
-}
-
+/** Level, health and damage of what is spawned: steppers, each empty for the game's own value (a factor starts at 1). */
 export function FactorInputs({ level, health, damage, onChange }: { level: number | null; health: number | null; damage: number | null; onChange: (v: { level?: number | null; health?: number | null; damage?: number | null }) => void }) {
   const t = useT();
+  const game = t("admin.spawners.gameValue");
   return (
-    <div className="ka-inline">
-      <Field label={t("admin.spawners.level")}><OptNumber label={t("admin.spawners.level")} value={level} integer min={LIMITS.level.min} max={LIMITS.level.max} onChange={(v) => onChange({ level: v })} /></Field>
-      <Field label={t("admin.spawners.healthX")}><OptNumber label={t("admin.spawners.health")} value={health} min={LIMITS.health.min} max={LIMITS.health.max} step={0.25} onChange={(v) => onChange({ health: v })} /></Field>
-      <Field label={t("admin.spawners.damageX")}><OptNumber label={t("admin.spawners.damage")} value={damage} min={LIMITS.damage.min} max={LIMITS.damage.max} step={0.1} onChange={(v) => onChange({ damage: v })} /></Field>
+    <div className="ka-inline" style={{ alignItems: "flex-start", gap: "8px 16px" }}>
+      <Field label={t("admin.spawners.level")}><Stepper label={t("admin.spawners.level")} value={level} nullable placeholder={game} integer min={LIMITS.level.min} max={LIMITS.level.max} start={10} onCommit={(v) => onChange({ level: v })} /></Field>
+      <Field label={t("admin.spawners.health")}><Stepper label={t("admin.spawners.health")} value={health} nullable placeholder={game} min={LIMITS.health.min} max={LIMITS.health.max} step={0.25} start={1} unit={t("admin.pick.unit.times")} onCommit={(v) => onChange({ health: v })} /></Field>
+      <Field label={t("admin.spawners.damage")}><Stepper label={t("admin.spawners.damage")} value={damage} nullable placeholder={game} min={LIMITS.damage.min} max={LIMITS.damage.max} step={0.1} start={1} unit={t("admin.pick.unit.times")} onCommit={(v) => onChange({ damage: v })} /></Field>
     </div>
   );
 }
@@ -240,12 +232,12 @@ function SpawnerForm({ spawner, players, places, onDone }: { spawner: Spawner | 
         <Field label={t("admin.spawners.name")}><TextInput value={f.name} maxLength={LIMITS.nameMax} onChange={(e) => up({ name: e.target.value })} /></Field>
         <Field label={t("admin.spawners.what")} hint={t("admin.spawners.whatHint")}><WhatInput value={f.what} onChange={(what) => up({ what })} /></Field>
         <Field label={t("admin.spawners.where")} hint={t("admin.spawners.whereHint")}><div className="ka-inline">{where.ui}</div></Field>
-        <div className="ka-inline">
-          <Field label={t("admin.spawners.count")}><NumberInput value={f.count} integer min={LIMITS.count.min} max={LIMITS.count.max} onCommit={(count) => up({ count })} style={{ width: 70 }} /></Field>
-          <Field label={t("admin.spawners.respawnS")}><NumberInput value={f.respawnSeconds} integer min={LIMITS.respawnSeconds.min} max={LIMITS.respawnSeconds.max} onCommit={(respawnSeconds) => up({ respawnSeconds })} style={{ width: 90 }} /></Field>
-          <Field label={t("admin.spawners.radiusM")}><NumberInput value={f.radius} integer min={LIMITS.radius.min} max={LIMITS.radius.max} onCommit={(radius) => up({ radius })} style={{ width: 80 }} /></Field>
-          <Field label={t("admin.spawners.spreadM")}><NumberInput value={f.spread ?? LIMITS.spread.default} min={LIMITS.spread.min} max={LIMITS.spread.max} onCommit={(spread) => up({ spread })} style={{ width: 70 }} /></Field>
+        <div className="ka-inline" style={{ alignItems: "flex-start", gap: "8px 16px" }}>
+          <Field label={t("admin.spawners.count")}><Stepper label={t("admin.spawners.count")} value={f.count} integer min={LIMITS.count.min} max={LIMITS.count.max} onCommit={(count) => up({ count: count ?? LIMITS.count.min })} /></Field>
+          <Field label={t("admin.spawners.respawn")}><Stepper label={t("admin.spawners.respawn")} value={f.respawnSeconds} integer min={LIMITS.respawnSeconds.min} max={LIMITS.respawnSeconds.max} step={30} unit={t("admin.pick.unit.seconds")} onCommit={(v) => up({ respawnSeconds: v ?? LIMITS.respawnSeconds.default })} /></Field>
+          <Field label={t("admin.spawners.spread")}><Stepper label={t("admin.spawners.spread")} value={f.spread ?? LIMITS.spread.default} min={LIMITS.spread.min} max={LIMITS.spread.max} unit={t("admin.pick.unit.metres")} onCommit={(v) => up({ spread: v ?? LIMITS.spread.default })} /></Field>
         </div>
+        <Field label={t("admin.spawners.radiusM")}><Slider aria-label={t("admin.spawners.radius")} value={f.radius} integer min={LIMITS.radius.min} max={LIMITS.radius.max} step={8} onCommit={(radius) => up({ radius })} /></Field>
         <FactorInputs level={f.level ?? null} health={f.health ?? null} damage={f.damage ?? null} onChange={up} />
         <Toggle label={t("admin.spawners.enabled")} checked={f.enabled} onChange={(enabled) => up({ enabled })} />
         <p className="k-hint">{t("admin.spawners.rulesHint", { respawn: dur(f.respawnSeconds), radius: f.radius, keep: Math.round(f.radius * 1.25) })}</p>
@@ -337,7 +329,7 @@ export function SummonCard({ players, places }: { players: AdminPlayer[]; places
       <div className="k-stack">
         <Field label={t("admin.spawners.what")}><WhatInput value={what} onChange={setWhat} /></Field>
         <div className="ka-inline">
-          <Field label={t("admin.spawners.count")}><NumberInput value={count} integer min={LIMITS.summonCount.min} max={LIMITS.summonCount.max} onCommit={setCount} style={{ width: 70 }} /></Field>
+          <Field label={t("admin.spawners.count")}><Stepper label={t("admin.spawners.count")} value={count} integer min={LIMITS.summonCount.min} max={LIMITS.summonCount.max} onCommit={(v) => setCount(v ?? 1)} /></Field>
           <Field label={t("admin.spawners.where")}><div className="ka-inline">{where.ui}</div></Field>
         </div>
         <FactorInputs {...fx} onChange={(v) => setFx((o) => ({ ...o, ...v }))} />

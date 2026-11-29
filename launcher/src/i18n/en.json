@@ -781,6 +781,12 @@
       "choose": "Choose…",
       "on": "On",
       "off": "Off",
+      "unit": {
+        "seconds": "s",
+        "minutes": "min",
+        "metres": "m",
+        "times": "×"
+      },
       "creature": {
         "placeholder": "Search creatures by name",
         "noCatalog": "This server doesn't list its creatures (an older Kiln.Admin, or your role can't read the catalog): type a template name or a variant id.",
