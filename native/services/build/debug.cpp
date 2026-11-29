@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.build's lab-only debug channel, file-gated: reads, and a shape through kiln.build's own writer)
 // Lab-only debug channel for engine work: when <kiln>/data/kiln.build/debug exists at boot, kiln.build polls
 // <kiln>/data/kiln.build/cmd once a second (tick thread, Pre), runs each line and renames the file to cmd.done.
 // Results go to kiln.log ("build debug: ..."). Commands:

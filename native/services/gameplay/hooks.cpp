@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder gameplay (the game's build, terraform and natural-spawn calls: their events dispatch through event:Gameplay; a zone's denial counts for its owner)
 // Hooks inside the sim step (game worker threads, in parallel with other programs). They only (a) ask the zone table,
 // which is an immutable snapshot, and (b) append a record under a mutex; Post reports the records on the tick thread.
 //  - g38_building core: PlaceBlueprint / PlaceProp / DismantleBlock(2) / PickUpProp return the success flag the game
@@ -82,6 +83,7 @@ uint8_t build_common(FrameLink& h, uint32_t op_kind, uint32_t action, uint8_t* o
     const uint32_t zone = zone_check(player, x, y, z, action);
     if (zone) {
         S.denied.fetch_add(1, std::memory_order_relaxed);
+        gate_zone_denied(zone);
         Record r = make(KILN_GAMEPLAY_BUILD, op_kind, player);
         r.id = item;
         r.target = target;
@@ -180,6 +182,7 @@ uint8_t* __fastcall hk_terraform(uint8_t* out, void** args, int64_t* ctx) {
     const uint32_t zone = zone_check(t.player, x, y, z, KILN_GAMEPLAY_DENY_TERRAFORM);
     if (zone) {
         S.denied.fetch_add(1, std::memory_order_relaxed);
+        gate_zone_denied(zone);
         Record r = make(KILN_GAMEPLAY_BUILD, KILN_GAMEPLAY_BUILD_TERRAFORM, t.player);
         r.id2 = t.type;
         r.result = -1;
@@ -329,6 +332,7 @@ uint32_t* __fastcall hk_spawn(void* a, uint32_t* out, void* c, uint32_t d, const
     const uint32_t zone = zone_check(0, x, y, z, KILN_GAMEPLAY_DENY_SPAWN);
     if (zone) {
         S.denied.fetch_add(1, std::memory_order_relaxed);
+        gate_zone_denied(zone);
         *out = 0;
         Record r = make(KILN_GAMEPLAY_SPAWN, 0, 0);
         r.zone = zone;

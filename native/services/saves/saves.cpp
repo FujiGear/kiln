@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder saves (the world's save requests, save events and identity; the Gate's instance records ride its
+// stagings, DESIGN 2.5, 8.1 G1b)
 // kiln.saves: world save events, "save now" through the game's own request, and the world's identity.
 // Engine evidence: docs/re/saves.md. Usage: docs/kiln/services/saves.md. Table: native/core/abi/services/kiln_saves.h.
 //
@@ -37,10 +39,13 @@
 #include "kiln_hook.hpp"
 #include "services/kiln_saves.h"
 #include "services/kiln_log.h"
+// the names of the core's two Kiln-internal Gate tables (only the names are used here)
+#include "../../core/src/services/gate_net_abi.h"
+#include "../../core/src/services/gate_save_abi.h"
 
 // The managed mirror (managed/services/Kiln.Saves/Native.cs) relies on these sizes.
 static_assert(sizeof(KilnSaveEvent) == 88 && sizeof(KilnSavesStatus) == 128);
-static_assert(sizeof(KilnSavesApi) == 64, "kiln.saves v1 with stage_progress (0.2.0-dev.29.3): Native.cs TableV2");
+static_assert(sizeof(KilnSavesApi) == 72, "kiln.saves v1 with gate_table (0.2.0-dev.32): Native.cs TableV3");
 
 namespace {
 
@@ -978,8 +983,24 @@ KilnResult KILN_CALL t_stage_progress(uint64_t issued, uint64_t done) {  // the 
     return KILN_OK;
 }
 
+// The Gate's two Kiln-internal tables for Kiln's managed services (0.2.0-dev.32): resolved through this service's KilnApi
+// (Kiln's own services may resolve kiln.internal.* names; the managed host may not) and handed over by name, these two only.
+const void* KILN_CALL t_gate_table(KilnStr name, uint32_t min_version) {
+    static std::atomic<const void*> records{nullptr}, net{nullptr};
+    const std::string_view n = name.ptr ? std::string_view(name.ptr, name.len) : std::string_view();
+    std::atomic<const void*>* slot = n == KILN_GATE_RECORDS_SERVICE ? &records : n == KILN_GATE_NET_SERVICE ? &net : nullptr;
+    if (!slot) return nullptr;
+    const void* t = slot->load(std::memory_order_acquire);
+    if (!t && g_api) {
+        t = g_api->service(KilnStr{n.data(), n.size()}, 1);
+        if (t) slot->store(t, std::memory_order_release);
+    }
+    if (!t || static_cast<const KilnServiceHeader*>(t)->version < min_version) return nullptr;
+    return t;
+}
+
 const KilnSavesApi kTable = {{sizeof(KilnSavesApi), KILN_SAVES_VERSION}, &t_status, &t_request, &t_next_event,
-                             &t_set_pump, &t_path, &t_set_pump_interval, &t_stage_progress};
+                             &t_set_pump, &t_path, &t_set_pump_interval, &t_stage_progress, &t_gate_table};
 
 bool sym(const char* name, uintptr_t* out) { return g_api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
 bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }

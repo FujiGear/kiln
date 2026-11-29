@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder stations (event:Station: the stock and fill answers Kiln gives the game's queries are Gate event writes;
+// worldState's craft, collect and craftSource count the owner-taking calls)
 // kiln.stations (since 0.2.0-dev.29): the production stations of a base and the game's own station actions, for code.
 // ABI native/core/abi/services/kiln_stations.h, evidence docs/re/stations.md, logic without game memory in
 // stations_logic.h (host test tests/stations_test.cpp).
@@ -59,9 +61,31 @@
 #include "services/kiln_stations.h"
 #include "xfer.h"
 #include "../world/transform_layout.h"
+#include "nlohmann/json.hpp"
+#include "../../core/src/gate_events.h"
+#include "../time/include/kiln_worldstate.h"
 
 namespace kitems {
 namespace {
+
+// ---- the Gate (lane G9, docs/kiln/services/worldstate.md) ----
+// event:Station (D4, lane G10's writers): when an answer Kiln gives the game's own query changes what the game counts (the
+// crafting menu's count from the server's stock, a fill the server answered, a respec or building row, a lock prompt) it is
+// one use of that field, counted lock-free on the game's thread and flushed as an event write at the next Pre. The
+// answers' rows come through members that name no owner (Kiln.Items sends the server's rows): they count under
+// kiln.items. The answer itself is applied exactly as before (D5). worldState's noted actions: submit (craft), collect,
+// add_source / remove_source (craftSource), under their callers.
+kiln::gate::events::Kind g_events("event:Station", {{"craftStock", KILN_REGISTRY_TYPE_INT}, {"fill", KILN_REGISTRY_TYPE_INT},
+                                                    {"respecStock", KILN_REGISTRY_TYPE_INT}, {"buildStock", KILN_REGISTRY_TYPE_INT},
+                                                    {"lockStock", KILN_REGISTRY_TYPE_INT}});
+enum : uint32_t { kEvCraftStock = 0, kEvFill, kEvRespec, kEvBuild, kEvLock, kEvCount };
+kiln::gate::UseCounter g_ev_uses[kEvCount];
+void gate_answered(uint32_t field);  // any thread, lock-free (defined below the owner)
+void gate_flush() {
+    if (!g_events.attached()) return;
+    for (uint32_t f = 0; f < kEvCount; ++f) g_events.flush(g_ev_uses[f], f);
+}
+void gate_noted(KilnOwner owner, const char* action, const nlohmann::json& args, const nlohmann::json& receipt, const char* source);
 
 using namespace stations;
 
@@ -187,6 +211,28 @@ constexpr uint32_t kSetupBases = 0xD8, kSetupPosition = 0xE0, kSetupNetworkFuel 
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
+
+void gate_answered(uint32_t field) {
+    if (field < kEvCount && g_owner) g_ev_uses[field].bump(g_owner);
+}
+const KilnWorldStateApi* ws_hub() {
+    static std::atomic<const KilnWorldStateApi*> hub{nullptr};
+    if (const KilnWorldStateApi* h = hub.load()) return h;
+    if (!g_api) return nullptr;
+    const auto* h = static_cast<const KilnWorldStateApi*>(
+        g_api->service(KilnStr{KILN_WORLDSTATE_INTERNAL_SERVICE, sizeof(KILN_WORLDSTATE_INTERNAL_SERVICE) - 1}, KILN_WORLDSTATE_INTERNAL_VERSION));
+    if (!h || h->header.size < sizeof(KilnWorldStateApi) || h->part_size != sizeof(KilnWorldStatePart)) return nullptr;
+    hub.store(h);
+    return h;
+}
+void gate_noted(KilnOwner owner, const char* action, const nlohmann::json& args, const nlohmann::json& receipt, const char* source) {
+    const KilnWorldStateApi* h = ws_hub();
+    if (!h) return;
+    const uint32_t f = h->field(KilnStr{action, std::strlen(action)});
+    if (!f) return;
+    const std::string a = args.dump(), r = receipt.dump();
+    h->noted(owner, f, KilnStr{a.data(), a.size()}, KilnStr{r.data(), r.size()}, KilnStr{source, std::strlen(source)});
+}
 const KilnWorldApi* g_w = nullptr;
 const KilnPlayersApi* g_players = nullptr;
 const KilnKnowledgeApi* g_know = nullptr;
@@ -1769,6 +1815,7 @@ uint32_t __fastcall hk_ui_status(void* ui, uint32_t station, uint32_t recipe, ui
     }
     if (out != game) {
         g_fill_raised.fetch_add(1, std::memory_order_relaxed);
+        gate_answered(kEvFill);
         // once per station, recipe and amount, in a few lines: the real-client check reads them
         static std::mutex mu;
         static std::unordered_map<uint64_t, uint32_t> said;
@@ -1835,6 +1882,7 @@ uint32_t __fastcall hk_avail(uint32_t item, const void* view, const void* stock)
     const uint32_t out = stock_ui_site_count(game, site, named, have, fixed);
     if (out != game) {
         g_avail_raised.fetch_add(1, std::memory_order_relaxed);
+        gate_answered(kEvCraftStock);
         static std::mutex mu;
         static std::unordered_map<uint32_t, uint64_t> said;
         const uint64_t key = (static_cast<uint64_t>(game) << 32) | out;
@@ -3939,6 +3987,8 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnStationRequest* r, Kiln
         g_pending_n.store(static_cast<uint32_t>(g_ready.size() + g_after.size() + g_incoming.size()), std::memory_order_release);
     }
     if (out_ticket) *out_ticket = q.ticket;
+    gate_noted(owner, "craft", {{"station", "e:" + std::to_string(r->station)}, {"recipe", r->recipe}, {"action", r->action}},
+               {{"ticket", q.ticket}}, "Stations");
     return KILN_OK;
 }
 
@@ -3993,6 +4043,7 @@ KilnResult KILN_CALL t_collect(KilnOwner owner, const KilnStationCollect* c, Kil
         g_pending_n.store(static_cast<uint32_t>(g_ready.size() + g_after.size() + g_incoming.size()), std::memory_order_release);
     }
     if (out_ticket) *out_ticket = q.ticket;
+    gate_noted(owner, "collect", nlohmann::json::object(), {{"ticket", q.ticket}}, "Stations");
     return KILN_OK;
 }
 
@@ -4475,7 +4526,7 @@ void lock_row_impl(KilnRegisters& r) {
     const uint32_t need = amount > 1 ? amount : 1, bag = static_cast<uint32_t>(r.r8);
     const LockDecision d = lock_decide(2, 0, item, bag, need);
     if (d.state == kLockUnasked) return;
-    if (d.counted != bag) r.r8 = d.counted;  // a 32-bit register write: the upper half is zero
+    if (d.counted != bag) r.r8 = d.counted, gate_answered(kEvLock);  // a 32-bit register write: the upper half is zero
     const uint64_t key = (uint64_t{item} << 8) | d.state;
     if (g_lock_prompt_last.exchange(key, std::memory_order_relaxed) == key) return;
     if (const uint32_t n = g_log_lock_prompt.take()) {
@@ -4759,7 +4810,7 @@ void hk_respec_row(KilnRegisters& r) {
     __try {
         const uint32_t item = rd<uint32_t>(reinterpret_cast<const void*>(r.rbx), static_cast<size_t>(g_respec.ui_item));
         const uint32_t game = static_cast<uint32_t>(r.rax), counted = respec_check(kRespecRow, item, game, 0);
-        if (counted != game) r.rax = counted;
+        if (counted != game) r.rax = counted, gate_answered(kEvRespec);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         if (!g_respec_row_off.exchange(true))
             LOGE("respec: the respec tree's item row hook faulted (0x%08lx): the row keeps the game's count; the unlearn and "
@@ -4816,12 +4867,15 @@ KilnResult KILN_CALL t_add_source(KilnOwner owner, const KilnCraftSourceRequest*
     *out = g_registered.add(owner,r->player,r->container,r->order != 0,r->filter == 0,std::move(items),session,flags);
     g_lock_dirty.store(true, std::memory_order_relaxed);
     g_build_dirty.store(true, std::memory_order_relaxed);
+    if (*out) gate_noted(owner, "craftSource", {{"op", "add"}, {"player", r->player}, {"container", r->container}}, {{"handle", *out}}, "Stations sources");
     return *out ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
 }
 KilnResult KILN_CALL t_remove_source(KilnOwner owner, uint64_t handle) {
     g_lock_dirty.store(true, std::memory_order_relaxed);
     g_build_dirty.store(true, std::memory_order_relaxed);
-    return g_registered.remove(owner,handle) ? KILN_OK : KILN_ERR_NOT_FOUND;
+    const bool ok = g_registered.remove(owner,handle);
+    if (ok) gate_noted(owner, "craftSource", {{"op", "remove"}, {"handle", handle}}, nlohmann::json::object(), "Stations sources");
+    return ok ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 void KILN_CALL t_cancel_sources(KilnOwner owner) {
     g_registered.cancel_owner(owner);
@@ -5278,6 +5332,7 @@ void build_rows_add(uint8_t* state, uintptr_t frame, const uint8_t* pool, uint64
         }
         return;
     }
+    if (j.added) gate_answered(kEvBuild);
     if (j.added && g_build_rows_added.fetch_add(1, std::memory_order_relaxed) == 0)
         LOGI("build: the build menu lists a material from the building links (group %u)", group);
 }
@@ -5920,6 +5975,7 @@ void KILN_CALL client_pre(const KilnTickInfo*, void*) {
     preview_hook_on_demand();
     fill_hook_on_demand();
     avail_hook_on_demand();
+    gate_flush();  // a client's answers (event:Station)
     lock_client_pre();
     build_client_pre();  // GitHub #132
     respec_client_pre();  // GitHub #150
@@ -6127,6 +6183,13 @@ void stations_resolve() {
 }
 
 void stations_register(const KilnWorldApi* w) {
+    {
+        const auto* gi = static_cast<const KilnGateInternalApi*>(
+            items_api()->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION));
+        const auto* gp = static_cast<const KilnGateApi*>(items_api()->service(KilnStr{KILN_GATE_SERVICE, sizeof(KILN_GATE_SERVICE) - 1}, KILN_GATE_VERSION));
+        if (g_events.attach(gi, gp, g_owner)) LOGI("stations: the answers to the game's crafting queries are event:Station writes of the Gate");
+        else LOGW("stations: the Gate did not take event:Station (the answers are not counted per mod)");
+    }
     g_gameplay = static_cast<const KilnGameplayApi*>(items_api()->service(str(KILN_GAMEPLAY_SERVICE), 1));
     g_know = static_cast<const KilnKnowledgeApi*>(items_api()->service(str(KILN_KNOWLEDGE_SERVICE), 1));
     if (g_know && g_know->header.size < offsetof(KilnKnowledgeApi, query) + sizeof(void*)) g_know = nullptr;
@@ -6185,6 +6248,7 @@ void stations_register(const KilnWorldApi* w) {
 }
 
 void stations_pre(uint64_t step) {
+    gate_flush();  // the answers' uses since the last Pre (event:Station)
     if (!G.read) return;
     craft_pre(step);
     poll_program();

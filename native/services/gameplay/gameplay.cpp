@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder gameplay (event:Gameplay: subscribers' cancel/allow decisions are Gate event writes; worldState's zone, spawnRule, offer and inject count the old calls)
 // kiln.gameplay: player/world interaction events (crafting, interaction, loot, pickups, building, terraforming,
 // teleports, natural spawns) with cancellation where the server can refuse safely, plus native protection zones.
 // See native/core/abi/services/kiln_gameplay.h for the contract and docs/re/gameplay.md for the evidence.
@@ -8,7 +9,10 @@
 #include <cstdio>
 
 #include "internal.h"
+#include "nlohmann/json.hpp"
 #include "services/kiln_ui.h"
+#include "../../core/src/gate_events.h"
+#include "../time/include/kiln_worldstate.h"
 #include "services/kiln_players.h"
 #include "services/kiln_spawn.h"
 #include "services/kiln_world.h"
@@ -106,10 +110,58 @@ uint32_t subscriber_count() {
     return n;
 }
 
+// ---- the Gate (lane G9, docs/kiln/services/worldstate.md): gameplay decisions are event writes (D4, lane G10's writers) ----
+// event:Gameplay: a subscriber's cancel or allow of a cancelable event is a write of that event kind's field under the
+// subscriber's owner (one per cast, from inside this dispatch); a zone's denial (worker threads) is counted for its owner
+// and flushed as a zone write at the next Pre. The Gate counts per (event field, mod) and who overrode whom; the decision
+// itself is applied here exactly as before (D5).
+kiln::gate::events::Kind g_events("event:Gameplay", {{"craft", KILN_REGISTRY_TYPE_BOOL}, {"interact", KILN_REGISTRY_TYPE_BOOL},
+                                                     {"loot", KILN_REGISTRY_TYPE_BOOL}, {"pickup", KILN_REGISTRY_TYPE_BOOL},
+                                                     {"build", KILN_REGISTRY_TYPE_BOOL}, {"teleport", KILN_REGISTRY_TYPE_BOOL},
+                                                     {"spawn", KILN_REGISTRY_TYPE_BOOL}, {"entity", KILN_REGISTRY_TYPE_BOOL},
+                                                     {"discard", KILN_REGISTRY_TYPE_BOOL}, {"zone", KILN_REGISTRY_TYPE_INT}});
+constexpr uint32_t kZoneField = 9;
+
+int gate_field_of(uint32_t kind) {
+    switch (kind) {
+        case KILN_GAMEPLAY_CRAFT: return 0;
+        case KILN_GAMEPLAY_INTERACT: return 1;
+        case KILN_GAMEPLAY_LOOT: return 2;
+        case KILN_GAMEPLAY_PICKUP: return 3;
+        case KILN_GAMEPLAY_BUILD: return 4;
+        case KILN_GAMEPLAY_TELEPORT: return 5;
+        case KILN_GAMEPLAY_SPAWN: return 6;
+        case KILN_GAMEPLAY_ENTITY_JOINED: return 7;
+        case KILN_GAMEPLAY_DISCARD: return 8;
+        default: return -1;
+    }
+}
+
+// worldState's noted actions of the old owner-taking calls (kiln-time.dll's hub, found lazily)
+const KilnWorldStateApi* ws_hub() {
+    static std::atomic<const KilnWorldStateApi*> hub{nullptr};
+    if (const KilnWorldStateApi* h = hub.load()) return h;
+    const auto* h = static_cast<const KilnWorldStateApi*>(
+        g_api->service(KilnStr{KILN_WORLDSTATE_INTERNAL_SERVICE, sizeof(KILN_WORLDSTATE_INTERNAL_SERVICE) - 1}, KILN_WORLDSTATE_INTERNAL_VERSION));
+    if (h && (h->header.size < sizeof(KilnWorldStateApi) || h->part_size != sizeof(KilnWorldStatePart))) return nullptr;
+    if (h) hub.store(h);
+    return h;
+}
+void gate_noted(KilnOwner owner, const char* action, const nlohmann::json& args, const nlohmann::json& receipt, const char* source) {
+    const KilnWorldStateApi* h = ws_hub();
+    if (!h) return;
+    const uint32_t f = h->field(KilnStr{action, std::strlen(action)});
+    if (!f) return;
+    const std::string a = args.dump(), r = receipt.dump();
+    h->noted(owner, f, KilnStr{a.data(), a.size()}, KilnStr{r.data(), r.size()}, KilnStr{source, std::strlen(source)});
+}
+
 bool dispatch(KilnGameplayEvent* ev) {
     const bool cancelable = (ev->flags & KILN_GAMEPLAY_F_CANCELABLE) != 0;
     if (!has_subscribers(ev->kind)) return (ev->flags & KILN_GAMEPLAY_F_CANCELED) != 0;
     ++S.dispatched;
+    const int gf = g_events.attached() ? gate_field_of(ev->kind) : -1;
+    kiln::gate::events::Dispatch gate_dispatch(g_events, ev, sizeof *ev);
     // Index loop: a subscriber may subscribe or unsubscribe (vector may grow; entries are only marked dead).
     for (size_t i = 0; i < g_subs.size(); ++i) {
         Sub s = g_subs[i];
@@ -126,6 +178,11 @@ bool dispatch(KilnGameplayEvent* ev) {
         if (!cancelable) continue;
         if (verdict == KILN_GAMEPLAY_CANCEL) ev->flags |= KILN_GAMEPLAY_F_CANCELED;
         else if (verdict == KILN_GAMEPLAY_ALLOW) ev->flags &= ~KILN_GAMEPLAY_F_CANCELED;
+        if (gf >= 0 && (verdict == KILN_GAMEPLAY_CANCEL || verdict == KILN_GAMEPLAY_ALLOW)) {
+            KilnContentValue v{};
+            v.type = KILN_CV_BOOL, v.i = verdict == KILN_GAMEPLAY_CANCEL ? 1 : 0, v.f = static_cast<double>(v.i);
+            g_events.write(s.owner, static_cast<uint32_t>(gf), v, ev);
+        }
     }
     return (ev->flags & KILN_GAMEPLAY_F_CANCELED) != 0;
 }
@@ -159,22 +216,36 @@ bool tick_ok() { return !g_api->on_tick_thread || g_api->on_tick_thread() || g_s
 
 KilnResult KILN_CALL t_zone_add(KilnOwner owner, const KilnGameplayZone* z, uint32_t* out) {
     if (!tick_ok()) return KILN_ERR_WRONG_THREAD;
-    return zone_add(owner, z, out);
+    uint32_t id = 0;
+    const KilnResult rc = zone_add(owner, z, &id);
+    if (out) *out = id;
+    if (rc == KILN_OK) gate_noted(owner, "zone", {{"op", "add"}, {"deny", z ? z->deny : 0}}, {{"id", id}}, "Gameplay.Zones");
+    return rc;
 }
 KilnResult KILN_CALL t_zone_update(uint32_t id, const KilnGameplayZone* z) {
     if (!tick_ok()) return KILN_ERR_WRONG_THREAD;
-    return zone_update(id, z);
+    const KilnOwner owner = zone_owner(id);  // the zone's own mod (the member takes no owner)
+    const KilnResult rc = zone_update(id, z);
+    if (rc == KILN_OK) gate_noted(owner, "zone", {{"op", "update"}, {"id", id}}, {{"id", id}}, "Gameplay.Zones");
+    return rc;
 }
 KilnResult KILN_CALL t_zone_remove(uint32_t id) {
     if (!tick_ok()) return KILN_ERR_WRONG_THREAD;
-    return zone_remove(id);
+    const KilnOwner owner = zone_owner(id);
+    const KilnResult rc = zone_remove(id);
+    if (rc == KILN_OK) gate_noted(owner, "zone", {{"op", "remove"}, {"id", id}}, {{"id", id}}, "Gameplay.Zones");
+    return rc;
 }
 bool KILN_CALL t_zone_denies(KilnEntity player, KilnVec3 pos, uint32_t action, uint32_t* out_zone) {
     return zone_denies(player, pos, action, out_zone);
 }
 KilnResult KILN_CALL t_inject(const KilnGameplayInject* r) {
     if (!tick_ok()) return KILN_ERR_WRONG_THREAD;
-    return inject(r);
+    const KilnResult rc = inject(r);
+    if (rc == KILN_OK && r)  // the member names no owner: counted under kiln.gameplay
+        gate_noted(0, "inject", {{"request", {{"kind", r->kind}, {"actor", r->actor}, {"target", r->target}, {"id", r->id}, {"amount", r->amount}}}},
+                   nlohmann::json::object(), "kiln.gameplay inject (a caller without an owner)");
+    return rc;
 }
 KilnResult KILN_CALL t_watch(KilnEntity e, bool on) {
     if (!tick_ok()) return KILN_ERR_WRONG_THREAD;
@@ -233,22 +304,39 @@ KilnResult KILN_CALL t_workshop_recipes(uint32_t ws, uint32_t* out, uint32_t cap
     return workshop_recipes(ws, out, cap, n);
 }
 
+std::string guid_text(const uint8_t* g) {
+    if (!g) return {};
+    char b[40];
+    std::snprintf(b, sizeof b, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", g[0], g[1], g[2], g[3], g[4],
+                  g[5], g[6], g[7], g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]);
+    return b;
+}
+
 KilnResult KILN_CALL t_spawn_replace(KilnOwner owner, const uint8_t* from, const uint8_t* to, float chance) {
     const KilnResult rc = hooks_spawn_replace(owner, from, to, chance);
-    if (rc == KILN_OK) KG_I("spawn_replace (owner %llu): chance %.2f", static_cast<unsigned long long>(owner), chance);
+    if (rc == KILN_OK) {
+        KG_I("spawn_replace (owner %llu): chance %.2f", static_cast<unsigned long long>(owner), chance);
+        gate_noted(owner, "spawnRule", {{"from", guid_text(from)}, {"to", guid_text(to)}, {"chance", chance}}, nlohmann::json::object(),
+                   "Gameplay.ReplaceNaturalSpawns");
+    }
     return rc;
 }
 
 KilnResult KILN_CALL t_spawn_replace_clear(KilnOwner owner, uint32_t* out) {
     const uint32_t n = hooks_spawn_replace_clear(owner);
     if (out) *out = n;
+    if (n) gate_noted(owner, "spawnRule", {{"clear", true}}, {{"removed", n}}, "Gameplay.ReplaceNaturalSpawns");
     return KILN_OK;
 }
 
 KilnResult KILN_CALL t_component_change(KilnOwner owner, KilnEntity e, uint32_t hash, const void* data, uint32_t size,
                                         uint32_t op) {
     if (!tick_ok()) return KILN_ERR_WRONG_THREAD;
-    return component_change(owner, e, hash, data, size, op);
+    const KilnResult rc = component_change(owner, e, hash, data, size, op);
+    if (rc == KILN_OK)
+        gate_noted(owner, "offer", {{"entity", "e:" + std::to_string(e)}, {"op", op == KILN_GAMEPLAY_COMPONENT_ADD ? "add" : "remove"}, {"component", hash}},
+                   nlohmann::json::object(), "Gameplay offers");
+    return rc;
 }
 
 KilnResult KILN_CALL t_request_build(KilnOwner owner) { return build_request(owner) ? KILN_OK : KILN_ERR_UNAVAILABLE; }
@@ -339,6 +427,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_late_pre, nullptr, &g_late_pre) != KILN_OK)
         g_late_pre = 0;
     tick_subscribers();
+    if (g_events.attached()) g_events.flush(zone_uses(), kZoneField);  // the zones' denials since the last Pre
     hooks_poll();
     g_in_step.store(false, std::memory_order_relaxed);
     zones_refresh();
@@ -477,6 +566,11 @@ void KILN_CALL on_ready(void*) {
     if (!spawn) KG_W("kiln.spawn is unavailable: canceling a natural spawn cannot destroy it");
     const auto* w = g_api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, 1);
     program_register(w);
+    const auto* gi = static_cast<const KilnGateInternalApi*>(
+        g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION));
+    const auto* gp = static_cast<const KilnGateApi*>(g_api->service(KilnStr{KILN_GATE_SERVICE, sizeof(KILN_GATE_SERVICE) - 1}, KILN_GATE_VERSION));
+    if (g_events.attach(gi, gp, g_owner)) KG_I("kiln.gameplay: its decisions are event:Gameplay writes of the Gate");
+    else KG_W("kiln.gameplay: the Gate did not take event:Gameplay (its decisions are not counted per mod)");
 }
 
 }  // namespace

@@ -157,7 +157,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_boot.h `KilnBootApiV1.stop_start` @96 `0.2.4` — Appended (0.2.0-dev.29); check header.size before calling.
 
 ## services/kiln_build.h — service `kiln.build`
-### KilnBuildApi — 184 bytes
+### KilnBuildApi — 224 bytes
 - kiln_build.h `KilnBuildApi.status` @8 — any thread
 - kiln_build.h `KilnBuildApi.grid` @16 — Grid geometry.
 - kiln_build.h `KilnBuildApi.ready` @24 — KILN_OK when every streaming tile under the box is loaded.
@@ -180,6 +180,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_build.h `KilnBuildApi.block_at` @160 `0.2.15` — Since 0.2.0-dev.30.6: raw info succeeds with unknown optional metadata/provenance (-1). find_wall...
 - kiln_build.h `KilnBuildApi.find_wall` @168 `0.2.15`
 - kiln_build.h `KilnBuildApi.break_box` @176 `0.2.15`
+- kiln_build.h `KilnBuildApi.write_by` @184 `0.2.29` — since 0.2.0-dev.32 (the Gate; check header.size): write, shape, prop_place, prop_remove and break_box for...
+- kiln_build.h `KilnBuildApi.shape_by` @192 `0.2.29`
+- kiln_build.h `KilnBuildApi.prop_place_by` @200 `0.2.29`
+- kiln_build.h `KilnBuildApi.prop_remove_by` @208 `0.2.29`
+- kiln_build.h `KilnBuildApi.break_box_by` @216 `0.2.29`
 
 ## services/kiln_camera.h — service `kiln.camera`
 ### KilnCameraApi — 88 bytes

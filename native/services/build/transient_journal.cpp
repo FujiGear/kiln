@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.build's journal of transient terrain edits, restored after a restart)
 // The transient journal's bookkeeping (transient_journal.h). Files, under kiln/data/kiln.build/transient/:
 //   <world>.bin  snapshot: "KLNTRJ02", u32 format 2, u32 count, u64 generation, count x state, u64 FNV-1a of all before
 //   <world>.log  log:      "KLNTRL02", u64 generation, u64 FNV-1a of those 16 bytes, then records

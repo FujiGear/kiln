@@ -424,7 +424,7 @@ public static partial class Build
         fixed (byte* ob = originBytes)
         {
             sh.OriginMod = new NativeStr { Ptr = ob, Len = (nuint)originBytes.Length };
-            rc = t->RunShape(&sh, &r);
+            rc = BuildNative.By(t, out var owner) is var by && by != null ? by->RunShapeBy(owner, &sh, &r) : t->RunShape(&sh, &r);
         }
         var result = ToResult(rc, &r, box);
         if (entry is not null && before is not null && result.Changed) entry.AddCells(box, before, Read(box));
@@ -483,7 +483,7 @@ public static partial class Build
             w.Cells = (ushort*)c;
             w.Mask = m;
             w.OriginMod = new NativeStr { Ptr = ob, Len = (nuint)originBytes.Length };
-            rc = t->WriteCells(&w, &r);
+            rc = BuildNative.By(t, out var owner) is var by && by != null ? by->WriteCellsBy(owner, &w, &r) : t->WriteCells(&w, &r);
         }
         var result = ToResult(rc, &r, box);
         if (entry is not null && before is not null && result.Changed) entry.AddCells(box, before, Read(box));
@@ -603,7 +603,7 @@ public static partial class Build
         {
             p.TemplateName = new NativeStr { Ptr = n, Len = (nuint)nameBytes.Length };
             p.OriginMod = new NativeStr { Ptr = ob, Len = (nuint)originBytes.Length };
-            rc = t->PropPlace(&p, &id);
+            rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropPlaceBy(owner, &p, &id) : t->PropPlace(&p, &id);
         }
         if (rc == BuildNative.Revoked) return EntityId.None;  // zone / base / altar: refused
         Check(rc, $"place prop {name ?? template.ToString()}");
@@ -642,7 +642,7 @@ public static partial class Build
     internal static unsafe bool RemovePropCore(PlacedProp info, JournalEntry? into)
     {
         var t = Require("Build.RemoveProp");
-        var rc = t->PropRemove(info.Entity.Value);
+        var rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
         if (rc == BuildNative.NotFound) return false;
         Check(rc, "remove prop");
         into?.Removed.Add(info);

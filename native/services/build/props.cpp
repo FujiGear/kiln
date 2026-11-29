@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.build's engine side of the build action and prop removal)
 // Props the way the game's building helper places them (Building_spawnProp, build RVA 0x2248e0 on svn 1285601): the
 // template plus CurrentTransform, DisableRandomLootOnDestroy and, when an item is known, UsedItem (what dismantling
 // gives back). The helper queues the create from inside a program; Kiln creates it at once through SpawnWrapper (the

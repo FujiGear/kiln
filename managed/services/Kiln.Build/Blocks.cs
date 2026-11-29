@@ -328,7 +328,7 @@ public static partial class Build
         fixed (byte* mod = origin)
         {
             q.Selection = m; q.OriginMod = new NativeStr { Ptr = mod, Len = (nuint)origin.Length };
-            rc = t->BreakBox(&q, &r);
+            rc = BuildNative.By(t, out var owner) is var by && by != null ? by->BreakBoxBy(owner, &q, &r) : t->BreakBox(&q, &r);
         }
         var refusal = r.Refusal == 0 && rc != 0 ? BlockRefusal.Faulted : (BlockRefusal)r.Refusal;
         var changed = (r.Flags & 1) != 0;

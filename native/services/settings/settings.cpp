@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (the settings part of the Gate's worldState kind; set/reset are its old front-ends, noted)
 // kiln.settings: read and change the server's live game settings (keen::ecs::GameSettings, the "gameSettings" block
 // of enshrouded_server.json) and write them back to that file on request.
 //
@@ -19,6 +20,11 @@
 //    own settings, its save slot record (world_save.cpp, docs/re/world-settings.md): the live values are taken on the
 //    tick thread and handed to the game's main thread, where the game's own store (the one its world settings menu
 //    reaches) puts them into the record with the Custom preset and the game's save system writes the slot.
+// The Gate (lane G9, docs/kiln/services/worldstate.md): the settings are worldState.settings.<name>, served here as a part
+// of kiln-time.dll's worldState hub. A Gate write or hold reaches set_value() at the Gate turn with its writer's owner (so
+// owner-calls' widened bounds follow a Gate write too); set() and reset() keep their write at once for every caller and
+// tell the Gate's journal (note, ONCE) under their owner; a change the game makes itself (the admin menu) is the journal's
+// "game" change. save() and resend() change no value: they persist and send what the Gate's journal already knows.
 #include <windows.h>
 
 #include <atomic>
@@ -44,6 +50,7 @@
 #include "services/kiln_registry.h"
 #include "services/kiln_settings.h"
 #include "world_save.h"
+#include "../time/include/kiln_worldstate.h"
 
 namespace {
 
@@ -627,6 +634,8 @@ void try_init(uintptr_t instance) {
     if (!line.empty()) logf(KILN_LOG_INFO, "settings: values: %s", line.c_str());
 }
 
+void gate_foreign(const Setting& s, const KilnSettingValue& now);
+
 // Changes made by someone else (the game's admin menu, another tool): log them and bump the revision.
 void watch() {
     std::vector<uint8_t> cur;
@@ -636,13 +645,17 @@ void watch() {
         if (std::memcmp(cur.data() + s.offset, g_last.data() + s.offset, s.width) == 0) continue;
         logf(KILN_LOG_INFO, "settings: %s changed outside kiln.settings (in-game admin menu?): %s -> %s", s.name.c_str(),
              show(s, decode(s, g_last.data() + s.offset)).c_str(), show(s, decode(s, cur.data() + s.offset)).c_str());
+        gate_foreign(s, decode(s, cur.data() + s.offset));
     }
     g_last = cur;
     g_revision.fetch_add(1);
 }
 
+void attach_world_state();  // the Gate's worldState hub (below the table)
+
 void KILN_CALL on_pre(const KilnTickInfo*, void*) {
     ++g_step;
+    if ((g_step & 63) == 1) attach_world_state();
     const uintptr_t instance = g_instance.load(std::memory_order_acquire);
     if (!instance) return;
     if (g_bounds_pending && g_count.load(std::memory_order_relaxed)) apply_registry_bounds();
@@ -841,8 +854,12 @@ KilnResult write_field(const Setting& s, const KilnSettingValue& v, KilnSettingV
     return KILN_OK;
 }
 
-KilnResult KILN_CALL api_set(KilnOwner owner, uint32_t index, const KilnSettingValue* value, uint32_t flags,
-                             KilnSettingValue* out_before) {
+void gate_note(KilnOwner owner, const Setting& s, const KilnSettingValue& before, const KilnSettingValue& after, const char* source);
+
+// One setting's write: set() for its caller (noted in the Gate's journal), or the Gate's own write (note false: the Gate
+// journals it itself).
+KilnResult set_value(KilnOwner owner, uint32_t index, const KilnSettingValue* value, uint32_t flags, KilnSettingValue* out_before,
+                     bool note) {
     t_error.clear();
     if (!value) return fail(KILN_ERR_INVALID_ARGUMENT, "no value");
     if (flags & ~(KILN_SETTINGS_SET_NO_RESEND | KILN_SETTINGS_SET_ANY_VALUE)) return fail(KILN_ERR_INVALID_ARGUMENT, "unknown flags");
@@ -863,11 +880,17 @@ KilnResult KILN_CALL api_set(KilnOwner owner, uint32_t index, const KilnSettingV
     if (out_before) *out_before = before;
     follow(owner, s, v);  // the mod's widened bound follows its value (no limit, only a report and a layer: dev.32)
     if (!changed) return KILN_OK;
+    if (note) gate_note(owner, s, before, v, "Settings.Set");
     const bool resend = !(flags & KILN_SETTINGS_SET_NO_RESEND) && request_resend();
     logf(KILN_LOG_INFO, "settings: %s %s -> %s (owner %llu)%s", s.name.c_str(), show(s, before).c_str(),
          show(s, v).c_str(), static_cast<unsigned long long>(owner),
          resend ? "; resend to players requested" : (flags & KILN_SETTINGS_SET_NO_RESEND) ? "; no resend yet" : "");
     return KILN_OK;
+}
+
+KilnResult KILN_CALL api_set(KilnOwner owner, uint32_t index, const KilnSettingValue* value, uint32_t flags,
+                             KilnSettingValue* out_before) {
+    return set_value(owner, index, value, flags, out_before, true);
 }
 
 KilnResult KILN_CALL api_reset(KilnOwner owner, uint32_t index, uint32_t flags) {
@@ -885,6 +908,7 @@ KilnResult KILN_CALL api_reset(KilnOwner owner, uint32_t index, uint32_t flags) 
         follow(owner, s, decode(s, g_initial.data() + s.offset), /*reset=*/true);
         if (changed) {
             ++n;
+            gate_note(owner, s, before, decode(s, g_initial.data() + s.offset), "Settings.Reset");
             logf(KILN_LOG_INFO, "settings: %s %s -> %s (reset to the world's own value, owner %llu)", s.name.c_str(),
                  show(s, before).c_str(), show(s, decode(s, g_initial.data() + s.offset)).c_str(),
                  static_cast<unsigned long long>(owner));
@@ -900,6 +924,137 @@ KilnResult KILN_CALL api_resend() {
     logf(KILN_LOG_INFO, "settings: resend to players requested");
     return KILN_OK;
 }
+
+// ---- the Gate's worldState part: settings.<name> (lane G9) ----
+// Bound by the shipped catalog's names (kKnown: the services may attach before the live block is read); at a call the
+// name is looked up in the live catalog. Values: a factor is a float, a bool true/false, an option or a whole number an int,
+// a duration seconds (the game's nanoseconds).
+std::atomic<const KilnWorldStateApi*> g_ws{nullptr};
+std::vector<uint32_t> g_ws_field;  // kKnown index -> the hub's field index + 1 (set once at attach)
+
+KilnContentValue to_gate(const Setting& s, const KilnSettingValue& v) {
+    KilnContentValue c{};
+    switch (s.kind) {
+        case KILN_SETTING_FLOAT:  // a float32 factor: its shortest decimal, so a hold of 1.7 reads back 1.7
+            c.type = KILN_CV_FLOAT, c.f = kiln_worldstate_float_value(static_cast<float>(v.number)), c.i = static_cast<int64_t>(c.f);
+            break;
+        case KILN_SETTING_BOOL: c.type = KILN_CV_BOOL, c.i = v.integer ? 1 : 0, c.f = static_cast<double>(c.i); break;
+        case KILN_SETTING_DURATION: c.type = KILN_CV_FLOAT, c.f = static_cast<double>(v.integer) / 1e9, c.i = v.integer / 1000000000; break;
+        default: c.type = KILN_CV_INT, c.i = v.integer, c.f = static_cast<double>(v.integer); break;
+    }
+    return c;
+}
+bool from_gate(const Setting& s, const KilnContentValue& c, KilnSettingValue* out) {
+    const double d = c.type == KILN_CV_FLOAT || c.type == KILN_CV_TIME ? c.f : static_cast<double>(c.i);
+    *out = KilnSettingValue{};
+    out->kind = s.kind;
+    if (!std::isfinite(d)) return false;
+    if (s.kind == KILN_SETTING_FLOAT) {
+        out->number = d;
+        out->integer = static_cast<int64_t>(d);
+    } else if (s.kind == KILN_SETTING_DURATION) {
+        if (std::fabs(d) > 9.2e9) return false;
+        out->integer = std::llround(d * 1e9);
+        out->number = static_cast<double>(out->integer);
+    } else {
+        out->integer = c.type == KILN_CV_FLOAT || c.type == KILN_CV_TIME ? std::llround(d) : c.i;
+        out->number = static_cast<double>(out->integer);
+    }
+    return true;
+}
+// the live setting of a known index (kKnown order), or -1 when the block is not read yet / the build lacks it
+int live_index(uint32_t known) {
+    const kset::Known* k = kset::known_at(known);
+    if (!k || !g_ready.load()) return -1;
+    for (uint32_t i = 0; i < g_settings.size(); ++i)
+        if (ieq(g_settings[i].name, k->name)) return static_cast<int>(i);
+    return -1;
+}
+uint32_t field_of(const Setting& s) {
+    if (!g_ws.load()) return 0;
+    for (uint32_t i = 0; i < kset::known_count() && i < g_ws_field.size(); ++i)
+        if (ieq(kset::known_at(i)->name, s.name)) return g_ws_field[i];
+    return 0;
+}
+void gate_note(KilnOwner owner, const Setting& s, const KilnSettingValue& before, const KilnSettingValue& after, const char* source) {
+    const KilnWorldStateApi* ws = g_ws.load();
+    const uint32_t f = field_of(s);
+    if (!ws || !f) return;
+    const KilnContentValue b = to_gate(s, before), a = to_gate(s, after);
+    ws->note(owner, f, &b, &a, KILN_GATE_ONCE, KilnStr{source, std::strlen(source)});
+}
+void gate_foreign(const Setting& s, const KilnSettingValue& now) {
+    const KilnWorldStateApi* ws = g_ws.load();
+    const uint32_t f = field_of(s);
+    if (!ws || !f) return;
+    const KilnContentValue v = to_gate(s, now);
+    ws->foreign(f, &v, KilnStr{"game", 4});
+}
+
+KilnResult KILN_CALL part_bind(void*, KilnStr f, uint32_t* id) {
+    const std::string n(f.ptr, f.len);
+    if (n.rfind("settings.", 0) != 0) return KILN_ERR_NOT_FOUND;
+    const kset::Known* k = kset::known(n.c_str() + 9);
+    if (!k) return KILN_ERR_NOT_FOUND;
+    for (uint32_t i = 0; i < kset::known_count(); ++i)
+        if (kset::known_at(i) == k) return *id = i, KILN_OK;
+    return KILN_ERR_NOT_FOUND;
+}
+KilnResult KILN_CALL part_read(void*, uint32_t id, KilnContentValue* out) {
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    const int i = live_index(id);
+    if (i < 0) return KILN_ERR_UNAVAILABLE;
+    KilnSettingValue v{};
+    if (!live_value(g_settings[static_cast<size_t>(i)], v)) return KILN_ERR_UNAVAILABLE;
+    *out = to_gate(g_settings[static_cast<size_t>(i)], v);
+    return KILN_OK;
+}
+KilnResult KILN_CALL part_write(void*, uint32_t id, const KilnGateBindWrite* w, KilnGateResult* out) {
+    auto refuse = [out](const std::string& why) {
+        out->outcome = KILN_GATE_REFUSED;
+        std::snprintf(out->reason, sizeof out->reason, "%s", why.c_str());
+        return KILN_OK;
+    };
+    if (w->bind == KILN_GATE_BIND_ARM || w->bind == KILN_GATE_BIND_DISARM)
+        return refuse("gate:read_only: the settings are held at the step (cadence step), not inline");
+    const int i = live_index(id);
+    if (i < 0) return refuse("gate:unmapped: the settings block is not read yet (the server's first world step), or this build lacks the setting");
+    const Setting& s = g_settings[static_cast<size_t>(i)];
+    KilnSettingValue v{};
+    if (!from_gate(s, w->value, &v)) return refuse("gate:not_exact: " + s.name + " cannot hold that value");
+    KilnSettingValue before{};
+    const KilnResult rc = set_value(w->owner, static_cast<uint32_t>(i), &v, 0, &before, false);
+    if (rc != KILN_OK) return refuse((rc == KILN_ERR_INVALID_ARGUMENT ? "gate:range: " : "gate:refused: ") + t_error);
+    KilnSettingValue now{};
+    out->outcome = KILN_GATE_APPLIED;
+    out->after = live_value(s, now) ? to_gate(s, now) : w->value;
+    return KILN_OK;
+}
+
+// kiln-time.dll publishes the hub and may load after kiln-settings: tried at start and every 64th Pre until it is there.
+void attach_world_state() {
+    if (g_ws.load()) return;
+    const auto* ws = static_cast<const KilnWorldStateApi*>(
+        g_api->service(KilnStr{KILN_WORLDSTATE_INTERNAL_SERVICE, sizeof(KILN_WORLDSTATE_INTERNAL_SERVICE) - 1},
+                       KILN_WORLDSTATE_INTERNAL_VERSION));
+    if (!ws || ws->header.size < sizeof(KilnWorldStateApi) || ws->part_size != sizeof(KilnWorldStatePart)) return;
+    static const KilnWorldStatePart part = {sizeof(KilnWorldStatePart), 0, {"settings.", 9}, {"kiln.settings", 13}, nullptr,
+                                            &part_bind, &part_read, &part_write, nullptr};
+    std::vector<uint32_t> fields(kset::known_count(), 0);
+    for (uint32_t i = 0; i < kset::known_count(); ++i) {
+        const std::string n = std::string("settings.") + kset::known_at(i)->name;
+        fields[i] = ws->field(KilnStr{n.data(), n.size()});
+    }
+    g_ws_field = std::move(fields);
+    KilnHandle h = 0;
+    if (ws->attach(g_owner, &part, &h) != KILN_OK) {
+        logf(KILN_LOG_WARN, "settings: the Gate's worldState hub did not take the settings");
+        return;
+    }
+    g_ws.store(ws);
+    logf(KILN_LOG_INFO, "settings: worldState.settings.* is served by kiln.settings (the Gate)");
+}
+
 
 // ---- save() on a client-hosted world (world_save.h) ----
 struct WorldJob {
@@ -1140,5 +1295,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                                      : "the hosted world's own settings (its save slot record; the game's store not found: "
                                        "Kiln writes the record itself)")
                   : (g_config_path.empty() ? "?" : g_config_path.c_str()));
-    return api->register_service(owner, KilnStr{KILN_SETTINGS_SERVICE, sizeof(KILN_SETTINGS_SERVICE) - 1}, &kTable);
+    const KilnResult rc = api->register_service(owner, KilnStr{KILN_SETTINGS_SERVICE, sizeof(KILN_SETTINGS_SERVICE) - 1}, &kTable);
+    attach_world_state();  // if kiln-time.dll is up already; else at the first Pres
+    return rc;
 }

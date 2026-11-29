@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.build's engine side of the terrain action: break_box, noted per mod)
 #include "internal.h"
 #include "block_runtime.h"
 #include "block_ops.h"

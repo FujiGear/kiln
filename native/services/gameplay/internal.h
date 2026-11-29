@@ -14,6 +14,8 @@
 #include "craft_phase.h"
 #include "services/kiln_gameplay.h"
 
+namespace kiln::gate { class UseCounter; }
+
 namespace kg {
 std::recursive_mutex& hooks_publication();
 bool hooks_request(uint32_t groups, KilnOwner owner);
@@ -143,6 +145,12 @@ struct Zone {
     uint64_t allowed_mask = 0;  // player entities 1..64 allowed now (bit e-1)
 };
 uint32_t zone_check(KilnEntity player, double x, double y, double z, uint32_t action);  // any thread; 0 = allowed
+KilnOwner zone_owner(uint32_t id);  // any thread (the published snapshot); 0 = no such zone
+// ---- the Gate (gameplay.cpp; lane G9, docs/kiln/services/worldstate.md) ----
+// A zone's denial inside the game's code (worker threads): counted for the zone's owner, flushed as event:Gameplay zone
+// writes at the next Pre. Lock-free.
+void gate_zone_denied(uint32_t zone_id);
+kiln::gate::UseCounter& zone_uses();  // zones.cpp: the zones' denials per owner, taken by gameplay.cpp's Pre flush
 size_t zone_count();
 bool zones_any(uint32_t action_mask);
 void zones_refresh();     // Pre: resolve allowed players

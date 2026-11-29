@@ -3527,6 +3527,610 @@
         }
       },
       "retired": {}
+    },
+    "worldState": {
+      "id": 20,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "timeOfDay": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -1000000000.0,
+          "max": 1000000000.0
+        },
+        "timeScale": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "dayLength": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 9200000000.0
+        },
+        "nightLength": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 9200000000.0
+        },
+        "isDay": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        },
+        "weather.layer0": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer1": {
+          "id": 7,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer2": {
+          "id": 8,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer3": {
+          "id": 9,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer4": {
+          "id": 10,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer5": {
+          "id": 11,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer6": {
+          "id": 12,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer7": {
+          "id": 13,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer8": {
+          "id": 14,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer9": {
+          "id": 15,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer10": {
+          "id": 16,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer11": {
+          "id": 17,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer12": {
+          "id": 18,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer13": {
+          "id": 19,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer14": {
+          "id": 20,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "weather.layer15": {
+          "id": 21,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -1,
+          "max": 65535
+        },
+        "settings.playerHealthFactor": {
+          "id": 22,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.playerManaFactor": {
+          "id": 23,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.playerStaminaFactor": {
+          "id": 24,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.playerBodyHeatFactor": {
+          "id": 25,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.playerDivingTimeFactor": {
+          "id": 26,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.enableDurability": {
+          "id": 27,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "settings.enableStarvingDebuff": {
+          "id": 28,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "settings.foodBuffDurationFactor": {
+          "id": 29,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.fromHungerToStarving": {
+          "id": 30,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -9200000000.0,
+          "max": 9200000000.0
+        },
+        "settings.shroudTimeFactor": {
+          "id": 31,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.tombstoneMode": {
+          "id": 32,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -2147483648,
+          "max": 2147483647
+        },
+        "settings.enableGliderTurbulences": {
+          "id": 33,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "settings.weatherFrequency": {
+          "id": 34,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -2147483648,
+          "max": 2147483647
+        },
+        "settings.fishingDifficulty": {
+          "id": 35,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -2147483648,
+          "max": 2147483647
+        },
+        "settings.miningDamageFactor": {
+          "id": 36,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.plantGrowthSpeedFactor": {
+          "id": 37,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.resourceDropStackAmountFactor": {
+          "id": 38,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.factoryProductionSpeedFactor": {
+          "id": 39,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.perkUpgradeRecyclingFactor": {
+          "id": 40,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.perkCostFactor": {
+          "id": 41,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.experienceCombatFactor": {
+          "id": 42,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.experienceMiningFactor": {
+          "id": 43,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.experienceExplorationQuestsFactor": {
+          "id": 44,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.randomSpawnerAmount": {
+          "id": 45,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -2147483648,
+          "max": 2147483647
+        },
+        "settings.aggroPoolAmount": {
+          "id": 46,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -2147483648,
+          "max": 2147483647
+        },
+        "settings.enemyDamageFactor": {
+          "id": 47,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.enemyHealthFactor": {
+          "id": 48,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.enemyStaminaFactor": {
+          "id": 49,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.enemyPerceptionRangeFactor": {
+          "id": 50,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.bossDamageFactor": {
+          "id": 51,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.bossHealthFactor": {
+          "id": 52,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.threatBonus": {
+          "id": 53,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "settings.pacifyAllEnemies": {
+          "id": 54,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "settings.tamingStartleRepercussion": {
+          "id": 55,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -2147483648,
+          "max": 2147483647
+        },
+        "settings.dayTimeDuration": {
+          "id": 56,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -9200000000.0,
+          "max": 9200000000.0
+        },
+        "settings.nightTimeDuration": {
+          "id": 57,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -9200000000.0,
+          "max": 9200000000.0
+        },
+        "settings.curseModifier": {
+          "id": 58,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": -2147483648,
+          "max": 2147483647
+        },
+        "settings.flameLevelFogRemoval": {
+          "id": 59,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 255
+        },
+        "flameLevel": {
+          "id": 60,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 1,
+          "max": 255
+        }
+      },
+      "retired": {},
+      "kind": "instance"
     }
   },
   "retiredRegistries": {}

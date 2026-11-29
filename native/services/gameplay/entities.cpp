@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder gameplay (entity create/destroy events: event:Gameplay entity decisions)
 // Every entity the server world creates or destroys (Forge: EntityJoinLevelEvent / EntityLeaveLevelEvent), not only
 // Kiln.Spawn's: creatures from spawners, NPCs, props, pickups, loot, child entities, players, and the entities the save
 // loads. Two checked typed kiln.hooks links on the engine's immediate entity functions (docs/re/spawn.md, docs/re/gameplay.md section 9):

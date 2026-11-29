@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: MIT
+// The channel kiln:gate's logic (DESIGN 2.6, 2.7), apart from the transport so tests can drive it: the server's side
+// (requests, the mods' decision through GateRequestEvent, outcomes back to the client, view updates of the holds in each
+// peer's interest set within 4 KiB/s) and the client's (its Gate's requests out, outcomes and views in, a reset asked for
+// when an update is lost). Tick thread.
+namespace Kiln;
+
+/// <summary>What the channel's logic sends (the transport: Kiln.Network's channel).</summary>
+internal interface IGateNetSend
+{
+    void Result(NetPeer peer, ulong ticket, uint outcome, string reason);
+    void View(NetPeer peer, string update);
+    void Request(string request);  // client -> server
+    void Resync();                 // client -> server: start me over
+}
+
+/// <summary>Where things are and whose they are (Kiln.Saves sets the full one: entity positions, characters).</summary>
+internal interface IGateIdentity
+{
+    WorldPosition? PositionOf(EntityId entity);
+    (ulong A, ulong B)? CharacterWordsOf(EntityId player);  // the player's character as the Gate's key words
+    string? CharacterTextOf(EntityId player);             // ... and as key text ("0110000100abcdef.<id>")
+    ulong SteamIdOf(EntityId player);                      // the player's Steam id (0: unknown), for reports' "client:<id>"
+}
+
+internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Func<IGateIdentity> identity,
+    Func<GateRequestEvent, GateRequestEvent> post)
+{
+    // owner decisions in DESIGN 2.7 and the pets-2 model: rate-limited, the sender's view of 64 m, 4 KiB/s a peer
+    internal const double RequestsPerSecond = 32, RequestBurst = 64;
+    internal const long PendingTimeoutMs = 10_000, ViewEveryMs = 250, ResyncEveryMs = 1_000;
+    internal const double InterestRadius = 64;
+    internal const int PeerBytesPerSecond = 4096, JoinSnapshotBytes = 64 * 1024;
+    internal const uint KeyEntity = 1, KeyCharacter = 2, KeyWorld = 5;  // KILN_GATE_KEY_*
+    private const uint Queued = 0, Refused = 3, PendingOutcome = 5, Uncertain = 6;  // KILN_GATE_* outcomes
+
+    private sealed class PeerState
+    {
+        public double Tokens = PeerBytesPerSecond, RequestTokens = RequestBurst;
+        public long LastMs, LastRequestMs, LastResyncMs = long.MinValue / 2;
+        public bool Reset = true, SentAny, Joined;
+    }
+
+    private readonly Dictionary<uint, PeerState> _peers = [];
+    private readonly Dictionary<ulong, (NetPeer Peer, ulong ClientTicket, long Since)> _pending = [];
+    private long _lastView = long.MinValue / 2;
+
+    internal int Pending => _pending.Count;
+    internal long Requests, Accepted, RefusedCount, Updates, UpdateBytes;
+
+    private PeerState State(NetPeer p, long now)
+    {
+        if (!_peers.TryGetValue(p.Id, out var s)) _peers[p.Id] = s = new PeerState { LastMs = now, LastRequestMs = now };
+        return s;
+    }
+
+    /// <summary>A client's request (message 1).</summary>
+    internal void OnRequest(NetPeer sender, string body, long now)
+    {
+        Requests++;
+        var s = State(sender, now);
+        s.RequestTokens = Math.Min(RequestBurst, s.RequestTokens + (now - s.LastRequestMs) / 1000.0 * RequestsPerSecond);
+        s.LastRequestMs = now;
+        var parsed = GateNetWire.Parse(body);
+        if (parsed is null) return;  // not even a ticket to answer: dropped (the peer's Dropped counter has it)
+        if (s.RequestTokens < 1)
+        {
+            Refuse(sender, parsed.Ticket, "gate:rate_limit: more than 32 requests a second from this client");
+            return;
+        }
+        s.RequestTokens -= 1;
+        // a client-owned field (camera, UI: each client's own Gate) is never the server's to write: refused before any mod
+        // is asked, so no mod's acceptance can make the server write it (review of G1b, from G15)
+        if (native.Refusal(parsed.Ref) is { } notHere)
+        {
+            Refuse(sender, parsed.Ticket, notHere);
+            return;
+        }
+        var ident = identity();
+        var (_, key, _) = GateRequestEvent.Split(parsed.Ref);
+        var targets = !sender.Player.IsNone &&
+                      (key == $"e:{sender.Player.Value}" || key.StartsWith($"e:{sender.Player.Value}.", StringComparison.Ordinal) ||
+                       (ident.CharacterTextOf(sender.Player) is { } c && key == "c:" + c));
+        var ev = post(new GateRequestEvent(sender, parsed.Mod, parsed.Ref, parsed.Kind, parsed.Op, parsed.Value, parsed.Json, parsed.Source, targets));
+        if (ev.Refusal is { } veto)
+        {
+            Refuse(sender, parsed.Ticket, veto);
+            return;
+        }
+        if (ev.Acceptor is not { } mod)
+        {
+            Refuse(sender, parsed.Ticket, "gate:server_owned: no server mod accepted the request (GateRequestEvent)");
+            return;
+        }
+        var steam = sender.Player.IsNone ? 0 : ident.SteamIdOf(sender.Player);
+        var who = steam != 0 ? steam.ToString() : sender.AccountId != 0 ? $"account {sender.AccountId}" : sender.Name;
+        var source = $"client:{who} via {mod.Info.Id}";
+        if (!native.Accept(mod.Owner, body, source, out var ticket, out var why))
+        {
+            Refuse(sender, parsed.Ticket, why.Length > 0 ? why : "gate:refused");
+            return;
+        }
+        Accepted++;
+        _pending[ticket] = (sender, parsed.Ticket, now);
+    }
+
+    private void Refuse(NetPeer peer, ulong ticket, string reason)
+    {
+        RefusedCount++;
+        send.Result(peer, ticket, Refused, reason.Length > 159 ? reason[..159] : reason);
+    }
+
+    /// <summary>The client lost an update (message 4): it is started over at the next pass, at most once a second.</summary>
+    internal void OnResync(NetPeer peer, long now)
+    {
+        var s = State(peer, now);
+        if (now - s.LastResyncMs < ResyncEveryMs) return;
+        s.LastResyncMs = now;
+        s.Reset = true;
+    }
+
+    internal void Left(NetPeer peer)
+    {
+        _peers.Remove(peer.Id);
+        native.ViewForget(peer.Id);
+        foreach (var t in _pending.Where(p => p.Value.Peer.Id == peer.Id).Select(p => p.Key).ToList()) _pending.Remove(t);
+    }
+
+    /// <summary>One step: outcomes of accepted requests, and (every 250 ms) the peers' view updates.</summary>
+    internal void Pass(IReadOnlyList<NetPeer> peers, long now)
+    {
+        foreach (var (ticket, (peer, clientTicket, since)) in _pending.ToList())
+        {
+            if (!native.Result(ticket, out var outcome, out var reason)) outcome = PendingOutcome;
+            if (outcome is Queued or PendingOutcome)
+            {
+                if (now - since < PendingTimeoutMs) continue;
+                (outcome, reason) = (Uncertain, "gate:uncertain: the server's Gate gave no outcome within 10 s");
+            }
+            _pending.Remove(ticket);
+            send.Result(peer, clientTicket, outcome, reason);
+        }
+        if (now - _lastView < ViewEveryMs) return;
+        _lastView = now;
+        var keys = native.ViewKeys(out _);
+        var ident = identity();
+        foreach (var peer in peers)
+        {
+            var s = State(peer, now);
+            s.Tokens = Math.Min(PeerBytesPerSecond, s.Tokens + (now - s.LastMs) / 1000.0 * PeerBytesPerSecond);
+            s.LastMs = now;
+            if (keys.Count == 0 && !s.SentAny) continue;  // no mod holds anything: nothing to send, nothing to build
+            // the one join snapshot is free (DESIGN 2.7); a start-over the client asks for later is paid out of its 4 KiB/s
+            // like the deltas (review of G1b: a client asking every second got 64 KiB/s): it waits until the peer's budget
+            // is out of debt, and its bytes put it back in debt
+            var paid = !s.Reset || s.Joined;
+            if (s.Reset && s.Joined && s.Tokens < 0) continue;
+            var budget = s.Reset ? JoinSnapshotBytes : (int)s.Tokens;
+            if (budget < 256) continue;  // over its 4 KiB/s: the newest state goes at a later pass
+            var interest = Interest(peer, keys, ident);
+            var update = native.ViewNext(peer.Id, interest, budget, s.Reset);
+            if (update is null) continue;
+            send.View(peer, update);
+            Updates++;
+            UpdateBytes += update.Length;
+            if (paid) s.Tokens -= update.Length;
+            if (s.Reset) s.Joined = true;
+            s.Reset = false;
+            s.SentAny = true;
+        }
+    }
+
+    /// <summary>The keys a peer sees (DESIGN 2.7): its own player and character, the world, and entities within 64 m of its
+    /// player. Its items and pets wait for their registries' binders (G7, G8).</summary>
+    internal static List<(uint Kind, ulong A, ulong B)> Interest(NetPeer peer, IReadOnlyList<(uint Kind, ulong A, ulong B)> keys, IGateIdentity ident)
+    {
+        var list = new List<(uint, ulong, ulong)>();
+        var me = peer.Player;
+        var at = me.IsNone ? null : ident.PositionOf(me);
+        var mine = me.IsNone ? null : ident.CharacterWordsOf(me);
+        foreach (var k in keys)
+        {
+            var take = k.Kind switch
+            {
+                KeyWorld => true,
+                KeyCharacter => mine is { } c && c.A == k.A && c.B == k.B,
+                KeyEntity when !me.IsNone && k.A == me.Value => true,
+                KeyEntity when at is { } p && ident.PositionOf(new EntityId((uint)k.A)) is { } q =>
+                    (p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y) + (p.Z - q.Z) * (p.Z - q.Z) <= InterestRadius * InterestRadius,
+                _ => false,
+            };
+            if (take) list.Add(k);
+        }
+        return list;
+    }
+}
+
+internal sealed class GateNetClient(IGateNetNative native, IGateNetSend send)
+{
+    private const uint Refused = 3;
+    private bool _open;
+    private long _lastResync = long.MinValue / 2;
+
+    internal bool Open => _open;
+
+    /// <summary>One step: the channel follows the connection, and the Gate's requests go out.</summary>
+    internal void Pass(bool serverHasChannel, long now)
+    {
+        if (serverHasChannel != _open)
+        {
+            _open = serverHasChannel;
+            native.ClientChannel(_open);
+            if (!_open) native.ViewClear();
+        }
+        if (!_open) return;
+        foreach (var r in native.TakeRequests()) send.Request(r);
+    }
+
+    internal void Disconnected()
+    {
+        if (!_open) return;
+        _open = false;
+        native.ClientChannel(false);  // what was not sent is refused gate:no_channel
+        native.ViewClear();
+    }
+
+    internal void OnResult(ulong ticket, uint outcome, string reason)
+    {
+        if (ticket == 0 || outcome == 0 || outcome > 6) return;
+        native.RequestResult(ticket, outcome, reason);
+    }
+
+    internal void OnView(string update, long now)
+    {
+        if (native.ViewApply(update, out _)) return;
+        if (now - _lastResync < GateNetServer.ResyncEveryMs) return;  // one ask a second
+        _lastResync = now;
+        send.Resync();
+    }
+
+    internal static uint RefusedOutcome => Refused;
+}

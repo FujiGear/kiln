@@ -3,7 +3,7 @@
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
 ## services/kiln_spawn.h — service `kiln.spawn`
-### KilnSpawnApi — 136 bytes
+### KilnSpawnApi — 152 bytes
 - kiln_spawn.h `KilnSpawnApi.spawn` @8 — tick.
 - kiln_spawn.h `KilnSpawnApi.spawn_item` @16 — tick.
 - kiln_spawn.h `KilnSpawnApi.destroy` @24 — tick.
@@ -20,6 +20,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_spawn.h `KilnSpawnApi.world_key` @112 — thread-safe.
 - kiln_spawn.h `KilnSpawnApi.world_state` @120 — thread-safe.
 - kiln_spawn.h `KilnSpawnApi.capabilities` @128 — thread-safe.
+- kiln_spawn.h `KilnSpawnApi.spawn_by` @136 `0.2.29` — since 0.2.0-dev.32 (the Gate; check header.size): spawn and destroy for 'owner', the same calls at once...
+- kiln_spawn.h `KilnSpawnApi.destroy_by` @144 `0.2.29`
 
 ## services/kiln_station_menus.h — service `kiln.stationmenus`
 ### KilnStationMenusApi — 72 bytes
@@ -117,7 +119,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_tasks.h `KilnTasksApi.submit_in` @48 `0.2.10` — submit, bound to 'world''s 'session' (see "World-bound submission" above).
 
 ## services/kiln_time.h — service `kiln.time`
-### KilnTimeApi — 96 bytes
+### KilnTimeApi — 112 bytes
 - kiln_time.h `KilnTimeApi.get` @8 — Current state.
 - kiln_time.h `KilnTimeApi.set_time_of_day` @16 — Sets the time of day (hours, wrapped into 0..24).
 - kiln_time.h `KilnTimeApi.reset_weather` @24 — Ends every weather phenomenon and makes each weather layer pick a new one on the server's next weather...
@@ -129,6 +131,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_time.h `KilnTimeApi.weather_room` @72 `0.2.2` — How many more requests weather_set takes now (0..256).
 - kiln_time.h `KilnTimeApi.weather_change_seq` @80 `0.2.2` — The seq of the newest KilnTimeWeatherChange (0: none yet).
 - kiln_time.h `KilnTimeApi.weather_changes` @88 `0.2.2` — The changes after 'after_seq', oldest first, 'capacity' records of 'item_size' bytes (at least...
+- kiln_time.h `KilnTimeApi.set_time_of_day_by` @96 `0.2.29` — set_time_of_day and set_time_scale as before (the same write at once, the same rules), and the Gate's...
+- kiln_time.h `KilnTimeApi.set_time_scale_by` @104 `0.2.29`
 
 ## services/kiln_tools.h — service `kiln.tools`
 ### KilnToolsApi — 64 bytes

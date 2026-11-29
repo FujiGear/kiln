@@ -196,6 +196,11 @@ typedef struct KilnSpawnApi {
     /* ---- appended later in v1 (check header.size) ---- */
     /* thread-safe. KILN_SPAWN_CAP_* bits of this build. */
     uint32_t(KILN_CALL* capabilities)(void);
+    /* since 0.2.0-dev.32 (the Gate; check header.size): spawn and destroy for `owner`, the same calls at once; the Gate's
+     * records of worldState's spawn and destroy actions name the owner's mod (Conflicts; docs/kiln/services/
+     * worldstate.md). The members above count under kiln.spawn itself. KILN_ERR_INVALID_ARGUMENT for owner 0. */
+    KilnResult(KILN_CALL* spawn_by)(KilnOwner owner, const KilnSpawnRequest* req, KilnEntity* out);
+    KilnResult(KILN_CALL* destroy_by)(KilnOwner owner, KilnEntity entity);
 } KilnSpawnApi;
 
 /* world_state() */

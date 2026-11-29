@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder gameplay (the game's pending ECS events read for event:Gameplay; a zone's denial counts for its owner)
 // Pending ECS events. Programs send events into per-job buffers (`EmitEvent`: record {u32 hash; u16 program; u8 size;
 // u8 0; data[align8(size)]}); the next SimStep starts by delivering them to the readers' queues (`DeliverEvents`, called
 // from SimStep before any program runs) and resetting the buffers. Kiln's Pre runs before that SimStep, so every
@@ -33,6 +34,7 @@ void apply_zone(KilnGameplayEvent* ev, uint32_t action) {
     if (z) {
         ev->zone = z;
         ev->flags |= KILN_GAMEPLAY_F_DENIED | KILN_GAMEPLAY_F_CANCELED;
+        gate_zone_denied(z);
     }
 }
 

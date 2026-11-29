@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.build's zone and base checks of the build and terrain actions)
 // Who may edit where.
 //  - Zones: Kiln's edits never pass the game's building programs, so kiln.gameplay's zone hooks do not see them. With
 //    KILN_BUILD_F_RESPECT_ZONES the edit's box is sampled against the zone table for its actor.

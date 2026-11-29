@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.build's voxel writer behind the terrain action)
 // The voxel world through the engine's own interfaces:
 //  - ecs::VoxelGrid (world singleton) holds the interface the GameServer publishes at +grid.interface:
 //    {wrapper, read, origin, ready, occupied, slot4, region, allocator, 0x100}. read(Request*, wrapper) fills cells of

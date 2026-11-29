@@ -188,6 +188,26 @@ internal static unsafe class BuildNative
         public delegate* unmanaged[Cdecl]<Break*, BreakResult*, int> BreakBox;
     }
 
+    // since 0.2.0-dev.32 (the Gate): the edits with the caller's owner, so the Gate's records of worldState's build,
+    // terrain and destroy actions name the mod (Conflicts). The same calls at once (kiln_build.h, offset 184).
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableBy
+    {
+        public Table Base;
+        public delegate* unmanaged[Cdecl]<ulong, Write*, Result*, int> WriteCellsBy;
+        public delegate* unmanaged[Cdecl]<ulong, Shape*, Result*, int> RunShapeBy;
+        public delegate* unmanaged[Cdecl]<ulong, Prop*, uint*, int> PropPlaceBy;
+        public delegate* unmanaged[Cdecl]<ulong, uint, int> PropRemoveBy;
+        public delegate* unmanaged[Cdecl]<ulong, Break*, BreakResult*, int> BreakBoxBy;
+    }
+
+    // the owner forms when this kiln.build has them and a mod is calling (else the members above, counted under kiln.build)
+    public static TableBy* By(Table* t, out ulong owner)
+    {
+        owner = Services.CallerOwner;
+        return t != null && owner != 0 && t->Header.Size >= (uint)sizeof(TableBy) ? (TableBy*)t : null;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct Prefix
     {

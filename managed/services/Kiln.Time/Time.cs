@@ -110,7 +110,18 @@ public static unsafe partial class Time
         public delegate* unmanaged[Cdecl]<float> TimeScaleHold;
     }
 
+    // v3 (0.2.0-dev.32, the Gate): the setters with the caller's owner, so the Gate's journal of worldState.timeOfDay and
+    // timeScale names the mod (Conflicts; its value comes back off when the mod is removed). Same write, at once.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TableV4
+    {
+        public TableV3 V3;
+        public delegate* unmanaged[Cdecl]<ulong, double, uint, int> SetTimeOfDayBy;
+        public delegate* unmanaged[Cdecl]<ulong, float, int> SetTimeScaleBy;
+    }
+
     private static TableV2* T2 => T != null && T->Header.Size >= (uint)sizeof(TableV2) ? (TableV2*)T : null;
+    private static TableV4* T4 => T != null && T->Header.Size >= (uint)sizeof(TableV4) ? (TableV4*)T : null;
     private static bool HasScale => T2 != null && T2->SetTimeScale != null && T2->TimeScaleHold != null;
 
     private static Table* _table;
@@ -194,7 +205,9 @@ public static unsafe partial class Time
         Services.RequireTickThread("Time.Set");
         var watched = Events.HasSubscribers<TimeSetEvent>();
         var before = watched && TryGetState(out var s0) ? s0.Hours : double.NaN;
-        Check(T->SetTimeOfDay(hours, (uint)mode), "Time.Set");
+        var owner = Services.CallerOwner;
+        Check(T4 is var t4 && t4 != null && owner != 0 ? t4->SetTimeOfDayBy(owner, hours, (uint)mode) : T->SetTimeOfDay(hours, (uint)mode),
+            "Time.Set");
         if (watched) TimeEvents.AfterSet(before, hours, mode);
     }
 
@@ -283,7 +296,9 @@ public static unsafe partial class Time
         Services.RequireTickThread("Time.SetSpeed");
         var watched = Events.HasSubscribers<TimeSpeedChangedEvent>();
         var before = watched ? HeldSpeed : null;
-        Check(T2->SetTimeScale(speed is { } x ? (float)x : -1f), "Time.SetSpeed");
+        var scale = speed is { } x ? (float)x : -1f;
+        var owner = Services.CallerOwner;
+        Check(T4 is var t4 && t4 != null && owner != 0 ? t4->SetTimeScaleBy(owner, scale) : T2->SetTimeScale(scale), "Time.SetSpeed");
         if (!watched) return;
         var after = HeldSpeed;
         if (after == before) return;

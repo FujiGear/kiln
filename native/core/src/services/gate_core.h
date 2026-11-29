@@ -137,6 +137,8 @@ public:
     void turn(uint32_t world_kind, uint64_t step);
     void world_started(uint32_t world_kind, uint64_t session);
     void world_stopping(uint32_t world_kind);
+    // The world's session ends (a server stop: the final save comes, mods unload after their stopping handlers)
+    void session_ending(uint32_t world_kind);
     // the core's owner registry revoked an owner (any thread): its live values are removed at the next turns
     void owner_revoked(KilnOwner owner);
 
@@ -144,6 +146,7 @@ public:
     void for_each_record(uint32_t world_kind, bool saved_only, const std::function<void(const Record&)>& fn);
     KilnResult persist_key(uint32_t field, const KilnGateKey& key, std::string* out);
     KilnResult match_key(uint32_t field, std::string_view persisted, KilnGateKey* out);
+    int32_t key_alive(uint32_t field, const KilnGateKey& key);
     uint32_t field_by_name(std::string_view registry, std::string_view field);
     uint32_t field_by_lock_id(std::string_view registry, uint32_t lock_id);
     ModState mod_state(std::string_view mod);
