@@ -7582,7 +7582,7 @@
           "size": 200
         }
       },
-      "sha256": "91819667898b0377263df2a73871a8ca66f7dc46f1b8b4ec12328c7a60515d35"
+      "sha256": "8ca508fea580efffb3462f0d6680f4b87b590ba89275ea462532787e0beee28c"
     },
     "native/core/abi/services/kiln_tasks.h": {
       "function_macros": [],
@@ -10738,7 +10738,7 @@
     "src/services/kiln_stations_client.rs": "de710dc230986c0b606b9594a313660301616c2e4dfde3fdbcd80fbfd6c4eb4b",
     "src/services/kiln_steamguard.rs": "f14ecec92f945c2b34f4682c216940187797b8db81a8de652fcba6ddb61f072c",
     "src/services/kiln_surfaces.rs": "d4d991aef0a14f4be7246227b95a0f34161ca23fe04561e9c94d6d2aba0db4a0",
-    "src/services/kiln_survivors.rs": "ed6f377e897d0236e33196f19d1be825b230e5d6575129a676ff32da08df2722",
+    "src/services/kiln_survivors.rs": "a8d009b78d0e9b0dbd12980caaa27ccbeefa4296f86b594d50101144b2f4538a",
     "src/services/kiln_tasks.rs": "da41943b4ac01aaa77cfb43091e8c209f0e55707c3a3105dd9070313750a6f79",
     "src/services/kiln_time.rs": "879eaed84cd42ab057cc5c6aa452aef7e0d6636205431e9ef54d1daf8dd4bf93",
     "src/services/kiln_tools.rs": "29589637b553d897c23d3ab438dabb493f4ebe359dba5cc1cec5d5f978b341c9",
