@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.pacing: event:ServerWait through the Gate's event writer)
 // kiln.pacing: where the game waits, and how many worker threads its task system starts. Contract:
 // native/core/abi/services/kiln_pacing.h; evidence: docs/re/pacing.md; usage: docs/kiln/modding/lifecycle.md (Pacing).
 // The semantics are Enshwick's (MIT, crates/internal/loader/src/pacing.rs, v1.0.0-alpha.13): the same places, the same
@@ -31,6 +32,7 @@
 #include <new>
 #include <string>
 
+#include "../../core/src/gate_events.h"
 #include "kiln_api.h"
 #ifdef KILN_PACING_HOST_TEST
 namespace safetyhook {
@@ -141,6 +143,12 @@ uint64_t clamp_wait(uint64_t wait, uint64_t before) {
     return std::clamp<uint64_t>(wait, KILN_PACING_MIN_WAIT_NS, KILN_PACING_MAX_WAIT_NS);
 }
 
+// The Gate's event writer of the server loop's wait (lane G10, D4): a receiver that changes a pass's wait writes that
+// pass's waitNs; counted per (field, owner) through kiln.gate event_write (the receiver is Kiln's managed half, one per
+// process: kiln.pacing's own owner), applied as before.
+kiln::gate::events::Kind g_gate_wait("event:ServerWait", {{"waitNs", KILN_REGISTRY_TYPE_INT}});
+std::atomic<bool> g_gate_ready{false};
+
 void hk_server_wait(safetyhook::Context& c) {
     if (!(g_armed.load(std::memory_order_relaxed) & KILN_PACING_SERVER_WAIT)) return;
     const Receiver* receiver = g_receiver.load(std::memory_order_acquire);
@@ -149,7 +157,22 @@ void hk_server_wait(safetyhook::Context& c) {
     uint64_t wait = before;
     g_server_calls.fetch_add(1, std::memory_order_relaxed);
     receiver->server(&wait, receiver->user);
-    if (wait != before) c.r9 = static_cast<uintptr_t>(clamp_wait(wait, before));
+    if (wait != before) {
+        c.r9 = static_cast<uintptr_t>(clamp_wait(wait, before));
+        if (g_gate_ready.load(std::memory_order_relaxed)) {
+            KilnContentValue v{};
+            v.type = KILN_CV_INT, v.i = static_cast<int64_t>(c.r9), v.f = static_cast<double>(v.i);
+            kiln::gate::events::Dispatch scope(g_gate_wait, &c, sizeof c);
+            g_gate_wait.write(g_owner, 0, v, &c);
+        }
+    }
+}
+
+void KILN_CALL gate_ready(void*) {
+    const auto* gi = static_cast<const KilnGateInternalApi*>(
+        g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof KILN_GATE_INTERNAL_SERVICE - 1}, KILN_GATE_INTERNAL_VERSION));
+    const auto* gate = static_cast<const KilnGateApi*>(g_api->service(KilnStr{KILN_GATE_SERVICE, sizeof KILN_GATE_SERVICE - 1}, KILN_GATE_VERSION));
+    if (gi && gate && g_gate_wait.attach(gi, gate, g_owner)) g_gate_ready.store(true, std::memory_order_relaxed);
 }
 
 // rax is the group's own limit, a byte the game loaded from its settings; the cap only lowers it.
@@ -402,6 +425,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->id = KilnStr{KILN_PACING_SERVICE, sizeof(KILN_PACING_SERVICE) - 1};
     info->version = KilnStr{"1", 1};
     info->on_unload = &on_unload;
+    if (info->size >= offsetof(KilnPluginInfo, on_ready) + sizeof(info->on_ready)) info->on_ready = &gate_ready;
 
     for (int p = 0; p < kPlaces; ++p) {
         uintptr_t at = 0;

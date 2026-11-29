@@ -209,8 +209,9 @@ internal static unsafe class AbilitiesDispatch
                 case AbilitiesNative.EvImpactStarted:
                     if (ev.Held != 0 && Events.HasSubscribers<ImpactStartingEvent>())
                     {
-                        var se = Events.Post(new ImpactStartingEvent(impact, ev.Step));
+                        var se = Events.Post(new ImpactStartingEvent(impact, ev.Step, Unsafe.AsPointer(ref ev)));
                         if (se.Canceled) ev.Canceled = 1;
+                        se.TellCancel();  // the Gate counts the cancel for the mod that made it (G10)
                     }
                     if (Events.HasSubscribers<ImpactStartedEvent>()) Events.Post(new ImpactStartedEvent(impact, ev.Step));
                     break;

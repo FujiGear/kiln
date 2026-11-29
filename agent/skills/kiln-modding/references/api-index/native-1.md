@@ -205,7 +205,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_caps.h `KilnCapsApi.generation` @56 `0.2.1` — Counts the changes a reader can see, from 1.
 
 ## services/kiln_chat.h — service `kiln.chat`
-### KilnChatApi — 80 bytes
+### KilnChatApi — 104 bytes
 - kiln_chat.h `KilnChatApi.subscribe` @8 — Players' typed lines.
 - kiln_chat.h `KilnChatApi.unsubscribe` @16
 - kiln_chat.h `KilnChatApi.send` @24 — Server line to one player (to = entity) or to every connected player (to = 0): a notice, shown as its text...
@@ -215,6 +215,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_chat.h `KilnChatApi.status` @56
 - kiln_chat.h `KilnChatApi.inject` @64 — Tests and tools: queue 'text' as if the player with connection handle 'connection' (0 = nobody) had sent it.
 - kiln_chat.h `KilnChatApi.last_line` @72 — Newest inbox line: info and a copy of its text (NUL-terminated, cut to 'capacity').
+- kiln_chat.h `KilnChatApi.send_by` @80 `0.2.29` — since 0.2.0-dev.32 (the Gate, lane G10): the same calls owned by the caller's KilnOwner.
+- kiln_chat.h `KilnChatApi.say_by` @88 `0.2.29`
+- kiln_chat.h `KilnChatApi.inject_by` @96 `0.2.29`
 
 ## services/kiln_client.h — service `kiln.client`
 ### KilnClientApi — 80 bytes

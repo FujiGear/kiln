@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // kiln.world v4, program wraps: Kiln's code before, after or instead of the update of one of the game's programs, per
 // slice, in the program's own slot, thread and scheduling place (chapter 06a; section 9 is normative).
 //

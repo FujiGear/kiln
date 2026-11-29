@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder toolwear (kiln.toolwear: per-use debits counted per rule owner as the Gate's event:ToolWear, lock-free; the registry band is G11's items.toolWear back-end; rules stay gen-0 owned layers)
 // kiln.toolwear's hooks (toolwear.h has what they decide): a detour of WearItem that acts at the weapon site of
 // durability_loss, a mid hook at the call of WearDelta after a projectile spawn, and a detour of WearDelta that only
 // looks: it sees the debit the spawn site armed on this thread and passes every other call on untouched (Kiln's own
@@ -23,6 +24,8 @@
 #include "services/kiln_hooks.h"
 #include "services/kiln_world.h"
 #include "xfer.h"
+#include "toolwear_internal.h"
+#include "../../core/src/gate_events.h"
 
 namespace kitems {
 uint64_t current_step();
@@ -280,8 +283,58 @@ void world_reset() { g.queue.clear(); }
 
 bool set_rule(uint32_t item, int32_t cost) { return g.rules.set(item, cost); }
 int32_t rule(uint32_t item) { return g.rules.find(item); }
+void set_rule_owner(uint32_t item, uint64_t owner) { g.rules.set_owner(item, owner); }
+
+// ---- the per-use back-end of a registry row (G11) and the Gate's per-use counts (lane G10) ----
+bool set_registry_cost(uint32_t item, int32_t cost, uint64_t owner) {
+    if (!g.registry.set(item, cost)) return false;
+    if (cost >= 0) g.registry.set_owner(item, owner);
+    return true;
+}
+int32_t rules_cost(uint32_t item, uint64_t* owner) { return g.rules.find(item, owner); }
+int32_t effective_cost(uint32_t item, uint64_t* owner) { return toolwear::effective_cost(g, item, owner); }
+uint64_t pending_uses() { return g.uses.pending(); }
+
+// kiln.internal.toolwear v1 (toolwear_internal.h): the back-end above for G11's items registry in kiln-content
+KilnResult KILN_CALL i_set_registry_cost(uint32_t item, int32_t cost, KilnOwner owner) {
+    if (!item || cost < -1 || cost > kMaxCost) return KILN_ERR_INVALID_ARGUMENT;
+    if (g_api && !g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    return set_registry_cost(item, cost, owner) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
+}
+int32_t KILN_CALL i_effective_cost(uint32_t item, KilnOwner* owner) {
+    uint64_t o = 0;
+    const int32_t c = effective_cost(item, &o);
+    if (owner) *owner = o;
+    return c;
+}
+int32_t KILN_CALL i_rules_cost(uint32_t item, KilnOwner* owner) {
+    uint64_t o = 0;
+    const int32_t c = rules_cost(item, &o);
+    if (owner) *owner = o;
+    return c;
+}
+const KilnToolWearInternalApi kInternal = {
+    {sizeof(KilnToolWearInternalApi), KILN_TOOLWEAR_INTERNAL_VERSION}, &i_set_registry_cost, &i_effective_cost, &i_rules_cost};
+bool publish_internal(const KilnApi* api, uint64_t owner) {
+    return api->register_service(owner, KilnStr{KILN_TOOLWEAR_INTERNAL_SERVICE, sizeof(KILN_TOOLWEAR_INTERNAL_SERVICE) - 1},
+                                 &kInternal) == KILN_OK;
+}
+
+kiln::gate::events::Kind g_gate_wear("event:ToolWear", {{"debit", KILN_REGISTRY_TYPE_INT}});
+bool g_gate_tried = false;
+size_t flush_uses() {
+    if (!g_gate_tried && g_api) {
+        g_gate_tried = true;
+        const auto* gi = static_cast<const KilnGateInternalApi*>(
+            g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof KILN_GATE_INTERNAL_SERVICE - 1}, KILN_GATE_INTERNAL_VERSION));
+        const auto* gate = static_cast<const KilnGateApi*>(g_api->service(KilnStr{KILN_GATE_SERVICE, sizeof KILN_GATE_SERVICE - 1}, KILN_GATE_VERSION));
+        if (gi && gate) g_gate_wear.attach(gi, gate, g_owner);
+    }
+    return g_gate_wear.attached() ? g_gate_wear.flush(g.uses, 0) : 0;
+}
 
 void tick() {
+    flush_uses();  // the Gate counts the per-use applications of each owner's rule (lane G10)
     // a fault is said once, here on the tick thread, never in the hook
     static bool told = false;
     if (g_faulted.load(std::memory_order_acquire) && !told) {

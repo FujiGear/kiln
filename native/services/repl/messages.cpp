@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.repl: event:ReplMessage hook answers through the Gate's event writer; filters and tracking are behaviour hooks, D7)
 // kiln.repl.net's message hooks and inject (kiln_repl.h message_hook / message_inject; the dossier's chapter 15 §4 M4
 // "Receive", "Send", "Inject"; DESIGN slice C2). The plain logic is msgcore.h (host-tested); this file is the glue:
 //   receive  mid hooks (kiln.hooks mid2) at the receive loops' dispatch sites, where rax holds the game channel: the

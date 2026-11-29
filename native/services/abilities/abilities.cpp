@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.abilities: event:ImpactStarting through the Gate's event writer; the Impact VM's engine access is the binder's)
 // kiln.abilities: the game's Impact VM for mods (instances, natives, programs). Evidence: docs/re/abilities.md.
 // Usage: docs/kiln/services/abilities.md. Table: native/core/abi/services/kiln_abilities.h.
 //
@@ -25,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../core/src/gate_events.h"
 #include "engine.h"
 #include "kiln_api.h"
 #include "impact_watch.h"
@@ -166,6 +168,10 @@ std::unordered_map<uint32_t, Tracked> g_tracked;  // instances reported STARTED,
 std::vector<KilnAbilityEvent> g_events;  // filled by job threads (g_ev_mu)
 constexpr size_t kMaxEvents = 4096;
 
+// The Gate's event writer of ImpactStarting (lane G10, D4): a handler's writes of a held instance (its variables before the
+// first run, cancel) are counted per mod inside the listener's dispatch (kiln.gate event_write from Kiln.Abilities); the
+// writes themselves stay instance_write and the event's canceled byte, as before.
+kiln::gate::events::Kind g_gate_starting("event:ImpactStarting", {{"cancel", KILN_REGISTRY_TYPE_BOOL}, {"variable", KILN_REGISTRY_TYPE_FLOAT}});
 KilnAbilityListenerFn g_listener = nullptr;
 void* g_listener_user = nullptr;
 
@@ -1940,8 +1946,11 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
 
     if (g_listener) {
         bool ok = true;
-        const uint32_t next = seh_listener(g_listener, g_batch.data(), static_cast<uint32_t>(g_batch.size()),
-                                           g_listener_user, &ok);
+        uint32_t next = 0;
+        {
+            kiln::gate::events::Dispatch d(g_gate_starting, g_batch.data(), g_batch.size() * sizeof(KilnAbilityEvent));
+            next = seh_listener(g_listener, g_batch.data(), static_cast<uint32_t>(g_batch.size()), g_listener_user, &ok);
+        }
         if (!ok) {
             logw("kiln.abilities: the listener faulted; removed");
             g_listener = nullptr;
@@ -3270,6 +3279,11 @@ void KILN_CALL on_ready(void*) {
     g_spawn = static_cast<const KilnSpawnApi*>(g_api->service(KilnStr{KILN_SPAWN_SERVICE, sizeof KILN_SPAWN_SERVICE - 1}, 1));
     g_assets = static_cast<const KilnAssetsApi*>(g_api->service(KilnStr{KILN_ASSETS_SERVICE, sizeof KILN_ASSETS_SERVICE - 1}, 1));
     load_mod_natives();
+    const auto* gi = static_cast<const KilnGateInternalApi*>(
+        g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof KILN_GATE_INTERNAL_SERVICE - 1}, KILN_GATE_INTERNAL_VERSION));
+    const auto* gate = static_cast<const KilnGateApi*>(g_api->service(KilnStr{KILN_GATE_SERVICE, sizeof KILN_GATE_SERVICE - 1}, KILN_GATE_VERSION));
+    if (gi && gate && g_gate_starting.attach(gi, gate, g_owner))
+        logi("kiln.abilities: ImpactStarting is an event kind of the Gate (event:ImpactStarting: cancel, variable)");
 }
 
 }  // namespace

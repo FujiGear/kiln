@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // ECS program registration (EMF docs/engine_parts/re_custom_programs.md §2, §5-§7, re-verified on svn 1285601):
 // kiln.world hooks the game's RegisterAllPrograms (the last program-registration call of the server world setup),
 // calls the original, then registers every accepted Kiln program with the game's own RegisterProgram. Names are
@@ -69,6 +70,7 @@ struct Side {
 };
 
 struct Program : ProgramLayout {  // name, lists, singleton masks, group counts: layout.h
+    std::atomic<uint64_t> slot_writes{0};  // writes inside its update (the Gate's program write slot, Q6)
     uint32_t worlds = kWorldBitServer;  // the worlds it is for (kWorldBit*); fixed before it is published
     Side side[KILN_WORLD_KINDS];        // [KILN_WORLD_CLIENT] and [KILN_WORLD_PREDICTION]; [0] unused: the fields below
     KilnOwner owner = 0;
@@ -1242,6 +1244,7 @@ KilnResult queue_add(KilnProgramCtx* c, KilnEntity entity, uint32_t hash, const 
     const uint16_t sz = static_cast<uint16_t>(size);
     std::memcpy(r + L.rec_sizes, &sz, 2);
     std::memcpy(r + L.rec_data, data, size);
+    program_slot_write();
     return KILN_OK;
 }
 
@@ -1251,6 +1254,7 @@ KilnResult queue_remove(KilnProgramCtx* c, KilnEntity entity, uint32_t hash) {
     auto* r = static_cast<uint8_t*>(queue_push(c, 4, static_cast<uint32_t>(L.tp_remove_size), entity));
     if (!r) return KILN_ERR_BUFFER_TOO_SMALL;
     std::memcpy(r + L.rec_hashes, &hash, 4);
+    program_slot_write();
     return KILN_OK;
 }
 
@@ -1267,6 +1271,7 @@ void mark_written(KilnProgramCtx* c, const uint64_t* w) {
         for (int32_t slot : t_prog->lists[id].slot)
             if (slot >= 0 && w == t_iterator + slot) { declared = true; break; }
     if (!declared || !w[5]) return;
+    program_slot_write();
     fn.mark_written(reinterpret_cast<void*>(w[5]), reinterpret_cast<void*>(w[1]), reinterpret_cast<void*>(w[2]),
                     reinterpret_cast<void*>(w[3]), static_cast<uint16_t>(w[4]), static_cast<uint8_t>(w[4] >> 16));
 }
@@ -1326,6 +1331,7 @@ void* write_other(KilnProgramCtx* c, uint64_t accessor, KilnEntity entity, uint3
     fn.write_other(&s, storage, fn.job_tracker(ctx->job), accessor, entity, fn.job_write_flag(ctx));
     if (s.size > UINT32_MAX) return nullptr;
     if (out_size) *out_size = static_cast<uint32_t>(s.size);
+    if (s.ptr) program_slot_write();
     return const_cast<void*>(s.ptr);
 }
 
@@ -1968,6 +1974,24 @@ void programs_world_event(const KilnWorldEvent* e) {
     }
     if (g_latched.load()) report_latch();
     else report_client_row(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, row_text(kRowMenu, drain).c_str());
+}
+
+// ---- the Gate's program write slots (lane G10, Q6: a declared program is its mod's write slot for the step) ----
+// One relaxed increment per write inside a Kiln program's update; the Gate reads the totals (frame[world].programSlots),
+// never queues or copies the writes.
+void program_slot_write() {
+    if (t_prog && !t_prog->internal) t_prog->slot_writes.fetch_add(1, std::memory_order_relaxed);
+}
+
+std::vector<ProgramSlotRow> programs_slots() {
+    std::vector<ProgramSlotRow> rows;
+    std::lock_guard lock(g_mutex);
+    for (Program* p : g_programs) {
+        if (!p || p->internal || !p->owner) continue;
+        rows.push_back(ProgramSlotRow{p->name, p->reserved_mod, p->owner, p->slot_writes.load(std::memory_order_relaxed),
+                                      p->updates.load(std::memory_order_relaxed), p->state.load(std::memory_order_relaxed)});
+    }
+    return rows;
 }
 
 }  // namespace kw

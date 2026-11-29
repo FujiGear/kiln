@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // Opt-in self-test of the program API (labs only): enabled when <kiln>/data/kiln.world/selftest exists at boot.
 // Registers three programs through the public table paths and checks, inside their updates, that every iterator slot
 // kiln.world computed points at the same component GetComponent returns; then exercises queue_add / queue_remove on

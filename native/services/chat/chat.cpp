@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder chat (kiln.chat: chat[world].send/say/inject, actions of the Gate)
 // kiln.chat: players' chat lines in, server lines out (docs/re/chat.md).
 //
 // Game side:
@@ -37,6 +38,8 @@
 #include <mutex>
 #include <string>
 #include <vector>
+
+#include "../../core/src/gate_actions.h"
 
 #include "kiln_api.h"
 #include "kiln_hook.hpp"
@@ -550,16 +553,167 @@ KilnResult KILN_CALL last_line(KilnChatLineInfo* info, char* text, size_t capaci
     return KILN_OK;
 }
 
+// ---- the Gate (lane G10): chat lines are actions of the "chat" kind, owned and recorded (D4, decision 12: server) ----
+// chat[world].send {text, to?}, chat[world].say {speaker, text, to?}, chat[world].inject {text, connection?}. A Gate
+// action runs the call at the turn; the old members run at once as before and are recorded as noted calls (kiln.chat's
+// own owner; the *_by members: the caller's).
+enum : uint32_t { kChatSend = 0, kChatSay, kChatInject, kChatFields };
+const KilnGateActionArg kSendArgs[] = {
+    {{"text", 4}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1, 0, {nullptr, 0}, {"the line (cut to the game's length)", 35}},
+    {{"to", 2}, KILN_GATE_ARG_KEY, 0, 1, 0, {nullptr, 0}, {"one player's entity (e:<id>); every player when left out", 56}},
+};
+const KilnGateActionArg kSayArgs[] = {
+    {{"speaker", 7}, KILN_GATE_ARG_KEY, KILN_GATE_ARG_REQUIRED, 1, 0, {nullptr, 0}, {"the speaking player's entity", 28}},
+    {{"text", 4}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1, 0, {nullptr, 0}, {nullptr, 0}},
+    {{"to", 2}, KILN_GATE_ARG_KEY, 0, 1, 0, {nullptr, 0}, {"one player; everyone when left out", 34}},
+};
+const KilnGateActionArg kInjectArgs[] = {
+    {{"text", 4}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1, 0, {nullptr, 0}, {nullptr, 0}},
+    {{"connection", 10}, KILN_GATE_ARG_INT, 0, 0, 4294967295.0, {nullptr, 0}, {"the sender's connection handle (0: nobody)", 42}},
+};
+const KilnGateActionDesc kChatActions[] = {
+    {sizeof(KilnGateActionDesc), kChatSend, {"send", 4}, {"A server line to one player or to every connected player", 56},
+     {R"({"delivered":"int"})", 19}, kSendArgs, 2, KILN_GATE_ACTION_F_RECEIPT},
+    {sizeof(KilnGateActionDesc), kChatSay, {"say", 3}, {"A line spoken by a player, shown to everyone or to one player", 61}, {nullptr, 0},
+     kSayArgs, 3, 0},
+    {sizeof(KilnGateActionDesc), kChatInject, {"inject", 6}, {"A line queued as if a player had typed it (tests, tools)", 56},
+     {nullptr, 0}, kInjectArgs, 2, 0},
+};
+KilnGateFieldDesc chat_field(const char* name) {
+    KilnGateFieldDesc d{};
+    d.name = KilnStr{name, std::strlen(name)};
+    d.type = KILN_REGISTRY_TYPE_INT;
+    d.applies = KILN_REGISTRY_APPLIES_NOW;
+    d.flags = KILN_GATE_F_ACTION;
+    d.save = KILN_GATE_SAVE_SESSION;
+    d.min = 1, d.max = 0;
+    return d;
+}
+const KilnGateFieldDesc kChatFieldDescs[] = {chat_field("send"), chat_field("say"), chat_field("inject")};
+kiln::gate::actions::Table g_chat_actions{kChatActions, 3};
+KilnGateKindDesc g_chat_kind{};
+
+KilnEntity key_entity(const std::string& text) {
+    unsigned long long a = 0;
+    return std::sscanf(text.c_str(), "e:%llu", &a) == 1 && a <= 0xffffffffull ? static_cast<KilnEntity>(a) : 0;
+}
+std::string args_text(const char* name, std::string_view text, const char* extra_name, uint64_t extra) {
+    nlohmann::json j;
+    j[name] = std::string(text);
+    if (extra_name && extra) j[extra_name] = extra_name[0] == 'c' ? nlohmann::json(extra) : nlohmann::json("e:" + std::to_string(extra));
+    return j.dump();
+}
+void noted(KilnOwner owner, uint32_t action, std::string_view args, std::string_view receipt, std::string_view source,
+           KilnResult rc) {
+    const KilnGateKey world{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+    g_chat_actions.noted(owner ? owner : g_owner, action, world, 0, args, receipt, source,
+                         rc == KILN_OK ? KILN_GATE_APPLIED : KILN_GATE_REFUSED,
+                         rc == KILN_OK ? std::string_view() : std::string_view("gate:refused: kiln.chat refused the line"));
+}
+
+KilnResult KILN_CALL send_by(KilnOwner owner, KilnEntity to, KilnStr text, uint32_t* delivered) {
+    uint32_t n = 0;
+    const KilnResult rc = send(to, text, &n);
+    if (delivered) *delivered = n;
+    if (text.ptr) noted(owner, kChatSend, args_text("text", std::string_view(text.ptr, text.len), "to", to),
+                        "{\"delivered\":" + std::to_string(n) + "}", "Chat.Send", rc);
+    return rc;
+}
+KilnResult KILN_CALL say_by(KilnOwner owner, KilnEntity speaker, KilnStr text, KilnEntity to) {
+    const KilnResult rc = say(speaker, text, to);
+    if (text.ptr) noted(owner, kChatSay, args_text("text", std::string_view(text.ptr, text.len), "to", to), {}, "Chat.Say", rc);
+    return rc;
+}
+KilnResult KILN_CALL inject_by(KilnOwner owner, uint32_t connection, KilnStr text) {
+    const KilnResult rc = inject(connection, text);
+    if (text.ptr)
+        noted(owner, kChatInject, args_text("text", std::string_view(text.ptr, text.len), "connection", connection), {}, "Chat.Inject", rc);
+    return rc;
+}
+// the old members: recorded for kiln.chat itself
+KilnResult KILN_CALL send_old(KilnEntity to, KilnStr text, uint32_t* delivered) { return send_by(0, to, text, delivered); }
+KilnResult KILN_CALL say_old(KilnEntity speaker, KilnStr text, KilnEntity to) { return say_by(0, speaker, text, to); }
+KilnResult KILN_CALL inject_old(uint32_t connection, KilnStr text) { return inject_by(0, connection, text); }
+
+// a Gate action at the turn (the tick thread, Pre)
+void run_send(void*, kiln::gate::actions::Call& c) {
+    const std::string text = c.args.text("text");
+    KilnEntity to = 0;
+    if (c.args.has("to") && !(to = key_entity(c.args.text("to")))) return c.refuse("gate:range: send: \"to\" is a player's entity (e:<id>)");
+    uint32_t n = 0;
+    const KilnResult rc = send(to, KilnStr{text.data(), text.size()}, &n);
+    if (rc == KILN_ERR_NOT_FOUND) return c.drop("gate:no_key: send: \"to\" is not a connected player");
+    if (rc != KILN_OK) return c.refuse("gate:refused: kiln.chat could not send now (rc " + std::to_string(rc) + ")");
+    c.applied("{\"delivered\":" + std::to_string(n) + "}");
+}
+void run_say(void*, kiln::gate::actions::Call& c) {
+    const KilnEntity speaker = key_entity(c.args.text("speaker"));
+    if (!speaker) return c.refuse("gate:range: say: \"speaker\" is a player's entity (e:<id>)");
+    KilnEntity to = 0;
+    if (c.args.has("to") && !(to = key_entity(c.args.text("to")))) return c.refuse("gate:range: say: \"to\" is a player's entity (e:<id>)");
+    const std::string text = c.args.text("text");
+    const KilnResult rc = say(speaker, KilnStr{text.data(), text.size()}, to);
+    if (rc == KILN_ERR_NOT_FOUND) return c.drop("gate:no_key: say: the speaker or the reader is not a connected player");
+    if (rc != KILN_OK) return c.refuse("gate:refused: kiln.chat could not say it now (rc " + std::to_string(rc) + ")");
+}
+void run_inject(void*, kiln::gate::actions::Call& c) {
+    const std::string text = c.args.text("text");
+    const KilnResult rc = inject(static_cast<uint32_t>(c.args.integer("connection")), KilnStr{text.data(), text.size()});
+    if (rc != KILN_OK) c.refuse("gate:queue_full: kiln.chat's queue is full (rc " + std::to_string(rc) + ")");
+}
+
+KilnResult KILN_CALL chat_action(void*, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult* out) {
+    return g_chat_actions.dispatch(k, w, out);
+}
+
+void KILN_CALL on_ready(void*) {
+    const auto* gi = static_cast<const KilnGateInternalApi*>(
+        g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof KILN_GATE_INTERNAL_SERVICE - 1}, KILN_GATE_INTERNAL_VERSION));
+    const auto* ga = static_cast<const KilnGateActionsInternalApi*>(g_api->service(
+        KilnStr{KILN_GATE_ACTIONS_INTERNAL_SERVICE, sizeof KILN_GATE_ACTIONS_INTERNAL_SERVICE - 1}, KILN_GATE_ACTIONS_INTERNAL_VERSION));
+    if (!gi || gi->kind_desc_size != sizeof(KilnGateKindDesc) || gi->bind_write_size != sizeof(KilnGateBindWrite)) return;
+    g_chat_kind.size = sizeof g_chat_kind;
+    g_chat_kind.space = KILN_GATE_SPACE_INST;
+    g_chat_kind.registry = KilnStr{"chat", 4};
+    g_chat_kind.fields = kChatFieldDescs;
+    g_chat_kind.field_count = kChatFields;
+    g_chat_kind.key_kind = KILN_GATE_KEY_WORLD;
+    g_chat_kind.world_kind = KILN_WORLD_SERVER;
+    g_chat_kind.side = KILN_SIDE_SERVER;
+    g_chat_kind.flags = KILN_GATE_KIND_NO_SAVE;
+    g_chat_kind.resolve_key = [](void*, KilnStr t, KilnGateKey* out) -> KilnResult {
+        if (std::string_view(t.ptr ? t.ptr : "", t.len) != "world") return KILN_ERR_NOT_FOUND;
+        *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+        return KILN_OK;
+    };
+    g_chat_kind.key_alive = [](void*, const KilnGateKey*) -> int32_t { return 1; };
+    g_chat_kind.read = [](void*, const KilnGateKey*, uint32_t, KilnContentValue*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    g_chat_kind.action = &chat_action;
+    g_chat_actions.on(kChatSend, &run_send, nullptr);
+    g_chat_actions.on(kChatSay, &run_say, nullptr);
+    g_chat_actions.on(kChatInject, &run_inject, nullptr);
+    uint32_t kind = 0, first = 0;
+    if (gi->register_kind(g_owner, &g_chat_kind, &kind, &first) != KILN_OK) {
+        logf(KILN_LOG_WARN, "chat: the Gate did not take the chat kind; chat lines are not recorded");
+        return;
+    }
+    g_chat_actions.attach(ga, g_owner, g_chat_kind, first);
+    logf(KILN_LOG_INFO, "chat: chat lines are actions of the Gate (chat[world].send, say, inject)");
+}
+
 const KilnChatApi kTable = {{sizeof(KilnChatApi), KILN_CHAT_VERSION},
                             &subscribe,
                             &unsubscribe,
-                            &send,
-                            &say,
+                            &send_old,
+                            &say_old,
                             &players,
                             &find_player,
                             &status,
-                            &inject,
-                            &last_line};
+                            &inject_old,
+                            &last_line,
+                            &send_by,
+                            &say_by,
+                            &inject_by};
 
 bool sym(const char* name, uintptr_t* out) { return g_api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
 bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
@@ -584,6 +738,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     info->id = KilnStr{KILN_CHAT_SERVICE, sizeof(KILN_CHAT_SERVICE) - 1};
     info->version = KilnStr{"1", 1};
+    if (info->size >= offsetof(KilnPluginInfo, on_ready) + sizeof(info->on_ready)) info->on_ready = &on_ready;
 
     uintptr_t add = 0, receive = 0, receive_call = 0, mark = 0;
     if (!sym("chat/ChatLogAdd", &add) || !sym("chat/ServerReceive", &receive) || !cst("chat/gs.chat", &P.gs_chat) ||

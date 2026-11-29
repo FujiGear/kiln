@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.decisions: event:Decision answers through the Gate's event writer; the producers' hooks are the binder's)
 // kiln.decisions, the death producer (kind 1): the mid-hook at events/DeathBoundary inside combat/DeathProgram, its
 // skip to events/DeathNextEntity, the answer through kiln.combat's health setter, and the native guard seam of
 // 19d-pets. The rules are in death_core.h; this file gives them the game.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.repl: event:ReplMessage hook answers through the Gate's event writer; filters and tracking are behaviour hooks, D7)
 // kiln.repl.net's view of the game's message codec (kiln_repl.h schema_find / schema_fields / schema_decode /
 // schema_encode; the dossier's chapter 15 §4 M4 "Codec"; DESIGN slice C1). Kiln calls the game's own SchemaEncode and
 // SchemaDecode (no port): a schema is found by name in the exe's data (records 0x28 bytes apart, msgcore.h), checked

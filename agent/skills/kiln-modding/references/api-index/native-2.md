@@ -2,6 +2,13 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
+## services/kiln_gate_actions.h — service `kiln.gate.actions`
+### KilnGateActionsApi — 40 bytes
+- kiln_gate_actions.h `KilnGateActionsApi.catalog_json` @8 `0.2.29` — every action of every registered binder, as JSON: [{"action": "creatureState.damage", "ref"...
+- kiln_gate_actions.h `KilnGateActionsApi.find` @16 `0.2.29` — one action by name ("creatureState.damage") or, with name empty, by its field handle (out->size set).
+- kiln_gate_actions.h `KilnGateActionsApi.receipt_json` @24 `0.2.29` — one call's receipt as JSON (what the game did), kept as long as the ticket's result (10 minutes, or until...
+- kiln_gate_actions.h `KilnGateActionsApi.records_json` @32 `0.2.29` — the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep"}]...
+
 ## services/kiln_gemcraft.h — service `kiln.gemcraft`
 ### KilnGemcraftApi — 120 bytes
 - kiln_gemcraft.h `KilnGemcraftApi.status` @8 `0.2.5`
@@ -523,22 +530,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_skills_client.h `KilnSkillsClientApi.state` @8 `0.2.22`
 - kiln_skills_client.h `KilnSkillsClientApi.nodes` @16 `0.2.22`
 - kiln_skills_client.h `KilnSkillsClientApi.links` @24 `0.2.22`
-
-## services/kiln_spawn.h — service `kiln.spawn`
-### KilnSpawnApi — 136 bytes
-- kiln_spawn.h `KilnSpawnApi.spawn` @8 — tick.
-- kiln_spawn.h `KilnSpawnApi.spawn_item` @16 — tick.
-- kiln_spawn.h `KilnSpawnApi.destroy` @24 — tick.
-- kiln_spawn.h `KilnSpawnApi.entity_info` @32 — tick.
-- kiln_spawn.h `KilnSpawnApi.find` @40 — tick.
-- kiln_spawn.h `KilnSpawnApi.template_find` @48 — templates (thread-safe) ----
-- kiln_spawn.h `KilnSpawnApi.template_get` @56
-- kiln_spawn.h `KilnSpawnApi.template_count` @64
-- kiln_spawn.h `KilnSpawnApi.template_at` @72 — 0..count-1, sorted by name
-- kiln_spawn.h `KilnSpawnApi.tracked_count` @80 — thread-safe
-- kiln_spawn.h `KilnSpawnApi.tracked_at` @88 — thread-safe
-- kiln_spawn.h `KilnSpawnApi.cleanup` @96 — tick.
-- kiln_spawn.h `KilnSpawnApi.refresh` @104 — tick.
-- kiln_spawn.h `KilnSpawnApi.world_key` @112 — thread-safe.
-- kiln_spawn.h `KilnSpawnApi.world_state` @120 — thread-safe.
-- kiln_spawn.h `KilnSpawnApi.capabilities` @128 — thread-safe.

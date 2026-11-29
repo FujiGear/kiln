@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.abilities: event:ImpactStarting through the Gate's event writer; the Impact VM's engine access is the binder's)
 // kiln.abilities: guarded engine access. A wrong layout on an unknown build turns into "no value", never a crash.
 #include <windows.h>
 

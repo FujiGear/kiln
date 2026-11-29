@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.decisions: event:Decision answers through the Gate's event writer; the producers' hooks are the binder's)
 // kiln.component_changes v1 (abi/services/kiln_component_changes.h, chapter 07 §4.6): named component watches. The
 // rules (budgets, baselines, tokens, origin, queue) are watch_core.h; this file is what touches the process: the
 // table's thread and phase checks, the world reads (kiln.world's GetComponent, kiln.players, kiln.decisions' metadata

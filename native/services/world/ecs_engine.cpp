@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // The engine backend of kiln.world's verified-copy reads; see ecs_engine.h.
 // Adapted from ShroudForge (MIT, Copyright (c) 2026 bonsaibauer): modules/game-runtime/native/ecs/
 // read_entity_membership.cpp:116-201, resolve_component_storage.cpp:4-38, registry/read_component_registry.h:44-160

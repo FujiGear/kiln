@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // Reserve real scheduler declarations before worlds finalize. Managed OnLoad only binds callbacks later.
 #include <filesystem>
 #include <fstream>

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // The memory-range check of kiln.world's named services: a range is committed, private, read-write memory, page by
 // page. Adapted from ShroudForge (MIT, Copyright (c) 2026 bonsaibauer), modules/game-runtime/native/named-services/
 // read_and_update_named_service.cpp:13-24 (writable). VirtualQuery only: no allocation, no user-mode lock, no wait, so
