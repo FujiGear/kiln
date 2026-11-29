@@ -10,7 +10,7 @@ type Any = any;
 
 export const STATS_OPS = ["server_stats", "combat_tally"];
 /** The other lanes' ops the map reads (lane B3's places, lane B4's teams and bases): a little of each, so a test sees the map's additions. */
-export const MAP_DECK_OPS = ["places_list", "places_set", "teams_list", "bases_list"];
+export const MAP_DECK_OPS = ["places_list", "places_set", "teams_list", "bases_list", "powers_get", "powers_set", "item_edit_fields", "item_edits_list", "item_edits_set", "item_edits_remove", "progression_rules_get", "progression_rules_set"];
 export const STATS_TOPICS = ["tally"];
 
 const n = (req: Obj, k: string): number => {
@@ -33,6 +33,9 @@ export function installStats(w: MockWorld) {
     { steamId: "76561198000000103", name: "Corvin", dealtCreatures: 1200, dealtPlayers: 0, taken: 980, kills: 9, playerKills: 0, deaths: 0 },
   ].map((r) => ({ ...r, since }));
   const places: Any[] = [{ name: "Ember Gate", pos: { x: 4300, y: 61, z: 1900 }, note: "" }];
+  const powers = new Map<number, Record<string, boolean>>();
+  const edits: Any[] = [];
+  const rules: Any = { levelCap: null, skillPointsPerLevel: null, skillCost: 1 };
   const startedAt = Date.now() - 26 * 3600 * 1000;
   Object.assign(W, {
     op_server_stats: () => ({
@@ -58,6 +61,30 @@ export function installStats(w: MockWorld) {
       else places.push(at);
       return JSON.parse(JSON.stringify(places)) as Any;
     },
+    op_powers_get: (req: Obj) => {
+      const p = w.players.find((x) => x.entity === n(req, "entity"));
+      if (!p) throw new OpError("That player is no longer in the world.");
+      return { entity: p.entity, name: p.name, god: false, stamina: false, mana: false, noFall: false, aura: false, ...powers.get(p.entity) };
+    },
+    op_powers_set: (req: Obj) => {
+      const cur = { ...(powers.get(n(req, "entity")) ?? {}) };
+      for (const k of ["god", "stamina", "mana", "noFall", "aura"]) if (typeof req[k] === "boolean") cur[k] = req[k] as boolean;
+      powers.set(n(req, "entity"), cur);
+      return (W as Any).op_powers_get(req);
+    },
+    op_item_edit_fields: () => [{ field: "stackSize", type: "int", applies: "restart", min: 1, max: 9999 }, { field: "damage", type: "float", applies: "now", min: 0, max: 5000 }],
+    op_item_edits_list: () => JSON.parse(JSON.stringify(edits)) as Any,
+    op_item_edits_set: (req: Obj) => {
+      edits.push({ item: String(req.item), field: String(req.field), value: req.value, applies: req.field === "damage" ? "now" : "restart" });
+      return { applies: edits[edits.length - 1].applies, live: null, edits: JSON.parse(JSON.stringify(edits)) };
+    },
+    op_item_edits_remove: (req: Obj) => {
+      const i = edits.findIndex((e) => e.item === req.item && e.field === req.field);
+      if (i >= 0) edits.splice(i, 1);
+      return { applies: "restart", live: null, untilRestart: true, edits: JSON.parse(JSON.stringify(edits)) };
+    },
+    op_progression_rules_get: () => ({ ...rules, running: { levelCap: 40, skillPointsPerLevel: 1 }, skillCostNote: "" }),
+    op_progression_rules_set: (req: Obj) => { for (const k of ["levelCap", "skillPointsPerLevel", "skillCost"]) if (k in req) rules[k] = req[k]; return (W as Any).op_progression_rules_get(req); },
     op_teams_list: () => [{ id: "t-ember", name: "Ember Guard", color: "#e5530a", friendlyFire: false, members: ["76561198000000102"], leaders: ["76561198000000102"], names: {}, online: null, createdBy: null }],
     // the fixture's first base (two altars, one base) belongs to that team and is protected
     op_bases_list: () => [{

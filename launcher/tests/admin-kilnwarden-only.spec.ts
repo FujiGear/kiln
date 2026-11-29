@@ -165,3 +165,42 @@ test.describe("the map's additions", () => {
     expect(kap.frames.filter((f) => f.t === "req" && ["places_list", "bases_list", "teams_list"].includes(String(f.op)))).toEqual([]);
   });
 });
+
+test.describe("lane B5's panels", () => {
+  test("Kilnwarden: the Powers panel in a player's session, and the Items page's Edits and Progression", async ({ page }) => {
+    await kilnwardenHost(page);
+    const kap = await kapServer(page);
+    await page.goto(HARNESS("players"));
+    const powers = page.getByRole("group", { name: "Powers" });
+    await expect(powers).toBeVisible(LOAD);
+    await powers.getByRole("switch", { name: /God/ }).click();
+    await expect.poll(() => kap.frames.filter((f) => f.t === "req" && f.op === "powers_set").map((f) => f.args)).toContainEqual(expect.objectContaining({ god: true }));
+    await page.evaluate(() => { location.hash = "#/servers/lab/admin/items"; });
+    await page.getByRole("radio", { name: "Progression" }).click();
+    await expect(page.getByText("Progression settings")).toBeVisible(LOAD);
+    await page.getByRole("radio", { name: "Edits" }).click();
+    await expect(page.getByText("Item edits", { exact: true })).toBeVisible();
+    expect(kap.frames.some((f) => f.t === "req" && f.op === "item_edits_list")).toBe(true);
+    await page.getByRole("radio", { name: "Give and drop" }).click();
+    await expect(page.getByLabel("Search items")).toBeVisible();
+  });
+
+  test("the launcher has no Powers panel, no Edits or Progression tab, and asks for none of them", async ({ page }) => {
+    await page.goto("/#/servers/lab/admin/players");
+    await expect(page.getByRole("row", { name: /Brannoc/ })).toBeVisible(LOAD);
+    await expect(page.getByRole("group", { name: "Powers" })).toHaveCount(0);
+    await page.goto("/#/servers/lab/admin/items");
+    await expect(page.getByLabel("Search items")).toBeVisible(LOAD);
+    await expect(page.getByRole("radio", { name: "Progression" })).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: "Edits" })).toHaveCount(0);
+  });
+
+  test("a web host that is not Kilnwarden asks for no powers, item edits or progression", async ({ page }) => {
+    const kap = await kapServer(page);
+    await page.goto(HARNESS("players"));
+    await expect(page.getByRole("row", { name: /Brannoc/ })).toBeVisible(LOAD);
+    await page.evaluate(() => { location.hash = "#/servers/lab/admin/items"; });
+    await expect(page.getByLabel("Search items")).toBeVisible(LOAD);
+    expect(kap.frames.filter((f) => f.t === "req" && ["powers_get", "item_edits_list", "item_edit_fields", "progression_rules_get"].includes(String(f.op)))).toEqual([]);
+  });
+});
