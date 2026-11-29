@@ -492,10 +492,20 @@ void test_claim() {
     f.g->release(b, h2h, 0);
     f.turn();
     check(f.cr.get(1).health == 400, "b released: a's pin stays (400)");
-    // a rejoin: the character plays a new entity id; its hold follows it
-    f.cr.spawn(4);
-    f.game.players[4] = f.game.players[1];
+    // the character leaves: its key is AWAY (G1b d292de09): the hold is kept, unchecked, and saved
+    Player was = f.game.players[1];
     f.game.players.erase(1);
+    f.turn();
+    f.turn();
+    bool kept = false;
+    f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& rec) {
+        kept |= rec.registry == "playerState" && rec.field_name == "health" && rec.hold;
+    });
+    check(kept, "a character that left: its pin is kept (AWAY) and in the saved records");
+    // it rejoins on a new entity id: the hold applies there
+    f.cr.spawn(4);
+    f.cr.set_health(4, 90);
+    f.game.players[4] = was;
     f.turn();
     check(f.cr.get(4).health == 400, "after a rejoin on entity 4 the character's pin applies there (400)");
     bool ply = false, cre = false;

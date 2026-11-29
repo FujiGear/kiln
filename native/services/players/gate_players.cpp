@@ -306,7 +306,12 @@ KilnResult KILN_CALL k_format(void*, const KilnGateKey* key, char* buf, size_t c
     if (buf && cap) std::snprintf(buf, cap, "%s", t.c_str());
     return KILN_OK;
 }
-int32_t KILN_CALL k_alive(void*, const KilnGateKey* key) { return entity_of(key) != 0 ? 1 : 0; }
+// a character in game is ALIVE; a character key that is not in game now is AWAY (it comes back under this key: its holds are
+// kept, saved and applied when it plays again; review of G1b d292de09); only a key that names no character is GONE
+int32_t KILN_CALL k_alive(void*, const KilnGateKey* key) {
+    if (!key || key->kind != KILN_GATE_KEY_CHARACTER || (key->a == 0 && key->b == 0)) return KILN_GATE_KEY_GONE;
+    return entity_of(key) != 0 ? KILN_GATE_KEY_ALIVE : KILN_GATE_KEY_AWAY;
+}
 
 KilnResult KILN_CALL k_read(void*, const KilnGateKey* key, uint32_t f, KilnContentValue* out) {
     const KilnEntity e = entity_of(key);
