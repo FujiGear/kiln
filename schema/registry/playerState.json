@@ -308,10 +308,9 @@
       "cadence": "step",
       "holdLimit": "step",
       "replicates": "game",
-      "doc": "The character's health: creatureState.health of the entity it plays is this value (playerState claims a player's entity: one stack, kept and saved by character, applied to the entity the character plays now; refused gate:no_key while it is not in game).",
-      "state": "unproven",
-      "joinedClient": "now",
-      "reason": "no lab proof of this field on this game build yet (attributes.stamina was shown, lab G8 r2/r3)"
+      "doc": "The character's health: creatureState.health of the entity it plays is this value (playerState claims a player's entity: one stack, kept and saved by character, applied to the entity the character plays now; refused gate:no_key while it is not in game). A min hold never revives a dead character (gate:dead; only invulnerable prevents a death); a value the game keeps within 0..max is CLAMPED with the kept value.",
+      "state": "proven",
+      "joinedClient": "now"
     },
     "attributes": {
       "type": "struct",
@@ -347,9 +346,8 @@
           "cadence": "step",
           "replicates": "game",
           "doc": "The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character).",
-          "state": "unproven",
-          "joinedClient": "now",
-          "reason": "no lab proof of this field on this game build yet (attributes.stamina was shown, lab G8 r2/r3)"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "bodyHeat": {
           "type": "float",
@@ -365,9 +363,8 @@
           "cadence": "step",
           "replicates": "game",
           "doc": "The character's body heat: creatureState.attributes.bodyHeat of the entity it plays is this value (one stack, kept by character).",
-          "state": "unproven",
-          "joinedClient": "now",
-          "reason": "no lab proof of this field on this game build yet (attributes.stamina was shown, lab G8 r2/r3)"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "oxygen": {
           "type": "float",
@@ -383,9 +380,8 @@
           "cadence": "step",
           "replicates": "game",
           "doc": "The character's oxygen: creatureState.attributes.oxygen of the entity it plays is this value (one stack, kept by character).",
-          "state": "unproven",
-          "joinedClient": "now",
-          "reason": "no lab proof of this field on this game build yet (attributes.stamina was shown, lab G8 r2/r3)"
+          "state": "proven",
+          "joinedClient": "now"
         }
       }
     }

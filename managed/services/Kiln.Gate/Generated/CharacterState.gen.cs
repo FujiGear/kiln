@@ -61,7 +61,7 @@ public static class CharacterState
         /// <summary>x the damage a player's tools deal to terrain and blocks (1 = the game's). (holds pin, min, max (step))</summary>
         public static readonly global::Kiln.GateField<double> DigDamage = new("playerState", "rules.digDamage");
     }
-    /// <summary>The character's health: creatureState.health of the entity it plays is this value (playerState claims a player's entity: one stack, kept and saved by character, applied to the entity the character plays now; refused gate:no_key while it is not in game). (holds pin, min, max (step); the game acts on it inside one step: a hold restores it after the step)</summary>
+    /// <summary>The character's health: creatureState.health of the entity it plays is this value (playerState claims a player's entity: one stack, kept and saved by character, applied to the entity the character plays now; refused gate:no_key while it is not in game). A min hold never revives a dead character (gate:dead; only invulnerable prevents a death); a value the game keeps within 0..max is CLAMPED with the kept value. (holds pin, min, max (step); the game acts on it inside one step: a hold restores it after the step)</summary>
     public static readonly global::Kiln.GateField<int> Health = new("playerState", "health");
     /// <summary>The <c>attributes</c> fields.</summary>
     public static class Attributes
