@@ -74,6 +74,7 @@
    "fields": {
     "entries": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "of": "struct",
      "ops": "list",
      "readOnly": false,
@@ -119,6 +120,7 @@
     },
     "pick": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "ops": "set",
      "readOnly": false,
      "type": "enum",
@@ -129,6 +131,7 @@
     },
     "rolls": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 64,
      "min": 1,
      "ops": "number",
@@ -371,6 +374,7 @@
     },
     "sources": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "ops": "set",
      "readOnly": false,
      "type": "flags",
@@ -382,6 +386,7 @@
     },
     "weights.common": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 1000000,
      "min": 0,
      "ops": "number",
@@ -390,6 +395,7 @@
     },
     "weights.epic": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 1000000,
      "min": 0,
      "ops": "number",
@@ -398,6 +404,7 @@
     },
     "weights.legendary": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 1000000,
      "min": 0,
      "ops": "number",
@@ -406,6 +413,7 @@
     },
     "weights.rare": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 1000000,
      "min": 0,
      "ops": "number",
@@ -414,6 +422,7 @@
     },
     "weights.uncommon": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 1000000,
      "min": 0,
      "ops": "number",
@@ -435,6 +444,7 @@
     },
     "placement": {
      "applies": "now",
+     "joinedClient": "now",
      "of": "struct",
      "ops": "list",
      "readOnly": false,
@@ -465,6 +475,7 @@
     },
     "tabs": {
      "applies": "now",
+     "joinedClient": "now",
      "of": "struct",
      "ops": "list",
      "readOnly": false,

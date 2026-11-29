@@ -414,6 +414,35 @@ fn registry_only_clients_guidance_tracks_the_edited_fields() {
     check("good-random-loot", "none", "randomLoot", "rarity.epic.weight", None);
 }
 
+// G13: Kiln's own declared registries are in KL213's table; a pack that edits another linted mod's declared registry gets the
+// advice of that declaration's fields ("joinedClient"); one that names a declared registry nobody declares here gets none.
+#[test]
+fn registry_clients_knows_declared_registries() {
+    let root = std::env::temp_dir().join(format!("kiln-lint-declared-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let pack = root.join("pack");
+    let owner = root.join("workshops");
+    std::fs::create_dir_all(pack.join("content")).unwrap();
+    std::fs::create_dir_all(owner.join("registries")).unwrap();
+    std::fs::write(owner.join("kiln.mod.json"), r#"{"id":"workshop-sample","name":"W","version":"1.0.0","apiVersion":"0.2","side":"server","license":"MIT"}"#).unwrap();
+    std::fs::write(owner.join("registries/workshops.json"), r#"{"registrySchema":1,"registry":"workshop-sample:workshops","declaredBy":"workshop-sample","version":"0.1.0","doc":"x","applies":"now",
+        "fields":{"speed":{"type":"float","min":0.1,"max":100,"ops":"number","joinedClient":"serverOnly"},"look":{"type":"int","min":0,"max":9,"ops":"number","joinedClient":"restart"}}}"#).unwrap();
+    std::fs::write(pack.join("kiln.mod.json"), r#"{"id":"pack","name":"P","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"kiln","license":"MIT"}"#).unwrap();
+    let run = |registry: &str, field: &str| -> Vec<String> {
+        std::fs::write(pack.join("content/a.json"), format!(r#"{{"format":1,"registry":{{"alter":[{{"registry":"{registry}","select":{{"id":"*"}},"field":"{field}","op":2}}]}}}}"#)).unwrap();
+        let r = lint_paths(&[root.clone()], &LintOptions { no_catalog: true, ..Default::default() });
+        r.diagnostics.iter().filter(|d| d.code == "KL213" && d.file.contains("pack")).map(|d| d.message.clone()).collect()
+    };
+    let own = run("kiln:rarityRolls", "weights.legendary");
+    assert!(own.len() == 1 && own[0].contains("\"clients\": \"none\""), "Kiln's own kiln:rarityRolls is server-only: {own:?}");
+    let theirs = run("workshop-sample:workshops", "speed");
+    assert!(theirs.len() == 1 && theirs[0].contains("\"clients\": \"none\""), "another mod's declared field: {theirs:?}");
+    let look = run("workshop-sample:workshops", "look");
+    assert!(look.len() == 1 && look[0].contains("\"clients\": \"mod\""), "a restart field of a declared registry: {look:?}");
+    assert!(run("nobody:things", "x").is_empty(), "a declared registry nobody declares here gives no advice");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Every registry schema Kiln ships is in KL213's field table (a registry left out gives its packs no guidance at all).
 #[test]
 fn registry_clients_knows_every_shipped_registry() {

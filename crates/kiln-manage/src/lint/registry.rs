@@ -16,14 +16,7 @@ fn fields() -> &'static Fields {
                     visit(out, registry, &format!("{path}."), &spec["fields"], ro);
                     continue;
                 }
-                let requirement = if ro { None } else {
-                    match spec["joinedClient"].as_str() {
-                        Some("serverOnly") => Some(0),
-                        Some("now" | "worldLoad") => Some(1),
-                        Some("restart" | "localOnly") => Some(2),
-                        _ => None, // unknown timing/raw data is not a safety claim
-                    }
-                };
+                let requirement = requirement_of(spec, ro);
                 out.insert((registry.into(), path.clone()), requirement);
                 if spec["type"] == "list" && spec["of"]["type"] == "struct" {
                     visit(out, registry, &format!("{path}[]."), &spec["of"]["fields"], ro);
@@ -31,6 +24,14 @@ fn fields() -> &'static Fields {
             }
         }
         let mut fields = Fields::new();
+        // G13: Kiln's own declared registries (kiln:rarityRolls, ...: schema/registry/kiln/*.json, the rows
+        // tools/registrygen/declared_gen.py writes)
+        let own: serde_json::Value = serde_json::from_str(include_str!("declared.g.json")).expect("Kiln's declared registries' table");
+        for (registry, doc) in own["registries"].as_object().into_iter().flatten() {
+            for (path, row) in doc["fields"].as_object().into_iter().flatten() {
+                fields.insert((registry.clone(), path.clone()), requirement_of(row, row["readOnly"].as_bool().unwrap_or(false)));
+            }
+        }
         for text in [
             include_str!("../../../../schema/registry/items.json"),
             include_str!("../../../../schema/registry/recipes.json"),
@@ -61,6 +62,52 @@ fn fields() -> &'static Fields {
     })
 }
 
+/// What a field's edit asks of a joined client (its "joinedClient"): 0 none, 1 Kiln, 2 the mod; None: no claim (read-only,
+/// unknown timing).
+fn requirement_of(spec: &serde_json::Value, read_only: bool) -> Option<u8> {
+    if read_only { return None }
+    match spec["joinedClient"].as_str() {
+        Some("serverOnly") => Some(0),
+        Some("now" | "worldLoad") => Some(1),
+        Some("restart" | "localOnly") => Some(2),
+        _ => None, // unknown timing/raw data is not a safety claim
+    }
+}
+
+/// G13: the declared registries of the mods being linted (each mod folder's registries/<name>.json, DESIGN 6.2), so a pack
+/// that edits another mod's declared registry gets the same advice from its fields' "joinedClient".
+pub(super) fn declared_fields(mods: &[LMod]) -> Fields {
+    fn visit(out: &mut Fields, registry: &str, prefix: &str, fields: &serde_json::Value, read_only: bool) {
+        let Some(fields) = fields.as_object() else { return };
+        for (name, spec) in fields {
+            let path = format!("{prefix}{name}");
+            let ro = spec["readOnly"].as_bool().unwrap_or(read_only);
+            if spec["type"] == "struct" {
+                visit(out, registry, &format!("{path}."), &spec["fields"], ro);
+                continue;
+            }
+            out.insert((registry.into(), path.clone()), requirement_of(spec, ro));
+            if spec["type"] == "list" && spec["of"]["type"] == "struct" {
+                visit(out, registry, &format!("{path}[]."), &spec["of"]["fields"], ro);
+            }
+        }
+    }
+    let mut out = Fields::new();
+    for m in mods {
+        let Ok(rd) = std::fs::read_dir(m.root.join("registries")) else { continue };
+        let mut files: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json"))).collect();
+        files.sort();
+        for p in files.into_iter().take(64) {
+            let Ok(text) = std::fs::read_to_string(&p) else { continue };
+            let Ok(doc) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+            let Some(name) = doc["registry"].as_str() else { continue };
+            if !name.contains(':') || name.starts_with("kiln:") { continue }
+            visit(&mut out, name, "", &doc["fields"], false);
+        }
+    }
+    out
+}
+
 /// The registries the field table holds (tests: every shipped schema is one of them).
 #[cfg(test)]
 pub(super) fn registries() -> std::collections::BTreeSet<String> {
@@ -82,13 +129,17 @@ fn generic_field(path: &str) -> Option<String> {
     Some(result)
 }
 
-fn field_requirement(registry: &str, path: &str) -> Option<u8> {
+fn field_requirement(registry: &str, path: &str, declared: &Fields) -> Option<u8> {
     let field = generic_field(path)?;
-    let direct = fields().get(&(registry.into(), field.clone()));
-    direct.or_else(|| field.strip_suffix("[]").and_then(|parent| fields().get(&(registry.into(), parent.into())))).copied().flatten()
+    let table = if registry.contains(':') && !registry.starts_with("kiln:") { declared } else { fields() };
+    let direct = table.get(&(registry.into(), field.clone()));
+    direct.or_else(|| field.strip_suffix("[]").and_then(|parent| table.get(&(registry.into(), parent.into())))).copied().flatten()
 }
 
-pub(super) fn clients(m: &LMod) -> Option<&'static str> {
+pub(super) fn clients(m: &LMod, mods: &[LMod]) -> Option<&'static str> {
+    // G13: the declared registries of the mods linted with this one (read only when the pack names one)
+    let declared = std::cell::OnceCell::new();
+    let declared_of = |registry: &str| -> &Fields { if registry.contains(':') { declared.get_or_init(|| declared_fields(mods)) } else { static NONE: OnceLock<Fields> = OnceLock::new(); NONE.get_or_init(Fields::new) } };
     let manifest = m.manifest()?.root.as_ref()?;
     if m.native || manifest.str_of("entryAssembly").is_some_and(|s| !s.is_empty()) || manifest.get("native").is_some() { return None }
     let mut requirement = 0;
@@ -111,12 +162,12 @@ pub(super) fn clients(m: &LMod) -> Option<&'static str> {
                         _ => return None,
                     }
                 } else {
-                    field_requirement(registry, edit.str_of("field")?)?
+                    field_requirement(registry, edit.str_of("field")?, declared_of(registry))?
                 };
                 requirement = requirement.max(need);
                 if let Some(overrides) = edit.get("fields") {
                     for field in overrides.as_object()? {
-                        requirement = requirement.max(field_requirement(registry, &field.key)?);
+                        requirement = requirement.max(field_requirement(registry, &field.key, declared_of(registry))?);
                     }
                 }
                 edits += 1;

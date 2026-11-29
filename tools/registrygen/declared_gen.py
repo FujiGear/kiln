@@ -67,7 +67,7 @@ def leaf_rows(d):
                 walk(spec.get("fields", {}), path + ".", a, r)
                 continue
             row = {"type": spec["type"], "applies": a, "readOnly": bool(r)}
-            for key in ("min", "max", "values", "registry", "ops"):
+            for key in ("min", "max", "values", "registry", "ops", "joinedClient"):
                 if key in spec:
                     row[key] = spec[key]
             if spec.get("type") == "list":
@@ -76,7 +76,7 @@ def leaf_rows(d):
                 if of.get("type") == "struct":
                     for lk, ls in of.get("fields", {}).items():
                         lr = {"type": ls["type"], "applies": ls.get("applies", a), "readOnly": bool(ls.get("readOnly", r))}
-                        for key in ("min", "max", "values", "registry", "ops"):
+                        for key in ("min", "max", "values", "registry", "ops", "joinedClient"):
                             if key in ls:
                                 lr[key] = ls[key]
                         rows[path + "[]." + lk] = lr

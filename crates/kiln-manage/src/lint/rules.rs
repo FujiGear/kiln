@@ -1276,7 +1276,7 @@ fn manifest_rules(out: &mut Out, m: &LMod, _defs: &Defs, _mi: usize) {
     let c = contents(m);
     let at = root.member("clients").map(|x| x.value.span).or_else(|| root.member("side").map(|x| x.key_span)).unwrap_or(Span::new(root.span.start, root.span.start + 1));
     let how = if explicit { format!("\"clients\": \"{clients}\"") } else { format!("no \"clients\" (side \"{side}\" means \"{clients}\")") };
-    if let Some(suggested) = super::registry::clients(m)
+    if let Some(suggested) = super::registry::clients(m, out.mods)
         && side != "client"
         && (clients != suggested || suggested == "mod" && side != "both")
     {

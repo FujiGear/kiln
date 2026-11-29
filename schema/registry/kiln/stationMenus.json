@@ -8,13 +8,32 @@
   "experimentalId": "KILNX031",
   "backend": "binder",
   "doc": "The crafting-menu layouts of mods' own workshops (station menu tabs), one entry per layout by its definition id (<mod>:<key>). A data pack or code moves a recipe to another tab or set (placement[i].tab, placement[i].set) and picks the icon a tab shows (tabs[i].icon); the tabs, sets and their names stay the layout's. Server: joined players get the moved layout with the server's menus.",
-  "ids": {"game": "(none)", "mod": "<mod>:<key>", "rule": "The layout's definition: the defining mod and its key, lower case."},
-  "entry": {"add": false, "remove": false},
+  "ids": {
+    "game": "(none)",
+    "mod": "<mod>:<key>",
+    "rule": "The layout's definition: the defining mod and its key, lower case."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
   "raw": "refused",
   "applies": "now",
   "fields": {
-    "workshop": {"type": "int", "min": 0, "max": 4294967295, "readOnly": true, "doc": "The 32-bit id of the workshop it lays out."},
-    "baseWorkshop": {"type": "int", "min": 0, "max": 4294967295, "readOnly": true, "doc": "The 32-bit id of the menu it is like (its tabs' icons come from that menu)."},
+    "workshop": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The 32-bit id of the workshop it lays out."
+    },
+    "baseWorkshop": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The 32-bit id of the menu it is like (its tabs' icons come from that menu)."
+    },
     "tabs": {
       "type": "list",
       "ops": "list",
@@ -24,10 +43,23 @@
         "type": "struct",
         "typeName": "KilnStationMenuTab",
         "fields": {
-          "icon": {"type": "int", "min": 0, "max": 14, "ops": "number", "doc": "The tab of the base menu whose icon this tab shows."},
-          "sets": {"type": "int", "min": 0, "max": 28, "readOnly": true, "doc": "How many sets the tab holds."}
+          "icon": {
+            "type": "int",
+            "min": 0,
+            "max": 14,
+            "ops": "number",
+            "doc": "The tab of the base menu whose icon this tab shows."
+          },
+          "sets": {
+            "type": "int",
+            "min": 0,
+            "max": 28,
+            "readOnly": true,
+            "doc": "How many sets the tab holds."
+          }
         }
-      }
+      },
+      "joinedClient": "now"
     },
     "placement": {
       "type": "list",
@@ -38,11 +70,30 @@
         "type": "struct",
         "typeName": "KilnStationMenuPlacement",
         "fields": {
-          "recipe": {"type": "int", "min": 1, "max": 4294967295, "readOnly": true, "doc": "The recipe's 32-bit id (read-only: the layout's)."},
-          "tab": {"type": "int", "min": 0, "max": 14, "ops": "number", "doc": "The tab, by index."},
-          "set": {"type": "int", "min": 0, "max": 27, "ops": "number", "doc": "The set in that tab, by index."}
+          "recipe": {
+            "type": "int",
+            "min": 1,
+            "max": 4294967295,
+            "readOnly": true,
+            "doc": "The recipe's 32-bit id (read-only: the layout's)."
+          },
+          "tab": {
+            "type": "int",
+            "min": 0,
+            "max": 14,
+            "ops": "number",
+            "doc": "The tab, by index."
+          },
+          "set": {
+            "type": "int",
+            "min": 0,
+            "max": 27,
+            "ops": "number",
+            "doc": "The set in that tab, by index."
+          }
         }
-      }
+      },
+      "joinedClient": "now"
     }
   }
 }
