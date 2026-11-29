@@ -1,0 +1,160 @@
+# Server windows (`Kiln.ServerUi`)
+
+A server mod offers windows to the players of its server; each player's Kiln draws them in the **Kiln menu > Server**
+section. The server builds every page for the one player who looks at it, checks every message that comes back, and opens
+masked fields only in the mod's `Submit`. The client keeps nothing but what is on screen. C#: `ServerUi`, `ServerWindow`
+and the `Server*` row records (`Kiln.Blocks`, `namespace Kiln`). Since Kiln 0.2.0-dev.31.33, mod API 0.2.30.
+
+Kilnwarden's in-game setup and account window is built on it (Kilnwarden 0.2.0).
+
+## Offering a window
+
+```csharp
+using Kiln;
+
+[Subscribe] void OnLoad(ModLoadEvent _)
+{
+    if (!ServerUi.Available) return;   // no kiln.net here: nothing reaches a player
+    _window = ServerUi.Register(new ServerWindow
+    {
+        Id = "setup",
+        Title = "My mod",
+        Visible = v => Permissions.Has(v.Player, "mymod.admin"),
+        Page = v => new ServerPage([
+            new ServerTextRow { Id = "intro", Text = $"Hello {v.Name}." },
+            new ServerFieldRow { Id = "name", Label = "Name", MaxBytes = 40 },
+            new ServerFieldRow { Id = "pin", Label = "PIN", Kind = ServerFieldKind.Secret, MaxBytes = 32 },
+            new ServerButtonRow { Id = "save", Label = "Save", Sends = ["name", "pin"] },
+        ]),
+        Submit = async s =>
+        {
+            using var pin = s.Secret("pin");          // opened only here; dispose as soon as it is used
+            if (pin is null) return ServerUiReply.Refuse("Type a PIN.");
+            var bytes = ArrayPool<byte>.Shared.Rent(pin.ByteLength);
+            try { pin.CopyUtf8To(bytes); /* use bytes[..pin.ByteLength] */ }
+            finally { CryptographicOperations.ZeroMemory(bytes); ArrayPool<byte>.Shared.Return(bytes); }
+            return ServerUiReply.Done($"Saved for {s.Viewer.Name}.");
+        },
+    });
+}
+```
+
+- `Register` (tick thread) offers the window until the handle is disposed or the mod unloads; open copies then close with
+  a notice. An id is `[a-z][a-z0-9-]{0,63}`, unique within the mod; a title is 1 to 64 characters.
+- `Visible(viewer)` runs on the server before every list, page and submit: a player it refuses sees no entry, gets no
+  page, and a submit from them is refused before `Submit` is called. It is asked again right before `Submit` runs, so a
+  right taken away between the page and the press is honoured.
+- `Page(viewer)` builds the page: when the player opens the window, after each submit (unless the reply carries a page),
+  on `ServerUi.Refresh(windowId, player?)`, and every `RefreshEvery` (1 to 60 s) while it is open.
+- `Submit(submit)` runs on the tick thread; the task may continue elsewhere. `submit.Text(row)` gives a Text, Number or
+  Choice value ("" when empty), `Toggle(row)` a switch, `Secret(row)` an opened secret (null when empty or not sent).
+  Kiln disposes every secret when the task completes, used or not. The reply's message is shown as the page's notice.
+- `ServerUi.CanShow(player)`: the player's game draws server windows (Kiln 0.2.0-dev.31.33 or later, the channel up, the
+  player did not turn them off). `ServerUi.Hint(player, windowId, text)` shows a toast "text (Kiln menu > Server)" on
+  that game: it never opens a window, at most once a minute per window and player, and only to a player `Visible` lets in.
+- `ServerUiViewer` is always the sender's own player, from the connection: entity, name, SteamID64 and account id from
+  the server's records, and `Hosted` for a hosting game's own player. Nothing a client sends can choose it.
+
+## Rows and limits
+
+| Row | What the player sees | Limits |
+|---|---|---|
+| `ServerTextRow` | text, wrapped; `Style` Normal, Heading, Muted, Success, Warning, Error | 1 to 2048 characters |
+| `ServerChecklistRow` | lines with a mark (done, working, waiting, failed), each with an optional detail | 1 to 16 lines |
+| `ServerFieldRow` | a field: `Text`, `Number` (a whole number) or `Secret` (masked) | `MaxBytes` 2 to 1024 (default 128); a Secret has no `Value` (`ArgumentException`: a server never sends a secret back) |
+| `ServerChoiceRow` | a drop-down | 1 to 64 options, values unique |
+| `ServerToggleRow` | a switch | |
+| `ServerButtonRow` | a button; `Danger` draws it red; `Confirm` asks first | `Sends` names at most 32 field, choice or toggle rows of the page |
+| `ServerLinkRow` | the link with Open in browser and Copy; `Sensitive` shows only its host and "…" until Show | an absolute https URL (http only for 127.0.0.1, ::1, localhost), at most 2048 characters, no user info |
+| `ServerTableRow` | a read-only table | 1 to 8 columns, up to 256 rows |
+
+A page has at most 200 rows and is at most 32 KiB on the wire; ids are `[a-z][a-z0-9_-]{0,63}`, unique in the page. A page
+that breaks a rule (or a `Page` that throws) is shown to the player as a short error, the server's log says why, and its
+buttons do nothing until the page is right.
+
+## On the player's game
+
+**Kiln menu > Server** lists the windows the server this game is on offers to this player. A window opens only when the
+player picks it there: a server can never pop one up (`Hint` is a toast). Kiln draws the rows with its own widgets:
+
+- A page with a Secret field always shows Kiln's own line "Never type your Steam, Discord or game password here."
+- A Secret field is masked (no copy or cut, no undo); what is typed lives in a pinned buffer of Kiln's, sealed when the
+  button is pressed and cleared right after, when the window closes or another is picked, and when the section is not
+  drawn for a frame. Kiln's overlay leaves no copy of it in Dear ImGui's own state ([ui.md](../ui.md#the-kiln-menu-the-mod-manager)).
+- **Open in browser** goes through `Client.OpenUrl` ([client.md](../client.md#opening-a-link-clientopenurl-since-mod-api-0230)):
+  Kiln asks first, showing the full host. **Copy** puts the link on the clipboard.
+- Closing the Kiln menu, or picking another section, closes the window (on the server too): nothing it showed stays.
+- The switches at the top: **Server windows** (all servers; on by default) and **On this server**. Off means this game does
+  not answer the server at all (`CanShow` is false there and it lists nothing); a window open when it is turned off closes.
+  The setting is kept in `kiln/data/kiln-ui/server-windows.json`.
+
+A game that hosts its world runs both halves: the host's own Kiln menu shows its own server's windows through the same code
+(its player is a connection like any other, with its own nonce and keys and the same checks).
+
+## The channel
+
+`kiln:server-ui` v1, optional (a vanilla or older peer is never sent a frame), at most 32 KiB per message, JSON as
+`kiln:ui-command`. Messages: `Hello` S→C {nonce (16 random bytes, per connection and player), serverKey (X25519 public key),
+keyId (the first 8 bytes of its SHA-256)}; `HelloAck` C→S {nonce, clientKey (a fresh X25519 public key per connection),
+off}; `List` S→C (the windows `Visible` lets this player see: id, mod, title); `Open` / `Close` C→S {nonce, window};
+`Page` S→C {nonce, window, revision (u64, increasing), page}; `Submit` C→S {nonce, id (u64, strictly increasing per nonce),
+window, revision, button, values, secrets}; `Reply` S→C {nonce, id, ok, message}; `Hint` S→C {nonce, window, text}. A
+window on the wire is `<mod id>/<window id>`. Nothing names a player, an account or an admin flag.
+
+### Every message is checked on the server
+
+- The player comes from the connection; a new association (connection, player) gets a new nonce. A message under another
+  nonce is refused.
+- Submit ids: a new id above the connection's high-water mark moves it first; a repeated or smaller id is refused and
+  never runs.
+- The window exists and `Visible(viewer)` is true now; the revision is the latest sent to this player (an older page's
+  submit is refused "the page changed" and the new page is sent); the button is a button of that revision and the values
+  are exactly the rows it sends; each value fits its row (kind, `MaxBytes`, one line, a whole number, one of the options).
+- Limits per player: 2 submits a second, 8 queued, 1 running per window, 4 windows open; a submit that waited 5 s is
+  dropped unrun. Before the mod's `Submit` runs, the association, `Visible` and the revision are checked again.
+
+### Secrets
+
+Each Secret value is sealed alone with **HPKE (RFC 9180), mode_base, DHKEM(X25519, HKDF-SHA256) / HKDF-SHA256 /
+ChaCha20-Poly1305** (KEM 0x0020, KDF 0x0001, AEAD 0x0003) to the server's key from Hello:
+
+- `info` = `"kiln server-ui secret v1"` 0x00 mod id 0x00 window id 0x00 row id;
+- `aad` = nonce ‖ id (u64 big-endian) ‖ revision (u64 BE) ‖ keyId ‖ the player's SteamID64 (u64 BE, the client's own login);
+- the plaintext is the UTF-8 padded to the next multiple of 64 bytes with 0x80 then zeros (it hides the length).
+
+A seal that does not open refuses the whole submit ("could not read the secret"). A frame replayed later, on another
+connection, under another id or against another page fails the seal or the id. A player whose Steam id the server does not
+know cannot send a secret (the client cannot seal without its own id either).
+
+A `Sensitive` link's URL is sealed the same way to the client's per-connection key from HelloAck: `info` =
+`"kiln server-ui link v1"` 0x00 mod 0x00 window 0x00 row, `aad` = nonce ‖ revision (u64 BE) ‖ the client key's id.
+
+The crypto is Kiln's own managed code in Kiln.Blocks (constant-time X25519, ChaCha20-Poly1305, HKDF over .NET's
+`HMACSHA256`), the same on the client and the server with no platform dependency, tested with the RFC 7748 §5.2/§6.1,
+RFC 8439 §2.8.2 and RFC 9180 A.2.1 vectors. It is not mod API.
+
+### Keys
+
+The server key is Kiln's, one per server: `kiln/data/kiln-network/server-ui-key` (32 random bytes, written once,
+owner-only file mode where the OS has one), made at the first window or connection. Deleting the file makes a new one at
+the next start; clients take the key fresh at every connection. A client's key lives in memory for its connection only.
+
+### Nothing in logs
+
+Kiln logs a submit as `server-ui: <mod>/<window>/<button> from <player> (steam <id>): N value(s), K secret(s)`. A Secret's
+value or a Sensitive link is never logged, never put in a reply and never sent back; `ServerUiSecret` has no string form
+(`ToString` is "[secret]", JSON refuses it).
+
+## Capabilities
+
+| Row | Side | What |
+|---|---|---|
+| `ui.server_windows` | server (and a hosting game) | the server half: kiln.net, the channel and the server key |
+| `ui.server_windows.client` | client | the renderer: the overlay and kiln.ui.blocks' masked text fields |
+
+Feature detection: `ServerUi.Available`, `ServerUi.CanShow(player)`.
+
+## Not seen in a real game yet
+
+The window drawn in the Kiln menu, the masked field and Open in browser under Proton and Windows have been checked on test
+doubles and a lab server's scripted peer only.

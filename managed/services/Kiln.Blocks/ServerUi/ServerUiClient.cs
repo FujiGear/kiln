@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: MIT
+// The client's side of Kiln's server windows (docs/kiln/services/server-ui.md). It keeps only what is on screen:
+//  - A Hello (the server's key, a nonce) gets a fresh X25519 key pair for this connection and a HelloAck; a new Hello or
+//    the link's loss forgets everything (keys, pages, links).
+//  - A page is taken only for a window the player opened here (a server can never pop one up), and only under the current
+//    nonce. A Sensitive link is opened with this connection's private key into a pinned buffer kept while the window is
+//    open; it is never logged and never put in a string until the player opens or copies it.
+//  - A submit seals each Secret field's UTF-8 to the server's key (ServerUiWire.Seal) right away and clears the plaintext;
+//    ids go out strictly increasing per nonce.
+//  - Off (for every server or this one): no HelloAck is sent at all, or HelloAck {off: true} when it is turned off later.
+// Messages arrive on the client's main thread; the renderer (ServerUiView, render thread) reads snapshots under the lock.
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace Kiln;
+
+internal sealed class ServerUiClient
+{
+    /// <summary>The game's client (ServerUiChannel sets its seams); tests make their own.</summary>
+    internal static ServerUiClient Shared = new();
+
+    // ---- seams ----
+    internal Func<long> Clock = static () => Environment.TickCount64;
+    /// <summary>Sends a message to the server; false when it did not go out. Called from <see cref="Pump"/> only.</summary>
+    internal Func<object, bool> Send = static _ => false;
+    /// <summary>This game's own SteamID64 (0 when unknown): it is bound into every secret's seal.</summary>
+    internal Func<ulong> OwnSteamId = static () => 0;
+    /// <summary>Whether the player allows server windows for this server now.</summary>
+    internal Func<bool> Allowed = static () => true;
+    internal Action<string> Toast = static _ => { };
+
+    internal sealed record WindowEntry(string Key, string Id, string Mod, string Title);
+
+    /// <summary>One open window as the renderer sees it.</summary>
+    internal sealed class Shown
+    {
+        public required string Key;
+        public required string Title;
+        public ulong Revision;
+        public ServerUiWire.Row[] Rows = [];
+        public string? Notice;
+        public string? Closed;  // set when the server closed it: the notice why
+        public string? LastReply;
+        public bool LastOk;
+        public bool Waiting;  // a submit is out
+        public int Version;
+        /// <summary>Row id → the Sensitive link's URL (UTF-8, pinned), cleared when the window closes or the page changes.</summary>
+        public readonly Dictionary<string, byte[]> Links = new(StringComparer.Ordinal);
+    }
+
+    private readonly object _gate = new();
+    private string? _nonceHex;
+    private byte[]? _nonce, _serverKey, _keyId, _clientPrivate, _clientPublic, _clientKeyId;
+    private bool _acked, _sentOff;
+    private ulong _nextId = 1;
+    private WindowEntry[] _windows = [];
+    private readonly Dictionary<string, Shown> _open = new(StringComparer.Ordinal);
+    private readonly Dictionary<ulong, string> _pending = new();  // submit id → window key
+    private readonly ConcurrentQueue<object> _outbox = new();
+    private readonly Dictionary<string, long> _hints = new(StringComparer.Ordinal);
+    private int _listVersion;
+
+    /// <summary>The server said hello on this connection and this game answered (server windows are on).</summary>
+    public bool Available
+    {
+        get { lock (_gate) return _acked && !_sentOff; }
+    }
+
+    /// <summary>The server has kiln:server-ui (it said hello), whether or not the player allows its windows.</summary>
+    public bool ServerOffers
+    {
+        get { lock (_gate) return _nonceHex is not null; }
+    }
+
+    public int ListVersion
+    {
+        get { lock (_gate) return _listVersion; }
+    }
+
+    public IReadOnlyList<WindowEntry> Windows
+    {
+        get { lock (_gate) return _windows; }
+    }
+
+    // ---- from the server (main thread) -----------------------------------------------------------------------------
+
+    public void OnHello(ServerUiWire.Hello m)
+    {
+        if (!ServerUiWire.NonceOk(m.Nonce) || !ServerUiWire.HexOk(m.ServerKey, 32) || !ServerUiWire.HexOk(m.KeyId, 8)) return;
+        var key = Convert.FromHexString(m.ServerKey!);
+        if (!CryptographicOperations.FixedTimeEquals(ServerUiWire.KeyId(key), Convert.FromHexString(m.KeyId!))) return;
+        lock (_gate)
+        {
+            if (m.Nonce == _nonceHex) return;  // the same hello again: keep the key and the ids
+            ForgetLocked();
+            _nonceHex = m.Nonce;
+            _nonce = Convert.FromHexString(m.Nonce!);
+            _serverKey = key;
+            _keyId = ServerUiWire.KeyId(key);
+            _clientPrivate = GC.AllocateArray<byte>(32, pinned: true);
+            X25519.NewPrivateKey(_clientPrivate);
+            _clientPublic = new byte[32];
+            X25519.PublicKey(_clientPrivate, _clientPublic);
+            _clientKeyId = ServerUiWire.KeyId(_clientPublic);
+            _nextId = 1;
+        }
+        Pump();
+    }
+
+    public void OnList(ServerUiWire.List m)
+    {
+        lock (_gate)
+        {
+            if (m.Nonce != _nonceHex || !_acked || _sentOff) return;
+            var list = new List<WindowEntry>();
+            foreach (var w in m.Windows ?? [])
+            {
+                if (w is null || !ServerUiWire.IsWindowId(w.Id) || string.IsNullOrEmpty(w.Mod) || w.Mod.Length > 64 || w.Title is not { Length: >= 1 }) continue;
+                if (list.Count >= 64) break;
+                list.Add(new WindowEntry(ServerUiWire.WindowKey(w.Mod, w.Id), w.Id, w.Mod, ServerUiWire.Clip(w.Title, ServerUiWire.MaxTitle)));
+            }
+            _windows = [.. list];
+            _listVersion++;
+            foreach (var key in _open.Keys.Where(k => !list.Any(w => w.Key == k)).ToList()) CloseLocked(key, "This window is no longer offered.");
+        }
+    }
+
+    public void OnPage(ServerUiWire.Page m)
+    {
+        lock (_gate)
+        {
+            if (m.Nonce != _nonceHex || m.Window is null || !_open.TryGetValue(m.Window, out var shown)) return;  // only a window opened here
+            if (m.Closed)
+            {
+                CloseLocked(m.Window, ServerUiWire.Clip(m.Notice ?? "The server closed this window.", ServerUiWire.MaxNotice));
+                return;
+            }
+            if (!ServerUiWire.TryParseId(m.Revision, out var revision) || revision <= shown.Revision || m.Body?.Rows is not { } rows) return;
+            ClearLinks(shown);
+            var kept = new List<ServerUiWire.Row>(Math.Min(rows.Length, ServerUiWire.MaxRows));
+            foreach (var r in rows.Take(ServerUiWire.MaxRows))
+            {
+                if (r is null || !ServerUiWire.IsRowId(r.Id)) continue;
+                if (r is { Type: "link", Url: null })
+                {
+                    // a Sensitive link: open it with this connection's key, keep it pinned, never as a string
+                    var plain = ServerUiWire.Unseal(_clientPrivate!, ServerUiWire.LinkInfo(ModOf(m.Window), IdOf(m.Window), r.Id),
+                        ServerUiWire.LinkAad(_nonce!, revision, _clientKeyId!), r.Sealed, UrlRules.MaxLength * 4, out var length);
+                    if (plain is null) continue;
+                    var url = GC.AllocateArray<byte>(length, pinned: true);
+                    plain.AsSpan(0, length).CopyTo(url);
+                    CryptographicOperations.ZeroMemory(plain);
+                    shown.Links[r.Id] = url;
+                    kept.Add(r with { Sealed = null });
+                    continue;
+                }
+                kept.Add(r);
+            }
+            shown.Rows = [.. kept];
+            shown.Revision = revision;
+            shown.Notice = m.Body.Notice is null ? null : ServerUiWire.Clip(m.Body.Notice, ServerUiWire.MaxNotice);
+            shown.Version++;
+        }
+    }
+
+    public void OnReply(ServerUiWire.Reply m)
+    {
+        lock (_gate)
+        {
+            if (m.Nonce != _nonceHex || !ServerUiWire.TryParseId(m.Id, out var id) || !_pending.Remove(id, out var key)) return;
+            if (!_open.TryGetValue(key, out var shown)) return;
+            shown.Waiting = _pending.ContainsValue(key);
+            shown.LastOk = m.Ok;
+            shown.LastReply = m.Message is null ? null : ServerUiWire.Clip(m.Message, ServerUiWire.MaxMessage);
+            shown.Version++;
+        }
+    }
+
+    public void OnHint(ServerUiWire.Hint m)
+    {
+        string? text = null;
+        lock (_gate)
+        {
+            if (m.Nonce != _nonceHex || !_acked || _sentOff || m.Window is null || !_windows.Any(w => w.Key == m.Window) || string.IsNullOrWhiteSpace(m.Text)) return;
+            var now = Clock();
+            if (_hints.TryGetValue(m.Window, out var last) && now - last < 60_000) return;
+            _hints[m.Window] = now;
+            text = ServerUiWire.Clip(m.Text!, ServerUiWire.MaxHint);
+        }
+        Toast(text + " (Kiln menu > Server)");
+    }
+
+    /// <summary>The connection to the server is gone: everything is forgotten.</summary>
+    public void OnLinkLost()
+    {
+        lock (_gate)
+        {
+            ForgetLocked();
+            _nonceHex = null;
+        }
+    }
+
+    // ---- from the player (render thread) -----------------------------------------------------------------------------
+
+    public void Open(string key)
+    {
+        lock (_gate)
+        {
+            if (!_acked || _sentOff || _windows.FirstOrDefault(w => w.Key == key) is not { } w) return;
+            if (!_open.TryGetValue(key, out var shown) || shown.Closed is not null)
+            {
+                if (shown is not null) ClearLinks(shown);
+                _open[key] = new Shown { Key = key, Title = w.Title };
+            }
+            _outbox.Enqueue(new ServerUiWire.Open(_nonceHex, key));
+        }
+    }
+
+    public void Close(string key)
+    {
+        lock (_gate)
+        {
+            if (!_open.Remove(key, out var shown)) return;
+            ClearLinks(shown);
+            if (_acked) _outbox.Enqueue(new ServerUiWire.Close(_nonceHex, key));
+        }
+    }
+
+    /// <summary>A snapshot of an open window for the renderer (null when it is not open). Its Links are the live pinned
+    /// buffers: read them under <see cref="WithLink"/> only.</summary>
+    public Shown? Get(string key)
+    {
+        lock (_gate) return _open.TryGetValue(key, out var s) ? s : null;
+    }
+
+    /// <summary>Runs <paramref name="use"/> over a Sensitive link's UTF-8 while the window still has it.</summary>
+    public bool WithLink(string key, string row, Action<ReadOnlySpan<byte>> use)
+    {
+        lock (_gate)
+        {
+            if (!_open.TryGetValue(key, out var s) || !s.Links.TryGetValue(row, out var url)) return false;
+            use(url);
+            return true;
+        }
+    }
+
+    /// <summary>A button: texts and toggles as typed, each secret's UTF-8 sealed now. The caller clears its secret buffers
+    /// right after (this clears nothing of the caller's). False when it could not be sent (the reason in
+    /// <paramref name="problem"/>).</summary>
+    public bool Submit(string key, string button, IReadOnlyDictionary<string, string> texts, IReadOnlyDictionary<string, bool> toggles,
+        IReadOnlyDictionary<string, ReadOnlyMemory<byte>> secrets, out string? problem)
+    {
+        problem = null;
+        lock (_gate)
+        {
+            if (!_acked || _sentOff || !_open.TryGetValue(key, out var shown) || shown.Closed is not null) { problem = "the window is not open"; return false; }
+            var steam = secrets.Count > 0 ? OwnSteamId() : 0;
+            if (secrets.Count > 0 && steam == 0) { problem = "this game cannot tell its own Steam id, so it cannot seal a secret field"; return false; }
+            var id = _nextId++;
+            var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var (row, text) in texts) values[row] = JsonSerializer.SerializeToElement(text);
+            foreach (var (row, on) in toggles) values[row] = JsonSerializer.SerializeToElement(on);
+            var sealedValues = new Dictionary<string, string>(StringComparer.Ordinal);
+            var aad = ServerUiWire.SecretAad(_nonce!, id, shown.Revision, _keyId!, steam);
+            foreach (var (row, bytes) in secrets)
+                sealedValues[row] = ServerUiWire.Seal(_serverKey!, ServerUiWire.SecretInfo(ModOf(key), IdOf(key), row), aad, bytes.Span);
+            _pending[id] = key;
+            shown.Waiting = true;
+            shown.LastReply = null;
+            shown.Version++;
+            _outbox.Enqueue(new ServerUiWire.Submit(_nonceHex, ServerUiWire.IdText(id), key, ServerUiWire.IdText(shown.Revision), button, values, sealedValues));
+        }
+        return true;
+    }
+
+    // ---- the main thread's pump (Client.Tick) ------------------------------------------------------------------------
+
+    /// <summary>Answers a Hello (or says off) as the player's setting says, then sends what the renderer queued.</summary>
+    public void Pump()
+    {
+        object? ack = null;
+        lock (_gate)
+        {
+            if (_nonceHex is not null)
+            {
+                var allowed = Allowed();
+                if (allowed && (!_acked || _sentOff))
+                {
+                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), false);
+                    _acked = true;
+                    _sentOff = false;
+                }
+                else if (!allowed && _acked && !_sentOff)
+                {
+                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), true);
+                    _sentOff = true;
+                    foreach (var k in _open.Keys.ToList()) CloseLocked(k, null);
+                    _windows = [];
+                    _listVersion++;
+                }
+            }
+        }
+        if (ack is not null) Send(ack);
+        while (_outbox.TryDequeue(out var m)) Send(m);
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------------------------------
+
+    private static string ModOf(string key) => key[..key.IndexOf('/')];
+    private static string IdOf(string key) => key[(key.IndexOf('/') + 1)..];
+
+    private void CloseLocked(string key, string? notice)
+    {
+        if (!_open.TryGetValue(key, out var shown)) return;
+        ClearLinks(shown);
+        if (notice is null) _open.Remove(key);
+        else
+        {
+            shown.Closed = notice;
+            shown.Rows = [];
+            shown.Version++;
+        }
+    }
+
+    private static void ClearLinks(Shown s)
+    {
+        foreach (var b in s.Links.Values) CryptographicOperations.ZeroMemory(b);
+        s.Links.Clear();
+    }
+
+    private void ForgetLocked()
+    {
+        foreach (var s in _open.Values) ClearLinks(s);
+        _open.Clear();
+        _pending.Clear();
+        _windows = [];
+        _listVersion++;
+        _hints.Clear();
+        while (_outbox.TryDequeue(out _)) { }
+        if (_clientPrivate is not null) CryptographicOperations.ZeroMemory(_clientPrivate);
+        _clientPrivate = _clientPublic = _clientKeyId = _serverKey = _keyId = _nonce = null;
+        _acked = _sentOff = false;
+    }
+
+    /// <summary>Tests: what this client would bind into a secret's seal (nonce bytes, key id).</summary>
+    internal (byte[] Nonce, byte[] KeyId)? Binding()
+    {
+        lock (_gate) return _nonce is null ? null : (_nonce, _keyId!);
+    }
+
+    internal static string Utf8(ReadOnlySpan<byte> b) => Encoding.UTF8.GetString(b);
+}
