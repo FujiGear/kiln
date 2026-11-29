@@ -47,6 +47,20 @@ public sealed class TasksKitTests
     }
 
     [Fact]
+    public void A_mod_worker_cannot_remove_a_villager_arrival_handler()
+    {
+        var (kiln, mod) = Start();
+        using var harness = kiln;
+        Action<Villager> handler = _ => { };
+        kiln.As(mod, () => { Villagers.AppearedOrPresent += handler; });
+        var task = kiln.As(mod, () => mod.Context.Tasks.Run("remove-arrivals", _ => { Villagers.AppearedOrPresent -= handler; }));
+        kiln.Tasks.Settle();
+        Assert.Equal(KilnTaskState.Faulted, task.State);
+        Assert.Contains("tick thread", Assert.IsType<InvalidOperationException>(task.Fault).Message);
+        kiln.As(mod, () => { Villagers.AppearedOrPresent -= handler; });
+    }
+
+    [Fact]
     public void A_task_with_a_result_and_a_fault_end_as_in_the_game()
     {
         var (kiln, mod) = Start();

@@ -126,7 +126,9 @@ public static partial class Villagers
         }
         remove
         {
-            if (value is null || ModContext.CurrentMod is not { } ctx || !ArrivalMods.TryGetValue(ctx, out var m)) return;
+            if (value is null || ModContext.CurrentMod is not { } ctx) return;
+            Services.RequireTickThread("Villagers.AppearedOrPresent");
+            if (!ArrivalMods.TryGetValue(ctx, out var m)) return;
             var i = m.Handlers.FindLastIndex(h => h.Action == value);
             if (i >= 0) m.Handlers.RemoveAt(i);
         }
