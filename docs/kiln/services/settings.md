@@ -91,20 +91,27 @@ A value outside the game's own range is set like any other:
     So any value a mod can set is kept after a restart.
   - The game's settings block at the next start then holds the value, and kiln.settings reads it as one (its layout
     check takes what the game keeps at that start: a 0 or negative duration, a factor above 1000).
-  - **SET mods** (since 0.2.0-dev.32): kiln-set runs each SET Lua mod under an owner of its own, `kiln-set/<folder>`
-    (the one `Systems.enable` already used), and `Admin.changeSettings` sets the value under it. So kiln.settings
+  - **SET mods** (since 0.2.0-dev.32): kiln-set runs each SET Lua mod under an owner of its own, `set:<folder>` (its
+    sub-owner in the Gate; `kiln-set/<folder>` before dev.32 round 3, and the store keeps that key, so a file an older
+    Kiln wrote still reads), and `Admin.changeSettings` sets the value under it. So kiln.settings
     attributes the widening to that SET mod, not to kiln-set as a whole. At each start kiln-set (its `on_ready`, before
     the registry's stage) submits each installed SET mod's widened bounds (a folder of `shrouded_engine_tweaks/mods`
     with an `init.lua`) as the registry mod `kiln-set.<folder in lower case>`. A folder name that is no Kiln mod id
     (a space, other letters, over 55 characters) gets `_` for those characters and `-` plus an 8-digit hex hash of the
     folder name, so two folders never share a layer. registry.json names that mod as the writer. A SET mod that is not installed gets no layer (kiln.log names it), and with kiln-set off
     (SET's own runtime loaded, play-once without mods) none is submitted.
-  - **EMF mods** have no range either, but get no layer: their owners are `emf:<id>`, which kiln.settings does not
-    attribute. What keeps an EMF mod's value past a restart is EMF's own `persist` (`world_setting_set` with
-    `EMF_WS_PERSIST`, stored per world slot and applied again after each load, with no range).
-  - Only a Kiln or SET mod's value gets a layer (its owner from Kiln.Host or kiln-set). Any other caller's value (a
-    native plugin, an EMF mod) is set live as well; at the next start the game takes it back into its
-    range.
+  - **EMF mods** (since 0.2.0-dev.32 round 3): kiln-emf runs each EMF package under its Gate sub-owner `emf:<id>`, and
+    `world_setting_set` sets the value under it. A value outside the game's range is kept for the package in the
+    store's `"emf"` section (by package id), and kiln-emf submits it at each start (its `on_ready`, before the registry's
+    stage) as the registry mod `kiln-emf.<id>`. So a value set without `EMF_WS_PERSIST` that a `Settings.Save()` wrote
+    into the world is not taken back into the game's range when the world loads. A package that is not installed, or is
+    switched off, gets no layer. EMF's own `persist` (`EMF_WS_PERSIST`, stored per world slot and applied again after each
+    load) still works as before, under the package that kept the value.
+  - When the Gate removes a mod's value (the mod was uninstalled or switched off: reverted at once, or at a world's
+    load), the mod's widened bound of that setting goes with it.
+  - Only a Kiln mod's, a SET mod's or an EMF package's value gets a layer (its owner from Kiln.Host, kiln-set or
+    kiln-emf). Any other caller's value (a native plugin, another loader's package) is set live as well; at the next
+    start the game takes it back into its range.
 - **For mods only.** An operator's changes keep their ranges: the game's own admin menu keeps the game's bounds; the SET
   console (code typed into SET tools' Console or a `kiln/control/set/*.lua` file) keeps Min..Max for
   `Admin.changeSettings`; the
