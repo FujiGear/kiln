@@ -456,7 +456,7 @@ typedef struct KilnCreaturesApi {
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
-static_assert(sizeof(KilnVillagerBrainsStatus) == 216, "KilnVillagerBrainsStatus (managed mirror: Kiln.Creatures/VillagerBrains.cs)");
+static_assert(sizeof(KilnVillagerBrainsStatus) == 216, "KilnVillagerBrainsStatus (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerBrainsNative.Status)");
 #endif
 
 #ifdef __cplusplus

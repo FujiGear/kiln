@@ -60,15 +60,17 @@ public abstract record VillagerFightOrder
 /// <see cref="VillagerCombat.Stand"/> gives his body its own values back.</summary>
 public sealed record VillagerFightOptions
 {
-    /// <summary>The moves he fights with: one his villager combat block merged into his graph
-    /// (<c>VillagerCombatBlock.Styles</c>). Default: sword and shield.</summary>
+    /// <summary>The moves he fights with (the player's own sequences): unarmed, sword and shield (the default) and dual daggers
+    /// in this build; greatsword and hammer are refused (<see cref="VillagerCombatRefusal.NotCombatReady"/>) until a villager's
+    /// body carries the weapon tags their hits need.</summary>
     public VillagerFightStyle Style { get; init; } = VillagerFightStyle.SwordAndShield;
 
     /// <summary>His level (1 to 60; his health follows it). Null: the escorted player's level for an
     /// <see cref="VillagerFightOrder.Escort"/>, else 1.</summary>
     public int? Level { get; init; }
 
-    /// <summary>A factor on his health at his level (0.1 to 10).</summary>
+    /// <summary>A factor on his maximum health at his level (0.1 to 10; the game's enemy scaling applies it, his current health
+    /// follows in proportion).</summary>
     public double HealthFactor { get; init; } = 1;
 
     /// <summary>A factor on the damage he deals (0 to 10).</summary>
@@ -185,6 +187,8 @@ public static class VillagerCombat
     /// <exception cref="ArgumentOutOfRangeException">A distance, radius or factor outside its range, a position that is not
     /// finite, a style that is not one.</exception>
     /// <exception cref="ArgumentException">A <see cref="VillagerDownedPolicy"/> that cannot be carried out.</exception>
+    /// <remarks>A style whose moves cannot play here (greatsword and hammer in this build: their hits need the player's weapon
+    /// tag) is refused with <see cref="VillagerCombatRefusal.NotCombatReady"/> and the reason, before anything changes.</remarks>
     [RequiresCapability(Capability)]
     public static VillagerCombatResult Fight(Villager villager, VillagerFightOrder order, VillagerFightOptions? options = null)
     {
@@ -204,9 +208,10 @@ public static class VillagerCombat
         return Fights.Order(villager, order, ModContext.CurrentMod);
     }
 
-    /// <summary>Back to civilian: his enemy brain stops, his routine resumes where he stands (it walks him home), his body's
-    /// own values come back. His home and bed are as they were. A downed villager gets up. Nothing happens for a villager no
-    /// mod ordered.</summary>
+    /// <summary>Back to civilian: his enemy brain stops, his routine resumes where he stands, his body's own values come back.
+    /// Within his leash (his bed radius + 1 m from home, 51 m for the game's villagers) his routine walks him home; farther out
+    /// the game takes him home with its own teleport, as after a Follow. His home and bed are as they were. A downed villager
+    /// gets up. Nothing happens for a villager no mod ordered.</summary>
     /// <exception cref="ArgumentNullException">No villager.</exception>
     public static VillagerCombatResult Stand(Villager villager)
     {
