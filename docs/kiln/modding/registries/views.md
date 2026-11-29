@@ -145,7 +145,7 @@ the field's schema type first.
 | What | Stable view | Advanced view |
 |---|---|---|
 | view | the registry's name | the type's name without its namespaces and a `Resource` suffix, lower camel case (`npcDialog`); a name a registry holds, or that two or more types derive, is none of theirs: each gets its namespaced form (`ecsTemplate`) where only it derives that, else `<name>_<8 hex>` (below) |
-| entry ids | the registry's ([README.md](README.md#ids)) | the same rule: `game:<debug name in lower case>`, clash suffixes `~<8 hex>`; an entry without a name `game:<view in lower case>_<first 8 hex of its GUID>`; a resource in several parts is one entry per part (below) |
+| entry ids | the registry's ([README.md](README.md#ids)) | the same rule: `game:<debug name in lower case>`, clash suffixes `~<8 hex>`; an entry without a name `game:<view in lower case>_<first 8 hex of its GUID>`; a resource in several parts is one entry per part (below). A GUID's text is the game's (`023b8911-d151-4d56-887b-40c0f09da660`, as the registries, the game's data and `Guid.ToString()` write it; before 0.2.0-dev.32 final the views wrote the first three groups' bytes the other way round) |
 | fields | the schema's | each member's name in lower camel case, dotted through structs (`setup.radius`); a list is a field of its own and its elements' fields are `<list>[].<field>`; read one with an index (`rewardItems[2].count`) |
 | values | the schema's | numbers, `true`/`false`, an enum's or flags' values in lower camel case, ids, text, lists |
 

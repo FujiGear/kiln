@@ -16,14 +16,19 @@ namespace kc::registry::views {
 
 namespace {
 
+// The game's text of a GUID (kc::guid_text, game.cpp: the first three groups are numbers stored little-endian), as the game's
+// members, the registries, the build record and .NET's Guid.ToString() write it (review of J1d: the key's bytes in order gave
+// another text, so a reference by GUID never found its entry, and unnamed ids and clash suffixes were not the registries')
 std::string guid_of(const uint8_t g[16]) {
-    static constexpr char hx[] = "0123456789abcdef";
-    std::string s;
-    for (int i = 0; i < 16; ++i) {
-        if (i == 4 || i == 6 || i == 8 || i == 10) s += '-';
-        s += hx[g[i] >> 4], s += hx[g[i] & 15];
-    }
-    return s;
+    const auto le = [&](int at, int n) {
+        uint32_t v = 0;
+        for (int i = n - 1; i >= 0; --i) v = (v << 8) | g[at + i];
+        return v;
+    };
+    char b[40];
+    std::snprintf(b, sizeof b, "%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x", static_cast<unsigned>(le(0, 4)), static_cast<unsigned>(le(4, 2)),
+                  static_cast<unsigned>(le(6, 2)), g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]);
+    return b;
 }
 
 constexpr size_t kMaxNotes = 256;
