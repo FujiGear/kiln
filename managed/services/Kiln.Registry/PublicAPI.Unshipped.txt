@@ -717,6 +717,7 @@
 [KILNX031]Kiln.Registry.RegistryStage.Perks.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.PerkEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.RandomLoot.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.RandomLootEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Skills.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.SkillNodeEntry!>!
+[KILNX031]Kiln.Registry.RegistryStage.Spawns.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.SpawnerEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Stations.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.StationEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Storage.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.StorageEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.TerrainMaterials.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.TerrainMaterialEntry!>!
@@ -822,6 +823,35 @@
 [KILNX031]Kiln.Registry.SkillNodeKind.Attribute = 1 -> Kiln.Registry.SkillNodeKind
 [KILNX031]Kiln.Registry.SkillNodeKind.Passive = 3 -> Kiln.Registry.SkillNodeKind
 [KILNX031]Kiln.Registry.SkillNodeKind.Root = 0 -> Kiln.Registry.SkillNodeKind
+[KILNX031]Kiln.Registry.SpawnerAmount
+[KILNX031]Kiln.Registry.SpawnerAmount.Max.get -> int
+[KILNX031]Kiln.Registry.SpawnerAmount.Max.set -> void
+[KILNX031]Kiln.Registry.SpawnerAmount.Min.get -> int
+[KILNX031]Kiln.Registry.SpawnerAmount.Min.set -> void
+[KILNX031]Kiln.Registry.SpawnerEntry
+[KILNX031]Kiln.Registry.SpawnerEntry.Amount.get -> Kiln.Registry.SpawnerAmount!
+[KILNX031]Kiln.Registry.SpawnerEntry.DespawnRange.get -> double
+[KILNX031]Kiln.Registry.SpawnerEntry.DespawnRange.set -> void
+[KILNX031]Kiln.Registry.SpawnerEntry.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.SpawnerEntry.MaxAlive.get -> int
+[KILNX031]Kiln.Registry.SpawnerEntry.MaxAlive.set -> void
+[KILNX031]Kiln.Registry.SpawnerEntry.Range.get -> Kiln.Registry.SpawnerRange!
+[KILNX031]Kiln.Registry.SpawnerEntry.Registry.get -> string!
+[KILNX031]Kiln.Registry.SpawnerEntry.Respawn.get -> bool
+[KILNX031]Kiln.Registry.SpawnerEntry.Respawn.set -> void
+[KILNX031]Kiln.Registry.SpawnerEntry.Timeout.get -> Kiln.Registry.SpawnerTimeout!
+[KILNX031]Kiln.Registry.SpawnerRange
+[KILNX031]Kiln.Registry.SpawnerRange.Max.get -> double
+[KILNX031]Kiln.Registry.SpawnerRange.Max.set -> void
+[KILNX031]Kiln.Registry.SpawnerRange.Min.get -> double
+[KILNX031]Kiln.Registry.SpawnerRange.Min.set -> void
+[KILNX031]Kiln.Registry.SpawnerTimeout
+[KILNX031]Kiln.Registry.SpawnerTimeout.Initial.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.SpawnerTimeout.Initial.set -> void
+[KILNX031]Kiln.Registry.SpawnerTimeout.Max.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.SpawnerTimeout.Max.set -> void
+[KILNX031]Kiln.Registry.SpawnerTimeout.Min.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.SpawnerTimeout.Min.set -> void
 [KILNX031]Kiln.Registry.StationEntry
 [KILNX031]Kiln.Registry.StationEntry.Id.get -> Kiln.Registry.RegistryId
 [KILNX031]Kiln.Registry.StationEntry.Item.get -> Kiln.Registry.RegistryId?

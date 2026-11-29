@@ -28,6 +28,11 @@ constexpr size_t VUKAH_AT = 0x50000, WOLF_AT = 0x50100, ARS_AT = 0x51000, PERK_I
 constexpr uint32_t MAGIC = 0xE1, CHEST = 0xE2;
 const uint8_t E1[16] = {0xe1, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9}, E2[16] = {0xe2, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10};
 constexpr size_t MAGIC_AT = 0x55000, CHEST_AT = 0x55100;
+// round 3 (the Gate, G11): a natural spawner (a template with a RandomSpawner): how many may live at once (u8), its shortest wait
+// (a time) and whether it respawns
+constexpr uint32_t DEN = 0xF1;
+const uint8_t F1[16] = {0xf1, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11};
+constexpr size_t DEN_AT = 0x56000;
 // dev.32 R3c: three skill nodes by their 32-bit id: an attribute node (a whole-number amount), a passive with levels (a scaled
 // amount: value 0, growth 0.1 a level), a root (no amount)
 constexpr uint32_t SK_ATTR = 0x81d8b64f, SK_PASSIVE = 0xa598792e, SK_ROOT = 0x8efcc472;
@@ -112,6 +117,11 @@ void gd_world() {
     gd_slot_at(KILN_GD_TEMPLATES, BLAST, "LifeTime.lifeTime", BLAST_AT, 8, KILN_CV_TIME);
     T.absent.insert({BLAST, "ImpactConfiguration.configValues.0xe5254945"});  // no push-back config of its own
     mem<int64_t>(BOLT_AT, 5'000'000'000ll), mem<uint8_t>(BOLT_AT + 8, 1), mem<int64_t>(BLAST_AT, 1'000'000'000ll);
+    T.entries[guid_text(F1)] = gd_entry(DEN, "Spawnpoints_Wildbeast_Wolf_Den", DEN_AT, F1);
+    gd_slot_at(KILN_GD_TEMPLATES, DEN, "RandomSpawner.maxEntitiesAlive", DEN_AT, 1, KILN_CV_INT);
+    gd_slot_at(KILN_GD_TEMPLATES, DEN, "RandomSpawner.minSpawnTimeout", DEN_AT + 8, 8, KILN_CV_TIME);
+    gd_slot_at(KILN_GD_TEMPLATES, DEN, "RandomSpawner.allowRespawn", DEN_AT + 16, 1, KILN_CV_BOOL);
+    mem<uint8_t>(DEN_AT, 3), mem<int64_t>(DEN_AT + 8, 60'000'000'000ll), mem<uint8_t>(DEN_AT + 16, 1);
 }
 
 registry::Value vstruct(std::vector<std::pair<std::string, registry::Value>> kv) {
@@ -165,6 +175,10 @@ registry::BaseModel gd_base() {
     k2.traits.insert("grows"), k2.traits.insert("leveled");
     k3.id = "game:skill_8efcc472", k3.fields["amount"] = Value{}, k3.fields["amountPerLevel"] = Value{};
     b.registries["skills"] = {k1, k2, k3};
+    registry::BaseModel::Entry den;
+    den.id = "game:spawnpoints_wildbeast_wolf_den", den.fields["maxAlive"] = Value::integer(3), den.fields["timeout.min"] = Value::number(60);
+    den.fields["respawn"] = Value::boolean(true);
+    b.registries["spawns"] = {den};
     return b;
 }
 
@@ -192,13 +206,14 @@ void stage_gd(const std::vector<PackFile>& files) {
               {"perks|game:perk_max_adder_health_t7", guid_text(B1)}, {"perks|game:perk_mana_cost_mod_10", guid_text(B2)},
               {"perks|game:perk_armor_fog", guid_text(B3)}, {"impacts|game:projectile_player_staff_fireball_1", guid_text(D1)},
               {"impacts|game:explosion_player_spell_fireball_1", guid_text(D2)}, {"storage|game:prop_decoration_t1_storage_24_magic", guid_text(E1)},
-              {"storage|game:prop_decoration_t1_storage_24", guid_text(E2)}};
+              {"storage|game:prop_decoration_t1_storage_24", guid_text(E2)}, {"spawns|game:spawnpoints_wildbeast_wolf_den", guid_text(F1)}};
     in.nums = {{"items|game:material_t1_wood_logs", WOOD}, {"skills|game:skill_81d8b64f", SK_ATTR}, {"skills|game:skill_a598792e", SK_PASSIVE},
                {"skills|game:skill_8efcc472", SK_ROOT}};
     if (g_vukah_by_num) in.ids["creatures|game:enemy_vukah_melee"] = "", in.nums["creatures|game:enemy_vukah_melee"] = VUKAH;
     for (const char* f : {"creatures.level", "creatures.faction", "creatures.scale", "creatures.sight.range", "creatures.resist.cut", "arsenals.attacks",
                           "perks.value", "perks.armor.enabled", "perks.armor.shroud", "impacts.lifetime", "impacts.pushBack",
-                          "storage.areaDeposit", "storage.craftingStock", "skills.amount", "skills.amountPerLevel"})
+                          "storage.areaDeposit", "storage.craftingStock", "skills.amount", "skills.amountPerLevel", "spawns.maxAlive", "spawns.timeout.min",
+                          "spawns.respawn"})
         in.decoded.insert(f);
     in.report = [](const registry::Result& r, bool) {
         g_last_report = r;
@@ -533,6 +548,24 @@ void impact_fields_write_read_revert() {
     check(at<int64_t>(BOLT_AT) == 5'000'000'000ll && at<int64_t>(BLAST_AT) == 1'000'000'000ll && at<uint8_t>(BOLT_AT + 8) == 1, "the section goes: every value back");
 }
 
+// round 3 (the Gate, G11): a natural spawner's values over the templates that hold a RandomSpawner, through the templates section:
+// how many may live at once (a whole number in one byte), its shortest wait (a time) and respawn: write, read back, a relative op
+// over the value below, revert when the section goes; nothing of the game's names in a refusal
+void spawner_fields_write_read_revert() {
+    gd_world();
+    apply_gd(R"([{"registry": "spawns", "select": "game:spawnpoints_*", "field": "maxAlive", "op": 0},
+                 {"registry": "spawns", "select": "game:spawnpoints_wildbeast_wolf_den", "field": "timeout.min", "op": {"mul": 2}},
+                 {"registry": "spawns", "select": "game:spawnpoints_wildbeast_wolf_den", "field": "respawn", "op": false}])");
+    check(at<uint8_t>(DEN_AT) == 0, "the den keeps no wolf alive: " + std::to_string(at<uint8_t>(DEN_AT)) + refusals());
+    check(at<int64_t>(DEN_AT + 8) == 120'000'000'000ll, "its shortest wait doubles to 120 s (the game's nanoseconds)");
+    check(at<uint8_t>(DEN_AT + 16) == 0, "and it does not respawn");
+    check(read("spawns", "game:spawnpoints_wildbeast_wolf_den", "maxAlive") == "0" && read("spawns", "game:spawnpoints_wildbeast_wolf_den", "timeout.min") == "120",
+          "read back: " + read("spawns", "game:spawnpoints_wildbeast_wolf_den", "maxAlive") + " " + read("spawns", "game:spawnpoints_wildbeast_wolf_den", "timeout.min"));
+    check(no_game_names(), "no game name in a refusal" + refusals());
+    apply_registry_files(pack("[]"));
+    check(at<uint8_t>(DEN_AT) == 3 && at<int64_t>(DEN_AT + 8) == 60'000'000'000ll && at<uint8_t>(DEN_AT + 16) == 1, "the section goes: every value back");
+}
+
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;
@@ -557,6 +590,7 @@ int main() {
         {"read_only_fields_read_in_a_world", read_only_fields_read_in_a_world},
         {"impact_fields_write_read_revert", impact_fields_write_read_revert},
         {"storage_area_deposit", storage_area_deposit},
+        {"spawner_fields_write_read_revert", spawner_fields_write_read_revert},
         {"skill_amounts", skill_amounts}, {"unsigned_amount_refuses_a_negative_in_kiln_words", unsigned_amount_refuses_a_negative_in_kiln_words},
     };
     int failed = 0;

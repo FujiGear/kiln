@@ -350,6 +350,16 @@ public static partial class RegistrySchema
         new(0x00150003, "terrainMaterials.breaks", RegistryFieldType.Enum, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, new[] { "none", "wood", "stone", "metal" }, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x00150004, "terrainMaterials.blocksPerLoot", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 1.0, 100000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x00150005, "terrainMaterials.loot", RegistryFieldType.Ref, null, RegistryApplies.Restart, RegistryOps.None, null, null, 0, null, "items", null, null, true, true, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00160001, "spawns.amount.min", RegistryFieldType.Int, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00160002, "spawns.amount.max", RegistryFieldType.Int, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00160003, "spawns.maxAlive", RegistryFieldType.Int, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00160004, "spawns.range.min", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 10000.0, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00160005, "spawns.range.max", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 10000.0, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00160006, "spawns.timeout.initial", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 86400.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00160007, "spawns.timeout.min", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 86400.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00160008, "spawns.timeout.max", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 86400.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00160009, "spawns.respawn", RegistryFieldType.Bool, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x0016000a, "spawns.despawnRange", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 10000.0, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()
@@ -375,6 +385,7 @@ public static partial class RegistrySchema
         ["storage"] = "0.1.0",
         ["materials"] = "0.1.0",
         ["terrainMaterials"] = "0.1.0",
+        ["spawns"] = "0.1.0",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -400,5 +411,6 @@ public static partial class RegistrySchema
         ["storage"] = 4096,
         ["materials"] = 4096,
         ["terrainMaterials"] = 4096,
+        ["spawns"] = 4096,
     };
 }

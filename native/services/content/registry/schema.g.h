@@ -78,6 +78,7 @@ inline constexpr Registry kRegistries[] = {
     {19, "storage", "0.1.0", true, false, "", false, 327, 3, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
     {20, "materials", "0.1.0", true, false, "", false, 330, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
     {21, "terrainMaterials", "0.1.0", true, false, "", false, 335, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {22, "spawns", "0.1.0", true, false, "", true, 340, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it. Set maxAlive to 0 to stop it."},
 };
 
 inline constexpr Field kFields[] = {
@@ -421,6 +422,16 @@ inline constexpr Field kFields[] = {
     {0x00150003u, "terrainMaterials", "breaks", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "none|wood|stone|metal", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00150004u, "terrainMaterials", "blocksPerLoot", Kind::Int, Kind::Int, true, true, 1.0, 100000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00150005u, "terrainMaterials", "loot", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "", true, Applies::Restart, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160001u, "spawns", "amount.min", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160002u, "spawns", "amount.max", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160003u, "spawns", "maxAlive", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160004u, "spawns", "range.min", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160005u, "spawns", "range.max", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160006u, "spawns", "timeout.initial", Kind::Time, Kind::Time, true, true, 0.0, 86400.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160007u, "spawns", "timeout.min", Kind::Time, Kind::Time, true, true, 0.0, 86400.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160008u, "spawns", "timeout.max", Kind::Time, Kind::Time, true, true, 0.0, 86400.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160009u, "spawns", "respawn", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0016000au, "spawns", "despawnRange", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
 };
 
 // The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest
@@ -781,6 +792,16 @@ inline constexpr uint32_t terrainMaterials_health = 0x00150002u;
 inline constexpr uint32_t terrainMaterials_breaks = 0x00150003u;
 inline constexpr uint32_t terrainMaterials_blocksPerLoot = 0x00150004u;
 inline constexpr uint32_t terrainMaterials_loot = 0x00150005u;
+inline constexpr uint32_t spawns_amount_min = 0x00160001u;
+inline constexpr uint32_t spawns_amount_max = 0x00160002u;
+inline constexpr uint32_t spawns_maxAlive = 0x00160003u;
+inline constexpr uint32_t spawns_range_min = 0x00160004u;
+inline constexpr uint32_t spawns_range_max = 0x00160005u;
+inline constexpr uint32_t spawns_timeout_initial = 0x00160006u;
+inline constexpr uint32_t spawns_timeout_min = 0x00160007u;
+inline constexpr uint32_t spawns_timeout_max = 0x00160008u;
+inline constexpr uint32_t spawns_respawn = 0x00160009u;
+inline constexpr uint32_t spawns_despawnRange = 0x0016000au;
 }  // namespace field
 
 }  // namespace kc::registry::gen

@@ -188,7 +188,7 @@ public class RegistryTests
     {
         // dev.32 J1c: an item's impact configs as items fields (a gem's damage and debuff duration, the buff a food gives, the bonus
         // of food and gear, a potion's restore), items 0.1.3; an impact's sphere radius and gravity factor, impacts 0.1.1
-        Assert.Equal("0.1.5", RegistrySchema.Versions["items"]);  // 0.1.4: the amounts of the buffs items apply; 0.1.5: bonus.fellDamage (TM2)
+        Assert.Equal("0.1.6", RegistrySchema.Versions["items"]);  // 0.1.4: the amounts of the buffs items apply; 0.1.5: bonus.fellDamage (TM2); 0.1.6: G11's read-only fields
         foreach (var f in new[] { "items.gem.damage", "items.gem.debuffDuration", "items.buff.duration", "items.bonus.health", "items.bonus.stamina",
                                   "items.bonus.mana", "items.bonus.healthRegen", "items.bonus.staminaRegen", "items.bonus.manaRegen",
                                   "items.bonus.meleeDamage", "items.bonus.rangedDamage", "items.bonus.magicDamage", "items.restore.health",
@@ -210,6 +210,28 @@ public class RegistryTests
     }
 
     [Fact]
+    public void Round3G11RegistriesAreTyped()
+    {
+        // the Gate, G11: the materials registries (restart, server-only, the loot item read-only), the spawns registry (now),
+        // and the new fields of items (read-only), balance and creatures
+        Assert.Equal(typeof(RegistryEntries<BuildingMaterialEntry>), typeof(RegistryStage).GetProperty("Materials")!.PropertyType);
+        Assert.Equal(typeof(RegistryEntries<TerrainMaterialEntry>), typeof(RegistryStage).GetProperty("TerrainMaterials")!.PropertyType);
+        Assert.Equal(typeof(RegistryEntries<SpawnerEntry>), typeof(RegistryStage).GetProperty("Spawns")!.PropertyType);
+        Assert.Equal(RegistryApplies.Restart, RegistrySchema.Find("materials.hardness")!.Applies);
+        Assert.True(RegistrySchema.Find("terrainMaterials.loot")!.ReadOnly);
+        Assert.Null(typeof(BuildingMaterialEntry).GetProperty("Loot")!.SetMethod);
+        Assert.Equal(RegistryApplies.Now, RegistrySchema.Find("spawns.maxAlive")!.Applies);
+        Assert.Equal(typeof(System.TimeSpan), typeof(SpawnerTimeout).GetProperty("Min")!.PropertyType);
+        Assert.True(RegistrySchema.Find("items.equipSlot")!.ReadOnly);
+        Assert.Null(typeof(ItemEntry).GetProperty("Category")!.SetMethod);
+        Assert.True(RegistrySchema.Find("balance.unlockCost.item")!.ReadOnly);
+        Assert.False(RegistrySchema.Find("balance.salvage.start")!.ReadOnly);
+        Assert.Equal(RegistryApplies.Now, RegistrySchema.Find("creatures.sight.coneAngle")!.Applies);
+        Assert.Equal("0.1.0", RegistrySchema.Versions["materials"]);
+        Assert.Equal("0.1.0", RegistrySchema.Versions["spawns"]);
+    }
+
+    [Fact]
     public void Dev32CreaturesArsenalsAndPerksAreTyped()
     {
         // pets and taming read a creature's kind (read-only), level and faction; its arsenal is a read-only reference
@@ -217,7 +239,8 @@ public class RegistryTests
         Assert.True(RegistrySchema.Find("creatures.arsenal")!.ReadOnly);
         Assert.False(RegistrySchema.Find("creatures.level")!.ReadOnly);
         Assert.Equal(RegistryApplies.Now, RegistrySchema.Find("creatures.faction")!.Applies);
-        Assert.Equal(RegistryApplies.WorldLoad, RegistrySchema.Find("perks.damage.ice")!.Applies);  // read time not traced: cautious
+        Assert.Equal(RegistryApplies.Now, RegistrySchema.Find("perks.damage.ice")!.Applies);  // round 3 (G11): traced, read at each hit's start
+        Assert.Equal(RegistryApplies.WorldLoad, RegistrySchema.Find("perks.damage.healing")!.Applies);  // never read from a perk: cautious
         Assert.Equal(typeof(RegistryEntries<CreatureEntry>), typeof(RegistryStage).GetProperty("Creatures")!.PropertyType);
         Assert.Equal(typeof(RegistryEntries<ArsenalEntry>), typeof(RegistryStage).GetProperty("Arsenals")!.PropertyType);
         Assert.Equal(typeof(RegistryEntries<PerkEntry>), typeof(RegistryStage).GetProperty("Perks")!.PropertyType);

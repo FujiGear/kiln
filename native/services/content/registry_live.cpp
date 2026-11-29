@@ -254,6 +254,7 @@ uint32_t gd_section_of(const std::string& registry) {
     if (registry == "buffs") return KILN_GD_BUFFS;
     if (registry == "abilities") return KILN_GD_SEQUENCES;  // a sequence resource (its first part is the section's entry)
     if (registry == "storage") return KILN_GD_TEMPLATES;    // dev.32 R3c: a container's template (areaDeposit)
+    if (registry == "spawns") return KILN_GD_TEMPLATES;     // round 3 (the Gate, G11): a natural spawner's template (RandomSpawner)
     return 0;
 }
 const char* entry_word(const std::string& registry) {
@@ -265,10 +266,13 @@ const char* entry_word(const std::string& registry) {
     if (registry == "buffs") return "buff";
     if (registry == "abilities") return "ability";
     if (registry == "storage") return "container";
+    if (registry == "spawns") return "spawner";  // round 3 (G11)
     return "entry";
 }
 // the entries of a registry, said in a refusal ("only some <entries> have one"): its name, or the word for one entry in plural
-std::string entries_word(const std::string& registry) { return registry == "storage" ? "containers" : registry; }
+std::string entries_word(const std::string& registry) {
+    return registry == "storage" ? "containers" : registry == "spawns" ? "spawners" : registry;  // spawns: round 3 (G11)
+}
 
 std::string num_key(const std::string& registry, uint32_t num) { return registry + "|" + std::to_string(num); }
 

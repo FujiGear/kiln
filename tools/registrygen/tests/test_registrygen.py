@@ -930,7 +930,7 @@ class Repository(unittest.TestCase):
         self.assertEqual(m.registries["items"].version, "0.1.6")
 
     def test_round3_g11_registries_and_fields(self):
-        """Round 3 (the Gate, G11): the materials registries (building and terrain materials: hardness, health, breaks and
+        """Round 3 (the Gate, G11): the spawns registry; the materials registries (building and terrain materials: hardness, health, breaks and
         blocksPerLoot at restart through the boot back-end, the loot item read-only, every field server-only, experimental
         0.1.0, no entry add or remove), balance's salvage and unlockCost.item, items' read-only category, equipSlot, placed and
         visual templates, and creatures' sight members."""
@@ -959,6 +959,13 @@ class Repository(unittest.TestCase):
         self.assertEqual(rows["items.placedTemplate"].spec["registry"], "templates")
         for f in ("coneAngle", "nightFactor", "waterFactor", "knownTargetFactor", "engageRangeMoving"):
             self.assertEqual((rows["creatures.sight." + f].applies, rows["creatures.sight." + f].read_only), ("now", False), f)
+        # the spawns registry: the natural spawners (templates with a RandomSpawner), every field now, server-only, experimental 0.1.0
+        sp = m.registries["spawns"]
+        self.assertEqual((sp.version, sp.doc["experimentalId"], sp.doc["entry"]["add"], sp.doc["entry"]["remove"]), ("0.1.0", "KILNX031", False, False))
+        self.assertEqual(sorted(f.path for f in sp.rows), ["amount.max", "amount.min", "despawnRange", "maxAlive", "range.max", "range.min", "respawn",
+                                                           "timeout.initial", "timeout.max", "timeout.min"])
+        self.assertTrue(all(f.applies == "now" and not f.read_only and f.spec["joinedClient"] == "serverOnly" for f in sp.rows))
+        self.assertEqual(rows["spawns.timeout.min"].kind, "time")
 
 
 # dev.32 R2d (owner 11-27: "Add an open raw map too"): a raw map field, every config of an entry by the game's config id. Its

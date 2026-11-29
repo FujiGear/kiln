@@ -1148,3 +1148,23 @@ A Kiln client gets the server's template, arsenal and perk layers through the co
 every changed gamedata slot, registry layers included). Faction, level and scale reach any client through the replicated
 components (§1.3); whether a vanilla client's own spawn of a replicated creature reads its own template's ScaleComponent is
 not verified.
+
+## 17. The spawns registry: natural spawners (0.2.0-dev.32, the Gate's lane G11; server f0d824be, build 26430253) **[dis] [refl] [data]**
+- **Who reads a spawner's values.** `random_spawner` (server program #654, update `0x103bb0`, interval 1, `with PlayerInRange`: only
+  near players) declares `tpl: [RandomSpawner]` (sigdb/programs/server/f0d824be….json): the template's own bytes through the entity's
+  template slot ([world.md](world.md), "Template data"), never a copy. It also reads (optional) `EnemySettings`, `OverrideLevel`,
+  `RandomSpawnerSettings`, `KnowledgeTrigger`, writes `DynamicRandomSpawner` (the per-spawner state), `RandomSpawnerCommands`,
+  `ServerToggleState`, reads the systems `BalancingRegistry`, `ecs::GameSettings` (randomSpawnerAmount), `Daytime`,
+  `LootGenerationSystem`, and spawns through QueueSpawn (`0x106282`, [gameplay.md](gameplay.md) 6). So every `RandomSpawner` member
+  is read from the template at each spawner update: an edit reaches spawners already in the world at their next update.
+- **What a scene node overrides.** `RandomSpawnerSettings` (4 B: allowUpScaling, allowDownScaling, minSpawnerAmount, changedSettings
+  mask) is the scene's per-node override: only the scaling switches and the spawner amount. Amounts, ranges, timeouts and entries
+  are the template's.
+- **`RandomSpawner` (168 B)** [refl]: `spawnEntries` BlobArray<RuntimeSpawnerEntry {entityTemplates BlobArray<TemplateReference>,
+  spawnGroupId, spawnConditions IsDay|IsNight, weight, isHighPriorityEntry}>, `spawnGroups` BlobArray<SpawnGroup {spawnGroupId,
+  min/maxSpawnAmount u8, weight, isHighPriorityGroup}>, `minSpawnRange` +0x10 / `maxSpawnRange` +0x14 (f32), `initialSpawnTimeout`
+  +0x18, `minSpawnTimeout` +0x20, `maxSpawnTimeout` +0x28 (Time), `minSpawnAmount` +0x30 / `maxSpawnAmount` +0x31 (u8), the spawn
+  delays +0x38/+0x40, `maxTotalSpawnCount` +0x48 / `maxEntitiesAlive` +0x49 (u8), `spawnMode` (Random, Grouped), `allowRespawn`
+  +0x5d, `defaultDespawnMinRange` +0x84 (f32), the scaling flags, `useShuffleBag`. 606 templates hold one (§5).
+- **Not run in a lab.** A playerless lab never runs `random_spawner` ([gameplay.md](gameplay.md) 6: natural spawn events seen 0), so the
+  registry's rows are proven by their mapping (write, read back, revert); a spawn following an edit needs a lab with a player.

@@ -129,6 +129,9 @@ public sealed class RegistryStage
     /// <summary>The game's terrain materials (soil, stone, ores, sand), by Kiln id (game:terrain_&lt;cell id in hex&gt;): what digging
     /// each one takes and gives back. Restart fields: editable only at game start.</summary>
     public RegistryEntries<TerrainMaterialEntry> TerrainMaterials { get { Context.Ensure(); return new(this, "terrainMaterials", static (id, cells) => new(id, cells)); } }
+    /// <summary>The game's natural spawners (the spawn points that bring enemies and wildlife near players), by Kiln id (the
+    /// spawner template's id): how many each brings, how far, how often, how many may live at once. Read at each spawner's update.</summary>
+    public RegistryEntries<SpawnerEntry> Spawns { get { Context.Ensure(); return new(this, "spawns", static (id, cells) => new(id, cells)); } }
     /// <summary>The singleton balance table. Its restart fields are editable only at game start.</summary>
     public BalanceEntry Balance { get { Context.Ensure(); return new(new("game:balance"), Cells("balance", "game:balance")); } }
     /// <summary>The world's build rules from its scene (no-build zones, the big dungeons' playable areas). Restart fields: editable

@@ -2878,6 +2878,59 @@
         }
       }
     },
+    "spawns": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "amount.min",
+            "amount.max",
+            "maxAlive",
+            "range.min",
+            "range.max",
+            "timeout.initial",
+            "timeout.min",
+            "timeout.max",
+            "respawn",
+            "despawnRange"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the spawns registry (docs/kiln/modding/registries/spawns.md).",
+          "properties": {
+            "registry": {
+              "const": "spawns"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/spawns/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          }
+        }
+      }
+    },
     "edit": {
       "oneOf": [
         {
@@ -2942,6 +2995,9 @@
         },
         {
           "$ref": "#/$defs/terrainMaterials/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/spawns/$defs/edit"
         }
       ]
     }
