@@ -71,7 +71,7 @@ in mod load order and file-name order inside a mod. A pack follows its mod: unlo
   other code made of it ([registries README](../modding/registries/README.md#stages-and-conflicts)). The game's original value
   is what lies below every pack: the game's own, or, where effect replay replays a ShroudForge or EML package, the package's
   recorded value in its place (next release: a layer of kiln.content's in a band below every pack, as the package's archive
-  value was the game's original; [registries README](../modding/registries/README.md#effect-replay-of-shroudforge-and-eml-packages-opt-in-next-release)).
+  value was the game's original; [registries README](../modding/registries/README.md#effect-replay-of-shroudforge-and-eml-packages-opt-in-since-020-dev32)).
   Two owners giving one field different values is a conflict:
   logged (`conflict: items Material_T1_Twigs.maxStackSize: pack … sets 600, bigstacks … sets 1000 (the later one wins: …)`)
   and listed in `Content.PackReport()`. A clone's definition and its own mod's later changes to it are not: the definition is

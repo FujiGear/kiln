@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Kiln.Admin;
 
 /// <summary>Staged updates (docs/kiln/staged-updates.md, admin-protocol.md section 8): update_list, update_stage,
-/// update_cancel, update_rollback. The work is Staging's; the next server start applies what is staged (the proxy for
+/// update_remove (0.2.0-dev.31.31), update_cancel, update_rollback. The work is Staging's; the next server start applies what is staged (the proxy for
 /// Kiln, kiln-core for mods). Server only.</summary>
 internal static partial class Ops
 {
@@ -46,6 +46,26 @@ internal static partial class Ops
                 _ => throw new AdminError("kind must be \"mod\" or \"kiln\""),
             };
             log.Info($"update staged for the next start: {result["unit"]} {result["staged"]?["version"]} ({by}{(label is null ? "" : ", " + label)})");
+            return result;
+        });
+        // {folder (a folder under kiln/mods), id? (must be its kiln.mod.json's), label?, by?}: the folder goes at the next start,
+        // kept for one rollback (0.2.0-dev.31.31); nothing is removed while the server runs. Off the tick thread: it lists the
+        // folder's files (the paths the kept copy will have)
+        bridge.RegisterAsync("update_remove", async req =>
+        {
+            Guard(() =>
+            {
+                Staging.ServerOnly(DedicatedServer);
+                return 0;
+            });
+            var folder = req["folder"]?.GetValue<string>();
+            var id = req["id"]?.GetValue<string>();
+            var label = req["label"]?.GetValue<string>();
+            var by = By(req);
+            var kiln = KilnFolder;
+            var token = UpdatesCancel.Token;
+            var result = await Task.Run(() => Guard(() => Staging.StageRemove(kiln, folder, id, label, by)), token);
+            log.Info($"removal staged for the next start: {result["unit"]} {result["staged"]?["from"]} ({by}{(label is null ? "" : ", " + label)})");
             return result;
         });
         bridge.Register("update_cancel", req =>

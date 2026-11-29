@@ -3,7 +3,7 @@
 #nullable enable
 namespace Kiln.Registry;
 
-/// <summary>An entry of the buffs registry. Every buff and debuff the game defines (food buffs, Well Rested, Poisoned, Burning, the slows and the shields of spells and potions): how long one lasts and what applying it again does.</summary>
+/// <summary>An entry of the buffs registry. Every buff and debuff the game defines (food buffs, Well Rested, Poisoned, Burning, the slows and the shields of spells and potions): how long one lasts, what applying it again does, how strong it is and how often it acts, and (raw, for power users) every config it carries by id.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/buffs.md")]
 public sealed partial class BuffEntry : IRegistryEntry
 {
@@ -32,6 +32,30 @@ public sealed partial class BuffEntry : IRegistryEntry
     /// <summary>The buff stays on a character through a save and a load.</summary>
     [RegistryField("buffs.saved", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public bool Saved => RegistryCells.Bool(_c, BuffFields.Saved, _i);
+
+    /// <summary>How strong the buff is: its one amount, whatever it changes (a slow's share of movement speed, below 0; a burn's damage per tick; the damage modifier of a shock's ticks; a regeneration's points; an attribute's change). A buff with no amount of its own, or with more than one (the food buffs, an explosion's damage and radius), has none: an edit of it is refused for that buff, and its value reads null. The next application takes it; a buff already running keeps the amount it started with. An item that applies the buff with an amount of its own overrides it every time that item applies it (the item's amount replaces the buff's as the buff starts): the buffs of the bandages and of the health and fog potions carry 0 for their item to fill, and a bad food's slow carries its food's, so an edit of such a buff is applied to the buff but changes nothing where its item applies it: edit the item's own amount instead (items.restore.health and healthShare, restore.manaGain, bonus.movement, bonus.attribute, gem.debuffDamageMod; since 0.2.0-dev.32's items 0.1.3 and 0.1.4; the fog potion's, bonus.fellDamage, since items 0.1.5). A buff whose game value is a whole number takes whole numbers only (a fraction is refused, never rounded); its tooltip row follows.</summary>
+    [RegistryField("buffs.magnitude", RegistryApplies.Now, JoinedClient = "now")]
+    public double Magnitude { get => RegistryCells.Double(_c, BuffFields.Magnitude, _i); set => RegistryCells.Set(_c, BuffFields.Magnitude, _i, value); }
+
+    /// <summary>How often a buff that acts again and again (a burn, a shock, a poison that spawns its damage) acts while it runs.</summary>
+    public BuffTick Tick => new(_c, _i);
+
+    /// <summary>Raw: every config the buff's record carries, by the game's config id (an edit names one: configs.0x and its 8 hex digits), each valued by its own kind on that buff: a whole number (sint32, uint32: a fraction is refused, never rounded), a number (float), a time in seconds, true or false, or one of an enum config's value names as the game names them. A reference config (a buff, a template, an attribute) or a material id is read, never written, and a buff takes no key it does not carry. What a config does is the buff's program's, and one id means different things in different programs: Kiln proves on each game build that an edit is read, written and taken back, never what a key means, so mods use it at their own risk. A key that is the buff's magnitude or tick interval is that field: the two names are one value, the later edit wins and Conflicts shows both. The next application takes an edit; a buff already running keeps what it started with, and an item that applies the buff with a config of its own (a food, a potion) overrides it.</summary>
+    [RegistryField("buffs.configs", RegistryApplies.Now, JoinedClient = "unknown", Raw = true)]
+    public RegistryRawMap Configs => new(_c, BuffFields.Configs, _i);
+}
+
+/// <summary>How often a buff that acts again and again (a burn, a shock, a poison that spawns its damage) acts while it runs.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/buffs.md")]
+public sealed partial class BuffTick
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal BuffTick(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The time from one of the buff's ticks to the next, in seconds (0: every game step). Only the buffs whose way of ticking Kiln knows and that carry the time themselves have one; other buffs read null and refuse an edit. The next application takes it; a buff already running keeps its interval.</summary>
+    [RegistryField("buffs.tick.interval", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public global::System.TimeSpan Interval { get => RegistryCells.Time(_c, BuffFields.TickInterval, _i); set => RegistryCells.Set(_c, BuffFields.TickInterval, _i, value); }
 }
 
 /// <summary>What applying the buff again does while it runs: keep (the running one stays and the new one is refused), refresh (the running one starts its time again), replace (the running one ends and a new one starts, its effects with it). replaceAtEnd: on this game build the game applies it as replace. A buff in the same place as another buff (a food slot) always replaces it.</summary>
@@ -80,4 +104,7 @@ internal static class BuffFields
     internal const int Stacking = 0x000c0002;
     internal const int Kind = 0x000c0003;
     internal const int Saved = 0x000c0004;
+    internal const int Magnitude = 0x000c0005;
+    internal const int TickInterval = 0x000c0006;
+    internal const int Configs = 0x000c0007;
 }

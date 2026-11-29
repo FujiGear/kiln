@@ -57,8 +57,8 @@ public sealed partial class SampleCreatureTests
                 named++;
                 var (template, why) = PetCreatures.Match(id, rows.Select(r => (r.Template, r.Name)));
                 if (why is not null) wrong.Add($"{file}: {why}");
-                else if (rows.First(r => r.Template == template) is var row && (row.Kind != 1 || (row.Flags & 1) != 0))
-                    wrong.Add($"{file}: {id} is not an enemy that is no boss (kind {row.Kind}, flags 0x{row.Flags:x})");
+                else if (rows.First(r => r.Template == template) is var row && PetCreatures.ProblemOf(id, (CreatureKind)row.Kind, (row.Flags & 1) != 0) is { } problem)
+                    wrong.Add($"{file}: {problem} (kind {row.Kind}, flags 0x{row.Flags:x})");   // enemies, wildlife and farm animals, no boss (PETS-2)
             }
         Assert.True(named >= Files.Length, $"only {named} creature ids found in {Files.Length} files");
         Assert.Empty(wrong);

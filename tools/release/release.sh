@@ -41,6 +41,7 @@
 #             pack: the server components as a flat zip to unzip into a server folder, lib/serverpack.py), and the
 #             systemd units for kilnctl (kiln@.service, kiln-backup@.service, kiln-backup@.timer)
 #   sdk/      Kiln.Sdk, Kiln.Api, Kiln.Templates nupkgs, kiln, kiln.exe (the CLI), the VS Code extension .vsix;
+#             kiln-mcp-data-VERSION.zip (the data of `kiln mcp`, the Kiln MCP server: docs/kiln/modding/mcp.md);
 #             tools/debug-inspect/ (kiln debug's Windows helper + manifest, next to kiln) and kiln-debug-inspect-VERSION.zip;
 #             feed/: the nupkgs as a static NuGet v3 feed (lib/feed.py; its URLs: KILN_FEED_URL, default this folder on
 #             frostdev.io); api/: the modding site and API reference (tools/docs-site/build.sh, when the export has it).
@@ -904,6 +905,14 @@ fi
 if ((!launcher_only)); then
 install -m 755 "$linux_bin/kiln" "$out/sdk/kiln"
 ((skip_windows)) || install -m 644 "$CARGO_TARGET_DIR/$win/release/kiln.exe" "$out/sdk/kiln.exe"
+# the Kiln MCP server's data bundle (docs/kiln/modding/mcp.md): the API index and history, the skill, the docs and release
+# notes, the schemas, the roadmap, and from the frostdev.io checkout ($KILN_SITE_DIR, default ~/Work/frostdev.io, when it is
+# there) the wiki pages and the known problems. `kiln mcp` finds it next to kiln; publish.sh hands it to the hosted server.
+mcp_site=${KILN_SITE_DIR:-$HOME/Work/frostdev.io}
+mcp_args=(mcp bundle --repo "$src" --version "$name" --out "$out/sdk/kiln-mcp-data-$name.zip")
+if [[ -d $mcp_site/src/content/kiln-wiki ]]; then mcp_args+=(--site "$mcp_site"); else note "MCP data bundle: no frostdev.io checkout at $mcp_site: no wiki pages or known problems in it"; fi
+quiet env -u KILN_REPO KILN_GIT="${full:-$KILN_GIT}" "$linux_bin/kiln" "${mcp_args[@]}"
+note "MCP data bundle: sdk/kiln-mcp-data-$name.zip"
 # kiln debug's Windows side (the signed kiln.exe as tools/debug-inspect/win-x64/kiln.exe with its manifest, next to
 # sdk/kiln; and the same as kiln-debug-inspect-VERSION.zip for a kiln downloaded on its own): lib/debug-inspect.sh
 ((skip_windows)) || quiet "$lib/debug-inspect.sh" "$CARGO_TARGET_DIR/$win/release/kiln.exe" "$out/sdk" "$version"
@@ -1066,9 +1075,11 @@ python3 "$lib/release.py" sums "$out"
 
 # ---------------------------------------------------------------- 10. checks
 results=()
-check() { # name command...
-  local name=$1; shift
-  if "$@" >>"$log" 2>&1; then results+=("PASS  $name"); else results+=("FAIL  $name (see $log)"); fi
+check() { # title command...
+  # The local is not called name: the checks (check_mcp_bundle) read the release's $name, which a local of that name
+  # would shadow (bash scopes locals dynamically); 0.2.0-dev.31.31's bundle check failed that way.
+  local check_title=$1; shift
+  if "$@" >>"$log" 2>&1; then results+=("PASS  $check_title"); else results+=("FAIL  $check_title (see $log)"); fi
 }
 if ((checks)); then
   step "checks"

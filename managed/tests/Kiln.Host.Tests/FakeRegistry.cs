@@ -191,7 +191,14 @@ internal sealed unsafe class FakeRegistry : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Unsubscribe(ulong handle) { Current._callbacks.Remove(handle); return 0; }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int StageSubmit(ulong owner, KilnStr ir, RegistrySubmitInfo* value, byte* output, nuint capacity, nuint* length) { ++Current.Submits; value->Accepted = 1; return 0; }
+    private static int StageSubmit(ulong owner, KilnStr ir, RegistrySubmitInfo* value, byte* output, nuint capacity, nuint* length)
+    {
+        ++Current.Submits; value->Accepted = 1;
+        Current.StageBatches.Add((owner, Encoding.UTF8.GetString(ir.Ptr, checked((int)ir.Len))));
+        return 0;
+    }
+    /// <summary>Every batch submitted through kiln.registry's submit (before or in the stage), with its owner.</summary>
+    internal readonly List<(ulong Owner, string Ir)> StageBatches = [];
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Begin(ulong owner, uint point, ulong* handle)
     {

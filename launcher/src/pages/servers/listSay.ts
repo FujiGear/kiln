@@ -17,6 +17,7 @@ export function listSentence(rows: ServerRow[], t: TFunction): string {
       case "deploy": parts.push(t("servers.list.say.busyDeploy", { name })); break;
       case "create": parts.push(t("servers.list.say.busyCreate", { name })); break;
       case "backup": parts.push(t("servers.list.say.busyBackup", { name })); break;
+      case "mods": parts.push(t("servers.list.say.busyMods", { name })); break;
     }
   } else if (busy.length > 1) parts.push(t("servers.list.say.busyMany", { count: busy.length }));
   const up = rows.filter((r) => r.flow?.state !== "running" && r.st?.state === "running");

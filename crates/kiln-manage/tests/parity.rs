@@ -95,11 +95,15 @@ fn semver_has_no_unknown_files() {
     assert_eq!(names, ["api.json", "order.json", "parse.json", "ranges.json"]);
 }
 
-/// FixtureTests.Describe: "updates" only when the manifest has a readable one, "steamMessages" only when it is true.
+/// FixtureTests.Describe: "updates" only when the manifest has a readable one, "steamMessages" only when it is true, "views"
+/// only when it is "advanced".
 fn describe(m: &KilnManifest) -> Value {
     let mut v = describe_fields(m);
     if m.steam_messages {
         v["steamMessages"] = json!(true);
+    }
+    if m.views_advanced {
+        v["views"] = json!("advanced");
     }
     match &m.updates {
         Some(manifest::UpdatesSpec::Github { repository, tag_pattern, asset, channel }) => {

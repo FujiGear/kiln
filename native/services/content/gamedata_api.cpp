@@ -267,6 +267,9 @@ KilnResult KILN_CALL t_get_json(uint32_t section, uint32_t id, KilnStr path, cha
             x["value"] = node_json(r.node, 10);
         }
         if (r.config) x["config"] = true;
+        // dev.32 J1c: a config named by alias or id resolves to its value; its own type tells a plain config from a scaled one
+        // (the proof producer's config kinds)
+        if (r.config && r.config_type) x["configType"] = r.config_type->name;
         arr.push_back(x);
     }
     out = arr.size() == 1 ? arr[0] : arr;

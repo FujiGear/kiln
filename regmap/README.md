@@ -33,7 +33,8 @@ Adding a registry (schema, mapping, back-ends, proof, tests, and the pitfalls th
                "keyMember": "",               // stations: with "key": "items", the member whose 32-bit item id names the
                                               // entry (the item that builds it); none, or an item no items entry has: the
                                               // name rules ("unnamed")
-               "withComponent": [] },         // creatures: only the templates holding one of these components (by type name)
+               "withComponent": [],           // creatures, storage: only the templates holding one of these components (by type name)
+               "traits": {} },                // storage: a Kiln trait by the components a template holds ({"container": ["InventorySetup"]})
   "rows": {
     "maxStack": { "paths": ["maxStackSize"], "conv": "int", "read": "worldLoad", "backend": "live", "clientNeeds": true,
                   "evidence": "docs/re/content.md (StackClamp)" },
@@ -86,7 +87,7 @@ zeros with its mapped leaves; elements that hold data of their own are refused; 
 | ref | [the 32-bit id, the reference (GUID)], kept in step; or [the reference] alone | an entry's Kiln id |
 | refList | [the array of references, the array of ids], kept in step | a list of Kiln ids |
 | formula | the members the formula reads and writes; `formula` names it (formulas.h) | the Kiln number (tooltip power, armour) |
-| impactConfig | the impact configurations; `config` names the configuration, or `shown`: the entry's one whole-number or fractional configuration (its tooltip's value; the id differs per entry: perks.value) | the number |
+| impactConfig | the impact configurations; `config` names the configuration (Kiln's `ManaCost` or `StaminaCost`, or `0x<id>`, lower case: a gem's `0x5e34f09b`, simple or scaled alike; or one member of it, `0x<id>.<member>`: skills.amountPerLevel's `0x0a0c87e7.scaleFactor`, a scaled config's growth, whose kind is the member's own storage), or `shown`: the entry's one whole-number or fractional configuration (its tooltip's value; the id differs per entry: perks.value, buffs.magnitude), or `program` (dev.32): [the configurations, the entry's Impact program reference], `programs` mapping each program Kiln has read (its GUID, lower case) to the config id its value is in (buffs.tick.interval; an entry of another program, or without that config, has none). With `--exe`, regmap_check.py reads each listed program from the game's own archive beside the exe (the `.kfc`, the unpatched one when a mod loader patched it) and requires a Time variable bound to the mapped id in its data layout: a game update that rewrote a listed program under the same GUID fails the check (the proof round-trips one program; the reflection diff never sees code), and an exe with no archive beside it cannot vouch for the programs (an error) | the number, a time (a TimeImpactConfig) or, with `values`, an enum's Kiln name (impacts.pushBack) |
 | list | the array (blob or static) | a list; its elements' fields have rows of their own (`inputs[].count`) |
 | stackCount | the count members of the element's alternatives (item stack, input category) | the count |
 | inventoryWalk | the root group: stacks first, then each child group, depth first | the table's entries in walk order |
@@ -101,6 +102,9 @@ and kilnctl adds it to the reflection it dumps). An eventTime row is resolved ov
 over the sorted copy Kiln points the list at after a time change.
 | position | a world position's axis (a signed 64-bit 32.32 fixed-point number, `keen::WorldPosition`'s x, y, z) | metres |
 | flag | a bitmask member; `values` maps one Kiln name to one of its bits, read-only (no writer of one bit yet) | true when that bit is set (creatures.tameable) |
+| configMap | the impact configurations (one path); a raw map's row only, with `"meaning": "unproven"` and `meaningReason` (below) | every config by its id: `{"0x<id>": {kind, value[, values]}}`, a key's value by its kind on that entry (buffs.configs, dev.32 R2d) |
+| hasComponent | one template component by type name (dev.32, `storage.craftingStock`, `storage.water`); `needs`: the components a template must hold to be given it | true when the template holds it; the boot back-end adds it (zeroed, as a resource patch's `addComponents`) or removes it on its copy, and refuses an entry without every `needs` component |
+| nodeLinks | [the entry's incoming link ids, its outgoing link ids] (dev.32, `skills.links`), read-only | the Kiln ids of the entries that share a link id with it, one in each direction's list |
 
 **Hooks registries** (`"kind": "hooks"`, since dev.32: `limits`). Some limits are not data but numbers in the game's code (the
 16 of the altar check, the 50 m of the gifting check). A hooks registry has one entry and no resource; each row's single path
@@ -116,6 +120,16 @@ them by calling the game's function with Kiln's hook answering a probe (P69).
 ones; a read-only field has back-end `none`; a read time that is not traced makes the row unproven, and its field ships the
 cautious `applies` (worldLoad or restart, never now). regmap_check.py fails on a row that breaks it; the native reader
 (`load_dir`) loads such a row as unproven (refused per entry, its reason the rule it breaks) and names it in its errors.
+
+**Raw maps (dev.32 R2d, `buffs.configs`).** A raw map's row (conv `configMap`, a schema field of `"type": "map", "tier": "raw"`)
+maps the entry's configurations as a whole; an edit names one key (`configs.0x765574f2`) and binds the config of that id below
+them (kiln.gamedata's `<configs>.0x<id>`), by the key's kind on that entry: `sint32`, `uint32` (a fraction refused `not_exact`),
+`float`, `time`, `bool`, `enum` (the config's own value names; the row maps none), and the read-only `reference`, `scaled`, `other`.
+A key that is a named field's place on the entry (a row naming one config: `shown`, `program`, `0x<id>`) composes as that field.
+Its mechanics are a mapping like any row's: `ok` in a record when proven. What a key means is the entry's program's and is never
+proven, so the row says `"meaning": "unproven"` with a `meaningReason` in Kiln words (players read it, as a `reason`), only a raw
+map's row may, and a record carries it as `"meaning": {"buffs.configs": "unproven: <meaningReason>"}` (regmap_check.py `--record`,
+kept by kilnctl). In round 3's Gate a raw entry by game path (`raw[game:buffs/<id>/impactValues.0x<id>]`) inside it is this key.
 
 **Reasons are shown to players and mod authors.** A row's `reason` is in Kiln words (the field, what is not known); the
 game's member and type names go in `evidence` only. regmap_check.py refuses a reason that names one.
@@ -252,7 +266,7 @@ not this tree's, so such an edit cannot pass the checks unproven.
 { "format": 1, "kind": "registry-roundtrip", "side": "server", "exeSha256": "<sha256>", "generation": "live",  // live | boot
   "regmapDigest": "<sha256>",                                        // the regmap/common the run used (below)
   "constants": { "gear.seed": 10, "gear.creep": 0.15, "gear.armorOffset": 23, "gear.armorGradient": 15 },
-  "kinds": { "items.manaCost": { "sint32": 138, "float": 0, "unknown": 0, "notInWorld": 55 } },   // live: impact config kinds per row
+  "kinds": { "items.manaCost": { "sint32": 138, "float": 0, "uint32": 0, "unknown": 0, "notInWorld": 55 } },   // live: impact config kinds per row
   "notInWorld": { "items.manaCost": ["game:...", ...] },             // live: the entries counted notInWorld
   "unsampled": { "drops.entries": "the game loaded no drop table for the loot containers the lab spawned" },  // live: why
   "effects": [ { "field": "loot.fixedRarity", "setting": "legendary for every entry", "observed": "...", "result": "followed" } ],
@@ -275,9 +289,31 @@ the record says how many, e.g. `"notInWorld": "3 entries not in the lab's world 
 difference between the counts and the export, a kind name kilnctl does not know, or a missing export counts as unknown and
 leaves the row unproven. Evidence is required only for the kinds
 the build has (coordinator ruling, 2026-11-23): Sint32 configs need a Sint32 whole-number round trip and a fractional Sint32
-probe refused without changing the value or bytes; float configs need a float-config fractional round trip. A kind with no
+probe refused without changing the value or bytes; float configs need a float-config fractional round trip; since dev.32 round 2
+time configs (`"time"`, the raw value in nanoseconds) and enum configs (`"enum"`, the raw value the game's name) need one round
+trip each, and a row of number configs records no time or enum kind. Since dev.32 J1c the kind is the config's type's
+(kiln.gamedata's `type` of the config; kilnctl `CONFIG_KIND_TABLE` in roundtrip.rs, regmap_check.py `CONFIG_KINDS`, the producer's
+`KindOfConfigType`), and the scaled configs are kinds of their own: `scaledSint32`, `scaledFloat`, `scaledTime`, `scaledUint32`
+(a gem's values, which the game grows with its level: `scaleFactor`, `function` and `source` come first, so the value lies
+elsewhere than a plain config's), and `uint32`. A whole-number kind (`sint32`, `uint32`, `scaledSint32`, `scaledUint32`) needs its
+own whole round trip and named fractional refusal; an unsigned one (`uint32`, `scaledUint32`; TM2, R3c's rule on J1c's table) also a
+negative probe (-1) refused for the game's storage (`refusalCode: "not_fit"`, "does not fit the game's storage of this field"),
+never wrapped, or by the field's schema range before it (`"not_in_range"`: nothing negative reaches the binder then); `scaledFloat` its own fractional round trip, `scaledTime` its own time round
+trip: the evidence of a plain kind never stands for its scaled one (items.staminaCost holds two ScaledSint32 configs on f0d824be,
+which the dev.31 producer counted as Sint32). The new kinds are recorded only where the build has an entry of them, so the records
+of rows without them keep their shape. kilnctl's reflection walk follows each kind's type to its `value` (a moved value carries
+with a note, a retyped one or a kind's type gone on the new build changes every impactConfig row) and the dump holds those
+types; regmap_check.py checks on each exe that every kind's type the build has stores its value as its kind says, and that a
+row's `config` is a Kiln name (`ManaCost`, `StaminaCost`), `shown`, `program` or `0x` and 8 lower-case hex digits. A raw map's row (conv `configMap`, dev.32 R2d) is counted per
+key, not per entry: the suite's `"kinds": {"buffs.configs": {"sint32": 184, "uint32": 11, "float": 161, "time": 43, "bool": 0,
+"enum": 6, "reference": 67, "scaled": 0, "other": 13, "unknown": 0, "notInWorld": 0}}` (server f0d824be) counts every key of every
+entry the lab's world holds by its kind (the
+registry's, agreeing with the raw config's type; `notInWorld` counts entries), and kilnctl counts the values export's keys the same
+way; each writable kind the build has needs a sample of its own (`"key": "0x..."`, `configKind`): sint32 and uint32 a whole round
+trip and a named fractional refusal, float a fractional round trip, time, bool and enum one round trip each (an enum key's raw
+value is the game's name the Kiln value already is); the read-only kinds are recorded with their counts, never written. A kind with no
 entry is recorded in the record's `"kinds"` as "none on this build" and does not block the row (a later build that has it
-must prove it); an `unknown` entry, or a suite without counts (all three cases are then required), leaves the row unproven. Refusal samples carry `configKind: "sint32"`, `expectRefused: true`,
+must prove it); an `unknown` entry, or a suite without counts (the Sint32 and float cases are then required), leaves the row unproven. Refusal samples carry `configKind: "sint32"` (or `"uint32"`), `expectRefused: true`,
 `refused: true`, `refusalCode: "not_exact"` and `refusalReason`; the code is emitted only for a native REFUSED outcome
 whose reason starts with the stable `not_exact: ` token. Accepting or rounding the fractional probe makes the row
 `changed`; missing any of these cases leaves it `unproven`. Whole-only evidence cannot prove the row.

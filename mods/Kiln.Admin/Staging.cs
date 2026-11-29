@@ -10,7 +10,8 @@ namespace Kiln.Admin;
 
 internal sealed class StagingError(string message) : Exception(message);
 
-/// <summary>Staged updates (docs/kiln/staged-updates.md): the update_* ops' side. Kiln.Admin only stages, cancels, requests
+/// <summary>Staged updates (docs/kiln/staged-updates.md): the update_* ops' side. Kiln.Admin only stages (an update, or a mod
+/// folder's removal), cancels, requests
 /// a rollback and lists; the next start applies (the proxy for Kiln, kiln-core for mods: native/core/src/staged.cpp,
 /// whose path rules these mirror). A source is a folder the caller prepared under kiln/staged/incoming (the web mod
 /// downloads and checks the signature first); it is copied, never moved or changed, and every file is hashed as it is
@@ -520,6 +521,61 @@ internal static class Staging
         }
     }
 
+    /// <summary>Stages the removal of kiln/mods/&lt;folder&gt; for the next start (update_remove, 0.2.0-dev.31.31): the start
+    /// moves the folder into the kept version, so one rollback puts it back. Nothing is removed now: the server may have the
+    /// mod loaded. staged.json says <c>"remove": true</c>, lists no files and has the version "" (not installed after the
+    /// change); its <c>from</c> is the version removed. Refused: a folder that is not there, a link, a folder another one's
+    /// Windows short name reaches, a folder Kiln's receipt lists, a change of that folder waiting or open, an id that is not
+    /// its kiln.mod.json's, a file path the kept copy would make too long for Windows.</summary>
+    public static JsonObject StageRemove(string kiln, string? folder, string? id, string? label, string by)
+    {
+        lock (Gate)
+        {
+            var p = new Layout(kiln);
+            if (folder is null || !ModFolderOk(folder)) throw new StagingError("folder must be the name of a folder under kiln/mods");
+            var unit = "mod." + folder;
+            PlainStaged(p);
+            var dir = new DirectoryInfo(Path.Combine(p.Mods, folder));
+            if (File.Exists(dir.FullName)) throw new StagingError($"kiln/mods/{folder} is a file, not a mod folder");
+            if (!dir.Exists) throw new StagingError($"kiln/mods/{folder} is not there (nothing to remove)");
+            if (IsLink(dir)) throw new StagingError($"kiln/mods/{folder} is a link or a junction: remove it by hand while the server is stopped");
+            if (OtherName(p.Mods, folder))
+                throw new StagingError($"kiln/mods/{folder} is another folder there by its Windows short name: pass the folder's own name");
+            if (KilnOwns(p, $"kiln/mods/{folder}/"))
+                throw new StagingError($"kiln/mods/{folder} is part of Kiln (its install receipt lists it); it goes with Kiln");
+            var manifest = ReadObject(Path.Combine(dir.FullName, "kiln.mod.json"), lenient: true);
+            var mid = Text(manifest, "id");
+            if (id is not null && id != mid)
+                throw new StagingError(mid is null ? $"kiln/mods/{folder} has no readable kiln.mod.json, so it is not mod {id}" : $"kiln/mods/{folder} holds mod {mid}, not {id}");
+            RefuseBusy(p, unit, $"mod folder {folder}");
+            // the start renames the folder whole, but its files then sit deeper (tx/, previous/) for the rollback
+            var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            PathsFit(p, unit, dir.EnumerateFiles("*", options).Take(MaxFiles).Select(f => Path.GetRelativePath(dir.FullName, f.FullName).Replace('\\', '/')));
+            var doc = new JsonObject
+            {
+                ["format"] = Format, ["kind"] = "mod", ["folder"] = folder, ["id"] = string.IsNullOrEmpty(mid) ? folder : mid, ["version"] = "",
+                ["from"] = Text(manifest, "version"), ["remove"] = true, ["staged"] = Now(), ["by"] = by, ["label"] = label, ["files"] = new JsonArray(),
+            };
+            var stage = NewStageDir(p);
+            try
+            {
+                Directory.CreateDirectory(stage);
+                WriteFlushed(Path.Combine(stage, "staged.json"), doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                Commit(p, unit, stage);
+            }
+            catch
+            {
+                TryDeleteTree(stage);
+                throw;
+            }
+            return new JsonObject
+            {
+                ["unit"] = unit, ["staged"] = StagedSummary(doc),
+                ["note"] = "removed at the next start of the server; the removed version is kept for one rollback",
+            };
+        }
+    }
+
     /// <summary>The kiln/mods folder whose kiln.mod.json says <paramref name="id"/> (the only one), if any.</summary>
     private static string? FolderOf(Layout p, string id)
     {
@@ -827,6 +883,8 @@ internal static class Staging
             ["label"] = Text(doc, "label"), ["files"] = files.Count,
             ["bytes"] = files.Sum(f => f?["size"] is JsonValue v && v.TryGetValue<long>(out var n) ? n : 0),
             ["remove"] = (doc["remove"] as JsonArray)?.Count,
+            // a mod folder's removal (update_remove): the folder goes at the next start
+            ["removal"] = doc["remove"] is JsonValue r && r.TryGetValue<bool>(out var removal) && removal,
         };
     }
 

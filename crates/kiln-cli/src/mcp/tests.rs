@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: MIT
+//! The knowledge tools on the small fixture bundle (crates/kiln-cli/tests/mcp-fixture), the tool lists of both
+//! transports, and the read-only rule of the HTTP handler.
+
+use super::bundle::Bundle;
+use super::handler::{Data, KilnMcp, knowledge_call};
+use super::{knowledge, tools};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+fn fixture_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/mcp-fixture")
+}
+
+fn fixture() -> &'static Bundle {
+    static B: OnceLock<Bundle> = OnceLock::new();
+    B.get_or_init(|| Bundle::load(&fixture_path()).expect("the fixture bundle loads"))
+}
+
+fn ok(tool: &str, args: Value) -> String {
+    match knowledge_call(fixture(), tool, &args) {
+        Ok(t) => t,
+        Err(e) => panic!("{tool} {args}: {e}"),
+    }
+}
+
+fn err(tool: &str, args: Value) -> String {
+    match knowledge_call(fixture(), tool, &args) {
+        Ok(t) => panic!("{tool} {args} should refuse: {t}"),
+        Err(e) => e,
+    }
+}
+
+#[test]
+fn the_fixture_parses() {
+    let b = fixture();
+    assert_eq!(b.meta.kiln, "0.2.0-dev.31.30");
+    assert_eq!(b.meta.mod_api, "0.2.28");
+    assert_eq!(b.assemblies.len(), 2);
+    assert!(b.types.iter().any(|t| t.name == "ActionSpeed" && t.members.len() == 5));
+    assert!(b.caps.iter().any(|r| r.name == "combat.heal" && r.server.as_deref() == Some("unavailable")));
+    assert_eq!(b.reasons.len(), 5);
+    assert_eq!(b.released.len(), 3);
+    assert!(b.notes.contains_key("0.2.0-dev.31.30"));
+    assert!(b.schemas.contains_key("kiln.mod.schema.json") && b.schemas.contains_key("registry/loot.json"));
+    assert!(b.examples.iter().any(|e| e.sample) && b.examples.iter().any(|e| !e.sample));
+    assert!(b.skill_md.contains("kiln-modding"));
+}
+
+#[test]
+fn a_bundle_of_another_format_is_refused() {
+    let mut files = super::bundle::read_files(&fixture_path()).unwrap();
+    files.insert("bundle.json".into(), br#"{"format": 2, "kiln": "9.9.9"}"#.to_vec());
+    let e = Bundle::from_files(&files).err().unwrap().to_string();
+    assert!(e.contains("format 2"), "{e}");
+}
+
+#[test]
+fn search_ranks_and_links() {
+    let t = ok("kiln_search", json!({"query": "hot reload a mod"}));
+    let first = t.lines().find(|l| l.starts_with("1. ")).unwrap();
+    assert!(first.contains("Hot reload") && first.contains("https://frostdev.io/kiln/wiki/hot-reload"), "{t}");
+    assert!(t.contains("(Kiln 0.2.0-dev.31.30 data, mod API 0.2.28)"));
+    let t = ok("kiln_search", json!({"query": "hot reload", "source": "skill"}));
+    assert!(t.contains("https://frostdev.io/kiln/agents/kiln-modding/references/testing.md") && !t.contains("/kiln/wiki/"), "{t}");
+    assert!(ok("kiln_search", json!({"query": "zzzqqq"})).contains("Nothing"));
+    assert!(err("kiln_search", json!({"query": "x".repeat(301)})).contains("300"));
+    assert!(err("kiln_search", json!({})).contains("required"));
+}
+
+#[test]
+fn api_member_with_since_and_capability() {
+    let t = ok("kiln_api", json!({"name": "ActionSpeed.SetDefault"}));
+    assert!(t.contains("`static SetDefault(ActionKind kind, double multiplier) -> void`"), "{t}");
+    assert!(t.contains("Mod API: 0.2.28 (Kiln 0.2.0-dev.31.30)"), "{t}");
+    assert!(t.contains("Experimental: no"), "{t}");
+    assert!(t.contains("combat.action_speed") && t.contains("kiln.combat (the service)"), "{t}");
+    assert!(t.contains("https://frostdev.io/kiln/api/api/services/Kiln.Combat.html"), "{t}");
+    // with the namespace, and a member alone
+    assert!(ok("kiln_api", json!({"name": "Kiln.ActionSpeed.SetDefault"})).contains("SetDefault"));
+    assert!(ok("kiln_api", json!({"name": "Give"})).contains("## Items.Give"));
+    // a member's own mod API mark wins over its type's; a [RequiresCapability] row
+    let t = ok("kiln_api", json!({"name": "Health.Heal"}));
+    assert!(t.contains("Mod API: 0.2.2 (Kiln 0.2.0-dev.27)") && t.contains("combat.heal"), "{t}");
+}
+
+#[test]
+fn api_type_enum_and_misses() {
+    let t = ok("kiln_api", json!({"name": "ActionSpeed"}));
+    assert!(t.contains("KilnServices: Combat") && t.contains("5 member(s)"), "{t}");
+    assert!(t.contains("wiki \"Player rules\" https://frostdev.io/kiln/wiki/player-rules"), "{t}");
+    assert!(ok("kiln_api", json!({"name": "ActionKind"})).contains("Values: Melee, Bow, Tool"));
+    // in the API record, not in the index: experimental
+    let e = err("kiln_api", json!({"name": "ActionSpeed.LabProbe"}));
+    assert!(e.contains("experimental") && e.contains("KILNX031"), "{e}");
+    let e = err("kiln_api", json!({"name": "ActionSped"}));
+    assert!(e.contains("kiln_request_api"), "{e}");
+}
+
+#[test]
+fn api_list_of_a_service_and_a_type() {
+    let t = ok("kiln_api_list", json!({"of": "Combat"}));
+    assert!(t.contains("Kiln.Combat (KilnServices: Combat)") && t.contains("- ActionSpeed `0.2.28`") && t.contains("- Health"), "{t}");
+    let t = ok("kiln_api_list", json!({"of": "ActionSpeed", "filter": "default"}));
+    assert!(t.contains("SetDefault") && !t.contains("`const Max"), "{t}");
+    let t = ok("kiln_api_list", json!({"of": "ActionSpeed", "limit": 2}));
+    assert!(t.contains("3 more: offset 2"), "{t}");
+    assert!(err("kiln_api_list", json!({"of": "Nope"})).contains("Combat"));
+}
+
+#[test]
+fn capabilities_rows_reasons_and_queries() {
+    let t = ok("kiln_capabilities", json!({"name": "combat.heal"}));
+    assert!(t.contains("## combat.heal") && t.contains("unavailable (kiln-combat.dll skipped)"), "{t}");
+    assert!(t.contains("`[RequiresCapability]` on: Health.Heal"), "{t}");
+    let t = ok("kiln_capabilities", json!({"reason": "service-missing"}));
+    assert!(t.contains("the service is not here") && t.contains("Repair the runtime"), "{t}");
+    let t = ok("kiln_capabilities", json!({"query": "combat."}));
+    assert!(t.contains("2 row(s)") && t.contains("combat.action_speed"), "{t}");
+    let t = ok("kiln_capabilities", json!({}));
+    assert!(t.contains("`symbol-missing`") && t.contains("Capabilities.Is"), "{t}");
+    assert!(err("kiln_capabilities", json!({"name": "combat.nope"})).contains("unknown"));
+}
+
+#[test]
+fn schema_list_summary_part_and_registry() {
+    let t = ok("kiln_schema", json!({}));
+    assert!(t.contains("kiln.mod.schema.json") && t.contains("registry/<name>") && t.contains("loot"), "{t}");
+    let t = ok("kiln_schema", json!({"name": "kiln.mod.json"}));
+    assert!(t.contains("Required: id, version, apiVersion") && t.contains("`side`"), "{t}");
+    let t = ok("kiln_schema", json!({"name": "manifest", "pointer": "/properties/side"}));
+    assert!(t.contains("\"server\""), "{t}");
+    let t = ok("kiln_schema", json!({"name": "registry/loot"}));
+    assert!(t.contains("Registry `loot`") && t.contains("Fields"), "{t}");
+    assert!(err("kiln_schema", json!({"name": "manifest", "pointer": "/nope"})).contains("nothing at"));
+    assert!(err("kiln_schema", json!({"name": "zzz"})).contains("No schema"));
+}
+
+#[test]
+fn validate_checks_refuses_and_caps() {
+    let t = ok("kiln_validate", json!({"text": r#"{"id": "Bad Id", "version": "1.0.0", "apiVersion": "0.2", "side": "sever", "license": "MIT"}"#}));
+    assert!(t.starts_with("kiln.mod.json: 2 error(s)"), "{t}");
+    assert!(t.contains("KL106") && t.contains("did you mean \"server\""), "{t}");
+    let t = ok("kiln_validate", json!({"text": r#"{"id": "good", "version": "1.0.0", "apiVersion": "0.2", "license": "MIT"}"#, "file_name": "kiln.mod.json"}));
+    assert!(t.contains("0 error(s)") && t.contains("No problems"), "{t}");
+    // a data pack by kind
+    let t = ok("kiln_validate", json!({"text": "{ \"items\": [ }", "kind": "content"}));
+    assert!(t.starts_with("content/pack.json:") && !t.contains(" 0 error(s)"), "{t}");
+    // refusals: a path, an empty text, too big
+    assert!(err("kiln_validate", json!({"text": "{}", "file_name": "../../etc/passwd"})).contains("never a path"));
+    assert!(err("kiln_validate", json!({"text": "  "})).contains("empty"));
+    let big = format!("{{\"id\": \"{}\"}}", "a".repeat(knowledge::MAX_VALIDATE));
+    assert!(err("kiln_validate", json!({"text": big})).contains("at most 64 KiB"));
+    assert!(err("kiln_validate", json!({})).contains("required"));
+}
+
+#[test]
+fn validate_echoes_no_more_than_a_short_redacted_excerpt() {
+    let home = r"C:\Users\Svetlana\Documents\mods";
+    let t = ok("kiln_validate", json!({"text": format!(r#"{{"id": "{home}", "version": "1.0.0", "apiVersion": "0.2", "license": "MIT"}}"#)}));
+    assert!(!t.contains("Svetlana"), "{t}");
+    let long = "b".repeat(5000);
+    let t = ok("kiln_validate", json!({"text": format!(r#"{{"id": "{long}", "version": "1.0.0", "apiVersion": "0.2"}}"#)}));
+    assert!(!t.contains(&"b".repeat(400)), "a finding quotes a short excerpt only");
+}
+
+#[test]
+fn versions_releases_ranges_and_one_release() {
+    let t = ok("kiln_versions", json!({}));
+    assert!(t.contains("0.2.0-dev.31.30 (2026-11-28) mod API 0.2.28") && t.contains("Coming:"), "{t}");
+    assert!(t.contains("0.2.0-dev.31.29") && t.contains("mod API 0.2.26"), "{t}");
+    let t = ok("kiln_versions", json!({"apiVersion": "0.2.26"}));
+    assert!(t.contains("Accepted mod APIs: 0.2.26, 0.2.28") && t.contains("first release that loads it: Kiln 0.2.0-dev.31.29") && t.contains("loads it"), "{t}");
+    let t = ok("kiln_versions", json!({"apiVersion": "0.3"}));
+    assert!(t.contains("none of the released ones") && t.contains("refuses it"), "{t}");
+    let t = ok("kiln_versions", json!({"kiln": ">=0.2.0-dev.31.30"}));
+    assert!(t.contains("1 of 3 releases") && t.contains("accepted"), "{t}");
+    let t = ok("kiln_versions", json!({"kiln": ">=0.2.0"}));
+    assert!(t.contains("3 of 3"), "a plain range counts dev builds as their release: {t}");
+    let t = ok("kiln_versions", json!({"version": "31.30"}));
+    assert!(t.contains("Kiln 0.2.0-dev.31.30: dev channel") && t.contains("Mod API 0.2.28; build mods with the MDK of dev.31.30"), "{t}");
+    assert!(err("kiln_versions", json!({"version": "99.9"})).contains("No release"));
+    assert!(err("kiln_versions", json!({"apiVersion": ">=>="})).contains("apiVersion"));
+}
+
+#[test]
+fn release_notes_and_known_issues() {
+    let t = ok("kiln_release_notes", json!({"version": "dev.31.30"}));
+    assert!(t.starts_with("# Kiln 0.2.0-dev.31.30") && t.contains("releases/tag/v0.2.0-dev.31.30"), "{t}");
+    assert!(ok("kiln_release_notes", json!({})).contains("0.2.0-dev.31.30"));
+    assert!(ok("kiln_release_notes", json!({"version": "latest", "max_chars": 500})).len() < 900);
+    assert!(err("kiln_release_notes", json!({"version": "0.2.0-dev.27"})).contains("no notes"));
+    let t = ok("kiln_known_issues", json!({}));
+    assert!(t.contains("proton-override") && t.contains("limits.md"), "{t}");
+    let t = ok("kiln_known_issues", json!({"os": "windows"}));
+    assert!(!t.contains("(`proton-override`"), "{t}");
+}
+
+#[test]
+fn examples_from_samples_and_guides() {
+    let t = ok("kiln_examples", json!({"topic": "chat command hello"}));
+    assert!(t.contains("Hello") && t.contains("builds with every release") && t.contains("```csharp"), "{t}");
+    assert!(t.contains("https://github.com/frostdev-ops/kiln/blob/main/mods/samples/Hello/Hello.cs"), "{t}");
+    let t = ok("kiln_examples", json!({"topic": "OnLoad log", "samples_only": false, "language": "csharp", "limit": 5}));
+    assert!(t.contains("from the guide"), "{t}");
+    assert!(err("kiln_examples", json!({"topic": "zzqqzz"})).contains("No example"));
+}
+
+#[test]
+fn explain_log_findings_and_cap() {
+    let log = "[I 10:00:00.000] [kiln] Kiln 0.2.0-dev.31.29 starting (pid 9)\n\
+               [I 10:00:00.100] [kiln] boot complete; handing control to the game\n\
+               [E 10:00:01.100] [host] mod speedy not loaded: speedy needs a newer Kiln runtime (it uses Kiln.ActionSpeed.SetDefault, which runtime 0.2.0-dev.31.29 doesn't have): update Kiln on the launcher's Runtime page\n\
+               [E 10:00:02.000] [mod:other] cannot open /home/olga/.local/share/x.json\n";
+    let t = ok("kiln_explain_log", json!({"log": log}));
+    assert!(t.contains("[problem] missing-member: mod speedy was not loaded") && t.contains("update Kiln"), "{t}");
+    assert!(t.contains("mod-errors") && !t.contains("olga"), "{t}");
+    let big = "x".repeat(super::explain::MAX_LOG + 1);
+    assert!(err("kiln_explain_log", json!({"log": big})).contains("256 KiB"));
+}
+
+#[test]
+fn request_api_drafts_and_never_posts() {
+    let t = ok("kiln_request_api", json!({"goal": "Make tamed wolves follow the player", "looked_for": "Creatures, CreatureControl", "wanted_call": "Pets.Follow(wolf, player);", "mod_id": "wolf-pack", "side": "server"}));
+    assert!(t.starts_with("Nothing was posted."), "{t}");
+    assert!(t.contains("Title: API request: Make tamed wolves follow the player"), "{t}");
+    assert!(t.contains("https://github.com/frostdev-ops/kiln/issues/new?title=API%20request%3A%20Make%20tamed"), "{t}");
+    assert!(t.contains("```csharp\nPets.Follow(wolf, player);\n```") && t.contains("**Mod**: wolf-pack") && t.contains("0.2.0-dev.31.30 (mod API 0.2.28)"), "{t}");
+    assert!(t.contains("#mod-dev") && t.contains("https://discord.gg/7pjr8SMTfU"), "{t}");
+    // a long body still makes a URL a browser opens
+    let long = "word ".repeat(700);
+    let t = ok("kiln_request_api", json!({"goal": long.trim()}));
+    let url = t.split_whitespace().find(|w| w.starts_with("https://github.com/frostdev-ops/kiln/issues/new?")).unwrap();
+    assert!(url.len() <= 7600, "{}", url.len());
+    // a home path in the goal does not reach the draft
+    let t = ok("kiln_request_api", json!({"goal": r"My mod at C:\Users\Kasimir\mods needs X"}));
+    assert!(!t.contains("Kasimir"), "{t}");
+    assert!(err("kiln_request_api", json!({})).contains("goal"));
+}
+
+#[test]
+fn tool_lists_of_both_transports() {
+    let local: Vec<&str> = tools::listed(true).iter().map(|t| t.name).collect();
+    let http: Vec<&str> = tools::listed(false).iter().map(|t| t.name).collect();
+    assert_eq!(local.len(), 22);
+    assert_eq!(http.len(), 12);
+    for t in ["kiln_new", "kiln_build", "kiln_lint", "kiln_test", "kiln_deploy", "kiln_reload", "kiln_logs", "kiln_blocks", "kiln_catalog_query", "kiln_status"] {
+        assert!(local.contains(&t) && !http.contains(&t), "{t}");
+    }
+    for t in tools::all() {
+        assert!(t.name.starts_with("kiln_"));
+        assert_eq!(t.schema["type"], "object", "{}", t.name);
+        assert_eq!(t.schema["additionalProperties"], false, "{}", t.name);
+        if !t.local {
+            assert!(t.read_only, "{} is read-only", t.name);
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_http_handler_runs_no_project_tool() {
+    let b = Bundle::load(&fixture_path()).unwrap();
+    let remote = KilnMcp { data: Data::new(b), local: false, stats: None };
+    for t in ["kiln_build", "kiln_deploy", "kiln_status", "kiln_logs", "kiln_new"] {
+        assert!(remote.run_tool(t, json!({})).await.is_none(), "{t} must be unknown over HTTP");
+    }
+    let (text, is_err) = remote.run_tool("kiln_api", json!({"name": "ActionSpeed.SetDefault"})).await.unwrap();
+    assert!(!is_err && text.contains("SetDefault"));
+    let info = remote.info();
+    assert!(info.server_info.title.as_deref().unwrap().contains("0.2.0-dev.31.30"));
+    assert!(info.server_info.description.as_deref().unwrap().contains("mod API 0.2.28"));
+    assert!(!info.instructions.as_deref().unwrap().contains("kiln_build"));
+}

@@ -1,0 +1,256 @@
+//! Drag and drop onto a server's Mods page (kiln_manage::server::add, Genshi's request, Nexus 301): a drop is imported
+//! and planned (what goes where, before anything in the server changes), then the confirmed entries go into the
+//! server folder where each loader reads them: kiln/mods, kiln/native, kiln/eml/mods, ShroudForge's mods folder,
+//! shrouded_engine_tweaks/mods, Enshwick's mods. Client-only mods, other tools' packages and folders put there by hand
+//! are refused with the reason; a running server takes Kiln mods at once and refuses what must not change while it runs.
+use kiln_manage::ErrorCode;
+use kiln_manage::library::{self, LibraryRef};
+use kiln_manage::manifest::{Clients, ModKind, RunSide};
+use kiln_manage::paths::DataDirs;
+use kiln_manage::pe::build_test_dll;
+use kiln_manage::server::add::{self, AddAction, LiveApply, ServerAddItem, ServerAddPlan};
+use kiln_manage::server::{control, instance::ServerInstance};
+use kiln_manage::task::NoProgress;
+use std::path::{Path, PathBuf};
+
+struct Tmp(PathBuf);
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+fn tmp(tag: &str) -> Tmp {
+    let p = std::env::temp_dir().join(format!("km-server-add-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    std::fs::create_dir_all(&p).unwrap();
+    Tmp(p.canonicalize().unwrap())
+}
+fn put(root: &Path, rel: &str, data: &[u8]) {
+    let p = root.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, data).unwrap();
+}
+fn instance(path: &Path) -> ServerInstance {
+    std::fs::create_dir_all(path.join("kiln")).unwrap();
+    serde_json::from_value(serde_json::json!({"id":"t","name":"t","kind":"local","dir":path,"port":27140,"queryPort":27140,
+        "wine":null,"policy":"any","source":"launcher","remote":null})).unwrap()
+}
+fn kiln_mod(root: &Path, id: &str, version: &str, side: &str) -> PathBuf {
+    let d = root.join(format!("src/{id}-{version}"));
+    put(&d, "kiln.mod.json", format!(r#"{{ "id": "{id}", "version": "{version}", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "{side}", "clients": "mod" }}"#).as_bytes());
+    put(&d, "M.dll", format!("{id} {version}").as_bytes());
+    d
+}
+fn native_mod(root: &Path, id: &str, version: &str) -> PathBuf {
+    let d = root.join(format!("src/{id}-{version}"));
+    put(&d, "native.json", format!(r#"{{ "format": 1, "id": "{id}", "version": "{version}", "side": "both", "dlls": ["{id}.dll"], "phase": "early", "init": "kiln_native_init" }}"#).as_bytes());
+    put(&d, &format!("{id}.dll"), &build_test_dll(&["kiln_native_init"], version.as_bytes()));
+    d
+}
+/// One mod of each kind a server folder takes, as their authors ship them.
+fn every_kind(root: &Path) -> Vec<PathBuf> {
+    // an EML data mod (kiln-eml runs it from kiln/eml/mods)
+    put(root, "src/stacks/mod.json", br#"{"id":"stacks","name":"Stacks x10","version":"1.0.0"}"#);
+    put(root, "src/stacks/src/mod.lua", b"return {}");
+    // a ShroudForge package
+    put(root, "src/settings/mod.json", br#"{"id":"settings","name":"Settings","version":"1.0.0"}"#);
+    put(root, "src/settings/extended.mod.json", br#"{"schemaVersion":1,"launcher":"SF","enabled":false,"targets":["client","server"],"settings":{}}"#);
+    put(root, "src/settings/src/mod.lua", b"return {}");
+    // a Shrouded Engine Tweaks mod
+    put(root, "src/tweaks/init.lua", b"return {}");
+    // an Enshwick Luau mod for servers
+    put(root, "src/greeter/pack.toml", b"id = \"you.greeter\"\nversion = \"0.2.0\"\nside = \"server\"\n");
+    put(root, "src/greeter/main.luau", b"print('hi')");
+    vec![
+        kiln_mod(root, "night-owl", "1.0.0", "both"),
+        native_mod(root, "fps-unlock", "2.0.0"),
+        root.join("src/stacks"), root.join("src/settings"), root.join("src/tweaks"), root.join("src/greeter"),
+    ]
+}
+fn item<'a>(plan: &'a [ServerAddItem], kind: ModKind, id: &str) -> &'a ServerAddItem {
+    plan.iter().find(|i| i.entry.kind == kind && i.entry.id == id).unwrap_or_else(|| panic!("{kind:?} {id} not in the plan: {plan:#?}"))
+}
+fn entries(plan: &ServerAddPlan) -> Vec<LibraryRef> {
+    plan.items.iter().filter(|i| i.action != AddAction::Refused).map(|i| i.entry.clone()).collect()
+}
+
+#[test]
+fn every_kind_goes_where_its_loader_reads_it_on_a_server_after_a_plan_that_changes_nothing() {
+    let t = tmp("kinds");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    let plan = add::plan_paths(&dirs, &inst, &every_kind(&t.0), &mut NoProgress).unwrap();
+    assert!(!plan.running && plan.skipped.is_empty(), "{plan:#?}");
+    let want = [
+        (ModKind::Kiln, "night-owl", "kiln/mods/night-owl"),
+        (ModKind::Native, "fps-unlock", "kiln/native/fps-unlock"),
+        (ModKind::Eml, "stacks", "kiln/eml/mods/stacks"),
+        (ModKind::ShroudForge, "settings", "mods/settings"),
+        (ModKind::Set, "tweaks", "shrouded_engine_tweaks/mods/tweaks"),
+        (ModKind::Enshwick, "you.greeter", "mods/you.greeter"),
+    ];
+    assert_eq!(plan.items.len(), want.len(), "{plan:#?}");
+    for (kind, id, to) in want {
+        let i = item(&plan.items, kind, id);
+        assert_eq!((i.action, i.to.as_deref(), i.live), (AddAction::New, Some(to), None), "{i:#?}");
+        // the plan is only words: nothing in the server folder yet
+        assert!(!server.join(to).exists(), "{to}");
+    }
+    // what players need comes with the plan: a Kiln mod for both sides offers the profile its copy
+    let owl = item(&plan.items, ModKind::Kiln, "night-owl");
+    assert_eq!((owl.clients, owl.profile_entry.as_ref()), (Some(Clients::Mod), Some(&owl.entry)));
+    assert_eq!(item(&plan.items, ModKind::Enshwick, "you.greeter").profile_entry, None, "a server-side Enshwick mod is the server's only");
+
+    let r = add::add(&dirs, &inst, &entries(&plan), &mut NoProgress).unwrap();
+    assert!(!r.live);
+    for (kind, id, to) in want {
+        let marker: serde_json::Value = serde_json::from_slice(&std::fs::read(server.join(to).join(".kiln-source.json")).unwrap()).unwrap();
+        assert_eq!(marker["library"]["id"], id, "{to}");
+        assert!(r.mods.iter().any(|m| m.kind == Some(kind) && m.source.is_some() && m.enabled), "{kind:?} {id} listed: {:#?}", r.mods);
+    }
+    assert!(server.join("kiln/mods/night-owl/kiln.mod.json").is_file() && server.join("kiln/native/fps-unlock/fps-unlock.dll").is_file());
+
+    // the same drop again: every mod is there already, and adding it changes nothing
+    let again = add::plan_paths(&dirs, &inst, &every_kind(&t.0), &mut NoProgress).unwrap();
+    assert!(again.items.iter().all(|i| i.action == AddAction::Same), "{again:#?}");
+    add::add(&dirs, &inst, &entries(&again), &mut NoProgress).unwrap();
+
+    // a newer version replaces the launcher's copy; a switched-off mod stays off
+    control::set_enabled(&inst, "night-owl", false).unwrap();
+    let newer = add::plan_paths(&dirs, &inst, &[kiln_mod(&t.0, "night-owl", "1.1.0", "both")], &mut NoProgress).unwrap();
+    let owl = item(&newer.items, ModKind::Kiln, "night-owl");
+    assert_eq!((owl.action, owl.replaces.as_deref(), owl.stays_off), (AddAction::Update, Some("1.0.0"), true), "{owl:#?}");
+    add::add(&dirs, &inst, &entries(&newer), &mut NoProgress).unwrap();
+    let listed = control::mods(&inst).unwrap();
+    let owl = listed.iter().find(|m| m.folder == "night-owl").unwrap();
+    assert_eq!((owl.version.as_deref(), owl.enabled), (Some("1.1.0"), false));
+    // an addition never removes what it was not given (Sync from the library would)
+    for (_, _, to) in want {
+        assert!(server.join(to).is_dir(), "{to} stays");
+    }
+}
+
+#[test]
+fn client_only_mods_other_tools_packages_and_hand_placed_folders_are_refused_with_the_reason() {
+    let t = tmp("refused");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    // a HUD mod for the game client, a Kiln plugin DLL, an Enshrouded ModLoader package, and a mod whose folder the
+    // owner put on the server by hand
+    let hud = kiln_mod(&t.0, "hud", "1.0.0", "client");
+    put(&t.0, "src/plugin/fancy_plugin.dll", &build_test_dll(&["kiln_plugin_main"], b"p"));
+    put(&t.0, "src/carryon/carryon.dll", &build_test_dll(&["EnshroudedModConfigure", "EnshroudedModInitialize"], b"c"));
+    put(&t.0, "src/carryon/carryon.dll.mod", b"ENSHROUDED_PACKAGE_V1\nkind=mod\nversion=0.1.50-dev\nabi=1\n");
+    let own = kiln_mod(&t.0, "owners-mod", "1.0.0", "server");
+    put(&server, "kiln/mods/owners-mod/kiln.mod.json", br#"{ "id": "owners-mod", "version": "0.9.0", "apiVersion": "0.2", "entryAssembly": "M.dll" }"#);
+    put(&server, "kiln/mods/owners-mod/M.dll", b"the owner's own build");
+    let plan = add::plan_paths(&dirs, &inst, &[hud, t.0.join("src/plugin/fancy_plugin.dll"), t.0.join("src/carryon"), own], &mut NoProgress).unwrap();
+
+    let hud = item(&plan.items, ModKind::Kiln, "hud");
+    assert_eq!((hud.action, hud.client_only), (AddAction::Refused, true), "{hud:#?}");
+    assert!(hud.reason.as_deref().unwrap().contains("game client only"), "{hud:#?}");
+    assert_eq!(hud.profile_entry.as_ref(), Some(&hud.entry), "a client-only mod can go into the player's profile instead");
+    let plugin = plan.items.iter().find(|i| i.entry.kind == ModKind::Plugin).unwrap_or_else(|| panic!("{plan:#?}"));
+    assert_eq!((plugin.action, plugin.client_only), (AddAction::Refused, false));
+    assert!(plugin.reason.as_deref().unwrap().contains("plugin"), "{plugin:#?}");
+    let carry = plan.items.iter().find(|i| i.entry.kind == ModKind::Dllmod).unwrap_or_else(|| panic!("{plan:#?}"));
+    assert_eq!((carry.action, carry.client_only), (AddAction::Refused, true));
+    assert!(carry.reason.as_deref().unwrap().contains("Enshrouded ModLoader"), "{carry:#?}");
+    let own = item(&plan.items, ModKind::Kiln, "owners-mod");
+    assert_eq!((own.action, own.to.as_deref()), (AddAction::Refused, Some("kiln/mods/owners-mod")));
+    assert!(own.reason.as_deref().unwrap().contains("by hand"), "{own:#?}");
+
+    // installing a refused entry is refused as a whole, and nothing is written
+    let all: Vec<LibraryRef> = plan.items.iter().map(|i| i.entry.clone()).collect();
+    let e = add::add(&dirs, &inst, &all, &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
+    assert!(e.message.contains("4 mod(s)"), "{}", e.message);
+    assert!(!server.join("kiln/mods/hud").exists());
+    assert_eq!(std::fs::read(server.join("kiln/mods/owners-mod/M.dll")).unwrap(), b"the owner's own build");
+    assert!(!server.join("kiln/mods/owners-mod/.kiln-source.json").exists());
+    // the same entry twice is a mistake of the caller
+    let owl = add::plan_paths(&dirs, &inst, &[kiln_mod(&t.0, "night-owl", "1.0.0", "both")], &mut NoProgress).unwrap();
+    let twice = [entries(&owl), entries(&owl)].concat();
+    assert_eq!(add::add(&dirs, &inst, &twice, &mut NoProgress).unwrap_err().code, ErrorCode::InvalidArgument);
+}
+
+#[test]
+fn a_running_server_takes_kiln_mods_at_once_and_refuses_what_must_not_change_while_it_runs() {
+    let t = tmp("running");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    // fps-unlock 2.0.0 is on the server already (synced, stopped)
+    let first = add::plan_paths(&dirs, &inst, &[native_mod(&t.0, "fps-unlock", "2.0.0")], &mut NoProgress).unwrap();
+    add::add(&dirs, &inst, &entries(&first), &mut NoProgress).unwrap();
+
+    let drop = [
+        kiln_mod(&t.0, "night-owl", "1.0.0", "both"),
+        native_mod(&t.0, "lamp", "1.0.0"),
+        native_mod(&t.0, "fps-unlock", "2.1.0"),
+    ];
+    let mut paths = drop.to_vec();
+    paths.push({ put(&t.0, "src/tweaks/init.lua", b"return {}"); t.0.join("src/tweaks") });
+    let plan = add::plan_paths_with(&dirs, &server, &paths, true, &mut NoProgress).unwrap();
+    assert!(plan.running);
+    assert_eq!(item(&plan.items, ModKind::Kiln, "night-owl").live, Some(LiveApply::Hot), "Kiln.Admin loads a Kiln mod now");
+    assert_eq!(item(&plan.items, ModKind::Native, "lamp").live, Some(LiveApply::Restart), "a new native mod loads at the next start");
+    assert_eq!(item(&plan.items, ModKind::Native, "fps-unlock").live, Some(LiveApply::Stop), "a loaded DLL is not replaced under the server");
+    assert_eq!(item(&plan.items, ModKind::Set, "tweaks").live, Some(LiveApply::Stop), "engine plugins read their files directly");
+
+    // the install's check: what must not change while the server runs refuses the whole list
+    let e = add::checked(&dirs, &server, &entries(&plan), true).unwrap_err();
+    assert_eq!(e.code, ErrorCode::GameRunning);
+    assert!(e.message.contains("Stop the server first") && e.message.contains("tweaks"), "{}", e.message);
+    // Kiln mods and new native mods alone go in while it runs
+    let hot: Vec<LibraryRef> = plan.items.iter().filter(|i| matches!(i.live, Some(LiveApply::Hot | LiveApply::Restart))).map(|i| i.entry.clone()).collect();
+    assert_eq!(add::checked(&dirs, &server, &hot, true).unwrap().len(), 2);
+    // stopped, the same plan has nothing to wait for
+    let stopped = add::plan_paths_with(&dirs, &server, &paths, false, &mut NoProgress).unwrap();
+    assert!(stopped.items.iter().all(|i| i.live.is_none()), "{stopped:#?}");
+}
+
+#[test]
+fn a_download_with_a_game_copy_and_a_server_copy_gives_the_server_its_copy_and_the_profile_the_other() {
+    let t = tmp("two-copies");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    // Town Portals 2.0.3: client/ and server/ hold one mod with the same id and version, different files
+    let pkg = t.0.join("town-portals");
+    for (side, bytes) in [("client", "client build"), ("server", "server build")] {
+        put(&pkg, &format!("{side}/town-portals/kiln.mod.json"), br#"{ "id": "town-portals", "version": "2.0.3", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "both", "clients": "mod" }"#);
+        put(&pkg, &format!("{side}/town-portals/M.dll"), bytes.as_bytes());
+    }
+    let plan = add::plan_paths(&dirs, &inst, &[pkg], &mut NoProgress).unwrap();
+    assert_eq!(plan.items.len(), 1, "{plan:#?}");
+    let tp = &plan.items[0];
+    let packaged = |r: &LibraryRef| library::record(&dirs, r).unwrap().source.unwrap().packaged_for;
+    assert_eq!(packaged(&tp.entry), Some(RunSide::Server));
+    assert_eq!(packaged(tp.profile_entry.as_ref().unwrap()), Some(RunSide::Client), "players get the game copy");
+    assert!(plan.notes.iter().any(|n| n.contains("two copies") && n.contains("dedicated server copy")), "{:?}", plan.notes);
+    add::add(&dirs, &inst, &entries(&plan), &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(server.join("kiln/mods/town-portals/M.dll")).unwrap(), b"server build");
+}
+
+#[test]
+fn a_modpack_is_left_out_and_a_remote_server_is_refused_before_anything_is_imported() {
+    let t = tmp("modpack-remote");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    put(&t.0, "src/pack/kiln-modpack.json", b"{}");
+    let owl = kiln_mod(&t.0, "night-owl", "1.0.0", "both");
+    let plan = add::plan_paths(&dirs, &inst, &[t.0.join("src/pack"), owl.clone()], &mut NoProgress).unwrap();
+    assert_eq!(plan.items.len(), 1);
+    assert!(plan.skipped.iter().any(|s| s.path.ends_with("pack") && s.reason.contains("Modpack page")), "{:?}", plan.skipped);
+
+    let remote: ServerInstance = serde_json::from_value(serde_json::json!({"id":"far","name":"far","kind":"remote","dir":null,"port":27140,
+        "queryPort":27140,"wine":null,"policy":"any","source":"remote","remote":{"host":"vps-01","dir":"/srv/far"},"runner":"remote"})).unwrap();
+    let fresh = DataDirs::at(t.0.join("data-remote"));
+    let e = add::plan_paths(&fresh, &remote, &[owl], &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Unsupported);
+    assert!(!fresh.library().exists(), "nothing imported for a server with no folder here");
+}

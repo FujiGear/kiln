@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Host tests of kiln.map v1 (services/ui_map.cpp; GitHub issue 154) with ASan/UBSan, a C compile of its public header,
+# and the offline checks of its sigdb definitions against the client exe (skipped without one):
+#   native/core/tests/test-ui-map.sh
+# Build output: $KILN_OUT/core-tests (KILN_OUT default native/build).
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+out=${KILN_OUT:-$here/../../build}/core-tests
+mkdir -p "$out"
+cxx=${CXX:-$(command -v clang++ || command -v g++)}
+cc=${CC:-$(command -v clang || command -v gcc)}
+printf '#include "services/kiln_map.h"\nint kiln_map_header_ok;\n' |
+  "$cc" -std=c11 -Wall -Wextra -Werror -pedantic -fsyntax-only -I"$here/../abi" -x c -
+echo "kiln_map.h: compiles as C11"
+flags=(-std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined
+       -I"$here/stubs" -I"$here/../abi" -I"$here/../src/services")
+"$cxx" "${flags[@]}" -o "$out/ui_map_test" "$here/ui_map_test.cpp"
+timeout 300 "$out/ui_map_test"
+python3 -I "$here/map_view_sigdb_test.py"

@@ -21,6 +21,9 @@ internal sealed partial class GamePetWorld : IPetWorld
     /// next step. The same for every GamePetWorld; it holds between steps.</summary>
     public double Now => Volatile.Read(ref _seconds);
 
+    /// <summary><see cref="Now"/> without a world (the same clock).</summary>
+    internal static double Clock => Volatile.Read(ref _seconds);
+
     /// <summary>kiln.pets' service tick, before the roster's step (tick thread).</summary>
     internal static void Advance(in TickInfo tick) => Volatile.Write(ref _seconds, _seconds + tick.ClockDelta / 60.0);
 
@@ -109,9 +112,34 @@ internal sealed partial class GamePetWorld : IPetWorld
         public string Definition => Request.Definition.Id;
         public bool Quarantined;
         public ulong QuarantinedAt;
+        public bool BrainStarted;
+        public bool PoseWarned;
     }
 
-    public PetBody? CreateBody(PetBodyRequest request, out string? reason)
+    public PetBody? CreateBody(PetBodyRequest request, out string? reason) => Make(request, decor: false, out reason);
+
+    // a downed pet's decorative body (PetDownedOutcome.Body): the same spawn, bound to the broker (its PetStay lease: AI off,
+    // no SteeringAgent, never replaced) and to the native guard as Staging (invulnerable and harmless, never activated),
+    // but on no side (Environment: nothing targets it)
+    public PetBody? CreateDecor(PetBodyRequest request, out string? reason) => Make(request, decor: true, out reason);
+
+    public bool HoldDecor(PetBody decor)
+    {
+        if (decor.WorldEpoch != WorldEpoch || !Spawn.Exists(decor.Entity.Id)) return false;
+        if (Tag(decor).Control is not { } c) return false;
+        try
+        {
+            if (!GamePetMover.Hold(decor.Entity.Id, c.Base, GamePetMover.DeadState) && !Tag(decor).PoseWarned)
+            {
+                Tag(decor).PoseWarned = true;
+                PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: decorative body {decor}: this build's ActorInput.defaultAnimationStateId is not known; it lies still in its idle pose");
+            }
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException) { }
+        return true;
+    }
+
+    private PetBody? Make(PetBodyRequest request, bool decor, out string? reason)
     {
         reason = null;
         if (!CanMakeBodies(out var off))
@@ -173,7 +201,7 @@ internal sealed partial class GamePetWorld : IPetWorld
             PetsRuntime.As(definer, () =>
             {
                 var c = Creatures.Of(e);
-                c.Faction = Faction.PlayerAlly;
+                c.Faction = decor ? Faction.Environment : Faction.PlayerAlly;
                 if (request.Creature.Variant is not null) c.Level = request.Level;
                 if (Math.Abs(request.Definition.Level.Scale - 1) > 1e-6) c.Scale = (float)request.Definition.Level.Scale;
             });
@@ -191,12 +219,14 @@ internal sealed partial class GamePetWorld : IPetWorld
         var pb = new PetBody(body, WorldEpoch, ++_generations) { Tag = new BodyTag { HealthFraction = request.HealthFraction, Request = request } };
         if (!Attach(pb, request, out reason)) return Abandon(pb, reason);
         _live[pb.Generation] = pb;
+        PetsRuntime.BodyMade(e);
         return pb;
     }
 
     private PetBody? Abandon(PetBody b, string? reason)
     {
         Spawn.Destroy(b.Entity.Id);
+        PetsRuntime.BodyGone(b.Entity.Id);
         PetsRuntime.Log(LogLevel.Info, $"Kiln.Pets: a body for pet was refused: {reason}");
         return null;
     }
@@ -217,6 +247,8 @@ internal sealed partial class GamePetWorld : IPetWorld
             reason = why;
             return PetBodyPoll.Failed;
         }
+        // a body with no health at all (peaceful wildlife: no Health component) is ready once its lease is
+        if (info.Value.NoHealth && !info.Value.Dead && control == PetBodyPoll.Ready) return PetBodyPoll.Ready;
         if (info.Value.HealthMax > 0 && info.Value.Health > 0 && !info.Value.Dead && control == PetBodyPoll.Ready)
         {
             if (!tag.HealthSet)
@@ -240,19 +272,22 @@ internal sealed partial class GamePetWorld : IPetWorld
     {
         var info = Inspect(body.Entity.Id);
         if (info is null || body.WorldEpoch != WorldEpoch) return new PetBodyReading(false, 0, 0, false, false, default);
-        var (hp, max, dead, pos) = info.Value;
-        return new PetBodyReading(true, hp, max, dead, NativeDownPending(body), pos, ProtectionLost(body), ControlLost(body));
+        var (hp, max, dead, pos, none) = info.Value;
+        return new PetBodyReading(true, hp, max, dead, NativeDownPending(body), pos, ProtectionLost(body), ControlLost(body), none);
     }
 
-    private static (int Health, int HealthMax, bool Dead, WorldPosition Position)? Inspect(EntityId e)
+    private static (int Health, int HealthMax, bool Dead, WorldPosition Position, bool NoHealth)? Inspect(EntityId e)
     {
         try
         {
             if (!Spawn.Exists(e)) return null;
             var c = Creatures.Of(e).Inspect();
             World.TryGetPosition(e, out var pos);
-            if (c is null) return (0, 0, false, pos);
-            return (c.Health, c.HealthMax, c.State == EnemyState.Dead, pos);
+            if (c is { HealthMax: > 0 }) return (c.Health, c.HealthMax, c.State == EnemyState.Dead, pos, false);
+            // a body with no enemy AI state (wildlife, a farm animal): the engine's own health (kiln.combat), when it has one;
+            // the game's peaceful wildlife has no Health component at all (lab r2: a tameable dog)
+            if (Combat.TryGetHealth(e, out var h) && h.Max > 0) return (h.Current, h.Max, h.Dead, pos, false);
+            return (c?.Health ?? 0, c?.HealthMax ?? 0, c?.State == EnemyState.Dead, pos, !World.Has(e, "Health"));
         }
         catch (Exception x) when (x is NotSupportedException or InvalidOperationException)
         {
@@ -265,7 +300,7 @@ internal sealed partial class GamePetWorld : IPetWorld
         if (body.WorldEpoch != WorldEpoch)
         {
             _live.Remove(body.Generation);
-            return true;  // another world: nothing of it is here to remove
+            return true;  // another world: nothing of it is here to remove (its pet-body mark went with that world; the id may be this world's pet now)
         }
         if (!Detach(body, cause)) return false;   // producers revoked; a rider gets its two steps to get off first
         try
@@ -276,6 +311,7 @@ internal sealed partial class GamePetWorld : IPetWorld
             {
                 Retired(body);
                 _live.Remove(body.Generation);
+                PetsRuntime.BodyGone(body.Entity.Id);
             }
             return gone;
         }
@@ -287,6 +323,30 @@ internal sealed partial class GamePetWorld : IPetWorld
     }
 
     public bool Activate(PetBody body, out string? reason) => ActivateBody(body, out reason);
+
+    public PetSourceReading? ReadSource(EntityRef creature)
+    {
+        try
+        {
+            if (creature.IsNone || !Spawn.Exists(creature.Id)) return null;
+            if (creature.Id.IsPlayer) return new PetSourceReading(true, true, false, Guid.Empty, 0, 0);
+            if (creature.HasSerial && !creature.IsAlive) return null;   // another entity has the id now
+            var template = Spawn.Inspect(creature.Id)?.Template ?? Guid.Empty;
+            var c = Creatures.Of(creature.Id).Inspect();
+            var alive = c is null || (c.State != EnemyState.Dead && (c.HealthMax <= 0 || c.Health > 0));
+            return new PetSourceReading(alive, false, PetsRuntime.IsPetBody(creature.Id), template, c?.Health ?? 0, c?.HealthMax ?? 0);
+        }
+        catch (Exception x) when (x is NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    public bool RemoveSource(EntityRef creature)
+    {
+        try { return !creature.IsNone && !creature.Id.IsPlayer && Spawn.Exists(creature.Id) && Spawn.Destroy(creature.Id); }
+        catch (Exception x) when (x is NotSupportedException or InvalidOperationException) { return false; }
+    }
 
     public bool Order(PetBody body, PetOrder order, EntityRef target, out string? reason) => SetOrder(body, order, target, out reason);
 

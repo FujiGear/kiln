@@ -145,7 +145,10 @@ participating boot edits do not contribute. A data pack's `gearRules` that the r
 front-end (0.2.0-dev.32, [registries README](modding/registries/README.md#older-paths-as-front-ends-020-dev32)) is no
 registry edit here: it does not contribute, so a peer of 0.2.0-dev.31 with the same mods compares equal, and `kiln.boot`
 compares the file as before. A field that a mod with side `server` or `client` writes (by any path) is
-left out, because the other side never runs that mod; `kiln.boot` leaves such mods out too. The immutable start snapshot remains available as `bootSync` in
+left out, because the other side never runs that mod; `kiln.boot` leaves such mods out too. A settings bound a mod widened
+through `Settings.Set` or a SET mod through `Admin.changeSettings` (0.2.0-dev.32: the mod's `difficulty` layer from this
+process's own `kiln/state/settings-bounds.json`, source `kiln.settings`) is left out the same way: the store is this process's,
+never the other side's. The immutable start snapshot remains available as `bootSync` in
 `kiln/state/registry.json` after world load and hot reload too. A `reload <id>` (or an `unload` and a `load`) whose new
 `kiln.mod.json` changes the mod's `side` is refused (`RestartRequired: ...`, the running version stays; 0.2.0-dev.31.18), so
 the side-`both` lists the join compares keep the sides this snapshot was made with.
@@ -155,7 +158,7 @@ with nothing the player can change. A start therefore sends no `kiln.registry.bo
 `bootSync`) when it could not apply the client-held boot edits of its side-`both` mods as asked: such an edit was
 refused (by this game build's mapping, by composition or by the write) or no write reached it, a refusal names no
 field (a stage callback that faulted, a registry section that could not be read), the stage could not read the game's
-base, or a side `server`/`client` mod writes a field that a side-`both` mod edits too. kiln.log says which (`registry:
+base, or a side `server`/`client` mod or a settings bound writes a field that a side-`both` mod edits too. kiln.log says which (`registry:
 this start's registry boot values are not compared at joins (...)`). Nothing is compared with that process then: the
 mod-list rules and `kiln.boot` decide alone, as for an older peer. A side `server`/`client` mod on fields no
 side-`both` mod edits does not stop the part.
@@ -205,8 +208,8 @@ side that replays it and a side that does not differ here like any other edit.
 
 ### Effect replay at the join
 
-Next release (0.2.0-dev.32). A ShroudForge or EML package whose Lua a game update broke can be replayed from its recorded
-effect ([registries README](modding/registries/README.md#effect-replay-of-shroudforge-and-eml-packages-opt-in-next-release)),
+Since 0.2.0-dev.32. A ShroudForge or EML package whose Lua a game update broke can be replayed from its recorded
+effect ([registries README](modding/registries/README.md#effect-replay-of-shroudforge-and-eml-packages-opt-in-since-020-dev32)),
 opted in per package on each side. Each side's start knows, for every package its change journal lists, whether its Lua
 ran, it was replayed (and from which record) or its Lua failed and it was not replayed, and sends that in HELLO and WELCOME
 as `kiln.registry.replay`: `1:` then `<who>=a` (ran), `<who>=f` (failed, not replayed) or `<who>=r:<16 hex digits>`
@@ -689,7 +692,12 @@ KILN_OUT=… tools/deploy-server.sh ~/srv/enshrouded/labs/<lab> --policy any --s
 tools/lab/lab.sh start <lab>
 tools/nettest/nettest.py --port 25881 --lab ~/srv/enshrouded/labs/<lab>
 ```
-Each UDP source address is one fake client (peer `0x8000000n`, "lab-n"). The suite covers:
+Each UDP source address is one fake client (peer `0x8000000n`, "lab-n"). A lab peer may stand in for a player's Kiln game
+(`Network.LabStandIn(peer, player)`, lab-only `KILNX001`, since 0.2.0-dev.32): `PeerOf(player)` is then that lab peer, the
+server's messages to the player go to it and its messages are the player's (`NetContext.Player`), until it stops or
+leaves, or the player's own connection ends (the next player who joins gets that entity id); only one at a time per
+player. Lab scripts use it for a bot player's game (tools/lab/README.md, "Bot players").
+The suite covers:
 - handshake and re-handshake;
 - echo (200 messages, in order);
 - JSON;
