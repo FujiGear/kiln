@@ -5,7 +5,9 @@
 #include <cctype>
 #include <map>
 #include <mutex>
+#include <numeric>
 #include <set>
+#include <unordered_map>
 
 #include "services/kiln_spawn.h"
 
@@ -27,6 +29,10 @@ std::vector<Entry> g_sorted;                 // by lower-case name, then guid
 std::map<Guid, size_t> g_by_guid;            // -> index in g_sorted
 std::set<Guid> g_engine;
 bool g_engine_loaded = false;
+// find()'s indexes (review of G9): the first entry in g_sorted's order per exact name, per lower-case name and per
+// lower-case in-game name. find() made three passes over the 12,000+ entries with a lower-case copy of each name, inside
+// the Gate turn when a spawn named its template.
+std::unordered_map<std::string, size_t> g_by_name, g_by_lname, g_by_ldisplay;
 
 std::string lower(std::string_view s) {
     std::string r(s);
@@ -37,11 +43,27 @@ std::string lower(std::string_view s) {
 bool starts(const std::string& s, const char* p) { return s.rfind(p, 0) == 0; }
 
 void rebuild(std::vector<Entry>&& list) {
-    std::sort(list.begin(), list.end(), [](const Entry& a, const Entry& b) {
-        const std::string la = lower(a.name), lb = lower(b.name);
-        return la != lb ? la < lb : a.guid < b.guid;
+    // by lower-case name, then guid: the lower-case names made once (the comparison made two copies per call: most of a
+    // refresh of the engine's 12,269 templates)
+    std::vector<std::string> low(list.size());
+    for (size_t i = 0; i < list.size(); ++i) low[i] = lower(list[i].name);
+    std::vector<size_t> order(list.size());
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        return low[a] != low[b] ? low[a] < low[b] : list[a].guid < list[b].guid;
     });
-    g_sorted = std::move(list);
+    std::vector<Entry> sorted;
+    sorted.reserve(list.size());
+    g_by_name.clear(), g_by_lname.clear(), g_by_ldisplay.clear();
+    g_by_name.reserve(list.size()), g_by_lname.reserve(list.size());
+    for (size_t i : order) {
+        const size_t at = sorted.size();
+        g_by_name.emplace(list[i].name, at);  // emplace keeps the first in the order
+        g_by_lname.emplace(std::move(low[i]), at);
+        if (!list[i].display.empty()) g_by_ldisplay.emplace(lower(list[i].display), at);
+        sorted.push_back(std::move(list[i]));
+    }
+    g_sorted = std::move(sorted);
     g_by_guid.clear();
     for (size_t i = 0; i < g_sorted.size(); ++i) g_by_guid[g_sorted[i].guid] = i;
 }
@@ -130,13 +152,16 @@ bool engine_has(const Guid& g) {
 bool find(std::string_view name, Entry* out) {
     if (name.empty()) return false;
     std::lock_guard lock(g_mu);
-    for (const Entry& e : g_sorted)
-        if (e.name == name) return *out = e, true;
+    // exact, then any case, then the in-game name: each the first in the catalog's order (rebuild's indexes)
+    const auto take = [&](const std::unordered_map<std::string, size_t>& m, const std::string& k) {
+        const auto it = m.find(k);
+        if (it == m.end()) return false;
+        *out = g_sorted[it->second];
+        return true;
+    };
+    if (take(g_by_name, std::string(name))) return true;
     const std::string ln = lower(name);
-    for (const Entry& e : g_sorted)
-        if (lower(e.name) == ln) return *out = e, true;
-    for (const Entry& e : g_sorted)
-        if (!e.display.empty() && lower(e.display) == ln) return *out = e, true;
+    if (take(g_by_lname, ln) || take(g_by_ldisplay, ln)) return true;
     Guid g;
     if (Guid::parse(name, &g)) {
         auto it = g_by_guid.find(g);

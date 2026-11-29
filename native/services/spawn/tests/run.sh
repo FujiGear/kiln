@@ -13,3 +13,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" -I"$here/.." \
     "$here/tracker_test.cpp" "$here/../tracker.cpp" -o "$KILN_OUT/spawn-tests/tracker-test"
 "$KILN_OUT/spawn-tests/tracker-test" "$KILN_OUT/spawn-tests/tracker-files"
+# The template catalog at the engine's size: find() answers as before, a name lookup costs microseconds (review of G9).
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" -I"$here/.." "$here/catalog_test.cpp" "$here/../catalog.cpp" -o "$KILN_OUT/spawn-tests/catalog-test"
+"$KILN_OUT/spawn-tests/catalog-test"
+# kiln.spawn's part of the Gate's worldState kind: the real spawn.cpp over a fake engine, core and hub (review of G9).
+g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined \
+    -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" -I"$here/.." \
+    "$here/gate_spawn_test.cpp" "$here/../catalog.cpp" "$here/../tracker.cpp" -o "$KILN_OUT/spawn-tests/gate-spawn-test"
+ASAN_OPTIONS=detect_leaks=0 "$KILN_OUT/spawn-tests/gate-spawn-test"

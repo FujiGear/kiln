@@ -1,0 +1,330 @@
+// SPDX-License-Identifier: MIT
+// kiln.spawn's part of the Gate's worldState kind (spawn.cpp, lane G9) on the host: the real spawn.cpp, catalog.cpp and
+// tracker.cpp over a fake engine (game.h's functions below), a fake KilnApi and a fake kiln.internal.worldstate hub.
+//  - the Gate turn never reads the engine's template list (review of G9; lab: a spawn of an unknown template made one
+//    turn 145 ms): a name the catalog lacks waits (PENDING) for kiln.spawn's Pre, which reads the list once, outside the
+//    turn, then spawns or refuses it; a timing check with an engine read that costs 100 ms.
+// No game or Wine. Run by tests/run.sh.
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <set>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "nlohmann/json.hpp"
+#include "catalog.h"
+#include "game.h"
+#include "kiln_api.h"
+#include "midstep.h"
+#include "services/kiln_saves.h"
+#include "services/kiln_spawn.h"
+#include "tracker.h"
+#include "../time/include/kiln_worldstate.h"
+#include "host/guid_host.h"
+
+// spawn.cpp's one structured-exception block (a component read of a live entity), as plain code: every standard header
+// spawn.cpp takes is parsed above, before libstdc++'s own __try is replaced
+#undef __try
+#define __try
+#define __except(x) if (false)
+#define EXCEPTION_EXECUTE_HANDLER 1
+#include "../spawn.cpp"
+
+#include <unistd.h>
+
+// the test's own names (spawn.cpp's anonymous namespace is this file's too)
+namespace gst {
+int failures = 0, passes = 0;
+void check(bool ok, const std::string& what) {
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", what.c_str());
+    ok ? ++passes : ++failures;
+}
+
+// ---- the fake engine ----
+std::vector<kspawn::TemplateRow> g_engine;  // the engine's template list
+std::atomic<int> g_engine_ms{0};            // what one read of it costs
+std::atomic<int> g_engine_reads{0};
+uint32_t g_next_entity = 5000;
+
+kspawn::Guid guid_of(uint32_t n) {
+    kspawn::Guid g;
+    g.b[0] = static_cast<uint8_t>(n), g.b[1] = static_cast<uint8_t>(n >> 8), g.b[2] = static_cast<uint8_t>(n >> 16);
+    g.b[3] = 0x6b, g.b[15] = 0xd4;
+    return g;
+}
+}  // namespace gst
+
+using namespace gst;
+
+namespace kspawn::game {
+bool init(const KilnApi*, KilnOwner, std::string&) { return true; }
+bool can_destroy() { return true; }
+bool can_list_templates() { return true; }
+bool can_list_entities() { return false; }
+bool world_ready() { return true; }
+bool world_from_core() { return true; }
+int64_t ecs_now() { return 1000000000000ll; }
+int64_t tick_period() { return 16666667; }
+uint32_t create(const Guid&, const SpawnComponent*, size_t, unsigned long* fault) {
+    *fault = 0;
+    return ++g_next_entity;
+}
+bool destroy(uint32_t, unsigned long* fault) {
+    *fault = 0;
+    return true;
+}
+bool transform(uint32_t, WorldTransform*) { return false; }
+bool component(uint32_t, uint32_t, void**, uint64_t*) { return false; }
+bool entity_template(uint32_t, Guid*, uint32_t*) { return false; }
+bool templates(std::vector<TemplateRow>& out) {
+    ++g_engine_reads;
+    if (const int ms = g_engine_ms.load()) std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    out = g_engine;
+    return true;
+}
+bool entities(std::vector<EntityRow>& out) {
+    out.clear();
+    return false;
+}
+std::string entity_map_stats() { return "fake"; }
+}  // namespace kspawn::game
+
+namespace gst {
+// ---- the fake core and hub ----
+std::string g_data_dir;
+std::vector<std::string> g_log;
+bool g_hub_up = true;  // kiln.internal.worldstate is published (kiln-time.dll loaded)
+
+struct Done {
+    uint64_t ticket;
+    uint32_t field;
+    KilnOwner owner;
+    uint32_t outcome;
+    std::string receipt, reason;
+};
+std::vector<Done> g_done;
+struct Noted {
+    KilnOwner owner;
+    uint32_t field;
+    std::string args, source;
+};
+std::vector<Noted> g_noted;
+int g_attached = 0;
+
+KilnResult KILN_CALL h_attach(KilnOwner, const KilnWorldStatePart*, KilnHandle* out) {
+    ++g_attached;
+    if (out) *out = static_cast<KilnHandle>(g_attached);
+    return KILN_OK;
+}
+KilnResult KILN_CALL h_detach(KilnOwner, KilnHandle) { return KILN_OK; }
+uint32_t KILN_CALL h_field(KilnStr n) {
+    const std::string s(n.ptr, n.len);
+    return s == "spawn" ? 61 : s == "destroy" ? 62 : 0;
+}
+KilnResult KILN_CALL h_note(KilnOwner, uint32_t, const KilnContentValue*, const KilnContentValue*, uint32_t, KilnStr) { return KILN_OK; }
+KilnResult KILN_CALL h_foreign(uint32_t, const KilnContentValue*, KilnStr) { return KILN_OK; }
+KilnResult KILN_CALL h_complete(uint64_t, const KilnGateResult*) { return KILN_OK; }
+KilnResult KILN_CALL h_noted(KilnOwner owner, uint32_t field, KilnStr args, KilnStr, KilnStr source) {
+    g_noted.push_back({owner, field, std::string(args.ptr, args.len), std::string(source.ptr, source.len)});
+    return KILN_OK;
+}
+KilnResult KILN_CALL h_done(uint64_t ticket, uint32_t field, KilnOwner owner, uint32_t outcome, KilnStr receipt, KilnStr reason) {
+    g_done.push_back({ticket, field, owner, outcome, std::string(receipt.ptr ? receipt.ptr : "", receipt.len),
+                      std::string(reason.ptr ? reason.ptr : "", reason.len)});
+    return KILN_OK;
+}
+const KilnWorldStateApi kHub = {{sizeof(KilnWorldStateApi), KILN_WORLDSTATE_INTERNAL_VERSION}, sizeof(KilnWorldStatePart), 0,
+                                &h_attach, &h_detach, &h_field, &h_note, &h_foreign, &h_complete, &h_noted, &h_done};
+
+KilnResult KILN_CALL g_owner_info(KilnOwner o, KilnGateOwnerInfo* out) {
+    std::snprintf(out->mod, sizeof out->mod, "%s", o == 77 ? "raids" : "");
+    std::snprintf(out->label, sizeof out->label, "%s", o == 77 ? "raids" : "kiln-spawn.dll");
+    return KILN_OK;
+}
+KilnGateInternalApi make_gate() {
+    KilnGateInternalApi g{};
+    g.header = {sizeof(KilnGateInternalApi), KILN_GATE_INTERNAL_VERSION};
+    g.kind_desc_size = sizeof(KilnGateKindDesc);
+    g.bind_write_size = sizeof(KilnGateBindWrite);
+    g.owner_info = &g_owner_info;
+    return g;
+}
+const KilnGateInternalApi kGate = make_gate();
+
+void KILN_CALL a_log(KilnOwner, int32_t, KilnStr t) { g_log.emplace_back(t.ptr, t.len); }
+bool KILN_CALL a_feature(KilnStr) { return true; }
+KilnResult KILN_CALL a_path(int32_t, char* buf, size_t cap, size_t* n) {
+    if (n) *n = g_data_dir.size();
+    if (!buf || cap <= g_data_dir.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(buf, g_data_dir.c_str(), g_data_dir.size() + 1);
+    return KILN_OK;
+}
+KilnResult KILN_CALL a_sub_tick(KilnOwner, int32_t, KilnTickFn, void*, KilnHandle* h) { return *h = 1, KILN_OK; }
+KilnResult KILN_CALL a_sub_log(KilnOwner, KilnLogLineFn, void*, KilnHandle* h) { return *h = 1, KILN_OK; }
+KilnResult KILN_CALL a_sub_world(KilnOwner, KilnWorldEventFn, void*, KilnHandle* h) { return *h = 1, KILN_OK; }
+bool KILN_CALL a_on_tick() { return true; }
+const void* KILN_CALL a_service(KilnStr n, uint32_t) {
+    const std::string s(n.ptr, n.len);
+    if (s == KILN_WORLDSTATE_INTERNAL_SERVICE) return g_hub_up ? &kHub : nullptr;
+    if (s == KILN_GATE_INTERNAL_SERVICE) return &kGate;
+    return nullptr;
+}
+KilnResult KILN_CALL a_register(KilnOwner, KilnStr, const void*) { return KILN_OK; }
+uint32_t KILN_CALL a_side() { return KILN_SIDE_SERVER; }
+
+KilnApi make_api() {
+    KilnApi a{};
+    a.size = sizeof a;
+    a.abi_version = KILN_ABI_VERSION;
+    a.log = &a_log;
+    a.feature = &a_feature;
+    a.path = &a_path;
+    a.subscribe_tick = &a_sub_tick;
+    a.subscribe_log = &a_sub_log;
+    a.subscribe_world = &a_sub_world;
+    a.on_tick_thread = &a_on_tick;
+    a.service = &a_service;
+    a.register_service = &a_register;
+    a.side = &a_side;
+    return a;
+}
+KilnApi g_fake_api = make_api();
+
+KilnGateBindWrite action_write(const std::string& json, uint64_t ticket, KilnOwner owner = 77) {
+    static std::string keep;
+    keep = json;
+    KilnGateBindWrite w{};
+    w.size = sizeof w;
+    w.bind = KILN_GATE_BIND_ACTION;
+    w.owner = owner;
+    w.ticket = ticket;
+    w.step = 1;
+    w.json = KilnStr{keep.data(), keep.size()};
+    return w;
+}
+
+struct Answer {
+    KilnGateResult r{};
+    std::string receipt;
+    double ms = 0;
+};
+Answer turn_spawn(const std::string& json, uint64_t ticket) {
+    Answer a;
+    a.r.size = sizeof a.r;
+    a.r.outcome = KILN_GATE_APPLIED;
+    const KilnGateBindWrite w = action_write(json, ticket);
+    char receipt[512] = "";
+    const auto t0 = std::chrono::steady_clock::now();
+    part_action(nullptr, 1, &w, receipt, sizeof receipt, &a.r);
+    a.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    a.receipt = receipt;
+    return a;
+}
+
+void pre(uint64_t step) {
+    KilnTickInfo t{};
+    t.size = sizeof t;
+    t.step = step;
+    g_last_refresh = now_s();  // the tracked records' refresh is not this test's
+    on_pre(&t, nullptr);
+}
+
+std::string wolf(const char* name) {
+    return std::string(R"({"template":")") + name + R"(","position":[10,20,30],"tag":"g9"})";
+}
+
+// The Gate turn resolves the template from kiln.spawn's catalog only; the engine's list is read in kiln.spawn's Pre.
+void test_turn_never_reads_the_engine() {
+    for (uint32_t i = 0; i < 12269; ++i) {
+        kspawn::TemplateRow r;
+        r.guid = guid_of(i + 1);
+        char name[48];
+        std::snprintf(name, sizeof name, "Animal_Wildlife_%05u", i);
+        r.name = name;
+        r.flags_known = true, r.transform = true;
+        g_engine.push_back(r);
+    }
+    catalog::merge_engine(g_engine);
+    g_engine_ms = 100;  // reading the engine's list costs 100 ms (lab: 145 ms for 12,269 templates)
+
+    g_engine_reads = 0;
+    const Answer known = turn_spawn(wolf("Animal_Wildlife_00042"), 11);
+    check(known.r.outcome == KILN_GATE_APPLIED && std::strstr(known.receipt.c_str(), "\"entity\":\"e:") && g_engine_reads == 0,
+          "a template the catalog has: spawned in the turn, receipt " + known.receipt);
+
+    g_templates_at = now_s() - 10;  // the engine's list was last read 10 s ago: a read is due
+    g_engine_reads = 0;
+    const Answer unknown = turn_spawn(wolf("No_Such_Template_G9"), 12);
+    std::printf("  the turn's spawn of an unknown template: %.1f ms (%d engine reads)\n", unknown.ms, g_engine_reads.load());
+    check(g_engine_reads == 0 && unknown.ms < 20.0,
+          "an unknown template: the Gate turn reads no engine list (" + std::to_string(g_engine_reads.load()) + " reads, " +
+              std::to_string(unknown.ms) + " ms, the read costs 100 ms)");
+    check(unknown.r.outcome == KILN_GATE_PENDING, "it waits (PENDING) for kiln.spawn's Pre");
+
+    // a template the engine registered since the catalog read its list (a kiln.gamedata clone)
+    kspawn::TemplateRow clone;
+    clone.guid = guid_of(90001);
+    clone.name = "Lab_Clone_Wolf_G9";
+    clone.flags_known = true, clone.transform = true;
+    g_engine.push_back(clone);
+    const Answer later = turn_spawn(wolf("Lab_Clone_Wolf_G9"), 13);
+    check(later.r.outcome == KILN_GATE_PENDING && g_engine_reads == 0, "a clone the catalog has not read yet waits too");
+
+    g_done.clear();
+    pre(64);
+    check(g_engine_reads == 1, "kiln.spawn's Pre reads the engine's list once for both (" + std::to_string(g_engine_reads.load()) + ")");
+    const auto done = [](uint64_t t) -> const Done* {
+        for (const Done& d : g_done)
+            if (d.ticket == t) return &d;
+        return nullptr;
+    };
+    const Done* d12 = done(12);
+    const Done* d13 = done(13);
+    check(d12 && d12->outcome == KILN_GATE_REFUSED && std::strstr(d12->reason.c_str(), "gate:no_key") && d12->field == 61 && d12->owner == 77,
+          "then the unknown one is refused (gate:no_key) under its owner: " + (d12 ? d12->reason : std::string("no answer")));
+    check(d13 && d13->outcome == KILN_GATE_APPLIED && std::strstr(d13->receipt.c_str(), "\"entity\":\"e:"),
+          "and the clone is spawned with its receipt: " + (d13 ? d13->receipt : std::string("no answer")));
+
+    // within 5 s of a read the list cannot know more: refused at once, nothing waits
+    g_engine_reads = 0;
+    const Answer again = turn_spawn(wolf("No_Such_Template_G9"), 14);
+    check(again.r.outcome == KILN_GATE_REFUSED && std::strstr(again.r.reason, "gate:no_key") && g_engine_reads == 0 && again.ms < 20.0,
+          "right after a read an unknown template is refused at once (gate:no_key), no read in the turn");
+    g_done.clear();
+    pre(65);
+    check(g_done.empty() && g_engine_reads == 0, "and nothing was left waiting");
+}
+
+}  // namespace gst
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);  // every line before a sanitizer's abort
+    g_data_dir = (std::filesystem::temp_directory_path() / ("kiln-gate-spawn-" + std::to_string(::getpid()))).string();
+    std::filesystem::create_directories(g_data_dir);
+    KilnPluginInfo info{};
+    info.size = sizeof info;
+    const KilnResult rc = kiln_plugin_main(&g_fake_api, 42, &info);
+    check(rc == KILN_OK && g_ok, "kiln.spawn starts on the fake core");
+    if (rc != KILN_OK || !g_ok) return std::printf("gate_spawn_test: kiln.spawn did not start (%d)\n", rc), 1;
+    g_started = true;
+    g_world_running = true;
+    test_turn_never_reads_the_engine();
+    tracker::flush(2000);
+    std::error_code ec;
+    std::filesystem::remove_all(g_data_dir, ec);
+    std::printf("gate_spawn_test: %d passed, %d failed\n", passes, failures);
+    return failures ? 1 : 0;
+}
