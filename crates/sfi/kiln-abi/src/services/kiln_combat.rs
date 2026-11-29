@@ -201,4 +201,8 @@ pub struct KilnCombatApi {
     pub attribute_set: Option<unsafe extern "C" fn(KilnEntity, u32, i32, *mut KilnAttributeValue) -> KilnResult>,
     pub attribute_add: Option<unsafe extern "C" fn(KilnEntity, u32, i32, *mut KilnAttributeValue) -> KilnResult>,
     pub hold_filter: Option<unsafe extern "C" fn(*const KilnEntity, u32, u32) -> KilnResult>,
+    pub set_health_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, i32, *mut i32) -> KilnResult>,
+    pub heal_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, i32, *mut i32) -> KilnResult>,
+    pub attribute_set_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, i32, *mut KilnAttributeValue) -> KilnResult>,
+    pub attribute_add_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, i32, *mut KilnAttributeValue) -> KilnResult>,
 }

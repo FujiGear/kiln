@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (kiln.combat.speed's melee contact sampler: hooks for behaviour, D7)
 // kiln.combat.speed's melee contact sampler bound to the game's sites (header-only, so tests/sampler_test.cpp runs the
 // same hook bodies over fakes on the host). action_speed.cpp installs the links and supplies the native calls through
 // SEnv (SEH-guarded there). Sites and evidence: docs/re/action-speed.md (sites 11-18); layouts: sigdb combat-speed.json.

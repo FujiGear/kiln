@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (kiln.creatures' guarded engine access)
 // kiln.creatures: guarded engine access. No C++ object with a destructor lives in a __try frame.
 #include <windows.h>
 
