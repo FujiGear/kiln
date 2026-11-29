@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.28): part 3 of 3
+# Native ABI rows (mod API 0.2.30): part 3 of 3
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -303,11 +303,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
 
 ## services/kiln_ui_blocks.h — service `kiln.ui.blocks`
-### KilnUiBlocksApi — 40 bytes
+### KilnUiBlocksApi — 48 bytes
 - kiln_ui_blocks.h `KilnUiBlocksApi.begin_tab_item_ex` @8 `0.2.17`
 - kiln_ui_blocks.h `KilnUiBlocksApi.set_next_item_open` @16 `0.2.17`
 - kiln_ui_blocks.h `KilnUiBlocksApi.item_state` @24 `0.2.17`
 - kiln_ui_blocks.h `KilnUiBlocksApi.input_text_ex` @32 `0.2.17`
+- kiln_ui_blocks.h `KilnUiBlocksApi.input_flags` @40 `0.2.30` — appended in 0.2.0-dev.31.33 (header.size >= 48)
 
 ## services/kiln_ui_chest.h — service `kiln.ui.chest`
 ### KilnUiChestApi — 24 bytes
@@ -390,6 +391,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_vfx.h `KilnVfxApi.resource_budget` @112 `0.2.4` — the resource budget: appended since 0.2.0-dev.29 (version stays 1).
 - kiln_vfx.h `KilnVfxApi.define_vfx_result` @120 `0.2.4` — Defines one VFX block of a mod with an answer. name: the block's name (letters, digits, '-', '_', '.'; at...
 - kiln_vfx.h `KilnVfxApi.vfx_registration` @128 `0.2.4` — The answer for registration_id now: what became of the definition since its call (registered once the...
+
+## services/kiln_villager_guard.h — service `kiln.combat.villagers`
+### KilnVillagerGuardApi — 40 bytes
+- kiln_villager_guard.h `KilnVillagerGuardApi.set_mode` @8 `0.2.30` — tick.
+- kiln_villager_guard.h `KilnVillagerGuardApi.mode` @16 `0.2.30` — any thread.
+- kiln_villager_guard.h `KilnVillagerGuardApi.read_downed` @24 `0.2.30` — tick.
+- kiln_villager_guard.h `KilnVillagerGuardApi.status` @32 `0.2.30` — any thread.
 
 ## services/kiln_window_clock.h — service `kiln.window_clock`
 ### KilnWindowClockApiV1 — 16 bytes

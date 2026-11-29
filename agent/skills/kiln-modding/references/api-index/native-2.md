@@ -1,6 +1,17 @@
-# Native ABI rows (mod API 0.2.28): part 2 of 3
+# Native ABI rows (mod API 0.2.30): part 2 of 3
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
+
+## services/kiln_gameplay_protect.h — service `kiln.gameplay.protect`
+### KilnGameplayProtectApi — 72 bytes
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.zone_kinds` @8 `0.2.30` — Limits zone 'zone_id''s INTERACT, LOOT and TRANSFER denies to hosts of 'kinds' (KILN_GAMEPLAY_KIND_*; ALL...
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.object_add` @16 `0.2.30` — Protects one object, owned by 'owner'. *out_id never 0.
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.object_update` @24 `0.2.30` — Replaces a protection (same entity rules).
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.object_remove` @32 `0.2.30`
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.object_denies` @40 `0.2.30` — Would 'action' (one KILN_GAMEPLAY_DENY_* bit) by 'player' on 'entity' be refused by an object?
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.object_active` @48 `0.2.30` — 1: the protection is active; 0: inactive (its entity is gone) or no such id.
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.kind_of` @56 `0.2.30` — KILN_GAMEPLAY_KIND_* of an entity (NONE for a player or an entity with no offer that fits no kind).
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.status` @64 `0.2.30` — Any thread.
 
 ## services/kiln_gemcraft.h — service `kiln.gemcraft`
 ### KilnGemcraftApi — 120 bytes
@@ -244,7 +255,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pacing.h `KilnPacingApi.status` @40 `0.2.0`
 
 ## services/kiln_playeranim.h — service `kiln.playeranim`
-### KilnPlayerAnimApi — 104 bytes
+### KilnPlayerAnimApi — 128 bytes
 - kiln_playeranim.h `KilnPlayerAnimApi.state` @8 `0.2.1` — KILN_PA_*
 - kiln_playeranim.h `KilnPlayerAnimApi.graph_hash` @16 `0.2.1` — 16 hex digits: the first 8 bytes of SHA-256 over the served graph's bytes.
 - kiln_playeranim.h `KilnPlayerAnimApi.game_state` @24 `0.2.1` — name: "State", "Machine/State", or "0x" plus eight hex digits (entry id).
@@ -257,6 +268,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playeranim.h `KilnPlayerAnimApi.status_json` @80 `0.2.1` — JSON: state, hash, the states with status and reason, the machines touched, bytes before and after, the...
 - kiln_playeranim.h `KilnPlayerAnimApi.game_state_at` @88 `0.2.1` — The index-th state with that name, in the graph's order (index \< the *out_matches game_state gives). name...
 - kiln_playeranim.h `KilnPlayerAnimApi.game_state_ids_at` @96 `0.2.1` — Every id that enters the index-th state with that name (out_count is set even when capacity is too small).
+- kiln_playeranim.h `KilnPlayerAnimApi.villager_state` @104 `0.2.30` — the villager graph (appended in 0.2.0-dev.31.33, villager combat; check header.size before calling) ----...
+- kiln_playeranim.h `KilnPlayerAnimApi.villager_graph_hash` @112 `0.2.30` — 16 hex digits of the served villager graph (as graph_hash); "0000000000000000" when it is the game's own.
+- kiln_playeranim.h `KilnPlayerAnimApi.villager_enters` @120 `0.2.30` — 1: the served villager graph enters a state on this state-input id (the FNV-1a-32 of the state GUID a...
 
 ## services/kiln_players.h — service `kiln.players`
 ### KilnPlayersApi — 112 bytes
@@ -408,7 +422,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_repl.h `KilnReplNetApi.peers` @136 `0.2.17` — Each machine's peer as the last Pre saw it (kiln_repl.h "Machines and peers"): out_peers[m] the peer...
 
 ## services/kiln_routines.h — service `kiln.routines`
-### KilnRoutinesApi — 88 bytes
+### KilnRoutinesApi — 112 bytes
 - kiln_routines.h `KilnRoutinesApi.assign` @8 `0.2.17` — Queues "bind this plan to the villager".
 - kiln_routines.h `KilnRoutinesApi.remove` @16 `0.2.17` — Queues "take the routine off the villager".
 - kiln_routines.h `KilnRoutinesApi.resume` @24 `0.2.17` — Queues "end the manual suspension".
@@ -419,6 +433,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_routines.h `KilnRoutinesApi.restore` @64 `0.2.17` — Framework only (Kiln.Blocks, when a world is ready after a restart): queues "bind this saved assignment...
 - kiln_routines.h `KilnRoutinesApi.set_revision_floor` @72 `0.2.17` — Framework only: the next revision the world gives is above floor (the highest revision a saved world ever...
 - kiln_routines.h `KilnRoutinesApi.claim_mod` @80 `0.2.17` — Framework only: 'owner' is the owner mod 'mod_id''s calls come with (see Owners above).
+- kiln_routines.h `KilnRoutinesApi.hold` @88 `0.2.30` — Holds the villager from the next Pre; holding one that is held already keeps the one hold (the owner...
+- kiln_routines.h `KilnRoutinesApi.release` @96 `0.2.30` — Ends the hold from the next Pre: the game decides for the villager again (or its routine, unless it is...
+- kiln_routines.h `KilnRoutinesApi.hold_flags` @104 `0.2.30` — The hold flags this kiln.routines takes (KILN_ROUTINES_HOLD_SKIP_WORKER); 0 while routines.decisions is off.
 
 ## services/kiln_rules.h — service `kiln.rules`
 ### KilnRulesApi — 72 bytes

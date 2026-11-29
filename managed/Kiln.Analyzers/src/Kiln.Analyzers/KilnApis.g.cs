@@ -403,7 +403,9 @@ internal static partial class KilnApis
         "M:Kiln.Gameplay.Inject.Craft(Kiln.EntityId,Kiln.EntityId,System.UInt32,System.Int32)", // Gameplay.Inject.Craft(EntityId, EntityId, uint, int): via Gameplay.Inject.Send(uint, EntityId, EntityId, uint, uint, uint)
         "M:Kiln.Gameplay.Inject.Interact(Kiln.EntityId,Kiln.EntityId,System.UInt32)", // Gameplay.Inject.Interact(EntityId, EntityId, uint): via Gameplay.Inject.Send(uint, EntityId, EntityId, uint, uint, uint)
         "M:Kiln.Gameplay.Inject.Loot(Kiln.EntityId,Kiln.EntityId,System.UInt32,System.Boolean,System.Boolean)", // Gameplay.Inject.Loot(EntityId, EntityId, uint, bool, bool): via Gameplay.Inject.Send(uint, EntityId, EntityId, uint, uint, uint)
+        "M:Kiln.Gameplay.KindOf(Kiln.EntityId)", // Gameplay.KindOf(EntityId): Services.RequireTickThread
         "M:Kiln.Gameplay.Protect(Kiln.ProtectionZone)", // Gameplay.Protect(ProtectionZone): Services.RequireTickThread
+        "M:Kiln.Gameplay.ProtectObject(Kiln.ProtectedObject)", // Gameplay.ProtectObject(ProtectedObject): Services.RequireTickThread
         "M:Kiln.Gameplay.Recipe(System.UInt32)", // Gameplay.Recipe(uint): Services.RequireTickThread
         "M:Kiln.Gameplay.WatchTeleports(Kiln.EntityId,System.Boolean)", // Gameplay.WatchTeleports(EntityId, bool): Services.RequireTickThread
         "M:Kiln.Gameplay.WorkshopRecipes(System.UInt32)", // Gameplay.WorkshopRecipes(uint): Services.RequireTickThread
@@ -545,6 +547,8 @@ internal static partial class KilnApis
         "M:Kiln.NpcView.get_Target", // NpcView.Target.get: via NpcView.Info.get
         "M:Kiln.NpcView.get_TargetDistance", // NpcView.TargetDistance.get: via NpcView.Target.get
         "M:Kiln.Obelisk.ReadBy(Kiln.Player)", // Obelisk.ReadBy(Player): via ProgressFact.Holds(EntityId)
+        "M:Kiln.ObjectProtectionHandle.Update(Kiln.ProtectedObject)", // ObjectProtectionHandle.Update(ProtectedObject): via Gameplay.UpdateObject(ObjectProtectionHandle, ProtectedObject)
+        "M:Kiln.ObjectProtectionHandle.get_Active", // ObjectProtectionHandle.Active.get: Services.RequireTickThread
         "M:Kiln.Offers.Add(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Add(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryAdd(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
         "M:Kiln.Offers.Remove(Kiln.EntityId)", // Offers.Remove(EntityId): Services.RequireTickThread
         "M:Kiln.Offers.SpawnWithOffer(System.String,Kiln.WorldPosition,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions,Kiln.SpawnOptions)", // Offers.SpawnWithOffer(string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?): Services.RequireTickThread
@@ -570,6 +574,11 @@ internal static partial class KilnApis
         "M:Kiln.PlayerData.Set``1(System.UInt64,System.String,``0)", // PlayerData.Set<T>(ulong, string, T): via PlayerData.Bundle(ulong, string)
         "M:Kiln.PlayerData.TryGet``1(System.UInt64,System.String,``0@)", // PlayerData.TryGet<T>(ulong, string, out T?): via PlayerData.Bundle(ulong, string)
         "M:Kiln.PlayerData.get_Players", // PlayerData.Players.get: via WorldStore.CallerMod(string)
+        "M:Kiln.PlayerHostility.Clear", // PlayerHostility.Clear(): via PlayerHostility.Table(string, bool)
+        "M:Kiln.PlayerHostility.ClearGroup(Kiln.EntityId)", // PlayerHostility.ClearGroup(EntityId): via PlayerHostility.SetGroup(EntityId, int)
+        "M:Kiln.PlayerHostility.GroupOf(Kiln.EntityId)", // PlayerHostility.GroupOf(EntityId): Services.RequireTickThread
+        "M:Kiln.PlayerHostility.SetGroup(Kiln.EntityId,System.Int32)", // PlayerHostility.SetGroup(EntityId, int): via PlayerHostility.Table(string, bool)
+        "M:Kiln.PlayerHostility.SetHostile(System.Int32,System.Int32,System.Boolean)", // PlayerHostility.SetHostile(int, int, bool): via PlayerHostility.Table(string, bool)
         "M:Kiln.PlayerProgression.get_UnlockedNodes", // PlayerProgression.UnlockedNodes.get: via Progression.UnlockedNodes(EntityId)
         "M:Kiln.PlayerRef.Of(Kiln.EntityId)", // PlayerRef.Of(EntityId): Game.AssertTickThread
         "M:Kiln.PlayerRef.Resolve", // PlayerRef.Resolve(): Game.AssertTickThread
@@ -688,6 +697,10 @@ internal static partial class KilnApis
         "M:Kiln.Selectors.Entities(Kiln.CommandSource,System.String)", // Selectors.Entities(CommandSource, string): via Selectors.Select(CommandSource, string)
         "M:Kiln.Selectors.Players(Kiln.CommandSource,System.String)", // Selectors.Players(CommandSource, string): via Selectors.Select(CommandSource, string)
         "M:Kiln.Selectors.Select(Kiln.CommandSource,System.String)", // Selectors.Select(CommandSource, string): Services.RequireTickThread
+        "M:Kiln.ServerUi.CanShow(Kiln.EntityId)", // ServerUi.CanShow(EntityId): Services.RequireTickThread
+        "M:Kiln.ServerUi.Hint(Kiln.EntityId,System.String,System.String)", // ServerUi.Hint(EntityId, string, string): Services.RequireTickThread
+        "M:Kiln.ServerUi.Refresh(System.String,System.Nullable{Kiln.EntityId})", // ServerUi.Refresh(string, EntityId?): Services.RequireTickThread
+        "M:Kiln.ServerUi.Register(Kiln.ServerWindow)", // ServerUi.Register(ServerWindow): Services.RequireTickThread
         "M:Kiln.Settings.Get(System.String)", // Settings.Get(string): via Settings.Require(string)
         "M:Kiln.Settings.Info(System.String)", // Settings.Info(string): via Settings.Require(string)
         "M:Kiln.Settings.Resend", // Settings.Resend(): via Settings.Require(string)
@@ -766,6 +779,7 @@ internal static partial class KilnApis
         "M:Kiln.Survivors.BaseAt(Kiln.WorldPosition)", // Survivors.BaseAt(WorldPosition): via Survivors.Use(string, string)
         "M:Kiln.Survivors.BedOccupant(Kiln.EntityId)", // Survivors.BedOccupant(EntityId): via Survivors.Use(string, string)
         "M:Kiln.Survivors.Find(Kiln.SurvivorId)", // Survivors.Find(SurvivorId): via Survivors.Use(string, string)
+        "M:Kiln.Survivors.FindBedAt(Kiln.WorldPosition,System.Double)", // Survivors.FindBedAt(WorldPosition, double): via Survivors.Use(string, string)
         "M:Kiln.Survivors.List", // Survivors.List(): via Survivors.Use(string, string)
         "M:Kiln.Survivors.Of(Kiln.EntityId)", // Survivors.Of(EntityId): via Survivors.Use(string, string)
         "M:Kiln.Survivors.RecruitWorld(Kiln.SurvivorId,Kiln.SurvivorRecruitOptions)", // Survivors.RecruitWorld(SurvivorId, SurvivorRecruitOptions?): via Survivors.Submit(string, string, SurvivorsNative.Request)
@@ -808,6 +822,7 @@ internal static partial class KilnApis
         "M:Kiln.VfxTestSeams.LoopbackStop(Kiln.VfxHandle)", // VfxTestSeams.LoopbackStop(VfxHandle): via VfxRelay.LoopbackStop(VfxHandle)
         "M:Kiln.Villager.HoldAt(Kiln.WorldPosition,System.TimeSpan)", // Villager.HoldAt(WorldPosition, TimeSpan): via VillagerHolds.Start(Villager, WorldPosition, TimeSpan)
         "M:Kiln.Villager.ResetRanges", // Villager.ResetRanges(): via AiAccess.Reset(string?)
+        "M:Kiln.Villager.SetHome(Kiln.WorldPosition)", // Villager.SetHome(WorldPosition): via Villagers.SetHome(Villager, WorldPosition)
         "M:Kiln.Villager.SetRanges(System.Nullable{System.Double},System.Nullable{System.Double})", // Villager.SetRanges(double?, double?): via AiAccess.Set(string, double)
         "M:Kiln.Villager.get_Ranges", // Villager.Ranges.get: via AiAccess.GetNumber(string)
         "M:Kiln.Voiceover.Narrate(Kiln.VoiceoverId,Kiln.UiText,System.UInt32,System.UInt32)", // Voiceover.Narrate(VoiceoverId, UiText?, uint, uint): via AudioRelay.Voice(byte, VoiceoverId, EntityId, WorldPosition?, EntityId, float)

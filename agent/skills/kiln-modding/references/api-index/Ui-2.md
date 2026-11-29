@@ -386,7 +386,7 @@ enum: WindowPadding, FramePadding, ItemSpacing, ItemInnerSpacing, FrameRounding,
 - `static Of(params (string Language, string Text)[] texts) -> UiText` — `UiText.Of(("en", "Mods"), ("de", "Mods"), ("fr", "Mods"))`.
 
 ## UiTextFieldFlags `0.2.17` — How `UiDraw.TextField` behaves.
-enum: None, EnterReturns, ReadOnly, Multiline
+enum: None, EnterReturns, ReadOnly, Multiline, Password `0.2.30`
 
 ## UiTheme `0.2.8` — A mod's theme (`Themes.Define`): give it to your windows (`UiWindowOptions.Theme`, `UiScreenOptions.Theme`, `CraftingPanelOptions.Theme`) or use it inside your own...
 - `Base { get; } -> UiStyle` — What it starts from (`UiStyle.Game` or `UiStyle.Kiln`).

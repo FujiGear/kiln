@@ -503,17 +503,138 @@ enum: Death, TargetSelected, TargetLost, IsFinished, TargetUnreachable, TargetOu
 - `Entity { get; } -> EntityId` — The villager's entity.
 - `Follow(EntityId target, double distance = 4, double catchUp = 40) -> void` — Keeps walking after `target` (a GoTo when it is farther than `distance` + 2 m), and is teleported next to it beyond...
 - `GoTo(WorldPosition target) -> void` — Walks to `target` (the game's GoToPosition).
+- `HoldAt(WorldPosition spot, TimeSpan hold) -> void` `0.2.30` — Walks to `spot` (the game's GoTo) and keeps it there for `hold`, counted from this call (`Timeout.InfiniteTimeSpan`...
+- `Home { get; } -> WorldPosition?` `0.2.30` — Its home: where the game takes it back to and keeps it near, and what its bed must be near (the game's...
 - `IsFollowing { get; } -> bool` — A `Villager.Follow` is running for it (false for a `Villager.Stay`).
+- `IsHeld { get; } -> bool` `0.2.30` — Kiln holds it now: a `Villager.HoldAt` or a `Villager.Follow` runs.
+- `const MaxRange = 256 -> double` `0.2.30` — The most metres `Villager.SetRanges` takes: farther than the game's path grid reaches around a player gets nothing.
 - `NpcId { get; } -> uint` — FNV-1a-32 of its template GUID, the id of the game's roster.
 - `Position { get; } -> WorldPosition?` — Where it stands, null when it is gone.
+- `Ranges { get; } -> VillagerRanges?` `0.2.30` — Its bed and work radius now, as it reads them (its template's, with the layers on its private copy: every mod's...
+- `Release() -> void` `0.2.30` — Ends a `Villager.HoldAt`'s hold, a `Villager.Follow` and a `Villager.Stay`: the game (or the villager's routine...
+- `ResetRanges() -> void` `0.2.30` — Takes the calling mod's `Villager.SetRanges` off: the template's values (or another mod's) again.
+- `SetHome(WorldPosition home) -> Task<WorldWriteResult>` `0.2.30` — Makes `home` its home and leaves it where it stands (since 0.2.0-dev.31.33, Living Legends #26; `Villager.Teleport`...
+- `SetRanges(double? bed = null, double? work = null) -> void` `0.2.30` — Sets its bed radius and/or work radius (metres, 1 to `Villager.MaxRange`; null keeps that one) over its template's...
 - `State { get; } -> VillagerState` — Its state machine now (Invalid when it is gone).
 - `Stay() -> void` — Stays where it stands; its home and its bed stay as they are (since 0.2.0-dev.31.32: before, the spot became its home).
 - `StopFollowing() -> void` — Ends a `Villager.Follow` or a `Villager.Stay`.
 - `Teleport(WorldPosition at, float yawDegrees = 0) -> void` — Teleports it to `at` and makes that its home (the game's Reset, what its summon tool does).
 
+## VillagerCombat `0.2.30` — Villager combat: a mod's orders to the game's villagers who can fight in this start (their template got a combat body from a `VillagerCombatBlock`).
+- `static Available { get; } -> bool` — Capability `villagers.combat`: the death guard (kiln.combat), the villager brain gate (kiln.creatures) and the...
+- `static CanFight(Villager villager) -> bool` — His template got a combat body in this start: he can fight.
+- `static Fight(Villager villager, VillagerFightOrder order, VillagerFightOptions? options = null) -> VillagerCombatResult` — He fights: `order` says how, `options` with what.
+- `static Fighting { get; } -> IReadOnlyList<VillagerCombatSnapshot>` — Every villager with a fight order now: fighting, downed, or watching a post as a civilian.
+- `static Get(Villager villager) -> VillagerCombatSnapshot?` — His fight now; null when no mod ordered him.
+- `static Order(Villager villager, VillagerFightOrder order) -> VillagerCombatResult` — A new order while he fights (or watches), with his options as they are.
+- `static Stand(Villager villager) -> VillagerCombatResult` — Back to civilian: his enemy brain stops, his routine resumes where he stands, his body's own values come back.
+
+## VillagerCombatChange `0.2.30` — Why a villager's fight changed (`VillagerCombatChangedEvent.Reason`).
+enum: Order, Stand, Alarm, Calm, Downed, Recovered, PlayerLeft, TargetGone, ModUnloaded, Gone
+
+## VillagerCombatChangedEvent `0.2.30` — A villager's fight changed: his mode, his order, or both.
+- `From { get; } -> VillagerCombatMode` — His mode before.
+- `Order { get; } -> VillagerFightOrder?` — His order now (null: none; he is a civilian of his own).
+- `Owner { get; } -> ModInfo?` — The mod whose order it is or was.
+- `Reason { get; } -> VillagerCombatChange` — Why.
+- `To { get; } -> VillagerCombatMode` — His mode now.
+- `Villager { get; } -> Villager` — The villager.
+
+## VillagerCombatMode `0.2.30` — What a villager is doing as far as villager combat goes (`VillagerCombatSnapshot.Mode`).
+enum: Civilian, Fighting, Downed
+
+## VillagerCombatRefusal `0.2.30` — Why `VillagerCombat` did not take an order.
+enum: None, NotCombatReady, Busy, PlayerOffline, Downed, OrderedByAnotherMod, Unavailable, Other
+
+## VillagerCombatResult `0.2.30` — What `VillagerCombat` did with an order.
+- `VillagerCombatResult(bool Ok, VillagerCombatRefusal Refusal, string Reason)`
+- `Ok { get; init; } -> bool` — It was taken.
+- `Reason { get; init; } -> string` — In words, for a log line (empty when it was taken).
+- `Refusal { get; init; } -> VillagerCombatRefusal` — Why not (`VillagerCombatRefusal.None` when it was).
+
+## VillagerCombatSnapshot `0.2.30` — A villager's fight as Kiln holds it now.
+- `VillagerCombatSnapshot(Villager Villager, VillagerCombatMode Mode, VillagerFightOrder? Order, EntityId Target, float Health, float MaxHealth, int Level, VillagerFightStyle Style, ModInfo? Owner)`
+- `Health { get; init; } -> float` — His health.
+- `Level { get; init; } -> int` — His level.
+- `MaxHealth { get; init; } -> float` — His maximum health.
+- `Mode { get; init; } -> VillagerCombatMode` — Civilian, fighting or downed.
+- `Order { get; init; } -> VillagerFightOrder?` — His mod's order (null: none).
+- `Owner { get; init; } -> ModInfo?` — The mod that gave the order (null: none).
+- `Style { get; init; } -> VillagerFightStyle` — The moves he fights with.
+- `Target { get; init; } -> EntityId` — His enemy brain's target now (None: none).
+- `Villager { get; init; } -> Villager` — The villager.
+
+## VillagerDownedOutcome `0.2.30` — What a villager does once he is up again after going down.
+enum: GoHome, Recover, StayDown
+
+## VillagerDownedPolicy `0.2.30` — What a villager with a combat body does when a lethal hit downs him.
+- `static Default { get; } -> VillagerDownedPolicy` — Kiln's default: down for 20 seconds, up at 25 % health, home.
+- `Duration { get; init; } -> TimeSpan` — How long he stays down before he gets up (from 1 second to 1 hour).
+- `RecoverHealth { get; init; } -> double` — His health when he gets up, as a share of his maximum: more than 0 and at most 1 (1 health at the least).
+- `Then { get; init; } -> VillagerDownedOutcome` — What he does once he is up.
+
+## VillagerDowningEvent `0.2.30` — A lethal hit downed a fighting villager (kiln.combat kept him at 1 health): his mod may choose what comes next, here, for him alone, by setting...
+- `Attacker { get; } -> EntityId` — Who hit him (None: unknown).
+- `Owner { get; } -> ModInfo?` — The mod whose order he fought for.
+- `Policy { get; } -> VillagerDownedPolicy` — His policy.
+- `Then { get; set; } -> VillagerDownedOutcome` — What he does once he is up (`VillagerDownedOutcome.StayDown`: he stays down until his mod stands him up or orders...
+- `Villager { get; } -> Villager` — The villager.
+
+## VillagerFightOptions `0.2.30` — How a villager fights (`VillagerCombat.Fight`).
+- `DamageFactor { get; init; } -> double` — A factor on the damage he deals (0 to 10).
+- `Downed { get; init; } -> VillagerDownedPolicy` — What a lethal hit does: `VillagerDownedPolicy.Default` is down for 20 s at 1 health, then up at a quarter of his...
+- `HealthFactor { get; init; } -> double` — A factor on his maximum health at his level (0.1 to 10; the game's enemy scaling applies it at its next update...
+- `Level { get; init; } -> int?` — His level (1 to 60; his health follows it).
+- `Style { get; init; } -> VillagerFightStyle` — The moves he fights with (the player's own sequences): unarmed, sword and shield (the default) and dual daggers in...
+- `Targetable { get; init; } -> bool` — Enemies may hit him while he fights (and a lethal hit downs him).
+
+## VillagerFightOrder `0.2.30` — An order for a villager who fights (`VillagerCombat.Fight`, `VillagerCombat.Order`).
+- `VillagerFightOrder(VillagerFightOrder original)`
+
+## VillagerFightOrder.Attack `0.2.30` — He goes for `Target` (the game's threat, held as his target).
+- `Attack(EntityId Target)`
+- `Target { get; init; } -> EntityId` — What he attacks: an entity hostile to the players' side.
+
+## VillagerFightOrder.Escort `0.2.30` — A Sidekick: he follows `Player` (the game's own guard order on the player, kept by Kiln), fights who hurts the player and what the player hits, and is teleported next...
+- `Escort(EntityId Player, double Distance = 4, double CatchUp = 40)`
+- `CatchUp { get; init; } -> double` — How far behind he may fall before the catch-up teleport (metres; 10 to 500; 0: never).
+- `Distance { get; init; } -> double` — How close he keeps (metres; 1 to 30).
+- `Player { get; init; } -> EntityId` — The player he follows.
+
+## VillagerFightOrder.Hold `0.2.30` — A Vanguard who fights from the start: he holds `Post`, takes on hostiles within `Radius` metres of it and goes back to it beyond `Leash` metres.
+- `Hold(WorldPosition Post, double Radius = 15, double Leash = 30)`
+- `Leash { get; init; } -> double` — How far from the post he chases (metres; at least `Radius`, at most 200).
+- `Post { get; init; } -> WorldPosition` — Where he stands.
+- `Radius { get; init; } -> double` — How near a hostile has to come before he takes it on (metres; 2 to 100).
+
+## VillagerFightOrder.Watch `0.2.30` — A Vanguard who lives his own life until a hostile comes within `AlertRadius` metres of `Post`: then he fights (as a `Hold` of the post), and once no hostile was that...
+- `Watch(WorldPosition Post, double AlertRadius = 25, TimeSpan CalmAfter = default(TimeSpan))`
+- `AlertRadius { get; init; } -> double` — How near a hostile comes before he fights (metres; 2 to 100).
+- `CalmAfter { get; init; } -> TimeSpan` — How long no hostile has to be near before he calms down; zero (the default): 10 seconds.
+- `Post { get; init; } -> WorldPosition` — The place he watches (his home, a gate).
+
+## VillagerFightStyle `0.2.30` — How a villager fights: one of the player's own melee move sets, merged into his animation graph by his villager combat block (`VillagerCombatBlock.Styles`).
+enum: Unarmed, SwordAndShield, Greatsword, Hammer, DualDaggers
+
+## VillagerRanges `0.2.30` — A villager's ranges, in metres.
+- `VillagerRanges(double Bed, double Work)`
+- `Bed { get; init; } -> double` — How far from its home its bed may be: the game's bed upkeep frees a bed farther away, and `Survivors.AssignBed`...
+- `Work { get; init; } -> double` — How far it looks for a place to work, sit or look at.
+
+## VillagerRecoveredEvent `0.2.30` — A downed villager is up again, at his recover health: a civilian going home, or fighting on.
+- `Health { get; } -> int` — His health now.
+- `Outcome { get; } -> VillagerDownedOutcome` — What he does now: `VillagerDownedOutcome.GoHome` (a civilian) or `VillagerDownedOutcome.Recover` (fighting on)...
+- `Owner { get; } -> ModInfo?` — The mod whose order he fought for.
+- `Villager { get; } -> Villager` — The villager.
+
 ## Villagers — Friendly NPCs (villagers, crafters, traders, recruited NPCs, clones): find them and command them.
 - `static Available { get; } -> bool` — True when kiln.creatures can send the game's NpcCommandEvent on this build.
+- `static CanHold { get; } -> bool` `0.2.30` — Kiln can hold villagers here (`Villagers.HoldCapability`): a server world runs with kiln.routines' holds.
+- `static CanSetHome { get; } -> bool` `0.2.30` — Kiln can set a villager's home here (`Villagers.HomeCapability`).
 - `static Find(Guid template) -> Villager?` — The world's villager of a template (the game keeps one per NpcId); null when it has none.
+- `const HoldCapability = "villagers.hold" -> string` `0.2.30` — The capability of `Villager.HoldAt`: kiln.routines holds villagers on this build (it needs `routines.decisions`).
+- `const HoldRadius = 4 -> double` `0.2.30` — How far from its spot a held villager may stand before Kiln sends it back (metres): more than the game's walk falls...
+- `const HomeCapability = "villagers.home" -> string` `0.2.30` — The capability of `Villager.SetHome`: kiln.creatures declared its tracked writes of the villagers' home (it needs...
 - `static List() -> IReadOnlyList<Villager>` — Every villager in the world.
 - `static NpcIdOf(Guid template) -> uint` — The roster id of a template: FNV-1a-32 of its GUID bytes.
 - `static Of(EntityId entity) -> Villager?` — The villager behind an entity; null when it is not one (no DynamicActiveNpcState).

@@ -58,6 +58,8 @@ enum: World, Character, Both
 - `Holder { get; init; } -> QuestHolder` — Whom the action runs for (a player, a character, or the world).
 - `ModId { get; init; } -> string` — The id of the mod that defined the action.
 - `Npc { get; init; } -> EntityId` — The NPC entity involved; `EntityId.None` when there is none.
+- `NpcId { get; } -> uint` `0.2.30` — The game's NpcId of `QuestActionContext.NpcTemplate` (FNV-1a-32 of its GUID: `Villager.NpcId`, `SurvivorId`); 0 when...
+- `NpcTemplate { get; init; } -> Guid` `0.2.30` — The template of the NPC involved (the one talked to, for a dialogue option; a clone's own GUID); `Guid.Empty` when...
 - `Player { get; } -> Player?` — The holder's player in game; null when the holder has no entity or kiln.players is unavailable.
 - `Quest { get; init; } -> QuestDefinition?` — The quest the action belongs to; null outside a quest (for example a dialogue option).
 
@@ -98,6 +100,8 @@ enum: Knowledge, Level, Quest, Step, Item, All, Any, Not, Predicate
 - `Holder { get; init; } -> QuestHolder` — Whose state is asked about (a player, a character, or the world).
 - `ModId { get; init; } -> string` — The id of the mod whose definition is asked.
 - `Npc { get; init; } -> EntityId` — The NPC entity being talked to; `EntityId.None` when there is none.
+- `NpcId { get; } -> uint` `0.2.30` — The game's NpcId of `QuestContext.NpcTemplate`: FNV-1a-32 of its GUID, the id of `Villager.NpcId` and `SurvivorId`...
+- `NpcTemplate { get; init; } -> Guid` `0.2.30` — The template of the NPC being talked to (a clone's own GUID), so one condition can serve every NPC that shares a...
 - `Player { get; } -> Player?` — The holder's player in game; null when the holder has no entity or kiln.players is unavailable.
 - `Quest { get; init; } -> QuestDefinition?` — The quest being checked; null outside a quest (for example a dialogue option).
 
@@ -523,7 +527,9 @@ enum: None, KnowledgeWritten, RegistryConfirmed, ToolGiven, EntityCreated, HomeM
 - `static BaseAt(WorldPosition position) -> Guid?` — The base whose build zone holds `position` (the id `Survivors.Summon` takes); null when no loaded base zone holds it.
 - `static BedOccupant(EntityId bed) -> SurvivorId?` — The survivor a bed is assigned to (the bed's side of the relation); null when it is free.
 - `static Find(SurvivorId id) -> SurvivorInfo?` — The survivor with this id, live; null when no roster entry has it.
+- `static FindBedAt(WorldPosition position, double radius = 0.5) -> EntityId?` `0.2.30` — The bed standing at `position`: of the entities whose origin is at most `radius` metres from it, nearest first, the...
 - `static List() -> IReadOnlyList<SurvivorInfo>` — Every roster entry with its live state, in roster order.
+- `const MaxBedSearch = 16 -> double` `0.2.30` — How far `Survivors.FindBedAt` looks at most, in metres.
 - `static Of(EntityId npc) -> SurvivorInfo?` — The survivor a live NPC entity is; null when it is none (not a roster NPC, or no such entity).
 - `const ReadCapability = "survivors.read" -> string` — The capability of the reads.
 - `const RecruitCapability = "survivors.recruit" -> string` — The capability of `Survivors.RecruitWorld`.

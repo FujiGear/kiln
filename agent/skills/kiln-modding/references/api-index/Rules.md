@@ -76,6 +76,7 @@ enum: Off, Unlimited, BuildingArea
 - `static None(EntityId player) -> EffectiveRules` — Rules that change nothing for `player`: the game's own rules.
 - `Player { get; init; } -> EntityId` — The player entity these rules are for.
 - `SameAs(EffectiveRules o) -> bool` — The same values, ignoring `EffectiveRules.From`.
+- `SkillCost { get; init; } -> double` `0.2.30` — The factor of the game's price that unlocking a skill node costs, 0 to 1 (`PlayerRules.SkillCost`); 1 when no rule...
 - `UnlimitedGliding { get; init; } -> bool` — The glider never forces the player down for a gameplay reason (`PlayerRules.UnlimitedGliding`).
 - `Water { get; init; } -> WaterRule?` — The water refill in force (`PlayerRules.Water`); null when no rule set asks for one.
 
@@ -154,6 +155,7 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `NoClip { get; init; } -> bool?` `0.2.2` — The character moves through terrain, blocks and props: it flies as with `PlayerRules.CharacterFlight` (at once, from...
 - `NoFallDamage { get; init; } -> bool?` — No damage from falls, from any height, and no hard-landing stagger (Kiln.Combat's fall event, canceled on the server).
 - `Problems() -> IReadOnlyList<string>` — Out-of-range values, by member name; empty when the rules are fine.
+- `SkillCost { get; init; } -> double?` `0.2.30` — What unlocking a skill node costs, as a factor of the game's points: 0 = free, 0.5 = half, null = the game's.
 - `ToJson() -> string` — These rules as indented JSON with camelCase members; members that are not set are left out.
 - `UnlimitedGliding { get; init; } -> bool?` — The glider never forces the player down for a gameplay reason: gliding costs no stamina and does not end when...
 - `Water { get; init; } -> WaterRule?` — The player's water containers get water back (Kiln.Items' refill policies).
@@ -229,6 +231,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `MaxShroudFloor { get; set; } -> double` — The highest Shroud timer floor any rule may keep, 0 to 1 (1 is full).
 - `MaxStaminaFloor { get; set; } -> double` — The highest stamina floor any rule may keep, 0 to 1 (1 is full).
 - `MinBuildCost { get; set; } -> double` — The lowest building cost multiplier any rule may give, 0 to 1000 (0 allows free building).
+- `MinSkillCost { get; set; } -> double` `0.2.30` — The lowest `PlayerRules.SkillCost` any rule set may bring a player to, 0 to 1 (default 0: skills may be made free; 1...
 
 ## RulesStatus — The state of kiln.rules' hooks and counters (diagnostics).
 - `RulesStatus(bool Flight, bool Placement, bool Costs, bool Mining, int Players, ulong FlyAllowed, ulong CursorCleared, ulong CostsScaled, ulong RefundsScaled, ulong DigsScaled, ulong Faults, string Detail)`

@@ -485,6 +485,7 @@ enum: Bool, Counter, Flags, None
 - `Kind { get; init; } -> string` — What it stands for: "if" (an option), "greeting", "available" (a quest with requirements) or "ready" (a hand-in).
 - `Mod { get; init; } -> string` — The id of the mod that defined it.
 - `Node { get; init; } -> string` — The node id, for an option; empty otherwise.
+- `Npc { get; init; } -> string` `0.2.30` — The NPC (the mod's npcs key) whose line it is: the condition is asked about him (`QuestContext.NpcTemplate`); empty...
 - `Target { get; init; } -> string` — What it belongs to: the dialogue id ("if", "greeting"), the quest id ("available") or `quest.step` ("ready").
 
 ## NativeIds — Ids of a mod's native quests, dialogue lines and knowledge objects: FNV-1a-32 of a UUIDv5 of `<mod>:<kind>:<name>`.

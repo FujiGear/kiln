@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.28): part 1 of 3
+# Native ABI rows (mod API 0.2.30): part 1 of 3
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -255,6 +255,17 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_combat.h `KilnCombatApi.attribute_add` @112 `0.2.0` — Adds 'delta' (negative to spend) to a pair's current value, clamped like attribute_set.
 - kiln_combat.h `KilnCombatApi.hold_filter` @120 `0.2.2` — since 0.2.0-dev.27 (appended; check header.size >= offsetof(KilnCombatApi, hold_filter) + sizeof(void*))...
 
+## services/kiln_combat_hostility.h — service `kiln.combat.hostility`
+### KilnCombatHostilityApi — 72 bytes
+- kiln_combat_hostility.h `KilnCombatHostilityApi.set_group` @8 `0.2.30` — Puts 'player' (1..1023) in 'owner''s group 'group' (1..KILN_HOSTILITY_MAX_GROUP); 0 clears it.
+- kiln_combat_hostility.h `KilnCombatHostilityApi.set_hostile` @16 `0.2.30` — Declares (hostile = true) or withdraws 'owner''s pair (group_a, group_b), symmetric; group_a == group_b is...
+- kiln_combat_hostility.h `KilnCombatHostilityApi.clear_owner` @24 `0.2.30` — Withdraws every group and pair of 'owner'.
+- kiln_combat_hostility.h `KilnCombatHostilityApi.is_hostile` @32 `0.2.30` — Any thread.
+- kiln_combat_hostility.h `KilnCombatHostilityApi.status` @40 `0.2.30` — Any thread.
+- kiln_combat_hostility.h `KilnCombatHostilityApi.group_of` @48 `0.2.30` — 'owner''s group of 'player', 0 = none.
+- kiln_combat_hostility.h `KilnCombatHostilityApi.census` @56 `0.2.30` — Census of the wrapped natives' callers (labs, docs/re/admin-protect.md 1.2): on = 1 starts it (clears the...
+- kiln_combat_hostility.h `KilnCombatHostilityApi.census_rows` @64 `0.2.30` — Copies up to 'capacity' rows; *out_count = how many there are (BUFFER_TOO_SMALL when more than capacity).
+
 ## services/kiln_component_changes.h — service `kiln.component_changes`
 ### KilnComponentChangesApiV1 — 144 bytes
 - kiln_component_changes.h `KilnComponentChangesApiV1.attach` @8 `0.2.4`
@@ -328,7 +339,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_control.h `KilnCreatureControlApi.release_body` @88 `0.2.3` — Drops the owner's binding reference.
 
 ## services/kiln_creatures.h — service `kiln.creatures`
-### KilnCreaturesApi — 320 bytes
+### KilnCreaturesApi — 336 bytes
 - kiln_creatures.h `KilnCreaturesApi.status` @8 — any thread
 - kiln_creatures.h `KilnCreaturesApi.template_count` @16 — catalog (thread-safe) ----
 - kiln_creatures.h `KilnCreaturesApi.template_at` @24 — sorted by name
@@ -368,6 +379,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.ai_switch` @296 — The game's AI switch for one creature (DynamicEnemy01BehaviorState.enabled), a layer of 'owner': off while...
 - kiln_creatures.h `KilnCreaturesApi.ai_switch_get` @304 — 1 when the AI runs, 0 when it is off.
 - kiln_creatures.h `KilnCreaturesApi.target_prefer` @312 — Holds 'target' as the creature's combat target for 'seconds': the game keeps a target while its next...
+- kiln_creatures.h `KilnCreaturesApi.villager_brain` @320 `0.2.30` — A villager's enemy brain on (on 1) or off (0) as a layer of 'owner': on while any owner wants it on and no...
+- kiln_creatures.h `KilnCreaturesApi.villager_brains_status` @328 `0.2.30` — The gate's state and counters.
 
 ## services/kiln_decisions.h — service `kiln.decisions`
 ### KilnDecisionsApiV1 — 184 bytes

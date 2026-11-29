@@ -6,6 +6,12 @@
 - `Entity { get; init; } -> EntityId` — The altar's entity this session.
 - `Id { get; init; } -> BaseId` — The altar's own id: the GUID the game keeps in the save.
 
+## BaseEnteredEvent `0.2.30` — A player came into a base: the base whose zone holds their position is now `BaseEnteredEvent.Base`.
+- `Base { get; } -> BaseId` — The base they are in now.
+- `From { get; } -> BaseId` — The base they came straight from (two bases side by side), or `BaseId.None`.
+- `Player { get; } -> EntityId` — The player's entity.
+- `Position { get; } -> WorldPosition` — Where the player stood when Kiln saw it.
+
 ## BaseId `0.2.6` — A base's id: the GUID the game gives a flame altar (its `BaseIdComponent`, kept in the save).
 - `BaseId()`
 - `BaseId(Guid Value)`
@@ -32,6 +38,15 @@
 - `StorageCount { get; init; } -> int` — Crafting-stock containers the game lists for the base now.
 - `WaterCount { get; init; } -> int` — Water sources holding water.
 - `ZoneCount { get; init; } -> int` — Altar zone boxes merged into the base.
+
+## BaseLeaveReason `0.2.30` — Why `BaseLeftEvent` came.
+enum: Moved, PlayerLeft, BaseChanged
+
+## BaseLeftEvent `0.2.30` — A player is no longer in a base: they walked out, left the world, or the base changed under them (`BaseLeftEvent.Reason`).
+- `Base { get; } -> BaseId` — The base they left.
+- `Player { get; } -> EntityId` — The player's entity.
+- `Reason { get; } -> BaseLeaveReason` — Why.
+- `To { get; } -> BaseId` — The base they are in now (two bases side by side), or `BaseId.None`.
 
 ## Bases `0.2.6` — The game's bases as its crafting code sees them (since 0.2.0-dev.29.14): each is the union of overlapping flame-altar zones, with the crafting-stock containers the...
 - `static All { get; } -> IReadOnlyList<BaseInfo>` — Every base now, in the game's record order.
@@ -370,21 +385,3 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 - `GoesOutInRain { get; init; } -> bool?` — Rain puts it out.
 - `Running { get; init; } -> RunningBlock?` — What shows while it runs.
 - `Slots { get; init; } -> int?` — Inventory slots, inputs and outputs in one.
-
-## PropBlock — Something placed that stands there: furniture, a banner, a lamp.
-- `PropBlock(PropBlock original)`
-- `Collider { get; init; } -> BoxCollider?` — What a player bumps into and what hits stop at: one box.
-- `Colliders { get; init; } -> IReadOnlyList<BoxCollider>?` — Several boxes in place of one: a table's top and its legs, a doorway's two posts.
-- `Comfort { get; init; } -> PartRef<ComfortBlock>?` — The comfort it gives to whoever rests within range, as a block or the name of one defined once.
-- `Description { get; init; } -> string?` — The description of the item that places it.
-- `Light { get; init; } -> VfxRef?` — A VFX on it for as long as it stands, which is where the game's lamps have their light.
-- `Loot { get; init; } -> LootBlock?` — Where else the item that places it is found: chests, world pickups and drop tables.
-- `Name { get; init; } -> string` — The name of the item that places it, as players read it.
-- `OnInteract { get; init; } -> PartRef<InteractBlock>?` — What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects.
-- `Placement { get; init; } -> PartRef<PlacementBlock>?` — Where and how a player can place it, as a block or the name of one defined once.
-- `Provides { get; init; } -> bool` — A recipe elsewhere can ask for it nearby: `NeedsProps = ["cold-forge"]` in a `RecipeBlock`.
-- `Recipe { get; init; } -> RecipeBlock?` — How the item that places it is made.
-- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
-- `TweakPlaced { get; init; } -> FieldValues` — The same for the template it places: `TweakPlaced = { { GameFields.Templates.Shelter.CheckRange, 20 } }`.
-- `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like, as a block or the name of one defined once.
-- `Was { get; init; } -> string?` — The name this block had before a rename.

@@ -1,5 +1,14 @@
 # Gameplay (Kiln.Gameplay)
 
+## AltarAction `0.2.30` — A Flame Altar action (the game's FlameAltarActionType).
+enum: Abandon, Reclaim, RemoveWater, SetAsSpawn
+
+## AltarActionEvent `0.2.30` — A player's Flame Altar action (the altar menu).
+- `Action { get; } -> AltarAction` — What the player does.
+- `Altar { get; } -> EntityId` — The Flame Altar (the game's base entity).
+- `Player { get; } -> EntityId` — The player.
+- `Position { get; } -> WorldPosition?` — Where the altar is; null when it has no position.
+
 ## BuildEvent — A building or terraforming operation of this step (Forge's BlockEvent.EntityPlaceEvent / BreakEvent).
 - `DeniedByZone { get; } -> uint` — The id of the zone that refused it (0 = none).
 - `IsPlacement { get; } -> bool` — True for placing a block or a prop.
@@ -17,7 +26,30 @@
 enum: PlaceBlock, PlaceProp, Dismantle, PickUpProp, Terraform
 
 ## BuildOutcome — How a building operation ended.
-enum: Done, RefusedByGame, DeniedByZone
+enum: Done, RefusedByGame, DeniedByZone, DeniedByObject `0.2.30`
+
+## ContainerActionEvent `0.2.30` — A player sorts a container, switches its area deposit, or upgrades it to a bigger storage.
+- `Action { get; } -> ContainerActionKind` — What the player does.
+- `Container { get; } -> EntityId` — The container.
+- `Enable { get; } -> bool` — AreaDeposit: the new state.
+- `Player { get; } -> EntityId` — The player.
+
+## ContainerActionKind `0.2.30` — What a `ContainerActionEvent` does.
+enum: Sort, AreaDeposit, Upgrade
+
+## ContainerTransferEvent `0.2.30` — A player moves items between two inventories: a container's and theirs, or two containers (the game's transfer action; a discard is `ItemTossEvent`).
+- `Count { get; } -> int` — The amount the action asks for (the stack's count for One/Half/All as the server sees it).
+- `From { get; } -> EntityId` — The entity owning the source inventory (the player, a chest, a station...).
+- `FromSlot { get; } -> int` — The source slot, 0-based over `ContainerTransferEvent.From`'s inventories (8 per inventory page, in the order of its...
+- `How { get; } -> ContainerTransferHow` — How the items move.
+- `ItemId { get; } -> uint` — The item in the source slot (the game's `ItemId`); 0 if it could not be read.
+- `Kind { get; } -> InteractionKinds` — The container side's kind (From when it is not the player, else To).
+- `Player { get; } -> EntityId` — The player who moves the items.
+- `To { get; } -> EntityId` — The entity owning the destination inventory.
+- `ToSlot { get; } -> int` — The destination slot, as `ContainerTransferEvent.FromSlot`; -1 when the game picks the slot.
+
+## ContainerTransferHow `0.2.30` — How a `ContainerTransferEvent` moves items (the game's InventoryActionType).
+enum: One, Half, All, Amount
 
 ## CraftEvent — A craft request the game handles in this step (a player's craft at a station or by hand, or a mod's request).
 - `Amount { get; } -> int` — How many times the recipe is crafted.
@@ -63,7 +95,10 @@ enum: None, Player, Creature, Npc, Prop, Pickup, Other, All, Default
 - `static Enable() -> bool` — Makes sure the native service delivers events to the bus.
 - `static EntityEventsAvailable { get; } -> bool` — True when this build can provide entity lifecycle events (capability `gameplay.entity_events`).
 - `static IsDenied(EntityId player, WorldPosition position, GameplayActions action, out uint zoneId) -> bool` — Would `action` by `player` at `position` be denied by a zone?
+- `static KindOf(EntityId entity) -> InteractionKinds` `0.2.30` — What an entity is for interactions (one flag; None for a player or an entity with no offers).
 - `static Protect(ProtectionZone zone) -> ZoneHandle` — Adds a protection zone, owned by the calling mod (removed when it unloads).
+- `static ProtectedObjects { get; } -> IReadOnlyList<ObjectProtectionHandle>` `0.2.30` — The protections of every mod now.
+- `static ProtectObject(ProtectedObject value) -> ObjectProtectionHandle` `0.2.30` — Protects one object (per mod; ends at unload or Dispose).
 - `static Recipe(uint id) -> GameplayRecipe?` — A recipe by id, or null.
 - `static ReplaceNaturalSpawns(Guid from, Guid to, double chance = 1) -> IDisposable` — Natural spawns of `from` spawn `to` instead, with probability `chance` (0..1): decided inside the random spawner's...
 - `static Status { get; } -> GameplayStatus?` — The service's state, or null when the native service is not loaded.
@@ -78,11 +113,13 @@ enum: None, Player, Creature, Npc, Prop, Pickup, Other, All, Default
 - `static Loot(EntityId guest, EntityId host, uint offerId = 0, bool lootAll = true, bool bypassInteraction = true) -> void` — A LootInteractionEvent.
 
 ## GameplayActions — Actions a protection zone can deny (and the action an event is about).
-enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, All
+enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, Transfer `0.2.30`, Altar `0.2.30`, All
 
-## GameplayCancelableEvent — Base of the cancelable gameplay events: a protection zone may have canceled the event before any handler ran (`GameplayCancelableEvent.DeniedByZone` != 0...
+## GameplayCancelableEvent — Base of the cancelable gameplay events: a protected object (`GameplayCancelableEvent.DeniedByObject`) or a protection zone (`GameplayCancelableEvent.DeniedByZone`)...
+- `DeniedByObject { get; } -> uint` `0.2.30` — Id of the protected object that denied this (`ObjectProtectionHandle.Id`; 0 = none).
 - `DeniedByZone { get; } -> uint` — Id of the zone that denied this (0 = none).
 - `Injected { get; } -> bool` — Sent by Kiln (`Inject`), not by the game.
+- `ObjectName { get; } -> string` `0.2.30` — Name of that protection (`ProtectedObject.Name`; "" when none or unknown).
 - `Step { get; } -> ulong` — Server-world step.
 - `ZoneName { get; } -> string` — Name of that zone ("" when none or unknown).
 
@@ -147,7 +184,11 @@ enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, All
 - `Guest { get; } -> EntityId` — Who accepts the offer: a player or a villager.
 - `Host { get; } -> EntityId` — The entity whose offer is accepted: a chest, a door, a station, a bed, a portal, an NPC.
 - `HostPosition { get; } -> WorldPosition?` — Where the host is; null when it has no position.
+- `Kind { get; } -> InteractionKinds` `0.2.30` — What the host is (one flag).
 - `OfferId { get; } -> uint` — The id of the offer that is accepted.
+
+## InteractionKinds `0.2.30` — What an interaction's host is, by Kiln's own rules over the host's template, the same tests Kiln.Stations and Kiln.Bases use (stations; Flame Altars; containers: an...
+enum: None, Container, Door, Station, Altar, Bed, Switch, Portal, Npc, Creature, Other, All
 
 ## InteractionResultEvent — The game's answer to an interaction attempt of the previous step (Pre phase): accepted, or declined (including the ones Kiln declined).
 - `Accepted { get; } -> bool` — True when the game accepted the attempt; false when it was declined.
@@ -206,6 +247,7 @@ enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, All
 - `Guest { get; } -> EntityId` — Who receives: a player, or a chest / villager for mod-sent loot.
 - `Host { get; } -> EntityId` — What is looted: the item pickup, container, plant, animal.
 - `HostPosition { get; } -> WorldPosition?` — Where the looted entity is; null when it has no position.
+- `Kind { get; } -> InteractionKinds` `0.2.30` — What the host is (one flag).
 - `LootAll { get; } -> bool` — The game's `lootAll` flag of the request.
 - `OfferId { get; } -> uint` — The id of the loot offer.
 
@@ -214,6 +256,13 @@ enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, All
 - `Position { get; } -> WorldPosition` — Where it spawned.
 - `Replaced { get; } -> bool` — A `Gameplay.ReplaceNaturalSpawns` rule swapped the spawner's template: `NaturalSpawnEvent.Template` is the replacement.
 - `Template { get; } -> Guid` — The GUID of the creature's template.
+
+## ObjectProtectionHandle `0.2.30` — A registered object protection.
+- `Active { get; } -> bool` — False once the entity is gone (destroyed, or the world ended); the handle stays until disposed.
+- `Dispose() -> void` — Removes the protection.
+- `Id { get; } -> uint` — The protection's id, as `GameplayCancelableEvent.DeniedByObject` reports it.
+- `Object { get; } -> ProtectedObject` — The protection as it is registered now (`ObjectProtectionHandle.Update` replaces it).
+- `Update(ProtectedObject value) -> void` — Replaces the protection (the same entity rules as `Gameplay.ProtectObject`); an inactive protection becomes active...
 
 ## OfferAccepted — Someone accepted an offer of yours.
 - `OfferAccepted()`
@@ -263,12 +312,21 @@ enum: None, Pending, Active, Removing
 - `const Touch = 413737516 -> uint` — The loca tag id of the game's prompt word with this field's name (Use, Open, Talk, Read, Sit, Sleep, Pet, Touch...
 - `const Use = 641956883 -> uint` — The loca tag id of the game's prompt word with this field's name (Use, Open, Talk, Read, Sit, Sleep, Pet, Touch...
 
+## ProtectedObject `0.2.30` — One protected object: a chest, door, station, altar, bed, switch...
+- `AllowAdmins { get; init; } -> bool` — Players with the game's admin bit are allowed too.
+- `AllowedSteamIds { get; init; } -> IReadOnlyCollection<ulong>` — SteamID64s of the players allowed (the owners).
+- `Deny { get; init; } -> GameplayActions` — Interact, Loot, Transfer, Break (dismantle or pick up this prop) and Altar are meaningful here.
+- `Entity { get; init; } -> EntityId` — The entity (not a player).
+- `Name { get; init; } -> string` — The protection's name, as `GameplayCancelableEvent.ObjectName` reports it.
+- `Slots { get; init; } -> IReadOnlyCollection<int>?` — Transfer only: the slots that are protected (0-based in the container's inventory); null = all.
+
 ## ProtectionZone — A protected area: the listed actions are refused to every player who is not allowed.
 - `AllowAdmins { get; init; } -> bool` — Players with the game's admin bit are allowed too.
 - `AllowedSteamIds { get; init; } -> IReadOnlyCollection<ulong>` — SteamID64s of the players allowed in the zone (the owners).
 - `Center { get; init; } -> WorldPosition` — The centre of a sphere or a cylinder.
 - `Contains(WorldPosition p) -> bool` — True when `p` is inside the zone's shape.
 - `Deny { get; init; } -> GameplayActions` — The actions refused to players who are not allowed in the zone (default: build, break, terraform, interact, loot).
+- `Kinds { get; init; } -> InteractionKinds` `0.2.30` — Which hosts the zone's Interact, Loot and Transfer denies cover (default all).
 - `Max { get; init; } -> WorldPosition` — The highest corner of a box (the highest height of a cylinder).
 - `MaxY { get; init; } -> double` — The top of a cylinder (sets Max.Y); see `ProtectionZone.MinY`.
 - `Min { get; init; } -> WorldPosition` — The lowest corner of a box (the lowest height of a cylinder).

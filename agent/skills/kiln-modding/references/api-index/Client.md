@@ -47,6 +47,7 @@ enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 - `static IsRemote { get; } -> bool` — This client joined a world hosted elsewhere.
 - `static LocalPlayer { get; } -> EntityId` — The local player's entity, `EntityId.None` in the menu, while loading, before the player spawned, or on a server.
 - `static NextTick() -> Client.NextTickAwaitable` — `await Client.NextTick()` continues on the main thread at the next client-world step.
+- `static OpenUrl(string url) -> Task<UrlOpenResult>` `0.2.30` — Asks the player (a Kiln dialog showing the full host and "Open" / "Copy" / "Cancel") and opens `url` in the system...
 - `static Post(Action work) -> void` — Runs `work` on the game's main thread before the client world's next step.
 - `static ServerWorldSession { get; } -> uint` — Server worlds since the game started (one per hosted game).
 - `static State { get; } -> ClientState` — What runs right now.
@@ -113,3 +114,6 @@ enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact
 - `Player { get; } -> EntityId` — The local player.
 - `Press(GameAction action) -> void` — Sets `action` for this sample.
 - `Release(GameAction action) -> void` — Clears `action` for this sample.
+
+## UrlOpenResult `0.2.30` — What `Client.OpenUrl` did.
+enum: Opened, Declined, Refused, Unavailable
