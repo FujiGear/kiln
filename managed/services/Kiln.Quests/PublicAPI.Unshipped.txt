@@ -1,2 +1,2 @@
 #nullable enable
-static Kiln.Survivors.AssignBed(Kiln.SurvivorId id, Kiln.EntityId bed, Kiln.SurvivorAssignmentOptions! options, bool onlyIfFree) -> System.Threading.Tasks.Task<Kiln.SurvivorResult!>!
+static Kiln.Survivors.AssignBedIfFree(Kiln.SurvivorId id, Kiln.EntityId bed, Kiln.SurvivorAssignmentOptions! options) -> System.Threading.Tasks.Task<Kiln.SurvivorResult!>!

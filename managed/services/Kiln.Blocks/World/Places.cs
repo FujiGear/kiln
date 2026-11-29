@@ -224,6 +224,17 @@ public static class Places
         }
     }
 
+    /// <summary>The row before the first call (Kiln.Blocks' rows): pending, the places are read then; after it, what it found.</summary>
+    internal static void ReportRow()
+    {
+        lock (Gate)
+        {
+            if (_table is not null) ServiceCaps.Report(Capability, CapabilityState.Available);
+            else if (_why is not null) ServiceCaps.Report(Capability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, _why);
+            else ServiceCaps.Report(Capability, CapabilityState.Pending, CapabilityReason.Session, "the world's places are read at the first Places call");
+        }
+    }
+
     /// <summary>Tests: forget the places read.</summary>
     internal static void Forget()
     {

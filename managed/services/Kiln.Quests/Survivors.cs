@@ -207,19 +207,19 @@ public static unsafe class Survivors
     public static Task<SurvivorResult> AssignBed(SurvivorId id, EntityId bed, SurvivorAssignmentOptions options) =>
         Submit("Survivors.AssignBed", AssignCapability, AssignBedRequest(id, bed, options, onlyIfFree: false));
 
-    /// <summary>As <see cref="AssignBed(SurvivorId, EntityId, SurvivorAssignmentOptions)"/>; with
-    /// <paramref name="onlyIfFree"/> true it never displaces: a bed another survivor holds (on either end of the relation) is
-    /// refused with Reason <c>"BedTaken: ..."</c> (<see cref="SurvivorCompletion.Refused"/>, nothing written,
+    /// <summary>As <see cref="AssignBed(SurvivorId, EntityId, SurvivorAssignmentOptions)"/>, but it never displaces: a bed
+    /// another survivor holds (on either end of the relation) is refused with Reason <c>"BedTaken: ..."</c> (<see cref="SurvivorCompletion.Refused"/>, nothing written,
     /// <see cref="SurvivorResult.DisplacedNpc"/> None). Kiln checks it when it takes the request and again inside its own
     /// write, in the same step as the write, together with the survivor's own bed as it read it (a survivor or the game that
-    /// takes the bed in between is never displaced). The survivor's own bed already: NoChange. False is the three-argument
-    /// overload. Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
+    /// takes the bed in between is never displaced). The survivor's own bed already: NoChange. A name of its own, not an
+    /// AssignBed overload: a method group of mod API 0.2.0-dev.26 takes no new overload. Since 0.2.0-dev.31.35 (mod API
+    /// 0.2.32).</summary>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
     /// <exception cref="ArgumentException">id 0, bed none, PlayerPermissions without an actor, TrustedServer with one.</exception>
     /// <exception cref="KilnUnavailableException"><c>survivors.assign</c> is off.</exception>
     [TickThreadOnly, RequiresCapability(AssignCapability)]
-    public static Task<SurvivorResult> AssignBed(SurvivorId id, EntityId bed, SurvivorAssignmentOptions options, bool onlyIfFree) =>
-        Submit("Survivors.AssignBed", AssignCapability, AssignBedRequest(id, bed, options, onlyIfFree));
+    public static Task<SurvivorResult> AssignBedIfFree(SurvivorId id, EntityId bed, SurvivorAssignmentOptions options) =>
+        Submit("Survivors.AssignBedIfFree", AssignCapability, AssignBedRequest(id, bed, options, onlyIfFree: true));
 
     internal static SurvivorsNative.Request AssignBedRequest(SurvivorId id, EntityId bed, SurvivorAssignmentOptions options, bool onlyIfFree)
     {
