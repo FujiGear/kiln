@@ -5,6 +5,7 @@
 #include "../skills/kiln_skills.h"
 #include "services/kiln_gamedata.h"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -683,6 +684,7 @@ size_t registry_entries_adopt(RegistryLive* target, const std::vector<FrontEndEn
 // The stage's hand-over (stage_service.cpp): every older front-end's definition of this process adopted, its clone found by
 // the live back-end, the count and what was left out in kiln.log.
 size_t registry_entries_adopt_native(RegistryLive* in) {
+    const auto t0 = std::chrono::steady_clock::now();
     std::vector<FrontEndEntry> defs = clones_front_end_entries();
     std::vector<FrontEndEntry> content = nc_front_end_entries();
     defs.insert(defs.end(), std::make_move_iterator(content.begin()), std::make_move_iterator(content.end()));
@@ -697,7 +699,9 @@ size_t registry_entries_adopt_native(RegistryLive* in) {
         if (registry_entry_backend(ref.registry) == EntryBackend::GameData && guid_parse(guid->second, g)) clones_registry_mark(g);
     }
     for (const std::string& note : notes) LOGI("registry: %s", note.c_str());
-    if (n) LOGI("registry: %zu entr%s made by older front-ends (Content.Define, kiln.gamedata define, packs' add lists, blocks) are registry entries of their mods", n, n == 1 ? "y" : "ies");
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    if (n) LOGI("registry: %zu entr%s made by older front-ends (NewContent.Register, kiln.gamedata define, packs' add lists, blocks) are registry entries of their mods (%zu definitions looked at, %.1f ms with the composition)",
+                n, n == 1 ? "y" : "ies", defs.size(), ms);
     return n;
 }
 }  // namespace kc

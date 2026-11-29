@@ -298,7 +298,7 @@ void adopting() {
         {true, KILN_GD_TEMPLATES, "bbbbbbbb-0000-4000-8000-000000000003", "Projectile_Bolt_Copy", "game_bolt_name_unknown", "blocks", "kiln.gamedata define"},
         {true, KILN_GD_PERKS, "bbbbbbbb-0000-4000-8000-000000000004", "perk_poison", "Perk_Poison", "zed", "kiln.gamedata define"},
         {true, KILN_GD_TEMPLATES, "bbbbbbbb-0000-4000-8000-000000000005", "frost_wolf", G6_BOLT, "blocks", "kiln.gamedata define"},
-        {false, KILN_CONTENT_ITEMS, "bbbbbbbb-0000-4000-8000-000000000006", "Blocks.Sword", "wood", "blocks", "Content.Define"},
+        {false, KILN_CONTENT_ITEMS, "bbbbbbbb-0000-4000-8000-000000000006", "Blocks.Sword", "wood", "blocks", "NewContent.Register"},
         {true, KILN_GD_BUFFS, "bbbbbbbb-0000-4000-8000-000000000007", "no.mod", "0x5f5d2f5c", "", "kiln.gamedata define"},
     };
     std::vector<std::string> notes;
@@ -325,7 +325,7 @@ void adopting() {
     g6(def("perks", "zed:perk_poison") != in.result.definitions.end(), "a perk named by its base's debug name is adopted; a mod without registry input gets one");
     g6(has_def("impacts", "blocks:frost_wolf") && def("impacts", "blocks:frost_wolf")->second.like == "game:bolt",
        "the bolt's clone named like the wolf's is an impact under the same Kiln id in its own registry");
-    g6(def("items", "blocks:sword") != in.result.definitions.end(), "a Content.Define item is an items entry");
+    g6(def("items", "blocks:sword") != in.result.definitions.end(), "a NewContent.Register item is an items entry");
     g6(std::any_of(notes.begin(), notes.end(), [](const auto& x) { return x.find("Projectile_Bolt_Copy") != std::string::npos; }) == false,
        "a template whose base is in neither registry is left out without a note (it is no creature and no impact)");
     // prepare never defines an adopted entry again

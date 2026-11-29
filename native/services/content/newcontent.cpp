@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder definitions (the items and recipes entries' back-end: registry AddLike lowers into nc_define, and Content.Define, data packs' and blocks' items and recipes are registry entries too, registry_entries.h)
+// gate: binder definitions (the items and recipes entries' back-end: registry AddLike lowers into nc_define, and NewContent.Register, data packs' and blocks' items and recipes are registry entries too, registry_entries.h)
 // kiln.content: new items and recipes (Forge's DeferredRegister) on the server and in the game client.
 //
 // A definition names a fixed GUID (id = FNV-1a over its 16 bytes, as the game computes ItemId / RecipeId), a base
@@ -4369,7 +4369,7 @@ bool nc_registered_guid(uint32_t kind, const std::string& guid, std::string* why
     return *why = "kiln.content has no definition of it", false;
 }
 
-// The items and recipes older front-ends defined (Content.Define, a data pack's items/recipes, Kiln.Blocks' items): each is a
+// The items and recipes older front-ends defined (NewContent.Register, a data pack's items/recipes, Kiln.Blocks' items): each is a
 // registry entry too (registry_entries.h adopts it at the stage's hand-over). Not the registry's own, Kiln's own, a
 // placeholder or a server's sync.
 std::vector<FrontEndEntry> nc_front_end_entries() {
@@ -4378,7 +4378,7 @@ std::vector<FrontEndEntry> nc_front_end_entries() {
     for (const DefPtr& d : g_defs) {
         if (d->orphan || d->placeholder || d->internal || !d->registry_id.empty() || d->mod.empty() || d->owner_label == "server sync") continue;
         if (d->kind != KILN_CONTENT_ITEMS && d->kind != KILN_CONTENT_RECIPES) continue;
-        out.push_back({false, d->kind, d->guid_s, d->name, d->base, d->mod, d->pack ? "a data pack's definition" : "Content.Define"});
+        out.push_back({false, d->kind, d->guid_s, d->name, d->base, d->mod, d->pack ? "a data pack's definition" : "NewContent.Register"});
     }
     return out;
 }

@@ -354,7 +354,7 @@ if (context.EntryPoint == RegistryEntryPoint.GameStart)
 **One definition path (0.2.0-dev.32).** An added entry is made by the back-end Kiln's older APIs use (kiln.content's definitions,
 kiln.gamedata's clones, kiln.skills' nodes), and what those APIs, data packs' add lists and blocks define is a registry entry
 too: `<mod>:<its name without "<mod>.">` in each registry its base is an entry of, listed in registry.json's `added` with its
-`source` (`front-end:kiln.gamedata define`, `front-end:Content.Define`, `front-end:a block (boot generation)`, ...), reachable by
+`source` (`front-end:kiln.gamedata define`, `front-end:NewContent.Register`, `front-end:a block (boot generation)`, ...), reachable by
 other mods' edits through the live back-end (`Registry.Change`) and at GameStart. Such an entry keeps its own definition and
 timing (its GUID, bytes and values are what its API made); an edit of one of its restart fields is refused RestartRequired for the
 start, as it is defined after the start's restart fields were written.

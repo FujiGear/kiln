@@ -4,7 +4,7 @@
 //
 // One definition path. A registry entry add (`AddLike`, a data pack's `"entry": "add"`) lowers into the definition function
 // of the entry's back-end, and every older front-end ends in the same one:
-//   items, recipes            nc_define (newcontent.cpp): Content.Define, Kiln.Blocks' items and recipes, packs' items/recipes
+//   items, recipes            nc_define (newcontent.cpp): NewContent.Register, Kiln.Blocks' items and recipes, packs' items/recipes
 //   creatures, impacts        kiln.gamedata template clones   (clones_define, gamedata_clones.cpp)
 //   buffs, perks              kiln.gamedata buff / perk clones (Kiln.Blocks' status and perk blocks, GameDataRegistry.Define)
 //   abilities                 kiln.gamedata sequence clones
@@ -32,7 +32,7 @@ EntryBackend registry_entry_backend(const std::string& registry, uint32_t* kind 
 inline constexpr char kFrontEndSource[] = "front-end:";
 inline bool front_end_definition(const registry::EntryDefinition& d) { return d.source.rfind(kFrontEndSource, 0) == 0; }
 
-// A definition an older front-end made (kiln.gamedata define, Content.Define, a pack's add list, a block).
+// A definition an older front-end made (kiln.gamedata define, NewContent.Register, a pack's add list, a block).
 struct FrontEndEntry {
     bool gamedata = false;  // section is a KILN_GD_* section; else kind is KILN_CONTENT_ITEMS / RECIPES
     uint32_t section = 0;
@@ -40,7 +40,7 @@ struct FrontEndEntry {
     std::string name;   // its debug name
     std::string base;   // as the definition named it: a GUID, "0x<id>", or a name
     std::string mod;    // the owner's mod id
-    std::string what;   // "kiln.gamedata define", "Content.Define", ...
+    std::string what;   // "kiln.gamedata define", "NewContent.Register", ...
 };
 // The definitions older front-ends made in this process that a registry entry can stand for (not Kiln's own, not
 // placeholders, not a server's sync, not the registry's own). Native: gamedata_clones.cpp and newcontent.cpp.
