@@ -134,9 +134,19 @@ int main() {
     // The craft buttons (AlphaNovaLight, 0.2.0-dev.31.31: Craft needed the materials with free crafting on): kiln-items'
     // crafting-menu dry run asks kiln_rules_free_crafting_preview whether the local player crafts free.
     store(g_local, nullptr);
+    store(g_players[3], &rules);  // the server world's player 3 (a hosting game's own player, or a guest) crafts free
     check(!kiln_rules_free_crafting_preview(0) && !kiln_rules_free_crafting_preview(1),
           "a server player's free-crafting rule never makes the local crafting menu's dry run free");
+    store(g_players[3], nullptr);
     store(g_local, &rules);
+    {
+        // ... and the other way round: the local player's rule (a guest's game told by its server, or edited) never makes
+        // a real craft free. The server world's payment reads only the server's rules for the transaction's operator.
+        kiln::test::caller = 107;
+        const int paid = payments;
+        check(!c::pay_free(100, tx, 3) && c::hk_alt(tx, nullptr, 3, 1, nullptr) == 9 && payments == paid + 1,
+              "a local FREE_CRAFTING without the server's rule leaves both real recipe payments to the game");
+    }
     {
         const auto counted = c::S.craft_ui.load();
         check(kiln_rules_free_crafting_preview(0) == 1 && c::S.craft_ui == counted,
