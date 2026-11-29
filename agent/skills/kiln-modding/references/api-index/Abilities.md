@@ -221,6 +221,9 @@ enum: Key, Command, Server
 
 ## EntityBuff `0.2.2` — A buff on an entity: a player, a creature or an NPC (the game keeps them in the entity's BuffContainer, on the server).
 - `EntityBuff(uint Id, string Slot, TimeSpan? Remaining = null, int Level = 0)`
+- `DisplayName { get; } -> string` `0.2.31` — The name players see for the buff, never null or empty (since 0.2.0-dev.31.35): the game's text of its name (in the...
+- `DisplayNameIn(string? language) -> string` `0.2.31` — The buff's name in `language` ("de-de"; null or "" for the game's text language), as `EntityBuff.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `EntityBuff.DisplayName` comes from.
 - `Id { get; init; } -> uint` — The game's BuffTypeId: FNV-1a of the buff's GUID (`GameBuffs.Ids.X`, `Abilities.IdOf`).
 - `Is(Guid buff) -> bool` — True for this buff's GUID (its id is FNV-1a of the GUID).
 - `Is(uint id) -> bool` — True for this buff id.
@@ -350,6 +353,8 @@ enum: Held, Shield, Head, Chest, Hands, Legs, Feet, Ring1, Ring2, Ammo, Spell
 - `DisplayName { get; init; } -> string?` — The English display name, or the name a mod's definition gave; null without one.
 - `FromMod { get; init; } -> bool` — True for a gem a mod defined: a mod's own item, or a clone of a game item.
 - `Item { get; init; } -> ItemId` — The gem's item id.
+- `Label { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): the item's name as `ItemInfo.Label` gives it (the...
+- `LabelSource { get; } -> DisplayNameSource` `0.2.31` — Where `GemInfo.Label` comes from.
 - `LevelMax { get; init; } -> int` — The highest level the gem can reach (the high end of the item's level range).
 - `LevelMin { get; init; } -> int` — The level a new gem has (the low end of the item's level range).
 - `Name { get; init; } -> string` — The item's name.

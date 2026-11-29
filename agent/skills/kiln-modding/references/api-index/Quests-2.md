@@ -150,6 +150,9 @@ enum: Knowledge, Level, Quest, Step, Item, All, Any, Not, Predicate
 - `QuestEntry(string Id, string? Name, QuestKind Kind, QuestStatus Status, int Step, int Steps, string? StepId, uint NameTag, JournalQuest? Journal, QuestDefinition? Definition)`
 - `Active { get; } -> bool` — True when the quest is `QuestStatus.Active`.
 - `Definition { get; init; } -> QuestDefinition?` — The definition of a Kiln quest; null for a vanilla quest.
+- `DisplayName { get; } -> string` `0.2.31` — The quest's name for players, never null or empty (since 0.2.0-dev.31.35).
+- `DisplayNameIn(string? language) -> string` `0.2.31` — The quest's name in `language` ("de-de"; null or "" for the game's text language), as `QuestEntry.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `QuestEntry.DisplayName` comes from (`DisplayNameSource.Mod` for a Kiln quest).
 - `Done { get; } -> bool` — True when the quest is `QuestStatus.Done`.
 - `Id { get; init; } -> string` — Vanilla: `quest:0x<entryId>`; Kiln: the quest's full id `<mod>:<id>`.
 - `Journal { get; init; } -> JournalQuest?` — The game's journal data for a vanilla quest; null for a Kiln quest.
@@ -438,6 +441,9 @@ enum: Shrine, Sanctum
 - `Spire(string Id, string Template, uint NameTag, WorldPosition Position, ProgressFact Unlock, ProgressFact? TopReached, ProgressFact? Beacon)`
 - `Beacon { get; init; } -> ProgressFact?` — The fact that the beacon on top is lit; null when the game keeps none for this spire.
 - `BeaconLit { get; } -> bool?` — The beacon on top is lit in this world.
+- `DisplayName { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of `Spire.NameTag` (in the game's...
+- `DisplayNameIn(string? language) -> string` `0.2.31` — The name in `language` ("de-de"; null or "" for the game's text language), as `Spire.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `Spire.DisplayName` comes from.
 - `Id { get; init; } -> string` — Lower-case, from the fast-travel marker's template name (`grassland`, `capital`, ...).
 - `NameTag { get; init; } -> uint` — Loca tag of the map marker's name (the catalog's displayName).
 - `Position { get; init; } -> WorldPosition` — Where the spire's fast-travel point is.
@@ -454,6 +460,9 @@ enum: Shrine, Sanctum
 
 ## Survivor — A survivor (an NPC of the game's roster with a rescue requirement).
 - `Survivor(string Id, uint NameTag, ProgressFact Rescue)`
+- `DisplayName { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of `Survivor.NameTag` (in the...
+- `DisplayNameIn(string? language) -> string` `0.2.31` — The name in `language` ("de-de"; null or "" for the game's text language), as `Survivor.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `Survivor.DisplayName` comes from.
 - `Id { get; init; } -> string` — The NPC's debug name.
 - `NameTag { get; init; } -> uint` — Loca tag of the NPC's name.
 - `Rescue { get; init; } -> ProgressFact` — The fact that the survivor is rescued.
@@ -497,6 +506,8 @@ enum: None, KnowledgeWritten, RegistryConfirmed, ToolGiven, EntityCreated, HomeM
 - `BaseId { get; init; } -> Guid?` — The base whose build zone holds its home; null when none.
 - `Bed { get; init; } -> EntityId` — Its bed (the NPC's side of the relation); None when it has none or is not in the world.
 - `DebugName { get; init; } -> string` — The roster's debug name (the NPC template's name), e.g. "NPC_Workshop_Blacksmith_Assistant_01".
+- `DisplayName { get; } -> string` `0.2.31` — A name for players, never null or empty (since 0.2.0-dev.31.35): made from `SurvivorInfo.DebugName`...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `SurvivorInfo.DisplayName` comes from: always `DisplayNameSource.Derived` (the roster read behind this type...
 - `Entity { get; init; } -> EntityId` — The live NPC; `EntityId.None` when it is not in the world.
 - `Home { get; init; } -> WorldPosition?` — The point it lives around (set by Summon and by the game's summon tool); null when not in the world.
 - `Id { get; init; } -> SurvivorId` — Its NpcId.

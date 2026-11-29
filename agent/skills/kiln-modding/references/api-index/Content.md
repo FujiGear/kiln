@@ -89,6 +89,8 @@ enum: Set, Reset, Applied, Reverted
 ## ContentEntry — One entry of a registry: an item, a recipe, an item's random-loot data, or a drop table.
 - `CraftingDuration { get; set; } -> TimeSpan` — Recipes: the crafting duration (`craftingDuration`; used by timed stations such as kilns).
 - `CraftingWater { get; set; } -> int` `0.2.13` — Recipes: the tank water a craft takes, in water charges (`waterCharges`; one charge is 64 of the game's water...
+- `DisplayName { get; } -> string` `0.2.31` — What players call the entry, never null or empty (since 0.2.0-dev.31.35).
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `ContentEntry.DisplayName` comes from.
 - `Get(string path) -> ContentValue` — The current value of a field (drops: `"[3].countMin"` addresses stack 3).
 - `GetNumber(string path) -> double` — The current value of a field as a number: `ContentEntry.Get` read as `ContentValue.AsDouble`.
 - `GetRef(string path) -> Guid` — The GUID a reference field holds now (`Guid.Empty` = none).
@@ -564,6 +566,8 @@ enum: None, Bool, Int, Float, Time, Guid
 ## GameDataEntry — One template, arsenal, sub-sequence, buff, perk, skill node or item.
 - `Address { get; } -> ulong` — The struct in game memory (diagnostics).
 - `Config(string alias) -> GameDataConfig` — A config value by alias or `0x` id (`ManaCost`, `NoiseRange`, `0xa19409b2`): items, perks and buffs `impactValues`...
+- `DisplayName { get; } -> string` `0.2.31` — What players call the entry, never null or empty (since 0.2.0-dev.31.35).
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `GameDataEntry.DisplayName` comes from.
 - `Event(string type, int k = 0) -> GameDataEvent` — Sequences: the k-th event of a type (`SpawnEntityEvent`, `PayUsageCost`, ...).
 - `Fields(string? prefix = null, int limit = 0) -> IReadOnlyList<GameDataField>` — Every leaf below `prefix` (null: the whole entry), from the game's reflection.
 - `Get(string path) -> ContentValue` — The current value of a leaf.
@@ -848,6 +852,8 @@ enum: Normal, Percentage, Duration, DurationMilliseconds, Float, Numberless, Unk
 ## VoxelMaterial `0.2.22` — One of the game's voxel materials, keyed by its cell id (the low byte of a voxel cell): what it is, what digging it gives and at what rate, which items place it, and...
 - `VoxelMaterial(int CellId, VoxelMaterialKind Kind, Guid Guid, string Name, ItemId LootItem, int? ExchangeRate, IReadOnlyList<ItemId> PlacingItems, string? Hardness, int HealthPoints, string? Label, VoxelMaterialLabelSource LabelSource)`
 - `CellId { get; init; } -> int` — The cell id: 1..127 terrain, 128..255 building.
+- `DisplayName { get; } -> string` `0.2.31` — What players call the material, never null or empty (since 0.2.0-dev.31.35): `VoxelMaterial.Label` (an item's name)...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `VoxelMaterial.DisplayName` comes from: the source of the labelling item's name, or...
 - `ExchangeRate { get; init; } -> int?` — How many cells of it one `VoxelMaterial.LootItem` is (`terrainPerLootItemExchangeRate` /...
 - `Guid { get; init; } -> Guid` — The material's GUID as a save keeps it (`VoxelWorldResource.materialGuids`); `Guid.Empty` when the world table has...
 - `Hardness { get; init; } -> string?` — The game's hardness category (`"Soft"` ...

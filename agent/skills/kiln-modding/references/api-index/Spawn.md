@@ -17,6 +17,8 @@
 
 ## EntityInfo — An entity's template and transform at the moment of the call.
 - `EntityInfo(EntityId Entity, Guid? Template, string? TemplateName, WorldPosition Position, float YawDegrees, bool IsTracked, ulong Serial, long? SpawnTime, EntityId Parent)`
+- `DisplayName { get; } -> string` `0.2.31` — The name players see for the entity, never null or empty (since 0.2.0-dev.31.35): its template's...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `EntityInfo.DisplayName` comes from.
 - `Entity { get; init; } -> EntityId` — The entity that was inspected.
 - `IsTracked { get; init; } -> bool` — True when it is a live record in Kiln's per-world list of spawned entities.
 - `Parent { get; init; } -> EntityId` — Its parent in the engine's entity record; `EntityId.None` when it has none.
@@ -101,6 +103,8 @@ enum: None, NoTrack, Transient, AllowUnknown
 - `Expires { get; init; } -> bool` — The template has a LifeTime: the game removes its entities after a while.
 - `Id { get; init; } -> Guid` — The template GUID.
 - `Kind { get; init; } -> TemplateKind` — What it is, judged from the name.
+- `Label { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): `TemplateInfo.DisplayName` (Kiln's catalog) when...
+- `LabelSource { get; } -> DisplayNameSource` `0.2.31` — Where `TemplateInfo.Label` comes from: `DisplayNameSource.Catalog` or `DisplayNameSource.Derived`.
 - `LoadedByGame { get; init; } -> bool` — Loaded by the running server (spawnable).
 - `Name { get; init; } -> string` — The engine's template name ("Enemy_Vukah_Melee").
 - `NeverSaved { get; init; } -> bool?` — The template carries the game's DoNotSave tag: its entities never reach the save (null: unknown on this build).
@@ -111,6 +115,8 @@ enum: Unknown, Creature, Pickup, Prop, Npc, Other
 
 ## TrackedEntity — An entity Kiln spawned in this world (kept in `kiln/data/spawn/<world>.json`).
 - `TrackedEntity(ulong Serial, EntityId Entity, Guid Template, string TemplateName, WorldPosition Position, WorldPosition SpawnPosition, DateTimeOffset SpawnedAt, bool IsLive, SpawnFlags Flags, string Tag, string Origin)`
+- `DisplayName { get; } -> string` `0.2.31` — The name players see for what was spawned, never null or empty (since 0.2.0-dev.31.35): its template's...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `TrackedEntity.DisplayName` comes from.
 - `Entity { get; init; } -> EntityId` — The entity's current id; 0 (`EntityId.None`) when it is not found in the world right now.
 - `Flags { get; init; } -> SpawnFlags` — The `SpawnFlags` the spawn was made with.
 - `IsLive { get; init; } -> bool` — True when the entity exists in the world now; false when the record is missing its entity (gone, not saved, or not...

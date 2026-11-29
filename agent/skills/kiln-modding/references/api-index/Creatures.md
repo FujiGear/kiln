@@ -172,6 +172,8 @@ enum: None, Boss, Phases, Saved, GuardsPlayer, Ally, Weakspot, BossHealthBar, Ca
 - `DamageMultiplier { get; init; } -> float` — The multiplier of its damage (`DamageMod_Multiplier`, `CreatureRef.DamageFactor`).
 - `Dead { get; init; } -> bool` — The actor's dead bit is set.
 - `DisabledFeatures { get; init; } -> EnemyFeatures` — Features switched off for this one entity.
+- `DisplayName { get; } -> string` `0.2.31` — The name players see for the creature, never null or empty (since 0.2.0-dev.31.35): its template's...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `CreatureInfo.DisplayName` comes from.
 - `EnabledFeatures { get; init; } -> EnemyFeatures` — Features switched on for this one entity, on top of the template's.
 - `Entity { get; init; } -> EntityId` — The creature's entity.
 - `Faction { get; init; } -> Faction` — Its faction now (`Faction.None` when it has none).
@@ -341,6 +343,8 @@ enum: None, Enemy, Wildlife, Animal, Villager
 - `IsSaved { get; } -> bool` — Entities of the template can reach the save (`CreatureFlags.Saved`).
 - `IsVillager { get; } -> bool` — The template is a villager or workshop NPC (`CreatureKind.Villager`).
 - `Kind { get; init; } -> CreatureKind` — What AI program the template's entities run.
+- `Label { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): `CreatureTemplate.DisplayName` (Kiln's catalog)...
+- `LabelSource { get; } -> DisplayNameSource` `0.2.31` — Where `CreatureTemplate.Label` comes from: `DisplayNameSource.Catalog` or `DisplayNameSource.Derived`.
 - `Level { get; init; } -> int` — The template's own level: its `Level` attribute.
 - `LevelMax { get; init; } -> int` — The template's maximum level.
 - `LootLabels { get; init; } -> Guid` — The GUID of the loot label collection its drops are rolled from (`RandomLoot.defaultLabels`).
