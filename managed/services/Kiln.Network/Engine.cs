@@ -528,7 +528,7 @@ internal static class NetEngine
             else Log(LogLevel.Warn, $"{p.Name} joins with another player animation graph (modSync off): {graph}");
         }
         // A different villager graph (villager combat's moves merged or not, or merged differently) plays other animations for a fighting
-        // villager's state ids: the same rule.
+        // villager's state ids: the same rule, when this server has the moves (a server without them lets a client with them in).
         if (VillagerGraphGate.Difference(hello.Properties) is { } villagers)
         {
             if (_config.ModSync != ModSyncPolicy.Off)
@@ -539,6 +539,7 @@ internal static class NetEngine
             }
             else Log(LogLevel.Warn, $"{p.Name} joins with another villager animation graph (modSync off): {villagers}");
         }
+        else if (VillagerGraphGate.Note(hello.Properties) is { } villagerNote) Log(LogLevel.Info, $"{p.Name}: {villagerNote}");
         // Authored NPC bodies built differently (or one waiting for the client's restart) draw another body: the same rule.
         string? bodyRefusal = null;
         if (NpcBodyGate.Difference(hello.Properties) is { } bodies)
