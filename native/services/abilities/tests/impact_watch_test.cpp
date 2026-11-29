@@ -358,6 +358,29 @@ static void test_cleanup_pick() {
     check(!cleanup_ends(Fate::Gone, true, kNever, 60000), "not tracked: left alone");
 }
 
+static void test_again_list() {
+    AgainList<3> a;
+    uint32_t n = 99;
+    check(a.swap(&n) && n == 0, "first Pre: nothing from before");
+    a.push({1, 10, 7, 2, 1});
+    a.push({2, 11, 7, 2, 0});
+    const Again* last = a.swap(&n);
+    check(n == 2 && last[0].id == 1 && last[1].entity == 11 && last[1].marked == 0, "the next Pre reads what the last one pushed");
+    a.push({3, 12, 7, 2, 1});
+    check(last[0].id == 1 && last[1].id == 2, "pushing this Pre's leaves the last Pre's list as it was");
+    for (uint32_t i = 4; i < 8; ++i) a.push({i, 0, 0, 0, 0});
+    check(a.over == 2, "a full half counts what it could not take");
+    last = a.swap(&n);
+    check(n == 3 && last[0].id == 3 && last[2].id == 5, "three of this Pre's, in order");
+    last = a.swap(&n);
+    check(n == 0, "a Pre that pushed nothing: nothing next time");
+    a.push({9, 0, 0, 0, 0});
+    a.clear();
+    last = a.swap(&n);
+    check(n == 0 && a.over == 0, "clear (a new world)");
+    check(kImpactInitialized == 0xadf19f25u, "ImpactInitialized's hash");
+}
+
 int main() {
     test_layout();
     test_thresholds();
@@ -375,11 +398,12 @@ int main() {
     test_pair_counts();
     test_suspects();
     test_cleanup_pick();
+    test_again_list();
     if (g_fail) {
         std::printf("impact_watch_test: %d failure(s)\n", g_fail);
         return 1;
     }
     std::puts("impact_watch_test: layout check, thresholds, top programs, oldest pick, age table, control words, fates, creation "
-              "ring, sampling, makers, maker table, counts by program and maker, orphan suspects, the cleanup's pick");
+              "ring, sampling, makers, maker table, counts by program and maker, orphan suspects, the cleanup's pick, the second look");
     return 0;
 }

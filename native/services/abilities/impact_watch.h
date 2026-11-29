@@ -494,6 +494,39 @@ struct PairCounts {
     uint32_t overflow() const { return over; }
 };
 
+// ---- the second look (kiln#116's lead to the melee leak): the instances one Pre looked at, again at the next Pre ----
+// impact_initialize creates an entity's instance, stores its id in Impact.impactId and adds ImpactInitialized through
+// the ECS command buffer; until that tag is there it runs on the entity again. The buffer's allocation (S 0x5f9f60)
+// refuses silently when the buffer is full, and then the entity gets a second instance in the next step: its Impact
+// names the new one and the first is orphaned (docs/re/impact.md section 10). A second look one step after the first
+// sees exactly that: an instance that was its entity's at the first look and whose entity now runs another.
+constexpr uint32_t kImpactInitialized = 0xadf19f25u;  // keen::ecs::ImpactInitialized (FNV-1a-32 of the name)
+struct Again {
+    uint32_t id, entity, program;
+    uint16_t maker;
+    uint8_t marked;  // the entity carried ImpactInitialized at the first look
+};
+// Two halves, swapped at each Pre (one world's thread): the half the last Pre filled is read, the other one filled.
+template <size_t N>
+struct AgainList {
+    Again v[2][N] = {};
+    uint32_t n[2] = {0, 0}, cur = 0;
+    uint64_t over = 0;
+    void push(const Again& a) {
+        if (n[cur] == N) return void(++over);
+        v[cur][n[cur]++] = a;
+    }
+    // The last Pre's list (valid until the next swap); this Pre's starts empty.
+    const Again* swap(uint32_t* count) {
+        const uint32_t last = cur;
+        cur ^= 1;
+        n[cur] = 0;
+        *count = n[last];
+        return v[last];
+    }
+    void clear() { n[0] = n[1] = 0, over = 0; }
+};
+
 // ---- the orphan cleanup (kiln.json "impacts": {"orphanCleanup": true}; off by default) ----
 // Instances seen orphaned by the counts (one world's thread): since when. An instance that is not seen orphaned in a
 // count drops out (prune), so its time starts again if it is orphaned later; a full probe window tracks no more (and

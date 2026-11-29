@@ -70,6 +70,7 @@ MadeRing<kMadeRing> g_made;                    // 160 KiB; writers: job threads 
 MadeReader<kMadeRing> g_made_rd;
 MakerSet<256> g_makers;                        // the server world's thread
 InfoTable<8192, 32> g_info;                    // 384 KiB, the server world's thread
+AgainList<kLookBudget> g_again;                // the second look: last Pre's owned instances (the server world's thread)
 std::atomic<uint32_t> g_teleport_ms{kNever};   // the last teleport kiln.gameplay reported (server world, Post)
 bool g_gameplay_looked = false;
 void subscribe_teleports();
@@ -104,6 +105,9 @@ struct World {
     bool counted = false;                      // an orphan count was logged this session
     uint64_t looked = 0, unsampled = 0, ended_unseen = 0;  // the server world's creations since the last count
     uint32_t first[4] = {};                    // their Fate at the first look, since the last count
+    uint32_t unmarked = 0;                     // owned at the first look, but no ImpactInitialized on the entity yet
+    uint32_t second[4] = {}, second_ended = 0, reinit_unmarked = 0;  // the second look, one step later
+    PairCounts<256> reinit_by, vanished_by;    // replaced / gone at the second look, by (program, maker)
     PairCounts<1024> orphans, early;           // the last count's orphans by (program, maker); those made early
 };
 World g_world[KILN_WORLD_KINDS];
@@ -316,6 +320,28 @@ bool impact_of(uintptr_t world, uint32_t entity, uint32_t* impact_id) {
 
 // The server world's Pre: the creations since the last one, kLookBudget of them looked at (an even sample beyond that).
 void look_at_new(World& w) {
+    // the second look: the instances the last Pre found owned by their entity, one step later
+    uint32_t na = 0;
+    const Again* again = g_again.swap(&na);
+    for (uint32_t i = 0; i < na; ++i) {
+        const Again& a = again[i];
+        uint8_t* inst = instance(w.sys, a.id);
+        uint8_t flags = 0;
+        if (!inst || !read_bytes(inst + E.inst_flags, &flags, 1)) {
+            ++w.second_ended;
+            continue;
+        }
+        uint32_t iid = 0;
+        const bool have = impact_of(w.world, a.entity, &iid);
+        const Fate f = fate_of(flags, have, iid, a.id);
+        ++w.second[static_cast<int>(f)];
+        if (f == Fate::Replaced) {
+            w.reinit_by.add(a.program, a.maker);
+            w.reinit_unmarked += a.marked == 0;
+        } else if (f == Fate::Gone) {
+            w.vanished_by.add(a.program, a.maker);
+        }
+    }
     const uint64_t queued = g_made.head.load(std::memory_order_acquire) - g_made_rd.tail;
     Made m{};
     for (uint64_t i = 0; i < kMadeRing && g_made_rd.pop(g_made, &m); ++i) {
@@ -345,6 +371,11 @@ void look_at_new(World& w) {
         g_info.put(key_of(1, m.id), m.id, v);
         ++w.looked;
         ++w.first[v.first & 3];
+        if (static_cast<Fate>(v.first) == Fate::Owned) {
+            const bool marked = component(w.world, kImpactInitialized, m.entity) != nullptr;
+            w.unmarked += !marked;
+            g_again.push(Again{m.id, m.entity, m.program, v.maker, static_cast<uint8_t>(marked)});
+        }
     }
 }
 
@@ -474,11 +505,32 @@ void log_orphans(uint32_t kind, const World& w, const Scan& c, const char* why) 
     else logi("%s", line.c_str());
     if (!why && kind == KILN_WORLD_SERVER && (w.looked || w.unsampled)) {
         const uint32_t gone = w.first[static_cast<int>(Fate::Gone)], replaced = w.first[static_cast<int>(Fate::Replaced)];
-        (gone || replaced ? logw : logi)(
+        const uint32_t again = w.second[0] + w.second[1] + w.second[2] + w.second[3];
+        const uint32_t reinit = w.second[static_cast<int>(Fate::Replaced)], vanished = w.second[static_cast<int>(Fate::Gone)];
+        (gone || replaced || reinit || vanished ? logw : logi)(
             "kiln.abilities: impact pool (server world): new instances since the last line: %llu looked at in the step after their "
-            "creation (%llu more not sampled, %llu ended before Kiln looked); at that first look %u had their impact entity gone and "
-            "%u had an impact entity that already ran another instance", static_cast<unsigned long long>(w.looked),
-            static_cast<unsigned long long>(w.unsampled), static_cast<unsigned long long>(w.ended_unseen), gone, replaced);
+            "creation (%llu more not sampled, %llu ended before Kiln looked); at that first look %u had their impact entity gone, %u "
+            "had an impact entity that already ran another instance, and %u of the rest had no ImpactInitialized yet. One step "
+            "later %u were looked at again (%u had ended): %u had an impact entity running another instance (the game initialized "
+            "the entity again, so this instance is orphaned; %u of them had had no ImpactInitialized), %u had their impact entity "
+            "gone without being ended", static_cast<unsigned long long>(w.looked), static_cast<unsigned long long>(w.unsampled),
+            static_cast<unsigned long long>(w.ended_unseen), gone, replaced, w.unmarked, again + w.second_ended, w.second_ended, reinit,
+            w.reinit_unmarked, vanished);
+        for (const auto* pc : {&w.reinit_by, &w.vanished_by}) {
+            PairTop top[3];
+            const size_t n = pc->top(top, 3);
+            if (!n) continue;
+            std::string list;
+            char e[64];
+            for (size_t i = 0; i < n; ++i) {
+                std::snprintf(e, sizeof e, "%s%u x ", i ? "; " : "", top[i].count);
+                list += e + guid_of(w.sys, top[i].program) + label_of(guid_of(w.sys, top[i].program), top[i].program) + " " +
+                        maker_text(top[i].maker);
+            }
+            logw("kiln.abilities: impact pool (server world): %s one step after their creation: %s",
+                 pc == &w.reinit_by ? "instances whose impact entity ran another instance" : "instances whose impact entity was gone",
+                 list.c_str());
+        }
     }
     if (!why && (w.ended || w.refused)) {
         PairTop top[3];
@@ -654,6 +706,7 @@ void step(uint32_t kind) {
             g_made_rd.tail = g_made.head.load(std::memory_order_acquire);
             g_info.clear();
             g_makers.clear();
+            g_again.clear();
             g_suspects.clear();
         }
     }
@@ -731,6 +784,10 @@ void step(uint32_t kind) {
                 w.ended = w.refused = 0;
                 w.ended_by.clear();
                 std::fill(std::begin(w.first), std::end(w.first), 0u);
+                std::fill(std::begin(w.second), std::end(w.second), 0u);
+                w.unmarked = w.second_ended = w.reinit_unmarked = 0;
+                w.reinit_by.clear();
+                w.vanished_by.clear();
             }
         }
     }
