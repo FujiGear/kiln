@@ -47,8 +47,9 @@ public enum NoticePlace : byte
     /// <summary>A banner in the game's centre messages, the ones its "LEVEL UP!" goes through: one line ('\n' becomes a
     /// space) in the game's celebration style, with the sound of its "door unlocked" message, shown for as long as the game
     /// shows such a message (the seconds and the kind's colour do not apply). The game shows them one after another, 16 at
-    /// most in its queue: Kiln keeps the rest and hands them over as there is room. Like <see cref="GameLine"/> a banner
-    /// waits while a menu is open, and is Kiln's toast at <see cref="TopCenter"/> where the game cannot show it
+    /// most in its queue: Kiln keeps the rest and hands them over as there is room. While one shows, the game holds its
+    /// item pickup rows, as for its own banners. Like <see cref="GameLine"/> a banner waits while a menu is open, and is
+    /// Kiln's toast at <see cref="TopCenter"/> where the game cannot show it
     /// (capability <c>ui.hud.banner</c>) or the player's Kiln is 0.2.0-dev.31.34. Living Legends #41. Since
     /// 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
     Banner = 6,

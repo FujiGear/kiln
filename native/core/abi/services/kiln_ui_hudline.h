@@ -13,10 +13,12 @@
  * Banner (ui.hud.banner): a message in the game's centre ring, the one its LEVEL UP! banner goes through, drawn as the
  * game draws its door-unlocked message (type 9: the main text in the celebration style, the same sound). The ring
  * holds 16; Kiln pushes one of its banners a frame while the ring has room and keeps the rest, at most
- * KILN_UI_HUDLINE_WAITING. A banner waits for the HUD like a line.
+ * KILN_UI_HUDLINE_WAITING. A banner waits for the HUD like a line. While any centre message shows, the game holds its
+ * item-pickup rows (as for its own banners).
  *
- * Text: UTF-8, 1..KILN_UI_HUDLINE_TEXT bytes, no NUL; it is copied into kiln.ui.values' process-lifetime text store
- * (the game keeps the pointer until the message is gone). Any thread; the game's UI thread draws.
+ * Text: UTF-8, 1..KILN_UI_HUDLINE_TEXT bytes, no NUL. kiln-core keeps its own copy while a line or banner uses it (the
+ * game keeps the pointer, not the bytes: a banner's until the game has popped it from its ring) and a moment after, at
+ * most 256 texts; nothing goes into kiln.ui.values' process-lifetime store. Any thread; the game's UI thread draws.
  */
 #ifndef KILN_UI_HUDLINE_H
 #define KILN_UI_HUDLINE_H
@@ -53,7 +55,7 @@ typedef struct KilnUiHudLineApi {
      * why, once). UNAVAILABLE: a dedicated server. INVALID_ARGUMENT: out NULL or too small. */
     KilnResult(KILN_CALL* prepare)(uint32_t kinds, KilnUiHudLineState* out);
     /* A line shown `tenths` tenths of a second (10..300) from its first draw. OK: queued. UNAVAILABLE: lines are not
-     * ready. BUFFER_TOO_SMALL: KILN_UI_HUDLINE_WAITING lines wait already, or the text store refused the text.
+     * ready. BUFFER_TOO_SMALL: KILN_UI_HUDLINE_WAITING lines wait already, or kiln-core keeps 256 texts already.
      * INVALID_ARGUMENT: the text or the time. */
     KilnResult(KILN_CALL* post_line)(KilnStr text, uint32_t tenths);
     /* A banner (one line: a '\n' becomes a space). The same answers as post_line. */

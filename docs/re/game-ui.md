@@ -835,7 +835,11 @@ drawer plays the sound once and starts the message; with 0 and no alpha it ends 
 `{ptr, len, fnv64}`, `+0x38`/`+0x3c`/`+0x3e` per type (`+0x3e` the level for level up), `+0x40` a 16-byte sound
 reference, `+0x50` per type. Type 9, the door-unlocked message of the watcher (`0xb35807`: text `cfg+0x4400`, sound
 `cfg+0x12310`, pushed with `pauseLoot` 0), is drawn by `drawCelebratoryMessage` (`0xcfdbe0`, types 0, 1, 9, 10) with its
-main text only: the level badge and number are for types 0 and 1. Kiln's banner is that entry with its own text.
+main text only: the level badge and number are for types 0 and 1. Kiln's banner is that entry with its own text. The
+drawer is UI and the entry's sound only (the door's logic is in the watcher that pushes it). It draws the entry at the
+tail in place and the ring pops it (`tail += 1`, `0xb6e921`) when the drawer says it is done, some seconds on; while the
+ring is not empty `doCenterMessage` sets GameUiData + `0x309b1`, which holds the loot list (`0xb349c0`), so any centre
+message, Kiln's too, holds the item pickups while it shows.
 
 **Open.** Whether a source byte above 6 survives a server's event (it would be a free label channel; not needed now);
 `GameUiData+0x309b0`, ORed into the line's visibility, is cleared by the celebratory drawer (`0xcfe3fe`) and no store of

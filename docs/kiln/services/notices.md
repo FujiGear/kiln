@@ -54,7 +54,8 @@ line"):
   (`\n` becomes a space) in the game's celebration style, with the sound of its "door unlocked" message (the same entry
   type, 9), shown as long as the game shows such a message: `seconds` does not apply. The game's ring holds 16; Kiln hands
   its banners over one a frame while there is room (the game would drop one pushed into a full ring) and keeps up to eight
-  waiting. A banner waits while a menu is open, like a line.
+  waiting. A banner waits while a menu is open, like a line. While any centre message shows, the game holds its item
+  pickup rows (as it does for its own banners), so a run of banners holds them that much longer.
 
 The game draws both in its own style: `kind`'s colour does not apply. Where the player's game cannot draw them, the
 notice is Kiln's toast at `TopCenter`:
@@ -73,8 +74,9 @@ Kiln makes the call itself and answers the game's own answer *or* "Kiln has a li
 at the draw call (`0xc2442f`) Kiln calls the game's line only when the game said yes (else it would read `XP +0`), then
 draws its rows as the game draws its label: a child frame, `NativeTextLine` with the label's style, the small font
 size, the label's margins and plate, `NativeTextDraw`, the frame's end. Kiln owns its line record and never writes the
-game's XP line state; the texts go into kiln.ui.values' process-lifetime text store (the game keeps the pointer until
-its message is gone); lines and banners are handed to the game's UI thread. Banners are pushed from the update call,
+game's XP line state; it keeps its own copy of each text while a line or banner uses it and a moment after (the game
+keeps the pointer, not the bytes: a banner's until the game has popped it from its ring), at most 256 texts, so a mod
+that posts a new text every second (a timer) fills nothing; lines and banners are handed to the game's UI thread. Banners are pushed from the update call,
 inside the game's UI frame, with `CenterMessagePush` (`0xd92b30`). The hooks go in when Kiln.Blocks starts on a game
 client (the first service tick), not at boot.
 
