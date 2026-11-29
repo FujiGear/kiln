@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-// A villager's bed and work radius (since 0.2.0-dev.31.33, mod API 0.2.30; Living Legends' #2): the template's
-// ActiveNpcState.searchTargetSetup.bedRadius (how far from home its bed may be: the game's bed upkeep frees a bed farther
-// than this from home, and Survivors.AssignBed refuses one, BedOutOfHomeRange) and .targetRadius (how far it looks for a
-// place to work, sit or look at). Each roster villager has a template of its own (the game keeps one entity per NpcId),
-// so a template edit is one villager's. The edit is a kiln.gamedata layer of the calling mod: at once (template data is
-// read live), again at every world load of this game session, off when the mod unloads. Evidence: docs/re/creatures.md
-// §14 (the bed upkeep), §16 (the way home: max(target, bed) + 1 m from home).
+// A villager's bed and work radius (since 0.2.0-dev.31.33, mod API 0.2.30; Living Legends' #2): its ActiveNpcState's
+// searchTargetSetup.bedRadius (how far from home its bed may be: the game's bed upkeep frees a bed farther than this from
+// home, and Survivors.AssignBed refuses one, BedOutOfHomeRange) and .targetRadius (how far it looks for a place to work,
+// sit or look at). Written as the calling mod's layer on the villager's private ActiveNpcState copy (kiln.creatures'
+// CreatureRef.Ai: the engine reads template data through a per-entity slot, so only this villager reads it; the bed
+// upkeep, Kiln's AssignBed check and the FSM's way home all read through that slot). Not saved: the copy lives as long as
+// the entity, and goes with the mod's unload. Evidence: docs/re/creatures.md §14 (the bed upkeep), §16 (the way home).
 namespace Kiln;
 
 /// <summary>A villager's ranges, in metres: <paramref name="Bed"/>, how far from its home its bed may be (the game frees
@@ -22,68 +22,67 @@ public sealed partial class Villager
     /// gets nothing.</summary>
     public const double MaxRange = 256;
 
-    /// <summary>Its bed and work radius now (its template's, with every mod's <see cref="SetRanges"/>); null when it is
-    /// gone or kiln.gamedata does not read here. Tick thread, server. Since mod API 0.2.30.</summary>
+    /// <summary>Its bed and work radius now, as it reads them (its template's, with the layers on its private copy:
+    /// every mod's <see cref="SetRanges"/>, and Kiln's own widening while a Follow takes it far from home); null when it
+    /// is gone or kiln.creatures does not read here. Tick thread, server. Since mod API 0.2.30.</summary>
     [TickThreadOnly]
     public VillagerRanges? Ranges
     {
         get
         {
-            if (Entry(throwIfMissing: false) is not { } e) return null;
-            try { return new VillagerRanges(e.GetNumber(BedPath), e.GetNumber(WorkPath)); }
-            catch (Exception x) when (x is KeyNotFoundException or ArgumentException or KilnUnavailableException or InvalidOperationException) { return null; }
+            try
+            {
+                var ai = Creatures.Of(Entity).Ai;
+                return new VillagerRanges(ai.GetNumber(BedPath), ai.GetNumber(WorkPath));
+            }
+            catch (Exception x) when (x is KeyNotFoundException or ArgumentException or KilnUnavailableException or InvalidOperationException
+                                          or NotSupportedException or FormatException) { return null; }
         }
     }
 
-    /// <summary>Sets its bed radius and/or work radius (metres, 1 to <see cref="MaxRange"/>; null keeps that one) on top
-    /// of its template's (the vanilla villagers have 50 m and 8 m). Only this villager changes: each roster villager has
-    /// a template of its own. The game reads it at once: the bed upkeep keeps a bed within the new radius of home,
-    /// <c>Survivors.AssignBed</c> takes one, and the villager looks for work that far. It is a layer of the calling mod:
-    /// it holds for this game session (also after a world change) and comes off when the mod unloads; after a restart the
-    /// mod sets it again (keep your list in <c>WorldData</c> and call this from a <c>WorldLoadedEvent</c> handler: see
-    /// docs/kiln/services/npcs.md, "A villager's ranges"). Two mods: the last one's value shows; each one's goes with it.
-    /// Server side (a dedicated server, or a game that hosts its world). Since mod API 0.2.30.</summary>
+    /// <summary>Sets its bed radius and/or work radius (metres, 1 to <see cref="MaxRange"/>; null keeps that one) over
+    /// its template's (the vanilla villagers have 50 m and 8 m). Only this villager changes: it is the calling mod's layer
+    /// on its private copy of the template's ActiveNpcState (kiln.creatures), which the engine reads for this entity
+    /// alone. The game reads it at once: the bed upkeep keeps a bed within the new radius of home,
+    /// <c>Survivors.AssignBed</c> takes one, the villager looks for work that far, and the game's way home (it teleports a
+    /// villager home past its larger radius + 1 m) moves with it. Not saved: it lasts as long as the villager's entity (a
+    /// world load makes a new one) and comes off when the mod unloads; set it again when the villager is in the world
+    /// (keep your list in <c>WorldData</c>: docs/kiln/services/npcs.md, "A villager's ranges"). Two mods: the last one's
+    /// value shows; each one's goes with it. Server side (a dedicated server, or a game that hosts its world). Since mod API
+    /// 0.2.30.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A radius is not 1 to <see cref="MaxRange"/>.</exception>
-    /// <exception cref="InvalidOperationException">The villager is gone, or not on the tick thread.</exception>
-    /// <exception cref="KilnUnavailableException"><c>kiln.gamedata</c> is off.</exception>
+    /// <exception cref="KeyNotFoundException">The villager is gone.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    /// <exception cref="KilnUnavailableException"><c>kiln.creatures</c> is off.</exception>
     [ServerOnly]
     [TickThreadOnly]
-    [RequiresCapability("kiln.gamedata")]
+    [RequiresCapability("kiln.creatures")]
     public void SetRanges(double? bed = null, double? work = null)
     {
         Check(bed, nameof(bed));
         Check(work, nameof(work));
-        var e = Entry(throwIfMissing: true)!;
-        if (bed is { } b) e.Set(BedPath, b);
-        if (work is { } w) e.Set(WorkPath, w);
+        var ai = Creatures.Of(Entity).Ai;
+        if (bed is { } b) ai.Set(BedPath, b);
+        if (work is { } w) ai.Set(WorkPath, w);
     }
 
     /// <summary>Takes the calling mod's <see cref="SetRanges"/> off: the template's values (or another mod's) again.
     /// Since mod API 0.2.30.</summary>
-    /// <exception cref="InvalidOperationException">The villager is gone, or not on the tick thread.</exception>
-    /// <exception cref="KilnUnavailableException"><c>kiln.gamedata</c> is off.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    /// <exception cref="KilnUnavailableException"><c>kiln.creatures</c> is off.</exception>
     [ServerOnly]
     [TickThreadOnly]
-    [RequiresCapability("kiln.gamedata")]
+    [RequiresCapability("kiln.creatures")]
     public void ResetRanges()
     {
-        var e = Entry(throwIfMissing: true)!;
-        e.Reset(BedPath);
-        e.Reset(WorkPath);
+        var ai = Creatures.Of(Entity).Ai;
+        ai.Reset(BedPath);
+        ai.Reset(WorkPath);
     }
 
     internal static void Check(double? v, string name)
     {
         if (v is { } x && !(x >= 1 && x <= MaxRange))
             throw new ArgumentOutOfRangeException(name, x, $"a range is 1 to {MaxRange} m");
-    }
-
-    private GameDataEntry? Entry(bool throwIfMissing)
-    {
-        var template = Spawn.Inspect(Entity)?.Template;
-        var e = template is { } g ? Content.Templates.Get(g) : null;
-        if (e is null && throwIfMissing)
-            throw new InvalidOperationException($"{this}: not in the world, or its template is not in kiln.gamedata's templates");
-        return e;
     }
 }

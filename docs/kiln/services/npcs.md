@@ -643,13 +643,16 @@ of any state but Start, so **Follow wakes a sleeper**. While following, a villag
 
 `Villager.Ranges` is its bed radius (how far from home its bed may be: the game's bed upkeep frees a bed farther away,
 and `Survivors.AssignBed` refuses one, `BedOutOfHomeRange`) and its work radius (how far it looks for a place to work,
-sit or look at): the template's `ActiveNpcState.searchTargetSetup.bedRadius` and `.targetRadius`. `SetRanges(bed,
-work)` (1 to 256 m, null keeps one) changes them for **that villager only**: each roster villager has a template of its
-own. The game reads it at once. It also moves the way home (the larger radius + 1 m).
+sit or look at): its ActiveNpcState's `searchTargetSetup.bedRadius` and `.targetRadius`. `SetRanges(bed, work)` (1 to
+256 m, null keeps one) changes them for **that villager only**: it is the calling mod's layer on the villager's private
+copy of that template component (kiln.creatures' `CreatureRef.Ai`; the engine reads template data through a slot per
+entity, and the bed upkeep, Kiln's `AssignBed` check and the game's way home all read through it). The game reads it at
+once; the way home (the larger radius + 1 m) moves with it. A Follow that takes a villager far from home widens his bed
+radius in Kiln's own layer while it runs (0.2.0-dev.31.32); the layer on top is the one read.
 
-It is a kiln.gamedata layer of the calling mod: it holds for this game session (also across a world change) and comes
-off when the mod unloads (`ResetRanges` takes it off sooner). **Persistence is the mod's:** after a restart set it again,
-for example from your world data when the world loads:
+It comes off when the mod unloads (`ResetRanges` sooner) and **is not saved**: the copy lives as long as the villager's
+entity, and a world load makes a new one. Set it again when the villager is in the world, for example from your world
+data:
 
 ```csharp
 sealed class Ranges { public Dictionary<uint, double> Bed { get; set; } = new(); }
