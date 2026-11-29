@@ -2332,11 +2332,15 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
             for (uint32_t i = 0; i < cnt; ++i) {
                 const uintptr_t sa = odata + i * static_cast<uintptr_t>(GL.stack_size);
                 rd(sa, p + i * GL.stack_size, GL.stack_size);
-                // the game's values, not the drop rules' (the rules are applied again to the copy)
-                for (uint32_t fo : {DL.s_min, DL.s_max, DL.s_chance, DL.s_weight}) store_original(sa + fo, 4, p + i * GL.stack_size + fo);
+                // the game's own values, not the drop rules' (the rules are applied again to the copy), nor a replayed package's
+                // stand-in (J3c's open point, G6): that follows the copy as a layer below, so its withdrawal takes it off the copy too
+                for (uint32_t fo : {DL.s_min, DL.s_max, DL.s_chance, DL.s_weight}) store_game_original(sa + fo, 4, p + i * GL.stack_size + fo);
             }
             for (size_t i = 0; i < list.size(); ++i) stack_bytes(*list[i], p + (cnt + i) * GL.stack_size);
             ndata = reinterpret_cast<uintptr_t>(p);
+            for (uint32_t i = 0; i < cnt; ++i)
+                for (uint32_t fo : {DL.s_min, DL.s_max, DL.s_chance, DL.s_weight})
+                    store_follow_stand_ins(odata + i * static_cast<uintptr_t>(GL.stack_size) + fo, ndata + i * static_cast<uintptr_t>(GL.stack_size) + fo, 4);
         } else {  // plain group: its child groups copied (headers rebased) + one group with the new stacks
             ncount = cnt + 1;
             const size_t gbytes = ncount * size_t(GL.size), sbytes = list.size() * size_t(GL.stack_size);
@@ -4321,6 +4325,34 @@ void nc_registry_record(uint32_t kind, const std::string& id, const std::string&
         definition->body["registryFields"] = fields;
         definition->listed.clear();
     }
+}
+
+// J3c's open point (G6): a clone of a game item whose values a replayed package stands in for inherits them, as layers that follow
+// the package (its withdrawal takes them off the clone too); a value the clone's own definition set stays its own. The live
+// back-end calls it once its stand-ins are put (a world's begin, after the clones were built at its ready). store_mutex held.
+void nc_follow_stand_ins() {
+    std::lock_guard lock(store_mutex());
+    size_t put = 0;
+    for (const DefPtr& d : g_defs) {
+        if (d->kind != KILN_CONTENT_ITEMS || d->placeholder || d->internal) continue;
+        for (const auto& [base, c] : d->clones) {
+            if (!c.at || !base) continue;
+            uint32_t base_id = 0;
+            if (!rd(base + L.i_id, &base_id, 4) || nc_is_new(KILN_CONTENT_ITEMS, base_id)) continue;  // a clone of a clone: as that clone is
+            for (const Field& f : L.item.fields)
+                if (f.bytes && f.bytes <= kSlotBytes && f.offset != L.i_id) put += store_follow_stand_ins(base + f.offset, c.at + f.offset, static_cast<uint8_t>(f.bytes), &d->id);
+        }
+    }
+    if (put) {
+        std::string err;
+        store_flush(&err);
+        LOGI("new content: %zu value(s) a replayed package stands in for follow the items cloned from them%s%s", put, err.empty() ? "" : ": ", err.c_str());
+    }
+}
+
+extern void (*registry_live_after_stand_ins)();
+namespace {
+[[maybe_unused]] const bool g_follow_hooked = (registry_live_after_stand_ins = &nc_follow_stand_ins, true);
 }
 
 // An adopted entry (registry_entries.h): an older front-end's item or recipe, found by its GUID.

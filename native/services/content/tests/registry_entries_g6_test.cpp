@@ -46,12 +46,16 @@ std::shared_ptr<const registry::Schema> g6_schema() {
     skills.fields["kind"] = kind;
     FieldSpec links = field("links", FieldType::List, Applies::Restart, "skills");
     links.element = FieldType::Id;
+    links.read_only = true;  // a game node's links: an added node is given its own (given_at_add)
+    links.ops = FieldOps::None;
     skills.fields["links"] = links;
     reg("items").fields["maxStack"] = field("maxStack", FieldType::Int);
     auto& loot = reg("loot");
     loot.fields["stack.min"] = field("stack.min", FieldType::Int);
     loot.fields["stack.max"] = field("stack.max", FieldType::Int);
-    reg("stations").fields["item"] = field("item", FieldType::Id, Applies::Restart, "items");
+    FieldSpec sitem = field("item", FieldType::Id, Applies::Restart, "items");
+    sitem.read_only = true, sitem.ops = FieldOps::None;
+    reg("stations").fields["item"] = sitem;
     auto& recipes = reg("recipes");
     FieldSpec stack = field("inputs", FieldType::List);
     stack.element = FieldType::Struct;
@@ -67,7 +71,10 @@ std::shared_ptr<const registry::Schema> g6_schema() {
     FieldSpec cc = count; cc.name = "inputs[].count"; recipes.fields[cc.name] = cc;
     FieldSpec oc = item; oc.name = "outputs[].item"; recipes.fields[oc.name] = oc;
     FieldSpec occ = count; occ.name = "outputs[].count"; recipes.fields[occ.name] = occ;
-    recipes.fields["station"] = field("station", FieldType::Id, Applies::Restart, "stations");
+    FieldSpec rstation = field("station", FieldType::Id, Applies::Restart, "stations");
+    rstation.read_only = true, rstation.ops = FieldOps::None;
+    recipes.fields["station"] = rstation;
+    reg("arsenals").add = false;
     return std::make_shared<const registry::Schema>(std::move(s));
 }
 constexpr const char* G6_WOLF = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -132,6 +139,10 @@ registry::ModInput g6_mod(const RegistryLive& in, const std::string& mod, const 
     return m;
 }
 void compose_into(RegistryLive& in) { in.result = registry::compose(*in.schema, in.base, in.old, in.mods); }
+std::string idof(const std::map<std::string, std::string>& m, const std::string& k) { const auto it = m.find(k); return it == m.end() ? std::string() : it->second; }
+std::string sv(const json& j, const char* k) { return j.is_object() && j.contains(k) && j[k].is_string() ? j[k].get<std::string>() : std::string(); }
+double nv(const json& j, const char* k) { return j.is_object() && j.contains(k) && j[k].is_number() ? j[k].get<double>() : -1; }
+const json& at(const json& j, const char* k) { static const json none; return j.is_object() && j.contains(k) ? j[k] : none; }
 bool refused_with(const registry::Result& r, const std::string& text) {
     return std::any_of(r.refused.begin(), r.refused.end(), [&](const auto& x) { return x.reason.find(text) != std::string::npos; });
 }
@@ -173,40 +184,72 @@ void lowering() {
         return registry_entry_definition({reg, id}, in.result.definitions.at({reg, id}), in, &why);
     };
     json c = lower("creatures", "a:frost_wolf");
-    g6(c.is_object() && c.value("base", "") == G6_WOLF && c.value("guid", "") == fake_guid("creatures", "a:frost_wolf") && c.value("name", "") == "a.frost_wolf" &&
-           c["fields"].empty(), "a creature lowers into a template clone of its like, under its stable GUID, its values left to the registry's rows: " + c.dump() + why);
+    g6(c.is_object() && sv(c, "base") == G6_WOLF && sv(c, "guid") == fake_guid("creatures", "a:frost_wolf") && sv(c, "name") == "a.frost_wolf" &&
+           at(c, "fields").empty(), "a creature lowers into a template clone of its like, under its stable GUID, its values left to the registry's rows: " + c.dump() + why);
     g6(lower("creatures", "a:frost_wolf2").is_null() && why.find("copy of a game entry") != std::string::npos,
        "a copy of an added creature is refused with its reason: " + why);
-    g6(lower("impacts", "a:bolt").value("base", "") == G6_BOLT, "an impact lowers into a template clone");
+    g6(sv(lower("impacts", "a:bolt"), "base") == G6_BOLT, "an impact lowers into a template clone");
     json b = lower("buffs", "a:chill");
-    g6(b.value("base", "") == "0x5f5d2f5c", "a buff's base is its 32-bit buff id (a buff has no GUID): " + b.dump());
-    g6(lower("perks", "a:venom").value("base", "") == G6_PERK && lower("abilities", "a:throw").value("base", "") == G6_SEQ, "perks and abilities lower into clones");
+    g6(sv(b, "base") == "0x5f5d2f5c", "a buff's base is its 32-bit buff id (a buff has no GUID): " + b.dump());
+    g6(sv(lower("perks", "a:venom"), "base") == G6_PERK && sv(lower("abilities", "a:throw"), "base") == G6_SEQ, "perks and abilities lower into clones");
     json n1 = lower("skills", "a:node1");
-    g6(n1.value("like", "") == "0x4475e8dd" && n1["from"] == json::array({"0x00000001"}) && n1.value("cost", 0) == 3,
+    g6(sv(n1, "like") == "0x4475e8dd" && at(n1, "from") == json::array({"0x00000001"}) && nv(n1, "cost") == 3,
        "an added skill node is like its game node, inherits its links and takes its cost: " + n1.dump() + why);
     json n2 = lower("skills", "a:node2");
-    g6(n2["from"] == json::array({"0x00000001", in.ids.at("skills|a:node1")}) && n2.contains("registryDependencies"),
+    g6(at(n2, "from") == json::array({"0x00000001", idof(in.ids, "skills|a:node1")}) && at(n2, "registryDependencies").is_array(),
        "an added node's links name game nodes by id and added nodes by GUID: " + n2.dump() + why);
     g6(lower("skills", "a:rootish").is_null() && why.find("root") != std::string::npos, "a node like a root is refused: " + why);
     json item = lower("items", "a:logs");
-    g6(item.contains("loot") && item["loot"].value("like", "") == G6_WOOD && item["loot"].value("stackSizeMin", 0.0) == 2 && item["loot"].value("stackSizeMax", 0.0) == 5,
+    g6(at(item, "loot").is_object() && sv(at(item, "loot"), "like") == G6_WOOD && nv(at(item, "loot"), "stackSizeMin") == 2 && nv(at(item, "loot"), "stackSizeMax") == 5,
        "an added item carries its loot entry, like the like item, with its stack sizes: " + item.dump());
     g6(lower("loot", "a:logs").is_object(), "the loot entry lowers when its item is added: " + why);
     g6(lower("loot", "a:nothing").is_null() && why.find("items add a:nothing") != std::string::npos, "a loot entry for an item nobody adds is refused: " + why);
     json st = lower("stations", "a:bench");
-    g6(st.value("stationItem", "") == in.ids.at("items|a:bench_item") && st.value("base", "") == "0xbeef0001", "an added station names its item: " + st.dump() + why);
+    g6(sv(st, "stationItem") == idof(in.ids, "items|a:bench_item") && sv(st, "base") == "0xbeef0001", "an added station names its item: " + st.dump() + why);
     g6(lower("stations", "a:bench_game").is_null() && why.find("stations.item") != std::string::npos, "an added station without an item of its own is refused: " + why);
     json r = lower("recipes", "a:plank");
-    g6(r.value("station", "") == "workshop:" + fake_guid("stations", "a:bench") && r.value("stationItem", "") == in.ids.at("items|a:bench_item") &&
-           !r["registryFields"].contains("station"),
+    g6(sv(r, "station") == "workshop:" + fake_guid("stations", "a:bench") && sv(r, "stationItem") == idof(in.ids, "items|a:bench_item") &&
+           !at(r, "registryFields").contains("station"),
        "a recipe at an added station is a recipe of the mod's own workshop: " + r.dump() + why);
     // a recipe at another game station names its workshop id
     auto other = in.result.definitions.at({"recipes", "a:plank"});
     other.constructor_values["station"] = registry::Value::text("game:craftingstation_workbench");
     json r2 = registry_entry_definition({"recipes", "a:plank"}, other, in, &why);
-    g6(r2.value("station", "") == "0xbeef0001", "a recipe at a game station names that workshop: " + r2.dump() + why);
+    g6(sv(r2, "station") == "0xbeef0001", "a recipe at a game station names that workshop: " + r2.dump() + why);
     g6(registry_entry_definition({"arsenals", "a:x"}, other, in, &why).is_null() && why.find("does not support entry add") != std::string::npos,
        "a registry without an entry back-end refuses");
+}
+
+// the stage's guard (unmapped.h) and the IR: an add reaches a registry whose schema has entry add; a read-only field is given at
+// an add only where its back-end takes it (given_at_add)
+void guarding() {
+    RegistryLive in = g6_live();
+    registry::Batch b;
+    std::vector<registry::Refusal> refused;
+    std::string why;
+    g6(registry::parse_batch(json{{"ir", 1}, {"mod", "a"}, {"stage", "add"}, {"edits", {
+        {{"registry", "creatures"}, {"entry", "add"}, {"id", "a:w"}, {"like", "game:wolf"}},
+        {{"registry", "buffs"}, {"entry", "add"}, {"id", "a:b"}, {"like", "game:buff_5f5d2f5c"}},
+    }}}, *in.schema, &b, &refused, &why) && refused.empty(), "creatures and buffs adds parse");
+    registry::map::RegMap rm;
+    registry::refuse_unmapped_edits(rm, *in.schema, &b, &refused, true);
+    g6(b.edits.size() == 2 && refused.empty(), "the stage's guard keeps adds of every registry with entry add" + (refused.empty() ? std::string() : ": " + refused.front().reason));
+    registry::Batch ro;
+    refused.clear();
+    registry::parse_batch(json{{"ir", 1}, {"mod", "a"}, {"stage", "add"}, {"edits", {
+        {{"registry", "skills"}, {"entry", "add"}, {"id", "a:n"}, {"like", "game:skill_4475e8dd"}, {"fields", {{"kind", "attribute"}}}},
+    }}}, *in.schema, &ro, &refused, &why);
+    g6(ro.edits.empty() && refused.size() == 1 && refused.front().reason.find("skills.kind is read-only") != std::string::npos,
+       "a read-only field that is no definition field is refused at an add: " + (refused.empty() ? std::string() : refused.front().reason));
+    registry::Batch ar;
+    refused.clear();
+    registry::parse_batch(json{{"ir", 1}, {"mod", "a"}, {"stage", "add"}, {"edits", {
+        {{"registry", "arsenals"}, {"entry", "add"}, {"id", "a:x"}, {"like", "game:x"}},
+    }}}, *in.schema, &ar, &refused, &why);
+    g6(ar.edits.empty() && refused.size() == 1, "a registry without entry add refuses an add");
+    g6(registry::given_at_add("skills", "links") && registry::given_at_add("stations", "item") && registry::given_at_add("recipes", "station") &&
+           !registry::given_at_add("skills", "kind") && !registry::given_at_add("items", "station"),
+       "given_at_add names the three definition fields only");
 }
 
 void preparing() {
@@ -227,13 +270,13 @@ void preparing() {
     in.pin_definition = [&](const auto& ref, const auto& body, auto*) { pinned[ref] = body; return true; };
     in.forget_entry = [&](const auto& ref) { defined.erase(ref); };
     registry_entries_prepare(&in);
-    g6(in.ids.at("loot|a:logs") == in.ids.at("items|a:logs") && in.nums.at("loot|a:logs") == in.nums.at("items|a:logs"),
+    g6(idof(in.ids, "loot|a:logs") == idof(in.ids, "items|a:logs") && in.nums.count("loot|a:logs") && in.nums["loot|a:logs"] == in.nums["items|a:logs"],
        "a loot entry has its item's identity (loot ids are item ids)");
     g6(defined.count({"creatures", "a:frost_wolf"}) && defined.count({"loot", "a:logs"}) && defined.count({"items", "a:logs"}),
        "items, loot and creatures go through the definition adapter");
     g6(!in.result.definitions.count({"creatures", "a:bad"}) && refused_with(in.result, "injected clone refusal"),
        "a clone the back-end refuses is refused alone, named");
-    g6(pinned.at({"loot", "a:logs"}).value("guid", "") == in.ids.at("items|a:logs") && pinned.at({"loot", "a:logs"}).value("base", "") == G6_WOOD,
+    g6(sv(pinned[{"loot", "a:logs"}], "guid") == idof(in.ids, "items|a:logs") && sv(pinned[{"loot", "a:logs"}], "base") == G6_WOOD,
        "loot pins its item's identity and the like item");
     g6(in.entry_bodies.count({"items", "a:logs"}) && !in.entry_bodies.count({"creatures", "a:frost_wolf"}),
        "only kiln.content's own definitions keep copied effective values");
@@ -262,14 +305,15 @@ void adopting() {
     const size_t n = registry_entries_adopt(&in, defs, &notes);
     g6(n == 5, "five adoptions (" + std::to_string(n) + ")");
     auto def = [&](const char* reg, const char* id) { return in.result.definitions.find({reg, id}); };
+    auto has_def = [&](const char* reg, const char* id) { return def(reg, id) != in.result.definitions.end(); };
     const auto wolf = def("creatures", "blocks:frost_wolf");
     g6(wolf != in.result.definitions.end() && wolf->second.like == "game:wolf" && wolf->second.source == "front-end:kiln.gamedata define" &&
            wolf->second.mod == "blocks" && wolf->second.traits.count("wildlife"),
        "a block's template clone is a creature entry of its mod, like its base, with its traits");
-    g6(in.ids.at("creatures|blocks:frost_wolf") == "bbbbbbbb-0000-4000-8000-000000000001", "the entry has the clone's own GUID");
+    g6(idof(in.ids, "creatures|blocks:frost_wolf") == "bbbbbbbb-0000-4000-8000-000000000001", "the entry has the clone's own GUID");
     g6(std::find(in.result.added.begin(), in.result.added.end(), registry::EntryRef{"creatures", "blocks:frost_wolf"}) != in.result.added.end(),
        "registry.json lists it as added");
-    g6(in.ids.at("impacts|blocks:frost_wolf") == "bbbbbbbb-0000-4000-8000-000000000005", "a creature's clone is no impact (its base is none): the impact of that name is the bolt's clone");
+    g6(idof(in.ids, "impacts|blocks:frost_wolf") == "bbbbbbbb-0000-4000-8000-000000000005", "a creature's clone is no impact (its base is none): the impact of that name is the bolt's clone");
     const auto lv = in.result.fields.find({"creatures", "blocks:frost_wolf", "level"});
     g6(lv != in.result.fields.end() && lv->second.result.as_double() == 20, "another mod's GameStart edit of it composes now");
     g6(!in.result.fields.count({"creatures", "blocks:frost_wolf", "size"}) && refused_with(in.result, "RestartRequired: creatures[blocks:frost_wolf].size"),
@@ -279,7 +323,7 @@ void adopting() {
     const auto mag = in.result.fields.find({"buffs", "blocks:chill", "magnitude"});
     g6(mag != in.result.fields.end() && std::abs(mag->second.result.as_double() + 0.6) < 1e-9, "a relative edit composes on the like's value");
     g6(def("perks", "zed:perk_poison") != in.result.definitions.end(), "a perk named by its base's debug name is adopted; a mod without registry input gets one");
-    g6(def("impacts", "blocks:frost_wolf") != in.result.definitions.end() && def("impacts", "blocks:frost_wolf")->second.like == "game:bolt",
+    g6(has_def("impacts", "blocks:frost_wolf") && def("impacts", "blocks:frost_wolf")->second.like == "game:bolt",
        "the bolt's clone named like the wolf's is an impact under the same Kiln id in its own registry");
     g6(def("items", "blocks:sword") != in.result.definitions.end(), "a Content.Define item is an items entry");
     g6(std::any_of(notes.begin(), notes.end(), [](const auto& x) { return x.find("Projectile_Bolt_Copy") != std::string::npos; }) == false,
@@ -294,12 +338,42 @@ void adopting() {
     g6(again == 0, "a GUID that is already an entry is not adopted again (" + std::to_string(again) + ")");
     g6(front_end_id("blocks", "Blocks.Frost Wolf!") == "blocks:frost_wolf_" && front_end_id("a", "").empty(), "front-end ids are Kiln ids");
 }
+// J3c's open points: a copy the game reads in a slot's place (an item clone, a drop-table copy) carries the slot's stand-in as a
+// layer of the same owner and band, so the replayed value follows the copy and its withdrawal takes it off the copy too
+void following() {
+    constexpr size_t FROM = 0x70000, TO = 0x70100, OWN = 0x70200;
+    mem<uint32_t>(FROM, 10), mem<uint32_t>(TO, 10), mem<uint32_t>(OWN, 99);
+    const KilnOwner standin = 0x7E62F001, pack = 0x7E62F002;
+    const uint32_t replayed = 25;
+    g6(store_put(standin, kStandInSeq, KILN_CONTENT_ITEMS, WOOD, 3, -1, A(FROM), 4, reinterpret_cast<const uint8_t*>(&replayed), "replay/replay.sf.x.json"),
+       "a stand-in layer on the game's slot");
+    const uint32_t clone_id = 0x991;
+    g6(store_follow_stand_ins(A(FROM), A(TO), 4, &clone_id) == 1, "the copy takes the slot's stand-in");
+    g6(store_follow_stand_ins(A(FROM), A(OWN), 4, &clone_id) == 0, "a copy whose own value differs keeps its own");
+    g6(store_follow_stand_ins(A(TO + 0x40), A(OWN), 4) == 0, "a slot without a stand-in gives nothing");
+    std::string err;
+    store_flush(&err);
+    g6(at<uint32_t>(TO) == 25 && at<uint32_t>(FROM) == 25 && at<uint32_t>(OWN) == 99, "the replayed value is on the copy as on the slot");
+    uint8_t orig[4];
+    g6(store_original(A(TO), 4, orig) && std::memcmp(orig, &replayed, 4) == 0, "a pack's op on the copy computes on the stand-in, as on the slot");
+    const uint32_t doubled = 50;
+    store_put(pack, kPackSeqFloor + 1, KILN_CONTENT_ITEMS, clone_id, 3, -1, A(TO), 4, reinterpret_cast<const uint8_t*>(&doubled), "content/x.json");
+    store_drop_owner(standin);
+    store_flush(&err);
+    g6(at<uint32_t>(FROM) == 10 && at<uint32_t>(TO) == 50, "the withdrawal takes it off the copy too (the pack's layer stays)");
+    store_drop_owner(pack);
+    store_flush(&err);
+    g6(at<uint32_t>(TO) == 10, "and the copy's game value is back without either");
+}
 }  // namespace
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     lowering();
+    guarding();
     preparing();
     adopting();
+    following();
     std::printf("registry-entries-g6-test: %d checks, %d failed\n", g6_checks, g6_failures);
     return g6_failures ? 1 : 0;
 }
