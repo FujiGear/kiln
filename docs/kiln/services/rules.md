@@ -160,13 +160,21 @@ An installed/server `<configDir>/rules/creative.json` replaces the built-in pres
 Only free crafting and kept consumables are added when unspecified; explicit `false` wins. The preset writer and
 its exact-byte upgrade rules are unchanged. No levels, unlocks, permissions or persistent player settings are added.
 
-While Creative is active, F7 **Rules** has a visible on/off row for **every** group below, including excluded groups.
-Each row distinguishes **Creative: on/off** (this set's request), **Effective** (fresh scoped merge, current server
-policy, server hooks and matching-client gates), and **On restores**. Excluded or denied restores show **locked** and
-the reason instead of a clickable no-op. An already requested but now denied effect can still be switched off.
-**Other owners** means another currently scoped rule set also grants a value that survives the merge/policy; it does
-not mean a denied request is effective. Off can therefore leave the effect effective. Status refreshes with the menu's
-existing two-second poll and immediately after a mutation. Older servers display controls as unavailable, not enabled.
+While Creative is active, F7 **Powers** (the page was called Rules before 0.2.0-dev.31.32) has a check box for **every** group
+below, including excluded groups, under four headings: **Building and mining**, **Crafting and items**, **Player** and
+**Flying and gliding**. Each power has a plain name ("Free crafting", not `FREE_CRAFTING` or `freeCrafting=on`), one dim
+line of help, and the check box shows whether Creative itself has it on (this set's request). A value is said with its
+unit where it differs from the game's: "cost: free, refunds: none", "always full", "at least 50%", "instant". The text
+comes from the **Effective** display string (fresh scoped merge, current server policy, server hooks and matching-client
+gates); an off power shows what switching it on restores ("turns on as: ..."). A power the server will not restore shows
+no check box but "not available" and the reason in a sentence ("This server doesn't allow it"), instead of a clickable
+no-op. An already requested but now denied effect can still be switched off. **Another mod or rule also grants this**
+means another currently scoped rule set also grants a value that survives the merge/policy; it does not mean a denied
+request is effective. Off can therefore leave the effect effective. A check box you just clicked shows what you asked for
+for up to 1.5 s, until the server's answer arrives. Status refreshes with the menu's existing two-second poll and
+immediately after a mutation. A server without the effect list (older Kiln) shows its one sentence of what you have and the
+character flight mode, with no switches. The texts are Kiln's own in-game texts (11 languages, `runtime/locales`); the
+server's display strings and reasons stay English and are only read by the menu.
 
 Commands (existing `kiln.command.creative`, Admin): `/creative effect`, `/creative effect <name>`,
 `/creative effect <name> on|off [player]`, `/creative status <player>`. Trusted server code uses
@@ -268,10 +276,13 @@ Creative mode's tools beyond the rules, in one Kiln screen: **F7** in the game (
   and retired entries), a search, a category, "without equipment" (weapons, armour, rings and gems left out). Pick an
   item: **Take 1**, **Take** a stack, or **Take** a count up to one stack (9,999 at most); gear gets a level and a rarity. Items go where the game puts
   picked-up items, with its "+N" popup. Needs creative mode.
-- **World**: the time of day (jump forward to an hour) and the day and night cycle: **Normal**, **Stopped** (the sun
-  stands still; sleeping doesn't move it), **Fast** (a whole day and night in about 90 s). Admins only; for the whole
-  world, until it is set back or the server restarts.
-- **Rules**: every modular effect toggle with requested/effective/restore/lock state (see above), plus which hooks work on this build.
+- **Powers**: every modular effect as a check box under four headings, with a plain name, a line of help, its value with
+  its unit and, when it cannot be switched on, why (see "Modular Creative effects"); "About this server" (folded) holds the
+  server's `/creative status` sentence.
+- **World**: the time of day (jump forward to an hour, or pick one with the slider and **Set to 14:30**) and the day and
+  night cycle: **Normal**, **Stopped** (the sun stands still; sleeping doesn't move it), **Fast** (a whole day and night in
+  about 90 s). Admins only; for the whole world, until it is set back or the server restarts. The map reveal sits on this
+  page too.
 - **Only what I have found** (journey): the list shows only items you have picked up, crafted or used (the game's
   item knowledge, read on the server), so you find or craft the first one as the game intends and then take as many as
   you like.
@@ -281,11 +292,12 @@ Creative mode's tools beyond the rules, in one Kiln screen: **F7** in the game (
   the item has, which its rarity decides) and, for weapons, **Gem slot** (an empty gem slot when the game's roll gave
   none). With "Only what I have found" the final level, including upgrades, is capped at your character's level
   (server side). Gear is refused if its minimum plus the requested upgrades cannot fit, or the character's level is unavailable.
-- **World > Map reveal**: the game's range, 200 m, 400 m or the whole map. Client only, for this session while creative
+- **World > Map reveal**: normal (the game's range), 200 m, 400 m or the whole map. Client only, for this session while creative
   mode is on (back to the game's when you leave the world or creative mode ends). What is uncovered stays uncovered
   for the character: the game saves it. "Whole map" sweeps the map over about a second, not in one frame.
-- **World > Character flight**: Off, Unlimited, or Building areas only (see "Character flight" below). Shown when the
-  server's `rules.json` allows it; a key for it (`kiln.creative.flight`, no default) toggles it in Kiln menu > Keys.
+- **Powers > Character flight**: the mode (Off, Unlimited, or Building areas only; see "Character flight" below) sits under
+  the Character flight check box. Shown when the server's `rules.json` allows it; a key for it (`kiln.creative.flight`, no
+  default) toggles it in Kiln menu > Keys. (Before 0.2.0-dev.31.32 it was on the World page.)
 - **Items > Backpack**: a grid of your backpack's slots. **Place...** picks the selected item up (with its count, level,
   rarity and options); clicking an empty slot, or one holding the same item, puts it there (the rest goes where the
   game puts it). The server checks that the slot is in your own backpack. This is pick-and-click: Kiln's overlay has

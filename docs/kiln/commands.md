@@ -157,7 +157,10 @@ Creative mode for one player: the `creative` rules preset (Kiln.Rules: Kiln's ow
 Kiln.Rules' (loaded on servers and in every game), so it is there wherever a world runs: a dedicated server, a game
 hosting a co-op world, or a world played offline. `Creative.Set(player, on)` does the same from code.
 - `/creative` toggles it for yourself; `/creative on|off` sets it; a player name does it for that player;
-  `/creative status` lists who has it and which hooks work on this build.
+  `/creative status` lists who has it, then in plain words what works in this game and what does not ("Working here:
+  flying while building, building outside bases, ..., free crafting, craft buttons, kept ammunition and thrown items,
+  kept food and potions, map reveal. Not available here: ..."). The craft buttons and the map reveal are the game client's
+  hooks: a dedicated server never lists them as missing.
 - `/creative effect` lists all effect names and their Creative/requested, effective, restore and lock status;
   `/creative effect <name>` inspects one. `/creative effect <name> on|off [player]` changes only that effect while
   Creative is active; `/creative status <player>` lists that player's effects. The same Admin node still applies.
