@@ -20,6 +20,7 @@
 #include "services/kiln_caps.h"
 #include "../../../core/src/services/boot_gamedata.h"
 #include "schema_ir.h"
+#include "declared.h"
 
 namespace kc {  // content.h's (packs.cpp), declared here
 std::string guid_text(const uint8_t g[16]);
@@ -404,6 +405,34 @@ struct Runner::Impl {
     Env env;
     mutable std::mutex mu;
     Schema schema = generated_schema();
+    // G13 (DESIGN 6.2): the declared registries (declared.h). Their specs join the schema before any edit is read (a pack, a
+    // submit), their entries the base before composing; Kiln holds their values, the boot and live back-ends skip them.
+    declared::Host& decl() const { return env.declared ? *env.declared : declared::host(); }
+    void merge_declared() { decl().merge_into(&schema); }
+    // The declared registries' part of a result (their fields, entries added and removed) and of this start's inputs (batches
+    // and the callbacks' recorded turns): what the Host keeps (it recomposes them alone when a binder's entries change).
+    Result declared_part(const Result& r) const {
+        Result out;
+        for (const auto& [ref, fo] : r.fields)
+            if (declared::is_declared_name(ref.registry)) out.fields.emplace(ref, fo);
+        for (const EntryRef& e : r.added)
+            if (declared::is_declared_name(e.registry)) out.added.push_back(e);
+        for (const EntryRef& e : r.removed)
+            if (declared::is_declared_name(e.registry)) out.removed.push_back(e);
+        for (const auto& [e, def] : r.definitions)
+            if (declared::is_declared_name(e.registry)) out.definitions.emplace(e, def);
+        return out;
+    }
+    std::vector<ModInput> declared_inputs() const {
+        std::vector<ModInput> out;
+        for (const ModInput& in : inputs) {
+            ModInput k;
+            k.id = in.id, k.generation = in.generation, k.batches = in.batches;
+            if (const auto it = recorded.find(in.id); it != recorded.end()) k.batches.insert(k.batches.end(), it->second.begin(), it->second.end());
+            out.push_back(std::move(k));
+        }
+        return out;
+    }
     map::RegMap rm;
     std::vector<std::string> rm_errs;
     bool rm_loaded = false;
@@ -1061,7 +1090,8 @@ struct Runner::Impl {
                 {"kiln", env.kiln_version}, {"build", env.build}, {"side", env.side}, {"exe", env.exe_sha256}, {"regmap", regmap_digest(rm)},
                 {"verified", rm.verified()}, {"schema", plan_cache::schema_digest(schema)}, {"base", base_id}, {"hooks", sha_hex(hooks)}, {"archive", sha_hex(named)},
                 {"inputs", sha_hex(mods.dump())}, {"generations", sha_hex(gens.dump())}, {"code", sha_hex(code.dump())},
-                {"order", sha_hex(loaded.dump())}, {"old", old_key}, {"fronts", front_candidates}};
+                {"order", sha_hex(loaded.dump())}, {"old", old_key}, {"fronts", front_candidates},
+                {"declared", decl().digest()}};  // G13: the declarations and their binders' entries (a declared registry's base)
     }
     size_t plan_bytes = 0;  // a hit: its entry's length (plan_touch lists it again in an index that lost it)
     // The kept plan of this key, or none (a miss; a damaged entry is ignored, said, and kept again after this start composes).
@@ -1202,6 +1232,7 @@ struct Runner::Impl {
             publish(prefix, best, std::to_string(verified_fields) + " of " + std::to_string(reg.count) + " fields verified on this side");
         }
         if (env.entry_support) for (const auto& [name, spec] : schema.registries) {
+            if (declared::is_declared_name(name)) continue;  // G13: a declared registry's entries are Kiln-held (no game entry backend)
             for (const bool add : {true, false}) {
                 if (add ? !spec.add : !spec.remove) continue;
                 std::string reason;
@@ -1410,6 +1441,7 @@ KilnResult Runner::submit(uint64_t owner, const std::string& owner_mod, const st
             err = "the caller's owner is revoked: the batch is refused";
             return say(KILN_ERR_REVOKED);
         }
+        d_->merge_declared();  // G13: a batch may name a declared registry
         if (!parse_batch(ir, d_->schema, &b, &refused, &err)) return say(KILN_ERR_INVALID_ARGUMENT);
     }
     if (owner_mod.empty()) {  // review finding 8: Kiln binds every batch to its owner's mod; an owner it cannot bind has none
@@ -1509,6 +1541,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         d.stage_thread = std::this_thread::get_id();
         d.stage_thread_set = true;
         phase_.store(Phase::Add);
+        d.merge_declared();  // G13: declared registries are the stage's registries too
         d.load_regmap();
     }
     // Reports can invoke capability subscribers synchronously, so keep the stage mutex out of the call.
@@ -1899,6 +1932,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         d.log_notes(*m);
     }
     if (!m) lap(&d.times.base);
+    d.decl().base_into(&base);  // G13: the declared registries' entries (the declarations', their binders')
     // compose, then the saves check of restart fields (saves.h; the live back-end checks every live write over the value under
     // it): an edit the saves refuse is taken out before the boot back-end writes anything. A plan a rollback starts on is
     // checked on every field, so it is refused whole rather than per entry at the world's load.
@@ -2440,6 +2474,7 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
             }
             data.old = lazy_old ? lazy_old(model) : old;
             // no inputs (above), or a data-only start's (G2): its edits over the whole base, as the start composed them over the part
+            d.decl().base_into(&data.base);  // G13: the declared registries' entries
             data.result = compose(d.schema, data.base, data.old, inputs);
             data.result.refused.insert(data.result.refused.begin(), outside.begin(), outside.end());
             // Stable live data must not carry the model's raw resolver beyond this owned read session.
@@ -2855,6 +2890,17 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         readers = d.view_readers;
     }
     if (readers) warm();
+    {  // G13: the declared registries' resolved values, and the edits that made them, to the Host (binders and readers get them)
+        Result part;
+        std::vector<ModInput> in;
+        {
+            std::lock_guard lock(d.mu);
+            part = d.declared_part(d.result);
+            in = d.declared_inputs();
+        }
+        d.decl().take(part, in);
+        for (const std::string& line : d.decl().summary_lines(part)) d.log(line.find("refused") != std::string::npos ? 1 : 0, line);
+    }
     notify_ready(ready, Phase::Start, gen);
     // the end of a successful start: plans no start needs any more go (never on an error path: a start without a base, an
     // index that could not be read, a refused rollback, a plan that was not written; an exception above never gets here)
@@ -2969,7 +3015,7 @@ bool Runner::field_info(const std::string& q, FieldInfo* out) {
     const FieldSpec* f = rs ? rs->field(field) : nullptr;
     if (!f) return false;
     out->applies = static_cast<uint32_t>(f->applies);
-    out->mapping = static_cast<uint32_t>(d_->rm.mapping(reg, generic_path(field), &out->reason));
+    out->mapping = declared::is_declared_name(reg) ? 0u : static_cast<uint32_t>(d_->rm.mapping(reg, generic_path(field), &out->reason));  // G13
     out->type = f->type == FieldType::Int ? 1 : f->type == FieldType::Float ? 2 : f->type == FieldType::Bool ? 3 : f->type == FieldType::Enum ? 4 : f->type == FieldType::Id ? 5 : 6;
     out->read_only = f->read_only;
     if (out->mapping == 0) out->reason.clear();
@@ -2977,6 +3023,7 @@ bool Runner::field_info(const std::string& q, FieldInfo* out) {
 }
 
 KilnResult Runner::read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out) {
+    if (view != 1 && declared::is_declared_name(registry)) return static_cast<KilnResult>(d_->decl().read(view, registry, id, field, out));  // G13
     if (view != 1 && phase_.load() >= Phase::Start && d_->env.prepare_live) {
         std::string why; if (!prepare_live(nullptr, &why)) return KILN_ERR_UNAVAILABLE;
     }
@@ -3042,6 +3089,11 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
 }
 
 KilnResult Runner::select(uint32_t view, const std::string& registry, const std::string& selector, std::string* out) {
+    if (view != 1 && declared::is_declared_name(registry)) {  // G13: the Host's entries (an id glob; where/has are the stage view's)
+        const json s = json::parse(selector, nullptr, false);
+        const std::string glob = s.is_string() ? s.get<std::string>() : s.is_object() && s.contains("id") && s["id"].is_string() ? s["id"].get<std::string>() : "*";
+        return static_cast<KilnResult>(d_->decl().select(view, registry, glob, out));
+    }
     if (view != 1 && phase_.load() >= Phase::Start && d_->env.prepare_live) {
         std::string why; if (!prepare_live(nullptr, &why)) return KILN_ERR_UNAVAILABLE;
     }

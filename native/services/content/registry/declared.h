@@ -152,6 +152,9 @@ class Host {
     json report_json() const;
     // kiln.registry.declared list_json: every declaration's schema document with its name, owner, source and back-end.
     json list_json() const;
+    // kiln.log's lines at the stage's end: per declared registry its back-end, entries and the values edits changed (the first
+    // few: "<id>.<field> = <value>"), and every refused declaration.
+    std::vector<std::string> summary_lines(const Result& r) const;
 
     // ---- subscribers ----
     // fn gets the registry's resolved values at the stage's end and after each change (any thread; never under the Host's lock).

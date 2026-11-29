@@ -61,13 +61,38 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "experimentalId": "KILNX031",
   "backend": "binder",
   "doc": "Kiln's loot tables: the tables mods define as loot table blocks, rolled by Kiln when a creature of a block dies, by code, or by whatever names them. One entry per table (<mod>:<table>). A data pack or code edits how often a table rolls and each stack's counts, chance and weight; its stacks and their items stay the block's.",
-  "ids": {"game": "(none)", "mod": "<mod>:<table>", "rule": "The id of the loot table block: <mod>:<block name>."},
-  "entry": {"add": false, "remove": false},
+  "ids": {
+    "game": "(none)",
+    "mod": "<mod>:<table>",
+    "rule": "The id of the loot table block: <mod>:<block name>."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
   "raw": "refused",
   "applies": "now",
   "fields": {
-    "rolls": {"type": "int", "min": 1, "max": 64, "ops": "number", "default": 1, "doc": "How many times the table rolls."},
-    "pick": {"type": "enum", "values": ["each", "one"], "ops": "set", "default": "each", "doc": "each: every stack tries its own chance; one: one stack is picked by weight."},
+    "rolls": {
+      "type": "int",
+      "min": 1,
+      "max": 64,
+      "ops": "number",
+      "default": 1,
+      "doc": "How many times the table rolls.",
+      "joinedClient": "serverOnly"
+    },
+    "pick": {
+      "type": "enum",
+      "values": [
+        "each",
+        "one"
+      ],
+      "ops": "set",
+      "default": "each",
+      "doc": "each: every stack tries its own chance; one: one stack is picked by weight.",
+      "joinedClient": "serverOnly"
+    },
     "entries": {
       "type": "list",
       "ops": "list",
@@ -77,13 +102,43 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
         "type": "struct",
         "typeName": "KilnLootTableEntry",
         "fields": {
-          "item": {"type": "ref", "registry": "items", "readOnly": true, "doc": "The item (read-only: the block's)."},
-          "countMin": {"type": "int", "min": 1, "max": 65535, "ops": "number", "doc": "How many, at least."},
-          "countMax": {"type": "int", "min": 1, "max": 65535, "ops": "number", "doc": "How many, at most."},
-          "chance": {"type": "float", "min": 0, "max": 1, "ops": "number", "doc": "How often the stack gives anything when it comes up."},
-          "weight": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "doc": "With pick one: how likely the stack is to be the one picked."}
+          "item": {
+            "type": "ref",
+            "registry": "items",
+            "readOnly": true,
+            "doc": "The item (read-only: the block's)."
+          },
+          "countMin": {
+            "type": "int",
+            "min": 1,
+            "max": 65535,
+            "ops": "number",
+            "doc": "How many, at least."
+          },
+          "countMax": {
+            "type": "int",
+            "min": 1,
+            "max": 65535,
+            "ops": "number",
+            "doc": "How many, at most."
+          },
+          "chance": {
+            "type": "float",
+            "min": 0,
+            "max": 1,
+            "ops": "number",
+            "doc": "How often the stack gives anything when it comes up."
+          },
+          "weight": {
+            "type": "float",
+            "min": 0,
+            "max": 1000000,
+            "ops": "number",
+            "doc": "With pick one: how likely the stack is to be the one picked."
+          }
         }
-      }
+      },
+      "joinedClient": "serverOnly"
     }
   }
 }
@@ -164,25 +219,88 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "experimentalId": "KILNX031",
   "backend": "binder",
   "doc": "Rarity at creation: which rarity an item comes out at when the game crafts it, loot makes it or a give asks for none. One entry per rule a mod defines (a rarityRolls block, <mod>:<rule>); the items a rule names stay the rule's. A data pack or code edits a rule's sources and weights.",
-  "ids": {"game": "(none)", "mod": "<mod>:<rule>", "rule": "The id of the rarity roll block that defines the rule: <mod>:<block name>."},
-  "entry": {"add": false, "remove": false},
+  "ids": {
+    "game": "(none)",
+    "mod": "<mod>:<rule>",
+    "rule": "The id of the rarity roll block that defines the rule: <mod>:<block name>."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
   "raw": "refused",
   "applies": "now",
   "fields": {
-    "sources": {"type": "flags", "values": ["craft", "loot", "give"], "ops": "set", "doc": "Which creations roll: crafting, loot, a give without a rarity. At least one."},
+    "sources": {
+      "type": "flags",
+      "values": [
+        "craft",
+        "loot",
+        "give"
+      ],
+      "ops": "set",
+      "doc": "Which creations roll: crafting, loot, a give without a rarity. At least one.",
+      "joinedClient": "serverOnly"
+    },
     "weights": {
       "type": "struct",
       "typeName": "KilnRarityRollWeights",
       "doc": "How likely each rarity is, among the five: a rarity's chance is its weight over the sum of the weights the item type can have.",
       "fields": {
-        "common": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "default": 0, "doc": "The weight of common."},
-        "uncommon": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "default": 0, "doc": "The weight of uncommon."},
-        "rare": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "default": 0, "doc": "The weight of rare."},
-        "epic": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "default": 0, "doc": "The weight of epic."},
-        "legendary": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "default": 0, "doc": "The weight of legendary."}
+        "common": {
+          "type": "float",
+          "min": 0,
+          "max": 1000000,
+          "ops": "number",
+          "default": 0,
+          "doc": "The weight of common.",
+          "joinedClient": "serverOnly"
+        },
+        "uncommon": {
+          "type": "float",
+          "min": 0,
+          "max": 1000000,
+          "ops": "number",
+          "default": 0,
+          "doc": "The weight of uncommon.",
+          "joinedClient": "serverOnly"
+        },
+        "rare": {
+          "type": "float",
+          "min": 0,
+          "max": 1000000,
+          "ops": "number",
+          "default": 0,
+          "doc": "The weight of rare.",
+          "joinedClient": "serverOnly"
+        },
+        "epic": {
+          "type": "float",
+          "min": 0,
+          "max": 1000000,
+          "ops": "number",
+          "default": 0,
+          "doc": "The weight of epic.",
+          "joinedClient": "serverOnly"
+        },
+        "legendary": {
+          "type": "float",
+          "min": 0,
+          "max": 1000000,
+          "ops": "number",
+          "default": 0,
+          "doc": "The weight of legendary.",
+          "joinedClient": "serverOnly"
+        }
       }
     },
-    "items": {"type": "int", "min": 0, "max": 1024, "readOnly": true, "doc": "How many item names or patterns the rule names (read-only: the rule's own)."}
+    "items": {
+      "type": "int",
+      "min": 0,
+      "max": 1024,
+      "readOnly": true,
+      "doc": "How many item names or patterns the rule names (read-only: the rule's own)."
+    }
   }
 }
 )KILN"},
@@ -196,13 +314,32 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "experimentalId": "KILNX031",
   "backend": "binder",
   "doc": "The crafting-menu layouts of mods' own workshops (station menu tabs), one entry per layout by its definition id (<mod>:<key>). A data pack or code moves a recipe to another tab or set (placement[i].tab, placement[i].set) and picks the icon a tab shows (tabs[i].icon); the tabs, sets and their names stay the layout's. Server: joined players get the moved layout with the server's menus.",
-  "ids": {"game": "(none)", "mod": "<mod>:<key>", "rule": "The layout's definition: the defining mod and its key, lower case."},
-  "entry": {"add": false, "remove": false},
+  "ids": {
+    "game": "(none)",
+    "mod": "<mod>:<key>",
+    "rule": "The layout's definition: the defining mod and its key, lower case."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
   "raw": "refused",
   "applies": "now",
   "fields": {
-    "workshop": {"type": "int", "min": 0, "max": 4294967295, "readOnly": true, "doc": "The 32-bit id of the workshop it lays out."},
-    "baseWorkshop": {"type": "int", "min": 0, "max": 4294967295, "readOnly": true, "doc": "The 32-bit id of the menu it is like (its tabs' icons come from that menu)."},
+    "workshop": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The 32-bit id of the workshop it lays out."
+    },
+    "baseWorkshop": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The 32-bit id of the menu it is like (its tabs' icons come from that menu)."
+    },
     "tabs": {
       "type": "list",
       "ops": "list",
@@ -212,10 +349,23 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
         "type": "struct",
         "typeName": "KilnStationMenuTab",
         "fields": {
-          "icon": {"type": "int", "min": 0, "max": 14, "ops": "number", "doc": "The tab of the base menu whose icon this tab shows."},
-          "sets": {"type": "int", "min": 0, "max": 28, "readOnly": true, "doc": "How many sets the tab holds."}
+          "icon": {
+            "type": "int",
+            "min": 0,
+            "max": 14,
+            "ops": "number",
+            "doc": "The tab of the base menu whose icon this tab shows."
+          },
+          "sets": {
+            "type": "int",
+            "min": 0,
+            "max": 28,
+            "readOnly": true,
+            "doc": "How many sets the tab holds."
+          }
         }
-      }
+      },
+      "joinedClient": "now"
     },
     "placement": {
       "type": "list",
@@ -226,11 +376,30 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
         "type": "struct",
         "typeName": "KilnStationMenuPlacement",
         "fields": {
-          "recipe": {"type": "int", "min": 1, "max": 4294967295, "readOnly": true, "doc": "The recipe's 32-bit id (read-only: the layout's)."},
-          "tab": {"type": "int", "min": 0, "max": 14, "ops": "number", "doc": "The tab, by index."},
-          "set": {"type": "int", "min": 0, "max": 27, "ops": "number", "doc": "The set in that tab, by index."}
+          "recipe": {
+            "type": "int",
+            "min": 1,
+            "max": 4294967295,
+            "readOnly": true,
+            "doc": "The recipe's 32-bit id (read-only: the layout's)."
+          },
+          "tab": {
+            "type": "int",
+            "min": 0,
+            "max": 14,
+            "ops": "number",
+            "doc": "The tab, by index."
+          },
+          "set": {
+            "type": "int",
+            "min": 0,
+            "max": 27,
+            "ops": "number",
+            "doc": "The set in that tab, by index."
+          }
         }
-      }
+      },
+      "joinedClient": "now"
     }
   }
 }

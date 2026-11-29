@@ -10,6 +10,6 @@ mkdir -p "$out"
 echo "== registry-view-service-test (host)"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -fsanitize=address,undefined -pthread \
     -I"$here/../../../third_party" -I"$here/../../../core/abi" \
-    "$here/registry_view_service_test.cpp" "$here/../registry/view_service.cpp" "$here/../registry/views.cpp" \
+    "$here/registry_view_service_test.cpp" "$here/../registry/view_service.cpp" "$here/../registry/declared.cpp" "$here/../registry/compose.cpp" "$here/../registry/views.cpp" \
     "$here/../registry/regmap.cpp" "$here/../registry/ir.cpp" -o "$out/registry-view-service-test"
 "$out/registry-view-service-test"

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.content registry stage: the model (model.h).
 #include "model.h"
+#include "declared.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1182,7 +1183,7 @@ void Model::fill(const Need& need, BaseModel* out) {
     for (const auto& [n, f] : need.fields) regs.insert(n);
     for (const std::string& reg : regs) {
         const RegistrySpec* rs = d_->schema.registry(reg);
-        if (!rs) continue;
+        if (!rs || declared::is_declared_name(reg)) continue;  // G13: a declared registry's entries are the Host's
         std::string why;
         const std::vector<Entry>* es = entries(reg, &why);
         if (!es) {
@@ -1402,6 +1403,12 @@ Need needs_of(const Schema& schema, const std::vector<ModInput>& mods) {
                     for (const FieldSpec& leaf : f.element_fields) r = r || (leaf.type == FieldType::Id && schema.registry(leaf.ref));
                 if (r) n.fields[name].insert(fname), n.registries.insert(name);
             }
+    // G13: a declared registry's entries are the Host's (declared.h), never decoded from the game: no part of the base read
+    for (auto it = n.registries.begin(); it != n.registries.end();) it = declared::is_declared_name(*it) ? n.registries.erase(it) : std::next(it);
+    std::erase_if(n.fields, [](const auto& kv) { return declared::is_declared_name(kv.first); });
+    std::erase_if(n.whole, [](const auto& kv) { return declared::is_declared_name(kv.first); });
+    std::erase_if(n.raw, [](const auto& kv) { return declared::is_declared_name(kv.first); });
+    for (auto it = n.traits.begin(); it != n.traits.end();) it = declared::is_declared_name(*it) ? n.traits.erase(it) : std::next(it);
     for (auto& [reg, fields] : n.fields) {  // keep only the schema's fields (a where key may be a raw path or a typo: compose says so)
         const RegistrySpec* rs = schema.registry(reg);
         for (auto it = fields.begin(); it != fields.end();) it = rs && rs->field(*it) ? std::next(it) : fields.erase(it);

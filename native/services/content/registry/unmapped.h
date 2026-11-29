@@ -22,6 +22,23 @@ inline void refuse_unmapped_edits(const map::RegMap& rm, const Schema& schema, B
     std::vector<Edit> kept;
     for (Edit& e : b->edits) {
         std::string reason;
+        // G13: a declared registry ("<mod>:<name>", DESIGN 6.2) has no game mapping: Kiln holds its values. Its entries may be added
+        // (without "like") and removed where its schema says so; composition checks the rest as for any registry.
+        if (e.registry.find(':') != std::string::npos) {
+            const RegistrySpec* rs = schema.registry(e.registry);
+            if (rs && e.entry == EntryOp::Add && !rs->add) reason = e.registry + " takes no entries from mods (its declaration says entry.add false); this edit was not applied";
+            else if (rs && e.entry == EntryOp::Remove && !rs->remove) reason = e.registry + "'s entries cannot be removed (its declaration says entry.remove false); this edit was not applied";
+            else if (!e.raw.empty()) reason = e.registry + " is a declared registry: it has no game paths (raw edits are the game's registries'); this edit was not applied";
+            if (reason.empty()) {
+                kept.push_back(std::move(e));
+                continue;
+            }
+            Refusal r{b->mod, b->source, b->stage, e.n, reason, ""};
+            r.registry = e.registry;
+            if (e.entry == EntryOp::Add) r.entry = e.registry + "|" + unmapped_lower(e.add_id);
+            refused->push_back(std::move(r));
+            continue;
+        }
         auto unmapped = [&](const std::string& field) {
             if (field.empty() || is_raw_field(field)) return false;
             const RegistrySpec* rs = schema.registry(e.registry);

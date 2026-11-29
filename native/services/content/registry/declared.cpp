@@ -997,6 +997,26 @@ json Host::report_json() const {
     return out;
 }
 
+std::vector<std::string> Host::summary_lines(const Result& r) const {
+    std::lock_guard lk(mu_);
+    std::vector<std::string> out;
+    for (const auto& [name, x] : decls_) {
+        const auto res = resolved_.find(name);
+        const size_t n = res != resolved_.end() ? res->second.entries.size() : entries_locked(x).size();
+        std::string edited;
+        size_t k = 0;
+        for (auto it = r.fields.lower_bound({name, "", ""}); it != r.fields.end() && it->first.registry == name; ++it, ++k)
+            if (k < 4) edited += (edited.empty() ? "" : ", ") + it->first.id + "." + it->first.field + " = " + it->second.result.text_of();
+        out.push_back("registry: declared registry " + name + " (" + backend_name(x.d.backend) + ", declared by " + x.d.mod + " in " + x.d.source + "): " +
+                      std::to_string(n) + " entr" + (n == 1 ? "y" : "ies") + ", " + std::to_string(k) + " field(s) edited" + (edited.empty() ? "" : ": " + edited) +
+                      (k > 4 ? ", ..." : ""));
+    }
+    for (const auto& [source, errs] : refused_)
+        out.push_back("registry: a declaration was refused (" + source + "): " + (errs.empty() ? std::string("?") : errs.front()) +
+                      (errs.size() > 1 ? " (and " + std::to_string(errs.size() - 1) + " more)" : ""));
+    return out;
+}
+
 json Host::list_json() const {
     std::lock_guard lk(mu_);
     json out = json::array();

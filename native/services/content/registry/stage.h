@@ -31,6 +31,8 @@
 #include "regmap.h"
 #include "report.h"
 
+namespace kc::registry::declared { class Host; }
+
 namespace kc::registry::stage {
 
 enum class Phase : uint32_t { None = 0, Add = 1, Alter = 2, Final = 3, Start = 4, WorldLoad = 5 };  // KILN_REGISTRY_PHASE_*
@@ -92,6 +94,8 @@ struct Env {
     std::function<bool(std::string* why)> stack_guard;
     // The registries' schema (tests: a fixture's, with id migrations); unset: the generated one (schema_ir.h).
     std::optional<Schema> schema;
+    // G13: the declared registries (declared.h): their specs and entries join the stage's; unset: the process's declared::host().
+    declared::Host* declared = nullptr;
     std::function<void(int level, const std::string& line)> log;  // -1 debug ("log_level": "debug"), 0 info, 1 warn, 2 error
     std::function<std::string()> now;                              // RFC 3339 UTC
     // A monotonic clock in milliseconds (the stage times its steps with it: kiln.log "registry: stage times: ..."); unset: the

@@ -4,6 +4,7 @@
 // ordinary report (report.cpp) once its spec and entries are in the stage's schema and base, a second mod's data pack editing
 // it (Conflicts shows both), entries another mod adds, the binder back-end (a binder's entries as the base, before and after
 // the stage), live changes, owner removal, and Kiln's own kiln: schemas.
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -444,6 +445,41 @@ static void c_table() {
           "Kiln's own owners");
 }
 
+// The cost of a binder's new entries after the stage (the declared registry composes alone): 4,096 entries, every one edited.
+static void recompose_cost() {
+    Host h;
+    std::vector<std::string> errs;
+    const std::string text = R"({"registrySchema": 1, "registry": "kiln:big", "declaredBy": "kiln", "version": "0.1.0", "backend": "binder", "doc": "x",
+      "applies": "now", "fields": {"a": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "default": 1},
+                                   "b": {"type": "int", "min": 0, "max": 1000000, "ops": "number", "default": 2}}})";
+    CHECK(h.declare_text(text, "kiln", "kiln:big", 0, true, builtin(), &errs), "a big binder registry");
+    json entries = json::object();
+    for (int i = 0; i < 4096; ++i) entries["kiln:e" + std::to_string(i)] = {{"a", i}};
+    std::string why;
+    CHECK(h.provide("kiln:big", "kiln", true, entries, &why), "its entries");
+    Schema schema = builtin();
+    h.merge_into(&schema);
+    Batch b;
+    std::vector<Refusal> refused;
+    std::string err;
+    CHECK(parse_batch(std::string(R"({"ir": 1, "mod": "x", "stage": "alter", "edits": [{"registry": "kiln:big", "select": {"id": "*"}, "field": "a", "op": {"mul": 2}}]})"),
+                      schema, &b, &refused, &err), "an edit of every entry");
+    ModInput m;
+    m.id = "x";
+    m.batches.push_back(b);
+    BaseModel base;
+    h.base_into(&base);
+    h.take(compose(schema, base, {}, {m}), {m});
+    entries["kiln:e1"] = {{"a", 7}};
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK(h.provide("kiln:big", "kiln", true, entries, &why), "new entries after the stage");
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    std::string out;
+    CHECK(h.read(2, "kiln:big", "kiln:e1", "a", &out) == KILN_OK && out == "14.0", "recomposed: 7 x 2");
+    std::printf("  recompose of 4,096 entries with an edit of each: %.1f ms (this build)\n", ms);
+    CHECK(ms < 5000, "bounded");
+}
+
 int main(int argc, char** argv) {
     loader();
     refusals();
@@ -451,6 +487,7 @@ int main(int argc, char** argv) {
     binder();
     declarations_over_time();
     c_table();
+    recompose_cost();
     kiln_schemas(argc > 1 ? argv[1] : nullptr);
     std::printf("registry-declared-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

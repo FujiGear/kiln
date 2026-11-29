@@ -2,6 +2,7 @@
 // gate: binder definitions (kiln.content's live back-end: the Gate's LAYERED definitions kinds, both bands of the flip)
 // kiln.content: the registry's live back-end (registry P1 slice S9). What it does and why: registry_live.h.
 #include "registry_live.h"
+#include "registry/declared.h"
 #include "registry/saves.h"
 
 #include <algorithm>
@@ -1538,6 +1539,7 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
 // One generation's rows of a field (DESIGN 3.2): band 0 in the registry band, band 1 in the stack band.
 void bind_band(const registry::FieldRef& fr, const registry::FieldOutcome& fo, const std::vector<const ChainRow*>& rows, uint8_t band) {
     if (rows.empty()) return;  // only older writers, or no row of this generation: nothing of the registry's here
+    if (registry::declared::is_declared_name(fr.registry)) return;  // G13: a declared registry: Kiln holds its values (declared.h), no game memory
     const registry::RegistrySpec* rs = g.in->schema->registry(fr.registry);
     const bool raw = registry::is_raw_field(fr.field);
     // dev.32 R2d: a raw map key's value takes the key's spec for its kind on the entry (the chain's, else the base's)
