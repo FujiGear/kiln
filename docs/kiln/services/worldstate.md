@@ -27,7 +27,11 @@ var r = await t.ResultWithReceipt();                                       // r.
 
 Actions: `spawn` (kiln.spawn: a template at a position; receipt `entity`), `destroy` (any non-player entity), `build` (a prop
 the way the building helper places it; receipt `entity`), `terrain` (a voxel shape edit: dig, add, flatten, smooth, paint,
-replace; receipt `cellsChanged`, `blocksWritten`).
+replace; receipt `cellsChanged`, `blocksWritten`). An optional argument sent as `null` is left out. A spawn's template is
+looked up in kiln.spawn's catalog inside the Gate turn; a name the catalog lacks may be a template the engine registered
+since the catalog last read the engine's list (a kiln.gamedata clone), so when that read is due (5 s after the last) the
+spawn answers PENDING and kiln.spawn reads the list in its own Pre, outside the turn (over 100 ms for the game's 12,269
+templates), then spawns it or refuses it `gate:no_key`; within those 5 s an unknown name is refused at once.
 
 Noted actions (their Gate forms ship unproven, refused `gate:unproven`; the old calls are counted per (action, mod) in the
 Gate's action records and Conflicts): `zone` (kiln.gameplay zones: an owned rule table, gone with its mod), `spawnRule`
@@ -40,13 +44,14 @@ sources added or removed).
 | Kind | Fields | Who writes |
 |---|---|---|
 | `event:Gameplay` | `craft`, `interact`, `loot`, `pickup`, `build`, `teleport`, `spawn`, `entity`, `discard` (bool: a subscriber's cancel or allow), `zone` (int: a zone's denials, counted lock-free on the game's threads and flushed at the next Pre) | the subscriber's owner; the zone's owner |
-| `event:Station` | `craftStock`, `fill`, `respecStock`, `buildStock`, `lockStock` (int: an answer Kiln gave the game's own query that changed what it counts) | kiln.items (the rows come from the server through members that name no owner) |
+| `event:Station` | `craftStock`, `fill`, `respecStock`, `buildStock`, `lockStock` (int: an answer Kiln gave the game's own query that changed what it counts) | kiln.items: each row is the server's sum of the bag, the base, the opted-in stations and every mod's linked sources, no one mod's (Kiln.Blocks sends it to the client); the mods' own part is counted as `craftSource` under each mod |
 
 The decisions are applied exactly as before (D5); the Gate counts them per (event field, mod) and who overrode whom.
 
 **The old APIs stay** (owner decision 6) and keep their numbers: `Time.Set`, `Time.SetSpeed`, `Time.SetCycle`,
 `Time.SetWeather`/`ReleaseWeather`, `Settings.Set`/`Reset`, `WorldProgress.SetFlameLevel`, `Spawn.*`, `Build.*`, `Terrain.*`
-write at once as before, for mods of both generations. The Gate's journal and records name the calling mod: a value setter
+write at once as before, for mods of both generations. The Gate's journal and records name the calling mod (a native
+caller of a member without an owner counts under the service itself: kiln.spawn, kiln.build, ...): a value setter
 is a journaled one-time write (reverted when the mod is removed if the field still holds its value), an action is counted
 per (action, mod) in Conflicts and never reverted (lane G10's rule). Only `Kiln.Gate` writes wait for the Gate's turn.
 
@@ -89,8 +94,11 @@ attaches the part it serves:
 - `note(owner, field, before, after, KILN_GATE_ONCE, source)`: an old API's value write the part made itself; `foreign`:
   the game's own change of a journaled field (who `"game"`); `complete`: a PENDING write's answer; `noted`: an old API's
   action. All any-thread.
-- Services load in any order: a part attaches when the hub is there (kiln.knowledge at its world start, kiln.spawn and
-  kiln.build at ready and every 64th step until it is).
+- Services load in any order (kiln-time.dll after most of them): a part attaches when the hub is there (kiln.knowledge at
+  its ready and world start, kiln.spawn and kiln.build at ready, kiln.settings at its first step; then every 64th step
+  until it is).
+- `note`/`noted` with owner 0 (an old member's caller that names none) count under the service whose part serves the
+  field; a part passes its own service owner for such a caller.
 
 **Seams for other lanes:** G5b (hosted loaders) routes EMF and SET world-setting writes through `settings.` (kiln.settings
 notes them under the package's sub-owner; the EMF widened bounds in `settings/bounds.cpp` stay G5b's). G11's spawns
