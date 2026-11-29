@@ -122,8 +122,13 @@ The anchors stay in sigdb as resolve-time proof of that: their rel32 must name t
   +0x38; `playbackContext.currentTime` +0x180, which equals the clock site's captured displacement), and the used item's
   `EquipmentSlotType` from kiln.items' catalog:
   - MeleeWeapon with Primary, Primary_Tap, Primary_Hold or Heavy is Melee;
-  - Tool with the same triggers or Tool is Tool;
-  - RangeWeapon or MidRangeWeapon with a Primary trigger is Bow, but only while the actor's ranged weapon type at site 10 is Bow (0), so staffs and wands are never Bow.
+  - Tool, or BuildTool when the item is gear (pickaxes; since 0.2.0-dev.31.32), with the same triggers, Tool or
+    SpecialAbility (the tools' skill swings; since 31.32) is Tool;
+  - RangeWeapon or MidRangeWeapon with a Primary trigger (the draw) or ExternalAbortAndOverride (24: the shot, which
+    server_player_ranged_weapon starts itself, S 0xD9414 / C 0x2ED474; since 31.32) is Bow, but only while the actor's
+    ranged weapon type at site 10 is Bow (0), so staffs and wands are never Bow.
+
+  Why each 31.32 addition: [actionspeed-audit.md](actionspeed-audit.md).
 
   Everything else (blocks, dodges, spells, eating, interactions) keeps its timing. A guest has no item catalog (it is read
   from the server world's item registry), so the server sends its classified item list over kiln.net.

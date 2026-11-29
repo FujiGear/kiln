@@ -358,10 +358,19 @@ For a classified action of a player, together:
   state change, so a draw in progress keeps the durations it started with.
 
 **Classification (Kiln's routes):** the running action's trigger and its used item's equipment slot type, from the
-game's reflection and kiln.items' catalog. A melee weapon with Primary, Primary_Tap, Primary_Hold or Heavy is Melee. A
-tool with those or the Tool trigger is Tool. A ranged weapon with a Primary trigger is Bow, but only while the player's
-ranged weapon type is Bow. Everything else keeps its timing (blocks, parries, dodges, spells, eating, interactions,
-unarmed). Unknown routes keep their timing.
+game's reflection and kiln.items' catalog. A melee weapon with Primary, Primary_Tap, Primary_Hold or Heavy is Melee
+(combo follow-ups carry the input's trigger and the weapon). A tool with those, the Tool trigger or SpecialAbility (a
+tool's skill swing) is Tool; tools are the Tool slot and, since 0.2.0-dev.31.32, the pickaxes (slot BuildTool, gear: the
+Construction Hammer and blueprints in that slot stay out). A ranged weapon is Bow, only while the player's ranged
+weapon type is Bow, with a Primary trigger (the draw) or, since 31.32, the override trigger the game's ranged program
+starts the shot with (the shot and its recovery). Everything else keeps its timing (blocks, parries, dodges, spells,
+a weapon's special, eating, interactions, unarmed). Unknown routes keep their timing. The 31.32 audit:
+[../../re/actionspeed-audit.md](../../re/actionspeed-audit.md).
+
+**In kiln.log (`speed:`):** at boot what resolved, the classified items per kind, `active: ...` when the first value
+other than 1 arrives, and since 31.32, about once a minute while it changes, what the clock did: the sequence steps
+scaled per kind, the graph evaluations and bow parameter blocks, and the player actions it left at the game's timing
+while a rate was set (trigger, the used item's class, the last unclassified item id).
 
 **Where:** the server world of the process (a dedicated server, or a host) for every player; on a game client, the
 prediction storage and the client world for the local player only. The runs are told apart by kiln.world wraps
@@ -371,9 +380,11 @@ world). A site that runs outside a marked run is left alone and counted (`unmark
 
 ### Multiplayer
 - **The server or host has authority.** Kiln sends the effective view (the defaults and every player with values of
-  their own) to every Kiln client over its own channel `kiln:speed` v1 (`required: false`), whenever it changes and to
-  each client when it becomes ready. It also sends the server's classified items once, since a client has no item
-  catalog. Mods need no `[Synced]` config for this.
+  their own) to every Kiln client over its own channel `kiln:speed` v1 (`required: false`), whenever it changes, to
+  each client when its Kiln handshake is done, and again once it has a player (since 0.2.0-dev.31.32: the handshake
+  happens on the joining client's loading screen). It also sends the server's classified items with it, since a client
+  has no item catalog. A client keeps what arrives before it is in game and applies it then (since 31.32; before, it
+  dropped it). Mods need no `[Synced]` config for this.
 - **A joined client** reads the server's values (`Get`, `Changed`) and applies them to its own player's prediction and
   presentation. Other players look as the server sends them.
 - **Older clients** (or vanilla ones) have no channel and see server-timed results. A host is a peer of its own server

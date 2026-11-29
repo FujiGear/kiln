@@ -38,9 +38,10 @@ public sealed record ActionSpeedStatus(bool Sequence, bool Graph, bool BowTiming
 /// <remarks>
 /// <para>Since Kiln 0.2.0-dev.31.30 (mod API 0.2.28). Kiln provides the mechanism; which multipliers to use is the mod's
 /// choice, and nothing changes in a game until a mod sets a value.</para>
-/// <para>What is classified: a player's light and heavy melee attacks (a melee weapon's Primary and Heavy triggers),
-/// tool swings, and bow shots (a ranged weapon's Primary trigger while the player's ranged weapon is a bow; staffs and
-/// wands keep their timing). Blocks, dodges, spells, eating and everything else keep the game's timing.</para>
+/// <para>What is classified: a player's light and heavy melee attacks and their combos (a melee weapon's Primary and
+/// Heavy triggers), tool swings (axes, pickaxes and the other tools, their skill swings included), and a bow's draw and
+/// shot (while the player's ranged weapon is a bow; staffs and wands keep their timing). Blocks, dodges, spells, a
+/// weapon's special, eating and everything else keep the game's timing.</para>
 /// <para>Melee sampling (since 0.2.0-dev.31.31): while a player's effective melee multiplier is above
 /// <see cref="MeleeSamplingAbove"/>, the authority casts the game's own box collider of the swing at up to ten poses between
 /// two server frames and hands what it touches to the original impact before damage. A server admin can switch it off

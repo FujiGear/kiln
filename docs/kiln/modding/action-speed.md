@@ -73,8 +73,9 @@ did not (bots never acknowledge replication, so part of it may be the bots). A l
 beta.6 sampler measured 0.94 sword hits per swing at 1x, 0.19-0.64 at 3x and 0.22 at 10x. Axes stayed at 0.94-0.98.
 
 ## Multiplayer
-Kiln sends the values to every joined client that runs Kiln, by itself. A client applies them to its own player's
-swing, so it looks and feels right there. Other players look as the server sends them. A client without Kiln, or on an
+Kiln sends the values to every joined client that runs Kiln, by itself, also to a client that was still on its
+loading screen when they were sent (from 0.2.0-dev.31.32). A client applies them to its own player's swing, so it looks
+and feels right there. Other players look as the server sends them. A client without Kiln, or on an
 older Kiln, sees the server's results at the server's timing. The server stays in charge either way.
 
 ## Detecting it

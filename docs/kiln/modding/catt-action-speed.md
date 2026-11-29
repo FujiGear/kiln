@@ -53,9 +53,13 @@ if (ActionSpeed.Available && !Client.IsRemote)
 ## What is different from beta.6
 - **Classification.** Kiln does not use SequenceRuntimeIds, graph states or overlays. It reads the running action's
   trigger and its used item's equipment slot type from the game's reflection and item data. Melee weapon with
-  Primary, Primary_Tap, Primary_Hold or Heavy is Melee. Tool is Tool. Bow is a ranged weapon's Primary trigger while
-  the player's ranged weapon type is Bow. If one of your routes is missing (an attack Kiln leaves at the game's timing),
-  tell us which action, and we add the trigger or slot to Kiln's table.
+  Primary, Primary_Tap, Primary_Hold or Heavy is Melee. Tool is Tool, with SpecialAbility too (your `0x1751FA18` and
+  `0xFF31A3F7`), and the pickaxes are tools (slot BuildTool; from 0.2.0-dev.31.32, before which your `0x38C582A0` and
+  `0x6BC5D8B1` on a pickaxe kept the game's timing). Bow is a ranged weapon's Primary trigger (the draw) or, from
+  31.32, the shot that server_player_ranged_weapon starts with trigger 24 (your `0xAC0ABF5D` route), while the
+  player's ranged weapon type is Bow. If one of your routes is missing (an attack Kiln leaves at the game's timing),
+  kiln.log's `speed:` line from 31.32 names its trigger and item: tell us, and we add it to Kiln's table. The audit
+  behind 31.32: [../../re/actionspeed-audit.md](../../re/actionspeed-audit.md).
 - **Graph.** While the classified action runs, Kiln scales the player's whole graph instance, not just the matched state
   or overlay. Legs move at the rate while a player attacks on the move.
 - **Melee sampling above 2x** is Kiln's from 0.2.0-dev.31.31 (`ActionSpeed.Status.MeleeSampling` true where it
