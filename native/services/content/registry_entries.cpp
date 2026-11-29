@@ -164,7 +164,16 @@ json content_definition(const registry::EntryRef& ref, const registry::EntryDefi
         body["unlock"] = unlock != d.constructor_values.end() && unlock->second.t == "always" ? "always" : "base";
         // The station an added recipe is given: a station a mod adds (its own workshop, built by the recipes naming it), or
         // another game station (its workshop id); the like recipe's own station otherwise.
-        if (const Value* station = constructor(d, "station"); station && station->kind == Value::Text && !station->t.empty() && station->t != "none") {
+        // A game like recipe's own station (what its copy is at unless given another): nothing to say then. A copy of an added
+        // recipe is made from the game recipe at the chain's end, so the station it inherits is said.
+        std::string like_station;
+        if (d.like.starts_with("game:"))
+            if (const auto r = in.base.registries.find(ref.registry); r != in.base.registries.end())
+                for (const auto& e : r->second)
+                    if (e.id == d.like)
+                        if (const auto f = e.fields.find("station"); f != e.fields.end() && f->second.kind == Value::Text) like_station = f->second.t;
+        if (const Value* station = constructor(d, "station");
+            station && station->kind == Value::Text && !station->t.empty() && station->t != "none" && station->t != like_station) {
             if (const auto added = in.result.definitions.find({"stations", station->t});
                 added != in.result.definitions.end() && !front_end_definition(added->second)) {
                 const std::string sguid = in.added_guid("stations", station->t);
@@ -176,7 +185,8 @@ json content_definition(const registry::EntryRef& ref, const registry::EntryDefi
                 dependencies.insert("stations|" + station->t);
             } else if (const auto num = in.nums.find("stations|" + station->t); num != in.nums.end() && num->second) {
                 body["station"] = hex_id(num->second);
-            } else {
+            } else if (!(d.like.starts_with("game:") && like_station.empty())) {
+                // (a base that holds no recipes, a data-only start's: the station may be the like's own, which the copy keeps)
                 return fail("station " + station->t + " is no station on this build");
             }
         }

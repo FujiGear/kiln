@@ -122,7 +122,7 @@ RegistryLive g6_live() {
               {"abilities|game:attack_throwstone", G6_SEQ}, {"items|game:wood", G6_WOOD}, {"items|game:bench_item", G6_BENCH},
               {"recipes|game:plank_recipe", G6_PLANK}, {"loot|game:wood", G6_WOOD}};
     in.nums = {{"buffs|game:buff_5f5d2f5c", 0x5f5d2f5cu}, {"skills|game:skill_4475e8dd", 0x4475e8ddu}, {"skills|game:skill_00000001", 1u},
-               {"stations|game:craftingstation_workbench", 0xbeef0001u}, {"items|game:wood", 0x10u}, {"loot|game:wood", 0x10u}};
+               {"stations|game:craftingstation_workbench", 0xbeef0001u}, {"stations|game:forge", 0xbeef0002u}, {"items|game:wood", 0x10u}, {"loot|game:wood", 0x10u}};
     in.added_guid = &fake_guid;
     in.pin_definition = [](const auto&, const auto&, auto*) { return true; };
     return in;
@@ -213,9 +213,12 @@ void lowering() {
        "a recipe at an added station is a recipe of the mod's own workshop: " + r.dump() + why);
     // a recipe at another game station names its workshop id
     auto other = in.result.definitions.at({"recipes", "a:plank"});
-    other.constructor_values["station"] = registry::Value::text("game:craftingstation_workbench");
+    other.constructor_values["station"] = registry::Value::text("game:forge");
     json r2 = registry_entry_definition({"recipes", "a:plank"}, other, in, &why);
-    g6(sv(r2, "station") == "0xbeef0001", "a recipe at a game station names that workshop: " + r2.dump() + why);
+    g6(sv(r2, "station") == "0xbeef0002", "a recipe at another game station names that workshop: " + r2.dump() + why);
+    other.constructor_values["station"] = registry::Value::text("game:craftingstation_workbench");
+    json r3 = registry_entry_definition({"recipes", "a:plank"}, other, in, &why);
+    g6(r3.is_object() && !at(r3, "station").is_string(), "a recipe at its like recipe's own station says nothing of it (the copy keeps it): " + r3.dump() + why);
     g6(registry_entry_definition({"arsenals", "a:x"}, other, in, &why).is_null() && why.find("does not support entry add") != std::string::npos,
        "a registry without an entry back-end refuses");
 }
