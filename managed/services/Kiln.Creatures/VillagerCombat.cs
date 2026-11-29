@@ -69,8 +69,8 @@ public sealed record VillagerFightOptions
     /// <see cref="VillagerFightOrder.Escort"/>, else 1.</summary>
     public int? Level { get; init; }
 
-    /// <summary>A factor on his maximum health at his level (0.1 to 10; the game's enemy scaling applies it, his current health
-    /// follows in proportion).</summary>
+    /// <summary>A factor on his maximum health at his level (0.1 to 10; the game's enemy scaling applies it at its next update,
+    /// which the order forces).</summary>
     public double HealthFactor { get; init; } = 1;
 
     /// <summary>A factor on the damage he deals (0 to 10).</summary>

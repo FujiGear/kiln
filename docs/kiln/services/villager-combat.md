@@ -98,10 +98,11 @@ style against the `Styles` of the villager's own block.
 
 `HealthFactor` scales his maximum health at his level. Static evidence (capstone, server 26430253, svn 1287369): the game's
 `enemy_scaling` (`0x12fa80`) reads `EnemyScaling.enemyLevelScaling.healthScaleFactor` (`+0x1c`; times the player-count
-factor when `playerCountScaling.scaleHealth`), passes it to `0x9363b0`, which multiplies the level's health by it last, then
-writes the new maximum and scales his current health in proportion. It reads `EnemyScaling` through his template slot (the
-program's template list), so Kiln's private copy is his alone; the order's level write forces that update in the next step.
-Not seen in a lab yet.
+factor when `playerCountScaling.scaleHealth`) and passes it to `0x9363b0`, which multiplies the level's health by it last;
+enemy_scaling writes that result into his health attributes (their names were not decoded; in the level labs of
+[docs/re/creatures.md](../../re/creatures.md#15-stats-and-scaling) a creature at full health stayed at full health: 119/119, then 417/417). It reads
+`EnemyScaling` through his template slot (the program's template list), so Kiln's private copy is his alone; the order's
+level write forces that update in the next step. Not seen in a lab with a factor yet.
 
 ### Refusals
 

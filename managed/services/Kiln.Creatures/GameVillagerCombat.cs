@@ -128,7 +128,7 @@ internal sealed unsafe class GameVillagerCombat : IVillagerCombatGame
 
     // Health: the game's enemy_scaling (server 0x12fa80, svn 1287369) passes his EnemyScaling's
     // enemyLevelScaling.healthScaleFactor (+0x1c, times the player-count factor) to 0x9363b0, which multiplies the level's
-    // health by it last; enemy_scaling then writes the new maximum and scales his current health in proportion. It reads
+    // health by it last; enemy_scaling writes that result into his health attributes. It reads
     // EnemyScaling through his template slot (the program's template list), so his private copy is his alone. The level
     // write forces that update in the next step (DynamicEnemyScaling.nextUpdateTime = 0). Static (capstone); not seen in a lab.
     public void Values(EntityId v, int level, double healthFactor, double damageFactor, VillagerFightStyle style, Guid arsenal)
