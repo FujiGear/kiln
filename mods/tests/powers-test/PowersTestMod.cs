@@ -54,6 +54,7 @@ public sealed class PowersTestMod : Mod
             {
                 Rules.Simulate(p);
                 await SkillCost(p);
+                await Levels(p);
                 await Powers(p);
                 Rules.Simulate(p, false);
             }
@@ -153,6 +154,58 @@ public sealed class PowersTestMod : Mod
             $"free again: two nodes, PointsSpent {GameTree.PointsSpent(p)}");
         again.Dispose();
         await Ask(p, 2);
+    }
+
+    // A node's level in the entity's UnlockedSkillNodes (ids at +4, level bytes at +0x804, the level in the top 3 bits).
+    private static int LevelOf(EntityId p, uint node)
+    {
+        if (World.ReadBytes(p, "UnlockedSkillNodes") is not { Length: >= 0x904 } u) return -1;
+        for (var i = 0; i < 256; i++)
+            if (BitConverter.ToUInt32(u, 4 + i * 4) == node) return u[0x804 + i] >> 5;
+        return 0;
+    }
+
+    // A node with levels (review 31.33: the record keeps a row per level, and PointsSpent counts them by the level the
+    // node has now, read from PlayerSkillsUi's level byte; an unlearn gives back that level's row, the game's undo puts it
+    // back). A level read too low would leave points spent under a free rule.
+    private async Task Levels(EntityId p)
+    {
+        SkillNode? Pick() => Progression.Tree.Where(n => n.MaxLevel >= 3 && n.Cost > 0)
+            .Select(n => (SkillNode?)n).FirstOrDefault(n => GameTree.Query(p, n!.Value.Id) is { Unlocked: false, Reachable: true });
+        var free = Rules.Apply(p, new PlayerRules { SkillCost = 0 }, label: "powers-test:levels");
+        await Steps(3);
+        var node = Pick();
+        if (node is null)
+        {
+            // none next to a root: one behind the first node, taken free
+            await Ask(p, 0, First);
+            node = Pick();
+        }
+        if (node is not { } n)
+        {
+            Info("no node with 3 or more levels reachable here: the level checks are skipped");
+            free.Dispose();
+            await Ask(p, 2);
+            return;
+        }
+        var spent0 = GameTree.PointsSpent(p);
+        Info($"node with levels: {n} (PointsSpent before {spent0})");
+        await Ask(p, 0, n.Id);
+        await Ask(p, 0, n.Id);
+        Check(LevelOf(p, n.Id) == 2 && GameTree.PointsSpent(p) == spent0,
+            $"free: two levels of 0x{n.Id:x8}, each counted by the node's level (level {LevelOf(p, n.Id)}, PointsSpent {GameTree.PointsSpent(p)}, was {spent0})");
+        // the unlearn of the top level: no respec items, the game undoes it, and the level's row comes back with it
+        await Ask(p, 1, n.Id);
+        Check(LevelOf(p, n.Id) == 2 && GameTree.PointsSpent(p) == spent0,
+            $"an unlearn of level 2 the game undid keeps both levels free (level {LevelOf(p, n.Id)}, PointsSpent {GameTree.PointsSpent(p)})");
+        free.Dispose();
+        await Steps(3);
+        Check(GameTree.PointsSpent(p) == spent0, $"after the rule: both levels still count as free ({GameTree.PointsSpent(p)})");
+        await Ask(p, 0, n.Id);
+        Check(LevelOf(p, n.Id) == 2, $"after the rule: level 3 at the game's price ({n.Cost}) is refused (level {LevelOf(p, n.Id)})");
+        await Ask(p, 2);
+        Check(LevelOf(p, n.Id) == 0 && GameTree.PointsSpent(p) == 0,
+            $"the respec cleared the levels and the record (level {LevelOf(p, n.Id)}, PointsSpent {GameTree.PointsSpent(p)})");
     }
 
     // The powers' rule set, as Kiln.Admin's powers_set gives it (Kiln.Admin's ops need a joined player).
