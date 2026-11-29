@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "callbacks.h"
 #include "engine.h"
 #include "equip_logic.h"
 #include "names.h"
@@ -44,6 +45,7 @@ struct Callback {
     KilnItemsRenameDoneFn fn = nullptr;
     void* user = nullptr;
     KilnOwner owner = 0;
+    bool* caller_pending = nullptr;
 };
 
 std::mutex g_mu;
@@ -153,7 +155,7 @@ void rename_resolved() {
 }
 
 KilnResult rename_submit(KilnOwner owner, const KilnItemsRenameRequest* r, KilnItemsRenameDoneFn done, void* user,
-                         uint64_t* out_ticket, KilnItemsRenameResult* out_refusal) {
+                         uint64_t* out_ticket, KilnItemsRenameResult* out_refusal, bool* caller_pending) {
     KilnItemsRenameResult refusal{};
     auto refuse = [&](KilnResult rc, int32_t status, const char* msg) {
         const bool has_entity = r && r->size >= offsetof(KilnItemsRenameRequest, entity) + sizeof r->entity;
@@ -200,7 +202,7 @@ KilnResult rename_submit(KilnOwner owner, const KilnItemsRenameRequest* r, KilnI
         if (g_pending.size() >= kMaxPending) return refuse(KILN_ERR_UNAVAILABLE, KILN_ITEMS_RENAME_UNAVAILABLE, "1024 renames are waiting");
         g_pending.push_back(q);
         g_pending_n.store(static_cast<uint32_t>(g_pending.size()));
-        if (done) g_callbacks[q.ticket] = Callback{done, user, owner};
+        if (done) g_callbacks[q.ticket] = Callback{done, user, owner, caller_pending};
     }
     if (out_ticket) *out_ticket = q.ticket;
     return KILN_OK;
@@ -302,15 +304,12 @@ void rename_world_closed() {
 
 bool rename_cancel(uint64_t ticket) {
     std::lock_guard lock(g_mu);
-    return g_callbacks.erase(ticket) != 0;
+    return callbacks::cancel(g_callbacks, ticket);
 }
 
 void rename_cancel_owner(KilnOwner owner) {
     std::lock_guard lock(g_mu);
-    for (auto it = g_callbacks.begin(); it != g_callbacks.end();) {
-        if (it->second.owner == owner) it = g_callbacks.erase(it);
-        else ++it;
-    }
+    callbacks::cancel_owner(g_callbacks, owner);
 }
 
 KilnResult rename_status(KilnItemsRenameStatus* out) {
