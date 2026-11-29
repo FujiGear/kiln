@@ -173,7 +173,7 @@ test.describe("lane B5's panels", () => {
     await page.goto(HARNESS("players"));
     const powers = page.getByRole("group", { name: "Powers" });
     await expect(powers).toBeVisible(LOAD);
-    await powers.getByRole("switch", { name: /God/ }).check({ force: true });  // the track covers the input
+    await powers.getByRole("switch", { name: /God/ }).click({ force: true });  // the track covers the input; the state follows the server
     await expect.poll(() => kap.frames.filter((f) => f.t === "req" && f.op === "powers_set").map((f) => f.args)).toContainEqual(expect.objectContaining({ god: true }));
     await page.evaluate(() => { location.hash = "#/servers/lab/admin/items"; });
     await page.getByRole("radio", { name: "Progression" }).click();
