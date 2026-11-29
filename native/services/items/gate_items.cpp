@@ -131,6 +131,7 @@ struct Pend {
     int32_t action = -1;  // an inventoryState action index
     KilnOwner owner = 0;
     KilnGateKey key{};
+    int64_t asked = 0;    // a value write's value (the game may keep another: CLAMPED)
 };
 void on_done(void* ctx, const Done& d) {
     std::unique_ptr<Pend> p(static_cast<Pend*>(ctx));
@@ -150,6 +151,13 @@ void on_done(void* ctx, const Done& d) {
     r.size = sizeof r, r.ticket = p->ticket, r.step = step_now(), r.outcome = outcome, r.after = d.after;
     r.field = S->item_first + S->idx[p->field];
     std::snprintf(r.reason, sizeof r.reason, "%s", why.c_str());
+    // the game kept another value than the one asked (durability within its maximum, fuel within the tank): CLAMPED with it
+    // (review of G8)
+    if (outcome == KILN_GATE_APPLIED && d.after.type != KILN_CV_NONE && d.after.i != p->asked) {
+        r.outcome = KILN_GATE_CLAMPED;
+        std::snprintf(r.reason, sizeof r.reason, "gate:range: the game kept %lld (asked %lld)", static_cast<long long>(d.after.i),
+                      static_cast<long long>(p->asked));
+    }
     S->gate->complete(p->ticket, &r);
 }
 
@@ -239,7 +247,7 @@ KilnResult KILN_CALL i_write(void*, const KilnGateKey* k, const KilnGateBindWrit
         if (s.first == v && s.second != 0 && s.second + 3 >= now) return KILN_OK;
         s = {v, now ? now : 1};
     }
-    auto* p = new Pend{w->bind == KILN_GATE_BIND_ONCE ? w->ticket : 0, f, -1, w->owner, *k};
+    auto* p = new Pend{w->bind == KILN_GATE_BIND_ONCE ? w->ticket : 0, f, -1, w->owner, *k, v};
     KilnResult rc;
     if (f == Fuel) {
         rc = S->be.fuel_set ? S->be.fuel_set(S->be.user, e, static_cast<int32_t>(v), &on_done, p) : KILN_ERR_UNAVAILABLE;
@@ -328,7 +336,7 @@ void start_action(act::Call& c, KilnResult rc, Pend* p) {
            : rc == KILN_ERR_INVALID_ARGUMENT ? "gate:range: kiln.items refused the arguments"
                                              : "gate:refused: kiln.items did not take the request");
 }
-Pend* pend(const act::Call& c) { return new Pend{c.w.ticket, -1, static_cast<int32_t>(c.index), c.w.owner, c.key}; }
+Pend* pend(const act::Call& c) { return new Pend{c.w.ticket, -1, static_cast<int32_t>(c.index), c.w.owner, c.key, 0}; }
 
 void a_give(void*, act::Call& c) {
     KilnItemsRequestEx r{};

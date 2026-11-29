@@ -183,6 +183,7 @@ struct Group {
     int remaining = 0;
     std::string refused;         // the first refusal
     uint32_t done = 0;           // requests that went through
+    int64_t asked = 0;           // a value write's value (the game may keep another: CLAMPED)
 };
 struct Pend {  // one kiln.progression request of a Group
     std::shared_ptr<Group> group;
@@ -390,6 +391,12 @@ void KILN_CALL on_prog(const KilnProgressionResult* r, void* user) {
     if (g.field == S->level) res.after = vint(r->after.level);
     else if (g.field == S->experience) res.after = vint(r->after.experience);
     std::snprintf(res.reason, sizeof res.reason, "%s", g.refused.c_str());
+    // the game kept another value than the one asked (SET_LEVEL within the level cap): CLAMPED with it (review of G8)
+    if (outcome == KILN_GATE_APPLIED && res.after.type != KILN_CV_NONE && res.after.i != g.asked) {
+        res.outcome = KILN_GATE_CLAMPED;
+        std::snprintf(res.reason, sizeof res.reason, "gate:range: the game kept %lld (asked %lld)", static_cast<long long>(res.after.i),
+                      static_cast<long long>(g.asked));
+    }
     S->gate->complete(g.ticket, &res);
 }
 // one progression request of a group; false: refused at once (why)
@@ -532,6 +539,7 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
     }
     auto g = std::make_shared<Group>();
     g->ticket = w->bind == KILN_GATE_BIND_ONCE ? w->ticket : 0, g->field = w->field, g->owner = w->owner, g->key = *key, g->entity = e;
+    g->asked = v;
     std::string why;
     if (!submit(g, w->field == S->level ? KILN_PROG_OP_SET_LEVEL : KILN_PROG_OP_SET_EXPERIENCE, static_cast<uint32_t>(v), 0, 0, 0, &why))
         return refuse(out, why), KILN_OK;

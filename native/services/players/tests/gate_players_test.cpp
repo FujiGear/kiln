@@ -44,6 +44,7 @@ struct Game {
     std::vector<KReq> kreqs;
     uint64_t next = 1, step = 1;
     int submits = 0, rules_sets = 0;
+    uint32_t level_cap = 1000;  // the game's player level cap (SET_LEVEL keeps the level within it)
     uint32_t refuse_node = 0;  // an unlock the game refuses
     Creatures* cr = nullptr;   // the creatures kiln.combat writes (the character's entity)
 
@@ -158,7 +159,7 @@ struct Game {
             res.status = KILN_OK;
             res.before.level = static_cast<uint32_t>(p.level);
             switch (r.rq.op) {
-                case KILN_PROG_OP_SET_LEVEL: p.level = r.rq.value, p.experience = 0; break;
+                case KILN_PROG_OP_SET_LEVEL: p.level = std::min(r.rq.value, level_cap), p.experience = 0; break;
                 case KILN_PROG_OP_SET_EXPERIENCE: p.experience = r.rq.value; break;
                 case KILN_PROG_OP_ADD_EXPERIENCE: p.experience += r.rq.value; break;
                 case KILN_PROG_OP_UNLOCK:
@@ -597,6 +598,20 @@ void test_claim_generation() {
           "the ref of the generation alive now is the character's cell (300)");
 }
 
+// review of G8: a request the game ran with another value than the one asked (SET_LEVEL keeps the level within the cap)
+// completes CLAMPED with the kept value, not APPLIED
+void test_completion_kept_value() {
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    f.game.level_cap = 45;
+    const uint64_t t = f.put(m, ref("level"), vi(60));
+    f.turn();
+    f.game.run();
+    const KilnGateResult r = res(*f.g, t);
+    check(r.outcome == KILN_GATE_CLAMPED && r.after.i == 45 && f.game.players[1].level == 45,
+          "level 60 past the cap (45): CLAMPED with the kept level 45 (outcome " + std::to_string(r.outcome) + ")");
+}
+
 }  // namespace
 
 int main() {
@@ -607,5 +622,6 @@ int main() {
     test_claim();
     test_creature_values_like_creature_state();
     test_claim_generation();
+    test_completion_kept_value();
     return finish("gate_players_test");
 }

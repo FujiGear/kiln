@@ -261,6 +261,16 @@ void test_item_values() {
     f.game.run();
     const KilnGateResult r = res(*f.g, t);
     check(r.outcome == KILN_GATE_APPLIED && r.after.i == 50 && f.game.items[9120].durability == 50, "APPLIED when the program ran it (50)");
+    // the game keeps durability within its maximum (100): the write completes CLAMPED with the kept value (review of G8)
+    const uint64_t tc = f.put(m, "itemState[ie:9120.7].durability", vi(500));
+    f.turn();
+    f.game.run();
+    const KilnGateResult rc = res(*f.g, tc);
+    check(rc.outcome == KILN_GATE_CLAMPED && rc.after.i == 100 && f.game.items[9120].durability == 100,
+          "durability 500 past its maximum (100): CLAMPED with the kept value 100 (outcome " + std::to_string(rc.outcome) + ")");
+    const uint64_t tb = f.put(m, "itemState[ie:9120.7].durability", vi(50));
+    f.tick();
+    check(res(*f.g, tb).outcome == KILN_GATE_APPLIED && f.game.items[9120].durability == 50, "back to 50");
     // a min hold: the game wears it, the next turn restores it (once while the write is on its way)
     KilnGateHold h = hd(0, KilnGateKey{}, KILN_GATE_MIN, vi(60));
     h.ref = ks("itemState[ie:9120.7].durability");
