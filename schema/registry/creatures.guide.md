@@ -37,6 +37,11 @@ that field: tell such creatures by `Kind` or id, never by a 0, which for `Resist
 to the `arsenals` view, `favoriteBait` a `Ref` to the game's templates. The advanced view `template` lists every template
 (12,269) and reports `CoveredBy` where this registry maps the member ([views.md](views.md)).
 
+Since 0.2.0-dev.32 an entry's `Template` is its template in that view, every component readable by kind
+(`stage.Creatures["game:enemy_vukah_melee"].Template.Get<int>("components[level].dataStorage[0]")`; [views.md](views.md#kinds-of-value-a-templates-components)). A component path this registry maps one to one names the
+field (`CoveredBy`, or `Covers` for one index), and `stage.View("template")[id].Set(path, value)` edits it as this registry's field
+(at WorldLoad, HotReload or in `Registries.Change`; never inside GameStart, where views are not open yet).
+
 ## Worked example
 
 Every Vukah enemy sees half again as far, early-game wolves spawn at level 12 (when their spawner sets no level of its own), and

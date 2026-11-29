@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: MIT
+// rbytes::member_typed (registry/model_bytes.cpp, dev.32 J1d), the registry views' read of a member: over hand-made bytes and
+// types on the host, a list of variants (a template's components) reads as objects with each element's qualified type ("$type"),
+// a component of one scalar as the object of its member (never the scalar), an empty variant as null, a kind selected by the
+// walker's "[<type>#k]" and one list element as their objects (object reads), a leaf as itself; rbytes::member's own output
+// (the registry's reads) is unchanged. No game, no Wine.
+#include "../gamedata_walk.cpp"
+#include "../registry/model_bytes.cpp"
+
+#include <cstdio>
+#include <map>
+#include <stdexcept>
+
+namespace kc {
+void logf(int, const char*, ...) {}
+bool rd(uintptr_t address, void* out, size_t n) {
+    std::memcpy(out, reinterpret_cast<const void*>(address), n);
+    return true;
+}
+std::string read_blob_string(uintptr_t) { return {}; }
+std::string lower(std::string s) {
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return s;
+}
+bool guid_parse(const std::string&, uint8_t[16]) { return false; }
+std::string ref_text(const uint8_t[16]) { return "none"; }
+// refl.cpp's decode, for the leaves this test has (whole numbers, floats)
+KilnContentValue decode(const Field& f, const uint8_t* b) {
+    KilnContentValue v{};
+    v.type = f.vt;
+    if (f.vt == KILN_CV_FLOAT) {
+        float x = 0;
+        std::memcpy(&x, b, 4);
+        v.f = x;
+    } else if (f.vt == KILN_CV_INT) {
+        uint64_t u = 0;
+        std::memcpy(&u, b, f.bytes);
+        v.i = static_cast<int64_t>(u), v.f = static_cast<double>(u);
+    }
+    return v;
+}
+uint32_t fnv1a(const void* data, size_t n) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(data)[i]) * 16777619u;
+    return h;
+}
+namespace gd {
+std::map<uint32_t, const TType*> g_types;  // the test's reflection, by hash
+const TType* TType::resolved() const { return this; }
+const TType* TType::inner() const { return reinterpret_cast<const TType*>(inner_rec); }
+const TType* TField::type() const { return reinterpret_cast<const TType*>(type_rec); }
+const TField* TType::field(const std::string& n) const {
+    for (const TField& f : fields)
+        if (f.name == n) return &f;
+    for (const TField& f : fields)
+        if (lower(f.name) == lower(n)) return &f;
+    return nullptr;
+}
+const TType* type_hash(uint32_t h) {
+    const auto it = g_types.find(h);
+    return it == g_types.end() ? nullptr : it->second;
+}
+const TType* type_named(const std::string& n) {
+    for (const auto& [_, t] : g_types)
+        if (t->name == n) return t;
+    return nullptr;
+}
+bool res_list(uint32_t, std::vector<std::array<uint8_t, 16>>*) { return false; }
+uintptr_t res_data(const uint8_t[16], uint32_t, uint64_t*) { return 0; }
+}  // namespace gd
+}  // namespace kc
+
+namespace {
+using namespace kc::gd;
+using json = nlohmann::json;
+int checks = 0;
+// the condition first, then the message (it shows the value the condition read)
+#define CHECK(cond, why)                                         \
+    do {                                                         \
+        const bool ok_ = (cond);                                 \
+        if (!ok_) throw std::runtime_error(std::string(why));    \
+        ++checks;                                                \
+    } while (0)
+
+// Types: TemplateResource {components BlobArray<BlobVariant<Component>> +0, shape BlobVariant<Component> +8} (20 B);
+// LifeTime {lifeTime f32} (a component of one scalar), Level {current u32, max u32}.
+TType f32, u32, component, life, level, var, list_var, tmpl;
+uintptr_t rec(const TType& t) { return reinterpret_cast<uintptr_t>(&t); }
+void types() {
+    f32.name = f32.brief = "float", f32.kind = K_F32, f32.size = 4;
+    u32.name = u32.brief = "uint32", u32.kind = K_U32, u32.size = 4;
+    component.name = "keen::ecs::Component", component.brief = "Component", component.kind = K_STRUCT, component.size = 0, component.hash = 0x100;
+    life.name = "keen::ecs::LifeTime", life.brief = "LifeTime", life.kind = K_STRUCT, life.size = 4, life.hash = 0x101, life.inner_rec = rec(component);
+    life.fields = {{"lifeTime", rec(f32), 0}};
+    level.name = "keen::ecs::Level", level.brief = "Level", level.kind = K_STRUCT, level.size = 8, level.hash = 0x102, level.inner_rec = rec(component);
+    level.fields = {{"current", rec(u32), 0}, {"max", rec(u32), 4}};
+    var.name = var.brief = "keen::BlobVariant<keen::ecs::Component>", var.kind = K_BLOBVAR, var.size = 12, var.inner_rec = rec(component);
+    list_var.name = list_var.brief = "keen::BlobArray<keen::BlobVariant<keen::ecs::Component>>", list_var.kind = K_BLOBARRAY, list_var.size = 8,
+    list_var.inner_rec = rec(var);
+    tmpl.name = "keen::ecs::TemplateResource", tmpl.brief = "TemplateResource", tmpl.kind = K_STRUCT, tmpl.size = 20, tmpl.hash = 0x39768775;
+    tmpl.fields = {{"components", rec(list_var), 0}, {"shape", rec(var), 8}};
+    for (const TType* t : {&component, &life, &level, &tmpl}) g_types[t->hash] = t;
+}
+
+// A template's bytes: three components (LifeTime 5, Level 7/9, an empty variant), its shape a LifeTime 1.5.
+std::vector<uint8_t> bytes() {
+    std::vector<uint8_t> b(256, 0);
+    const auto put = [&](size_t at, const void* v, size_t n) { std::memcpy(b.data() + at, v, n); };
+    const auto u = [&](size_t at, uint32_t v) { put(at, &v, 4); };
+    const auto i = [&](size_t at, int32_t v) { put(at, &v, 4); };
+    const auto f = [&](size_t at, float v) { put(at, &v, 4); };
+    i(0, 64 - 0), u(4, 3);                      // components: 3 variants at 64
+    u(64, 0x101), i(68, 128 - 68), u(72, 4);    // [0] LifeTime at 128
+    u(76, 0x102), i(80, 140 - 80), u(84, 8);    // [1] Level at 140
+    u(88, 0), i(92, 0), u(96, 0);               // [2] empty
+    f(128, 5.0f), u(140, 7), u(144, 9);
+    u(8, 0x101), i(12, 160 - 12), u(16, 4);     // shape: LifeTime at 160
+    f(160, 1.5f);
+    return b;
+}
+}  // namespace
+
+int main() {
+    types();
+    std::vector<uint8_t> b = bytes();
+    kc::rbytes::Node root;
+    std::string why;
+    try {
+        CHECK(kc::rbytes::root(b.data(), b.size(), "keen::ecs::TemplateResource", &root, &why), "the root: " + why);
+        json j;
+        CHECK(kc::rbytes::member_typed(root, "components", &j, &why), "components: " + why);
+        CHECK(j == json::parse(R"([{"$type": "keen::ecs::LifeTime", "lifeTime": 5.0}, {"$type": "keen::ecs::Level", "current": 7, "max": 9}, null])"),
+              "a list of variants: each element with its type, a component of one scalar an object, an empty variant null: " + j.dump());
+        bool ok = kc::rbytes::member_typed(root, "shape", &j, &why, true);
+        CHECK(ok && j == json::parse(R"({"$type": "keen::ecs::LifeTime", "lifeTime": 1.5})"), "one member holding a variant, object read: " + j.dump());
+        ok = kc::rbytes::member_typed(root, "", &j, &why);
+        CHECK(ok && j["shape"] == json::parse(R"({"$type": "keen::ecs::LifeTime", "lifeTime": 1.5})"), "the same member inside the resource: " + j.dump());
+        CHECK(kc::rbytes::member_typed(root, "components[keen::ecs::Level#0]", &j, &why, true) &&
+                  j == json::parse(R"({"$type": "keen::ecs::Level", "current": 7, "max": 9})"),
+              "a kind by the walker's selector, as an object: " + j.dump());
+        CHECK(kc::rbytes::member_typed(root, "components[keen::ecs::LifeTime#0]", &j, &why, true) &&
+                  j == json::parse(R"({"$type": "keen::ecs::LifeTime", "lifeTime": 5.0})"),
+              "a kind of one scalar, as an object (never the scalar): " + j.dump());
+        CHECK(kc::rbytes::member_typed(root, "components[1]", &j, &why, true) && j.value("$type", "") == "keen::ecs::Level", "one element by index: " + j.dump());
+        CHECK(kc::rbytes::member_typed(root, "components[keen::ecs::LifeTime#0].lifeTime", &j, &why) && j == json(5.0), "a leaf through a kind: " + j.dump());
+        CHECK(kc::rbytes::member_typed(root, "components[keen::ecs::Level#0].max", &j, &why, true) && j == json(9), "a leaf, object read: " + j.dump());
+        CHECK(!kc::rbytes::member_typed(root, "components[keen::ecs::LifeTime#1]", &j, &why) && !why.empty(), "no second LifeTime: " + why);
+        CHECK(kc::rbytes::member_typed(root, "", &j, &why, true) && j.value("$type", "") == "keen::ecs::TemplateResource" && j["components"].size() == 3,
+              "the whole resource: " + j.dump());
+        // the registry's own reads are unchanged: rbytes::member gives what it gave before dev.32 J1d
+        CHECK(kc::rbytes::member(root, "components[keen::ecs::LifeTime#0]", &j, &why) && j == json(5.0),
+              "member reads a component of one scalar as the scalar, as before: " + j.dump());
+        CHECK(kc::rbytes::member(root, "components[keen::ecs::Level#0]", &j, &why) && j == json::parse(R"({"current": 7, "max": 9})"),
+              "member reads a component without its type, as before: " + j.dump());
+        CHECK(kc::rbytes::member(root, "components", &j, &why) && j.dump().find("keen::ecs::") == std::string::npos,
+              "member's list of variants is the walker's dump, as before: " + j.dump());
+    } catch (const std::exception& e) {
+        std::printf("rbytes-typed-test: FAIL %s (after %d checks)\n", e.what(), checks);
+        return 1;
+    }
+    std::printf("rbytes-typed-test: %d checks passed\n", checks);
+}

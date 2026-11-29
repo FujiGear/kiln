@@ -28,3 +28,38 @@ var maxStack = RegistryViews.Find("items")!["game:material_t1_wood_logs"].Get<in
         }
     }
 }
+
+namespace DocSnippets.docs_modding_registries_views_2
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 89 "docs/kiln/modding/registries/views.md"
+if (!RegistryViews.Available) return;                                                     // the views open after the stage
+var templates = RegistryViews.Find("template")!;
+var fireball = templates["game:projectile_player_staff_fireball_1"];
+TimeSpan life = fireball.Get<TimeSpan>("components[lifeTime].lifeTime");                  // 5 s
+double gravity = fireball.Get<double>("components[staticGravityModifier].modifier");      // 0.1
+RegistryViewField comps = templates.Field("components")!;                                 // Element Variant, Kinds [...]
+RegistryViewKind? kind = templates.Kind("components[lifeTime]");                          // that kind's fields
+RegistryViewField row = templates.Field("components[lifeTime].lifeTime")!;                // CoveredBy "impacts.lifetime"
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_registries_views_3
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 119 "docs/kiln/modding/registries/views.md"
+if (!Registries.Available) return;                                                        // kiln.registry.live
+Registries.Change(stage => stage.View("template")["game:projectile_player_staff_fireball_1"]
+    .Set("components[lifeTime].lifeTime", TimeSpan.FromSeconds(2.5)));                     // impacts.lifetime
+#line default
+        }
+    }
+}

@@ -1279,7 +1279,8 @@ void Runner::warm() {
         std::lock_guard lk(d.mu);
         // review of J1b: a warm asked for during the live handoff is posted too, its job waiting for the handoff to end; the view
         // service asks once, right after phase start, which is where the handoff runs
-        if (phase_.load() < Phase::Start || d.full_live || d.warm_posted || !d.inputs.empty() || !d.lazy_error.empty()) return;
+        // base3 (J1b x G2): a data-only start's inputs wait for the whole base too (prepare_live composes them over it)
+        if (phase_.load() < Phase::Start || d.full_live || d.warm_posted || (!d.inputs.empty() && !d.data_only) || !d.lazy_error.empty()) return;
         d.warm_posted = true;
     }
     // the runner outlives the job: kiln-content.dll's runner is never destroyed (a test joins its worker first)

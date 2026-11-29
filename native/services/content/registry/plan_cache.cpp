@@ -267,6 +267,7 @@ json chain_row_json(const ChainRow& c) {
     if (c.element_spec) j["es"] = c.element_spec->name;
     put_num(j, "g", c.generation);
     put_val(j, "gb", c.game_base);
+    put(j, "rm", c.raw_map);  // dev.32 R2d: this named field written as a raw map key ("configs.0x765574f2")
     return j;
 }
 ChainRow chain_row_from(const json& j, const Schema& schema, const std::string& registry) {
@@ -285,6 +286,7 @@ ChainRow chain_row_from(const json& j, const Schema& schema, const std::string& 
     c.generation = static_cast<uint8_t>(onum(j, "g"));
     if (c.generation > 1) bad("g is not a generation");
     c.game_base = oval(j, "gb");
+    c.raw_map = ostr(j, "rm");
     const std::string es = ostr(j, "es");
     if (!es.empty()) {
         if (!c.element.on) bad("an element spec on a row of no element");
@@ -293,7 +295,37 @@ ChainRow chain_row_from(const json& j, const Schema& schema, const std::string& 
     return c;
 }
 
-// an outcome: b base, c chain, r result, w winner, s summary (left out when no row is named), fi formula inputs
+// a raw map key's spec (dev.32 R2d; FieldOutcome::raw_spec, map_key_spec: the key's kind on the entry, which the back-ends type
+// the chain with and registry.json's "applies" reads): n name, t type, o ops, ro read-only, mn/mx its range, ev enum values,
+// ap applies
+json key_spec_json(const FieldSpec& f) {
+    json j = {{"n", f.name}, {"t", static_cast<int>(f.type)}, {"o", static_cast<int>(f.ops)}, {"ap", static_cast<int>(f.applies)}};
+    put(j, "ro", f.read_only);
+    if (f.min) j["mn"] = *f.min;
+    if (f.max) j["mx"] = *f.max;
+    if (!f.enum_values.empty()) j["ev"] = f.enum_values;
+    return j;
+}
+std::shared_ptr<const FieldSpec> key_spec_from(const json& j) {
+    FieldSpec f;
+    f.name = ostr(j, "n");
+    f.type = oenum<FieldType>(j, "t", FieldType::Int, static_cast<int>(FieldType::Map));
+    f.ops = oenum<FieldOps>(j, "o", FieldOps::Any, static_cast<int>(FieldOps::Indexed));
+    f.applies = oenum<Applies>(j, "ap", Applies::Restart, static_cast<int>(Applies::Restart));
+    if (f.applies < Applies::Now) bad("ap is out of range");
+    f.read_only = oflag(j, "ro");
+    f.min = odbl(j, "mn"), f.max = odbl(j, "mx");
+    if (const json* ev = opt(j, "ev")) {
+        if (!ev->is_array()) bad("ev is not a list");
+        for (const json& v : *ev) {
+            if (!v.is_string()) bad("an enum value is not text");
+            f.enum_values.push_back(v.get<std::string>());
+        }
+    }
+    return std::make_shared<const FieldSpec>(std::move(f));
+}
+
+// an outcome: b base, c chain, r result, w winner, s summary (left out when no row is named), fi formula inputs, ks a raw map key's spec
 json outcome_json(const FieldOutcome& fo) {
     json chain = json::array();
     for (const ChainRow& c : fo.chain) chain.push_back(chain_row_json(c));
@@ -305,6 +337,7 @@ json outcome_json(const FieldOutcome& fo) {
     if (m.last != -1 || m.prev_other != -1 || m.last_excl != -1 || m.prev_excl_other != -1)
         j["s"] = json::array({m.last, m.prev_other, m.last_excl, m.prev_excl_other});
     if (!fo.formula_inputs.empty()) j["fi"] = fo.formula_inputs;
+    if (fo.raw_spec && fo.raw.empty()) j["ks"] = key_spec_json(*fo.raw_spec);  // dev.32 R2d: a raw map key's own chain
     return j;
 }
 FieldOutcome outcome_from(const json& j, const Schema& schema, const std::string& registry) {
@@ -324,6 +357,7 @@ FieldOutcome outcome_from(const json& j, const Schema& schema, const std::string
     const int last = static_cast<int>(fo.chain.size());
     for (const int i : {fo.summary.last, fo.summary.prev_other, fo.summary.last_excl, fo.summary.prev_excl_other})
         if (i < -1 || i >= last) bad("a summary names no row of its chain");
+    if (const json* ks = opt(j, "ks")) fo.raw_spec = key_spec_from(*ks);
     if (const json* fi = opt(j, "fi")) {
         if (!fi->is_array()) bad("formula inputs are not a list");
         for (const json& d : *fi) {
@@ -342,6 +376,7 @@ json result_json(const Result& r) {
         json line = {{"k", static_cast<int>(l.kind)}, {"field", field_ref_json(l.field)}};
         put(line, "winner", l.winner), put(line, "loser", l.loser), put(line, "text", l.text);
         put_num(line, "c", static_cast<uint64_t>(l.certainty));
+        put(line, "rm", l.raw_map);  // dev.32 R2d
         lines.push_back(std::move(line));
     }
     json added = json::array(), removed = json::array();
@@ -378,6 +413,7 @@ Result result_from(const json& j, const Schema& schema) {
         line.field = field_ref_from(at(l, "field"));
         line.winner = ostr(l, "winner"), line.loser = ostr(l, "loser"), line.text = ostr(l, "text");
         line.certainty = oenum<Certainty>(l, "c", Certainty::Certain, static_cast<int>(Certainty::BestEffort));
+        line.raw_map = ostr(l, "rm");
         r.lines.push_back(std::move(line));
     }
     r.refused = refusals_from(at(j, "refused"));

@@ -235,6 +235,16 @@ registry's values: 4 to 11 s; an advanced view's first `Select` or read lists it
 resource about 1.2 s): make it off the game's thread (`Task.Run`), never in a tick. Views never write: write through a registry
 field where one covers the member, or the old path (a data pack section, a resource patch).
 
+**Template components (dev.32 J1d).** A member that holds one of several kinds of value is a `Variant` field (a template's
+`components`: a list of them, 687 kinds such as `lifeTime`, `level`, `colliderResourceComponent`); a path names a kind:
+`template["game:projectile_player_staff_fireball_1"].Get<TimeSpan>("components[lifeTime].lifeTime")`, `components[lifeTime#1]`
+(the second), `components[lifeTime]` (the component whole, with `"$kind"`). `Field(path).Kinds`, `RegistryView.Kind("components[lifeTime]")`
+(its fields), `Covers` (registry fields over one element: `components[level].dataStorage[0]` is `creatures.level`). An impacts,
+creatures or storage entry's `Template` is its template's view entry. Edits through a view are registry edits of the covering
+field: `Registries.Change(stage => stage.View("template")[id].Set("components[lifeTime].lifeTime", 2.5))` edits
+`impacts.lifetime` (exact rows over the registry's own entries only; others throw `ArgumentException` naming the field to edit);
+never inside GameStart (views open after the stage: `InvalidOperationException`).
+
 ## Checks
 
 - Capability rows: `kiln.registry` (the transport: `Registries.For`), `kiln.registry.live` (`Registries.Change`, `Reauthor`),

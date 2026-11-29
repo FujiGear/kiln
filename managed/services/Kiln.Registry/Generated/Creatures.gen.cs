@@ -17,6 +17,12 @@ public sealed partial class CreatureEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "creatures";
 
+    /// <summary>This entry's template in the registry views (<see cref="RegistryViews.EntryOf"/>): every component of
+    /// it, read-only, through its kinds (<c>Template.Get&lt;TimeSpan&gt;("components[lifeTime].lifeTime")</c>); edit one
+    /// through the registry field that covers it, or <see cref="RegistryStage.View"/>. Nothing is read until a field is;
+    /// a read throws <see cref="KilnUnavailableException"/> before the views open (inside GameStart). Since 0.2.0-dev.32.</summary>
+    public RegistryViewEntry Template => RegistryViews.EntryOf("creatures", Id);
+
     /// <summary>What the creature is, by the behaviour it has: an enemy, a wild animal, a farm animal or pet, a villager.</summary>
     [RegistryField("creatures.kind", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public RegistryCreatureKind Kind => (RegistryCreatureKind)RegistryCells.Enum(_c, CreatureFields.Kind, _i, RegistryCreatureKindNames.All);

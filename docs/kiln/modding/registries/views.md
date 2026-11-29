@@ -39,6 +39,8 @@ var maxStack = RegistryViews.Find("items")!["game:material_t1_wood_logs"].Get<in
 | `view[id].Get<T>(field)`, `TryGet<T>(field, out value, out reason)` | one field, typed (`int`, `long`, `double`, `bool`, `string`, `string[]`, `RegistryId`, `TimeSpan`, `JsonNode`) |
 | `view.TryRead(id, field, out JsonNode? value, out string? reason)` | one field as JSON |
 | `view[id].Snapshot()` | every field of one entry, and per field why the others did not read |
+| `RegistryView.Kind("<field>[<kind>]")`, `RegistryViewField.Kinds`, `Covers` | a variant field's kinds and one kind's fields (below; since 0.2.0-dev.32) |
+| `RegistryViews.EntryOf(registry, id)`, `<Entry>.Template` | the view entry of a registry's entry (impacts, creatures, storage: its template) |
 
 `Get` throws `KilnUnavailableException` (with the reason) when the field does not read for this entry and
 `KeyNotFoundException` when the view has no such entry or field on this build; `TryGet` and `TryRead` return false with the
@@ -64,6 +66,75 @@ lab's server build:
 A call holds back no other: other views, the registries and the catalog answer meanwhile; only a call that needs the same
 view's listing waits for it.
 
+## Kinds of value: a template's components
+
+Since 0.2.0-dev.32 (J1d). Some members hold one of several kinds of value: a template's components (`components`: a lifetime,
+a level, a collider, ... 687 kinds on the current server build, each with its own fields), a sequence's events, a collider's shapes. Such a field
+has the type `Variant` (a list of them: element `Variant`), and its `Kinds` are Kiln names: the type's last name in lower camel
+case (`lifeTime`, `level`, `colliderResourceComponent`). Each kind has fields of its own, and a path names one kind with a
+selector:
+
+| Path | Reads |
+|---|---|
+| `components[lifeTime].lifeTime` | the template's first `lifeTime` component, its `lifeTime` (seconds) |
+| `components[lifeTime#1].lifeTime` | the second one (`#k`: the k-th of that kind, from 0) |
+| `components[level].dataStorage[0]` | an element of a list inside a kind |
+| `components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape` | a kind inside a kind (a collider's shapes are a variant too): the first sphere's radius (a struct of one number reads as that number, as everywhere in the views; `impacts.radius` covers it) |
+| `components[lifeTime]` | the component whole: an object of its fields with `"$kind": "lifeTime"` |
+| `components[3]` | the fourth component, whatever its kind (`"$kind"` says which) |
+| `components` | every component, as such objects |
+| `<member>[<kind>].<field>` | a member that holds one value of some kind (no list): read when it holds that kind, else "no value of it" |
+
+```csharp
+if (!RegistryViews.Available) return;                                                     // the views open after the stage
+var templates = RegistryViews.Find("template")!;
+var fireball = templates["game:projectile_player_staff_fireball_1"];
+TimeSpan life = fireball.Get<TimeSpan>("components[lifeTime].lifeTime");                  // 5 s
+double gravity = fireball.Get<double>("components[staticGravityModifier].modifier");      // 0.1
+RegistryViewField comps = templates.Field("components")!;                                 // Element Variant, Kinds [...]
+RegistryViewKind? kind = templates.Kind("components[lifeTime]");                          // that kind's fields
+RegistryViewField row = templates.Field("components[lifeTime].lifeTime")!;                // CoveredBy "impacts.lifetime"
+```
+
+From a registry whose entries are templates (impacts, creatures, storage), an entry's generated `Template` property is its template
+in this view: `stage.Impacts["game:projectile_player_staff_fireball_1"].Template.Get<double>("components[staticGravityModifier].modifier")`
+(`RegistryViews.EntryOf(registry, id)`; a template has the same id in the registry and in the view).
+
+- **Kinds' names.** A name two of a field's types derive is none of theirs: each gets its namespaced form (`ecsHealth`) or
+  `<name>_<8 hex>`, and the plain name is refused naming them (`KindsRefused`); Kiln's alias table keeps a kind's name when a
+  game update renames its type (`"kinds"` below), as it does for views.
+- **A kind's fields** are asked once per kind and kept (`RegistryView.Kind`). `Fields` lists the variant field with its kinds;
+  `Field(path)` finds a kind's row (`"components[lifeTime].lifeTime"`, `"components[level].dataStorage[0]"`).
+- **Registry fields over a kind.** A row's `CoveredBy` names the registry field over the whole row; `Covers` the ones that map
+  one element of it, an index or the k-th of a kind (`components[level].dataStorage[0]` is `creatures.level`,
+  `[1]` is `creatures.levelMax`), each with `Exact`, `Entry` (the registry's entries are this view's) and `Writable`.
+- **Refusals**, per entry: a template without the kind (or without a k-th one) "has no value of it on this game build"; a kind
+  name the field does not have is `KeyNotFoundException`; a malformed `#k` or index is `ArgumentException`.
+
+### Edits through a view
+
+A view only reads. An edit through a view's path is the registry edit of the field that covers it, with your mod as its owner:
+
+```csharp
+if (!Registries.Available) return;                                                        // kiln.registry.live
+Registries.Change(stage => stage.View("template")["game:projectile_player_staff_fireball_1"]
+    .Set("components[lifeTime].lifeTime", TimeSpan.FromSeconds(2.5)));                     // impacts.lifetime
+```
+
+`RegistryStage.View(view)[id].Set(path, value)` is `stage.Entries("impacts")[id].Set("lifetime", value)` (`Target(path)` says
+which field). It takes a path whose covering registry field maps it one to one (`Exact`: the same number or true/false), over
+the registry's own entries (`Entry`), and takes edits; every other path is read-only (`ArgumentException` naming why and the
+registry field to edit instead, if any). Today that is the template paths the impacts and creatures registries map: a
+component's lifetime, gravity factor, sphere radius, level and level cap, scale, speeds, resistances, loot slots, sight and
+the like; an enum (`creatures.faction`), a formula or a configuration (`impacts.pushBack`, inside the configuration list the view
+does not read) is edited through its registry field. A template that is no entry of that registry (a template without an Impact
+component, for impacts) is refused per entry at the change, with the reason in registry.json.
+
+**Not inside GameStart.** Views open after the registry stage, so an edit through a view works at WorldLoad, HotReload, ModLoad
+after the stage and in `Registries.Change`; inside a GameStart pass `Set` throws `InvalidOperationException` ("an edit through a
+registry view does not work inside GameStart (views open after the registry stage) ..."): there, edit the covering registry field
+itself (`stage.Impacts[id].Lifetime`).
+
 Writing a registry by name, from code that does not know the registry's typed property (a registry a later schema adds):
 `RegistryStage.Entries("creatures")["game:enemy_vukah_melee"].Set("health.perPlayer", 1.2)` inside `OnRegistry` or
 `Registries.Change`. The generic `RegistryEntry` makes the same edits as the generated entry types and checks the value against
@@ -81,8 +152,10 @@ the field's schema type first.
 The advanced names start as the game's on the first build Kiln maps and are Kiln's from then on: when a game update renames
 a type, a member or an enum's value, Kiln's alias table (`regmap/views.json`, Kiln's part like the rest of `regmap/`) keeps the
 Kiln name on the renamed one (`types`, `fields`, and since 0.2.0-dev.32 `values`: `{"<view>": {"<field>": {"<Kiln value>":
-"<the game's value>"}}}`), and a member a build removes keeps its name refused (never given to another member); a value name the
-table pins is never given to another value, also on a build without that value. The table holds deltas only (identifiers,
+"<the game's value>"}}}` and `kinds`: `{"<view>": {"<variant field>": {"<Kiln kind>": "<the game's type>"}}}`), and a member a
+build removes keeps its name refused (never given to another member); a value name the table pins is never given to another
+value, also on a build without that value; a pinned kind whose type the build lacks is refused, never given to another type. A
+`fields` or `removed` row may name a kind's field (`"components[lifeTime].life"`). The table holds deltas only (identifiers,
 never a list of the game's names); with no row, a name is the derived one.
 
 **Name collisions.** A view name never moves to other data without a refusal:
@@ -97,9 +170,10 @@ never a list of the game's names); with no row, a name is the derived one.
 The catalog (`views_json`) lists every name a type derived but did not get (`collisions`: the name, who holds it, the views the
 types got instead) and every advanced view's type hash (an identifier). kiln.content writes it for each game build to
 `<game>/kiln/data/content/registry/views-<side>-<exe sha256>.json`, and again when a Kiln update changes it (the registries and
-the alias table are Kiln's part of it); `tools/registrygen/views_check.py --old <proven build's>
---new <new build's>` is the maintainer's check before a release (a name that names other data, a name the new build refuses or a
-registry took), and without arguments it checks the alias table (tools/check.sh).
+the alias table are Kiln's part of it); since 0.2.0-dev.32 the file also lists each view's variant fields' kinds with their type
+hashes. `tools/registrygen/views_check.py --old <proven build's> --new <new build's>` is the maintainer's check before a release (a
+view or kind name that names other data, a name the new build refuses or a registry took), and without arguments it checks the
+alias table (tools/check.sh).
 
 ## Refusals
 
@@ -111,7 +185,10 @@ start):
 | before the registry stage ran (the game's resources are not loaded yet) | `KILN_ERR_UNAVAILABLE` | `the game's resources are not loaded yet` |
 | no such view, entry or field on this build | `KILN_ERR_NOT_FOUND` | `there is no view ...`, `quest has no entry ...`, `quest has no field ...` |
 | a view name two kinds of game data derive, or whose pinned type is gone (Name collisions) | `KILN_ERR_NOT_FOUND` | `quest names more than one kind of game data ...`, `journal: its game data is not on this game build ...` |
-| a member of a kind the view does not read in this release (a variant, an optional, a configuration list, a list of lists, deeper than 8 levels) | `KILN_ERR_UNAVAILABLE` | `quest.events: a member that holds one of several kinds of value ...` |
+| a member of a kind the view does not read in this release (an optional, a configuration list, a list of lists, deeper than 8 levels; a variant whose kinds this build's reflection does not list) | `KILN_ERR_UNAVAILABLE` | `quest.maybe: an optional member: ...` |
+| a kind a variant field does not have, or a name two of its kinds derive (since 0.2.0-dev.32) | `KILN_ERR_NOT_FOUND` | `template.components has no kind ...`, `template.components[health] names more than one kind of value ...` |
+| this entry has no element of that kind (or no k-th one), or its member holds another kind | `KILN_ERR_UNAVAILABLE` | `template[game:stone].components[lifeTime].lifeTime: this entry has no value of it on this game build` |
+| a malformed kind selector or index (`[lifeTime#x]`) | `KILN_ERR_INVALID_ARGUMENT` | `template.components[lifeTime#x].lifeTime: a kind is named by its Kiln name ...` |
 | this entry has no value of the field | `KILN_ERR_UNAVAILABLE` | `quest[game:quest_side].bonus: this entry has no value of it on this game build` |
 | an enum value or flag Kiln has no name for | `KILN_ERR_UNAVAILABLE` | `quest[...].kind: the game holds a value Kiln has no name for on this build` |
 | a member the alias table says a build removed | `KILN_ERR_UNAVAILABLE` | `quest.repeatable was removed by game build ...` |
@@ -119,8 +196,11 @@ start):
 
 ## Native: kiln.registry.view v1
 
-`native/core/abi/services/kiln_registry_view.h` (48 bytes, served by kiln-content.dll on both sides): `views_json`,
-`fields_json(view)`, `read(view, id, field)`, `select(view, selector)`, `entry_json(view, id)`. On a refusal the call returns
+`native/core/abi/services/kiln_registry_view.h` (56 bytes since 0.2.0-dev.32 J1d, 48 before; served by kiln-content.dll on both
+sides): `views_json`, `fields_json(view)`, `read(view, id, field)`, `select(view, selector)`, `entry_json(view, id)`, and at the
+tail `kind_fields_json(view, "<field>[<kind>]")` (check `header.size >= 56`; Kiln.Registry does, and an older table refuses
+kinds while its other members answer). A view of `views_json` may name `entryView` (the advanced view whose entries are that
+registry's). On a refusal the call returns
 its code and copies the reason into the buffer the same way it copies an answer. Any thread; an advanced read decodes the
 resident resource bytes under kiln.content's store lock, so it never sees a half-written value (and waits for a data-pack
 application in progress). The catalog is built once per process at the first call after the stage; an advanced view's
@@ -129,9 +209,11 @@ resources change, and a call keeps the listing it started on.
 
 ## Not in this release
 
-- Writing an advanced view. Write through a registry field where one covers the member (`CoveredBy`), or through the old
-  path (a data pack section, a resource patch) where none does; a member that mods need to write becomes a registry field.
-- Members that hold one of several kinds of value (template components, sequence events), optional members and the game's
-  configuration lists: listed as `unread` fields with that reason.
+- Writing an advanced view other than through the registry field that covers a path one to one (`RegistryStage.View`, above).
+  Where none does, write through the old path (a data pack section, a resource patch); a member that mods need to write becomes
+  a registry field. Read-only through views: every path no registry field maps one to one over its own entries, enum, formula
+  and configuration rows (edit those registry fields), and everything inside GameStart.
+- Optional members and the game's configuration lists (an item's or an impact's configs): listed as `unread` fields with that
+  reason; their registry fields read them (`items.manaCost`, `impacts.pushBack`, `buffs.configs`).
 - Lab-proven read times for advanced fields (they are read as the game holds them now; when the game reads them is not
   traced).

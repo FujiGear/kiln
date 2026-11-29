@@ -53,6 +53,34 @@ class GateCheck(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn('sigdb 1', out)
 
+    # the Gate's switch API (DESIGN 3.3) in its five places: they agree, or gate-check fails naming the one that differs
+    def put_switch(self, v, cs=None):
+        cs = cs or v
+        self.put('native/services/content/tests/gate_generation_cases.json', '{"about": "x", "switchApi": "%s", "cases": []}\n' % v)
+        self.put('managed/Kiln.Host/GateGeneration.cs', '    public const string SwitchApi = "%s";\n' % cs)
+        self.put('native/services/content/registry/stage_generation.h', 'inline constexpr const char* kSwitchApi = "%s";\n' % v)
+        self.put('crates/kiln-manage/src/manifest.rs', 'pub const GATE_SWITCH_API: &str = "%s";\n' % v)
+        self.put('schema/kiln.mod.schema.json', '{"d": "At or above the Gate\'s switch API (%s, the mod API of the release that ships the Gate)."}\n' % v)
+
+    def test_switch_api_places_agree(self):
+        self.put_switch('0.2.32')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 0, out)
+        self.assertIn('switch API 0.2.32', out)
+
+    def test_switch_api_drift_fails(self):
+        self.put_switch('0.2.32', cs='0.2.31')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("managed/Kiln.Host/GateGeneration.cs: the Gate's switch API is 0.2.31", out)
+
+    def test_switch_api_missing_place_fails(self):
+        self.put_switch('0.2.32')
+        os.remove(os.path.join(self.root, 'crates/kiln-manage/src/manifest.rs'))
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("crates/kiln-manage/src/manifest.rs: the Gate's switch API is not there", out)
+
     def test_binder_tag_passes(self):
         self.put('native/services/x/bind.cpp', '// gate: binder creatureState (kiln.combat)\nint f(uintptr_t a) { return *reinterpret_cast<int*>(a) = 3; }\n')
         rc, out = self.run_check()

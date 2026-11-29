@@ -36,8 +36,12 @@ struct ServiceEnv {
     std::function<std::optional<TypeDesc>(const std::string& type)> describe;
     // The resources of a type, in the archive's order (parts other than 0 left out).
     std::function<bool(uint32_t type_hash, std::vector<KilnAssetKey>* out)> list;
-    // One member of a resource (path "" = the whole resource) as rbytes::member gives it; false + *why.
+    // One member of a resource (path "" = the whole resource) as rbytes::member_typed gives it (each variant with its "$type");
+    // false + *why.
     std::function<bool(const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why)> member;
+    // dev.32 J1d: the same, a struct the path names given as the object of its members with its "$type" (a variant's kind, a list's
+    // element), never the one scalar it may hold (rbytes::member_typed object). Unset: member.
+    std::function<bool(const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why)> member_object;
     // The regmap of the running build (the registries' rows: coveredBy) and the alias table (regmap/views.json; missing: none).
     std::function<bool(map::RegMap* out)> regmap;
     std::function<bool(Aliases* out, std::vector<std::string>* errs)> aliases;
@@ -68,6 +72,8 @@ class Service {
     KilnResult read(const std::string& view, const std::string& id, const std::string& field, std::string* out);
     KilnResult select(const std::string& view, const std::string& selector, std::string* out);
     KilnResult entry(const std::string& view, const std::string& id, std::string* out);
+    // dev.32 J1d: the fields of one kind of a variant field ("components[lifeTime]"), derived when first asked and kept.
+    KilnResult kind_fields(const std::string& view, const std::string& kind, std::string* out);
 
    private:
     // One listing of an advanced view's entries, never changed once published: a call keeps the one it started on (a later
@@ -87,6 +93,20 @@ class Service {
     KilnResult read_stable(const View& v, const std::string& id, const std::string& field, std::string* out);
     void note(const std::string& line);
     std::string no_view(const std::string& view) const;  // the refusal of a name no view has
+    // dev.32 J1d: a kind's catalog (derived once, kept for the process: the game's types do not change while it runs)
+    std::shared_ptr<const KindView> kind_view(const View& v, const ViewField& variant, const Kind& k, std::string* why);
+    // The field a generic Kiln path with a kind selector names: a kind catalog's field, or (*whole) the variant field and the
+    // kind when the path ends at the selector, or (*element) a list's element ("...dataStorage[]").
+    struct Found {
+        const ViewField* field = nullptr;
+        std::shared_ptr<const KindView> kv;  // the catalog the field is in (a whole kind: that kind's)
+        const Kind* whole = nullptr;
+        bool element = false;
+    };
+    KilnResult find_field(const View& v, const std::string& generic, Found* out, std::string* why);
+    KilnResult read_kind(const View& v, const Listing& es, size_t i, const std::string& field, const std::string& generic, Taken* taken,
+                         json* out, std::string* why);
+    RefFn refs_of(Taken* taken);
 
     ServiceEnv env_;
     std::recursive_mutex mu_;
@@ -95,6 +115,10 @@ class Service {
     std::string unbuilt_;  // why the catalog has no advanced views (no type list on this build), "" when it has
     Catalog catalog_;
     Aliases aliases_;
+    Schema schema_;          // dev.32 J1d: kept for the kinds' catalogs (which fields an edit can take)
+    map::RegMap rm_;         // ... and the rows that cover them
+    bool have_rm_ = false;
+    std::map<std::string, std::shared_ptr<const KindView>> kinds_;  // "<view>|<kind prefix>"
     std::map<std::string, Listing> entries_;
     std::map<std::string, std::shared_ptr<std::mutex>> listing_;  // one listing of a view at a time
     std::set<std::string> noted_;

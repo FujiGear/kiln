@@ -98,5 +98,49 @@ class ViewsCheck(unittest.TestCase):
             self.assertEqual(vc.main(["--root", str(REPO)]), 0)  # the table alone
 
 
+    # dev.32 J1d: the kinds of a variant field (a template's components) keep their names across builds
+    @staticmethod
+    def kinds_cat(kinds, refused=None):
+        c = cat([("template", "39768775")])
+        c["views"][0]["kinds"] = {"components": kinds}
+        if refused:
+            c["views"][0]["kindsRefused"] = {"components": refused}
+        return c
+
+    def test_kind_names_on_both_builds_pass(self):
+        k = ViewsCheck.kinds_cat
+        r = vc.compare(k({"lifeTime": "00000101", "level": "00000102"}), k({"level": "00000102", "lifeTime": "00000101", "health": "00000104"}), EMPTY, {"items"})
+        self.assertEqual((r.errors, r.warnings), ([], []))
+
+    def test_a_kind_name_that_moved_to_another_type_fails_until_pinned(self):
+        k = ViewsCheck.kinds_cat
+        r = vc.compare(k({"lifeTime": "00000101"}), k({"lifeTime": "00000999"}), EMPTY, {"items"})
+        self.assertEqual(len(r.errors), 1)
+        self.assertIn("template.components[lifeTime]", r.errors[0])
+        self.assertIn('"kinds"', r.errors[0])
+        pinned = dict(EMPTY, kinds={"template": {"components": {"lifeTime": "keen::ecs::LifeTimeV2"}}})
+        h = "%08x" % vc.fnv1a32("keen::ecs::LifeTimeV2")
+        self.assertEqual(vc.compare(k({"lifeTime": "00000101"}), k({"lifeTime": h}), pinned, {"items"}).errors, [])
+
+    def test_a_kind_name_the_new_build_refuses_fails_and_a_gone_kind_warns(self):
+        k = ViewsCheck.kinds_cat
+        r = vc.compare(k({"health": "00000104", "old": "00000105"}), k({"ecsHealth": "00000104", "otherHealth": "00000106"},
+                       {"health": "template.components[health] names more than one kind of value on this game build (ecsHealth, otherHealth)"}),
+                       EMPTY, {"items"})
+        self.assertEqual(len(r.errors), 1)
+        self.assertIn("template.components[health]", r.errors[0])
+        self.assertTrue(any("components[old]" in w for w in r.warnings), r.warnings)
+
+    def test_kinds_rows_of_the_table_are_checked(self):
+        self.assertEqual(vc.check_table(dict(EMPTY, kinds={"template": {"components": {"lifeTime": "keen::ecs::LifeTime"}}},
+                                             fields={"template": {"components[lifeTime].life": "components[keen::ecs::LifeTime].lifeTime"}}), {"items"}), [])
+        errs = vc.check_table(dict(EMPTY, kinds={"items": {"x": {}}, "template": {"components": {"Bad": "keen::X", "a": "keen::Y", "b": "keen::Y", "c": "Y"}}}),
+                              {"items"})
+        self.assertTrue(any("kinds.items" in e for e in errs), errs)
+        self.assertTrue(any("kinds.template.components.Bad" in e for e in errs), errs)
+        self.assertTrue(any("two Kiln names" in e for e in errs), errs)
+        self.assertTrue(any("kinds.template.components.c" in e for e in errs), errs)
+
+
 if __name__ == "__main__":
     unittest.main()

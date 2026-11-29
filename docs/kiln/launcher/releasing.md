@@ -604,6 +604,19 @@ contained in ...)`) has its own, dated by the change. The `const Kiln.Mods.ApiVe
 
 Tests: `python3 -I tools/release/test_apihistory.py`.
 
+### The Gate's switch API (dev.32)
+A mod is built for the Gate (its relative edits stack on the value beneath) when its manifest says `"gate": 1`, or its
+`kilnBuild.api`, or a data-only mod's `apiVersion` floor, is at or above the Gate's switch API (DESIGN 3.3). Every
+release before the Gate keeps its mods at generation 0 only while its mod API stays below the switch.
+
+- **Checklist: the Gate switch API must equal dev.32 final's mod API** (the first release that ships the Gate). When a
+  release without the Gate (a 31.x) takes that mod API first, move the switch past it before dev.32 final ships.
+- It is written in five places that move together: `native/services/content/tests/gate_generation_cases.json`
+  (`switchApi`, with the cases at and around it), `managed/Kiln.Host/GateGeneration.cs` (`SwitchApi`),
+  `native/services/content/registry/stage_generation.h` (`kSwitchApi`), `crates/kiln-manage/src/manifest.rs`
+  (`GATE_SWITCH_API`) and `schema/kiln.mod.schema.json` (`kilnBuild.api`'s text). `tools/gate/gate_check.py` (check.sh's
+  gate stage) fails while they disagree and names the switch on its OK line; the three readers' tests run the cases.
+
 ### The agent API index, the doc gate and the drift checks
 Three generated or gated things follow the public API from `tools/check.sh` to the release, so a gap stops at the commit
 that makes it, and the release only repeats the check.

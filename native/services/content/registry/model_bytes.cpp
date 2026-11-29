@@ -38,9 +38,34 @@ gd::Node node_of(const Node& n) { return gd::Node{static_cast<const gd::TType*>(
 bool contains(const Node& root, uintptr_t address, size_t count) {
     return root.size == 0 || (address >= root.begin && address - root.begin <= root.size && count <= root.size - (address - root.begin));
 }
-nlohmann::json json_of(const gd::Node& n, int depth, const Node& root) {
+nlohmann::json json_of(const gd::Node& n, int depth, const Node& root, bool typed = false);
+// dev.32 J1d: a struct as the object of its members and its qualified type ("$type"), a struct of one scalar too
+nlohmann::json typed_object(const gd::Node& n, int depth, const Node& root) {
+    const gd::TType* t = n.t ? n.t->resolved() : nullptr;
+    if (!t || t->kind != gd::K_STRUCT || !contains(root, n.addr, t->size) || depth <= 0) return nullptr;
+    if (t->name == "keen::impact::Configurations") {
+        nlohmann::json o = json_of(gd::Node{t, n.addr}, depth, root, true);
+        o["$type"] = t->name;
+        return o;
+    }
+    nlohmann::json o = nlohmann::json::object();
+    for (const gd::TField& f : t->fields) o[f.name] = json_of(gd::Node{f.type(), n.addr + f.offset}, depth - 1, root, true);
+    o["$type"] = t->name;
+    return o;
+}
+
+nlohmann::json json_of(const gd::Node& n, int depth, const Node& root, bool typed) {
     const gd::TType* t = n.t ? n.t->resolved() : nullptr;
     if (!t || !contains(root, n.addr, t->size)) return nullptr;
+    if (typed && t->kind == gd::K_BLOBVAR) {  // dev.32 J1d: {"$type": <qualified>, members...}; an empty variant is null
+        uint32_t hash = 0, size = 0;
+        uintptr_t data = 0;
+        if (!gd::blob_variant(n.addr, &hash, &data, &size) || !hash) return nullptr;
+        const gd::TType* vt = gd::type_hash(hash);
+        const gd::TType* vr = vt ? vt->resolved() : nullptr;
+        if (!vr || vr->kind != gd::K_STRUCT || !data) return nullptr;
+        return typed_object(gd::Node{vr, data}, depth - 1, root);
+    }
     // a leaf first, as gd::node_json does: one-scalar structs (keen::ItemId, keen::HashKey32), GUIDs, enums read as values
     Field leaf;
     if (t->kind != gd::K_BLOBVAR && gd::leaf_of(n.t, &leaf)) return plain(gd::node_json(n, depth));
@@ -58,7 +83,7 @@ nlohmann::json json_of(const gd::Node& n, int depth, const Node& root) {
             for (uint8_t byte : bytes) a.push_back(byte);
         } else {
             if (depth <= 0) return nullptr;
-            for (uint32_t i = 0; i < count; ++i) a.push_back(json_of(gd::Node{el, data + static_cast<size_t>(i) * el->size}, depth - 1, root));
+            for (uint32_t i = 0; i < count; ++i) a.push_back(json_of(gd::Node{el, data + static_cast<size_t>(i) * el->size}, depth - 1, root, typed));
         }
         return a;
     }
@@ -92,7 +117,7 @@ nlohmann::json json_of(const gd::Node& n, int depth, const Node& root) {
     if (t->kind == gd::K_STRUCT) {
         if (depth <= 0) return nullptr;
         nlohmann::json o = nlohmann::json::object();
-        for (const gd::TField& f : t->fields) o[f.name] = json_of(gd::Node{f.type(), n.addr + f.offset}, depth - 1, root);
+        for (const gd::TField& f : t->fields) o[f.name] = json_of(gd::Node{f.type(), n.addr + f.offset}, depth - 1, root, typed);
         return o;
     }
     return plain(gd::node_json(n, depth));
@@ -126,6 +151,24 @@ bool member(const Node& at, const std::string& path, nlohmann::json* out, std::s
     if (rs.size() == 1) return *out = json_of(rs[0].node, kDepth, at), true;
     nlohmann::json a = nlohmann::json::array();
     for (const gd::Resolved& r : rs) a.push_back(json_of(r.node, kDepth, at));
+    *out = std::move(a);
+    return true;
+}
+
+bool member_typed(const Node& at, const std::string& path, nlohmann::json* out, std::string* why, bool object) {
+    const auto typed = [&](const gd::Node& n) {
+        const gd::TType* t = n.t ? n.t->resolved() : nullptr;
+        if (object && t && t->kind == gd::K_STRUCT) return typed_object(n, kDepth, at);
+        return json_of(n, kDepth, at, true);
+    };
+    if (path.empty()) return *out = typed(node_of(at)), true;
+    std::vector<gd::Resolved> rs;
+    std::string err;
+    if (!gd::resolve(at.tmpl ? gd::Root::Template : gd::Root::Plain, node_of(at), path, &rs, &err) || rs.empty())
+        return *why = err.empty() ? path + ": nothing there" : err, false;
+    if (rs.size() == 1) return *out = typed(rs[0].node), true;
+    nlohmann::json a = nlohmann::json::array();
+    for (const gd::Resolved& r : rs) a.push_back(typed(r.node));
     *out = std::move(a);
     return true;
 }
