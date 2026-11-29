@@ -160,6 +160,11 @@ copy). An entity with a private copy keeps reading its copy; kiln.creatures re-c
 that needs its own permanent numbers and its own name is a **clone**.
 
 ## Clones (`"add"`)
+Since 0.2.0-dev.32 every clone a mod makes (this section's `"add"` lists, `define()`, `Content.<Section>.Define`, Kiln.Blocks'
+statuses, perks, abilities and spells) is also an entry of the registry its base is an entry of (`creatures`, `impacts`, `buffs`,
+`perks`, `abilities`): `<mod>:<its name without "<mod>.">`, listed in registry.json's `added` (source `front-end:...`), and other mods'
+registry edits reach it; the clone itself is made exactly as before. A registry entry add of those registries (`AddLike`) is a clone
+made here too, under the entry's stable GUID ([registries](../modding/registries/README.md#entry-add-and-remove-gamestart-only)).
 ```json
 "templates": { "add": [ { "guid": "6b1e0c52-93a4-4f7e-b2d8-1c5a7e9f3d40", "name": "Kiln_Elite_Vukah",
                           "base": "Enemy_Vukah_Melee", "fields": { "Level.dataStorage[0]": 20 } } ] }
