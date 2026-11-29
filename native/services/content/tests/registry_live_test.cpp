@@ -1668,7 +1668,7 @@ void content_front_end_for_a_gate_mod() {
                      &rest, &n, &kept);
     check(n == 1 && at<uint32_t>(STONE_AT) == 7 && at<uint32_t>(WOOD_AT) == 500, "the document's one-to-one value is an edit (stone 7), the earlier one stays (500)");
     check(rest["items"].contains("0x1234") && rest["items"]["Material_Stone"].contains("noSuchMember") && !rest["items"]["Material_Stone"].contains("maxStackSize") &&
-              kept.size() == 1,
+              kept.size() == 2,  // review of G4: noSuchMember, and the rule by number (named since 758f20de)
           "the rest is the code band's: " + rest.dump());
     // review of G4: a rule kept whole for the code band (its selector by number, "@where", a new entry) is named too, as every
     // other value that stays (BigStacks' own document is {"*": {"@where": {"maxStackSize": ">1"}, ...}})
