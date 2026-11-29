@@ -14,6 +14,8 @@
 #include <unordered_set>
 #include <utility>
 
+#include "services/kiln_registry.h"  // KILN_REGISTRY_TYPE_* (read_json of text fields)
+
 namespace kiln::gate {
 namespace {
 
@@ -3303,7 +3305,10 @@ KilnResult Gate::read_json(KilnOwner owner, KilnStr ref, char* buf, size_t cap, 
     KilnGateKey key{};
     if (const KilnResult rc = impl_->resolve(ref, &f, &key)) return rc;
     const Impl::Bind b = impl_->bind_of(f.id);
-    if (f.flags & KILN_GATE_F_LIST) {
+    // lists, and enum names and ids (text a KilnContentValue cannot carry) when the binder reads them as JSON (G12: the asset
+    // registry's kind, source and override; a definitions kind's enums and refs)
+    const bool text = (f.type == KILN_REGISTRY_TYPE_ENUM || f.type == KILN_REGISTRY_TYPE_ID) && b.desc.read_json;
+    if ((f.flags & KILN_GATE_F_LIST) || text) {
         if (!b.desc.read_json) return KILN_ERR_UNAVAILABLE;
         const uint32_t wk = std::min<uint32_t>(b.desc.world_kind, 2);
         if (!env_.on_world_thread(env_.user, wk) && !(b.desc.flags & KILN_GATE_KIND_READ_ANY_THREAD)) return KILN_ERR_WRONG_THREAD;
