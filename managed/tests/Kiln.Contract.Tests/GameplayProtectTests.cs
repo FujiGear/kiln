@@ -117,6 +117,7 @@ public sealed unsafe class GameplayProtectTests : FakeTableTest
     public GameplayProtectTests()
     {
         Calls.Clear();
+        _nextId = 40;  // INT3: each test numbers its objects from 40 (the ids came from the earlier tests' run order)
         _addRc = 0;
         _kind = 4;
         _active = 1;
