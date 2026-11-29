@@ -7,11 +7,13 @@ import { t as tr, useT } from "../../i18n";
 import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, usePlayers, withAdmin, type CoordText } from "../common";
 import { OfflineNote } from "../ConnectionBar";
 import { Choice, FlagChips, Stepper } from "../pick/controls";
-import { useCreatureRows } from "../pick/CreaturePicker";
+import { useCreatureLabel, useCreatureRows } from "../pick/CreaturePicker";
+import { CreatureIcon } from "../pick/icons";
+import { Name, creatureLabel } from "../pick/names";
 import { EntityPicker } from "../pick/EntityPicker";
 import { GameDataEntryPicker } from "../pick/EntryPicker";
 import type { PickOption } from "../pick/logic";
-import { Badge, Button, Card, EmptyState, HealthBar, KeyValue, NumberInput, Page, PageHeader, Segmented, Select, Table, TextInput, Toggle, confirm, fmtPos, toastError, toastOk } from "../ui";
+import { Badge, Button, Card, EmptyState, HealthBar, KeyValue, NameId, NumberInput, Page, PageHeader, Segmented, Select, Table, TextInput, Toggle, confirm, fmtPos, toastError, toastOk } from "../ui";
 
 interface Template { guid: string; name: string; display: string; kind: string; faction: string; level: number; levelMax: number; boss: boolean; arsenal: string | null; runtime: boolean }
 interface Creature {
@@ -78,6 +80,7 @@ function useWhere(players: AdminPlayer[]) {
 
 function NearCard({ players, onPick, picked }: { players: AdminPlayer[]; onPick: (e: number) => void; picked: number | null }) {
   const t = useT();
+  const creature = useCreatureLabel();
   const where = useWhere(players);
   const [radius, setRadius] = useState(60);
   const [scan, setScan] = useState<{ x: number; y: number; z: number; radius: number } | null>(null);
@@ -103,7 +106,8 @@ function NearCard({ players, onPick, picked }: { players: AdminPlayer[]; onPick:
             empty={<EmptyState title={t("admin.creatures.nothingHere")} hint={t("admin.creatures.nothingHereHint")} />}
             columns={[
               { key: "e", header: t("admin.combat.colEntity"), width: "80px", render: (r) => <span className="k-mono">{r.entity}</span> },
-              { key: "n", header: t("admin.spawn.creature"), render: (r) => r.templateName },
+              // what players call it (the catalog's name for the template); the template name is the small text
+              { key: "n", header: t("admin.spawn.creature"), render: (r) => <span className="ka-item-cell"><CreatureIcon kind={r.kind} size={30} /><NameId name={<Name label={creature(r.templateName)} />} id={r.templateName} /></span> },
               { key: "l", header: t("admin.players.level"), width: "60px", align: "right", render: (r) => r.level },
               { key: "s", header: t("admin.players.colState"), width: "110px", render: (r) => (r.dead ? <Badge tone="err">{t("admin.combat.dead")}</Badge> : r.state) },
               { key: "h", header: t("admin.players.colHealth"), width: "120px", render: (r) => <HealthBar health={r.health} max={r.healthMax} /> },
@@ -116,6 +120,7 @@ function NearCard({ players, onPick, picked }: { players: AdminPlayer[]; onPick:
 
 function InspectCard({ entity, setEntity, players }: { entity: number | null; setEntity: (e: number | null) => void; players: AdminPlayer[] }) {
   const t = useT();
+  const creature = useCreatureLabel();
   const q = useAdminQuery<Creature>("creature_inspect", { entity: entity ?? 0 }, { enabled: entity != null && entity >= 1, refetchInterval: 4000 });
   const hasSet = useHasOp("creature_set");
   const hasCmd = useHasOp("creature_command");
@@ -151,7 +156,7 @@ function InspectCard({ entity, setEntity, players }: { entity: number | null; se
     if (action === "attack" || action === "guard" || action === "stopguard") {
       if (!target) return toastError({ message: t("admin.creatures.giveTarget") });
       args.target = target;
-      if (action === "attack" && !(await confirm({ title: t("admin.creatures.attackTitle", { name: c.templateName, target }), body: <p>{t("admin.creatures.attackBody")}</p>, ok: t("admin.creatures.attack") }))) return;
+      if (action === "attack" && !(await confirm({ title: t("admin.creatures.attackTitle", { name: creature(c.templateName).name, target }), body: <p>{t("admin.creatures.attackBody")}</p>, ok: t("admin.creatures.attack") }))) return;
     }
     cmd.mutate(args);
   };
@@ -166,7 +171,7 @@ function InspectCard({ entity, setEntity, players }: { entity: number | null; se
         {c ? (
           <>
             <div className="ka-inline">
-              <b>{c.templateName}</b> <Badge>{c.kind}</Badge> <Badge tone="info">{c.faction}</Badge> {c.layers ? <Badge tone="ember">{t("admin.creatures.layers", { n: c.layers })}</Badge> : null}
+              <CreatureIcon kind={c.kind} size={38} /><span><b><Name label={creature(c.templateName)} /></b> <span className="k-hint k-mono">{c.templateName}</span></span> <Badge>{c.kind}</Badge> <Badge tone="info">{c.faction}</Badge> {c.layers ? <Badge tone="ember">{t("admin.creatures.layers", { n: c.layers })}</Badge> : null}
               <HealthBar health={c.health} max={c.healthMax} />
             </div>
             <KeyValue rows={[
@@ -306,7 +311,7 @@ function CatalogCard({ players, onSpawned }: { players: AdminPlayer[]; onSpawned
         {q.error ? <div className="k-error-text">{q.error.message}</div> : null}
         <Table aria-label={t("admin.creatures.catalogTable")} rows={list} rowKey={(tpl) => tpl.guid} maxHeight={380}
           columns={[
-            { key: "n", header: t("admin.spawn.colTemplate"), render: (tpl) => <span>{tpl.display || tpl.name} {tpl.display ? <span className="k-hint k-mono">{tpl.name}</span> : null}</span>, sort: (a, b) => a.name.localeCompare(b.name) },
+            { key: "n", header: t("admin.spawn.colTemplate"), render: (tpl) => <span className="ka-item-cell"><CreatureIcon kind={tpl.kind} boss={tpl.boss} modded={tpl.runtime} size={30} /><NameId name={<Name label={creatureLabel(tpl)} />} id={tpl.name} /></span>, sort: (a, b) => creatureLabel(a).name.localeCompare(creatureLabel(b).name) },
             { key: "k", header: t("admin.items.colKind"), width: "90px", render: (tpl) => tpl.kind },
             { key: "f", header: t("admin.creatures.faction"), width: "110px", render: (tpl) => tpl.faction },
             { key: "l", header: t("admin.players.level"), width: "80px", render: (tpl) => `${tpl.level}-${tpl.levelMax}` },

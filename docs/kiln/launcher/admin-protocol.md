@@ -211,9 +211,9 @@ truth for each op's arguments and result: its `Ops.*.cs` file.
 | | `content_set` | kind, entry, field, value |
 | | `content_reset` | kind, entry, field |
 | | `content_fields` | kind |
-| | `content_search` | kind, q, limit? |
-| | `content_entry` | kind, entry |
-| | `content_recipe` | entry |
+| | `content_search` | kind, q, limit? (answers `{id, name, modified}` and, since 0.2.0-dev.31.35, what the entry is to a player: `display` (an item's name; a recipe's: its first result's; left out where nobody has one, never the debug name), `item` (that item's number), `icon` (its debug name), `rarity`, `category`, `gear`. Items and loot are found by the item's display name too, recipes by the display name of their first result, and an entry whose display name is `q` comes first as one whose debug name is) |
+| | `content_entry` | kind, entry (the same `display`, `item`, `icon`, `rarity`, `category`, `gear` since 0.2.0-dev.31.35; a recipe's `inputs`/`outputs` and a drop table's `stacks` carry each item's `id` and `display`) |
+| | `content_recipe` | entry (stacks as `content_entry`'s) |
 | | `content_definitions` | - |
 | | `content_report` | - |
 | | `content_dump` | - |

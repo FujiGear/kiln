@@ -74,7 +74,7 @@ function TeamList({ teams, error, onEdit }: { teams: Team[]; error?: string; onE
           { key: "f", header: t("admin.teams.friendlyFire"), width: "110px", render: (x) => (x.friendlyFire ? <Badge tone="warn">{t("admin.teams.on")}</Badge> : <Badge>{t("admin.teams.off")}</Badge>) },
           ...(canSet || canRemove ? [{
             key: "x", header: "", width: "150px", render: (x: Team) => (
-              <span className="ka-inline" style={{ gap: 4 }}>
+              <span className="ka-row-actions">
                 {canSet ? <Button size="s" variant="ghost" onClick={() => onEdit(x)}>{t("admin.teams.edit")}</Button> : null}
                 {canRemove ? <Button size="s" variant="ghost" onClick={async () => {
                   if (await confirm({ title: t("admin.teams.removeTitle", { name: x.name }), body: <p>{t("admin.teams.removeBody")}</p>, ok: t("common.remove"), danger: true })) remove.mutate({ id: x.id });

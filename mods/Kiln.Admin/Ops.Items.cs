@@ -63,23 +63,36 @@ internal static partial class Ops
         {
             var q = req["q"]?.GetValue<string>() ?? throw new AdminError("q required");
             var mod = ModItemNames();
-            var hits = Items.Search(q, 50).ToList();
-            foreach (var (debug, shown) in mod)
-                if (hits.Count < 50 && shown.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) && Items.Lookup(debug) is { } extra &&
-                    !hits.Any(h => h.Id == extra.Id))
-                    hits.Add(extra);
-            return new JsonArray([.. hits.Select(i => (JsonNode)ItemHitJson(i, mod))]);
+            return new JsonArray([.. ItemsCalled(q, mod).Select(i => (JsonNode)ItemHitJson(i, mod))]);
         });
+    }
+
+    /// <summary>The items found by a text, as the admin pages search them (item_search, content_search): by the name
+    /// players see or the debug name (Items.Search), then a mod's items by the names their definitions give them. At
+    /// most 50.</summary>
+    internal static List<ItemInfo> ItemsCalled(string q, IReadOnlyDictionary<string, string> modNames)
+    {
+        var hits = Items.Search(q, 50).ToList();
+        foreach (var (debug, shown) in modNames)
+            if (hits.Count < 50 && shown.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) && Items.Lookup(debug) is { } extra &&
+                !hits.Any(h => h.Id == extra.Id))
+                hits.Add(extra);
+        return hits;
     }
 
     /// <summary>One item_search hit. <c>category</c> and <c>rarity</c> are the enums' names (ItemCategory, ItemRarity); a
     /// value a game update added that they do not name yet is its number as text.</summary>
     internal static JsonObject ItemHitJson(ItemInfo i, IReadOnlyDictionary<string, string> modNames) => new()
     {
-        ["id"] = i.Id.Value, ["name"] = i.DisplayName ?? modNames.GetValueOrDefault(i.Name) ?? i.Name, ["debug"] = i.Name, ["gear"] = i.IsGear,
+        ["id"] = i.Id.Value, ["name"] = ItemShownName(i, modNames) ?? i.Name, ["debug"] = i.Name, ["gear"] = i.IsGear,
         ["category"] = EnumName(i.Category), ["rarity"] = EnumName(i.Rarity), ["maxStack"] = i.MaxStack,
         ["levelMin"] = i.LevelMin, ["levelMax"] = i.LevelMax, ["blueprint"] = i.IsBlueprint,
     };
+
+    /// <summary>What players call an item: the name of the catalog Kiln ships, else the name its mod's definition gives
+    /// it. Null where nobody has a name for it (the caller then sends none, or the debug name where an op always did).</summary>
+    internal static string? ItemShownName(ItemInfo i, IReadOnlyDictionary<string, string> modNames) =>
+        i.DisplayName is { Length: > 0 } shipped ? shipped : modNames.GetValueOrDefault(i.Name) is { Length: > 0 } mod ? mod : null;
 
     private static string EnumName<T>(T value) where T : struct, Enum =>
         Enum.IsDefined(value) ? value.ToString() : Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture).ToString(System.Globalization.CultureInfo.InvariantCulture);

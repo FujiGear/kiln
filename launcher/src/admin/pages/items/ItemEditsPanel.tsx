@@ -9,7 +9,8 @@ import { useHostOp } from "../../catalog";
 import { useT } from "../../../i18n";
 import { Choice, Stepper } from "../../pick/controls";
 import { ItemNamePicker } from "../../pick/ItemPicker";
-import { Badge, Button, Field, Table, toastError, toastOk } from "../../ui";
+import { Name, itemLabel } from "../../pick/names";
+import { Badge, Button, Field, NameId, Table, toastError, toastOk } from "../../ui";
 
 /** item_edit_fields: one editable single-value field of the items registry. */
 export interface ItemEditField {
@@ -100,7 +101,8 @@ export function ItemEditsPanel({ item }: { item?: string }) {
       </> : null}
       <Table aria-label={t("admin.itemEdits.saved")} rows={list.data ?? []} rowKey={(r) => `${r.item}|${r.field}`}
         columns={[
-          { key: "i", header: t("admin.itemEdits.item"), render: (r) => <span className="k-mono">{r.item}</span> },
+          // the item by a readable name (the picker above shows its real one); its debug name is the small text
+          { key: "i", header: t("admin.itemEdits.item"), render: (r) => <NameId name={<Name label={itemLabel({ debug: r.item.replace(/^game:/i, "") })} />} id={r.item} /> },
           { key: "f", header: t("admin.itemEdits.field"), render: (r) => <span className="k-mono">{r.field}</span> },
           { key: "v", header: t("admin.itemEdits.value"), render: (r) => String(r.value) },
           { key: "a", header: t("admin.itemEdits.when"), render: (r) => <AppliesBadge applies={r.applies} /> },

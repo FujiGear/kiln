@@ -1,7 +1,7 @@
 // The admin pickers' pure parts (src/admin/pick/logic.ts): how typing narrows a list, the list's keys, what counts as a
 // pasted raw id, and the steppers' arithmetic.   bun test unit/admin-pick-logic.test.ts
 import { expect, test } from "bun:test";
-import { Settle, exactPick, fold, groupOptions, keyStep, looksLikeId, optionFor, pickOnBlur, rankOptions, stepValue, type PickOption } from "../src/admin/pick/logic";
+import { Settle, exactPick, fold, groupOptions, keyStep, looksLikeId, optionFor, pickOnBlur, rankOptions, stepValue, type PickOption, isExact, placeList, listHost, inView } from "../src/admin/pick/logic";
 
 const o = (id: string, name: string, more: Partial<PickOption> = {}): PickOption => ({ id, name, ...more });
 const CREATURES = [
@@ -183,4 +183,85 @@ test("a value applied as it is changed (Content, Game data): one call once the c
   f.change(1);
   await sleep(20);
   expect(idle).toBe(4);
+});
+
+// ---------------------------------------------------------------- where the open list goes
+
+test("the list hangs under its box, at least as wide as a readable row, and stays inside the window", () => {
+  const view = { width: 1440, height: 900 };
+  // a wide box: the list is as wide as the box
+  expect(placeList({ left: 100, top: 200, right: 700, bottom: 236 }, view)).toEqual({ sheet: false, above: false, left: 100, width: 600, top: 240, maxHeight: 360 });
+  // a narrow box (Give item's 300 px aside, a 230 px column): the list is wider than its box, from the box's left edge
+  expect(placeList({ left: 100, top: 200, right: 330, bottom: 236 }, view)).toMatchObject({ left: 100, width: 360, top: 240 });
+  // at the window's right edge it moves left to stay inside
+  expect(placeList({ left: 1140, top: 200, right: 1400, bottom: 236 }, view)).toMatchObject({ left: 1072, width: 360 });
+  // little room below, more above: it opens upwards, from the box's top
+  expect(placeList({ left: 100, top: 700, right: 400, bottom: 736 }, view)).toMatchObject({ above: true, bottom: 204, maxHeight: 360 });
+  // room below wins when both are small; the list is then only as tall as fits
+  expect(placeList({ left: 100, top: 100, right: 400, bottom: 136 }, { width: 800, height: 300 })).toMatchObject({ above: false, top: 140, maxHeight: 152 });
+});
+
+test("on a phone the list is a sheet: the window's width, from under the box to the window's foot", () => {
+  const p = placeList({ left: 16, top: 120, right: 330, bottom: 156 }, { width: 390, height: 844 });
+  expect(p).toEqual({ sheet: true, above: false, left: 0, width: 390, top: 162, maxHeight: 682 });
+  // the box at the foot of the page (nothing to scroll): the sheet stands above it
+  const low = placeList({ left: 16, top: 700, right: 330, bottom: 736 }, { width: 390, height: 844 });
+  expect(low).toMatchObject({ sheet: true, above: true, left: 0, width: 390, bottom: 150 });
+  expect(low.maxHeight).toBe(686);
+  // a window a little wider than a phone is no sheet
+  expect(placeList({ left: 16, top: 120, right: 330, bottom: 156 }, { width: 700, height: 844 }).sheet).toBe(false);
+});
+
+test("in a modal dialog the list is drawn inside the dialog, not on the body: screen readers keep to an open aria-modal dialog", () => {
+  type N = { parentNode: N | null; getAttribute?: (k: string) => string | null; tag: string };
+  const el = (tag: string, parentNode: N | null, attrs: Record<string, string> = {}): N => ({ tag, parentNode, getAttribute: (k) => attrs[k] ?? null });
+  const doc: N = { tag: "#document", parentNode: null };
+  const body = el("body", doc);
+  const dialog = el("dialog", body, { role: "dialog", "aria-modal": "true" });
+  const form = el("form", el("div", dialog));
+  const box = el("div", form);
+  expect(listHost(box)?.tag).toBe("dialog");
+  // a picker on a page (no modal dialog around it): the body
+  expect(listHost(el("div", el("main", body)))).toBeNull();
+  // a dialog that is not modal does not hide the rest of the page: the body
+  expect(listHost(el("div", el("section", body, { role: "dialog", "aria-modal": "false" })))).toBeNull();
+  expect(listHost(null)).toBeNull();
+});
+
+test("a list is drawn only while its box can be seen: a box scrolled out of its scroll box (or the window) hides it", () => {
+  const clip = { left: 0, top: 60, right: 1200, bottom: 900 };
+  // in view, and partly in view
+  expect(inView({ left: 100, top: 200, right: 400, bottom: 236 }, [clip])).toBe(true);
+  expect(inView({ left: 100, top: 40, right: 400, bottom: 76 }, [clip])).toBe(true);
+  // scrolled up under the page's head, or down past its foot
+  expect(inView({ left: 100, top: 10, right: 400, bottom: 46 }, [clip])).toBe(false);
+  expect(inView({ left: 100, top: 910, right: 400, bottom: 946 }, [clip])).toBe(false);
+  // every scroll box counts: the inner one cuts it off although the window still shows it
+  expect(inView({ left: 100, top: 200, right: 400, bottom: 236 }, [clip, { left: 0, top: 300, right: 1200, bottom: 700 }])).toBe(false);
+  // nothing that clips: in view
+  expect(inView({ left: 100, top: 200, right: 400, bottom: 236 }, [])).toBe(true);
+});
+
+// ---------------------------------------------------------------- an entry also goes by its debug name
+
+test("an entry is still found, and picked, by the debug name or id it also goes by, though that is never its name", () => {
+  // the name players see leads; the debug name and the registry id are what an admin may paste
+  const entries: PickOption[] = [
+    o("drops/Drop_Wolf", "Wolf drops", { aliases: ["Drop_Wolf", "0xb7518750"] }),
+    o("items/Material_T2_Ore_Copper", "Copper Ore", { aliases: ["Material_T2_Ore_Copper", "0x00000005"] }),
+  ];
+  expect(exactPick(entries, "Drop_Wolf")).toBe(entries[0]);
+  expect(exactPick(entries, "drop_wolf")).toBe(entries[0]);
+  expect(exactPick(entries, "0x00000005")).toBe(entries[1]);
+  expect(exactPick(entries, "Copper Ore")).toBe(entries[1]);
+  expect(exactPick(entries, "Material_T2")).toBeNull();
+  // leaving the box with a pasted debug name is that entry, not a raw id of its own
+  expect(pickOnBlur(entries, "Material_T2_Ore_Copper", "")).toEqual({ kind: "pick", option: entries[1] });
+  // what two entries go by is nobody's alone
+  const twins: PickOption[] = [o("a", "A", { aliases: ["same"] }), o("b", "B", { aliases: ["same"] })];
+  expect(exactPick(twins, "same")).toBe("ambiguous");
+  expect(isExact(entries, "Drop_Wolf")).toBe(true);
+  expect(isExact(entries, "wolf drops")).toBe(true);
+  expect(isExact(entries, "drops/drop_wolf")).toBe(true);
+  expect(isExact(entries, "Drop_W")).toBe(false);
 });

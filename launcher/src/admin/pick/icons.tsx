@@ -1,11 +1,21 @@
-// One source for the pictures the admin pickers show. Items only: the game ships an icon per item (the launcher's own
-// game art has them, made from the user's installed game: docs/kiln/launcher/gameart.md, `icons/<debug name>_icon.webp`,
-// a mod's item through `modded/items.json`); it ships no picture per creature, so creatures have none here.
-// The host says where the icons are (AdminHost.itemIconsRoot): the Kiln Launcher gives its game art, a web host
-// without game art (Kilnwarden on a rented server) gives nothing. Wherever an icon is missing (no host root, an item
-// without art, art not made yet) the neutral tile shows instead; nothing is ever fetched from anywhere else.
-import { useEffect, useState } from "react";
+// One source for the pictures the admin pickers show: a tile per entry (admin.css .ka-tile: a slightly lighter square
+// with a thin edge, tinted by the item's rarity), holding the entry's picture or, where there is none, a glyph for what
+// kind of thing it is.
+//   - Items: the game ships an icon per item. The host says where they are (AdminHost.itemIconsRoot: the Kiln Launcher
+//     gives its own game art, made from the user's installed game, `icons/<debug name>_icon.webp`, a mod's item through
+//     `modded/items.json`: docs/kiln/launcher/gameart.md; a web host without game art gives nothing). Wherever an icon
+//     is missing (no host root, an item without art, art not made yet) the tile shows the item category's glyph.
+//   - Creatures, registry entries, permission nodes: the game ships no picture per creature, so a creature's tile shows
+//     its kind's glyph (a portrait can take its place when a host has one).
+// The glyphs are the launcher's own icon set (lucide-react: line icons, no game art), so a tile without game art is
+// safe to show anywhere (the golden screenshots hold only these). Nothing is ever fetched from anywhere else.
+import {
+  Anvil, Archive, Box, Castle, Coins, Dices, Fish, FlaskConical, Gem, Ghost, GitBranch, Hammer, KeyRound, ListOrdered, Music, Package, Palette, PawPrint, Pickaxe,
+  Rabbit, ScrollText, Shield, Shirt, Skull, Sparkles, Star, Sword, Swords, Target, User, Wheat, type LucideIcon,
+} from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { adminHost } from "../../api/admin";
+import { cx } from "../ui";
 
 /** The item icons' base URL (ending in "/"), or null where this host has none. */
 export function itemIconsRoot(): string | null {
@@ -45,22 +55,58 @@ function overlayOf(root: string): Promise<Record<string, string>> {
   return p;
 }
 
-/** The neutral tile: what an entry without a picture shows. */
-export function IconTile({ size = 28 }: { size?: number }) {
+// ---------------------------------------------------------------- glyphs
+
+/** What a tile without a picture draws: an item category (item_search's `category`), a registry or game data kind, a
+ *  creature kind, or a few of the pages' own. */
+const GLYPHS: Readonly<Record<string, LucideIcon>> = {
+  // item categories
+  Customization: Shirt, Equipment: Shield, Weapons: Sword, Tools: Pickaxe, Instrument: Music, FishingRod: Fish, BuildTools: Hammer, Consumables: FlaskConical,
+  Ammunition: Target, Materials: Box, Blueprints: ScrollText, Currency: Coins, Collectibles: Gem, AnimalFood: Wheat, WeaponGem: Gem, ColorPalette: Palette,
+  // registries and game data sections
+  items: Package, recipes: Anvil, loot: Archive, drops: Dices, templates: PawPrint, arsenals: Swords, sequences: ListOrdered, buffs: Sparkles, perks: Star,
+  skills: GitBranch,
+  // creature kinds
+  enemy: Skull, wildlife: PawPrint, animal: Rabbit, villager: User, creature: Ghost,
+  // the pages' own
+  node: KeyRound, item: Package, base: Castle,
+};
+
+/** The glyph for a kind of thing; the plain item box for one nothing here knows. */
+export const glyphFor = (kind: string | null | undefined): LucideIcon => (kind && GLYPHS[kind]) || Package;
+
+/** A tile's edge: an item's rarity (the game's five), a boss, something a mod added; none: the plain edge. */
+export type TileEdge = "common" | "uncommon" | "rare" | "epic" | "legendary" | "boss" | "mod";
+const EDGES: readonly string[] = ["common", "uncommon", "rare", "epic", "legendary", "boss", "mod"];
+
+/** A rarity ("Rare") or one of the other edges as the tile's class; undefined for one the game added since. */
+export const tileEdge = (rarity: string | null | undefined): TileEdge | undefined => {
+  const e = (rarity ?? "").toLowerCase();
+  return EDGES.includes(e) ? (e as TileEdge) : undefined;
+};
+
+/** The tile: a square with its edge, around a picture (`children`) or, without one, the glyph of `kind`. */
+export function Tile({ size = 38, edge, kind, children, className }: { size?: number; edge?: TileEdge; kind?: string | null; children?: ReactNode; className?: string }) {
+  const Glyph = glyphFor(kind);
   return (
-    <svg className="ka-icon ka-icon-none" width={size} height={size} viewBox="0 0 64 64" aria-hidden focusable="false">
-      <rect x="4" y="4" width="56" height="56" rx="8" />
-      <path d="M22 42l8-10 6 7 4-5 6 8z" />
-      <circle cx="26" cy="24" r="4" />
-    </svg>
+    <span className={cx("ka-tile", edge && `ka-edge-${edge}`, !children && "ka-icon-none", className)} style={{ width: size, height: size }} aria-hidden>
+      {children ?? <Glyph size={Math.round(size * 0.52)} strokeWidth={1.6} focusable={false} />}
+    </span>
   );
 }
 
-/** An item's icon by its debug name; the neutral tile where there is none. */
-export function ItemIcon({ name, size = 28 }: { name?: string | null; size?: number }) {
+/** The neutral tile: what an entry without a picture shows. */
+export function IconTile({ size = 38, kind, edge }: { size?: number; kind?: string | null; edge?: TileEdge }) {
+  return <Tile size={size} kind={kind} edge={edge} />;
+}
+
+/** An item's icon by its debug name, on its tile (the edge in its rarity's colour); the category's glyph where there
+ *  is no icon. */
+export function ItemIcon({ name, size = 38, rarity, category }: { name?: string | null; size?: number; rarity?: string | null; category?: string | null }) {
   const root = itemIconsRoot();
   const [overlay, setOverlay] = useState<Record<string, string> | null>(null);
   const [broken, setBroken] = useState<string | null>(null);
+  const [shown, setShown] = useState<string | null>(null);
   useEffect(() => {
     if (!root) return;
     let live = true;
@@ -70,7 +116,22 @@ export function ItemIcon({ name, size = 28 }: { name?: string | null; size?: num
   const h = root ? health.get(root) : undefined;
   const down = !!h && h.ok === 0 && h.bad >= GIVE_UP;
   const src = root && name && overlay && !down ? itemIconUrl(root, name, overlay) : null;
-  if (!src || broken === src) return <IconTile size={size} />;
+  const edge = tileEdge(rarity);
+  const kind = category && GLYPHS[category] ? category : "item";
+  if (!src || broken === src) return <Tile size={size} edge={edge} kind={kind} />;
   const mark = (ok: boolean) => { const x = health.get(root!) ?? { ok: 0, bad: 0 }; health.set(root!, ok ? { ...x, ok: x.ok + 1 } : { ...x, bad: x.bad + 1 }); };
-  return <img className="ka-icon" src={src} alt="" width={size} height={size} loading="lazy" draggable={false} onLoad={() => mark(true)} onError={() => { mark(false); setBroken(src); }} />;
+  // the picture is drawn a little inside the tile, at whole pixels (a 256 px icon scaled down stays sharp)
+  const px = Math.max(16, Math.round(size * 0.84 / 2) * 2);
+  return (
+    <Tile size={size} edge={edge} kind={kind}>
+      <img className={cx("ka-icon", shown === src && "on")} src={src} alt="" width={px} height={px} loading="lazy" decoding="async" draggable={false}
+        onLoad={() => { mark(true); setShown(src); }} onError={() => { mark(false); setBroken(src); }} />
+    </Tile>
+  );
+}
+
+/** A creature's tile: its kind's glyph (enemy, wildlife, animal, villager), a boss with the boss edge, a creature a mod
+ *  added with the mod edge. */
+export function CreatureIcon({ kind, boss, modded, size = 38 }: { kind?: string | null; boss?: boolean; modded?: boolean; size?: number }) {
+  return <Tile size={size} kind={kind && GLYPHS[kind] ? kind : "creature"} edge={boss ? "boss" : modded ? "mod" : undefined} />;
 }

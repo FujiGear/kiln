@@ -15,7 +15,8 @@ export function MapPickHost() {
   const [h, setH] = useState(520);
   useEffect(() => {
     if (!req) return;
-    const fit = () => setH(Math.max(320, Math.min(680, window.innerHeight - 260)));
+    // a phone: the title and the hint wrap, so they take more of the window's height
+    const fit = () => setH(Math.max(320, Math.min(680, window.innerHeight - (window.innerWidth <= 760 ? 330 : 260))));
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);

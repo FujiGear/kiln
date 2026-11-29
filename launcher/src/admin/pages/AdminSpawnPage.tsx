@@ -4,12 +4,13 @@
 import { useMemo, useState } from "react";
 import { useAdminCall, useAdminQuery, useAdminState, useHasOp } from "../../api/admin";
 import { useT } from "../../i18n";
-import { prettyTemplate, useCreatureCatalog } from "../catalog";
+import { useCreatureCatalog } from "../catalog";
 import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, useServerId, withAdmin, type CoordText } from "../common";
 import { OfflineNote } from "../ConnectionBar";
 import { labelEnemy, useHistory } from "../history";
 import type { EnemiesResult, SpawnResult } from "../types";
 import { CreaturePickerView, useCreatureRows, type CreatureRow } from "../pick/CreaturePicker";
+import { creatureLabel } from "../pick/names";
 import { Stepper } from "../pick/controls";
 import { Button, Field, Page, PageHeader, Select, SplitPage, Table, TextInput, confirm, toastError, toastOk } from "../ui";
 
@@ -56,7 +57,7 @@ function SpawnPage() {
     const g = guid.trim();
     if (!g) return null;
     const c = all.find((x) => x.guid.toLowerCase() === g.toLowerCase());
-    return c ? { guid: c.guid, label: c.display || prettyTemplate(c.name), template: c.name } : { guid: g, label: g };
+    return c ? { guid: c.guid, label: creatureLabel(c).name, template: c.name } : { guid: g, label: g };
   }, [all, guid]);
 
   const run = (p: Pick, n = count) => {
@@ -77,6 +78,9 @@ function SpawnPage() {
       onError: (e) => toastError(e),
     });
   };
+  // a seen type's name: the admin's own for it, else what the catalogs call it (the server's, then the local one)
+  const shownName = (r: { guid: string; name: string }) =>
+    hist.enemyLabels[r.guid] ?? creatureLabel(all.find((c) => c.guid.toLowerCase() === r.guid.toLowerCase()) ?? { name: r.name }).name;
   const fromText = (): Pick | null => (picked && GUID.test(picked.guid) ? picked : null);
 
   const alive = st.state?.spawned ?? 0;
@@ -121,10 +125,10 @@ function SpawnPage() {
             rows={seen.data?.catalog ?? []}
             rowKey={(r) => r.guid}
             columns={[
-              { key: "label", header: t("admin.spawn.colName"), render: (r) => <TextInput aria-label={t("admin.spawn.nameFor", { name: r.name })} defaultValue={hist.enemyLabels[r.guid] ?? (catalog.data?.find((c) => c.guid === r.guid)?.name ?? prettyTemplate(r.name))} onBlur={(e) => labelEnemy(id, r.guid, e.target.value)} style={{ height: 32 }} /> },
+              { key: "label", header: t("admin.spawn.colName"), render: (r) => <TextInput aria-label={t("admin.spawn.nameFor", { name: r.name })} defaultValue={shownName(r)} onBlur={(e) => labelEnemy(id, r.guid, e.target.value)} style={{ height: 32 }} /> },
               { key: "t", header: t("admin.spawn.colTemplate"), render: (r) => <span className="k-mono k-muted">{r.name}</span> },
               { key: "seen", header: t("admin.spawn.colSeen"), width: "60px", align: "right", render: (r) => <span className="k-mono">{r.seen}</span> },
-              { key: "go", header: <span className="k-sr-only">{t("admin.spawn.title")}</span>, width: "84px", align: "right", render: (r) => <Button size="s" disabled={spawn.isPending} onClick={() => run({ guid: r.guid, label: hist.enemyLabels[r.guid] || prettyTemplate(r.name) }, 1)}>{t("admin.spawn.spawnOne")}</Button> },
+              { key: "go", header: <span className="k-sr-only">{t("admin.spawn.title")}</span>, width: "84px", align: "right", render: (r) => <Button size="s" disabled={spawn.isPending} onClick={() => run({ guid: r.guid, label: shownName(r) }, 1)}>{t("admin.spawn.spawnOne")}</Button> },
             ]}
             empty={seen.data ? t("admin.spawn.seenEmpty") : t("admin.spawn.notScanned")}
           />

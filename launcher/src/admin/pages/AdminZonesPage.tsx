@@ -9,8 +9,9 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAdminCall, useAdminQuery, useAdminState, type AdminPlayer } from "../../api/admin";
 import { useT } from "../../i18n";
-import { CoordInputs, NeedsOp, playerName, round1, steamIdError, useServerId, withAdmin } from "../common";
+import { CoordInputs, NeedsOp, round1, steamIdError, useServerId, withAdmin } from "../common";
 import { Choice } from "../pick/controls";
+import { NamedPicker, PlayerHere } from "../pick/OptionPicker";
 import { SteamIdPicker } from "../pick/PlayerPicker";
 import { OfflineNote } from "../ConnectionBar";
 import { knownPlayers, useHistory } from "../history";
@@ -19,7 +20,7 @@ import { zoneHookNotices } from "../zoneHookState";
 import { ACTIONS, MORE_ACTIONS, actionHint, actionLabel, blankZone, useMapFocus, useZoneDraft, zoneArgs, type ZoneForm } from "../zones";
 import { KINDS, useProtectFeatures, type Base, type ZoneExtra } from "../api/protect-admin";
 import { MoreHorizontal } from "lucide-react";
-import { Badge, Banner, Button, Field, Menu, NameId, Page, PageHeader, Select, Slider, SplitPage, Table, TextInput, Toggle, confirm, fmtPos, toastError, toastOk } from "../ui";
+import { Badge, Banner, Button, Field, Menu, NameId, Page, PageHeader, Slider, SplitPage, Table, TextInput, Toggle, confirm, fmtPos, toastError, toastOk } from "../ui";
 
 function ZonesPage() {
   const t = useT();
@@ -100,7 +101,6 @@ function ZonesPage() {
 
 function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extended, bases }: { form: ZoneForm; setForm: (f: ZoneForm) => void; players: AdminPlayer[]; names: Map<string, string>; onSave: () => void; saving: boolean; extended: boolean; bases: Base[] }) {
   const t = useT();
-  const [at, setAt] = useState("");
   const set = (p: Partial<ZoneForm>) => setForm({ ...f, ...p });
   const owners = [...new Set([...players.map((p) => p.steamId).filter(Boolean) as string[], ...f.owners, ...names.keys()])];
   return (
@@ -118,7 +118,8 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extend
             <Choice aria-label={t("admin.zones.pvpLabel")} value={f.pvp ?? ""} onChange={(v) => set({ pvp: (v || null) as ZoneForm["pvp"] })} options={[{ value: "", label: t("admin.zones.pvp.none") }, { value: "safe", label: t("admin.zones.pvp.safe") }, { value: "arena", label: t("admin.zones.pvp.arena") }]} />
           </Field>
           <Field label={t("admin.zones.baseLabel")} hint={t("admin.zones.baseHint")}>
-            <Select aria-label={t("admin.zones.baseLabel")} value={f.base ?? ""} onChange={(v) => set({ base: v || null })} options={[{ value: "", label: t("admin.zones.noBase") }, ...bases.filter((b) => b.present || b.key === f.base).map((b) => ({ value: b.key, label: b.name || b.key }))]} />
+            <NamedPicker aria-label={t("admin.zones.baseLabel")} kind="base" value={f.base ?? null} onChange={(base) => set({ base })} none={t("admin.zones.noBase")}
+              options={bases.filter((b) => b.present || b.key === f.base).map((b) => ({ id: b.key, name: b.name || t("admin.bases.unnamed"), sub: b.key }))} />
           </Field>
         </>
       ) : null}
@@ -128,16 +129,11 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extend
       </Field>
       <Field label={t("admin.zones.centre")}>
         <CoordInputs value={{ x: f.x, y: f.y, z: f.z }} onChange={(c) => set(c)} what={t("admin.zones.centre")} />
-        {players.length ? (
-          <div className="ka-inline" style={{ flexWrap: "nowrap" }}>
-            <Select aria-label={t("admin.zones.player")} value={at || String(players[0].entity)} onChange={setAt} options={players.map((p) => ({ value: String(p.entity), label: t("admin.zones.whereStands", { name: playerName(p) }) }))} />
-            <Button size="s" onClick={() => {
-              const p = players.find((q) => q.entity === Number(at || players[0].entity));
-              if (!p?.pos) return toastError({ message: t("admin.zones.noPlayerPos") });
-              set({ x: String(round1(p.pos.x)), y: String(round1(p.pos.y)), z: String(round1(p.pos.z)), owners: !f.editing && p.steamId && !f.owners.includes(p.steamId) ? [...f.owners, p.steamId] : f.owners });
-            }}>{t("admin.zones.use")}</Button>
-          </div>
-        ) : null}
+        {/* where somebody stands: one click on the player (it was a native select and a Use button) */}
+        <PlayerHere players={players} caption={t("admin.zones.orWhere")} label={(name) => t("admin.zones.whereStands", { name })} onPick={(p) => {
+          if (!p.pos) return toastError({ message: t("admin.zones.noPlayerPos") });
+          set({ x: String(round1(p.pos.x)), y: String(round1(p.pos.y)), z: String(round1(p.pos.z)), owners: !f.editing && p.steamId && !f.owners.includes(p.steamId) ? [...f.owners, p.steamId] : f.owners });
+        }} />
       </Field>
       </>}
       <Field label={t("admin.zones.refuseInside")}>
