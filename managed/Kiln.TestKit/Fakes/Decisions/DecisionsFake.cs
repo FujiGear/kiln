@@ -26,6 +26,7 @@ internal sealed unsafe class DecisionsFake : IKitFake
             t->Header = new ServiceHeader { Size = (uint)sizeof(N.TableTail), Version = N.Version };
             tail->PrepareKind = &PrepareKind;
             tail->IsStopped = &IsStopped;
+            tail->AnswerBy = &AnswerBy;
             t->SupportedKinds = &SupportedKinds;
             t->Attach = &Attach;
             t->ResolveEntity = &ResolveEntity;
@@ -126,6 +127,12 @@ internal sealed unsafe class DecisionsFake : IKitFake
     private static int Answer(ulong owner, N.Answer* answer, N.Receipt* receipt)
     {
         try { return Model?.Answer(owner, answer, receipt) ?? FakeTables.Unavailable; } catch { return FakeTables.Internal; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int AnswerBy(ulong owner, ulong by, N.Answer* answer, N.Receipt* receipt)
+    {
+        try { return Model?.Answer(owner, answer, receipt, by) ?? FakeTables.Unavailable; } catch { return FakeTables.Internal; }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

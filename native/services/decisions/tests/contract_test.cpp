@@ -39,7 +39,7 @@ int main() {
     CHECK(offsetof(KilnDecisionOutcomeV1, subject) == 40);
     CHECK(offsetof(KilnDecisionOutcomeV1, requested_health) == 120);
     CHECK(offsetof(KilnDecisionOutcomeV1, reason) == 136);
-    CHECK(sizeof(KilnDecisionsApiV1) == 8 + 22 * sizeof(void*));
+    CHECK(sizeof(KilnDecisionsApiV1) == 8 + 23 * sizeof(void*));
     CHECK(offsetof(KilnDecisionsApiV1, window_begin) == 8 + 14 * sizeof(void*));
     // appended in dev.28 after window_end: readers of the first table (136 bytes) stop before it
     CHECK(offsetof(KilnDecisionsApiV1, set_death_guard) == 8 + 16 * sizeof(void*));
@@ -49,6 +49,8 @@ int main() {
     CHECK(offsetof(KilnDecisionsApiV1, window_wanted) == 8 + 19 * sizeof(void*));
     CHECK(offsetof(KilnDecisionsApiV1, window_faulted) == 8 + 20 * sizeof(void*));
     CHECK(offsetof(KilnDecisionsApiV1, is_stopped) == 176);
+    // appended in dev.32 (the Gate, lane G10): answer() for the mod whose handler decided
+    CHECK(offsetof(KilnDecisionsApiV1, answer_by) == 184);
     CHECK(sizeof(KilnComponentChangeV1) <= 2048);
     CHECK(sizeof(KilnComponentWatchStatusV1) == 224);
     // kiln.component_changes (built in dev.29, 07 S7): the S1 prefixes unchanged, the appended members after them
