@@ -2,11 +2,11 @@
 
 <!-- Generated from schema/registry/skills.json by tools/registrygen/registrygen.py. Do not edit. -->
 
-The nodes of the game's skill tree: what each costs in skill points, how many levels it has, its kind and class, and the ability it unlocks.
+The nodes of the game's skill tree: what each costs in skill points, how much it gives (and how that grows with its level), how many levels it has, its kind and class, the nodes it is linked with and the ability it unlocks.
 
-Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.SkillNodeEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.SkillNodeEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
-Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registry.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
+Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
 ## Ids
 
@@ -24,6 +24,9 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 | `kind` | enum (root, attribute, active, passive) | now | read-only | 0.1.0 | mapped | serverOnly | The node's kind: a root of the tree, an attribute, an active skill (it unlocks an ability) or a passive skill. |
 | `class` | enum (warrior, mage, ranger, neutral) | now | read-only | 0.1.0 | mapped | serverOnly | The class the node belongs to (its colour on the skill screen). |
 | `unlocks` | ref items, optional | now | read-only | 0.1.0 | mapped | serverOnly | The ability item the node unlocks; absent for every node that unlocks none. |
+| `amount` | float -100000..100000 | now | number | 0.1.1 | mapped | now | How much the node gives: the amount its effect adds (an attribute node's +1 to its attribute, a passive's share: 0.2 for 20 %). A node whose amount is a whole number takes whole numbers only (a fraction is refused, never rounded), and an amount kept without a sign takes no negative number. A node with levels whose amount grows with its level gives 0 here and its growth in amountPerLevel. The node's effect reads it when it starts: an unlock, a character's join; an effect already running keeps what it started with. Nodes without an amount (roots, most active skills) read null and an edit of them is refused for that node. |
+| `amountPerLevel` | float -100000..100000 | now | number | 0.1.1 | mapped | now | How much more a node with levels gives at each level (the game scales it by the node's level, over amount). Read as amount is: when the node's effect starts. Null for a node whose amount does not grow with a level (an attribute node, a passive without levels), and an edit of it is refused for that node. |
+| `links` | list of ref skills | now | read-only | 0.1.1 | mapped | serverOnly | The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). Read-only: a link changes both nodes and the tree the world builds once, and a link taken away can cut a character's unlocked nodes off every root, which the game answers with a free reset of the whole tree at the next join. A mod links new nodes into the tree through Kiln's skill tree service. |
 
 ## Traits
 
@@ -33,9 +36,86 @@ Selectors ask for these with `has` / `hasNot`.
 |---|---|
 | `active` | unlocks an ability (kind active) |
 | `leveled` | has levels (maxLevel above 0) |
+| `grows` | has an amount that grows with its level (amountPerLevel) |
+| `gives` | has an amount (amount): most attribute nodes and passives; roots, most active skills and six attribute nodes of the game's tree have none |
 
 ## Entries
 
-- Add (stage add, id `<your mod id>:<name>`): no.
-- Remove: no.
+- Add (stage add, id `<your mod id>:<name>`): no. A mod adds skill nodes through Kiln's skill tree service (kiln.skills: a node like another, its links, cost and levels), which keeps every character's save valid with or without the mod; such a node's definition holds its cost and values, it is no entry here.
+- Remove: no. A game node is never removed: a character whose save holds it, or a node it links to, would get the game's free reset of the whole tree at the next join.
 - Raw game paths in edits (the Advanced tier): refused.
+
+## Edit it from a data pack
+
+A node's id is `game:skill_<its node id>` (`game:skill_4475e8dd` is Airborne Architect, the glider build node). `cost`, `amount`
+and `amountPerLevel` are editable (skills 0.1.1): the other fields tell the node's kind and class, what it unlocks and which nodes
+it is linked with, and select nodes by trait (`active`: it unlocks an ability; `leveled`: it has levels; `gives`: it has an
+amount; `grows`: its amount grows with its level).
+
+- `"field": "cost", "op": 0` or `{"add": -1, "min": 0}`. A node with levels charges its cost again for each level.
+- `"field": "amount", "op": {"mul": 2}`: what the node gives (an attribute node's +1, a passive's 0.2 for 20 %); `amountPerLevel`
+  how much more a node with levels gives at each level (its `amount` is 0). The game reads them when the node's effect starts:
+  when a character unlocks the node and when the character comes into a world. A node without the value (a root, most active
+  skills; six of the 65 attribute nodes) reads `null`: select `"has": ["gives"]` for `amount` and `"has": ["grows"]` for
+  `amountPerLevel`, since a relative op over a selection with such a node is refused whole. A whole-number amount refuses a
+  fraction (`not_exact`).
+- `links` (read-only) lists the nodes a node is linked with: it can be unlocked once one of them is.
+- Raw game paths are refused here.
+- Nodes a mod **adds** through kiln.skills (`skills/*.json`, `GameTree.Define`) are not entries of this registry: their
+  definition holds their cost ([skills service](../../services/skills.md)).
+
+## Edit it from C#
+
+```csharp
+registry.Alter(stage =>
+{
+    stage.Skills["game:skill_4475e8dd"].Cost = 0;                       // Airborne Architect is free
+    foreach (var node in stage.Skills.Select())
+        if (node.Kind == SkillNodeKind.Active) node.Cost = Math.Max(0, node.Cost - 1);
+});
+```
+
+`stage.Skills` is a `RegistryEntries<SkillNodeEntry>`; `Cost`, `Amount` and `AmountPerLevel` are writable (`MaxLevel`, `Kind`,
+`Class`, `Unlocks` and `Links` read the node; a node without an amount reads 0 there: tell such nodes by `Kind` or id). [RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEditsMod.cs).
+
+## Views
+
+`RegistryViews.Find("skills")` is the stable view (243 nodes on the current server build); `unlocks` is a `Ref` to the `items`
+view (the ability item the node unlocks) ([views.md](views.md)).
+
+## Worked example
+
+Airborne Architect costs nothing, and every node that unlocks an ability costs one point less, never less than nothing:
+
+```json
+{
+  "format": 1,
+  "registry": {
+    "alter": [
+      { "registry": "skills", "select": { "id": "game:skill_4475e8dd" }, "field": "cost", "op": 0 },
+      { "registry": "skills", "select": { "id": "*", "has": ["active"] }, "field": "cost", "op": { "add": -1, "min": 0 } }
+    ]
+  }
+}
+```
+
+This is [`mods/samples/SkillCosts`](../../../../mods/samples/SkillCosts/content/skill-costs.json).
+
+## In multiplayer
+
+`cost` is `now`: the server's edit is kiln.gamedata's skills slot of that node, which the content sync carries. A Kiln client
+writes it into its own skill tree resource, so its skill screen and its point count follow at the next draw; a vanilla client keeps
+the game's costs on its screen while the server's unlock check decides. A pack of skill-cost edits is `clients: kiln`
+([choosing clients](README.md#registry-only-packs-choosing-clients)). `amount` and `amountPerLevel` go the same way. The other
+fields are `serverOnly` and read-only.
+
+## Known limits
+
+- A character in a save whose unlocked nodes now cost more than their skill points gets the game's **free reset** of the whole
+  tree at their next join (the points come back; the nodes have to be unlocked again). Raising a cost warns
+  ([edits that change existing saves](README.md#edits-that-change-existing-saves)); lowering is safe.
+- `maxLevel` is read-only: a saved level above it would reset the tree at the next join.
+- An effect that is already running keeps the amount it started with until the next unlock or join; the skill screen's text does
+  not follow the amount (these configs have no tooltip row).
+- Writable links are not offered: removing a link could go live, adding one needs a boot-time tree rebuild with kiln.skills.
+- Not yet seen in a real game: a joined client's skill screen after a server edit, a changed amount or growth on a character.

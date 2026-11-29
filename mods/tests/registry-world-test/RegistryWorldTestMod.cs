@@ -10,8 +10,9 @@
 //   - the game's own altar check and gifting distance getter (sigdb limits/AltarLimit, limits/GiftRange), called: Kiln's hooks,
 //     installed at start for limits.maxAltars 20 and limits.giftingRange 500, answer 20 (over a scratch balancing table whose
 //     levels hold 255) and 500 m squared.
-//   - dev.32 review: kiln.settings accepts enemyDamageFactor 9 under the registry's bound 10 (and refuses 11; enemyHealthFactor
-//     keeps its own 4);
+//   - dev.32 review: kiln.settings reports the registry's raised bound 10 as enemyDamageFactor's Max and accepts 9 under it;
+//     since the owner's "no limits for mods" (2026-11-27) it accepts 11 too and flags it OutsideGameRange (Max still 10), and
+//     enemyHealthFactor's Max is the game's own 4 (review of OWNER-CALLS: the old checks still asked for the refusals);
 //   - dev.32 review: a pass-through hook of the altar check after Kiln's (as More Flame Altars places its own) leaves Kiln's
 //     answer 20 and makes kiln.content report a conflict line in registry.json.
 using Kiln;
@@ -69,19 +70,24 @@ public sealed class RegistryWorldTestMod : Mod
         }
     }
 
-    // dev.32 review (coordinator decision 1): Kiln's own settings write path takes the registry's raised bound (10) in place of
-    // its table's 5, and keeps the table's range where no mod set one (enemyHealthFactor: 4)
+    // dev.32 review (coordinator decision 1): kiln.settings reports the registry's raised bound (10) as the game's own range, not its
+    // table's 5. Since the owner's decision of 2026-11-27 ("no limits for mods") no range refuses a mod's value: 11 is set and
+    // flagged, Min/Max stay the game's range (review of OWNER-CALLS: this lab still asked for the old refusals). resend: false, and
+    // each value goes back at once, so the players and the next start see the world's own.
     private void SettingsChecks()
     {
         var max = Kiln.Settings.Info("enemyDamageFactor").Max;
         Check(Math.Abs(max - 10) < 1e-6, $"kiln.settings' range of enemyDamageFactor ends at the registry's 10 ({max}; its table says 5)");
         var raised = Kiln.Settings.TrySet("enemyDamageFactor", 9.0, out _, out var why, resend: false);
-        Check(raised, $"kiln.settings accepts enemyDamageFactor 9 under the registry's bound 10{(raised ? "" : ": " + why)}");
+        Check(raised && !Kiln.Settings.Info("enemyDamageFactor").OutsideGameRange,
+            $"kiln.settings takes enemyDamageFactor 9 under the registry's bound 10, inside the game's range{(raised ? "" : ": " + why)}");
         var over = Kiln.Settings.TrySet("enemyDamageFactor", 11.0, out _, out var why2, resend: false);
-        Check(!over && why2.Contains("allowed 0.25 to 10"), $"kiln.settings refuses 11 above the registry's bound: {why2}");
-        var hp = Kiln.Settings.TrySet("enemyHealthFactor", 5.0, out _, out var why3, resend: false);
-        Check(!hp && why3.Contains("allowed 0.25 to 4"), $"control: enemyHealthFactor keeps kiln.settings' own range (no mod set its bound): {why3}");
-        Kiln.Settings.TrySet("enemyDamageFactor", 8.0, out _, out _, resend: false);  // the world's own value again
+        var info = Kiln.Settings.Info("enemyDamageFactor");
+        Check(over && info.OutsideGameRange && Math.Abs(info.Max - 10) < 1e-6,
+            $"no limit for a mod: 11 above the registry's bound is set and flagged OutsideGameRange, Max still {info.Max}{(over ? "" : ": " + why2)}");
+        Kiln.Settings.TrySet("enemyDamageFactor", 8.0, out _, out _, resend: false);  // the world's own value again (its widening goes)
+        var hp = Kiln.Settings.Info("enemyHealthFactor");
+        Check(Math.Abs(hp.Max - 4) < 1e-6, $"control: enemyHealthFactor's Max is the game's own 4 (no mod set its bound): {hp.Max}");
     }
 
     // dev.32 review (coordinator decision 2): another mod's own hook of the altar check, as More Flame Altars' AltarLimitHook

@@ -15,7 +15,7 @@ namespace Kiln.Host;
 
 /// <summary>kiln.internal.registry v4 (kiln_registry_host.h), 88 bytes: field order is the table's. v1 (24 bytes) ends
 /// after SetMode; ReadPass (v2, 32 bytes) is a runtime pass's read without the reading mod's own layers (review4 NS5); v3
-/// (dev.32 LOOT-2, 80 bytes) prepares a Registry.Reauthor turn off the world thread and lands it on the tick; v4 (dev.32 round 3,
+/// (dev.32 LOOT-2, 80 bytes) prepares a Registries.Reauthor turn off the world thread and lands it on the tick; v4 (dev.32 round 3,
 /// the Gate) tells the Gate where a hot reload begins and ends (GateReload, which kiln-content passes on to kiln.internal.gate).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct KilnRegistryHostApi
@@ -58,12 +58,16 @@ internal static unsafe class RegistryHost
 {
     /// <summary>The order as set_order takes it: [{"mod", "version"}], every mod once, in order. A mod whose code uses the
     /// registry API carries "registry": true: the stage then decodes the game's base at resources-ready, before kiln.content
-    /// writes packs into resident resource pages (review4 NS1). A mod of one side carries "side": "server" | "client": the join's
+    /// writes packs into resident resource pages (review4 NS1). A mod whose code reads registry views carries "views": true: the
+    /// stage then decodes the base at resources-ready too, so its first read finds it ready (dev.32 J1b); one whose manifest says
+    /// "views": "advanced" carries "views": "advanced" instead: it reads only advanced views, and the stage prepares nothing for it.
+    /// A mod of one side carries "side": "server" | "client": the join's
     /// registry fingerprint leaves out the fields it writes (docs/kiln/network.md "Registry boot values and order"). A mod built for
     /// the Gate carries "gate": 1 (GateGeneration.cs): its registry edits compose above every older mod's, in the store's stack band
     /// (DESIGN 3.2); a mod without it is generation 0, as before the Gate (its row's text is the same as before).</summary>
     internal static string OrderJson(IEnumerable<(string Id, string Version)> order, ISet<string>? registryUsers = null,
-        IReadOnlyDictionary<string, ManifestSide>? sides = null, ISet<string>? gate = null, IReadOnlyDictionary<string, string>? inputs = null)
+        IReadOnlyDictionary<string, ManifestSide>? sides = null, ISet<string>? viewReaders = null, ISet<string>? advancedViews = null,
+        ISet<string>? gate = null, IReadOnlyDictionary<string, string>? inputs = null)
     {
         var a = new JsonArray();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -72,6 +76,8 @@ internal static unsafe class RegistryHost
             if (!seen.Add(id)) continue;
             var row = new JsonObject { ["mod"] = id, ["version"] = version };
             if (registryUsers?.Contains(id) == true) row["registry"] = true;
+            if (viewReaders?.Contains(id) == true) row["views"] = true;
+            else if (advancedViews?.Contains(id) == true) row["views"] = "advanced";
             if (sides is not null && sides.TryGetValue(id, out var side) && side != ManifestSide.Both)
                 row["side"] = side == ManifestSide.Client ? "client" : "server";
             if (gate?.Contains(id) == true) row["gate"] = 1;
@@ -121,13 +127,15 @@ internal static unsafe class RegistryHost
             }
             var order = mods.RegistryOrder();
             var users = mods.RegistryUsers();
+            var (readers, advanced) = mods.ViewReaders();
             var sides = new Dictionary<string, ManifestSide>(StringComparer.Ordinal);
             foreach (var mod in order) sides.TryAdd(mod.Id, mod.Side);
             var gate = mods.GateMods();
-            var json = OrderJson(order.Select(m => (m.Id, m.Version)), users, sides, gate, mods.RegistryInputs(users));
+            var json = OrderJson(order.Select(m => (m.Id, m.Version)), users, sides, readers, advanced, gate, mods.RegistryInputs(users));
             var rc = NativeCalls.WithUtf8(json, s => t->SetOrder(s));
             log(rc == KilnAbi.Ok ? LogLevel.Info : LogLevel.Warn,
-                rc == KilnAbi.Ok ? $"registry: stage order = Kiln.Host load order, {order.Count} mod(s), {users.Count} using the registry API" +
+                rc == KilnAbi.Ok ? $"registry: stage order = Kiln.Host load order, {order.Count} mod(s), {users.Count} using the registry API, {readers.Count} reading registry views" +
+                                   (advanced.Count > 0 ? $", {advanced.Count} reading advanced views only (\"views\": \"advanced\")" : "") +
                                    (gate.Count == 0 ? "" : $", {gate.Count} built for the Gate ({string.Join(", ", gate.Order(StringComparer.Ordinal))}: their edits stack above older mods')")
                                  : $"registry: set_order refused the load order (rc {rc})");
             if (mode is null) return;
@@ -278,7 +286,25 @@ internal sealed partial class ModManager
         return gate;
     }
 
-    /// <summary>The mods whose code references the registry API (OnRegistry, Registry.Change/Read), from metadata only: the
+    /// <summary>The mods whose code references Kiln.Registry's RegistryViews, from metadata only: the stage decodes the base for
+    /// their first registry read at resources-ready, as for a registry user (dev.32 J1b). Those whose manifest says
+    /// <c>"views": "advanced"</c> (they read only advanced views, which never need the registry's values) are the second set:
+    /// the stage prepares nothing for them (TM2, owner).</summary>
+    internal (HashSet<string> Readers, HashSet<string> Advanced) ViewReaders()
+    {
+        var readers = new HashSet<string>(StringComparer.Ordinal);
+        var advanced = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var (manifest, directory) in RegistryCandidates())
+                if (manifest.HasCode && RegistryDeclarations.ReadsViews(Path.Combine(directory, manifest.EntryAssembly)))
+                    (manifest.Views == ManifestViews.Advanced ? advanced : readers).Add(manifest.Id);
+        }
+        catch (Exception) { /* metadata only: an unreadable folder reads no views, and the first read prepares the base */ }
+        return (readers, advanced);
+    }
+    /// <summary>The mods whose code references the registry API (OnRegistry, Registries.Change/Read/Ready, or the older name
+    /// Registry's), from metadata only: the
     /// stage prepares the game's base for them at resources-ready instead of at first use (review4 NS1).</summary>
     internal HashSet<string> RegistryUsers()
     {

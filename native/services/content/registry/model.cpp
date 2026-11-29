@@ -374,6 +374,58 @@ std::optional<Value> scalar(const FieldSpec& f, FieldType type, const json& j, s
     return *why = "not a plain value", std::nullopt;
 }
 
+// Any decoded value as a Kiln value, by its JSON shape (a raw map's read-only kinds: a scaled config, another kind).
+Value plain_value(const json& j) {
+    if (j.is_boolean()) return Value::boolean(j.get<bool>());
+    if (j.is_number_integer() || j.is_number_unsigned()) return Value::integer(j.is_number_unsigned() ? static_cast<int64_t>(j.get<uint64_t>()) : j.get<int64_t>());
+    if (j.is_number()) return Value::number(j.get<double>());
+    if (j.is_string()) return Value::text(j.get<std::string>());
+    if (j.is_array()) {
+        std::vector<Value> out;
+        for (const json& x : j) out.push_back(plain_value(x));
+        return Value::of_list(std::move(out));
+    }
+    if (j.is_object()) {
+        std::vector<std::pair<std::string, Value>> leaves;
+        for (auto it = j.begin(); it != j.end(); ++it) leaves.emplace_back(it.key(), plain_value(it.value()));
+        std::sort(leaves.begin(), leaves.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        Value v;
+        v.kind = Value::Struct;
+        for (auto& [k, x] : leaves) v.keys.push_back(k), v.list.push_back(std::move(x));
+        return v;
+    }
+    return Value{};
+}
+
+// One config of a raw map (dev.32 R2d) as its cell {kind, value[, values]}: the config's own kind on this entry, from its type
+// (the model's id-keyed form, model_bytes.cpp: {"$config": <type>, "value": ..., "$values": [an enum's names], "$scaled": true}).
+Value config_cell(const json& cfg) {
+    std::string brief = cfg.contains("$config") && cfg["$config"].is_string() ? cfg["$config"].get<std::string>() : "";
+    if (const size_t ns = brief.rfind("::"); ns != std::string::npos) brief = brief.substr(ns + 2);
+    const json v = cfg.contains("value") ? cfg["value"] : json();
+    std::string kind = "other";
+    Value value = plain_value(v);
+    std::vector<Value> values;
+    double d = 0;
+    if (cfg.value("$scaled", false)) kind = "scaled";
+    else if (cfg.contains("$values") && cfg["$values"].is_array() && v.is_string()) {
+        kind = "enum";
+        for (const json& n : cfg["$values"])
+            if (n.is_string()) values.push_back(Value::text(n.get<std::string>()));
+    } else if ((brief == "Sint32ImpactConfig" || brief == "Uint32ImpactConfig") && number_of(v, &d)) {
+        kind = brief[0] == 'S' ? "sint32" : "uint32", value = Value::integer(static_cast<int64_t>(std::llround(d)));
+    } else if (brief == "FloatImpactConfig" && number_of(v, &d)) kind = "float", value = Value::number(d);
+    else if (brief == "TimeImpactConfig" && number_of(v, &d)) kind = "time", value = Value::number(d);  // seconds, as every time
+    else if (brief == "BoolImpactConfig" && number_of(v, &d)) kind = "bool", value = Value::boolean(d != 0);
+    else if (v.is_string()) kind = "reference";
+    Value c;
+    c.kind = Value::Struct;
+    c.keys = {"kind", "value"};
+    c.list = {Value::text(kind), std::move(value)};
+    if (kind == "enum") c.keys.push_back("values"), c.list.push_back(Value::of_list(std::move(values)));
+    return c;
+}
+
 FieldSpec element_spec(const FieldSpec& f) {
     FieldSpec e = f;
     e.type = f.element;
@@ -462,6 +514,11 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
         }
         return *why = "the entry holds none of the row's components", std::nullopt;
     }
+    if (c == "hasComponent") {  // whether the template holds the component (storage.craftingStock, water): never null
+        if (row.paths.empty()) return *why = "the row has no path", std::nullopt;
+        std::string w;
+        return Value::boolean(get(row.paths[0], &a, &w));
+    }
     if (c == "refList") {
         if (!at(0, &a)) return std::nullopt;
         if (row.paths.size() > 1 && !get(row.paths[1], &b, why)) b = json::array();
@@ -499,11 +556,51 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
         if (n != 1 || !only->contains("value")) return *why = "the entry holds more than one value", std::nullopt;
         return scalar(f, f.type, (*only)["value"], why);
     }
+    if (c == "impactConfig" && row.config == kProgramConfig) {
+        // buffs.tick.interval: the config the entry's program reads it from; an entry whose program Kiln does not map, or that
+        // does not carry that config (its program's own default applies then), has no value of it: null, never a note
+        if (row.paths.size() != 2) return *why = "the row has no program path", std::nullopt;
+        std::string w;
+        if (!get(row.paths[1], &b, &w) || !b.is_string()) return Value{};
+        const auto it = row.programs.find(lc(b.get<std::string>()));
+        if (it == row.programs.end()) return Value{};
+        if (!get(row.paths[0] + "." + it->second, &a, &w)) return Value{};
+        if (a.is_object() && a.contains("value")) a = a["value"];
+        if (a.is_null()) return Value{};  // the configurations do not hold it (the view gives null)
+        return scalar(f, f.type, a, why);
+    }
     if (c == "impactConfig") {
         if (row.paths.empty()) return *why = "the row has no path", std::nullopt;
-        if (!get(row.paths[0] + "." + config_path(row.config), &a, why)) return std::nullopt;
+        if (!get(row.paths[0] + "." + config_path(row.config), &a, why)) {
+            // dev.32 J1c: an entry whose configurations are there but do not hold this config (an item that is no gem) has no
+            // value of it: null, never a note per entry; configurations that do not read are a mapping this build broke
+            std::string w;
+            if (json configs; get(row.paths[0], &configs, &w) && configs.is_object()) return why->clear(), Value{};
+            return std::nullopt;
+        }
         if (a.is_object() && a.contains("value")) a = a["value"];
+        if (a.is_null()) return Value{};  // the live view gives an absent config as null (dev.32 J1c: every kind, as enums)
+        if (f.type == FieldType::Enum) {  // dev.32 round 2 (impacts.pushBack): an enum config, its game name as Kiln's (the row's values)
+            if (a.is_null()) return Value{};  // an impact whose configurations do not hold it: no value, never a note per entry
+            if (auto k = kiln_enum(row, a)) return Value::text(*k);
+            return *why = "the game's value " + a.dump() + " has no Kiln name", std::nullopt;
+        }
         return scalar(f, f.type, a, why);
+    }
+    if (c == "configMap") {  // dev.32 R2d (buffs.configs): every config of the entry by its id, each with its own kind
+        if (row.paths.empty()) return *why = "the row has no path", std::nullopt;
+        if (!get(row.paths[0], &a, why)) return std::nullopt;
+        if (!a.is_object()) return *why = "the configurations are not an object here", std::nullopt;
+        std::vector<std::pair<std::string, Value>> cells;
+        for (auto it = a.begin(); it != a.end(); ++it) {
+            std::string key;
+            if (map_key_text(it.key(), &key) && it.value().is_object()) cells.emplace_back(key, config_cell(it.value()));
+        }
+        std::sort(cells.begin(), cells.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+        Value m;
+        m.kind = Value::Struct;
+        for (auto& [k, v] : cells) m.keys.push_back(k), m.list.push_back(std::move(v));
+        return m;
     }
     if (c == "unlock") {
         if (!at(0, &a)) return std::nullopt;
@@ -669,6 +766,8 @@ struct Model::Impl {
         std::map<uint32_t, size_t> by_num;
     };
     std::map<std::string, Reg> regs;
+    // dev.32 R3c (a nodeLinks row, skills.links): per "<registry>.<field>", each entry's linked entries (index order), built once
+    std::map<std::string, std::vector<std::vector<size_t>>> links;
     std::map<std::tuple<std::string, size_t, std::string>, std::optional<Value>> values;
     std::map<std::tuple<std::string, size_t, std::string>, std::string> failed;
     std::map<std::tuple<std::string, size_t, std::string>, std::optional<RawMember>> raws;
@@ -907,6 +1006,43 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
     const auto row = R.map->rows.find(field);
     if (row == R.map->rows.end()) return done(std::nullopt, registry + "." + field + " has no regmap row");
     const Place place = (*es)[i].place;
+    // dev.32 R3c, skills.links: the entries that share a link id with this one, one in its first list (the links into it) and
+    // the other in its second (the links out of it), either way: every link is in its source's outgoing and its target's
+    // incoming list, so the nodes linked with a node are found from the nodes' own lists (docs/re/abilities.md)
+    if (row->second.conv == "nodeLinks") {
+        if (row->second.paths.size() != 2) return done(std::nullopt, registry + "." + field + ": a nodeLinks row names the two lists");
+        auto& L = d_->links[registry + "." + field];
+        if (L.empty()) {
+            std::vector<std::vector<uint64_t>> in(es->size()), out(es->size());
+            for (size_t k = 0; k < es->size(); ++k)
+                for (int which = 0; which < 2; ++which) {
+                    json a;
+                    std::string w;
+                    if (!src_.member((*es)[k].place, row->second.paths[which], &a, &w) || !a.is_array()) continue;
+                    for (const json& x : a) {  // a link id: a one-value struct, read as its value (P1) or as {"value": n}
+                        double n = 0;
+                        if (number_of(x.is_object() && x.contains("value") ? x["value"] : x, &n)) (which ? out : in)[k].push_back(static_cast<uint64_t>(n));
+                    }
+                }
+            std::map<uint64_t, std::vector<size_t>> sources, targets;  // link id -> the entries listing it out of / into them
+            for (size_t k = 0; k < es->size(); ++k) {
+                for (uint64_t id : out[k]) sources[id].push_back(k);
+                for (uint64_t id : in[k]) targets[id].push_back(k);
+            }
+            L.resize(es->size());
+            for (size_t k = 0; k < es->size(); ++k) {
+                std::set<size_t> nb;
+                for (uint64_t id : in[k])
+                    for (size_t o : sources[id]) if (o != k) nb.insert(o);
+                for (uint64_t id : out[k])
+                    for (size_t o : targets[id]) if (o != k) nb.insert(o);
+                L[k].assign(nb.begin(), nb.end());
+            }
+        }
+        std::vector<Value> ids;
+        for (size_t o : L[i]) ids.push_back(Value::text((*es)[o].id));
+        return done(Value::of_list(std::move(ids)), "");
+    }
     MemberFn get = [&](const std::string& path, json* out, std::string* w) { return src_.member(place, path, out, w); };
     if (R.src && R.src->kind == map::EntryKind::Hooks)
         get = [](const std::string& path, json* out, std::string* w) {
@@ -914,13 +1050,30 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
             if (!g_hooks) return *w = "Kiln's hooks of the game's code are not here", false;
             return g_hooks(path, out, w);
         };
+    // dev.32 R3c: a skill node without the named config (a root has no amount) or whose config has no such member (a simple
+    // config does not grow) has no value of it: null, as a creature without the component below (the live back-end refuses an
+    // edit of it for that node alone). TM2: only a row that names its config; "program" (buffs.tick.interval) finds the config
+    // by the entry's program in its own read below (as this check, it read "<configs>.program": every buff null)
+    if (R.src && R.src->kind == map::EntryKind::Array && row->second.conv == "impactConfig" && !row->second.config.empty() &&
+        row->second.config != kShownConfig && row->second.config != kProgramConfig && !row->second.paths.empty()) {
+        json j;
+        std::string w;
+        if (!get(row->second.paths[0] + "." + config_path(row->second.config), &j, &w)) return done(Value{}, "");
+    }
     // A creature without the component a field lives in has no value of it: null, never an error or a note (most creatures
     // have no size of their own, only enemies have an arsenal); a live edit of it is refused for that entry.
-    if (R.src && R.src->resource_type == "keen::ecs::TemplateResource" && row->second.conv != "component" && !row->second.paths.empty()) {
+    if (R.src && R.src->resource_type == "keen::ecs::TemplateResource" && row->second.conv != "component" && row->second.conv != "hasComponent" &&
+        !row->second.paths.empty()) {
         const std::string& p0 = row->second.paths[0];
         json j;
         std::string w;
         if (!get(p0.substr(0, p0.find_first_of(".[")), &j, &w)) return done(Value{}, "");
+        // dev.32 J1c (impacts.radius): a list that holds no element of the variant the path selects (an impact shaped as a box
+        // has no sphere) has none of the value either; a list that is not there stays an error
+        if (const size_t sel = p0.rfind('#'); sel != std::string::npos)
+            if (const size_t open = p0.rfind('[', sel); open != std::string::npos && open > 0 && !get(p0, &j, &w) &&
+                                                          get(p0.substr(0, open), &j, &w) && j.is_array())
+                return done(Value{}, "");
     }
     RefFn refs = [this](const std::string& reg, const std::string& guid, uint32_t num) -> std::optional<std::string> {
         std::string w;
@@ -994,6 +1147,34 @@ std::vector<std::string> Model::take_details() {
 
 void Model::release() { src_.release(); }
 
+void Model::map_covers(const map::RegistryMap& rm, const Place& place, const std::string& map_field, const Value& map,
+                       std::map<std::string, std::string>* covers) {
+    // the regmap rows that name one config of the entry (impactConfig): "shown" its one whole or fractional config, "program" the
+    // config of the entry's Impact program ("programs"), "0x<id>" (or an alias) that id; a key the entry carries is that field's
+    for (const auto& [fn, row] : rm.rows) {
+        if (row.conv != "impactConfig" || row.paths.empty() || row.state != map::RowState::Mapped) continue;
+        std::string key;
+        if (row.config == kShownConfig) {
+            size_t n = 0;
+            for (size_t k = 0; k < map.keys.size(); ++k) {
+                std::string kind;
+                if (map_cell(map, map.keys[k], &kind, nullptr) && (kind == "sint32" || kind == "float")) ++n, key = map.keys[k];
+            }
+            if (n != 1) continue;
+        } else if (row.config == kProgramConfig) {
+            json prog;
+            std::string w;
+            if (row.paths.size() != 2 || !src_.member(place, row.paths[1], &prog, &w) || !prog.is_string()) continue;
+            const auto it = row.programs.find(lc(prog.get<std::string>()));
+            if (it == row.programs.end()) continue;
+            key = it->second;
+        } else if (!map_key_text(config_path(row.config), &key)) {
+            continue;
+        }
+        if (map_cell(map, key, nullptr, nullptr)) (*covers)[map_field + "." + key] = fn;
+    }
+}
+
 void Model::fill(const Need& need, BaseModel* out) {
     std::set<std::string> regs = need.registries;
     if (need.all)
@@ -1013,6 +1194,14 @@ void Model::fill(const Need& need, BaseModel* out) {
             for (const auto& [fn, f] : rs->fields)
                 if (fn.find("[]") == std::string::npos) fields.insert(fn);
         if (const auto it = need.fields.find(reg); it != need.fields.end()) fields.insert(it->second.begin(), it->second.end());
+        // dev.32 R2d: a raw map's keys that are a named field's place compose as that field, so its base is decoded with the map
+        const auto rm = d_->rm.registries.find(reg);
+        std::vector<std::string> maps;
+        for (const std::string& fn : fields)
+            if (const FieldSpec* f = rs->field(fn); f && f->type == FieldType::Map) maps.push_back(fn);
+        if (!maps.empty() && rm != d_->rm.registries.end())
+            for (const auto& [fn, row] : rm->second.rows)
+                if (row.conv == "impactConfig" && rs->field(fn)) fields.insert(fn);
         const auto whole = need.whole.find(reg);
         const bool traits = need.all || need.traits.count(reg);
         auto& dst = out->registries[reg];
@@ -1042,6 +1231,9 @@ void Model::fill(const Need& need, BaseModel* out) {
                 else if (w == m.second) continue;  // the field's own reason (no regmap row), the same for every entry: the note's
                 d_->details.push_back(std::move(w));  // the entry's: kiln.log at debug level
             }
+            for (const std::string& mf : maps)  // dev.32 R2d: which of the map's keys are a named field's place on this entry
+                if (const auto it = e.fields.find(mf); it != e.fields.end() && rm != d_->rm.registries.end())
+                    map_covers(rm->second, (*es)[i].place, mf, it->second, &e.covers);
             if (reg == "drops" && e.fields.count("entries")) {
                 // Safety metadata only: preserve grouping while the schema's list remains a flat walk.
                 // An empty/missing span vector makes an item removal fail closed, never assume an old cache had it.
@@ -1079,14 +1271,28 @@ void Model::fill(const Need& need, BaseModel* out) {
                     json j;
                     if (src_.member((*es)[i].place, "isCookingRecipe", &j, &w) && j.is_boolean() && j.get<bool>()) e.traits.insert("cooking");
                     if (src_.member((*es)[i].place, "isUpgrade", &j, &w) && j.is_boolean() && j.get<bool>()) e.traits.insert("upgrade");
-                } else if (reg == "creatures") {  // its kind is its trait: "@has": ["enemy"]
+                } else if (reg == "creatures" || reg == "impacts") {  // its kind is its trait: "@has": ["enemy"], ["projectile"]
                     if (auto v = value(reg, i, "kind", &w); v && v->kind == Value::Text) e.traits.insert(v->t);
                 } else if (reg == "skills") {
                     if (auto v = value(reg, i, "kind", &w); v && v->kind == Value::Text && v->t == "active") e.traits.insert("active");
                     if (auto v = value(reg, i, "maxLevel", &w); v && v->numeric() && v->as_double() > 0) e.traits.insert("leveled");
+                    if (auto v = value(reg, i, "amountPerLevel", &w); v && v->numeric()) e.traits.insert("grows");  // dev.32 R3c
+                    // review of R3c: a node with an amount (six of the game's attribute nodes have none, so a selector by kind alone
+                    // would take a relative amount edit to a node without a number, which refuses the whole edit)
+                    if (auto v = value(reg, i, "amount", &w); v && v->numeric()) e.traits.insert("gives");
                 } else if (reg == "stations") {
                     if (auto v = value(reg, i, "npc", &w); v && v->kind == Value::Bool && v->b) e.traits.insert("npc");
                 }
+                // a template entry's traits by the components it holds (regmap entries.traits: storage's container, station)
+                if (const auto rit = d_->rm.registries.find(reg); rit != d_->rm.registries.end())
+                    for (const auto& [trait, comps] : rit->second.entries.trait_components)
+                        for (const std::string& c : comps) {
+                            json j;
+                            if (src_.member((*es)[i].place, c, &j, &w)) {
+                                e.traits.insert(trait);
+                                break;
+                            }
+                        }
             }
             dst.push_back(std::move(e));
         }
@@ -1179,6 +1385,7 @@ Need needs_of(const Schema& schema, const std::vector<ModInput>& mods) {
                     for (const auto& [k, v] : e.add_fields) f.insert(k);
                 }
                 if (e.element.on) f.insert(e.element.list);
+                else if (e.map_key) f.insert(generic_path(e.field));  // a raw map's key (dev.32 R2d): its map
                 else if (!e.field.empty()) f.insert(e.field);
                 for (const RawWrite& r : e.raw) n.raw[e.registry].insert(r.key);
                 if (e.select.where.is_object())

@@ -506,6 +506,10 @@
           "raw": {
             "const": true,
             "description": "Present for an Advanced-tier raw-path refusal, even when its place is unavailable. Readers that do not show raw paths hide field and reason details for these rows only; a field name that is not raw (a misspelled or newer Kiln field) keeps its reason."
+          },
+          "rawMap": {
+            "const": true,
+            "description": "Since 0.2.0-dev.32 (R2d): the refused edit named a raw map key (field is its place, \"configs.0x765574f2\")."
           }
         },
         "additionalProperties": false
@@ -692,6 +696,10 @@
           "const": true,
           "description": "An Advanced-tier raw member path (owner decision D5): works while the game's names hold."
         },
+        "rawMap": {
+          "const": true,
+          "description": "Since 0.2.0-dev.32 (R2d): the field is a raw map's key (\"configs.0x765574f2\": the raw tier, buffs.configs) with a chain of its own. Kiln proves its mechanics per game build, never what the key means. A key that is a named field's place on the entry has no row of its own: it is that field's (the writer's rawMap)."
+        },
         "applies": {
           "enum": [
             "now",
@@ -818,6 +826,10 @@
         "raw": {
           "type": "string",
           "description": "The raw member path, when the row came from an Advanced-tier edit."
+        },
+        "rawMap": {
+          "type": "string",
+          "description": "Since 0.2.0-dev.32 (R2d): this registry edit named the field by a raw map key (\"configs.0xfe2ff8bc\"), the field's place on this entry: the two names are one target in one chain."
         },
         "named": {
           "enum": [
@@ -1010,6 +1022,10 @@
         "raw": {
           "const": true,
           "description": "Present when the line's place is a raw path (the Advanced tier) rather than a Kiln field."
+        },
+        "rawMap": {
+          "type": "string",
+          "description": "Since 0.2.0-dev.32 (R2d): a raw map key either side of the line named (\"configs.0xfe2ff8bc\")."
         }
       },
       "additionalProperties": false

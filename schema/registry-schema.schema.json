@@ -47,7 +47,7 @@
       "type": "integer",
       "minimum": 4096,
       "maximum": 16384,
-      "description": "How many edits of this registry one call takes: one OnRegistry callback (one phase of one entry point), one Registry.Change draft, one code batch at the stage. A call with more is refused whole (kiln.log, registry.json). Default 4096; a registry declares more when every field of every entry of the current game data needs it."
+      "description": "How many edits of this registry one call takes: one OnRegistry callback (one phase of one entry point), one Registries.Change draft, one code batch at the stage. A call with more is refused whole (kiln.log, registry.json). Default 4096; a registry declares more when every field of every entry of the current game data needs it."
     },
     "doc": {
       "type": "string",
@@ -98,6 +98,10 @@
           "type": "boolean",
           "description": "Mods may add entries (stage add)."
         },
+        "addDoc": {
+          "type": "string",
+          "description": "Why mods cannot add entries to this registry (add false), in Kiln words: kiln.content's refusal of an add says it, and the registry's page shows it."
+        },
         "remove": {
           "enum": [
             false,
@@ -107,7 +111,8 @@
           "description": "What removing an entry means; false: entries cannot be removed."
         },
         "removeDoc": {
-          "type": "string"
+          "type": "string",
+          "description": "What removing an entry means (remove hidden or disabled), or why entries cannot be removed (remove false): kiln.content's refusal of a remove says it, and the registry's page shows it."
         }
       }
     },
@@ -180,7 +185,8 @@
             "ref",
             "time",
             "struct",
-            "list"
+            "list",
+            "map"
           ]
         },
         "doc": {
@@ -257,6 +263,15 @@
           "type": "boolean",
           "description": "A ref that may be absent (cleared)."
         },
+        "nullValue": {
+          "type": "string",
+          "description": "An enum: the value its C# property reads as null (the property is the nullable of an enum of the other values, which typeName may share with another field: loot.fixedRarity's none, RegistryRarity?). C# only, not the field's contract."
+        },
+        "csName": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]*$",
+          "description": "The C# property's name when it is not the field's (default: the field's name in Pascal case), for a field with a value or a list: loot.fixedRarity is ItemLootEntry.Rarity, so that the property 0.2.0-dev.31 shipped as FixedRarity, of another type, keeps its name beside it. C# only, not the field's contract: data packs, the lock and the field catalog name the field."
+        },
         "fixedLength": {
           "type": "integer",
           "minimum": 1,
@@ -280,8 +295,56 @@
             "unknown"
           ],
           "description": "Separate from local applies: when a joined Kiln client can consume a server edit. unknown: no proven promise; localOnly: client authors it itself; serverOnly: no client copy required."
+        },
+        "keys": {
+          "enum": [
+            "configId"
+          ],
+          "description": "A map's keys (dev.32): configId, the game's config ids (0x and 8 hex digits). A map is a registry's top-level field."
+        },
+        "tier": {
+          "enum": [
+            "raw"
+          ],
+          "description": "A map's tier (dev.32): raw. Kiln proves its read, write and revert per game build; what a key means differs per program and is not proven (its regmap row says \"meaning\": \"unproven\"). Only a map takes it."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "map"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "keys",
+              "tier"
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "keys"
+                  ]
+                },
+                {
+                  "required": [
+                    "tier"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
     }
   }
 }

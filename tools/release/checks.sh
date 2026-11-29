@@ -296,6 +296,15 @@ print("beta manifests:", sys.argv[3])
 PY
 }
 
+# The MCP data bundle (docs/kiln/modding/mcp.md): the shipped kiln loads the shipped bundle offline and answers from it.
+check_mcp_bundle() {
+  local z="$out/sdk/kiln-mcp-data-${name:-$version}.zip" t
+  [[ -f $z ]] || { echo "no $z"; return 1; }
+  t=$(env -u KILN_REPO -u KILN_MCP_DATA "$out/sdk/kiln" mcp --offline --data "$z" call kiln_versions) || return
+  grep -q "Kiln ${name:-$version}" <<<"$t" || { echo "kiln_versions does not name ${name:-$version}: $t"; return 1; }
+  env -u KILN_REPO -u KILN_MCP_DATA "$out/sdk/kiln" mcp --offline --data "$z" call kiln_api '{"name": "Mod"}' >/dev/null
+}
+
 run_checks() {
   ck=$work/checks
   rm -rf "$ck" && mkdir -p "$ck"
@@ -338,6 +347,7 @@ run_checks() {
       python3 -I "$src/tools/sfi/sfi_stage.py" check "$src" "$work/stage"
   fi
   check "kilnctl and kiln --version (Linux)" check_cli_versions
+  check "sdk/kiln-mcp-data loads in kiln mcp and answers kiln_api ActionSpeed and kiln_versions (no network)" check_mcp_bundle
   check "kiln cooks a made-up game with the cook tools it carries (no checkout), soundcook's helper included" check_cook_shipped
   check "server pack: only the server components, the runtime's files, rebuilt byte-identically; systemd units" \
     check_server_pack

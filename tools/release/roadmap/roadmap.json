@@ -1,6 +1,117 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.31.31",
+      "date": "2026-11-28",
+      "title": "Server drag and drop, restarts and melee hits",
+      "summary": "Servers you run from the Kiln Launcher take mods by drag and drop and come back after a requested restart or a crash, and Kiln provides the framework for melee hits at high attack speed, a hosted world's own saved settings and a web panel's staged mod removal.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Drag and drop mods onto a server",
+          "text": "Drop mod archives, folders or DLLs on a launcher-managed server's Mods page, or use Add mods: Kiln shows where each mod goes in the server's folder, refuses mods the server cannot use with the reason, and can add the mod to your own profile too (thanks Genshi).",
+          "area": "servers",
+          "gamePending": true
+        },
+        {
+          "title": "Servers come back after restarts and crashes",
+          "text": "Kiln provides the framework for keeping a dedicated server running: the Kiln Launcher starts a server again after a restart asked for through Kiln.Admin or after a crash, with a limit, and can update the game with SteamCMD first; a plain Windows server gets the same from kilnctl supervise, and the launcher can use your own SteamCMD (thanks Genshi).",
+          "area": "servers",
+          "gamePending": true
+        },
+        {
+          "title": "A web panel can remove a server mod at the next start",
+          "text": "Kiln provides the framework for a web panel (Kilnwarden 0.1.5) to stage a mod folder's removal for the next start, with one rollback, as staged updates already work.",
+          "area": "servers",
+          "gamePending": true
+        },
+        {
+          "title": "Melee hits at high attack speed",
+          "text": "Kiln provides the framework for fast swings to land: while a speed mod sets a player's melee speed above 2x, Kiln checks for hits between server ticks with the game's own weapon hitbox and damage, with an off switch for server admins (thanks to the Combat And Attack Tweaks author).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Mod-changed settings stay with a hosted world",
+          "text": "Kiln provides the framework for a mod's saved game settings in single player and a co-op game you host to be saved with the world itself, shown in the world settings as Custom (thanks netjunk).",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "The Kiln MCP server for modding agents",
+          "text": "AI coding agents can look up Kiln's API, schemas, capabilities and releases, check a mod's files and kiln.log, and draft API requests through the Kiln MCP server, locally with kiln mcp or hosted at frostdev.io/kiln/mcp.",
+          "area": "tools",
+          "gamePending": true
+        },
+        {
+          "title": "Support Kiln, on About",
+          "text": "The launcher's About page has one line and a Support Kiln button that opens Kiln's Ko-fi page. No pop-ups, no reminders.",
+          "area": "launcher"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.31.30",
+      "date": "2026-11-28",
+      "title": "Settings cleanup, map names and action speed",
+      "summary": "The Configs window marks and clears the settings of removed mods, Flamebound Ledger no longer needs its own host setup, and Kiln provides the framework for mods to name their map markers, change attack, bow and tool speed, and use the game's own input actions.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Settings of removed mods are marked and can be cleared",
+          "text": "The Configs window no longer shows the settings of mods you removed as if they were live: they sit apart as \"Not installed\", read-only, and Clear or Clear all moves them into Kiln's settings backups. Your installed mods' settings are never touched (thanks HTR).",
+          "area": "launcher",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Flamebound Ledger runs on Kiln as it is",
+          "text": "Flamebound Ledger's item transfers no longer need the Ledger's own Kiln host setup, which only worked on one Kiln version. From this release the Ledger uses Kiln's checked moves; update the Ledger when its new version is out.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Checked item moves for mods",
+          "text": "Kiln provides the framework for checked item moves: a mod can move items out of a slot only while the slot still holds what the mod last saw, and only into the exact slot it names, so a drag made on an old view or a request sent twice never moves the wrong items.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Mod map markers can show their own names",
+          "text": "Kiln provides the framework for a mod's markers on the world map to show their own names in the game's map tooltip, such as \"Golden chest 3\", instead of \"Custom marker\" (thanks cykel-far, #160).",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Mod markers keep their own icons on the map",
+          "text": "Two mod markers that moved past each other on the world map could show each other's icons until the map redrew its markers. Each mod marker now keeps its own icon.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Attack, bow and tool speed for mods",
+          "text": "Kiln provides the framework for mods to make players attack, draw bows and swing tools faster or slower, on dedicated servers and in hosted games, with joined players seeing their own character at the new speed (thanks to the Combat And Attack Tweaks author).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "The game's own input actions for mods",
+          "text": "Kiln provides the framework for mods to see and press the game's own actions, such as attack, block, dodge and jump, as the game mapped them to your keys or controller, only while you are playing.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Ask for a missing API",
+          "text": "Kiln's modding guide for AI agents now tells them to help the mod author ask for a missing API on GitHub or in the Kiln Discord instead of building a workaround.",
+          "area": "tools",
+          "kind": "improved"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.31.29",
       "date": "2026-11-28",
       "title": "Windows 11 main menu fix",

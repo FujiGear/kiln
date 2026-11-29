@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "comment": "dev.32 R3c lab: the storage registry's effect (crafting stock is a restart field: written before the game reads the templates; areaDeposit at the world load)",
+  "registry": {
+    "alter": [
+      { "registry": "storage", "select": { "id": "game:prop_decoration_t1_storage_24" }, "field": "craftingStock", "op": true },
+      { "registry": "storage", "select": { "id": "game:prop_decoration_t1_storage_24" }, "field": "areaDeposit", "op": true },
+      { "registry": "storage", "select": { "id": "game:prop_decoration_t2_storage_32_magic" }, "field": "craftingStock", "op": false }
+    ]
+  }
+}

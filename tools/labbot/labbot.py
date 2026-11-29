@@ -17,6 +17,14 @@ speaks that channel as a lab peer (tools/nettest's codec): no game client, no St
     bot.use("Food_T2_Dog_Bait", at=(x, y, z))  # use it as a hotbar use does; a bait is thrown from its eyes towards at
     bot.leave()                             # logout (final save), waits until it is gone
 
+A Kiln game on the wire for a bot (whose own game speaks no Kiln): a Lab that also declares a player channel stands in
+for the bot's player (labbot-test's standin, Network.LabStandIn), so the server's messages to that player come to it and
+its messages on that channel are the player's:
+    game = labbot.Lab(port, name="bot-game", channels=[("kiln:pets", "1")])
+    game.stand_in(bot)                      # bot or its id
+    game.send("kiln:pets", 2, body)         # a message as the player's game
+    game.take("kiln:pets", 1, seconds=3)    # the next message the server sent the player (None in time)
+
 CLI (one op per call, JSON out):
     python3 -I tools/labbot/labbot.py --port P status|list|players
     python3 -I tools/labbot/labbot.py --port P spawn NAME [--group admin|least|index] [--index N] [--timeout S]
@@ -58,6 +66,7 @@ class NoAnswer(LabBotError):
 
 class _Peer(nt.Client):
     sent = 0.0  # when this peer last sent the server a frame (a request, a PONG)
+    wanted = {CHANNEL: VERSION}  # the channels this peer declared: name -> version
 
     def send(self, data):
         self.sent = time.time()
@@ -65,26 +74,30 @@ class _Peer(nt.Client):
 
     def set_table(self, table):
         self.table = table
-        self.channels = {n: i for i, n, v, _ in table if n == CHANNEL and v == VERSION}
+        self.channels = {n: i for i, n, v, _ in table if self.wanted.get(n) == v}
 
 
 class Lab:
     """One lab peer on the server's lab transport, with the control channel."""
 
-    def __init__(self, port, name="labbot", timeout=10.0, verbose=False, props=None):
-        """props: more handshake properties for every HELLO (a Kiln client's join parts, such as kiln.registry.boot)."""
+    def __init__(self, port, name="labbot", timeout=10.0, verbose=False, props=None, channels=()):
+        """props: more handshake properties for every HELLO (a Kiln client's join parts, such as kiln.registry.boot).
+        channels: player channels it also declares, as (name, version) pairs (stand_in)."""
         self.port, self.name, self.timeout, self.verbose = port, name, timeout, verbose
         self.props = dict(props or {})
+        self.extra = [(n, v) for n, v in channels if n != CHANNEL]  # player channels it also declares (stand_in)
         self.seq = 0
         self.mods = []
+        self.standing_in = None
         self.peer = self._connect()
 
     def _connect(self):
         port, timeout = self.port, self.timeout
-        channels = [(CHANNEL, VERSION, False)]
+        channels = [(CHANNEL, VERSION, False)] + [(n, v, False) for n, v in self.extra]
         # the server's default policy refuses a peer without the mods its clients must have: ask again with those
         for _ in range(4):
             p = _Peer(port, self.name, self.verbose)
+            p.wanted = dict([(CHANNEL, VERSION)] + self.extra)
             p.hello(self.mods, channels, dict(self.props, **{"labbot.client": self.name}))
             p.wait(lambda: p.welcome is not None or p.reject is not None, timeout)
             if p.welcome is not None:
@@ -120,6 +133,8 @@ class Lab:
         if time.time() - self.peer.sent > IDLE_RECONNECT:  # kiln.net may have forgotten this peer: a new one
             self.peer.s.close()
             self.peer = self._connect()
+            if self.standing_in is not None and op != "standin":  # the new peer stands in again
+                self.call("standin", id=self.standing_in)
         self.seq += 1
         seq = self.seq
         self.peer.data(CHANNEL, M_REQUEST, nt.W().string(json.dumps(dict(args, op=op, seq=seq))).b)
@@ -184,6 +199,51 @@ class Lab:
         """The entity's component `name` as bytes (at most 1024), or None when it has none."""
         r = self.call("component", entity=entity, name=name)
         return bytes.fromhex(r["hex"]) if r.get("has") else None
+
+    # ---- a Kiln game on the wire for a bot ----
+    def stand_in(self, bot):
+        """This lab peer stands in for the bot's player (the bot or its id): the server's messages to that player come to
+        it, and its messages on the channels it declared are the player's. Ends when the bot leaves."""
+        bot_id = bot.id if isinstance(bot, Bot) else int(bot)
+        r = self.call("standin", id=bot_id)
+        self.standing_in = bot_id
+        return r
+
+    def stand_down(self):
+        """It stands in for no player."""
+        self.standing_in = None
+        return self.call("standin", end=True)
+
+    def send(self, channel, msg, body):
+        """A message on a channel this peer declared (as the player's game while it stands in)."""
+        if channel not in self.peer.channels:
+            raise LabBotError(f"the server has no {channel} for this peer (declared: {sorted(self.peer.wanted)})")
+        self.peer.data(channel, msg, bytes(body))
+
+    def take(self, channel, msg, seconds=5.0):
+        """The next message `msg` the server sent on `channel` (in order), or None within `seconds`."""
+        cid = self.peer.channels.get(channel)
+        if cid is None:
+            return None
+        end = time.time() + seconds
+        while True:
+            for k, m in enumerate(self.peer.messages):
+                if m[0] == cid and m[1] == msg:
+                    del self.peer.messages[k]
+                    return m[2]
+            if time.time() >= end:
+                return None
+            self.peer.pump(0.02)
+
+    def drain(self, channel, msg=None):
+        """Every message (of `msg`, or any) the server sent on `channel` so far, oldest first, as (msg, body)."""
+        cid = self.peer.channels.get(channel)
+        self.peer.pump(0.01)
+        got, keep = [], []
+        for m in self.peer.messages:
+            (got if m[0] == cid and (msg is None or m[1] == msg) else keep).append(m)
+        self.peer.messages = keep
+        return [(m[1], m[2]) for m in got]
 
     def destroy(self, entity):
         return self.call("destroy", entity=entity)["destroyed"]

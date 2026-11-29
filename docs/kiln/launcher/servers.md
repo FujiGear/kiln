@@ -85,6 +85,84 @@ btrfs/XFS; config, saves, logs, Kiln and dinput8.dll are not copied), runs `stea
 **Remove** forgets the server; `deleteFiles` also deletes its folder, prefix and backups (never a Steam install, never
 while it runs).
 
+## Supervision: restarts, crash restarts, the update before a restart (0.2.0-dev.31.31)
+
+Asked for by Genshi (Nexus Mods, Kiln 301): scheduled backups with a number to keep, daily restarts, crash recovery, an
+own SteamCMD location and a game update on restart. The schedules themselves (backups every N hours or at times with
+keep-K, daily restarts with in-game warnings) are Kilnwarden's (the web panel mod: its Schedules and Supervision pages);
+Kiln provides what brings a server back and the settings Kilnwarden reads and writes. Code:
+`crates/kiln-manage/src/server/supervise.rs` (the decisions and the driver), `launcher/src-tauri/src/supervise.rs` (the
+launcher), `runner/kilnctl/src/supervise.rs` (`kilnctl supervise`), Kiln.Admin's `Ops.Supervisor.cs` and `Ops.Restart.cs`.
+
+**What a supervisor does.** It starts the server with `KILN_RUN_ID` (this run) and `KILN_RESTART=<its name>` in its
+environment, then looks every few seconds:
+- **A restart someone asked for** (Kiln.Admin's `server_restart`: a Kilnwarden restart schedule, its Restart button):
+  the server counts down in chat, saves, writes `kiln/data/kiln-admin/restart.json` with this run's id and exits 0; the
+  supervisor starts it again.
+- **A crash**: the process is gone with none of the signs of a stop (no stop asked for through the supervisor, no marker
+  of this run, no `Trigger gameflow shutdown` in the game log and no `lifecycle: the game began its shutdown` in kiln.log
+  since the run started). The supervisor starts it again and links the newest `kiln/crash-reports/` file written during
+  the run. A server that dies before its world ran, on a start the supervisor did not make, is a failed start (that
+  start's own error), not a crash.
+- **Never after a deliberate stop.** The launcher's Stop, Restart, Update the game, Install Kiln and Remove, and Ctrl-C in
+  `kilnctl supervise`, say so before they stop the server; a stop from anywhere else that lets the game save (kilnctl,
+  Steam, a console's Ctrl-C) logs the game's shutdown line. Either wins over a marker and a crash, and calls off a
+  restart that waits for its backoff.
+- **Backoff and limit**, for every restart the supervisor makes (requested or after a crash), so nothing loops: it waits
+  10 s, then 30 s, then 60 s (the last wait repeats); after 3 restarts in 10 minutes it gives up and says why
+  ("restarted 3 times in 10 minutes: not again until it is started by hand"). A start by hand ends the give-up.
+- **The update before a restart**: when the marker says `"update": true` (`server_restart {update: true}`, Kilnwarden's
+  "Update the game first") or `supervisor.json` says `updateOnRestart`, SteamCMD updates the game first (`app_update
+  2278520` without `validate`: only what changed). A Steam install is left to Steam. A failed update is logged and the
+  build there starts.
+
+**The files** (Kiln.Admin's data folder `kiln/data/kiln-admin/`):
+- `supervisor.json` (format 1): `crashRestart {enabled (default true), limit (1-10, default 3), windowMinutes (1-1440,
+  default 10), backoffSeconds (1-8 waits of 0-3600 s, default [10, 30, 60])}`, `updateOnRestart` (default false).
+  Kiln.Admin's `supervisor_set` writes it (Kilnwarden's Supervision page); a hand edit works too. A file that can't be
+  used (not JSON, out of range) counts as the defaults, and the state file says why. It never names a program or a path.
+- `supervisor-state.json` (format 1), written by the supervisor: `via` ("launcher", "supervise", "kilnctl"), `runId`,
+  `pid`, `heartbeat` (rewritten at least every 20 s while it watches), `phase` ("running", "waiting", "restarting",
+  "stopped", "gaveUp"), `nextRestart`, `gaveUp`, `restartsInWindow`, the settings in use, `steamcmd` (the program it
+  runs), `lastExit {at, kind: stopped|restart|crash|failedStart|elsewhere, why, report?}`, `lastRestart`, `lastUpdate`
+  and its last 30 log lines. Kiln.Admin returns it with `supervisor_get`, and counts a restart as supported for a
+  launcher or supervise run only while this file names the run and its heartbeat is younger than 60 s
+  ([admin-protocol.md](admin-protocol.md) section 11).
+
+**SteamCMD location.** Settings > Game & Kiln > SteamCMD (`settings.json` `steamcmdPath`): the
+program, or the folder that holds it (steamcmd.exe on Windows, steamcmd.sh or steamcmd elsewhere; the Windows SteamCMD is
+refused on Linux, where it would run under Wine). It is checked when it is saved and never run then; empty: `steamcmd` on
+PATH, as before. It is used for New server, Update the game and the update before a restart. kilnctl has its own:
+the instance key `steamcmd = "<path>"`, and `kilnctl supervise --steamcmd <path>`. Only these set it: nothing a server
+or a web panel says changes which program the launcher or kilnctl runs (Kilnwarden shows it read-only).
+
+**What runs where.**
+
+| Where the server runs | Requested restarts (and the update first) | Crash restarts | While |
+|---|---|---|---|
+| Started by the Kiln Launcher (Windows or Linux) | the launcher | the launcher, with supervisor.json's backoff and limit | **only while the launcher is open**: it has no tray, closing its window quits it; the servers keep running, unsupervised (Kiln.Admin then says "restart: unknown"). A launcher started again takes over the servers its earlier run started that still run |
+| kilnctl's systemd unit (Linux, 24/7) | `kilnctl run` exits 75, the unit starts it again; `kilnctl run` runs SteamCMD first when asked | systemd: `Restart=on-failure`, 15 s, at most 5 starts in 10 minutes (the unit's numbers; supervisor.json's are not used) | always (the unit) |
+| A plain Windows dedicated server | `kilnctl supervise <server folder>` | `kilnctl supervise`, with supervisor.json's backoff and limit | while `kilnctl supervise` runs (below) |
+| A rented host or a container | the host decides; with `KILN_RESTART=host` (a container with `restart: unless-stopped`) Kiln.Admin says "supported" | the host's own | the host |
+
+The launcher supervises the local servers it starts (kilnctl instances, Steam installs, Windows servers), never a
+remote one (that machine's kilnctl does), and never a kilnctl instance whose `kiln@` unit is active (systemd does).
+
+**A plain Windows server: `kilnctl supervise`.** `kilnctl.exe` is in the runtime package:
+
+    kilnctl supervise "D:\EnshroudedServer" [--steamcmd "C:\steamcmd\steamcmd.exe"]
+
+It starts the server without a window (its output in `%LOCALAPPDATA%\Kiln\state\<id>.run.log`, the id from the folder's
+name), stays in its console and restarts the server as above; Ctrl-C stops the server with its save and ends.
+Closing the window ends only the supervisor (the server keeps running unsupervised). To have it start with Windows,
+add a Task Scheduler entry by hand (Kiln installs none):
+- Task Scheduler > Create Task. General: "Run only when user is logged on" (it needs a console), name it.
+- Triggers: At log on (or At startup, with "Run whether user is logged on or not": then it runs without a visible
+  console and is stopped from Task Scheduler, which ends the server without its save: prefer At log on).
+- Actions: Start a program, `C:\path\to\kilnctl.exe`, arguments `supervise "D:\EnshroudedServer"` (and
+  `--steamcmd ...`).
+- Settings: untick "Stop the task if it runs longer than 3 days".
+
 ## Console
 `kiln_manage::server::console`, component `ServerConsole.tsx` (on the server's Overview).
 - **Capture file** `<state>/<id>.run.log` (`$XDG_STATE_HOME/kiln`; Windows `%LOCALAPPDATA%\Kiln\state`): the file
@@ -149,6 +227,48 @@ local servers). It holds the shared admin session while the server runs.
   as a conflict and left alone. The copy is checked against the library entry's kdh1 first, staged next to the
   target, then swapped in (a `.disabled` flag is kept). A running server gets `mod_unload` before a removal,
   `mod_reload` after a change, `mod_load` for a new folder.
+  - **Add mods: drag and drop** (0.2.0-dev.31.31, Genshi; `pages/servers/ServerModsDrop.tsx`, `serverAddMods.ts`,
+    `kiln_manage::server::add`). Archives, folders and DLLs dropped anywhere on the page (or picked with "Add mods",
+    desktop app only) go to this server, not to the game: the page is marked `data-drop`, so the window's own drop
+    (which adds to the game's profile) leaves it alone, and the veil says "Drop to add, into <server>'s folder". The
+    Add mods dialog runs `server_mods_plan`: the Library's import and kind detection, the same as a window drop
+    (`library::import`; a modpack is left out: build the server's own on its Modpack page), then one row per mod
+    (kind and id; when one download holds a game copy and a dedicated-server copy, the server gets the server copy,
+    `library::side_fit`) with where it goes, relative to the server folder, and what happens:
+
+    | Kind | Goes to |
+    |---|---|
+    | Kiln | `kiln/mods/<id>` |
+    | native | `kiln/native/<id>` |
+    | EML | `kiln/eml/mods/<id>` |
+    | ShroudForge | ShroudForge's mods folder (`mods/<id>`, `sfi_routing`) |
+    | Shrouded Engine Tweaks | `shrouded_engine_tweaks/mods/<id>` |
+    | Enshwick, Flame, Shroudtopia | `mods/<id>` |
+    | Greeneye, shroudlink, Ember | `greeneye/<id>`, `shroudlink_mods/<id>`, `ember/mods/<id>` |
+    | a switched-off engine mod's update | `kiln/disabled/<kind>/<id>` (it stays off) |
+
+    `new`, `update` (the launcher's copy of another version: "Replaces 1.1.0"; a switched-off copy stays off), `same`
+    (this exact copy is there), or `refused` with the reason: made for the game client only (the manifest's side
+    `client`; a DLL dropped without a native.json counts as one), a package for Enshrouded ModLoader (client only), a
+    Kiln plugin DLL or an EMF mod (not placed on servers from here), an XHL companion (a profile places those), a
+    folder put there by hand with that name, another mod's folder, or an engine folder changed on the server.
+    Nothing in the server folder changes until Install.
+  - While the server runs, each mod that goes in says how the server takes it (`live`): `hot`, a Kiln mod, loaded
+    now (`mod_load`, or `mod_reload` for an update); `restart`, a new native mod, placed now and loaded at the next
+    start (the result's toast has Restart); `stop`, an engine mod (engine plugins read their files directly) or a
+    native mod's update (its DLL is loaded), which must not change while the server runs. With a `stop` mod the
+    install is one flow, as a running server's Kiln update is: stop, install (`server_mods_add`), start again (flow
+    kind `mods`, in the server's activity and the Recent list).
+  - `server_mods_add` installs the confirmed entries with the copy, checks and markers of Sync from the library
+    (`control::sync_add`: sync without its removals, so nothing else in the folder changes), after checking the plan
+    again: one refused entry, or a `stop` entry while the server runs, refuses the whole list and nothing is written.
+  - The player's own profile: a mod players need (`clients: "mod"`) is offered as "Also add <mod> to <profile>"
+    (on by default: players need it to join), and a client-only mod as "Add <mod> to <profile> instead" (off by
+    default). Both use `library_add_to_profile` on the game's active profile, with the drop's game copy
+    (`profileEntry`); without an active profile the dialog says to load one on Play.
+  - A remote server has no folder here: the page says so (its SSH host) and the drop changes nothing. With
+    Kilnwarden running there (the live mods list), "Open web panel" opens its panel, whose Mods page takes dropped
+    zips from Kilnwarden 0.1.5 on (staged for the next start); without it, copy the mods into its `kiln/mods` there.
 - **backups**: Kiln.Saves backups (`kiln/backups/<stamp>-<name>/`, made with the admin op `backup_create` while the
   server runs: consistent, right after a save) and kilnctl tarballs (`<backup_dir>/<id>-savegame-<stamp>.tar.gz`,
   savegame + kiln/data, made when the server is stopped or has no admin). Restore when stopped: the current save and
@@ -175,6 +295,12 @@ every topic; `false`: final, after admin_disconnect or an auth failure), `error 
 `detail {op, transport, kapCode}`, `busy`, `timeout`.
 
 ## Tests
+- Supervision: `cargo test -p kiln-manage --lib server::supervise` (restarts on the marker and after crashes, one
+  backoff and limit for both, never after a deliberate stop or a stop that logged the shutdown, a Restart whose stop and
+  start end between two looks, a failed start, systemd's servers, the update request, the settings and state files, the
+  SteamCMD location checks), `server::run::restart_tests` (`kilnctl run` updates before its exit 75 when asked); the
+  launcher's `cargo test --lib supervise`; Kiln.Admin.Tests' `SupervisorTests.cs` (restart support from the heartbeat,
+  supervisor_get/set, backup_delete's checks); Playwright `tests/steamcmd-setting.spec.ts` (the Settings row, mock).
 - `cargo test -p kiln-manage --all-features --lib admin:: modpack server::`: KAP client against an in-process mock
   (handshake, wrong token, impostor server mac, concurrent calls, pushes, pings, hub reconnect + re-subscribe, file
   bridge fallback), modpack build determinism / verify / tamper refusal / download, settings validation, A2S parsing,
@@ -184,6 +310,10 @@ every topic; `false`: final, after admin_disconnect or an auth failure), `error 
   `server::tests::lab_instance_lifecycle` (create with reflink + SteamCMD, start, A2S, refusals while running, stop,
   settings edit, backup; run the test binary directly with `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `KILN_DATA_DIR` pointing
   at scratch folders, since mise's cargo shim reads its trust store from `XDG_STATE_HOME`).
+- Drag and drop onto a server: `cargo test -p kiln-manage --features full --test server_add` (each kind into its server
+  folder, refusals, a running server's needs, a two-copy download, modpacks and remote servers), `bun test
+  unit/server-dragdrop.test.tsx` (the drop zone, the plan's rows and choices), `tests/server-dragdrop.spec.ts` (the page
+  on the mock).
 - `tools/nettest/kaptest.py --lab <lab>`: the server side of KAP/1 (37 checks), including every op over TCP against
   the file bridge.
 - Console and windowless starts: unit tests `server::console::`, `server::proton::`; ignored lab tests

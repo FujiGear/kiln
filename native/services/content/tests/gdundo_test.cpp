@@ -162,9 +162,17 @@ uint32_t section_of(const std::string&) { return 0; }
 uint64_t generation() { return 1; }
 Node root_of(uint32_t, const GEntry&) { return {}; }
 bool g_first_missing = false;  // value_slot_absent: what resolve says of the path's first segment
-bool resolve(Root, Node, const std::string&, std::vector<Resolved>*, std::string* err, bool* first_missing) {
+std::set<std::string> g_resolves;  // dev.32 J1c: paths that resolve (to a list node) in value_slot_absent
+TType g_list;
+bool resolve(Root, Node, const std::string& path, std::vector<Resolved>* out, std::string* err, bool* first_missing) {
     *err = "not in this test";
     if (first_missing) *first_missing = g_first_missing;
+    if (out && g_resolves.count(path)) {
+        Resolved r;
+        r.node = Node{&g_list, 0x2000}, r.path = path;
+        out->push_back(r);
+        return true;
+    }
     return false;
 }
 bool valid_section(uint32_t s) { return s >= KILN_GD_TEMPLATES && s <= KILN_GD_ITEMS; }
@@ -404,6 +412,22 @@ void value_slot_absent() {
                   " (absent " + (s.absent ? "true" : "false") + ")");
     }
     kc::gd::g_first_missing = false;
+    // dev.32 J1c (impacts.radius): a template whose list is there but holds no element of the variant the path selects (an
+    // impact shaped as a box has no sphere) has none of the value; a list the template lacks is no such case
+    const std::string sphere = "ColliderResourceComponent.colliders[0].dataArray[keen::ecs::SphereColliderData#0].shape.radius";
+    kc::gd::g_none.root = kc::gd::Root::Template;
+    kc::gd::g_resolves = {"ColliderResourceComponent.colliders[0].dataArray"};
+    {
+        kc::GdValueSlot s;
+        std::string why;
+        check(!kc::gd_value_slot(KILN_GD_TEMPLATES, e, sphere, &s, &why) && s.absent, "a list without the variant: this entry has none");
+    }
+    kc::gd::g_resolves.clear();
+    {
+        kc::GdValueSlot s;
+        std::string why;
+        check(!kc::gd_value_slot(KILN_GD_TEMPLATES, e, sphere, &s, &why) && !s.absent, "the list not there: a broken mapping, not an absent value");
+    }
     kc::gd::g_none = kc::gd::GRegistry{};
 }
 

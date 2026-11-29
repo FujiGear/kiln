@@ -28,6 +28,7 @@ public sealed unsafe partial class RegistryProofTestMod
             var row = rowNode!.AsObject();
             var paths = row["paths"]?.AsArray().Select(p => (string)p!).ToList() ?? new List<string>();
             if ((string?)row["state"] == "unmapped" || paths.Count != 1 || (string?)row["backend"] != "live") continue;
+            if ((string?)row["conv"] == "impactConfig") continue;  // dev.32 R3c: amount, amountPerLevel go through SampleRegistry (config kinds)
             if (SampleSkillRow(field, row, paths[0], nodes) is { } s) _samples.Add(s);
         }
     }

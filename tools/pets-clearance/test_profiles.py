@@ -373,7 +373,7 @@ class Review(unittest.TestCase):
         self.assertEqual(odd[("game:c", 1.0, GAME)]["chosen"], (2, 3))
         self.assertEqual(bodies(self.body_records(["game:a", "game:b", "game:c"], odd=True)), [])
         (g,) = prof.body_profiles(odd).values()
-        self.assertIn("different pairs", g["why"])
+        self.assertIn("no pair passes and vouches for every", g["why"])
         self.assertEqual(bodies(self.body_records(["game:a", "game:b", "game:c"], walker=False)), [])
         mixed = self.body_records(["game:a", "game:b"]) + self.body_records(["game:c"], template_scale=1.3)[1 + len(FIXTURES):]
         groups = prof.body_profiles(prof.decide(prof.load_records(mixed)))
@@ -391,6 +391,330 @@ class Review(unittest.TestCase):
                              merge={"format": 1, "profiles": [other, same]})
         bodies = sorted((p["body"]["colliderWidth"], p["horizontalSpace"]) for p in doc["profiles"] if p.get("match") == "body")
         self.assertEqual(bodies, [(0.8, 1), (2, 0.5)])
+
+
+class NeverStood(unittest.TestCase):
+    """PETS-3's lab session 5: Enemy_Wildlife_Bunny_SM never stood at a fixture's start (it fell through the floor and never
+    grounded: PlaceFailed at all 16), so the lab measured nothing of it. Judged as "no pair passes", it was a creature of the
+    1 x 2 body "without a profile" and took the body profile from 300 walking templates. A body the lab never stood up is
+    not calibrated: it gets no profile and neither makes nor blocks a body profile (as a body Kiln.Pets did not read)."""
+
+    @staticmethod
+    def sunk(c):
+        return [body(c)] + [{"kind": "query", "creature": c, "scale": 1, "fixture": f["name"], "error": "PlaceFailed"} for f in FIXTURES]
+
+    def test_a_body_that_never_stood_at_a_fixture_start_is_not_calibrated_and_leaves_the_body_profile_alone(self):
+        recs = Review().body_records(["game:a", "game:b", "game:c"]) + self.sunk("game:sunk")
+        result = prof.decide(prof.load_records(recs))
+        d = result[("game:sunk", 1.0, GAME)]
+        self.assertIsNone(d["chosen"])
+        self.assertIn("not calibrated", d["why"])
+        self.assertIn("never stood", d["why"])
+        doc = prof.clearance(result, lab="t")
+        self.assertNotIn("game:sunk", [p.get("creature") for p in doc["profiles"]])
+        bodies = [p for p in doc["profiles"] if p.get("match") == "body"]
+        self.assertEqual(len(bodies), 1)
+        self.assertEqual((bodies[0]["horizontalSpace"], bodies[0]["verticalSpace"]), (1, 2))
+        self.assertEqual(bodies[0]["calibration"]["creatures"], ["game:a", "game:b", "game:c"])
+        self.assertEqual(bodies[0]["calibration"]["notCalibrated"], ["game:sunk"])
+        self.assertIn("never stood", prof.report(result))
+
+    def test_it_does_not_count_toward_the_three_creatures_a_body_profile_needs(self):
+        recs = Review().body_records(["game:a", "game:b"]) + self.sunk("game:sunk")
+        result = prof.decide(prof.load_records(recs))
+        (g,) = prof.body_profiles(result).values()
+        self.assertIsNone(g["chosen"])
+        self.assertIn("needs 3", g["why"])
+
+    def test_one_that_stood_at_some_starts_and_not_at_others_still_blocks_the_body_profile(self):
+        part = [r for r in Review().body_records(["game:part"])[1 + len(FIXTURES):] if r.get("fixture") != FIXTURES[0]["name"]]
+        part.append({"kind": "query", "creature": "game:part", "scale": 1, "fixture": FIXTURES[0]["name"], "error": "PlaceFailed"})
+        recs = Review().body_records(["game:a", "game:b", "game:c"]) + part
+        result = prof.decide(prof.load_records(recs))
+        d = result[("game:part", 1.0, GAME)]
+        self.assertNotIn("not calibrated", d["why"] or "")
+        # the fixture it did not stand at is not measured: every pair stays inconclusive there, so no profile
+        self.assertIsNone(d["chosen"])
+        for pair, r in d["pairs"].items():
+            v, why = r["row"][FIXTURES[0]["name"]]
+            self.assertEqual(v, "inconclusive", pair)
+            self.assertIn("did not stand", why)
+        (g,) = prof.body_profiles(result).values()
+        self.assertIsNone(g["chosen"])
+        self.assertIn("game:part", g["why"])
+
+
+class NothingAsked(unittest.TestCase):
+    """The review (dev32 review-pets-3): the lab writes a creature's body line before it asks for any route, and returns
+    without one when the body's PetFollow lease never got ready (control Pending or Failed); a session that ends after a
+    body line leaves the same. Nothing of that body was measured either (no route asked, no fixture start tried), yet it
+    counted as a calibrated creature "without a profile" and took its body's profile away (for the 1 x 2 body: from 300
+    walking templates), and in a --merge run it dropped the merged body profile too."""
+
+    @staticmethod
+    def idle(c, control="Pending"):
+        b = body(c)
+        b["control"] = control
+        return [b]
+
+    def test_a_body_no_route_was_asked_for_is_not_calibrated_and_leaves_the_body_profile_alone(self):
+        recs = Review().body_records(["game:a", "game:b", "game:c"]) + self.idle("game:idle") + self.idle("game:failed", "Failed")
+        result = prof.decide(prof.load_records(recs))
+        for c in ("game:idle", "game:failed"):
+            d = result[(c, 1.0, GAME)]
+            self.assertIsNone(d["chosen"])
+            self.assertIn("not calibrated", d["why"])
+            self.assertIn("no route", d["why"])
+        doc = prof.clearance(result, lab="t")
+        bodies = [p for p in doc["profiles"] if p.get("match") == "body"]
+        self.assertEqual(len(bodies), 1)
+        self.assertEqual((bodies[0]["horizontalSpace"], bodies[0]["verticalSpace"]), (1, 2))
+        self.assertEqual(bodies[0]["calibration"]["creatures"], ["game:a", "game:b", "game:c"])
+        self.assertEqual(bodies[0]["calibration"]["notCalibrated"], ["game:failed", "game:idle"])
+
+    def test_merging_a_run_that_measured_nothing_of_a_creature_keeps_its_profiles(self):
+        shipped = {"match": "body", "scale": 1, "game": GAME, "horizontalSpace": 0.5, "verticalSpace": 2, "body": {**WOLF, "templateScale": 1}}
+        own = {"creature": "game:idle", "scale": 1, "game": GAME, "horizontalSpace": 1, "verticalSpace": 2, "body": {**WOLF, "templateScale": 1}}
+        for recs in (self.idle("game:idle"), NeverStood.sunk("game:idle")):
+            doc = prof.clearance(prof.decide(prof.load_records(session() + recs)), lab="t", merge={"format": 1, "profiles": [shipped, own]})
+            self.assertEqual(doc["profiles"], [own, shipped])
+
+
+class MergeFew(unittest.TestCase):
+    """The review (dev32 review-pets-3): --merge with the shipped file and a run that calibrated one or two creatures of a
+    body Kiln already ships a body profile for. Too few for a body profile of their own, they made a group without a
+    pair, and that group replaced the merged body profile: one new 1 x 2 creature calibrated and merged took the 1 x 2
+    body profile from 300 templates. Creatures that agree with the merged body profile keep it; one that chose another
+    pair (or none) contradicts it, and it goes."""
+
+    SHIPPED = {"match": "body", "scale": 1, "game": GAME, "horizontalSpace": 1, "verticalSpace": 2, "body": {**WOLF, "templateScale": 1}}
+
+    def merged(self, recs):
+        doc = prof.clearance(prof.decide(prof.load_records(recs)), lab="t", merge={"format": 1, "profiles": [self.SHIPPED]})
+        return [p for p in doc["profiles"] if p.get("match") == "body"]
+
+    def test_one_or_two_creatures_that_agree_with_a_merged_body_profile_keep_it(self):
+        self.assertEqual(self.merged(Review().body_records(["game:new"])), [self.SHIPPED])
+        self.assertEqual(self.merged(Review().body_records(["game:new", "game:newer"])), [self.SHIPPED])
+
+    def test_one_that_chose_another_pair_or_none_drops_it(self):
+        self.assertEqual(self.merged(Review().body_records(["game:odd"], odd=True)), [])      # 2/3, not 1/2
+        none = [r for r in Review().body_records(["game:none"]) if not (r["kind"] == "walk" and r["fixture"] == "control-w5-open")]
+        self.assertEqual(self.merged(none), [])                                               # no pair passes
+        self.assertEqual(self.merged(Review().body_records(["game:a", "game:b"], walker=False)), [])   # not walkers
+
+    def test_three_that_agree_still_write_their_own(self):
+        (b,) = self.merged(Review().body_records(["game:a", "game:b", "game:c"]))
+        self.assertEqual(b["calibration"]["creatures"], ["game:a", "game:b", "game:c"])
+
+
+
+# ---- PETS-4: low ceilings and narrow gaps (owner 11-28) ----
+
+LOW = [   # the PETS-4 course: gaps 0.5/1/2 m with 0.5/1/1.5/2/3 m of headroom, the 1.5 m gap under 3 m, the control
+    lane(f"corridor-w{g:g}-h{h:g}", "corridor", g, h, 6.0 * i)
+    for i, (g, h) in enumerate([(g, h) for g in (0.5, 1, 2) for h in (0.5, 1, 1.5, 2, 3)] + [(1.5, 3)])
+] + [lane("control-w5-open", "control", 5, None, 6.0 * 16)]
+CAT = {"walkerRadius": 0, "walkerHeight": 2, "colliderWidth": 0.35, "colliderHeight": 0.8}
+DOG = {"walkerRadius": 0, "walkerHeight": 2, "colliderWidth": 0.4, "colliderHeight": 1.2}
+BEAST = {"walkerRadius": 0, "walkerHeight": 2, "colliderWidth": 1, "colliderHeight": 1}
+LOW_PAIRS = [(h, v) for h in (0, 0.5) for v in (1, 1.5, 2)]
+
+
+def finds(f, pair):
+    """kiln.queries as the lab measured it: HorizontalSpace 0 finds gaps of 1 m or more (never 0.5 m: PETS-4's session 1),
+    0.5 gaps of 1.5 m or more, 1 and 2 only the 5 m control; VerticalSpace v finds headroom of at least v."""
+    h, v = pair
+    need = {0: 1, 0.5: 1.5}.get(h, 5)
+    return f["gap"] >= need and (f["headroom"] is None or f["headroom"] >= v)
+
+
+def low_sweep(creature, kiln, fixtures=LOW, pairs=LOW_PAIRS, flake=None, scale=1):
+    """A session over the low course: the body, a query for every pair at every fixture and a walk of every accepted one
+    (straight through the passage's centre: the judge sees a body too wide or too tall clip). flake(name, pair): that
+    walk was teleported (inconclusive)."""
+    out = [body(creature, scale, kiln)]
+    for f in fixtures:
+        for pair in pairs:
+            ok = finds(f, pair)
+            out.append(query(f, *pair, accepted=ok, status="Found" if ok else "NoPath", creature=creature, scale=scale))
+            if ok:
+                out.append(walk(f, *pair, creature=creature, scale=scale, catch_ups=1 if flake and flake(f["name"], pair) else 0))
+    return out
+
+
+def low_records(*sweeps):
+    recs = [{"kind": "session", "game": GAME}] + LOW
+    for s in sweeps:
+        recs += s
+    return recs
+
+
+class LowCourse(unittest.TestCase):
+    """The judgement over the low course needs no new rule: VerticalSpace 1 vouches for a body under 1 m once the course
+    measured a 0.5 m headroom it refused, and HorizontalSpace 0 for a body narrower than 0.5 m (no whole-cell gap is
+    narrower than it). Characterisation of the existing rules on the PETS-4 course."""
+
+    def test_a_cat_gets_horizontal_0_and_vertical_1_on_the_low_course(self):
+        (key, d), = prof.decide(prof.load_records(low_records(low_sweep("game:cat", CAT)))).items()
+        self.assertEqual(d["chosen"], (0, 1))
+        self.assertIn("corridor-w1-h1", d["pairs"][(0, 1)]["passed"])
+        self.assertIn("corridor-w0.5-h3", d["pairs"][(0, 1)]["refused"])
+        self.assertIn("corridor-w2-h0.5", d["pairs"][(0, 1)]["refused"])
+
+    def test_without_the_half_metre_ceiling_vertical_1_does_not_vouch(self):
+        course = [f for f in LOW if f["headroom"] != 0.5]
+        (key, d), = prof.decide(prof.load_records([{"kind": "session", "game": GAME}] + course +
+                                                  low_sweep("game:cat", CAT, course))).items()
+        self.assertIn("0.5 m headroom unmeasured", d["pairs"][(0, 1)]["unmeasured"])
+        self.assertEqual(d["chosen"], (0, 1.5))
+
+    def test_a_dog_gets_vertical_1_5(self):
+        (key, d), = prof.decide(prof.load_records(low_records(low_sweep("game:dog", DOG)))).items()
+        self.assertEqual(d["chosen"], (0, 1.5))
+        self.assertFalse(d["pairs"][(0, 1)]["passes"])   # 1.2 m tall under 1 m
+
+    def test_a_one_metre_body_vouches_for_horizontal_0_and_its_walk_through_the_one_metre_gap_decides(self):
+        """HorizontalSpace 0 refuses the 0.5 m gap, the only whole-cell gap narrower than a 1 m body, so 0 vouches for it;
+        the 1 m corridor then passes only when the body went through it without its collider meeting a wall."""
+        (key, d), = prof.decide(prof.load_records(low_records(low_sweep("game:beast", BEAST)))).items()
+        self.assertIsNone(d["pairs"][(0, 2)]["unmeasured"])
+        self.assertEqual(d["chosen"][0], 0)
+        drift = low_sweep("game:beast", BEAST)
+        for r in drift:   # 0.2 m off the 1 m corridor's centre line: 0.3 m from a wall with a 0.5 m radius
+            if r["kind"] == "walk" and r["fixture"].startswith("corridor-w1-"):
+                r["trace"] = [[t, x + 0.2, y, z] for t, x, y, z in r["trace"]]
+        (key, d), = prof.decide(prof.load_records(low_records(drift))).items()
+        self.assertIn("corridor-w1-h3", d["pairs"][(0, 2)]["failed"])
+        self.assertEqual(d["chosen"][0], 0.5)
+
+
+class BestCommonPair(unittest.TestCase):
+    """PETS-4: a body profile was written only when every calibrated creature of the body chose the same pair. Re-measured
+    over more pairs, one creature whose best pair stayed inconclusive (one teleported walk) chose the next one down, and
+    the body lost its profile altogether: the 3 cat placement helpers would catch up only. The body profile is now the
+    best pair that passes and vouches for every calibrated creature of the body (when they agree, the pair they chose)."""
+
+    def test_one_creature_short_of_the_best_pair_gives_the_body_the_best_pair_they_all_pass(self):
+        flaky = low_sweep("game:c3", CAT, flake=lambda name, pair: name == "corridor-w1-h1" and pair == (0, 1))
+        result = prof.decide(prof.load_records(low_records(low_sweep("game:c1", CAT), low_sweep("game:c2", CAT), flaky)))
+        self.assertEqual(result[("game:c1", 1.0, GAME)]["chosen"], (0, 1))
+        self.assertEqual(result[("game:c3", 1.0, GAME)]["chosen"], (0, 1.5))   # the most fixtures walked without 0/1
+        (g,) = prof.body_profiles(result).values()
+        self.assertEqual(g["chosen"], (0, 1.5), g["why"])
+        (b,) = [p for p in prof.clearance(result, lab="t")["profiles"] if p.get("match") == "body"]
+        self.assertEqual((b["horizontalSpace"], b["verticalSpace"]), (0, 1.5))
+        self.assertEqual(b["calibration"]["creatures"], ["game:c1", "game:c2", "game:c3"])
+
+    def test_the_evidence_says_how_a_body_pair_was_chosen_when_its_creatures_disagreed(self):
+        """Review of PETS-4: the body profile's calibration rule said every creature "chose this pair" when they had chosen
+        three (the shipped 1 x 1 body at scale 1.5: 0.5/2, 0.5/3 and 2/3 for 2/3). It names the rule and each one's own
+        pair then; creatures that agreed keep the old sentence. Report and file say the same."""
+        flaky = low_sweep("game:c3", CAT, flake=lambda name, pair: name == "corridor-w1-h1" and pair == (0, 1))
+        result = prof.decide(prof.load_records(low_records(low_sweep("game:c1", CAT), low_sweep("game:c2", CAT), flaky)))
+        (b,) = [p for p in prof.clearance(result, lab="t")["profiles"] if p.get("match") == "body"]
+        rule = b["calibration"]["rule"]
+        self.assertNotIn("chose this pair", rule)
+        self.assertIn("best pair", rule)
+        for own in ("game:c1 0/1", "game:c2 0/1", "game:c3 0/1.5"):
+            self.assertIn(own, rule)
+        self.assertNotIn("every one with the same pair", prof.report(result))
+        agree = prof.decide(prof.load_records(low_records(*(low_sweep(c, CAT) for c in ("game:c1", "game:c2", "game:c3")))))
+        (a,) = [p for p in prof.clearance(agree, lab="t")["profiles"] if p.get("match") == "body"]
+        self.assertEqual(a["calibration"]["rule"],
+                         "every one of the 3 walking creatures of this body calibrated at this scale on this build chose this pair")
+
+    def test_agreeing_creatures_keep_the_pair_they_chose(self):
+        result = prof.decide(prof.load_records(low_records(*(low_sweep(c, CAT) for c in ("game:c1", "game:c2", "game:c3")))))
+        (g,) = prof.body_profiles(result).values()
+        self.assertEqual(g["chosen"], (0, 1))
+
+    def test_no_pair_every_one_passes_or_one_without_a_profile_gives_none(self):
+        odd = prof.decide(prof.load_records(Review().body_records(["game:a", "game:b", "game:c"], odd=True)))
+        (g,) = prof.body_profiles(odd).values()
+        self.assertIsNone(g["chosen"])
+        self.assertIn("game:c 2/3", g["why"])
+
+    def test_merging_two_creatures_that_pass_the_merged_body_pair_keeps_it_even_when_they_chose_a_better_one(self):
+        shipped = {"match": "body", "scale": 1, "game": GAME, "horizontalSpace": 0.5, "verticalSpace": 2, "body": {**CAT, "templateScale": 1}}
+        result = prof.decide(prof.load_records(low_records(low_sweep("game:c1", CAT), low_sweep("game:c2", CAT))))
+        self.assertEqual(result[("game:c1", 1.0, GAME)]["chosen"], (0, 1))
+        doc = prof.clearance(result, lab="t", merge={"format": 1, "profiles": [shipped]})
+        self.assertEqual([p for p in doc["profiles"] if p.get("match") == "body"], [shipped])
+
+
+class GameIdCase(unittest.TestCase):
+    """Review of PETS-4: Kiln.Pets matches a game creature's id whatever its case (PetClearance.SameCreature), the lab writes
+    the id as the plan typed it, and a template name copied from the game is mixed case (Animal_Wildlife_Cat_01_black_AG2).
+    profiles.py keyed creatures case-sensitively, so one creature under two spellings was two creatures."""
+
+    SHIPPED = {"creature": "game:cat", "scale": 1, "game": GAME, "horizontalSpace": 0, "verticalSpace": 1,
+               "body": {**CAT, "templateScale": 1}}
+
+    def test_a_worse_profile_under_another_spelling_replaces_the_merged_one_and_against_names_it(self):
+        """--merge kept the shipped game:cat beside the run's game:Cat, and Kiln applied the first of the two in the file
+        (game:Cat sorts first): a worse pair --against compared with the kept copy and called the same."""
+        run = low_sweep("game:Cat", CAT, pairs=[(0.5, 1), (0.5, 1.5), (0.5, 2)])
+        result = prof.decide(prof.load_records(low_records(run)))
+        shipped = {"format": 1, "profiles": [self.SHIPPED]}
+        doc = prof.clearance(result, lab="t", merge=shipped)
+        cats = [p for p in doc["profiles"] if (p.get("creature") or "").lower() == "game:cat"]
+        self.assertEqual(len(cats), 1, cats)
+        self.assertEqual((cats[0]["horizontalSpace"], cats[0]["verticalSpace"]), (0.5, 1))
+        c = prof.against(shipped, doc)
+        self.assertEqual([k for k, _, _ in c["worse"]], [("game:cat", 1.0, GAME)])
+        # the same pair under another spelling is the same profile, not one gone and one new
+        same = {"format": 1, "profiles": [{**self.SHIPPED, "creature": "game:CAT"}]}
+        self.assertEqual(prof.against(shipped, same), {"better": [], "worse": [], "gone": [], "same": 1})
+
+    def test_one_creature_under_three_spellings_is_one_creature_toward_a_body_profile(self):
+        """Three sweeps of game:cat, game:Cat and game:CAT made a body profile for every template of the body from one
+        creature's evidence (a body profile needs three creatures)."""
+        result = prof.decide(prof.load_records(low_records(*(low_sweep(c, CAT) for c in ("game:cat", "game:Cat", "game:CAT")))))
+        self.assertEqual(list(result), [("game:cat", 1.0, GAME)])
+        self.assertEqual(result[("game:cat", 1.0, GAME)]["chosen"], (0, 1))
+        self.assertEqual([p for p in prof.clearance(result, lab="t")["profiles"] if p.get("match") == "body"], [])
+        # a mod's creature block id matches exactly in Kiln.Pets: two spellings stay two creatures
+        mods = prof.decide(prof.load_records(low_records(low_sweep("mod-a:cat", CAT), low_sweep("mod-a:Cat", CAT))))
+        self.assertEqual(sorted(k[0] for k in mods), ["mod-a:Cat", "mod-a:cat"])
+
+
+class Against(unittest.TestCase):
+    """PETS-4 (owner): existing profiles never get worse. --against <the shipped file> names every profile of it the new file
+    drops (gone) or gives a larger HorizontalSpace or VerticalSpace (worse: it refuses a route the old one walked), and
+    the CLI fails then, after writing its files."""
+
+    OLD = {"format": 1, "profiles": [
+        {"creature": "game:cat", "scale": 1, "game": GAME, "horizontalSpace": 0.5, "verticalSpace": 2, "body": {**CAT, "templateScale": 1}},
+        {"creature": "game:dog", "scale": 1, "game": GAME, "horizontalSpace": 0.5, "verticalSpace": 2, "body": {**DOG, "templateScale": 1}},
+        {"match": "body", "scale": 1, "game": GAME, "horizontalSpace": 0.5, "verticalSpace": 2, "body": {**CAT, "templateScale": 1}},
+    ]}
+
+    def test_better_same_worse_and_gone(self):
+        new = {"format": 1, "profiles": [
+            {**self.OLD["profiles"][0], "horizontalSpace": 0, "verticalSpace": 1},
+            {**self.OLD["profiles"][1], "horizontalSpace": 0, "verticalSpace": 3},
+        ]}
+        c = prof.against(self.OLD, new)
+        self.assertEqual([k for k, _, _ in c["better"]], [("game:cat", 1.0, GAME)])
+        self.assertEqual([k for k, _, _ in c["worse"]], [("game:dog", 1.0, GAME)])
+        self.assertEqual(len(c["gone"]), 1)
+        self.assertEqual(c["gone"][0][0][0], "body")
+        self.assertEqual(prof.against(self.OLD, self.OLD), {"better": [], "worse": [], "gone": [], "same": 3})
+
+    def test_the_cli_fails_on_a_worse_or_gone_profile_and_passes_otherwise(self):
+        with tempfile.TemporaryDirectory() as d:
+            runs = os.path.join(d, "runs.jsonl")
+            with open(runs, "w") as fh:
+                fh.write("\n".join(json.dumps(r) for r in low_records(low_sweep("game:cat", CAT))) + "\n")
+            old = os.path.join(d, "old.json")
+            with open(old, "w") as fh:
+                json.dump({"format": 1, "profiles": [self.OLD["profiles"][0]]}, fh)
+            self.assertEqual(prof.main([runs, "--out", os.path.join(d, "c.json"), "--against", old]), 0)
+            with open(old, "w") as fh:
+                json.dump(self.OLD, fh)
+            self.assertEqual(prof.main([runs, "--out", os.path.join(d, "c.json"), "--against", old]), 1)
+            self.assertTrue(os.path.isfile(os.path.join(d, "c.json")))
 
 
 if __name__ == "__main__":
