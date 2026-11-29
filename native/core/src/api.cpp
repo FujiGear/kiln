@@ -211,7 +211,7 @@ bool grant_internal(KilnOwner owner, std::string_view dll_stamp, std::string& wh
     }
     if (dll_stamp != core) {
         why = "build stamp '" + (dll_stamp.empty() ? std::string("none") : std::string(dll_stamp)) + "' is not this core's '" +
-              core + "' (a stale or foreign service DLL)";
+              core + "' (a stale or foreign service DLL: stage kiln-core.dll and kiln/services from one build)";
         return false;
     }
     service_owner_add(owner);

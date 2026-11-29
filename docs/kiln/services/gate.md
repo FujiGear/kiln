@@ -133,8 +133,14 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   else the value before it) and the holds that stay are recomposed over it, but only if the field still holds what the
   holds left. A value no hold changed (another mod's write within a max) stays;
 - **lists** (D11): a list write is put back by its binder (`BIND_REVERT` of the list field for that owner: the binder keeps
-  each owner's list ops as its layers). A binder that cannot says why, and the row reads `kept: <reason>`;
+  each owner's list ops as its layers). A binder that cannot says why, and the row reads `kept: <reason>`. After a
+  restart (the binder kept no layer of a mod that is no longer installed), the saved list before the mod's first op is
+  put back instead (`BIND_REVERT` with `KILN_GATE_BIND_F_SAVED`, json the whole list), if the list still is the mod's
+  (compared as JSON);
 - **keep** (`removal` `KEEP`, or `set_removal` later): the value stays as plain game data, reported `kept`;
+- **a server stop** is the session's end, not a removal: Kiln.Saves tells the Gate (`session_ending`) before the mods
+  unload, and from then on their revokes revert and release nothing; the holds stay armed, and the final save stages every
+  record as live. The next start re-arms them (the mod loads) or removes them at that load (the mod was uninstalled: D11);
 - **reload grace**: when a new owner of the same mod appears within a turn of the revoke (a hot reload), ONCE and list
   rows are re-owned and not reverted. Holds the new instance takes again replace the old ones with no flicker. The rest are
   released one turn after the new instance appeared. A reload slower than a turn would look like an unload, so Kiln.Host
@@ -188,6 +194,15 @@ point and callbacks (`resolve_key`, `format_key`, `key_alive`, `read`, `read_jso
 `match_key`, `journal_json`). Field `i` gets handle `first_field + i`. The Gate calls `write` with one `KilnGateBindWrite`
 whose `bind` says why: ONCE (the turn's composed absolute value), HOLD, REVERT (for a list field: put back that owner's list
 ops), ARM/DISARM (inline), LAYER (definitions: op, value and the owner's generation as asked), EVENT, RAW, ACTION. Rules:
+- `key_alive` answers `KILN_GATE_KEY_ALIVE` (1), `GONE` (0: the thing is gone, its holds are dropped) or `AWAY` (2: not
+  here now, back later under the same key, e.g. a character not in game). An away key's holds stay armed and unchecked,
+  are saved as live, and apply again when it is back; writes to it are dropped meanwhile, and a removal at a load waits;
+- a list field's `read_json` gives the list as a JSON array. For a field saved with the world, the Gate reads it before an
+  owner's first list op and after each, and the gate/ bundles save both (kiln.saves, "The Gate's records");
+- a field whose value the binder keeps itself (no game memory behind it, nothing the game saves: a taming refund, a pet's
+  order) sets `KILN_GATE_F_RESTORE`: at a world's load a loaded mod's saved ONCE value comes back to the binder as
+  `BIND_ONCE` with `KILN_GATE_BIND_F_SAVED` (a list: json is the whole list, not list ops), at the turn that takes the
+  restore, before that turn's writes of the cell. Fields the game saves itself get only their journal row back;
 - callbacks run on the kind's world thread at the turn or the hold point, under the core's fault guard. A binder that
   faults has its fields refused `gate:no_binder` from then on, and kiln.log says so;
 - `resolve_key` and `format_key` may run on any thread (pure parsing, or a table the binder owns); `format_key` also runs

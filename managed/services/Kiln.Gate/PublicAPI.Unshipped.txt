@@ -173,6 +173,7 @@
 [KILNX032]static Kiln.Gate.Write<T>(Kiln.GateField<T>! field, Kiln.GateKey key, T value, Kiln.GateOp op = Kiln.GateOp.Set, Kiln.GateRemoval removal = Kiln.GateRemoval.Default, string? source = null) -> Kiln.GateTicket
 [KILNX032]static Kiln.GateAction.operator !=(Kiln.GateAction? left, Kiln.GateAction? right) -> bool
 [KILNX032]static Kiln.GateAction.operator ==(Kiln.GateAction? left, Kiln.GateAction? right) -> bool
+[KILNX032]static Kiln.GateKey.Character(ulong account, System.Guid character) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.Character(ulong account, ulong character) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.Id(string! kilnId) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.ItemRecord(ulong record) -> Kiln.GateKey

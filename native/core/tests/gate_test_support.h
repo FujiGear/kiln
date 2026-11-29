@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -146,12 +147,15 @@ struct Creatures {
         KilnOwner owner;
         uint32_t generation;
         uint64_t a;
+        std::string json;    // the bind write's json (list ops, or a saved list)
+        uint32_t flags;      // the bind write's flags (KILN_GATE_BIND_F_SAVED)
     };
     std::vector<Call> calls;
     bool pending = false;       // writes answer PENDING (ECS-like)
     bool record = true;         // keep every call (tests); the perf test turns it off
     bool refuse_writes = false; // the binder refuses every write
     uint64_t refuse_key = 0;    // the binder refuses writes of this entity
+    std::set<uint64_t> away;    // entities not here now that come back with their key (a character not in game): key_alive 2
     bool fault_next = false;    // the next call throws (a fault)
     std::vector<KilnGateFieldDesc> descs;
     KilnGateKindDesc kind{};
@@ -209,6 +213,7 @@ struct Creatures {
         kind.key_alive = [](void* u, const KilnGateKey* k) -> int32_t {
             auto* c = static_cast<Creatures*>(u);
             std::lock_guard l(c->mu);
+            if (c->away.count(k->a)) return 2;
             auto it = c->ents.find(k->a);
             return it != c->ents.end() && it->second.gen == k->b ? 1 : 0;
         };
@@ -216,6 +221,7 @@ struct Creatures {
             auto* c = static_cast<Creatures*>(u);
             std::lock_guard l(c->mu);
             if (c->fault_next) { c->fault_next = false; throw std::runtime_error("fault"); }
+            if (c->away.count(k->a)) return KILN_ERR_NOT_FOUND;
             auto it = c->ents.find(k->a);
             if (it == c->ents.end() || it->second.gen != k->b) return KILN_ERR_NOT_FOUND;
             const Ent& e = it->second;
@@ -243,7 +249,9 @@ struct Creatures {
             auto* c = static_cast<Creatures*>(u);
             std::lock_guard l(c->mu);
             if (c->fault_next) { c->fault_next = false; throw std::runtime_error("fault"); }
-            if (c->record) c->calls.push_back(Call{w->bind, w->field, w->value, w->hi, w->owner, w->generation, k->a});
+            if (c->record)
+                c->calls.push_back(Call{w->bind, w->field, w->value, w->hi, w->owner, w->generation, k->a,
+                                        w->json.len ? std::string(w->json.ptr, w->json.len) : std::string(), w->flags});
             if (c->refuse_writes || (c->refuse_key && c->refuse_key == k->a)) {
                 out->outcome = KILN_GATE_REFUSED;
                 std::snprintf(out->reason, sizeof out->reason, "gate:save_check:test: the binder refused");
@@ -263,8 +271,9 @@ struct Creatures {
             case 1: e.stamina = w->value.f; break;
             case 2: e.invulnerable = w->value.i != 0; break;
             case 3: e.level = w->value.i; break;
-            case 5:  // a list: the ops as asked; a REVERT puts back what the owner's ops changed (here: the empty list)
-                if (w->bind == KILN_GATE_BIND_REVERT) e.buffs = "[]";
+            case 5:  // a list: the ops as asked; a REVERT puts back what the owner's ops changed (here: the empty list), or
+                     // the saved list it names (a removal at load: KILN_GATE_BIND_F_SAVED)
+                if (w->bind == KILN_GATE_BIND_REVERT && !((w->flags & KILN_GATE_BIND_F_SAVED) && w->json.len)) e.buffs = "[]";
                 else e.buffs.assign(w->json.ptr, w->json.len);
                 break;
             default: return KILN_ERR_INVALID_ARGUMENT;
@@ -280,7 +289,8 @@ struct Creatures {
             out->before = vi(it->second.health);
             it->second.health += 10;  // "heal": +10
             out->after = vi(it->second.health);
-            c->calls.push_back(Call{KILN_GATE_BIND_ACTION, w->field, w->value, w->hi, w->owner, w->generation, k->a});
+            c->calls.push_back(Call{KILN_GATE_BIND_ACTION, w->field, w->value, w->hi, w->owner, w->generation, k->a,
+                                    w->json.len ? std::string(w->json.ptr, w->json.len) : std::string(), w->flags});
             return KILN_OK;
         };
         kind.persist_key = [](void*, const KilnGateKey* k, char* buf, size_t cap, size_t* len) -> KilnResult {
