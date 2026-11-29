@@ -43,6 +43,8 @@ bash "$here/droptable_test.sh"
 bash "$here/packreload_test.sh"
 bash "$here/packundo_test.sh"
 bash "$here/gdundo_test.sh"
+# the stamina impact templates' LifeTime (impactlife.h, kiln#116)
+bash "$here/impactlife_test.sh"
 bash "$here/menugroup_test.sh"
 bash "$here/text_test.sh"
 bash "$here/bootpack_test.sh"
