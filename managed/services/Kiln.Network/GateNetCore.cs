@@ -8,9 +8,9 @@ namespace Kiln;
 /// <summary>What the channel's logic sends (the transport: Kiln.Network's channel).</summary>
 internal interface IGateNetSend
 {
-    void Result(NetPeer peer, ulong ticket, uint outcome, string reason);
+    bool Result(NetPeer peer, ulong ticket, uint outcome, string reason);
     void View(NetPeer peer, string update);
-    void Request(string request);  // client -> server
+    bool Request(string request);  // client -> server
     void Resync();                 // client -> server: start me over
 }
 
@@ -30,6 +30,8 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
     // owner decisions in DESIGN 2.7 and the pets-2 model: rate-limited, the sender's view of 64 m, 4 KiB/s a peer
     internal const double RequestsPerSecond = 32, RequestBurst = 64;
     internal const long PendingTimeoutMs = 10_000, ViewEveryMs = 250, ResyncEveryMs = 1_000;
+    internal const long AnswerTimeoutMs = 2 * PendingTimeoutMs; // allows the server its own timeout and time to deliver it
+    private const int MaxUnsentReplies = (int)(RequestBurst + RequestsPerSecond * AnswerTimeoutMs / 1000);
     internal const double InterestRadius = 64;
     internal const int PeerBytesPerSecond = 4096, JoinSnapshotBytes = 64 * 1024;
     internal const uint KeyEntity = 1, KeyCharacter = 2, KeyItem = 3, KeyWorld = 5;  // KILN_GATE_KEY_*
@@ -40,6 +42,7 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
         public double Tokens = PeerBytesPerSecond, RequestTokens = RequestBurst;
         public long LastMs, LastRequestMs, LastResyncMs = long.MinValue / 2;
         public bool Reset = true, SentAny, Joined;
+        public readonly Dictionary<ulong, (uint Outcome, string Reason, long Until)> UnsentReplies = [];
     }
 
     private readonly Dictionary<uint, PeerState> _peers = [];
@@ -66,7 +69,7 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
         if (parsed is null) return;  // not even a ticket to answer: dropped (the peer's Dropped counter has it)
         if (s.RequestTokens < 1)
         {
-            Refuse(sender, parsed.Ticket, "gate:rate_limit: more than 32 requests a second from this client");
+            Refuse(sender, parsed.Ticket, now, "gate:rate_limit: more than 32 requests a second from this client");
             return;
         }
         s.RequestTokens -= 1;
@@ -74,7 +77,7 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
         // is asked, so no mod's acceptance can make the server write it (review of G1b, from G15)
         if (native.Refusal(parsed.Ref) is { } notHere)
         {
-            Refuse(sender, parsed.Ticket, notHere);
+            Refuse(sender, parsed.Ticket, now, notHere);
             return;
         }
         var ident = identity();
@@ -85,12 +88,12 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
         var ev = post(new GateRequestEvent(sender, parsed.Mod, parsed.Ref, parsed.Kind, parsed.Op, parsed.Value, parsed.Json, parsed.Source, targets));
         if (ev.Refusal is { } veto)
         {
-            Refuse(sender, parsed.Ticket, veto);
+            Refuse(sender, parsed.Ticket, now, veto);
             return;
         }
         if (ev.Acceptor is not { } mod)
         {
-            Refuse(sender, parsed.Ticket, "gate:server_owned: no server mod accepted the request (GateRequestEvent)");
+            Refuse(sender, parsed.Ticket, now, "gate:server_owned: no server mod accepted the request (GateRequestEvent)");
             return;
         }
         var steam = sender.Player.IsNone ? 0 : ident.SteamIdOf(sender.Player);
@@ -98,17 +101,26 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
         var source = $"client:{who} via {mod.Info.Id}";
         if (!native.Accept(mod.Owner, body, source, out var ticket, out var why))
         {
-            Refuse(sender, parsed.Ticket, why.Length > 0 ? why : "gate:refused");
+            Refuse(sender, parsed.Ticket, now, why.Length > 0 ? why : "gate:refused");
             return;
         }
         Accepted++;
         _pending[ticket] = (sender, parsed.Ticket, now);
     }
 
-    private void Refuse(NetPeer peer, ulong ticket, string reason)
+    private void Refuse(NetPeer peer, ulong ticket, long now, string reason)
     {
         RefusedCount++;
-        send.Result(peer, ticket, Refused, reason.Length > 159 ? reason[..159] : reason);
+        Reply(peer, ticket, now, Refused, reason.Length > 159 ? reason[..159] : reason);
+    }
+
+    private void Reply(NetPeer peer, ulong ticket, long now, uint outcome, string reason)
+    {
+        if (send.Result(peer, ticket, outcome, reason)) return;
+        var unsent = State(peer, now).UnsentReplies;
+        // Keep the original outcome independently of the native result history. Bound failed replies per peer,
+        // including refusals issued after its request burst is exhausted.
+        if (unsent.Count < MaxUnsentReplies) unsent.TryAdd(ticket, (outcome, reason, now + AnswerTimeoutMs));
     }
 
     /// <summary>The client lost an update (message 4): it is started over at the next pass, at most once a second.</summary>
@@ -139,7 +151,7 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
                 (outcome, reason) = (Uncertain, "gate:uncertain: the server's Gate gave no outcome within 10 s");
             }
             _pending.Remove(ticket);
-            send.Result(peer, clientTicket, outcome, reason);
+            Reply(peer, clientTicket, now, outcome, reason);
         }
         if (now - _lastView < ViewEveryMs) return;
         _lastView = now;
@@ -154,6 +166,8 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
         foreach (var peer in peers)
         {
             var s = State(peer, now);
+            foreach (var (ticket, reply) in s.UnsentReplies)
+                if (now >= reply.Until || send.Result(peer, ticket, reply.Outcome, reply.Reason)) s.UnsentReplies.Remove(ticket);
             s.Tokens = Math.Min(PeerBytesPerSecond, s.Tokens + (now - s.LastMs) / 1000.0 * PeerBytesPerSecond);
             s.LastMs = now;
             if (keys.Count == 0 && !s.SentAny) continue;  // no mod holds anything: nothing to send, nothing to build
@@ -207,7 +221,9 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
 
 internal sealed class GateNetClient(IGateNetNative native, IGateNetSend send)
 {
-    private const uint Refused = 3;
+    private const uint Refused = 3, Uncertain = 6;
+    private readonly Dictionary<ulong, long> _awaiting = [];
+    private long _nextExpiry = long.MaxValue;
     private bool _open;
     private long _lastResync = long.MinValue / 2;
 
@@ -220,10 +236,33 @@ internal sealed class GateNetClient(IGateNetNative native, IGateNetSend send)
         {
             _open = serverHasChannel;
             native.ClientChannel(_open);
-            if (!_open) native.ViewClear();
+            if (!_open) ClearConnection();
         }
         if (!_open) return;
-        foreach (var r in native.TakeRequests()) send.Request(r);
+        if (now >= _nextExpiry)
+        {
+            _nextExpiry = long.MaxValue;
+            foreach (var (ticket, until) in _awaiting)
+            {
+                if (until > now) _nextExpiry = Math.Min(_nextExpiry, until);
+                else
+                {
+                    _awaiting.Remove(ticket);
+                    native.RequestResult(ticket, Uncertain, "gate:uncertain: the server did not answer the request in time");
+                }
+            }
+        }
+        foreach (var (ticket, body) in native.TakeRequests())
+        {
+            if (!send.Request(body))
+            {
+                native.RequestResult(ticket, Refused, "gate:send_failed: the request could not be sent");
+                continue;
+            }
+            var until = now + GateNetServer.AnswerTimeoutMs;
+            _awaiting[ticket] = until;
+            _nextExpiry = Math.Min(_nextExpiry, until);
+        }
     }
 
     internal void Disconnected()
@@ -231,12 +270,19 @@ internal sealed class GateNetClient(IGateNetNative native, IGateNetSend send)
         if (!_open) return;
         _open = false;
         native.ClientChannel(false);  // what was not sent is refused gate:no_channel
+        ClearConnection();
+    }
+
+    private void ClearConnection()
+    {
+        _awaiting.Clear();
+        _nextExpiry = long.MaxValue;
         native.ViewClear();
     }
 
     internal void OnResult(ulong ticket, uint outcome, string reason)
     {
-        if (ticket == 0 || outcome == 0 || outcome > 6) return;
+        if (outcome is 0 or 5 or > 6 || !_awaiting.Remove(ticket)) return;
         native.RequestResult(ticket, outcome, reason);
     }
 

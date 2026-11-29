@@ -14,7 +14,7 @@ public sealed class GateNetTests
     private sealed class FakeNative : IGateNetNative
     {
         public bool Open;
-        public readonly Queue<string> Outbox = new();
+        public readonly Queue<(ulong Ticket, string Body)> Outbox = new();
         public readonly List<(ulong Ticket, uint Outcome, string Reason)> Completed = [];
         public readonly List<string> Applied = [];
         public bool RefuseViews;
@@ -28,7 +28,7 @@ public sealed class GateNetTests
         private ulong _ticket = 9000;
 
         public void ClientChannel(bool open) => Open = open;
-        public IReadOnlyList<string> TakeRequests()
+        public IReadOnlyList<(ulong Ticket, string Body)> TakeRequests()
         {
             var l = Outbox.ToList();
             Outbox.Clear();
@@ -85,9 +85,20 @@ public sealed class GateNetTests
         public readonly List<(uint Peer, string Update)> Views = [];
         public readonly List<string> Requests = [];
         public int Resyncs;
-        public void Result(NetPeer peer, ulong ticket, uint outcome, string reason) => Results.Add((peer.Id, ticket, outcome, reason));
+        public bool FailRequest, FailResult;
+        public bool Result(NetPeer peer, ulong ticket, uint outcome, string reason)
+        {
+            if (FailResult) return false;
+            Results.Add((peer.Id, ticket, outcome, reason));
+            return true;
+        }
         public void View(NetPeer peer, string update) => Views.Add((peer.Id, update));
-        public void Request(string request) => Requests.Add(request);
+        public bool Request(string request)
+        {
+            if (FailRequest) return false;
+            Requests.Add(request);
+            return true;
+        }
         public void Resync() => Resyncs++;
     }
 
@@ -243,6 +254,55 @@ public sealed class GateNetTests
         Assert.Equal((int)GateNetServer.RequestBurst + 1, native.Accepted.Count);
     }
 
+    [Theory]
+    [InlineData(true, 3u)]
+    [InlineData(false, 6u)]
+    public void Transport_failure_completes_the_client_ticket_once(bool failSend, uint expected)
+    {
+        var native = new FakeNative();
+        var send = new FakeSend { FailRequest = failSend };
+        var client = new GateNetClient(native, send);
+        native.Outbox.Enqueue((701, Request(701, "test[world].field")));
+        client.Pass(true, 0);
+        if (!failSend)
+        {
+            Assert.Single(send.Requests);
+            Assert.Empty(native.Completed);
+            client.Pass(true, 30_000);
+        }
+        var result = Assert.Single(native.Completed);
+        Assert.Equal((701UL, expected), (result.Ticket, result.Outcome));
+        client.OnResult(701, 1, "");
+        client.Pass(true, 60_000);
+        Assert.Single(native.Completed);
+        Assert.Equal(failSend ? 0 : 1, send.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(true, 2u)]
+    [InlineData(false, 3u)]
+    public void Transport_retries_the_original_reply_without_reapplying(bool accept, uint expected)
+    {
+        var native = new FakeNative();
+        var send = new FakeSend { FailResult = true };
+        var server = new GateNetServer(native, send, () => new Ident(), Mods((Mod("guard", 1234), e =>
+        {
+            if (accept) e.Accept();
+        })));
+        var sender = Peer(3, 7);
+        server.OnRequest(sender, Request(702, "test[world].field"), 0);
+        native.Results[9001] = (2, "clamped");
+        server.Pass([sender], 50);
+        Assert.Empty(send.Results);
+        native.Results.Clear();  // The Gate's result has been evicted by the next send attempt.
+        send.FailResult = false;
+        server.Pass([sender], 300);
+        server.Pass([sender], 600);
+        var reply = Assert.Single(send.Results);
+        Assert.Equal((sender.Id, 702UL, expected), (reply.Peer, reply.Ticket, reply.Outcome));
+        Assert.Equal(accept ? 1 : 0, native.Accepted.Count);
+    }
+
     [Fact]
     public void An_outcome_that_never_comes_is_uncertain_after_ten_seconds()
     {
@@ -366,7 +426,7 @@ public sealed class GateNetTests
         var native = new FakeNative();
         var send = new FakeSend();
         var client = new GateNetClient(native, send);
-        native.Outbox.Enqueue("r1");
+        native.Outbox.Enqueue((501, "r1"));
         client.Pass(serverHasChannel: false, 0);
         Assert.False(native.Open);
         Assert.Empty(send.Requests);  // no channel: the core keeps refusing gate:server_owned
