@@ -718,7 +718,58 @@ internal sealed partial class InstanceStore
             Departed(live);  // the Gate asks after its old ref (InstanceStore.Gate.cs)
             return;
         }
+        // Gone together with its world holder (owner 11-29: the holder's area unloaded, or the holder was taken down with its
+        // items; the holder goes one step before its items): not destroyed. The record waits with the holder, as after a load:
+        // the all-session holder search attaches it when the holder streams in again, 3 sessions without it drop it.
+        if (live.Holder.Kind == HolderKind.World && HolderLeft(live))
+        {
+            ParkWithHolder(live);
+            return;
+        }
         Lost(live.Values, live.Fields.Item, live.Ref, InstanceLossReason.Destroyed, $"the item is gone (last in {live.Holder.Name ?? live.Place.Holder.ToString()} slot {live.Place.FlatSlot})");
+    }
+
+    /// <summary>The world holder an item went from is no longer there (or is another entity now); kiln.spawn unable to tell
+    /// counts as gone too, so an unknown is never taken for a destruction.</summary>
+    private bool HolderLeft(LiveItem live)
+    {
+        if (_world is not { } w || live.Place.Holder.IsNone) return true;
+        try
+        {
+            var now = HolderOf(w, live.Place.Holder);
+            return now.Kind != HolderKind.World || now.Template != live.Holder.Template;
+        }
+        catch (KilnUnavailableException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>An item that left the game with its world holder: its record waits in the holder's entry (unbound: the holder
+    /// entity is gone), with the item's newest observation there, so the holder's next match finds it.</summary>
+    private void ParkWithHolder(LiveItem live)
+    {
+        var key = HolderKey.Of(live.Holder);
+        var entry = _byEntity.TryGetValue(live.Place.Holder.Value, out var bound) && bound.Key.Kind == HolderKind.World && bound.Key.Template == key.Template
+            ? bound
+            : _holders.FirstOrDefault(x => x.Key.Same(key));
+        if (entry is null) _holders.Add(entry = new HolderEntry { Key = key, Name = live.Holder.Name });
+        if (entry.IsBound) Unbind(entry);
+        var (seen, slot, alt) = Observe(live, entry);
+        var r = new SavedRecord
+        {
+            Id = live.RecordId,
+            Slot = slot,
+            Fields = live.Fields,
+            Seen = seen,
+            Alt = alt,
+            Reason = "its holder left the game with it (its area unloaded, or it was taken down): it waits for the holder",
+            Since = _owner.Generation,
+        };
+        r.Values.Take(live.Values);
+        entry.Records.Add(r);
+        Departed(live);  // the Gate asks after its old ref (InstanceStore.Gate.cs)
+        Parked(entry, r, InstanceParkReason.HolderAway);
     }
 
     // ----------------------------------------------------------------------------------------- the passes ----

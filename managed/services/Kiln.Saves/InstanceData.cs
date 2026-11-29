@@ -534,7 +534,9 @@ public enum InstanceMatch
 /// <summary>Why a record waits.</summary>
 public enum InstanceParkReason
 {
-    /// <summary>Its holder (a chest, an NPC) was not found in this session; it is looked for again in the next ones.</summary>
+    /// <summary>Its holder (a chest, an NPC) was not found in this session, or it left the game with the item (its area
+    /// unloaded, or it was taken down with its items: since 0.2.0-dev.32 such an item waits instead of being destroyed); it
+    /// is looked for again all session and in the next ones.</summary>
     HolderAway = 0,
 
     /// <summary>The player left with the item: the record waits with the character, at the item's last slot.</summary>

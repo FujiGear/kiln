@@ -106,9 +106,10 @@ internal sealed partial class InstanceStore
         }
     }
 
-    // ---- items a player carried away (review of G8p) ----
-    // A player's leave takes the item entities with it (the item binder answers GONE for their keys); the store keeps their
-    // records waiting for the character, and the Gate asks it about such keys (gate_host.h set_away): while a record waits,
+    // ---- items a player carried away, or a holder's area unload took (review of G8p) ----
+    // A player's leave takes the item entities with it (the item binder answers GONE for their keys), as an area's unload
+    // takes a chest's; the store keeps their records waiting for the character or the holder, and the Gate asks it about
+    // such keys (gate_host.h set_away): while a record waits,
     // the key is away, its holds stay armed and are saved under the record. When the record attaches to the item's new
     // entity (the player is back), the Gate's cells of the old key move to the new one at once (GateRecords.Retarget: the
     // Gate's next turn moves them before it checks a hold, so the old key is never taken for gone in between).
@@ -139,15 +140,17 @@ internal sealed partial class InstanceStore
     }
 
     /// <summary>Asked by the Gate about an item key its binder says names nothing now: true while the store keeps the item
-    /// waiting (not yet decided after it went from a player's inventory: destroyed or the player leaving; or its record waits
-    /// for the player), then its values carry Kiln's mark; false for anything else (destroyed, gone from a world holder,
-    /// unknown). Tick thread; it calls nothing of the Gate.</summary>
+    /// waiting (its going not decided yet: destroyed, its player leaving, its holder's area unloading; or its record waits for
+    /// its player or its holder), then its values carry Kiln's mark; false for anything else (destroyed, unknown). Tick
+    /// thread; it calls nothing of the Gate.</summary>
     internal bool GateAway(ItemInstanceRef item)
     {
         if (item.IsNone) return false;
         if (LiveOf(item) is { } live)  // gone from the game, not seen by the store yet: decided once its follower notices
         {
-            if (live.Holder.Kind != HolderKind.Player || live.Holder.Character.IsNone || live.Holder.Character.IsAccountOnly) return false;
+            var keeps = live.Holder.Kind == HolderKind.World ||
+                        (live.Holder.Kind == HolderKind.Player && !live.Holder.Character.IsNone && !live.Holder.Character.IsAccountOnly);
+            if (!keeps) return false;
             Mark(live.Values);
             return true;
         }

@@ -284,6 +284,27 @@ public sealed class GateItemKeysTests : IDisposable
         Assert.Equal(("itemState", GateKeys.Item, (ulong)now.Entity.Id.Value, now.Entity.Serial), Assert.Single(_core.Live));
     }
 
+    // owner 11-29: a hold on an item in a chest outside a base survives its area's unload
+    [Fact]
+    public void A_chest_items_hold_survives_its_area_unloading_and_loading_again()
+    {
+        var chest = _h.World.Chest(ChestTemplate, A);
+        var sword = _h.World.Give(chest, 3, Rec.Of(Rec.Sword));
+        Hold(sword);
+        _h.Save(5);
+        var key = Assert.Single(_core.Saved);
+        var area = _h.World.Unload(chest);
+        GateRecords.Pump();
+        Assert.Equal(GateKeys.KeyAway, (int)Key(sword));
+        Assert.Single(_core.Live);
+        _h.Save(6);
+        Assert.Equal(new[] { key }, _core.Saved);  // saved under the sword's record meanwhile
+        var back = _h.World.Reload(area);
+        _h.Tick();
+        var now = _h.World.At(back, 3);
+        Assert.Equal(("itemState", GateKeys.Item, (ulong)now.Entity.Id.Value, now.Entity.Serial), Assert.Single(_core.Live));
+    }
+
     [Fact]
     public void An_item_destroyed_while_its_player_stays_loses_its_hold()
     {
