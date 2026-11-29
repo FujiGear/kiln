@@ -253,6 +253,17 @@ public sealed class GateTests : IDisposable
         Assert.Equal((uint)GateOp.Add, _fake.Writes[2].Op);
     }
 
+    // review of G8p: an item by its saved record (GateKey.ItemRecord) names the item that carries the record now, which is
+    // another entity after its player left and came back: the Gate looks it up at every use, never from the ref cache
+    [Fact]
+    public void AnItemByItsRecordIsLookedUpAtEveryUse()
+    {
+        var durability = new GateField<int>("itemState", "durability");
+        Gate.Write(durability, GateKey.ItemRecord(0x5f1c09aa31d2e0b4), 60);
+        Gate.Write(durability, GateKey.ItemRecord(0x5f1c09aa31d2e0b4), 61);
+        Assert.Equal(2, _fake.Resolved.Count(r => r == "itemState[i:5f1c09aa31d2e0b4].durability"));
+    }
+
     [Fact]
     public void ADefinitionsKeyTakesTheGatesNumberForItsId()
     {

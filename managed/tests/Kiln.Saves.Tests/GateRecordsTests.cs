@@ -155,6 +155,7 @@ public sealed class GateKeysTests
     private sealed class World : GateKeys.IWorld
     {
         public ServiceEntityData.IStore? Entities { get; set; }
+        public InstanceStore? Instances => null;
         public readonly Dictionary<EntityId, CharacterKey> Players = [];
         public readonly Dictionary<string, ModEntry> ModList = [];
 
@@ -166,6 +167,8 @@ public sealed class GateKeysTests
         public EntityId EntityOf(CharacterKey character) => Players.FirstOrDefault(p => p.Value == character).Key;
 
         public CharacterKey CharacterById(Guid id) => Players.Values.FirstOrDefault(c => c.Id == id);
+
+        public ItemInstanceRef ItemAt(EntityId entity, ulong serial) => ItemInstanceRef.None;
 
         public ModEntry? Mod(string id) => ModList.GetValueOrDefault(id);
 
@@ -324,9 +327,47 @@ public sealed class GateKeysTests
         Assert.Equal("pet:42", keys.Persist("petState", GateKeys.Pet, 42, 0));
         Assert.Equal(GateKeys.Matched, keys.Match("petState", "pet:42", out kind, out a, out _));
         Assert.Equal((GateKeys.Pet, 42UL), (kind, a));
-        Assert.Null(keys.Persist("itemState", GateKeys.Item, 9120, 7));  // items: G8's binder (session only here)
+        // items without the instance store (an item key is its instance record: GateItemKeysTests): no saved identity here
+        Assert.Null(keys.Persist("itemState", GateKeys.Item, 9120, 7));
         Assert.Equal(GateKeys.NoMatcher, keys.Match("itemState", "i:5f1c09aa31d2e0b4", out _, out _, out _));
         Assert.Equal(GateKeys.Unmatched, keys.Match("creatureState", "c:not-a-key", out _, out _, out _));
+    }
+
+    [Fact]
+    public void Holders_are_saved_by_their_place_or_their_character()
+    {
+        var table = new EntityTable();
+        var world = new World { Entities = new ServiceEntities(table) };
+        var keys = new GateKeys(world);
+        var chest = Place(2010, 1024.5);
+        var player = new EntityId(7);
+        world.Players[player] = InstanceHarness.Hero;
+        keys.BeginStage();
+        var h = keys.Persist("inventoryState", GateKeys.Holder, chest.Value, 0);
+        Assert.Equal($"h:t:{WolfTemplate:D}@1024.5,88.0,-310.2", h);  // the entity's kiln:gate place, as a creature's
+        Assert.Equal(h, keys.Persist("inventoryState", GateKeys.Entity, chest.Value, 0));  // GateKey.Of(EntityId) names the holder too
+        Assert.Equal(h, "h:" + keys.Persist("creatureState", GateKeys.Entity, chest.Value, 0));  // one attachment for both
+        Assert.Equal("h:c:" + InstanceHarness.Hero.Text, keys.Persist("inventoryState", GateKeys.Holder, player.Value, 0));
+        Assert.Null(keys.Persist("inventoryState", GateKeys.Holder, 2999, 0));  // no such entity: session only
+        keys.EndStage();
+        Assert.Equal(GateKeys.Matched, keys.Match("inventoryState", "h:c:" + InstanceHarness.Hero.Text, out var kind, out var a, out _));
+        Assert.Equal((GateKeys.Holder, 7UL), (kind, a));
+        world.Players.Clear();
+        Assert.Equal(GateKeys.Away, keys.Match("inventoryState", "h:c:" + InstanceHarness.Hero.Text, out _, out _, out _));
+        Assert.Equal(GateKeys.Unmatched, keys.Match("inventoryState", "h:4711", out _, out _, out _));
+        Assert.Equal(GateKeys.Unmatched, keys.Match("inventoryState", "h:c:not-a-key", out _, out _, out _));
+
+        // a restart: the chest comes back with another id at its place
+        var next = Restart(table);
+        var keys2 = new GateKeys(new World { Entities = new ServiceEntities(next) });
+        next.StartMatching();
+        keys2.BeginLoad();
+        Assert.Equal(GateKeys.Waiting, keys2.Match("inventoryState", h!, out _, out _, out _));
+        var back = Place(4711, 1024.5);
+        next.Tick();
+        keys2.Refresh();
+        Assert.Equal(GateKeys.Matched, keys2.Match("inventoryState", h!, out kind, out a, out _));
+        Assert.Equal((GateKeys.Holder, (ulong)back.Value), (kind, a));
     }
 
     private static ModEntry Entry(string id, ModState state, string? error = null) =>

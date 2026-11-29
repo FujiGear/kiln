@@ -264,6 +264,25 @@ internal sealed class FakeInstanceWorld : IInstanceWorld
 
     public void SetFields(ItemInstanceRef r, InstanceFields f) => Of(r).Fields = f;
 
+    /// <summary>A world holder's area unloads (or the holder is taken down with its items): the holder entity goes first,
+    /// then its item entities (Gone). What a reload of the area brings back is returned.</summary>
+    public (HolderIdentity Identity, List<(int Slot, InstanceFields Fields)> Items) Unload(EntityId holder)
+    {
+        var h = Holders[holder.Value];
+        var items = Items.Values.Where(i => i.Holder == holder).OrderBy(i => i.Slot).ToList();
+        Holders.Remove(holder.Value);
+        foreach (var i in items) Destroy(i.Ref);
+        return (h.Identity, items.Select(i => (i.Slot, i.Fields)).ToList());
+    }
+
+    /// <summary>The area loads again: the holder and its items come back as new entities, with the same slots and fields.</summary>
+    public EntityId Reload((HolderIdentity Identity, List<(int Slot, InstanceFields Fields)> Items) area)
+    {
+        var e = Chest(area.Identity.Template, area.Identity.Position, area.Identity.Mobile, area.Identity.Name);
+        foreach (var (slot, f) in area.Items) Give(e, slot, f);
+        return e;
+    }
+
     /// <summary>The player leaves: the character goes back to the client (its file), the item entities are destroyed.</summary>
     public void Leave(EntityId player)
     {

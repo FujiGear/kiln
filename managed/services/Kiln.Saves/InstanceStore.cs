@@ -180,6 +180,9 @@ internal sealed class HolderEntry
 internal sealed partial class InstanceStore
 {
     internal const string Capability = "saves.instance_data";
+
+    /// <summary>Kiln's own owner of the Gate's item marks (InstanceStore.Gate.cs): no mod id has a ':'.</summary>
+    internal const string GateOwner = "kiln:gate", GateKeyName = "key";
     internal const string WorldPrefix = "instances/", CharacterPrefix = "character-instances/";
     internal const int Format = 1;
     internal const int MaxRecordsPerHolderPerMod = 256;
@@ -285,6 +288,9 @@ internal sealed partial class InstanceStore
         _holders.Clear();
         _byEntity.Clear();
         _pending.Clear();
+        _departed.Clear();
+        _departedRefs.Clear();
+        _departedMarked.Clear();
         _noted.Clear();
         _loadedGeneration = 0;
         _loadedMatch = DataMatch.None;
@@ -583,10 +589,11 @@ internal sealed partial class InstanceStore
             r.Values.ByMod.Remove(m);
         }
         if (r.Values.IsEmpty) h.Records.Remove(r);
+        if (!r.Values.ByMod.ContainsKey(GateOwner)) Returned(r.Id, live.Values, live.Ref);  // Kiln's mark moved with it
         var detail = $"claimed by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})";
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: instance data {string.Join(", ", names)} {detail} onto {live.Ref}");
         if (Events.HasSubscribers<InstanceDataRestoredEvent>())
-            foreach (var (m, keys) in parts)
+            foreach (var (m, keys) in parts.Where(p => Told(p.Key)))
                 foreach (var k in keys.Keys)
                     Post(new InstanceDataRestoredEvent(live.Ref, m, k, InstanceMatch.Claimed, detail));
         return new InstanceClaimResult(live.Ref, r.Id, mod ?? "", names, true, null);
@@ -709,9 +716,61 @@ internal sealed partial class InstanceStore
                 Item = live, Character = live.Holder.Character, Player = live.Place.Holder, Visit = live.Holder.Visit,
                 Deadline = step + LeaveWindowSteps, InventoryAlive = alive,
             });
+            Departed(live);  // the Gate asks after its old ref (InstanceStore.Gate.cs)
+            return;
+        }
+        // Gone together with its world holder (owner 11-29: the holder's area unloaded, or the holder was taken down with its
+        // items; the holder goes one step before its items): not destroyed. The record waits with the holder, as after a load:
+        // the all-session holder search attaches it when the holder streams in again, 3 sessions without it drop it.
+        if (live.Holder.Kind == HolderKind.World && HolderLeft(live))
+        {
+            ParkWithHolder(live);
             return;
         }
         Lost(live.Values, live.Fields.Item, live.Ref, InstanceLossReason.Destroyed, $"the item is gone (last in {live.Holder.Name ?? live.Place.Holder.ToString()} slot {live.Place.FlatSlot})");
+    }
+
+    /// <summary>The world holder an item went from is no longer there (or is another entity now); kiln.spawn unable to tell
+    /// counts as gone too, so an unknown is never taken for a destruction.</summary>
+    private bool HolderLeft(LiveItem live)
+    {
+        if (_world is not { } w || live.Place.Holder.IsNone) return true;
+        try
+        {
+            var now = HolderOf(w, live.Place.Holder);
+            return now.Kind != HolderKind.World || now.Template != live.Holder.Template;
+        }
+        catch (KilnUnavailableException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>An item that left the game with its world holder: its record waits in the holder's entry (unbound: the holder
+    /// entity is gone), with the item's newest observation there, so the holder's next match finds it.</summary>
+    private void ParkWithHolder(LiveItem live)
+    {
+        var key = HolderKey.Of(live.Holder);
+        var entry = _byEntity.TryGetValue(live.Place.Holder.Value, out var bound) && bound.Key.Kind == HolderKind.World && bound.Key.Template == key.Template
+            ? bound
+            : _holders.FirstOrDefault(x => x.Key.Same(key));
+        if (entry is null) _holders.Add(entry = new HolderEntry { Key = key, Name = live.Holder.Name });
+        if (entry.IsBound) Unbind(entry);
+        var (seen, slot, alt) = Observe(live, entry);
+        var r = new SavedRecord
+        {
+            Id = live.RecordId,
+            Slot = slot,
+            Fields = live.Fields,
+            Seen = seen,
+            Alt = alt,
+            Reason = "its holder left the game with it (its area unloaded, or it was taken down): it waits for the holder",
+            Since = _owner.Generation,
+        };
+        r.Values.Take(live.Values);
+        entry.Records.Add(r);
+        Departed(live);  // the Gate asks after its old ref (InstanceStore.Gate.cs)
+        Parked(entry, r, InstanceParkReason.HolderAway);
     }
 
     // ----------------------------------------------------------------------------------------- the passes ----
@@ -816,6 +875,7 @@ internal sealed partial class InstanceStore
             // World holders are looked for all session; the window only decides when one not found yet counts as missed.
             if (_matching) ResolveWorldHolders(w);
             if (_matching && step >= _windowEnd && !_windowCounted) CountMissedHolders();
+            PruneDeparted();
         }
         catch (KilnUnavailableException)
         {
@@ -837,6 +897,7 @@ internal sealed partial class InstanceStore
                 ParkLeft(p);
                 continue;
             }
+            Forgotten(p.Item.RecordId);
             Lost(p.Item.Values, p.Item.Fields.Item, p.Item.Ref, InstanceLossReason.Destroyed, inGame
                 ? $"gone from the inventory of character {p.Character}, who stayed in game"
                 : $"gone from the inventory of character {p.Character} while it was still in use, before the player left");
@@ -1181,8 +1242,9 @@ internal sealed partial class InstanceStore
         live.Values.Take(r.Values);
         live.Follow = w.Follow(item.Ref);
         _live[item.Ref.Entity.Id.Value] = live;
+        Returned(r.Id, live.Values, item.Ref);  // an item its player carried away is back: the Gate follows it (InstanceStore.Gate.cs)
         if (!Events.HasSubscribers<InstanceDataRestoredEvent>()) return;
-        foreach (var (mod, keys) in live.Values.Parts)
+        foreach (var (mod, keys) in live.Values.Parts.Where(p => Told(p.Mod)))
             foreach (var k in keys)
                 Post(new InstanceDataRestoredEvent(item.Ref, mod, k, match, reason));
     }
@@ -1190,7 +1252,7 @@ internal sealed partial class InstanceStore
     private void Parked(HolderEntry h, SavedRecord r, InstanceParkReason reason)
     {
         if (!Events.HasSubscribers<InstanceDataParkedEvent>()) return;
-        foreach (var (mod, keys) in r.Values.Parts)
+        foreach (var (mod, keys) in r.Values.Parts.Where(p => Told(p.Mod)))
             Post(new InstanceDataParkedEvent(h.Describe, h.Key.Kind == HolderKind.Player ? h.Key.Character : default, r.Slot, r.Fields.Item, mod, keys, reason, r.Reason));
     }
 
@@ -1199,7 +1261,7 @@ internal sealed partial class InstanceStore
         SavesRuntime.Log(reason == InstanceLossReason.Destroyed ? LogLevel.Debug : LogLevel.Info,
             $"Kiln.Saves: instance data of {item} ({string.Join(", ", values.Parts.Select(p => p.Mod))}) {reason}: {detail}");
         if (!Events.HasSubscribers<InstanceDataLostEvent>()) return;
-        foreach (var (mod, keys) in values.Parts)
+        foreach (var (mod, keys) in values.Parts.Where(p => Told(p.Mod)))
             Post(new InstanceDataLostEvent(item, last, mod, keys, reason, detail));
     }
 
@@ -1236,6 +1298,7 @@ internal sealed partial class InstanceStore
             mod = rest[(slash + 1)..];
         }
         else return;
+        if (mod == GateOwner) _ = GateKey;  // the Gate's marks (InstanceStore.Gate.cs): Kiln's owner is declared at this load
         if (doc["holders"] is not JsonArray holders) return;
         foreach (var n in holders)
         {
@@ -1751,7 +1814,7 @@ internal sealed partial class InstanceStore
             {
                 var keys = r.Values.ByMod[mod];
                 r.Values.ByMod.Remove(mod);
-                if (Events.HasSubscribers<InstanceDataLostEvent>())
+                if (Told(mod) && Events.HasSubscribers<InstanceDataLostEvent>())
                     Post(new InstanceDataLostEvent(r.Fields.Item, ItemInstanceRef.None, mod, keys.Keys.ToList(), InstanceLossReason.Capped,
                         $"{h.Describe} has more than {MaxRecordsPerHolderPerMod} records of {mod}: the oldest waiting or set-aside ones go"));
                 if (r.Values.IsEmpty) h.Records.Remove(r);

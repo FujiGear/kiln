@@ -281,6 +281,11 @@ struct Rd {
     }
 };
 
+// Kiln.Saves' word on an item key its binder says names nothing now (gate_host.h set_away; review of G8p)
+std::atomic<AwayFn> g_away{nullptr};
+// ... and its live key of an item named by its record, i:<record id> (gate_host.h set_record_keys)
+std::atomic<RecordKeyFn> g_record_keys{nullptr};
+
 }  // namespace
 
 // ---- the core's state ------------------------------------------------------------------------------------------------
@@ -460,7 +465,8 @@ struct Gate::Impl {
 
     // ---- entries ----
     enum class Op : uint8_t { Write, Hold, Release, SetRemoval, Txn, Note, Foreign, RemoveAbsent, Restore, Request,
-                              RawNote, RawClosed };  // RawNote/RawClosed: G5a's note_raw / raw_closed
+                              RawNote, RawClosed,  // RawNote/RawClosed: G5a's note_raw / raw_closed
+                              Rekey };             // review of G8p: an item a player carried away is back as another entity
     struct Entry {
         Op op = Op::Write;
         uint32_t kind = 0;   // write kind; hold kind; note kind
@@ -480,6 +486,7 @@ struct Gate::Impl {
         std::shared_ptr<Record> rec;
         std::shared_ptr<RawNote> rn;  // Op::RawNote (G5a)
         std::string rawref;           // a raw write's ref as the caller named it ("sym:..."; "" for the address form)
+        KilnGateKey to{};             // Op::Rekey: the key `key`'s cells move to
     };
 
     // ---- holds, journal, cells ----
@@ -1303,6 +1310,24 @@ struct Gate::Impl {
         if (k.desc.key_kind == KILN_GATE_KEY_EVENT) return KILN_OK;
         if (k.desc.resolve_key) {
             const KilnResult rc = k.desc.resolve_key(k.desc.user, KilnStr{text.data(), text.size()}, out);
+            // review of G8p: an item by its saved instance record (i:<record id>, GateKey.ItemRecord), which no binder reads:
+            // the saves' live key of the item that carries it now (gate_host.h set_record_keys), on the world's thread
+            if (rc != KILN_OK && k.desc.key_kind == KILN_GATE_KEY_ITEM && text.rfind("i:", 0) == 0)
+                if (const RecordKeyFn fn = g_record_keys.load(std::memory_order_acquire)) {
+                    if (!env.on_world_thread(env.user, world_of(k))) {
+                        *why = "gate:wrong_thread: an item named by its record (" + std::string(text) + ") is looked up on the " +
+                               k.registry + " world's thread only";
+                        return KILN_ERR_NOT_FOUND;
+                    }
+                    KilnGateKey live{sizeof(KilnGateKey), KILN_GATE_KEY_NONE, 0, 0};
+                    std::string because;
+                    if (fn(k.registry, text, &live, &because) && live.kind == k.desc.key_kind) {
+                        *out = KilnGateKey{sizeof(KilnGateKey), live.kind, live.a, live.b};
+                        return KILN_OK;
+                    }
+                    *why = because.empty() ? "gate:no_key: no item carries the record " + std::string(text) : because;
+                    return KILN_ERR_NOT_FOUND;
+                }
             if (rc != KILN_OK) {
                 *why = "gate:no_key: " + k.registry + " has no " + std::string(text);
                 return rc == KILN_ERR_INVALID_ARGUMENT ? rc : KILN_ERR_NOT_FOUND;
@@ -1803,7 +1828,7 @@ struct Gate::Impl {
             own_group(std::move(e), false);
             return;
         }
-        if (e.op == Op::RawNote || e.op == Op::RawClosed) {  // G5a: raw rows are no cells
+        if (e.op == Op::RawNote || e.op == Op::RawClosed || e.op == Op::Rekey) {  // G5a: raw rows are no cells; a rekey moves cells
             own_group(std::move(e), false);
             return;
         }
@@ -1951,6 +1976,7 @@ struct Gate::Impl {
         if (first.op == Op::Txn) return run_txn(W, first);
         if (first.op == Op::RawNote) return note_raw_row(W, first);
         if (first.op == Op::RawClosed) return close_raw_row(W, first);
+        if (first.op == Op::Rekey) return rekey_cells(W, first.key, first.to);
         if (first.op == Op::Write && !g.cell) {
             std::shared_lock l(kmu);
             Kind* k;
@@ -1988,6 +2014,114 @@ struct Gate::Impl {
         }
         std::lock_guard l(W.pmu);
         W.published.erase(ck);
+    }
+
+    // review of G8p: Kiln.Saves found an item a player carried away again, as another entity (gate_host.h rekey): every cell of
+    // `from` moves to `to`. Its holds keep their handles (a mod's release still finds them) and its journal rows their
+    // values (a removal compares against what Kiln last wrote, which the character file kept); what Kiln composed was the
+    // old entity's, so the moved cell is read afresh at its next check, which this turn's hold phase makes. A cell `to` has
+    // already (a mod touched the new ref first) keeps its own holds and rows: the moved ones of other owners join it, the
+    // others go (reported).
+    void rekey_cells(World& W, const KilnGateKey& from, const KilnGateKey& to) {
+        std::vector<CellKey> olds;
+        {
+            std::lock_guard l(W.tmx);
+            for (const auto& [ck, c] : W.cells)
+                if (ck.kind == from.kind && ck.a == from.a && ck.b == from.b) olds.push_back(ck);
+        }
+        for (const CellKey& ok : olds) {
+            const CellKey nk{ok.field, to.kind, to.a, to.b};
+            const Bind b = bind_of(ok.field);
+            std::vector<HoldRec*> dropped;
+            {
+                std::lock_guard l(W.tmx);
+                auto it = W.cells.find(ok);
+                if (it == W.cells.end()) continue;
+                Cell moved = std::move(it->second);
+                W.cells.erase(it);
+                W.group_of.erase(ok);
+                if (b.ok)
+                    if (auto ap = W.after_programs.find(b.kind_index); ap != W.after_programs.end()) ap->second.erase(ok);
+                auto dt = W.cells.find(nk);
+                Cell* dst = nullptr;
+                if (dt == W.cells.end() || (!dt->second.journal && dt->second.holds.empty())) {
+                    if (dt != W.cells.end() && moved.view.empty()) moved.view = std::move(dt->second.view);
+                    if (dt != W.cells.end()) W.cells.erase(dt);
+                    dst = &W.cells[nk];
+                    *dst = std::move(moved);
+                    dst->in_rr = dst->dirty = false;  // the old key's places in rr and dirty name nothing now
+                } else {
+                    dst = &dt->second;
+                    for (HoldRec* h : moved.holds) {
+                        const bool taken = std::any_of(dst->holds.begin(), dst->holds.end(), [&](const HoldRec* x) { return x->mod == h->mod; });
+                        if (taken) dropped.push_back(h);
+                        else dst->holds.push_back(h);
+                    }
+                    for (OwnerRow& r : moved.rows) {
+                        const bool taken = std::any_of(dst->rows.begin(), dst->rows.end(), [&](const OwnerRow& x) { return x.mod == r.mod && x.kind == r.kind; });
+                        if (!taken) {
+                            dst->rows.push_back(std::move(r));
+                            continue;
+                        }
+                        if (r.orphan && W.orphans) --W.orphans;
+                        if (r.orphan && r.deadline == kInfTurn && W.waiting) --W.waiting;
+                    }
+                    if (moved.journal && dst->journal) {
+                        if (W.journal_cells) --W.journal_cells;
+                        W.journal_bytes -= std::min(W.journal_bytes, sizeof(Cell));
+                    } else if (moved.journal) {
+                        dst->journal = true;
+                        dst->base = moved.base, dst->last = moved.last, dst->has_last = moved.has_last;
+                        dst->since = moved.since, dst->touched = moved.touched;
+                        dst->game_count = moved.game_count, dst->game_step = moved.game_step, dst->game_last = moved.game_last;
+                        dst->game_who = moved.game_who;
+                    }
+                }
+                dst->key = nk;
+                dst->gkey = KilnGateKey{sizeof(KilnGateKey), to.kind, to.a, to.b};
+                for (HoldRec* h : dst->holds) h->key = dst->gkey;
+                dst->has_left = dst->has_unheld = dst->held_made = dst->has_published = dst->has_kept = false;
+                dst->inline_armed = false;
+                dst->checked_step = 0;
+                dst->recompose = true;
+                bool step = false;
+                for (HoldRec* h : dst->holds) step |= h->armed && !h->parked && h->cadence == KILN_GATE_CADENCE_STEP;
+                if (step && b.ok && b.hold_point == KILN_GATE_POINT_PRE && !dst->in_rr) {
+                    dst->in_rr = true;
+                    W.rr.push_back(nk);
+                } else if (!step) {
+                    dst->in_rr = false;
+                }
+                if (step && b.ok && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS) W.after_programs[b.kind_index].insert(nk);
+                if (!dst->holds.empty()) {  // checked at this turn's hold phase
+                    dst->dirty = true;
+                    W.dirty.push_back(nk);
+                }
+            }
+            {
+                std::lock_guard pl(W.pmu);
+                W.published.erase(ok);
+            }
+            {
+                std::lock_guard hl(hmu);
+                if (auto c = W.cells.find(nk); c != W.cells.end())
+                    for (HoldRec* h : c->second.holds)
+                        if (auto hh = hold_handles.find(h->handle); hh != hold_handles.end()) hh->second.key = h->key;
+            }
+            for (HoldRec* h : dropped) {
+                const std::string ref = b.ok ? b.reg() + "[" + key_text_bind(b, to) + "]." + b.nm() : "?";
+                removed_row(W, h->mod, ref, "dropped: its mod holds the item's new key already", {});
+                if (h->orphan && W.orphans) --W.orphans;
+                if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_DROPPED, nullptr, nullptr, "gate:no_hold: replaced");
+                const KilnHandle handle = h->handle;
+                {
+                    std::lock_guard l(W.tmx);
+                    W.holds.erase(handle);
+                }
+                forget_handle(handle);
+            }
+        }
+        if (!olds.empty()) W.serial.fetch_add(1, std::memory_order_relaxed);
     }
 
     // a binder call under the fault guard; false: it faulted (the kind is marked failed)
@@ -2047,6 +2181,13 @@ struct Gate::Impl {
         if (!b.desc.key_alive) return 1;
         int32_t r = 1;
         if (!guarded(b.kind_index, [&] { r = b.desc.key_alive(b.desc.user, &key); })) return 0;
+        // review of G8p: an item whose entity went with its player is away while Kiln.Saves keeps its record waiting for the
+        // character (gate_host.h set_away): its holds stay armed and saved, and move to the item's new key when it is back
+        // (asked on the world's thread only: Kiln.Saves' item data is that thread's)
+        if (r == KILN_GATE_KEY_GONE && b.desc.key_kind == KILN_GATE_KEY_ITEM)
+            if (const AwayFn fn = g_away.load(std::memory_order_acquire);
+                fn && env.on_world_thread(env.user, std::min<uint32_t>(b.desc.world_kind, 2)) && fn(b.reg(), key) == KILN_GATE_KEY_AWAY)
+                r = KILN_GATE_KEY_AWAY;
         return r;
     }
     KilnResult bread(const Bind& b, const KilnGateKey& key, Value* out) {
@@ -4548,6 +4689,18 @@ std::mutex g_loaders_mu;
 std::vector<std::pair<std::string, std::string>> g_outside;  // loader, detail (at most 64)
 bool script_loader(const std::string& l) { return l == "set" || l == "shroudforge" || l == "eml" || l == "sfi"; }
 }  // namespace
+
+void Gate::set_away(AwayFn fn) { g_away.store(fn, std::memory_order_release); }
+void Gate::set_record_keys(RecordKeyFn fn) { g_record_keys.store(fn, std::memory_order_release); }
+KilnResult Gate::rekey(uint32_t world_kind, const KilnGateKey& from, const KilnGateKey& to) {
+    if (world_kind >= KILN_WORLD_KINDS || from.kind == KILN_GATE_KEY_NONE || from.kind != to.kind) return KILN_ERR_INVALID_ARGUMENT;
+    if (from.a == to.a && from.b == to.b) return KILN_OK;
+    Impl::Entry e;
+    e.op = Impl::Op::Rekey;
+    e.key = KilnGateKey{sizeof(KilnGateKey), from.kind, from.a, from.b};
+    e.to = KilnGateKey{sizeof(KilnGateKey), to.kind, to.a, to.b};
+    return impl_->push(impl_->worlds[world_kind], std::move(e), false);
+}
 
 void Gate::note_loader(std::string_view loader, std::string_view detail) {
     std::lock_guard l(g_loaders_mu);

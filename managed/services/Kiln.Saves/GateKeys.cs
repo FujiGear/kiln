@@ -9,8 +9,11 @@
 //  - A player's entity, or a character: CharacterKey, "c:<account hex>.<character id>". Never a miss while the character is
 //    not in game ("away").
 //  - The world: "world". A pet: its roster id, "pet:<id>".
-//  - An item or an inventory holder: not on this build (InstanceData's record ids need a service key there; G8 brings the
-//    item binder): such keys are session only, and saved ones are kept, never applied.
+//  - An item (G8p): its instance record, "i:<record id>": InstanceData's own identity of the item, found again after a load
+//    by its holder, slot and fingerprint (InstanceStore.Gate.cs: the record carries Kiln's mark, owner kiln:gate). A waiting
+//    record is Waiting (Away for a player not in game), one set aside Ambiguous, none Unmatched.
+//  - An inventory's holder (G8p): "h:" and a world entity's place as above ("h:t:<template>@x,y,z", the same kiln:gate
+//    attachment) or a player's character ("h:c:<character key>", away while not in game).
 // Tick thread.
 using System.Text.Json;
 
@@ -28,6 +31,9 @@ internal sealed class GateKeys
 
     // kiln.internal.gate.save's answers (gate_save_abi.h)
     internal const uint Matched = 1, Waiting = 2, Away = 3, Ambiguous = 4, Unmatched = 5, NoMatcher = 6;
+
+    // KilnGateKindDesc.key_alive's answers (gate_internal.h): KeyAway's
+    internal const int KeyGone = 0, KeyAlive = 1, KeyAway = 2;
     internal const uint OwnerUnknown = 0, OwnerLoaded = 1, OwnerInstalled = 2, OwnerAbsent = 3;
 
     /// <summary>What the keys are made of: the game's entities and players, and the mod list.</summary>
@@ -35,6 +41,9 @@ internal sealed class GateKeys
     {
         /// <summary>Kiln.Saves' entity attachments (ServiceEntities over the world's table).</summary>
         ServiceEntityData.IStore? Entities { get; }
+
+        /// <summary>The world's instance data (items' records); null: item keys have no saved identity here.</summary>
+        InstanceStore? Instances { get; }
 
         /// <summary>The saved world template and position of an entity; null when it has none a save keeps.</summary>
         (Guid Template, WorldPosition Position)? Identity(EntityId entity);
@@ -48,6 +57,10 @@ internal sealed class GateKeys
         /// <summary>The in-game character with this id (None when no player in game has it).</summary>
         CharacterKey CharacterById(Guid id);
 
+        /// <summary>The item entity with this id and serial now, with its item type; None when it is gone or another item
+        /// now, or when the item reads cannot answer.</summary>
+        ItemInstanceRef ItemAt(EntityId entity, ulong serial);
+
         /// <summary>The mod with this id (Mods.Get), null when the managed host never saw it.</summary>
         ModEntry? Mod(string id);
 
@@ -60,6 +73,8 @@ internal sealed class GateKeys
     private sealed class LiveWorld : IWorld
     {
         public ServiceEntityData.IStore? Entities => ServiceEntityData.Store;
+
+        public InstanceStore? Instances => SavesRuntime.Store.Instances;
 
         public (Guid Template, WorldPosition Position)? Identity(EntityId entity) =>
             EntityData.IsPersistent(entity) && SpawnLink.Inspect(entity) is { Template: { } t } info ? (t, info.Position) : null;
@@ -80,6 +95,24 @@ internal sealed class GateKeys
             foreach (var p in Players.All)
                 if (p.InGame && CharacterStore.KeyOf(p) is { } c && c.Id == id) return c;
             return default;
+        }
+
+        public ItemInstanceRef ItemAt(EntityId entity, ulong serial)
+        {
+            if (entity.IsNone || IdentitySources.PlaceOf(serial) != EntitySourceOrder.Items) return ItemInstanceRef.None;
+            try
+            {
+                ItemInstances.Require();
+                Span<ItemsNative.Instance> one = stackalloc ItemsNative.Instance[1];
+                one[0].Entity = entity.Value;
+                ItemInstances.ReadRaw(one, 0, "the Gate's item keys");
+                var r = ItemInstances.RefOf(in one[0]);
+                return !r.IsNone && r.Entity == new EntityRef(entity, serial) ? r : ItemInstanceRef.None;
+            }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+            {
+                return ItemInstanceRef.None;
+            }
         }
 
         public ModEntry? Mod(string id) => Mods.Get(id);
@@ -127,6 +160,9 @@ internal sealed class GateKeys
     private readonly HashSet<EntityId> _matched = [];                                      // entities a saved key was matched to at this load
     private readonly Dictionary<Guid, CharacterKey> _characters = [];                      // characters seen (id -> key)
     private Dictionary<string, ServiceEntityData.Replay>? _replays;
+    private Dictionary<string, InstanceStore.GatePlace>? _items;                           // record id -> where it is now
+    private readonly HashSet<string> _persisted = new(StringComparer.OrdinalIgnoreCase);   // this staging: items' record ids
+    private readonly HashSet<string> _named = new(StringComparer.OrdinalIgnoreCase);       // this load: record ids its gate/ bundles name
 
     internal GateKeys(IWorld world) => _world = world;
 
@@ -172,15 +208,37 @@ internal sealed class GateKeys
 
     internal static string F1(double v) => v.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>A world load is about to be decided: what was matched before means nothing now.</summary>
-    internal void BeginLoad()
+    /// <summary>A world load is about to be decided: what was matched before means nothing now. <paramref name="bundles"/>:
+    /// the load's gate/ bundles, whose item keys keep their marks for the session (EndStage), whatever the core does with
+    /// their records (adopted, set aside, a bundle this build cannot read written back as it is).</summary>
+    internal void BeginLoad(IEnumerable<(string Scope, string Text)>? bundles = null)
     {
         _replays = null;
+        _items = null;
         _matched.Clear();
+        _named.Clear();
+        foreach (var (_, text) in bundles ?? []) ItemsNamed(text, _named);
     }
 
-    /// <summary>The pump: EntityData may have found entities since.</summary>
-    internal void Refresh() => _replays = null;
+    /// <summary>The record ids of every item key ("i:<record id>") a bundle's text names, in any format: its JSON strings
+    /// that start with i:.</summary>
+    internal static void ItemsNamed(string text, HashSet<string> into)
+    {
+        for (var at = text.IndexOf("\"i:", StringComparison.Ordinal); at >= 0; at = text.IndexOf("\"i:", at, StringComparison.Ordinal))
+        {
+            var end = text.IndexOf('"', at + 3);
+            if (end < 0) return;
+            if (end > at + 3) into.Add(text[(at + 3)..end]);
+            at = end + 1;
+        }
+    }
+
+    /// <summary>The pump: EntityData may have found entities since, and InstanceData items.</summary>
+    internal void Refresh()
+    {
+        _replays = null;
+        _items = null;
+    }
 
     internal void Clear()
     {
@@ -188,25 +246,39 @@ internal sealed class GateKeys
         _textOf.Clear();
         _attached = [];
         _replays = null;
+        _items = null;
         _matched.Clear();
+        _named.Clear();
+        _persisted.Clear();
     }
 
     internal void BeginStage()
     {
         _used.Clear();
         _textOf.Clear();
+        _persisted.Clear();
+        _items = null;
+        _world.Instances?.BeginGateStage();
     }
 
     /// <summary>The staging is over: entities that had a key at the last staging and have no live record now lose it, but
     /// not one a saved record was matched to at this load: a record the Gate carries (set aside: its mod failed to load, Q2)
-    /// still names it, and the saves keep that record.</summary>
+    /// still names it, and the saves keep that record. Items the same way: a mark whose record id the Gate neither staged now
+    /// nor loaded at this load (a record it carries may name it) goes.</summary>
     internal void EndStage()
     {
-        var now = new HashSet<EntityId>(_textOf.Keys);
-        if (_world.Entities is { } store)
-            foreach (var e in _attached)
-                if (!now.Contains(e) && !_matched.Contains(e)) store.Set(e, Scope, ValueKey, null);
-        _attached = now;
+        try
+        {
+            var now = new HashSet<EntityId>(_textOf.Keys);
+            if (_world.Entities is { } store)
+                foreach (var e in _attached)
+                    if (!now.Contains(e) && !_matched.Contains(e)) store.Set(e, Scope, ValueKey, null);
+            _attached = now;
+        }
+        finally
+        {
+            _world.Instances?.EndGateStage(new HashSet<string>(_persisted.Concat(_named), StringComparer.OrdinalIgnoreCase));
+        }
     }
 
     /// <summary>The key an entity carries already (loaded with it, or given at an earlier staging); null when none.</summary>
@@ -245,6 +317,19 @@ internal sealed class GateKeys
                 if (c.IsNone) return null;
                 return "c:" + c.Text;
             }
+            case Holder:
+            case Entity when KindOf(registry) == Holder:  // an inventory named by its entity (GateKey.Of(EntityId))
+            {
+                var e = new EntityId((uint)a);
+                if (e.IsNone) return null;
+                var c = _world.CharacterOf(e);
+                if (!c.IsNone)
+                {
+                    Remember(c);
+                    return "h:c:" + c.Text;
+                }
+                return PlaceText(e) is { } place ? "h:" + place : null;
+            }
             case Entity:
             {
                 var e = new EntityId((uint)a);
@@ -255,25 +340,48 @@ internal sealed class GateKeys
                     Remember(c);
                     return "c:" + c.Text;
                 }
-                if (_textOf.TryGetValue(e, out var have)) return have;
-                if (_world.Identity(e) is not { } id || _world.Entities is not { } store) return null;
-                // the key the entity carries already stays its key (review of G1b): every record that names it, a set-aside
-                // one in the saves included, still does after the creature moved. A new key: its place, made unique
-                var text = CarriedText(store, e);
-                if (text is null || _used.ContainsKey(text))
+                return PlaceText(e);
+            }
+            case Item:
+            {
+                // the binder's live key: the item entity and its serial (Kiln.Items' stamp in the Items place)
+                if (_world.Instances is not { } items) return null;
+                var e = new EntityId((uint)a);
+                // an item its player carried away (review of G8p): the record that waits for it
+                if (items.GateRecordAway(ItemRef(a, b)) is { } away)
                 {
-                    var place = $"t:{id.Template:D}@{F1(id.Position.X)},{F1(id.Position.Y)},{F1(id.Position.Z)}";
-                    text = place;
-                    for (var n = 2; _used.ContainsKey(text) || TakenElsewhere(text, e); n++) text = $"{place}#{n}";
+                    _persisted.Add(away);
+                    return "i:" + away;
                 }
-                if (!store.Set(e, Scope, ValueKey, JsonSerializer.Serialize(text))) return null;
-                _used[text] = e;
-                _textOf[e] = text;
-                return text;
+                var item = items.LiveOf(ItemRef(a, b))?.Ref ?? _world.ItemAt(e, b);
+                if (items.GateRecordOf(item) is not { } record) return null;
+                _persisted.Add(record);
+                return "i:" + record;
             }
             default:
-                return null;  // items and holders: G8 (see the file's head)
+                return null;
         }
+    }
+
+    /// <summary>A world entity's kiln:gate place key ("t:<template>@x,y,z"): the one it carries, or a new one, made unique;
+    /// null when it has no positional identity a save keeps.</summary>
+    private string? PlaceText(EntityId e)
+    {
+        if (_textOf.TryGetValue(e, out var have)) return have;
+        if (_world.Identity(e) is not { } id || _world.Entities is not { } store) return null;
+        // the key the entity carries already stays its key (review of G1b): every record that names it, a set-aside one in
+        // the saves included, still does after the creature moved. A new key: its place, made unique
+        var text = CarriedText(store, e);
+        if (text is null || _used.ContainsKey(text))
+        {
+            var place = $"t:{id.Template:D}@{F1(id.Position.X)},{F1(id.Position.Y)},{F1(id.Position.Z)}";
+            text = place;
+            for (var n = 2; _used.ContainsKey(text) || TakenElsewhere(text, e); n++) text = $"{place}#{n}";
+        }
+        if (!store.Set(e, Scope, ValueKey, JsonSerializer.Serialize(text))) return null;
+        _used[text] = e;
+        _textOf[e] = text;
+        return text;
     }
 
     /// <summary>A saved key now: one of the Matched .. NoMatcher answers, with the live key.</summary>
@@ -310,16 +418,71 @@ internal sealed class GateKeys
         }
         if (text.StartsWith("t:", StringComparison.Ordinal))
         {
-            _replays ??= Replays();
-            if (!_replays.TryGetValue(text, out var r)) return Unmatched;
-            if (r.Refused) return Ambiguous;
-            if (r.Reason is not null || r.Entity.IsNone) return Waiting;
-            kind = Entity;
-            a = r.Entity.Value;
-            _matched.Add(r.Entity);  // a record the Gate may carry names it: its key stays on it (EndStage)
-            return Matched;
+            var m = MatchPlace(text, out var e);
+            if (m == Matched) (kind, a) = (Entity, e.Value);
+            return m;
+        }
+        if (text.StartsWith("i:", StringComparison.Ordinal)) return MatchItem(text[2..], out kind, out a, out b);
+        if (text.StartsWith("h:", StringComparison.Ordinal))
+        {
+            var rest = text[2..];
+            if (rest.StartsWith("c:", StringComparison.Ordinal))
+            {
+                if (!CharacterKey.TryParse(rest[2..], out var c) || c.IsNone) return Unmatched;
+                Remember(c);
+                var e = _world.EntityOf(c);
+                if (e.IsNone) return Away;
+                (kind, a) = (Holder, e.Value);
+                return Matched;
+            }
+            if (!rest.StartsWith("t:", StringComparison.Ordinal)) return Unmatched;
+            var m = MatchPlace(rest, out var at);
+            if (m == Matched) (kind, a) = (Holder, at.Value);
+            return m;
         }
         return NoMatcher;
+    }
+
+    /// <summary>A kiln:gate place key ("t:...") now: the entity EntityData matched it to (one candidate), never a guess.</summary>
+    private uint MatchPlace(string text, out EntityId entity)
+    {
+        entity = EntityId.None;
+        _replays ??= Replays();
+        if (!_replays.TryGetValue(text, out var r)) return Unmatched;
+        if (r.Refused) return Ambiguous;
+        if (r.Reason is not null || r.Entity.IsNone) return Waiting;
+        entity = r.Entity;
+        _matched.Add(r.Entity);  // a record the Gate may carry names it: its key stays on it (EndStage)
+        return Matched;
+    }
+
+    /// <summary>An item's instance record now: the live item that carries it (Matched, its entity and serial); a record that
+    /// waits for its item (Waiting; Away while its player is not in game or the items cannot be looked at now: never a
+    /// miss); one set aside (Ambiguous: which item it is was not certain); none (Unmatched).</summary>
+    private uint MatchItem(string record, out uint kind, out ulong a, out ulong b)
+    {
+        kind = 0;
+        a = b = 0;
+        if (_world.Instances is not { } items) return NoMatcher;  // no instance data here: kept, never applied
+        if (record.Length == 0) return Unmatched;
+        _items ??= items.GateIndex();
+        if (!_items.TryGetValue(record, out var at)) return Unmatched;
+        switch (at.Found)
+        {
+            case InstanceStore.GateFound.Live:
+                kind = Item;
+                a = at.Item.Entity.Id.Value;
+                b = at.Item.Entity.Serial;
+                return Matched;
+            case InstanceStore.GateFound.Aside:
+                return Ambiguous;
+            case InstanceStore.GateFound.Waiting when at.Holder.Kind == HolderKind.Player:
+                return at.CannotLook || _world.EntityOf(at.Holder.Character).IsNone ? Away : Waiting;
+            case InstanceStore.GateFound.Waiting:
+                return at.CannotLook ? Away : Waiting;
+            default:
+                return Waiting;  // being decided this step (destroyed, or its player leaving)
+        }
     }
 
     private Dictionary<string, ServiceEntityData.Replay> Replays()
@@ -343,6 +506,17 @@ internal sealed class GateKeys
         }
         return map;
     }
+
+    /// <summary>The world's instance data (null: none here).</summary>
+    internal InstanceStore? Instances => _world.Instances;
+
+    /// <summary>A live key whose binder says it names nothing now (review of G8p, gate_host.h set_away): <see cref="KeyAway"/>
+    /// for an item whose instance record Kiln.Saves keeps waiting for it (its player left with it), so the Gate keeps its
+    /// holds armed and saved; <see cref="KeyGone"/> for anything else (an item destroyed, a key of another kind).</summary>
+    internal int KeyState(string registry, uint kind, ulong a, ulong b) =>
+        kind == Item && a != 0 && _world.Instances is { } items && items.GateAway(ItemRef(a, b)) ? KeyAway : KeyGone;
+
+    private static ItemInstanceRef ItemRef(ulong a, ulong b) => new(new EntityRef(new EntityId((uint)a), b), ItemId.None);
 
     /// <summary>A managed mod's state for the Gate's load rules (DESIGN 2.5; Q2: installed but not loaded is set aside).</summary>
     internal uint OwnerState(string mod)

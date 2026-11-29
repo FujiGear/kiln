@@ -263,6 +263,13 @@ and is gone from the chest's; nothing is copied. A holder without a persistent i
 a player whose character has no id on this build) keeps its items' data for the session only, logged once; so does an
 item entity that sits in no holder's slot at the save.
 
+**The Gate's marks (0.2.0-dev.32).** An item a saved Gate record names (an itemState hold or once write: "The Gate's
+records" below) carries one value of Kiln's own owner `kiln:gate`, key `key` (`{}`; no mod id can contain `:`), so its
+record is written as `instances/kiln:gate` or `character-instances/<character key>/kiln:gate` beside the mods' bundles,
+never inside them, and is matched by the same rules. A mark goes at the first save after no Gate record names its item
+(not staged now, not named by the load's `gate/` bundles, in whatever format they are). InstanceData's events never name `kiln:gate`; `/instances` lists it. A build
+without the Gate (beta 2) reads it as one more owner's data: kept with its item and written back.
+
 **Slot numbers.** A record's `slot` is kiln.items' flat slot, kept as an opaque number unique in its holder. 0 to 255
 are the numbers the game's own world and character saves use (Generic links only: 8 per Generic link before this one,
 plus the index). 256 and up are slots the game's save does not number that way (equipment, currency, customization,
@@ -369,7 +376,13 @@ like nothing happened.
 **Two identical items trade their data when they were swapped where Kiln did not see.** Two items with equal item id, level, perks, gem and dye, and the same durability and fuel, whose slots were swapped in another world, or anywhere Kiln did not see (a world file or a character file edited offline), come back by slot on the newest exact load, and the two items trade their data. Nothing reports it: no event, no log line, no `Parked` entry. It is the one case nobody can detect, because the holder looks exactly as it was saved.
 
 ### Gone items, players, mods
-- **Destroyed** (trash, crafting, taken away) in a world holder: dropped at once (`Destroyed`).
+- **Destroyed** (trash, crafting, taken away) in a world holder that is still there: dropped at once (`Destroyed`).
+- **Gone together with its world holder** (since 0.2.0-dev.32): a chest outside a base whose area unloads takes its items
+  out of the game (the holder entity goes one step before its items), and so does a holder taken down with its items.
+  Such an item is not destroyed: its record waits with the holder (`InstanceDataParkedEvent`, `HolderAway`), the
+  all-session holder search finds the holder when its area loads again and the record attaches to its item there by the
+  rules below (`InstanceDataRestoredEvent`), and a holder not found in 3 sessions drops it (`Unmatched`). Before
+  0.2.0-dev.32 these items were dropped as `Destroyed`. (Chests in a base stay loaded on a dedicated server.)
 - **Gone from a player's inventory:** not decided in that step. If the same visit of the character is still in game
   50 steps later, or its inventory was still there when the item went, it was destroyed. Both tests compare the
   character and its session stamp, not just the reusable player entity slot. Another character using the slot, or the
@@ -582,8 +595,19 @@ recipes, ...) are not saved; mods author them again at every start.
   and position at the save (`t:<template>@x,y,z`), carried by a Kiln service attachment of the strict EntityData scope
   `kiln:gate`, so it is matched after a restart exactly as Kiln.World's transform scales are (one candidate in the
   radius, else it waits; two candidates: never applied). A player's entity or a character: `c:<character key>`. The world:
-  `world`. A pet: `pet:<id>`. A key this build cannot match (items and inventories until their registry's binder: G8) is
-  kept and never applied; a key kind a binder persists itself is matched by that binder.
+  `world`. A pet: `pet:<id>`. An item: its instance record, `i:<record id>` (the item's instance data record, which
+  carries Kiln's mark, above): found again with its item (holder, slot, fingerprint); a record that waits for its item
+  waits (a player's while the player is not in game: never a miss), one set aside is never applied, none counts as a load
+  without a match. Within a session the same holds: a player who leaves takes the item entities along, and while the
+  item's record waits for the character (or its going is still being decided: destroyed, or the player leaving) Kiln.Saves
+  tells the Gate the item's key is away, so its holds stay armed and every save keeps them under the record; when the
+  record is matched to the item's new entity at the player's return, the Gate moves them there (the mods' hold handles
+  keep working). An item in a chest whose area unloads is away the same way (its record waits with the chest, below), and
+  its holds hold it again when the area loads. A destroyed item's holds are dropped once that is decided. Known limit: a
+  hold set since the last save on an item no mod keeps instance data on is lost when its player's game crashes or loses
+  its connection (a leave from the menu saves first). An inventory's holder: `h:` and a world entity's place (`h:t:<template>@x,y,z`, the same `kiln:gate`
+  attachment) or a player's character (`h:c:<character key>`). A key this build cannot match is kept and never applied; a
+  key kind a binder persists itself is matched by that binder.
 - **Migration:** fields map by their ids.lock id (a renamed field comes back under its new name); a retired or unknown id,
   or a value whose type no longer fits, is parked, never applied.
 - **At a world's load, per record:**

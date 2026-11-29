@@ -318,7 +318,14 @@ the turn's when only holds changed it), REVERT (for a list field: put back that 
 ops), ARM/DISARM (inline), LAYER (definitions: op, value and the owner's generation as asked), EVENT, RAW, ACTION. Rules:
 - `key_alive` answers `KILN_GATE_KEY_ALIVE` (1), `GONE` (0: the thing is gone, its holds are dropped) or `AWAY` (2: not
   here now, back later under the same key, e.g. a character not in game). An away key's holds stay armed and unchecked,
-  are saved as live, and apply again when it is back; writes to it are dropped meanwhile, and a removal at a load waits;
+  are saved as live, and apply again when it is back; writes to it are dropped meanwhile, and a removal at a load waits.
+  An item key (`KILN_GATE_KEY_ITEM`) the binder answers GONE for is also away while Kiln.Saves keeps the item's instance
+  record waiting for it (its player left with it, or its chest's area unloaded): Kiln.Saves says so through the records
+  table (`key_away`), and when the record is matched to the item's new entity (the player or the chest is back) the Gate
+  moves the item's cells there (`rekey`: holds keep their handles, journal rows their values) before its next hold check.
+  An item named by its saved record (`i:<record id>`, `GateKey.ItemRecord`) resolves to the item that carries the record
+  now, on the server's tick thread (elsewhere `gate:wrong_thread`; `gate:stale_key` while its item is away, `gate:no_key`
+  when no item carries it);
 - a list field's `read_json` gives the list as a JSON array. For a field saved with the world, the Gate reads it before an
   owner's first list op and after each, and the gate/ bundles save both (kiln.saves, "The Gate's records");
 - a field whose value the binder keeps itself (no game memory behind it, nothing the game saves: a taming refund, a pet's

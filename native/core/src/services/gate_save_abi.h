@@ -50,6 +50,11 @@ typedef struct KilnGateRecordsHost {
     uint32_t(KILN_CALL* match)(void* user, KilnStr registry, KilnStr key, KilnGateKey* live);
     /* KILN_GATE_RECORDS_OWNER_* of a managed mod id */
     uint32_t(KILN_CALL* owner_state)(void* user, KilnStr mod);
+    /* review of G8p (appended; a host of 40 bytes has none): a live item key whose binder says it names nothing now
+     * (KILN_GATE_KEY_GONE): KILN_GATE_KEY_AWAY while Kiln.Saves keeps the item's record waiting for it (its player left
+     * with it), else KILN_GATE_KEY_GONE. Asked by the Gate core inside its own calls (a turn, a staging, a pump), on the
+     * world's thread: it calls nothing of this table or the Gate */
+    int32_t(KILN_CALL* key_away)(void* user, KilnStr registry, const KilnGateKey* key);
 } KilnGateRecordsHost;
 
 typedef struct KilnGateRecordsApi {
@@ -73,11 +78,14 @@ typedef struct KilnGateRecordsApi {
      * after the unload): the Gate takes the mods' revokes from now as the session's end, not their removal, and the final
      * save stages their records as live (review of G1b) */
     KilnResult(KILN_CALL* session_end)(void);
+    /* review of G8p: an item its player carried away is back as another entity (Kiln.Saves matched its record): the Gate's
+     * cells of `from` (holds, journal rows) move to `to` at the server world's next turn. Any thread */
+    KilnResult(KILN_CALL* rekey)(const KilnGateKey* from, const KilnGateKey* to);
 } KilnGateRecordsApi;
 
 #ifdef __cplusplus
 }
-static_assert(sizeof(void*) != 8 || sizeof(KilnGateRecordsHost) == 40, "kiln.internal.gate.records v1: KilnGateRecordsHost");
-static_assert(sizeof(void*) != 8 || sizeof(KilnGateRecordsApi) == 72, "kiln.internal.gate.records v1: KilnGateRecordsApi");
+static_assert(sizeof(void*) != 8 || sizeof(KilnGateRecordsHost) == 48, "kiln.internal.gate.records v1: KilnGateRecordsHost");
+static_assert(sizeof(void*) != 8 || sizeof(KilnGateRecordsApi) == 80, "kiln.internal.gate.records v1: KilnGateRecordsApi");
 #endif
 #endif

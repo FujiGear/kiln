@@ -412,6 +412,55 @@ public sealed class InstanceStoreTests : IDisposable
 
     // ---- destroyed items, players ----
 
+    // review of G8p (owner 11-29: for every mod): an item that leaves the game together with its holder (the chest's area
+    // unloads) is not destroyed: its record waits with the holder and comes back when the holder streams in again
+    [Fact]
+    public void AChestsItemsWaitWhileItsAreaIsUnloadedAndComeBackWithIt()
+    {
+        var w = _h.World;
+        var chest = w.Chest(ChestTemplate, A);
+        var ring = w.Give(chest, 3, Ring);
+        _h.Tag(ring, 3);
+        _h.Save(1);
+        var area = w.Unload(chest);
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());
+        Assert.Equal(InstanceParkReason.HolderAway, Assert.Single(_h.Of<InstanceDataParkedEvent>()).Reason);
+        Assert.Equal(ParkedState.Waiting, Assert.Single(_h.Parked()).State);
+        _h.Save(2);
+        Assert.Equal("waiting", Assert.Single(_h.Bundle(2, "instances/sword-mod")!["holders"]![0]!["records"]!.AsArray())!["state"]!.GetValue<string>());
+
+        var back = w.Reload(area);
+        _h.Tick();  // the all-session holder search finds it again
+        var now = w.At(back, 3);
+        Assert.Equal(3, _h.Count(now));
+        Assert.Equal(now, Assert.Single(_h.Of<InstanceDataRestoredEvent>()).Item);
+        Assert.Empty(_h.Parked());
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());
+    }
+
+    [Fact]
+    public void AChestTakenDownWithItsItemsKeepsThemThreeSessionsThenDropsThem()
+    {
+        var w = _h.World;
+        var chest = w.Chest(ChestTemplate, A);
+        _h.Tag(w.Give(chest, 3, Ring), 5);
+        _h.Save(1);
+        w.Unload(chest);  // never back
+        Assert.Equal(InstanceParkReason.HolderAway, Assert.Single(_h.Of<InstanceDataParkedEvent>()).Reason);
+        _h.Save(2);
+        var gone = new FakeInstanceWorld.Snapshot([], []);
+        for (uint s = 2; s <= 4; s++)
+        {
+            _h.Events.Clear();
+            _h.Restart(s, FakeInstanceWorld.Load(gone));
+            _h.EndWindow();
+            if (s < 4) Assert.Equal(ParkedState.Waiting, Assert.Single(_h.Parked()).State);
+            else Assert.Equal(InstanceLossReason.Unmatched, Assert.Single(_h.Of<InstanceDataLostEvent>()).Reason);
+            _h.Save(s + 1);
+        }
+        Assert.Null(_h.Bundle(5, "instances/sword-mod"));
+    }
+
     [Fact]
     public void AnItemDestroyedInAChestLosesItsDataAtOnce()
     {

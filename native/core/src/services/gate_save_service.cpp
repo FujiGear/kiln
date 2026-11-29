@@ -3,7 +3,9 @@
 // gate: exempt kiln record (Kiln's own save records; no game memory)
 #include "gate_save_service.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -105,11 +107,52 @@ KilnResult copy_out(const std::string& s, char* buf, size_t cap, size_t* len) {
     return KILN_OK;
 }
 
+// review of G8p: the Gate core asks Kiln.Saves about an item key its binder says names nothing now (gate_host.h set_away).
+// Inside the core's own calls (this table's pump and stage among them, which hold g_mutex): no lock here; the host is set
+// once at Kiln.Saves' start, on the same thread
+int32_t away(std::string_view registry, const KilnGateKey& key) {
+    if (!g_host.set || !g_host.h.key_away) return KILN_GATE_KEY_GONE;
+    return g_host.h.key_away(g_host.h.user, KilnStr{registry.data(), registry.size()}, &key) == KILN_GATE_KEY_AWAY ? KILN_GATE_KEY_AWAY
+                                                                                                                : KILN_GATE_KEY_GONE;
+}
+
+// ... and resolves an item named by its saved record (i:<record id>, GateKey.ItemRecord) through Kiln.Saves' match: the live
+// key of the item that carries the record now (gate_host.h set_record_keys; the same rules: no lock, the world's thread)
+bool record_key(std::string_view registry, std::string_view text, KilnGateKey* out, std::string* why) {
+    if (!g_host.set || !g_host.h.match) {
+        *why = "gate:no_key: Kiln.Saves is not here to look up the record " + std::string(text);
+        return false;
+    }
+    KilnGateKey k{sizeof(KilnGateKey), 0, 0, 0};
+    const uint32_t m = g_host.h.match(g_host.h.user, KilnStr{registry.data(), registry.size()}, KilnStr{text.data(), text.size()}, &k);
+    if (m == KILN_GATE_RECORDS_MATCHED && k.kind == KILN_GATE_KEY_ITEM) {
+        *out = KilnGateKey{sizeof(KilnGateKey), k.kind, k.a, k.b};
+        return true;
+    }
+    const std::string t(text);
+    switch (m) {
+        case KILN_GATE_RECORDS_WAITING:
+        case KILN_GATE_RECORDS_AWAY:
+            *why = "gate:stale_key: the item of " + t + " is not here now (its player is not in game, or it was not found again yet)";
+            break;
+        case KILN_GATE_RECORDS_AMBIGUOUS:
+            *why = "gate:no_key: the record " + t + " was set aside: which item it is was not certain";
+            break;
+        default:
+            *why = "gate:no_key: no item carries the record " + t;
+            break;
+    }
+    return false;
+}
+
 KilnResult KILN_CALL t_set_host(const KilnGateRecordsHost* host) {
     std::lock_guard lock(g_mutex);
-    if (host && host->size < sizeof(KilnGateRecordsHost)) return KILN_ERR_INVALID_ARGUMENT;
+    if (host && host->size < offsetof(KilnGateRecordsHost, key_away)) return KILN_ERR_INVALID_ARGUMENT;
     g_host.set = host != nullptr;
-    g_host.h = host ? *host : KilnGateRecordsHost{};
+    g_host.h = KilnGateRecordsHost{};
+    if (host) std::memcpy(&g_host.h, host, std::min<size_t>(host->size, sizeof(KilnGateRecordsHost)));
+    gate::set_away(g_host.set && g_host.h.key_away ? &away : nullptr);
+    gate::set_record_keys(g_host.set && g_host.h.match ? &record_key : nullptr);
     return KILN_OK;
 }
 
@@ -176,6 +219,11 @@ KilnResult KILN_CALL t_session_end() {
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_rekey(const KilnGateKey* from, const KilnGateKey* to) {
+    if (!from || !to) return KILN_ERR_INVALID_ARGUMENT;
+    return gate::rekey(KILN_WORLD_SERVER, *from, *to);  // queued: no lock of this table
+}
+
 const KilnGateRecordsApi kTable = {{sizeof(KilnGateRecordsApi), KILN_GATE_RECORDS_VERSION},
                                 sizeof(KilnGateRecordsApi),
                                 0,
@@ -185,7 +233,8 @@ const KilnGateRecordsApi kTable = {{sizeof(KilnGateRecordsApi), KILN_GATE_RECORD
                                 &t_pump,
                                 &t_close,
                                 &t_report,
-                                &t_session_end};
+                                &t_session_end,
+                                &t_rekey};
 }  // namespace
 
 void set_core(Core* core) {
