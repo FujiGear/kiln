@@ -14,4 +14,5 @@ pub struct KilnRegistryViewApi {
     pub read: Option<unsafe extern "C" fn(KilnStr, KilnStr, KilnStr, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub select: Option<unsafe extern "C" fn(KilnStr, KilnStr, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub entry_json: Option<unsafe extern "C" fn(KilnStr, KilnStr, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
+    pub kind_fields_json: Option<unsafe extern "C" fn(KilnStr, KilnStr, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
 }

@@ -5,6 +5,7 @@
 // field naming another view's entry; refusals per entry in Kiln words (no such field, a kind the view cannot read, a member
 // this entry lacks), each logged once; a resource added later; stable views reading through the registry; selectors.
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -185,6 +186,113 @@ void quests(Game& g) {
                     {key(11, kItem), json::parse(R"({"debugName": "Stone", "maxStackSize": 50})")}};
 }
 
+// dev.32 J1d: a JSON walk of a member path as the walker reads one, kinds of variants included: "[n]" an index, "[<type>#<k>]" the
+// k-th element whose "$type" is the type (rbytes::member_typed's form).
+bool walk(const json& doc, const std::string& path, json* out, std::string* why) {
+    const json* cur = &doc;
+    size_t i = 0;
+    while (i < path.size()) {
+        if (path[i] == '.') {
+            ++i;
+            continue;
+        }
+        if (path[i] == '[') {
+            const size_t close = path.find(']', i);
+            const std::string in = path.substr(i + 1, close - i - 1);
+            i = close + 1;
+            if (!cur->is_array()) return *why = "not a list", false;
+            if (!in.empty() && std::isdigit(static_cast<unsigned char>(in[0]))) {
+                const size_t n = std::stoul(in);
+                if (n >= cur->size()) return *why = "the list has " + std::to_string(cur->size()) + " entries", false;
+                cur = &(*cur)[n];
+                continue;
+            }
+            const size_t h = in.find('#');
+            const std::string type = in.substr(0, h);
+            size_t nth = h == std::string::npos ? 0 : std::stoul(in.substr(h + 1)), seen = 0;
+            const json* hit = nullptr;
+            for (const json& x : *cur)
+                if (x.is_object() && x.value("$type", std::string()) == type && seen++ == nth) {
+                    hit = &x;
+                    break;
+                }
+            if (!hit) return *why = "no " + type + " #" + std::to_string(nth), false;
+            cur = hit;
+            continue;
+        }
+        size_t end = path.find_first_of(".[", i);
+        const std::string seg = path.substr(i, end == std::string::npos ? std::string::npos : end - i);
+        i = end == std::string::npos ? path.size() : end;
+        if (!cur->is_object() || !cur->contains(seg)) return *why = seg + ": nothing there", false;
+        cur = &(*cur)[seg];
+    }
+    *out = *cur;
+    return true;
+}
+
+P variant(std::vector<std::pair<std::string, uint32_t>> kinds) {
+    auto t = std::make_shared<TypeDesc>();
+    t->kind = TypeKind::Variant, t->kinds = std::move(kinds);
+    return t;
+}
+constexpr uint32_t kTemplate = 0x39768775;
+// Templates: the fireball's projectile (a lifetime, a level, a sphere collider), a stone without a lifetime; one with a shape
+// member that holds one kind of value.
+void templates(Game& g) {
+    g.res[kTemplate] = {
+        {key(30, kTemplate), json::parse(R"({"name": "Projectile_Fireball", "shape": {"$type": "keen::ecs::SphereColliderData", "shape": {"radius": 0.25}},
+             "components": [{"$type": "keen::ecs::LifeTime", "lifeTime": 5.0}, {"$type": "keen::ecs::Level", "dataStorage": [7, 9]},
+                            {"$type": "keen::ecs::LifeTime", "lifeTime": 1.5},
+                            {"$type": "keen::ecs::ColliderResourceComponent", "colliders": [
+                                {"dataArray": [{"$type": "keen::ecs::SphereColliderData", "shape": {"radius": 0.4}}]}, {"dataArray": []}]}]})")},
+        {key(31, kTemplate), json::parse(R"({"name": "Stone", "shape": null, "components": [{"$type": "keen::ecs::Level", "dataStorage": [1, 1]}]})")}};
+}
+views::ServiceEnv template_env(Game& g, int* describes = nullptr) {
+    auto e = env(g);
+    auto plain = e.resource_types;
+    e.resource_types = [plain](std::string* why) {
+        auto t = plain(why);
+        t.emplace_back("keen::ecs::TemplateResource", kTemplate);
+        return t;
+    };
+    auto described = e.describe;
+    e.describe = [described, describes](const std::string& type) -> std::optional<TypeDesc> {
+        if (describes) ++*describes;
+        if (type == "keen::ecs::TemplateResource")
+            return root(type, kTemplate, {{"name", leaf(TypeKind::Text)}, {"shape", variant({{"keen::ecs::SphereColliderData", 0x201}})},
+                                          {"components", list(variant({{"keen::ecs::ColliderResourceComponent", 0x103}, {"keen::ecs::Health", 0x104},
+                                                                       {"keen::ecs::Level", 0x102}, {"keen::ecs::LifeTime", 0x101}, {"keen::other::Health", 0x105}}))}});
+        if (type == "keen::ecs::LifeTime") return root(type, 0x101, {{"lifeTime", leaf(TypeKind::Time)}});
+        if (type == "keen::ecs::Level") return root(type, 0x102, {{"dataStorage", list(leaf(TypeKind::Int))}});
+        if (type == "keen::ecs::ColliderResourceComponent")
+            return root(type, 0x103, {{"colliders", list(st({{"dataArray", list(variant({{"keen::ecs::SphereColliderData", 0x201}}))}}))}});
+        if (type == "keen::ecs::SphereColliderData") return root(type, 0x201, {{"shape", st({{"radius", leaf(TypeKind::Float)}})}});
+        if (type == "keen::ecs::Health" || type == "keen::other::Health") return root(type, 0x104, {{"maxHealth", leaf(TypeKind::Int)}});
+        return described(type);
+    };
+    e.member = [&g](const KilnAssetKey& k, const std::string&, const std::string& path, json* out, std::string* why) {
+        ++g.member_calls;
+        for (const auto& [kk, doc] : g.res[k.type])
+            if (std::memcmp(kk.guid, k.guid, 16) == 0) return path.empty() ? (*out = doc, true) : walk(doc, path, out, why);
+        return *why = "no such resource", false;
+    };
+    e.regmap = [](map::RegMap* rm) {
+        std::vector<std::string> errs;
+        map::load_common(json::parse(R"({"regmap": 1, "registry": "impacts",
+            "entries": {"kind": "resource", "resourceType": "keen::ecs::TemplateResource", "name": "name", "unnamed": "template_%.8s", "key": "templates"},
+            "rows": {"lifetime": {"paths": ["LifeTime.lifeTime"], "conv": "time", "read": "now", "backend": "live"},
+                     "radius": {"paths": ["ColliderResourceComponent.colliders[0].dataArray[keen::ecs::SphereColliderData#0].shape.radius"], "conv": "float",
+                                "read": "now", "backend": "live"}}})"),
+                         &rm->registries["impacts"], &errs);
+        map::load_common(json::parse(R"({"regmap": 1, "registry": "creatures",
+            "entries": {"kind": "resource", "resourceType": "keen::ecs::TemplateResource", "name": "name", "unnamed": "template_%.8s", "key": "templates"},
+            "rows": {"level": {"paths": ["Level.dataStorage[0]"], "conv": "int", "read": "now", "backend": "live"}}})"),
+                         &rm->registries["creatures"], &errs);
+        return true;
+    };
+    return e;
+}
+
 bool has(const std::vector<std::string>& v, const std::string& part) {
     for (const auto& s : v)
         if (s.find(part) != std::string::npos) return true;
@@ -239,6 +347,102 @@ int main() {
         g.ready = true;
         CHECK(s.fields("quest", &out) == KILN_OK && warms == 1);
         CHECK(s.views(&out) == KILN_OK && s.read("quest", "game:quest_main", "xpReward", &out) == KILN_OK && warms == 1);
+    }
+
+    // ---- dev.32 J1d: template components through the template view: kinds by Kiln name, each kind's catalog (derived when first
+    // asked, then kept), reads through kinds (a component's field, the k-th of a kind, a kind whole, an element by index, the list,
+    // a nested variant, one member holding a kind), refusals per entry, the registry rows that cover them, and Kiln names only
+    {
+        Game g;
+        quests(g);
+        templates(g);
+        int describes = 0;
+        views::Service s(template_env(g, &describes));
+        std::string out;
+        CHECK(s.views(&out) == KILN_OK);
+        {
+            const json j = json::parse(out);
+            std::string impacts_view, creatures_view;
+            for (const auto& v : j["views"]) {
+                if (v["name"] == "impacts") impacts_view = v.value("entryView", "");
+                if (v["name"] == "creatures") creatures_view = v.value("entryView", "");
+            }
+            CHECK(impacts_view == "template" && creatures_view == "template");
+            CHECK(out.find("\"kinds\"") == std::string::npos);  // the kinds are in the build's catalog file, not in every views_json
+        }
+        CHECK(s.fields("template", &out) == KILN_OK);
+        {
+            const json j = json::parse(out);
+            json comps;
+            for (const auto& f : j["fields"])
+                if (f["path"] == "components") comps = f;
+            CHECK(comps["type"] == "list" && comps["element"] == "variant" && comps["state"] == "readable");
+            CHECK((comps["kinds"] == json::parse(R"(["colliderResourceComponent", "ecsHealth", "level", "lifeTime", "otherHealth"])")));
+            CHECK(comps["kindsRefused"].contains("health") && out.find("keen::") == std::string::npos);
+        }
+        const int before = describes;
+        CHECK(s.kind_fields("template", "components[lifeTime]", &out) == KILN_OK);
+        {
+            const json j = json::parse(out);
+            CHECK(j["view"] == "template" && j["field"] == "components" && j["kind"] == "lifeTime" && j["fields"].size() == 1);
+            const json& f = j["fields"][0];
+            CHECK(f["path"] == "components[lifeTime].lifeTime" && f["type"] == "time" && f["coveredBy"] == "impacts.lifetime" && f["exact"] == true &&
+                  f["entry"] == true && f["readOnly"] == false);  // an edit through the view is the impacts registry's
+            CHECK(out.find("keen::") == std::string::npos && out.find("LifeTime") == std::string::npos);
+        }
+        CHECK(s.kind_fields("template", "components[lifeTime]", &out) == KILN_OK && describes == before + 1);  // derived once, then kept
+        CHECK(s.kind_fields("template", "components[level]", &out) == KILN_OK);
+        {
+            const json f = json::parse(out)["fields"][0];
+            CHECK(f["path"] == "components[level].dataStorage" && f["readOnly"] == true && f["covers"].size() == 1 &&
+                  f["covers"][0]["at"] == "components[level].dataStorage[0]" && f["covers"][0]["by"] == "creatures.level" && f["covers"][0]["writable"] == true);
+        }
+        CHECK(s.kind_fields("template", "components[colliderResourceComponent].colliders[].dataArray[sphereColliderData]", &out) == KILN_OK);
+        CHECK(json::parse(out)["fields"][0]["covers"][0]["at"] == "components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape.radius");
+        CHECK(s.kind_fields("template", "components", &out) == KILN_ERR_INVALID_ARGUMENT && out.find("[<kind>]") != std::string::npos);
+        CHECK(s.kind_fields("template", "components[lifeTime].lifeTime", &out) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(s.kind_fields("template", "components[nope]", &out) == KILN_ERR_NOT_FOUND && out.find("has no kind nope") != std::string::npos);
+        CHECK(s.kind_fields("template", "components[health]", &out) == KILN_ERR_NOT_FOUND && out.find("ecsHealth, otherHealth") != std::string::npos);
+        CHECK(s.kind_fields("template", "name[lifeTime]", &out) == KILN_ERR_NOT_FOUND && out.find("holds no kinds") != std::string::npos);
+        CHECK(s.kind_fields("items", "components[lifeTime]", &out) == KILN_ERR_NOT_FOUND);
+
+        // reads
+        const std::string fb = "game:projectile_fireball";
+        CHECK(s.read("template", fb, "components[lifeTime].lifeTime", &out) == KILN_OK && out == "5.0");
+        CHECK(s.read("template", fb, "components[lifeTime#1].lifeTime", &out) == KILN_OK && out == "1.5");
+        CHECK(s.read("template", fb, "components[level].dataStorage[0]", &out) == KILN_OK && out == "7");
+        CHECK(s.read("template", fb, "components[level].dataStorage", &out) == KILN_OK && out == "[7,9]");
+        CHECK(s.read("template", fb, "components[lifeTime]", &out) == KILN_OK && json::parse(out) == json::parse(R"({"$kind": "lifeTime", "lifeTime": 5.0})"));
+        CHECK(s.read("template", fb, "components[1]", &out) == KILN_OK && json::parse(out) == json::parse(R"({"$kind": "level", "dataStorage": [7, 9]})"));
+        CHECK(s.read("template", fb, "components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape.radius", &out) == KILN_OK &&
+              out == "0.4");
+        CHECK(s.read("template", fb, "shape[sphereColliderData].shape.radius", &out) == KILN_OK && out == "0.25");
+        CHECK(s.read("template", fb, "components", &out) == KILN_OK);
+        {
+            const json a = json::parse(out);
+            CHECK(a.size() == 4 && a[0]["$kind"] == "lifeTime" && a[3]["$kind"] == "colliderResourceComponent" &&
+                  a[3]["colliders"][0]["dataArray"][0] == json::parse(R"({"$kind": "sphereColliderData", "shape.radius": 0.4})"));
+            CHECK(out.find("keen::") == std::string::npos && out.find("$type") == std::string::npos);
+        }
+        // refusals, per entry, in Kiln words
+        CHECK(s.read("template", "game:stone", "components[lifeTime].lifeTime", &out) == KILN_ERR_UNAVAILABLE &&
+              out.find("template[game:stone].components[lifeTime].lifeTime: this entry has no value of it") != std::string::npos);
+        CHECK(s.read("template", "game:stone", "components[level].dataStorage[0]", &out) == KILN_OK && out == "1");  // the other entry unaffected
+        CHECK(s.read("template", "game:stone", "shape[sphereColliderData].shape.radius", &out) == KILN_ERR_UNAVAILABLE);  // holds no shape
+        CHECK(s.read("template", fb, "components[lifeTime#2].lifeTime", &out) == KILN_ERR_UNAVAILABLE);  // two, not three
+        CHECK(s.read("template", fb, "components[lifeTime#x].lifeTime", &out) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(s.read("template", fb, "components[lifeTime].nope", &out) == KILN_ERR_NOT_FOUND && out.find("has no field components[lifeTime].nope") != std::string::npos);
+        CHECK(s.read("template", fb, "components[health].maxHealth", &out) == KILN_ERR_NOT_FOUND && out.find("more than one kind of value") != std::string::npos);
+        CHECK(s.read("template", fb, "shape[sphereColliderData#1].shape.radius", &out) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(has(g.log, "template.components[lifeTime].lifeTime refused"));
+        // the entry whole: the component list with its kinds
+        CHECK(s.entry("template", fb, &out) == KILN_OK);
+        {
+            const json j = json::parse(out);
+            CHECK(j["fields"]["components"].size() == 4 && j["fields"]["shape"]["$kind"] == "sphereColliderData" && j["fields"]["name"] == "Projectile_Fireball");
+            CHECK(out.find("keen::") == std::string::npos);
+        }
+        CHECK(s.entry("template", "game:stone", &out) == KILN_OK && json::parse(out)["fields"]["shape"].is_null());
     }
 
     Game g;

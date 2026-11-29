@@ -6464,14 +6464,15 @@
             "entry_json": 40,
             "fields_json": 16,
             "header": 0,
+            "kind_fields_json": 48,
             "read": 24,
             "select": 32,
             "views_json": 8
           },
-          "size": 48
+          "size": 56
         }
       },
-      "sha256": "cd98063ef77cf21dbf9675475583c9439bc975e4d35d18d5458a1323833293a7"
+      "sha256": "d1326716d86dc6dafa12c2c95e29a66ca672e4ffb72a8862485820a8f9c59751"
     },
     "native/core/abi/services/kiln_render.h": {
       "function_macros": [],
@@ -11051,7 +11052,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "defae2ad69a2e735406746b4a258d2cc90902bf2c04ecba9ae493f583628535b",
+    "src/layout.rs": "373d2e65bdb5ac7c53a5d3d400e8f09ebe8d7c054a257085cd085f12103ff357",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
@@ -11109,7 +11110,7 @@
     "src/services/kiln_queries.rs": "c4888b701b298033d8b9ad525a22b3eba46ceec57a77f900fa1d0ff9002ace19",
     "src/services/kiln_registry.rs": "034e3e2035ab96e710860efd46b427b4c555d99916c7e8ae36ba8b36a250bd48",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
-    "src/services/kiln_registry_view.rs": "0652506c8fd76d707b2c3d283ad6727bb1b5e81ae40b241346d3721f9f15d3f6",
+    "src/services/kiln_registry_view.rs": "2375d7b733a0cf5e2fc0add9bf51dfaf11f56fa32ae4e03d7dc4bb08e757f4d7",
     "src/services/kiln_render.rs": "0d63717bf1a2388f2bf5e03ad5ffe2fc5be815c9522ff4fa124151c4853ccb91",
     "src/services/kiln_repl.rs": "49a43d82f7481a93068e9f63735be39c0420ad3b8945338ed84369debc2689e1",
     "src/services/kiln_routines.rs": "c8465a921ab6157d0e176802cfb3e6fa09c2ea2ecd23220ef2643309561b148b",

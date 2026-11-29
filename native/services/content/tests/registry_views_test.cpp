@@ -87,6 +87,67 @@ const views::View& view(const views::Catalog& c, const std::string& name) {
     const views::View* v = c.find(name);
     return v ? *v : kNoView;
 }
+// dev.32 J1d: a member holding one of several kinds of value, the struct types deriving from its base
+P variant(std::vector<std::pair<std::string, uint32_t>> kinds) {
+    auto t = std::make_shared<TypeDesc>();
+    t->kind = TypeKind::Variant, t->name = "keen::BlobVariant<x>", t->kinds = std::move(kinds);
+    return t;
+}
+// A template-like resource and its component kinds (describe()).
+const std::vector<std::pair<std::string, uint32_t>> kComponents = {
+    {"keen::ecs::ColliderResourceComponent", 0x103}, {"keen::ecs::Component", 0x100}, {"keen::ecs::Health", 0x104},
+    {"keen::ecs::Level", 0x102}, {"keen::ecs::LifeTime", 0x101}, {"keen::other::Health", 0x105}};
+TypeDesc tmpl_type() {
+    return root("keen::ecs::TemplateResource", {{"name", leaf(TypeKind::Text)}, {"components", list(variant(kComponents))}}, 0x39768775);
+}
+TypeDesc kind_type(const std::string& type) {
+    if (type == "keen::ecs::LifeTime") return root(type, {{"lifeTime", leaf(TypeKind::Time)}}, 0x101);
+    if (type == "keen::ecs::Level") return root(type, {{"dataStorage", list(leaf(TypeKind::Int), 2)}}, 0x102);
+    if (type == "keen::ecs::ColliderResourceComponent")
+        return root(type, {{"colliders", list(st("keen::ecs::ColliderMode", {{"dataArray", list(variant({{"keen::ecs::BoxColliderData", 0x202},
+                                                                                                       {"keen::ecs::SphereColliderData", 0x201}}))}}), 2)}},
+                    0x103);
+    if (type == "keen::ecs::SphereColliderData") return root(type, {{"shape", st("keen::ecs::SphereColliderShape", {{"radius", leaf(TypeKind::Float)}})}}, 0x201);
+    if (type == "keen::ecs::Health" || type == "keen::other::Health") return root(type, {{"maxHealth", leaf(TypeKind::Int)}}, 0x104);
+    return root(type, {}, 0x100);
+}
+map::RegMap template_regmap() {
+    map::RegMap rm;
+    std::vector<std::string> errs;
+    map::load_common(map::json::parse(R"({"regmap": 1, "registry": "impacts",
+        "entries": {"kind": "resource", "resourceType": "keen::ecs::TemplateResource", "name": "name", "unnamed": "template_%.8s",
+                    "key": "templates", "withComponent": ["Impact"]},
+        "rows": {
+          "kind": {"paths": ["Projectile", "Impact"], "conv": "component", "values": {"projectile": "Projectile", "area": "Impact"}, "read": "now", "backend": "none"},
+          "lifetime": {"paths": ["LifeTime.lifeTime"], "conv": "time", "read": "now", "backend": "live"},
+          "pushBack": {"paths": ["ImpactConfiguration.configValues"], "conv": "impactConfig", "config": "0xe5254945",
+                       "values": {"none": "None"}, "read": "now", "backend": "live"},
+          "radius": {"paths": ["ColliderResourceComponent.colliders[0].dataArray[keen::ecs::SphereColliderData#0].shape.radius"], "conv": "float",
+                     "read": "now", "backend": "live"}}})"),
+                     &rm.registries["impacts"], &errs);
+    map::load_common(map::json::parse(R"({"regmap": 1, "registry": "creatures",
+        "entries": {"kind": "resource", "resourceType": "keen::ecs::TemplateResource", "name": "name", "unnamed": "template_%.8s", "key": "templates"},
+        "rows": {
+          "level": {"paths": ["Level.dataStorage[0]"], "conv": "int", "read": "now", "backend": "live"},
+          "levelMax": {"paths": ["Level.dataStorage[1]"], "conv": "int", "read": "now", "backend": "live"}}})"),
+                     &rm.registries["creatures"], &errs);
+    for (const auto& e : errs) std::printf("regmap fixture: %s\n", e.c_str());
+    return rm;
+}
+const views::ViewField& kat(const views::KindView& kv, const char* p) {
+    const views::ViewField* f = kv.field_at(p);
+    return f ? *f : kNone;
+}
+const views::Kind kNoKind{};
+const views::Kind& kind(const views::ViewField& f, const char* name) {
+    const views::Kind* k = f.kind_named(name);
+    return k ? *k : kNoKind;
+}
+const views::Cover* cover_at(const views::ViewField& f, const char* at) {
+    for (const auto& c : f.covers)
+        if (c.at == at) return &c;
+    return nullptr;
+}
 std::string type_of(const views::Catalog& c, const std::string& type) {
     const auto it = c.by_type.find(type);
     return it == c.by_type.end() ? "" : it->second;
@@ -476,6 +537,146 @@ int main() {
         CHECK(!views::kiln_value(v, at(&v, "events"), views::json::array(), refs, &why) && !why.empty());
         val = views::kiln_value(v, at(&v, "stageXp"), views::json::parse("[1, 2, 3, 4]"), refs, &why);
         CHECK(val && val->size() == 4);
+    }
+
+    // ---- dev.32 J1d: a member that holds one of several kinds of value (a template's components): a variant field with its kinds'
+    // Kiln names, a catalog per kind, nested variants, covers through the template's component rows, member paths, values
+    {
+        const map::RegMap rm = template_regmap();
+        const views::View v = views::derive(tmpl_type(), "template", none, &rm);
+        const views::ViewField& comps = *v.field("components");
+        CHECK(comps.kind == FieldKind::List && comps.element == FieldKind::Variant && comps.variant() && comps.reason.empty());
+        std::vector<std::string> names;
+        for (const auto& k : comps.kinds) names.push_back(k.name);
+        CHECK((names == std::vector<std::string>{"colliderResourceComponent", "component", "ecsHealth", "level", "lifeTime", "otherHealth"}));
+        CHECK(kind(comps, "lifeTime").type == "keen::ecs::LifeTime" && kind(comps, "lifeTime").hash == 0x101);
+        // two types of one last name: neither takes it, each its namespaced form, and the name is refused naming them
+        CHECK(!comps.kind_named("health") && comps.kinds_refused.count("health") &&
+              comps.kinds_refused.at("health").find("ecsHealth, otherHealth") != std::string::npos);
+        CHECK(comps.covered_by.empty() && comps.covers.empty());  // a component row (impacts.kind) names a kind, not a field
+        const std::string fj = views::fields_json(v).dump();
+        CHECK(no_game_words(fj) && fj.find("\"element\":\"variant\"") != std::string::npos && fj.find("\"lifeTime\"") != std::string::npos &&
+              fj.find("LifeTime") == std::string::npos);
+
+        // one kind's catalog: its fields from the view's root, covered by the registry rows that name the component
+        const views::KindView life = views::derive_kind(v, comps, kind(comps, "lifeTime"), kind_type("keen::ecs::LifeTime"), none, &rm);
+        CHECK(life.prefix == "components[lifeTime]" && life.game_prefix == "components[keen::ecs::LifeTime]" && life.field == "components");
+        const views::ViewField& lt = kat(life, "components[lifeTime].lifeTime");
+        CHECK(lt.kind == FieldKind::Time && lt.game == "components[keen::ecs::LifeTime].lifeTime");
+        CHECK(lt.covered_by == "impacts.lifetime" && lt.exact && lt.entry && lt.covers.empty());
+        const std::string kj = views::kind_fields_json(life).dump();
+        CHECK(no_game_words(kj) && kj.find("\"kind\":\"lifeTime\"") != std::string::npos && kj.find("\"coveredBy\":\"impacts.lifetime\"") != std::string::npos);
+        // an element of a list a row maps one index of: one cover per index, the generic row itself uncovered
+        const views::KindView level = views::derive_kind(v, comps, kind(comps, "level"), kind_type("keen::ecs::Level"), none, &rm);
+        const views::ViewField& ds = kat(level, "components[level].dataStorage");
+        CHECK(ds.kind == FieldKind::List && ds.element == FieldKind::Int && ds.covered_by.empty() && ds.covers.size() == 2);
+        CHECK(cover_at(ds, "components[level].dataStorage[0]") && cover_at(ds, "components[level].dataStorage[0]")->by == "creatures.level" &&
+              cover_at(ds, "components[level].dataStorage[0]")->exact && cover_at(ds, "components[level].dataStorage[0]")->entry);
+        CHECK(cover_at(ds, "components[level].dataStorage[1]") && cover_at(ds, "components[level].dataStorage[1]")->by == "creatures.levelMax");
+        // a variant inside a kind (a collider's shapes): its kinds, their catalogs, a row through both selectors
+        const views::KindView crc = views::derive_kind(v, comps, kind(comps, "colliderResourceComponent"), kind_type("keen::ecs::ColliderResourceComponent"), none, &rm);
+        const views::ViewField& da = kat(crc, "components[colliderResourceComponent].colliders[].dataArray");
+        CHECK(da.kind == FieldKind::List && da.element == FieldKind::Variant && da.kind_named("sphereColliderData") && da.kind_named("boxColliderData"));
+        CHECK(da.game == "components[keen::ecs::ColliderResourceComponent].colliders[].dataArray");
+        const views::KindView sphere = views::derive_kind(v, da, kind(da, "sphereColliderData"), kind_type("keen::ecs::SphereColliderData"), none, &rm);
+        const views::ViewField& radius = kat(sphere, "components[colliderResourceComponent].colliders[].dataArray[sphereColliderData].shape.radius");
+        CHECK(radius.kind == FieldKind::Float && radius.covered_by.empty() && radius.covers.size() == 1);
+        const views::Cover* rc = cover_at(radius, "components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape.radius");
+        CHECK(rc && rc->by == "impacts.radius" && rc->exact && rc->entry);
+        // which of them an edit through the view can take: exact rows over the registry's own entries whose fields take edits
+        Schema schema = generated_schema();
+        std::vector<views::ViewField> lf = life.fields, rf = sphere.fields, df = level.fields;
+        views::mark_writable(&lf, schema), views::mark_writable(&rf, schema), views::mark_writable(&df, schema);
+        CHECK(!lf[0].read_only);
+        CHECK(rf.back().read_only && rf.back().covers.size() == 1 && rf.back().covers[0].writable);
+        CHECK(df[0].read_only && df[0].covers.size() == 2 && df[0].covers[0].writable);
+        CHECK(views::kind_fields_json(sphere).dump().find("\"writable\"") == std::string::npos);  // not marked: no schema given
+
+        // member paths of Kiln paths through kinds: the walker's "[<type>#<k>]", indices kept
+        std::vector<views::TypeCheck> checks;
+        std::string why;
+        auto gp = views::concrete_game_path("template", lt, "components[lifeTime#1].lifeTime", &checks, &why);
+        CHECK(gp && *gp == "components[keen::ecs::LifeTime#1].lifeTime" && checks.empty());
+        gp = views::concrete_game_path("template", radius, "components[colliderResourceComponent].colliders[1].dataArray[sphereColliderData#2].shape.radius", &checks, &why);
+        CHECK(gp && *gp == "components[keen::ecs::ColliderResourceComponent#0].colliders[1].dataArray[keen::ecs::SphereColliderData#2].shape.radius");
+        CHECK(!views::concrete_game_path("template", lt, "components[lifeTime#x].lifeTime", &checks, &why) && why.find("#k") != std::string::npos);
+        CHECK(!views::concrete_game_path("template", radius, "components[colliderResourceComponent].colliders[a].dataArray[sphereColliderData].shape.radius", &checks, &why));
+        CHECK(views::kind_generic("components[lifeTime#1].dataStorage[2]") == "components[lifeTime].dataStorage[]");
+        std::string var, k, rest;
+        CHECK(views::last_kind("components[colliderResourceComponent].colliders[].dataArray[sphereColliderData].shape.radius", &var, &k, &rest) &&
+              var == "components[colliderResourceComponent].colliders[].dataArray" && k == "sphereColliderData" && rest == "shape.radius");
+        CHECK(views::last_kind("components[lifeTime]", &var, &k, &rest) && var == "components" && k == "lifeTime" && rest.empty());
+        CHECK(!views::last_kind("rewardItems[].count", &var, &k, &rest));
+
+        // values: a list of variants as objects with "$kind", each through its kind's fields; null an empty variant
+        std::map<std::string, std::shared_ptr<views::KindView>> made;
+        const views::KindFn kinds = [&](const views::ViewField& f, const views::Kind& kd, std::string*) -> const views::KindView* {
+            auto& m = made[f.path + "[" + kd.name + "]"];
+            if (!m) m = std::make_shared<views::KindView>(views::derive_kind(v, f, kd, kind_type(kd.type), none, &rm));
+            return m.get();
+        };
+        const views::RefFn refs = [](const std::string&, const std::string&) { return std::nullopt; };
+        auto val = views::kiln_value(v, comps, views::json::parse(R"([{"$type": "keen::ecs::LifeTime", "lifeTime": 5.0},
+            {"$type": "keen::ecs::Level", "dataStorage": [3, 9]}, null,
+            {"$type": "keen::ecs::ColliderResourceComponent", "colliders": [{"dataArray": [{"$type": "keen::ecs::SphereColliderData", "shape": {"radius": 2.5}}]},
+                                                                            {"dataArray": []}]}])"), refs, &why, kinds);
+        CHECK(val && *val == views::json::parse(R"([{"$kind": "lifeTime", "lifeTime": 5.0}, {"$kind": "level", "dataStorage": [3, 9]}, null,
+            {"$kind": "colliderResourceComponent", "colliders": [{"dataArray": [{"$kind": "sphereColliderData", "shape.radius": 2.5}]}, {"dataArray": []}]}])"));
+        CHECK(!views::kiln_value(v, comps, views::json::parse(R"([{"$type": "keen::ecs::Unknown"}])"), refs, &why, kinds) &&
+              why.find("kind of value Kiln has no name for") != std::string::npos && no_game_words(why));
+        CHECK(!views::kiln_value(v, comps, views::json::parse(R"([{"$type": "keen::ecs::LifeTime"}])"), refs, &why, {}) && !why.empty());  // no catalogs
+        val = views::kind_object(v, life, views::json::parse(R"({"$type": "keen::ecs::LifeTime", "lifeTime": 1.5})"), refs, &why, kinds);
+        CHECK(val && *val == views::json::parse(R"({"$kind": "lifeTime", "lifeTime": 1.5})"));
+        val = views::kind_value(v, level, ds, views::json::parse("[4, 8]"), refs, &why, kinds);
+        CHECK(val && *val == views::json::parse("[4, 8]"));
+
+        // one member holding a kind: the member is read, its kind a check
+        const TypeDesc shaped = root("keen::ShapeResource", {{"a", st("keen::Holder", {{"shape", variant({{"keen::ecs::SphereColliderData", 0x201}})}})}}, 0x777);
+        const views::View sv = views::derive(shaped, "shape", none, nullptr);
+        const views::ViewField& one = *sv.field("a.shape");
+        CHECK(one.kind == FieldKind::Variant && one.kind_named("sphereColliderData"));
+        const views::KindView sk = views::derive_kind(sv, one, kind(one, "sphereColliderData"), kind_type("keen::ecs::SphereColliderData"), none, nullptr);
+        CHECK(sk.game_prefix == "a.shape[=keen::ecs::SphereColliderData]");
+        checks.clear();
+        gp = views::concrete_game_path("shape", kat(sk, "a.shape[sphereColliderData].shape.radius"), "a.shape[sphereColliderData].shape.radius", &checks, &why);
+        CHECK(gp && *gp == "a.shape.shape.radius" && checks.size() == 1 && checks[0].path == "a.shape" && checks[0].type == "keen::ecs::SphereColliderData");
+        CHECK(!views::concrete_game_path("shape", kat(sk, "a.shape[sphereColliderData].shape.radius"), "a.shape[sphereColliderData#1].shape.radius", &checks, &why));
+        val = views::kiln_value(sv, one, views::json::parse(R"({"$type": "keen::ecs::SphereColliderData", "shape": {"radius": 0.5}})"), refs, &why,
+                                [&](const views::ViewField& f, const views::Kind& kd, std::string*) -> const views::KindView* {
+                                    return f.path == "a.shape" && kd.name == "sphereColliderData" ? &sk : nullptr;
+                                });
+        CHECK(val && *val == views::json::parse(R"({"$kind": "sphereColliderData", "shape.radius": 0.5})"));
+
+        // the alias table: a pinned kind keeps its name (the other type of that name its namespaced form, nothing refused), a pinned
+        // kind whose type the build lacks is held and refused, a renamed member inside a kind follows its pin
+        views::Aliases a;
+        std::vector<std::string> errs;
+        CHECK(views::load_aliases(views::json::parse(R"({"views": 1,
+            "kinds": {"template": {"components": {"health": "keen::ecs::Health", "gone": "keen::ecs::Gone"}}},
+            "fields": {"template": {"components[lifeTime].life": "components[keen::ecs::LifeTime].lifeTime"}}})"), &a, &errs) && errs.empty());
+        const views::View pv = views::derive(tmpl_type(), "template", a, nullptr);
+        const views::ViewField& pc = *pv.field("components");
+        CHECK(kind(pc, "health").type == "keen::ecs::Health" && kind(pc, "otherHealth").type == "keen::other::Health" && !pc.kinds_refused.count("health"));
+        CHECK(!pc.kind_named("gone") && pc.kinds_refused.count("gone") && pc.kinds_refused.at("gone").find("not on this game build") != std::string::npos);
+        const views::KindView pl = views::derive_kind(pv, pc, kind(pc, "lifeTime"), kind_type("keen::ecs::LifeTime"), a, nullptr);
+        CHECK(kat(pl, "components[lifeTime].life").game == "components[keen::ecs::LifeTime].lifeTime" && !pl.field_at("components[lifeTime].lifeTime"));
+        CHECK(!views::load_aliases(views::json::parse(R"({"views": 1, "kinds": {"template": {"components": {"Bad Name": "keen::X"}}}})"), &a, &errs));
+        errs.clear();
+        CHECK(!views::load_aliases(views::json::parse(R"({"views": 1, "kinds": {"template": {"components": {"a": "keen::X", "b": "keen::X"}}}})"), &a, &errs));
+        errs.clear();
+
+        // the catalog: a registry whose entries are an advanced view's names it (entryView), the catalog file lists each variant
+        // field's kinds with their type hashes, and a registry's write is only possible through its own entries
+        Schema s2 = generated_schema();
+        const views::Catalog c = views::catalog(s2, {tmpl_type()}, none, &rm);
+        CHECK(c.find("impacts") && c.find("impacts")->entry_view == "template" && c.find("creatures") && c.find("creatures")->entry_view == "template");
+        CHECK(c.find("items") && c.find("items")->entry_view.empty());  // no item view in this catalog
+        const views::json vj = views::views_json(c, {}, true);
+        bool listed = false;
+        for (const auto& x : vj["views"])
+            if (x["name"] == "template") listed = x["kinds"]["components"]["lifeTime"] == "00000101" && x["kindsRefused"]["components"].contains("health");
+        CHECK(listed && no_game_words(vj.dump()));
+        CHECK(views::views_json(c, {}).dump().find("\"kinds\"") == std::string::npos);
     }
 
     // ---- selectors

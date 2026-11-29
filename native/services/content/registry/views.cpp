@@ -25,14 +25,25 @@ bool is_name(const std::string& s) {
     if (s.empty() || !std::islower(static_cast<unsigned char>(s[0]))) return false;
     return std::all_of(s.begin(), s.end(), [](char c) { return alnum(c); });
 }
-// "a.b[].c" -> {"a", "b[]", "c"}
+// A Kiln kind name: a Kiln name, or the clash form "<name>_<8 hex>" (dev.32 J1d).
+bool is_kind_name(const std::string& s) {
+    if (s.empty() || !std::islower(static_cast<unsigned char>(s[0]))) return false;
+    return std::all_of(s.begin(), s.end(), [](char c) { return alnum(c) || c == '_'; });
+}
+// "a.b[].c" -> {"a", "b[]", "c"}; a segment may end with list brackets and kind selectors ("components[lifeTime]", dev.32 J1d)
 bool valid_path(const std::string& p) {
     if (p.empty()) return false;
     size_t start = 0;
     while (start <= p.size()) {
         size_t dot = p.find('.', start);
         std::string seg = p.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
-        while (seg.size() >= 2 && seg.compare(seg.size() - 2, 2, "[]") == 0) seg.resize(seg.size() - 2);
+        while (!seg.empty() && seg.back() == ']') {
+            const size_t open = seg.rfind('[');
+            if (open == std::string::npos) return false;
+            const std::string in = seg.substr(open + 1, seg.size() - open - 2);
+            if (!in.empty() && !is_kind_name(in)) return false;
+            seg.resize(open);
+        }
         if (!is_name(seg)) return false;
         if (dot == std::string::npos) break;
         start = dot + 1;
@@ -40,9 +51,56 @@ bool valid_path(const std::string& p) {
     return true;
 }
 
+// A path's bracket contents in order, and the text between them: "a[x].b[].c" -> texts {"a", ".b", ".c"}, brackets {"x", ""}.
+// false: an unclosed bracket.
+bool split_brackets(const std::string& p, std::vector<std::string>* texts, std::vector<std::string>* brackets) {
+    texts->assign(1, std::string());
+    brackets->clear();
+    for (size_t i = 0; i < p.size(); ++i) {
+        if (p[i] != '[') {
+            texts->back() += p[i];
+            continue;
+        }
+        const size_t close = p.find(']', i);
+        if (close == std::string::npos) return false;
+        brackets->push_back(p.substr(i + 1, close - i - 1));
+        texts->emplace_back();
+        i = close;
+    }
+    return true;
+}
+std::string join_brackets(const std::vector<std::string>& texts, const std::vector<std::string>& brackets) {
+    std::string out;
+    for (size_t i = 0; i < texts.size(); ++i) {
+        out += texts[i];
+        if (i < brackets.size()) out += "[" + brackets[i] + "]";
+    }
+    return out;
+}
+bool all_digits(const std::string& s) {
+    return !s.empty() && s.size() <= 9 && std::all_of(s.begin(), s.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; });
+}
+// "lifeTime#1" -> ("lifeTime", 1); "lifeTime" -> ("lifeTime", 0). false: a malformed "#".
+bool kind_selector(const std::string& sel, std::string* name, uint32_t* nth) {
+    const size_t h = sel.find('#');
+    *name = sel.substr(0, h);
+    *nth = 0;
+    if (h == std::string::npos) return true;
+    const std::string n = sel.substr(h + 1);
+    if (!all_digits(n)) return false;
+    *nth = static_cast<uint32_t>(std::stoul(n));
+    return true;
+}
+// A type's last name ("keen::ecs::LifeTime" -> "LifeTime"; template arguments left out).
+std::string brief_of(const std::string& qualified) {
+    std::string q = qualified.substr(0, qualified.find('<'));
+    const size_t c = q.rfind("::");
+    return c == std::string::npos ? q : q.substr(c + 2);
+}
+
 const char* unread_reason(TypeKind k) {
     switch (k) {
-        case TypeKind::Variant: return "a member that holds one of several kinds of value: the generic view does not read it in this release";
+        case TypeKind::Variant: return "a member that holds one of several kinds of value whose kinds Kiln cannot list on this game build";
         case TypeKind::Optional: return "an optional member: the generic view does not read it in this release";
         case TypeKind::Configs:
             return "a configuration list: the generic view does not read it; a registry field (items.manaCost and the like) or a data "
@@ -126,6 +184,9 @@ struct Walk {
                 f.element = FieldKind::Struct;
             } else if (el->kind == TypeKind::List) {
                 f.element = FieldKind::Unread, f.reason = "a list of lists: the generic view does not read it in this release";
+            } else if (el->kind == TypeKind::Variant && !el->kinds.empty()) {
+                f.element = FieldKind::Variant;  // dev.32 J1d: each element one of its kinds, a kind's fields in its catalog
+                for (const auto& [type, hash] : el->kinds) f.kinds.push_back(Kind{"", type, hash});
             } else {
                 f.element = leaf_kind(el->kind);
                 if (f.element == FieldKind::Unread) f.reason = unread_reason(el->kind);
@@ -137,6 +198,10 @@ struct Walk {
             return;
         }
         f.kind = leaf_kind(t.kind);
+        if (t.kind == TypeKind::Variant && !t.kinds.empty()) {
+            f.kind = FieldKind::Variant;
+            for (const auto& [type, hash] : t.kinds) f.kinds.push_back(Kind{"", type, hash});
+        }
         if (f.kind == FieldKind::Unread) f.reason = unread_reason(t.kind);
         if (t.kind == TypeKind::Enum || t.kind == TypeKind::Flags) values_of(t, &f);
         if (t.kind == TypeKind::Ref) f.ref_type = t.target;
@@ -154,12 +219,77 @@ bool under(const std::string& path, const std::string& prefix) {
 // or flags' Kiln names are the registry's own, so those are covered but not the same value.
 constexpr const char* kExactConvs[] = {"int", "float", "bool", "time"};
 
+// dev.32 J1d: a registry row's path matched against a field's member path, bracket by bracket. The field's path is generic
+// ("components[keen::ecs::Level].dataStorage[]"; a single variant member's kind "[=keen::X]" is no bracket of the walker's);
+// the row's names indices and kinds ("components[keen::ecs::Level#0].dataStorage[2]", "[Level]" by its last name too). true:
+// the row maps this field; *at is the field's Kiln path with the row's indices and kinds ("components[level].dataStorage[2]"),
+// *whole when the row names the generic row itself (no index; every kind its first, which is what the selector names).
+bool cover_match(const ViewField& f, const std::string& row, std::string* at, bool* whole) {
+    std::vector<std::string> gt, gb, kt, kb, rt, rb;
+    if (!split_brackets(f.game, &gt, &gb) || !split_brackets(f.path, &kt, &kb) || !split_brackets(row, &rt, &rb)) return false;
+    if (gb.size() != kb.size()) return false;
+    // the field's walker path: single variant kinds left out, the texts around them joined
+    std::vector<std::string> wt{gt[0]}, wb;
+    std::vector<size_t> of;  // walker bracket -> the field's bracket
+    for (size_t i = 0; i < gb.size(); ++i) {
+        if (!gb[i].empty() && gb[i][0] == '=') {
+            wt.back() += gt[i + 1];
+            continue;
+        }
+        wb.push_back(gb[i]), of.push_back(i), wt.push_back(gt[i + 1]);
+    }
+    // a row of one element of a list of leaves ("Level.dataStorage[0]"): the list's row with the element's index
+    std::string element;
+    if (rb.size() == wb.size() + 1 && f.kind == FieldKind::List && f.element != FieldKind::Struct && f.element != FieldKind::Variant &&
+        rt.back().empty() && all_digits(rb.back())) {
+        element = rb.back();
+        rb.pop_back(), rt.pop_back();
+    }
+    if (wb.size() != rb.size() || wt != rt) return false;
+    *whole = element.empty();
+    for (size_t j = 0; j < wb.size(); ++j) {
+        const std::string& want = wb[j];
+        const std::string& got = rb[j];
+        std::string& k = kb[of[j]];
+        if (want.empty()) {  // a list: the row's index, or every element (an array registry's "[]")
+            if (got.empty()) continue;
+            if (!all_digits(got)) return false;
+            k = got, *whole = false;
+            continue;
+        }
+        std::string name;
+        uint32_t nth = 0;
+        if (!kind_selector(got, &name, &nth)) return false;
+        const bool same = name.find("::") != std::string::npos ? lower_text(name) == lower_text(want) : lower_text(name) == lower_text(brief_of(want));
+        if (!same) return false;
+        if (nth) k += "#" + std::to_string(nth), *whole = false;
+    }
+    *at = join_brackets(kt, kb) + (element.empty() ? "" : "[" + element + "]");
+    return true;
+}
+
+// A template's row path from its root (the walker's Root::Template form: a first segment that is no member of the template is a
+// component by its last name, "#k" for the k-th) as the member path the view's fields have ("components[Level#0].dataStorage[0]").
+std::string row_path(const View& root, const std::string& path) {
+    if (root.type != "keen::ecs::TemplateResource") return path;
+    const size_t end = path.find_first_of(".[");
+    const std::string first = path.substr(0, end);
+    for (const ViewField& f : root.fields) {
+        const size_t fe = f.game.find_first_of(".[");
+        if (f.game.substr(0, fe) == first) return path;  // a member of the template itself
+    }
+    return "components[" + first + "]" + (end == std::string::npos ? "" : path.substr(end));
+}
+
 // A member several rows name: the row that maps it one to one first, then a row whose own member it is (its first path), and
 // only then a row that reads it as one input of a formula (itemLevelRange.minLevel is items.levels.min; the armor and power
-// formulas only read it). Ties: registry, then field, in name order.
-void cover(View* v, const map::RegMap* rm) {
+// formulas only read it). Ties: registry, then field, in name order. A row that maps one element of a field (an index, a kind's
+// k-th: dev.32 J1d) is one of the field's covers; a row of one configuration (impactConfig) names a config in a list the view
+// does not read, not the list.
+void cover(std::vector<ViewField>* fields, const View& root, const map::RegMap* rm) {
     if (!rm) return;
-    std::vector<int> rank(v->fields.size(), 3);
+    std::vector<int> rank(fields->size(), 3);
+    std::vector<std::map<std::string, int>> cover_rank(fields->size());
     for (const auto& [reg, m] : rm->registries) {
         // where the registry's row paths start in this type: its root, or the element of the array member holding its entries;
         // an "arrays" registry (randomLoot) has one such array per source, each of its own resource type (review-int)
@@ -167,24 +297,111 @@ void cover(View* v, const map::RegMap* rm) {
         bool here = false;
         if (m.entries.kind == map::EntryKind::Arrays) {
             for (const map::EntrySource& src : m.entries.sources)
-                if (src.resource_type == v->type && !src.array.empty()) base = src.array + "[].", here = true;
-        } else if (m.entries.resource_type == v->type) {
+                if (src.resource_type == root.type && !src.array.empty()) base = src.array + "[].", here = true;
+        } else if (m.entries.resource_type == root.type) {
             base = m.entries.kind == map::EntryKind::Array ? m.entries.array + "[]." : "", here = true;
         }
         if (!here) continue;
+        // the registry's entries are the view's: an edit of an entry's field through the view is that entry's edit (dev.32 J1d)
+        const bool entry = m.entries.kind == map::EntryKind::Resource;
         for (const auto& [field, row] : m.rows) {
             if (field.find("[]") != std::string::npos) continue;  // element rows: their paths are from the list's element
+            if (!row.config.empty()) continue;
             const bool exact = row.paths.size() == 1 && std::find(std::begin(kExactConvs), std::end(kExactConvs), row.conv) != std::end(kExactConvs);
             for (size_t k = 0; k < row.paths.size(); ++k) {
                 const int r = exact ? 0 : k == 0 ? 1 : 2;
-                for (size_t i = 0; i < v->fields.size(); ++i) {
-                    ViewField& f = v->fields[i];
-                    if (f.game != base + row.paths[k] || r >= rank[i]) continue;
-                    f.covered_by = reg + "." + field, f.exact = exact, rank[i] = r;
+                const std::string path = row_path(root, base + row.paths[k]);
+                for (size_t i = 0; i < fields->size(); ++i) {
+                    ViewField& f = (*fields)[i];
+                    std::string at;
+                    bool whole = false;
+                    if (!cover_match(f, path, &at, &whole)) continue;
+                    if (whole) {
+                        if (r >= rank[i]) continue;
+                        f.covered_by = reg + "." + field, f.exact = exact, f.entry = entry, rank[i] = r;
+                        continue;
+                    }
+                    const auto had = cover_rank[i].find(at);
+                    if (had != cover_rank[i].end() && had->second <= r) continue;
+                    cover_rank[i][at] = r;
+                    auto it = std::find_if(f.covers.begin(), f.covers.end(), [&](const Cover& c) { return c.at == at; });
+                    if (it == f.covers.end()) f.covers.push_back(Cover{at, "", false, false}), it = f.covers.end() - 1;
+                    it->by = reg + "." + field, it->exact = exact, it->entry = entry;
                 }
             }
         }
     }
+}
+
+// dev.32 J1d: the Kiln names of a variant field's kinds, as the catalog names views: the alias table's pins first (a pinned kind
+// whose type this build lacks stays held, refused); a name one type alone derives (its last name, lower camel case) is its; a
+// name two or more derive is none of theirs (each gets its namespaced form where only it derives that, else "<name>_<8 hex of its
+// type hash>") and is refused naming them, so a game update that adds a type of the same last name never moves a name silently.
+void name_kinds(ViewField* f, const std::string& view, const Aliases& aliases) {
+    if (f->kinds.empty()) return;
+    std::map<std::string, std::string> names;  // type -> Kiln name
+    std::set<std::string> taken;
+    const std::string place = view + "." + f->path;
+    if (const auto v = aliases.kinds.find(view); v != aliases.kinds.end())
+        if (const auto p = v->second.find(f->path); p != v->second.end())
+            for (const auto& [kind, type] : p->second) {
+                taken.insert(kind);
+                if (std::any_of(f->kinds.begin(), f->kinds.end(), [&](const Kind& k) { return k.type == type; }) && !names.count(type))
+                    names[type] = kind;
+                else
+                    f->kinds_refused[kind] = place + "[" + kind + "]: its game data is not on this game build (a Kiln update is needed)";
+            }
+    std::map<std::string, std::vector<const Kind*>> by_plain;
+    std::map<std::string, size_t> namespaced_count;
+    const auto namespaced = [](const std::string& type) {
+        std::string q = type.substr(0, type.find('<')), joined;
+        for (size_t start = 0;;) {
+            const size_t c = q.find("::", start);
+            const std::string part = q.substr(start, c == std::string::npos ? std::string::npos : c - start);
+            if (c == std::string::npos) return kiln_name(joined + part);
+            if (part != "keen" && !part.empty()) joined += part + "_";
+            start = c + 2;
+        }
+    };
+    for (const Kind& k : f->kinds) {
+        if (names.count(k.type)) continue;
+        std::string n = kiln_name(brief_of(k.type));
+        if (n.empty()) n = "kind";
+        by_plain[n].push_back(&k);
+        const std::string ns = namespaced(k.type);
+        if (!ns.empty() && ns != n) ++namespaced_count[ns];
+    }
+    for (const auto& [n, ks] : by_plain)
+        if (ks.size() == 1 && !taken.count(n)) names[ks[0]->type] = n, taken.insert(n);
+    for (const auto& [n, ks] : by_plain) {
+        if (ks.size() == 1 && names.count(ks[0]->type)) continue;
+        std::string list;
+        for (const Kind* k : ks) {
+            const std::string ns = namespaced(k->type);
+            std::string m = !ns.empty() && ns != n && namespaced_count[ns] == 1 && !taken.count(ns) && !by_plain.count(ns) ? ns : n + "_" + hex8(k->hash);
+            for (int i = 2; taken.count(m); ++i) m = n + "_" + hex8(k->hash) + "_" + std::to_string(i);
+            names[k->type] = m, taken.insert(m);
+            list += (list.empty() ? "" : ", ") + m;
+        }
+        if (ks.size() > 1 && !f->kinds_refused.count(n))
+            f->kinds_refused[n] = place + "[" + n + "] names more than one kind of value on this game build (" + list + "): name one of those";
+    }
+    for (Kind& k : f->kinds) k.name = names[k.type];
+    std::sort(f->kinds.begin(), f->kinds.end(), [](const Kind& a, const Kind& b) { return a.name < b.name; });
+}
+
+// The catalog a Kiln path's rows belong to: the part up to its last kind selector ("components[lifeTime]"), "" for the view's own.
+std::string catalog_of(const std::string& kiln_path) {
+    std::vector<std::string> texts, brackets;
+    if (!split_brackets(kiln_path, &texts, &brackets)) return "";
+    size_t last = brackets.size();
+    for (size_t i = 0; i < brackets.size(); ++i)
+        if (!brackets[i].empty() && !all_digits(brackets[i])) last = i;
+    if (last == brackets.size()) return "";
+    texts.resize(last + 1), brackets.resize(last + 1);
+    std::string out;
+    for (size_t i = 0; i <= last; ++i) out += texts[i] + "[" + brackets[i] + "]";
+    return out;
 }
 
 FieldKind kind_of(FieldType t) {
@@ -289,6 +506,37 @@ bool load_aliases(const json& doc, Aliases* out, std::vector<std::string>* errs)
                 }
             }
     }
+    // dev.32 J1d: {"kinds": {"<view>": {"<variant field>": {"<kiln kind>": "<qualified type>"}}}}
+    if (doc.contains("kinds")) {
+        const json& ks = doc["kinds"];
+        if (!ks.is_object()) errs->push_back("regmap/views.json: \"kinds\" is not an object"), ok = false;
+        else
+            for (const auto& [view, fields] : ks.items()) {
+                if (!fields.is_object()) {
+                    errs->push_back("regmap/views.json: kinds." + view + " is not an object"), ok = false;
+                    continue;
+                }
+                for (const auto& [field, kinds] : fields.items()) {
+                    const std::string where = "regmap/views.json: kinds." + view + "." + field;
+                    if (!valid_path(field) || !kinds.is_object()) {
+                        errs->push_back(where + " is not a Kiln field with its kinds"), ok = false;
+                        continue;
+                    }
+                    std::set<std::string> types;
+                    for (const auto& [kind, type] : kinds.items()) {
+                        if (!is_kind_name(kind) || !type.is_string() || type.get<std::string>().empty()) {
+                            errs->push_back(where + "." + kind + " is not a Kiln kind name with the game's type"), ok = false;
+                            continue;
+                        }
+                        if (!types.insert(type.get<std::string>()).second) {
+                            errs->push_back(where + ": two Kiln names for one kind of the game"), ok = false;
+                            continue;
+                        }
+                        out->kinds[view][field][kind] = type.get<std::string>();
+                    }
+                }
+            }
+    }
     if (doc.contains("ids") && doc["ids"].is_object()) {
         const json& ids = doc["ids"];
         for (const char* key : {"pinned", "removed"})
@@ -350,6 +598,7 @@ const char* kind_name(FieldKind k) {
         case FieldKind::List: return "list";
         case FieldKind::Struct: return "struct";
         case FieldKind::Unread: return "unread";
+        case FieldKind::Variant: return "variant";
     }
     return "unread";
 }
@@ -361,50 +610,50 @@ const ViewField* View::field(const std::string& kiln_path) const {
     return nullptr;
 }
 
-View derive(const TypeDesc& root, const std::string& name, const Aliases& aliases, const map::RegMap* rm) {
-    View v;
-    v.name = name;
-    v.type = root.name;
-    v.type_hash = root.hash;
-    for (const auto& [n, t] : root.fields)
-        if (t && t->kind == TypeKind::Text && (n == "debugName" || (n == "name" && v.name_member.empty()))) v.name_member = n;
-    Walk w{&v, {}};
-    w.node(root, "", "", 0);
+namespace {
+
+// The alias table's rows of one catalog (the view's own: prefix ""; a kind's: "components[lifeTime]", dev.32 J1d) over its
+// derived fields: renames, removals, one name per field, value pins; then the kinds' names.
+void finish(std::vector<ViewField>* fields, const std::map<std::string, std::string>& walked, const std::string& name,
+            const std::string& prefix, const Aliases& aliases) {
+    std::vector<ViewField>& fs = *fields;
     // the alias table: a pinned Kiln name follows its member (and moves the member's subtree), whatever the member is called now
     std::set<size_t> owned;  // fields whose name the alias table gives: they keep it
     const auto pins = aliases.fields.find(name);
     if (pins != aliases.fields.end()) {
         for (const auto& [kiln, game] : pins->second) {
-            const auto from = w.prefix.find(game);
-            if (from == w.prefix.end()) {
+            if (catalog_of(kiln) != prefix) continue;
+            const auto from = walked.find(game);
+            if (from == walked.end()) {
                 ViewField f;
                 f.path = kiln, f.game = game;
                 f.reason = name + "." + kiln + " has no member on this game build (a Kiln update is needed)";
-                owned.insert(v.fields.size());
-                v.fields.push_back(std::move(f));
+                owned.insert(fs.size());
+                fs.push_back(std::move(f));
                 continue;
             }
             const std::string old = from->second;
-            for (size_t i = 0; i < v.fields.size(); ++i)
-                if (!owned.count(i) && under(v.fields[i].game, game)) v.fields[i].path = kiln + v.fields[i].path.substr(old.size()), owned.insert(i);
+            for (size_t i = 0; i < fs.size(); ++i)
+                if (!owned.count(i) && under(fs[i].game, game)) fs[i].path = kiln + fs[i].path.substr(old.size()), owned.insert(i);
         }
     }
     // a member a build removed: its Kiln name stays refused and is never given to another member
     const auto gone = aliases.removed.find(name);
     if (gone != aliases.removed.end())
         for (const auto& [kiln, build] : gone->second) {
+            if (catalog_of(kiln) != prefix) continue;
             ViewField f;
             f.path = kiln, f.removed = true;
             f.reason = name + "." + kiln + " was removed by game build " + build;
-            owned.insert(v.fields.size());
-            v.fields.push_back(std::move(f));
+            owned.insert(fs.size());
+            fs.push_back(std::move(f));
         }
     // one name per field: an owned name holds; a derived field that has one already taken gets the next number
     std::set<std::string> used;
-    for (size_t i : owned) used.insert(v.fields[i].path);
-    for (size_t i = 0; i < v.fields.size(); ++i) {
+    for (size_t i : owned) used.insert(fs[i].path);
+    for (size_t i = 0; i < fs.size(); ++i) {
         if (owned.count(i)) continue;
-        ViewField& f = v.fields[i];
+        ViewField& f = fs[i];
         std::string m = f.path;
         for (int k = 2; used.count(m); ++k) m = f.path + std::to_string(k);
         f.path = m;
@@ -414,13 +663,13 @@ View derive(const TypeDesc& root, const std::string& name, const Aliases& aliase
     // name unless a pinned one holds it (then the next number), and a pinned name this build has no value for is held anyway
     const auto vpins = aliases.values.find(name);
     if (vpins != aliases.values.end())
-        for (ViewField& f : v.fields) {
+        for (ViewField& f : fs) {
             const auto pins_of = vpins->second.find(f.path);
             if (pins_of == vpins->second.end() || f.game_values.empty()) continue;
             std::vector<bool> pinned(f.values.size(), false);
-            std::set<std::string> used;
+            std::set<std::string> taken;
             for (const auto& [kiln, game] : pins_of->second) {
-                used.insert(kiln);
+                taken.insert(kiln);
                 for (size_t i = 0; i < f.game_values.size() && i < f.values.size(); ++i)
                     if (f.game_values[i] == game) f.values[i] = kiln, pinned[i] = true;
             }
@@ -428,13 +677,122 @@ View derive(const TypeDesc& root, const std::string& name, const Aliases& aliase
                 if (pinned[i]) continue;
                 const std::string base = f.values[i];
                 std::string m = base;
-                for (int k = 2; used.count(m); ++k) m = base + std::to_string(k);
+                for (int k = 2; taken.count(m); ++k) m = base + std::to_string(k);
                 f.values[i] = m;
-                used.insert(m);
+                taken.insert(m);
             }
         }
-    cover(&v, rm);
+    for (ViewField& f : fs) name_kinds(&f, name, aliases);
+}
+
+}  // namespace
+
+View derive(const TypeDesc& root, const std::string& name, const Aliases& aliases, const map::RegMap* rm) {
+    View v;
+    v.name = name;
+    v.type = root.name;
+    v.type_hash = root.hash;
+    for (const auto& [n, t] : root.fields)
+        if (t && t->kind == TypeKind::Text && (n == "debugName" || (n == "name" && v.name_member.empty()))) v.name_member = n;
+    Walk w{&v, {}};
+    w.node(root, "", "", 0);
+    finish(&v.fields, w.prefix, name, "", aliases);
+    cover(&v.fields, v, rm);
     return v;
+}
+
+KindView derive_kind(const View& v, const ViewField& variant, const Kind& k, const TypeDesc& t, const Aliases& aliases, const map::RegMap* rm) {
+    KindView kv;
+    kv.view = v.name;
+    kv.field = variant.path;
+    kv.kind = k;
+    kv.prefix = variant.path + "[" + k.name + "]";
+    // a list's element of the kind is the walker's "[<type>#k]"; one member holding it is its own path, the kind a check ("=")
+    kv.game_prefix = variant.game + (variant.kind == FieldKind::Variant ? "[=" : "[") + k.type + "]";
+    View tmp;
+    tmp.name = v.name, tmp.type = v.type;
+    Walk w{&tmp, {}};
+    if (t.kind == TypeKind::Struct) w.node(t, kv.prefix, kv.game_prefix, 1);
+    finish(&tmp.fields, w.prefix, v.name, kv.prefix, aliases);
+    cover(&tmp.fields, v, rm);
+    kv.fields = std::move(tmp.fields);
+    kv.truncated = tmp.truncated;
+    return kv;
+}
+
+const ViewField* KindView::field_at(const std::string& kiln_generic) const {
+    for (const ViewField& f : fields)
+        if (f.path == kiln_generic) return &f;
+    return nullptr;
+}
+
+const Kind* ViewField::kind_named(const std::string& name) const {
+    for (const Kind& k : kinds)
+        if (k.name == name) return &k;
+    return nullptr;
+}
+const Kind* ViewField::kind_typed(const std::string& type) const {
+    for (const Kind& k : kinds)
+        if (k.type == type) return &k;
+    return nullptr;
+}
+
+std::string kind_generic(const std::string& kiln_path) {
+    std::vector<std::string> texts, brackets;
+    if (!split_brackets(kiln_path, &texts, &brackets)) return kiln_path;
+    for (std::string& b : brackets) {
+        if (all_digits(b)) b.clear();
+        else b = b.substr(0, b.find('#'));
+    }
+    return join_brackets(texts, brackets);
+}
+
+bool last_kind(const std::string& generic, std::string* variant, std::string* kind, std::string* rest) {
+    std::vector<std::string> texts, brackets;
+    if (!split_brackets(generic, &texts, &brackets)) return false;
+    size_t last = brackets.size();
+    for (size_t i = 0; i < brackets.size(); ++i)
+        if (!brackets[i].empty()) last = i;
+    if (last == brackets.size()) return false;
+    std::string v;
+    for (size_t i = 0; i < last; ++i) v += texts[i] + "[" + brackets[i] + "]";
+    *variant = v + texts[last];
+    *kind = brackets[last];
+    std::string r;
+    for (size_t i = last + 1; i < texts.size(); ++i) r += texts[i] + (i < brackets.size() ? "[" + brackets[i] + "]" : "");
+    *rest = !r.empty() && r[0] == '.' ? r.substr(1) : r;
+    return true;
+}
+
+std::optional<std::string> concrete_game_path(const std::string& view, const ViewField& f, const std::string& kiln_path,
+                                              std::vector<TypeCheck>* checks, std::string* why) {
+    std::vector<std::string> kt, kb, gt, gb;
+    if (!split_brackets(kiln_path, &kt, &kb) || !split_brackets(f.game, &gt, &gb))
+        return *why = view + "." + kiln_path + ": an unclosed bracket", std::nullopt;
+    if (kb.size() != gb.size()) return *why = view + " has no field " + kind_generic(kiln_path) + " on this game build", std::nullopt;
+    std::string out = gt[0];
+    for (size_t i = 0; i < gb.size(); ++i) {
+        const std::string& k = kb[i];
+        const std::string& g = gb[i];
+        if (g.empty()) {  // a list: an index (none: the generic row itself is not one element)
+            if (!all_digits(k))
+                return *why = view + "." + kiln_path + ": an index is a whole number in brackets (" + view + ".list[2].field)", std::nullopt;
+            out += "[" + k + "]";
+        } else {
+            std::string name;
+            uint32_t nth = 0;
+            if (!kind_selector(k, &name, &nth))
+                return *why = view + "." + kiln_path + ": a kind is named by its Kiln name, the k-th one with #k (components[lifeTime#1])", std::nullopt;
+            if (g[0] == '=') {  // one member holding the kind: the member is read, its kind checked
+                if (nth) return *why = view + "." + kiln_path + ": one member holds one value; #" + std::to_string(nth) + " names none", std::nullopt;
+                checks->push_back(TypeCheck{out, g.substr(1)});
+            } else {
+                out += "[" + g + "#" + std::to_string(nth) + "]";
+            }
+        }
+        out += gt[i + 1];
+    }
+    return out;
 }
 
 const View* Catalog::find(const std::string& name) const {
@@ -526,20 +884,44 @@ Catalog catalog(const Schema& schema, const std::vector<TypeDesc>& types, const 
         c.views.push_back(derive(*t, n, aliases, rm));
     }
     for (View& v : c.views) {
-        if (v.stable) continue;
+        if (v.stable) {
+            // dev.32 J1d: a resource registry's entries are the entries of its type's advanced view (impacts: templates)
+            if (!rm) continue;
+            const auto reg = rm->registries.find(v.name);
+            if (reg != rm->registries.end() && reg->second.entries.kind == map::EntryKind::Resource)
+                if (const auto it = c.by_type.find(reg->second.entries.resource_type); it != c.by_type.end()) v.entry_view = it->second;
+            continue;
+        }
         for (ViewField& f : v.fields)
             if (!f.ref_type.empty()) {
                 const auto it = c.by_type.find(f.ref_type);
                 f.ref = it == c.by_type.end() ? "" : it->second;
             }
+        mark_writable(&v.fields, schema);
     }
     return c;
 }
 
+void mark_writable(std::vector<ViewField>* fields, const Schema& schema) {
+    const auto takes = [&](const std::string& qualified) {
+        const size_t dot = qualified.find('.');
+        if (dot == std::string::npos) return false;
+        const auto r = schema.registries.find(qualified.substr(0, dot));
+        if (r == schema.registries.end()) return false;
+        const auto f = r->second.fields.find(qualified.substr(dot + 1));
+        return f != r->second.fields.end() && !f->second.read_only;
+    };
+    for (ViewField& f : *fields) {
+        if (f.covered_by.empty() || f.kind == FieldKind::List || f.variant()) f.read_only = true;
+        else f.read_only = !(f.exact && f.entry && takes(f.covered_by));
+        for (Cover& c : f.covers) c.writable = c.exact && c.entry && takes(c.by);
+    }
+}
+
 namespace {
 
-std::optional<json> scalar(const View& v, const ViewField& f, FieldKind k, const json& g, const RefFn& refs, std::string* why) {
-    const std::string place = v.name + "." + f.path;
+std::optional<json> scalar(const std::string& view, const ViewField& f, FieldKind k, const json& g, const RefFn& refs, std::string* why) {
+    const std::string place = view + "." + f.path;
     switch (k) {
         case FieldKind::Int:
             if (g.is_number_integer() || g.is_number_unsigned()) return g;
@@ -593,14 +975,61 @@ std::optional<json> scalar(const View& v, const ViewField& f, FieldKind k, const
     return *why = place + ": the game's value is not a " + kind_name(k) + " on this build", std::nullopt;
 }
 
-// A struct element (game member names) as an object with flat dotted Kiln keys, through the view's rows below prefix.
-std::optional<json> element(const View& v, const std::string& kiln_prefix, const std::string& game_prefix, const json& g,
-                            const RefFn& refs, std::string* why) {
+// The fields one element's members are read through: the view's own, or a kind's catalog (dev.32 J1d).
+struct Rows {
+    const std::string& view;
+    const std::vector<ViewField>& fields;
+};
+
+std::optional<json> element(const Rows& rows, const std::string& kiln_prefix, const std::string& game_prefix, const json& g,
+                            const RefFn& refs, std::string* why, const KindFn& kinds);
+
+// One variant's value (dev.32 J1d): the member JSON is {"$type": <qualified type>, members...} (null: an empty variant); the view
+// gives the kind's fields as an object with "$kind", its Kiln name.
+std::optional<json> variant(const std::string& view, const ViewField& f, const json& g, const RefFn& refs, std::string* why,
+                            const KindFn& kinds) {
+    const std::string place = view + "." + f.path;
+    if (g.is_null()) return json(nullptr);
+    if (!g.is_object() || !g.contains("$type") || !g["$type"].is_string())
+        return *why = place + ": the game's value is not one of its kinds on this build", std::nullopt;
+    const Kind* k = f.kind_typed(g["$type"].get<std::string>());
+    if (!k) return *why = place + ": the game holds a kind of value Kiln has no name for on this build", std::nullopt;
+    const KindView* kv = kinds ? kinds(f, *k, why) : nullptr;
+    if (!kv) {
+        if (why->empty()) *why = place + "[" + k->name + "]: its fields cannot be listed here";
+        return std::nullopt;
+    }
+    auto o = element(Rows{view, kv->fields}, kv->prefix + ".", kv->game_prefix + ".", g, refs, why, kinds);
+    if (!o) return std::nullopt;
+    (*o)["$kind"] = k->name;
+    return o;
+}
+
+// One value of a field: a leaf, a variant, or a list of either (a list of structs: element objects).
+std::optional<json> value_of(const Rows& rows, const ViewField& f, const json& g, const RefFn& refs, std::string* why, const KindFn& kinds) {
+    if (f.kind == FieldKind::Variant) return variant(rows.view, f, g, refs, why, kinds);
+    if (f.kind != FieldKind::List) return scalar(rows.view, f, f.kind, g, refs, why);
+    if (!g.is_array()) return *why = rows.view + "." + f.path + ": the game's value is not a list on this build", std::nullopt;
+    json a = json::array();
+    for (const json& x : g) {
+        auto e = f.element == FieldKind::Struct    ? element(rows, f.path + "[].", f.game + "[].", x, refs, why, kinds)
+                 : f.element == FieldKind::Variant ? variant(rows.view, f, x, refs, why, kinds)
+                                                   : scalar(rows.view, f, f.element, x, refs, why);
+        if (!e) return std::nullopt;
+        a.push_back(*e);
+    }
+    return a;
+}
+
+// A struct element (game member names) as an object with flat dotted Kiln keys, through the rows below prefix. A member the view
+// cannot read (an optional, a configuration list, a list of lists) is left out of the object; the other members read.
+std::optional<json> element(const Rows& rows, const std::string& kiln_prefix, const std::string& game_prefix, const json& g,
+                            const RefFn& refs, std::string* why, const KindFn& kinds) {
     json o = json::object();
-    for (const ViewField& f : v.fields) {
+    for (const ViewField& f : rows.fields) {
         if (f.path.compare(0, kiln_prefix.size(), kiln_prefix) != 0 || f.game.compare(0, game_prefix.size(), game_prefix) != 0) continue;
         const std::string krest = f.path.substr(kiln_prefix.size()), grest = f.game.substr(game_prefix.size());
-        if (krest.find("[]") != std::string::npos && !(f.kind == FieldKind::List && krest.find("[]") == std::string::npos)) continue;
+        if (krest.find('[') != std::string::npos || grest.find('[') != std::string::npos) continue;  // an element's own rows
         // walk the element's members
         const json* cur = &g;
         size_t start = 0;
@@ -613,20 +1042,8 @@ std::optional<json> element(const View& v, const std::string& kiln_prefix, const
             if (dot == std::string::npos) break;
             start = dot + 1;
         }
-        if (!ok || f.kind == FieldKind::Unread) continue;
-        std::optional<json> val;
-        if (f.kind == FieldKind::List) {
-            if (!cur->is_array()) continue;
-            json a = json::array();
-            for (const json& x : *cur) {
-                auto e = f.element == FieldKind::Struct ? element(v, f.path + "[].", f.game + "[].", x, refs, why) : scalar(v, f, f.element, x, refs, why);
-                if (!e) return std::nullopt;
-                a.push_back(*e);
-            }
-            val = std::move(a);
-        } else {
-            val = scalar(v, f, f.kind, *cur, refs, why);
-        }
+        if (!ok || f.removed || f.kind == FieldKind::Unread || (f.kind == FieldKind::List && f.element == FieldKind::Unread)) continue;
+        auto val = value_of(rows, f, *cur, refs, why, kinds);
         if (!val) return std::nullopt;
         o[krest] = *val;
     }
@@ -635,18 +1052,25 @@ std::optional<json> element(const View& v, const std::string& kiln_prefix, const
 
 }  // namespace
 
-std::optional<json> kiln_value(const View& v, const ViewField& f, const json& game, const RefFn& refs, std::string* why) {
+std::optional<json> kiln_value(const View& v, const ViewField& f, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds) {
     if (f.removed || f.kind == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
-    if (f.kind != FieldKind::List) return scalar(v, f, f.kind, game, refs, why);
-    if (f.element == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
-    if (!game.is_array()) return *why = v.name + "." + f.path + ": the game's value is not a list on this build", std::nullopt;
-    json a = json::array();
-    for (const json& x : game) {
-        auto e = f.element == FieldKind::Struct ? element(v, f.path + "[].", f.game + "[].", x, refs, why) : scalar(v, f, f.element, x, refs, why);
-        if (!e) return std::nullopt;
-        a.push_back(*e);
-    }
-    return a;
+    if (f.kind == FieldKind::List && f.element == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
+    return value_of(Rows{v.name, v.fields}, f, game, refs, why, kinds);
+}
+
+std::optional<json> kind_value(const View& v, const KindView& kv, const ViewField& f, const json& game, const RefFn& refs,
+                               std::string* why, const KindFn& kinds) {
+    if (f.removed || f.kind == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
+    if (f.kind == FieldKind::List && f.element == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
+    return value_of(Rows{v.name, kv.fields}, f, game, refs, why, kinds);
+}
+
+std::optional<json> kind_object(const View& v, const KindView& kv, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds) {
+    if (!game.is_object()) return *why = v.name + "." + kv.prefix + ": the game's value is not one of its kinds on this build", std::nullopt;
+    auto o = element(Rows{v.name, kv.fields}, kv.prefix + ".", kv.game_prefix + ".", game, refs, why, kinds);
+    if (!o) return std::nullopt;
+    (*o)["$kind"] = kv.kind.name;
+    return o;
 }
 
 std::optional<std::string> game_path(const View& v, const std::string& kiln_path, const ViewField** field, std::string* why) {
@@ -709,15 +1133,24 @@ bool selects(const std::string& selector, const std::string& id, const std::stri
     return lower_text(selector) == id || (!name.empty() && lower_text(selector) == lower_text(name));
 }
 
-json views_json(const Catalog& c, const std::map<std::string, size_t>& entry_counts) {
+json views_json(const Catalog& c, const std::map<std::string, size_t>& entry_counts, bool with_kinds) {
     json a = json::array();
     for (const View& v : c.views) {
         json o = {{"name", v.name}, {"tier", v.stable ? "stable" : "advanced"}, {"fields", v.fields.size()}};
         if (v.stable) o["registry"] = v.name;
         else o["type"] = hex8(v.type_hash);  // an identifier, never the type's name: two builds' catalogs compare by it
+        if (!v.entry_view.empty()) o["entryView"] = v.entry_view;  // dev.32 J1d
         if (v.truncated) o["truncated"] = true;
         const auto it = entry_counts.find(v.name);
         if (it != entry_counts.end()) o["entries"] = it->second;
+        if (with_kinds)  // dev.32 J1d: the kinds of its variant fields, by name with their type hashes (views_check.py)
+            for (const ViewField& f : v.fields) {
+                if (!f.variant()) continue;
+                json ks = json::object();
+                for (const Kind& k : f.kinds) ks[k.name] = hex8(k.hash);
+                o["kinds"][f.path] = std::move(ks);
+                for (const auto& [name, why] : f.kinds_refused) o["kindsRefused"][f.path][name] = why;
+            }
         a.push_back(std::move(o));
     }
     json out = {{"format", 1}, {"views", std::move(a)}};
@@ -737,20 +1170,50 @@ json views_json(const Catalog& c, const std::map<std::string, size_t>& entry_cou
     return out;
 }
 
+json field_json(const ViewField& f) {
+    json o = {{"path", f.path}, {"type", kind_name(f.kind)}, {"readOnly", f.read_only}};
+    if (f.kind == FieldKind::List) o["element"] = kind_name(f.element);
+    if (!f.values.empty()) o["values"] = f.values;
+    if (!f.ref.empty()) o["ref"] = f.ref;
+    o["state"] = f.removed ? "removed" : (f.kind == FieldKind::Unread || (f.kind == FieldKind::List && f.element == FieldKind::Unread)) ? "unread" : "readable";
+    if (!f.reason.empty()) o["reason"] = f.reason;
+    if (!f.covered_by.empty()) {
+        o["coveredBy"] = f.covered_by, o["exact"] = f.exact;
+        if (f.entry) o["entry"] = true;
+    }
+    // dev.32 J1d
+    if (f.variant()) {
+        json ks = json::array();
+        for (const Kind& k : f.kinds) ks.push_back(k.name);
+        o["kinds"] = std::move(ks);
+        if (!f.kinds_refused.empty()) o["kindsRefused"] = f.kinds_refused;
+    }
+    if (!f.covers.empty()) {
+        json cs = json::array();
+        for (const Cover& c : f.covers) {
+            json x = {{"at", c.at}, {"by", c.by}, {"exact", c.exact}};
+            if (c.entry) x["entry"] = true;
+            if (c.writable) x["writable"] = true;
+            cs.push_back(std::move(x));
+        }
+        o["covers"] = std::move(cs);
+    }
+    return o;
+}
+
 json fields_json(const View& v) {
     json a = json::array();
-    for (const ViewField& f : v.fields) {
-        json o = {{"path", f.path}, {"type", kind_name(f.kind)}, {"readOnly", f.read_only}};
-        if (f.kind == FieldKind::List) o["element"] = kind_name(f.element);
-        if (!f.values.empty()) o["values"] = f.values;
-        if (!f.ref.empty()) o["ref"] = f.ref;
-        o["state"] = f.removed ? "removed" : (f.kind == FieldKind::Unread || (f.kind == FieldKind::List && f.element == FieldKind::Unread)) ? "unread" : "readable";
-        if (!f.reason.empty()) o["reason"] = f.reason;
-        if (!f.covered_by.empty()) o["coveredBy"] = f.covered_by, o["exact"] = f.exact;
-        a.push_back(std::move(o));
-    }
+    for (const ViewField& f : v.fields) a.push_back(field_json(f));
     json out = {{"view", v.name}, {"tier", v.stable ? "stable" : "advanced"}, {"fields", std::move(a)}};
     if (v.truncated) out["truncated"] = true;
+    return out;
+}
+
+json kind_fields_json(const KindView& kv) {
+    json a = json::array();
+    for (const ViewField& f : kv.fields) a.push_back(field_json(f));
+    json out = {{"view", kv.view}, {"field", kv.field}, {"kind", kv.kind.name}, {"tier", "advanced"}, {"fields", std::move(a)}};
+    if (kv.truncated) out["truncated"] = true;
     return out;
 }
 

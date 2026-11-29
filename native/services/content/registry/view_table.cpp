@@ -86,7 +86,18 @@ ServiceEnv make_env() {
         if (a->resource_data(&key, &p, &n) != KILN_OK || !p) return *why = "the resource is not resident", false;
         rbytes::Node root;
         if (!rbytes::root(p, n, type, &root, why)) return false;
-        return rbytes::member(root, path, out, why);
+        return rbytes::member_typed(root, path, out, why);  // dev.32 J1d: each variant with its type ("$type")
+    };
+    e.member_object = [](const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why) {
+        const KilnAssetsApi* a = assets();
+        if (!a) return *why = "kiln.assets is not available", false;
+        std::lock_guard lock(store_mutex());
+        const void* p = nullptr;
+        size_t n = 0;
+        if (a->resource_data(&key, &p, &n) != KILN_OK || !p) return *why = "the resource is not resident", false;
+        rbytes::Node root;
+        if (!rbytes::root(p, n, type, &root, why)) return false;
+        return rbytes::member_typed(root, path, out, why, true);
     };
     e.regmap = [](map::RegMap* out) {
         KilnBuildInfo bi{};

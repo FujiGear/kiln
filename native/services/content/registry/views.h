@@ -51,6 +51,9 @@ struct TypeDesc {
     uint32_t fixed = 0;                     // List: a static array's length (0: a blob array)
     std::vector<std::string> values;        // Enum, Flags: the game's value names, in order
     std::string target;                     // Ref: the referenced type when the reflection names it ("keen::ItemInfo")
+    // Variant (dev.32 J1d): the kinds of value it can hold, every struct type of the build whose base chain reaches the variant's
+    // base (qualified name, hash): Kiln's part. Their members are described when a kind's fields are first needed (describe()).
+    std::vector<std::pair<std::string, uint32_t>> kinds;
 };
 
 // ---- the alias table: regmap/views.json ----
@@ -61,13 +64,18 @@ struct TypeDesc {
 //  "removed": {"<kiln view>": {"<kiln field>": "<game build>"}},      a member a game build removed: refused, never reused
 //  "values":  {"<kiln view>": {"<kiln field>": {"<kiln value>": "<game value>"}}},  an enum's or flags' value the game renamed
 //             keeps its Kiln name (dev.32 J1b); a pinned name whose value this build lacks is never given to another value
+//  "kinds":   {"<kiln view>": {"<variant field>": {"<kiln kind>": "<qualified type>"}}},  a kind of value whose type the game
+//             renamed keeps its Kiln name (dev.32 J1d); a pinned kind whose type this build lacks is refused, never given to another
 //  "ids":     {"pinned": {"<view>|<guid>": "<kiln id>"}, "removed": {"<view>|<kiln id>": "<game build>"}}}
+// A field's Kiln path in "fields", "removed", "values" and "kinds" may name a kind of a variant field ("components[lifeTime].life",
+// its member path "components[keen::ecs::LifeTime].lifeTime"): the rows of that kind's fields.
 // Deltas only (identifiers, never a list of the game's names or values; ruling 2026-11-20): an empty table is a valid one, and
 // every name without a row is the one derive() gives.
 struct Aliases {
     std::map<std::string, std::string> types;
     std::map<std::string, std::map<std::string, std::string>> fields, removed;
     std::map<std::string, std::map<std::string, std::map<std::string, std::string>>> values;  // view -> field -> Kiln value -> game value
+    std::map<std::string, std::map<std::string, std::map<std::string, std::string>>> kinds;   // view -> variant field -> kind -> type
     map::Aliases ids;
 };
 bool load_aliases(const json& doc, Aliases* out, std::vector<std::string>* errs);
@@ -83,8 +91,30 @@ std::string view_name(const std::string& qualified, bool namespaced = false);
 
 // ---- views ----
 
-enum class FieldKind : uint8_t { Int, Float, Bool, Enum, Flags, Time, Id, Text, List, Struct, Unread };
+// Variant (dev.32 J1d): a member that holds one of several kinds of value (a template's components, a sequence's events, a
+// collider's shapes). Its kinds are Kiln names ("lifeTime"), each with fields of its own (a KindView); a path names one kind
+// with a selector: "components[lifeTime].lifeTime" (a list: the first element of that kind; "[lifeTime#1]" the second),
+// "shape[sphere].radius" (one member). A list of them has element Variant.
+enum class FieldKind : uint8_t { Int, Float, Bool, Enum, Flags, Time, Id, Text, List, Struct, Unread, Variant };
 const char* kind_name(FieldKind k);
+
+// One kind of value of a variant field: its Kiln name, its type (Kiln's part).
+struct Kind {
+    std::string name;
+    std::string type;
+    uint32_t hash = 0;
+};
+
+// A registry row that maps one element of a field's generic row (dev.32 J1d): an index ("components[level].dataStorage[0]" is
+// creatures.level) or a kind's k-th element; the row's path with those indices and kinds is "at".
+struct Cover {
+    std::string at;      // the Kiln path with indices ("components[level].dataStorage[0]")
+    std::string by;      // "creatures.level"
+    bool exact = false;  // the same number or true/false (as ViewField::exact)
+    bool entry = false;  // the registry's entries are this view's entries (a resource registry of the view's type): an edit
+                         // through the view edits that entry
+    bool writable = false;  // exact, entry, and the registry field takes edits (mark_writable)
+};
 
 struct ViewField {
     std::string path;      // Kiln path ("rewardItems[].count"); a list's elements are "<list>[]" rows of their own
@@ -101,6 +131,14 @@ struct ViewField {
     std::string covered_by;  // "items.maxStack": a registry field over the same member (stable tier); of several, the one-to-one
                              // one, else the one whose own member it is (never a formula that only reads it)
     bool exact = false;      // ... the same number or true/false (false: a formula, an enum's own names, another conversion)
+    bool entry = false;      // ... and that registry's entries are this view's (Cover::entry): an edit through the view edits it
+    // dev.32 J1d
+    std::vector<Kind> kinds;  // Variant, or a List of Variant: its kinds, in the type graph's order (named by name_kinds)
+    std::map<std::string, std::string> kinds_refused;  // a kind name two of its types derive, a pinned kind whose type is gone: why
+    std::vector<Cover> covers;  // rows that map one element of this row (an index, a kind's k-th): never the whole row
+    const Kind* kind_named(const std::string& name) const;  // by Kiln name; nullptr: none (kinds_refused may say why)
+    const Kind* kind_typed(const std::string& type) const;  // by qualified type
+    bool variant() const { return kind == FieldKind::Variant || (kind == FieldKind::List && element == FieldKind::Variant); }
 };
 
 struct View {
@@ -111,7 +149,23 @@ struct View {
     std::string name_member;  // advanced: the member that names entries ("debugName", "name"); "" = unnamed (GUID form)
     std::vector<ViewField> fields;
     bool truncated = false;   // more fields than kMaxFields: the rest are left out (named in the catalog)
+    std::string entry_view;   // stable: the advanced view whose entries are this registry's entries (a resource registry of that
+                              // view's type: impacts, creatures and storage are templates), "" when none (dev.32 J1d)
     const ViewField* field(const std::string& kiln_path) const;  // "a[3].b" reads as "a[].b"
+};
+
+// The fields of one kind of a variant field (dev.32 J1d), from the view's root: "components[lifeTime].lifeTime" (Kiln path),
+// "components[keen::ecs::LifeTime].lifeTime" (member path, Kiln's part; a single variant member's kind "shape[=keen::Sphere]").
+// Derived when first needed (a template's components have 687 kinds on the current server build; a read names one).
+struct KindView {
+    std::string view;    // the view's name
+    std::string field;   // the variant field's generic Kiln path ("components")
+    Kind kind;
+    std::string prefix;       // "components[lifeTime]"
+    std::string game_prefix;  // "components[keen::ecs::LifeTime]"
+    std::vector<ViewField> fields;
+    bool truncated = false;
+    const ViewField* field_at(const std::string& kiln_generic) const;
 };
 
 constexpr size_t kMaxFields = 4096;  // fields of one advanced view (a template-sized type has a few hundred)
@@ -120,6 +174,17 @@ constexpr int kMaxDepth = 8;          // nested structs and lists below the root
 // The fields of one advanced view of a resource type: every member below the root, named, with the alias table's renames and
 // removals, the registries' rows that cover them (rm may be null), in member order.
 View derive(const TypeDesc& root, const std::string& name, const Aliases& aliases, const map::RegMap* rm);
+// dev.32 J1d: the fields of kind k of the variant field `variant` of view v, from the kind's type t (describe()): every member
+// below it, named, with the alias table's rows under the kind's prefix, the rows that cover them (rm may be null).
+KindView derive_kind(const View& v, const ViewField& variant, const Kind& k, const TypeDesc& t, const Aliases& aliases, const map::RegMap* rm);
+// The generic form of a Kiln path: an index "[2]" is "[]", a kind's "[lifeTime#1]" is "[lifeTime]".
+std::string kind_generic(const std::string& kiln_path);
+// An advanced field an edit can take through the view (dev.32 J1d): one the registry field covering it maps one to one (exact),
+// over the registry's own entries (entry), and the schema lets edit (not readOnly): read_only false, and each such cover writable.
+void mark_writable(std::vector<ViewField>* fields, const Schema& schema);
+// The last kind selector of a generic Kiln path: "a[x].b[y].c" -> variant "a[x].b", kind "y", rest "c" (rest "" when the path
+// ends at the selector). false: no kind selector.
+bool last_kind(const std::string& generic, std::string* variant, std::string* kind, std::string* rest);
 
 // The catalog: every registry of the schema (stable) and every resource type given (advanced), named. The alias table's "types"
 // rows name their types first (a pinned name whose type the build lacks stays held, refused; a row naming a registry is not
@@ -153,9 +218,27 @@ Catalog catalog(const Schema& schema, const std::vector<TypeDesc>& types, const 
 // objects with flat dotted Kiln keys ("count", "item.min"). refs: an id field's target id from its GUID (may be empty: the
 // GUID text stays). nullopt + *why (a value the field cannot hold).
 using RefFn = std::function<std::optional<std::string>(const std::string& view, const std::string& guid)>;
-std::optional<json> kiln_value(const View& v, const ViewField& f, const json& game, const RefFn& refs, std::string* why);
+// dev.32 J1d: the fields of a kind of a variant field (the kind's catalog); nullptr + *why when it cannot be derived.
+using KindFn = std::function<const KindView*(const ViewField& variant, const Kind& kind, std::string* why)>;
+// A variant's value in the member JSON is an object with "$type", its qualified type (rbytes::member_typed): the view gives an
+// object of the kind's fields with "$kind", its Kiln name. kinds may be empty (no variant is read).
+std::optional<json> kiln_value(const View& v, const ViewField& f, const json& game, const RefFn& refs, std::string* why,
+                               const KindFn& kinds = {});
+// One field of a kind's catalog (a leaf, a list, or a variant inside it) as kiln_value gives it; `kv` names the catalog.
+std::optional<json> kind_value(const View& v, const KindView& kv, const ViewField& f, const json& game, const RefFn& refs,
+                               std::string* why, const KindFn& kinds);
+// A kind of a variant read whole (the element "components[lifeTime]" names): an object of its fields with "$kind".
+std::optional<json> kind_object(const View& v, const KindView& kv, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds);
 // The member path of a Kiln path with indices ("rewardItems[2].count" -> its member path with [2]); nullopt + *why.
 std::optional<std::string> game_path(const View& v, const std::string& kiln_path, const ViewField** field, std::string* why);
+// dev.32 J1d: the member path of a concrete Kiln path over a field of a kind's catalog (or of the view: kv nullptr), its kind
+// selectors as the walker's "[<type>#<k>]"; a single variant member's kind is no part of the member path but a check: *checks
+// gets (the member path of the variant member, the type it must hold), outermost first. nullopt + *why.
+struct TypeCheck {
+    std::string path, type;
+};
+std::optional<std::string> concrete_game_path(const std::string& view, const ViewField& f, const std::string& kiln_path,
+                                              std::vector<TypeCheck>* checks, std::string* why);
 
 // The entries' Kiln ids, as a registry's (regmap.h assign_ids: game:<debug name in lower case>, clash suffixes, pins), the
 // unnamed form "<view in lower case>_<first 8 hex of the GUID>".
@@ -166,7 +249,11 @@ std::vector<std::string> ids(const View& v, const Aliases& aliases, const std::v
 bool selects(const std::string& selector, const std::string& id, const std::string& name);
 
 // The catalog as kiln.registry.view's views_json gives it, and one view's fields (fields_json). Kiln names only.
-json views_json(const Catalog& c, const std::map<std::string, size_t>& entry_counts);
+// with_kinds (the catalog file, dev.32 J1d): each view's top-level variant fields' kinds by name with their type hashes, for
+// views_check.py.
+json views_json(const Catalog& c, const std::map<std::string, size_t>& entry_counts, bool with_kinds = false);
 json fields_json(const View& v);
+json kind_fields_json(const KindView& kv);  // {"view", "field", "kind", "tier": "advanced", "fields": [...]} (dev.32 J1d)
+json field_json(const ViewField& f);        // one row of fields_json
 
 }  // namespace kc::registry::views
