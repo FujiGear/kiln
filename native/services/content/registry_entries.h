@@ -71,4 +71,9 @@ bool clones_section_available(uint32_t section, std::string* why);
 // The state kiln.gamedata gives a clone ("registered", "defined", "pending", "error", ...); empty for none.
 std::string clones_state(const uint8_t guid[16], std::string* problem);
 
+// J3c's open point (G6): newcontent's item clones follow a replayed package's stand-ins once they are put; registry_live.cpp calls
+// it after put_stand_ins, newcontent.cpp installs nc_follow_stand_ins (unset in a build or a test without newcontent).
+inline void (*registry_live_after_stand_ins)() = nullptr;
+void nc_follow_stand_ins();
+
 }  // namespace kc

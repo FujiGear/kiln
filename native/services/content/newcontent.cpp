@@ -4350,7 +4350,6 @@ void nc_follow_stand_ins() {
     }
 }
 
-extern void (*registry_live_after_stand_ins)();
 namespace {
 [[maybe_unused]] const bool g_follow_hooked = (registry_live_after_stand_ins = &nc_follow_stand_ins, true);
 }

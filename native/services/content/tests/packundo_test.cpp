@@ -154,6 +154,9 @@ bool store_drop(KilnOwner, uintptr_t) { return false; }
 bool store_original(uintptr_t, uint8_t, uint8_t*) { return false; }
 void store_originals(uintptr_t, size_t, uint8_t*) {}
 size_t store_flush(std::string*) { return 0; }
+// G6: newcontent's drop copies and item clones follow a replayed package's stand-ins (store.cpp); none here
+size_t store_follow_stand_ins(uintptr_t, uintptr_t, uint8_t, const uint32_t*) { return 0; }
+bool store_game_original(uintptr_t, uint8_t, uint8_t*) { return false; }
 }  // namespace kc
 
 // ============================================================================================= the cases =========

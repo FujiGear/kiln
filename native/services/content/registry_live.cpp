@@ -2,6 +2,7 @@
 // gate: binder definitions (kiln.content's live back-end: the Gate's LAYERED definitions kinds, both bands of the flip)
 // kiln.content: the registry's live back-end (registry P1 slice S9). What it does and why: registry_live.h.
 #include "registry_live.h"
+#include "registry_entries.h"
 #include "registry/saves.h"
 
 #include <algorithm>
@@ -30,9 +31,6 @@
 #include "services/kiln_registry_live.h"
 
 namespace kc {
-// J3c's open point (G6): newcontent's item clones follow a replayed package's stand-ins once they are put (nc_follow_stand_ins,
-// which newcontent.cpp installs here; unset in a build or test without it).
-void (*registry_live_after_stand_ins)() = nullptr;
 
 uint32_t (*g_registry_type_size)(const char* qname) = &type_size;
 uint64_t steady_ms() {
