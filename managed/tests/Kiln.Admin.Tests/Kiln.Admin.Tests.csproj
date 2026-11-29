@@ -21,7 +21,7 @@
     <ProjectReference Include="../../services/Kiln.Players/Kiln.Players.csproj" />
     <ProjectReference Include="../../services/Kiln.Saves/Kiln.Saves.csproj" />
     <ProjectReference Include="../../../mods/Kiln.Admin/Kiln.Admin.csproj" />
-    <!-- PowersTests: Kiln.Admin's powers and god op on the kit's fake players and fake kiln.combat -->
+    <!-- GodReleaseTests, PowersTests: Kiln.Admin loaded in a KilnHarness (fake players, fake kiln.combat), driven over KAP -->
     <ProjectReference Include="../../services/Kiln.Combat/Kiln.Combat.csproj" />
     <ProjectReference Include="../../services/Kiln.Rules/Kiln.Rules.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
