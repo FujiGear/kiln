@@ -1652,8 +1652,13 @@ struct Gate::Impl {
                                    : "gate:read_only: " + f->name + " is not an action";
             return;
         }
-        if (f->desc.flags & KILN_GATE_F_READ_ONLY) { *reason = "gate:read_only: " + f->name + " cannot be written"; return; }
-        if (std::string s = side_reason(*k, *f, request_ok); !s.empty()) { *reason = s; return; }
+        std::string side = side_reason(*k, *f, request_ok);
+        if ((f->desc.flags & KILN_GATE_F_READ_ONLY) && (side.empty() || *request_ok)) {
+            *request_ok = false;  // a read-only field cannot become a request
+            *reason = "gate:read_only: " + f->name + " cannot be written";
+            return;
+        }
+        if (!side.empty()) { *reason = std::move(side); return; }
         // INT3: an action of a client world asked while none runs (the main menu) is refused now, never queued for the next
         // world (it would run there, in another session: review-gate-g15)
         if (action_field && !k->builtin_raw && world_of(*k) != KILN_WORLD_SERVER && !env.has_world(env.user, world_of(*k))) {
