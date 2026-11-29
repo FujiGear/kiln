@@ -43,7 +43,7 @@ internal static class WorldIndex
     private static readonly List<string> ProblemList = new();
     private static readonly ConcurrentDictionary<Guid, TemplateData?> Templates = new();
     private static SceneInfo? _scene;
-    private static IWorldData? _data;
+    private static volatile IWorldData? _data;
 
     /// <summary>Tests: the route a test gives (null: chosen at the build's start, Choose).</summary>
     internal static IWorldData? Data { get; set; }
@@ -250,14 +250,21 @@ internal static class WorldIndex
 
     // ---- reads ----
 
+    /// <summary>A template's world progress facts by its game GUID; null for none, and while the index has not chosen its route
+    /// (this starts the index: a boss killed in the first moments of a world is not looked up before it).</summary>
     internal static TemplateData? TemplateOf(Guid guid)
     {
         if (guid == Guid.Empty) return null;
+        if (_data is not { } data)
+        {
+            EnsureStarted();
+            return null;
+        }
         return Templates.GetOrAdd(guid, g =>
         {
             try
             {
-                return (_data ?? throw new InvalidOperationException("no route yet")).Template(g);
+                return data.Template(g);
             }
             catch (InvalidDataException e)
             {
