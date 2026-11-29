@@ -162,6 +162,11 @@ public:
     uint32_t epoch(World world) const;
     uint32_t pending() const;
     uint32_t live_leases() const;
+    // live leases of one player's endpoints (stock mode, remote visual): the Gate's playerCamera.leases (lane G15)
+    uint32_t leases_of(uint32_t player) const;
+    // the endpoint and player of a live lease of owner (false: none of the owner's): the Gate records an old end under its
+    // endpoint's kind
+    bool lease_of(KilnOwner owner, KilnCameraLease lease, uint32_t* endpoint, uint32_t* player) const;
     // The active revision of a live lease, 0 when it has none (not applied yet, or not live).
     uint64_t active_revision(KilnCameraLease lease) const;
     // Callbacks into `owner` that are reserved and have not returned yet.

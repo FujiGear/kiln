@@ -11,6 +11,14 @@
 // camera.remote, camera.resource_profile (reserved). Every write row needs kiln.hooks' owner-retiring observer
 // (hooks.owner_cleanup): without it a lease could call into a mod that is gone, so nothing is admitted. camera.remote
 // is on while Kiln.Camera's transport bridge is bound (bridge.h): it binds once it owns the channel kiln.camera.
+//
+// The Gate (lane G15; DESIGN 2.6, owner decision 12): kiln.camera is the binder of two kinds (gate_kind.h, client_gate.h):
+//  - localCamera (client-owned, the client world): the newest drawn frame's camera as views, the local player's render-only
+//    leases as actions (apply, end) under the calling mod's owner at the client turn; a server refuses it gate:client_owned;
+//  - playerCamera (server-owned, keyed by the player): one player's stock mode and remote visual (mode, visual, end) at the
+//    server turn; a joined client's write of it becomes a request.
+// The old table keeps its immediate behaviour (leases, priorities, owner retiring) and records each call with the Gate under
+// its caller, on the kind of its endpoint.
 #include <chrono>
 
 #include <cstdarg>
@@ -26,7 +34,10 @@
 #include "services/kiln_players.h"
 #include "services/kiln_world.h"
 
+#include "../../core/src/gate_schema.g.h"
+#include "../../core/src/services/client_gate.h"
 #include "abi_asserts.h"
+#include "gate_kind.h"
 #include "seh.h"
 #include "state.h"
 #include "mode.h"
@@ -108,15 +119,127 @@ uint32_t threads() {
 
 KilnResult KILN_CALL t_capabilities(uint32_t endpoint, KilnEntity player, uint64_t* mask) { return g_core.capabilities(endpoint, player, mask); }
 
+// ---- the Gate's kinds ----
+namespace cg = kiln::clientgate;
+namespace gs = kiln::gate::schema;
+namespace ga = kiln::gate::actions;
+
+KilnResult KILN_CALL local_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
+    if (field == 4) return *out = cg::vint(g_core.live_leases()), KILN_OK;  // leases
+    KilnCameraVisual v{};
+    v.size = sizeof v;
+    uint32_t why = 0;
+    if (kcam::local_get_visual(&v, &why) != KILN_OK || !v.valid) return KILN_ERR_UNAVAILABLE;
+    switch (field) {
+    case 0: case 1: case 2: *out = cg::vflt(v.pose.position[field]); return KILN_OK;  // position.x, .y, .z
+    case 3: *out = cg::vflt(static_cast<double>(v.fov_y_radians) * 57.29577951308232); return KILN_OK;  // fov, degrees
+    default: return KILN_ERR_INVALID_ARGUMENT;
+    }
+}
+KilnResult KILN_CALL player_read(void*, uint32_t field, const KilnGateKey& key, KilnContentValue* out) {
+    if (field != 0) return KILN_ERR_INVALID_ARGUMENT;
+    *out = cg::vint(g_core.leases_of(static_cast<uint32_t>(key.a)));
+    return KILN_OK;
+}
+cg::Kind& local_kind() {
+    static cg::Kind k = [] {
+        cg::Callbacks cb;
+        cb.read = &local_read;
+        return cg::Kind(gs::kLocalCameraRegistry, gs::kLocalCameraFields, gs::kLocalCameraFieldCount, gs::kLocalCameraActions,
+                        gs::kLocalCameraActionCount, gs::kLocalCameraKey, KILN_WORLD_CLIENT, gs::kLocalCameraSide, cb,
+                        KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
+    }();
+    return k;
+}
+cg::Kind& player_kind() {
+    static cg::Kind k = [] {
+        cg::Callbacks cb;
+        cb.read = &player_read;
+        return cg::Kind(gs::kPlayerCameraRegistry, gs::kPlayerCameraFields, gs::kPlayerCameraFieldCount, gs::kPlayerCameraActions,
+                        gs::kPlayerCameraActionCount, gs::kPlayerCameraKey, KILN_WORLD_SERVER, gs::kPlayerCameraSide, cb,
+                        KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
+    }();
+    return k;
+}
+// an old call, on the kind of its endpoint (a local lease: localCamera; a mode or a remote visual: playerCamera[e:player])
+void record_call(KilnOwner owner, uint32_t endpoint, uint32_t player, bool end, KilnResult rc, KilnCameraLease lease, const char* source) {
+    const bool local = endpoint == KILN_CAMERA_LOCAL_VISUAL;
+    const uint32_t act = local ? (end ? gs::kLocalCameraActEnd : gs::kLocalCameraActApply)
+                               : (end ? gs::kPlayerCameraActEnd : endpoint == KILN_CAMERA_SERVER_MODE ? gs::kPlayerCameraActMode : gs::kPlayerCameraActVisual);
+    cg::Kind& k = local ? local_kind() : player_kind();
+    const KilnGateKey key = local ? cg::world_key() : cg::entity(player);
+    if (rc == KILN_OK) k.noted(owner, act, key, source, {}, end ? cg::receipt("ended", true) : cg::receipt("lease", static_cast<int64_t>(lease)));
+    else k.noted(owner, act, key, source, {}, {}, KILN_GATE_REFUSED, kcam::refusal(rc));
+}
+void gate_apply(void*, ga::Call& c) {
+    KilnCameraRequest r{};
+    std::string why;
+    const bool local = c.index == gs::kLocalCameraActApply && c.key.kind == KILN_GATE_KEY_WORLD;
+    if (!kcam::visual_from_args(c.args, local ? KILN_CAMERA_LOCAL_VISUAL : KILN_CAMERA_REMOTE_VISUAL, static_cast<uint32_t>(c.key.a), &r, &why))
+        return c.refuse(why);
+    KilnCameraLease lease = 0;
+    const KilnResult rc = g_core.apply(c.w.owner, &r, &lease, nullptr, nullptr, threads());
+    if (rc != KILN_OK) return c.refuse(kcam::refusal(rc));
+    c.after = cg::vint(static_cast<int64_t>(lease));
+    c.applied(cg::receipt("lease", static_cast<int64_t>(lease)));  // accepted: kiln.camera decides at the world's next Pre
+}
+void gate_mode(void*, ga::Call& c) {
+    KilnCameraRequest r{};
+    std::string why;
+    if (!kcam::mode_from_args(c.args, static_cast<uint32_t>(c.key.a), &r, &why)) return c.refuse(why);
+    KilnCameraLease lease = 0;
+    const KilnResult rc = g_core.apply(c.w.owner, &r, &lease, nullptr, nullptr, threads());
+    if (rc != KILN_OK) return c.refuse(kcam::refusal(rc));
+    c.after = cg::vint(static_cast<int64_t>(lease));
+    c.applied(cg::receipt("lease", static_cast<int64_t>(lease)));
+}
+void gate_end(void*, ga::Call& c) {
+    const KilnCameraLease lease = static_cast<KilnCameraLease>(c.args.integer("lease", 0));
+    uint32_t endpoint = 0, player = 0;
+    if (!g_core.lease_of(c.w.owner, lease, &endpoint, &player)) return c.refuse("gate:no_key: no live camera lease " + std::to_string(lease) + " of the calling mod");
+    const bool local_kind_call = c.key.kind == KILN_GATE_KEY_WORLD;
+    if (local_kind_call != (endpoint == KILN_CAMERA_LOCAL_VISUAL) || (!local_kind_call && player != c.key.a))
+        return c.refuse("gate:no_key: lease " + std::to_string(lease) + " is not this key's");
+    const KilnResult rc = g_core.end(c.w.owner, lease, nullptr, nullptr, threads());
+    if (rc != KILN_OK) return c.refuse(kcam::refusal(rc));
+    c.applied(cg::receipt("ended", true));
+}
+void attach_gate() {
+    local_kind().table().on(gs::kLocalCameraActApply, &gate_apply, nullptr);
+    local_kind().table().on(gs::kLocalCameraActEnd, &gate_end, nullptr);
+    player_kind().table().on(gs::kPlayerCameraActMode, &gate_mode, nullptr);
+    player_kind().table().on(gs::kPlayerCameraActVisual, &gate_apply, nullptr);
+    player_kind().table().on(gs::kPlayerCameraActEnd, &gate_end, nullptr);
+    const auto* gate = static_cast<const KilnGateInternalApi*>(g_api->service(cg::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
+    const auto* acts = static_cast<const KilnGateActionsInternalApi*>(
+        g_api->service(cg::str(KILN_GATE_ACTIONS_INTERNAL_SERVICE), KILN_GATE_ACTIONS_INTERNAL_VERSION));
+    std::string a, b;
+    const bool l = local_kind().attach(gate, acts, g_owner, &a), p = player_kind().attach(gate, acts, g_owner, &b);
+    if (l && p) logf(KILN_LOG_INFO, "camera: localCamera (client-owned) and playerCamera are kinds of the Gate");
+    else logf(KILN_LOG_INFO, "camera: not on the Gate (%s%s%s)", a.c_str(), a.empty() || b.empty() ? "" : "; ", b.c_str());
+}
+
 KilnResult KILN_CALL t_apply(KilnOwner owner, const KilnCameraRequest* request, KilnCameraLease* out_lease, KilnCameraDone done, void* user) {
-    return g_core.apply(owner, request, out_lease, done, user, threads());
+    const KilnResult rc = g_core.apply(owner, request, out_lease, done, user, threads());
+    if (request && request->size >= sizeof(KilnCameraRequest) && owner)
+        record_call(owner, request->endpoint, request->player_entity, false, rc, rc == KILN_OK && out_lease ? *out_lease : 0, "kiln.camera apply");
+    return rc;
 }
 
 KilnResult KILN_CALL t_update(KilnOwner owner, KilnCameraLease lease, uint32_t timing, const KilnCameraRequest* request, KilnCameraDone done, void* user) {
-    return g_core.update(owner, lease, timing, request, done, user, threads());
+    const KilnResult rc = g_core.update(owner, lease, timing, request, done, user, threads());
+    if (request && request->size >= sizeof(KilnCameraRequest) && owner)
+        record_call(owner, request->endpoint, request->player_entity, false, rc, lease, "kiln.camera update");
+    return rc;
 }
 
-KilnResult KILN_CALL t_end(KilnOwner owner, KilnCameraLease lease, KilnCameraDone done, void* user) { return g_core.end(owner, lease, done, user, threads()); }
+KilnResult KILN_CALL t_end(KilnOwner owner, KilnCameraLease lease, KilnCameraDone done, void* user) {
+    uint32_t endpoint = 0, player = 0;
+    const bool known = g_core.lease_of(owner, lease, &endpoint, &player);
+    const KilnResult rc = g_core.end(owner, lease, done, user, threads());
+    if (known) record_call(owner, endpoint, player, true, rc, lease, "kiln.camera end");
+    return rc;
+}
 
 KilnResult KILN_CALL t_subscribe(KilnOwner owner, KilnCameraChanged fn, void* user, KilnHandle* out) { return g_core.subscribe(owner, fn, user, out); }
 
@@ -277,6 +400,7 @@ void KILN_CALL on_ready(void*) {
 
     if (!observer) logf(KILN_LOG_WARN, "camera: kiln.hooks has no owner-retiring observer (hooks.owner_cleanup): no camera write is admitted");
     kcam::local_start(g_api, g_owner, &g_core, g_client_side);  // the client side: render hooks, snapshot, local backend
+    attach_gate();
     report_rows();
     uint64_t mode = 0, local = 0;
     g_core.capabilities(KILN_CAMERA_SERVER_MODE, 0, &mode);
