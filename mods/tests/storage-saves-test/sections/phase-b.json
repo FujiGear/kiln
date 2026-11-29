@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "comment": "dev.32 review of R3c, saves lab start B: the game's five Magic chests out of crafting stock, the ordinary T1 chest in (no areaDeposit edit: it starts off)",
+  "registry": {
+    "alter": [
+      { "registry": "storage", "select": { "id": "game:prop_decoration_t1_storage_24_magic" }, "field": "craftingStock", "op": false },
+      { "registry": "storage", "select": { "id": "game:prop_decoration_t2_storage_32_magic" }, "field": "craftingStock", "op": false },
+      { "registry": "storage", "select": { "id": "game:prop_decoration_t3_storage_40_magic" }, "field": "craftingStock", "op": false },
+      { "registry": "storage", "select": { "id": "game:prop_decoration_t4_storage_56_magic" }, "field": "craftingStock", "op": false },
+      { "registry": "storage", "select": { "id": "game:prop_decoration_t6_storage_72_magic" }, "field": "craftingStock", "op": false },
+      { "registry": "storage", "select": { "id": "game:prop_decoration_t1_storage_24" }, "field": "craftingStock", "op": true }
+    ]
+  }
+}

@@ -40,6 +40,11 @@ internal sealed class FakeCells : IRegistryCells
         };
     }
 
+    // dev.32 R2d: a raw map's cells by field, and each key edit recorded
+    public readonly Dictionary<int, List<RegistryRawValue>> Maps = new();
+    public IReadOnlyList<RegistryRawValue> MapCells(int mapField) => Maps.TryGetValue(mapField, out var cells) ? cells : new List<RegistryRawValue>();
+    public void SetKey(int mapField, string key, object? value) => Edits.Add($"set {mapField:x8}.{key} = {Show(value)}");
+
     private static string Show(object? v) => v switch
     {
         null => "null",
@@ -75,7 +80,13 @@ public class RegistryTests
             Assert.Equal(f.Applies, props![0].Attr.Applies);
             Assert.Equal(f.JoinedClient, props[0].Attr.JoinedClient);
             Assert.Contains(f.JoinedClient, new[] { "now", "worldLoad", "rejoin", "restart", "serverOnly", "localOnly", "unknown" });
-            Assert.Equal(f.ReadOnly || f.Type == RegistryFieldType.List, props[0].Prop.SetMethod is null);
+            // an element's identity (a drop entry's item) is read-only once made, so it has a setter for an appended element; a list
+            // and a raw map (dev.32 R2d) are edited through their object, never set whole
+            var given = f.ReadOnly && f.Field.Contains("[]", StringComparison.Ordinal) && RegistrySchema.Find(f.Field[..f.Field.IndexOf("[]", StringComparison.Ordinal)])!.ReadOnly == false;
+            Assert.Equal((f.ReadOnly && !given) || f.Type is RegistryFieldType.List or RegistryFieldType.Map, props[0].Prop.SetMethod is null);
+            if (f.Type == RegistryFieldType.Map)
+                Assert.Equal(typeof(RegistryRawMap), props[0].Prop.PropertyType);
+            Assert.Equal(f.Raw, props[0].Attr.Raw);
             if (f.Type == RegistryFieldType.List)
             {
                 var gen = props[0].Prop.PropertyType.GetGenericTypeDefinition();
@@ -125,8 +136,79 @@ public class RegistryTests
         // R1's five and dev.32's creatures, arsenals, perks, skills, stations, buffs, abilities, world, difficulty, limits, lootRules
         // and randomLoot (later waves add theirs)
         Assert.Superset(new HashSet<string> { "balance", "drops", "items", "loot", "recipes", "creatures", "arsenals", "perks", "skills", "stations",
-                                              "buffs", "abilities", "world", "difficulty", "limits", "lootRules", "randomLoot" },
+                                              "buffs", "abilities", "world", "difficulty", "limits", "lootRules", "randomLoot", "impacts" },
                         RegistrySchema.Versions.Keys.ToHashSet());
+    }
+
+    [Fact]
+    public void Dev32RoundTwoSpellFieldsAreTyped()
+    {
+        // buffs: magnitude (a number) and tick.interval (a time); abilities.length; the impacts registry over templates; items.launch
+        Assert.Equal(RegistryApplies.Now, RegistrySchema.Find("buffs.magnitude")!.Applies);
+        Assert.Equal(RegistryApplies.Now, RegistrySchema.Find("buffs.tick.interval")!.Applies);
+        Assert.Equal(RegistryApplies.Now, RegistrySchema.Find("abilities.length")!.Applies);
+        Assert.True(RegistrySchema.Find("impacts.kind")!.ReadOnly);
+        Assert.False(RegistrySchema.Find("impacts.lifetime")!.ReadOnly);
+        Assert.False(RegistrySchema.Find("items.launch.speed")!.ReadOnly);
+        Assert.Equal("0.1.2", RegistrySchema.Versions["buffs"]);  // R2d: the raw map (buffs.configs) added within 0.1
+        Assert.Equal("0.1.1", RegistrySchema.Versions["impacts"]);  // dev.32 J1c: radius and gravity
+        Assert.Equal(typeof(RegistryEntries<ImpactEntry>), typeof(RegistryStage).GetProperty("Impacts")!.PropertyType);
+        Assert.Equal(typeof(TimeSpan), typeof(BuffTick).GetProperty("Interval")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(BuffEntry).GetProperty("Magnitude")!.PropertyType);
+        Assert.Equal(typeof(TimeSpan), typeof(AbilityEntry).GetProperty("Length")!.PropertyType);
+        Assert.Equal(typeof(ImpactPushBack), typeof(ImpactEntry).GetProperty("PushBack")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(ItemLaunch).GetProperty("Speed")!.PropertyType);
+    }
+
+    [Fact]
+    public void Dev32BuffConfigsAreTheRawTier()
+    {
+        // R2d: buffs.configs, a raw map by config id: the only raw-tier field; its typed property is a RegistryRawMap
+        var configs = RegistrySchema.Find("buffs.configs")!;
+        Assert.Equal(RegistryFieldType.Map, configs.Type);
+        Assert.True(configs.Raw);
+        Assert.Equal(RegistryOps.Number, configs.Ops);
+        Assert.Same(configs, RegistrySchema.Find("buffs.configs.0x765574f2"));  // a key reads as its map
+        // review: a key place belongs to a raw map only; after a named field it is no field (never that named field)
+        Assert.Null(RegistrySchema.Find("buffs.magnitude.0xfe2ff8bc"));
+        Assert.Null(RegistrySchema.Find("buffs.tick.interval.0x765574f2"));
+        Assert.Null(RegistrySchema.Find("buffs.duration.0x12345678"));
+        Assert.Equal(new[] { "buffs.configs" }, RegistrySchema.Fields.Where(f => f.Raw).Select(f => f.Field).ToArray());
+        var prop = typeof(BuffEntry).GetProperty("Configs")!;
+        Assert.Equal(typeof(RegistryRawMap), prop.PropertyType);
+        var attr = (RegistryFieldAttribute)Attribute.GetCustomAttribute(prop, typeof(RegistryFieldAttribute))!;
+        Assert.True(attr.Raw);
+        Assert.Equal("buffs.configs", attr.Field);
+        Assert.Equal("0x765574f2", RegistryRawMap.KeyText(0x765574f2));
+        Assert.True(RegistryRawMap.TryParseKey("0x765574F2", out var key) && key == 0x765574f2);
+        Assert.False(RegistryRawMap.TryParseKey("0x7655", out _));
+        Assert.False(RegistryRawMap.TryParseKey("WaitTime", out _));
+    }
+
+    [Fact]
+    public void Dev32ItemConfigsAndImpactShapesAreTyped()
+    {
+        // dev.32 J1c: an item's impact configs as items fields (a gem's damage and debuff duration, the buff a food gives, the bonus
+        // of food and gear, a potion's restore), items 0.1.3; an impact's sphere radius and gravity factor, impacts 0.1.1
+        Assert.Equal("0.1.5", RegistrySchema.Versions["items"]);  // 0.1.4: the amounts of the buffs items apply; 0.1.5: bonus.fellDamage (TM2)
+        foreach (var f in new[] { "items.gem.damage", "items.gem.debuffDuration", "items.buff.duration", "items.bonus.health", "items.bonus.stamina",
+                                  "items.bonus.mana", "items.bonus.healthRegen", "items.bonus.staminaRegen", "items.bonus.manaRegen",
+                                  "items.bonus.meleeDamage", "items.bonus.rangedDamage", "items.bonus.magicDamage", "items.restore.health",
+                                  "items.restore.mana", "items.gem.debuffDamageMod", "items.bonus.movement", "items.bonus.attribute",
+                                  "items.restore.healthShare", "items.restore.manaGain", "items.bonus.fellDamage", "impacts.radius", "impacts.gravity" })
+        {
+            var field = RegistrySchema.Find(f)!;
+            Assert.Equal(RegistryApplies.Now, field.Applies);
+            Assert.False(field.ReadOnly);
+        }
+        Assert.Equal(typeof(double), typeof(ItemGem).GetProperty("Damage")!.PropertyType);
+        Assert.Equal(typeof(TimeSpan), typeof(ItemGem).GetProperty("DebuffDuration")!.PropertyType);
+        Assert.Equal(typeof(TimeSpan), typeof(ItemBuff).GetProperty("Duration")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(ItemBonus).GetProperty("MeleeDamage")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(ItemRestore).GetProperty("Health")!.PropertyType);
+        Assert.Equal(typeof(ItemGem), typeof(ItemEntry).GetProperty("Gem")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(ImpactEntry).GetProperty("Radius")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(ImpactEntry).GetProperty("Gravity")!.PropertyType);
     }
 
     [Fact]
@@ -231,7 +313,8 @@ public class RegistryTests
     [Fact]
     public void OnlyComposableListEditsExist()
     {
-        // no edit by index; values are appended to value lists, blank entries to entry lists
+        // no insert or removal by index (those never compose): values are appended to value lists, new entries (their fields in
+        // the append) to entry lists; an element is set by index as a data pack's "perks[0]" is
         foreach (var t in new[] { typeof(RegistryValueList<>), typeof(RegistryEntryList<>), typeof(RegistryFixedList<>) })
             Assert.DoesNotContain(t.GetMethods(), m => m.Name is "RemoveAt" or "Insert");
         Assert.DoesNotContain(typeof(RegistryValueList<>).GetMethods(), m => m.Name == "AppendNew");

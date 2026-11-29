@@ -132,6 +132,13 @@ ReportWriter& report_writer() {
     return writer;
 }
 
+// The thread that prepares a deferred registry base ahead of its first read (Env.post_work, Runner::warm; dev.32 J1b). Never
+// destroyed, as the report writer: a DLL detach at process exit never waits for a thread.
+ReportWriter& base_worker() {
+    static ReportWriter& worker = *new ReportWriter([](const char* what) { LOGW("registry: the base preparation stopped: %s", what); });
+    return worker;
+}
+
 // Install-wide compatibility, deliberately outside the per-build cache tree and every save directory.
 bool pin_definition(const EntryRef& ref, const json& body, std::string* why) {
     const auto directory = u8(data_dir()) / u8"registry";
@@ -449,6 +456,7 @@ Env make_env() {
     };
     // a live report's JSON and file on a thread of its own, never on the world tick (owner 11-26)
     e.post_report = [](std::function<void()> fn) { report_writer().post(std::move(fn)); };
+    e.post_work = [](std::function<void()> fn) { base_worker().post(std::move(fn)); };
     e.write_data = [](const std::string& rel, const std::string& text) { return write_whole(data_root() / u8(rel), text); };
     e.read_data = [](const std::string& rel) { return read_whole(data_root() / u8(rel)); };
     e.data_exists = [](const std::string& rel) {
@@ -924,7 +932,15 @@ void bind_service() {
             // the documents' identity: the plan cache (plan_cache.h) keys a start with old paths by it
             return runner().run(old, freeze, fronts, docs.empty() ? std::string() : boothook::docs_key(docs, front_ids));
         },
-        &boothook::write, [](const std::vector<BootOutcome>& o) { runner().finish(o, std::exchange(applied_fronts(), {})); },
+        &boothook::write,
+        [](const std::vector<BootOutcome>& o) {
+            // the altar rule's two values (limits.h altar_notes): a table above the cap in effect is said, with what to raise
+            json game;
+            std::string why;
+            const int64_t cap = limits::base_value("altarCap", &game, &why) && game.is_number_integer() ? game.get<int64_t>() : 0;
+            for (const std::string& line : limits::altar_notes(o, cap)) LOGW("%s", line.c_str());
+            runner().finish(o, std::exchange(applied_fronts(), {}));
+        },
         [](const BootResource& rb, std::vector<BootOutcome>* outcomes, std::vector<std::string>* notes) {
             const size_t n = limits::apply(rb, outcomes, notes);
             look_for_other_hooks(true);  // a hook placed before the stage (a plugin's, an early mod's)

@@ -797,8 +797,10 @@ void cost_stack(CostCall* c) {
         }
         return;
     }
-    // a refund: given back to the holder, the cost's slot first; merging into stacks is fine (stacks are fungible)
-    j.r.slot = k.slot;
+    // a refund: given back to the holder, the cost's slot first while it is one of the holder's, else where the game
+    // puts it (a later session's inventories); merging into stacks is fine (stacks are fungible)
+    Stack here{};
+    j.r.slot = costs::refund_slot(k.slot, k.slot != 0 && holder_stack(a, k.holder, k.slot, &here));
     c->committing = true;
     if (!run_job(a, j, g_tx, &res, &code)) {
         abandon_tx(g_tx);

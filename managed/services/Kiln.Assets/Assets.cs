@@ -85,7 +85,7 @@ public enum IconState
 /// <param name="Mod">The mod the layer is for (a VFX block's, a manifest's), or null.</param>
 /// <param name="Generation">The owner's generation (0: a mod built before the Gate).</param>
 /// <param name="Via">How it was registered: resource, blob, icon, texture, pin, gate, ref, or the assets.json kind.</param>
-/// <param name="Origin">Where from: manifest, managed, native, gate, kiln.</param>
+/// <param name="Origin">Where from: manifest, managed (a Kiln.Assets blob call), api (any other call of the kiln.assets table), gate, kiln.</param>
 /// <param name="Source">What gave the bytes: <c>file:&lt;path&gt;</c>, code, kiln, or the asset a Gate override names.</param>
 /// <param name="Served">True for the layer whose bytes the game gets (the last registration).</param>
 /// <param name="State">Null when served; beneath, pending (until the game's resources are up), skipped: ..., refused: ...</param>
@@ -101,12 +101,12 @@ public sealed record AssetLayer(string Who, string? Mod, int Generation, string 
 /// <param name="Layers">Every layer, in the order kiln.assets keeps them (the last served one wins).</param>
 /// <param name="UsedBy">What Kiln knows references the asset (declared references, other assets' overrides).</param>
 [Experimental("KILNX032")]
-public sealed record AssetRegistryEntry(string Id, string Kind, bool Game, string Source, string? Winner, IReadOnlyList<AssetLayer> Layers,
+public sealed record AssetRegistryRow(string Id, string Kind, bool Game, string Source, string? Winner, IReadOnlyList<AssetLayer> Layers,
     IReadOnlyList<string> UsedBy)
 {
-    internal static IReadOnlyList<AssetRegistryEntry> Parse(string json)
+    internal static IReadOnlyList<AssetRegistryRow> Parse(string json)
     {
-        var list = new List<AssetRegistryEntry>();
+        var list = new List<AssetRegistryRow>();
         try
         {
             using var doc = System.Text.Json.JsonDocument.Parse(json);
@@ -125,7 +125,7 @@ public sealed record AssetRegistryEntry(string Id, string Kind, bool Game, strin
                 var used = new List<string>();
                 if (e.TryGetProperty("usedBy", out var u))
                     foreach (var x in u.EnumerateArray()) if (x.GetString() is { } t) used.Add(t);
-                list.Add(new AssetRegistryEntry(Str(e, "id") ?? "", Str(e, "kind") ?? "", e.TryGetProperty("game", out var gm) && gm.ValueKind == System.Text.Json.JsonValueKind.True,
+                list.Add(new AssetRegistryRow(Str(e, "id") ?? "", Str(e, "kind") ?? "", e.TryGetProperty("game", out var gm) && gm.ValueKind == System.Text.Json.JsonValueKind.True,
                     Str(e, "source") ?? "game", Str(e, "winner"), layers, used));
             }
         }
@@ -581,12 +581,12 @@ public static unsafe partial class Assets
     /// <summary>The asset registry's entries (<see cref="RegistryJson"/>, typed): every asset some mod or Kiln service layers,
     /// in id order. Empty on a kiln.assets without the registry. Any thread.</summary>
     [Experimental("KILNX032")]
-    public static IReadOnlyList<AssetRegistryEntry> Registry() => AssetRegistryEntry.Parse(RegistryJson());
+    public static IReadOnlyList<AssetRegistryRow> Registry() => AssetRegistryRow.Parse(RegistryJson());
 
     /// <summary>One asset of the registry by its id (<c>game:texture/&lt;id&gt;</c>, <c>&lt;mod&gt;:vfx/&lt;block&gt;</c>), or null when
     /// nothing layers it. Any thread.</summary>
     [Experimental("KILNX032")]
-    public static AssetRegistryEntry? RegistryEntry(string assetId)
+    public static AssetRegistryRow? RegistryEntry(string assetId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(assetId);
         var want = assetId.Trim().ToLowerInvariant();

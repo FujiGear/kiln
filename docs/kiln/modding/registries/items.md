@@ -4,9 +4,9 @@
 
 Every item the game or a mod defines: stack sizes, rarity, levels, the gear numbers a tooltip shows (power, speed, damage, armour), costs, perks and sockets.
 
-Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.ItemEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.5, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.ItemEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
-Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registry.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
+Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
 ## Ids
 
@@ -23,6 +23,11 @@ Groups of fields:
 - `damage`: The kinds of damage a hit deals. The hit kinds (cut to poison) are shares that should add up to 1; wood, stone, metal and explosion are whole numbers.
 - `armor`: The armour of each kind the tooltip shows at levels.min. Kiln solves the game's share for it with the balance table's constants.
 - `fuel`: What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel), so edits of it stay refused.
+- `launch`: What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it. A cast whose spawn sets a speed of its own ignores the item's (the Lightning Ball spells' cast): an edit changes nothing there.
+- `gem`: A gem's own numbers (an item of the gem kind, in a weapon's socket): the values its effect starts from at the gem's first level; the game grows each with the gem's level. Read when the gem's effect starts: when the weapon is equipped or taken into the hand, or the socket's gem changes. A gem already at work keeps its numbers until then.
+- `buff`: The buff an item gives when it is used, such as the status a food gives when it is eaten.
+- `bonus`: What an item adds to its user's numbers: a food or a potion with the buff it gives, a ring or a piece of armour while it is worn. These are the item's own amounts: a food's buff takes them from the item that applied it. Read when the item's effect starts: the next use of a food, the next time gear is put on (gear worn keeps its numbers until it is taken off and put on again).
+- `restore`: What a use of the item gives back: a potion's health or mana, a bandage's share of health, a mana-over-time potion's mana per tick.
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
@@ -64,6 +69,28 @@ Groups of fields:
 | `manaCost` | float 0..100000 | now | number | 0.1.0 | mapped | now | The mana a use costs, at the next cast. |
 | `fuel.burnTime` | time s 0..86400 | worldLoad | number | 0.1.0 | unproven: no game code reads an item's burn time on this build, only whether the item is a fuel, so an edit of it would change nothing | unknown | How long one item burns. |
 | `comfort` | int 0..1000 | now | number | 0.1.0 | mapped | now | The comfort the item gives while a player plays it (the game's instruments). The game reads it at every pass, so an edit applies at once. |
+| `launch.speed` | float m/s 0..1000 | now | number | 0.1.2 | mapped | now | The forward speed: how fast a projectile or a throw leaves (0: the item launches nothing at a speed of its own). |
+| `launch.lift` | float m/s -1000..1000 | now | number | 0.1.2 | mapped | now | The upward part of the launch: the arc of a throw (0 for spells and arrows, which fly straight). |
+| `gem.damage` | float 0..100000 | now | number | 0.1.3 | mapped | now | The damage the gem's effect deals (its cut, fire, shock or other damage, per hit or per tick), at the gem's first level. A whole number on this game build: a fraction is refused. Gems without one read null and refuse an edit. |
+| `gem.debuffDuration` | time s 0..3600 | now | number | 0.1.3 | mapped | now | How long the debuff the gem applies lasts (a bleed, a burn, a slow), in seconds, at the gem's first level. Gems whose debuff has no time of their own read null and refuse an edit. |
+| `gem.debuffDamageMod` | float 0..100 | now | number | 0.1.4 | mapped | now | The damage modifier the gem's debuff hits with (the bleed's, the burn's: a factor of its damage). It replaces the debuff's own amount (buffs.magnitude) whenever the gem applies it. Gems without one read null and refuse an edit. |
+| `buff.duration` | time s 0..86400 | now | number | 0.1.3 | mapped | now | How long the buff the item gives lasts, in seconds (a food's status after it is eaten; the world's food duration setting still applies on top). Read at each use: the next one takes it; a buff already running keeps its end. Items without a time of their own read null and refuse an edit. |
+| `bonus.health` | float -100000..100000 | now | number | 0.1.3 | mapped | now | What the item adds to its user's maximum health, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit. |
+| `bonus.stamina` | float -100000..100000 | now | number | 0.1.3 | mapped | now | What the item adds to its user's maximum stamina, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit. |
+| `bonus.mana` | float -100000..100000 | now | number | 0.1.3 | mapped | now | What the item adds to its user's maximum mana, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit. |
+| `bonus.healthRegen` | float -100000..100000 | now | number | 0.1.3 | mapped | now | What the item adds to its user's health regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit. |
+| `bonus.staminaRegen` | float -100000..100000 | now | number | 0.1.3 | mapped | now | What the item adds to its user's stamina regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. Whole numbers on this game build (a fraction is refused there), but for one boot armour that keeps it as a fraction. Items without it read null and refuse an edit. |
+| `bonus.manaRegen` | float -100000..100000 | now | number | 0.1.3 | mapped | now | What the item adds to its user's mana regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit. |
+| `bonus.meleeDamage` | float -10..10 | now | number | 0.1.3 | mapped | now | What the item adds to its user's melee damage, as a share (0.05 is 5%): a food's buff while it lasts, a ring or a piece of armour while it is worn. Items without it read null and refuse an edit. |
+| `bonus.rangedDamage` | float -10..10 | now | number | 0.1.3 | mapped | now | What the item adds to its user's ranged damage, as a share (0.05 is 5%): a food's buff while it lasts, a ring or a piece of armour while it is worn. Items without it read null and refuse an edit. |
+| `bonus.magicDamage` | float -10..10 | now | number | 0.1.3 | mapped | now | What the item adds to its user's magic damage, as a share (0.05 is 5%): a food's buff while it lasts, a ring or a piece of armour while it is worn. Items without it read null and refuse an edit. |
+| `bonus.movement` | float -1..10 | now | number | 0.1.4 | mapped | now | What the item adds to its user's movement speed, as a share (below 0: a slow; the bad butter's -0.9, a gem's -0.3). It replaces the amount of the buff the item applies (buffs.magnitude) whenever this item applies it. Items without it read null and refuse an edit. |
+| `bonus.attribute` | float -100000..100000 | now | number | 0.1.4 | mapped | now | What the item adds to the attribute the item names (an attribute flask's amount, some armour's share): the item's own amount, which replaces that of the buff it applies (buffs.magnitude). Its unit is the attribute's (points, a share, seconds). Whole numbers on the items that keep it whole (a fraction is refused there). Items without it read null and refuse an edit. |
+| `bonus.fellDamage` | float -10..10 | now | number | 0.1.5 | mapped | now | What the item adds to its user's damage against the Fell (the shroud's fogger enemies), as a share (0.1 is 10%): the Fog Elixir's buff (its 0.1 on this build) while it lasts. A food's or a ring's damage against the Fell is another config, not this field. Read when the buff starts (the next use). Items without it read null and refuse an edit. |
+| `restore.health` | float 0..100000 | now | number | 0.1.3 | mapped | now | The health a use of the item gives (a health potion's heal). Most potions keep it as whole points (a fraction is refused there). The game's heal-over-time potions hold it twice, a whole number and a fraction: Kiln's field is the first of the two, the fraction on four of them and the whole number on two (T1 and T4), and which of the two their heal reads is not traced. Read at each use. Items without it read null and refuse an edit. |
+| `restore.mana` | float 0..100000 | now | number | 0.1.3 | mapped | now | The mana a use of the item gives (a mana potion's). A whole number on this game build: a fraction is refused. Read at each use. Items without it read null and refuse an edit. |
+| `restore.healthShare` | float 0..1 | now | number | 0.1.4 | mapped | now | The share of its user's maximum health a use of the item heals (a bandage's: 0.04 to 0.08). It replaces the amount of the buff the item applies (buffs.magnitude). Read at each use. Items without it read null and refuse an edit. |
+| `restore.manaGain` | float 0..100000 | now | number | 0.1.4 | mapped | now | The mana a use gains as it goes: a mana-over-time potion's at each tick, a mana leech beam spell's at each hit. It replaces the amount of the buff the item applies (buffs.magnitude). The spells keep it as whole numbers (a fraction is refused there). Read at each use. Items without it read null and refuse an edit. |
 
 ## Traits
 
@@ -81,3 +108,113 @@ Selectors ask for these with `has` / `hasNot`.
 - Add requires GameStart and an explicit present Kiln `like` id; clone chains end at a game entry. Kiln retains the stable identity and pins the structural base install-wide. Use a new id for an incompatible base.
 - Remove (hidden): GameStart only. Retains records and usable saved copies in inventory, equipment and containers; hides random loot and dependent recipes, and disables direct-drop slots without resizing. Whole removal is refused for unproven drop/recipe dependencies, missing group metadata or a group with no surviving spawnable stack. Removal wins later registry chance/weight conflicts.
 - Raw game paths in edits (the Advanced tier): allowed.
+
+## Edit it from a data pack
+
+A data pack is a `content/*.json` file of your mod: `"format": 1` and a `registry` section with the three stages `add`, `alter`
+and `final` (what they mean: [README](README.md#stages-and-conflicts)). An edit names the registry, the entries (`select`),
+a field and an operation:
+
+- `select`: `{"id": "game:material_t1_wood_logs"}`, a glob (`"game:material_t1_*"`), or a trait (`"has": ["weapon"]`, see Traits).
+  `where` keeps the entries whose fields meet a condition (`{"maxStack": ">=100"}`).
+- `op`: a value (set), or `{"mul": 2, "max": 9999}` (relative operations stack with other mods' edits), or for `perks` a list
+  operation: `"list": {"append": ["game:perk_damage_ice"]}`. One slot: `"field": "perks[0]"`.
+- Add and remove an item (GameStart only): `{"registry": "items", "entry": "add", "id": "my-mod:crate", "like": "game:material_t1_wood_logs",
+  "fields": {"maxStack": 50}}` in `add`, and `{"registry": "items", "entry": "remove", "select": {"id": "..."}}`.
+  What removal hides and what it keeps: [entry add and remove](README.md#entry-add-and-remove-gamestart-only).
+
+The gear numbers (`power`, `speed`, `damage.*`, `armor.*`) are what the tooltip shows at `levels.min`; Kiln solves the
+game's own factors for them. A data pack's older `gear` section says the same things by other names
+([content.md](../../services/content.md#gear-values-and-the-items-registry-020-dev32)).
+
+An item's own effect numbers (items 0.1.2 to 0.1.4, dev.32) are its impact configurations:
+
+- `launch.speed` and `launch.lift`: the speed what the item launches (a spell's bolt, an arrow, a throw) leaves with, straight
+  ahead and upward, read at each launch ([impacts](impacts.md) holds the projectile's own lifetime, size and gravity).
+- `gem.damage`, `gem.debuffDuration`, `gem.debuffDamageMod`: a gem's damage, its debuff's time and damage modifier at the gem's
+  first level (the game grows them with the gem's level). A gem takes them when its effect starts: when the weapon is equipped or
+  taken into the hand.
+- `buff.duration`: how long the buff an item gives lasts (a food's, times the world's food duration setting).
+- `bonus.*` (`health`, `stamina`, `mana`, their `*Regen`, `meleeDamage`, `rangedDamage`, `magicDamage`, `movement`, `attribute`):
+  what a food's buff or worn gear adds to its user.
+- `restore.health`, `restore.mana`, `restore.healthShare` (a bandage's share), `restore.manaGain` (a mana-over-time potion's per tick).
+- Each is read when the item's effect starts; an item without the value reads `null` and refuses an edit for that item alone. The
+  whole-number ones refuse a fraction (`not_exact`). An item that applies a buff with its own amount replaces the buff's
+  `magnitude` ([buffs](buffs.md)): edit the item's field.
+- `bonus.fellDamage` (items 0.1.5): the damage against the Fell the Fog Elixir's buff adds, as a share (its 0.1 on this build). A
+  food's or a ring's damage against the Fell is another config, not this field.
+
+## Edit it from C#
+
+```csharp
+[RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
+public sealed class Stacks : Mod
+{
+    public override void OnRegistry(RegistryContext context)
+    {
+        if (!Kiln.Registry.Registries.Available) return;                      // kiln.registry: the host's registry transport
+        var registry = Kiln.Registry.Registries.For(context);
+        registry.Alter(stage =>
+        {
+            stage.Items["game:material_t1_wood_logs"].MaxStack = 500;
+            foreach (var weapon in stage.Items.Select("game:weapon_t1_*"))
+                if (weapon.HasDamage) weapon.Power = weapon.Power * 2;
+        });
+        if (context.EntryPoint == RegistryEntryPoint.GameStart && Capabilities.Is("registry.items.add"))   // adding has its own row
+            registry.Add(stage => stage.Items.AddLike(new("my-mod:stout_logs"), new("game:material_t1_wood_logs"), item => item.MaxStack = 100));
+    }
+}
+```
+
+`stage.Items[id]` is an `ItemEntry`; `Select(pattern)` lists entries by glob. What a read inside the callback shows:
+[C# authoring](README.md#c-authoring-api-0217). To change an item while a world runs, use `Registries.Change(stage => ...)`
+(and `change.Revert()`); to follow a setting, declare the `WorldLoad` point and call
+`Registries.Reauthor()` when it changes. [RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEditsMod.cs).
+
+## Views
+
+`RegistryViews.Find("items")` is the registry's stable view: every field above as it resolves on the running build
+(`Mapped`, `Unmapped` or `Unproven`, with the reason), read-only. The advanced view over the game's item data
+(`itemInfo`) lists members this registry does not map; where it does, the member reports `CoveredBy` (`"items.maxStack"`).
+Write through the registry, read through either ([views.md](views.md)).
+
+## Worked example
+
+Every tier 1 material stacks twice as high (but never above 9,999), and one sword gets a socket and 10 more power. As a data pack (`content/stacks.json`):
+
+```json
+{
+  "format": 1,
+  "registry": {
+    "alter": [
+      { "registry": "items", "select": { "id": "game:material_t1_*" }, "field": "maxStack", "op": { "mul": 2, "max": 9999 } },
+      { "registry": "items", "select": { "id": "game:weapon_t1_1h_sword_craft" }, "field": "socket", "op": true },
+      { "registry": "items", "select": { "id": "game:weapon_t1_1h_sword_craft" }, "field": "power", "op": { "add": 10 } }
+    ]
+  }
+}
+```
+
+`maxStack` applies at the next world load (`worldLoad`), `socket` and `power` at the next use (`now`; `socket` only for
+copies made afterwards). In C# the data pack's `max` is `item.MaxStack = Math.Min(item.MaxStack * 2, 9999)`.
+
+## In multiplayer
+
+The server applies every edit. A joined Kiln client gets the item layer through the content sync (the Joined client column:
+`now` for the gear numbers, perks, levels and costs; `worldLoad` for `maxStack`, which a client reads at its next world load;
+`serverOnly` for `rolled`, `socket`, `hasDamage` and `hasArmor`), so its tooltips match. A vanilla client keeps the game's
+numbers on its screen while the server's numbers decide what happens. For a pack with only item edits set `clients` to `kiln`
+(matching tooltips) or `none` (vanilla players welcome; their tooltips differ). Adding or removing an item needs `kiln` at least,
+and `mod` for assets of your own ([choosing clients](README.md#registry-only-packs-choosing-clients)).
+
+## Known limits
+
+- `fuel.burnTime` is refused on this build: no game code reads an item's burn time, so an edit would change nothing.
+- A gem's numbers reach a weapon at its next equip; the tooltip rows of the effect numbers follow on Kiln clients, a vanilla client
+  shows the game's. Which of the heal-over-time potions' two `restore.health` configs their heal reads is not traced (the first
+  one is the field).
+- `perks` and `socket` reach new copies only; a copy that exists keeps its rarity, perks and socket. A lower `maxStack`
+  is guarded (stacks a save holds stay whole), a lower `levels.max` or a higher `levels.min` is refused for that entry
+  ([edits that change existing saves](README.md#edits-that-change-existing-saves)).
+- Not yet seen in a real game: a joined client's tooltips after a server edit, equipped copies after an item is removed,
+  and an item added here on a vanilla client (it has no look for it).

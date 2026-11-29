@@ -2,6 +2,8 @@
 // kiln.content registry stage: the game's bytes through its reflection (model_bytes.h).
 #include "model_bytes.h"
 
+#include <cstdio>
+
 #include "../gamedata.h"
 
 namespace kc::rbytes {
@@ -60,7 +62,34 @@ nlohmann::json json_of(const gd::Node& n, int depth, const Node& root) {
         }
         return a;
     }
-    if (t->kind == gd::K_STRUCT && t->name != "keen::impact::Configurations") {
+    if (t->kind == gd::K_STRUCT && t->name == "keen::impact::Configurations") {
+        // dev.32 R2d (the raw map): every config by its id ("0x%08x"), never by a program's name for it (which differs per program
+        // and needs the vocabulary): {"$config": <its type>, "value": ..., "$values": [an enum's names], "$scaled": true}
+        nlohmann::json o = nlohmann::json::object();
+        for (const gd::ConfigAt& c : gd::configs_at(gd::Node{t, n.addr})) {
+            char key[16];
+            std::snprintf(key, sizeof key, "0x%08x", static_cast<unsigned>(c.id));
+            const gd::TField* vf = c.node.t->field("value");
+            nlohmann::json cell = {{"$config", c.brief}};
+            if (c.scaled) {
+                nlohmann::json v = nlohmann::json::object();
+                for (const char* k : {"value", "scaleFactor", "function", "source"})
+                    if (const gd::TField* sf = c.node.t->field(k)) v[k] = plain(gd::node_json(gd::Node{sf->type(), c.node.addr + sf->offset}, depth - 1));
+                cell["value"] = std::move(v), cell["$scaled"] = true;
+            } else {
+                cell["value"] = vf ? plain(gd::node_json(gd::Node{vf->type(), c.node.addr + vf->offset}, depth - 1)) : nlohmann::json();
+                const gd::TType* vt = vf && vf->type() ? vf->type()->resolved() : nullptr;
+                if (vt && vt->kind == gd::K_ENUM && vt->en) {
+                    nlohmann::json names = nlohmann::json::array();
+                    for (const auto& [name, value] : vt->en->values) names.push_back(name);
+                    cell["$values"] = std::move(names);
+                }
+            }
+            o[key] = std::move(cell);
+        }
+        return o;
+    }
+    if (t->kind == gd::K_STRUCT) {
         if (depth <= 0) return nullptr;
         nlohmann::json o = nlohmann::json::object();
         for (const gd::TField& f : t->fields) o[f.name] = json_of(gd::Node{f.type(), n.addr + f.offset}, depth - 1, root);

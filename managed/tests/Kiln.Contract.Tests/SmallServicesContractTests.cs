@@ -90,7 +90,7 @@ public sealed class SettingsContractTests : ContractTest
         Assert.False(Settings.Ready);
         Assert.Equal(0, Settings.Revision);
         AssertOffline("kiln.settings");
-        foreach (var name in (string[])["settings.ready", "settings.live", "settings.world", "settings.resend", "settings.daytime"])
+        foreach (var name in (string[])["settings.ready", "settings.live", "settings.world", "settings.resend", "settings.daytime", "settings.world_save"])
             AssertOffOffline(name, "needs kiln.settings");
         Assert.False(Capabilities.Get("settings.ready").SessionDependent);
     }
@@ -119,6 +119,18 @@ public sealed class SettingsContractTests : ContractTest
         AssertHas<TickThreadOnlyAttribute>(set);
         AssertRequires(set, "kiln.settings");
         AssertHas<TickThreadOnlyAttribute>(Property(typeof(Settings), "All"));
+    }
+
+    [Fact]
+    public void A_value_outside_the_game_s_range_is_flagged_with_the_native_bit()
+    {
+        // dev.32 (owner 2026-11-27, "no limits for mods"): kiln_settings.h KILN_SETTING_F_OUTSIDE = 0x80; Min/Max stay the game's range
+        Assert.Equal(0x80, (int)SettingFlags.OutsideGameRange);
+        var outside = new SettingInfo(25, "enemyDamageFactor", "Enemies", SettingKind.Float, SettingFlags.Live | SettingFlags.OutsideGameRange,
+            "live", 8.0, 1.0, 1.0, 0.25, 2.5, [], 0x64);
+        Assert.True(outside.OutsideGameRange);
+        Assert.Equal(2.5, outside.Max);
+        Assert.False((outside with { Flags = SettingFlags.Live }).OutsideGameRange);
     }
 }
 

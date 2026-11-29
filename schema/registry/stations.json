@@ -35,7 +35,9 @@
   },
   "entry": {
     "add": false,
-    "remove": false
+    "addDoc": "The game reads its stations once at start, and every placed station names one: a mod adds a station as a placeable block with its own recipes.",
+    "remove": false,
+    "removeDoc": "A station is never removed: every placed one in a saved world names it. Hide its recipes instead (recipes remove with where station)."
   },
   "raw": "refused"
 }

@@ -20,6 +20,8 @@ void configure(const std::string&, Sink) {} void setGameBuild(uint32_t) {}
 std::vector<ModReport> reports; void (*reported)() = nullptr;
 std::vector<ModReport> modReports() { return reports; } void onModsReported(void (*fn)()) { reported = fn; }
 void queue(std::string) { if (throw_queue) throw std::runtime_error("queue failed"); ++queued; }
+// SET-NOLIMITS: the SET mods' settings layers, handed to the registry at start (admin.inl keepSettingsBounds)
+std::vector<std::string> kept; void keepSettingsBounds(const KilnApi*, const std::string& file) { kept.push_back(file); }
 }
 namespace setui {
 bool windowOpen = false, windowInput = false;
@@ -427,12 +429,15 @@ int main(int argc, char** argv) {
     on_ready(nullptr);
     check(!g_running && !g_initialized && loader_test::registrations == 0,
           "startup catches an already-loaded proxy and unregisters without starting Lua");
+    check(rt::kept.empty(), "kiln-set stepping aside hands no SET mod's settings layer to the registry");
     // Startup: a failed inventory is retried on the spot; kiln-set starts when one look succeeds, and refuses only
     // when five in a row fail.
     loader_test::modules = clean;
     loader_test::walk_failures = 4;
     on_ready(nullptr);
     check(g_running && g_initialized && loader_test::walk_failures == 0, "startup retries a failed module inventory and starts");
+    check(rt::kept.size() == 1 && rt::kept.back() == u8(g_state / "settings-bounds.json"),
+          "a start that runs SET mods hands their widened settings bounds (kiln/state/settings-bounds.json) to the registry, once");
     on_unload(nullptr);
     g_running = false; g_initialized = false;
     loader_test::walk_failures = 5;
@@ -510,8 +515,10 @@ int main(int argc, char** argv) {
         loader_test::modules = clean;
         g_running = false; g_initialized = false;
         const int offs = setui::sessionOffs;
+        const size_t keptBefore = rt::kept.size();
         on_ready(nullptr);
         check(!g_running && setui::sessionOffs == offs + 1, "a client start without SET mods clears the session marker");
+        check(rt::kept.size() == keptBefore, "...and hands no SET mod's settings layer to the registry");
         loader_test::modules = {(root / "relocated/powrprof.dll").wstring()};
         on_ready(nullptr);
         check(!g_running && setui::sessionOffs == offs + 2, "...and so does stepping aside at start");

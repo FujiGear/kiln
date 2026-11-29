@@ -3,10 +3,10 @@
   "registrySchema": 1,
   "registry": "difficulty",
   "typeName": "Difficulty",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "stability": "experimental",
   "experimentalId": "KILNX031",
-  "doc": "The bounds of the world's difficulty settings: for each setting a world can choose, the lowest and the highest value the game accepts. The game keeps a world's own (Custom) settings inside them when it reads the settings at start; the presets (Default, Relaxed, Hard, Survival) keep their own values. Setting names are the server's enshrouded_server.json \"gameSettings\" keys, as Kiln's settings service names them.",
+  "doc": "The bounds of the world's difficulty settings: for each setting a world can choose, the lowest and the highest value the game accepts. The game keeps a world's own (Custom) settings inside them when it reads the settings at start; the presets (Default, Relaxed, Hard, Survival) keep their own values. Setting names are the server's enshrouded_server.json \"gameSettings\" keys, as Kiln's settings service names them. Kiln's settings service (kiln.settings) reports these bounds as each setting's own range (Min/Max) without limiting a mod's value to them (since 0.2.0-dev.32); for a value a mod sets outside them it widens the bound as that mod's own layer here (stage final, source kiln.settings), from the next start, so the game keeps the value: see docs/kiln/services/settings.md. Each bound reaches what its value's type holds (a factor's float32, a duration's 64-bit nanoseconds in whole seconds, flameLevelFogRemoval's byte; since 0.1.1), so any value a mod sets is kept after a restart. The game's admin menu and the launcher's server settings keep the game's bounds.",
   "ids": {
     "game": "game:difficulty",
     "mod": "(none: one entry)",
@@ -24,16 +24,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for players' health."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for players' health."
         }
       }
@@ -48,16 +48,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for players' mana."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for players' mana."
         }
       }
@@ -72,16 +72,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for players' stamina."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for players' stamina."
         }
       }
@@ -96,16 +96,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for players' body heat."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for players' body heat."
         }
       }
@@ -120,16 +120,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for players' diving time."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for players' diving time."
         }
       }
@@ -144,16 +144,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for how long food buffs last."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for how long food buffs last."
         }
       }
@@ -169,8 +169,8 @@
           "joinedClient": "restart",
           "type": "time",
           "unit": "s",
-          "min": 0,
-          "max": 604800,
+          "min": -9223372036,
+          "max": 9223372036,
           "doc": "The lowest value of the setting for the time from hungry to starving."
         },
         "max": {
@@ -178,8 +178,8 @@
           "joinedClient": "restart",
           "type": "time",
           "unit": "s",
-          "min": 0,
-          "max": 604800,
+          "min": -9223372036,
+          "max": 9223372036,
           "doc": "The highest value of the setting for the time from hungry to starving."
         }
       }
@@ -194,16 +194,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for players' time in the Shroud."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for players' time in the Shroud."
         }
       }
@@ -218,16 +218,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for mining damage."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for mining damage."
         }
       }
@@ -242,16 +242,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for how fast plants grow."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for how fast plants grow."
         }
       }
@@ -266,16 +266,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for how much resources drop."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for how much resources drop."
         }
       }
@@ -290,16 +290,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for how fast workshops make things."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for how fast workshops make things."
         }
       }
@@ -314,16 +314,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for what salvaging an upgraded perk gives back."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for what salvaging an upgraded perk gives back."
         }
       }
@@ -338,16 +338,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for what upgrading a weapon costs."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for what upgrading a weapon costs."
         }
       }
@@ -362,16 +362,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for experience from combat."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for experience from combat."
         }
       }
@@ -386,16 +386,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for experience from mining."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for experience from mining."
         }
       }
@@ -410,16 +410,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for experience from exploring and quests."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for experience from exploring and quests."
         }
       }
@@ -434,16 +434,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for enemies' damage."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for enemies' damage."
         }
       }
@@ -458,16 +458,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for enemies' health."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for enemies' health."
         }
       }
@@ -482,16 +482,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for enemies' stamina."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for enemies' stamina."
         }
       }
@@ -506,16 +506,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for how far enemies see and hear."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for how far enemies see and hear."
         }
       }
@@ -530,16 +530,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for bosses' damage."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for bosses' damage."
         }
       }
@@ -554,16 +554,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for bosses' health."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for bosses' health."
         }
       }
@@ -578,16 +578,16 @@
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The lowest value of the setting for how often enemies attack."
         },
         "max": {
           "ops": "number",
           "joinedClient": "restart",
           "type": "float",
-          "min": 0,
-          "max": 10000,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
           "doc": "The highest value of the setting for how often enemies attack."
         }
       }
@@ -603,8 +603,8 @@
           "joinedClient": "restart",
           "type": "time",
           "unit": "s",
-          "min": 0,
-          "max": 604800,
+          "min": -9223372036,
+          "max": 9223372036,
           "doc": "The lowest value of the setting for how long a day lasts."
         },
         "max": {
@@ -612,8 +612,8 @@
           "joinedClient": "restart",
           "type": "time",
           "unit": "s",
-          "min": 0,
-          "max": 604800,
+          "min": -9223372036,
+          "max": 9223372036,
           "doc": "The highest value of the setting for how long a day lasts."
         }
       }
@@ -629,8 +629,8 @@
           "joinedClient": "restart",
           "type": "time",
           "unit": "s",
-          "min": 0,
-          "max": 604800,
+          "min": -9223372036,
+          "max": 9223372036,
           "doc": "The lowest value of the setting for how long a night lasts."
         },
         "max": {
@@ -638,8 +638,8 @@
           "joinedClient": "restart",
           "type": "time",
           "unit": "s",
-          "min": 0,
-          "max": 604800,
+          "min": -9223372036,
+          "max": 9223372036,
           "doc": "The highest value of the setting for how long a night lasts."
         }
       }

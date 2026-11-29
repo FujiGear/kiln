@@ -1,0 +1,368 @@
+// SPDX-License-Identifier: MIT
+// kiln.settings: Save() on a client-hosted world (world_save.h) over a fake of the game's save system (Save2) on the host:
+// the slot record's address, the field mapping (the record's 144-byte GameSettings, its Custom preset, the "changed" state
+// the save system writes), settings the record does not hold refused, a joined game refused, nothing written when the
+// feature is off or the world is not the save system's current one, and the fallback without the game's store.
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "../world_save.h"
+
+static int checks = 0, failed = 0;
+#define CHECK(c, what)                                                                     \
+    do {                                                                                   \
+        ++checks;                                                                          \
+        if (!(c)) {                                                                        \
+            ++failed;                                                                      \
+            std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, std::string(what).c_str()); \
+        }                                                                                  \
+    } while (0)
+
+namespace {
+
+using namespace kset::world;
+
+// ---- a fake address space: one buffer, addresses are offsets + kBase ----
+constexpr uintptr_t kBase = 0x10000000;
+std::vector<uint8_t> g_mem;
+int g_writes = 0;
+
+bool fake_read(uintptr_t a, void* out, size_t n) {
+    if (a < kBase || a - kBase + n > g_mem.size()) return false;
+    std::memcpy(out, g_mem.data() + (a - kBase), n);
+    return true;
+}
+bool fake_write(uintptr_t a, const void* in, size_t n) {
+    if (a < kBase || a - kBase + n > g_mem.size()) return false;
+    std::memcpy(g_mem.data() + (a - kBase), in, n);
+    ++g_writes;
+    return true;
+}
+const Memory kMem{&fake_read, &fake_write};
+
+template <class T>
+void put(uintptr_t a, T v) { std::memcpy(g_mem.data() + (a - kBase), &v, sizeof v); }
+template <class T>
+T get(uintptr_t a) {
+    T v{};
+    std::memcpy(&v, g_mem.data() + (a - kBase), sizeof v);
+    return v;
+}
+
+// client 26430625's values (docs/re/world-settings.md)
+Layout layout() {
+    Layout L;
+    L.inst_save2 = 0x1c8;
+    L.inst_slot = 0x1754;
+    L.s2_world_slot = 0x1192bb;
+    L.s2_world_slot_set = 0x1192bd;
+    L.s2_slots = 0x990;
+    L.s2_storage_stride = 0xe60;
+    L.slot_count = 10;
+    L.storage_count = 2;
+    L.slot_stride = 0x170;
+    L.slot_name = 0x58;
+    L.slot_preset = 0xc0;
+    L.slot_settings = 0xd8;
+    L.settings_size = 144;
+    L.slot_dirty = 4;
+    L.slot_loaded_min = 2;
+    L.slot_loaded_max = 6;
+    L.preset_custom = 4;
+    return L;
+}
+
+constexpr uintptr_t kInstance = kBase + 0x100;
+constexpr uintptr_t kSave2 = kBase + 0x10000;
+constexpr uintptr_t kName = kBase + 0x2000;
+
+// A hosted world in slot `slot` (storage 0, index 2 -> id 0x0003) whose record holds `preset` and a block of 0x11 bytes.
+uintptr_t world(const Layout& L, uint16_t slot = 0x0003, uint8_t preset = 0, const char* name = "Embervale") {
+    g_mem.assign(0x10000 + 0x119400, 0);
+    g_writes = 0;
+    put<uintptr_t>(kInstance + L.inst_save2, kSave2);
+    put<uint16_t>(kInstance + L.inst_slot, slot);
+    put<uint8_t>(kInstance + L.inst_slot + 2, 1);
+    put<uint16_t>(kSave2 + L.s2_world_slot, slot);
+    put<uint8_t>(kSave2 + L.s2_world_slot_set, 1);
+    const uintptr_t rec = kSave2 + L.s2_slots + (slot >> 8) * L.s2_storage_stride + ((slot & 0xff) - 1) * L.slot_stride;
+    put<uint8_t>(rec, 2);  // loaded, clean
+    std::memcpy(g_mem.data() + (kName - kBase), name, std::strlen(name));
+    put<uintptr_t>(rec + L.slot_name, kName);
+    put<uint64_t>(rec + L.slot_name + 8, std::strlen(name));
+    put<uint8_t>(rec + L.slot_preset, preset);
+    std::memset(g_mem.data() + (rec + L.slot_settings - kBase), 0x11, 144);
+    return rec;
+}
+
+// The game's store as the game has it (WorldSettingsStore at client 0xE23AC0): the current world's record gets the block,
+// the preset and the state "changed".
+int g_calls = 0;
+uint32_t g_call_preset = 0;
+bool fake_store(uintptr_t fn, uintptr_t save2, const void* settings, uint32_t preset) {
+    ++g_calls;
+    g_call_preset = preset;
+    if (fn != 0xE23AC0) return false;
+    const Layout L = layout();
+    const uint16_t slot = get<uint16_t>(save2 + L.s2_world_slot);
+    const uintptr_t rec = save2 + L.s2_slots + (slot >> 8) * L.s2_storage_stride + ((slot & 0xff) - 1) * L.slot_stride;
+    fake_write(rec + L.slot_settings, settings, 144);
+    const uint8_t p = static_cast<uint8_t>(preset), dirty = 4;
+    fake_write(rec + L.slot_preset, &p, 1);
+    fake_write(rec, &dirty, 1);
+    return true;
+}
+bool faulting_store(uintptr_t, uintptr_t, const void*, uint32_t) { ++g_calls; return false; }
+// A store that "succeeds" but writes nothing (the game's save system not ready: the function returns at once).
+bool silent_store(uintptr_t, uintptr_t, const void*, uint32_t) { ++g_calls; return true; }
+
+std::vector<Span> catalog() {
+    // a few real fields of keen::ecs::GameSettings (docs/re/settings.md)
+    return {{"playerHealthFactor", 0x00, 4}, {"enableDurability", 0x14, 1}, {"fromHungerToStarving", 0x20, 8},
+            {"weatherFrequency", 0x2E, 1},  {"dayTimeDuration", 0x78, 8},  {"nightTimeDuration", 0x80, 8},
+            {"flameLevelFogRemoval", 0x89, 1}};
+}
+
+void test_layout_complete() {
+    Layout L = layout();
+    CHECK(L.complete(), "every value set: complete");
+    L.slot_dirty = -1;
+    CHECK(!L.complete(), "a missing constant: incomplete");
+    L = layout();
+    L.settings_size = 0;
+    CHECK(!L.complete(), "settings size 0: incomplete");
+}
+
+void test_record_of() {
+    const Layout L = layout();
+    CHECK(record_of(L, kSave2, 0x0001) == kSave2 + 0x990, "slot 0x0001: the first record");
+    CHECK(record_of(L, kSave2, 0x0003) == kSave2 + 0x990 + 2 * 0x170, "slot 0x0003: index 2");
+    CHECK(record_of(L, kSave2, 0x010A) == kSave2 + 0x990 + 0xe60 + 9 * 0x170, "slot 0x010A: storage 1, index 9");
+    CHECK(record_of(L, kSave2, 0x0000) == 0, "low byte 0: no slot");
+    CHECK(record_of(L, kSave2, 0x000B) == 0, "index 10 of 10: no slot");
+    CHECK(record_of(L, kSave2, 0x0201) == 0, "storage 2 of 2: no slot");
+    CHECK(record_of(L, 0, 0x0001) == 0, "no save system: no slot");
+    Layout bad = L;
+    bad.slot_stride = -1;
+    CHECK(record_of(bad, kSave2, 0x0001) == 0, "incomplete layout: no slot");
+}
+
+void test_find() {
+    const Layout L = layout();
+    const uintptr_t rec = world(L);
+    Target t;
+    std::string why;
+    CHECK(find(L, kMem, kInstance, t, why), "a hosted world in slot 3 is found: " + why);
+    CHECK(t.save2 == kSave2 && t.record == rec && t.slot == 0x0003, "target: save system, record, slot");
+    CHECK(t.name == "Embervale", "the world's name from the record: " + t.name);
+
+    world(L);
+    put<uint8_t>(kInstance + L.inst_slot + 2, 0);
+    CHECK(!find(L, kMem, kInstance, t, why) && why.find("adventure") != std::string::npos, "no slot (an adventure): " + why);
+
+    world(L);
+    put<uint16_t>(kSave2 + L.s2_world_slot, 0x0004);
+    CHECK(!find(L, kMem, kInstance, t, why) && why.find("current") != std::string::npos,
+          "the save system's current world is another slot: " + why);
+
+    world(L);
+    put<uint8_t>(kSave2 + L.s2_world_slot_set, 0);
+    CHECK(!find(L, kMem, kInstance, t, why), "no current world in the save system: " + why);
+
+    const uintptr_t r2 = world(L);
+    put<uint8_t>(r2, 0);
+    CHECK(!find(L, kMem, kInstance, t, why) && why.find("not loaded") != std::string::npos, "record empty (state 0): " + why);
+    put<uint8_t>(r2, 7);
+    CHECK(!find(L, kMem, kInstance, t, why), "record state past loaded_max: " + why);
+
+    world(L);
+    put<uintptr_t>(kInstance + L.inst_save2, 0);
+    CHECK(!find(L, kMem, kInstance, t, why) && why.find("save system") != std::string::npos, "no save system: " + why);
+
+    world(L, 0x0003, 0, "");
+    CHECK(find(L, kMem, kInstance, t, why) && t.name.empty(), "an unnamed world is still found");
+
+    Layout bad = layout();
+    bad.slot_name = -1;
+    world(L);
+    CHECK(!find(bad, kMem, kInstance, t, why) && why.find("settings.world_save") != std::string::npos,
+          "incomplete layout: refused naming the feature: " + why);
+}
+
+void test_split() {
+    Layout L = layout();
+    std::vector<Span> held;
+    std::vector<std::string> refused;
+    split(L, catalog(), held, refused);
+    CHECK(held.size() == catalog().size() && refused.empty(), "every field inside 144 bytes is held");
+
+    auto all = catalog();
+    all.push_back({"futureSetting", 0x90, 4});  // past the record's 144 bytes
+    all.push_back({"straddles", 0x8E, 4});      // crosses its end
+    split(L, all, held, refused);
+    CHECK(held.size() == catalog().size(), "the two outside are not held");
+    CHECK(refused.size() == 2 && refused[0] == "futureSetting" && refused[1] == "straddles", "and are refused by name");
+}
+
+void test_merge_and_changed() {
+    const Layout L = layout();
+    std::vector<uint8_t> rec(144, 0x11), live(144, 0x22);
+    std::vector<Span> held = {{"playerHealthFactor", 0x00, 4}, {"dayTimeDuration", 0x78, 8}};
+    const auto img = merge(L, rec, live, held);
+    CHECK(img.size() == 144, "image is the record's size");
+    if (img.size() == 144) {
+        CHECK(img[0] == 0x22 && img[3] == 0x22 && img[0x78] == 0x22 && img[0x7f] == 0x22, "held fields carry the live bytes");
+        CHECK(img[4] == 0x11 && img[0x80] == 0x11, "the rest keeps the record's bytes");
+    }
+    const auto ch = changed(rec, img, held);
+    CHECK(ch.size() == 2, "both held fields changed");
+    std::vector<uint8_t> same = rec;
+    CHECK(changed(rec, same, held).empty(), "nothing changed");
+    CHECK(merge(L, std::vector<uint8_t>(10), live, held).empty(), "wrong record size: no image");
+    CHECK(merge(L, rec, std::vector<uint8_t>(100), held).empty(), "live block smaller than the record: no image");
+    std::vector<uint8_t> big(160, 0x33);
+    CHECK(merge(L, rec, big, held).size() == 144, "a larger live block: the record's 144 bytes");
+}
+
+void test_store_through_the_game() {
+    const Layout L = layout();
+    const uintptr_t rec = world(L, 0x0003, 1);  // Relaxed
+    Target t;
+    std::string why;
+    CHECK(find(L, kMem, kInstance, t, why), "found");
+    std::vector<uint8_t> img(144, 0x5A);
+    bool direct = true;
+    std::string msg;
+    g_calls = 0;
+    CHECK(store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, msg), "stored: " + msg);
+    CHECK(g_calls == 1 && g_call_preset == 4, "the game's store was called once with the Custom preset");
+    CHECK(!direct, "through the game's store");
+    CHECK(std::memcmp(g_mem.data() + (rec + 0xd8 - kBase), img.data(), 144) == 0, "the record holds the image");
+    CHECK(get<uint8_t>(rec + 0xc0) == 4, "the record's preset is Custom");
+    CHECK(get<uint8_t>(rec) == 4, "the record is marked changed (the save system writes it)");
+}
+
+void test_store_direct_fallback() {
+    const Layout L = layout();
+    const uintptr_t rec = world(L);
+    Target t;
+    std::string why;
+    find(L, kMem, kInstance, t, why);
+    std::vector<uint8_t> img(144, 0x6B);
+    bool direct = false;
+    std::string msg;
+    g_calls = 0;
+    CHECK(store(L, kMem, 0, &fake_store, t, img, direct, msg), "stored without the game's store: " + msg);
+    CHECK(g_calls == 0 && direct, "the fields were written directly");
+    CHECK(std::memcmp(g_mem.data() + (rec + 0xd8 - kBase), img.data(), 144) == 0, "record settings");
+    CHECK(get<uint8_t>(rec + 0xc0) == 4 && get<uint8_t>(rec) == 4, "preset Custom, state changed");
+}
+
+void test_store_refusals_write_nothing() {
+    const Layout L = layout();
+    std::vector<uint8_t> img(144, 0x7C);
+    bool direct = false;
+    std::string msg, why;
+    Target t;
+
+    // the feature is off (a constant missing): nothing read for writing, nothing written
+    world(L);
+    find(L, kMem, kInstance, t, why);
+    Layout off = layout();
+    off.slot_settings = -1;
+    auto before = g_mem;
+    g_writes = g_calls = 0;
+    CHECK(!store(off, kMem, 0xE23AC0, &fake_store, t, img, direct, msg), "incomplete layout: refused");
+    CHECK(g_writes == 0 && g_calls == 0 && g_mem == before, "feature off: nothing written, the game not called");
+
+    // the world changed between Save() and the main thread (another current slot)
+    world(L);
+    find(L, kMem, kInstance, t, why);
+    put<uint16_t>(kSave2 + L.s2_world_slot, 0x0001);
+    before = g_mem;
+    g_writes = g_calls = 0;
+    CHECK(!store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, msg) && msg.find("current") != std::string::npos,
+          "another current world: refused: " + msg);
+    CHECK(g_writes == 0 && g_calls == 0 && g_mem == before, "another current world: nothing written");
+
+    // the record was unloaded
+    const uintptr_t rec = world(L);
+    find(L, kMem, kInstance, t, why);
+    put<uint8_t>(rec, 0);
+    g_writes = g_calls = 0;
+    CHECK(!store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, msg), "record unloaded: refused: " + msg);
+    CHECK(g_writes == 0 && g_calls == 0, "record unloaded: nothing written");
+
+    // wrong image size
+    world(L);
+    find(L, kMem, kInstance, t, why);
+    g_writes = g_calls = 0;
+    CHECK(!store(L, kMem, 0xE23AC0, &fake_store, t, std::vector<uint8_t>(100), direct, msg), "image of 100 bytes: refused");
+    CHECK(g_writes == 0 && g_calls == 0, "wrong image: nothing written");
+
+    // the game's store faults
+    world(L);
+    find(L, kMem, kInstance, t, why);
+    CHECK(!store(L, kMem, 0xE23AC0, &faulting_store, t, img, direct, msg) && msg.find("fault") != std::string::npos,
+          "the game's store faulted: reported: " + msg);
+
+    // the game's store returns without storing (its save system not ready): the read-back says so
+    const uintptr_t r3 = world(L);
+    find(L, kMem, kInstance, t, why);
+    CHECK(!store(L, kMem, 0xE23AC0, &silent_store, t, img, direct, msg) && msg.find("did not take") != std::string::npos,
+          "the game's store took nothing: reported: " + msg);
+    CHECK(get<uint8_t>(r3) == 2 && get<uint8_t>(r3 + 0xd8) == 0x11, "and the record is as it was");
+}
+
+void test_gate() {
+    std::string why;
+    // {hosting, in_world, ready, feature}
+    CHECK(gate({true, true, true, true}, "nr", why) == KILN_OK, "hosting, ready, feature on: go");
+    CHECK(gate({true, false, true, true}, "nr", why) == KILN_OK, "hosting before the host's own client world: go");
+    CHECK(gate({false, true, false, true}, "nr", why) == KILN_ERR_UNAVAILABLE && why.find("joined") != std::string::npos,
+          "a joined game: refused: " + why);
+    CHECK(gate({false, true, true, true}, "nr", why) == KILN_ERR_UNAVAILABLE && why.find("joined") != std::string::npos,
+          "no server world here even if a block was seen: refused as joined: " + why);
+    CHECK(gate({false, false, false, true}, "nr", why) == KILN_ERR_UNAVAILABLE && why.find("no world") != std::string::npos,
+          "the main menu: refused, no world: " + why);
+    CHECK(gate({true, true, false, true}, "not found yet", why) == KILN_ERR_UNAVAILABLE && why == "not found yet",
+          "hosting, not ready: the readiness text: " + why);
+    CHECK(gate({true, true, true, false}, "nr", why) == KILN_ERR_UNAVAILABLE &&
+              why.find("settings.world_save") != std::string::npos,
+          "feature off: refused naming the feature: " + why);
+}
+
+void test_message() {
+    Target t;
+    t.name = "Embervale";
+    t.slot = 0x0003;
+    std::string m = message(t, 38, 2, {}, {});
+    CHECK(m.find("saved 38 settings (2 changed) to the world 'Embervale'") == 0, m);
+    CHECK(m.find("Custom") != std::string::npos, "names the preset: " + m);
+    CHECK(m.find("refused") == std::string::npos && m.find("clamp") == std::string::npos, "nothing refused: " + m);
+    m = message(t, 37, 0, {"futureSetting"}, {"dayTimeDuration"});
+    CHECK(m.find("not saved") != std::string::npos && m.find("futureSetting") != std::string::npos, "refused named: " + m);
+    CHECK(m.find("dayTimeDuration") != std::string::npos && m.find("clamp") != std::string::npos, "outside named: " + m);
+    t.name.clear();
+    m = message(t, 38, 0, {}, {});
+    CHECK(m.find("save slot 3") != std::string::npos, "an unnamed world by its slot: " + m);
+}
+
+}  // namespace
+
+int main() {
+    test_layout_complete();
+    test_record_of();
+    test_find();
+    test_split();
+    test_merge_and_changed();
+    test_store_through_the_game();
+    test_store_direct_fallback();
+    test_store_refusals_write_nothing();
+    test_gate();
+    test_message();
+    std::printf("SUMMARY settings-world-save-test: %d checks, %d failed\n", checks, failed);
+    return failed ? 1 : 0;
+}

@@ -9,14 +9,17 @@ your mod.
 Registries hold **data only**. Services and events (Kiln.Content, Kiln.Items, Kiln.World, ...) stay as they are: a
 registry replaces raw data paths, not services.
 
-**Status in this release: experimental (`KILNX031`), schema version 0.1.0.** The schemas, the generated C# types (`Kiln.Registry`), the field
-catalog (`Kiln.Registry.RegistrySchema`) and these pages ship, and the registry stage reads a data pack's `registry` section at
-start (fields that apply now or at world load also follow a pack's hot reload). Since mod API **0.2.17**, C# mods can author
-through `Mod.OnRegistry(RegistryContext)` and use explicit owner-scoped live changes through `Kiln.Registry.Registry.Change`.
-GameStart entry operations add items/recipes through Kiln's content definitions and hide items/recipes/loot without deleting game records.
-Unsupported or unproven operations are refused with their reason in kiln.log and registry.json.
-Until a registry is marked stable its shape may change in any
-release; from API 1.0.0 the stable registries' contract is frozen (additive only).
+**Status: experimental (`KILNX031`), schema version 0.1.x.** The schemas, the generated C# types (`Kiln.Registry`), the field
+catalog (`Kiln.Registry.RegistrySchema`) and these pages ship. The registry stage reads a data pack's `registry` section at start
+(fields that apply now or at world load also follow a pack's hot reload). Since mod API **0.2.17**, C# mods author through
+`Mod.OnRegistry(RegistryContext)` and make explicit owner-scoped live changes through `Kiln.Registry.Registries.Change`. The
+entry class is `Registries` since 0.2.0-dev.32; `Registry`, also its namespace's name, keeps the 0.2.0-dev.31 members for mods built
+against them: it is `[Obsolete]`, so such a mod builds with a warning that names `Registries` and runs as before, and it is removed
+no earlier than 1.0. The context types (`RegistryContext`, `RegistryEntryPoint`, `RegistryPhase`) are in namespace `Kiln` with
+`Mod.OnRegistry`, so every mod names them without the registry service; the typed data (`RegistryId`, the entries, the stage) is
+`Kiln.Registry`'s. GameStart entry operations add items and recipes through Kiln's content definitions and hide items, recipes and
+loot without deleting the game's records. Unsupported or unproven operations are refused with their reason in kiln.log and registry.json. Until a registry is
+marked stable its shape may change in any release; from API 1.0.0 the stable registries' contract is frozen (additive only).
 
 **Versions.** Experimental schemas are 0.x; a schema reaches 1.0.0 when it is frozen with API 1.0.0. Within one breaking
 line (0.<minor> while experimental, <major> from 1.0.0) a field may only be added, widen its range, get new enum values
@@ -37,83 +40,197 @@ its new one, is refused (which value it meant is unknown). kiln.log (`registry: 
 through the generated properties of the Kiln.Registry they run with, so their edits always carry the running names. No
 registry has a breaking step yet: every schema is 0.1.x (balance 0.1.1 widened a range), and Kiln ships no migration rows.
 
-| Registry | Entries | Page |
-|---|---|---|
-| `items` | every item: stacks, rarity, levels, power, speed, damage, armour, costs, perks, socket | [items.md](items.md) |
-| `recipes` | every crafting recipe: inputs, outputs, duration | [recipes.md](recipes.md) |
-| `loot` | random loot per item: stack sizes, rarities | [loot.md](loot.md) |
-| `drops` | the game's drop tables (default inventories) | [drops.md](drops.md) |
-| `balance` | the balance table: experience, levels, flame, durability, sockets, perk costs | [balance.md](balance.md) |
-| `creatures` | every creature (enemies, wildlife, farm animals, villagers): level, faction, size, health and damage scaling, resistances, speeds, random loot, sight, a wild animal's taming steps; its kind, arsenal, tameable and favourite bait read-only (since 0.2.0-dev.32) | [creatures.md](creatures.md) |
-| `arsenals` | the enemies' arsenals: each attack's chance, threat and ranges (since 0.2.0-dev.32) | [arsenals.md](arsenals.md) |
-| `perks` | every perk: the value it grants, the armour and damage bonus of the simple perks (since 0.2.0-dev.32) | [perks.md](perks.md) |
-| `skills` | the skill tree's nodes: their cost in skill points; levels, kind, class and unlocked ability read-only (since 0.2.0-dev.32) | [skills.md](skills.md) |
-| `stations` | the crafting stations (workbench, production stations, villagers' stations), read-only; a recipe names its station (since 0.2.0-dev.32) | [stations.md](stations.md) |
-| `buffs` | every buff and debuff: duration, what applying it again does (since 0.2.0-dev.32) | [buffs.md](buffs.md) |
-| `abilities` | every timed action (spell casts, attacks, abilities, item uses): when it releases, hits, pays and applies a buff (since 0.2.0-dev.32) | [abilities.md](abilities.md) |
-| `world` | the world's build rules from its scene: no-build zones, the big dungeons' playable areas (since 0.2.0-dev.32) | [world.md](world.md) |
-| `difficulty` | the bounds of the world's difficulty settings: each setting's lowest and highest value (since 0.2.0-dev.32) | [difficulty.md](difficulty.md) |
-| `limits` | limits the game's code holds as fixed numbers: the most Flame Altars, the gifting distance; Kiln's own hooks answer the game's checks (since 0.2.0-dev.32) | [limits.md](limits.md) |
-| `lootRules` | the world-wide random-loot rules: the rarity weights of rolls whose table sets none (one entry, `game:loot`; 0.2.0-dev.32) | [lootRules.md](lootRules.md) |
-| `randomLoot` | every random loot table: its level rules (level, offset, random range) and its own rarity weights; `game:labels_*` serve enemies and generic containers, `game:world_*` the chests placed in the world (0.2.0-dev.32) | [randomLoot.md](randomLoot.md) |
-| `assets` | the Gate's asset registry (0.2.0-dev.32 round 3, KILNX032): references to the game's and the mods' models, textures, materials, sounds, VFX, animations, Impact programs, icons and blobs, each with its layers (every mod or Kiln service that serves bytes for it) and the served one; kiln.assets is its binder, so it is written through Kiln.Gate (`AssetRegistry.Override`) or the older Kiln.Assets calls and assets.json, not through a data pack's `registry` section. registry.json's `assets` member lists it | [assets.md](assets.md) |
+## Every registry
 
-`buffs` and `abilities` (dev.32) are kiln.gamedata's data under Kiln names: the same buffs and sequences a data pack's
-`buffs` / `sequences` sections change by the game's paths ([gamedata.md](../../services/gamedata.md)), which keep working as
-they are; a registry edit is the later layer and wins (reported). They take no raw paths and no entry add or remove (a mod's
-own buffs and abilities are kiln.gamedata clones or blocks). A spell's costs are its item's (`items.manaCost`,
-`items.staminaCost`); `abilities.timing.*` moves the moment of the first event of a kind together with every event of that kind
-at the same moment. Example: [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs) (a data pack for
-Fireball I's timing, C# for a buff's duration).
+Each registry has one page, **the same on all of them**: what it holds, its ids and fields (made from the schema), then how a data
+pack edits it, how C# edits it, its views, a worked example, what multiplayer does and its known limits.
 
-In multiplayer, `buffs` fields are the server's alone (`serverOnly`: a client shows the time the server gave the buff). An
-`abilities.timing.*` edit makes the server spawn, hit, pay and apply buffs at the new time; a vanilla client keeps playing the
-ability's animation and effects at the old times, and a Kiln client gets the new time through the content sync. One exception:
-a time moved past a later event of the same kind in that ability is not sent, so Kiln clients keep the old time there too (the
-server still acts at the new one); a move that keeps the order (earlier, or later but not past such an event) is sent.
+| Registry | What it holds | Edit | Page |
+|---|---|---|---|
+| `items` | every item: stacks, rarity, levels, power, speed, damage, armour, costs, perks, sockets; what it launches: speed and lift; a gem's damage and debuff, a food's buff time and bonuses, a potion's or bandage's restore | fields; add, hide | [items.md](items.md) |
+| `recipes` | every crafting recipe: inputs, outputs, duration, unlock; its station read-only | fields; add, hide | [recipes.md](recipes.md) |
+| `loot` | random loot per item: stack sizes, rarities | fields; hide | [loot.md](loot.md) |
+| `drops` | the game's drop tables (default inventories): counts, chances, weights | fields, stacks | [drops.md](drops.md) |
+| `balance` | the balance table: experience, levels, flame, durability, sockets, perk costs (one entry, restart) | fields | [balance.md](balance.md) |
+| `creatures` | every creature (enemies, wildlife, farm animals, villagers): level, faction, size, health and damage scaling, resistances, speeds, loot, sight, taming steps | fields | [creatures.md](creatures.md) |
+| `arsenals` | the enemies' arsenals: each attack's chance, threat and ranges | fields | [arsenals.md](arsenals.md) |
+| `perks` | every perk: its value, the armour bonus of the simple perks | fields | [perks.md](perks.md) |
+| `skills` | the skill tree's nodes: cost in skill points, how much each gives and how that grows with its level (levels, kind, class, linked nodes and unlocked ability read-only) | `cost`, `amount`, `amountPerLevel` | [skills.md](skills.md) |
+| `stations` | the crafting stations (workbench, production stations, villagers' stations) | read-only | [stations.md](stations.md) |
+| `storage` | what a base's containers give its crafting: which are its crafting stock (its linked storage, from the next start), which take area deposits (at once); its water sources read-only | fields | [storage.md](storage.md) |
+| `buffs` | every buff and debuff: duration, what applying it again does, its magnitude and tick interval; raw, every config it carries by id | fields, raw map | [buffs.md](buffs.md) |
+| `abilities` | every timed action (spell casts, attacks, abilities, item uses): when it releases, hits, pays, applies a buff, sounds, shows its effect, shakes the camera and makes noise; how long it lasts | fields | [abilities.md](abilities.md) |
+| `impacts` | every projectile and area an ability or a creature spawns (a spell's bolt, an arrow, an explosion, a zone): its lifetime, push-back, size and gravity; its kind read-only | fields | [impacts.md](impacts.md) |
+| `world` | the world's build rules from its scene: no-build zones, the big dungeons' playable areas (restart) | fields, boxes | [world.md](world.md) |
+| `difficulty` | the bounds of the world's difficulty settings: each setting's lowest and highest value (restart) | fields | [difficulty.md](difficulty.md) |
+| `limits` | numbers the game's code holds: the most Flame Altars, the gifting distance (restart) | fields | [limits.md](limits.md) |
+| `lootRules` | the world-wide rarity weights of random loot (one entry, `game:loot`) | fields | [lootRules.md](lootRules.md) |
+| `randomLoot` | every random loot table: its level rules and its own rarity weights | fields | [randomLoot.md](randomLoot.md) |
+| `assets` | the Gate's asset registry (KILNX032, round 3): references to the game's and the mods' models, textures, materials, sounds, VFX, animations, Impact programs, icons and blobs, each with its layers (every mod or Kiln service that serves bytes for it) and the served one; listed in registry.json's `assets` member | `override` through Kiln.Gate (`AssetRegistry.Override`), or the older Kiln.Assets calls and assets.json; no data-pack `registry` section | [assets.md](assets.md) |
 
-**Loot odds and loot levels (`lootRules`, `randomLoot`, 0.2.0-dev.32).** A data pack doubles the world-wide legendary
-weight and gives every enemy and generic-container table two levels more; the tables of the chests placed in the world
-are `game:world_*`:
+`items`, `recipes`, `loot`, `drops` and `balance` ship since 0.2.0-dev.31; the other fourteen since 0.2.0-dev.32. `buffs` and `abilities` are kiln.gamedata's data under Kiln names: the data packs'
+older `buffs` and `sequences` sections (the game's paths) keep working, and a registry edit is the later layer and wins (reported).
+They take no raw paths (a buff's configs are its raw map instead, `buffs.configs` below).
 
-```json
-{ "registry": { "alter": [
-  { "registry": "lootRules", "select": { "id": "game:loot" }, "field": "rarityWeights.legendary", "op": { "mul": 2 } },
-  { "registry": "randomLoot", "select": { "id": "game:labels_*" }, "field": "levelOffset.mode", "op": "add" },
-  { "registry": "randomLoot", "select": { "id": "game:labels_*" }, "field": "levelOffset.value", "op": 2 } ] } }
-```
+The per-registry pages are generated: the reference from `schema/registry/<registry>.json` and the sections after "Entries" from
+`schema/registry/<registry>.guide.md`, by `tools/registrygen/registrygen.py`. Edit those two, never the page. Kiln maintainers
+adding a registry: [adding-a-registry.md](../../adding-a-registry.md).
 
-In C# the same from settings ([RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEditsMod.cs); to follow
-a settings change while a world runs, `Registry.Reauthor(RegistryEntryPoint.WorldLoad)` below): select tables by the id
-prefixes and their values (`table.Rarity.Legendary.Mode == RandomLootMode.Set`: the elite, boss and
-chest tables with their own odds), not by a table's full id from another build. Both registries are read by the server
-world at each roll, so an edit reaches the next roll; loot already rolled keeps what it got.
+### World rules and limits (since 0.2.0-dev.32)
 
-The per-registry pages are generated from `schema/registry/<registry>.json` by `tools/registrygen/registrygen.py`; edit
-the schema, never the page. Kiln maintainers adding a registry: [adding-a-registry.md](../../adding-a-registry.md).
-
-**World rules and limits (dev.32).** `world` and `difficulty` are data the game reads at start (the world scene's boxes, the
-settings' bounds); `limits` are numbers the game keeps in its code, which Kiln answers through hooks of its own, installed only
+[`world`](world.md) and [`difficulty`](difficulty.md) are data the game reads at start (the world scene's boxes, the settings'
+bounds); [`limits`](limits.md) are numbers the game keeps in its code, which Kiln answers through hooks of its own, installed only
 for a value that is not the game's. What existing mods do that these cover: EMBER's build anywhere and no boundary
 (`world.noBuildZones`, `world.playableAreas` cleared), XHL Enemy Difficulty Limits' raised bounds (`difficulty.<setting>.max`),
 XHL Unlimited Gifting Range (`limits.giftingRange`), More Flame Altars' altars above 16 (`limits.maxAltars` with
-`balance.altarsPerFlameLevel` above 16). Not covered: the settings screen's slider steps (only a game client has them; resource
+`balance.altarsPerFlameLevel` above 16: the game's check answers the smaller of the two, and they stay two on purpose, the
+table being the progression and the cap the explicit step past the game's 16 with its costs, so a table edit never crosses
+16 by itself; kiln.log says when a table asks for more than the cap allows). Not covered: the settings screen's slider steps (only a game client has them; resource
 patches still edit them), and what those mods do beyond a number (Enemy Difficulty Limits' wider perception, More Flame Altars'
 merged bases): those stay their own hooks.
 
-Two paths agree on the difficulty bounds: where a mod set `difficulty.<setting>.min` or `.max`, Kiln's settings service
-(`Kiln.Settings`, kiln.settings) takes that bound in place of its own range, so a value the game keeps at start is one
-`Settings.Set` accepts ([services/settings.md](../../services/settings.md#the-registrys-bounds-since-dev32)).
+Kiln's settings service (`Kiln.Settings`, kiln.settings) reports the difficulty bounds as each setting's own range
+(`Min`/`Max`, a bound another mod set here included) and, since 0.2.0-dev.32, limits no mod's value to them: for a value a
+Kiln mod sets outside them it widens the bound as that mod's own layer here (stage final, source `kiln.settings`) from the
+next start, so the game keeps the value ([services/settings.md](../../services/settings.md#no-limits-for-mods-since-020-dev32)).
 
 A mod's own hook of the same game check as a `limits` value (More Flame Altars' altars above 16 with `beyondSixteen`, next to
 `limits.maxAltars`) is never refused: both hooks stay in one chain and the first one answers. Kiln warns in kiln.log and reports
 it in registry.json `conflicts` and the launcher's Conflicts view as a conflict with an older path (certain for a hook made
 through Kiln's hooks, best effort for another module's jump), naming which one answers. Use one of the two.
 
+### Loot odds and loot levels (since 0.2.0-dev.32)
+
+[`lootRules`](lootRules.md) (the world-wide rarity weights) and [`randomLoot`](randomLoot.md) (each table's level rules and own
+weights) are read by the server world at each roll, so an edit reaches the next roll; loot already rolled keeps what it got. The
+tables of the chests placed in the world are `game:world_*`, those of enemies and generic containers `game:labels_*`. Select
+tables by these prefixes and their values (`table.Rarity.Legendary.Mode == RandomLootMode.Set`: the elite, boss and chest
+tables with their own odds), not by a table's full id from another build. A data pack that doubles the world-wide legendary weight
+and gives every enemy and generic-container table two levels more is the [randomLoot](randomLoot.md#worked-example) page's example.
+To follow a settings change while a world runs: `Registries.Reauthor()`
+([below](#explicit-changes-and-ready); [RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEditsMod.cs)).
+
 **One view over every registry and resource type** (since 0.2.0-dev.32): [views.md](views.md). `RegistryViews` reads any
 registry by name (stable) and any other resource type of the running build under Kiln names derived from the game's
 reflection (advanced: verified per game build, read-only); `RegistryStage.Entries(name)` edits any registry of the schema by
 name, typed by its fields, including registries without a typed property.
+
+### Buff strength and ticks, ability length, projectiles and areas (since 0.2.0-dev.32)
+
+A buff's amounts are its program's own configs, and no one config means the same in every buff, so the registry names two things Kiln can say for any buff:
+
+- `buffs.magnitude` is the buff's one amount, whatever it changes: a slow's share of movement speed (below 0), a burn's fire damage
+  per tick, a shock's damage modifier, a regeneration's points, an attribute buff's change. 56 of the game's 274 buffs carry
+  exactly one; a buff with none (its program's literals act) or with several (the food buffs, an explosive debuff's damage and
+  radius) reads `null` and refuses an edit for that buff alone. A relative op needs a selection of buffs that have one (by id, or
+  by the value's sign in C#). An item that applies a buff with an amount of its own replaces the buff's amount every time it
+  applies it (the game starts the buff with the buff's configs, then the used item's). A food buff's amounts are its food's (the
+  buff reads `null`); the buffs of the bandages and of the health and fog potions carry 0 for their item to fill, and a bad food's
+  slow carries its food's: an edit of such a buff's magnitude is applied to the buff, and reported applied, but changes nothing
+  where its item applies it (the mana potions' buff: only for the over-time potions, which carry their own). On this game build 7
+  of the 56 buffs with one amount are applied only by items that carry their own. Edit the item's own amount there (since
+  0.2.0-dev.32's items 0.1.3 and 0.1.4, below): a health potion's `items.restore.health`, a bandage's `restore.healthShare`, a
+  mana-over-time potion's `restore.manaGain`, the bad butter's slow `bonus.movement`, an attribute flask's `bonus.attribute`, the
+  bleed and burn gems' `gem.debuffDamageMod`, the Fog Elixir's damage against the Fell `bonus.fellDamage` (items 0.1.5).
+- `buffs.tick.interval` is the time a ticking buff waits between two ticks (a burn, a shock, a poison that spawns its damage). It is
+  the config of the buff's program that the program waits on, which differs per program: Kiln maps the programs it has read
+  (regmap "programs"), so a buff of another program, or one whose record leaves the time to its program, reads `null`.
+- Both are read when the buff starts: the next application takes an edit; a buff already running keeps what it started with.
+- `abilities.length` is how long an ability plays: the next playback takes a change, and a moment after the new end never comes.
+- `impacts` are the templates that run an impact program: projectiles (`has: ["projectile"]`) and areas (`has: ["area"]`):
+  `lifetime` (a projectile's reach with its speed, an area's duration) and `pushBack` reach impacts that spawn after the edit.
+  A projectile's speed is the item that launches it: `items.launch.speed` (straight ahead) and `items.launch.lift` (upward, a
+  throw's arc), read at each launch; a cast whose spawn sets a speed of its own (the Lightning Ball spells') ignores the item's,
+  so an edit of those items' speed changes nothing. Since 0.2.0-dev.32's impacts 0.1.1, `impacts.radius` is an impact's size (the radius of
+  its sphere, the first sphere of its normal collider: explosions, zones, most projectiles; an impact shaped as a box or a
+  capsule reads null) and `impacts.gravity` how strongly gravity pulls it (a factor of the world's: Fireball I's bolt 0.1; only
+  the 60 impacts with a factor of their own have one, all but one of them projectiles). Both reach impacts that spawn after the edit; a radius also reaches one
+  in the world at its next move.
+
+#### An item's own numbers: gems, food, potions, gear bonuses (items 0.1.3 and 0.1.4)
+
+Many of an item's numbers are its impact
+configurations: what its effect starts from. The registry names the ones mods edit:
+
+- `items.gem.damage` and `items.gem.debuffDuration`: a gem's damage (per hit or per tick) and the time its debuff (a bleed, a burn)
+  lasts, at the gem's first level; the game grows both with the gem's level, by the gem's own factor, so a level 20 gem still does
+  more than a level 1 one. A gem takes its numbers when its effect starts: when the weapon is equipped or taken into the hand, or
+  its gem changes (players: switch the hotbar away from the weapon and back).
+- `items.buff.duration`: how long the buff an item gives lasts (a food's status after it is eaten, times the world's food
+  duration setting).
+- `items.bonus.*` (`health`, `stamina`, `mana`, their `*Regen`, `meleeDamage`, `rangedDamage`, `magicDamage`): what an item adds to
+  its user: a food's buff while it lasts, a ring or armour while it is worn. A food or potion buff's own amounts read 0 in
+  `buffs.magnitude`: the item that applies the buff gives them, so these are the fields to edit.
+- `items.restore.health` and `items.restore.mana`: what a use of a potion gives back; `restore.healthShare` a bandage's share of
+  maximum health, `restore.manaGain` a mana-over-time potion's mana per tick (a mana leech beam spell's per hit).
+- The amounts of the buffs items apply (items 0.1.4): `items.bonus.movement` (a slow below 0: the bad butter's), `bonus.attribute`
+  (an attribute flask's amount, in the unit of the attribute it names), `gem.debuffDamageMod` (the damage modifier a bleed or burn
+  gem's debuff hits with). An item's own amount replaces the buff's (`buffs.magnitude`) whenever that item applies the buff.
+
+Each is read when the item's effect starts (the next use, the next time gear is put on); an item without the value reads null and
+refuses an edit for that item alone (select by id, or by a trait or a value in C#). The whole-number ones (a gem's damage, the
+point bonuses, a mana potion) refuse a fraction with `not_exact` and are never rounded. Their tooltip rows follow on Kiln clients;
+the effects run on the server, so they are right for every player; a vanilla client shows the game's tooltip numbers. The
+older paths (`items` sections' `impactValues.0x5e34f09b`, `impactValues.Scaled_Damage_Cut`, ...) keep working; KILN124 names the
+registry field for them. Example: [GemSample](../../../../mods/samples/GemSample/content/gems.json) (the Gem of Bleeding's bleed)
+and [RegistryEdits](../../../../mods/samples/RegistryEdits/content/food-and-potions.json) (a food, a potion, a gem).
+
+In multiplayer, `buffs` fields are the server's alone (`serverOnly`: a client shows the time the server gave the buff), except that
+a buff's tooltip row that shows its magnitude follows on Kiln clients through the content sync (`buffs.magnitude` is `now`). An
+`abilities.timing.*` edit makes the server spawn, hit, pay, apply buffs and make noise at the new time (its sound and camera
+shake moments it takes at the new time too; what a dedicated server does with them is not traced); a vanilla client keeps playing
+the ability's animation and effects at the old times, and a Kiln client gets the new time through the content sync.
+`abilities.timing.effect` (the first visual effect) is the clients' alone: a dedicated server never reads it, so on one only Kiln
+clients show the new time. One exception:
+a time moved past a later event of the same kind in that ability is not sent, so Kiln clients keep the old time there too (the
+server still acts at the new one); a move that keeps the order (earlier, or later but not past such an event) is sent.
+`abilities.length` acts on the server the same way (the server ends the ability; a vanilla client plays its own length, a Kiln
+client gets the new one). `impacts` fields are the server's: it spawns and ends the impacts and applies their push-back.
+`items.launch.*` launches the server's projectile at the new speed; the content sync carries it to Kiln clients like the other item
+fields, and what a vanilla client shows of its own launch is not verified.
+
+#### Raw configs: `buffs.configs` (the raw tier)
+
+For power users, every config a buff's record carries, by the
+game's config id, each valued by its own kind on that buff. It is **raw**: what a config does is the buff's program's, and one id
+means different things in different programs (a tick interval in one, a one-time wait in another). Kiln proves on each game build
+that an edit of a key is read, written and taken back, never what the key means (the field's Mapping says "raw", and so does its
+capability row `registry.buffs.configs`; its regmap row's meaning is unproven by design). Use a named field (`magnitude`, `tick.interval`) where one fits; use the raw map at your own risk.
+
+- A read of `configs` gives every key with its kind and value: `{"0x765574f2": {"kind": "time", "value": 0.9}, "0xfe2ff8bc":
+  {"kind": "sint32", "value": 3}, "0xe5254945": {"kind": "enum", "value": "Small", "values": ["None", "Small", "Big"]}}`. Kinds:
+  `sint32` and `uint32` (whole numbers: a fraction is refused with `not_exact`, never rounded), `float`, `time` (seconds), `bool`,
+  `enum` (one of the config's own value names, as the game names them), and the read-only `reference` (a buff, a template, an
+  attribute), `scaled` and `other` (a material id is one). The kind is the record's: one id can be a whole number on one buff and a
+  float on another. A key that is a named field's place on that buff in this world says which (`"field": "magnitude"`, below), and its value
+  is that field's.
+- An edit names one key, `"field": "configs.0x<8 hex digits>"`, with a value or (for a number kind) a relative op; never the whole
+  map. A buff that does not carry the key refuses the edit (at the stage the whole edit, at an entry point that buff alone): the raw
+  map edits the configs a buff has, it adds none (kiln.gamedata's `buffs` section adds one).
+- **One value, two names.** A key that is the buff's magnitude (its one Sint32 or float config) or its tick interval (the time its
+  program waits on) is that field on that buff: an edit of `configs.0xfe2ff8bc` and one of `magnitude` are one target, composed in
+  the magnitude's chain, the later one wins and Conflicts shows both (the raw writer names its key: registry.json `rawMap`).
+  Which key that is comes from the game's own records. A data pack that switches a buff's program or gives it another amount
+  (kiln.gamedata's `buffs` section) moves the field to another key, or to none, in that world. Kiln checks this as each edit is
+  written. A raw edit is never written into another config: where its key is no longer the field's place, that buff's field is
+  refused, named. Where a key turns out to be the place of a named field that is edited too, the named field writes the config and
+  the raw edit is refused. A key always reads its own config.
+- registry.json marks the raw map's rows `"rawMap"`: a key's own row (`"rawMap": true`), a writer that named a named field by its
+  key (`"rawMap": "configs.0xfe2ff8bc"`), its conflict lines and refused edits; the launcher's Conflicts view shows them as raw.
+- When it applies: every config is copied into the buff as it starts, so the next application takes an edit; a running buff keeps
+  what it started with, and an item that applies the buff with a config of its own (a food, a potion) overrides it.
+
+```json
+{ "registry": { "alter": [
+  { "registry": "buffs", "select": { "id": "game:buff_748645cd" }, "field": "configs.0xf76e2e08", "op": { "mul": 2 } } ] } }
+```
+
+In C#, `BuffEntry.Configs` is a `RegistryRawMap`: `burn.Configs[0xf76e2e08]` is the config (`Kind`, `Value`, `Values`) or null,
+`burn.Configs.Set(0xf76e2e08, TimeSpan.FromSeconds(0.1))` sets it (`Set` takes a number, a `TimeSpan`, a bool or an enum's value
+name, checked against the key's kind). `RegistryEntry.Get("configs.0x...")` and `Set` reach keys by path. In one callback the two
+names stay one value: after `burn.Magnitude = 5` the magnitude's key reads 5, and after a `Set` of that key `burn.Magnitude` reads it. The raw map is the
+registry's form of a config edit; round 3's raw entries (game paths and addresses, the Native tier) will see a buff config's game
+path `impactValues.0x<id>` as this key.
 
 ## C# authoring (API 0.2.17)
 
@@ -127,11 +244,17 @@ public sealed class Stacks : Mod
 {
     public override void OnRegistry(RegistryContext context)
     {
-        var registry = Kiln.Registry.Registry.For(context);
-        registry.Alter(view => view.Items["game:material_t1_wood_logs"].MaxStack = 500);
+        if (!Kiln.Registry.Registries.Available) return;                      // kiln.registry: the host's registry transport
+        var registry = Kiln.Registry.Registries.For(context);
+        registry.Alter(stage => stage.Items["game:material_t1_wood_logs"].MaxStack = 500);
     }
 }
 ```
+
+`Registries.For(context)` gives the callback's **stage** (`RegistryStage`): its typed entries read the registries as this pass
+sees them, and what you assign is the callback's edits, buffered until it returns. `Add`, `Alter`, `Final`, `Registries.Change` and
+`Registries.Read` hand their lambda the same stage. (The registry *views* of `RegistryViews` are another thing: one read-only view
+of each registry and resource type, [views.md](views.md).)
 
 The class attribute is constant metadata; Kiln reads it without running the mod. No attribute on a real override means
 **GameStart**. Declaring points without an override (`KILN122`), zero/unknown flags, or automatic Manual (`KILN123`) is invalid.
@@ -142,7 +265,7 @@ The class attribute is constant metadata; Kiln reads it without running the mod.
 | `ModLoad` | Runtime instance after `OnLoad`, once the base registry exists. Global settings only, even when a world already exists. |
 | `WorldLoad` | Runtime instance for each native world token, including a new world with no save id yet. Per-world settings remain unavailable until bound. Adoption reauthors this point with the bound id, replacing its earlier id-less layers. |
 | `HotReload` | Replacement runtime instance, after the old owner's live changes are removed. When declared, it replaces `ModLoad` on reload; the two points never both run for the same replacement. A pass that replaces `ModLoad` keeps ModLoad's process lifetime (its layers follow the process into later worlds); if any of its phases read per-world settings, all of the pass's layers belong to that world and the pass runs again once the next world's settings are bound, replacing them. A `HotReload` pass of a mod without `ModLoad` is world-bound when a world exists. |
-| `Manual` | Explicit `Registry.Change`, not an automatic class flag. Requires an active world. |
+| `Manual` | Explicit `Registries.Change`, not an automatic class flag. Requires an active world. |
 
 GameStart authors get the registry context, **not cross-mod runtime exports**. Declared dependencies still order the edits:
 a dependency's edits run first. A mod that needs another mod's runtime export chooses ModLoad or later. A declared export
@@ -161,7 +284,7 @@ the mod's intent at each point (10 becomes 20 at ModLoad and stays 20 at WorldLo
 doing it in one pass both read 10. The pass's edits are committed only after every callback ran: all Adds, then all Alters,
 then all Finals, each in load order (dependencies first), so an earlier mod's Final still beats a later mod's Alter. Between
 passes the later commit wins (a ModLoad Final of 70 loses to a later Manual Alter of 80; reverting that restores 70).
-`Registry.Change` and `Registry.Read` read the live values as they are, the mod's own layers included.
+`Registries.Change` and `Registries.Read` read the live values as they are, the mod's own layers included.
 
 **Refusals per entry.** At ModLoad, WorldLoad and HotReload an edit that one selected entry cannot take refuses that entry
 alone, named in kiln.log and registry.json, and applies to the others: an exclusive claim on that entry, an entry missing
@@ -169,7 +292,7 @@ in this world, a config the entry lacks, or a value its storage cannot hold exac
 `Select("*")` where one item stores whole numbers: that item's reason starts with `not_exact: `). The result is `Applied`
 with `Refused > 0` and the first reason. An entry refused at binding is left out for that world only; a ModLoad change
 tries it again in the next world. GameStart edits bind per entry the same way at world load (a conflict at the stage itself
-still refuses the edit). `Registry.Change` stays all-or-nothing: a binding or evaluation failure of any entry refuses the
+still refuses the edit). `Registries.Change` stays all-or-nothing: a binding or evaluation failure of any entry refuses the
 whole transaction with the same reason, and nothing of it is written. A game memory write that fails after every retry is
 different in kind: it takes back the whole change that owns the slot for that world, at an entry point too (never another
 change), so a change is either all written or not at all; a take-back Kiln cannot prove is `Unverified`. A throwing callback submits none of that turn's buffered edits and
@@ -198,7 +321,7 @@ they return/report `RestartRequired` rather than silently applying them.
 
 Keep copied values, not contexts/entries/lists. Their operations fail with `RegistryContextException.Code` after return
 (`Closed`), unload (`Unloaded`), on another thread (`WrongThread`), or a world switch (`WorldChanged`). Metadata and copied
-results remain snapshots. A resolved `Registry.Read(view => ...)` frame is expiring and read-only.
+results remain snapshots. A resolved `Registries.Read(stage => ...)` frame is expiring and read-only.
 
 ### Entry add and remove (GameStart only)
 
@@ -208,13 +331,22 @@ results remain snapshots. A resolved `Registry.Read(view => ...)` frame is expir
 | `recipes` | `AddLike(id, like, configure)` on the stage's Recipes collection | Hide from station lists and the all-recipes/crafting view. |
 | `loot` | Not supported | `Remove(pattern)` on the stage's Loot collection excludes random-loot candidates; it does not remove the item, its recipes or direct drops. |
 | `drops`, `balance`, `world`, `difficulty`, `limits` | Not supported | Not supported; ordinary mapped field/list edits remain separate. |
+| `skills` | Not supported: a mod adds skill nodes through Kiln's skill tree service ([skills.md](../../services/skills.md)), which keeps characters' saves valid with or without it | Not supported: a character whose save holds a removed node, or a node linked to it, would get the game's free reset of the whole tree |
+| `stations` | Not supported: the game reads its stations once at start and every placed station names one; add a station as a placeable block | Not supported: placed stations in a saved world name it. Hide its recipes instead (`recipes` remove with `where: {station: ...}`) |
+| `storage` | Not supported: entries are the game's templates; a new container is a template of its own (a kiln.gamedata clone or a block), made crafting stock here by its id | Not supported: placed containers need their template. `craftingStock: false` takes a container out of the base's stock |
+
+A registry that takes no add or remove refuses one with its reason, in kiln.log and registry.json (`skills: entries are not
+added to this registry (A mod adds skill nodes through Kiln's skill tree service ...)`); each registry's page lists it under
+"Entries" (since 0.2.0-dev.32, the schema's `entry.addDoc` and `removeDoc`).
 
 ```csharp
 if (context.EntryPoint == RegistryEntryPoint.GameStart)
 {
-    registry.Add(view => view.Items.AddLike(new("my-mod:logs"), new("game:material_t1_wood_logs"),
-        item => item.MaxStack = 100));
-    registry.Alter(view => view.Loot.Remove("game:material_t1_wood_logs"));
+    if (Capabilities.Is("registry.items.add"))                                // adding and removing have their own rows
+        registry.Add(stage => stage.Items.AddLike(new("my-mod:logs"), new("game:material_t1_wood_logs"),
+            item => item.MaxStack = 100));
+    if (Capabilities.Is("registry.loot.remove"))
+        registry.Alter(stage => stage.Loot.Remove("game:material_t1_wood_logs"));
 }
 ```
 
@@ -271,27 +403,28 @@ clients do not acquire Kiln registry views merely by joining a Kiln server.
 Inside a loaded mod callback on the active world's thread:
 
 ```csharp
-var change = Kiln.Registry.Registry.Change(view =>
-    view.Items["game:material_t1_wood_logs"].MaxStack = 500);
+if (!Kiln.Registry.Registries.Available) return;                              // kiln.registry.live: the host's back-end
+var change = Kiln.Registry.Registries.Change(stage =>
+    stage.Items["game:material_t1_wood_logs"].MaxStack = 500);
 if (!change.Result.Ok) Log.Warn(change.Result.Reason ?? "registry change not applied");
 // Keep the owner-bound handle if needed. Revert recomposes the remaining layers, not an old memory snapshot.
 var reverted = change.Revert();
 if (!reverted.Ok) Log.Warn(reverted.Reason ?? "registry revert not applied");
 ```
 
-Inside `Registry.Change`, `Final(...)` is an ordinary Alter edit in that one transaction; it does not schedule a
+Inside `Registries.Change`, `Final(...)` is an ordinary Alter edit in that one transaction; it does not schedule a
 separate all-mod Final pass. The transaction still applies in commit order over earlier retained changes.
 
 `RegistryChangeResult` copies outcome, accepted/refused/skipped counts, world token, generation and reason. `Ok` means
 Applied or Reverted with no refused edits or skipped foreign bytes. PendingWorld/PendingResource do not claim bytes were
 changed. A drop table the game has not loaded yet (it loads them as it needs them; an edit of one is PendingResource)
-reads, through `Registry.Read` and inside a pass, the value it takes when it loads: its base and the writers' layers, a
+reads, through `Registries.Read` and inside a pass, the value it takes when it loads: its base and the writers' layers, a
 pass leaving out its own (0.2.0-dev.32; before, such a read threw `KilnUnavailableException`, which faulted the whole pass). RestartRequired, WorldRequired, Refused, Skipped and Unverified stay distinct. A change is not disposable:
 only explicit `Revert()` on the tick thread or owner retirement removes its layer, never leaving a scope. Process ModLoad layers persist across worlds; world-bound layers expire with
 their world. Already committed GameStart layers stay until process restart, including through a runtime hot reload.
 
 **Edits per call (0.2.0-dev.32).** One call (one `OnRegistry` callback, that is one phase of one entry point, one
-`Registry.Change`, one batch a native plugin submits) takes at most a registry's cap of edits of that registry, declared by
+`Registries.Change`, one batch a native plugin submits) takes at most a registry's cap of edits of that registry, declared by
 its schema (`editsPerCall`; each registry page says it; `RegistrySchema.EditsPerCall` in C#): 16,384 for `randomLoot`
 (every field of every table of the current game data, with room), 4,096 for the others. Each registry is counted on its
 own, so a Loot Rarity Leveler pass (about 4,000 table edits, 433 drop chances and the world-wide weights) fits one call. A
@@ -299,17 +432,17 @@ call over a registry's cap is refused whole: nothing of it applies, registry.jso
 over-cap one with its count and the cap), and the mod's log says so; the mod's other calls (its other phases, its other
 points) still apply. Kiln never throws for it in the mod's code: before 0.2.0-dev.32 an edit past 4,096 threw, so a mod
 that caught the exception kept a cut call and one that did not lost its whole pass. Split edits over the point's phases
-(`Alter`, `Final`) or several `Registry.Change` calls when one registry needs more.
+(`Alter`, `Final`) or several `Registries.Change` calls when one registry needs more.
 
 **Authoring the WorldLoad point again (0.2.0-dev.32).** Edits made from settings or from the game's state (a config file, a
-player's level) can follow a change at once: `Kiln.Registry.Registry.Reauthor(RegistryEntryPoint.WorldLoad)` asks Kiln to run
+player's level) can follow a change at once: `Kiln.Registry.Registries.Reauthor()` asks Kiln to run
 the mod's declared WorldLoad pass again, starting on the next host tick, in the same world. The pass runs as at a world load: every
 callback reads the pre-pass values without the mod's own layers (so a value is derived from the game's data and other mods'
 edits again, never from the mod's own last result), entries refuse one by one, and its commits replace the layers that point
 made in this world once they are in, so the game never sees a moment without the mod's values; a pass that throws keeps the
 earlier layers (logged as a fault), a transient refusal asks again on a later tick. Requests before the tick are one pass.
-It returns false, with the reason in kiln.log, for another point (only WorldLoad is authored again on request), a mod that
-declares no WorldLoad point, a call from inside an `OnRegistry` callback (ask when settings or game state change; from the
+Only WorldLoad is authored again on request, so the call names no point. Its answer (`RegistryReauthorResult`, an `IKilnResult`)
+is not Ok, with the reason (also in kiln.log), for a mod that declares no WorldLoad point, a call from inside an `OnRegistry` callback (ask when settings or game state change; from the
 pass itself it would run the pass again on every tick), or no live back-end; with no world loaded the next world's load
 authors the point anyway. A split pass (Alter, then Final for what one call's cap does not take) is re-authored whole.
 
@@ -323,18 +456,27 @@ edits) lands in a few milliseconds where it took 0.5 s (and 0.6 to 2.1 s on a lo
 
 - Read your own settings and the game state you need (a player's level) **before** asking, in the event or tick handler
   that saw them change, and keep them in fields the pass reads. A tick-thread API called inside a re-authored pass throws
-  (`InvalidOperationException`, "... a re-authored registry pass (Registry.Reauthor) runs off it"), whichever check it
+  (`InvalidOperationException`, "... a re-authored registry pass (Registries.Reauthor) runs off it"), whichever check it
   has (the analyzers' KILN101 list: `Game.AssertTickThread`, the services' own checks). Kiln notices whether the mod
   catches it or not, never lands that pass (nor logs it as the mod's fault), runs it again on the world tick and from
   then on runs that mod's re-authored passes on the tick (slower: the pass's own time is on the tick again; kiln.log says so
   once). APIs marked `[AnyThread]` are fine (`Players.All`, `Progression.Get`: the last snapshot off the tick). The
-  world-load pass itself still runs on the world thread, as before.
+  world-load pass itself still runs on the world thread, as before. At build time KILN101 warns about such a call in
+  `OnRegistry` of a mod that calls `Registries.Reauthor`, and in a GameStart pass, which runs before the first world tick
+  ([analyzers.md](../analyzers.md#where-code-runs-kiln101-kiln105); since 0.2.0-dev.32).
 - The pass reads the registry as it is when it starts. If the registry moves before its turn lands (another mod's change, a
   data pack, a world's end, or only what its edits bind to: a drop table the game loads meanwhile), Kiln drops that turn and
   runs the pass again; after three such turns in a row the next pass runs whole on the tick (the pass, its preparation and
   its landing in one step, nothing moving under it; at the cost re-authors had before 0.2.0-dev.32), so it always lands.
 - The mod's unload (a hot reload too) waits for a pass running on the worker: its `OnUnload` never runs beside its
   `OnRegistry`, and once the unload began no pass of it starts (its earlier layers stay until the unload takes them back).
+- `context.Pass` says which pass a callback is (since dev.32): `Point` (the entry point's own: the world load's, on the tick),
+  `ReauthoredOffTick` (on Kiln's worker: `context.OffTick` is true and a tick-thread API is refused) or `ReauthoredOnTick` (Kiln
+  runs the mod's re-authored passes on the tick). Kiln runs one pass of a mod at a time, across a world change too: a new
+  world's pass (and a HotReload pass replayed for the new world's settings) waits for a re-authored pass of the world before
+  that is still on the worker (the tick waits up to 10 s, then
+  the world goes on and that mod's pass runs on a later tick, once the old one ended; the old one lands nothing). A mod's pass
+  state need not be thread-safe.
 
 **Coalescing.** Kiln runs one re-author at a time. Requests made while one runs (or before the next tick) become one more
 pass after it, never one each: a burst of requests (a settings file saved several times, a level-up and a join in the same
@@ -347,35 +489,43 @@ the same fields (Final ones too) until those mods' points are authored again, an
 values below it. At a world load every mod's callbacks read before any of them commits (Alters before Finals, in load order);
 a re-authored pass sees what the others committed. Two mods that both set the same field from what they read give a
 different result after one of them re-authors: keep re-authored edits to fields other mods leave alone, or derive them from
-the game's values (`Registry.Read` the base).
+the game's values (`Registries.Read` the base).
 Loot Rarity Leveler (Kiln) uses it for its live settings and the character level:
 
 ```csharp
 [RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
 public sealed class Leveler : Mod
 {
-    public override void OnLoad() => Config.Register<Settings>().Changed += _ => Kiln.Registry.Registry.Reauthor(RegistryEntryPoint.WorldLoad);
+    public override void OnLoad() => Config.Register<Settings>().Changed += _ =>
+    {
+        if (!Kiln.Registry.Registries.Available) return;                      // kiln.registry.live: the host's back-end
+        var again = Kiln.Registry.Registries.Reauthor();
+        if (!again.Ok) Log.Warn($"not authored again: {again.Reason}");
+    };
     public override void OnRegistry(RegistryContext context)
     {
-        if (context.Phase != RegistryPhase.Alter) return;
-        var r = Kiln.Registry.Registry.For(context);
+        if (context.Phase != RegistryPhase.Alter || !Kiln.Registry.Registries.Available) return;
+        var r = Kiln.Registry.Registries.For(context);
         var w = r.LootRules.RarityWeights;      // the values below this mod: the game's, or other mods' edits
         w.Legendary = w.Legendary * 4;          // never stacks: each pass reads below its own last edit
     }
 }
 ```
 
-Subscribe to `Registry.Ready` in `OnLoad` for copied stage/live ready notifications; the Host removes the handler at unload.
+Subscribe to `Registries.Ready` in `OnLoad` for copied stage/live ready notifications; the Host removes the handler at unload.
 Its `RegistryReady.Phase` uses `RegistryReadyPhase.Start` or `WorldLoad`, not the author's `RegistryPhase` passes.
 Notifications are posted through the owner's scheduler, never run inline on a native loader thread or inside a commit.
 A late subscriber likewise receives the last snapshot on its next tick. This event reports readiness/generation, not proof that
-every field in a transaction applied: inspect results and the registry report. `Registry.Available` checks the transport;
+every field in a transaction applied: inspect results and the registry report. `Registries.Available` checks the transport;
 per-field capability rows still decide whether a field is mapped.
 
 ### Offline authoring tests
 
 `KilnHarness.Registry.Seed(registry, id, field, valueJson)` supplies copied JSON. `Author(mod, point, phase, world)` invokes
 one loaded instance's OnRegistry pass and returns copied IR (or null for no edits). Contexts expire before it returns.
+Since dev.32 a call over a registry's cap of edits per call returns null too, as Kiln refuses it whole, and `Refused` says why;
+`RunReauthored(mod, offTick, phase, world)` runs the WorldLoad pass as a re-authored one: by default off the tick, on a thread
+of its own (`context.OffTick`), where a tick-thread API throws as in a game and the pass is never taken (`Refused` names the API).
 This is a recording-only fake: seed the next pass explicitly. It does not simulate live application, pass composition,
 mapping proof or automatic scheduling, and leaves native registry availability false. Host transport/lifecycle tests and
 native backend tests cover those separate paths; offline authoring is not real-game byte proof.
@@ -418,44 +568,29 @@ the capability name when querying `Capabilities`.
 | `registry.world.playableAreas.min.x` (`.y`, `.z`) | `world.playableAreas[].min.x` (`.y`, `.z`) |
 | `registry.world.playableAreas.max.x` (`.y`, `.z`) | `world.playableAreas[].max.x` (`.y`, `.z`) |
 
-## Creatures, arsenals and perks (dev.32, experimental)
+## Creatures, arsenals and perks (since 0.2.0-dev.32, experimental)
 
-Three registries over the game's creature and perk data, experimental (`KILNX031`, schema 0.1.0) for this release:
+Three registries over the game's creature and perk data ([creatures](creatures.md), [arsenals](arsenals.md), [perks](perks.md);
+`KILNX031`, schema 0.1.x). What they share:
 
-- **`creatures`**: one entry per creature template: enemies, wild animals, farm animals and villagers (689 on the current
-  build). A creature's id is its template's id (`game:enemy_vukah_melee`), the same id pets, taming and spawning name it by.
-  Its `kind` (enemy, wildlife, animal, villager) and `arsenal` are read-only; the kind is also its trait (`"has":
-  ["enemy"]` in a selector). An edit is global to the creature kind, never one creature (kiln.creatures' per-creature setters stay for
-  that). Fields a creature copies as it spawns (level, faction, size, resistances, speeds, loot, the damage multiplier) reach
-  creatures that **spawn after** the edit; the health and damage scaling and an enemy's sight are read at once by every
-  creature of the entry, also those already in the world. Not every creature has every field (most have no size of their
-  own, only enemies have sight and an arsenal): such an entry reads `null` (a typed C# property reads 0, or false, there:
-  tell such creatures by their `Kind` or id, never by a 0, which for `resist.*` would mean immune), an absolute value is refused for it alone
-  ("this creature has no value of this field"), and a relative op over it refuses that edit, so select the creatures that
-  have one (`"select": {"id": "game:*", "has": ["enemy"]}`, or by id).
-- **`arsenals`**: the attacks an enemy chooses from. Enemies of one kind share an arsenal, named after the first creature
-  that uses it (`game:enemy_vukah_melee`); an edit reaches every enemy that uses it, at its next decision. `attacks[i]` is the
-  game's order; an arsenal keeps its attacks (only their values change: an append or removal is refused).
-- **`perks`**: the ids `items.perks` already holds. `value` is the amount the perk grants, the number its tooltip shows (a
-  share as a fraction where the tooltip shows a percentage; below 0 for a perk that lowers a cost), read when the perk's
-  effect starts (the item equipped, the perk unlocked): an effect already running keeps its value until it starts again. A
-  perk whose game value is a whole number takes whole numbers only (`not_exact: ...`, never rounded), and the tooltip row
-  follows. The simple armour perks' `armor.*` is read whenever armour is computed; the simple damage perks' `damage.*` is
-  refused until a Kiln update traces when the game reads it.
+- A **creature** is one entry per template: enemies, wild animals, farm animals and villagers (689 on the current build), with the
+  template's id (`game:enemy_vukah_melee`), the id pets, taming and spawning name it by. An edit is global to the creature's
+  kind, never one creature. Fields a creature copies as it spawns reach creatures that **spawn after** the edit; health and damage
+  scaling, sight and taming steps are read at once by every creature of the entry.
+- Not every creature has every field (most have no size of their own; only enemies have sight and an arsenal): such an entry
+  reads `null`, a typed C# property reads 0 or false there (tell such creatures by `Kind` or id, never by a 0, which for
+  `resist.*` would mean immune), an absolute value is refused for it alone, and a relative operation over it refuses that edit.
+  Select the creatures that have the field (`"has": ["enemy"]`) or name them (a plain string, `"select": "game:enemy_vukah_melee"`,
+  is the short form of `{"id": ...}` in every edit, and `kiln lint` takes both).
+- An **arsenal** is what an enemy chooses its attacks from. Enemies of one kind share one, named after the first creature that uses
+  it; an edit reaches every enemy that uses it, at its next decision. It keeps its attacks (only their values change).
+- A **perk**'s `value` is read when its effect starts (the item equipped, the perk unlocked): an effect already running keeps its
+  value. A perk whose game value is a whole number takes whole numbers only (`not_exact: ...`, never rounded). The simple armour perks'
+  `armor.*` is read whenever armour is computed; `damage.*` is refused until a Kiln update traces when the game reads it.
 
-```json
-{ "format": 1,
-  "registry": { "alter": [
-    { "registry": "creatures", "select": { "id": "game:enemy_vukah_*", "has": ["enemy"] }, "field": "sight.range", "op": { "mul": 1.5 } },
-    { "registry": "creatures", "select": "game:enemy_wildbeast_wolf_earlygame", "field": "level", "op": 12 },
-    { "registry": "arsenals", "select": "game:enemy_vukah_melee", "field": "attacks[*].chance", "op": { "mul": 0.5 } },
-    { "registry": "perks", "select": "game:perk_damage_ice", "field": "value", "op": { "mul": 2 } } ] } }
-```
-
-Data packs with only creatures, arsenals or perks edits: `creatures` and `arsenals` are `serverOnly` (`clients: "none"`);
-`perks.value` and `perks.armor.*` follow the content sync to Kiln clients (`clients: "kiln"` for matching tooltips and
-armour; a vanilla client keeps its own numbers). C# names them `view.Creatures[...]`, `view.Arsenals[...]` and
-`view.Perks[...]` ([RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEditsMod.cs)).
+`creatures` and `arsenals` are `serverOnly` (`clients: "none"`); `perks.value` and `perks.armor.*` follow the content sync to Kiln
+clients (`clients: "kiln"` for matching tooltips and armour; a vanilla client keeps its own numbers). The
+[RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEditsMod.cs) edits all three from C# and from a data pack.
 
 ## When an edit takes effect: applies
 
@@ -469,9 +604,9 @@ Every field of every registry says when an edit of it takes effect, in the schem
 | `restart` | after a game restart: the game reads it once at start | the balance table |
 
 A field whose read time Kiln has not traced yet ships with the more cautious value (worldLoad or restart, never now) and an
-unproven mapping (refused per entry, with a reason, until a Kiln update proves it); no field is in that state in this release.
-One field stays off on the current build, for a proven reason, and every edit of it is refused with it:
-`items.fuel.burnTime` (no game code reads an item's burn time on this build, so an edit would change nothing).
+unproven mapping (refused per entry, with a reason, until a Kiln update proves it). Fifteen fields are in that state on the
+current build: `items.fuel.burnTime` (no game code reads an item's burn time on this build, so an edit would change nothing) and
+the `perks.damage.*` bonus fields (when the game reads a perk's damage bonus is not traced yet).
 `recipes.station` is mapped since 0.2.0-dev.32 (read-only: it names a `stations` id, `null` for a recipe of the player's
 own crafting), so data packs and C# can select recipes by station (`"where": {"station": "game:prop_production_t1_forge"}`).
 Each page's Mapping column says which fields this Kiln maps, which are unproven and why.
@@ -482,10 +617,37 @@ A station (`stations`, since 0.2.0-dev.32) is what a recipe names: the workbench
 villager's crafting station. A station's recipes are the recipes that name it (`recipes.station`), so a selector over recipes
 picks them; the stations themselves are read-only on this build. One station can have many placed forms (the game has 17 for
 the workbench), so what a placed chest or station does for its base is not a station's data: which containers count as a
-base's crafting stock (the Magic chests) and which take area deposits are the containers' templates. No registry maps them yet;
-until one does, a boot resource patch copies the Magic chest's crafting stock onto a template
-([resource-patches.md](../resource-patches.md), its `copyComponents` example), and `Bases.Storage(id, deposit: true)` in Kiln.Blocks
-lists the placed containers that take deposits ([stations.md](../../services/stations.md)).
+base's crafting stock (the Magic chests) and which take area deposits are the containers' templates, the `storage` registry
+(since 0.2.0-dev.32, [storage.md](storage.md)):
+
+- `craftingStock` makes a container (any template with an inventory: a chest, a production station, a villager) part of its
+  base's linked storage, or takes the game's own out of it: the Magic chests too (a mod may; Kiln does not stop it). It is a
+  restart field: the game decides which placed things are stock when it loads the templates, so a change applies from the next
+  start, to every placed container of the template, also in a saved world. What a container holds stays in it either way and
+  the world loads as before (a lab took the five Magic chests out of a saved base and put them back: every chest kept its
+  items); only a player's own deposit switch on a container taken out is not kept (put back, it follows `areaDeposit` again).
+  An entry without an inventory (a well) is refused.
+- `areaDeposit` is a crafting stock container's switch for the quick stack station's area deposit, read at every deposit
+  (`now`). A container newly made crafting stock starts with it **off** (as the game's refilling plants are); turn it on with
+  `areaDeposit`. A container that is not crafting stock has none: it reads null and an edit of it is refused for that entry, so a
+  pack makes a container crafting stock and gives it area deposits in one section (two edits, as the example below and the
+  BaseStorage sample do). A player's own switch on one placed container still decides for that container (it works on a
+  container made crafting stock too).
+- `water` (read-only): the wells and water barrels a base's seedling beds and recipes draw water from.
+- A crafting stock container counts for the base whose build zone it stands in; the zone sizes are `balance.buildzoneSizesPerAltarLevel`.
+
+```json
+{ "format": 1, "registry": { "alter": [
+  { "registry": "storage", "select": { "id": "game:prop_decoration_t*_storage_*", "has": ["container"] }, "field": "craftingStock", "op": true },
+  { "registry": "storage", "select": { "id": "game:prop_decoration_t*_storage_*", "has": ["container"] }, "field": "areaDeposit", "op": true } ] } }
+```
+
+The older paths keep working below the registry: a boot resource patch that copies the Magic chest's crafting stock onto a
+template ([resource-patches.md](../resource-patches.md), its `copyComponents` example; EMBER's area deposit) is an older writer
+under `craftingStock`, a `templates` section's `InventoryCraftingStock.canReceiveAreaDeposit` one under `areaDeposit`.
+`Bases.Storage(id, deposit: true)` in Kiln.Blocks lists the placed containers that take deposits
+([stations.md](../../services/stations.md)). Examples: [BaseStorage sample](../../../../mods/samples/BaseStorage/content/base-storage.json)
+(a data pack), [RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEditsMod.cs) (C#: `stage.Storage[...]`).
 
 ### What a joined client sees
 
@@ -514,6 +676,24 @@ server's unlock check decides). Nodes a mod **adds** through kiln.skills (`skill
 entries: each side builds them from its own files, and a joined client sees a changed definition only after rejoining with
 matching files ([data-pack caveat](../../services/content.md#multiplayer-registry-and-skills-edits)).
 
+`skills.amount` and `skills.amountPerLevel` (0.2.0-dev.32) are a node's amount config (what the node gives: an attribute node's
++1, a passive's 0.2 for 20 %) and, for a node with levels, how much it grows at each level. They go the same way as the cost
+(kiln.gamedata's skills slot, ContentSync), but the game reads them when the node's effect **starts**: when a character
+unlocks the node and when the character comes into a world. An effect that is already running keeps what it started with
+until then, as a perk's value does. A node with levels has its amount in `amountPerLevel` (its `amount` is 0); a node without
+such an amount (a root, most active skills) reads `null` for both, and an attribute node reads `null` for `amountPerLevel`:
+an edit of a node without the value is refused for that node alone, and a relative one (`mul`, `add`) over a selection that
+holds such a node is refused whole (there is no number to change there), so select the nodes that have it: `"has": ["gives"]`
+for the amount (six of the game's 65 attribute nodes give none), `"has": ["grows"]` for the growth. A whole-number amount takes whole numbers only (a
+fraction is refused, never rounded). `skills.links` (read-only) lists the nodes a node is linked with: a node can be
+unlocked once one of them is. Example: [SkillCosts sample](../../../../mods/samples/SkillCosts/content/skill-costs.json).
+
+```json
+{ "format": 1, "registry": { "alter": [
+  { "registry": "skills", "select": { "id": "game:skill_*", "has": ["gives"], "where": { "kind": "attribute" } }, "field": "amount", "op": { "mul": 2 } },
+  { "registry": "skills", "select": { "id": "game:skill_*", "has": ["grows"] }, "field": "amountPerLevel", "op": { "mul": 1.5 } } ] } }
+```
+
 ### Registry-only packs: choosing `clients`
 
 `clients: "kiln"` always bars vanilla clients by the normal join policy, even if every edit is server-only. For a
@@ -521,8 +701,8 @@ matching files ([data-pack caveat](../../services/content.md#multiplayer-registr
 
 | Fields / operation | `clients` | Why |
 |---|---|---|
-| `loot`, `drops`; any `serverOnly` field (including the read-only balance gear constants, which cannot be edited) | `none` | Only the server needs the values. |
-| Synced `items` / `recipes` / `abilities` fields (`now` or `worldLoad`), `skills.cost` | `kiln` for matching UI/prediction; `none` deliberately permits vanilla UI/prediction | Kiln clients get server layers; vanilla clients do not. |
+| `loot`, `drops`, `creatures`, `arsenals`, `buffs` (but `buffs.magnitude`), `impacts`, `lootRules`, `randomLoot`; any `serverOnly` field (including the read-only balance gear constants, which cannot be edited) | `none` | Only the server needs the values. |
+| Synced `items` / `recipes` / `abilities` fields (`now` or `worldLoad`), `perks.value` and `perks.armor.*`, `skills.cost`, `buffs.magnitude` (its tooltip row) | `kiln` for matching UI/prediction; `none` deliberately permits vanilla UI/prediction | Kiln clients get server layers; vanilla clients do not. |
 | Client-needed `balance`, `world`, `difficulty` and `limits` fields (`restart`) | `mod`, with `side: "both"` | Each process must bake its own matching value/settings and load order; `kiln` alone cannot transfer it. |
 | Client-only fields (`localOnly`, currently `recipes.unlock`) | `mod`, with `side: "both"` | The client's own mod supplies them; a dedicated server refuses client-only edits. |
 | Item/recipe entry add/remove | At least `kiln`; `mod` for custom assets or other client-local content | Definitions and visibility are not just scalar server rules. Existing content/look-alike rules still apply. Loot removal alone remains server-only (`none`). |
@@ -532,8 +712,11 @@ For `items`, `rolled`, `socket` and the read-only `hasDamage` / `hasArmor` are `
 mapping (`staminaCost` follows ContentSync like `manaCost`: the server charges it, but a client's tooltip and prediction
 read their own copy); `block`, `comfort` and `fuel.burnTime` are `unknown` until their read timing is proven. Other item
 fields follow ContentSync. `recipes.station` is read-only/server-only; the remaining recipe fields sync except
-`unlock`. `loot`/`drops` never require a client copy. `skills.cost` follows ContentSync; the other `skills` fields and every
-`stations` field are read-only. The generated pages are the per-field reference.
+`unlock`. `loot`/`drops` never require a client copy. `skills.cost`, `amount` and `amountPerLevel` follow ContentSync; the other
+`skills` fields and every `stations` field are read-only. `storage.areaDeposit` follows ContentSync (a client's inventory
+screen shows the switch); `storage.craftingStock` is `restart` (each side's own start: `clients: "mod"`, `side: "both"`). Of
+`buffs`, only `magnitude` is `now` (a buff's tooltip row); `impacts` are `serverOnly`; `items.launch.*` follows ContentSync. The
+generated pages are the per-field reference.
 
 `kiln lint` / `kiln-manage lint` reports `KL213` for a registry-only pack whose effective `clients` requirement differs
 from those fields, with a suggested value. It does not silently change admission, lower a mixed/code mod's policy, or
@@ -541,9 +724,15 @@ infer that raw/unknown fields are safe. A mixed pack follows the requirements of
 edits. A server operator may intentionally admit vanilla clients for synced existing-item/recipe tweaks; retain that
 choice knowingly rather than assuming vanilla clients acquire the server's numbers.
 
-**Lists.** A list of plain values (`items.perks`) takes clear, append, remove (by value) and replace; a list of entries
-with fields (`recipes.inputs`) takes clear, append (a new entry, then its fields) and remove (the entries a condition
-picks, named by their values), so two mods' appends and removals stack. A list of fixed length (`balance.xpPerLevel`,
+**Lists.** A list of plain values (`items.perks`) takes clear, append, remove (by value) and replace, and one element set
+by index (`perks[1]`; C# `item.Perks[1] = id`, since dev.32); a list of entries with fields (`recipes.inputs`) takes clear,
+append (a new entry with its fields) and remove (the entries a condition picks, named by their values), so two mods'
+appends and removals stack. An element names a struct of its own as a nested object, as the C# types show it:
+`{"item": "game:material_stone", "count": {"min": 1, "max": 3}, "chance": 0.5}` appends a drop entry (the dotted leaves
+`"count.min"` of earlier data packs still read; one element names a leaf once). A leaf that is the element's identity (a drop
+entry's item) is given in the append and read-only after it. In C#, `AppendNew()` gives the new element: what you set on it
+(its item too) goes in the append itself, by value, until a later clear, removal or replace of that list names its elements
+(since dev.32). The section's schema checks each element, so `kiln lint` names a leaf the element lacks. A list of fixed length (`balance.xpPerLevel`,
 exactly 5; `balance.altarsPerFlameLevel`, one value per flame level) is edited one element at a time
 (`xpPerLevel[2]`). A reference that may be absent (a recipe input's item or category) can be cleared. The world's lists (`world.noBuildZones`,
 `world.playableAreas`, restart fields) take clear, append, remove and replace whole at game start: Kiln gives the list its new
@@ -633,7 +822,7 @@ with a certainty:
 | Kiln's older paths (boot resource patches, data packs, `Content.*` code) and registry edits | `certain` | Kiln applies them itself |
 | A change made through Kiln's content service by code, also another loader's (an EMF DLL mod's `set_item_max_stack`) | `certain` | named `<who>: <Kiln place>`, `<who>` being the mod, else the loader's own name for its mod (`emf:big_stacks`); a label the mod gave its change (`Content.Apply(json, "bigstacks x4")`) stays as it wrote it (0.2.0-dev.31.18; before, such a row named the game's item and member, `owner 67: items Material_T1_Wood_Logs.maxStackSize`) |
 | A ShroudForge or EML package that wrote the entry or the field before Kiln (`archiveWriter`, who `shroudforge:<package>` or `eml:<package>`) | `named` | the change journal of the start's archive writer: kiln-eml's, or Kiln's hosted ShroudForge's (below) |
-| A ShroudForge package of kiln mode (Kiln's interpreter) changed the game's value at run time (`runtimeWriter`, who `shroudforge:<package>`; next release) | `named` | kiln.assets' records of the run-time writes the package made through it (below) |
+| A ShroudForge package of kiln mode (Kiln's interpreter) changed the game's value at run time (`runtimeWriter`, who `shroudforge:<package>`; since 0.2.0-dev.32) | `named` | kiln.assets' records of the run-time writes the package made through it (below) |
 | Something outside Kiln changed the game's value (`drift`, who `outside Kiln (best effort; suspects: ...)`) | `bestEffort` | the drift probe at each world load and pack reload (below) |
 
 **Archive-writer packages.** The start's archive writer keeps a change journal of its startup pass: which package wrote
@@ -646,9 +835,9 @@ one:
   A start that changed nothing keeps the journal of the start that published.
 - **Kiln's interpreter for ShroudForge mods** (kiln mode), in the same place: per ShroudForge package (and the EML packages
   its pass ran) the resources it **changed**, each with the member paths it changed (format 2 of dialect `shroudforge`,
-  next release; before, format 1: the resources it wrote, per resource). A kiln-mode start of EML mods only (EML's pass
-  in kiln mode) journals its pass too (format 2 of dialect `eml`, next release; before, it kept none).
-- **Hosted ShroudForge** (the default for ShroudForge mods: Kiln's bundled ShroudForge, next release): ShroudForge's own
+  since 0.2.0-dev.32; before, format 1: the resources it wrote, per resource). A kiln-mode start of EML mods only (EML's pass
+  in kiln mode) journals its pass too (format 2 of dialect `eml`, since 0.2.0-dev.32; before, it kept none).
+- **Hosted ShroudForge** (the default for ShroudForge mods: Kiln's bundled ShroudForge, since 0.2.0-dev.32): ShroudForge's own
   pass writes the same record beside its record of the pass, `<exe name>.kfc.change-journal.json` in the game folder
   (format 2 of dialect `shroudforge`, `writer` `shroudforge`), bound to the SHA-256 of the `<exe name>.kfc` it published.
   A start that skips the unchanged pass keeps it; a pass that changes the game files again replaces it.
@@ -680,7 +869,7 @@ apply (`notApplied`: the one that failed and those that need it), which effect r
   write moves with the member of the copy (a recipe inserted in front of it afterwards moves it too). A
   mod's own entry module (`src/mod.lua`) writes as that mod, even when another mod requires it first. The field row's
   writer has `"named": "field"`.
-- **Per entry (format-1 journals, created entries).** A format-1 journal (kiln mode before the next release) names a
+- **Per entry (format-1 journals, created entries).** A format-1 journal (kiln mode before 0.2.0-dev.32) names a
   package per **entry**: a package that wrote one member of an item is listed on every field of that item a mod edits
   (`"named": "entry"`). Only **items, drops and balance** are named from it: their entries are each one whole resource,
   which is what that journal lists; a recipe or a loot entry is an element of a resource its whole registry shares and
@@ -699,8 +888,8 @@ apply (`notApplied`: the one that failed and those that need it), which effect r
   they wrote is still in the base, and registry edits still win over it, but no row names them; the report says so
   (`base.journal.state` `none`). `base.journal.writer` says whose journal was looked for (`kiln-eml`, or `shroudforge`
   for hosted and installed ShroudForge). Hosted ShroudForge's journal names every package of its pass a ShroudForge
-  package (it runs EML packages as its own), with a digest of each package's files (`contentSha256`; next release). EML's own
-  pass gives each mod folder's digest too (next release; before, null). (The first start after a Kiln update runs the EML mods again,
+  package (it runs EML packages as its own), with a digest of each package's files (`contentSha256`; since 0.2.0-dev.32). EML's own
+  pass gives each mod folder's digest too (since 0.2.0-dev.32; before, null). (The first start after a Kiln update runs the EML mods again,
   as kiln-eml's change cache belongs to one kiln-eml build, so an EML start gets its journal then.)
 - **Who published the base** (0.2.0-dev.31.18; before, `base.writer` said `none` on every start but a kiln-mode one, also where
   kiln-eml or hosted ShroudForge had patched the archive): `base.writer` is this start's archive writer: `kiln-eml` (its EML
@@ -722,7 +911,7 @@ rebuilds `registry.json`'s live rows (at each world load and pack reload, and wh
 loads later changes them; never per tick) and costs one more read of each field it writes live, about a tenth of what
 rebuilding the rows costs anyway.
 
-**Run-time writers of kiln mode** (next release; sfi R3). A ShroudForge package run by Kiln's interpreter (kiln mode)
+**Run-time writers of kiln mode** (since 0.2.0-dev.32). A ShroudForge package run by Kiln's interpreter (kiln mode)
 changes a loaded resource's field at run time through kiln.assets (`game.assets.write_loaded_field`, a resource
 override, a template component's `write_field`), and kiln.assets keeps a record of each place's newest write with the
 package that made it. Where the drift probe, a later write or a skipped write finds the game's value changed outside
@@ -736,7 +925,7 @@ names the package as it names an archive-writer package (`big_stacks (ShroudForg
 A record's writer is what its caller said: Kiln shows only a ShroudForge package's name (`shroudforge:` and a plain id, as
 Kiln's interpreter writes it), any other text names nobody. Anything the records do not prove keeps the `drift` row: a
 value something else wrote over the package's, a package that wrote over another value than Kiln's, writes of a Kiln interpreter or
-kiln.assets older than this release (their records name no package), hosted or installed ShroudForge (its run-time
+kiln.assets older than 0.2.0-dev.32 (their records name no package), hosted or installed ShroudForge (its run-time
 writes go to memory outside Kiln). kiln.assets keeps 16,384 places for the process; the place written longest ago goes
 first. The records are asked for only when a row needs a name, once per report.
 
@@ -756,7 +945,7 @@ seen, and a field nobody edits through the registry is not checked. Neither is a
 input, an element of a list of structs, `[*]` over every recipe) have no field row to explain it, so a change there is
 never called another loader's.
 
-### Effect replay of ShroudForge and EML packages (opt-in, next release)
+### Effect replay of ShroudForge and EML packages (opt-in, since 0.2.0-dev.32)
 
 A ShroudForge or EML package edits the game's data by its own Lua, which names the game's types, member paths and GUIDs.
 After a game update that Lua can fail, and the package then changes nothing until its author updates it. **Effect replay**
@@ -786,14 +975,14 @@ decision D6: mechanism, not policy).
 - **Replaying:** in a start whose journal lists an opted-in package as not applied (`notApplied`: its Lua failed, or it
   needs a package that did), on another game build than the one its record was made on, from the same archive writer's
   journal, with the same id, version and content digest (hosted ShroudForge's journal carries a digest of each package's
-  files since this release, EML's own pass each mod folder's, the digest kiln mode's launch plan freezes; a folder it cannot
+  files since 0.2.0-dev.32, EML's own pass each mod folder's, the digest kiln mode's launch plan freezes; a folder it cannot
   digest has none: id and version), Kiln adds the record's values as absolute
   registry edits of a stand-in writer, `replay.sf.<id>`, before every mod, in the journal's (the plan's) order. Registry
   mods' edits win over them and relative edits compose on them, as on the package's own archive values (D1); a stand-in
   edit never makes another mod's `exclusive` edit a conflict or its `yield` edit stand back. The package's value lay below
   Kiln's older paths, and so does the stand-in: a field an old boot document of a Kiln mod sets keeps that document's value
   (the row says how many), and a package whose field an old boot document changes relatively (it composed on the package's
-  own value) is refused whole. On a live field the stand-in stands below every data pack too (next release): it is a layer
+  own value) is refused whole. On a live field the stand-in stands below every data pack too (since 0.2.0-dev.32): it is a layer
   of kiln.content's own, in a band below every pack's, put at each world's load before the packs apply, so a data pack's
   absolute value wins over it and a pack's or code's relative change (`mul`, `add`, `raiseOnly`, a condition) is computed
   on it, as kiln.content computed it on the package's own archive value; registry edits compose over the packs as before.
@@ -814,7 +1003,7 @@ decision D6: mechanism, not policy).
   package is replayed, and `replay` says why (`refused`). A start that cannot read the base records nothing (`none`; the
   next start tries again).
 - **Saves checks, whole:** a replayed package's own values are judged against the value under them on every field of it,
-  restart and live, at the stage (next release; before, a live field only at the world's load, field by field): a field
+  restart and live, at the stage (since 0.2.0-dev.32; before, a live field only at the world's load, field by field): a field
   whose edit would change what saves hold in a way Kiln refuses (a narrower level range) refuses the package whole. At
   each world's load its live fields are judged again, whole: a field of it the saves check refuses there, a lowered max
   stack where Kiln's stack guard is not available, or a field this world cannot write (an entry it lacks, a value that no
@@ -834,7 +1023,7 @@ decision D6: mechanism, not policy).
   part in the join's comparison as any registry edit does. The join names every package one side replays and the other
   does not, and a server (or a mod on it) can turn on replay sync, so joining Kiln clients opt in what it replays and they
   have a record of, also a package the player switched off (the server's sync wins)
-  ([network.md](../../network.md#effect-replay-at-the-join), next release). A joined Kiln client gets the server's live
+  ([network.md](../../network.md#effect-replay-at-the-join), since 0.2.0-dev.32). A joined Kiln client gets the server's live
   values through ContentSync, a stand-in's included.
 
 ### Native callback and owner lifetime
@@ -954,7 +1143,7 @@ the highest stacks are unknown Kiln's stack guard goes on. An index entry that n
   callbacks (those are not called; the plan holds their edits). Old paths (packs, boot patches, `OnBoot`, hooks) run as always;
 - registry.json `rollback` says `applied`, lists every value that changed back (`changedBack`: field, from, to; also in
   kiln.log) and the mods with registry edits the plan does not hold (`leftOut`: not applied while the rollback holds);
-- `ModLoad`, `WorldLoad`, `HotReload` passes and `Registry.Change` of the plan's mods still run as the mods make them (they
+- `ModLoad`, `WorldLoad`, `HotReload` passes and `Registries.Change` of the plan's mods still run as the mods make them (they
   are not part of a plan); a left-out mod's live changes are `RestartRequired`, and so is a pack reload's changed `registry`
   section.
 
@@ -996,7 +1185,7 @@ edit of them against the value without it (the game's, or what an older path wro
 | `creatureLevel` | `creatures.levelMax` lower (dev.32) | a creature's level is clamped to its highest, so a saved creature of that kind (a villager, a farm animal) above the new value may load lower; whether a save keeps a creature's level is not traced | **warning**, applied |
 | `skillTree` | `skills.cost` higher (since 0.2.0-dev.32), also than the cost the last world ran on (a lowered cost taken back up) | a character in a save whose unlocked nodes now cost more than their skill points gets the game's free reset of the whole skill tree at their next join (the points come back; the nodes have to be unlocked again) | **warning**, applied |
 | `settingsRange` | `difficulty.<setting>.max` lower, `difficulty.<setting>.min` higher (dev.32) | a world's own (Custom) setting outside the new bounds is clamped into them when the game reads the settings at start; whether the game then saves the clamped value is not traced | **warning**, applied |
-| (none) | everything else: recipes, loot, drops; an item's rarity, rolled, socket, power, speed, damage, armour, costs; the balance table's gear, unlock, socket chance and fog numbers; every other creature field, arsenals and perks; a lower `skills.cost` (until a later start takes it back up: `skillTree` above); the world's no-build zones and playable areas; a difficulty setting's wider bounds | read at use, or only for new copies | applied |
+| (none) | everything else: recipes, loot, drops; an item's rarity, rolled, socket, power, speed, damage, armour, costs; the balance table's gear, unlock, socket chance and fog numbers; every other creature field, arsenals and perks; buffs (an edit changes no saved buff; whether a buff loaded from a save starts its program again with the values of then is not traced), an ability's timing and length, impacts, an item's launch; a lower `skills.cost` (until a later start takes it back up: `skillTree` above); a skill node's amount and growth (`skills.amount`, `amountPerLevel`: a save keeps unlocked nodes, never what they give); a container's crafting stock and area deposits (`storage`: template data, no copy in a save; what a container holds stays in it); the world's no-build zones and playable areas; a difficulty setting's wider bounds | read at use, or only for new copies | applied |
 
 Refusals are in registry.json `refused` and kiln.log (`saves: ...; this edit was not applied`), the rest in registry.json
 `saves` (field, class, decision, text) and kiln.log (`registry: saves: ...`). Restart fields are checked at the stage, live
@@ -1032,6 +1221,8 @@ How a game entry's stable name is made (each registry's page repeats its own rul
 | drops | see "Drop tables" below | 420 tables |
 | balance | `game:balance` (one entry) | 1 |
 | skills | `skill_<node id, 8 hex>` (a node has no debug name; kiln.gamedata's and the catalogs' name) | 243 nodes |
+| impacts | its template's id (as creatures: the template's debug name in lower case, the clash suffixes the templates have) | 863 templates with an impact program: 339 projectiles, 524 areas |
+| storage | the id of its template (the template's debug name in lower case; `template_<first 8 hex digits of its GUID>` when it has none), the same id the creatures registry gives a template | 608 templates (595 with an inventory, 13 water sources); one name held by two templates: the second gets `~<GUID8>` |
 | stations | the id of the item that builds the station (a villager's: the villager's item); `station_<station id, 8 hex>` when it has none | 51 stations, 7 without an item; no two share an item |
 | world | `game:world` (one entry: the world's scene; the game's menu and character scenes are not entries) | 1 |
 | difficulty | `game:difficulty` (one entry) | 1 |
@@ -1082,7 +1273,7 @@ the game runs takes effect at the next start, and is safe either way (the same b
 | Tier | What | Promise |
 |---|---|---|
 | Stable | registry schemas, Kiln ids and fields, `Kiln.Registry` C# and data sections, typed blocks, stable registry views | survives game updates: Kiln updates the mapping; frozen by API 1.0.0 |
-| Advanced | raw reflection paths (`raw` in an edit), resource patches, GameFields/GameTypes, boot.GameData keys, advanced registry views | works while the game's names hold; checked and refused per entry, never silent corruption |
+| Advanced | raw reflection paths (`raw` in an edit), raw maps (`buffs.configs`: every config by the game's id, its meaning per key not proven), resource patches, GameFields/GameTypes, boot.GameData keys, advanced registry views | works while the game's names hold; checked and refused per entry, never silent corruption |
 | Native | hooks by address, raw memory, native plugins | the mod's own risk |
 
 Every public surface with its tier, what API 1.0.0 freezes, and how to move a mod up a tier: [tiers.md](../tiers.md). The

@@ -199,6 +199,7 @@ truth for each op's arguments and result: its `Ops.*.cs` file.
 | | `backup_create` (async) | name? |
 | | `backup_restore` | name (staged for the next start) |
 | | `backup_cancel_restore` | - |
+| | `backup_delete` (0.2.0-dev.31.31) | name (a backup's `folder` from `backup_list`) -> `{deleted, bytes}`. Only a folder `backup_list` lists, by name (A-Z a-z 0-9 - _ ., no separators, no `..`, nothing absolute), directly in Kiln.Saves' backup folder, never one staged for restore and never one that is or holds a link; kiln.log says who deleted what. Kilnwarden's backup schedules use it for their own backups only (keep-K) |
 | gameplay (Ops.Gameplay.cs) | `gameplay_status` | - |
 | | `zones_list` | - |
 | | `zones_add` | name, x, y, z, radius, deny?, owners?, allowAdmins? |
@@ -283,6 +284,8 @@ More ops (both transports serve them):
 | `admin_info` | - | `{admin, kiln, api, protocol: "kap/1", transports: ["file","tcp"], endpoint: {host, port} \| null, server: {id, name}, uptimeS, connections, ops, topics, restart: {supported, via, code, request}}` (`restart`: as `ready.restart`, plus `request`, the restart under way or the last one, as `server_restart` answers it, or null) |
 | `server_restart` | seconds? (0 to 3600, default 60), message? (one line, at most 200 characters: added to the notices of a minute or more), by? (at most 120 characters; default the KAP client's name) | `{state: "counting", by, requested, secondsLeft, message, error: null, via: null, restart: {supported, via, code}}`. A countdown in chat, the world save, then the server's own stop (section 11). Fails while one is under way |
 | `server_restart_cancel` | by? | `{canceled: true}`; only while counting down |
+| `supervisor_get` (0.2.0-dev.31.31) | - | `{config, configError, state, fresh, restart}`: `kiln/data/kiln-admin/supervisor.json` as the supervisor uses it (the defaults when it is missing or can't be used, with why), the supervisor's `supervisor-state.json` (or null), whether its heartbeat is recent, and restart support now ([servers.md](servers.md) "Supervision") |
+| `supervisor_set` (0.2.0-dev.31.31) | crashRestart? `{enabled?, limit? (1-10), windowMinutes? (1-1440), backoffSeconds? (1-8 waits, 0-3600 s)}`, updateOnRestart?, by? | `{config}`: writes supervisor.json (a change of the settings in use). Any other key is refused: it never names a program or a path (the SteamCMD location is the supervisor's own setting). kiln.log says who changed it |
 | `login_mint` | consumer (1 to 64 of `a-z 0-9 . _ -`), label? | KAP only. `{secret: <64 hex>, consumer, expiresAt, ttlS: 60}` (section 11) |
 | `login_redeem` | consumer, secret | KAP only. `{role: "owner", consumer, label, mintedBy, mintedAt}`; a wrong, used or expired secret fails |
 | `network_status` | - | Kiln.Network: `{config: <network.json values>, configFile, configError, serverId, serverName, kiln, modpack, advertise, pending, required: [{id, version, hash, kind, name}], clients: [{entity, name, state, kiln, version, lab, mods: [{id, version, side}], missing: [...], warnings, roundTripMs}], transport: {...}}` (`pending`: the required mods' kdh1 are still being computed) |
@@ -299,13 +302,14 @@ Kiln update is staged while the server runs and applied at its next start, befor
 version is kept for a rollback. Kiln.Admin only stages from files that are already on the server: downloading and
 checking signatures is the caller's job (Kilnwarden). `unit` is `"kiln"` or `"mod.<folder>"` (a folder under
 `kiln/mods`). `by` (optional, at most 120 characters, default `"kiln-admin"`) says who asked; it goes into the records
-and `kiln.log`. Dedicated servers only: on a game client `update_stage` and `update_rollback` are refused.
+and `kiln.log`. Dedicated servers only: on a game client `update_stage`, `update_remove` and `update_rollback` are refused.
 
 | Op | Arguments | Result |
 |---|---|---|
-| `update_list` | - | `{units: [{unit, kind: "kiln"\|"mod", folder, id, current: {version} \| null, staged: {version, from, staged, by, label, files, bytes, remove} \| null, previous: {version, replacedBy, kept, reason} \| null, rollback: {requested, by} \| null, probation: {state, version, error} \| null, open}], results: [the newest 20 result records], incoming}` (`open`: a change waits for the next start to finish it; `incoming`: the folder sources must sit in) |
+| `update_list` | - | `{units: [{unit, kind: "kiln"\|"mod", folder, id, current: {version} \| null, staged: {version, from, staged, by, label, files, bytes, remove, removal} \| null, previous: {version, replacedBy, kept, reason} \| null, rollback: {requested, by} \| null, probation: {state, version, error} \| null, open}], results: [the newest 20 result records], incoming}` (`open`: a change waits for the next start to finish it; `incoming`: the folder sources must sit in; `staged.removal`: true for a staged removal (`update_remove`, 0.2.0-dev.31.31), whose `version` is `""` and `from` the version it removes) |
 | `update_stage` (async) | kind (`mod` \| `kiln`), source (a folder under `kiln/staged/incoming`: a name there or a full path; copied, never moved), id? (mod: must match its `kiln.mod.json`), folder? (mod: default the `kiln/mods` folder that holds that id now, else the id), files? (`[{path, sha256}]`: the caller's list from the archive it checked; the source must match it exactly, and every file is checked again on the bytes it copies), label?, sha256? (kiln: the bundle zip's, for the receipt), by? | `{unit, staged: {version, from, staged, by, label, files, bytes, remove}, note}`. Refused: a source outside `kiln/staged/incoming`, a link or a bad path in it, an update or a rollback of that unit already waiting (cancel it first), a change still open, a mod folder Kiln's receipt lists (it updates with Kiln), a mod folder named by another folder's Windows short name, a Kiln bundle whose bytes are not its `kiln-runtime.json`'s or that would write outside what a Kiln update may write (never `kiln/data`), a `dinput8.dll` that is not Kiln's, a Kiln version that is installed already, too little free space (the copy must leave 2 GiB plus the world's savegame folder free on the volume of `kiln/staged`; the error says how much is needed and how much is free). A staging that outlasts its 180 s budget still finishes (the reply is a timeout): `update_list` says whether the unit is staged |
-| `update_cancel` | unit | `{unit, canceled: ["update"?, "rollback"?]}`; fails when nothing waits |
+| `update_remove` (async, 0.2.0-dev.31.31) | folder (a folder under `kiln/mods`), id? (must match its `kiln.mod.json`), label?, by? | `{unit, staged: {version: "", from, staged, by, label, files: 0, bytes: 0, remove: null, removal: true}, note}`. The folder goes at the next start, before anything loads it, into the kept version, so one `update_rollback` puts it back; nothing is removed while the server runs. `update_cancel` takes it back as it does an update. Refused: a folder that is not there, a file, a link or a junction, a folder named by another one's Windows short name, a folder Kiln's receipt lists (it goes with Kiln), an id that is not its `kiln.mod.json`'s, an update, removal or rollback of that unit already waiting, a change still open, a file path the kept copy would make longer than Windows allows |
+| `update_cancel` | unit | `{unit, canceled: ["update"?, "rollback"?]}` (`"update"` also for a staged removal); fails when nothing waits |
 | `update_rollback` | unit | `{unit, requested: true, to, from, note}` (`to` = the kept version; `""` when it was not installed before, so the rollback removes it); fails without a kept version, while an update of that unit is staged, or (Kiln) once kilnctl or the launcher installed Kiln since the change (a rollback would mix two versions) |
 
 ## 9. Remote servers: the SSH tunnel recipe
@@ -369,9 +373,22 @@ comes back depends on what runs it:
   `runId`, written after the run started) and the server exited 0. The unit counts 75 as a clean exit
   (`SuccessExitStatus=75`: no failed state) and starts the server again after `RestartSec` (15 s) anyway
   (`RestartForceExitStatus=75`). Restarts count toward the unit's start limit (5 in 10 minutes).
-- **Everything else** (the Kiln Launcher's own starts, `kilnctl start` without systemd, hosting panels, a plain
-  Windows server): `supported: "unknown"`. The op then stops the server and nothing known brings it back; a panel
+- **The Kiln Launcher and `kilnctl supervise`** (0.2.0-dev.31.31): they give the servers they start `KILN_RUN_ID` and
+  `KILN_RESTART=launcher` (or `supervise`) and, while they run, a heartbeat in `kiln/data/kiln-admin/supervisor-state.json`
+  (`{via, runId, heartbeat, ...}`, rewritten at least every 20 s). Kiln.Admin reports `supported`, `via: "launcher"` (or
+  `"supervise"`), `code: null` only while that file names this run and its heartbeat is younger than 60 s: a closed
+  launcher brings nothing back, and then it says `unknown`. It asks at every handshake (`ready.restart`), for
+  `admin_info` and when a restart is scheduled (the countdown keeps what it told the players). The supervisor starts
+  the server again after its run's marker, with the backoff and limit of `supervisor.json` ([servers.md](servers.md)
+  "Supervision").
+- **A host that restarts any exit** (0.2.0-dev.31.31; a container with `restart: unless-stopped`): the operator sets
+  `KILN_RESTART=host` in the server's environment; Kiln.Admin then reports `supported`, `via: "host"`.
+- **Everything else** (`kilnctl start` without systemd, hosting panels, a plain Windows server without kilnctl
+  supervise): `supported: "unknown"`. The op then stops the server and nothing known brings it back; a panel
   should offer "Stop" with a hint instead of "Restart". The game process itself exits 0, as after any Ctrl-C.
+- **`update`** (0.2.0-dev.31.31): `server_restart {update: true}` puts `"update": true` into the marker; the supervisor
+  (the launcher, `kilnctl run` under its unit, `kilnctl supervise`) then updates the game with SteamCMD (`app_update`,
+  no validate) before it starts the server again. `supervisor.json`'s `updateOnRestart` does the same for every restart.
 
 The sequence, on the tick thread unless noted:
 1. Notices in chat: at the request (`The server restarts in 5 minutes.` plus `message`), then at 10, 5 and 2 minutes, 1
@@ -380,7 +397,8 @@ The sequence, on the tick thread unless noted:
 2. At zero: `The server restarts now: saving the world.`, then Kiln.Saves' world save (`save_now`'s). A failed save
    stops nothing: `request.state` becomes `failed` with the reason, and the server keeps running.
 3. The marker `kiln/data/kiln-admin/restart.json` (written off the tick thread, the only file the restart writes):
-   `{format: 1, runId: <KILN_RUN_ID> | null, pid, at, by, message}`. Kiln.Admin deletes a leftover one when it loads.
+   `{format: 1, runId: <KILN_RUN_ID> | null, pid, at, by, message, update?: true}`. Kiln.Admin deletes a leftover one
+   when it loads.
 4. The stop: `kernelbase!CtrlRoutine(CTRL_C_EVENT)` on a thread of its own (what Wine runs on SIGINT and Windows on a
    console's Ctrl-C), so Kiln.Host's handler unloads the mods and the game logs `Trigger gameflow shutdown, exit:
    Ctrl_C`, saves and exits 0. KAP clients get `bye{reason: "restart"}`. When the stop has not begun 10 s later:

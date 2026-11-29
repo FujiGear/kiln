@@ -414,7 +414,8 @@ fn create_platform(spec: &ServerSpec, resuming: bool, progress: &mut dyn Progres
     Ok(s)
 }
 
-fn windows_instance(id: &str, name: &str, dir: &Path) -> ServerInstance {
+/// A server folder run as a Windows server (the exe started directly): a launcher record, or `kilnctl supervise`.
+pub fn windows_instance(id: &str, name: &str, dir: &Path) -> ServerInstance {
     let q = query_port_of(dir);
     ServerInstance {
         id: id.into(),
@@ -573,7 +574,7 @@ pub fn record(s: &ServerInstance) -> Result<()> {
 }
 
 /// Maps a sub-step's 0..1 into `from..to`.
-pub(crate) struct Scaled<'a> {
+pub struct Scaled<'a> {
     pub inner: &'a mut dyn Progress,
     pub from: f32,
     pub to: f32,
@@ -641,6 +642,8 @@ struct Raw {
     kiln: RawKiln,
     #[serde(default)]
     env: BTreeMap<String, String>,
+    /// (0.2.0-dev.31.31) The SteamCMD of this instance (the program or its folder); absent: `steamcmd` on PATH.
+    steamcmd: Option<String>,
 }
 
 #[cfg(feature = "server")]
@@ -697,6 +700,9 @@ pub struct Instance {
     pub stop_timeout: Duration,
     pub kiln: Kiln,
     pub env: BTreeMap<String, String>,
+    /// (0.2.0-dev.31.31) `steamcmd = "..."`: the SteamCMD kilnctl runs for this instance (an absolute path to the program or
+    /// its folder; kiln_manage::server::steamcmd::check_program when kilnctl uses it); None: `steamcmd` on PATH.
+    pub steamcmd: Option<PathBuf>,
 }
 
 impl Instance {
@@ -824,6 +830,11 @@ pub fn parse(name: &str, file: &Path, text: &str, home: &Path) -> Result<Instanc
             _ => {}
         }
     }
+    // an absolute path; whether SteamCMD is there is checked when kilnctl runs it (the launcher lists the instance anyway)
+    let steamcmd = match set(&raw.steamcmd) {
+        Some(p) => Some(abs("steamcmd", &p)?),
+        None => None,
+    };
     Ok(Instance {
         name: name.to_string(),
         file: file.to_path_buf(),
@@ -836,6 +847,7 @@ pub fn parse(name: &str, file: &Path, text: &str, home: &Path) -> Result<Instanc
         stop_timeout: Duration::from_secs(raw.stop_timeout),
         kiln: Kiln { source, build, policy: raw.kiln.policy, samples: raw.kiln.samples },
         env: raw.env,
+        steamcmd,
     })
 }
 

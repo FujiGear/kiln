@@ -3,6 +3,8 @@
 // what loads at the next start (a .disabled file); the aside acts on the selected mod (reload, unload, load, run its
 // tests: mod_reload, mod_unload, mod_load, mod_test) and shows its facts. "Sync from the library" copies exact library
 // versions in; folders put there by hand are listed but never replaced or deleted. Kiln.Admin can't unload itself.
+// (0.2.0-dev.31.31, Genshi) Files dropped on the page, or picked with "Add mods", go into this server's folder after
+// a plan of what goes where (ServerModsDrop.tsx); a remote server's page says why it can't take them.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
@@ -17,7 +19,10 @@ import type { KilnMod, ModOpResult, TestReport } from "../../admin/types";
 import {
   Banner, Button, FlameToggle, KeyValue, Modal, NameId, Page, PageHeader, Select, Table, Toggle, WellInput, fmtAgo, runTask, shortHash, toast, type Column, type Tone,
 } from "../../ui";
-import { sk, useServerStatus, type ServerModX } from "./serverApi";
+import { sk, useServer, useServerStatus, type ServerModX } from "./serverApi";
+import { RemoteAddNote, ServerAddDialog, ServerDropVeil, pickMods, useServerDrop } from "./ServerModsDrop";
+import { isRemote } from "./serverAddMods";
+import { WEB_PANEL_MOD_IDS } from "./webPanelMod";
 import { useT } from "../../i18n";
 
 const SELF = "kiln-admin";
@@ -58,6 +63,15 @@ function ModsView({ id, live, liveError }: { id: string; live: KilnMod[] | null;
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(null);
   const [sync, setSync] = useState(false);
+  const srv = useServer(id);
+  const remote = isRemote(srv.data);
+  const [adding, setAdding] = useState<string[] | null>(null);
+  const take = (paths: string[]) => {
+    if (remote) toast.info(t("servers.addMods.remoteTitle"), t("servers.addMods.remote", { host: srv.data?.remote?.host ?? "?" }));
+    else if (paths.length) setAdding(paths);
+  };
+  const drop = useServerDrop(take, !adding);
+  const kilnwarden = !!live?.some((m) => (WEB_PANEL_MOD_IDS as readonly string[]).includes(m.id) && m.state === "Loaded");
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
     const used = new Set<KilnMod>();
@@ -98,11 +112,18 @@ function ModsView({ id, live, liveError }: { id: string; live: KilnMod[] | null;
     } },
     ...(live ? [{ key: "cost", header: t("servers.mods.msTick"), width: "64px", align: "right" as const, render: (r: Row) => (r.live?.state === "Loaded" ? <span className="k-mono">{((r.live.preMsPerStep ?? 0) + (r.live.postMsPerStep ?? 0)).toFixed(2)}</span> : null) }] : []),
   ];
+  const addButton = (
+    <Button size="s" variant="primary" disabled={remote || !api.isTauri()} title={remote ? t("servers.addMods.remoteTitle") : api.isTauri() ? t("servers.addMods.addHint") : t("ui.dropZone.needsDesktop")}
+      onClick={() => void pickMods(take)}>{t("servers.addMods.add")}</Button>
+  );
   return (
+    <div ref={drop.ref} className="k-srv-drop" data-drop {...drop.props}>
     <Page fill>
-      <PageHeader title={t("servers.mods.title")} sub={say} actions={<Button size="s" onClick={() => setSync(true)}>{t("servers.mods.syncTitle")}</Button>} />
+      <PageHeader title={t("servers.mods.title")} sub={say} actions={<div className="k-row" style={{ gap: 8 }}>{addButton}<Button size="s" disabled={remote} onClick={() => setSync(true)}>{t("servers.mods.syncTitle")}</Button></div>} />
+      {remote && <RemoteAddNote id={id} host={srv.data?.remote?.host ?? null} kilnwarden={kilnwarden} />}
+      {!remote && <span className="k-hint">{t("servers.addMods.dropHint", { name: srv.data?.name ?? id })}</span>}
       {liveError && <Banner tone="warn" title="Kiln.Admin">{liveError}</Banner>}
-      {disk.error && <Banner tone="warn" title={t("servers.mods.files")}>{api.toKilnError(disk.error).message}</Banner>}
+      {disk.error && !remote && <Banner tone="warn" title={t("servers.mods.files")}>{api.toKilnError(disk.error).message}</Banner>}
       <div className="k-split-page" style={{ gap: 24 }}>
         <div className="k-split-main" style={{ gap: 10 }}>
           <WellInput label={t("servers.mods.filter")} value={q} onChange={(e) => setQ(e.target.value)} onClear={() => setQ("")} note={t("servers.mods.shownOf", { shown: shown.length, total: rows.length })} />
@@ -114,7 +135,10 @@ function ModsView({ id, live, liveError }: { id: string; live: KilnMod[] | null;
         </aside>
       </div>
       <SyncDialog id={id} open={sync} onClose={() => setSync(false)} mods={disk.data ?? []} />
+      {adding && <ServerAddDialog id={id} name={srv.data?.name ?? id} paths={adding} onClose={() => setAdding(null)} />}
     </Page>
+    {drop.over && <ServerDropVeil name={srv.data?.name ?? id} remote={remote} />}
+    </div>
   );
 }
 

@@ -20,6 +20,8 @@ internal sealed class FakeCreatures : IPetCreatureSource
         (new Guid("55555555-0000-0000-0000-000000000005"), "Enemy_Twin", CreatureKind.Enemy, 10, false),
         (new Guid("66666666-0000-0000-0000-000000000006"), "", CreatureKind.Enemy, 10, false),
         (new Guid("77777777-0000-0000-0000-000000000007"), "Boss_Fell", CreatureKind.Enemy, 30, true),
+        (new Guid("88888888-0000-0000-0000-000000000008"), "Animal_Wildlife_Dog", CreatureKind.Wildlife, 10, false),
+        (new Guid("99999999-0000-0000-0000-000000000009"), "NPC_Farmer", CreatureKind.Villager, 10, false),
     ];
 
     public PetCreatureInfo? Resolve(string id, out string? reason)
@@ -28,8 +30,7 @@ internal sealed class FakeCreatures : IPetCreatureSource
         reason = why;
         if (why is not null) return null;
         var t = Templates.First(x => x.Template == g);
-        var problem = t.Kind != CreatureKind.Enemy ? "CreatureUnsupported: not an enemy" : t.Boss ? "CreatureUnsupported: a boss" : null;
-        return new PetCreatureInfo(id, g, null, t.LevelMax, t.Name, problem);
+        return new PetCreatureInfo(id, g, null, t.LevelMax, t.Name, PetCreatures.ProblemOf(id, t.Kind, t.Boss), t.Kind);
     }
 }
 
@@ -71,9 +72,9 @@ public sealed class DefinitionTests : IDisposable
         Assert.Equal(PetMovementMode.QueryInput, d.Movement.Mode);
         Assert.True(d.Revive.Allowed);
         Assert.Null(d.Revive.Cost);
-        Assert.Equal(1, d.Caps.LivePerCharacter);
-        Assert.Equal(32, d.Caps.RetainedPerCharacter);
-        Assert.Equal(16, d.Caps.LivePerWorld);
+        Assert.Equal(1, d.Limits.LivePerCharacter);
+        Assert.Equal(32, d.Limits.RetainedPerCharacter);
+        Assert.Equal(16, d.Limits.LivePerWorld);
         // the hostile list never names players or their allies
         Assert.DoesNotContain(Faction.Player, PetTargetPolicy.DefaultHostileFactions);
         Assert.DoesNotContain(Faction.PlayerAlly, PetTargetPolicy.DefaultHostileFactions);
@@ -95,20 +96,20 @@ public sealed class DefinitionTests : IDisposable
     public void Another_definition_replaces_it_unless_its_pets_are_in_use()
     {
         Assert.True(Pets.DefineAs(Wolf(), "mod-a").Ok);
-        var changed = Wolf() with { DisplayName = "Rex" };
+        var changed = Wolf() with { Name = "Rex" };
         Assert.True(Pets.DefineAs(changed, "mod-a").Ok);
-        Assert.Equal("Rex", Pets.Definition("mod-a:wolf")!.DisplayName);
+        Assert.Equal("Rex", Pets.Definition("mod-a:wolf")!.Name);
         PetsRuntime.InUse = id => id == "mod-a:wolf";
-        var refused = Pets.DefineAs(Wolf() with { DisplayName = "Max" }, "mod-a");
+        var refused = Pets.DefineAs(Wolf() with { Name = "Max" }, "mod-a");
         Assert.False(refused.Ok);
         Assert.StartsWith("DefinitionInUse", refused.Reason, StringComparison.Ordinal);
-        Assert.Equal("Rex", Pets.Definition("mod-a:wolf")!.DisplayName);
+        Assert.Equal("Rex", Pets.Definition("mod-a:wolf")!.Name);
     }
 
     [Theory]
     [InlineData("game:enemy_nowhere", "CreatureUnknown")]
     [InlineData("game:enemy_twin", "CreatureAmbiguous")]
-    [InlineData("game:animal_dog", "CreatureUnsupported")]
+    [InlineData("game:npc_farmer", "CreatureUnsupported")]
     [InlineData("game:boss_fell", "CreatureUnsupported")]
     [InlineData("other-mod:wolf", "CreatureUnknown")]
     public void A_creature_Kiln_cannot_make_a_pet_of_is_refused_with_its_reason(string creature, string reason)
@@ -194,5 +195,102 @@ public sealed class DefinitionTests : IDisposable
     {
         Assert.Equal((1u << 3) | (1u << 6), new PetTargetPolicy { HostileFactions = [Faction.Vukah, Faction.WildBeast] }.HostileMask);
         Assert.Equal(0u, new PetTargetPolicy { HostileFactions = [] }.HostileMask);
+    }
+
+    private sealed class FakeBrains(params string[] withBrain) : IPetBrains
+    {
+        public bool HasBrain(string variant) => withBrain.Contains(variant);
+        public void Start(EntityId body, string variant, ControlLeaseId lease) { }
+        public void Stop(EntityId body) { }
+    }
+
+    // PETS-2 item 3: movement mode Brain needs a creature block whose behaviour has a brain
+    [Fact]
+    public void Brain_movement_needs_a_creature_block_with_a_brain()
+    {
+        var was = PetsRuntime.Brains;
+        PetsRuntime.Brains = new FakeBrains("mod-a:minded");
+        try
+        {
+            PetCreatures.RegisterBlock("mod-a:minded", "mod-a:minded", Guid.NewGuid(), "mod-a:minded", 20, "Minded");
+            PetCreatures.RegisterBlock("mod-a:plain", "mod-a:plain", Guid.NewGuid(), "mod-a:plain", 20, "Plain");
+            var brain = new PetMovementPolicy { Mode = PetMovementMode.Brain };
+            var ok = PetsRuntime.Define(new PetDefinition { Id = "mod-a:minded-pet", Creature = "mod-a:minded", Movement = brain }, "mod-a");
+            Assert.True(ok.Ok, ok.Reason);
+            var plain = PetsRuntime.Define(new PetDefinition { Id = "mod-a:plain-pet", Creature = "mod-a:plain", Movement = brain }, "mod-a");
+            Assert.False(plain.Ok);
+            Assert.StartsWith("CreatureUnsupported", plain.Reason);
+            var game = PetsRuntime.Define(new PetDefinition { Id = "mod-a:game-pet", Creature = "game:enemy_wildbeast_wolf", Movement = brain }, "mod-a");
+            Assert.False(game.Ok);
+            Assert.Contains("creature block", game.Reason);
+            PetsRuntime.Brains = null;   // no brain host at all (Kiln.Blocks has no creature with a brain)
+            Assert.False(PetsRuntime.Define(new PetDefinition { Id = "mod-a:minded-pet2", Creature = "mod-a:minded", Movement = brain }, "mod-a").Ok);
+        }
+        finally { PetsRuntime.Brains = was; }
+    }
+
+    // review of PETS-2: the pet-body mark outlived its world. The roster forgets a world's bodies when it ends without
+    // retiring them (they went with it), so their ids stayed marked: a creature of the next world that got such an id was a
+    // "pet body" (Kiln.Blocks never ran its brain and dropped its moves, Pets.Adopt refused it AlreadyAPet)
+    [Fact]
+    public void A_pet_body_mark_holds_in_its_own_world_only()
+    {
+        var was = PetsRuntime.WorldEpochNow;
+        ulong epoch = 1;
+        PetsRuntime.WorldEpochNow = () => epoch;
+        var old = new EntityId(41001);
+        var now = new EntityId(41002);
+        try
+        {
+            PetsRuntime.BodyMade(old);
+            Assert.True(PetsRuntime.IsPetBody(old));
+            epoch = 2;   // the world ended, another started
+            Assert.False(PetsRuntime.IsPetBody(old));
+            PetsRuntime.BodyMade(now);
+            Assert.True(PetsRuntime.IsPetBody(now));
+            Assert.False(PetsRuntime.IsPetBody(old));
+            PetsRuntime.BodyGone(now);
+            Assert.False(PetsRuntime.IsPetBody(now));
+        }
+        finally
+        {
+            PetsRuntime.BodyGone(old);
+            PetsRuntime.BodyGone(now);
+            PetsRuntime.WorldEpochNow = was;
+        }
+    }
+
+    // PETS-2 item 2: wildlife and farm animals walk and can be pets; they cannot be the game's enemy guard (no enemy AI)
+    [Fact]
+    public void Wildlife_and_farm_animals_can_be_pets_that_walk_but_never_the_games_guard()
+    {
+        Assert.True(Pets.DefineAs(Wolf() with { Id = "mod-a:dog", Creature = "game:animal_wildlife_dog" }, "mod-a").Ok);
+        Assert.True(Pets.DefineAs(Wolf() with { Id = "mod-a:farm-dog", Creature = "game:animal_dog" }, "mod-a").Ok);
+        var guard = Pets.DefineAs(Wolf() with { Id = "mod-a:guard-dog", Creature = "game:animal_wildlife_dog", Movement = new PetMovementPolicy { Mode = PetMovementMode.EngineGuard } }, "mod-a");
+        Assert.False(guard.Ok);
+        Assert.StartsWith("CreatureUnsupported", guard.Reason);
+        Assert.Contains("EngineGuard", guard.Reason);
+        Assert.Null(PetCreatures.ProblemOf("game:x", CreatureKind.Animal, false));
+        Assert.NotNull(PetCreatures.ProblemOf("game:x", CreatureKind.Wildlife, true));
+        Assert.NotNull(PetCreatures.ProblemOf("game:x", CreatureKind.Villager, false));
+        Assert.NotNull(PetCreatures.ProblemOf("game:x", CreatureKind.None, false));
+    }
+
+    // INT2 (review of API-SHAPE-2): Pets.Definition is any-thread, so what it returns is Kiln's copy, never the mod's own
+    // HostileFactions list (Taming's Owned(d) for the same issue): a list the mod changes later changes nothing
+    [Fact]
+    public void A_definitions_hostile_factions_are_Kilns_copy_so_the_mods_list_changed_later_changes_nothing()
+    {
+        var mine = new List<Faction> { Faction.Fogger };
+        var r = Pets.DefineAs(Wolf() with { Targets = new PetTargetPolicy { HostileFactions = mine } }, "mod-a");
+        Assert.True(r.Ok, r.Reason);
+        mine.Add(Faction.Vukah);   // the mod keeps its list and changes it after Define
+        foreach (var seen in new[] { Pets.Definition("mod-a:wolf")!, Pets.Definitions.Single(), r.Definition! })
+        {
+            Assert.Equal([Faction.Fogger], seen.Targets.HostileFactions!);
+            Assert.False(seen.Targets.HostileFactions is List<Faction> || seen.Targets.HostileFactions is Faction[]);   // nobody's to change
+            Assert.Equal(1u << (byte)Faction.Fogger, seen.Targets.HostileMask);
+        }
+        Assert.True(Pets.DefineAs(Wolf() with { Targets = new PetTargetPolicy { HostileFactions = [Faction.Fogger] } }, "mod-a").Ok);   // the same by value
     }
 }

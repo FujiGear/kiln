@@ -583,6 +583,9 @@ fn locale_flatten(members: &[super::json::Member], prefix: &str, keys: &mut Vec<
 /// reads English for it, so a gap is a warning: a translation can be late, but it should be known. A key only a translation has is a hint (a typo, or the English
 /// file forgot it). A regional file (`pt-BR.json`) that sits beside its main language's (`pt.json`) only has to hold what differs: its gaps are the main file's too.
 fn locale_keys(out: &mut Out, texts: &mut HashMap<String, Vec<u8>>, m: &LMod) {
+    if super::isolated() {
+        return;
+    }
     let Ok(rd) = std::fs::read_dir(m.root.join("locales")) else { return };
     let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json"))).collect();
     paths.sort();
@@ -912,6 +915,9 @@ fn field_value(out: &mut Out, f: &LFile, fd: &super::catalog::Field, v: &Node, p
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 fn exists_ci(p: &Path) -> bool {
+    if super::isolated() {
+        return true;
+    }
     if p.exists() {
         return true;
     }
@@ -1004,6 +1010,9 @@ fn block_icon_path(dir: &Path, value: &str) -> Result<PathBuf, String> {
 }
 
 fn files(out: &mut Out, m: Option<&LMod>, f: &LFile) {
+    if super::isolated() {
+        return;
+    }
     let cooked = m.map(cook_outputs).unwrap_or_default();
     let has_cook = m.is_some_and(|m| m.files.iter().any(|x| x.kind == "cook"));
     for a in &f.annots {
@@ -1395,7 +1404,7 @@ fn manifest_rules(out: &mut Out, m: &LMod, _defs: &Defs, _mi: usize) {
     }
     // entryAssembly / exports in a built mod folder (a source folder with a .csproj builds them)
     if mf.kind == "manifest" {
-        let source = std::fs::read_dir(&m.root).is_ok_and(|rd| rd.flatten().any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("csproj"))));
+        let source = super::isolated() || std::fs::read_dir(&m.root).is_ok_and(|rd| rd.flatten().any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("csproj"))));
         if !source {
             let mut check = |node: &Node| {
                 if let Some(dll) = node.as_str()
@@ -1440,7 +1449,7 @@ fn manifest_reader(out: &mut Out, m: &LMod, schema_errors: &HashSet<String>) {
     let known: Vec<&str> = vec![
         "$schema", "id", "name", "version", "authors", "author", "description", "license", "url", "apiVersion", "side", "clients",
         "dependencies", "loadBefore", "loadAfter", "incompatible", "features", "entryAssembly", "entryType", "exports", "advanced", "native", "tests",
-        "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems",
+        "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems", "views",
     ];
     for mem in root.as_object().into_iter().flatten().filter(|x| !known.contains(&x.key.as_str())) {
         let key = mem.key.as_str();
@@ -1507,7 +1516,7 @@ fn assets(out: &mut Out, m: &LMod, f: &LFile, cat: Option<&Catalog>) {
                 }
             }
         }
-        let len = std::fs::metadata(&fpath).ok().map(|x| x.len());
+        let len = if super::isolated() { None } else { std::fs::metadata(&fpath).ok().map(|x| x.len()) };
         if kind == "blob"
             && let (Some(h), Some(len)) = (e.get("hash"), len)
             && let Some(size) = h.as_str().and_then(|s| s.split('-').next()).and_then(|s| s.parse::<u64>().ok())
@@ -2570,6 +2579,9 @@ fn vfx_need(mods: &[LMod]) -> VfxNeed {
 
 /// A PNG's size from its header. None: not a PNG, which other rules say.
 fn png_size(p: &Path) -> Option<(u32, u32)> {
+    if super::isolated() {
+        return None;
+    }
     use std::io::Read;
     let mut head = [0u8; 24];
     std::fs::File::open(p).ok()?.read_exact(&mut head).ok()?;
@@ -2590,6 +2602,9 @@ struct PngInfo {
 }
 
 fn png_info(p: &Path) -> Option<PngInfo> {
+    if super::isolated() {
+        return None;
+    }
     let data = std::fs::read(p).ok()?;
     if data.len() < 33 || data[..8] != PNG[..] || data[12..16] != *b"IHDR" {
         return None;
@@ -3461,6 +3476,9 @@ fn is_game_file(name: &str) -> bool {
 }
 
 fn walk_files(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if super::isolated() {
+        return;
+    }
     if depth > 6 {
         return;
     }
@@ -3498,6 +3516,9 @@ fn licences(out: &mut Out, m: &LMod) {
                 out.push(d);
             }
         }
+    }
+    if super::isolated() {
+        return;
     }
     let mut all = Vec::new();
     walk_files(&m.root, 0, &mut all);

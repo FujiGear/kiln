@@ -19,7 +19,8 @@ import { serverMockHandlers, webPanelMockHooks } from "../pages/servers/mockServ
 import { updateMockHandlers } from "./mockUpdate";
 import { deckMockHandlers } from "../deck/mockDeck";
 import { nexusMockHandlers, NEXUS_MOCK_ENABLED } from "./mockNexus";
-import { webPanelModMockHooks } from "../pages/servers/mockServers";
+import { serverModsMockHooks, webPanelModMockHooks } from "../pages/servers/mockServers";
+import type { ServerAddItem, ServerAddPlan, ServerAddResult } from "./commands";
 import { communityMockHandlers, communityMockHooks } from "./mockCommunity";
 import { mockReportContents } from "./mockReport";
 import { updatesMockHandlers } from "./mockUpdates";
@@ -906,6 +907,43 @@ function configFolder(t: ConfigTarget): Map<string, MockFile> {
   return f;
 }
 
+/** "Clear settings" in the Configs window: each file that went (tests: `__kilnMock.configsCleared()`). */
+const configsCleared: string[] = [];
+
+/** kiln_manage::config_orphans::Installed: the ids of every mod a row can show: the Library (any version), the target
+ *  profile's entries (on or off), and the game folder's found mods (their id, name and file or folder name). */
+function mockInstalledIds(t: ConfigTarget): Set<string> {
+  const ids = new Set<string>();
+  for (const l of library) if (l.versions.length) ids.add(l.id.toLowerCase());
+  const p = "profile" in t ? profiles.get(t.profile) : undefined;
+  for (const list of Object.values(p?.mods ?? {})) for (const m of list ?? []) ids.add(m.id.toLowerCase());
+  for (const g of gameFolder) for (const n of [g.id, g.name, g.path.split("/").pop()]) if (n) ids.add(n.toLowerCase());
+  return ids;
+}
+
+/** kiln_manage::config_orphans::owner_of, as far as the mock's files go: the snapshot's mod, else `<kind>/<id>.<ext>` of an
+ *  engine's kind; Kiln's own files and anything else have none. */
+const KILN_OWN_FILES = ["native", "kiln", "network", "chat", "permissions", "keybinds", "rules", "compat-rules", "tk-boot", "tk-config", "menus-client", "menus-server", "config-sync"];
+function mockOwner(file: string, mod: string | null): string | null {
+  const parts = file.split("/");
+  const stem = (n: string) => (n.includes(".") ? n.slice(0, n.lastIndexOf(".")) : null);
+  if (parts.length === 1 && KILN_OWN_FILES.includes((stem(parts[0]) ?? "").toLowerCase())) return null;
+  // EMF's own: its core's settings and the switch of the Lua host Kiln bundles
+  if (parts.length === 2 && parts[0] === "emf" && ["emf_core", "lua"].includes((stem(parts[1]) ?? "").toLowerCase())) return null;
+  let id = mod;
+  if (!id) {
+    const engine = MOD_KINDS.find((k) => k === parts[0] && !["kiln", "native", "plugin"].includes(k));
+    id = engine && parts.length === 2 ? stem(parts[1]) : null;
+    if (id?.toLowerCase() === "shroudtopia" && parts[0] === "shroudtopia") id = null;
+  }
+  return id && id.toLowerCase() !== "kiln" ? id : null;
+}
+/** Not installed anywhere, and its mod known for sure (an unknown mapping is never an orphan). Profiles only. */
+function mockOrphaned(installed: Set<string>, file: string, mod: string | null): boolean {
+  const owner = mockOwner(file, mod);
+  return !!owner && !installed.has(owner.toLowerCase());
+}
+
 function setPath(obj: Json, path: string, value: Json | undefined): Json {
   const root = (obj && typeof obj === "object" && !Array.isArray(obj) ? clone(obj) : {}) as Record<string, Json>;
   const parts = path.split(".");
@@ -1310,7 +1348,21 @@ const handlers: Record<string, Handler> = {
   app_desktop_set: (a) => (desktop = { ...desktop, on: !!a.on, installed: !!a.on, foreign: false }),
   app_locales: () => ({ dir: `${mockDataDir()}/locales`, files: [], errors: [] }),
   app_settings_get: () => settings,
-  app_settings_set: (a) => (settings = { ...(a.settings as LauncherSettings) }),
+  // the SteamCMD location as kiln_manage::server::steamcmd::check_program answers (an absolute path to steamcmd.exe,
+  // steamcmd.sh or steamcmd, or the folder that holds steamcmd.sh: kept as that program); empty: steamcmd on PATH
+  app_settings_set: (a) => {
+    const next = { ...(a.settings as LauncherSettings) };
+    const p = next.steamcmdPath?.trim();
+    if (!p) next.steamcmdPath = undefined;
+    else {
+      if (!/^(\/|[A-Za-z]:[\\/])/.test(p)) reject("invalid_argument", `${p} is not an absolute path`);
+      const name = p.split(/[\\/]/).pop() ?? "";
+      if (!/\./.test(name)) next.steamcmdPath = /^steamcmd$/i.test(name) ? p : `${p.replace(/[\\/]+$/, "")}/steamcmd.sh`;
+      else if (/^steamcmd\.(sh|exe)$/i.test(name)) next.steamcmdPath = p;
+      else reject("invalid_argument", `${name} is not SteamCMD: pick steamcmd.sh or steamcmd`);
+    }
+    return (settings = next);
+  },
   app_open_path: (a) => { openedPaths.push(S(a.path)); return null; },
   app_open_url: (a) => { if (!S(a.url).startsWith("https://")) reject("refused", "Only https links open."); openedUrls.push(S(a.url)); return null; },
   // the Discord app is "installed" with ?discordapp=1 (kiln_manage::community::open: the app link, else the web link)
@@ -1739,8 +1791,12 @@ const handlers: Record<string, Handler> = {
   },
 
   // configs
-  config_list: (a) => [...configFolder(a.target as ConfigTarget).entries()].map(([file, f]): ConfigFileInfo =>
-    ({ file, mod: f.mod, kind: f.kind, hasSchema: !!f.schema, modVersion: f.schema?.modVersion ?? null, modified: f.modified })),
+  config_list: (a) => {
+    const target = a.target as ConfigTarget;
+    const installed = mockInstalledIds(target);
+    return [...configFolder(target).entries()].map(([file, f]): ConfigFileInfo =>
+      ({ file, mod: f.mod, kind: f.kind, hasSchema: !!f.schema, modVersion: f.schema?.modVersion ?? null, modified: f.modified, orphaned: "profile" in target && mockOrphaned(installed, file, f.mod) }));
+  },
   config_read: (a) => { const f = configFolder(a.target as ConfigTarget).get(S(a.file)) ?? reject("not_found", `No config ${S(a.file)}.`); return doc(S(a.file), f); },
   config_set: (a) => {
     const f = configFolder(a.target as ConfigTarget).get(S(a.file)) ?? reject("not_found", `No config ${S(a.file)}.`);
@@ -1771,6 +1827,25 @@ const handlers: Record<string, Handler> = {
     else st.mods[S(a.modId)] = { enabled: !!a.enabled };
     nativeStates.set(k, st);
     return st;
+  },
+  // kiln_manage::mod_settings::clear_orphans: only a profile's files, only orphans, all or nothing, a copy in the backups first
+  config_clear_orphans: (a) => {
+    const target = a.target as ConfigTarget;
+    if (!("profile" in target)) reject("unsupported", "Only a profile's configs can be cleared here.");
+    if (Object.values(running).some(Boolean)) reject("game_running", "Close Enshrouded first: the game may be reading the settings.");
+    const folder = configFolder(target);
+    const installed = mockInstalledIds(target);
+    const files = [...new Set((a.files as string[]) ?? [])];
+    for (const file of files) {
+      const f = folder.get(file) ?? reject("not_found", `No config ${file} in this profile.`);
+      if (!mockOrphaned(installed, file, f.mod)) reject("conflict", `${file} is not the settings of a mod that is gone: it stays.`);
+    }
+    if (!files.length) return { removed: [], backup: null, notes: [] } satisfies SettingsRemoval;
+    for (const file of files) { folder.delete(file); configsCleared.push(file); }
+    return {
+      removed: files.map((file) => `/home/player/.local/share/kiln/profiles/${target.profile}/config/${file}`),
+      backup: `/home/player/.local/share/kiln/backups/mod-settings/config-${target.profile}-20261128T120000Z`, notes: [],
+    } satisfies SettingsRemoval;
   },
   config_kiln_read: (a) => doc("kiln.json", kilnFile(S(a.gameId))),
   config_kiln_set: (a) => {
@@ -2020,6 +2095,45 @@ const handlers: Record<string, Handler> = {
     ], () => ({ name, created: now(), bytes: 412_000, source: "kilnctl" }));
   },
   admin_sessions: () => [],
+  // (0.2.0-dev.31.31) a drop on the server's Mods page (kiln_manage::server::add): the Library's import, then where
+  // each mod goes in the server folder; the install puts the confirmed ones in
+  server_mods_plan: (a) => {
+    const rec = srvOf(a);
+    if (rec.inst.kind === "remote") reject("unsupported", `${rec.inst.id} is a remote server`);
+    const paths = (a.paths as string[]) ?? [];
+    if (!paths.length) reject("invalid_argument", "Nothing to add.");
+    return startTask("server_mods_plan", paths.length === 1 ? `Read ${paths[0].split(/[\\/]/).pop()}` : `Read ${paths.length} items`,
+      ["Reading", "Hashing", "Detecting"], (): ServerAddPlan => {
+        const modpacks = paths.filter((p) => /modpack/i.test(p));
+        const report = importPaths(paths.filter((p) => !modpacks.includes(p)));
+        const running = rec.status.state === "running";
+        const seen = new Set<string>();
+        const refs = [...report.imported, ...report.existing].filter((r) => !seen.has(`${r.kind}:${r.id}`) && !!seen.add(`${r.kind}:${r.id}`));
+        return {
+          items: refs.map((r) => serverAddItem(r, running)), running, notes: [],
+          skipped: [...modpacks.map((path) => ({ path, reason: "A modpack is for players' launchers: build this server's modpack on its Modpack page." })), ...report.skipped],
+        };
+      }, 250);
+  },
+  server_mods_add: (a) => {
+    const rec = srvOf(a);
+    if (rec.inst.kind === "remote") reject("unsupported", `${rec.inst.id} is a remote server`);
+    const refs = (a.entries as LibraryRef[]) ?? [];
+    if (!refs.length) reject("invalid_argument", "Nothing to add.");
+    return startTask("server_mods_add", `Adding mods to ${rec.inst.id}`, ["Checking the Library entries", "Copying", "Writing markers"], (): ServerAddResult => {
+      const running = rec.status.state === "running";
+      const items = refs.map((r) => serverAddItem(r, running));
+      const refused = items.filter((i) => i.action === "refused");
+      if (refused.length) reject("refused", `${refused.length} mod(s) can't go on this server: ${refused.map((i) => `${i.name}: ${i.reason}`).join("; ")}`);
+      const stop = items.filter((i) => i.live === "stop");
+      if (stop.length) reject("game_running", `Stop the server first: ${stop.map((i) => i.name).join(", ")} can't change while it runs.`);
+      serverModsMockHooks.put(items.filter((i) => i.action === "new" || i.action === "update").map((i) => ({
+        id: i.entry.id, version: i.entry.version, folder: i.entry.id, enabled: !i.staysOff, source: i.entry, clients: i.clients,
+        state: i.live === "hot" ? "loaded" : null, kind: i.entry.kind,
+      })));
+      return { items, mods: serverModsMockHooks.list() as unknown as ServerAddResult["mods"], live: running && items.some((i) => i.live === "hot") };
+    }, 300);
+  },
   ...serverMockHandlers,
   // the server's own name and slots (?servers=3: each server's)
   server_query: (a) => {
@@ -2335,6 +2449,34 @@ function detect(path: string): Detected {
   return { kind: "unknown", path, id: null, version: null, name, reason: "No kiln.mod.json, native.json, emf.json or DLL", items: [] };
 }
 
+/** Where a server folder keeps each kind (kiln_manage::server::control::root, engine_mods::server_root). */
+const SERVER_ROOTS: Partial<Record<string, string>> = {
+  kiln: "kiln/mods", native: "kiln/native", eml: "kiln/eml/mods", shroudforge: "mods", set: "shrouded_engine_tweaks/mods",
+  enshwick: "mods", flame: "mods", shroudtopia: "mods", greeneye: "greeneye", shroudlink: "shroudlink_mods", ember: "ember/mods",
+};
+/** One mod of a server drop (kiln_manage::server::add::plan_one) against the mock server's mods. */
+function serverAddItem(ref: LibraryRef, running: boolean): ServerAddItem {
+  const e = library.find((l) => l.kind === ref.kind && l.id === ref.id);
+  const v = e?.versions.find((x) => x.hash === ref.hash) ?? e?.versions.find((x) => x.version === ref.version);
+  const item: ServerAddItem = { entry: ref, name: e?.name ?? ref.id, action: "refused", to: null, side: v?.side ?? null, clients: v?.clients ?? null };
+  const root = SERVER_ROOTS[ref.kind];
+  if (!root) {
+    const reason = ref.kind === "plugin" ? "Kiln plugin DLLs are not placed on servers from here." : ref.kind === "emf" ? "EMF mods are not placed on servers from here."
+      : ref.kind === "dllmod" ? "A package for Enshrouded ModLoader, which runs in the game client only: a dedicated server does not load it." : `${ref.kind} mods are not placed on servers.`;
+    return { ...item, reason, clientOnly: ref.kind === "dllmod", profileEntry: ref.kind === "dllmod" ? ref : null };
+  }
+  if (item.side === "client") return { ...item, clientOnly: true, profileEntry: ref, reason: "Made for the game client only: a dedicated server does not run it." };
+  const to = `${root}/${ref.id}`;
+  const cur = (serverModsMockHooks.list() as { id: string; folder: string; kind?: string | null; enabled: boolean; version: string | null; source: LibraryRef | null }[])
+    .find((m) => m.folder === ref.id && (m.kind ?? "kiln") === ref.kind);
+  if (cur && !cur.source) return { ...item, to, reason: `A folder put there by hand has this name (${to}): remove or rename it first.` };
+  const action: ServerAddItem["action"] = !cur ? "new" : cur.source!.hash === ref.hash ? "same" : "update";
+  const staysOff = !!cur && !cur.enabled;
+  const engine = !["kiln", "native", "plugin", "emf"].includes(ref.kind);
+  const live: ServerAddItem["live"] = !running || action === "same" ? null : engine ? "stop" : staysOff ? null : ref.kind === "kiln" ? "hot" : action === "new" ? "restart" : "stop";
+  return { ...item, to, action, replaces: action === "update" ? cur!.version : null, staysOff, live, profileEntry: item.clients === "mod" ? ref : null };
+}
+
 function importPaths(paths: string[]): ImportReport {
   const report: ImportReport = { imported: [], existing: [], skipped: [], notes: [], names: {} };
   for (const p of paths.flatMap((x) => { const d = detect(x); return d.kind === "unknown" && d.items.length ? d.items.map((i) => i.path) : [x]; })) {
@@ -2460,6 +2602,11 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   reportSaves: () => reportSaves.map((x) => [...x]),
   openedPaths: () => [...openedPaths],
   settingsRemoved: () => [...settingsRemoved],
+  configsCleared: () => [...configsCleared],
+  /** One more config file in a target's folder (tests: a long Configs list); `mod`: the mod its snapshot names. */
+  addConfig: (target: ConfigTarget, file: string, mod: string | null) => {
+    configFolder(target).set(file, { text: "{}", values: {}, schema: null, mod, kind: file.startsWith("emf/") ? "emf" : "kiln", modified: "2026-11-04T09:00:00Z" });
+  },
   planCommand: (cmd: string, plan: CommandPlan) => { (commandPlans[cmd] ??= []).push(plan); },
   openGate: (name: string) => { const g = gateOf(name); g.open = true; g.waiters.splice(0).forEach((w) => w()); },
   planActivation: (report: Pick<Activation, "retained" | "keptFiles" | "warnings">) => { activationPlan = report; },

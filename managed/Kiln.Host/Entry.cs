@@ -261,6 +261,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             Probation = _staged,
             Profile = _profile,
             ModsJsonFile = Path.Combine(state, "mods.json"),
+            SettingsBoundsFile = Path.Combine(state, "settings-bounds.json"),
             Side = CurrentSide(),
             HostedServerMods = _config.Hosted,
             KilnVersion = _version,

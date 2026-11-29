@@ -38,8 +38,23 @@ pub fn parse(name: &str, file: &Path, text: &str, home: &Path) -> Result<Instanc
     kiln_manage::server::instance::parse(name, file, text, home).km()
 }
 
+/// The instance; its `steamcmd` key (0.2.0-dev.31.31) becomes the SteamCMD this kilnctl runs.
 pub fn load(name: &str) -> Result<Instance> {
-    kiln_manage::server::instance::load(name).km()
+    let inst = kiln_manage::server::instance::load(name).km()?;
+    use_steamcmd(&inst)?;
+    Ok(inst)
+}
+
+/// `steamcmd = "<path>"` of the instance file: checked (never run) and used for every SteamCMD call of this process;
+/// absent: `steamcmd` on PATH.
+pub fn use_steamcmd(inst: &Instance) -> Result<()> {
+    let p = match &inst.steamcmd {
+        Some(p) => Some(kiln_manage::server::steamcmd::check_program(&p.display().to_string())
+            .map_err(|e| anyhow::anyhow!("{}: steamcmd: {}", inst.file.display(), e.message))?),
+        None => None,
+    };
+    kiln_manage::server::steamcmd::set_program(p);
+    Ok(())
 }
 
 /// Names of all instance files.
@@ -89,6 +104,17 @@ mod tests {
         }
         assert!(!i.kiln.samples);
         assert_eq!(i.unit(), "kiln@t1.service");
+    }
+
+    #[test]
+    fn steamcmd_key() {
+        assert_eq!(p("dir = \"/srv/e\"\n").unwrap().steamcmd, None);
+        let i = p("dir = \"/srv/e\"\nsteamcmd = \"~/steamcmd/steamcmd.sh\"\n").unwrap();
+        assert_eq!(i.steamcmd, Some(PathBuf::from("/home/u/steamcmd/steamcmd.sh")));
+        assert!(p("dir = \"/srv/e\"\nsteamcmd = \"steamcmd.sh\"\n").unwrap_err().to_string().contains("absolute"));
+        // used for this process's SteamCMD calls once checked: a path with nothing there is refused, not run
+        let gone = Instance { steamcmd: Some(PathBuf::from("/nonexistent/steamcmd.sh")), ..i };
+        assert!(use_steamcmd(&gone).unwrap_err().to_string().contains("steamcmd: nothing at /nonexistent/steamcmd.sh"));
     }
 
     #[test]

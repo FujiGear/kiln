@@ -469,3 +469,49 @@ fn registry_clients_does_not_guess_for_code_mixed_or_raw_packs() {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+// ---- lint_isolated: one pasted text, nothing read around it (the MCP server's kiln_validate)
+
+#[test]
+fn isolated_lint_checks_the_text_alone() {
+    let opts = LintOptions::default();
+    // a manifest naming a DLL that exists nowhere: the isolated lint does not look for it
+    let r = lint_isolated("kiln.mod.json", r#"{"id": "Bad Id", "version": "1.0.0", "apiVersion": "0.2", "side": "sever", "entryAssembly": "Nowhere.dll", "license": "MIT"}"#, &opts);
+    let codes: Vec<&str> = r.diagnostics.iter().map(|d| d.code.as_str()).collect();
+    assert!(codes.contains(&"KL106"), "{codes:?}");
+    assert!(codes.contains(&"KL105"), "{codes:?}");
+    assert!(!codes.iter().any(|c| *c == codes::ENTRY_MISSING), "no file is looked for: {codes:?}");
+    assert!(r.catalog.is_none());
+    assert_eq!(r.checked, vec!["kiln.mod.json".to_string()]);
+    // a clean one
+    let r = lint_isolated("kiln.mod.json", r#"{"id": "good", "version": "1.0.0", "apiVersion": "0.2", "license": "MIT"}"#, &opts);
+    assert_eq!(r.summary.errors, 0, "{:?}", r.diagnostics);
+    // a data pack by its folder name; a broken JSON
+    let r = lint_isolated("content/pack.json", "{ \"items\": [ }", &opts);
+    assert!(r.summary.errors > 0);
+    // an unknown name
+    let r = lint_isolated("readme.txt", "hello", &opts);
+    assert!(r.diagnostics.iter().any(|d| d.code == codes::NOTHING));
+    // the thread's mode is back to normal afterwards
+    assert!(!super::isolated());
+}
+
+#[test]
+fn isolated_lint_reads_no_file_next_to_its_name() {
+    // a real mod folder with a locale gap and a referenced DLL missing: lint_paths sees both, the isolated lint of the
+    // same manifest text under the same relative name sees neither
+    let dir = std::env::temp_dir().join(format!("kiln-lint-isolated-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("locales")).unwrap();
+    let manifest = r#"{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "license": "MIT"}"#;
+    std::fs::write(dir.join("kiln.mod.json"), manifest).unwrap();
+    std::fs::write(dir.join("locales/en.json"), r#"{"a": "A", "b": "B"}"#).unwrap();
+    std::fs::write(dir.join("locales/de.json"), r#"{"a": "A"}"#).unwrap();
+    let opts = LintOptions { no_catalog: true, ..Default::default() };
+    let on_disk = lint_paths(&[dir.clone()], &opts);
+    assert!(on_disk.diagnostics.iter().any(|d| d.code == codes::ENTRY_MISSING), "{:?}", on_disk.diagnostics);
+    let name = dir.join("kiln.mod.json");
+    let alone = lint_isolated(&name.to_string_lossy(), manifest, &opts);
+    assert!(!alone.diagnostics.iter().any(|d| d.code == codes::ENTRY_MISSING || d.file.contains("locales")), "{:?}", alone.diagnostics);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -8,7 +8,7 @@
   "experimentalId": "KILNX032",
   "kind": "assets",
   "key": "asset",
-  "doc": "References to the game's and the mods' assets (models, textures, materials, sounds, VFX, animations, Impact programs, icons, UI images, other resources and content blobs), never their bytes: the bytes stay in files and in kiln.assets' blob catalog. Every way a mod serves bytes for an asset (assets/assets.json, Kiln.Assets, a VFX block, a player animation state, a generated Impact program, a sound replacement) is a layer of the asset's entry with its owner; the last layer is served, the report names every layer and the conflict, and removing a mod takes its layers off. Ids: game:<kind>/<resource id>[/<part>] for an asset the game has, <mod>:<kind>/<resource id> for one a mod adds, game:blob/<size>-<h0>-<h1>-<h2> for a content blob, <mod>:<kind>/<name> for a reference a Kiln service declared (a VFX block, a player state).",
+  "doc": "References to the game's and the mods' assets (models, textures, materials, sounds, VFX, animations, impact programs, icons, UI images, other resources and content blobs), never their bytes: the bytes stay in files and in kiln.assets' blob catalog. Every way a mod serves bytes for an asset (assets/assets.json, Kiln.Assets, a VFX block, a player animation state, a generated impact program, a sound replacement) is a layer of the asset's entry with its owner; the last layer is served, the report names every layer and the conflict, and removing a mod takes its layers off. Ids: game:<kind>/<resource id>[/<part>] for an asset the game has, <mod>:<kind>/<resource id> for one a mod adds, game:blob/<size>-<h0>-<h1>-<h2> for a content blob, <mod>:<kind>/<name> for a reference a Kiln service declared (a VFX block, a player state).",
   "fields": {
     "kind": {
       "type": "enum",
@@ -40,7 +40,7 @@
       ],
       "readOnly": true,
       "applies": "restart",
-      "doc": "Where the served bytes come from: game (the game's archive, no layer served), file (a mod's file), code (a mod's code gave the bytes), kiln (Kiln built them: an icon from a picture, a VFX block, the merged player graph, an Impact program).",
+      "doc": "Where the served bytes come from: game (the game's archive, no layer served), file (a mod's file), code (a mod's code gave the bytes), kiln (Kiln built them: an icon from a picture, a VFX block, the merged player graph, an impact program).",
       "joinedClient": "localOnly"
     },
     "override": {

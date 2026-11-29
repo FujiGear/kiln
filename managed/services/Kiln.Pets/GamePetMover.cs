@@ -8,7 +8,7 @@ namespace Kiln;
 
 internal sealed class GamePetMover : IPetMover
 {
-    private static int _move = -1, _look = -1, _speed = -1;
+    private static int _move = -1, _look = -1, _speed = -1, _state = -1;
     private static bool _tried;
 
     private static PetControl? Control(PetBody b) => b.Tag is GamePetWorld.IHasControl h ? h.Control : null;
@@ -36,6 +36,7 @@ internal sealed class GamePetMover : IPetMover
             _move = Off("desiredWorldMoveInput");
             _look = Off("desiredWorldLookDirection");
             _speed = Off("locomotionSpeed");
+            _state = Off("defaultAnimationStateId");
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException)
         {
@@ -52,6 +53,22 @@ internal sealed class GamePetMover : IPetMover
         if (_look >= 0 && look != Vector3.Zero) World.WriteRaw(body.Entity.Id, "ActorInput", _look, look);
         // locomotionSpeed is one byte (the broker's layout guard checks it): a wider store would overwrite its neighbour
         if (_speed >= 0) World.WriteRaw(body.Entity.Id, "ActorInput", _speed, (byte)speed);
+    }
+
+    /// <summary>The engine's Dead animation state: the input value an enemy's or animal's graph compares
+    /// <c>defaultAnimationStateId</c> against for its lying-dead pose (Kiln.Blocks' AnimState "Dead", NpcModel.cs).</summary>
+    internal const uint DeadState = 0x5E840C07;
+
+    /// <summary>A decorative body held still in <paramref name="state"/> (zero move input, its default animation state),
+    /// only while <paramref name="lease"/> drives it. False when the input fields are not known on this build.</summary>
+    internal static bool Hold(EntityId body, ControlLeaseId lease, uint state)
+    {
+        if (!CreatureControl.CanDriveNow(lease)) return true;   // Pending or preempted: nothing is written, it still lies
+        if (!Resolve() || _state < 0) return false;
+        World.WriteRaw(body, "ActorInput", _move, Vector3.Zero);
+        if (_speed >= 0) World.WriteRaw(body, "ActorInput", _speed, (byte)0);
+        World.WriteRaw(body, "ActorInput", _state, state);
+        return true;
     }
 
     public object? RequestPath(PetBody body, WorldPosition from, WorldPosition to, PetClearanceProfile clearance)

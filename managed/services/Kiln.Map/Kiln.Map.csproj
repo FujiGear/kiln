@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Kiln.Map: the game's world map on a client (its view, clicks on it, Kiln's menu at the click) and map actions, the
+       server half of a menu entry (GitHub issue 154). Wraps the core's kiln.map table (native/core/abi/services/kiln_map.h)
+       and kiln-markers.dll's kiln.markers.map (the Kiln markers on the map, for the hit test). Deployed to kiln/host/ on both
+       sides and shared by every mod: the client half (Map, MapMenu) runs on a game client, map actions on the server world
+       (a dedicated server, or the hosting client's own). -->
+  <PropertyGroup>
+    <RootNamespace>Kiln</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
+    <!-- the popup and the presses (Ui.Window, KeyInput) -->
+    <ProjectReference Include="../Kiln.Ui/Kiln.Ui.csproj" Private="false" />
+    <!-- marker references (MarkerSource, MarkerIcon) -->
+    <ProjectReference Include="../Kiln.Markers/Kiln.Markers.csproj" Private="false" />
+    <!-- map actions' transport (kiln:map) and the client's state (hosting, the local player, the main thread) -->
+    <ProjectReference Include="../Kiln.Network/Kiln.Network.csproj" Private="false" />
+    <ProjectReference Include="../Kiln.Client/Kiln.Client.csproj" Private="false" />
+    <!-- MapPermission.Admin and MapPermission.Node -->
+    <ProjectReference Include="../Kiln.Permissions/Kiln.Permissions.csproj" Private="false" />
+    <!-- MapActionRequest.FindGround, FindGroundAsync -->
+    <ProjectReference Include="../Kiln.Queries/Kiln.Queries.csproj" Private="false" />
+    <ProjectReference Include="../Kiln.Build/Kiln.Build.csproj" Private="false" />
+    <InternalsVisibleTo Include="Kiln.Map.Tests" />
+  </ItemGroup>
+</Project>
