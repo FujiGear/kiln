@@ -86,6 +86,15 @@ under `tauri dev`. Without the assets the map shows a banner (with the import bu
 live overlays on the plain world plane; Spawn falls back to the enemy types the server has seen. A host words that banner
 and the Markers tab's line itself through `useMapNoArt` (the host seam, below).
 
+The map's Live tab has a Flame Altars section (since 0.2.0-dev.31.32, Kiln.Admin's `altars_list`, read every 15 s while
+its switch is on): each altar as a flame with its name and its build zone as a box (abandoned ones grey), a legend, the
+count with the Flame level's limit, and a Show button per altar; hover an altar for its level and zone, click it for its
+menu (teleports to it, New zone here…, a route, a waypoint). Where the server's Kiln.Admin has no `altars_list` the
+section says so in one line: "needs Kiln 0.2.0-dev.31.32 or later" when the server's Kiln is older (the session's
+`kiln`), "your role can't see the Flame Altars" when it is not (a host that lists only the ops a role may use).
+"New zone here…" on a spot, a marker or an altar opens the zone form with that centre and draws the zone with a handle
+on its west edge (clear of the menu): dragging it sets the radius, typing moves it (`tests/admin-map-altars.spec.ts`).
+
 The Map page fills the height its parent gives it when that parent is a flex column (the launcher's server page,
 Kilnwarden's frame), and the map fills the page whatever the side panel holds: Markers, Find & filter and Live scroll
 inside the map's height, and the search results end 12 px above the map's bottom edge and scroll there. In a parent of
@@ -145,7 +154,9 @@ map art…" / "Map art needs the Enshrouded client" (the banner's box has the cl
 the title; with neither, the launcher's line) the Markers tab's "No map data yet: the launcher prepares it…";
 undefined: the launcher's words; `tests/admin-map-noart.spec.ts`), `crashReportsFromDisk(serverId)` (the launcher reads a stopped server's crash
 reports), `restartManagedServer(serverId)` (the launcher restarts a server it manages: its Tauri command
-`server_restart`). Without them the pages leave those parts out: no folder crash list, no "Restart now" for a staged
+`server_restart`), `useSelfSteamId()` (a hook, since 0.2.0-dev.31.32: the SteamID64 of the signed-in user's own player,
+so the map's menus offer "Teleport me here" first; Kilnwarden 0.1.8 gives the account's linked Steam sign-in; the
+launcher gives none, and every player is listed alike). Without them the pages leave those parts out: no folder crash list, no "Restart now" for a staged
 restore. Kiln.Admin's op `server_restart` is something else, a KAP request (`kapOps(call).serverRestart`), and the
 names never meet: the WebSocket transport has no way to reach a launcher command
 (`unit-tests/admin-{tauri,ws}-transport.test.ts`).
