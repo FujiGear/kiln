@@ -39,8 +39,17 @@ internal interface IVillagerGame
     /// False when refused.</summary>
     bool Widen(Villager villager, double bedRadius);
 
-    /// <summary>Drops Kiln's layer; the villager reads the shared template again when no other layer is left.</summary>
-    void Narrow(Villager villager);
+    /// <summary>Drops Kiln's layer; the villager reads the shared template again when no other layer is left. False when
+    /// it could not run now (off the tick thread or without a server world: a mod unloading as a hosted world closes).</summary>
+    bool Narrow(Villager villager);
+
+    /// <summary>Drops Kiln's layer from every villager (kiln.creatures' release of Kiln's owner: off the tick thread it
+    /// runs at the next Pre).</summary>
+    void NarrowAll();
+
+    /// <summary>Calls <paramref name="retired"/> when <paramref name="owner"/> (the mod that started a follow or a stay)
+    /// unloads.</summary>
+    void WhenRetired(object owner, Action retired);
 
     void Warn(string text);
 }
@@ -81,6 +90,15 @@ internal sealed class VillagerFollows
     private readonly Dictionary<EntityId, Entry> _all = [];
     private readonly IVillagerGame _game;
     private bool _warnedNoWiden;
+    // the mods whose unload ends their follows and stays (Follow and Stay alike)
+    private readonly HashSet<object> _owners = [];
+    // Kiln's layers that could not be dropped when their follow or stay ended (a mod unloading off the tick thread as
+    // a hosted world closes): dropped at the next pump, on the tick
+    private readonly List<(Villager V, long Session)> _undropped = [];
+    // Kiln's layers may be left on villagers of an older server world: kiln.creatures keeps a copy until its villager
+    // is gone, and an entity id of the next world can name the same villager again (a hosted world loaded again in the
+    // same game). Then all of Kiln's layers go at the next pump, before this world's follows widen anything.
+    private bool _dropAll;
 
     internal VillagerFollows(IVillagerGame game) => _game = game;
 
@@ -112,6 +130,7 @@ internal sealed class VillagerFollows
             s.DistanceTo(p) <= HoldDistance + 2)
         {
             held.Owner = owner;
+            Watch(owner);
             return false;
         }
         var f = Take(v, owner);
@@ -129,7 +148,7 @@ internal sealed class VillagerFollows
     {
         if (_all.TryGetValue(v.Entity, out var f) && f.Session != _game.Session)
         {
-            _all.Remove(v.Entity);
+            Forget(f);
             f = null;
         }
         if (f == null)
@@ -141,22 +160,74 @@ internal sealed class VillagerFollows
             _all[v.Entity] = f;
         }
         f.Owner = owner;  // a catch-up in flight stays tracked: one teleport at a time
+        Watch(owner);
         return f;
+    }
+
+    // The owner's unload ends its follows and stays, whichever of Follow and Stay it called first.
+    private void Watch(object? owner)
+    {
+        if (owner != null && _owners.Add(owner)) _game.WhenRetired(owner, () =>
+        {
+            _owners.Remove(owner);
+            Retire(owner);
+        });
+    }
+
+    // An entry of an older server world: its entity id names another entity now, so nothing is sent for it; a layer
+    // it had is dropped with all of Kiln's at the next pump.
+    private void Forget(Entry f)
+    {
+        _all.Remove(f.V.Entity);
+        if (f.Widened) _dropAll = true;
     }
 
     /// <summary>Ends a follow or a stay: Kiln's leash layer goes, and the game's leash takes a villager who is farther
     /// from home than his leash home (its own teleport), with the home and the bed as they were.</summary>
     internal void Stop(EntityId entity)
     {
-        if (!_all.Remove(entity, out var f)) return;
-        if (f.Session == _game.Session) Release(f);
+        if (!_all.TryGetValue(entity, out var f)) return;
+        if (f.Session != _game.Session)
+        {
+            Forget(f);
+            return;
+        }
+        _all.Remove(entity);
+        Release(f);
     }
 
     private void Release(Entry f)
     {
         if (!f.Widened) return;
         f.Widened = false;
-        _game.Narrow(f.V);
+        if (!_game.Narrow(f.V)) _undropped.Add((f.V, f.Session));
+    }
+
+    // Kiln's layers that are still on villagers without a follow or stay that needs them: those of this world are
+    // dropped one by one, those of an older world all at once (before anything of this world is widened: the entries
+    // of an older world are forgotten at the start of this world's first pump).
+    private void DropLeftovers(long session)
+    {
+        foreach (var f in _all.Values.Where(f => f.Session != session).ToList()) Forget(f);
+        if (_undropped.Count > 0)
+        {
+            foreach (var (v, s) in _undropped)
+            {
+                if (s != session) _dropAll = true;
+                else if (!(_all.TryGetValue(v.Entity, out var f) && f.Widened)) _game.Narrow(v);  // unless a new one widened it
+            }
+            _undropped.Clear();
+        }
+        if (!_dropAll) return;
+        _dropAll = false;
+        _game.NarrowAll();
+        // defensive: a layer of this world went with them; it is widened again in this pump
+        foreach (var f in _all.Values.Where(f => f.Widened))
+        {
+            f.Widened = false;
+            f.Leash = _game.LeashOf(f.V);
+            f.NextMs = 0;
+        }
     }
 
     /// <summary>The owner (a mod) unloads: its follows and stays end.</summary>
@@ -167,17 +238,12 @@ internal sealed class VillagerFollows
 
     internal void Pump()
     {
+        var session = _game.Session;
+        if (_dropAll || _undropped.Count > 0 || _all.Values.Any(f => f.Session != session)) DropLeftovers(session);
         if (_all.Count == 0) return;
         var now = _game.NowMs;
-        var session = _game.Session;
         foreach (var f in _all.Values.ToList())
         {
-            // another server world: its entity ids name other entities now, and the copies went with the old world
-            if (f.Session != session)
-            {
-                _all.Remove(f.V.Entity);
-                continue;
-            }
             if (now < f.NextMs) continue;
             f.NextMs = now + PumpMs;
             if (!_game.TryGetPosition(f.V.Entity, out var me))
@@ -307,16 +373,27 @@ internal sealed unsafe class GameVillagers : IVillagerGame
             return t->AiSet(Owner.Native, villager.Entity.Value, cs.Str(a), ps.Str(b), vs.Str(d)) == CreaturesNative.Ok;
     }
 
-    public void Narrow(Villager villager)
+    public bool Narrow(Villager villager)
     {
         var t = CreaturesNative.T;
-        if (t == null) return;
+        if (t == null) return true;  // no kiln.creatures: no layer either
         var cs = new CreaturesNative.Utf8(Npc);
         var ps = new CreaturesNative.Utf8(BedRadius);
         uint n = 0;
         fixed (byte* a = cs.Bytes)
         fixed (byte* b = ps.Bytes)
-            t->AiReset(Owner.Native, villager.Entity.Value, cs.Str(a), ps.Str(b), &n);
+            return t->AiReset(Owner.Native, villager.Entity.Value, cs.Str(a), ps.Str(b), &n) == CreaturesNative.Ok;
+    }
+
+    public void NarrowAll()
+    {
+        var t = CreaturesNative.T;
+        if (t != null) t->ReleaseOwner(Owner.Native);
+    }
+
+    public void WhenRetired(object owner, Action retired)
+    {
+        if (owner is ModContext mod) mod.Retiring += retired;
     }
 
     public void Warn(string text) => Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: " + text);

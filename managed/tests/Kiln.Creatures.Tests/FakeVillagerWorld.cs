@@ -112,10 +112,62 @@ internal sealed class FakeVillagerWorld : IVillagerGame
         return true;
     }
 
-    public void Narrow(Villager v)
+    /// <summary>False: kiln.creatures refuses a narrow now (a mod unloading off the tick thread as a hosted world
+    /// closes).</summary>
+    public bool NarrowWorks { get; set; } = true;
+
+    public bool Narrow(Villager v)
     {
         Commands.Add($"narrow {v.Entity.Value}");
+        if (!NarrowWorks) return false;
         if (Npcs.TryGetValue(v.Entity, out var n)) n.CopyBedRadius = null;
+        return true;
+    }
+
+    /// <summary>Kiln's layers kiln.creatures still holds after a world closed, by entity id: they come back on the
+    /// entity of the next world with that id (kiln.creatures re-points a copy for an entity of the same template).</summary>
+    public readonly Dictionary<EntityId, double> NativeLayers = [];
+
+    public void NarrowAll()
+    {
+        Commands.Add("narrow-all");
+        NativeLayers.Clear();
+        foreach (var n in Npcs.Values) n.CopyBedRadius = null;
+    }
+
+    private readonly Dictionary<object, List<Action>> _retirers = [];
+
+    public void WhenRetired(object owner, Action retired)
+    {
+        if (!_retirers.TryGetValue(owner, out var l)) _retirers[owner] = l = [];
+        l.Add(retired);
+    }
+
+    /// <summary>The mod unloads: its Retiring handlers run (once).</summary>
+    public void Unload(object owner)
+    {
+        if (!_retirers.Remove(owner, out var l)) return;
+        foreach (var a in l) a();
+    }
+
+    /// <summary>The server world closes and the next one loads (a hosted world loaded again): every villager is gone,
+    /// Kiln's layers kiln.creatures did not drop stay behind, and the next world's villager with the same entity id
+    /// reads such a layer again.</summary>
+    public void NextWorld()
+    {
+        foreach (var (e, n) in Npcs)
+            if (n.CopyBedRadius is { } r)
+                NativeLayers[e] = r;
+        Npcs.Clear();
+        Session++;
+    }
+
+    /// <summary>A villager of the next world: a layer left behind on his entity id is read by him.</summary>
+    public Villager AddInNextWorld(uint entity, WorldPosition at, WorldPosition? bed = null)
+    {
+        var v = Add(entity, at, bed);
+        if (NativeLayers.TryGetValue(v.Entity, out var r)) Of(v).CopyBedRadius = r;
+        return v;
     }
 
     public void Warn(string text) => Warnings.Add(text);

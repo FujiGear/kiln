@@ -156,7 +156,6 @@ public static unsafe class Villagers
 
     /// <summary>The follows and stays Kiln runs (tests give it a fake game).</summary>
     internal static VillagerFollows Follows = new(new GameVillagers());
-    private static readonly HashSet<ModContext> RetireWatched = [];
 
     private static readonly Dictionary<EntityId, (uint Npc, VillagerState State)> Watched = [];
     private static readonly Dictionary<EntityId, (uint Npc, VillagerState State)> All = [];
@@ -230,13 +229,7 @@ public static unsafe class Villagers
 
     internal static void StartFollow(Villager v, EntityId target, double distance, double catchUp)
     {
-        var mod = ModContext.CurrentMod;
-        if (mod != null && RetireWatched.Add(mod)) mod.Retiring += () =>
-        {
-            RetireWatched.Remove(mod);
-            Follows.Retire(mod);
-        };
-        Follows.Follow(v, target, distance, catchUp, mod);
+        Follows.Follow(v, target, distance, catchUp, ModContext.CurrentMod);  // the mod's unload ends it (VillagerFollows)
         Watched[v.Entity] = (v.NpcId, v.State);
     }
 
