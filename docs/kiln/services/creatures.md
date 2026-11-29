@@ -491,7 +491,11 @@ drops it on one creature; when `/creature` goes away, all of it is reverted.
 - 689 shipped templates: 538 enemy-AI (341 melee, 106 ranger, 91 mage), 82 wildlife, 11 animals, 58 villagers; 54 bosses,
   79 that can guard players. Fields: GUID, name, display name, kind, flags (boss, phases, saved,
   guards-player, ally, weakspot, boss bar), faction, level and level max, enemy class, arsenal, loot labels and slots,
-  XP mod, scale, model and animation graph (client data, for reference).
+  XP mod, scale, model and animation graph (client data, for reference). Since 0.2.0-dev.32 the values the creatures
+  registry covers (level, level max, faction, scale, XP mod, loot slots) are the registry's wherever a mod changed them,
+  registry edits and data packs alike (before: always the shipped numbers), read again when the registry's values change.
+  Of two templates with the same name, the one a registry edit names by its plain id is not known here: both keep the
+  shipped numbers and kiln.log says so (`game:<name>~<GUID>` ids are matched).
 - At the first step after the world runs the service checks it against the engine: `catalog: 689 templates (689
   shipped and loaded by the game); engine: 538 enemy-AI and 58 villager templates, 0 added from the engine`. Engine
   templates with enemy AI / villager state that the shipped data lacks (kiln.content clones, a newer game build) are
