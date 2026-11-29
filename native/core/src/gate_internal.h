@@ -260,6 +260,12 @@ typedef struct KilnGateInternalApi {
      * keeps its rows (holds not taken again go one turn after that owner appeared), a mod without one has them removed
      * (reverted or kept). A reload slower than one turn needs BEGIN/END (Kiln.Host's reload, G2) */
     KilnResult(KILN_CALL* mod_reload)(KilnStr mod, uint32_t phase);
+    /* (appended by the review of G10; TM3 orders this table's tail) reads of game memory a Kiln service made for an owner
+     * outside a frame lease (kiln.queries' rays and entity scans): counted against that owner's frame-read budget of the
+     * world (DESIGN 4.1, Q4) as `reads` component reads. KILN_OK: counted (over a soft budget too: warned once, counted);
+     * KILN_ERR_UNAVAILABLE: over the operator's strict budget (gate:budget): the service gives the caller nothing;
+     * KILN_ERR_REVOKED: a revoked owner; KILN_ERR_INVALID_ARGUMENT: owner 0, a bad world kind. Any thread */
+    KilnResult(KILN_CALL* frame_charge)(KilnOwner owner, uint32_t world_kind, uint32_t reads);
 } KilnGateInternalApi;
 
 }  // extern "C"
@@ -306,12 +312,13 @@ static_assert(sizeof(KilnGateRawBackend) == 72 && offsetof(KilnGateRawBackend, u
 static_assert(sizeof(KilnGateFrameBackend) == 24 && offsetof(KilnGateFrameBackend, user) == 8 &&
                   offsetof(KilnGateFrameBackend, component) == 16,
               "KilnGateFrameBackend v1 (Kiln-internal)");
-static_assert(sizeof(KilnGateInternalApi) == 112 && offsetof(KilnGateInternalApi, kind_desc_size) == 8 &&
+static_assert(sizeof(KilnGateInternalApi) == 120 && offsetof(KilnGateInternalApi, kind_desc_size) == 8 &&
                   offsetof(KilnGateInternalApi, bind_write_size) == 12 &&
                   offsetof(KilnGateInternalApi, register_kind) == 16 && offsetof(KilnGateInternalApi, unregister_kind) == 24 &&
                   offsetof(KilnGateInternalApi, note) == 32 && offsetof(KilnGateInternalApi, foreign) == 40 &&
                   offsetof(KilnGateInternalApi, owner_info) == 48 && offsetof(KilnGateInternalApi, complete) == 56 &&
                   offsetof(KilnGateInternalApi, run_holds) == 64 && offsetof(KilnGateInternalApi, set_mod_order) == 72 &&
                   offsetof(KilnGateInternalApi, set_mapping) == 80 && offsetof(KilnGateInternalApi, register_raw) == 88 &&
-                  offsetof(KilnGateInternalApi, register_frame) == 96 && offsetof(KilnGateInternalApi, mod_reload) == 104,
+                  offsetof(KilnGateInternalApi, register_frame) == 96 && offsetof(KilnGateInternalApi, mod_reload) == 104 &&
+                  offsetof(KilnGateInternalApi, frame_charge) == 112,
               "kiln.internal.gate v1 (Kiln-internal; checked with the build stamp, not an ABI promise)");

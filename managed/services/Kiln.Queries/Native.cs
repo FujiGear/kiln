@@ -107,6 +107,26 @@ internal static unsafe class QueriesNative
         public delegate* unmanaged[Cdecl]<ulong, int> PathRetire;
     }
 
+    // since 0.2.0-dev.32 (the Gate, lane G10): the ray and entity queries for the asking mod, whose frame-read budget
+    // counts what they read; used only when the header covers them
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableTail
+    {
+        public Table Base;
+        public delegate* unmanaged[Cdecl]<ulong, RayRequest*, RayResult*, int> RayVoxelsBy;
+        public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> EntitiesBy;
+    }
+
+    /// <summary>The owner-taking members when the service has them, else null.</summary>
+    public static TableTail* Owned
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(TableTail) ? (TableTail*)t : null;
+        }
+    }
+
     private static Table* _table;
 
     /// <summary>The service's table, or null. Looked up again while it is missing.</summary>

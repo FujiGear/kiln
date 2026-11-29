@@ -3674,6 +3674,34 @@ KilnResult Gate::raw_read(KilnOwner owner, KilnStr ref, uintptr_t address, void*
     return rb.read(rb.user, a, out, len);
 }
 
+// Reads a Kiln service made for an owner outside a lease (kiln.queries): the same per-owner step count as a lease's reads
+KilnResult Gate::frame_charge(KilnOwner owner, uint32_t world_kind, uint32_t reads) {
+    if (!owner || world_kind >= KILN_WORLD_KINDS) return KILN_ERR_INVALID_ARGUMENT;
+    if (!reads) return KILN_OK;
+    bool over = false, warn = false;
+    {
+        std::lock_guard l(impl_->omu);
+        Impl::OwnerRec* o = impl_->owner_locked(owner);
+        if (!o || o->revoked) return KILN_ERR_REVOKED;
+        Impl::World& W = impl_->worlds[world_kind];
+        if (o->frame_step[world_kind] != W.step) o->frame_step[world_kind] = W.step, o->frame_reads[world_kind] = 0;
+        o->frame_reads[world_kind] += reads;
+        o->frame_total += reads;
+        W.frame_reads += reads;
+        over = o->frame_reads[world_kind] > impl_->cfg.frame_reads;
+        if (over) {
+            ++o->frame_over;
+            ++W.frame_over;
+            if (!o->frame_warned[world_kind]) o->frame_warned[world_kind] = warn = true;
+        }
+    }
+    if (warn)
+        impl_->log(KILN_LOG_WARN, "gate: " + impl_->snap(owner).label + " read more than " + std::to_string(impl_->cfg.frame_reads) +
+                                      " components in one step (frame budget" + (impl_->cfg.frame_hard ? ", strict: refused" : ", soft: counted") +
+                                      "; queries included)");
+    return over && impl_->cfg.frame_hard ? KILN_ERR_UNAVAILABLE : KILN_OK;
+}
+
 KilnResult Gate::event_write(KilnOwner owner, const void* event_context, uint32_t field, const Value* value) {
     if (!owner || !event_context || !value) return KILN_ERR_INVALID_ARGUMENT;
     if (const KilnResult rc = impl_->owner_ok(owner)) return rc;

@@ -221,6 +221,34 @@ void test_old_paths_noted_and_teleport() {
           "records: the old teleport noted, the Gate ones counted");
 }
 
+// Reads a Kiln service makes for a mod outside a lease (kiln.queries' rays and entity scans) count against the same
+// per-step frame-read budget (review of G10: "query reads against the frame budget", kiln.internal.gate frame_charge)
+void test_query_reads_charged() {
+    kiln::gate::Config cfg;
+    cfg.frame_reads = 10;
+    Fixture f(cfg);
+    const KilnOwner m = f.mod("seeker");
+    check(f.g->frame_charge(m, KILN_WORLD_SERVER, 6) == KILN_OK, "an entity query's 6 origins: counted");
+    KilnGateFrame fr{};
+    fr.size = sizeof fr;
+    check(f.g->frame_open(m, KILN_WORLD_SERVER, &fr) == KILN_OK && fr.reads_left == 4, "a lease after it gets what the queries left (4)");
+    f.g->frame_close(&fr);
+    check(f.g->frame_charge(m, KILN_WORLD_SERVER, 6) == KILN_OK && f.core.logged("seeker read more than 10 components in one step"),
+          "past the budget (soft, the default): counted and warned once");
+    f.tick();
+    check(f.g->frame_charge(m, KILN_WORLD_SERVER, 10) == KILN_OK, "the next step: a fresh budget");
+    check(f.g->frame_charge(0, KILN_WORLD_SERVER, 1) == KILN_ERR_INVALID_ARGUMENT, "owner 0: refused");
+    kiln::gate::Config strict;
+    strict.frame_reads = 3;
+    strict.frame_hard = true;
+    Fixture h(strict);
+    const KilnOwner g = h.mod("greedy");
+    check(h.g->frame_charge(g, KILN_WORLD_SERVER, 3) == KILN_OK && h.g->frame_charge(g, KILN_WORLD_SERVER, 1) == KILN_ERR_UNAVAILABLE,
+          "strict (the operator's): the read past the budget is refused (the query gives nothing)");
+    h.core.revoke(g);
+    check(h.g->frame_charge(g, KILN_WORLD_SERVER, 1) == KILN_ERR_REVOKED, "a revoked owner: refused");
+}
+
 // A burst past kiln.world's tracked-write share (review of G10): kiln.world runs 512 requests per update and keeps at most
 // 4,096 open (write_queue.h); a request without an entity generation that finds 512 or more waiting is answered DROPPED at
 // once. A turn's frame writes must wait in the Gate's binder for room (carried over, FIFO, nothing refused), and leave an
@@ -309,5 +337,6 @@ int main() {
     test_old_paths_noted_and_teleport();
     test_burst_past_the_tracked_share();
     test_gen0_burst_beside_the_gate();
+    test_query_reads_charged();
     return finish("gate_frame_test");
 }
