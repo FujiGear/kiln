@@ -2,13 +2,14 @@
 // persistent spawners (a spot that keeps N creatures alive while a player is near), the places they and raids use,
 // and "Summon now" with level, health and damage. Kiln.Admin's spawners_*, places_* and creature_spawn ops; the live
 // status comes from the "spawners" topic (else the list is polled).
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useAdminCall, useAdminQuery, useHasOp, type AdminPlayer } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
 import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, PlayerSelect, usePlayers, withAdmin, type CoordText } from "../common";
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
-import { Badge, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Select, SuggestInput, Table, TextInput, Toggle, confirm, dur, fmtPos, toastError, toastOk, useDebounced, useNow, type Suggestion } from "../ui";
+import { CreaturePicker, useCreatureName } from "../pick/CreaturePicker";
+import { Badge, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, dur, fmtPos, toastError, toastOk, useNow } from "../ui";
 import {
   LIMITS, nameProblem, spawnerProblem, useAdminTopic, withLive,
   type CreatureSpawnResult, type Place, type Problem, type Spawner, type SpawnerInput, type SpawnersTopic,
@@ -47,19 +48,11 @@ function fieldLabel(f: string): string {
 
 // ---------------------------------------------------------------- shared pickers (the raids page uses them too)
 
-interface Template { guid: string; name: string; display: string; kind: string }
-
-/** A creature variant id or template name, with suggestions from the server's catalog. */
+/** The creature of a spawner, a summon or a group line: the shared picker over the server's catalog, stored by template
+ *  name or variant id (pick/CreaturePicker.tsx; the plain text box where the server has no catalog). */
 export function WhatInput({ value, onChange, id }: { value: string; onChange: (v: string) => void; id?: string }) {
   const t = useT();
-  const q = useDebounced(value.trim(), 200);
-  const has = useHasOp("creature_catalog");
-  const cat = useAdminQuery<Template[]>("creature_catalog", { filter: q }, { enabled: has && q.length >= 2, staleTime: 60_000 });
-  const sugg = useMemo<Suggestion<string>[]>(
-    () => (cat.data ?? []).slice(0, 30).map((c) => ({ key: c.guid, label: c.display || c.name, sub: <span className="k-mono">{c.name} · {c.kind}</span>, value: c.name })),
-    [cat.data],
-  );
-  return <SuggestInput id={id} value={value} placeholder={t("admin.spawners.whatPlaceholder")} onChange={onChange} suggestions={sugg.some((s) => s.value === value) ? [] : sugg} onPick={(s) => onChange(s.value)} mono />;
+  return <CreaturePicker id={id} aria-label={t("admin.spawners.what")} value={value} onChange={(what) => onChange(what)} />;
 }
 
 /** Where: a place, a player's position now, or typed coordinates. */
@@ -175,6 +168,7 @@ function SpawnersPage() {
 function SpawnerList({ rows, error, onEdit }: { rows: Spawner[]; error?: string; onEdit: (s: Spawner | "new") => void }) {
   const t = useT();
   const now = useNow(1000);
+  const creature = useCreatureName();
   const canSet = useHostOp("spawners_set");
   const canReset = useHostOp("spawners_reset");
   const canRemove = useHostOp("spawners_remove");
@@ -191,7 +185,7 @@ function SpawnerList({ rows, error, onEdit }: { rows: Spawner[]; error?: string;
       <Table aria-label={t("admin.spawners.listTitle")} rows={rows} rowKey={(s) => s.id} maxHeight={460}
         empty={<EmptyState title={t("admin.spawners.noneTitle")} hint={t("admin.spawners.noneHint")} />}
         columns={[
-          { key: "n", header: t("admin.spawners.name"), render: (s) => <span><b>{s.name}</b> <span className="k-hint k-mono">{s.what}</span></span>, sort: (a, b) => a.name.localeCompare(b.name) },
+          { key: "n", header: t("admin.spawners.name"), render: (s) => <span><b>{s.name}</b> <span className="k-hint" title={s.what}>{creature(s.what)}</span></span>, sort: (a, b) => a.name.localeCompare(b.name) },
           { key: "w", header: t("admin.spawners.where"), width: "150px", render: (s) => (s.place ? <Badge>{s.place}</Badge> : <span className="k-mono">{fmtPos(s.pos)}</span>) },
           { key: "a", header: t("admin.spawners.alive"), width: "90px", align: "right", render: (s) => `${s.status.alive} / ${s.count}` },
           {

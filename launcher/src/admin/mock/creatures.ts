@@ -11,6 +11,10 @@ type Any = any;
 const FACTIONS = ["Fogger", "Scavenger", "Wildlife", "Skeleton"];
 const FIELDS = ["level", "faction", "scale", "xp", "speed", "damage", "home", "loot-labels", "loot-slots", "loot-off", "feature-on", "feature-off", "arsenal"];
 export const CREATURE_OPS = ["creature_status", "creature_catalog", "creature_near", "creature_inspect", "creature_set", "creature_ai", "creature_reset", "creature_spawn", "creature_variants", "creature_command"];
+/** Lane B3's spawners, groups and raids (Ops.Spawners.cs, Ops.Raids.cs; Kilnwarden only: the launcher's host never lists
+ *  their pages), kept in memory with the server's checks of a creature's name, so the Spawners and Raids pages and
+ *  their creature pickers run against the mock. Places are ./stats.ts's. */
+export const CREATURE_ADMIN_OPS = ["spawners_list", "spawners_set", "spawners_remove", "spawners_reset", "groups_list", "groups_set", "groups_remove", "raids_list", "raids_set", "raids_remove", "raid_launch", "raid_stop"];
 
 const n = (req: Obj, k: string): number => {
   const v = req[k];
@@ -27,7 +31,7 @@ interface Mob {
 /** Adds the creature ops to a MockWorld (called from its constructor). */
 export function installCreatures(w: MockWorld) {
   const W = w as unknown as Record<string, unknown> & { ops: string[]; nextEntity: number };
-  for (const op of CREATURE_OPS) if (!W.ops.includes(op)) W.ops.push(op);
+  for (const op of [...CREATURE_OPS, ...CREATURE_ADMIN_OPS]) if (!W.ops.includes(op)) W.ops.push(op);
   const catalog = (w.fx.creatures ?? []).map((c, i) => ({
     guid: c.guid, name: c.template, display: c.name, kind: i % 5 === 4 ? "wildlife" : "enemy", faction: FACTIONS[i % FACTIONS.length],
     level: 1 + (i % 4) * 5, levelMax: 30, boss: i % 7 === 6, arsenal: null, runtime: false, loaded: true,
@@ -39,6 +43,72 @@ export function installCreatures(w: MockWorld) {
     return m;
   };
   const view = (m: Mob) => JSON.parse(JSON.stringify(m.info));
+  // ---- spawners, groups, raids: what the server keeps, with its checks of `what`
+  const known = (what: unknown) => {
+    const w = String(what ?? "").trim();
+    if (!catalog.some((c) => c.name === w || c.guid === w)) throw new OpError(`no creature template or variant '${w}'`);
+    return w;
+  };
+  const text = (req: Obj, k: string) => { const v = String(req[k] ?? "").trim(); if (!v) throw new OpError(`${k} required`); return v; };
+  const spawners: Any[] = [];
+  const groups: Any[] = catalog.length ? [{ name: "Wolf pack", lines: [{ what: catalog[0].name, count: 3, level: null, health: null, damage: null, loot: "game" }] }] : [];
+  const raids: Any[] = [];
+  let runs: Any[] = [];
+  let ids = 0;
+  const spawnerRow = (s: Any) => ({ ...s, pos: s.place ? null : { x: s.x, y: s.y, z: s.z }, status: { id: s.id, alive: 0, active: false, nextRespawnAt: null, error: null } });
+  const groupRow = (g: Any) => ({ ...g, size: g.lines.reduce((a: number, l: Any) => a + l.count, 0) });
+  const raidsList = () => ({ raids: raids.map((r) => ({ ...r, nextAt: null, waiting: false, running: runs.find((x) => x.raid === r.id)?.run ?? null })), active: runs, recent: [] });
+  Object.assign(W, {
+    op_spawners_list: () => spawners.map(spawnerRow),
+    op_spawners_set: (req: Obj) => {
+      const { op: _op, ...s } = req as Any;
+      s.name = text(req, "name");
+      s.what = known(req.what);
+      s.id ??= `sp-${++ids}`;
+      const i = spawners.findIndex((x) => x.id === s.id);
+      if (i >= 0) spawners[i] = s; else spawners.push(s);
+      return spawners.map(spawnerRow);
+    },
+    op_spawners_remove: (req: Obj) => { const i = spawners.findIndex((x) => x.id === req.id); if (i >= 0) spawners.splice(i, 1); return spawners.map(spawnerRow); },
+    op_spawners_reset: () => spawners.map(spawnerRow),
+    op_groups_list: () => groups.map(groupRow),
+    op_groups_set: (req: Obj) => {
+      const name = text(req, "name");
+      const lines = Array.isArray(req.lines) ? (req.lines as Any[]) : [];
+      if (!lines.length) throw new OpError("each line is {what, count, level?, health?, damage?, loot?}");
+      const g = { name, lines: lines.map((l) => ({ level: null, health: null, damage: null, loot: "game", ...l, what: known(l.what), count: n(l, "count") })) };
+      const i = groups.findIndex((x) => x.name === name);
+      if (i >= 0) groups[i] = g; else groups.push(g);
+      return groups.map(groupRow);
+    },
+    op_groups_remove: (req: Obj) => { const i = groups.findIndex((x) => x.name === req.name); if (i >= 0) groups.splice(i, 1); return groups.map(groupRow); },
+    op_raids_list: () => raidsList(),
+    op_raids_set: (req: Obj) => {
+      const { op: _op, ...r } = req as Any;
+      r.name = text(req, "name");
+      if (!groups.some((g) => g.name === r.group)) throw new OpError(`no group '${String(r.group)}'`);
+      r.id ??= `raid-${++ids}`;
+      const raid = { zone: null, place: null, everyMinutes: null, ...r };
+      const i = raids.findIndex((x) => x.id === raid.id);
+      if (i >= 0) raids[i] = raid; else raids.push(raid);
+      return raidsList();
+    },
+    op_raids_remove: (req: Obj) => { const i = raids.findIndex((x) => x.id === req.id); if (i >= 0) raids.splice(i, 1); return raidsList(); },
+    op_raid_launch: (req: Obj) => {
+      const raid = raids.find((x) => x.id === req.id);
+      const group = groups.find((g) => g.name === (raid?.group ?? req.group));
+      if (!group) throw new OpError("no such raid or group");
+      const total = groupRow(group).size;
+      const now = Date.now();
+      const run = {
+        run: `run-${++ids}`, raid: raid?.id ?? null, name: raid?.name ?? group.name, group: group.name, target: String(raid?.zone ?? raid?.place ?? req.zone ?? req.place ?? ""),
+        pos: { x: 0, y: 0, z: 0 }, phase: "warning", startsAt: now + 30_000, endsAt: now + 15 * 60_000, alive: 0, pending: total, total, killed: 0, failed: 0, error: null, endReason: null, endedAt: null,
+      };
+      runs.push(run);
+      return run;
+    },
+    op_raid_stop: (req: Obj) => { runs = req.id ? runs.filter((x) => x.run !== req.id && x.raid !== req.id) : []; return raidsList(); },
+  });
   Object.assign(W, {
     op_creature_status: () => ({
       slots: true, aiHooks: true, readyBit: true, arsenals: true, reflection: true, commands: true, marks: true, labReady: false,
@@ -100,7 +170,8 @@ export function installCreatures(w: MockWorld) {
       const t = catalog.find((c) => c.name === what || c.guid === what);
       if (!t) throw new OpError(`no creature template or variant '${what}'`);
       const count = req.count === undefined ? 1 : n(req, "count");
-      const at = { x: n(req, "x"), y: n(req, "y"), z: n(req, "z") };
+      // {place} instead of a spot: the mock keeps places elsewhere (./stats.ts), so any spot stands for it
+      const at = typeof req.place === "string" ? { x: 0, y: 0, z: 0 } : { x: n(req, "x"), y: n(req, "y"), z: n(req, "z") };
       const ids: number[] = [];
       for (let i = 0; i < count; i++) {
         const e = W.nextEntity++;

@@ -9,7 +9,8 @@ import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, useServerId, 
 import { OfflineNote } from "../ConnectionBar";
 import { labelEnemy, useHistory } from "../history";
 import type { EnemiesResult, SpawnResult } from "../types";
-import { Button, Field, NumberInput, Page, PageHeader, Select, SplitPage, SuggestInput, Table, TextInput, confirm, toastError, toastOk, type Suggestion } from "../ui";
+import { CreaturePickerView, useCreatureRows, type CreatureRow } from "../pick/CreaturePicker";
+import { Button, Field, NumberInput, Page, PageHeader, Select, SplitPage, Table, TextInput, confirm, toastError, toastOk } from "../ui";
 
 const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 interface Pick {
@@ -30,26 +31,32 @@ function SpawnPage() {
   const [coords, setCoords] = useState<CoordText>(coordText(null));
   const [count, setCount] = useState(1);
   const [spread, setSpread] = useState(3);
-  const [text, setText] = useState("");
-  const [pick, setPick] = useState<Pick | null>(null);
+  // the picked creature: a template GUID (the `spawn` op's), from the list or pasted
+  const [guid, setGuid] = useState("");
   const scanPos = where.startsWith("p:") ? players.find((p) => p.entity === Number(where.slice(2)))?.pos : parseCoords(coords).pos;
   const seen = useAdminQuery<EnemiesResult>("enemies", scanPos ? { near: { x: scanPos.x, y: scanPos.y, z: scanPos.z }, radius: 80 } : {}, { refetchInterval: 15_000 });
   const spawn = useAdminCall<SpawnResult>("spawn");
   const despawn = useAdminCall<{ removed: number }>("despawn_spawned", { onSuccess: (r) => toastOk(t("admin.spawn.removed", { n: r.removed })), onError: (e) => toastError(e) });
   const hasDespawn = useHasOp("despawn_spawned");
 
-  const all = useMemo<Pick[]>(() => {
-    const m = new Map<string, Pick>();
-    for (const c of catalog.data ?? []) m.set(c.guid, { guid: c.guid, label: c.name, template: c.template });
-    for (const c of seen.data?.catalog ?? []) if (!m.has(c.guid)) m.set(c.guid, { guid: c.guid, label: hist.enemyLabels[c.guid] || prettyTemplate(c.name), template: c.name });
-    return [...m.values()];
-  }, [catalog.data, seen.data, hist.enemyLabels]);
-  const sugg = useMemo<Suggestion<Pick>[]>(() => {
-    const q = text.trim().toLowerCase();
-    if (q.length < 2 || pick?.label === text) return [];
-    return all.filter((c) => c.label.toLowerCase().includes(q) || (c.template ?? "").toLowerCase().includes(q) || c.guid.startsWith(q)).slice(0, 30)
-      .map((c) => ({ key: c.guid, label: c.label, sub: <span className="k-mono">{c.template ?? c.guid.slice(0, 13)}</span>, value: c }));
-  }, [all, text, pick]);
+  // what the picker lists: the server's catalog (creature_catalog, where Kiln.Creatures runs), the local catalog (when
+  // this launcher has one) and the types the server has seen near players; a template once, under the admin's own name
+  // for it where they gave one (the table's Name column)
+  const server = useCreatureRows();
+  const all = useMemo<CreatureRow[]>(() => {
+    const m = new Map<string, CreatureRow>();
+    const add = (c: CreatureRow) => { if (!m.has(c.guid.toLowerCase())) m.set(c.guid.toLowerCase(), c); };
+    for (const c of server.rows) add(c);
+    for (const c of catalog.data ?? []) add({ guid: c.guid, name: c.template, display: c.name });
+    for (const c of seen.data?.catalog ?? []) add({ guid: c.guid, name: c.name });
+    return [...m.values()].map((c) => (hist.enemyLabels[c.guid] ? { ...c, display: hist.enemyLabels[c.guid] } : c));
+  }, [catalog.data, seen.data, hist.enemyLabels, server.rows]);
+  const picked = useMemo<Pick | null>(() => {
+    const g = guid.trim();
+    if (!g) return null;
+    const c = all.find((x) => x.guid.toLowerCase() === g.toLowerCase());
+    return c ? { guid: c.guid, label: c.display || prettyTemplate(c.name), template: c.name } : { guid: g, label: g };
+  }, [all, guid]);
 
   const run = (p: Pick, n = count) => {
     let pos;
@@ -69,7 +76,7 @@ function SpawnPage() {
       onError: (e) => toastError(e),
     });
   };
-  const fromText = (): Pick | null => pick ?? (GUID.test(text.trim()) ? { guid: text.trim(), label: text.trim() } : null);
+  const fromText = (): Pick | null => (picked && GUID.test(picked.guid) ? picked : null);
 
   const alive = st.state?.spawned ?? 0;
   return (
@@ -80,9 +87,9 @@ function SpawnPage() {
         <SplitPage form aside={
           <form className="k-stack" style={{ gap: 12 }} onSubmit={(e) => { e.preventDefault(); const p = fromText(); if (!p) toastError({ message: t("admin.spawn.pickCreature") }); else run(p); }}>
             <span className="k-card-title">{t("admin.spawn.formTitle")}</span>
-            <Field label={t("admin.spawn.creature")} htmlFor="spawn-what" hint={pick ? <span className="k-mono">{pick.guid}</span> : undefined}>
-              <SuggestInput id="spawn-what" value={text} placeholder={all.length ? t("admin.spawn.searchCreatures", { n: all.length }) : t("admin.spawn.pasteGuid")} suggestions={sugg}
-                onChange={(v) => { setText(v); setPick(null); }} onPick={(s) => { setPick(s.value); setText(s.value.label); }} onEnter={() => { const p = fromText(); if (p) run(p); }} />
+            <Field label={t("admin.spawn.creature")} htmlFor="spawn-what" hint={picked && picked.template ? <span className="k-mono">{picked.guid}</span> : undefined}>
+              <CreaturePickerView id="spawn-what" by="guid" value={guid} onChange={setGuid} rows={all} has={server.has} loading={server.loading}
+                placeholder={all.length ? t("admin.spawn.searchCreatures", { n: all.length }) : t("admin.spawn.pasteGuid")} />
             </Field>
             <Field label={t("admin.items.where")} htmlFor="spawn-where">
               <Select id="spawn-where" value={where} onChange={setAt} options={[...players.map((p) => ({ value: `p:${p.entity}`, label: t("admin.spawn.nextTo", { name: playerName(p) }) })), { value: "coords", label: t("admin.items.atCoords") }]} />
@@ -95,7 +102,7 @@ function SpawnPage() {
             <div className="k-row" style={{ justifyContent: "flex-end" }}>
               <Button type="submit" variant="primary" loading={spawn.isPending}>{t("admin.spawn.title")}</Button>
             </div>
-            {!catalog.data?.length ? <p className="k-hint">{t("admin.spawn.noCatalog")}</p> : null}
+            {!catalog.data?.length && !server.rows.length ? <p className="k-hint">{t("admin.spawn.noCatalog")}</p> : null}
             {hasDespawn ? (
               <div className="ka-tool">
                 <span className="k-hint">{t("admin.spawn.alive", { count: alive })}</span>

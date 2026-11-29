@@ -6,7 +6,7 @@ import { useAdminCall, useAdminQuery, useHasOp, type AdminPlayer } from "../../a
 import { t as tr, useT } from "../../i18n";
 import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, usePlayers, withAdmin, type CoordText } from "../common";
 import { OfflineNote } from "../ConnectionBar";
-import { Badge, Button, Card, EmptyState, HealthBar, KeyValue, NumberInput, Page, PageHeader, Select, Table, TextInput, confirm, fmtPos, toastError, toastOk } from "../ui";
+import { Badge, Button, Card, EmptyState, HealthBar, KeyValue, NumberInput, Page, PageHeader, Segmented, Select, Table, TextInput, confirm, fmtPos, toastError, toastOk } from "../ui";
 
 interface Template { guid: string; name: string; display: string; kind: string; faction: string; level: number; levelMax: number; boss: boolean; arsenal: string | null; runtime: boolean }
 interface Creature {
@@ -17,7 +17,7 @@ interface Creature {
 }
 interface Status { catalog: number; entities: number; layers: number; arsenalCount: number; commands: boolean; aiHooks: boolean }
 
-const kinds = () => [{ value: "", label: tr("admin.creatures.anyKind") }, ...["enemy", "wildlife", "animal", "villager"].map((k) => ({ value: k, label: k }))];
+const kinds = () => [{ id: "", label: tr("admin.creatures.anyKind") }, ...["enemy", "wildlife", "animal", "villager"].map((k) => ({ id: k, label: tr(`admin.pick.creature.kind.${k}`) }))];
 const FIELDS = ["level", "faction", "scale", "xp", "speed", "damage", "home", "loot-slots", "loot-off", "feature-on", "feature-off", "arsenal", "loot-labels", "resist:fire", "resist:physical", "resist:magical"];
 const ACTIONS = ["stay", "heal", "moveto", "attack", "guard", "stopguard"];
 
@@ -216,7 +216,7 @@ function CatalogCard({ players, onSpawned }: { players: AdminPlayer[]; onSpawned
       <div className="k-stack">
         <div className="ka-inline">
           <TextInput aria-label={t("admin.gameData.search")} placeholder={t("admin.creatures.searchNames")} value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 220 }} />
-          <Select aria-label={t("admin.items.colKind")} value={kind} onChange={setKind} options={kinds()} />
+          <Segmented aria-label={t("admin.items.colKind")} value={kind} onChange={setKind} options={kinds()} />
           {hasSpawn ? (
             <>
               <span className="k-hint">{t("admin.spawn.title")}</span>

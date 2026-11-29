@@ -10,6 +10,7 @@ import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Badge, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, dur, toastError, toastOk, useNow } from "../ui";
 import { LIMITS, groupProblem, raidProblem, useAdminTopic, type Group, type GroupLine, type Raid, type RaidInput, type RaidRun, type RaidsList, type RaidsTopic } from "../api/creatures-admin";
+import { useCreatureName } from "../pick/CreaturePicker";
 import { FactorInputs, WhatInput, problemText, usePlaces } from "./AdminSpawnersPage";
 
 interface ZoneRow { name: string }
@@ -191,6 +192,7 @@ function GroupList({ groups, onEdit }: { groups: Group[]; onEdit: (g: Group | "n
   const canSet = useHostOp("groups_set");
   const canRemove = useHostOp("groups_remove");
   const canLaunch = useHostOp("raid_launch");
+  const creature = useCreatureName();
   const remove = useAdminCall<Group[]>("groups_remove", { invalidates: ["groups_list"], onError: (e) => toastError(e) });
   const launch = useAdminCall<RaidRun>("raid_launch", { invalidates: ["raids_list"], onSuccess: (r) => toastOk(t("admin.raids.launched", { name: r.name, n: r.total })), onError: (e) => toastError(e) });
   const [target, setTarget] = useState<{ zone: string | null; place: string | null }>({ zone: null, place: null });
@@ -206,7 +208,7 @@ function GroupList({ groups, onEdit }: { groups: Group[]; onEdit: (g: Group | "n
           empty={<EmptyState title={t("admin.raids.noGroups")} hint={t("admin.raids.noGroupsHint")} />}
           columns={[
             { key: "n", header: t("admin.raids.name"), render: (g) => <b>{g.name}</b>, sort: (a, b) => a.name.localeCompare(b.name) },
-            { key: "l", header: t("admin.raids.lines"), render: (g) => <span className="k-hint">{g.lines.map((l) => `${l.count}× ${l.what}${l.level ? ` L${l.level}` : ""}`).join(", ")}</span> },
+            { key: "l", header: t("admin.raids.lines"), render: (g) => <span className="k-hint" title={g.lines.map((l) => `${l.count}× ${l.what}`).join(", ")}>{g.lines.map((l) => `${l.count}× ${creature(l.what)}${l.level ? ` L${l.level}` : ""}`).join(", ")}</span> },
             { key: "s", header: t("admin.spawners.count"), width: "70px", align: "right", render: (g) => g.size ?? 0 },
             ...(canLaunch || canSet || canRemove ? [{
               key: "x", header: "", width: "230px", render: (g: Group) => (

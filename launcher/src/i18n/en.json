@@ -780,7 +780,22 @@
       "swatchCustom": "Another colour",
       "choose": "Choose…",
       "on": "On",
-      "off": "Off"
+      "off": "Off",
+      "creature": {
+        "placeholder": "Search creatures by name",
+        "noCatalog": "This server doesn't list its creatures (an older Kiln.Admin, or your role can't read the catalog): type a template name or a variant id.",
+        "level": "level {level}",
+        "levels": "level {min}–{max}",
+        "boss": "boss",
+        "modded": "added by a mod",
+        "kind": {
+          "enemy": "Enemies",
+          "wildlife": "Wildlife",
+          "animal": "Animals",
+          "villager": "Villagers",
+          "misc": "Other creatures"
+        }
+      }
     },
     "crashes": {
       "title": "Crash reports",
@@ -1087,7 +1102,7 @@
       "name": "Name",
       "what": "Creature",
       "whatPlaceholder": "Variant id or template name",
-      "whatHint": "A creature variant id or a template name (Enemy_Wolf...). Type to search the server's catalog.",
+      "whatHint": "Search the server's creatures by name; variants a mod registered are listed too. The # button takes a template name or a variant id as it is.",
       "where": "Where",
       "whereHint": "A saved place moves the spawner with it; a player's position is taken now.",
       "place": "Place",
