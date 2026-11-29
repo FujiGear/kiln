@@ -162,6 +162,17 @@ var lockHandle = Gameplay.ProtectObject(new ProtectedObject
   (a Kiln client showing the prompt as locked) is not in 0.2.30: the server's refusal is the authority.
 - A locked chest in a base whose stations are open to others still feeds their crafts.
 
+## Lab results (mods/tests/protect-test, two lab bots, since 0.2.0-dev.31.33)
+
+A dedicated lab server (26430253), a fresh world, the moves written into a bot's `PlayerInput` as a client's input lands
+(docs/re/admin-protect.md 7): `protect-test: SUMMARY 12 passed, 0 failed`. A move out of a chest went through; with the
+chest protected, moves out and in, its sort, its area deposit and a Flame Altar action on it were refused (the consume
+write), and an injected interaction arrived with `Kind = Container` and `DeniedByObject` and was declined; with only
+slot 5 protected a move from slot 0 went through and a move in (the game picks the slot) was refused; a zone limited to
+doors let the chest's moves through, one limited to containers refused them. `Gameplay.KindOf`: the chest `Container`,
+a player `None`. Not seen: a vanilla client's look at a refused move, a real Flame Altar's action, a protected prop's
+pick-up.
+
 ## Other API
 
 - `Gameplay.Inject.Craft(operator, station, recipe, amount)`, `.Interact(guest, host, offer)`, `.Loot(guest, host, …)`:

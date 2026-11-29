@@ -492,10 +492,15 @@ PlayerHostility.SetHostile(1, 2);     // symmetric; SetHostile(1, 1) is friendly
   to ...` and `detached ...`.
 - **Limits (v1).** Weapon swings, projectiles and spells that hit directly. Area spells that collect their targets by
   a faction-mask range query (`forEachEntityWithFactionInRange`, `entityInRangeWithFaction`) still leave players out, and
-  summons, guards and tamed animals do not choose players as targets (their AI is not changed). Whether every player
-  weapon's program asks these natives, and whether an attack's collision stream holds other players' bodies at all,
-  is what the protect-test lab's census answers (docs/re/admin-protect.md 1.2). On a game client nothing changes:
+  summons, guards and tamed animals do not choose players as targets (their AI is not changed). The lab's census
+  (docs/re/admin-protect.md 7) covered the one-handed sword: its program asks `filterFriends` and its collision stream
+  does hold the other player; bows, staffs and spells are not checked yet. On a game client nothing changes:
   impacts run in the server world only, so vanilla clients see the damage as any hit; client-side aim help may keep
   ignoring other players.
 - **C table** `kiln.combat.hostility` v1: `set_group`, `set_hostile`, `clear_owner`, `is_hostile`, `status`, `group_of`,
   `census`, `census_rows` (the lab's census of the wrapped natives' callers).
+- **Lab results** (`mods/tests/protect-test`, a dedicated lab server with two lab bots, docs/re/admin-protect.md 7): no
+  pair, no hit (health 100); a hostile pair, the sword's hits arrive as `EntityHurtEvent` with the attacking player and
+  the target player (58 / 87 / 131 per hit); the target in god mode, 14 hits and health 100; withdrawn, no hit (the
+  attachments detach); friendly fire inside one group, the hits apply. The faction leaves' cross-check passed
+  (`players' enemy mask 0xf67e`). Not seen in a real game: hits between two real clients, and what they show.
