@@ -854,7 +854,9 @@ class Repository(unittest.TestCase):
             r = m.registries[name]
             # creatures 0.1.1: the taming fields added within the 0.1 line (dev.32 TAME review)
             self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"]), ("0.1.1" if name == "creatures" else "0.1.0", "experimental", "KILNX031"))
-            self.assertEqual(r.doc["entry"], {"add": False, "remove": False})
+            # dev.32 round 3 (G6): creatures and perks take entry add (kiln.gamedata clones), arsenals none
+            self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"]), (name != "arsenals", False))
+            self.assertEqual(bool(r.doc["entry"].get("addDoc")), name != "arsenals")
         rows = {f.qualified: f for r in m.registries.values() for f in r.rows}
         self.assertTrue(rows["creatures.kind"].read_only)
         self.assertEqual(rows["creatures.kind"].spec["values"], ["enemy", "wildlife", "animal", "villager"])
@@ -882,7 +884,7 @@ class Repository(unittest.TestCase):
             # buffs 0.1.2 and abilities 0.1.1 (dev.32 round 2): J1b's sound, visual effect, camera shake and noise moments, R2c's
             # length, magnitude and tick interval, R2d's raw map
             self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), (version, "experimental", "KILNX031", "refused"))
-            self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"]), (False, False))
+            self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"]), (True, False))  # G6: kiln.gamedata clones
             self.assertTrue(all(f.applies == "now" for f in r.rows))
         self.assertEqual(sorted(f.path for f in m.registries["abilities"].rows),
                          ["length", "timing.buff", "timing.cost", "timing.effect", "timing.hit", "timing.noise", "timing.release", "timing.shake", "timing.sound"])
@@ -898,7 +900,9 @@ class Repository(unittest.TestCase):
         r = m.registries["impacts"]
         # impacts 0.1.1 (dev.32 J1c): radius and gravity
         self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), ("0.1.1", "experimental", "KILNX031", "allowed"))
-        self.assertEqual(r.doc["entry"], {"add": False, "remove": False, "removeDoc": r.doc["entry"]["removeDoc"]})
+        # G6: entry add (kiln.gamedata template clones), never remove
+        self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"], bool(r.doc["entry"].get("addDoc")), bool(r.doc["entry"].get("removeDoc"))),
+                         (True, False, True, True))
         self.assertEqual(set(r.doc["traits"]), {"projectile", "area"})
         rows = {f.path: f for f in r.rows}
         self.assertEqual(sorted(rows), ["gravity", "kind", "lifetime", "pushBack", "radius"])
