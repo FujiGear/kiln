@@ -47,6 +47,7 @@
 #include "proof.h"
 #include "stage_generation.h"
 #include "assets_section.h"
+#include "status_fill.h"
 #include "../../assets/kiln_assets_internal.h"
 #include "stage.h"
 #include "stage_owner.h"
@@ -693,16 +694,15 @@ std::string owner_text(KilnOwner owner) {
 }
 
 KilnResult KILN_CALL t_status(KilnRegistryStatus* out) {
-    if (!out || out->size < 40) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || out->size < KILN_REGISTRY_STATUS_SIZE_V1) return KILN_ERR_INVALID_ARGUMENT;
     const Runner::Counts c = runner().counts();
-    std::memset(reinterpret_cast<char*>(out) + sizeof(uint32_t), 0, 40 - sizeof(uint32_t));
-    out->size = 40;
-    out->phase = static_cast<uint32_t>(runner().phase());
-    out->generation = runner().generation();
-    out->edits = c.edits, out->refused = c.refused, out->conflicts = c.conflicts;
-    out->world = KILN_WORLD_KINDS;
-    out->flags = c.failed ? KILN_REGISTRY_STATUS_FAILED : 0;
-    return KILN_OK;
+    StatusValues v;
+    v.phase = static_cast<uint32_t>(runner().phase());
+    v.generation = runner().generation();
+    v.edits = c.edits, v.refused = c.refused, v.conflicts = c.conflicts;
+    v.flags = c.failed ? KILN_REGISTRY_STATUS_FAILED : 0;
+    v.report = runner().report_number();
+    return fill_status(out, v);  // a v1 caller's 40 bytes, never more (status_fill.h)
 }
 KilnResult KILN_CALL t_schema(char* buf, size_t cap, size_t* out_len) { return copy_out(runner().schema_json(), buf, cap, out_len); }
 KilnResult KILN_CALL t_field_info(KilnStr q, KilnRegistryFieldInfo* out) {

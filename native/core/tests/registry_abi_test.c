@@ -33,7 +33,9 @@ KILN_TEST_ASSERT(offsetof(KilnRegistryApi, report_json) == 64, "report_json");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, subscribe_ready) == 72, "subscribe_ready");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, unsubscribe) == 80, "unsubscribe");
 
-KILN_TEST_ASSERT(sizeof(KilnRegistryStatus) == 40, "KilnRegistryStatus v1");
+KILN_TEST_ASSERT(KILN_REGISTRY_STATUS_SIZE_V1 == 40, "KilnRegistryStatus v1: 40 bytes, what a caller built before dev.32 passes");
+KILN_TEST_ASSERT(sizeof(KilnRegistryStatus) == 48, "KilnRegistryStatus: v1 + report at its tail (0.2.0-dev.32)");
+KILN_TEST_ASSERT(offsetof(KilnRegistryStatus, report) == 40, "status.report: right after v1's last member");
 KILN_TEST_ASSERT(offsetof(KilnRegistryStatus, size) == 0, "status.size");
 KILN_TEST_ASSERT(offsetof(KilnRegistryStatus, phase) == 4, "status.phase");
 KILN_TEST_ASSERT(offsetof(KilnRegistryStatus, generation) == 8, "status.generation");

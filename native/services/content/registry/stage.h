@@ -272,6 +272,9 @@ class Runner {
         bool failed = false;
     };
     Counts counts() const;
+    // The newest report's number (kiln.registry status' report, 0.2.0-dev.32): one more at each report the runner makes (the
+    // start's, each live publish: an application, a rebuild within a generation, a recompose, a hook line). 0 before the first.
+    uint64_t report_number() const;
     std::string schema_json();
     // A field's mapping on this build: applies, mapping (KILN_REGISTRY_MAPPED..REMOVED), type, read-only, reason.
     struct FieldInfo {

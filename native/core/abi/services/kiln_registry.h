@@ -134,8 +134,14 @@ enum {
                                              kiln.log and registry.json say why. The phase still moves on. */
 };
 
+/* KilnRegistryStatus grows only at its tail. A caller sets size to the struct it was built with: 40
+ * (KILN_REGISTRY_STATUS_SIZE_V1) gets the v1 members and never a byte past them; sizeof(KilnRegistryStatus) (48, since
+ * 0.2.0-dev.32) also gets report. Kiln answers with the bytes it filled in size (40 from an older Kiln: report stays as the
+ * caller set it, so a caller that wants it checks size >= 48 first). */
+#define KILN_REGISTRY_STATUS_SIZE_V1 40u
+
 typedef struct KilnRegistryStatus {
-    uint32_t size;        /* in: sizeof(KilnRegistryStatus) of the caller (v1: 40); out: the bytes Kiln filled */
+    uint32_t size;        /* in: sizeof(KilnRegistryStatus) of the caller (v1: 40, 48 with report); out: the bytes Kiln filled */
     uint32_t phase;       /* KILN_REGISTRY_PHASE_* */
     uint64_t generation;  /* 0 until the stage ended; 1 at START, +1 at each WORLDLOAD (each application of the live
                              fields: a world's load, a data-pack reload) */
@@ -145,6 +151,11 @@ typedef struct KilnRegistryStatus {
     uint32_t world;       /* v1: always KILN_WORLD_KINDS (the world that applied the live fields is not named yet) */
     uint32_t flags;       /* KILN_REGISTRY_STATUS_* */
     uint32_t reserved;    /* 0 */
+    /* since 0.2.0-dev.32 (size >= 48): the number of the newest registry report (report_json's text, registry.json's stage
+     * part): one more at each report the stage makes (the start's, each application of the live fields, a rebuild within a
+     * generation: a later write, a declared registry's recompose, another hook's line). 0 before the first. A reader that
+     * keeps report_json's text reads it again when this moved, instead of polling it. */
+    uint64_t report;
 } KilnRegistryStatus;
 
 typedef struct KilnRegistryFieldInfo {
@@ -265,12 +276,13 @@ typedef struct KilnRegistryApi {
 #else
 #define KILN_REGISTRY_ASSERT _Static_assert
 #endif
-KILN_REGISTRY_ASSERT(sizeof(KilnRegistryStatus) == 40 && offsetof(KilnRegistryStatus, phase) == 4 &&
+KILN_REGISTRY_ASSERT(sizeof(KilnRegistryStatus) == 48 && offsetof(KilnRegistryStatus, report) == KILN_REGISTRY_STATUS_SIZE_V1 &&
+                         offsetof(KilnRegistryStatus, phase) == 4 &&
                          offsetof(KilnRegistryStatus, generation) == 8 && offsetof(KilnRegistryStatus, edits) == 16 &&
                          offsetof(KilnRegistryStatus, refused) == 20 && offsetof(KilnRegistryStatus, conflicts) == 24 &&
                          offsetof(KilnRegistryStatus, world) == 28 && offsetof(KilnRegistryStatus, flags) == 32 &&
                          offsetof(KilnRegistryStatus, reserved) == 36,
-                     "KilnRegistryStatus v1 layout");
+                     "KilnRegistryStatus v1 layout (40 bytes) + report (dev.32)");
 KILN_REGISTRY_ASSERT(sizeof(KilnRegistryFieldInfo) == 192 && offsetof(KilnRegistryFieldInfo, applies) == 4 &&
                          offsetof(KilnRegistryFieldInfo, mapping) == 8 && offsetof(KilnRegistryFieldInfo, type) == 12 &&
                          offsetof(KilnRegistryFieldInfo, flags) == 16 && offsetof(KilnRegistryFieldInfo, reserved) == 20 &&

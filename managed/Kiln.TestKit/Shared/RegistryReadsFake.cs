@@ -22,6 +22,8 @@ internal sealed class RegistryReadsFake : RegistryReads.IBackend
     public bool Present = true;
     /// <summary>registry.json's "truncated.fields".</summary>
     public long Truncated;
+    /// <summary>kiln.registry status' report number (0.2.0-dev.32); null: an older Kiln that does not say (readers recheck).</summary>
+    public ulong? ReportSequence;
     /// <summary>How many times registry.json was read.</summary>
     public int Reports;
     /// <summary>How many selects were asked (a reader of an advanced view lists its entries with one).</summary>
@@ -93,6 +95,15 @@ internal sealed class RegistryReadsFake : RegistryReads.IBackend
         {
             (phase, generation, edits) = (Phase, Generation, (uint)_rows.Count);
             return Present;
+        }
+    }
+
+    public bool ReportNumber(out ulong report)
+    {
+        lock (_lock)
+        {
+            report = ReportSequence ?? 0;
+            return ReportSequence.HasValue;
         }
     }
 

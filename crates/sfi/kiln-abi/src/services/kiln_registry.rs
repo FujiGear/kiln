@@ -19,6 +19,7 @@ pub const KILN_REGISTRY_PHASE_WORLDLOAD: i32 = 5;
 pub const KILN_REGISTRY_REMOVED: i32 = 3;
 pub const KILN_REGISTRY_SERVICE: &[u8] = b"kiln.registry\0";
 pub const KILN_REGISTRY_STATUS_FAILED: i32 = 1;
+pub const KILN_REGISTRY_STATUS_SIZE_V1: u32 = 40;
 pub const KILN_REGISTRY_TYPE_BOOL: i32 = 3;
 pub const KILN_REGISTRY_TYPE_ENUM: i32 = 4;
 pub const KILN_REGISTRY_TYPE_FLOAT: i32 = 2;
@@ -44,6 +45,7 @@ pub struct KilnRegistryStatus {
     pub world: u32,
     pub flags: u32,
     pub reserved: u32,
+    pub report: u64,
 }
 
 #[repr(C)]

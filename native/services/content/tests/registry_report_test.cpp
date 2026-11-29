@@ -8,6 +8,7 @@
 #include <string>
 
 #include "../registry/report.h"
+#include "../registry/status_fill.h"
 
 using namespace kc::registry;
 
@@ -440,6 +441,26 @@ int main(int argc, char** argv) {
                   spliced.compare(0, text.find_last_of('}'), text, 0, text.find_last_of('}')) == 0,
               "splice_members: the members after the stage's own, its text unchanged before them");
         CHECK(splice_members(text, json::object()) == text && splice_members("no brace", m) == "no brace", "splice_members: nothing to add or no brace: as it is");
+    }
+
+    // ---- kiln.registry status(): report (dev.32) only for a caller whose struct has it; a v1 caller's 40 bytes, never more ----
+    {
+        StatusValues v;
+        v.phase = 2, v.generation = 3, v.edits = 4, v.refused = 1, v.conflicts = 2, v.report = 17;
+        unsigned char buf[64];
+        std::memset(buf, 0xAB, sizeof buf);
+        auto* st = reinterpret_cast<KilnRegistryStatus*>(buf);
+        st->size = KILN_REGISTRY_STATUS_SIZE_V1;
+        bool guard = true;
+        CHECK(fill_status(st, v) == KILN_OK && st->size == 40 && st->generation == 3 && st->refused == 1, "status: a v1 caller (size 40) gets the v1 members");
+        for (size_t i = 40; i < sizeof buf; ++i) guard = guard && buf[i] == 0xAB;
+        CHECK(guard, "status: nothing is written past a v1 caller's 40 bytes (the report member's place keeps the caller's bytes)");
+        KilnRegistryStatus now{};
+        now.size = sizeof now;
+        CHECK(fill_status(&now, v) == KILN_OK && now.size == 48 && now.report == 17 && now.world == KILN_WORLD_KINDS, "status: a dev.32 caller (size 48) also gets report");
+        KilnRegistryStatus small{};
+        small.size = 32;
+        CHECK(fill_status(&small, v) == KILN_ERR_INVALID_ARGUMENT, "status: a size under 40 is refused");
     }
 
     if (argc > 1) {

@@ -3205,6 +3205,11 @@ Runner::Counts Runner::counts() const {
     return d_->counts;
 }
 
+uint64_t Runner::report_number() const {
+    std::lock_guard lk(d_->mu);
+    return d_->report_seq;
+}
+
 std::string Runner::schema_json() {
     std::lock_guard lk(d_->mu);
     d_->load_regmap();
