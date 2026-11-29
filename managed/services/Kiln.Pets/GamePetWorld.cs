@@ -254,7 +254,7 @@ internal sealed partial class GamePetWorld : IPetWorld
             if (!tag.HealthSet)
             {
                 // the stored share of its maximum (at least 1): dismiss and relogin never heal a pet
-                var hp = Math.Clamp(PetState.HealthOf(tag.HealthFraction, info.Value.HealthMax), 1, info.Value.HealthMax);
+                var hp = Math.Clamp(PetRecord.HealthOf(tag.HealthFraction, info.Value.HealthMax), 1, info.Value.HealthMax);
                 if (hp != info.Value.Health) Combat.SetHealth(body.Entity.Id, hp);
                 tag.HealthSet = true;
             }

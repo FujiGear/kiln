@@ -219,7 +219,7 @@ public sealed partial class PetsClearanceLabMod
         CountWalk();
         PetClearance.SetForTests(c.Id, c.Scale, new PetClearanceProfile(h, v));
         var follower = new PetFollower();
-        var pet = new PetState { Id = new PetId(Guid.NewGuid()), Body = body, Presence = PetPresence.Live, Life = PetLife.Ready, Order = PetOrder.Follow };
+        var pet = new PetRecord { Id = new PetId(Guid.NewGuid()), Body = body, Presence = PetPresence.Live, Life = PetLife.Ready, Order = PetOrder.Follow };
         var owner = new PetOwner(new CharacterKey(1, Guid.Empty), EntityRef.None, lane.Target, 1, 1);
         var trace = new JsonArray();
         var limited = new JsonArray();
