@@ -1683,6 +1683,21 @@ void gate_definitions_binder() {
     KilnContentValue v{};
     check(items->read(items->user, &key, ms, &v) == KILN_OK && v.type == KILN_CV_INT && v.i == 25, "a read is the registry's value");
     check(items->read_json(items->user, &key, ms, text, sizeof text, &len) == KILN_OK && std::string(text) == "25", "as JSON too");
+    // review-base3 (coordinator, with G12's ac538251: the core asks a binder's read_json for ENUM and ID fields): an enum field
+    // (items.rarity) answers read_json with its name as JSON text; read() cannot carry a name and says so
+    uint32_t rar = UINT32_MAX;
+    for (uint32_t i = 0; items && i < items->field_count; ++i)
+        if (std::string(items->fields[i].name.ptr, items->fields[i].name.len) == "rarity") rar = i;
+    check(rar != UINT32_MAX && items->fields[rar].type == KILN_REGISTRY_TYPE_ENUM, "items.rarity is an enum field of the kind");
+    if (rar != UINT32_MAX) {
+        check(items->read(items->user, &key, rar, &v) == KILN_ERR_INVALID_ARGUMENT, "read() of an enum: a KilnContentValue carries no name");
+        std::string direct;
+        check(registry_live_read("items", "game:material_t1_wood_logs", "rarity", &direct) == KILN_OK, "the registry reads the rarity");
+        len = 0;
+        const KilnResult rj = items->read_json(items->user, &key, rar, text, sizeof text, &len);
+        check(rj == KILN_OK && std::string(text, len) == direct && direct.size() > 2 && direct.front() == '"' && direct.back() == '"',
+              "read_json of an enum answers its name as JSON text: " + std::to_string(rj) + " " + std::string(text, rj == KILN_OK ? len : 0) + " / " + direct);
+    }
     auto [rc3, r3] = write(KILN_GATE_OP_SET, 40, KILN_GATE_BIND_HOLD);
     check(r3.outcome == KILN_GATE_REFUSED && std::string(r3.reason).rfind("gate:use_a_layer", 0) == 0 && at<uint32_t>(WOOD_AT) == 25, "a hold is refused gate:use_a_layer");
     auto [rc4, r4] = write(KILN_GATE_OP_SET, 70000);
