@@ -446,21 +446,18 @@
   "meaning": {
     "buffs.configs": "unproven: what a config does is the buff's program's, and one config id means different things in different programs; Kiln proves an edit's read, write and revert on this game build, never what a key means"
   },
-  "proof": "kilnctl regproof --mirror (2026-11-29 08:04:06Z): mirrors the server proof of f0d824be7fcd (owner ruling: no client is run for a proof); layout 350 rows the same as the server build's, 0 differ; rows ok 341/350 (9 unproven)",
+  "proof": "kilnctl regproof --mirror (2026-11-29 12:14:39Z): mirrors the server proof of f0d824be7fcd (owner ruling: no client is run for a proof); layout 350 rows the same as the server build's, 0 differ; rows ok 344/350 (6 unproven)",
   "provenBy": "mirror",
   "reasons": {
-    "balance.unlockCost.item": "not proven on the server build (changed there)",
     "items.fuel.burnTime": "no game code reads an item's burn time on this build, only whether the item is a fuel, so an edit of it would change nothing",
-    "materials.loot": "not proven on the server build (changed there)",
     "perks.damage.explosion": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
     "perks.damage.healing": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
     "perks.damage.metal": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
     "perks.damage.stone": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
-    "perks.damage.wood": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
-    "terrainMaterials.loot": "not proven on the server build (changed there)"
+    "perks.damage.wood": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing"
   },
   "regmap": 1,
-  "regmapDigest": "6eef81f1bf7b163b5857b16c61919f46b00f61052bf25182ecd283027dde7714",
+  "regmapDigest": "1663c36564d940ec124701770fc89126aa534a4f5ecbfedb1292246a4e674c2a",
   "rows": {
     "abilities.length": "ok",
     "abilities.timing.buff": "ok",
@@ -509,7 +506,7 @@
     "balance.unlockCost.advancedFrom": "ok",
     "balance.unlockCost.armor": "ok",
     "balance.unlockCost.creep": "ok",
-    "balance.unlockCost.item": "unproven",
+    "balance.unlockCost.item": "ok",
     "balance.unlockCost.rings": "ok",
     "balance.unlockCost.seed": "ok",
     "balance.unlockCost.weapons": "ok",
@@ -718,7 +715,7 @@
     "materials.breaks": "ok",
     "materials.hardness": "ok",
     "materials.health": "ok",
-    "materials.loot": "unproven",
+    "materials.loot": "ok",
     "perks.armor.blunt": "ok",
     "perks.armor.cut": "ok",
     "perks.armor.enabled": "ok",
@@ -797,7 +794,7 @@
     "terrainMaterials.breaks": "ok",
     "terrainMaterials.hardness": "ok",
     "terrainMaterials.health": "ok",
-    "terrainMaterials.loot": "unproven",
+    "terrainMaterials.loot": "ok",
     "world.noBuildZones": "ok",
     "world.noBuildZones[].max.x": "ok",
     "world.noBuildZones[].max.y": "ok",

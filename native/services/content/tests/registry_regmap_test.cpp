@@ -418,7 +418,23 @@ int main(int argc, char** argv) {
                 if (!ok) std::printf("  %s: %s.%s: %s\n", side, reg, field, why.c_str());
                 CHECK(ok);
             }
-            CHECK(one.mapping("perks", "damage.ice", &why) == Mapping::Unproven && why.find("damage bonus is not traced") != std::string::npos);
+            // round 3 (the Gate, G11): the perk damage bonus is traced (the hit's damage writer adds eight kinds); healing and the
+            // whole-number kinds are never read from a perk and stay off with that reason
+            CHECK(one.mapping("perks", "damage.ice", &why) == Mapping::Mapped);
+            CHECK(one.mapping("perks", "damage.healing", &why) == Mapping::Unproven && why.find("never reads this one from a perk") != std::string::npos);
+            // G11's registries and fields, lab-proven on f0d824be and mirrored: the materials registries' boot rows (on the entry's
+            // element) and their loot item (read-only, from the base), spawns (live), the new items, balance and creatures rows
+            for (const auto& [reg, field] : {std::pair{"materials", "hardness"}, {"materials", "health"}, {"materials", "loot"},
+                                             {"terrainMaterials", "blocksPerLoot"}, {"terrainMaterials", "breaks"}, {"spawns", "maxAlive"},
+                                             {"spawns", "timeout.min"}, {"items", "category"}, {"items", "equipSlot"}, {"items", "visualTemplate"},
+                                             {"balance", "salvage.start"}, {"balance", "unlockCost.item"}, {"creatures", "sight.coneAngle"},
+                                             {"perks", "damage.cut"}, {"perks", "damage.enabled"},
+                                             // G7: the taming fields made writable (live), proven by TM3's regproof's round trip
+                                             {"creatures", "tameable"}, {"creatures", "favoriteBait"}, {"creatures", "tamingSteps"}}) {
+                const bool ok = one.mapping(reg, field, &why) == Mapping::Mapped;
+                if (!ok) std::printf("  %s: %s.%s: %s\n", side, reg, field, why.c_str());
+                CHECK(ok);
+            }
             // dev.32 (lane registry-r3a): recipes.station names a stations id now, and the skills and stations rows are proven
             // (skills.cost by its live round trip, the read-only rows from the base)
             for (const auto& [reg, field] : {std::pair{"recipes", "station"}, {"skills", "cost"}, {"skills", "maxLevel"}, {"skills", "kind"},
@@ -427,8 +443,8 @@ int main(int argc, char** argv) {
                 if (!ok) std::printf("  %s: %s.%s: %s\n", side, reg, field, why.c_str());
                 CHECK(ok);
             }
-            // unproven: items.fuel.burnTime and the 14 perks.damage rows
-            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 15 && unproven == 15);
+            // unproven: items.fuel.burnTime and the five perks.damage rows the game never reads from a perk (G11: the other nine traced)
+            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 6 && unproven == 6);
             if (std::string(side) == "client") {
                 // review3 N4: row for row only where the client's layout of the registry's root type is the server's (a
                 // later client layout may differ legitimately: those rows are unproven); never ok where the server is not

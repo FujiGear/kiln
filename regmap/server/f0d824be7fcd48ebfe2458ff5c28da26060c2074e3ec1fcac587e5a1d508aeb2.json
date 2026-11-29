@@ -1022,7 +1022,7 @@
   "meaning": {
     "buffs.configs": "unproven: what a config does is the buff's program's, and one config id means different things in different programs; Kiln proves an edit's read, write and revert on this game build, never what a key means"
   },
-  "proof": "kilnctl regproof (2026-11-29 08:02:16Z): first build (no reflection diff); formulas 10/10; round trip 341/350 fields; ids 0 kept, 30794 added, 0 removed, 0 GUID changes; rows ok 341/350 (6 unproven)",
+  "proof": "kilnctl regproof (2026-11-29 12:14:13Z): first build (no reflection diff); formulas 10/10; round trip 344/350 fields; ids 0 kept, 30794 added, 0 removed, 0 GUID changes; rows ok 344/350 (6 unproven)",
   "provenBy": "lab",
   "reasons": {
     "items.fuel.burnTime": "no game code reads an item's burn time on this build, only whether the item is a fuel, so an edit of it would change nothing",
@@ -1033,7 +1033,7 @@
     "perks.damage.wood": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing"
   },
   "regmap": 1,
-  "regmapDigest": "6eef81f1bf7b163b5857b16c61919f46b00f61052bf25182ecd283027dde7714",
+  "regmapDigest": "1663c36564d940ec124701770fc89126aa534a4f5ecbfedb1292246a4e674c2a",
   "rows": {
     "abilities.length": "ok",
     "abilities.timing.buff": "ok",
@@ -1082,7 +1082,7 @@
     "balance.unlockCost.advancedFrom": "ok",
     "balance.unlockCost.armor": "ok",
     "balance.unlockCost.creep": "ok",
-    "balance.unlockCost.item": "changed",
+    "balance.unlockCost.item": "ok",
     "balance.unlockCost.rings": "ok",
     "balance.unlockCost.seed": "ok",
     "balance.unlockCost.weapons": "ok",
@@ -1291,7 +1291,7 @@
     "materials.breaks": "ok",
     "materials.hardness": "ok",
     "materials.health": "ok",
-    "materials.loot": "changed",
+    "materials.loot": "ok",
     "perks.armor.blunt": "ok",
     "perks.armor.cut": "ok",
     "perks.armor.enabled": "ok",
@@ -1370,7 +1370,7 @@
     "terrainMaterials.breaks": "ok",
     "terrainMaterials.hardness": "ok",
     "terrainMaterials.health": "ok",
-    "terrainMaterials.loot": "changed",
+    "terrainMaterials.loot": "ok",
     "world.noBuildZones": "ok",
     "world.noBuildZones[].max.x": "ok",
     "world.noBuildZones[].max.y": "ok",
