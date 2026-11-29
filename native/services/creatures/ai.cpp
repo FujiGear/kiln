@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: MIT
-// kiln.creatures: enemy AI observation (state and target events), the lab readiness switch.
+// gate: binder creatures (the creatures binder's AI observation: state and target reads inside the game's own AI code, delivered as events, D4; no game data is written here)
+// kiln.creatures: enemy AI observation (state and target events). The lab readiness switch is ai_lab.cpp's (lab tier).
+// The AI's values (Enemy01BehaviorState: aggro, view and hearing ranges, cooldowns) are the creatures registry's definitions
+// fields (schema/registry/creatures.json "ai.*", read and written through kiln.gamedata's templates section, the Gate's
+// definitions kind); a creature's own AI state is creatureState's (lane G7).
 //
 // State changes: enemy01's HandleCondition(ctx, condition) is the only caller of SetState(ctx, state) on svn 1285601
 // (one call site, docs/re/creatures.md 2.2). Both get a mid hook at their entry (worker threads, inside the sim step):
@@ -18,6 +22,8 @@
 #include "safetyhook.hpp"  // Context only: mid handlers keep their safetyhook::Context& signature
 
 namespace kcr {
+
+void ai_lab_pre();  // ai_lab.cpp
 
 AiStats AS;
 
@@ -46,9 +52,6 @@ struct Active {
 std::unordered_map<KilnEntity, Active> g_active;
 int64_t g_off_target = -1, g_off_target_root = -1;
 bool g_targets_resolved = false;
-
-std::unordered_map<KilnEntity, std::vector<KilnOwner>> g_forced;
-int g_lab_switch = -1;  // -1 unknown
 
 void hk_condition(safetyhook::Context& c) {
     if (!(g_interest.load(std::memory_order_relaxed) & KILN_CREATURE_MASK(KILN_CREATURE_EV_STATE))) return;
@@ -136,11 +139,6 @@ KilnEntity read_target(KilnEntity e) {
 
 }  // namespace
 
-bool lab_ready_switch() {
-    if (g_lab_switch < 0) g_lab_switch = file_exists(data_file("force-ready")) ? 1 : 0;
-    return g_lab_switch == 1;
-}
-
 bool ai_hooks_on() { return g_installed; }
 
 void ai_install() {
@@ -174,23 +172,7 @@ KilnResult ai_set_listener(KilnCreatureListenerFn f, void* user) {
 }
 
 void ai_pre() {
-    // readiness switch
-    if (!g_forced.empty() && F.ready) {
-        for (auto it = g_forced.begin(); it != g_forced.end();) {
-            uint32_t n = 0;
-            auto* a = static_cast<uint8_t*>(component(it->first, H::Actor, &n));
-            if (!a) {
-                it = g_forced.erase(it);
-                continue;
-            }
-            uint64_t st = 0;
-            if (static_cast<uint32_t>(L.actor_state) + 8 <= n && seh_read(a + L.actor_state, &st, 8)) {
-                st |= 1ull << L.ready_bit;
-                seh_write(a + L.actor_state, &st, 8);
-            }
-            ++it;
-        }
-    }
+    ai_lab_pre();  // the lab readiness switch (ai_lab.cpp): only with the lab's switch file
     std::vector<KilnCreatureEvent> evs;
     {
         std::lock_guard lock(g_ev_mu);
@@ -242,26 +224,5 @@ void ai_pre() {
     AS.delivered.fetch_add(evs.size(), std::memory_order_relaxed);
     g_interest.store(want);
 }
-
-KilnResult ai_set_ready(KilnOwner owner, KilnEntity e, uint32_t mode) {
-    if (!F.ready) return KILN_ERR_UNAVAILABLE;
-    if (!lab_ready_switch()) return KILN_ERR_UNAVAILABLE;
-    if (mode > KILN_CREATURE_READY_FORCE) return KILN_ERR_INVALID_ARGUMENT;
-    if (!component(e, H::Actor)) return entity_exists(e) ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
-    auto& owners = g_forced[e];
-    std::erase(owners, owner);
-    if (mode == KILN_CREATURE_READY_FORCE) owners.push_back(owner);
-    if (owners.empty()) g_forced.erase(e);
-    return KILN_OK;
-}
-
-void ai_release_owner(KilnOwner owner) {
-    for (auto it = g_forced.begin(); it != g_forced.end();) {
-        std::erase(it->second, owner);
-        it = it->second.empty() ? g_forced.erase(it) : std::next(it);
-    }
-}
-
-bool ai_forced(KilnEntity e) { return g_forced.count(e) != 0; }
 
 }  // namespace kcr
