@@ -36,6 +36,7 @@ public sealed class AdminMod : Mod
         _bridge.Register("ping", _ => new JsonObject { ["pong"] = true, ["clock"] = _step / 24.5, ["kiln"] = Game.KilnVersion });
         _bridge.Register("status", _ => Status());
         Ops.DataDirectory = Context.DataDirectory;
+        Ops.ModDirectory = Context.Info.Directory;
         Ops.UpdatesCancel = new CancellationTokenSource();
         Ops.TickScheduler = Context.Scheduler;  // the writes after a guard request hop onto the tick thread (OpsTick.cs)
         Ops.AdminVersion = Context.Info.Version;
@@ -50,6 +51,7 @@ public sealed class AdminMod : Mod
         Ops.RegisterQuestsSafe(_bridge, Log);
         Ops.RegisterWorldStatusSafe(_bridge, Log);
         Ops.RegisterRulesSafe(_bridge, Log);
+        Ops.RegisterItemEditsSafe(_bridge, Log);
         Ops.RegisterReplicationSafe(_bridge, Log);
         _restartHost = new GameRestartHost(Log, Context.DataDirectory);
         if (GameRestartHost.DeleteMarker(_restartHost.MarkerPath, Log)) Log.Info($"removed a leftover {Ops.RestartMarker} (kilnctl did not take it)");

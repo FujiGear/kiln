@@ -44,10 +44,14 @@ public static class GodReleaseScenarios
         public readonly KilnHarness K = new();
         public readonly KapClient Kap;
 
-        public Server()
+        public readonly string Data;
+
+        /// <param name="seed">Called with kiln/data/kiln-admin before Kiln.Admin loads (files it reads at load).</param>
+        public Server(Action<string>? seed = null)
         {
-            var data = Path.Combine(K.DataDirectory, "kiln-admin");
+            var data = Data = Path.Combine(K.DataDirectory, "kiln-admin");
             Directory.CreateDirectory(data);
+            seed?.Invoke(data);
             File.WriteAllText(Path.Combine(data, "config.json"), new JsonObject
             {
                 ["bridge"] = Path.Combine(K.ServerDirectory, "bridge"),

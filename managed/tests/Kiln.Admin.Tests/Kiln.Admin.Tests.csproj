@@ -24,6 +24,8 @@
     <!-- GodReleaseTests, PowersTests: Kiln.Admin loaded in a KilnHarness (fake players, fake kiln.combat), driven over KAP -->
     <ProjectReference Include="../../services/Kiln.Combat/Kiln.Combat.csproj" />
     <ProjectReference Include="../../services/Kiln.Rules/Kiln.Rules.csproj" />
+    <!-- ItemEditsTests: the registry schema Kiln.Admin checks edits against -->
+    <ProjectReference Include="../../services/Kiln.Registry/Kiln.Registry.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
   </ItemGroup>
 </Project>
