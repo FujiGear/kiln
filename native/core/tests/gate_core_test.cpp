@@ -1497,6 +1497,30 @@ void test_review_saved_hold_base() {
     check(base2 == 40, "a saved hold that clamps: its base is the value beneath it (the game's 40, was 100)");
 }
 
+void test_restored_hold_base() {
+    for (const int health_at_load : {150, 87}) {
+        Fixture f;
+        const KilnOwner a = f.mod("pin");
+        f.hold(a, 0, 1, KILN_GATE_PIN, vi(150));
+        f.turn();
+        kiln::gate::Record saved;
+        f.g->for_each_record(0, true, [&](const auto& r) { saved = r; });
+        f.g->world_stopping(0);
+        f.g->world_started(0, 2);
+        f.cr.set_health(1, health_at_load);
+        std::string why;
+        f.g->restore(saved, &why);
+        f.turn();
+        const int expected = health_at_load == 150 ? 100 : health_at_load;
+        kiln::gate::Record again;
+        f.g->for_each_record(0, true, [&](const auto& r) { again = r; });
+        check(again.base.i == expected && again.last.i == 150, "restored PIN saves its underlying " + std::to_string(expected));
+        f.core.revoke(a);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).health == expected, "removing the restored PIN returns to " + std::to_string(expected));
+    }
+}
+
 // G5b: report_json "loaders": the hosted loaders' packages from bind_foreign (by loader, live sub-owners only, own code best
 // effort for native-code loaders), and a loader installed beside Kiln (note_loader) as an outside, best-effort row
 void test_g5b_loaders() {
@@ -1753,6 +1777,7 @@ int main() {
     test_review_notices_bounded();
     test_review_list_removal();
     test_review_saved_hold_base();
+    test_restored_hold_base();
     test_order_generations();
     test_refusals();
     test_resolve();

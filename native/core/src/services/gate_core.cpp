@@ -4073,6 +4073,12 @@ struct Gate::Impl {
         h.hi = r.hold_kind == KILN_GATE_PIN ? r.lo : r.hi;
         h.cadence = r.cadence ? r.cadence : b.cadence, h.removal = r.removal, h.flags = r.flags, h.armed = true;
         h.before = r.base, h.has_before = true, h.armed_step = W.step;
+        if (!c.has_left && r.last.type != KILN_CV_NONE && r.base.type != KILN_CV_NONE) {
+            // The first composition uses this base only if the field still equals the saved result.
+            // Otherwise the live value becomes the new base, just as after an in-session game change.
+            c.left = r.last, c.has_left = true;
+            c.unheld = r.base, c.has_unheld = true, c.held_made = !same(r.base, r.last);
+        }
         if (!h.owner) { h.orphan = true; h.deadline = kInfTurn; ++W.orphans; ++W.waiting; }
         c.holds.push_back(&h);
         W.holds.emplace(h.handle, std::move(rec));
