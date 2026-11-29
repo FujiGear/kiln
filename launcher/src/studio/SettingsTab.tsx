@@ -4,12 +4,16 @@
 // like a secret can never travel. Chosen keys become merge patches / INI keys, so players keep their own keys and
 // updates merge per key. The server's game settings (gameSettings only: never a name, password or ports) are taken
 // from one of the launcher's servers the same way.
+// The tab names the profile it reads (the pack's own) and the installed copies of the pack: a creator who plays a copy
+// (their own pack installed from Crucible, the test) changes that copy's settings, which Capture does not read, so the
+// copies with settings offer "Take its settings" (studio::take_settings) and a loaded copy gets a warning
+// (AlphaNovaLight 11-29). Capture always answers with a toast, also when it found nothing.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
-import type { GameId, Json, PackSide, Studio, StudioCaptureChoice, StudioCaptureFile } from "../api/commands";
+import type { GameId, Json, PackSide, Studio, StudioCaptureChoice, StudioCaptureFile, StudioCaptureReport, StudioPackCopy } from "../api/commands";
 import { useT } from "../i18n";
-import { Badge, Button, Select, Spinner, toast } from "../ui";
+import { Badge, Banner, Button, Select, Spinner, toast } from "../ui";
 import { sk } from "./state";
 import { useMarkUnsaved } from "../shell/unsaved";
 
@@ -20,15 +24,35 @@ export default function SettingsTab({ studio: st, gameId }: { studio: Studio; ga
   const qc = useQueryClient();
   const id = st.source.id;
   const [files, setFiles] = useState<StudioCaptureFile[] | null>(null);
+  const [report, setReport] = useState<StudioCaptureReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useMarkUnsaved("studio", dirty);
+  const name = report?.profileName ?? st.profileName ?? st.source.profile;
+  const showReport = (r: StudioCaptureReport) => { setReport(r); setFiles(r.files); setDirty(false); };
   const capture = async () => {
     setBusy(true);
-    try { setFiles(await api.studioCapture(id, gameId)); setDirty(false); } catch (e) { toast.error(e, t("studio.settings.captureFailed")); } finally { setBusy(false); }
+    try {
+      const r = await api.studioCapture(id, gameId);
+      showReport(r);
+      const n = r.profileName ?? r.profile;
+      // never "nothing happens": what was read, or that there was nothing, and where the settings may be instead
+      if (r.files.length) toast.ok(t("studio.settings.read", { count: r.files.length, name: n }));
+      else toast.info(t("studio.settings.readNone", { name: n }), r.copies.some((c) => c.settings > 0) ? t("studio.settings.readNoneCopy") : undefined);
+    } catch (e) { toast.error(e, t("studio.settings.captureFailed")); } finally { setBusy(false); }
   };
-  // what the pack carries now shows at once (without copying the game's settings back)
-  useEffect(() => { void api.studioCapture(id, null).then(setFiles).catch(() => setFiles([])); }, [id]);
+  const take = async (c: StudioPackCopy) => {
+    setBusy(true);
+    try {
+      const [taken, r] = await api.studioTakeSettings(id, c.profile, gameId);
+      showReport(r);
+      toast.ok(t("studio.settings.taken", { count: taken.files.length, copy: c.name, name: r.profileName ?? r.profile }),
+        taken.kept ? t("studio.settings.kept", { path: taken.kept }) : undefined);
+    } catch (e) { toast.error(e, t("studio.settings.takeFailed")); } finally { setBusy(false); }
+  };
+  // what the pack carries now shows at once (without copying the game's settings back), and which profile the game has loaded
+  useEffect(() => { void api.studioCapture(id, gameId, false).then(showReport).catch(() => setFiles([])); }, [id, gameId]);
+  const playing = report?.copies.find((c) => c.active);
   const edit = (path: string, f: (x: StudioCaptureFile) => StudioCaptureFile) => { setFiles((all) => all?.map((x) => (x.path === path ? f(x) : x)) ?? null); setDirty(true); };
   const apply = async () => {
     if (!files) return;
@@ -49,6 +73,19 @@ export default function SettingsTab({ studio: st, gameId }: { studio: Studio; ga
   return (
     <section className="kst-section" data-testid="studio-settings">
       <p className="kst-p">{t("studio.settings.lead")}</p>
+      <p className="kst-p kst-dim" data-testid="studio-settings-from">{t("studio.settings.from", { name })}</p>
+      {playing && (
+        <Banner tone="warn" title={t("studio.settings.playingCopyTitle")}>
+          <span data-testid="studio-settings-playing-copy">{t("studio.settings.playingCopy", { copy: playing.name, name })}</span>
+        </Banner>
+      )}
+      {report?.copies.filter((c) => c.settings > 0).map((c) => (
+        <div key={c.profile} className="kst-row kst-between" data-testid={"studio-copy-" + c.profile}>
+          <span className="kst-p">{t(c.test ? "studio.settings.copyTest" : "studio.settings.copy", { copy: c.name, count: c.settings })}{" "}
+            <span className="kst-dim">{t("studio.settings.takeHint", { name })}</span></span>
+          <Button size="s" disabled={busy} onClick={() => void take(c)} data-testid={"studio-take-" + c.profile}>{t("studio.settings.take")}</Button>
+        </div>
+      ))}
       <div className="kst-row">
         <Button variant="primary" loading={busy} onClick={() => void capture()} data-testid="studio-capture">{t("studio.settings.capture")}</Button>
         <Button disabled={!dirty || busy} onClick={() => void apply()} data-testid="studio-capture-save">{t("studio.settings.save", { count: chosen })}</Button>

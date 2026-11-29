@@ -2582,7 +2582,7 @@ export const COMMANDS = [
   "community_posts", "community_post_seen", "community_post_solved", "community_post_delete", "community_presence_facts", "community_report_prepare", "community_report_send",
   "tester_status", "tester_join", "tester_leave", "tester_result_set", "tester_results_send", "community_steam_keyboard",
   "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_share", "crucible_shared", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
-  "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_server_pack",
+  "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_take_settings", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_server_pack",
   // the check before Play and the restore's BASE
   "launch_prepare", "launch_confirm", "launch_cancel", "eml_data_base",
 ] as const;
@@ -3121,6 +3121,13 @@ export interface StudioCaptureFile {
   path: string; mod?: string; mode: PackMergeMode; defaults: boolean; keys: StudioCaptureKey[]; whole: boolean; side: PackSide; size: number; refused?: string;
 }
 export interface StudioCaptureChoice { path: string; side: PackSide; keys: string[]; whole?: boolean }
+/** An installed copy of the pack (a Crucible install of it, the Studio's test): its settings are its own
+ *  (kiln_manage::modpack::studio::PackCopy). `settings`: settings files in its config folder; `active`: the game's loaded profile. */
+export interface StudioPackCopy { profile: string; name: string; settings: number; test: boolean; active: boolean }
+/** What Capture read: the pack's own profile (it travels) and the installed copies of the pack (studio::CaptureReport). */
+export interface StudioCaptureReport { profile: string; profileName?: string; files: StudioCaptureFile[]; copies: StudioPackCopy[] }
+/** studio::take_settings: the copy's settings files now in the pack's profile; `kept`: where replaced files are kept. */
+export interface StudioTakenSettings { from: string; files: string[]; kept?: string }
 export interface StudioOrderRow { id: string; name: string; loads: boolean; reason?: string; layer: boolean }
 export interface StudioOrder { kiln: StudioOrderRow[]; late: string[]; warnings: string[] }
 export interface StudioLayerFile { path: string; size: number }
@@ -3183,7 +3190,12 @@ export const studioSave = (packId: string, source: PackSourceDoc) => call<Studio
 export const studioDelete = (packId: string, gameId?: GameId | null) => call<null>("studio_delete", { packId, gameId: gameId ?? null });
 export const studioCreditsSet = (packId: string, credits: Record<string, PackCredit>) => call<Studio>("studio_credits_set", { packId, credits });
 /** The profile's settings files and the keys that differ from the mods' defaults (with a game: copied back first). */
-export const studioCapture = (packId: string, gameId?: GameId | null) => call<StudioCaptureFile[]>("studio_capture", { packId, gameId: gameId ?? null });
+/** `copyBack: false`: the game's loaded profile is named in the report, its settings are not copied back first. */
+export const studioCapture = (packId: string, gameId?: GameId | null, copyBack = true) =>
+  call<StudioCaptureReport>("studio_capture", { packId, gameId: gameId ?? null, copyBack });
+/** An installed copy's settings into the pack's profile, then Capture's report. */
+export const studioTakeSettings = (packId: string, from: string, gameId?: GameId | null) =>
+  call<[StudioTakenSettings, StudioCaptureReport]>("studio_take_settings", { packId, from, gameId: gameId ?? null });
 export const studioCaptureSet = (packId: string, choices: StudioCaptureChoice[]) => call<Studio>("studio_capture_set", { packId, choices });
 export const studioOrder = (packId: string) => call<StudioOrder>("studio_order", { packId });
 export const studioLayerFiles = (packId: string) => call<StudioLayerFile[]>("studio_layer_files", { packId });

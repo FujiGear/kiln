@@ -318,6 +318,7 @@ pub const NAMES: &[&str] = &[
     "studio_credits_set",
     "studio_capture",
     "studio_capture_set",
+    "studio_take_settings",
     "studio_order",
     "studio_layer_files",
     "studio_layer_read",

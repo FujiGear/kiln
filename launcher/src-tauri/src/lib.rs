@@ -392,6 +392,7 @@ pub fn run() {
             commands::studio::studio_credits_set,
             commands::studio::studio_capture,
             commands::studio::studio_capture_set,
+            commands::studio::studio_take_settings,
             commands::studio::studio_order,
             commands::studio::studio_layer_files,
             commands::studio::studio_layer_read,

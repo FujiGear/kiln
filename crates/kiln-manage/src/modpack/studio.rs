@@ -847,6 +847,113 @@ pub fn capture(dirs: &DataDirs, dir: &Path) -> Result<Vec<CaptureFile>> {
     Ok(out)
 }
 
+/// An installed copy of the pack: a profile that is an instance of it (a Crucible install of the pack, the Studio's
+/// test). Its settings are its own: what the creator changes while playing a copy lands there, not in the pack's profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackCopy {
+    pub profile: String,
+    pub name: String,
+    /// Settings files in its config folder.
+    pub settings: usize,
+    /// The Studio's "Test this pack" instance.
+    pub test: bool,
+    /// The game's loaded profile.
+    pub active: bool,
+}
+
+/// What "Capture from my current settings" read: the profile it reads (the pack's own), its settings files, and the
+/// installed copies of the pack, so the Studio can say where the creator's settings are when they played a copy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureReport {
+    /// The profile whose settings travel (the pack is built from it).
+    pub profile: String,
+    /// Its name (None: the profile is gone).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_name: Option<String>,
+    pub files: Vec<CaptureFile>,
+    pub copies: Vec<PackCopy>,
+}
+
+/// [capture] with the profile it reads and the installed copies of the pack. `active`: the game's loaded profile.
+pub fn capture_report(dirs: &DataDirs, dir: &Path, active: Option<&str>) -> Result<CaptureReport> {
+    let s = read_source(dir)?;
+    let files = capture(dirs, dir)?;
+    let profile_name = crate::profile::get(dirs, &s.profile).ok().map(|p| p.name);
+    Ok(CaptureReport { profile: s.profile.clone(), profile_name, files, copies: copies_of(dirs, &s, active)? })
+}
+
+fn copies_of(dirs: &DataDirs, s: &PackSource, active: Option<&str>) -> Result<Vec<PackCopy>> {
+    let mut out = Vec::new();
+    for (pid, inst) in pack::instances(dirs)? {
+        if inst.pack != s.id || pid == s.profile {
+            continue;
+        }
+        let Ok(p) = crate::profile::get(dirs, &pid) else { continue };
+        let mut files = Vec::new();
+        settings_walk(&config_dir(dirs, &pid), "", 0, &mut files);
+        out.push(PackCopy { test: s.test_profile.as_deref() == Some(pid.as_str()), active: active == Some(pid.as_str()), profile: pid, name: p.name, settings: files.len() });
+    }
+    // the loaded one first, then the ones with settings, then by name
+    out.sort_by(|a, b| b.active.cmp(&a.active).then((b.settings > 0).cmp(&(a.settings > 0))).then(a.name.cmp(&b.name)));
+    Ok(out)
+}
+
+/// What [take_settings] did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TakenSettings {
+    /// The copy's profile.
+    pub from: String,
+    /// The settings files copied into the pack's profile.
+    pub files: Vec<String>,
+    /// Where the pack's profile's own files that were replaced (they differed) are kept; None when none were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<PathBuf>,
+}
+
+/// Copies the settings files of an installed copy of the pack ([PackCopy]) into the pack's own profile, with their
+/// .schema snapshots (the mods' defaults), so Capture offers what the creator set while playing the copy. A file of the
+/// pack's profile that differs is moved to `<data>/backups/studio-settings-<pack>-<time>/` first; nothing is deleted.
+pub fn take_settings(dirs: &DataDirs, dir: &Path, from: &str) -> Result<TakenSettings> {
+    let s = read_source(dir)?;
+    let copy = from != s.profile && pack::instance(dirs, from).ok().flatten().is_some_and(|i| i.pack == s.id);
+    if !copy {
+        return Err(Error::not_found(format!("{from} is no installed copy of the pack {}", s.name)));
+    }
+    let (src, dst) = (config_dir(dirs, from), config_dir(dirs, &s.profile));
+    let mut files = Vec::new();
+    settings_walk(&src, "", 0, &mut files);
+    files.sort();
+    if files.is_empty() {
+        return Err(Error::not_found(format!("the copy {from} has no settings files yet")));
+    }
+    let base = dirs.backups().join(format!("studio-settings-{}-{}", s.id, crate::util::ts_compact(crate::util::now_unix())));
+    let mut kept: Option<PathBuf> = None;
+    for rel in &files {
+        let (a, b) = (src.join(rel), dst.join(rel));
+        let data = std::fs::read(&a).map_err(crate::util::io_at(&a, "reading"))?;
+        if let Ok(old) = std::fs::read(&b) {
+            if old == data {
+                continue;
+            }
+            // a folder of its own per take (two in one second do not share one)
+            let kept_dir = kept.get_or_insert_with(|| (1..).map(|n| if n == 1 { base.clone() } else { crate::util::with_suffix(&base, &format!("-{n}")) })
+                .find(|p| std::fs::symlink_metadata(p).is_err()).expect("a free name"));
+            let aside = kept_dir.join(rel);
+            std::fs::create_dir_all(aside.parent().expect("parent")).map_err(crate::util::io_at(&aside, "creating"))?;
+            std::fs::write(&aside, &old).map_err(crate::util::io_at(&aside, "writing"))?;
+        }
+        crate::util::write_atomic(&b, &data)?;
+        let snap = crate::config::snapshot_path(&src, rel);
+        if let Ok(bytes) = std::fs::read(&snap) {
+            crate::util::write_atomic(&crate::config::snapshot_path(&dst, rel), &bytes)?;
+        }
+    }
+    Ok(TakenSettings { from: from.to_string(), files, kept })
+}
+
 /// One capture choice: a file and its keys (empty: the whole file).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
