@@ -4,12 +4,11 @@
 // Input actions are written into the calling bot's PlayerInput in Post (World.WriteRaw), the way a client's input lands
 // before the next step, so kiln.gameplay reads them in its Pre exactly as it reads a real client's.
 // Offsets: server 26430253 (sigdb gameplay-protect / gameplay, and the reflection of PlayerInput); lab use only.
-using System.Runtime.InteropServices;
 using Kiln;
 
 namespace ProtectTest;
 
-public sealed unsafe class ProtectTestMod : Mod
+public sealed class ProtectTestMod : Mod
 {
     // PlayerInput (+0x08 = ClientPlayerInputData) and ServerConsumedPlayerInput
     private const int TrVersion = 0x08, TrSource = 0x0c, TrTarget = 0x10, TrFrom = 0x14, TrTo = 0x1c, TrType = 0x24, TrFlags = 0x25,
@@ -129,18 +128,9 @@ public sealed unsafe class ProtectTestMod : Mod
         {
             case "status":
             {
-                var s = PlayerHostility.Status;
-                var t = HostilityTable();
-                var line = $"hostility {s} table {(t != null ? "yes" : "no")}";
-                if (t != null)
-                {
-                    HStatus st = default;
-                    st.Size = (uint)sizeof(HStatus);
-                    t->GetStatus(&st);
-                    line += $" attached {st.Attached} calls {st.Calls} hits {st.HitsMade} enemyMask 0x{st.EnemyMask:x4} attach [{st.AttachState[0]},{st.AttachState[1]},{st.AttachState[2]},{st.AttachState[3]},{st.AttachState[4]}]";
-                }
+                var line = $"hostility {PlayerHostility.Status}";
                 Info(line);
-                Info($"gameplay rows {Row("gameplay.transfer")}, {Row("gameplay.container_ops")}, {Row("gameplay.altar_actions")}, {Row("gameplay.kinds")}, {Row("gameplay.objects")}, {Row("gameplay.objects.client")}, {Row("combat.pvp")}, {Row("combat.pvp.masks")}");
+                Info($"rows {Row("gameplay.transfer")}, {Row("gameplay.container_ops")}, {Row("gameplay.altar_actions")}, {Row("gameplay.kinds")}, {Row("gameplay.objects")}, {Row("gameplay.objects.client")}, {Row("combat.pvp")}, {Row("combat.pvp.masks")}");
                 c.Reply(line);
                 return;
             }
@@ -158,8 +148,6 @@ public sealed unsafe class ProtectTestMod : Mod
                 PlayerHostility.SetGroup(y, on ? 2 : 0);
                 if (on) PlayerHostility.SetHostile(1, 2);
                 else PlayerHostility.Clear();
-                var t = HostilityTable();
-                if (t != null) t->Census(on ? 1u : 0u);
                 Info($"pvp {a[1]}: {x} group {PlayerHostility.GroupOf(x)}, {y} group {PlayerHostility.GroupOf(y)}; hostile {PlayerHostility.IsHostile(x, y)}/{PlayerHostility.IsHostile(y, x)}; self {PlayerHostility.IsHostile(x, x)}");
                 Check(PlayerHostility.IsHostile(x, y) == on && PlayerHostility.IsHostile(y, x) == on && !PlayerHostility.IsHostile(x, x),
                     $"IsHostile follows pvp {a[1]}");
@@ -177,23 +165,11 @@ public sealed unsafe class ProtectTestMod : Mod
                 return;
             }
             case "census":
-            {
-                var t = HostilityTable();
-                if (t == null) { c.Reply("no table"); return; }
-                var rows = new HRow[512];
-                uint n = 0;
-                fixed (HRow* p = rows) t->CensusRows(p, 512, &n);
-                string[] names = ["isEnemy", "isFriend", "filterFriends", "filterFaction", "hasFaction"];
-                for (var i = 0; i < n && i < 512; i++)
-                {
-                    var r = rows[i];
-                    var info = Abilities.Programs.Info(r.Program);
-                    Info($"census {names[Math.Min(r.Native, 4u)]} program 0x{r.Program:x8} ({info?.Guid}) site 0x{r.Site:x8}: {r.Calls} call(s), {r.Players} with a player among the tested entities");
-                }
-                Info($"census: {n} row(s); hurt events player-on-player {_hurtPvp}, all {_hurtAll}");
-                c.Reply($"census {n}");
+                // the rows themselves: kiln.combat.hostility logs them ("hostility: census ...") with the lab switch
+                // <data>/kiln.combat/hostility-census
+                Info($"census: see the hostility: census lines; hurt events player-on-player {_hurtPvp}, all {_hurtAll}; {PlayerHostility.Status}");
+                c.Reply("census");
                 return;
-            }
             case "god":
                 Combat.SetInvulnerable(E(1), a[2] == "on");
                 Info($"god {a[1]} {a[2]}");
@@ -399,36 +375,4 @@ public sealed unsafe class ProtectTestMod : Mod
             Log.Warn($"protect-test: chest failed: {e}");
         }
     }
-
-    // ---- kiln.combat.hostility's table (lab: the census and the attach states are not in the mod API) ----
-    [StructLayout(LayoutKind.Sequential)]
-    private struct HStatus
-    {
-        public uint Size;
-        public byte Natives, Masks, AreaQueries, Attached;
-        public uint HostilePairs, Grouped, Owners, Reserved;
-        public ulong HitsMade, Calls;
-        public fixed uint AttachState[5];
-        public uint EnemyMask;
-        public fixed byte Reason[256];
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct HRow
-    {
-        public uint Native, Program, Site, Calls, Players, Reserved;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct HTable
-    {
-        public uint HeaderSize, HeaderVersion;
-        public nint SetGroup, SetHostile, ClearOwner, IsHostile;
-        public delegate* unmanaged[Cdecl]<HStatus*, int> GetStatus;
-        public nint GroupOf;
-        public delegate* unmanaged[Cdecl]<uint, int> Census;
-        public delegate* unmanaged[Cdecl]<HRow*, uint, uint*, int> CensusRows;
-    }
-
-    private static HTable* HostilityTable() => Services.Get<HTable>("kiln.combat.hostility", 1);
 }

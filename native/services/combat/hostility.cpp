@@ -7,6 +7,10 @@
 // The game's helpers below are called only from inside a wrapped native's own call, on the thread and with the NativeCtx
 // the game gave that call, exactly as the native itself calls them; kiln.abilities' thunk guard runs the game's native
 // if anything here faults before it ran.
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <atomic>
 #include <cstdarg>
 #include <cstddef>
@@ -132,6 +136,24 @@ std::mutex g_status_mu;                 // the reason text: status() from any th
 
 bool tick_ok() { return !g_api->on_tick_thread || g_api->on_tick_thread(); }
 
+// Lab switch <data>/kiln.combat/hostility-census (as kiln.combat's watch-all): the census runs from the start and its
+// rows go to kiln.log every 300 steps while they change, and when the attachments go (docs/re/admin-protect.md 1.2).
+bool g_census_lab = false;
+uint64_t g_posts = 0, g_census_logged = ~0ull;
+
+void log_census(const char* when) {
+    const auto rows = g_census.rows();
+    uint64_t calls = 0;
+    for (const auto& r : rows) calls += r.calls;
+    if (calls == g_census_logged) return;
+    g_census_logged = calls;
+    LOGI("census (%s): %zu row(s); attachment calls %llu, answers changed %llu", when, rows.size(),
+         static_cast<unsigned long long>(g_calls.load()), static_cast<unsigned long long>(g_hits.load()));
+    for (const auto& r : rows)
+        LOGI("census %s program 0x%08x site 0x%08x: %u call(s), %u with a player among the tested entities",
+             kName[r.native < NativeCount ? r.native : 0], r.program, r.site, r.calls, r.players);
+}
+
 void KILN_CALL on_call(KilnNativeCall* c, void* user) {
     const auto native = static_cast<Native>(reinterpret_cast<uintptr_t>(user));
     g_calls.fetch_add(1, std::memory_order_relaxed);
@@ -175,6 +197,7 @@ void attach_all() {
 
 void detach_all() {
     if (!g_attached) return;
+    if (g_census_lab) log_census("detach");
     for (auto& h : g_attach)
         if (h) {
             g_ab->native_detach(h);
@@ -195,6 +218,7 @@ void publish() {
 void KILN_CALL on_post(const KilnTickInfo*, void*) {
     for (const Snap* s : g_retired) delete s;
     g_retired.clear();
+    if (g_census_lab && ++g_posts % 300 == 0) log_census("every 300 steps");
 }
 
 void KILN_CALL on_player(const KilnPlayerEvent* e, void*) {
@@ -339,6 +363,21 @@ void boot(const KilnApi* api, KilnOwner owner) {
 }
 
 void on_ready() {
+#ifdef _WIN32
+    char path[1024] = {};
+    size_t len = 0;
+    if (g_api->path && g_api->path(KILN_PATH_DATA, path, sizeof path - 40, &len) == KILN_OK) {
+        std::string p(path, len);
+        p += "\\kiln.combat\\hostility-census";
+        std::wstring w(static_cast<size_t>(MultiByteToWideChar(CP_UTF8, 0, p.data(), static_cast<int>(p.size()), nullptr, 0)), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, p.data(), static_cast<int>(p.size()), w.data(), static_cast<int>(w.size()));
+        g_census_lab = GetFileAttributesW(w.c_str()) != INVALID_FILE_ATTRIBUTES;
+        if (g_census_lab) {
+            g_census.start();
+            LOGI("lab switch hostility-census: the census of the wrapped natives' callers runs and is logged");
+        }
+    }
+#endif
     g_ab = static_cast<const KilnAbilitiesApi*>(g_api->service(KilnStr{KILN_ABILITIES_SERVICE, std::strlen(KILN_ABILITIES_SERVICE)}, 1));
     if (g_ab && (g_ab->header.size < offsetof(KilnAbilitiesApi, native_attach_state) + sizeof(void*) || !g_ab->native_attach))
         g_ab = nullptr;

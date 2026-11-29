@@ -236,6 +236,7 @@ how the ids are found: `docs/re/combat.md` "Attributes". Host test: `native/serv
   game EntityDiedEvents, drops, repeat hits not reported, events delivered.
 - kiln.log: `holding entity hits for the listener (interest 0x..)` / `no longer holding ...` when the hold switches,
   `first damage() request ...`, `first EntityDiedEvent read ...`.
+- Lab switch: an empty file `kiln/data/kiln.combat/hostility-census` runs the census of the wrapped natives' callers from the start and logs its rows (`hostility: census ...`) every 300 steps while they change and when the attachments go.
 - Lab switch: an empty file `kiln/data/kiln.combat/watch-all` makes RESPAWNED cover every revived victim, not only
   players (used by combat-test; do not ship it).
 
