@@ -365,7 +365,11 @@ Kilnwarden only: the Kiln Launcher does not show these (owner, 2026-11-29); its 
 - **Topics.** `spawners`: `{at, alive, spawners: [{id, alive, active, nextRespawnAt, error}]}`; `raids`: `{at, alive,
   active: [run]}`. Pushed at most once a second, and only when something but `at` changed.
 - **Lab switch.** `kiln/data/kiln-admin/config.json` `"creatures": {"labPlayerCharacters": true}` (off by default):
-  spawned player characters (lab servers have no players) count as players. For labs only.
+  spawned player characters (lab servers have no players) count as players. For labs only: only the file sets it (no
+  op writes `config.json`), it is read when Kiln.Admin loads, and when on it is logged as a warning.
+- **Unreadable files.** A file Kiln.Admin cannot read (broken JSON, another `format`) is moved aside to
+  `<file>.unreadable-<UTC time>` with a warning, and Kiln.Admin starts without it; the next change writes a new file.
+  Entries over a limit (128 places, 32 groups, 64 spawners or raids) are skipped at load with a warning.
 
 ## 9. Remote servers: the SSH tunnel recipe
 The launcher never stores SSH keys or passwords: it uses the user's ssh config and agent, non-interactively.
