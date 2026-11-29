@@ -338,6 +338,9 @@ void brains_init(const KilnApi* api);  // on_ready
 void brains_pre();                     // Pre, after the rules' work (an AI switch layer of this Pre is seen)
 void brains_release_owner(KilnOwner owner);
 void brains_world_event(const KilnWorldEvent* ev);
+// The AI switch to write when an owner's AI switch layer goes (rules.cpp): a villager with a body gets his brain's value,
+// any other creature "on" (tick)
+bool brains_switch_for(KilnEntity e);
 KilnResult KILN_CALL villager_brain_api(KilnOwner owner, KilnEntity e, uint32_t on);
 KilnResult KILN_CALL villager_brains_status_api(KilnVillagerBrainsStatus* out);
 

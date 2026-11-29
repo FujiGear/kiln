@@ -441,6 +441,32 @@ void test_new_villagers_before_the_stage_runs() {
     stop_world();
 }
 
+void test_a_released_ai_switch_layer_leaves_the_gates_value() {
+    // rules.cpp writes the AI switch back on when a mod's AI switch layer goes (ai_switch on, the owner's release): for a
+    // villager with a body it writes his brain's value instead (an on of his would otherwise run his enemy brain, worker
+    // and all, until the next Pre or slice put it back)
+    fresh();
+    g.directory = true;
+    g.refuse_wrap = true;  // Pre writes only: nothing else would put it back in this step
+    villager(10);
+    enemy(20);
+    pre();
+    CHECK(!brains_switch_for(10));  // no owner wants his brain on
+    CHECK(brains_switch_for(20));   // the game's enemies: on, as before
+    CHECK(villager_brain_api(5, 10, 1) == KILN_OK);
+    CHECK(!brains_switch_for(10));  // his on counts from the next Pre
+    pre();
+    CHECK(brains_switch_for(10));
+    stop_world();
+    // a start without bodies: as before
+    fresh();
+    g.body_row = false;
+    villager(10);
+    pre();
+    CHECK(brains_switch_for(10));
+    stop_world();
+}
+
 void test_unknown_archetype_gates_the_known() {
     fresh();
     g.directory = true;
@@ -529,6 +555,7 @@ int main() {
     test_owners_turn_it_on();
     test_on_from_the_next_pre();
     test_new_villagers_before_the_stage_runs();
+    test_a_released_ai_switch_layer_leaves_the_gates_value();
     test_unknown_archetype_gates_the_known();
     test_world_stop_forgets_and_the_stage_comes_back();
     test_a_stage_without_a_slot_fails_closed();
