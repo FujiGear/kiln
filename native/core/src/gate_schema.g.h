@@ -151,9 +151,6 @@ inline constexpr KilnGateFieldDesc kCreatureStateFields[] = {
     {{"relations.ancients", 18}, KILN_REGISTRY_TYPE_ENUM, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_SAVED, KILN_GATE_SAVE_WORLD, KILN_REGISTRY_UNPROVEN, 1179693u,
      1.0, 0.0, {"kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before", 92}},
-    {{"control.leased", 14}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
-     KILN_GATE_F_READ_ONLY | KILN_GATE_F_SAVED, KILN_GATE_SAVE_WORLD, KILN_REGISTRY_MAPPED, 1179694u,
-     1.0, 0.0, {"", 0}},
     {{"damage", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}},
@@ -187,7 +184,7 @@ inline constexpr KilnGateFieldDesc kCreatureStateFields[] = {
 };
 inline constexpr uint32_t kCreatureStateFieldCount = sizeof(kCreatureStateFields) / sizeof(kCreatureStateFields[0]);
 // creatureState's actions (kiln::gate::actions::Table; field kCreatureStateField<Name>, table index kCreatureStateAct<Name>)
-inline constexpr uint32_t kCreatureStateFieldDamage = 46;
+inline constexpr uint32_t kCreatureStateFieldDamage = 45;
 inline constexpr uint32_t kCreatureStateActDamage = 0;
 inline constexpr KilnGateActionArg kCreatureStateDamageArgs[] = {
     {{"amount", 6}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 1000000000.0, {nullptr, 0}, {"The damage in health points.", 28}},
@@ -199,66 +196,155 @@ inline constexpr KilnGateActionArg kCreatureStateDamageArgs[] = {
     {{"noCredit", 8}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Clears the target's kill credit first.", 38}},
     {{"forceInterrupt", 14}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"The hit interrupts the target's current action.", 47}},
 };
-inline constexpr uint32_t kCreatureStateFieldKill = 47;
+inline constexpr uint32_t kCreatureStateFieldKill = 46;
 inline constexpr uint32_t kCreatureStateActKill = 1;
 inline constexpr KilnGateActionArg kCreatureStateKillArgs[] = {
     {{"attacker", 8}, KILN_GATE_ARG_KEY, 0u, 1.0, 0.0, {nullptr, 0}, {"The attacker for kill credit and XP (e:<id>).", 45}},
     {{"noCredit", 8}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Clears the target's kill credit first.", 38}},
 };
-inline constexpr uint32_t kCreatureStateFieldHeal = 48;
+inline constexpr uint32_t kCreatureStateFieldHeal = 47;
 inline constexpr uint32_t kCreatureStateActHeal = 2;
 inline constexpr KilnGateActionArg kCreatureStateHealArgs[] = {
     {{"amount", 6}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 0.0, 1000000000.0, {nullptr, 0}, {"Health points to add.", 21}},
 };
-inline constexpr uint32_t kCreatureStateFieldSay = 49;
+inline constexpr uint32_t kCreatureStateFieldSay = 48;
 inline constexpr uint32_t kCreatureStateActSay = 3;
 inline constexpr KilnGateActionArg kCreatureStateSayArgs[] = {
     {{"tag", 3}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 0.0, 4294967295.0, {nullptr, 0}, {"The line's tag.", 15}},
     {{"ms", 2}, KILN_GATE_ARG_INT, 0u, 0.0, 600000.0, {nullptr, 0}, {"How long it shows.", 18}},
 };
-inline constexpr uint32_t kCreatureStateFieldAssignRoutine = 50;
+inline constexpr uint32_t kCreatureStateFieldAssignRoutine = 49;
 inline constexpr uint32_t kCreatureStateActAssignRoutine = 4;
 inline constexpr KilnGateActionArg kCreatureStateAssignRoutineArgs[] = {
     {{"plan", 4}, KILN_GATE_ARG_JSON, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The routine plan document.", 26}},
 };
-inline constexpr uint32_t kCreatureStateFieldRemoveRoutine = 51;
+inline constexpr uint32_t kCreatureStateFieldRemoveRoutine = 50;
 inline constexpr uint32_t kCreatureStateActRemoveRoutine = 5;
-inline constexpr uint32_t kCreatureStateFieldResumeRoutine = 52;
+inline constexpr uint32_t kCreatureStateFieldResumeRoutine = 51;
 inline constexpr uint32_t kCreatureStateActResumeRoutine = 6;
-inline constexpr uint32_t kCreatureStateFieldSurvivorRequest = 53;
+inline constexpr uint32_t kCreatureStateFieldSurvivorRequest = 52;
 inline constexpr uint32_t kCreatureStateActSurvivorRequest = 7;
 inline constexpr KilnGateActionArg kCreatureStateSurvivorRequestArgs[] = {
     {{"request", 7}, KILN_GATE_ARG_JSON, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The request.", 12}},
 };
-inline constexpr uint32_t kCreatureStateFieldAcquireControl = 54;
+inline constexpr uint32_t kCreatureStateFieldAcquireControl = 53;
 inline constexpr uint32_t kCreatureStateActAcquireControl = 8;
 inline constexpr KilnGateActionArg kCreatureStateAcquireControlArgs[] = {
     {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The lease request.", 18}},
 };
-inline constexpr uint32_t kCreatureStateFieldReleaseControl = 55;
+inline constexpr uint32_t kCreatureStateFieldReleaseControl = 54;
 inline constexpr uint32_t kCreatureStateActReleaseControl = 9;
 inline constexpr KilnGateActionDesc kCreatureStateActions[] = {
-    {sizeof(KilnGateActionDesc), 46, {"damage", 6}, {"Deals damage as a real hit of the game's (health change, killing blow, hit reaction, damage numbers, kill credit to the attacker), as Combat.Damage. The hit applies in the game's next hit conclusion.", 199}, {"{\"healthBefore\":\"int\",\"healthAfter\":\"int\",\"killingBlow\":\"bool\"}", 63}, kCreatureStateDamageArgs, 8u,
+    {sizeof(KilnGateActionDesc), 45, {"damage", 6}, {"Deals damage as a real hit of the game's (health change, killing blow, hit reaction, damage numbers, kill credit to the attacker), as Combat.Damage. The hit applies in the game's next hit conclusion.", 199}, {"{\"healthBefore\":\"int\",\"healthAfter\":\"int\",\"killingBlow\":\"bool\"}", 63}, kCreatureStateDamageArgs, 8u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 47, {"kill", 4}, {"Kills with a hit of exactly its health (a killing blow; kill credit for the attacker), as Combat.Kill.", 102}, {"{\"healthBefore\":\"int\",\"healthAfter\":\"int\",\"killingBlow\":\"bool\"}", 63}, kCreatureStateKillArgs, 2u,
+    {sizeof(KilnGateActionDesc), 46, {"kill", 4}, {"Kills with a hit of exactly its health (a killing blow; kill credit for the attacker), as Combat.Kill.", 102}, {"{\"healthBefore\":\"int\",\"healthAfter\":\"int\",\"killingBlow\":\"bool\"}", 63}, kCreatureStateKillArgs, 2u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 48, {"heal", 4}, {"Heals up to its maximum, silently (no hit event), as Combat.Heal.", 65}, {"{\"healed\":\"int\",\"health\":\"int\"}", 31}, kCreatureStateHealArgs, 1u,
+    {sizeof(KilnGateActionDesc), 47, {"heal", 4}, {"Heals up to its maximum, silently (no hit event), as Combat.Heal.", 65}, {"{\"healed\":\"int\",\"health\":\"int\"}", 31}, kCreatureStateHealArgs, 1u,
      KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 49, {"say", 3}, {"Says one of Kiln's lines in the game's own speech bubble over a friendly NPC (kiln.npcspeech). The old API performs it at once, as before; the Gate counts each call per mod.", 173}, {nullptr, 0}, kCreatureStateSayArgs, 2u,
+    {sizeof(KilnGateActionDesc), 48, {"say", 3}, {"Says one of Kiln's lines in the game's own speech bubble over a friendly NPC (kiln.npcspeech). The old API performs it at once, as before; the Gate counts each call per mod.", 173}, {nullptr, 0}, kCreatureStateSayArgs, 2u,
      0u},
-    {sizeof(KilnGateActionDesc), 50, {"assignRoutine", 13}, {"Gives a villager a routine plan (kiln.routines, wire format 1). The old API performs it at once, as before; the Gate counts each call per mod.", 142}, {nullptr, 0}, kCreatureStateAssignRoutineArgs, 1u,
+    {sizeof(KilnGateActionDesc), 49, {"assignRoutine", 13}, {"Gives a villager a routine plan (kiln.routines, wire format 1). The old API performs it at once, as before; the Gate counts each call per mod.", 142}, {nullptr, 0}, kCreatureStateAssignRoutineArgs, 1u,
      0u},
-    {sizeof(KilnGateActionDesc), 51, {"removeRoutine", 13}, {"Takes a villager's routine away (kiln.routines). The old API performs it at once, as before; the Gate counts each call per mod.", 127}, {nullptr, 0}, nullptr, 0u,
+    {sizeof(KilnGateActionDesc), 50, {"removeRoutine", 13}, {"Takes a villager's routine away (kiln.routines). The old API performs it at once, as before; the Gate counts each call per mod.", 127}, {nullptr, 0}, nullptr, 0u,
      0u},
-    {sizeof(KilnGateActionDesc), 52, {"resumeRoutine", 13}, {"Lets a villager go on with its routine (kiln.routines). The old API performs it at once, as before; the Gate counts each call per mod.", 134}, {nullptr, 0}, nullptr, 0u,
+    {sizeof(KilnGateActionDesc), 51, {"resumeRoutine", 13}, {"Lets a villager go on with its routine (kiln.routines). The old API performs it at once, as before; the Gate counts each call per mod.", 134}, {nullptr, 0}, nullptr, 0u,
      0u},
-    {sizeof(KilnGateActionDesc), 53, {"survivorRequest", 15}, {"Asks the game's roster for a survivor change: a bed, a base (kiln.survivors). The old API performs it at once, as before; the Gate counts each call per mod.", 156}, {nullptr, 0}, kCreatureStateSurvivorRequestArgs, 1u,
+    {sizeof(KilnGateActionDesc), 52, {"survivorRequest", 15}, {"Asks the game's roster for a survivor change: a bed, a base (kiln.survivors). The old API performs it at once, as before; the Gate counts each call per mod.", 156}, {nullptr, 0}, kCreatureStateSurvivorRequestArgs, 1u,
      0u},
-    {sizeof(KilnGateActionDesc), 54, {"acquireControl", 14}, {"Takes a control lease of its body (kiln.creature_control). The old API performs it at once, as before; the Gate counts each call per mod.", 137}, {nullptr, 0}, kCreatureStateAcquireControlArgs, 1u,
+    {sizeof(KilnGateActionDesc), 53, {"acquireControl", 14}, {"Takes a control lease of its body (kiln.creature_control). The old API performs it at once, as before; the Gate counts each call per mod.", 137}, {nullptr, 0}, kCreatureStateAcquireControlArgs, 1u,
      0u},
-    {sizeof(KilnGateActionDesc), 55, {"releaseControl", 14}, {"Gives a control lease of its body back (kiln.creature_control). The old API performs it at once, as before; the Gate counts each call per mod.", 142}, {nullptr, 0}, nullptr, 0u,
+    {sizeof(KilnGateActionDesc), 54, {"releaseControl", 14}, {"Gives a control lease of its body back (kiln.creature_control). The old API performs it at once, as before; the Gate counts each call per mod.", 142}, {nullptr, 0}, nullptr, 0u,
      0u},
 };
 inline constexpr uint32_t kCreatureStateActionCount = sizeof(kCreatureStateActions) / sizeof(kCreatureStateActions[0]);
+
+// petState 0.1.0: key pet, side server
+inline constexpr const char kPetStateRegistry[] = "petState";
+inline constexpr uint32_t kPetStateKey = KILN_GATE_KEY_PET;
+inline constexpr uint32_t kPetStateSide = KILN_SIDE_SERVER;
+inline constexpr KilnGateFieldDesc kPetStateFields[] = {
+    {{"summoned", 8}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_SAVED, KILN_GATE_SAVE_WORLD, KILN_REGISTRY_MAPPED, 1245185u,
+     1.0, 0.0, {"", 0}},
+    {{"order", 5}, KILN_REGISTRY_TYPE_ENUM, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_SAVED, KILN_GATE_SAVE_WORLD, KILN_REGISTRY_MAPPED, 1245186u,
+     1.0, 0.0, {"", 0}},
+    {{"downed", 6}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_SAVED, KILN_GATE_SAVE_WORLD, KILN_REGISTRY_MAPPED, 1245187u,
+     1.0, 0.0, {"", 0}},
+    {{"level", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_SAVED, KILN_GATE_SAVE_WORLD, KILN_REGISTRY_MAPPED, 1245188u,
+     1.0, 255.0, {"", 0}},
+    {{"health", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_SAVED, KILN_GATE_SAVE_WORLD, KILN_REGISTRY_MAPPED, 1245189u,
+     0.0, 1000000000.0, {"", 0}},
+    {{"healthMax", 9}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_SAVED, KILN_GATE_SAVE_WORLD, KILN_REGISTRY_MAPPED, 1245190u,
+     0.0, 1000000000.0, {"", 0}},
+    {{"taming.progress", 15}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_SAVED, KILN_GATE_SAVE_WORLD, KILN_REGISTRY_MAPPED, 1245191u,
+     0.0, 255.0, {"", 0}},
+    {{"taming.steps", 12}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_SAVED, KILN_GATE_SAVE_WORLD, KILN_REGISTRY_MAPPED, 1245192u,
+     0.0, 255.0, {"", 0}},
+    {{"taming.heldRefunds", 18}, KILN_REGISTRY_TYPE_LIST, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_SAVED | KILN_GATE_F_LIST, KILN_GATE_SAVE_WORLD, KILN_REGISTRY_MAPPED, 1245193u,
+     1.0, 0.0, {"", 0}},
+    {{"summon", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
+     1.0, 0.0, {"a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it", 75}},
+    {{"dismiss", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
+     1.0, 0.0, {"a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it", 75}},
+    {{"command", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
+     1.0, 0.0, {"a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it", 75}},
+    {{"revive", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
+     1.0, 0.0, {"a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it", 75}},
+    {{"release", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
+     1.0, 0.0, {"a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it", 75}},
+};
+inline constexpr uint32_t kPetStateFieldCount = sizeof(kPetStateFields) / sizeof(kPetStateFields[0]);
+// petState's actions (kiln::gate::actions::Table; field kPetStateField<Name>, table index kPetStateAct<Name>)
+inline constexpr uint32_t kPetStateFieldSummon = 9;
+inline constexpr uint32_t kPetStateActSummon = 0;
+inline constexpr KilnGateActionArg kPetStateSummonArgs[] = {
+    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request as Kiln.Pets took it.", 33}},
+};
+inline constexpr uint32_t kPetStateFieldDismiss = 10;
+inline constexpr uint32_t kPetStateActDismiss = 1;
+inline constexpr KilnGateActionArg kPetStateDismissArgs[] = {
+    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request as Kiln.Pets took it.", 33}},
+};
+inline constexpr uint32_t kPetStateFieldCommand = 11;
+inline constexpr uint32_t kPetStateActCommand = 2;
+inline constexpr KilnGateActionArg kPetStateCommandArgs[] = {
+    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request as Kiln.Pets took it.", 33}},
+};
+inline constexpr uint32_t kPetStateFieldRevive = 12;
+inline constexpr uint32_t kPetStateActRevive = 3;
+inline constexpr KilnGateActionArg kPetStateReviveArgs[] = {
+    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request as Kiln.Pets took it.", 33}},
+};
+inline constexpr uint32_t kPetStateFieldRelease = 13;
+inline constexpr uint32_t kPetStateActRelease = 4;
+inline constexpr KilnGateActionArg kPetStateReleaseArgs[] = {
+    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request as Kiln.Pets took it.", 33}},
+};
+inline constexpr KilnGateActionDesc kPetStateActions[] = {
+    {sizeof(KilnGateActionDesc), 9, {"summon", 6}, {"Brings it out next to its owner (Pets.Summon). Kiln.Pets performs it as before; the Gate counts each request per mod.", 117}, {nullptr, 0}, kPetStateSummonArgs, 1u,
+     0u},
+    {sizeof(KilnGateActionDesc), 10, {"dismiss", 7}, {"Sends it away (Pets.Dismiss). Kiln.Pets performs it as before; the Gate counts each request per mod.", 100}, {nullptr, 0}, kPetStateDismissArgs, 1u,
+     0u},
+    {sizeof(KilnGateActionDesc), 11, {"command", 7}, {"Gives it an order (Pets.Command): follow, stay or attack a target. Kiln.Pets performs it as before; the Gate counts each request per mod.", 137}, {nullptr, 0}, kPetStateCommandArgs, 1u,
+     0u},
+    {sizeof(KilnGateActionDesc), 12, {"revive", 6}, {"Revives a downed pet (Pets.Revive). Kiln.Pets performs it as before; the Gate counts each request per mod.", 106}, {nullptr, 0}, kPetStateReviveArgs, 1u,
+     0u},
+    {sizeof(KilnGateActionDesc), 13, {"release", 7}, {"Releases it for good (Pets.Release). Kiln.Pets performs it as before; the Gate counts each request per mod.", 107}, {nullptr, 0}, kPetStateReleaseArgs, 1u,
+     0u},
+};
+inline constexpr uint32_t kPetStateActionCount = sizeof(kPetStateActions) / sizeof(kPetStateActions[0]);
 
 }  // namespace kiln::gate::schema
