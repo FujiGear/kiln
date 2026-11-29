@@ -13,7 +13,7 @@ what they require, except the .exe files: rented hosts (GTXGaming, G-Portal, ...
 A server runs none of them: kiln-core hosts .NET through hostfxr (kiln/dotnet/dotnet.exe is never started), the
 runtime's createdump.exe only writes a managed crash dump when the operator asks for one (DOTNET_DbgEnableMiniDump,
 which Kiln never sets), and kiln-eml-inspect.exe is the launcher's and kilnctl's archive check, never the server's.
-Each file keeps its game-relative path from the manifest and is checked against the manifest's size and
+Any other .exe in a server component stops the build (LEFT_OUT_EXES): someone decides first. Each file keeps its game-relative path from the manifest and is checked against the manifest's size and
 sha256 while it is copied. KILN-SERVER-README.txt (the template with @VERSION@, @RULE@, @RUNTIME_VERSION@,
 @COMPONENTS@, @FILE_COUNT@, @BUILDS@ filled in) sits at the zip's root. kiln-runtime.json itself stays out: unzipped, it would only
 be a stray file in the server folder.
@@ -169,6 +169,22 @@ def is_exe(path):
     return path.lower().endswith(".exe")
 
 
+# The .exe files of the server components the pack leaves out, each one a server never starts (the module docstring and
+# docs/kiln/dedicated-servers.md say why). An .exe of a server component that is not one of these stops the build: the
+# pack cannot hold it, and it must not drop a file a server may start without someone deciding (then add it here, with
+# its reason in the guide's table, or keep it out of the server components).
+LEFT_OUT_EXES = (
+    re.compile(r"kiln/dotnet/dotnet\.exe", re.IGNORECASE),
+    re.compile(r"kiln/dotnet/shared/Microsoft\.NETCore\.App/[^/]+/createdump\.exe", re.IGNORECASE),
+    re.compile(r"kiln/tools/eml-inspect/windows-x86_64/kiln-eml-inspect\.exe", re.IGNORECASE),
+)
+
+
+def left_out_exe(path):
+    """One of the .exe files the server pack knows a server never starts (LEFT_OUT_EXES)."""
+    return any(r.fullmatch(path) for r in LEFT_OUT_EXES)
+
+
 def server_components(manifest):
     """The components kilnctl deploy --bundle installs on a server: the defaults of the side plus what they require."""
     comps = manifest.get("components") or {}
@@ -267,6 +283,10 @@ def build(runtime_zip, out, template, version, epoch):
         server = [f for f in m["files"] if f["component"] in comps]
         chosen = sorted((f for f in server if not is_exe(f["path"])), key=lambda f: f["path"].encode("utf-8"))
         dropped = sorted(f["path"] for f in server if is_exe(f["path"]))
+        unknown = [p for p in dropped if not left_out_exe(p)]
+        if unknown:
+            raise PackError(f"the server components hold {', '.join(unknown)}: an .exe the server pack has no rule for (it "
+                            "cannot hold one, and drops only those a server never starts: serverpack.LEFT_OUT_EXES)")
         if not any(f["path"] == "dinput8.dll" for f in chosen):
             raise PackError("the server components hold no dinput8.dll")
         readme = render_readme(template, m, version, comps, len(chosen))

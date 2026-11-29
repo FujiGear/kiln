@@ -339,13 +339,27 @@ class NoExeTests(Base):
         self.assertIn(f"({len(names) - 1} files)", readme)
         self.assertEqual(sp.check(str(out), str(rt), TEMPLATE, "9.9.9-test", EPOCH), [])
 
-    def test_exe_names_in_any_case_are_left_out(self):
-        rt, _ = self.runtime({"kiln/tools/Setup.EXE": ("core", b"MZ"), "kiln/x.Exe": ("eml", b"MZ")})
-        out, r = self.build(rt)
-        with zipfile.ZipFile(out) as z:
-            self.assertFalse([n for n in z.namelist() if n.lower().endswith(".exe")])
-        self.assertIn("kiln/tools/Setup.EXE", r["dropped"])
-        self.assertIn("kiln/x.Exe", r["dropped"])
+    def test_exe_names_in_any_case_are_exes(self):
+        for name in ("kiln/tools/Setup.EXE", "kiln/x.Exe", "a.exe"):
+            self.assertTrue(sp.is_exe(name), name)
+        for name in ("kiln/x.exe.sig", "kiln/exe/readme.txt", "kiln/x.dll", "kiln/tools/eml-inspect/linux-x86_64/kiln-eml-inspect"):
+            self.assertFalse(sp.is_exe(name), name)
+        # the three the pack leaves out, also as a case-insensitive file system names them, and createdump of any runtime
+        for name in (*EXES, "KILN/DOTNET/DOTNET.EXE", "kiln/dotnet/shared/Microsoft.NETCore.App/10.0.15/createdump.exe"):
+            self.assertTrue(sp.left_out_exe(name), name)
+
+    def test_an_exe_the_pack_has_no_rule_for_stops_the_build(self):
+        # a server component with an .exe nobody checked: the pack must not drop it silently (a server may start it), and
+        # cannot hold it (rented hosts refuse it), so someone decides first
+        # (a client part's .exe, kiln/client-only.exe in every runtime here, is not the pack's business: the builds above pass)
+        for extra in ({"kiln/tools/Setup.EXE": ("core", b"MZ")}, {"kiln/x.Exe": ("eml", b"MZ")},
+                      {"kiln/dotnet/other.exe": ("core", b"MZ")},
+                      {"kiln/tools/eml-inspect/linux-x86_64/kiln-eml-inspect.exe": ("eml", b"MZ")}):
+            with self.subTest(extra=extra):
+                rt, _ = self.runtime(extra, name="rt-extra.zip")
+                with self.assertRaisesRegex(sp.PackError, re.escape(next(iter(extra))) + ".*no rule"):
+                    self.build(rt, "extra.zip")
+                self.assertFalse((self.dir / "extra.zip").exists())
 
     def test_a_pack_with_an_exe_fails_the_check(self):
         rt, _ = self.runtime()

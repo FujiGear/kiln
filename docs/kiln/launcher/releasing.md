@@ -790,9 +790,9 @@ publishing status.
   with the bundle as a folder that matches its manifest, no nested archive, a runtime zip that breaks its manifest
   refused, a zip with an archive inside never uploaded, also one renamed, no runtime file with a kilnctl that takes
   only the zip).
-  `python3 -I tools/release/test_serverpack.py`: the server pack builder (only the server components, no .exe file, manifest paths
-  and bytes, deterministic, safe names, tampered or unlisted files refused), also against the published dev.17 runtime
-  zip when it is there (`KILN_SERVERPACK_RUNTIME`).
+  `python3 -I tools/release/test_serverpack.py`: the server pack builder (only the server components, no .exe file, an
+  .exe it has no rule for stopping the build, manifest paths and bytes, deterministic, safe names, tampered or unlisted
+  files refused), also against the published dev.17 runtime zip when it is there (`KILN_SERVERPACK_RUNTIME`).
   `python3 -I tools/release/test_linux_release.py` also checks the updater scanner and upload gate offline, using
   generated throwaway public keys (no release credentials, sockets or Docker daemon).
 
