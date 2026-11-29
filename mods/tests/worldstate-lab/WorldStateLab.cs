@@ -180,9 +180,9 @@ public sealed class WorldStateLabMod : Mod
         using var doc = JsonDocument.Parse(File.ReadAllText(Marker));
         if (doc.RootElement.TryGetProperty("only", out _))
         {
-            var held = Convert.ToDouble(Settings.Get("playerStaminaFactor"));
-            Check(Math.Abs(held - 1.7) < 1e-5, "restart.gate_hold",
-                $"playerStaminaFactor after the restart: {held} (the Gate's saved pin re-armed); journal {Cut(Gate.Journal(WorldState.Settings.PlayerStaminaFactor, W))}");
+            var pinned = Convert.ToDouble(Settings.Get("playerStaminaFactor"));
+            Check(Math.Abs(pinned - 1.7) < 1e-5, "restart.gate_hold",
+                $"playerStaminaFactor after the restart: {pinned} (the Gate's saved pin re-armed); journal {Cut(Gate.Journal(WorldState.Settings.PlayerStaminaFactor, W))}");
             var release = Gate.Hold(WorldState.Settings.PlayerStaminaFactor, W, GateHoldKind.Pin, 1.0);
             await Ticks(3);
             release.Release(GateRemoval.Keep);
