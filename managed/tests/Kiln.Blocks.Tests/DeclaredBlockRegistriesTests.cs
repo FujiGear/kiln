@@ -91,4 +91,21 @@ public sealed class DeclaredBlockRegistriesTests : IDisposable
         LootTableRegistry.Forget("ember");
         Assert.Equal("{}", _fake.Given["kiln:lootTables"]);
     }
+
+    // review-gate-g13 R13: kiln:lootTables' stacks are a list a pack may append to or remove from (ops "list"); the plan took
+    // the resolved list's numbers by index, so a removed stack handed its numbers to the next one. A list whose items are not
+    // the block's, place by place, keeps the block's stacks (rolls and pick still apply), and kiln.log says so.
+    [Fact]
+    public void AStacksListThatNoLongerMatchesTheBlockKeepsTheBlocksStacks()
+    {
+        var plan = new LootPlan { Label = "ember:cache", Rolls = 1, Pick = LootPick.Each, Entries = [new("Material_T1_Wood_Logs", 2, 2, 1, 1), new("ember.shard", 1, 1, 0.5, 1)] };
+        LootTableRegistry.Register("ember", "cache", plan);
+        // a pack removed the logs' stack: the list holds the shard alone, with the pack's numbers
+        var entries = new JsonArray(new JsonObject { ["item"] = "ember:shard", ["countMin"] = 7, ["countMax"] = 9, ["chance"] = 1.0, ["weight"] = 1.0 });
+        DeclaredWatchers.Dispatch("kiln:lootTables", new JsonObject { ["registry"] = "kiln:lootTables", ["generation"] = 5, ["staged"] = true,
+            ["entries"] = new JsonObject { ["ember:cache"] = new JsonObject { ["rolls"] = 2, ["pick"] = "each", ["entries"] = entries } } }.ToJsonString());
+        var o = LootTableRegistry.Override(plan);
+        Assert.Equal(2, o.Rolls);
+        Assert.Equal(plan.Entries, o.Entries);  // the logs keep 2..2, never the shard's 7..9
+    }
 }

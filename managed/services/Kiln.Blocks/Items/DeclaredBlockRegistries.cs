@@ -181,6 +181,17 @@ internal static class LootTableRegistry
                 var rolls = Math.Clamp(v.Get(id, "rolls", plan.Rolls), 1, 64);
                 var pick = v.Get(id, "pick", plan.Pick == LootPick.One ? "one" : "each") == "one" ? LootPick.One : LootPick.Each;
                 var list = v.Value(id, "entries") as JsonArray;
+                // review-gate-g13 R13: the stacks are a list a pack may append to or remove from (ops "list"); the block's stack at a
+                // place takes that place's numbers only while the list still holds the block's stacks there (a removed stack handed
+                // its numbers to the next one)
+                var given = Math.Min(plan.Entries.Count, 256);
+                if (list is not null && (list.Count != given ||
+                    !plan.Entries.Take(given).Select((e, i) => list[i] is JsonObject o && o["item"]?.GetValue<string>() == ItemId(e.Item)).All(x => x)))
+                {
+                    BlocksBridge.Log(LogLevel.Warn, $"blocks: {Name}: {id}'s stacks were added to or removed from ({list.Count} in the list, {given} in the block): " +
+                        "the table keeps the block's stacks; edit a stack's numbers by its place (entries[i].chance)");
+                    list = null;
+                }
                 var entries = plan.Entries.Select((e, i) =>
                 {
                     if (list is null || i >= list.Count || list[i] is not JsonObject o) return e;
