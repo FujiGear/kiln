@@ -3629,6 +3629,24 @@ void review_declared_after_the_stage(const std::string& dir) {
     check(host.change(77, "late-mod", R"({"ir": 1, "mod": "late-mod", "stage": "alter", "edits": [{"registry": "busy-hands:yards", "select": {"id": "busy-hands:north"}, "field": "size", "op": {"add": 1}}]})", &hd, &rep) == KILN_OK && hd,
           "late-mod's live change: " + rep);
     check(r.read(2, "busy-hands:yards", "busy-hands:north", "size", &out) == KILN_OK && out == "7", "in the Gate's stack: 2 x 3 + 1 = 7, got " + out);
+    // INT3b G11 9.4: registry.json shows the live change's layer (the Gate mod's Gems.AllowSockets is one), and its revert
+    // (the mod's unload) takes it out again
+    auto north = [&](size_t* writers, bool* late) {
+        const json doc = json::parse(files.report);
+        *writers = 0, *late = false;
+        for (const json& f : doc["fields"])
+            if (f.value("registry", "") == "busy-hands:yards" && f.value("id", "") == "busy-hands:north" && f.value("field", "") == "size") {
+                *writers = f["writers"].size();
+                *late = f.dump().find("late-mod") != std::string::npos && f["result"] == 7;
+            }
+    };
+    size_t writers = 0;
+    bool late = false;
+    north(&writers, &late);
+    check(writers == 2 && late, "registry.json has late-mod's live layer of north.size (result 7): " + std::to_string(writers) + " writer(s)");
+    check(host.revert(77, hd) == KILN_OK, "late-mod's change taken back");
+    north(&writers, &late);
+    check(writers == 1 && !late, "registry.json drops the reverted live layer: " + std::to_string(writers) + " writer(s)");
 }
 
 int main(int argc, char** argv) {

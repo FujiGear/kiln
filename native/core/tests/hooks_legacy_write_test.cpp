@@ -10,6 +10,7 @@
 #include <new>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 // Only fail payload-sized allocations on the current thread, so the fixture itself stays available.
 thread_local size_t reject_at = SIZE_MAX;
@@ -86,14 +87,63 @@ namespace gate = kiln::gate;
 #include "write_now.inc"
 
 Caller dispatch_caller;
+// review of Codex R1-04: the Native tier's back-end allocates on the other entries too (module_caller's first call of a
+// module, owner_caller, a patch's or a note's buffers, the Gate queue); tier_throws makes it fail as allocation pressure does
+bool tier_throws = false;
 struct NativeTier {
     KilnResult write(const void*, KilnOwner owner, uintptr_t addr, const void* src, size_t n) const {
         return write_now(dispatch_caller, owner ? owner : 1, addr, src, n, owner, KILN_GATE_REMOVAL_REVERT, "test");
+    }
+    KilnResult read(const void*, KilnOwner, uintptr_t addr, void* dst, size_t n) const {
+        if (tier_throws) throw std::bad_alloc();
+        return copy_bytes(dst, addr, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
+    }
+    void patched(KilnOwner, uintptr_t, const uint8_t*, const uint8_t*, size_t, KilnHandle) const {
+        if (tier_throws) throw std::bad_alloc();
+    }
+    KilnResult noted(KilnOwner, uintptr_t, const void*, const void*, size_t, uint32_t, KilnStr) const {
+        if (tier_throws) throw std::bad_alloc();
+        return KILN_OK;
     }
 };
 const NativeTier* tier() { static NativeTier t; return &t; }
 #define KILN_HOOKS_CALLER() nullptr
 #include "dispatch.inc"
+// the patch member's own body (code lock, registry, poke) is guarded in hooks.cpp already: here it lands
+KilnResult patch_bytes(KilnOwner, uintptr_t, const void*, size_t, KilnHandle* out, bool, std::vector<uint8_t>* original) {
+    original->assign(1, 0);
+    *out = 7;
+    return KILN_OK;
+}
+#include "dispatch_tier.inc"
+
+// every tier entry returns a KilnResult when its back-end throws, as in 31.33 (no exception crosses the C ABI); a patch that
+// landed keeps its handle and KILN_OK (the record is what failed, as a write's after its bytes landed)
+bool tier_allocation_failures() {
+    char from = 'b', to = 0;
+    const auto addr = reinterpret_cast<uintptr_t>(&to);
+    bool ok = true;
+    const auto call = [&](const char* what, auto&& fn, KilnResult expected) {
+        try {
+            const KilnResult rc = fn();
+            if (rc == expected) return;
+            std::fprintf(stderr, "%s returned %d, expected %d\n", what, rc, expected);
+        } catch (const std::bad_alloc&) {
+            std::fprintf(stderr, "bad_alloc escaped %s\n", what);
+        }
+        ok = false;
+    };
+    tier_throws = true;
+    call("read", [&] { return h_read(addr, &from, 1); }, KILN_ERR_INTERNAL);
+    call("read_owned", [&] { return h_read_owned(2, addr, &from, 1); }, KILN_ERR_INTERNAL);
+    call("note_owned", [&] { return h_note_owned(2, addr, &from, &to, 1, KILN_GATE_REMOVAL_REVERT, KilnStr{nullptr, 0}); }, KILN_ERR_INTERNAL);
+    KilnHandle h = 0;
+    call("patch", [&] { return h_patch(2, addr, &from, 1, &h); }, KILN_OK);
+    ok &= h == 7;
+    tier_throws = false;
+    call("read (no failure)", [&] { return h_read(addr, &to, 1); }, KILN_OK);
+    return ok;
+}
 
 bool allocation_failures() {
     std::array<char, 4097> from{}, to{};
@@ -164,6 +214,7 @@ int main() {
     const bool captured = concurrent_writes(Pause::Before);
     const bool recorded = concurrent_writes(Pause::Note);
     const bool allocation = allocation_failures();
-    if (!captured || !recorded || !allocation) return 1;
+    const bool tier_allocation = tier_allocation_failures();
+    if (!captured || !recorded || !allocation || !tier_allocation) return 1;
     std::puts("legacy write ordering and allocation failure checks passed");
 }
