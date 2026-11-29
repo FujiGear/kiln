@@ -32,6 +32,7 @@ for _ in $(seq 1 900); do
 done
 tail -c +"$((from + 1))" "$log" > "$out/kiln.log"
 tools/lab/lab.sh stop "$lab" || true
-grep -E 'spawner-test: (PASS|FAIL|INFO|DONE)' "$out/kiln.log" | tee "$out/summary.txt" || true
+# kiln.log has Windows line ends: without the CR the DONE line's "0$" below matches
+grep -E 'spawner-test: (PASS|FAIL|INFO|DONE)' "$out/kiln.log" | tr -d '\r' | tee "$out/summary.txt" || true
 echo "run: $status"
 [[ $status == done ]] && grep -q 'spawner-test: DONE [0-9]* 0$' "$out/summary.txt"
