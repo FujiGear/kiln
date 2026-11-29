@@ -1507,8 +1507,9 @@ struct Gate::Impl {
         return worlds[world_of(*k)];
     }
 
-    // KILN_OK, or BUFFER_TOO_SMALL when a bound is reached (the entry is not taken)
-    KilnResult push(World& W, Entry&& e, bool bounded, uint64_t* txn_ticket = nullptr) {
+    // KILN_OK, or BUFFER_TOO_SMALL when a bound is reached (the entry is not taken). `world_bound`: an unbounded entry that
+    // still takes room in the world's queue (a legacy note: no per-owner bound), checked and reserved under qmu like a bounded one
+    KilnResult push(World& W, Entry&& e, bool bounded, uint64_t* txn_ticket = nullptr, bool world_bound = false) {
         const size_t slots = e.queue_slots();
         const uint64_t created = txn_ticket ? env.now_us(env.user) : 0;
         std::unique_lock results_lock(rmu, std::defer_lock);
@@ -1521,6 +1522,8 @@ struct Gate::Impl {
             uint32_t& used = W.incoming_by_owner[e.owner];
             if (used > cfg.per_owner_turn - slots) return KILN_ERR_BUFFER_TOO_SMALL;
             used += static_cast<uint32_t>(slots);
+        } else if (world_bound && (slots > cfg.per_world_queue || W.queued.load(std::memory_order_relaxed) > cfg.per_world_queue - slots)) {
+            return KILN_ERR_BUFFER_TOO_SMALL;
         }
         if (txn_ticket) *txn_ticket = e.ticket = new_ticket_locked(e.owner, 0, W.kind, KILN_GATE_RESULT_TXN, nullptr, created);
         e.seq = W.seq.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -5557,7 +5560,6 @@ KilnResult Gate::note_raw(KilnOwner owner, const RawNote& n) {
         return KILN_ERR_INVALID_ARGUMENT;
     if (const KilnResult rc = impl_->owner_ok(owner)) return rc;
     Impl::World& W = impl_->worlds[impl_->raw_world()];
-    if (W.queued.load(std::memory_order_relaxed) >= impl_->cfg.per_world_queue) return KILN_ERR_BUFFER_TOO_SMALL;
     Impl::Entry e;
     e.op = Impl::Op::RawNote;
     e.owner = owner;
@@ -5566,7 +5568,9 @@ KilnResult Gate::note_raw(KilnOwner owner, const RawNote& n) {
     e.key = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_RAW, n.address, n.after.size()};
     e.rn = std::make_shared<RawNote>(n);
     if (e.rn->removal == KILN_GATE_REMOVAL_DEFAULT) e.rn->removal = KILN_GATE_REMOVAL_REVERT;
-    return impl_->push(W, std::move(e), false);
+    // the world's queue bound checked and reserved at once (fix-step-perf, Codex perf finding 5: a check before push let
+    // concurrent notes pass it together)
+    return impl_->push(W, std::move(e), false, nullptr, true);
 }
 KilnResult Gate::raw_closed(KilnHandle patch, std::string_view outcome) {
     if (!patch || outcome.empty() || outcome.size() > 64) return KILN_ERR_INVALID_ARGUMENT;

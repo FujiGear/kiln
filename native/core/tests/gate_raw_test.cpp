@@ -599,6 +599,31 @@ void test_int3_raw_index() {
 }  // namespace
 
 
+// fix-step-perf (Codex perf finding 5): note_raw's room in the world queue is checked and taken at once, so notes from many
+// threads together never queue past per_world_queue (the check before the push let them pass it together)
+void test_note_raw_bound() {
+    Fixture f;
+    const KilnOwner o = f.core.make("mod:old");
+    f.g->config().per_world_queue = 64;
+    const uintptr_t at = reinterpret_cast<uintptr_t>(f.mem.data) + 800;
+    std::atomic<int> taken{0}, full{0};
+    std::atomic<bool> go{false};
+    std::vector<std::thread> ts;
+    for (int t = 0; t < 8; ++t)
+        ts.emplace_back([&] {
+            while (!go.load()) std::this_thread::yield();
+            for (int i = 0; i < 200; ++i) {
+                const KilnResult rc = f.g->note_raw(o, note(at, le32(0), le32(1)));
+                (rc == KILN_OK ? taken : full) += 1;
+            }
+        });
+    go = true;
+    for (auto& t : ts) t.join();
+    check(taken == 64 && full == 8 * 200 - 64, "eight threads' notes at once: exactly per_world_queue taken, the rest BUFFER_TOO_SMALL");
+    f.turn();
+    check(f.g->note_raw(o, note(at, le32(0), le32(1))) == KILN_OK, "after the turn took them, there is room again");
+}
+
 // fix-step-perf: with the soft budget a thread counts an owner's raw reads itself and settles them under the owner lock every
 // 32 reads, at another owner, world or step, and after a revoke: the counts and the reads past the budget are the per-read
 // ones once settled, a revoked owner's next read is REVOKED, and many threads reading at once lose nothing but what a thread
@@ -681,5 +706,6 @@ int main() {
     test_row_bound_keeps_revertible();
     test_session_end_keeps_raw();
     test_read_batches();
+    test_note_raw_bound();
     return finish("gate_raw_test");
 }
