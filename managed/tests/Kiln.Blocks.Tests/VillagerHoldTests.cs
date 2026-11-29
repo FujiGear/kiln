@@ -260,6 +260,25 @@ public sealed class VillagerHoldTests
         Assert.Null(g.Layer);
     }
 
+    // Villager.SetHome (since 0.2.0-dev.31.33, ll-api2): a home set during a hold is the one its layer has to reach from.
+    [Fact]
+    public void AHomeSetFartherFromTheSpotDuringAHoldWidensItsLayerAgain()
+    {
+        var g = new Game { Home = Home };
+        var h = g.Holds();
+        h.Start(V(), Spot, TimeSpan.FromMinutes(5));  // 141 m from home: 256
+        g.Positions[E] = Spot;
+        g.Home = Spot with { X = Spot.X + 400 };       // SetHome's write landed: 400 m from the spot
+        g.Now += VillagerHolds.PumpMs;
+        h.Pump();
+        Assert.Equal([256.0, 512.0], g.Widens);
+        Assert.Equal(512.0, h.Widened(E));
+        g.Home = Spot with { X = Spot.X - 20 };        // back near the spot: the wider layer stays until the hold ends
+        g.Now += VillagerHolds.PumpMs;
+        h.Pump();
+        Assert.Equal(2, g.Widens.Count);
+    }
+
     [Fact]
     public void ASpotNearHomeWidensNothing()
     {
