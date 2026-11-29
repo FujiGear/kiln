@@ -327,6 +327,35 @@ std::vector<RuntimeWrite> runtime_writes_now() {
     return {};
 }
 
+// The Gate's asset registry (DESIGN 6.1, decision 14; kiln.assets is its binder): kiln.assets' registry_json (every asset with a
+// layer, its layers with their owners, the served one, the conflicts) as registry.json's top-level "assets" member, so the one
+// report names who layers each asset (G14's Conflicts views read it there). Spliced into the stage's text before its last
+// brace, never parsed: the report can be megabytes. An older kiln.assets (no registry_json) or an answer that is no JSON
+// object leaves the report as it is.
+std::string with_assets_section(const std::string& text) {
+    const auto* a = g_api ? static_cast<const KilnAssetsApi*>(g_api->service(KilnStr{KILN_ASSETS_SERVICE, sizeof(KILN_ASSETS_SERVICE) - 1}, 1))
+                          : nullptr;
+    if (!a || a->header.size < offsetof(KilnAssetsApi, registry_json) + sizeof(void*) || !a->registry_json) return text;
+    std::string rows;
+    size_t n = 0;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        rows.resize(n + 1);
+        const KilnResult rc = a->registry_json(rows.data(), rows.size(), &n);
+        if (rc == KILN_OK) {
+            rows.resize(n);
+            break;
+        }
+        if (rc != KILN_ERR_BUFFER_TOO_SMALL || n > (size_t{256} << 20)) return text;
+        rows.clear();
+    }
+    const size_t close = text.find_last_of('}');
+    const size_t first = rows.find_first_not_of(" \t\r\n");
+    if (close == std::string::npos || first == std::string::npos || rows[first] != '{') return text;
+    const size_t before = text.find_last_not_of(" \t\r\n", close == 0 ? 0 : close - 1);
+    const bool empty = before == std::string::npos || text[before] == '{';
+    return text.substr(0, close) + (empty ? "" : ",") + "\"assets\":" + rows + text.substr(close);
+}
+
 Env make_env() {
     Env e;
     KilnBuildInfo bi{};
@@ -415,7 +444,9 @@ Env make_env() {
             out.push_back({s.mod, s.version, s.rel, std::move(s.batches), std::move(s.refused), s.error, s.side});
         return out;
     };
-    e.write_report = [](const std::string& text) { return write_whole(u8(api_path(KILN_PATH_STATE)) / u8"registry.json", text); };
+    e.write_report = [](const std::string& text) {
+        return write_whole(u8(api_path(KILN_PATH_STATE)) / u8"registry.json", with_assets_section(text));
+    };
     // a live report's JSON and file on a thread of its own, never on the world tick (owner 11-26)
     e.post_report = [](std::function<void()> fn) { report_writer().post(std::move(fn)); };
     e.write_data = [](const std::string& rel, const std::string& text) { return write_whole(data_root() / u8(rel), text); };

@@ -631,10 +631,226 @@
           }
         }
       }
+    },
+    "assets": {
+      "description": "Since 0.2.0-dev.32 round 3: the Gate's asset registry (schema/registry/assets.json, docs/kiln/modding/registries/assets.md), written by kiln.assets (kiln_assets.h registry_json) and placed here by kiln.content at each write of this file. Every asset with a layer: each way a mod serves bytes for it (assets/assets.json, Kiln.Assets, a VFX block, a player state, an Impact program, a Gate write) is a layer with its owner; the served layer is the last registration of the asset's key or hash, as before the Gate. Absent: an older kiln.assets, or none loaded.",
+      "type": "object",
+      "required": [
+        "format",
+        "registry",
+        "counts",
+        "entries",
+        "conflicts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "const": 1
+        },
+        "registry": {
+          "const": "assets"
+        },
+        "counts": {
+          "type": "object",
+          "required": [
+            "entries",
+            "layers",
+            "served",
+            "pending",
+            "conflicts"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "entries": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "layers": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "served": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pending": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "conflicts": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assetEntry"
+          }
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assetConflict"
+          }
+        },
+        "truncated": {
+          "type": "object",
+          "properties": {
+            "entries": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        }
+      }
     }
   },
   "additionalProperties": false,
   "$defs": {
+    "assetEntry": {
+      "description": "One asset: its id (game:<kind>/<id>[/<part>], game:resource.<type hash>/<id>, <mod>:... for what a mod adds, game:blob/<size>-<h0>-<h1>-<h2>, <mod>:<kind>/<name> for a reference a Kiln service declared), its kind, whether the game has it, where the served bytes come from, the winner (the served layer's mod) and every layer in the store's order.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "game",
+        "source",
+        "layers",
+        "winner"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "model",
+            "texture",
+            "material",
+            "sound",
+            "vfx",
+            "animation",
+            "impactProgram",
+            "icon",
+            "uiImage",
+            "resource",
+            "blob"
+          ]
+        },
+        "game": {
+          "type": "boolean"
+        },
+        "source": {
+          "enum": [
+            "game",
+            "file",
+            "code",
+            "kiln"
+          ]
+        },
+        "winner": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usedBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assetLayer"
+          }
+        }
+      }
+    },
+    "assetLayer": {
+      "description": "One layer: who (the owner's label: a mod, kiln.vfx, kiln.playeranim, emf:<mod>), the mod it is for, the owner's generation, via (resource, blob, icon, texture, pin, gate, ref, or the assets.json kind), origin (manifest, managed, native, gate, kiln), source (file:<path in the mod's assets folder>, code, kiln, or the asset a Gate override names), label (the declaring service's words), served (the layer whose bytes the game gets), state (absent when served; beneath, pending until the game's resources are up, skipped: <why>, refused: <why>).",
+      "type": "object",
+      "required": [
+        "who",
+        "generation",
+        "served"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "who": {
+          "type": "string"
+        },
+        "mod": {
+          "type": "string"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "via": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "served": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string"
+        }
+      }
+    },
+    "assetConflict": {
+      "description": "Two owners layer one asset: the served layer's mod wins, the others are beneath it (certain: Kiln's own store).",
+      "type": "object",
+      "required": [
+        "asset",
+        "kind",
+        "winner",
+        "losers",
+        "certainty",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "overridden"
+        },
+        "winner": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "losers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "certainty": {
+          "const": "certain"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
     "value": {
       "description": "A field's value can be a number, boolean, name, id, or array of list entries. A missing value is null.",
       "type": [
