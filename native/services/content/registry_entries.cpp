@@ -85,11 +85,18 @@ const Value* constructor(const registry::EntryDefinition& d, const char* field) 
     const auto it = d.constructor_values.find(field);
     return it == d.constructor_values.end() || it->second.kind == Value::None ? nullptr : &it->second;
 }
+// Whether kiln.content defines the entry for the registry (an add of this start's), so a definition naming it waits for it
+// (registryDependencies): a game entry or an adopted one (its front-end defined it) is none.
+bool content_dependency(const RegistryLive& in, const std::string& registry, const std::string& id) {
+    if (id.starts_with("game:")) return false;
+    const auto d = in.result.definitions.find({registry, id});
+    return d == in.result.definitions.end() || !front_end_definition(d->second);
+}
 // The item a loot or station entry names, as kiln.content finds it: its GUID (a game item's, or the one an added item gets).
 std::string item_guid(const RegistryLive& in, const std::string& id, std::set<std::string>* deps) {
     const auto found = in.ids.find("items|" + id);
     if (found == in.ids.end() || found->second.empty()) return {};
-    if (!id.starts_with("game:")) deps->insert("items|" + id);
+    if (content_dependency(in, "items", id)) deps->insert("items|" + id);
     return found->second;
 }
 
@@ -117,7 +124,7 @@ json content_definition(const registry::EntryRef& ref, const registry::EntryDefi
     json body = {{"guid", guid}, {"name", name}, {"base", base->second}, {"registryId", ref.id},
                  {"registryKind", ref.registry}, {"registryFields", json::object()}};
     std::set<std::string> dependencies;
-    if (!d.like.starts_with("game:")) dependencies.insert(ref.registry + "|" + d.like);
+    if (content_dependency(in, ref.registry, d.like)) dependencies.insert(ref.registry + "|" + d.like);
     const auto* spec = in.schema->registry(ref.registry);
     if (!spec) return fail("unknown registry " + ref.registry);
     for (const auto& [field, value] : d.constructor_values) {
@@ -154,7 +161,7 @@ json content_definition(const registry::EntryRef& ref, const registry::EntryDefi
                     auto found = in.ids.find("items|" + item->t);
                     if (found == in.ids.end() || found->second.empty()) return fail("item " + item->t + " has no definition GUID");
                     out["item"] = found->second;
-                    if (!item->t.starts_with("game:")) dependencies.insert("items|" + item->t);
+                    if (content_dependency(in, "items", item->t)) dependencies.insert("items|" + item->t);
                 } else if (list[0] == 'i' && category && category->kind == registry::Value::Text) {
                     const auto found = in.nums.find("inputCategories|" + category->t);
                     if (found == in.nums.end() || !found->second) return fail("input category " + category->t + " is unknown");
@@ -186,8 +193,7 @@ json content_definition(const registry::EntryRef& ref, const registry::EntryDefi
                 const std::string iguid = item && item->kind == Value::Text ? item_guid(in, item->t, &dependencies) : std::string();
                 if (iguid.empty()) return fail("station " + station->t + " has no item that builds it");
                 body["station"] = "workshop:" + sguid;
-                body["stationItem"] = iguid;
-                dependencies.insert("stations|" + station->t);
+                body["stationItem"] = iguid;  // (the station is no kiln.content definition: its item is the recipe's dependency)
             } else if (const auto num = in.nums.find("stations|" + station->t); num != in.nums.end() && num->second) {
                 body["station"] = hex_id(num->second);
             } else if (!(d.like.starts_with("game:") && like_station.empty())) {

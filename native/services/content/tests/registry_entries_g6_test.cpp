@@ -219,6 +219,11 @@ void lowering() {
     g6(sv(r, "station") == "workshop:" + fake_guid("stations", "a:bench") && sv(r, "stationItem") == idof(in.ids, "items|a:bench_item") &&
            !at(r, "registryFields").contains("station"),
        "a recipe at an added station is a recipe of the mod's own workshop: " + r.dump() + why);
+    {
+        bool station_dep = false, item_dep = false;
+        for (const auto& dep : at(r, "registryDependencies")) station_dep |= dep == "stations|a:bench", item_dep |= dep == "items|a:bench_item";
+        g6(!station_dep && item_dep, "its dependencies are kiln.content's own (the station's item), never the station, which no kiln.content definition is (lab): " + at(r, "registryDependencies").dump());
+    }
     // a recipe at another game station names its workshop id
     auto other = in.result.definitions.at({"recipes", "a:plank"});
     other.constructor_values["station"] = registry::Value::text("game:forge");
@@ -300,6 +305,7 @@ void adopting() {
         {{"registry", "creatures"}, {"select", "blocks:frost_wolf"}, {"field", "level"}, {"op", {{"set", 20}}}},
         {{"registry", "creatures"}, {"select", "blocks:frost_wolf"}, {"field", "size"}, {"op", {{"set", 4}}}},
         {{"registry", "buffs"}, {"select", "blocks:chill"}, {"field", "magnitude"}, {"op", {{"mul", 2}}}},
+        {{"registry", "creatures"}, {"select", "*"}, {"field", "scale"}, {"op", {{"mul", 2}}}},
     }, "alter")};
     compose_into(in);
     g6(!in.result.fields.count({"creatures", "blocks:frost_wolf", "level"}), "before adoption the clone is no entry");
@@ -329,6 +335,8 @@ void adopting() {
     g6(lv != in.result.fields.end() && lv->second.result.as_double() == 20, "another mod's GameStart edit of it composes now");
     g6(!in.result.fields.count({"creatures", "blocks:frost_wolf", "size"}) && refused_with(in.result, "RestartRequired: creatures[blocks:frost_wolf].size"),
        "a restart field of an adopted entry is refused for the start, not reported applied");
+    g6(!in.result.fields.count({"creatures", "blocks:frost_wolf", "scale"}) && in.result.fields.count({"creatures", "game:wolf", "scale"}),
+       "an older mod's wildcard edit keeps its numbers: it reaches the game's creature, not the adopted clone (exact ids only)");
     const auto chill = def("buffs", "blocks:chill");
     g6(chill != in.result.definitions.end() && chill->second.like == "game:buff_5f5d2f5c", "a buff clone named by its base's buff id is adopted");
     const auto mag = in.result.fields.find({"buffs", "blocks:chill", "magnitude"});

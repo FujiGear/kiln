@@ -217,6 +217,9 @@ struct EntryState {
     bool removed = false;
     std::string removed_by, removed_in;
     bool added = false;  // a mod's entry: its raw members are its like entry's
+    // G6: an older front-end's definition adopted as an entry (registry_entries.h, its batch's source "front-end:..."): reached by
+    // its exact id only, never by a glob, so an older mod's wildcard edit keeps the numbers it gave before the entry was adopted
+    bool adopted = false;
     std::string like;
     bool retired = false;  // the ids ledger retired this id: never added again, never edited
     std::vector<std::string> archive;  // BaseModel::Entry::archive: the archive-writer packages that wrote it (a game entry only)
@@ -523,7 +526,10 @@ bool select(const View& v, const Schema& schema, const State& s, const std::stri
     const State* root = s.root();
     std::vector<std::pair<size_t, const std::string*>> hits;
     for (auto it = root->at.lower_bound(EntryKey{reg, prefix}); it != root->at.end() && it->first.registry == reg && it->first.id.compare(0, prefix.size(), prefix) == 0; ++it)
-        if (v.exists(reg, it->first.id) && glob_ci(id, it->first.id) && keep(it->first.id)) hits.emplace_back(it->second, &it->first.id);
+        if (v.exists(reg, it->first.id) && glob_ci(id, it->first.id) && keep(it->first.id)) {
+            if (const EntryState* e = s.entry(reg, it->first.id); e && e->adopted) continue;  // G6: by its exact id only
+            hits.emplace_back(it->second, &it->first.id);
+        }
     std::sort(hits.begin(), hits.end());
     ids->reserve(hits.size());
     for (const auto& [at, e] : hits) ids->push_back(*e);
@@ -1100,6 +1106,7 @@ void run_edit(Ctx& c, State& s, const Who& w, const Edit& e, bool report, const 
         EntryState n;
         n.id = e.add_id;
         n.added = true;
+        n.adopted = w.source.rfind("front-end:", 0) == 0;
         n.like = lower(e.like);
         if (!n.like.empty()) {
             const EntryState* l = s.entry(e.registry, n.like);
