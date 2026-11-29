@@ -244,6 +244,41 @@ The game's dialogue is one flat list of topics, and each line has exactly one kn
   greetings and topics; the base's `farewell` and `transition` lines stay, with the base's voice, unless you give your own.
 - `kiln lint` reports what the build refuses as KL312. The build logs the same things; that mod then has no native data, and its quests run with chat lines.
 
+### One dialogue for several NPCs (since 0.2.0-dev.31.33)
+
+Several `npcs` entries may name the same dialogue, and one predicate or action then serves all of them: the condition
+and action contexts say which NPC it is about (Living Legends #27, where a mod registered 28 × 3 predicates and actions
+and one dialogue per villager):
+
+| `QuestContext` / `QuestActionContext` | What it is |
+|---|---|
+| `Npc` | the NPC's entity: the one talked to when an option is picked; in the menu's own check, his entity nearest the player (the bound one first), or None when he is not in the world |
+| `NpcTemplate` (since 0.2.0-dev.31.33) | his template's GUID (a clone's own); `Guid.Empty` when there is no NPC |
+| `NpcId` (since 0.2.0-dev.31.33) | the game's NpcId of it, FNV-1a-32 of the GUID: the same value as `Villager.NpcId` and `SurvivorId`; 0 for none |
+
+```jsonc
+"npcs": {
+  "bard":  { "template": "NPC_Workshop_Bard01", "dialogue": "sidekick" },
+  "hugo":  { "template": "Townsfolk_Male_villager_06_HugoVanderhall", "dialogue": "sidekick" }
+},
+"dialogues": { "sidekick": { "start": "hello", "nodes": { "hello": { "options": [
+  { "text": { "en": "Come with me." }, "if": { "predicate": "legends.sidekick.come" },
+    "do": [ { "call": "legends.sidekick.come" } ], "reply": { "en": "Lead the way." }, "close": true }
+] } } } }
+```
+
+```csharp
+Quests.RegisterPredicate("legends.sidekick.come", c => CanCome(c.Holder.Key, VillagerKeys.KeyOf(c.NpcId)));
+Quests.RegisterAction("legends.sidekick.come", c => { Come(c.Player!, VillagerKeys.KeyOf(c.NpcId)); return Task.CompletedTask; });
+```
+
+How: the game's menu works out every topic ahead, per NPC, from one knowledge query per line. For a dialogue that
+several `npcs` entries open, the build keeps what the engine computes (`cond.<dialogue>.<node>.<option>@<npc>`) per NPC,
+and the manifest's `computed` entries name their `npc` (`NativeComputed.Npc`); a dialogue one NPC opens keeps the ids
+it always had. The lines themselves (their ids, a later node's gate, a `once` topic's "heard") stay the dialogue's: a
+gate reached at one of the NPCs opens that node at the others too, and a `once` topic heard at one is gone at all of
+them. The chat conversations (`"native": false`) and `Dialogues.ApplyOption` give the NPC talked to as well.
+
 ## Ids
 
 Every id is FNV-1a-32 of a UUIDv5 of `<mod>:<kind>:<name>`, the same in C++ and in C# (`NativeIds`). Ids therefore do not
@@ -348,6 +383,7 @@ Unchanged game paths, driven by the roster entry:
 | `Follow(target, distance, catchUp)` | stays | stays | A GoTo when he is farther than `distance` + 2 m, the engine's teleport (fast travel's, with a ground search, 1.5 m beside the target) beyond `catchUp` m. Kiln widens his leash for him alone while he has to go farther, in a private copy of his template that is never saved |
 | `Stay()` | stays | stays | Holds him where he stands: Kiln walks him back when he is more than 4 m off, and teleports him back from beyond 40 m. His own routine still runs in between (he may turn, sit or take a step). Calling it again at the same spot changes nothing |
 | `StopFollowing()` | stays | stays | Ends a Follow **or a Stay**. A villager farther than his leash from home is then taken home by the game, with his bed |
+| `SetHome(pos)` (since 0.2.0-dev.31.33) | **set to `pos`** | dropped when `pos` is beyond the bed radius | He stays where he stands: the game's home field alone, through its write tracking (saved). See "A villager's home" below |
 
 Since 0.2.0-dev.31.33 a Follow also holds him (he stands at his decisions, stays awake, and a sleeper is woken), and
 `HoldAt(spot, hold)` sends him to a spot and keeps him there with his routine off: see "Holding a villager" and
@@ -647,6 +683,28 @@ v.SetRanges(bed: 120, work: 30);                       // this villager's only; 
 ```
 
 Day plans are [routines.md](routines.md); beds, stations and quest calls: "Related pages" above.
+
+### A villager's home (since 0.2.0-dev.31.33)
+
+`Villager.Home` reads his home (`ActiveNpcStateSaved.spawnPosition`; null when he is gone or has none).
+`Villager.SetHome(pos)` makes `pos` his home and **leaves him where he stands** (Living Legends #26: before, the only
+way was `Teleport`, the game's Reset, which moves him there too). It is a tracked write of that one field, under
+kiln.creatures' own declared name, so your kiln.mod.json lists nothing; the save keeps it like a home the game set. The
+task answers after the next step (`WorldWriteResult.Ok`; `Unchanged` when it was that already).
+
+From then on the game goes by the new home: with a player near he drifts back to its surroundings in his routine, his
+leash (51 m for the game's villagers) pulls him there, and the bed upkeep drops a bed farther than his bed radius
+(50 m, or `SetRanges(bed: …)`) from it, for good. So keep his bed within that, or give him one near the new home
+(`Survivors.AssignBed`). A `Follow`, `Stay` or `HoldAt` that runs goes on, measured from the new home.
+
+```csharp
+var home = v.Home;                                     // where he lives now
+var r = await v.SetHome(nearHisBed);                   // he stays where he is; his home is back by his bed
+if (!r.Ok) Log.Warn(r.Reason);
+```
+
+Capability `villagers.home` (kiln.creatures 0.2.0-dev.31.33 declared its writes, and `world.tracked_writes` is on):
+off, `SetHome` throws `KilnUnavailableException`. Server side, like every villager command.
 
 ### Holding a villager (since 0.2.0-dev.31.33)
 
