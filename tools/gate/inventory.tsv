@@ -142,7 +142,6 @@ native/services/content/gamedata_bootpatch.cpp	G4	route	boot resource patches/ba
 native/services/content/gamedata_bootview_eml.cpp	G5b	route	EML archive view: archive-writer rows (named by package)
 native/services/content/gamedata_clones.cpp	G6	route	mod-made entries -> registry AddLike (one definition path); clones keep their store layers
 native/services/content/gamedata_packs.cpp	G4	route	gamedata sections (templates, arsenals, sequences, buffs, perks, skills): front-ends; raw fallback
-native/services/content/gamedata_res.cpp	G12	route	resources by key through kiln.assets: asset registry reads
 native/services/content/newcontent.cpp	G6	route	mod-made entries -> registry AddLike (one definition path); clones keep their store layers
 native/services/content/packs.cpp	G4	route	data packs: old gen unchanged; new gen -> registry edits (pack sections)
 native/services/content/registries.cpp	G3	route	registry entry tables (reads): Kiln reads through registry views

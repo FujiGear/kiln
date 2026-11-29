@@ -57,6 +57,7 @@ generation 0). The same three arguments give the same owner, and revoking the ho
 | `KILN_GATE_ONCE` | at the next Gate turn of the field's world | never: the game carries on from it | reverted when the field still holds the value Kiln wrote for that mod, else kept and reported `drifted` |
 | hold (`hold()`: PIN, MIN, MAX, RANGE) | at the next turn, then at the field's cadence | until released | released; the field gets back the value beneath the holds, if it still holds what the holds left |
 | definitions (a `LAYERED` kind) | as the binder's layer (kiln.content's store and live registry) | the binder's recomposition | the binder's (its owner revoke) |
+| assets (a `LAYERED`, `NO_SAVE` kind of kiln.assets, lane G12) | `override` as the owner's layer; kiln.assets serves the top one (a mod built for the Gate above older mods' layers, else the last registered) | the binder's (kiln.assets keeps each owner's layers; they come back with their mods at each start, never saved) | the binder's: the owner's layers go and the next one down is served |
 | `KILN_GATE_ACTION` | at the next turn, through the game's own code (give, damage, spawn, ...) | never | nothing to revert; reported |
 | `KILN_GATE_RAW_WRITE` / `RAW_PATCH` (Advanced) | write: next turn (`KILN_GATE_NOW`: at once, on the world thread); patch: at once | a patch is held by the back-end | write: reverted as a ONCE; patch: restored by the back-end |
 
