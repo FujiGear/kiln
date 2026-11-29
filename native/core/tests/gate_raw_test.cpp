@@ -696,6 +696,70 @@ void test_read_batches() {
           "eight threads at once: every read is counted but at most 32 a thread (not settled when it ended)");
 }
 
+// a thread that keeps its raw_read batch between the tasks it is given (run returns when the task has run)
+struct Worker {
+    std::mutex m;
+    std::condition_variable cv;
+    std::function<void()> task;
+    bool stop = false;
+    std::thread t{[this] {
+        std::unique_lock l(m);
+        for (;;) {
+            cv.wait(l, [&] { return stop || task; });
+            if (!task) return;
+            task();
+            task = nullptr;
+            cv.notify_all();
+        }
+    }};
+    void run(std::function<void()> f) {
+        std::unique_lock l(m);
+        task = std::move(f);
+        cv.notify_all();
+        cv.wait(l, [&] { return !task; });
+    }
+    ~Worker() {
+        {
+            std::lock_guard l(m);
+            stop = true;
+        }
+        cv.notify_all();
+        t.join();
+    }
+};
+
+// Codex R2-07: two workers' batches across a step boundary. Both read 8 in a step; in the next one, worker A's first read
+// settles its batch and moves the owner's count to the new step before worker B settles its own batch of the step before:
+// that step's reads past the budget are all counted (16 against 10: 6), and the new step counts its own reads (2)
+void test_batches_across_steps() {
+    Fixture f;
+    const KilnOwner o = f.core.make("mod:old"), other = f.core.make("mod:new");
+    const uintptr_t at = reinterpret_cast<uintptr_t>(f.mem.data) + 0x20;
+    f.g->config().frame_reads = 10;
+    Worker wa, wb;
+    auto reads = [&](Worker& w, KilnOwner who, int n) {
+        w.run([&, who, n] {
+            uint32_t v = 0;
+            for (int i = 0; i < n; ++i) f.g->raw_read(who, KilnStr{nullptr, 0}, at, &v, 4);
+        });
+    };
+    f.turn();
+    reads(wa, o, 8);
+    reads(wb, o, 8);
+    f.turn();
+    const uint64_t over0 = frame_over(*f.g, "old");
+    reads(wa, o, 1);  // settles A's 8 and begins its batch of this step
+    reads(wb, o, 1);  // settles B's 8 into the step before
+    check(frame_over(*f.g, "old") - over0 == 6, "worker B's batch of the step before, settled after A began the next: 16 reads, 6 past the budget");
+    reads(wa, other, 1);  // each worker's read of another owner settles its batch of this step
+    reads(wb, other, 1);
+    KilnGateFrame fr{};
+    fr.size = sizeof fr;
+    check(f.g->frame_open(o, KILN_WORLD_SERVER, &fr) == KILN_OK && fr.reads_left == 10 - 2, "...and this step counts its own 2 reads (8 of 10 left)");
+    f.g->frame_close(&fr);
+    check(frame_over(*f.g, "old") - over0 == 6, "...none of them past the budget");
+}
+
 // ---- Codex R2-01: read_owned over pages that change ---------------------------------------------------------------------
 // A model of Windows' pages behind the Native tier's back-end, read through the functions hooks_gate.cpp's classify and
 // read run (raw_read_path.h: classify_span, classify_now, copy_whole): four pages, each committed or decommitted, readable
@@ -846,6 +910,7 @@ int main() {
     test_session_end_keeps_raw();
     test_read_batches();
     test_read_page_changes();
+    test_batches_across_steps();
     test_note_raw_bound();
     return finish("gate_raw_test");
 }
