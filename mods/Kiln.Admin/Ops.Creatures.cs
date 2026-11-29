@@ -17,6 +17,7 @@ internal static partial class Ops
     /// <summary>Registers the creature ops when Kiln.Creatures is on this server (false otherwise).</summary>
     internal static bool RegisterCreaturesSafe(Bridge bridge, Logger log)
     {
+        RegisterPlaces(bridge, log);  // plain data: there with or without Kiln.Creatures
         try
         {
             return RegisterCreatures(bridge, log);
@@ -32,6 +33,13 @@ internal static partial class Ops
     private static bool RegisterCreatures(Bridge bridge, Logger log)
     {
         if (!Creatures.Available) return false;
+        var host = new GameCreatureHost(log, LabPlayerCharacters(log));
+        var budget = new CreatureBudget();
+        RegisterSpawners(bridge, log, host, budget);
+        RegisterRaids(bridge, log, host, budget);
+        // after the saved spawners and raids are in: a template a mod registers later must not drop them at load
+        CreatureOrders.CheckWhat = GameCreatureHost.CheckWhat;
+        _loops = new CreatureLoops(host, budget, log);
         bridge.Register("creature_status", _ => CreatureStatusJson());
         // {filter?, kind?: enemy|wildlife|animal|villager}
         bridge.Register("creature_catalog", req =>
@@ -127,28 +135,36 @@ internal static partial class Ops
             if (!cr.Exists) throw new AdminError("not a creature");
             return new JsonObject { ["reset"] = cr.Reset() };
         });
-        // {what: variant id | template name/GUID, x, y, z, count?}; tagged "admin", kept when Kiln.Admin unloads
+        // {what: variant id | template name/GUID, x, y, z | place, count?, level? 1-100, health? 0.25-10, damage? 0.1-10};
+        // tagged "admin", kept when Kiln.Admin unloads (level, health and damage then go back to the template's)
         bridge.RegisterAsync("creature_spawn", async req =>
         {
             var what = Str(req, "what") ?? throw new AdminError("what required (a variant id or template name)");
-            var at = new WorldPosition(Number(req, "x"), Number(req, "y"), Number(req, "z"));
+            var place = CreatureDataFile.OptString(req, "place");
+            var at = place is null ? new WorldPosition(Number(req, "x"), Number(req, "y"), Number(req, "z"))
+                : Places?.Get(place)?.Position ?? throw new AdminError($"no place named '{place}'");
             var count = req["count"] is null ? 1 : (int)Number(req, "count");
             if (count is < 1 or > 50) throw new AdminError("count: 1 to 50");
+            var level = CreatureDataFile.OptInt(req, "level", CreatureOrders.LevelMin, CreatureOrders.LevelMax);
+            var health = CreatureOrders.Health(req);
+            var damage = CreatureOrders.Damage(req);
+            var order = new CreatureOrder(what, at, level, health, damage, "game", "admin", Transient: false, DespawnOnUnload: false);
             var ids = new JsonArray();
             for (var i = 0; i < count; i++)
             {
                 try
                 {
-                    var e = await Creatures.Spawn(what, at, 0, new CreatureSpawnOptions { Tag = "admin", DespawnOnUnload = false });
-                    ids.Add(e.Value);
+                    var e = await host.SpawnCreature(order);
+                    ids.Add(e.Id.Value);
                 }
-                catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException or NotSupportedException)
+                catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException or NotSupportedException or SpawnException or AdminError)
                 {
                     throw new AdminError(ex.Message);
                 }
             }
-            log.Info($"dashboard spawned {count} x {what} at {at}");
-            return new JsonObject { ["what"] = what, ["entities"] = ids };
+            var extra = level is null && health is null && damage is null ? "" : $" (level {level?.ToString() ?? "-"}, health x{health ?? 1:0.##}, damage x{damage ?? 1:0.##})";
+            log.Info($"dashboard spawned {count} x {what} at {(place is null ? at.ToString() : "place '" + place + "'")}{extra}");
+            return new JsonObject { ["what"] = what, ["entities"] = ids, ["level"] = level, ["health"] = health, ["damage"] = damage };
         });
         bridge.Register("creature_variants", _ => new JsonObject
         {
@@ -264,5 +280,246 @@ internal static partial class Ops
             r |= Enum.TryParse<EnemyFeatures>(n, true, out var f) ? f : throw new AdminError($"unknown feature '{n}'");
         if (r == 0) throw new AdminError("give feature names (Move, Combat, Patrol, ...)");
         return r;
+    }
+}
+
+/// <summary>The spawner and raid loops on a server: Kiln.Creatures, Kiln.Spawn, Kiln.Players, Kiln.Chat.
+/// <para>Level, damage and loot go into a private variant per distinct (what, level, damage, loot) that Kiln.Admin
+/// registers (removed when it unloads); health, which is derived and not writable, goes through the creature's damage
+/// susceptibilities: each of <see cref="HealthKinds"/> is divided by the factor right after the spawn, as one of
+/// Kiln.Admin's layers, so the template's own weak points stay.</para></summary>
+internal sealed class GameCreatureHost(Logger log, bool labPlayerCharacters) : ICreatureHost
+{
+    /// <summary>The damage kinds a health factor divides (the computed Magical slots and the terraforming ones are left:
+    /// Fire, Fog, Ice and Lightning already sit under Magical).</summary>
+    internal static readonly DamageKind[] HealthKinds =
+    [
+        DamageKind.Physical, DamageKind.Cut, DamageKind.Pierce, DamageKind.Blunt, DamageKind.Poison, DamageKind.Explosion,
+        DamageKind.Fire, DamageKind.Fog, DamageKind.Ice, DamageKind.Lightning,
+    ];
+    public const int PrivateVariantsMax = 256;
+    private readonly Dictionary<string, string> _variants = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Random _rng = new();
+    private bool _healthWarned;
+    private Guid? _playerTemplate;
+
+    public long NowMs => Environment.TickCount64;
+    public long UnixMs => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    /// <summary>A <c>what</c> the ops accept: a variant, or a template the server knows (anything while its template
+    /// list is not read yet).</summary>
+    public static string? CheckWhat(string what)
+    {
+        if (CreatureVariants.Get(what) is not null || Spawn.Lookup(what) is not null) return null;
+        return Spawn.Templates.Count == 0 ? null : $"no creature variant or template '{what}'";
+    }
+
+    public IReadOnlyList<Activator> Activators()
+    {
+        var list = new List<Activator>();
+        if (Players.Available)
+            foreach (var p in Players.All)
+                if (p.InGame && p.Position is { } pos) list.Add(new Activator(p.Entity, pos));
+        if (labPlayerCharacters && Spawn.Available)
+        {
+            // the lab switch: spawned player characters (no connection) count as players
+            _playerTemplate ??= Spawn.Lookup("1_Player")?.Id ?? Guid.Empty;
+            if (_playerTemplate != Guid.Empty)
+                foreach (var e in Spawn.Find(_playerTemplate.Value, max: 64))
+                    if (list.All(a => a.Entity != e) && Spawn.Inspect(e) is { } info) list.Add(new Activator(e, info.Position));
+        }
+        return list;
+    }
+
+    public async Task<EntityRef> SpawnCreature(CreatureOrder order)
+    {
+        var id = VariantFor(order) ?? order.What;
+        var e = await Creatures.Spawn(id, order.At, (float)(_rng.NextDouble() * 360), new CreatureSpawnOptions
+        {
+            Tag = order.Tag, Flags = order.Transient ? SpawnFlags.Transient : SpawnFlags.None, DespawnOnUnload = order.DespawnOnUnload,
+        });
+        if (order.Health is { } h) ScaleHealth(e, h);
+        return RefOf(e);
+    }
+
+    private static EntityRef RefOf(EntityId e)
+    {
+        try
+        {
+            var r = EntityRef.Of(e);
+            return r.IsNone ? new EntityRef(e, 0) : r;
+        }
+        catch (KilnUnavailableException)
+        {
+            return new EntityRef(e, 0);  // no serials on this build: the id alone
+        }
+    }
+
+    private void ScaleHealth(EntityId e, double h)
+    {
+        try
+        {
+            var cr = Creatures.Of(e);
+            foreach (var k in HealthKinds) cr.Resistance[k] = (float)(cr.Resistance[k] / h);
+        }
+        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            if (!_healthWarned) log.Warn($"kiln-admin: a health factor could not be applied ({ex.Message}); creatures keep the game's health");
+            _healthWarned = true;
+        }
+    }
+
+    /// <summary>The private variant for an order's level, damage and loot (null when the order needs none).</summary>
+    private string? VariantFor(CreatureOrder o)
+    {
+        if (o.Level is null && o.Damage is null && o.Loot == "game") return null;
+        var key = $"{o.What}|{o.Level}|{o.Damage:R}|{o.Loot}";
+        if (_variants.TryGetValue(key, out var id)) return id;
+        if (_variants.Count >= PrivateVariantsMax)
+            throw new AdminError($"more than {PrivateVariantsMax} different level, damage and loot settings this session: reuse some, or reload Kiln.Admin");
+        id = "kiln-admin-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key.ToLowerInvariant())))[..12];
+        var lootOff = o.Loot == "none" ? true : (bool?)null;
+        Guid? labels = Guid.TryParse(o.Loot, out var g) ? g : null;
+        var b = CreatureVariants.Get(o.What);
+        var v = b is null
+            ? new CreatureVariant
+            {
+                Id = id, Base = o.What, Name = o.What, Level = o.Level, DamageFactor = (float?)o.Damage, LootDisabled = lootOff, LootLabels = labels,
+            }
+            : new CreatureVariant
+            {
+                Id = id, Base = b.Base, Name = b.Name ?? b.Id, Level = o.Level ?? b.Level, Faction = b.Faction, Scale = b.Scale, XpFactor = b.XpFactor,
+                SpeedFactor = b.SpeedFactor, DamageFactor = o.Damage is { } d ? (float)(d * (b.DamageFactor ?? 1)) : b.DamageFactor,
+                Resistances = new(b.Resistances), LootLabels = labels ?? b.LootLabels, LootSlots = b.LootSlots,
+                LootDisabled = lootOff ?? (labels is null ? b.LootDisabled : false), EnableFeatures = b.EnableFeatures,
+                DisableFeatures = b.DisableFeatures, Ai = new(b.Ai, StringComparer.OrdinalIgnoreCase),
+            };
+        CreatureVariants.Register(v);  // Kiln.Admin's: removed when it unloads
+        _variants[key] = id;
+        return id;
+    }
+
+    public bool Alive(EntityRef creature)
+    {
+        try
+        {
+            if (!creature.IsAlive) return false;
+        }
+        catch (KilnUnavailableException)
+        {
+            if (!Spawn.Exists(creature.Id)) return false;
+        }
+        return Creatures.Of(creature.Id).Inspect() is { Dead: false };
+    }
+
+    public void Destroy(EntityRef creature)
+    {
+        try
+        {
+            Spawn.DestroyIfAlive(creature);
+        }
+        catch (KilnUnavailableException)
+        {
+            if (!creature.HasSerial) Spawn.Destroy(creature.Id);
+        }
+    }
+
+    public void Attack(EntityRef creature, EntityId target) => Creatures.Of(creature.Id).Command.Attack(target);
+
+    public void Broadcast(string text)
+    {
+        if (Chat.Available) Chat.Broadcast(text);
+    }
+}
+
+/// <summary>The spawners' and raids' one pass a second, and their topics.</summary>
+internal sealed class CreatureLoops(ICreatureHost host, CreatureBudget budget, Logger log)
+{
+    public const long PassMs = 1000;
+    private long _last = long.MinValue;
+    private long _lastError;
+    private string? _spawnersPushed, _raidsPushed;
+
+    public void Step()
+    {
+        var now = host.NowMs;
+        if (_last != long.MinValue && now - _last < PassMs) return;
+        _last = now;
+        try
+        {
+            budget.NewPass();
+            var acts = host.Activators();
+            Ops.Spawners?.Engine.Step(acts);
+            Ops.Raids?.Engine.Step(acts);
+            Push();
+        }
+        catch (Exception e)
+        {
+            if (now - _lastError > 60_000) log.Error(e, "kiln-admin: spawner and raid pass");
+            _lastError = now;
+        }
+    }
+
+    /// <summary>The topics' data when it changed (the time stamp aside), to their subscribers.</summary>
+    private void Push()
+    {
+        if (Ops.Tcp is not { } tcp) return;
+        if (Ops.Spawners is { } sp && tcp.Wants("spawners")) Offer(tcp, "spawners", sp.StatusJson(host.UnixMs), ref _spawnersPushed);
+        else _spawnersPushed = null;
+        if (Ops.Raids is { } rd && tcp.Wants("raids")) Offer(tcp, "raids", rd.StatusJson(host.UnixMs), ref _raidsPushed);
+        else _raidsPushed = null;
+    }
+
+    private static void Offer(TcpAdmin tcp, string topic, JsonObject data, ref string? last)
+    {
+        var at = data["at"];
+        data.Remove("at");
+        var body = data.ToJsonString();
+        if (body == last) return;
+        last = body;
+        data["at"] = at;
+        tcp.PushTopic(topic, data.ToJsonString());
+    }
+
+    public void Stop()
+    {
+        Ops.Spawners?.Engine.Stop();
+        Ops.Raids?.Engine.StopAll();
+    }
+}
+
+internal static partial class Ops
+{
+    private static CreatureLoops? _loops;
+
+    /// <summary>Tick thread, every step (AdminMod.OnPre): the spawner and raid pass, about once a second.</summary>
+    internal static void CreaturesStep() => _loops?.Step();
+
+    /// <summary>Kiln.Admin unloads: the spawners' and raids' creatures go now (Kiln.Creatures would take them too).</summary>
+    internal static void CreaturesUnload()
+    {
+        _loops?.Stop();
+        _loops = null;
+    }
+
+    /// <summary>The lab switch <c>kiln/data/kiln-admin/config.json</c> <c>"creatures": {"labPlayerCharacters": true}</c>:
+    /// spawned player characters wake spawners and raids as players do (lab servers have no players). Off by default.</summary>
+    private static bool LabPlayerCharacters(Logger log)
+    {
+        try
+        {
+            var path = Path.Combine(DataDirectory, "config.json");
+            if (!File.Exists(path)) return false;
+            var on = JsonNode.Parse(File.ReadAllText(path), documentOptions: new System.Text.Json.JsonDocumentOptions
+            {
+                CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true,
+            })?["creatures"]?["labPlayerCharacters"] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+            if (on) log.Info("kiln-admin: lab switch on: spawned player characters count as players for spawners and raids");
+            return on;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 }
