@@ -556,10 +556,62 @@ public sealed class ServerUiHostTests
             var k3 = ServerUiChannel.LoadOrCreateKey(path, out var made3);
             Assert.True(made3);
             Assert.NotEqual(k1, k3);
+            if (OperatingSystem.IsWindows()) OwnerOnlyAcl(path);
+            else Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
         }
         finally
         {
             Directory.Delete(dir, true);
+        }
+    }
+
+    // Windows: a protected ACL (nothing inherited from the folder) that lets in this user, SYSTEM and Administrators only
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void OwnerOnlyAcl(string path)
+    {
+        var acl = System.IO.FileSystemAclExtensions.GetAccessControl(new FileInfo(path));
+        Assert.True(acl.AreAccessRulesProtected);
+        var allowed = KeyFileAcl.Allowed(System.Security.Principal.WindowsIdentity.GetCurrent().User!).Select(s => s.Value).ToHashSet();
+        var rules = acl.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.FileSystemAccessRule>().ToList();
+        Assert.NotEmpty(rules);
+        Assert.All(rules, r =>
+        {
+            Assert.False(r.IsInherited);
+            Assert.Contains(r.IdentityReference.Value, allowed);
+        });
+        Assert.Contains(rules, r => r.IdentityReference.Value == System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value);
+    }
+
+    [Fact]
+    public void A_key_file_whose_ACL_cannot_be_made_is_still_written_with_one_warning()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kiln-sui-" + Guid.NewGuid().ToString("N"));
+        var warnings = new List<string>();
+        var warn = ServerUiChannel.Warn;
+        try
+        {
+            ServerUiChannel.ResetForTests();
+            ServerUiChannel.Warn = warnings.Add;
+            ServerUiChannel.RestrictForTests = tmp =>
+            {
+                File.WriteAllBytes(tmp, [9]);  // a step that failed half way leaves nothing behind either
+                throw new UnauthorizedAccessException("no ACL here");
+            };
+            var k1 = ServerUiChannel.LoadOrCreateKey(Path.Combine(dir, "a", "server-ui-key"), out var made1);
+            var k2 = ServerUiChannel.LoadOrCreateKey(Path.Combine(dir, "b", "server-ui-key"), out var made2);
+            Assert.True(made1 && made2);
+            Assert.Equal(32, File.ReadAllBytes(Path.Combine(dir, "a", "server-ui-key")).Length);
+            Assert.Equal(k2, File.ReadAllBytes(Path.Combine(dir, "b", "server-ui-key")));
+            var w = Assert.Single(warnings);  // once
+            Assert.Contains("could not be limited to this user", w);
+            Assert.DoesNotContain(Convert.ToHexString(k1), w, StringComparison.OrdinalIgnoreCase);
+            Assert.Single(Directory.GetFiles(Path.Combine(dir, "a")));  // no temporary file left
+        }
+        finally
+        {
+            ServerUiChannel.ResetForTests();
+            ServerUiChannel.Warn = warn;
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
     }
 

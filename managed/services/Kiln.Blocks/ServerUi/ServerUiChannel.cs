@@ -5,7 +5,11 @@
 // client.open_url. A game that hosts runs both halves: its own player is a connection like any other (machine slot 0), so
 // it gets its own nonce and keys and the same checks.
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 
 namespace Kiln;
 
@@ -223,8 +227,10 @@ internal static class ServerUiChannel
         return new ServerUiViewer(player, p?.Name is { Length: > 0 } n ? n : peer?.Name ?? "", p?.SteamId ?? 0, p?.AccountId is { } a and not 0 ? a : peer?.AccountId ?? 0, hosted);
     }
 
-    /// <summary>The server key's file: 32 random bytes, written once (owner-only where the OS has file modes), read after.
-    /// A file of another size is replaced (clients take the key fresh at every connection).</summary>
+    /// <summary>The server key's file: 32 random bytes, written once, read after. A file of another size is replaced (clients
+    /// take the key fresh at every connection). Owner-only from the moment it exists: file mode 0600 where .NET has Unix file
+    /// modes; on Windows, and in a server under Wine, a protected ACL made with the file (<see cref="KeyFileAcl"/>). Where
+    /// that ACL cannot be made the file has its folder's permissions and kiln.log says so once.</summary>
     internal static byte[] LoadOrCreateKey(string path, out bool made)
     {
         made = false;
@@ -238,11 +244,9 @@ internal static class ServerUiChannel
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var key = RandomNumberGenerator.GetBytes(X25519.KeySize);
         var tmp = path + ".tmp-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         try
         {
-            using (var f = new FileStream(tmp, options))
+            using (var f = CreateKeyFile(tmp))
             {
                 f.Write(key);
                 f.Flush(flushToDisk: true);
@@ -257,9 +261,63 @@ internal static class ServerUiChannel
         return key;
     }
 
+    /// <summary>Tests: stands in for the Windows ACL step on any OS (it may throw, as an ACL step that cannot be done would).</summary>
+    internal static Func<string, FileStream>? RestrictForTests;
+    internal static Action<string> Warn = static text => BlocksBridge.Log(LogLevel.Warn, text);
+    private static int _aclWarned;
+
+    private static FileStream CreateKeyFile(string tmp)
+    {
+        if (RestrictForTests is { } restrict)
+        {
+            try { return restrict(tmp); }
+            catch (Exception e) when (e is not OutOfMemoryException) { NotRestricted(e, tmp); }
+        }
+        else if (OperatingSystem.IsWindows())
+        {
+            try { return KeyFileAcl.Create(tmp); }
+            catch (Exception e) when (e is not OutOfMemoryException) { NotRestricted(e, tmp); }
+        }
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return new FileStream(tmp, options);
+    }
+
+    private static void NotRestricted(Exception e, string tmp)
+    {
+        try { File.Delete(tmp); }
+        catch (Exception d) when (d is IOException or UnauthorizedAccessException) { }
+        if (Interlocked.Exchange(ref _aclWarned, 1) == 0)
+            Warn($"server-ui: the server key file could not be limited to this user ({e.GetType().Name}: {e.Message}): it has its folder's permissions (kiln/data/kiln-network)");
+    }
+
     internal static void ResetForTests()
     {
+        RestrictForTests = null;
+        Volatile.Write(ref _aclWarned, 0);
         Volatile.Write(ref _host, null);
         KeyFileOverride = null;
+    }
+}
+
+/// <summary>The server key file's ACL on Windows (and on Wine, which maps it onto the file's Unix mode: this user and its
+/// group, never others): made together with the file, so the key is never readable by anyone else, not even for a
+/// moment. Protected (nothing inherited from kiln/data), full control for the process's user, SYSTEM and Administrators.</summary>
+[SupportedOSPlatform("windows")]
+internal static class KeyFileAcl
+{
+    /// <summary>Who the ACL lets in.</summary>
+    public static SecurityIdentifier[] Allowed(SecurityIdentifier user) =>
+        [user, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null)];
+
+    // apart, so that a host without the ACL assemblies fails here (caught: the folder's permissions then), not in its caller
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static FileStream Create(string path)
+    {
+        var user = WindowsIdentity.GetCurrent().User ?? throw new InvalidOperationException("the process has no user id");
+        var security = new FileSecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        foreach (var sid in Allowed(user)) security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, AccessControlType.Allow));
+        return new FileInfo(path).Create(FileMode.CreateNew, FileSystemRights.Write, FileShare.None, 4096, FileOptions.None, security);
     }
 }
