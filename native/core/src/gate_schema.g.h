@@ -238,7 +238,7 @@ inline constexpr KilnGateActionArg kWorldStateSpawnArgs[] = {
     {{"template", 8}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The template's name, display name or GUID text (Spawn.Templates).", 65}},
     {{"position", 8}, KILN_GATE_ARG_VEC3, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"Where, in metres (placed exactly there: pick a point on the ground).", 68}},
     {{"yaw", 3}, KILN_GATE_ARG_NUMBER, 0u, -3600.0, 3600.0, {nullptr, 0}, {"Rotation about up, degrees.", 27}},
-    {{"level", 5}, KILN_GATE_ARG_INT, 0u, 0.0, 65535.0, {nullptr, 0}, {"The level (0: the template's).", 30}},
+    {{"level", 5}, KILN_GATE_ARG_INT, 0u, 0.0, 1000.0, {nullptr, 0}, {"The level (0: the template's; at most 1000, kiln.spawn's limit).", 64}},
     {{"tag", 3}, KILN_GATE_ARG_STRING, 0u, 1.0, 0.0, {nullptr, 0}, {"A label kept with the tracked record.", 37}},
 };
 inline constexpr uint32_t kWorldStateFieldDestroy = 61;

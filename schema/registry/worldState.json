@@ -1068,9 +1068,9 @@
         "level": {
           "type": "int",
           "min": 0,
-          "max": 65535,
+          "max": 1000,
           "required": false,
-          "doc": "The level (0: the template's)."
+          "doc": "The level (0: the template's; at most 1000, kiln.spawn's limit)."
         },
         "tag": {
           "type": "string",

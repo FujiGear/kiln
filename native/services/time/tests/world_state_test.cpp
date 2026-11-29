@@ -494,6 +494,24 @@ void test_action_nulls() {
           "the part gets the arguments without the null ones (" + (sp.ran.empty() ? std::string() : sp.ran[0]) + ")");
 }
 
+// A spawn's level is checked where the Gate checks arguments: kiln.spawn refuses a level over 1000 (do_spawn), so the schema
+// says 0..1000 and a level over it never reaches the part (it was 0..65535: refused later as "the spawn failed").
+void test_spawn_level_range() {
+    Fixture f;
+    Spawner sp;
+    KilnWorldStatePart a = spawn_part(&sp, "spawn");
+    KilnHandle h = 0;
+    f.hub->attach(f.spawn_svc, &a, &h);
+    KilnOwner mod = f.core.make("mod:raids");
+    const uint64_t hi = f.act(mod, "spawn", R"({"template":"Enemy_Wolf","position":[1,2,3],"level":1001})");
+    const uint64_t ok = f.act(mod, "spawn", R"({"template":"Enemy_Wolf","position":[1,2,3],"level":1000})");
+    f.turn();
+    const KilnGateResult r = res(*f.g, hi);
+    check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:range") && has(r.reason, "level") && sp.ran.size() == 1 &&
+              res(*f.g, ok).outcome == KILN_GATE_APPLIED,
+          std::string("a level over 1000 is refused by the argument check, 1000 runs: ") + r.reason);
+}
+
 }  // namespace
 
 int main() {
@@ -507,5 +525,6 @@ int main() {
     test_cost();
     test_float_values();
     test_action_nulls();
+    test_spawn_level_range();
     return finish("world_state_test");
 }
