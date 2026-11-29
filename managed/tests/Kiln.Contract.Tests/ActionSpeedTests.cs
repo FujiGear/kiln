@@ -218,6 +218,23 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
     }
 
     [Fact]
+    public void A_client_logs_the_server_s_rates_when_they_change_not_on_every_message()
+    {
+        // the server sends the whole view on every change a mod makes (a mod that sets its values each tick sends one
+        // a tick), and once or twice per join; kiln.log gets a line when what arrived differs from the last
+        Swap(typeof(ActionSpeedRelay), "_lastRates", null);
+        _joined = true;
+        for (var i = 0; i < 5; i++) ActionSpeedRelay.Receive(new ActionSpeedRelay.RatesMsg(1, [2.5f, 1f, 1f], []));
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.RatesMsg(1, [3.5f, 1f, 1f], []));
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.RatesMsg(1, [3.5f, 1f, 1f], []));
+        var lines = Backend.Lines.Where(l => l.Contains("action speed: the server sent the rates")).ToList();
+        Assert.Equal(2, lines.Count);
+        Assert.Contains($"melee {2.5:0.##},", lines[0]);  // the culture the line is written in (invariant in the game)
+        Assert.Contains($"melee {3.5:0.##},", lines[1]);
+        Assert.Equal(3.5, ActionSpeedState.Current.Defaults[0]);  // every message is still applied (the view is the last)
+    }
+
+    [Fact]
     public void A_host_drops_its_own_copies()
     {
         _hosting = true;

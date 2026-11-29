@@ -31,6 +31,7 @@ internal static unsafe class ActionSpeedRelay
     private static bool _itemsSent;
     private static IDisposable? _tick;
     private static long _sent, _received;
+    private static string? _lastRates;  // client: the last rates line logged (the server sends the view on every change)
 
     public static bool Open => _channel is not null;
     public static long Sent => Interlocked.Read(ref _sent);
@@ -62,7 +63,11 @@ internal static unsafe class ActionSpeedRelay
                     .Register<ItemsMsg>(MsgItems, static (m, w) => EncodeItems(w, m), static (ref NetReader r) => DecodeItems(ref r),
                         static (m, ctx) => OnItems(m), NetDirection.ToClient);
                 _ready = Events.On<NetPeerReadyEvent>(static e => SendInitial(e.Peer));
-                Network.Disconnected += static _ => ActionSpeedState.SetRemote(ActionSpeedState.View.Empty);
+                Network.Disconnected += static _ =>
+                {
+                    _lastRates = null;
+                    ActionSpeedState.SetRemote(ActionSpeedState.View.Empty);
+                };
                 _tick ??= ServiceTick.Add("kiln action speed relay", static (in TickInfo t) => Sweep(t.Step));
             }
             catch (Exception e)
@@ -261,7 +266,9 @@ internal static unsafe class ActionSpeedRelay
         Interlocked.Increment(ref _received);
         if (IsOwnCopy()) return;
         var view = FromMsg(m);
-        SpeedLog.Info($"the server sent {Describe(view)}");
+        // a mod that sets its values every tick makes the server send a view every tick: kiln.log gets the changes
+        var line = $"the server sent {Describe(view)}";
+        if (Interlocked.Exchange(ref _lastRates, line) != line) SpeedLog.Info(line);
         ActionSpeedState.SetRemote(view);
     }
 
