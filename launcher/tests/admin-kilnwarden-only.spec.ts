@@ -77,7 +77,7 @@ test.describe("the Players page's session view", () => {
     await expect(session).toContainText("Kick and ban");
     await expect(session).toContainText("Extend the base");
     await expect(session).toContainText("On for");
-    await expect(session).toContainText("1 h 30 min");
+    await expect(session).toContainText("1h 30m");
     await expect(session).toContainText("Joins");
     await expect(session).toContainText("12");
     // the second player: a team and powers
