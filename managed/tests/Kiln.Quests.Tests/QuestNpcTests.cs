@@ -77,4 +77,31 @@ public class QuestNpcTests
         Assert.Equal(new EntityId(9), QuestNpc.Nearest([new EntityId(9)], new WorldPosition(0, 0, 0), Pos));
         Assert.Equal(EntityId.None, QuestNpc.Nearest([], new WorldPosition(0, 0, 0), Pos));
     }
+    // The game's menu asks every computed condition each second, per player: the NPC's entity must not cost a scan of
+    // every entity in the world each time (Spawn.Find lists them all). A survivor's comes from the roster; any other
+    // NPC's from Spawn.Find at most once per QuestNpc.SpawnCacheMs (review ll-api2).
+    [Fact]
+    public void The_npc_s_entities_come_from_the_roster_or_from_a_rare_world_scan()
+    {
+        var cache = new Dictionary<Guid, (long Until, IReadOnlyList<EntityId> Entities)>();
+        var other = new Guid("11111111-2222-4333-8444-555555555555");
+        var scans = 0;
+        IReadOnlyList<EntityId>? Roster(Guid g) => g == Hugo ? [new EntityId(2034)] : null;
+        IReadOnlyList<EntityId> Scan(Guid g)
+        {
+            scans++;
+            return [new EntityId(77)];
+        }
+        for (long now = 0; now < 9_000; now += 1_000)
+        {
+            Assert.Equal([new EntityId(2034)], QuestNpc.EntitiesOf(cache, Hugo, now, Roster, Scan));
+            Assert.Equal([new EntityId(77)], QuestNpc.EntitiesOf(cache, other, now, Roster, Scan));
+        }
+        Assert.Equal(1, scans);  // the survivor never; the other NPC once in 9 s
+        QuestNpc.EntitiesOf(cache, other, QuestNpc.SpawnCacheMs, Roster, Scan);
+        Assert.Equal(2, scans);
+        // a survivor who is not in the world: none, and no scan either
+        Assert.Empty(QuestNpc.EntitiesOf(cache, Hugo, 20_000, _ => [], Scan));
+        Assert.Equal(2, scans);
+    }
 }

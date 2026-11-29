@@ -6,7 +6,7 @@
 // one or the template's entity nearest the player.
 namespace Kiln;
 
-internal static class QuestNpc
+internal static unsafe class QuestNpc
 {
     /// <summary>The template of an NPC entity (a clone's own GUID); Empty when it has none or kiln.spawn cannot say.</summary>
     internal static Guid TemplateOf(EntityId npc)
@@ -30,8 +30,10 @@ internal static class QuestNpc
 
     // ---- the game's menu: an npcs entry of the manifest -> its entity near the holder ------------------------------
 
-    private const long CacheMs = 1000;
-    private static readonly Dictionary<Guid, (long At, IReadOnlyList<EntityId> Entities)> ByTemplate = [];
+    // The menu's conditions are asked each second for each player, so an NPC's entities are kept a while: a survivor's
+    // (the roster, cheap) for CacheMs, any other NPC's for SpawnCacheMs, since Spawn.Find lists every entity of the world.
+    internal const long CacheMs = 1000, SpawnCacheMs = 10_000;
+    private static readonly Dictionary<Guid, (long Until, IReadOnlyList<EntityId> Entities)> ByTemplate = [];
 
     /// <summary>Forgets what was found (a new world).</summary>
     internal static void Forget() => ByTemplate.Clear();
@@ -41,25 +43,49 @@ internal static class QuestNpc
     internal static QuestContext About(QuestContext c, NativeNpcInfo npc, QuestHolder holder)
     {
         var entity = Dialogues.BoundEntity(npc.FullId);
-        if (entity.IsNone) entity = Nearest(EntitiesOf(npc.Guid), QuestObjectives.PositionOf(holder), Position);
+        if (entity.IsNone) entity = Nearest(EntitiesOf(ByTemplate, npc.Guid, Environment.TickCount64, Roster, Scan), QuestObjectives.PositionOf(holder), Position);
         return c with { Npc = entity, NpcTemplate = npc.Guid };
     }
 
-    private static IReadOnlyList<EntityId> EntitiesOf(Guid template)
+    /// <summary>The entities of a template, from <paramref name="cache"/> while it holds them: a survivor's from the
+    /// roster (<paramref name="roster"/>: null when the template is no survivor), else <paramref name="scan"/>'s.</summary>
+    internal static IReadOnlyList<EntityId> EntitiesOf(Dictionary<Guid, (long Until, IReadOnlyList<EntityId> Entities)> cache, Guid template,
+        long now, Func<Guid, IReadOnlyList<EntityId>?> roster, Func<Guid, IReadOnlyList<EntityId>> scan)
     {
-        var now = Environment.TickCount64;
-        if (ByTemplate.TryGetValue(template, out var hit) && now - hit.At < CacheMs) return hit.Entities;
-        IReadOnlyList<EntityId> found;
+        if (cache.TryGetValue(template, out var hit) && now < hit.Until) return hit.Entities;
+        var found = roster(template);
+        var keep = CacheMs;
+        if (found is null)
+        {
+            found = scan(template);
+            keep = SpawnCacheMs;
+        }
+        cache[template] = (now + keep, found);
+        return found;
+    }
+
+    // A survivor's entity from kiln.survivors' roster ([] when he is not in the world); null when the template is no
+    // survivor or the roster cannot be read.
+    private static IReadOnlyList<EntityId>? Roster(Guid template)
+    {
+        var t = SurvivorsNative.T;
+        if (t == null || !Capabilities.Is(Survivors.ReadCapability)) return null;
+        SurvivorsNative.State s = default;
+        s.Size = (uint)sizeof(SurvivorsNative.State);
+        if (t->Get(NativeIds.Fnv(template), &s) != SurvivorsNative.Ok) return null;
+        return (s.Flags & SurvivorsNative.StateInWorld) != 0 && s.Entity != 0 ? [new EntityId(s.Entity)] : [];
+    }
+
+    private static IReadOnlyList<EntityId> Scan(Guid template)
+    {
         try
         {
-            found = Spawn.Available ? Spawn.Find(template, max: 8) : [];
+            return Spawn.Available ? Spawn.Find(template, max: 8) : [];
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or SpawnException)
         {
-            found = [];
+            return [];
         }
-        ByTemplate[template] = (now, found);
-        return found;
     }
 
     private static WorldPosition? Position(EntityId e) => World.Available && World.TryGetPosition(e, out var p) ? p : null;
