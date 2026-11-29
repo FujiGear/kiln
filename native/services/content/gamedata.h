@@ -184,6 +184,23 @@ struct CopySource {
 bool boot_copy_components(const TType* type, const std::vector<CopySource>& copies, std::vector<uint8_t>* bytes, size_t* copied,
                           std::string* err, size_t max_bytes = 64u << 20);
 
+// "$mergeColliders" (villager combat bodies, villagercombat.hpp; an edit only that expansion makes, never a mod's own key):
+// the shapes of the source template's ColliderResourceComponent whose collider flags (isA) include one of `flags` are added
+// to the same collider-mode entry (colliders[i]) of this template's own, beside its shapes, with their Jolt objects
+// (shapeIndexList re-indexed) and the entry's combined flags. An entry that had no shape takes the source's physics setup
+// and attachment slot; one whose attachment slot differs from the source entry's keeps its shapes alone (*skipped counts
+// them). A shape the entry holds already, byte for byte, is not added again, so the merge made twice adds nothing. The
+// layout is read by name from the game's reflection; a member it does not find refuses the merge. *added: shapes added.
+struct MergeSource {
+    std::string from;
+    const uint8_t* data = nullptr;  // the source template's bytes, as the game has them (nullptr: not read, `why`)
+    size_t len = 0;
+    std::string why;
+    std::vector<std::string> flags;  // keen::ecs::ColliderFlag names ("Combat", "Solid", "BlockCamera")
+};
+bool boot_merge_colliders(const TType* type, const MergeSource& src, std::vector<uint8_t>* bytes, size_t* added, std::string* err,
+                          size_t max_bytes = 64u << 20, size_t* skipped = nullptr);
+
 // A component type a template can hold, by its name without "keen::ecs::" ("PickupItemZone"): a struct that derives
 // from keen::ecs::Component and is not that base, and, when kiln.types has the game's list of ECS components (read from
 // the exe), one on that list (an intermediate base below Component is not). nullptr + *why otherwise. Boot resource

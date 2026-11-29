@@ -24,6 +24,7 @@ bash "$here/baserules_test.sh"
 bash "$here/villagercombat_test.sh"
 bash "$here/bootpatch_equiv_test.sh"
 bash "$here/bootstruct_test.sh"
+bash "$here/mergecolliders_test.sh"
 bash "$here/bootview_test.sh"
 # resource patches in a kiln-backend start (the committed archive generation)
 bash "$here/bootview_eml_test.sh"
