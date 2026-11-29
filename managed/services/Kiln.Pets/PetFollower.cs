@@ -91,6 +91,11 @@ internal sealed class PetFollower
         _tried += double.IsNaN(_lastNow) ? 0 : Math.Clamp(now - _lastNow, 0, MaxStepSeconds);
         _lastNow = now;
         TargetEnded = false;
+        if (def.Movement.Mode == PetMovementMode.Brain)
+        {
+            Brain(p, def, owner, m, now, body);
+            return;
+        }
         if (p.Order == PetOrder.Attack)
         {
             Forget(m);
@@ -165,6 +170,30 @@ internal sealed class PetFollower
         }
         _noRouteSince = double.NaN;
         Advance(body, at.Value, distance, def, m, now, owner);
+    }
+
+    // PetMovementMode.Brain: the creature's brain moves it (it reads the order); Kiln writes no input of its own, only puts a
+    // far pet next to its owner when the definition allows catch-up (never while it stays), and ends an attack whose
+    // target is gone
+    private void Brain(PetState p, PetDefinition def, PetOwner owner, IPetMover m, double now, PetBody body)
+    {
+        Forget(m);
+        _route = null;
+        _attacking = EntityRef.None;
+        if (p.Order == PetOrder.Attack && !m.TargetAlive(p.Target))
+        {
+            TargetEnded = true;
+            return;
+        }
+        var at = m.Position(body);
+        if (at is null) return;
+        if (_catchUp is { } c)
+        {
+            Settle(body, at.Value, c, m, now);
+            return;
+        }
+        if (p.Order != PetOrder.Stay && def.Movement.AllowCatchUp && at.Value.DistanceTo(owner.Position) > def.Movement.CatchUpDistance)
+            CatchUp(body, owner, def, m, now);
     }
 
     private void Arrived(PetBody body, IPetMover m, double now, WorldPosition at)

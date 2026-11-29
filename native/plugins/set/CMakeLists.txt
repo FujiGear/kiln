@@ -21,6 +21,8 @@ kiln_plugin(set
     src/lua_api.cpp
     src/lua_json.cpp
     src/lua_imgui.cpp
+    # kiln.settings' storage check and the SET mods' settings layers (admin.inl, SET-NOLIMITS): pure, no Windows
+    "${CMAKE_SOURCE_DIR}/services/settings/bounds.cpp"
     ${KILN_LUA_SOURCES})
 target_include_directories(kiln-set PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/third_party/lua")
 target_link_libraries(kiln-set PRIVATE user32) # explicit, user-triggered Unicode log copy

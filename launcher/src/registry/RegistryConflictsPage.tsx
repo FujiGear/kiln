@@ -67,6 +67,7 @@ function RegistryFor({ gameId }: { gameId: string }) {
             <Rows rows={r.conflicts} empty={t("registry.noConflicts")} render={(x, i) => <article key={i} className="registry-line">
               <div className="registry-line-head"><strong>{x.field}</strong><StatusPill tone={x.certain ? "ok" : "warn"}>{x.certainty}</StatusPill></div>
               <p>{t("registry.conflictLine", { kind: x.kind, winner: x.winner, loser: x.loser })}</p><p>{x.text}</p>
+              {x.rawMap && <p className="k-mono k-tone-warn">{t("registry.rawMapConflict", { key: x.rawMap })}</p>}
             </article>} />
           </Card>
           <Card title={t("registry.fields")} sub={t("registry.fieldsSub")}>
@@ -107,7 +108,7 @@ function FieldChain({ field: f }: { field: RegistryField }) {
       {f.writersOmitted > 0 && <p className="k-tone-warn">{t("registry.writersOmitted", { count: f.writersOmitted })}</p>}
       <ol>{f.writers.map((w, i) => <li key={i}>
         <div className="registry-line-head"><strong>{w.owner}</strong><StatusPill tone={w.certain ? "ok" : "warn"}>{w.certainty}</StatusPill></div>
-        <p>{w.kind}{w.stage && ` · ${w.stage}`}</p>{w.element && <p className="k-mono">{t("registry.element", { element: w.element })}</p>}<p className="k-mono">{t("registry.operation", { operation: w.operation })}</p><p className="k-mono">{t("registry.after", { value: w.value })}</p>
+        <p>{w.kind}{w.stage && ` · ${w.stage}`}</p>{w.element && <p className="k-mono">{t("registry.element", { element: w.element })}</p>}{w.rawMap && <p className="k-mono k-tone-warn">{t("registry.rawMapWriter", { key: w.rawMap })}</p>}<p className="k-mono">{t("registry.operation", { operation: w.operation })}</p><p className="k-mono">{t("registry.after", { value: w.value })}</p>
       </li>)}</ol>
       {!f.writers.length && <p>{t("registry.noWriters")}</p>}
       {f.formulaInputs && <p className="k-mono">{t("registry.formula", { inputs: f.formulaInputs })}</p>}

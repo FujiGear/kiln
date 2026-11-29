@@ -27,6 +27,8 @@ bool guid_parse(const std::string& s, uint8_t out[16]);
 namespace rbtest {
 void balance_type();  // keen::BalancingTable {playerLevelCap u32 +0, skillPointsPerLevel u32 +4}, 8 bytes
 void scene_type();    // keen::SceneResource {flag +0, noBuildZones BlobArray<Zone {min, max WorldPosition, marker u8}> +8, tail +16}
+void template_types();  // keen::ecs::TemplateResource with InventorySetup, InventoryCraftingStock, FuelCraftingStock, Health
+std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint32_t, uint8_t>>& comps);  // (hash, size, first byte)
 }
 }  // namespace kc
 
@@ -117,6 +119,10 @@ void registry_caps(const std::string& dir) {
     expect(server, "registry.stations", KILN_CAP_REASON_NONE, "verified");
     expect(server, "registry.stations.npc", KILN_CAP_REASON_NONE, "applies: restart");
     expect(server, "registry.recipes.station", KILN_CAP_REASON_NONE, "applies: restart");
+    // review of R2d: a raw map's row says it is raw (its mechanics proven, never a key's meaning); a named field's never does
+    expect(server, "registry.buffs.configs", KILN_CAP_REASON_NONE, "raw: what a key means is not proven");
+    check(server.at("registry.buffs.magnitude").detail.find("raw") == std::string::npos, "a named field's capability is not raw: " +
+                                                                                          server.at("registry.buffs.magnitude").detail);
 
     const auto client = run("client", kClientExe);
     expect(client, "registry.recipes.unlock", KILN_CAP_REASON_NONE, "applies: now");
@@ -718,6 +724,108 @@ void bridge_write() {
     out.clear();
     check(boothook::write(rb.key, rb.type, &bytes, rb, &out, &notes) == 0 && out.size() == 1 && !out[0].ok && !out[0].why.empty(), "a member that is not there: not written, with why: " + (out.empty() ? "" : out[0].why));
 }
+// ---- dev.32 R3c: storage.craftingStock through the boot back-end: the template gains (zeroed) or loses the crafting stock
+// component on the copy; only a template with an inventory can be given it (regmap "needs"); the value it has: nothing written ----
+void bridge_has_component(const std::string& dir) {
+    kc::rbtest::template_types();
+    std::vector<std::string> errs;
+    map::RegMap rm;
+    check(map::load_dir(dir, "server", "", &rm, &errs), "the regmap loads");
+    const map::RegistryMap& reg = rm.registries.at("storage");
+    const Schema schema = generated_schema();
+    constexpr uint32_t SETUP = 0xc24df82au, STOCK = 0xe41a0d1fu, FUEL = 0x560461c1u, HEALTH = 0x48ea1d2fu;
+    auto holds = [](const std::vector<uint8_t>& b, const char* comp) {
+        json j;
+        std::string w;
+        return model::bytes_member(b.data(), b.size(), "keen::ecs::TemplateResource", comp, &j, &w);
+    };
+    struct Wrote {
+        size_t n = 0;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+    };
+    auto set = [&](std::vector<uint8_t>* b, bool to) {
+        stage::BootResource rb;
+        rb.key = key_of(g(600), "keen::ecs::TemplateResource");
+        rb.type = "keen::ecs::TemplateResource";
+        ChainRow c;
+        c.kind = WriterKind::Registry, c.mod = "stockmod";
+        c.op.set = true, c.op.value = Value::boolean(to);
+        rb.fields.push_back({{"storage", "game:chest", "craftingStock"}, &reg, &reg.rows.at("craftingStock"), *schema.registry("storage")->field("craftingStock"), {c}});
+        Wrote w;
+        w.n = boothook::write(rb.key, rb.type, b, rb, &w.out, &w.notes);
+        return w;
+    };
+    // an ordinary chest made crafting stock: the component is there, zeroed (no area deposits), the list sorted by type name
+    {
+        std::vector<uint8_t> b = kc::rbtest::template_bytes({{SETUP, 4, 24}, {HEALTH, 4, 9}});
+        const Wrote w = set(&b, true);
+        json flag;
+        std::string why;
+        check(w.n == 1 && w.out.size() == 1 && w.out[0].ok && w.out[0].written == Value::boolean(true) && holds(b, "InventoryCraftingStock"),
+              "the chest holds the crafting stock component now: " + (w.out.empty() ? std::string("no outcome") : w.out[0].why));
+        check(model::bytes_member(b.data(), b.size(), "keen::ecs::TemplateResource", "InventoryCraftingStock.canReceiveAreaDeposit", &flag, &why) && flag == false,
+              "zeroed: it takes no area deposits until areaDeposit says so: " + flag.dump());
+        check(holds(b, "InventorySetup") && holds(b, "Health"), "its other components stay");
+        check(!w.notes.empty() && w.notes[0].find("gained a component") != std::string::npos, "kiln.log's line says so");
+    }
+    // a Magic chest taken out of the base's stock: the component goes, the rest stays
+    {
+        std::vector<uint8_t> b = kc::rbtest::template_bytes({{STOCK, 1, 1}, {SETUP, 4, 24}});
+        const Wrote w = set(&b, false);
+        check(w.n == 1 && w.out.size() == 1 && w.out[0].ok && !holds(b, "InventoryCraftingStock") && holds(b, "InventorySetup"),
+              "the Magic chest no longer holds it: " + (w.out.empty() ? std::string() : w.out[0].why));
+    }
+    // a well (no inventory) cannot be crafting stock: refused in Kiln words, nothing written
+    {
+        std::vector<uint8_t> b = kc::rbtest::template_bytes({{FUEL, 1, 0}});
+        const std::vector<uint8_t> was = b;
+        const Wrote w = set(&b, true);
+        check(w.n == 0 && w.out.size() == 1 && !w.out[0].ok && w.out[0].why == "only a container (an entry with an inventory) can be crafting stock" && b == was,
+              "a well is refused, nothing written: " + (w.out.empty() ? std::string() : w.out[0].why));
+        check(w.out[0].why.find("InventorySetup") == std::string::npos, "the refusal names no game type");
+    }
+    // the value the template has: nothing written
+    {
+        std::vector<uint8_t> b = kc::rbtest::template_bytes({{STOCK, 1, 1}, {SETUP, 4, 24}});
+        const std::vector<uint8_t> was = b;
+        const Wrote w = set(&b, true);
+        check(w.n == 0 && w.out.size() == 1 && w.out[0].ok && b == was, "already crafting stock: ok, nothing written");
+    }
+}
+
+// ---- dev.32 R3c: a boot patch's component edits are old-path writes of storage.craftingStock (EMBER's copy of the Magic
+// chest's crafting stock onto a chest: true; a remove: false), below the registry, named in registry.json ----
+void old_component_writes(const std::string& dir) {
+    TreeView view = world();
+    view.add("keen::ecs::TemplateResource", g(410), {{"name", "Prop_Decoration_T1_Storage_24"}, {"components", json::array({{{"$type", "InventorySetup"}}})}});
+    view.add("keen::ecs::TemplateResource", g(411), {{"name", "Prop_Decoration_T1_Storage_24_Magic"},
+                                                     {"components", json::array({{{"$type", "InventoryCraftingStock"}, {"canReceiveAreaDeposit", true}},
+                                                                                 {{"$type", "InventorySetup"}}})}});
+    Files files;
+    stage::Runner r(env_of(&view, &files, dir, &sections));
+    boothook::OldDoc copy, remove;
+    copy.mod = "ember", copy.key = "area-deposit-chest", copy.res = key_of(g(410), "keen::ecs::TemplateResource"), copy.type = "keen::ecs::TemplateResource";
+    copy.components = {{'c', "InventoryCraftingStock"}};
+    remove.mod = "hardcore", remove.key = "no-linked-storage", remove.res = key_of(g(411), "keen::ecs::TemplateResource"), remove.type = copy.type;
+    remove.components = {{'-', "InventoryCraftingStock"}, {'-', "Health"}};
+    std::vector<OldWrite> got;
+    r.run([&](model::Model& m) { return got = boothook::old_writes({copy, remove}, m); });
+    auto find = [&](const std::string& id) -> const OldWrite* {
+        for (const OldWrite& w : got)
+            if (w.field.registry == "storage" && w.field.id == id && w.field.field == "craftingStock") return &w;
+        return nullptr;
+    };
+    const OldWrite* c = find("game:prop_decoration_t1_storage_24");
+    const OldWrite* x = find("game:prop_decoration_t1_storage_24_magic");
+    check(c && c->kind == WriterKind::OldPatch && c->who == "ember/area-deposit-chest" && c->op.set && c->op.value == Value::boolean(true),
+          "a copy of the crafting stock component is an older write of craftingStock: true");
+    check(x && x->who == "hardcore/no-linked-storage" && x->op.set && x->op.value == Value::boolean(false), "a remove of it: false");
+    size_t writes = 0;
+    for (const OldWrite& w : got) writes += w.field.registry == "storage" && !w.field.field.empty();
+    check(writes == 2, "a component no field maps (Health) is no field's write: " + std::to_string(writes));
+}
+
 // ---- R3b: the boot back-end gives a "resize" list another length behind the copy (world.noBuildZones), positions in metres ----
 namespace r3b {
 constexpr double kM = 4294967296.0;  // one metre in the game's 32.32 fixed point
@@ -2882,6 +2990,15 @@ void plan_cache_keys_every_entry_source_member(const std::string& dir) {
              rm.has_build = false;
              rm.common_digest = std::string(64, 'c');
          })},
+        // TM2 (P3x x R2c): a row's programs (buffs.tick.interval: the config id per buff program) decide what the base reads,
+        // and a list row's resize what the boot back-end writes; neither was in the digest
+        {"buffs.tick.interval's programs", with_map([](map::RegMap& rm) {
+             rm.registries["buffs"].rows["tick.interval"].programs["00000000-0000-0000-0000-000000000001"] = "0x12345678";
+         })},
+        {"a list row's resize", with_map([](map::RegMap& rm) {
+             map::Row& r = rm.registries["world"].rows["noBuildZones"];
+             r.resize = !r.resize;
+         })},
     };
     for (const auto& [name, opt] : cases) {
         Files files;
@@ -3117,11 +3234,81 @@ void boot_sync_dev32_registries(const std::string& dir) {
     model::set_hook_values(nullptr);
 }
 
+// TM2 (P3x review x OWNER-CALLS x SET-NOLIMITS): a settings-bounds layer (source kiln.settings: Kiln.Host's for a Kiln mod, kiln-set's
+// kiln-set.<folder> for a SET mod) is this process's own store, never the other side's, so it stays out of the join's registry part
+// as a one-side mod's writes do: a field only it writes takes no part (the join part is the one a peer without the layer
+// publishes); a field a side-both mod edits too is not compared at all (the two sides' values differ by design), said in kiln.log
+void boot_sync_leaves_the_settings_layer_out(const std::string& dir) {
+    model::set_hook_values([](const std::string& n, json* out, std::string* why) {
+        if (n == "altarCap") return *out = 16, true;
+        if (n == "giftRange") return *out = 50.0, true;
+        return *why = "no such hook value", false;
+    });
+    struct Opt {
+        bool layer = false;       // lab-mod's widened enemyDamageFactor bound, submitted before the stage as kiln.settings' layer
+        bool mod_damage = false;  // mod a (side both) edits the same bound
+        std::string layer_mod = "lab-mod";
+    };
+    auto run = [&](const Opt& o, std::vector<std::string>* log) -> json {
+        TreeView view = world();
+        view.add("keen::GameSettingsPresetsResource", "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+                 {{"minValues", {{"enemyDamageFactor", 0.25}}}, {"maxValues", {{"enemyDamageFactor", 2.5}}}});
+        Files files;
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.data = [=](const Schema& schema) {
+            json alter = json::array({{{"registry", "limits"}, {"select", "game:limits"}, {"field", "maxAltars"}, {"op", 24}}});
+            if (o.mod_damage) alter.push_back({{"registry", "difficulty"}, {"select", "game:difficulty"}, {"field", "enemyDamageFactor.max"}, {"op", 5}});
+            return stage::read_sections("a", "1", {{"content/a.json", json{{"registry", {{"alter", alter}}}}.dump()}}, schema);
+        };
+        e.log = [log](int, const std::string& line) { if (log) log->push_back(line); };
+        stage::Runner r(std::move(e));
+        r.set_order(R"([{"mod":"a"},{"mod":"lab-mod"}])");  // kiln-set's mods are not in Kiln.Host's order
+        if (o.layer) {
+            uint32_t a = 0, b = 0;
+            std::string rep;
+            const std::string doc = R"({"ir":1,"mod":")" + o.layer_mod + R"(","stage":"final","source":"kiln.settings","edits":[{"registry":"difficulty","select":"game:difficulty","field":"enemyDamageFactor.max","op":{"min":8,"raiseOnly":true}}]})";
+            check(r.submit(21, o.layer_mod, doc, &a, &b, &rep) == KILN_OK, "the settings layer is queued before the stage: " + rep);
+        }
+        const auto boot = r.run({});
+        std::vector<stage::BootOutcome> outcomes;
+        for (const auto& resource : boot)
+            for (const auto& f : resource.fields) {
+                Value below = f.field.registry == "difficulty" ? Value::number(2.5) : f.field.registry == "limits" ? Value::integer(16) : Value::of_list({});
+                outcomes.push_back({f.field, true, evaluate(f.rows, below, f.spec), ""});
+            }
+        r.finish(outcomes);
+        const json rep = json::parse(files.report);
+        check(rep["refused"].empty(), "nothing refused: " + rep["refused"].dump().substr(0, 600));
+        return rep.contains("bootSync") ? rep["bootSync"] : json();
+    };
+    const json peer = run({}, nullptr);  // the other side: no settings store, so no layer
+    check(peer.is_object() && peer["fields"].contains("limits.maxAltars"), "the peer publishes its join part: " + peer.dump());
+    for (const std::string who : {"lab-mod", "kiln-set.healer"}) {
+        Opt o;
+        o.layer = true, o.layer_mod = who;
+        const json own = run(o, nullptr);
+        check(own.is_object() && !own["fields"].contains("difficulty.enemyDamageFactor.max"),
+              who + "'s settings layer takes no part in the join: " + own.dump());
+        check(own == peer, who + ": the join part is the peer's, so a client without the store joins: " + own.dump() + " vs " + peer.dump());
+    }
+    // a side-both mod's edit of the same field: the two sides' values differ by design, so this process compares no registry values
+    Opt both;
+    both.layer = true, both.mod_damage = true;
+    std::vector<std::string> log;
+    const json shared = run(both, &log);
+    check(shared.is_null(), "a field the settings layer and a side-both mod both write: no join part: " + shared.dump());
+    bool said = false;
+    for (const std::string& l : log) said = said || (l.find("not compared at joins") != std::string::npos && l.find("kiln.settings") != std::string::npos);
+    check(said, "kiln.log says why, naming the settings layer");
+    model::set_hook_values(nullptr);
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
-        {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, 
+        {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
+        
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},
         {"plan_cache_never_trusts_a_damaged_entry", [&] { plan_cache_never_trusts_a_damaged_entry(dir); }},
@@ -3132,7 +3319,7 @@ int main(int argc, char** argv) {
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
         {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"plan_cache_keeps_each_rows_generation_and_game_base", [&] { plan_cache_keeps_each_rows_generation_and_game_base(dir); }},
         {"plan_cache_keys_each_mods_generation", [&] { plan_cache_keys_each_mods_generation(dir); }},
-        {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
+        {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},

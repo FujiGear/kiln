@@ -1,0 +1,10 @@
+{
+  "id": "map-actions-sample",
+  "name": "Map actions sample (Kiln.Map)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "license": "MIT",
+  "entryAssembly": "MapActionsSample.dll",
+  "side": "both",
+  "description": "The game's own map menu moves to Shift+right-click; a plain right-click on the world map opens this mod's menu: \"Teleport here\" (admins) moves you to that spot, and on a base's marker \"Remove base\" removes that base's flame altars (admins, or players given the node map-actions-sample.remove-base). The server puts a marker on every base for every player; the server half of each entry is a map action with its own permission check."
+}

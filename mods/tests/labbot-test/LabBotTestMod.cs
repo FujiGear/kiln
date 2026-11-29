@@ -41,6 +41,11 @@
 //                                template, name, position, distance
 //   component {entity, name}     whether the entity has the component, its size and bytes (hex, at most 1024)
 //   destroy {entity}             Spawn.Destroy
+// A Kiln game on the wire for a bot (since dev.32 PETS-2):
+//   standin {id, end?}           the lab peer that sent it stands in for the bot's player (Network.LabStandIn): the
+//                                server's messages to that player (kiln:pets' view, its answers) go to this lab peer, and
+//                                its messages on the channels it declared are the player's; end: true stops it. A bot's
+//                                leave ends every stand-in for it. {id, entity, peer}
 // Lab only: LabBots answers KilnUnavailableException off a lab server; the mod then answers every op with that error.
 // Requests count only from a lab peer (ControlPeers): one from a player's game connection is dropped unanswered. Every
 // other request is answered, with the error when its op threw (Replies).
@@ -163,6 +168,7 @@ public sealed class LabBotTestMod : Mod
                 "near" => Near(rq),
                 "component" => ComponentOf(rq),
                 "destroy" => new JsonObject { ["destroyed"] = Spawn.Destroy(new EntityId(U32(rq, "entity"))) },
+                "standin" => StandIn(rq, sender),
                 _ => Error($"unknown op '{op}'"),
             };
         });
@@ -229,8 +235,32 @@ public sealed class LabBotTestMod : Mod
     private JsonObject Leave(JsonObject rq)
     {
         var id = Id(rq);
+        if (Bot(id) is { Entity.IsNone: false } leaving) EndStandIns(leaving.Entity);
         LabBots.Leave(id, rq["drop"]?.GetValue<bool>() ?? false);
         return new JsonObject { ["id"] = id };
+    }
+
+    // the lab peer that asked stands in for the bot's player (a Kiln game on the wire for a bot, whose game has no Kiln)
+    private JsonObject StandIn(JsonObject rq, NetPeer sender)
+    {
+        if (rq["end"]?.GetValue<bool>() == true)
+        {
+            Network.LabStandIn(sender, EntityId.None);
+            return new JsonObject { ["peer"] = sender.Id, ["entity"] = 0 };
+        }
+        var b = InGame(rq);
+        Network.LabStandIn(sender, b.Entity);
+        Log.Info($"labbot-test: lab peer 0x{sender.Id:x} stands in for bot {b.Id} '{b.Name}' (player {b.Entity})");
+        return new JsonObject { ["id"] = b.Id, ["entity"] = b.Entity.Value, ["peer"] = sender.Id };
+    }
+
+    // a bot that leaves frees its player slot, and the next player in it gets the same entity id: no lab peer keeps it
+    private static void EndStandIns(EntityId player)
+    {
+        foreach (var p in Network.Peers)
+            if (p.IsLab && p.Player == player)
+                try { Network.LabStandIn(p, EntityId.None); }
+                catch (InvalidOperationException) { /* it left meanwhile */ }
     }
 
     // the newest captured line number before a bot's own line: every reply to it is numbered after (tools/labbot's

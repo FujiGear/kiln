@@ -1,0 +1,53 @@
+# The hosted Kiln MCP server on loothing-vps (docs/kiln/modding/mcp.md; runbook: frostdev.io ops/kiln-mcp.md).
+# deploy.sh installs this file as /opt/kiln-mcp/compose.yml with .env (KILN_MCP_IMAGE=kiln-mcp:<version>) next to it.
+# Host network, listening on 127.0.0.1:8777 only, behind nginx (location /kiln/mcp), which is the one peer whose
+# X-Real-IP counts (--trust-proxy). The bundle folder is the one tools/release/publish.sh fills: current.zip there links
+# to the newest release's kiln-mcp-data-<version>.zip, and the server loads a changed one within a minute.
+# Privacy (frostdev.io/kiln/privacy): the server logs counts and errors once a minute, never a request body or address.
+name: kiln-mcp
+services:
+  kiln-mcp:
+    image: ${KILN_MCP_IMAGE:-kiln-mcp:current}
+    container_name: kiln-mcp
+    init: true
+    network_mode: host
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    cpus: 1.0
+    pids_limit: 64
+    volumes:
+      - /opt/frostdev-downloads/kiln/mcp:/data:ro
+    command:
+      - --http
+      - 127.0.0.1:8777
+      - --path
+      - /kiln/mcp
+      - --data
+      - /data/current.zip
+      - --allowed-host
+      - frostdev.io
+      - --allowed-host
+      - www.frostdev.io
+      - --allowed-host
+      - localhost
+      - --allowed-host
+      - 127.0.0.1
+      - --trust-proxy
+      - --rate
+      - "120"
+      - --max-body
+      - "524288"
+      - --concurrent
+      - "32"
+    restart: unless-stopped
+    stop_grace_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

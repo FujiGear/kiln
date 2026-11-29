@@ -1,0 +1,15 @@
+# What the skill and docs/kiln must not say any more: facts the code now contradicts. tools/docs-site/drift.py stale (check.sh's
+# drift stage) reports every line of a checked page that matches. Three tab-separated cells: a regular expression (Python,
+# case-sensitive; (?i) for case), a file glob (of the repository path), and what is true instead.
+(?i)no (?:TestKit |pet |taming )+fake	*	KilnHarness.Pets and KilnHarness.Taming fake pets and taming since 0.2.0-dev.32 (testing.md, unit-tests.md); only ItemCosts has no fake yet
+switch on the first word	*	decide a pet or taming refusal by r.Refusal (PetRefusal, TamingRefusal) since 0.2.0-dev.32; Reason is text for logs
+Reauthor\(RegistryEntryPoint	*	Registries.Reauthor() takes no entry point (only WorldLoad is authored again); Registry.Reauthor(point) never shipped
+"caps"\s*:	*	a pet definition's limits are "limits" in blocks JSON since 0.2.0-dev.32 (PetLimits); "caps" is a per-block error
+Of\(PlayerRef[^\n]*(?:throws|ArgumentException)	*	Pets.Of(PlayerRef) of a player not in game (or with no character here) is an empty list; only PlayerRef.None throws
+World\.Teleport\b	*	there is no World.Teleport: Teleport.To moves an entity (Kiln.Players' LabBots too)
+Chat\.Whisper\b	*	there is no Chat.Whisper: Chat.Tell(player, text) writes to one player
+Players\.Get\(	*	there is no Players.Get: Players.Find(entity) or Players.Find(name) gives a Player
+Taming\.Define\*	*	Taming.Define and DefineJson need only kiln.taming (a definition is data, made before any world runs); Taming.Begin throws KilnUnavailableException for an off row of the steps (items.costs.exact, items.costs.wear, taming.native, pets.records), Advance for its step's
+<c>default</c> when the entry has no value of it	*	RegistryEntry.Get<T> throws InvalidOperationException for a value the entry lacks unless T is nullable (null), since 0.2.0-dev.32; TryGet asks
+(?i)NativeTamingState\.TamedBy`? (?:is )?always null	*	since TAME-2 (dev.32 beta 2) Kiln names who made each step it saw: TamedBy is null only when it saw none
+(?i)only (?:walking )?enemy creatures that walk|only walking enemies	*	since PETS-2 (dev.32 beta 2) enemies, wildlife and farm animals that walk can be pets (wildlife and farm pets never fight)

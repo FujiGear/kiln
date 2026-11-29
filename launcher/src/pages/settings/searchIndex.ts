@@ -163,6 +163,7 @@ export function buildIndex(c: SettingsCtx): SearchItem[] {
   add("game", "games", "games.add", t("settings.games.addFolder"), t("settings.rows.addFolder"));
   add("game", "games", "defaultGame", t("settings.launcher.defaultGame"), t("settings.rows.defaultGame"));
   add("game", "games", "savesKeep", t("settings.launcher.savesKeep"), t("settings.rows.savesKeep"), undefined, ["backup", "saves"]);
+  add("game", "games", "steamcmd", t("settings.launcher.steamcmd"), t("settings.rows.steamcmd"), t("settings.rows.steamcmdMore"), ["SteamCMD", "dedicated server", "server", "update", "steamcmd.exe", "steamcmd.sh"]);
   const labels = { ...kilnLabels(), ...graphicsLabels() };
   for (const e of c.schema?.entries ?? []) {
     const g = kilnGroupOf(e.path);

@@ -20,7 +20,9 @@ internal sealed class FakeHost : IHostServices, IKilnBackend
     public readonly List<string> Lines = [];
     public readonly HashSet<ulong> Revoked = [];
     private ulong _next = 1;
-    public ulong OwnerCreate(string id) => _next++;
+    /// <summary>The id each owner was made for (OwnerCreate's argument).</summary>
+    public readonly Dictionary<ulong, string> OwnerIds = [];
+    public ulong OwnerCreate(string id) { var owner = _next++; OwnerIds[owner] = id; return owner; }
     public void OwnerRevoke(ulong owner) => Revoked.Add(owner);
     public void Log(LogLevel level, string text)
     {

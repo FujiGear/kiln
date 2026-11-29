@@ -1,7 +1,8 @@
 //! Tauri commands: server. Names and arguments: docs/kiln/launcher/contracts.md section 9.
 //! Dedicated servers: kiln_manage::server (instances, run, settings, mods, backups, query) and the server side of
 //! modpacks (kiln_manage::modpack build/publish). Long operations are tasks (`kiln://task`); a start/stop also emits
-//! `kiln://server` with the new status.
+//! `kiln://server` with the new status. Starts, stops and restarts go through crate::supervise (0.2.0-dev.31.31: the
+//! launcher brings its servers back after a requested restart or a crash, never after a Stop).
 //!
 //! Console: `server_console_open(serverId, maxLines)` returns the last
 //! lines of the server's output (kiln_manage::server::console: the capture file of a windowless start, else the game
@@ -52,7 +53,12 @@ pub async fn server_import(dir: String, name: String) -> Result<ServerInstance, 
 
 #[tauri::command]
 pub async fn server_remove(server_id: String, delete_files: bool) -> Result<(), Error> {
-    blocking(move || instance::remove(&server_id, delete_files)).await
+    blocking(move || {
+        instance::remove(&server_id, delete_files)?;
+        crate::supervise::forget(&server_id);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -74,17 +80,17 @@ fn run_task(app: &AppHandle, kind: &str, verb: &str, server_id: String, f: fn(&S
 
 #[tauri::command]
 pub async fn server_start(app: AppHandle, server_id: String) -> Result<TaskId, Error> {
-    Ok(run_task(&app, "server_start", "Starting", server_id, kiln_manage::server::run::start))
+    Ok(run_task(&app, "server_start", "Starting", server_id, crate::supervise::start))
 }
 
 #[tauri::command]
 pub async fn server_stop(app: AppHandle, server_id: String) -> Result<TaskId, Error> {
-    Ok(run_task(&app, "server_stop", "Stopping", server_id, kiln_manage::server::run::stop))
+    Ok(run_task(&app, "server_stop", "Stopping", server_id, crate::supervise::stop))
 }
 
 #[tauri::command]
 pub async fn server_restart(app: AppHandle, server_id: String) -> Result<TaskId, Error> {
-    Ok(run_task(&app, "server_restart", "Restarting", server_id, kiln_manage::server::run::restart))
+    Ok(run_task(&app, "server_restart", "Restarting", server_id, crate::supervise::restart))
 }
 
 #[tauri::command]
@@ -144,6 +150,34 @@ pub async fn server_mods_sync(app: AppHandle, server_id: String, mods: Vec<Libra
     Ok(spawn_task(&app, "server_mods_sync", format!("Syncing mods to {server_id}"), move |p| {
         let inst = instance::get(&server_id)?;
         to_value(kiln_manage::server::control::sync(&dirs()?, &inst, &mods, p)?)
+    }))
+}
+
+/// A drop on the server's Mods page, step 1 (kiln_manage::server::add::plan_paths): imports the dropped files into the
+/// Library and says where each mod would go in the server folder. Nothing in the server changes.
+#[tauri::command]
+pub async fn server_mods_plan(app: AppHandle, server_id: String, paths: Vec<String>) -> Result<TaskId, Error> {
+    if paths.is_empty() {
+        return Err(Error::invalid("Nothing to add."));
+    }
+    let title = match paths.as_slice() {
+        [one] => format!("Read {}", std::path::Path::new(one).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| one.clone())),
+        many => format!("Read {} items", many.len()),
+    };
+    let paths: Vec<std::path::PathBuf> = paths.into_iter().map(std::path::PathBuf::from).collect();
+    Ok(spawn_task(&app, "server_mods_plan", title, move |p| {
+        let inst = instance::get(&server_id)?;
+        to_value(kiln_manage::server::add::plan_paths(&dirs()?, &inst, &paths, p)?)
+    }))
+}
+
+/// Step 2: installs the confirmed Library entries into the server folder (kiln_manage::server::add::add); a running
+/// server takes its Kiln mods at once.
+#[tauri::command]
+pub async fn server_mods_add(app: AppHandle, server_id: String, entries: Vec<LibraryRef>) -> Result<TaskId, Error> {
+    Ok(spawn_task(&app, "server_mods_add", format!("Adding mods to {server_id}"), move |p| {
+        let inst = instance::get(&server_id)?;
+        to_value(kiln_manage::server::add::add(&dirs()?, &inst, &entries, p)?)
     }))
 }
 

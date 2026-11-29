@@ -1,0 +1,66 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/settings.json",
+  "comment": "Client build 26430625 (enshrouded.exe 5d9ef2f1...): a hosted or single-player world's own settings, the world save slot record of the game's save system (Save2), so Settings.Save() on a client-hosted world writes them through the game's own store (the function the difficulty menu's message reaches) and the game writes the slot. Client only: the dedicated server keeps its settings in enshrouded_server.json. Evidence: docs/re/world-settings.md.",
+  "symbols": {
+    "settings/WorldSettingsStore": {
+      "find": [
+        {"pattern": "48 89 74 24 10 57 48 83 EC 20 8B 81 ?? ?? ?? ?? 41 0F B6 F0 48 8B FA 3C 01 0F 84 ?? ?? ?? ?? 80 B9 ?? ?? ?? ?? 03 0F 85 ?? ?? ?? ?? 80 B9 {settings/save2.world_slot_set:d32} 00 0F 84 ?? ?? ?? ?? 0F B7 91 {settings/save2.world_slot:d32} 48 89 5C 24 30 E8 {settings/WorldSlotResolve:rel32} 48 8B D8 48 85 C0 74 ?? 48 8B C8 E8 ?? ?? ?? ?? 84 C0 74 ?? 0F 10 07 0F 11 83 {settings/slot.settings:d32} 0F 10 4F 10 0F 11 8B ?? ?? ?? ?? 0F 10 47 20 0F 11 83 ?? ?? ?? ?? 0F 10 4F 30 0F 11 8B ?? ?? ?? ?? 0F 10 47 40 0F 11 83 ?? ?? ?? ?? 0F 10 4F 50 0F 11 8B ?? ?? ?? ?? 0F 10 47 60 0F 11 83 ?? ?? ?? ?? 0F 10 4F 70 0F 11 8B ?? ?? ?? ?? 0F 10 87 80 00 00 00 40 88 B3 {settings/slot.preset:d32} C6 03 {settings/slot.dirty:d8} 0F 11 83"}
+      ]
+    },
+    "@settings/WorldSlotResolve.fields": {
+      "find": [
+        {"scope": {"symbol": "settings/WorldSlotResolve", "size": 304}, "pattern": "66 89 54 24 10 53 48 83 EC 50 48 8B D9 48 8D 4C 24 ?? E8 {settings/WorldSlotIdValid:rel32} 84 C0 75"},
+        {"scope": {"symbol": "settings/WorldSlotResolve", "size": 304}, "pattern": "48 69 C8 {settings/save2.storage_stride:d32} 48 03 D9 48 8D 4C 24 ?? E8 ?? ?? ?? ?? 3C {settings/save2.slot_count:d8} 72"},
+        {"scope": {"symbol": "settings/WorldSlotResolve", "size": 304}, "pattern": "48 69 C0 {settings/slot.stride:d32} 48 05 {settings/save2.slots:d32} 48 03 C3"}
+      ]
+    },
+    "@settings/WorldSlotIdValid.fields": {
+      "find": [
+        {"scope": {"symbol": "settings/WorldSlotIdValid", "size": 17}, "pattern": "80 39 00 76 ?? 80 79 01 {settings/save2.storage_count:d8} 73 ?? B0 01 C3"}
+      ]
+    },
+    "@settings/WorldSettingsCustom.fields": {
+      "find": [
+        {"pattern": "40 80 FF {settings/preset.custom:d8} 75 ?? 48 8B 16 48 8D 4D ?? E8 ?? ?? ?? ?? 80 38 00 75 ?? 48 8B 0E E8 {settings/WorldSettingsCustom:rel32} 4D 8D 86 ?? ?? ?? ?? 49 8B D6"},
+        {"scope": {"symbol": "settings/WorldSettingsCustom", "size": 96}, "pattern": "80 B9 {settings/save2.world_slot_set:d32} 00 74 ?? 0F B7 91 {settings/save2.world_slot:d32} E8 {settings/WorldSlotResolve:rel32} 48 8B D8 48 85 C0 74 ?? 48 8B C8 E8 ?? ?? ?? ?? 33 D2 48 8D 8B {settings/slot.settings:d32} 84 C0"}
+      ]
+    },
+    "@settings/WorldSlotRename.fields": {
+      "find": [
+        {"pattern": "4C 8B 07 48 8D 4B {settings/slot.name:d8} 4C 8B 4F 08 48 8D 54 24 ?? 4D 03 C8 48 C7 41 08 00 00 00 00 E8 ?? ?? ?? ?? C6 03 {settings/slot.dirty:d8}"}
+      ]
+    },
+    "@settings/InstanceInit.fields": {
+      "find": [
+        {"pattern": "41 0F B7 84 24 ?? ?? ?? ?? 66 89 87 {settings/instance.slot:d32} 41 0F B6 84 24 ?? ?? ?? ?? 88 87 ?? ?? ?? ?? 49 8B 84 24 ?? ?? ?? ?? 0F 11 45 ?? 48 89 87 {settings/instance.settings:d32}"},
+        {"pattern": "49 8B 44 24 ?? 48 89 87 {settings/instance.save2:d32} 66 89 9F ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 89 87"}
+      ]
+    }
+  },
+  "constants": {
+    "settings/instance.save2": {"min_votes": 1},
+    "settings/instance.slot": {"min_votes": 1},
+    "settings/save2.world_slot": {"min_votes": 1},
+    "settings/save2.world_slot_set": {"min_votes": 1},
+    "settings/save2.slots": {"min_votes": 1},
+    "settings/save2.storage_stride": {"min_votes": 1},
+    "settings/save2.slot_count": {"min_votes": 1},
+    "settings/save2.storage_count": {"min_votes": 1},
+    "settings/slot.stride": {"min_votes": 1},
+    "settings/slot.name": {"min_votes": 1},
+    "settings/slot.preset": {"min_votes": 1},
+    "settings/slot.settings": {"min_votes": 1},
+    "settings/slot.settings_size": {"value": 144},
+    "settings/slot.dirty": {"min_votes": 1},
+    "settings/slot.loaded_min": {"value": 2},
+    "settings/slot.loaded_max": {"value": 6},
+    "settings/preset.custom": {"min_votes": 1}
+  },
+  "features": {
+    "settings.world_save": {
+      "constants": ["settings/instance.save2", "settings/instance.slot", "settings/save2.world_slot", "settings/save2.world_slot_set", "settings/save2.slots", "settings/save2.storage_stride", "settings/save2.slot_count", "settings/save2.storage_count", "settings/slot.stride", "settings/slot.name", "settings/slot.preset", "settings/slot.settings", "settings/slot.settings_size", "settings/slot.dirty", "settings/slot.loaded_min", "settings/slot.loaded_max", "settings/preset.custom"]
+    }
+  }
+}

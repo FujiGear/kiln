@@ -315,6 +315,7 @@ internal static class NetEngine
             if (p is null) return;
             var was = p.State;
             p.State = NetPeerState.Closed;
+            if (!p.StandsIn) EndStandIns(p.Player);   // the player's own connection ended: no lab peer speaks for that id any more
             NetAdmission.PeerLeft(p);
             if (p.Kick is not null) PlayerGate.Kicked(p, NetNative.Ok);  // it left on Kiln's refusal before the login failure
             Log(LogLevel.Info, $"peer {p.Name} (0x{peer:x}) left ({was})");
@@ -360,9 +361,50 @@ internal static class NetEngine
     internal static NetPeer? PeerOfPlayer(EntityId player)
     {
         if (player.IsNone) return null;
+        NetPeer? found = null;
         foreach (var p in ServerPeers())
-            if (p.Player == player) return p;
-        return null;
+            if (p.Player == player)
+            {
+                if (p.StandsIn) return p;   // a lab peer standing in for the player's game (LabStandIn) is its peer
+                found ??= p;
+            }
+        return found;
+    }
+
+    /// <summary>Network.LabStandIn: a lab peer stands in for a player's game (none: it stops). Tick thread.</summary>
+    internal static void StandIn(NetPeer lab, EntityId player)
+    {
+        if (!lab.IsLab) throw new ArgumentException($"only a lab peer (kiln.net's lab transport) can stand in for a player, not 0x{lab.Id:x} ('{lab.Name}')", nameof(lab));
+        if (!player.IsNone && !player.IsPlayer) throw new ArgumentException($"entity {player} is not a player", nameof(player));
+        lock (Lock)
+        {
+            if (!Server.TryGetValue(lab.Id, out var known) || !ReferenceEquals(known, lab) || lab.State != NetPeerState.Ready)
+                throw new InvalidOperationException($"lab peer 0x{lab.Id:x} is not connected with its handshake done");
+            if (!player.IsNone)
+                foreach (var p in Server.Values)
+                    if (!ReferenceEquals(p, lab) && p.StandsIn && p.Player == player)
+                        throw new InvalidOperationException($"lab peer 0x{p.Id:x} stands in for player {player} already");
+            lab.Player = player;
+            lab.StandsIn = !player.IsNone;
+        }
+        Log(LogLevel.Info, player.IsNone ? $"lab peer {lab.Name} (0x{lab.Id:x}) stands in for no player" : $"lab peer {lab.Name} (0x{lab.Id:x}) stands in for player {player}");
+    }
+
+    // Network.LabStandIn ends with the stood-in player's own connection: the game gives that entity id to the next player
+    // who joins, and a lab peer must never speak for them
+    private static void EndStandIns(EntityId player)
+    {
+        if (player.IsNone) return;
+        List<NetPeer> ended = [];
+        lock (Lock)
+            foreach (var q in Server.Values)
+                if (q.StandsIn && q.Player == player)
+                {
+                    q.Player = EntityId.None;
+                    q.StandsIn = false;
+                    ended.Add(q);
+                }
+        foreach (var q in ended) Log(LogLevel.Info, $"lab peer {q.Name} (0x{q.Id:x}) stands in for no player: player {player}'s own connection ended");
     }
 
     internal static void RefreshInfo(NetPeer p)

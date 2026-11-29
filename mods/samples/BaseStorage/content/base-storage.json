@@ -1,0 +1,15 @@
+{
+  // The storage registry (Kiln 0.2.0-dev.32, experimental KILNX031). Entries are the templates of containers and water
+  // sources, by the template's id. docs/kiln/modding/registries/storage.md and README "Stations, recipes and the base's storage".
+  "format": 1,
+  "registry": {
+    "alter": [
+      // Every ordinary storage chest is crafting stock from the next start (placed ones too, also in a saved world).
+      { "registry": "storage", "select": { "id": "game:prop_decoration_t*_storage_*", "has": ["container"] }, "field": "craftingStock", "op": true },
+      // ...and takes area deposits (a crafting stock container's own switch; the Magic chests already do).
+      { "registry": "storage", "select": { "id": "game:prop_decoration_t*_storage_*", "has": ["container"] }, "field": "areaDeposit", "op": true },
+      // The refilling fruit plants a player plants are no longer crafting stock (what they hold stays in them).
+      { "registry": "storage", "select": { "id": "game:scatter_*_playerplanted_refill" }, "field": "craftingStock", "op": false }
+    ]
+  }
+}

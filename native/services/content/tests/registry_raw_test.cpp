@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <fstream>
 #include <sstream>
+#include <algorithm>
 #include <string>
 
 #include "../registry/compose.h"
@@ -159,6 +160,79 @@ static bool refused_with(const Result& r, const std::string& mod, const char* te
 
 static std::string alter_raw(const std::string& id, const std::string& raw, const std::string& extra = "") {
     return R"([{"registry": "items", "select": {"id": ")" + id + R"("}, "raw": )" + raw + extra + "}]";
+}
+
+// ---- dev.32 R2d: a raw map (buffs.configs) ----
+// buffs: magnitude (the one Sint32 or float config), tick.interval (the time its program waits on), configs (the raw map). The
+// burn carries 0x765574f2 (its tick, time 0.9), 0xfe2ff8bc (its magnitude, sint32 3), 0x33333333 (sint32 7, no named field) and
+// a buff reference 0x5adb2644; the shock carries 0xe21b4b72 (its tick, time 0.2), 0x11111111 (an enum: Small of None, Small,
+// Big) and 0xc24ecbbb (float 0.5).
+static Schema map_schema() {
+    Schema s;
+    RegistrySpec buffs;
+    buffs.name = "buffs", buffs.version = "0.1.2", buffs.add = buffs.remove = false;
+    FieldSpec mag = spec("magnitude", FieldType::Float);
+    mag.min = -1000000, mag.max = 1000000, mag.ops = FieldOps::Number;
+    FieldSpec tick = spec("tick.interval", FieldType::Float);
+    tick.min = 0, tick.max = 3600, tick.ops = FieldOps::Number;
+    FieldSpec dur = spec("duration", FieldType::Float);
+    dur.min = 0, dur.max = 86400, dur.ops = FieldOps::Number;
+    FieldSpec configs = spec("configs", FieldType::Map);
+    configs.keys = "configId", configs.raw_tier = true, configs.ops = FieldOps::Number;
+    for (const FieldSpec& f : {mag, tick, dur, configs}) buffs.fields[f.name] = f;
+    s.registries["buffs"] = buffs;
+    return s;
+}
+
+static Value cell(const char* kind, Value v, std::vector<std::string> values = {}) {
+    Value c;
+    c.kind = Value::Struct;
+    c.keys = {"kind", "value"};
+    c.list = {Value::text(kind), std::move(v)};
+    if (!values.empty()) {
+        std::vector<Value> vs;
+        for (const std::string& n : values) vs.push_back(Value::text(n));
+        c.keys.push_back("values"), c.list.push_back(Value::of_list(std::move(vs)));
+    }
+    return c;
+}
+
+static Value configs(std::vector<std::pair<std::string, Value>> cells) {
+    std::sort(cells.begin(), cells.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    Value m;
+    m.kind = Value::Struct;
+    for (auto& [k, c] : cells) m.keys.push_back(k), m.list.push_back(std::move(c));
+    return m;
+}
+
+static const std::string kBurn = "game:buff_burn", kShock = "game:buff_shock";
+
+static BaseModel map_base() {
+    BaseModel b;
+    BaseModel::Entry burn;
+    burn.id = kBurn;
+    burn.fields["magnitude"] = Value::number(3);
+    burn.fields["tick.interval"] = Value::number(0.9);
+    burn.fields["duration"] = Value::number(5);
+    burn.fields["configs"] = configs({{"0x765574f2", cell("time", Value::number(0.9))}, {"0xfe2ff8bc", cell("sint32", Value::integer(3))},
+                                      {"0x33333333", cell("sint32", Value::integer(7))}, {"0x5adb2644", cell("reference", Value::text("game:buff_x"))}});
+    burn.covers = {{"configs.0xfe2ff8bc", "magnitude"}, {"configs.0x765574f2", "tick.interval"}};
+    BaseModel::Entry shock;
+    shock.id = kShock;
+    shock.fields["tick.interval"] = Value::number(0.2);
+    shock.fields["duration"] = Value::number(3);
+    shock.fields["configs"] = configs({{"0xe21b4b72", cell("time", Value::number(0.2))}, {"0x11111111", cell("enum", Value::text("Small"), {"None", "Small", "Big"})},
+                                       {"0xc24ecbbb", cell("float", Value::number(0.5))}});
+    shock.covers = {{"configs.0xe21b4b72", "tick.interval"}};
+    b.registries["buffs"] = {burn, shock};
+    return b;
+}
+
+static std::string medit(const std::string& id, const std::string& key, const std::string& op, const std::string& more = "") {
+    return R"({"registry": "buffs", "select": {"id": ")" + id + R"("}, "field": "configs.)" + key + R"(", "op": )" + op + more + "}";
+}
+static std::string nedit(const std::string& id, const std::string& field, const std::string& op, const std::string& more = "") {
+    return R"({"registry": "buffs", "select": {"id": ")" + id + R"("}, "field": ")" + field + R"(", "op": )" + op + more + "}";
 }
 
 int main(int argc, char** argv) {
@@ -369,6 +443,122 @@ int main(int argc, char** argv) {
         CHECK(std::string(certainty_name(Certainty::Certain)) == "certain" && std::string(certainty_name(Certainty::Named)) == "named" &&
                   std::string(certainty_name(Certainty::BestEffort)) == "bestEffort",
               "certainty names (registry.json)");
+    }
+
+    // ---- dev.32 R2d: a raw map (buffs.configs): one key per edit, typed per entry by the config's own kind ----
+    {
+        const Schema ms = map_schema();
+        const BaseModel mb = map_base();
+        // the IR: a key is 0x and 8 hex digits, kept lower case; never the whole map, never a list op, never a config's name
+        std::vector<Refusal> rf;
+        Batch x = batch(ms, "a", "alter", "[" + medit(kBurn, "0x765574F2", "0.5") + "]", &rf);
+        CHECK(rf.empty() && x.edits.size() == 1 && x.edits[0].map_key && x.edits[0].field == "configs.0x765574f2" && x.edits[0].map_op == json(0.5),
+              "a raw map key edit: one key, written lower case, its op kept as written");
+        batch(ms, "a", "alter", "[" + nedit(kBurn, "configs", "{}") + "," + medit(kBurn, "0x7655", "1") + "," + nedit(kBurn, "configs.InitialWaitTime", "1") + "," +
+                                    R"({"registry": "buffs", "select": {"id": "game:buff_burn"}, "field": "configs.0x765574f2", "list": {"clear": true}})" + "," +
+                                    medit(kBurn, "0x765574f2", R"({"mul": 2, "times": 3})") + "]", &rf);
+        CHECK(rf.size() == 5 && rf[0].reason.find("one key") != std::string::npos && rf[1].reason.find("0x and 8 hex digits") != std::string::npos &&
+                  rf[2].reason.find("config id") != std::string::npos,
+              "refused: the whole map, a short key, a config's name for a key, a list op, an unknown op");
+        const json doc = batch_json(x);
+        Batch back;
+        std::string err;
+        CHECK(parse_batch(doc.dump(), ms, &back, &rf, &err) && back.edits.size() == 1 && back.edits[0].map_key && back.edits[0].field == "configs.0x765574f2" &&
+                  batch_json(back) == doc,
+              "batch_json keeps a raw map key edit (the plan a rollback starts on)");
+        CHECK(generic_path("configs.0x765574f2") == "configs" && ms.registry("buffs")->field("configs.0x765574f2") &&
+                  ms.registry("buffs")->field("configs.0x765574f2")->type == FieldType::Map && !ms.registry("buffs")->field("configs.0xnope"),
+              "field() and generic_path read a key place as its map");
+        // review: a key place belongs to a raw map only; after a named field it is no field at all (never that named field, never a
+        // chain of its own that registry.json would call a raw map key)
+        CHECK(!ms.registry("buffs")->field("magnitude.0xfe2ff8bc") && !ms.registry("buffs")->field("tick.interval.0x765574f2") &&
+                  !ms.registry("buffs")->field("duration.0x12345678"),
+              "field() reads no named field through a key place");
+        std::vector<Refusal> nk;
+        const Batch named_key = batch(ms, "a", "alter", "[" + nedit(kBurn, "magnitude.0xfe2ff8bc", "5") + "," + nedit(kBurn, "tick.interval.0x765574f2", "0.5") + "," +
+                                                      nedit(kBurn, "duration.0x12345678", R"({"mul": 2})") + "]", &nk);
+        CHECK(named_key.edits.empty() && nk.size() == 3 && nk[0].reason.find("no field") != std::string::npos &&
+                  nk[1].reason.find("no field") != std::string::npos && nk[2].reason.find("no field") != std::string::npos,
+              "an edit of \"<named field>.0x<8 hex>\" is refused: the field does not exist (it is not that named field)");
+
+        // its own chain, typed by the key's kind on that entry
+        Result r = compose(ms, mb, {}, {mod("a", {batch(ms, "a", "alter", "[" + medit(kShock, "0xc24ecbbb", R"({"mul": 3})") + "," + medit(kBurn, "0x33333333", "8") + "," +
+                                                                         medit(kShock, "0x11111111", R"("Big")") + "]")})});
+        auto chain = [&](const Result& rr, const std::string& id, const std::string& field) -> const FieldOutcome* {
+            const auto it = rr.fields.find({"buffs", id, field});
+            return it == rr.fields.end() ? nullptr : &it->second;
+        };
+        const FieldOutcome* f1 = chain(r, kShock, "configs.0xc24ecbbb");
+        const FieldOutcome* f2 = chain(r, kBurn, "configs.0x33333333");
+        const FieldOutcome* f3 = chain(r, kShock, "configs.0x11111111");
+        CHECK(r.refused.empty() && f1 && f1->result.as_double() == 1.5 && f1->base.as_double() == 0.5 && f1->raw_spec && f1->raw_spec->type == FieldType::Float,
+              "a float config x3: its own chain, its base the record's value, its spec the key's kind");
+        CHECK(f2 && f2->result.as_double() == 8 && f3 && f3->result.t == "Big" && f3->raw_spec && f3->raw_spec->type == FieldType::Enum &&
+                  !chain(r, kBurn, "configs") && !chain(r, kShock, "configs"),
+              "a sint32 and an enum config set; no chain of the whole map");
+        r = compose(ms, mb, {}, {mod("a", {batch(ms, "a", "alter", "[" + medit(kShock, "0x11111111", R"({"mul": 2})") + "]")})});
+        CHECK(r.refused.size() == 1 && r.refused[0].reason.find("plain value") != std::string::npos, "an enum config takes a value only");
+        r = compose(ms, mb, {}, {mod("a", {batch(ms, "a", "alter", "[" + medit(kShock, "0x11111111", R"("Huge")") + "]")})});
+        CHECK(r.refused.size() == 1 && r.refused[0].id == kShock, "an enum config takes one of its own values (the game's names)");
+        r = compose(ms, mb, {}, {mod("a", {batch(ms, "a", "alter", "[" + medit(kBurn, "0x5adb2644", R"("game:buff_y")") + "]")})});
+        CHECK(r.refused.size() == 1 && r.refused[0].reason.find("read, not written") != std::string::npos && r.fields.empty(), "a reference config is read, never written");
+        r = compose(ms, mb, {}, {mod("a", {batch(ms, "a", "alter", "[" + medit("game:buff_*", "0x765574f2", "0.5") + "]")})});
+        CHECK(r.refused.size() == 1 && r.refused[0].id == kShock && r.refused[0].reason.find("carries no config 0x765574f2") != std::string::npos && r.fields.empty(),
+              "a selection with an entry that does not carry the key: refused whole at the stage (all or nothing), naming that entry");
+        Batch pe = batch(ms, "a", "alter", "[" + medit("game:buff_*", "0x765574f2", "0.5") + "]");
+        pe.edits[0].per_entry = true;
+        r = compose(ms, mb, {}, {mod("a", {pe})});
+        CHECK(r.refused.size() == 1 && r.refused[0].id == kShock && chain(r, kBurn, "tick.interval") && chain(r, kBurn, "tick.interval")->result.as_double() == 0.5,
+              "at an entry point the entry without the key alone is refused, the others take it");
+
+        // one value with a named field: a key that is the entry's magnitude or tick interval joins that field's chain, both orders
+        r = compose(ms, mb, {}, {mod("a", {batch(ms, "a", "alter", "[" + nedit(kBurn, "magnitude", "5") + "]")}),
+                                 mod("b", {batch(ms, "b", "alter", "[" + medit(kBurn, "0xfe2ff8bc", "6") + "]")})});
+        const FieldOutcome* m1 = chain(r, kBurn, "magnitude");
+        CHECK(m1 && m1->chain.size() == 2 && m1->chain[0].mod == "a" && m1->chain[0].raw_map.empty() && m1->chain[1].mod == "b" &&
+                  m1->chain[1].raw_map == "configs.0xfe2ff8bc" && m1->result.as_double() == 6 && m1->winner == "b" && !chain(r, kBurn, "configs.0xfe2ff8bc"),
+              "named, then raw: one chain (the named field's), the raw row says its key, the later one wins");
+        CHECK(r.lines.size() == 1 && r.lines[0].kind == LineKind::Overridden && r.lines[0].winner == "b" && r.lines[0].loser == "a" &&
+                  r.lines[0].text.find("configs.0xfe2ff8bc") != std::string::npos,
+              "...and one conflict line between the two mods, naming the key");
+        r = compose(ms, mb, {}, {mod("b", {batch(ms, "b", "alter", "[" + medit(kBurn, "0xfe2ff8bc", "6") + "]")}),
+                                 mod("a", {batch(ms, "a", "alter", "[" + nedit(kBurn, "magnitude", "5") + "]")})});
+        const FieldOutcome* m2 = chain(r, kBurn, "magnitude");
+        CHECK(m2 && m2->chain.size() == 2 && m2->chain[0].raw_map == "configs.0xfe2ff8bc" && m2->result.as_double() == 5 && m2->winner == "a" &&
+                  r.lines.size() == 1 && r.lines[0].winner == "a" && r.lines[0].loser == "b",
+              "raw, then named: the same one chain, the named edit wins as the later one");
+        r = compose(ms, mb, {}, {mod("a", {batch(ms, "a", "alter", "[" + medit(kBurn, "0xfe2ff8bc", R"({"mul": 2})") + "]")}),
+                                 mod("b", {batch(ms, "b", "alter", "[" + nedit(kBurn, "magnitude", R"({"add": 1})") + "]")})});
+        CHECK(chain(r, kBurn, "magnitude") && chain(r, kBurn, "magnitude")->result.as_double() == 7 && r.lines.size() == 1 && r.lines[0].kind == LineKind::Composed,
+              "relative ops on the two names stack as on one field: 3 x2 +1 = 7");
+        r = compose(ms, mb, {}, {mod("a", {batch(ms, "a", "alter", "[" + nedit(kBurn, "magnitude", "5", R"(, "exclusive": true)") + "]")}),
+                                 mod("b", {batch(ms, "b", "alter", "[" + medit(kBurn, "0xfe2ff8bc", "6") + "]")})});
+        CHECK(r.refused.size() == 1 && r.refused[0].mod == "b" && chain(r, kBurn, "magnitude")->result.as_double() == 5,
+              "an exclusive named edit refuses the raw key's edit of the same place");
+        r = compose(ms, mb, {}, {mod("a", {batch(ms, "a", "alter", "[" + medit(kShock, "0xe21b4b72", "0.5") + "]")})});
+        CHECK(chain(r, kShock, "tick.interval") && chain(r, kShock, "tick.interval")->result.as_double() == 0.5 && !chain(r, kShock, "configs.0xe21b4b72"),
+              "a key that is the entry's tick interval joins tick.interval");
+
+        // a callback's view of the map: the composed keys over the record, a named field's place with that field's value
+        Value seen;
+        ModInput reader;
+        reader.id = "c";
+        reader.code = [&](Stage st, const View& v, Batch*) {
+            if (st == Stage::Final)
+                if (auto got = v.get({"buffs", kBurn, "configs"})) seen = *got;
+        };
+        r = compose(ms, mb, {}, {mod("a", {batch(ms, "a", "alter", "[" + nedit(kBurn, "magnitude", "5") + "," + medit(kBurn, "0x33333333", "9") + "]")}), reader});
+        std::string kind;
+        Value v1, v2, v3;
+        CHECK(map_cell(seen, "0xfe2ff8bc", &kind, &v1) && v1.as_double() == 5 && kind == "sint32" && map_cell(seen, "0x33333333", nullptr, &v2) && v2.as_double() == 9 &&
+                  map_cell(seen, "0x765574f2", nullptr, &v3) && v3.as_double() == 0.9,
+              "a read of the map shows the named field's value at its key, a key's own edit, and untouched keys as the record holds them");
+        const Value* c1 = seen.leaf("0xfe2ff8bc");
+        const Value* c2 = seen.leaf("0x33333333");
+        const Value* c3 = seen.leaf("0x765574f2");
+        CHECK(c1 && c1->leaf("field") && c1->leaf("field")->t == "magnitude" && c3 && c3->leaf("field") && c3->leaf("field")->t == "tick.interval" &&
+                  c2 && !c2->leaf("field") && c1->keys.front() == "field",
+              "review: a key that is a named field's place says which (\"field\"), a key of its own says none (its leaves kept sorted)");
     }
 
     // ---- the published IR example reads with the native reader, every edit taken ----

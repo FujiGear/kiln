@@ -1,0 +1,7 @@
+kind	project	entry	release	mod_api
+managed	Kiln.Combat	Kiln.ActionSpeed	0.2.0-dev.31.30	0.2.28
+managed	Kiln.Combat	static Kiln.ActionSpeed.SetDefault(Kiln.ActionKind kind, double multiplier) -> void	0.2.0-dev.31.30	0.2.28
+managed	Kiln.Combat	static Kiln.ActionSpeed.Set(Kiln.EntityId player, Kiln.ActionKind kind, double multiplier) -> void	0.2.0-dev.31.30	0.2.28
+managed	Kiln.Combat	static Kiln.Health.Heal(Kiln.EntityId e, float amount) -> Kiln.HealResult	0.2.0-dev.27	0.2.2
+managed	Kiln.Items	static Kiln.Items.Give(Kiln.EntityId player, Kiln.ItemId item, int count) -> Kiln.GiveResult	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Combat	static Kiln.ActionSpeed.LabProbe() -> void	0.2.0-dev.31.30	0.2.28

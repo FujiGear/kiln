@@ -35,6 +35,7 @@
 #include "services/kiln_ui_slots.h"
 #include "services/kiln_ui_tints.h"
 #include "services/kiln_ui_chest.h"
+#include "services/kiln_map.h"
 #include "services/kiln_ui_values.h"
 
 namespace kiln::uivalues {
@@ -54,7 +55,7 @@ inline constexpr double kNewStringsPerSecond = 64;  // per mod
 inline constexpr double kNewStringsBurst = 128;
 
 // Registration lists: the value kinds (KilnUiValueKind), then these.
-enum : uint32_t { kListLines = kValueKinds, kListSlots, kListChanges, kListGemForge, kListValues, kListClicks, kListTints, kListChest, kLists };
+enum : uint32_t { kListLines = kValueKinds, kListSlots, kListChanges, kListGemForge, kListValues, kListClicks, kListTints, kListChest, kListMap, kLists };
 
 // The capability row of a list ("ui.values.hud" for the three HUD kinds).
 const char* row_of(uint32_t list);
@@ -130,6 +131,9 @@ struct Env {
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();
+// kiln.map v1 (ui_map.cpp): the world map's view of each UI frame (list kListMap: its installer, row map.view)
+const KilnMapApi* map_table();
+void map_reset_for_tests();  // reset_for_tests() and the map's own state (host tests only)
 Env& env();
 void logf(int level, const char* fmt, ...);
 

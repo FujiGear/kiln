@@ -481,6 +481,10 @@ pub struct KilnManifest {
     /// 0.2.0-dev.30.3); Kiln.Host admits the native owner it makes for the mod to kiln.net's leases.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub steam_messages: bool,
+    /// `"views": "advanced"` (0.2.0-dev.32): the mod reads only advanced registry views, so the start prepares no registry
+    /// values for it (Kiln.Host's order says so); `"prepare"`, the default, is false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub views_advanced: bool,
     pub tests: Option<TestsSpec>,
     /// The Kiln build the mod was compiled against (`"kilnBuild"`); None when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -505,10 +509,10 @@ const RESERVED: [&str; 6] = ["kiln", "kiln.api", "game", "enshrouded", "native",
 /// Manifest.NativeNamespacePrefix: kiln.mod-values gives every native owner "native." plus a hash of its name as its
 /// namespace, and a mod's manifest id is its namespace, so ids starting with it are refused.
 const NATIVE_NAMESPACE_PREFIX: &str = "native.";
-const KNOWN: [&str; 30] = [
+const KNOWN: [&str; 31] = [
     "$schema", "id", "name", "version", "authors", "author", "description", "license", "url", "apiVersion", "side",
     "clients", "dependencies", "loadBefore", "loadAfter", "incompatible", "features", "entryAssembly", "entryType", "exports",
-    "advanced", "native", "tests", "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems", "gate",
+    "advanced", "native", "tests", "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems", "gate", "views",
 ];
 
 fn id_rule(s: &str) -> bool {
@@ -805,6 +809,11 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
         None => false,
         Some(s) => s.as_bool().ok_or_else(|| bad("steamMessages must be true or false"))?,
     };
+    let views_advanced = match str_of(&root, "views")?.as_deref() {
+        None | Some("prepare") => false,
+        Some("advanced") => true,
+        Some(v) => return Err(bad(format!("views '{v}' must be prepare or advanced"))),
+    };
     // never a reason to refuse a mod either: before update checks "updates" was a key nobody read
     let (updates, updates_error) = parse_updates(&root);
     if let Some(why) = updates_error {
@@ -843,6 +852,7 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
         exports,
         advanced,
         steam_messages,
+        views_advanced,
         tests,
         kiln_build,
         boot,
@@ -860,7 +870,7 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
 
 /// The mod API version of the release that ships the Gate (work-f4 sets it at release: this, GateGeneration.SwitchApi,
 /// stage_generation.h kSwitchApi and gate_generation_cases.json in one change).
-pub const GATE_SWITCH_API: &str = "0.2.29";
+pub const GATE_SWITCH_API: &str = "0.2.31";
 
 /// A version as the rules compare it: (major, minor, patch, release?) — a pre-release below its release; wildcards read 0.
 type GateVer = (u64, u64, u64, bool);

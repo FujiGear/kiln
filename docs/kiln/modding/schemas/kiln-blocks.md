@@ -1182,31 +1182,21 @@ Type: array of string \| null
 
 ## pet
 
-A pet: its creature, name, level, movement, revive, targets, what it becomes when it goes down, its caps and its HUD. Its id is <mod id>:<name>.
+A pet: its creature, name, level, movement, revive, targets, what it becomes when it goes down, its limits and its HUD. Its id is <mod id>:<name>.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `caps` | [petCaps](#petcaps) |  |  |
 | `comment` | string |  |  |
 | `creature` | string or [ref](#ref) or [creature](#creature) | yes | The creature its body is: a game creature by its creatures registry id, a creature block of this mod (by name, or "other-mod:name"), or one written here. |
 | `downed` | [petDowned](#petdowned) |  |  |
 | `hud` | [petHud](#pethud) |  |  |
 | `level` | [petLevel](#petlevel) |  |  |
+| `limits` | [petLimits](#petlimits) |  |  |
 | `movement` | [petMovement](#petmovement) |  |  |
 | `name` | string |  | The name owners read; default: the creature's own. min length 1 max length 64 |
 | `revive` | [petRevive](#petrevive) |  |  |
 | `targets` | [petTargets](#pettargets) |  |  |
 | `was` | string |  | The name before a rename: the pet id comes from the oldest name, so records keep their pets. Pattern `^[A-Za-z0-9_.-]+$`. |
-
-## petCaps
-
-How many there may be.
-
-| Key | Type | Required | Notes |
-|---|---|---|---|
-| `livePerCharacter` | integer |  | Live bodies of one character while summoning this pet (default 1). min 1 max 16 |
-| `livePerWorld` | integer |  | Live bodies of this pet in the world (default 16). min 1 max 256 |
-| `retainedPerCharacter` | integer |  | Records of this pet one character keeps (default 32). min 1 max 128 |
 
 ## petDowned
 
@@ -1214,7 +1204,7 @@ What it becomes when it goes down.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `outcome` | `"recoveryAnchor"` \| `"absent"` \| `"release"` |  | recoveryAnchor (default): a bodyless anchor where it fell; absent: no anchor until its owner summons one; release: its record ends. |
+| `outcome` | `"recoveryAnchor"` \| `"absent"` \| `"release"` \| `"body"` |  | recoveryAnchor (default): a bodyless anchor where it fell; absent: no anchor until its owner summons one; release: its record ends; body: a decorative body lies at its anchor until it is revived. |
 
 ## petHud
 
@@ -1235,6 +1225,16 @@ Its level and size.
 | `mode` | `"fixed"` \| `"ownerAtTame"` \| `"ownerAtSummon"` |  | Where the level comes from (default fixed). |
 | `scale` | number |  | The body's uniform scale (default 1). min 0.25 max 4 |
 
+## petLimits
+
+How many there may be: the pet's limits.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `livePerCharacter` | integer |  | Live bodies of one character while summoning this pet (default 1). min 1 max 16 |
+| `livePerWorld` | integer |  | Live bodies of this pet in the world (default 16). min 1 max 256 |
+| `retainedPerCharacter` | integer |  | Records of this pet one character keeps (default 32). min 1 max 128 |
+
 ## petMovement
 
 How it follows: the mod's distances and catch-up.
@@ -1245,7 +1245,7 @@ How it follows: the mod's distances and catch-up.
 | `catchUpDistance` | number |  | Farther than this it is put next to its owner on safe ground, with allowCatchUp (default 60). min 10 max 160 |
 | `followDistance` | number |  | Metres from the owner where it stops (default 3). min 1 max 10 |
 | `groundSearchMeters` | number |  | How far up and down Kiln looks for ground at a catch-up spot (default 4). min 0.5 max 8 |
-| `mode` | `"queryInput"` \| `"engineGuard"` |  | queryInput (default): Kiln walks it along walk-only routes; engineGuard: the game's own guard keeps it near. |
+| `mode` | `"queryInput"` \| `"engineGuard"` \| `"brain"` |  | queryInput (default): Kiln walks it along walk-only routes; engineGuard: the game's own guard keeps it near; brain: its creature block's own brain moves it (a creature block with a brain). |
 | `repathSeconds` | number |  | Seconds between new routes (default 0.5). min 0.1 max 5 |
 | `runDistance` | number |  | Farther than this it runs, at least followDistance (default 10). min 1 max 30 |
 | `stuckSeconds` | number |  | Seconds without progress before a stuck pet catches up (default 5). min 1 max 30 |
@@ -1956,7 +1956,8 @@ A taming: its creatures, its steps (the last one tames), how close, the timeouts
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `comment` | string |  |  |
-| `creatures` | array of string | yes | Game creatures by their creatures registry id (game:enemy_wildbeast_wolf_earlygame; a trailing * matches a prefix of game ids), or creature blocks of this mod (by name) or of another ("other-mod:name"). min items 1 |
+| `creatures` | array of string or [creature](#creature) | yes | Each named as a pet's creature is: a game creature by its creatures registry id (game:enemy_wildbeast_wolf_earlygame; a trailing * matches a prefix of game ids), a creature block of this mod (by name) or of another ("other-mod:name"), or one written here. min items 1 |
+| `holdRefundsSeconds` | number |  | With refundOnFail or escrow: seconds Kiln holds a refund for an owner who left, and gives it when the same character is in game again in this world (default 0: no hold). min 0 max 86400 |
 | `inactivitySeconds` | number |  | Seconds of simulation without an applied step before the attempt expires (default 30). min 1 max 300 |
 | `maxAttemptSeconds` | number |  | The longest an attempt lasts, at least inactivitySeconds (default 300). min 1 max 3600 |
 | `pet` | [ref](#ref) or [pet](#pet) |  | The pet a tame makes: a pet block of this mod (by name) or of another ("other-mod:name"), or one written here. None: no pet. |
