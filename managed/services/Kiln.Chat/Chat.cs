@@ -195,17 +195,25 @@ public static unsafe partial class Chat
         public delegate* unmanaged[Cdecl]<NativeStatus*, int> Status;
         public delegate* unmanaged[Cdecl]<uint, NativeStr, int> Inject;
         public delegate* unmanaged[Cdecl]<NativeLineInfo*, byte*, nuint, int> LastLine;
-        // since 0.2.0-dev.32 (the Gate, lane G10): the same calls owned by the calling mod (chat[world].send/say/inject)
+    }
+
+    // since 0.2.0-dev.32 (the Gate, lane G10): the same calls owned by the calling mod (chat[world].send/say/inject), after
+    // the v1 table. Kept apart from Table: Services.Get takes a table that covers its type, so a kiln.chat without them (an
+    // older kiln-chat.dll, the test kit's fake) is still the v1 table (review of G10: it was refused, Chat unavailable)
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TableTail
+    {
+        public Table Base;
         public delegate* unmanaged[Cdecl]<ulong, uint, NativeStr, uint*, int> SendBy;
         public delegate* unmanaged[Cdecl]<ulong, uint, NativeStr, uint, int> SayBy;
         public delegate* unmanaged[Cdecl]<ulong, uint, NativeStr, int> InjectBy;
     }
 
-    // kiln.chat with the owned members (the Gate records each line for the mod that sent it)
-    private static bool Owned(Table* t) => t->Header.Size >= (uint)sizeof(Table);
+    // kiln.chat with the owned members (the Gate records each line for the mod that sent it), else null
+    private static TableTail* Owned(Table* t) => t->Header.Size >= (uint)sizeof(TableTail) ? (TableTail*)t : null;
 
     private static int SayAs(Table* t, uint speaker, NativeStr text, uint to) =>
-        Owned(t) ? t->SayBy(Services.CallerOwner, speaker, text, to) : t->Say(speaker, text, to);
+        Owned(t) is var o && o != null ? o->SayBy(Services.CallerOwner, speaker, text, to) : t->Say(speaker, text, to);
 
     private static Table* _table;
     private static Table* T => _table != null ? _table : (_table = Services.Get<Table>("kiln.chat", 1));
@@ -411,8 +419,8 @@ public static unsafe partial class Chat
             var bytes = Utf8(text);
             int rc;
             fixed (byte* p = bytes)
-                rc = Owned(t) ? t->InjectBy(Services.CallerOwner, connection, new NativeStr { Ptr = p, Len = (nuint)bytes.Length })
-                              : t->Inject(connection, new NativeStr { Ptr = p, Len = (nuint)bytes.Length });
+                rc = Owned(t) is var o && o != null ? o->InjectBy(Services.CallerOwner, connection, new NativeStr { Ptr = p, Len = (nuint)bytes.Length })
+                                                    : t->Inject(connection, new NativeStr { Ptr = p, Len = (nuint)bytes.Length });
             Check(rc, "Chat.Diagnostics.Inject");
         }
 
@@ -539,8 +547,8 @@ public static unsafe partial class Chat
     {
         var bytes = Utf8(line);
         fixed (byte* p = bytes)
-            return Owned(t) ? t->SendBy(Services.CallerOwner, to, new NativeStr { Ptr = p, Len = (nuint)bytes.Length }, delivered)
-                            : t->Send(to, new NativeStr { Ptr = p, Len = (nuint)bytes.Length }, delivered);
+            return Owned(t) is var o && o != null ? o->SendBy(Services.CallerOwner, to, new NativeStr { Ptr = p, Len = (nuint)bytes.Length }, delivered)
+                                                  : t->Send(to, new NativeStr { Ptr = p, Len = (nuint)bytes.Length }, delivered);
     }
 
     /// <summary>One chat line per text line, prefixed, cut to the chat's byte limit.</summary>
