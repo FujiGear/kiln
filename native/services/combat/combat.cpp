@@ -48,6 +48,10 @@ namespace kc::speed {  // action_speed.cpp: kiln.combat.speed, published by this
 void boot(const KilnApi* api, KilnOwner owner);
 void on_ready();
 }  // namespace kc::speed
+namespace kc::hostility {  // hostility.cpp: kiln.combat.hostility (Kiln.PlayerHostility), published by this plugin too
+void boot(const KilnApi* api, KilnOwner owner);
+void on_ready();
+}  // namespace kc::hostility
 static_assert(sizeof(KilnCombatEvent) == 144, "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs)");
 static_assert(sizeof(KilnAttributeIds) == 28 && sizeof(KilnAttributeValue) == 40, "attribute layouts (managed mirror: Kiln.Combat/Native.cs)");
 
@@ -1985,6 +1989,7 @@ bool install_hooks() {
 
 void KILN_CALL on_ready(void*) {
     kc::speed::on_ready();
+    kc::hostility::on_ready();
     char path[1024] = {};
     size_t len = 0;
     if (g_api->path(KILN_PATH_DATA, path, sizeof path - 32, &len) == KILN_OK) {
@@ -2065,6 +2070,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                                : KILN_ERR_UNAVAILABLE;
     if (wrc != KILN_OK) LOGI("no world events (rc %d): per-world state resets when a new server world starts", wrc);
     kc::speed::boot(api, owner);  // kiln.combat.speed (action speed): its own table, links only once a rate is set
+    kc::hostility::boot(api, owner);  // kiln.combat.hostility (player against player): attaches only once a pair is hostile
     // Published even when parts are off on this build: those functions return KILN_ERR_UNAVAILABLE, status() says so.
     return api->register_service(owner, KilnStr{KILN_COMBAT_SERVICE, std::strlen(KILN_COMBAT_SERVICE)}, &kTable);
 }

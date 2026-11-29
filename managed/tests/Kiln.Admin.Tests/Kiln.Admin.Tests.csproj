@@ -22,6 +22,10 @@
     <ProjectReference Include="../../services/Kiln.Saves/Kiln.Saves.csproj" />
     <!-- altars_list (AltarsTests): the zones and sizes it reads are Kiln.Build's records -->
     <ProjectReference Include="../../services/Kiln.Build/Kiln.Build.csproj" />
+    <!-- lane B4's rules use these services' types (zones, object protections, bases, hostility) with fakes for the calls -->
+    <ProjectReference Include="../../services/Kiln.Gameplay/Kiln.Gameplay.csproj" />
+    <ProjectReference Include="../../services/Kiln.Blocks/Kiln.Blocks.csproj" />
+    <ProjectReference Include="../../services/Kiln.Combat/Kiln.Combat.csproj" />
     <ProjectReference Include="../../../mods/Kiln.Admin/Kiln.Admin.csproj" />
   </ItemGroup>
 </Project>

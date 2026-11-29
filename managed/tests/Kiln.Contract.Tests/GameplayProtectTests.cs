@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: MIT
+// Kiln.Gameplay's protection additions (kiln.gameplay.protect, mod API 0.2.30) on fake native tables: the enums' values,
+// ProtectObject's checks and the struct it sends, handles, a mod's unload, KindOf, zone kinds, and the new events read
+// from the native event (and an older DLL's shorter one).
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Kiln;
+using Xunit;
+
+namespace Kiln.Contract.Tests;
+
+public sealed class ProtectionEnumTests
+{
+    [Fact]
+    public void The_values_are_the_native_ones()
+    {
+        Assert.Equal(0x80u, (uint)GameplayActions.Transfer);
+        Assert.Equal(0x100u, (uint)GameplayActions.Altar);
+        Assert.Equal(0x7Fu, (uint)GameplayActions.All);  // unchanged: mods compiled against it keep its meaning
+        Assert.Equal(3, (int)BuildOutcome.DeniedByObject);
+        Assert.Equal([0u, 1u, 2u, 4u, 8u, 0x10u, 0x20u, 0x40u, 0x80u, 0x100u, 0x8000_0000u, 0xFFFF_FFFFu],
+            Enum.GetValues<InteractionKinds>().Select(k => (uint)k).Order());
+        Assert.Equal(["One", "Half", "All", "Amount"], Enum.GetNames<ContainerTransferHow>());
+        Assert.Equal(["Sort", "AreaDeposit", "Upgrade"], Enum.GetNames<ContainerActionKind>());
+        Assert.Equal(["Abandon", "Reclaim", "RemoveWater", "SetAsSpawn"], Enum.GetNames<AltarAction>());
+        Assert.Equal(InteractionKinds.All, new ProtectionZone().Kinds);
+        var o = new ProtectedObject { Entity = new EntityId(4000) };
+        Assert.Equal(GameplayActions.Interact | GameplayActions.Loot | GameplayActions.Transfer | GameplayActions.Break, o.Deny);
+        Assert.True(o.AllowAdmins);
+        Assert.Null(o.Slots);
+    }
+}
+
+[Collection("gameplay protect")]
+public sealed unsafe class GameplayProtectTests : FakeTableTest
+{
+    private static readonly List<string> Calls = [];
+    private static int _addRc;
+    private static uint _nextId = 40, _kind = 4, _active = 1;
+    private static byte _parts = 1;
+    private static nint _listener;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeObjectAdd(ulong owner, ProtectNative.Object* o, uint* id)
+    {
+        var slots = string.Join(",", Enumerable.Range(0, (int)o->SlotCount).Select(i => o->Slots[i]));
+        var allowed = string.Join(",", Enumerable.Range(0, (int)o->AllowedCount).Select(i => o->Allowed[i]));
+        Calls.Add($"add {owner} {o->Entity} 0x{o->Deny:x} {o->Flags} [{allowed}] [{slots}] {o->Name}");
+        if (_addRc != 0) return _addRc;
+        *id = _nextId++;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeObjectUpdate(uint id, ProtectNative.Object* o)
+    {
+        Calls.Add($"update {id} 0x{o->Deny:x}");
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeObjectRemove(uint id)
+    {
+        Calls.Add($"remove {id}");
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeObjectActive(uint id) => _active;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeKindOf(uint e) => _kind;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeZoneKinds(uint id, uint kinds)
+    {
+        Calls.Add($"kinds {id} 0x{kinds:x}");
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeProtectStatus(ProtectNative.Status* s)
+    {
+        s->Transfer = s->ContainerOps = s->AltarActions = s->Kinds = _parts;
+        s->Objects = 1;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSubscribe(ulong owner, uint mask, delegate* unmanaged[Cdecl]<GameplayNative.Event*, void*, uint> fn,
+        void* user, ulong* handle)
+    {
+        _listener = (nint)fn;
+        *handle = 1;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeZoneAdd(ulong owner, GameplayNative.Zone* z, uint* id)
+    {
+        Calls.Add($"zone 0x{z->Deny:x}");
+        *id = 9;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeZoneUpdate(uint id, GameplayNative.Zone* z) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeZoneRemove(uint id) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeGameplayStatus(GameplayNative.Status* s) => 3;
+
+    private readonly ModContext _other;
+
+    public GameplayProtectTests()
+    {
+        Calls.Clear();
+        _addRc = 0;
+        _kind = 4;
+        _active = 1;
+        _parts = 1;
+        var g = Alloc<GameplayNative.Table>();
+        g->Header = new ServiceHeader { Size = (uint)sizeof(GameplayNative.Table), Version = 1 };
+        g->Subscribe = &FakeSubscribe;
+        g->ZoneAdd = &FakeZoneAdd;
+        g->ZoneUpdate = &FakeZoneUpdate;
+        g->ZoneRemove = &FakeZoneRemove;
+        g->Status = &FakeGameplayStatus;
+        Serve("kiln.gameplay", g, typeof(GameplayNative), "_table");
+        var p = Alloc<ProtectNative.Table>();
+        p->Header = new ServiceHeader { Size = (uint)sizeof(ProtectNative.Table), Version = 1 };
+        p->ZoneKinds = &FakeZoneKinds;
+        p->ObjectAdd = &FakeObjectAdd;
+        p->ObjectUpdate = &FakeObjectUpdate;
+        p->ObjectRemove = &FakeObjectRemove;
+        p->ObjectActive = &FakeObjectActive;
+        p->KindOf = &FakeKindOf;
+        p->GetStatus = &FakeProtectStatus;
+        Serve("kiln.gameplay.protect", p, typeof(ProtectNative), "_t");
+        Swap(typeof(Gameplay), "_listening", 0);
+        // the rows the new events are produced under (no game here: the backend claims them)
+        foreach (var f in new[] { "gameplay.transfer", "gameplay.container_ops", "gameplay.altar_actions", "gameplay.kinds" })
+            Backend.Features.Add(f);
+        _other = HostAccess.CreateContext(new ModInfo("other", "Other", "1.0.0", "."), 78, ".");
+    }
+
+    public override void Dispose()
+    {
+        foreach (var h in Gameplay.ProtectedObjects) h.Dispose();
+        base.Dispose();
+    }
+
+    private static readonly EntityId Chest = new(4000);
+
+    [Fact]
+    public void ProtectObject_sends_the_protection_and_returns_its_handle()
+    {
+        var h = Gameplay.ProtectObject(new ProtectedObject
+        {
+            Entity = Chest, AllowedSteamIds = [76561198000000001ul], Slots = [3, 1], Name = "Lena's chest",
+            Deny = GameplayActions.Transfer | GameplayActions.Interact, AllowAdmins = false,
+        });
+        Assert.Equal(40u, h.Id);
+        Assert.Equal(["add 77 4000 0x88 0 [76561198000000001] [3,1] Lena's chest"], Calls);
+        Assert.True(h.Active);
+        Assert.Same(h, Assert.Single(Gameplay.ProtectedObjects));
+        _active = 0;
+        Assert.False(h.Active);  // the entity is gone: the handle stays until disposed
+        h.Update(h.Object with { Deny = GameplayActions.Altar });
+        Assert.Equal(GameplayActions.Altar, h.Object.Deny);
+        h.Dispose();
+        h.Dispose();
+        Assert.Equal(["add 77 4000 0x88 0 [76561198000000001] [3,1] Lena's chest", "update 40 0x100", "remove 40"], Calls);
+        Assert.False(h.Active);
+        Assert.Empty(Gameplay.ProtectedObjects);
+        Assert.Throws<ObjectDisposedException>(() => h.Update(h.Object));
+    }
+
+    [Fact]
+    public void ProtectObject_refuses_players_nothing_and_actions_an_object_cannot_deny()
+    {
+        Assert.Throws<ArgumentException>(() => Gameplay.ProtectObject(new ProtectedObject { Entity = new EntityId(3) }));
+        Assert.Throws<ArgumentException>(() => Gameplay.ProtectObject(new ProtectedObject { Entity = EntityId.None }));
+        Assert.Throws<ArgumentException>(() => Gameplay.ProtectObject(new ProtectedObject { Entity = Chest, Deny = GameplayActions.Spawn }));
+        Assert.Throws<ArgumentException>(() => Gameplay.ProtectObject(new ProtectedObject { Entity = Chest, Deny = GameplayActions.None }));
+        Assert.Throws<ArgumentException>(() => Gameplay.ProtectObject(new ProtectedObject { Entity = Chest, Slots = [200] }));
+        Assert.Empty(Calls);
+        _addRc = ProtectNative.ErrNotFound;
+        Assert.Contains("no entity", Assert.Throws<ArgumentException>(() => Gameplay.ProtectObject(new ProtectedObject { Entity = Chest })).Message);
+        _addRc = ProtectNative.ErrUnavailable;  // Break denied, building hooks not in
+        Assert.Equal("gameplay.build_hooks", Assert.Throws<KilnUnavailableException>(() => Gameplay.ProtectObject(new ProtectedObject { Entity = Chest })).Capability);
+        Assert.Empty(Gameplay.ProtectedObjects);
+    }
+
+    [Fact]
+    public void Without_kiln_gameplay_protect_the_new_parts_name_their_rows()
+    {
+        Swap(typeof(ProtectNative), "_t", Box<ProtectNative.Table>(null));
+        Backend.Tables.Remove("kiln.gameplay.protect");
+        Assert.Equal("gameplay.objects", Assert.Throws<KilnUnavailableException>(() => Gameplay.ProtectObject(new ProtectedObject { Entity = Chest })).Capability);
+        Assert.Equal("gameplay.objects", Assert.Throws<KilnUnavailableException>(() => Gameplay.KindOf(Chest)).Capability);
+        Assert.Equal("gameplay.transfer", Assert.Throws<KilnUnavailableException>(() =>
+            Gameplay.Protect(new ProtectionZone { Deny = GameplayActions.Transfer })).Capability);
+        Assert.Equal("gameplay.kinds", Assert.Throws<KilnUnavailableException>(() =>
+            Gameplay.Protect(new ProtectionZone { Deny = GameplayActions.Interact, Kinds = InteractionKinds.Door })).Capability);
+        Assert.DoesNotContain(Calls, c => c.StartsWith("zone", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_mod_s_unload_removes_its_protections_only()
+    {
+        HostAccess.Current = _other;
+        var theirs = Gameplay.ProtectObject(new ProtectedObject { Entity = Chest });
+        HostAccess.Current = Mod;
+        var mine = Gameplay.ProtectObject(new ProtectedObject { Entity = new EntityId(4001) });
+        Calls.Clear();
+        HostAccess.Current = null;
+        _other.Retire();
+        Assert.Equal([$"remove {theirs.Id}"], Calls);
+        Assert.Same(mine, Assert.Single(Gameplay.ProtectedObjects));
+    }
+
+    [Fact]
+    public void KindOf_and_zone_kinds()
+    {
+        Assert.Equal(InteractionKinds.Station, Gameplay.KindOf(Chest));
+        Assert.Equal(InteractionKinds.None, Gameplay.KindOf(EntityId.None));
+        var z = Gameplay.Protect(new ProtectionZone { Deny = GameplayActions.Interact | GameplayActions.Transfer, Kinds = InteractionKinds.Door | InteractionKinds.Container });
+        Assert.Equal(["zone 0x88", "kinds 9 0x3"], Calls);
+        z.Update(z.Zone with { Kinds = InteractionKinds.All });
+        Assert.Equal("kinds 9 0xffffffff", Calls[^1]);
+        Calls.Clear();
+        z.Update(z.Zone with { Radius = 20 });  // the kinds unchanged: not sent again
+        Assert.Empty(Calls);
+        z.Dispose();
+        _parts = 0;
+        Assert.Equal("gameplay.kinds", Assert.Throws<KilnUnavailableException>(() => Gameplay.KindOf(Chest)).Capability);
+    }
+
+    private uint Send(GameplayNative.Event e)
+    {
+        Gameplay.Enable();
+        Assert.NotEqual(0, _listener);
+        return ((delegate* unmanaged[Cdecl]<GameplayNative.Event*, void*, uint>)_listener)(&e, null);
+    }
+
+    private static GameplayNative.Event Ev(uint kind, uint flags = GameplayNative.FCancelable) =>
+        new() { Size = GameplayNative.EventSizeV2, Kind = kind, Flags = flags, Step = 12 };
+
+    [Fact]
+    public void A_transfer_is_read_from_the_native_event_and_a_cancel_is_the_verdict()
+    {
+        var h = Gameplay.ProtectObject(new ProtectedObject { Entity = Chest, Name = "vault" });
+        ContainerTransferEvent? seen = null;
+        using var sub = Events.On<ContainerTransferEvent>(e => { seen = e; e.Canceled = false; }, receiveCanceled: true);
+        var e = Ev(GameplayNative.Transfer, GameplayNative.FCancelable | GameplayNative.FCanceled | GameplayNative.FDenied);
+        e.Actor = 2; e.Target = 4000; e.Extra = 2; e.Id = 0xabc; e.Amount = 4; e.Op = 1; e.Id2 = 26; e.Result = -1;
+        e.HostKind = 1; e.Object = h.Id;
+        Assert.Equal(GameplayNative.Allow, Send(e));  // the handler overrode the object
+        Assert.NotNull(seen);
+        Assert.Equal((new EntityId(2), Chest, new EntityId(2), 26, -1, 0xabcu, 4, ContainerTransferHow.Half, InteractionKinds.Container),
+            (seen!.Player, seen.From, seen.To, seen.FromSlot, seen.ToSlot, seen.ItemId, seen.Count, seen.How, seen.Kind));
+        Assert.Equal((h.Id, "vault", 0u), (seen.DeniedByObject, seen.ObjectName, seen.DeniedByZone));
+        var none = Ev(GameplayNative.Transfer);
+        none.Id2 = ProtectNative.NoSlot;
+        none.Result = 5;
+        Send(none);
+        Assert.Equal((-1, 5), (seen.FromSlot, seen.ToSlot));
+    }
+
+    [Fact]
+    public void Container_and_altar_actions_and_the_kind_of_an_interaction()
+    {
+        ContainerActionEvent? op = null;
+        AltarActionEvent? altar = null;
+        InteractEvent? interact = null;
+        using var a = Events.On<ContainerActionEvent>(e => op = e);
+        using var b = Events.On<AltarActionEvent>(e => { altar = e; e.Canceled = true; });
+        using var c = Events.On<InteractEvent>(e => interact = e);
+        var e1 = Ev(GameplayNative.ContainerOp);
+        e1.Actor = 3; e1.Target = 4000; e1.Op = 1; e1.Amount = 1;
+        Assert.Equal(GameplayNative.Keep, Send(e1));
+        Assert.Equal((new EntityId(3), Chest, ContainerActionKind.AreaDeposit, true), (op!.Player, op.Container, op.Action, op.Enable));
+        var e2 = Ev(GameplayNative.Altar);
+        e2.Actor = 3; e2.Target = 4100; e2.Op = 0; e2.Position = new GameplayNative.Vec3 { X = 1, Y = 2, Z = 3 };
+        Assert.Equal(GameplayNative.Cancel, Send(e2));
+        Assert.Equal((new EntityId(4100), AltarAction.Abandon, new WorldPosition(1, 2, 3)), (altar!.Altar, altar.Action, altar.Position));
+        var e3 = Ev(GameplayNative.Interact);
+        e3.Actor = 3; e3.Target = 4000; e3.HostKind = 2; e3.Object = 0;
+        Send(e3);
+        Assert.Equal(InteractionKinds.Door, interact!.Kind);
+        // an older kiln-gameplay.dll's event (0xC0 bytes): no kind, no object, whatever follows the struct
+        var old = Ev(GameplayNative.Interact);
+        old.Size = 0xC0;
+        old.HostKind = 2;
+        old.Object = 77;
+        Send(old);
+        Assert.Equal((InteractionKinds.None, 0u), (interact!.Kind, interact.DeniedByObject));
+    }
+}

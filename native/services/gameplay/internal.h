@@ -141,8 +141,11 @@ struct Zone {
     std::vector<uint64_t> allowed;
     std::string name;
     uint64_t allowed_mask = 0;  // player entities 1..64 allowed now (bit e-1)
+    uint32_t kinds = KILN_GAMEPLAY_KIND_ALL;  // the hosts its INTERACT / LOOT / TRANSFER denies cover (kiln.gameplay.protect)
 };
-uint32_t zone_check(KilnEntity player, double x, double y, double z, uint32_t action);  // any thread; 0 = allowed
+// any thread; 0 = allowed. `kind`: the host's KILN_GAMEPLAY_KIND_* for INTERACT / LOOT / TRANSFER (ALL = not known / any)
+uint32_t zone_check(KilnEntity player, double x, double y, double z, uint32_t action, uint32_t kind = KILN_GAMEPLAY_KIND_ALL);
+KilnResult zone_set_kinds(uint32_t id, uint32_t kinds);  // tick thread
 size_t zone_count();
 bool zones_any(uint32_t action_mask);
 void zones_refresh();     // Pre: resolve allowed players
@@ -152,6 +155,20 @@ KilnResult zone_update(uint32_t id, const KilnGameplayZone* z);
 KilnResult zone_remove(uint32_t id);
 bool zone_denies(KilnEntity player, KilnVec3 pos, uint32_t action, uint32_t* out_zone);
 void zones_set_players_service(const void* players_api);
+
+// ---- kiln.gameplay.protect (protect.cpp): kinds, protected objects, the actions that need no interaction ----
+uint32_t object_check(KilnEntity player, KilnEntity entity, uint32_t action, uint32_t slot = 0xFFFFFFFFu);  // any thread
+bool objects_any(uint32_t action_mask);  // any thread
+// tick thread: object_check on an interaction's host, then on its parent (an offer on a sub-entity of the protected one)
+uint32_t object_check_host(KilnEntity player, KilnEntity host, uint32_t action);
+uint32_t kind_of(KilnEntity entity);     // tick thread
+void protect_resolve();
+void protect_set_services(const void* players_api, const void* spawn_api);
+void protect_refresh();   // Pre, after zones_refresh and before intercept_pre: objects' liveness, owners, snapshot
+void protect_pre();       // Pre, before discard_pre (a refused Destroy of another inventory's stack is no discard)
+void protect_post();      // free snapshots no worker can read any more
+void protect_world_reset();
+KilnResult protect_register(KilnOwner owner);
 
 // ---- pending events (intercept.cpp) ----
 void intercept_pre();     // walk the pending buffers

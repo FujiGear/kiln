@@ -24,8 +24,15 @@ public enum GameplayActions : uint
     Craft = 0x20,
     /// <summary>Natural spawns (random spawners) inside; applies to everyone.</summary>
     Spawn = 0x40,
-    /// <summary>Every action.</summary>
+    /// <summary>Every action of mod API 0.2.29 and before (<see cref="Transfer"/> and <see cref="Altar"/> are not in it:
+    /// its value stays what mods compiled against).</summary>
     All = 0x7F,
+    /// <summary>Move items into or out of containers inside, sort them, switch their area deposit, upgrade them
+    /// (<see cref="ContainerTransferEvent"/>, <see cref="ContainerActionEvent"/>). Since mod API 0.2.30.</summary>
+    Transfer = 0x80,
+    /// <summary>Flame Altar actions on altars inside: abandon, reclaim, remove water, set as spawn
+    /// (<see cref="AltarActionEvent"/>). Since mod API 0.2.30.</summary>
+    Altar = 0x100,
 }
 
 /// <summary>A stack of items (item id as the game's <c>ItemId</c>, see Kiln.Items).</summary>
@@ -34,9 +41,10 @@ public enum GameplayActions : uint
 /// <param name="Count">How many.</param>
 public readonly record struct GameplayItemStack(uint ItemId, int Count);
 
-/// <summary>Base of the cancelable gameplay events: a protection zone may have canceled the event before any handler
-/// ran (<see cref="DeniedByZone"/> != 0, <see cref="CancelableEvent.Canceled"/> already true). A handler that
-/// subscribed with <c>receiveCanceled</c> may un-cancel it, which overrides the zone for this one event.</summary>
+/// <summary>Base of the cancelable gameplay events: a protected object (<see cref="DeniedByObject"/>) or a protection
+/// zone (<see cref="DeniedByZone"/>) may have canceled the event before any handler ran (<see cref="CancelableEvent.Canceled"/>
+/// already true; objects are asked first, then zones, then handlers). A handler that subscribed with
+/// <c>receiveCanceled</c> may un-cancel it, which overrides the object or the zone for this one event.</summary>
 public abstract class GameplayCancelableEvent : CancelableEvent
 {
     /// <summary>Server-world step.</summary>
@@ -47,6 +55,13 @@ public abstract class GameplayCancelableEvent : CancelableEvent
 
     /// <summary>Name of that zone ("" when none or unknown).</summary>
     public string ZoneName => DeniedByZone == 0 ? "" : Gameplay.ZoneName(DeniedByZone);
+
+    /// <summary>Id of the protected object that denied this (<see cref="ObjectProtectionHandle.Id"/>; 0 = none). Since mod
+    /// API 0.2.30.</summary>
+    public uint DeniedByObject { get; internal init; }
+
+    /// <summary>Name of that protection (<see cref="ProtectedObject.Name"/>; "" when none or unknown). Since mod API 0.2.30.</summary>
+    public string ObjectName => DeniedByObject == 0 ? "" : Gameplay.ObjectName(DeniedByObject);
 
     /// <summary>Sent by Kiln (<see cref="Gameplay.Inject"/>), not by the game.</summary>
     public bool Injected { get; internal init; }
@@ -143,6 +158,8 @@ public sealed class InteractEvent : GameplayCancelableEvent
     public WorldPosition? HostPosition { get; internal init; }
     /// <summary>True when the guest is a player.</summary>
     public bool ByPlayer => Guest.IsPlayer;
+    /// <summary>What the host is (one flag). Since mod API 0.2.30.</summary>
+    public InteractionKinds Kind { get; internal init; }
 }
 
 /// <summary>The game's answer to an interaction attempt of the previous step (Pre phase): accepted, or declined
@@ -179,6 +196,8 @@ public sealed class LootEvent : GameplayCancelableEvent
     public WorldPosition? HostPosition { get; internal init; }
     /// <summary>True when the guest is a player.</summary>
     public bool ByPlayer => Guest.IsPlayer;
+    /// <summary>What the host is (one flag). Since mod API 0.2.30.</summary>
+    public InteractionKinds Kind { get; internal init; }
 }
 
 /// <summary>Items arrived in an inventory in the previous step (the game's PickupEvent: the "+N" popup). Fires for
@@ -230,6 +249,9 @@ public enum BuildOutcome
     RefusedByGame,
     /// <summary>A protection zone refused it (the game rolled the inventory back and told the client it failed).</summary>
     DeniedByZone,
+    /// <summary>A protected object refused picking itself up (<see cref="Gameplay.ProtectObject"/> with
+    /// <see cref="GameplayActions.Break"/>). Since mod API 0.2.30.</summary>
+    DeniedByObject,
 }
 
 /// <summary>A building or terraforming operation of this step (Forge's BlockEvent.EntityPlaceEvent / BreakEvent).

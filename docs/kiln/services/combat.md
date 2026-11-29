@@ -14,6 +14,7 @@ killing blow, hit reaction, damage number on clients, kill credit / XP for the a
 | Test mod | `mods/tests/combat-test/` (player-free) |
 | Evidence | `docs/re/combat.md` |
 | Action speed | `kiln.combat.speed` (`kiln_action_speed.h`), `native/services/combat/action_speed.cpp`, `sigdb/symbols/{server,client}.d/combat-speed.json`, `Kiln.ActionSpeed`; evidence `docs/re/action-speed.md` ([below](#action-speed)) |
+| Player against player | `kiln.combat.hostility` (`kiln_combat_hostility.h`), `native/services/combat/hostility.cpp` / `hostility_core.h`, `sigdb/symbols/server.d/combat-pvp.json` (shared with the client), `Kiln.PlayerHostility`; evidence `docs/re/admin-protect.md` ([below](#player-against-player)) |
 
 Fails soft: the service is always published; a part that does not resolve on a build makes its functions return
 `KILN_ERR_UNAVAILABLE` (logged at boot: `resolved: health on, hits on (record 0x150), deaths on`). Death events need
@@ -235,6 +236,7 @@ how the ids are found: `docs/re/combat.md` "Attributes". Host test: `native/serv
   game EntityDiedEvents, drops, repeat hits not reported, events delivered.
 - kiln.log: `holding entity hits for the listener (interest 0x..)` / `no longer holding ...` when the hold switches,
   `first damage() request ...`, `first EntityDiedEvent read ...`.
+- Lab switch: an empty file `kiln/data/kiln.combat/hostility-census` runs the census of the wrapped natives' callers from the start and logs its rows (`hostility: census ...`) every 300 steps while they change and when the attachments go.
 - Lab switch: an empty file `kiln/data/kiln.combat/watch-all` makes RESPAWNED cover every revived victim, not only
   players (used by combat-test; do not ship it).
 
@@ -451,3 +453,56 @@ wrap kiln.world refuses. `status` counts the scaled sequence steps, graph evalua
 - A guest's prediction compares the row's entity with kiln.client's local player. On a host the ids are shared. For a
   guest this is unverified in a real game; if they differ, the guest's own swing stays at server timing.
 - Not seen in a real game yet. Host tests over fakes, static checks on both exes, and managed contract tests.
+
+## Player against player
+
+Since Kiln 0.2.0-dev.31.33 (mod API 0.2.30): `Kiln.PlayerHostility` (assembly Kiln.Combat, server only). The game never
+lets one player's attack hit another: its faction leaves make the player side (Player, AutomatedPlayer, PlayerAlly)
+friends and never enemies, and the impact natives that pick an attack's targets ask them, so no hit on a player is ever
+queued and `EntityHurtEvent` never sees one (docs/re/admin-protect.md 1). With a hostile pair declared, Kiln's wraps of
+those natives answer "enemy" for that pair, and the hit goes through the game's own damage path: armour, reactions,
+numbers, `EntityHurtEvent` (refuse or scale it there), god mode and kill credit as for any hit.
+
+```csharp
+PlayerHostility.SetGroup(alice, 1);   // groups are this mod's numbers, 1..4095; Kiln knows no teams
+PlayerHostility.SetGroup(bob, 2);
+PlayerHostility.SetHostile(1, 2);     // symmetric; SetHostile(1, 1) is friendly fire inside group 1
+// PlayerHostility.ClearGroup(bob); PlayerHostility.SetHostile(1, 2, hostile: false); PlayerHostility.Clear();
+```
+
+- **Effective rule.** Two players (never the same one) can hit each other when ANY mod gave both a group and declared
+  that pair of its groups hostile. Each mod's groups and pairs are its own and go when it unloads. A player's groups
+  end when the player leaves (kiln.players' leave, or a new player joining with that entity id) and when the server
+  world stops (a hosted game closing; the pairs stay): set them again at `Players.Joined`. Setting a group or a pair
+  that is already so changes nothing (no new snapshot), so a mod may re-apply them often. `IsHostile(attacker,
+  target)` gives the effective answer for two players (any thread).
+- **Who counts.** The attacker is the attack's player: the program's own entity (a swing, an arrow, a spell) through
+  its ImpactHierarchy root, read with the program's own accessor; the target is a player or an entity whose root is one.
+- **Wrapped (Before attachments through kiln.abilities, on the thread that runs the impact, from a snapshot the tick
+  thread publishes):** `isEnemy` answers true and `isFriend` false for a hostile pair; `filterFriends` removes a hostile
+  player from its "friends" form and keeps it in its "enemies" form (the game's own loop with its list helpers and
+  leaves, run only when the list holds a hostile player); `filterFaction` and `hasFaction` count a hostile player as a
+  member of a mask that holds any faction the game makes an enemy of players (every faction but Environment and the
+  player side, read from the game's own leaf at start). Every other call runs the game's code untouched.
+- **Cost.** Nothing is attached while no mod has a hostile pair and a grouped player; the attachments come with the
+  first and go with the last. Attached, each call of those natives pays a snapshot load and, for a player's program,
+  one or two accessor reads.
+- **Status.** `Available` / `Status.Natives` = capability `combat.pvp` (sigdb feature: the five natives found at their
+  registration by hash, the leaves cross-checked at start); `Status.Masks` = `combat.pvp.masks`; `Status.AreaQueries`
+  is false in 0.2.30 with its reason; `HostilePairs`, `HitsMade` (answers changed to "enemy"). kiln.log `hostility:`
+  lines: `isEnemy/isFriend/filterFriends ready, filterFaction/hasFaction ready; players' enemy mask 0xf67e`, `attached
+  to ...` and `detached ...`.
+- **Limits (v1).** Weapon swings, projectiles and spells that hit directly. Area spells that collect their targets by
+  a faction-mask range query (`forEachEntityWithFactionInRange`, `entityInRangeWithFaction`) still leave players out, and
+  summons, guards and tamed animals do not choose players as targets (their AI is not changed). The lab's census
+  (docs/re/admin-protect.md 7) covered the one-handed sword: its program asks `filterFriends` and its collision stream
+  does hold the other player; bows, staffs and spells are not checked yet. On a game client nothing changes:
+  impacts run in the server world only, so vanilla clients see the damage as any hit; client-side aim help may keep
+  ignoring other players.
+- **C table** `kiln.combat.hostility` v1: `set_group`, `set_hostile`, `clear_owner`, `is_hostile`, `status`, `group_of`,
+  `census`, `census_rows` (the lab's census of the wrapped natives' callers).
+- **Lab results** (`mods/tests/protect-test`, a dedicated lab server with two lab bots, docs/re/admin-protect.md 7): no
+  pair, no hit (health 100); a hostile pair, the sword's hits arrive as `EntityHurtEvent` with the attacking player and
+  the target player (58 / 87 / 131 per hit); the target in god mode, 14 hits and health 100; withdrawn, no hit (the
+  attachments detach); friendly fire inside one group, the hits apply. The faction leaves' cross-check passed
+  (`players' enemy mask 0xf67e`). Not seen in a real game: hits between two real clients, and what they show.

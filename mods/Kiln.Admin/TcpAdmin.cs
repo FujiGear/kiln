@@ -733,17 +733,21 @@ internal sealed class TcpAdmin : IDisposable
     /// <summary>Some connection is subscribed to this data topic (tick thread: the op module builds its data only then).</summary>
     public bool Wants(string topic) => Array.IndexOf(_wantsData, topic) >= 0;
 
+    // Reader threads of two connections may run this at once: the write stays under the lock, so the last one to
+    // run (which started after both changes) is the one whose answer stays.
     private void UpdateWantsData()
     {
         var set = new HashSet<string>(StringComparer.Ordinal);
         lock (_conns)
+        {
             foreach (var c in _conns)
             {
                 if (c.Closed) continue;
                 lock (c.Lock)
                     foreach (var k in c.SubData.Keys) set.Add(k);
             }
-        _wantsData = [.. set];
+            _wantsData = [.. set];
+        }
     }
 
     /// <summary>One push of a data topic (its JSON text, serialized once) to every subscriber.</summary>
@@ -764,13 +768,22 @@ internal sealed class TcpAdmin : IDisposable
         }
     }
 
+    // The same race as UpdateWantsData's (b3-creatures' review, 0e73cb43), older than it: two connections' reader threads
+    // may run this at once, so the write stays under the connections' lock (the last run, which saw every change, is the one
+    // that stays) and each flag is read under its connection's own lock, where it is written.
     private void UpdateWantsMetrics()
     {
-        var any = false;
         lock (_conns)
+        {
+            var any = false;
             foreach (var c in _conns)
-                if (c.SubMetrics && !c.Closed) any = true;
-        _wantsMetrics = any;
+            {
+                if (c.Closed) continue;
+                lock (c.Lock)
+                    if (c.SubMetrics) any = true;
+            }
+            _wantsMetrics = any;
+        }
     }
 
     /// <summary>Tick thread, every 2 s while someone is subscribed: the window that just ended (never waits; the

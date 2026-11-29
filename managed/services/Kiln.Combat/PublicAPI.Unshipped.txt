@@ -1,1 +1,33 @@
 #nullable enable
+Kiln.PlayerHostility
+Kiln.PlayerHostilityStatus
+Kiln.PlayerHostilityStatus.<Clone>$() -> Kiln.PlayerHostilityStatus!
+Kiln.PlayerHostilityStatus.AreaQueries.get -> bool
+Kiln.PlayerHostilityStatus.AreaQueries.init -> void
+Kiln.PlayerHostilityStatus.Deconstruct(out bool Natives, out bool Masks, out bool AreaQueries, out int HostilePairs, out ulong HitsMade, out string? Reason) -> void
+Kiln.PlayerHostilityStatus.Equals(Kiln.PlayerHostilityStatus? other) -> bool
+Kiln.PlayerHostilityStatus.HitsMade.get -> ulong
+Kiln.PlayerHostilityStatus.HitsMade.init -> void
+Kiln.PlayerHostilityStatus.HostilePairs.get -> int
+Kiln.PlayerHostilityStatus.HostilePairs.init -> void
+Kiln.PlayerHostilityStatus.Masks.get -> bool
+Kiln.PlayerHostilityStatus.Masks.init -> void
+Kiln.PlayerHostilityStatus.Natives.get -> bool
+Kiln.PlayerHostilityStatus.Natives.init -> void
+Kiln.PlayerHostilityStatus.PlayerHostilityStatus(bool Natives, bool Masks, bool AreaQueries, int HostilePairs, ulong HitsMade, string? Reason) -> void
+Kiln.PlayerHostilityStatus.Reason.get -> string?
+Kiln.PlayerHostilityStatus.Reason.init -> void
+const Kiln.PlayerHostility.MaxGroup = 4095 -> int
+override Kiln.PlayerHostilityStatus.Equals(object? obj) -> bool
+override Kiln.PlayerHostilityStatus.GetHashCode() -> int
+override Kiln.PlayerHostilityStatus.ToString() -> string!
+static Kiln.PlayerHostility.Available.get -> bool
+static Kiln.PlayerHostility.Clear() -> void
+static Kiln.PlayerHostility.ClearGroup(Kiln.EntityId player) -> void
+static Kiln.PlayerHostility.GroupOf(Kiln.EntityId player) -> int
+static Kiln.PlayerHostility.IsHostile(Kiln.EntityId attacker, Kiln.EntityId target) -> bool
+static Kiln.PlayerHostility.SetGroup(Kiln.EntityId player, int group) -> void
+static Kiln.PlayerHostility.SetHostile(int groupA, int groupB, bool hostile = true) -> void
+static Kiln.PlayerHostility.Status.get -> Kiln.PlayerHostilityStatus!
+static Kiln.PlayerHostilityStatus.operator !=(Kiln.PlayerHostilityStatus? left, Kiln.PlayerHostilityStatus? right) -> bool
+static Kiln.PlayerHostilityStatus.operator ==(Kiln.PlayerHostilityStatus? left, Kiln.PlayerHostilityStatus? right) -> bool

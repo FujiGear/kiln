@@ -39,3 +39,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
 # the sampler's per-step cost without sanitizers (-O2), as the release DLL is built
 g++ -std=c++20 -O2 -Wall -Wextra -pthread -I"$here/../../../core/abi" "$here/sampler_test.cpp" -o "$out/sampler-test-o2"
 "$out/sampler-test-o2" | grep -E "^sampler: (one|all)"
+# kiln.combat.hostility (Kiln.PlayerHostility, since 0.2.0-dev.31.33): group tables, the snapshot, each wrapped native's decision
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" "$here/hostility_test.cpp" -o "$out/hostility-test"
+"$out/hostility-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
+    -I"$here/../../../core/abi" "$here/hostility_test.cpp" -o "$out/hostility-test-tsan"
+"$out/hostility-test-tsan"
