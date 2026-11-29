@@ -127,10 +127,7 @@ bool frame(double step_ms = 100) {
     return true;
 }
 
-}  // namespace hltest
-
-static void native_hudline_tests() {
-    using namespace hltest;
+void run() {
     setup();
     // ---- install: the draw site first, then the update site; both kinds ready ----
     KilnUiHudLineState s = state_now(KILN_UI_HUDLINE_LINES | KILN_UI_HUDLINE_BANNER);
@@ -329,3 +326,7 @@ static void native_hudline_tests() {
               "hudline: the game's function faulting inside Kiln's call: answer no, past the call (it ran already), Kiln's kinds off");
     }
 }
+
+}  // namespace hltest
+
+static void native_hudline_tests() { hltest::run(); }
