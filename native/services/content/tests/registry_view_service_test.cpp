@@ -4,6 +4,7 @@
 // every registry (a fixture registry too) and every resource type; reads of advanced fields in Kiln form, per entry, an id
 // field naming another view's entry; refusals per entry in Kiln words (no such field, a kind the view cannot read, a member
 // this entry lacks), each logged once; a resource added later; stable views reading through the registry; selectors.
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -875,6 +876,138 @@ int main() {
         CHECK(p.read("den", "game:wolf", "components[bait].food", &text) == KILN_OK && text == "\"game:wood\"");
         CHECK(p.read("den", "game:wolf", "components[bait]", &text) == KILN_OK && json::parse(text, nullptr, false).value("food", "") == "game:wood");
     }
+
+    // ---- fix-views-perf: a column, "[]" with no index: one member of every element of one list, in the list's order, each value as
+    // the list read whole gives it (INT3b: the world index read every chunk's entities whole for their template indices); a list of
+    // kinds of value gives each element's kind ("components[].$kind": one look at a template's components where the index probed
+    // seven kinds one read each); a path of one shape with other indices reads its own element (its plan kept by the shape)
+    {
+        Game h;
+        quests(h);
+        h.res[kQuest][0].second["rewardItems"] = json::parse(R"([{"item": "00000000-0000-0000-0000-00000000000a", "count": 1},
+            {"item": "00000000-0000-0000-0000-00000000000b", "count": 2}, {"item": "00000000-0000-0000-0000-000000000099", "count": 3}])");
+        templates(h);
+        views::Service t(template_env(h));
+        std::string out;
+        CHECK(t.read("quest", "game:quest_main", "rewardItems[].count", &out) == KILN_OK && out == "[1,2,3]");
+        CHECK(t.read("quest", "game:quest_main", "rewardItems[].item", &out) == KILN_OK &&
+              json::parse(out) == json::parse(R"(["game:wood", "game:stone", "00000000-0000-0000-0000-000000000099"])"));  // ids as the list's
+        CHECK(t.read("quest", "game:quest_side", "rewardItems[].count", &out) == KILN_OK && out == "[]");                 // an empty list
+        CHECK(t.read("quest", "game:quest_main", "rewardItems[]", &out) == KILN_OK && json::parse(out).size() == 3);     // every element whole
+        CHECK(t.read("quest", "game:quest_main", "rewardItems", &out) == KILN_OK);
+        const json whole = json::parse(out);
+        for (int k = 0; k < 3; ++k) {
+            CHECK(t.read("quest", "game:quest_main", "rewardItems[" + std::to_string(k) + "].count", &out) == KILN_OK && json::parse(out) == whole[k]["count"]);
+            CHECK(t.read("quest", "game:quest_main", "rewardItems[" + std::to_string(k) + "].item", &out) == KILN_OK && json::parse(out) == whole[k]["item"]);
+        }
+        CHECK(t.read("quest", "game:quest_main", "rewardItems[3].count", &out) == KILN_ERR_UNAVAILABLE && out.find("quest[game:quest_main]") != std::string::npos);
+        const std::string fb = "game:projectile_fireball";
+        CHECK(t.read("template", fb, "components[].$kind", &out) == KILN_OK &&
+              json::parse(out) == json::parse(R"(["lifeTime", "level", "lifeTime", "colliderResourceComponent"])"));
+        CHECK(t.read("template", "game:stone", "components[].$kind", &out) == KILN_OK && out == "[\"level\"]");
+        CHECK(t.read("template", fb, "components[colliderResourceComponent].colliders[].dataArray", &out) == KILN_OK &&
+              json::parse(out) == json::parse(R"([[{"$kind": "sphereColliderData", "shape": 0.4}], []])"));
+        // refusals, in Kiln words: [] twice, a member of a list of kinds, below the [] an index, a field the elements lack, not a list
+        CHECK(t.read("quest", "game:quest_main", "rewardItems[][]", &out) == KILN_ERR_INVALID_ARGUMENT && out.find("[] once") != std::string::npos);
+        CHECK(t.read("template", fb, "components[].lifeTime", &out) == KILN_ERR_INVALID_ARGUMENT && out.find("components[].$kind") != std::string::npos);
+        CHECK(t.read("template", fb, "components[colliderResourceComponent].colliders[].dataArray[0]", &out) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(t.read("quest", "game:quest_main", "rewardItems[].nope", &out) == KILN_ERR_NOT_FOUND);
+        CHECK(t.read("quest", "game:quest_main", "xpReward[].x", &out) == KILN_ERR_INVALID_ARGUMENT && out.find("is not a list") != std::string::npos);
+        CHECK(out.find("keen::") == std::string::npos);
+        // a kind the build has no Kiln name for, in one entry: that entry's kinds refused, the other's read
+        h.res[kTemplate][1].second["components"].push_back(json::parse(R"({"$type": "keen::ecs::Unknown"})"));
+        CHECK(t.read("template", "game:stone", "components[].$kind", &out) == KILN_ERR_UNAVAILABLE && out.find("template[game:stone]") != std::string::npos);
+        CHECK(t.read("template", fb, "components[].$kind", &out) == KILN_OK);
+    }
+
+    // ---- fix-views-perf: a long answer is made once: the retry the header asks for (cap >= *out_len + 1) on the same thread copies the
+    // answer the first call made (each answer bigger than a caller's first buffer was made twice: a chunk's lists, a batch of reads)
+    {
+        Game h;
+        quests(h);
+        views::Service t(env(h));
+        const KilnRegistryViewApi* api = views::view_table(&t);
+        const auto S = [](const char* s) { return KilnStr{s, std::strlen(s)}; };
+        char small[4], big[256];
+        size_t len = 0;
+        h.member_calls = 0;
+        CHECK(api->read(S("quest"), S("game:quest_main"), S("kind"), small, sizeof small, &len) == KILN_ERR_BUFFER_TOO_SMALL && len == 6);
+        const int made = h.member_calls;
+        CHECK(made > 0);
+        CHECK(api->read(S("quest"), S("game:quest_main"), S("kind"), big, sizeof big, &len) == KILN_OK && std::string(big) == "\"main\"");
+        CHECK(h.member_calls == made);  // copied, not read again
+        CHECK(api->read(S("quest"), S("game:quest_main"), S("kind"), big, sizeof big, &len) == KILN_OK && h.member_calls > made);  // a new call reads
+        // another call between the two forgets the kept answer; a refusal is never kept
+        CHECK(api->read(S("quest"), S("game:quest_main"), S("kind"), small, sizeof small, &len) == KILN_ERR_BUFFER_TOO_SMALL);
+        CHECK(api->select(S("quest"), S("*"), big, sizeof big, &len) == KILN_OK);
+        const int again = h.member_calls;
+        CHECK(api->read(S("quest"), S("game:quest_main"), S("kind"), big, sizeof big, &len) == KILN_OK && h.member_calls > again);
+        CHECK(api->read(S("quest"), S("game:quest_nope"), S("kind"), small, sizeof small, &len) == KILN_ERR_NOT_FOUND);
+#ifndef NO_READ_MANY
+        CHECK(api->header.size == 64 && api->read_many_json != nullptr);
+        const char* req = R"({"ids": "*", "fields": ["xpReward", "kind"]})";
+        CHECK(api->read_many_json(S("quest"), S(req), small, sizeof small, &len) == KILN_ERR_BUFFER_TOO_SMALL);
+        std::vector<char> all(len + 1);
+        const int asked = h.member_calls;
+        CHECK(api->read_many_json(S("quest"), S(req), all.data(), all.size(), &len) == KILN_OK && h.member_calls == asked);
+        CHECK(json::parse(std::string(all.data(), len))["entries"].size() == 3);
+#endif
+    }
+
+#ifndef NO_READ_MANY
+    // ---- fix-views-perf: many fields of many entries in one call (read_many_json): each value and each refusal as read gives it,
+    // the entries asked by id, by guid: or by a selector, a missing one named, a field no entry reads named once, the stable views too
+    {
+        Game h;
+        quests(h);
+        h.registry["items|game:wood|maxStack"] = "500";
+        views::Service t(env(h));
+        std::string out, one;
+        const std::vector<std::string> fields{"xpReward", "kind", "bonus", "rewardItems[].count", "nope"};
+        CHECK(t.read_many("quest", json{{"ids", "*"}, {"fields", fields}}.dump(), &out) == KILN_OK);
+        json a = json::parse(out);
+        CHECK(a["view"] == "quest" && a["fields"] == json(fields) && a["entries"].size() == 3);
+        CHECK(a["refused"].size() == 1 && a["refused"]["4"].get<std::string>().find("no field nope") != std::string::npos);  // named once
+        for (const json& e : a["entries"]) {
+            CHECK(e["guid"].get<std::string>().size() == 36 && e["values"].size() == fields.size());
+            const std::string id = e["id"];
+            for (size_t k = 0; k + 1 < fields.size(); ++k) {
+                const KilnResult rc = t.read("quest", id, fields[k], &one);
+                const auto refused = e.value("refused", std::vector<size_t>{});
+                const bool said = std::find(refused.begin(), refused.end(), k) != refused.end();
+                CHECK((rc == KILN_OK) != said);
+                if (rc == KILN_OK) CHECK(json::parse(one) == e["values"][k]);
+                if (rc != KILN_OK) CHECK(e["values"][k].is_null() && e["reasons"][std::to_string(k)] == one);
+            }
+        }
+        CHECK(a["entries"][1]["refused"] == json::parse("[2]"));  // Quest_Side has no bonus
+        CHECK(a["entries"][2]["refused"] == json::parse("[1]"));  // Quest_Odd's kind has no Kiln name
+        // by id and by guid:, in the order asked; a missing one; no reasons asked: none given
+        CHECK(t.read_many("quest", json{{"ids", {"game:quest_odd", "guid:00000000-0000-0000-0000-000000000001", "game:nope"}}, {"fields", {"xpReward", "kind"}},
+                                        {"reasons", false}}.dump(), &out) == KILN_OK);
+        a = json::parse(out);
+        CHECK(a["entries"][0]["id"] == "game:quest_odd" && a["entries"][0]["values"][0] == 7 && !a["entries"][0].contains("reasons"));
+        CHECK(a["entries"][1]["id"] == "game:quest_main" && a["entries"][1]["values"] == json::parse(R"([100, "main"])"));
+        CHECK(a["entries"][2]["id"] == "game:nope" && a["entries"][2]["missing"].get<std::string>().find("no entry game:nope") != std::string::npos);
+        CHECK(t.read_many("quest", R"({"ids": "game:quest_s*", "fields": ["xpReward"]})", &out) == KILN_OK &&
+              json::parse(out)["entries"].size() == 1 && json::parse(out)["entries"][0]["values"][0] == 40);
+        CHECK(t.read_many("quest", R"({"ids": [], "fields": []})", &out) == KILN_OK && json::parse(out)["entries"].empty());
+        // a stable view reads through the registry
+        CHECK(t.read_many("items", R"({"ids": ["game:wood", "game:none"], "fields": ["maxStack"]})", &out) == KILN_OK);
+        a = json::parse(out);
+        CHECK(a["entries"][0]["values"][0] == 500 && !a["entries"][0].contains("guid") && a["entries"][1].contains("missing"));
+        // requests not of the form
+        CHECK(t.read_many("quest", "not json", &out) == KILN_ERR_INVALID_ARGUMENT && out.find("\"fields\"") != std::string::npos);
+        CHECK(t.read_many("quest", R"({"fields": ["kind"]})", &out) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(t.read_many("quest", R"({"ids": [1], "fields": ["kind"]})", &out) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(t.read_many("quest", R"({"ids": "*", "fields": [""]})", &out) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(t.read_many("nope", R"({"ids": "*", "fields": []})", &out) == KILN_ERR_NOT_FOUND);
+        // each field's kiln.log line once (Quest_Side's bonus, the unknown field)
+        size_t lines = 0;
+        for (const auto& l : h.log) lines += l.find("quest.bonus refused") != std::string::npos;
+        CHECK(lines == 1);
+    }
+#endif
 
     std::printf("registry-view-service-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

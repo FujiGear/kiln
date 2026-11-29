@@ -192,6 +192,8 @@ void mark_writable(std::vector<ViewField>* fields, const Schema& schema);
 // The last kind selector of a generic Kiln path: "a[x].b[y].c" -> variant "a[x].b", kind "y", rest "c" (rest "" when the path
 // ends at the selector). false: no kind selector.
 bool last_kind(const std::string& generic, std::string* variant, std::string* kind, std::string* rest);
+// A kind selector's name and which of that kind: "lifeTime#1" -> ("lifeTime", 1), "lifeTime" -> ("lifeTime", 0); false: a malformed "#".
+bool kind_selector_of(const std::string& selector, std::string* name, uint32_t* nth);
 
 // The catalog: every registry of the schema (stable) and every resource type given (advanced), named. The alias table's "types"
 // rows name their types first (a pinned name whose type the build lacks stays held, refused; a row naming a registry is not
@@ -227,15 +229,35 @@ Catalog catalog(const Schema& schema, const std::vector<TypeDesc>& types, const 
 using RefFn = std::function<std::optional<std::string>(const std::string& view, const std::string& guid)>;
 // dev.32 J1d: the fields of a kind of a variant field (the kind's catalog); nullptr + *why when it cannot be derived.
 using KindFn = std::function<const KindView*(const ViewField& variant, const Kind& kind, std::string* why)>;
+// fix-views-perf: what the conversions of one read, or of one batch of reads, find once and use for every value: each struct
+// element's rows (a chunk's 1,300 entities converted with one look at the view's rows, not one per entity), a variant field's
+// kinds by type and their catalogs. It holds pointers into catalogs that outlive it (the service's, kept for the process); one
+// thread at a time. The conversions below without one make their own for the call.
+class Conv {
+   public:
+    Conv();
+    ~Conv();
+    Conv(const Conv&) = delete;
+    Conv& operator=(const Conv&) = delete;
+    struct Impl;
+    Impl* impl() const { return impl_.get(); }
+
+   private:
+    std::unique_ptr<Impl> impl_;
+};
+// The kind of a variant field's value of a qualified type (the first of its kinds with that type, as ViewField::kind_typed), found
+// through conv's table of the field's kinds; nullptr: the type has no Kiln name on this build (fix-views-perf: "list[].$kind").
+const Kind* kind_typed(Conv* conv, const ViewField& f, const std::string& type);
 // A variant's value in the member JSON is an object with "$type", its qualified type (rbytes::member_typed): the view gives an
 // object of the kind's fields with "$kind", its Kiln name. kinds may be empty (no variant is read).
 std::optional<json> kiln_value(const View& v, const ViewField& f, const json& game, const RefFn& refs, std::string* why,
-                               const KindFn& kinds = {});
+                               const KindFn& kinds = {}, Conv* conv = nullptr);
 // One field of a kind's catalog (a leaf, a list, or a variant inside it) as kiln_value gives it; `kv` names the catalog.
 std::optional<json> kind_value(const View& v, const KindView& kv, const ViewField& f, const json& game, const RefFn& refs,
-                               std::string* why, const KindFn& kinds);
+                               std::string* why, const KindFn& kinds, Conv* conv = nullptr);
 // A kind of a variant read whole (the element "components[lifeTime]" names): an object of its fields with "$kind".
-std::optional<json> kind_object(const View& v, const KindView& kv, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds);
+std::optional<json> kind_object(const View& v, const KindView& kv, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds,
+                                Conv* conv = nullptr);
 // The member path of a Kiln path with indices ("rewardItems[2].count" -> its member path with [2]); nullopt + *why.
 std::optional<std::string> game_path(const View& v, const std::string& kiln_path, const ViewField** field, std::string* why);
 // dev.32 J1d: the member path of a concrete Kiln path over a field of a kind's catalog (or of the view: kv nullptr), its kind

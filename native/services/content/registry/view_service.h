@@ -18,6 +18,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "../../../core/abi/kiln_api.h"
@@ -50,6 +51,14 @@ struct ServiceEnv {
     // dev.32 J1d: the same, a struct the path names given as the object of its members with its "$type" (a variant's kind, a list's
     // element), never the one scalar it may hold (rbytes::member_typed object). Unset: member.
     std::function<bool(const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why)> member_object;
+    // fix-views-perf: one member of every element of a list (a column: "entities" and "templateIndex" give each entity's template
+    // index, in the list's order; rest "" each element whole; "$type" each variant element's qualified type, null for an empty
+    // one), as a read of the list whole gives each element's, without reading the elements' other members: *out a JSON array, one
+    // value per element. rest is a dotted member path (no brackets). Unset: the list read whole through member and each element's
+    // member picked out of it.
+    std::function<bool(const KilnAssetKey& key, const std::string& type, const std::string& list, const std::string& rest, json* out,
+                       std::string* why)>
+        column;
     // The regmap of the running build (the registries' rows: coveredBy) and the alias table (regmap/views.json; missing: none).
     std::function<bool(map::RegMap* out)> regmap;
     std::function<bool(Aliases* out, std::vector<std::string>* errs)> aliases;
@@ -82,6 +91,10 @@ class Service {
     KilnResult entry(const std::string& view, const std::string& id, std::string* out);
     // dev.32 J1d: the fields of one kind of a variant field ("components[lifeTime]"), derived when first asked and kept.
     KilnResult kind_fields(const std::string& view, const std::string& kind, std::string* out);
+    // fix-views-perf: many fields of many entries in one call (kiln_registry_view.h read_many_json): request {"ids": [..] or a
+    // selector, "fields": [..], "reasons"?}; the answer as the header describes. One preparation, one listing and one resolution of
+    // each field for the whole call (the world index read ~110k fields one call each).
+    KilnResult read_many(const std::string& view, const std::string& request, std::string* out);
     // review of J1d: builds the catalog now, on the calling thread (Kiln's worker at the end of a start with a view reader:
     // warm_catalog), so a first call from the tick finds it built; a call meanwhile waits for it (prepare holds the service lock),
     // and nothing is built twice. Not ready yet (before the stage): nothing, the first call builds it.
@@ -95,14 +108,54 @@ class Service {
         uint64_t generation = 0;         // ServiceEnv::generation when they were listed (INT3)
         std::vector<std::string> ids, names;
         std::vector<std::string> guids;  // each entry's resource GUID (the game's text): a "guid:" selector (review of J1d)
-        std::map<std::string, size_t> by_id, by_guid;
+        // by id; by GUID the entry that names the resource (part 0, else its first part listed); fix-views-perf: a resource's other
+        // parts in the view's order (a guid: selector looked at every entry: 12,269 string compares a select, the world index's GUID map
+        // made one select per template)
+        std::unordered_map<std::string, size_t> by_id, by_guid;
+        std::unordered_map<std::string, std::vector<size_t>> other_parts;
     };
     using Listing = std::shared_ptr<const Entries>;
     // The other views' listings one call has taken (an id field resolves each view's GUIDs from one listing per call).
     using Taken = std::map<std::string, Listing>;
+    // fix-views-perf: what one read of a field does for any entry of its view, resolved once and kept for the process (the catalog
+    // and the kinds' catalogs never change once built): the row, the member path, the kind checks, how the value is read; a field no
+    // entry can read (no such field, a malformed path, a kind the view cannot read) its refusal. The world index read each of 8
+    // fields of 12,269 templates, each read resolving its path and copying the variant row's 687 kinds.
+    struct Plan {
+        KilnResult rc = KILN_OK;  // not KILN_OK: every entry is refused with `why`
+        std::string why;
+        std::string note;      // the kiln.log line of a refusal (once per field and kind of refusal)
+        bool kind = false;     // a path through a kind of value ("components[lifeTime].lifeTime")
+        bool object = false;   // read as the object of its members (member_object): a variant, a kind read whole
+        bool whole = false;    // a kind read whole (its fields' object with "$kind")
+        bool column = false;   // one member of every element of a list ("entities[].templateIndex")
+        bool kinds = false;    // ... each element's kind of a list of variants ("components[].$kind": member "$type" of each)
+        bool element = false;  // one element of a list by index ("rewardItems[2]")
+        bool fill = false;     // a plan of a shape: `game` has "[]" where each path's own indices go (filled)
+        ViewField one;         // the row as read (a list element by index: the element's kind)
+        std::shared_ptr<const KindView> kv;  // kind: the kind's catalog the row is in
+        std::string game;      // the member path (a column: the list's)
+        std::string rest;      // a column: the member path below each element ("" the element itself)
+        std::vector<TypeCheck> checks;  // single variant members on the way: the kind each must hold
+        std::string generic;   // kind: the generic Kiln path (a refusal's text)
+        // kind, in a list of kinds that is the root's member ("components[bossHealthBar].displayName"): that list's member path, the
+        // kind's type and which of that kind (#k). A batch reads each entry's kinds once (one look at its components) and refuses a
+        // kind the entry does not hold without walking to it.
+        std::string presence, presence_type;
+        uint32_t presence_nth = 0;
+    };
+    using PlanP = std::shared_ptr<const Plan>;
+    PlanP plan_of(const View& v, const std::string& field);  // cached, a path with indices by its shape (at most kMaxPlans)
+    Plan make_plan(const View& v, const std::string& field);
     KilnResult prepare(std::string* why);  // the catalog (under mu_); KILN_OK: catalog_ is built and never changes again
     Listing entries(const View& v, std::string* why);  // the current listing (listed again when the type's resources changed)
     KilnResult read_one(const View& v, const Listing& es, size_t i, const std::string& field, Taken* taken, json* out, std::string* why);
+    KilnResult read_plan(const View& v, const Plan& p, const std::string& field, const Listing& es, size_t i, Taken* taken, Conv* conv, json* out,
+                         std::string* why);
+    static std::string filled(const Plan& p, const std::string& field);
+    static std::string no_value(const View& v, const Plan& p, const Listing& es, size_t i);  // a refusal of an entry without the value
+    // the kinds the entry's list of kinds holds (by type, how many of each); false: they did not read (each kind then read as asked)
+    bool kinds_held(const View& v, const Listing& es, size_t i, const std::string& list, std::unordered_map<std::string, uint32_t>* held);
     KilnResult find_entry(const View& v, const std::string& id, Listing* es, size_t* i, std::string* why);
     KilnResult read_stable(const View& v, const std::string& id, const std::string& field, std::string* out);
     void note(const std::string& line);
@@ -118,8 +171,6 @@ class Service {
         bool element = false;
     };
     KilnResult find_field(const View& v, const std::string& generic, Found* out, std::string* why);
-    KilnResult read_kind(const View& v, const Listing& es, size_t i, const std::string& field, const std::string& generic, Taken* taken,
-                         json* out, std::string* why);
     RefFn refs_of(Taken* taken);
 
     ServiceEnv env_;
@@ -133,6 +184,7 @@ class Service {
     map::RegMap rm_;         // ... and the rows that cover them
     bool have_rm_ = false;
     std::map<std::string, std::shared_ptr<const KindView>> kinds_;  // "<view>|<kind prefix>"
+    std::unordered_map<std::string, PlanP> plans_;                 // "<view>\n<field>", "<view>\1<shape>" (fix-views-perf)
     std::map<std::string, Listing> entries_;
     std::map<std::string, std::shared_ptr<std::mutex>> listing_;  // one listing of a view at a time
     std::set<std::string> noted_;
