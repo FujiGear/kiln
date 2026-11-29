@@ -173,6 +173,79 @@ bool member_typed(const Node& at, const std::string& path, nlohmann::json* out, 
     return true;
 }
 
+bool column(const Node& at, const std::string& list, const std::string& rest, nlohmann::json* out, std::string* why) {
+    std::vector<gd::Resolved> rs;
+    std::string err;
+    if (!gd::resolve(at.tmpl ? gd::Root::Template : gd::Root::Plain, node_of(at), list, &rs, &err) || rs.size() != 1)
+        return *why = err.empty() ? list + ": nothing there" : err, false;
+    const gd::TType* t = rs[0].node.t ? rs[0].node.t->resolved() : nullptr;
+    if (!t || (t->kind != gd::K_ARRAY && t->kind != gd::K_BLOBARRAY)) return *why = list + " is not a list", false;
+    const gd::TType* el = t->inner() ? t->inner()->resolved() : nullptr;
+    if (!el || !el->size) return *why = list + ": its elements cannot be read", false;
+    uintptr_t data = rs[0].node.addr;
+    uint32_t count = t->count;
+    if (t->kind == gd::K_BLOBARRAY && !gd::blob_array(rs[0].node.addr, &data, &count)) return *why = list + " is not readable", false;
+    if (count > (1u << 20) || (count && (!data || count > SIZE_MAX / el->size || !contains(at, data, static_cast<size_t>(count) * el->size))))
+        return *why = list + ": its elements are outside the resource", false;
+    std::vector<std::string> segs;  // the member path below each element, once
+    for (size_t start = 0; !rest.empty() && rest != "$type";) {
+        const size_t dot = rest.find('.', start);
+        segs.push_back(rest.substr(start, dot == std::string::npos ? std::string::npos : dot - start));
+        if (dot == std::string::npos) break;
+        start = dot + 1;
+    }
+    // the member below a struct element through struct members only is at one offset with one type in every element: found once,
+    // and a leaf's decoder once (each element then reads its bytes; no type look-ups per element)
+    const gd::TType* mt = nullptr;
+    size_t off = 0;
+    Field leaf;
+    bool is_leaf = false;
+    if (el->kind == gd::K_STRUCT && rest != "$type") {
+        const gd::TType* cur = el;
+        for (size_t k = 0; cur && k < segs.size(); ++k) {
+            const gd::TType* r = cur->resolved();
+            const gd::TField* f = r && r->kind == gd::K_STRUCT ? r->field(segs[k]) : nullptr;
+            if (!f) {
+                cur = nullptr;
+                break;
+            }
+            off += f->offset, cur = f->type();
+        }
+        const gd::TType* r = cur ? cur->resolved() : nullptr;
+        if (r && r->size <= el->size && off <= el->size - r->size) {
+            mt = cur;
+            is_leaf = r->kind != gd::K_BLOBVAR && gd::leaf_of(mt, &leaf) && leaf.bytes <= 16;
+        }
+    }
+    nlohmann::json a = nlohmann::json::array();
+    a.get_ref<nlohmann::json::array_t&>().reserve(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        gd::Node n{el, data + static_cast<size_t>(i) * el->size};
+        if (mt) {
+            if (!is_leaf) {
+                a.push_back(json_of(gd::Node{mt, n.addr + off}, kDepth, at, true));
+                continue;
+            }
+            uint8_t b[16] = {};  // as gd::node_json reads a leaf
+            a.push_back(rd(n.addr + off + leaf.offset, b, leaf.bytes) ? plain(gd::leaf_json(leaf, b)) : nlohmann::json(nullptr));
+            continue;
+        }
+        if (rest == "$type") {  // a variant element's kind: its qualified type
+            uint32_t hash = 0, size = 0;
+            uintptr_t d = 0;
+            const gd::TType* vt = el->kind == gd::K_BLOBVAR && gd::blob_variant(n.addr, &hash, &d, &size) && hash ? gd::type_hash(hash) : nullptr;
+            a.push_back(vt ? nlohmann::json(vt->name) : nlohmann::json(nullptr));
+            continue;
+        }
+        bool ok = true;
+        for (const std::string& seg : segs)
+            if (!(ok = gd::member_node(n, seg, &n))) break;
+        a.push_back(ok ? json_of(n, kDepth, at, true) : nlohmann::json(nullptr));  // the member's JSON as the whole list's element holds it
+    }
+    *out = std::move(a);
+    return true;
+}
+
 bool identity(const std::string& name) { return gd::identity_field(name); }
 
 }  // namespace kc::rbytes

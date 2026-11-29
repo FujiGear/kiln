@@ -181,11 +181,23 @@ std::string variant_brief(const Node& raw) {
     const TType* vt = variant_type(raw);
     return vt ? vt->brief : std::string();
 }
+// ASCII letters compared without case, no copies (fix-views-perf: a kind selector compared two lower-cased copies per element, every
+// component of a template, at each read through a kind)
+bool same_text(const std::string& a, const std::string& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        char x = a[i], y = b[i];
+        if (x >= 'A' && x <= 'Z') x = static_cast<char>(x - 'A' + 'a');
+        if (y >= 'A' && y <= 'Z') y = static_cast<char>(y - 'A' + 'a');
+        if (x != y) return false;
+    }
+    return true;
+}
 // A [Type#k] selector's type: qualified ("keen::actor::SpawnEntityEvent", Kiln's regmap names one exactly) or its last part.
 bool variant_is(const Node& raw, const std::string& want) {
     const TType* vt = variant_type(raw);
     if (!vt) return false;
-    return lower(want.find("::") != std::string::npos ? vt->name : vt->brief) == lower(want);
+    return same_text(want.find("::") != std::string::npos ? vt->name : vt->brief, want);
 }
 
 uint32_t config_id_of(const Node& cfg) {
@@ -267,6 +279,15 @@ std::string hex8(uint32_t v) {
 
 bool identity_field(const std::string& name) { return identity_name(name); }
 
+bool member_node(const Node& at, const std::string& name, Node* out) {
+    const Node n = deref(at);
+    if (!n.t || n.t->kind != K_STRUCT) return false;
+    const TField* f = n.t->field(name);
+    if (!f) return false;
+    *out = Node{f->type(), n.addr + f->offset};
+    return true;
+}
+
 bool resolve(Root kind, Node root, const std::string& path, std::vector<Resolved>* out, std::string* err,
              bool* first_missing) {
     out->clear();
@@ -311,8 +332,10 @@ bool resolve(Root kind, Node root, const std::string& path, std::vector<Resolved
                     uint32_t seen = 0;
                     bool found = false;
                     for (const Node& e : els) {
-                        const std::string b = variant_brief(e);
-                        if (lower(b) != lower(want)) continue;
+                        static const std::string none;  // an empty variant: as its brief ""
+                        const TType* vt = variant_type(e);
+                        const std::string& b = vt ? vt->brief : none;
+                        if (!same_text(b, want)) continue;
                         if (seen++ != nth) continue;
                         next.push_back(State{e, b + (nth ? "#" + std::to_string(nth) : ""), 0, nullptr, 0, false});
                         found = true;

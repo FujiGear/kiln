@@ -83,9 +83,9 @@ int checks = 0;
         ++checks;                                                \
     } while (0)
 
-// Types: TemplateResource {components BlobArray<BlobVariant<Component>> +0, shape BlobVariant<Component> +8} (20 B);
-// LifeTime {lifeTime f32} (a component of one scalar), Level {current u32, max u32}.
-TType f32, u32, component, life, level, var, list_var, tmpl;
+// Types: TemplateResource {components BlobArray<BlobVariant<Component>> +0, shape BlobVariant<Component> +8, levels BlobArray<Level>
+// +20} (28 B); LifeTime {lifeTime f32} (a component of one scalar), Level {current u32, max u32}.
+TType f32, u32, component, life, level, var, list_var, list_level, tmpl;
 uintptr_t rec(const TType& t) { return reinterpret_cast<uintptr_t>(&t); }
 void types() {
     f32.name = f32.brief = "float", f32.kind = K_F32, f32.size = 4;
@@ -98,8 +98,10 @@ void types() {
     var.name = var.brief = "keen::BlobVariant<keen::ecs::Component>", var.kind = K_BLOBVAR, var.size = 12, var.inner_rec = rec(component);
     list_var.name = list_var.brief = "keen::BlobArray<keen::BlobVariant<keen::ecs::Component>>", list_var.kind = K_BLOBARRAY, list_var.size = 8,
     list_var.inner_rec = rec(var);
-    tmpl.name = "keen::ecs::TemplateResource", tmpl.brief = "TemplateResource", tmpl.kind = K_STRUCT, tmpl.size = 20, tmpl.hash = 0x39768775;
-    tmpl.fields = {{"components", rec(list_var), 0}, {"shape", rec(var), 8}};
+    list_level.name = list_level.brief = "keen::BlobArray<keen::ecs::Level>", list_level.kind = K_BLOBARRAY, list_level.size = 8,
+    list_level.inner_rec = rec(level);
+    tmpl.name = "keen::ecs::TemplateResource", tmpl.brief = "TemplateResource", tmpl.kind = K_STRUCT, tmpl.size = 28, tmpl.hash = 0x39768775;
+    tmpl.fields = {{"components", rec(list_var), 0}, {"shape", rec(var), 8}, {"levels", rec(list_level), 20}};
     for (const TType* t : {&component, &life, &level, &tmpl}) g_types[t->hash] = t;
 }
 
@@ -117,6 +119,8 @@ std::vector<uint8_t> bytes() {
     f(128, 5.0f), u(140, 7), u(144, 9);
     u(8, 0x101), i(12, 160 - 12), u(16, 4);     // shape: LifeTime at 160
     f(160, 1.5f);
+    i(20, 192 - 20), u(24, 2);                  // levels: two Level at 192
+    u(192, 7), u(196, 9), u(200, 1), u(204, 2);
     return b;
 }
 }  // namespace
@@ -155,6 +159,24 @@ int main() {
               "member reads a component without its type, as before: " + j.dump());
         CHECK(kc::rbytes::member(root, "components", &j, &why) && j.dump().find("keen::ecs::") == std::string::npos,
               "member's list of variants is the walker's dump, as before: " + j.dump());
+        // fix-views-perf: a column, one member of every element of a list, each as the list read whole holds it; "$type" each variant
+        // element's type (null for an empty one); an element without the member null; not a list refused
+        CHECK(kc::rbytes::column(root, "levels", "max", &j, &why) && j == json::parse("[9, 2]"), "a member of every element: " + j.dump());
+        CHECK(kc::rbytes::column(root, "levels", "", &j, &why) && j == json::parse(R"([{"current": 7, "max": 9}, {"current": 1, "max": 2}])"),
+              "every element whole: " + j.dump());
+        json list;
+        CHECK(kc::rbytes::member_typed(root, "levels", &list, &why) && kc::rbytes::column(root, "levels", "current", &j, &why) &&
+                  j.size() == 2 && j[0] == list[0]["current"] && j[1] == list[1]["current"],
+              "as the list read whole: " + list.dump());
+        CHECK(kc::rbytes::column(root, "components", "$type", &j, &why) && j == json::parse(R"(["keen::ecs::LifeTime", "keen::ecs::Level", null])"),
+              "each variant element's type: " + j.dump());
+        CHECK(kc::rbytes::member_typed(root, "components", &list, &why) && kc::rbytes::column(root, "components", "", &j, &why) && j == list,
+              "every variant element whole, as the list read whole: " + j.dump());
+        CHECK(kc::rbytes::column(root, "components", "lifeTime", &j, &why) && j == json::parse("[5.0, null, null]"),
+              "an element without the member is null: " + j.dump());
+        CHECK(kc::rbytes::column(root, "levels", "nope", &j, &why) && j == json::parse("[null, null]"), "no such member: " + j.dump());
+        CHECK(!kc::rbytes::column(root, "shape", "lifeTime", &j, &why) && why.find("is not a list") != std::string::npos, "not a list: " + why);
+        CHECK(!kc::rbytes::column(root, "nope", "", &j, &why) && !why.empty(), "no such list: " + why);
     } catch (const std::exception& e) {
         std::printf("rbytes-typed-test: FAIL %s (after %d checks)\n", e.what(), checks);
         return 1;

@@ -18,6 +18,18 @@
 // GUID's text; its tag is FNV-1a over the GUID's 16 bytes, as before.
 // Every read is a kiln.registry.view call on the index's worker, never on the tick thread; a read the view refuses for an
 // entry ("no value of it": the template has no such component) is the byte reader's "no such component".
+// fix-views-perf (dev.32, INT3b's lab: the views route took 31.6 s for the bosses where the byte reader took 0.33 s, 2.06 s for the
+// places against 0.06 s, one kiln.registry.view call per field, ~110k of them): the reads are batches (RegistryReads.AdvancedMany,
+// read_many_json), each answer parsed once:
+//  - the GUID map: one call, every template's id and GUID;
+//  - the templates, 2,048 a call: each one's name and the seven components it is looked at for (the view reads a template's
+//    components once and refuses the kinds it does not hold without walking to them);
+//  - a chunk part: one call for its templates, each entity's template index and position halves and each spawn data entry's start
+//    (one member of every element of a list: "entities[].templateIndex"), the indices and each spawn component's kind
+//    ("spawnData.components[].$kind"); then, when it has any, one call for the spawn components the index reads (knowledge
+//    triggers and queries, loot ids), each by its index. A component the view cannot read is left out on its own (the whole list
+//    read failed with one).
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -34,6 +46,14 @@ internal interface IWorldData
     /// <summary>Every template's GUID (part 0 resources).</summary>
     IEnumerable<Guid> Templates();
     TemplateData? Template(Guid guid);
+    /// <summary>Many templates at once (null: not a template of the data), as <see cref="Template"/> gives each (fix-views-perf:
+    /// the views read them in batches).</summary>
+    Dictionary<Guid, TemplateData?> Templates(IReadOnlyCollection<Guid> guids)
+    {
+        var d = new Dictionary<Guid, TemplateData?>();
+        foreach (var g in guids) d[g] = Template(g);
+        return d;
+    }
     (Guid[] Templates, List<ScenePlacement> Placements) Chunk(WorldIndex.SceneInfo scene, int part, bool all, Func<Guid, bool>? want, bool withLoot);
 }
 
@@ -148,23 +168,19 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
         return list;
     }
 
-    // every template's id by its GUID: kiln.assets' list of template keys, each through the template view's guid: selector
+    // every template's id by its GUID: the template view's every entry with its resource's GUID, one call
     private (Dictionary<Guid, string> Ids, Dictionary<string, Guid> Guids) Map()
     {
         lock (_gate)
         {
             if (_ids is not null) return (_ids, _guids!);
-            var ids = new Dictionary<Guid, string>();
-            var guids = new Dictionary<string, Guid>(StringComparer.Ordinal);
-            foreach (var k in keys.List(GameLayout.TemplateType))
-            {
-                if (k.Part != 0 || ids.ContainsKey(k.Guid)) continue;
-                if (RegistryReads.Select(TemplateView, "guid:" + k.Guid.ToString("D"), out _) is [var id, ..])
-                {
-                    ids[k.Guid] = id;
-                    guids.TryAdd(id, k.Guid);
-                }
-            }
+            var batch = RegistryReads.AdvancedMany(TemplateView, null, [], out var why)
+                        ?? throw new InvalidDataException($"the {TemplateView} view's entries did not read ({why})");
+            var ids = new Dictionary<Guid, string>(batch.Rows.Count);
+            var guids = new Dictionary<string, Guid>(batch.Rows.Count, StringComparer.Ordinal);
+            foreach (var row in batch.Rows)
+                if (row.Missing is null && Guid.TryParse(row.Guid, out var g) && g != Guid.Empty && ids.TryAdd(g, row.Id))
+                    guids.TryAdd(row.Id, g);
             _ids = ids;
             _guids = guids;
             return (ids, guids);
@@ -173,52 +189,87 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
 
     /// <summary>A template reference as the views give it (a template's Kiln id; the GUID's text when no entry has it): the
     /// template's GUID, or null (none).</summary>
-    private Guid? Ref(JsonNode? n)
+    private Guid? Ref(JsonNode? n) => Ref(Str(n));
+
+    private Guid? Ref(string s)
     {
-        var s = Str(n);
         if (s.StartsWith("game:", StringComparison.Ordinal)) return Map().Guids.TryGetValue(s, out var g) ? g : null;
         return Guid.TryParse(s, out var raw) && raw != Guid.Empty ? raw : null;
     }
 
     public IEnumerable<Guid> Templates() => Map().Ids.Keys;
 
-    public TemplateData? Template(Guid guid)
+    public TemplateData? Template(Guid guid) => Templates([guid]).GetValueOrDefault(guid);
+
+    /// <summary>How many templates one call reads.</summary>
+    internal const int Page = 2048;
+
+    // a template's fields: its name and the components the index looks for (a component the template holds reads, also as null: a
+    // reference that is none, as the byte reader counts every component a template holds; review of G3b)
+    private static readonly string[] TemplateFields =
+    [
+        "name", "components[bossHealthBar].displayName", "components[mapMarker].markerId", "components[triggerSpawner].entityTemplate",
+        "components[randomSpawner].spawnEntries", "components[knowledgeTriggerOnKill]", "components[randomLootContainer]",
+        "components[inventoryEmptyState]",
+    ];
+
+    public Dictionary<Guid, TemplateData?> Templates(IReadOnlyCollection<Guid> guids)
     {
-        if (!Map().Ids.TryGetValue(guid, out var id) || Read(TemplateView, id, "name") is not { } name) return null;
+        var ids = Map().Ids;
+        var result = new Dictionary<Guid, TemplateData?>(guids.Count);
+        var asked = new List<Guid>(guids.Count);
+        foreach (var g in guids)
+            if (!ids.ContainsKey(g)) result[g] = null;   // not a template of the data
+            else if (result.TryAdd(g, null)) asked.Add(g);
+        for (var at = 0; at < asked.Count; at += Page)
+        {
+            var page = asked.GetRange(at, Math.Min(Page, asked.Count - at));
+            var batch = RegistryReads.AdvancedMany(TemplateView, page.ConvertAll(g => ids[g]), TemplateFields, out var why)
+                        ?? throw new InvalidDataException($"the {TemplateView} view's templates did not read ({why})");
+            if (batch.Rows.Count != page.Count) throw new InvalidDataException($"the {TemplateView} view answered {batch.Rows.Count} templates for {page.Count}");
+            for (var i = 0; i < page.Count; i++) result[page[i]] = TemplateOf(page[i], batch.Rows[i]);
+        }
+        return result;
+    }
+
+    private TemplateData? TemplateOf(Guid guid, ViewBatch.Row row)
+    {
+        if (row.Missing is not null || row.Node(0) is not { } name) return null;
+        var id = row.Id;
         var comps = new HashSet<uint>();
         var spawns = new List<Guid>();
         uint bar = 0, marker = 0;
         TriggerOp? kill = null;
         var killScene = false;
-        JsonNode? C(string kind, string field = "") => Read(TemplateView, id, $"components[{kind}]" + (field.Length > 0 ? "." + field : ""));
-        // a component the template holds: its field's read answers, also with null (a reference that is none: a boss bar with no
-        // name), as the byte reader counts every component a template holds (review of G3b)
-        bool Has(string kind, string field, out JsonNode? v) =>
-            RegistryReads.Advanced(TemplateView, id, $"components[{kind}].{field}", out v, out _) == RegistryReads.Ok;
-        if (Has("bossHealthBar", "displayName", out var bn))
+        bool Has(int k, out JsonNode? v)
+        {
+            v = row.Node(k);
+            return row.TryGet(k, out _);
+        }
+        if (Has(1, out var bn))
         {
             comps.Add(GameLayout.BossHealthBar);
             bar = Tag(bn);
         }
-        if (Has("mapMarker", "markerId", out var mn))
+        if (Has(2, out var mn))
         {
             comps.Add(GameLayout.MapMarker);
             marker = Tag(mn);
         }
-        if (Has("triggerSpawner", "entityTemplate", out var te))
+        if (Has(3, out var te))
         {
             comps.Add(GameLayout.TriggerSpawner);
             if (Ref(te) is { } g) spawns.Add(g);
         }
-        if (C("randomSpawner", "spawnEntries") is JsonArray entries)
+        if (row.Node(4) is JsonArray entries)
         {
             comps.Add(GameLayout.RandomSpawner);
             for (var k = 0; k < entries.Count; k++)
-                if (((entries[k] as JsonObject)?["entityTemplates"] as JsonArray ?? C("randomSpawner", $"spawnEntries[{k}].entityTemplates") as JsonArray) is { } ts)
+                if (((entries[k] as JsonObject)?["entityTemplates"] as JsonArray ?? Read(TemplateView, id, $"components[randomSpawner].spawnEntries[{k}].entityTemplates") as JsonArray) is { } ts)
                     foreach (var t in ts)
                         if (Ref(t) is { } g) spawns.Add(g);
         }
-        if (C("knowledgeTriggerOnKill") is JsonObject ko)
+        if (row.Node(5) is JsonObject ko)
         {
             comps.Add(GameLayout.KnowledgeTriggerOnKill);
             killScene = Bool(ko["useSceneKnowledgeTrigger"]);
@@ -226,8 +277,8 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
                 U32(ko["knowledgeUnlockOperation.value"]));
             if (op.Id != 0) kill = op;
         }
-        if (C("randomLootContainer") is not null) comps.Add(Fnv.Component("RandomLootContainer"));
-        if (C("inventoryEmptyState") is not null) comps.Add(Fnv.Component("InventoryEmptyState"));
+        if (row.Node(6) is not null) comps.Add(Fnv.Component("RandomLootContainer"));
+        if (row.Node(7) is not null) comps.Add(Fnv.Component("InventoryEmptyState"));
         return new TemplateData(guid, Str(name), comps, spawns, bar, marker, kill, killScene);
     }
 
@@ -251,67 +302,110 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
         return WorldIndex.SceneOf(Guid.Empty, best.Value, best.Key);
     }
 
+    // a chunk part's lists: its templates, each entity's template index and position halves (SceneEntityTransform: each axis two u16
+    // halves of a 16.16 fixed-point number, as the byte reader computes it), each spawn data entry's start, the indices, each spawn
+    // component's kind
+    private static readonly string[] ChunkFields =
+    [
+        "templates", "entities[].templateIndex", "entities[].transform.positionX0", "entities[].transform.positionX1",
+        "entities[].transform.positionY0", "entities[].transform.positionY1", "entities[].transform.positionZ0", "entities[].transform.positionZ1",
+        "spawnData.entries[].spawnIndexStart", "spawnData.indices", "spawnData.components[].$kind",
+    ];
+
+    // the elements of a list a batch gave (none when it gave none, as an empty list)
+    private static JsonElement[] Elements(ViewBatch.Row row, int k)
+    {
+        if (!row.TryGet(k, out var v) || v.ValueKind != JsonValueKind.Array) return [];
+        var a = new JsonElement[v.GetArrayLength()];
+        var i = 0;
+        foreach (var x in v.EnumerateArray()) a[i++] = x;
+        return a;
+    }
+    private static int I32(JsonElement e) => e.ValueKind == JsonValueKind.Number && e.TryGetDouble(out var d) && d >= int.MinValue && d <= int.MaxValue ? (int)d : 0;
+    private static string Str(JsonElement e) => e.ValueKind == JsonValueKind.String ? e.GetString() ?? "" : "";
+
     public (Guid[] Templates, List<ScenePlacement> Placements) Chunk(WorldIndex.SceneInfo scene, int part, bool all, Func<Guid, bool>? want, bool withLoot)
     {
         var id = part == 0 ? scene.ViewId! : $"{scene.ViewId}.p{part}";
-        JsonArray A(string field) => Read(ChunkView, id, field) as JsonArray ?? [];
-        if (Read(ChunkView, id, "templates") is not JsonArray tj) throw new InvalidDataException($"chunk {part} of the world scene is missing ({id})");
-        var templates = tj.Select(t => Ref(t) ?? Guid.Empty).ToArray();
-        var entities = A("entities");
-        var entries = A("spawnData.entries");
-        var indices = A("spawnData.indices").Select(x => I32(x)).ToArray();
-        var comps = A("spawnData.components");
-        var list = new List<ScenePlacement>();
-        for (var i = 0; i < entities.Count; i++)
+        var batch = RegistryReads.AdvancedMany(ChunkView, [id], ChunkFields, out var why)
+                    ?? throw new InvalidDataException($"chunk {part} of the world scene did not read ({id}: {why})");
+        var row = batch.Rows[0];
+        if (row.Missing is not null || !row.TryGet(0, out var tj) || tj.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException($"chunk {part} of the world scene is missing ({id})");
+        var templates = new Guid[tj.GetArrayLength()];
+        var n = 0;
+        foreach (var t in tj.EnumerateArray()) templates[n++] = Ref(Str(t)) ?? Guid.Empty;
+        var tis = Elements(row, 1);
+        var axes = new JsonElement[6][];
+        for (var x = 0; x < 6; x++) axes[x] = Elements(row, 2 + x);
+        var starts = Elements(row, 8);
+        var indices = Elements(row, 9).Select(I32).ToArray();
+        var kinds = Elements(row, 10);
+        // the spawn components each entity has (indices[start] of them from indices[start + 1] | indices[start + 2] << 8), and of
+        // those the ones the index reads: knowledge triggers and queries, loot ids
+        (int First, int Count) Range(int i)
         {
-            var e = entities[i] as JsonObject ?? [];
-            var ti = I32(e["templateIndex"]);
+            if (i >= starts.Length) return (0, 0);
+            var start = I32(starts[i]);
+            if (start < 0 || start >= indices.Length) return (0, 0);
+            var count = indices[start];
+            return count > 0 && start + 3 <= indices.Length ? (indices[start + 1] | (indices[start + 2] << 8), count) : (0, 0);
+        }
+        var read = new List<int>();
+        var named = new HashSet<int>();
+        for (var i = 0; i < tis.Length; i++)
+        {
+            var (first, count) = Range(i);
+            for (var k = first; k < first + count && k < kinds.Length; k++)
+                if (Str(kinds[k]) is "sceneKnowledgeTrigger" or "knowledgeQuery" or "sceneLootNodeId" && named.Add(k)) read.Add(k);
+        }
+        var comps = new Dictionary<int, JsonObject>();
+        for (var at = 0; at < read.Count; at += RegistryReads.MaxManyFields)
+        {
+            var page = read.GetRange(at, Math.Min(RegistryReads.MaxManyFields, read.Count - at));
+            var c = RegistryReads.AdvancedMany(ChunkView, [id], page.ConvertAll(k => $"spawnData.components[{k}]"), out why)
+                    ?? throw new InvalidDataException($"chunk {part} of the world scene: its spawn components did not read ({id}: {why})");
+            for (var j = 0; j < page.Count; j++)
+                if (c.Rows[0].Node(j) is JsonObject o) comps[page[j]] = o;   // a component the view cannot read is left out on its own
+        }
+        var list = new List<ScenePlacement>();
+        for (var i = 0; i < tis.Length; i++)
+        {
+            var ti = I32(tis[i]);
             var tmpl = ti >= 0 && ti < templates.Length ? templates[ti] : Guid.Empty;
             var wanted = all || (want is not null && want(tmpl));
             List<TriggerOp>? ops = null;
             QueryData? query = null;
             uint loot = 0;
-            if (i < entries.Count)
+            var (first, count) = Range(i);
+            for (var k = first; k < first + count && k < kinds.Length; k++)
             {
-                var start = I32((entries[i] as JsonObject)?["spawnIndexStart"]);
-                if (start >= 0 && start < indices.Length)
+                if (!comps.TryGetValue(k, out var c)) continue;
+                switch (Str(c["$kind"]))
                 {
-                    var count = indices[start];
-                    if (count > 0 && start + 3 <= indices.Length)
-                    {
-                        var first = indices[start + 1] | (indices[start + 2] << 8);
-                        for (var k = first; k < first + count && k < comps.Count; k++)
+                    case "sceneKnowledgeTrigger":
+                        foreach (var o in c["knowledgeUnlockOperations"] as JsonArray ?? [])
                         {
-                            if (comps[k] is not JsonObject c) continue;
-                            switch (Str(c["$kind"]))
-                            {
-                                case "sceneKnowledgeTrigger":
-                                    foreach (var o in c["knowledgeUnlockOperations"] as JsonArray ?? [])
-                                    {
-                                        if (o is not JsonObject op) continue;
-                                        var t = new TriggerOp(Of(Context, op["context"]), U32(Id(op, "unlockOperation.knowledgeId")),
-                                            Of(KnowledgeType, op["unlockOperation.type"]), U32(op["unlockOperation.value"]));
-                                        if (t.Id != 0) (ops ??= []).Add(t);
-                                    }
-                                    break;
-                                case "knowledgeQuery":
-                                    var q = Query(c, "query.");
-                                    if (q.Id != 0) query = q;
-                                    break;
-                                case "sceneLootNodeId":
-                                    loot = U32(Id(c, "id"));
-                                    break;
-                            }
+                            if (o is not JsonObject op) continue;
+                            var t = new TriggerOp(Of(Context, op["context"]), U32(Id(op, "unlockOperation.knowledgeId")),
+                                Of(KnowledgeType, op["unlockOperation.type"]), U32(op["unlockOperation.value"]));
+                            if (t.Id != 0) (ops ??= []).Add(t);
                         }
-                    }
+                        break;
+                    case "knowledgeQuery":
+                        var q = Query(c, "query.");
+                        if (q.Id != 0) query = q;
+                        break;
+                    case "sceneLootNodeId":
+                        loot = U32(Id(c, "id"));
+                        break;
                 }
             }
             if (!wanted && ops is null && query is null && !(withLoot && loot != 0)) continue;
-            // SceneEntityTransform: each axis two u16 halves of a 16.16 fixed-point number (as the byte reader computes it)
-            int Half(string f) => I32(e["transform." + f]) & 0xffff;
-            var x = (Half("positionX1") << 16 | Half("positionX0")) / 65536.0;
-            var y = (Half("positionY1") << 16 | Half("positionY0")) / 65536.0;
-            var z = (Half("positionZ1") << 16 | Half("positionZ0")) / 65536.0;
+            int Half(int axis) => i < axes[axis].Length ? I32(axes[axis][i]) & 0xffff : 0;
+            var x = (Half(1) << 16 | Half(0)) / 65536.0;
+            var y = (Half(3) << 16 | Half(2)) / 65536.0;
+            var z = (Half(5) << 16 | Half(4)) / 65536.0;
             list.Add(new ScenePlacement(part, i, tmpl, new WorldPosition(x, y, z), ops is null ? [] : ops, query, loot));
         }
         return (templates, list);

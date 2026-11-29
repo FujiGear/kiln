@@ -159,7 +159,12 @@ All on the tick thread, built only while someone subscribes, none cancelable (th
   a raw best-effort read outside the Gate's views that kiln.log names once ("world progress: the registry views do not
   answer here ..."); `KILN_WORLD_INDEX=raw` takes that route everywhere (a maintainer's comparison). Both give the same
   lists (`managed/tests/Kiln.Quests.Tests/WorldViewsTests.cs`; lab: `mods/tests/gate-reads-b-test`). The kiln.log line of
-  each list ends with its route, `(views)` or `(raw)`.
+  each list ends with its route, `(views)` or `(raw)`. The views are read in batches (`read_many_json`, since 0.2.0-dev.32's
+  fix-views-perf; one field a call, ~110k calls, took 31.6 s for the bosses on INT3b's lab where the bytes took 0.33 s): the GUID
+  map in one call, the templates 2,048 a call, a chunk part in one call (its templates, each entity's template index and
+  position and each spawn entry's start as columns, the indices, each spawn component's kind) and, when it has any, one more for
+  the spawn components the index reads (knowledge triggers and queries, loot ids). A spawn component the views cannot read is
+  left out on its own.
 - **Facts** are knowledge ids or named queries, evaluated with the game's evaluator (`Knowledge.TryQuery`); their scope
   comes from `GameKnowledgeResource` (`Knowledge.Info`).
 - **The flame** is `NetworkServerProgress` on the world's progress entity (`World.TryRead`).

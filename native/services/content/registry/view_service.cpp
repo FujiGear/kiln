@@ -4,6 +4,8 @@
 #include "declared.h"
 
 #include <cctype>
+#include <charconv>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -33,6 +35,63 @@ std::string guid_of(const uint8_t g[16]) {
 }
 
 constexpr size_t kMaxNotes = 256;
+
+// fix-views-perf: a value appended as json::dump() writes it (compact), without a string of its own per value: numbers and plain
+// ASCII text written directly, anything else (a float, text that needs escaping or is not ASCII) through dump() itself, so the
+// text is the same. A chunk part's lists or a batch of reads are megabytes of small values.
+void append_json(std::string& o, const json& v) {
+    const auto text = [&o](const std::string& s) {
+        for (const char c : s)
+            if (c == '"' || c == '\\' || static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) >= 0x7f) {
+                o += json(s).dump();
+                return;
+            }
+        o += '"';
+        o += s;
+        o += '"';
+    };
+    char b[24];
+    switch (v.type()) {
+        case json::value_t::null: o += "null"; return;
+        case json::value_t::boolean: o += v.get<bool>() ? "true" : "false"; return;
+        case json::value_t::number_integer: {
+            const auto r = std::to_chars(b, b + sizeof b, v.get<int64_t>());
+            o.append(b, r.ptr);
+            return;
+        }
+        case json::value_t::number_unsigned: {
+            const auto r = std::to_chars(b, b + sizeof b, v.get<uint64_t>());
+            o.append(b, r.ptr);
+            return;
+        }
+        case json::value_t::string: text(v.get_ref<const std::string&>()); return;
+        case json::value_t::array: {
+            o += '[';
+            bool first = true;
+            for (const json& x : v) {
+                if (!first) o += ',';
+                first = false;
+                append_json(o, x);
+            }
+            o += ']';
+            return;
+        }
+        case json::value_t::object: {
+            o += '{';
+            bool first = true;
+            for (auto it = v.begin(); it != v.end(); ++it) {
+                if (!first) o += ',';
+                first = false;
+                text(it.key());
+                o += ':';
+                append_json(o, it.value());
+            }
+            o += '}';
+            return;
+        }
+        default: o += v.dump(); return;  // a float, binary
+    }
+}
 
 std::string lower_ascii(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -171,9 +230,15 @@ Service::Listing Service::entries(const View& v, std::string* why) {
     std::vector<std::string> notes;
     es->ids = part_ids(v, aliases_, game, parts, &notes, have_rm_ ? &rm_ : nullptr);  // the record's pins, as the registries' (one table)
     for (const std::string& n : notes) note(n);
+    es->by_id.reserve(es->ids.size());
+    es->by_guid.reserve(es->ids.size());
     for (size_t i = 0; i < es->ids.size(); ++i) {
         es->by_id[es->ids[i]] = i;
         if (names_it[i]) es->by_guid[game[i].guid] = i;
+    }
+    for (size_t i = 0; i < es->ids.size(); ++i) {  // fix-views-perf: a resource's other parts, in the view's order
+        const auto it = es->by_guid.find(es->guids[i]);
+        if (it == es->by_guid.end() || it->second != i) es->other_parts[es->guids[i]].push_back(i);
     }
     Listing done = std::move(es);
     std::lock_guard lock(mu_);
@@ -258,84 +323,264 @@ KilnResult Service::find_field(const View& v, const std::string& generic, Found*
     return *why = v.name + " has no field " + generic + " on this game build", KILN_ERR_NOT_FOUND;
 }
 
-// dev.32 J1d: a path through a kind ("components[lifeTime].lifeTime", "components[lifeTime#1]", "a.shape[sphere].radius")
-KilnResult Service::read_kind(const View& v, const Listing& es, size_t i, const std::string& field, const std::string& generic,
-                              Taken* taken, json* out, std::string* why) {
-    Found fd;
-    if (const KilnResult rc = find_field(v, generic, &fd, why); rc != KILN_OK) return rc;
-    ViewField one = *fd.field;
-    if (fd.whole) {
-        one.path = fd.field->path + "[" + fd.whole->name + "]";
-        one.game = fd.field->game + (fd.field->kind == FieldKind::Variant ? "[=" : "[") + fd.whole->type + "]";
-    } else if (fd.element) {
-        one.path += "[]", one.game += "[]", one.kind = fd.field->element;
-    } else if (one.removed || one.kind == FieldKind::Unread || (one.kind == FieldKind::List && one.element == FieldKind::Unread)) {
-        return *why = v.name + "." + one.path + ": " + one.reason, KILN_ERR_UNAVAILABLE;
+namespace {
+constexpr size_t kMaxPlans = 4096;
+// A path's shape: each index in brackets as "#" ("entities[12].transform.positionX0" -> "entities[#].transform.positionX0"); false:
+// it has no index. Every path of one shape without a kind reads the same row, its member path with the path's own indices.
+bool shape_of(const std::string& field, std::string* shape) {
+    bool any = false;
+    shape->clear();
+    for (size_t i = 0; i < field.size(); ++i) {
+        shape->push_back(field[i]);
+        if (field[i] != '[' || i + 1 >= field.size() || !std::isdigit(static_cast<unsigned char>(field[i + 1]))) continue;
+        size_t e = i + 1;
+        while (e < field.size() && std::isdigit(static_cast<unsigned char>(field[e]))) ++e;
+        if (e >= field.size() || field[e] != ']') continue;  // not one index ("[2a]"): as written
+        shape->push_back('#');
+        i = e - 1, any = true;
     }
-    std::vector<TypeCheck> checks;
+    return any;
+}
+}  // namespace
+
+// The member path of one path of a plan's shape: the plan's member path with "[]" where its indices go, each filled with the
+// path's own, in order ("entities[].transform.positionX0" and "entities[12].transform.positionX0").
+std::string Service::filled(const Plan& p, const std::string& field) {
+    std::string out;
+    size_t from = 0;
+    for (size_t i = 0; i < p.game.size(); ++i) {
+        if (p.game.compare(i, 2, "[]") != 0) {
+            out += p.game[i];
+            continue;
+        }
+        const size_t open = field.find('[', from), close = open == std::string::npos ? open : field.find(']', open);
+        if (close == std::string::npos) return p.game;  // never: one shape has the same brackets
+        out.append(field, open, close - open + 1);
+        from = close + 1, ++i;
+    }
+    return out;
+}
+
+Service::PlanP Service::plan_of(const View& v, const std::string& field) {
+    // a path with indices is kept by its shape (a world's chunk names thousands of its entities' positions); one with a kind, or
+    // that is no index of one row, is made for the call
+    std::string shape;
+    const bool indexed = shape_of(field, &shape);
+    const std::string key = v.name + (indexed ? '\1' : '\n') + (indexed ? shape : field);  // a shape never takes a path's plan
+    {
+        std::lock_guard lock(mu_);
+        if (const auto it = plans_.find(key); it != plans_.end()) return it->second;
+    }
+    Plan made = make_plan(v, field);  // outside the lock (a kind's catalog may be derived)
+    const bool keep = !indexed || (made.rc == KILN_OK && !made.kind && !made.column);
+    if (indexed && keep) made.game = made.one.game + (made.element ? "[]" : ""), made.fill = true;  // the shape's member path
+    auto p = std::make_shared<const Plan>(std::move(made));
+    if (!keep) return p;
+    std::lock_guard lock(mu_);
+    if (plans_.size() >= kMaxPlans) return p;
+    return plans_.try_emplace(key, std::move(p)).first->second;  // a racing call's plan, made the same way, may be the one kept
+}
+
+Service::Plan Service::make_plan(const View& v, const std::string& field) {
+    Plan p;
+    const std::string generic = kind_generic(field);
+    std::string var, kind, rest;
+    const bool kinded = last_kind(generic, &var, &kind, &rest);
+    // the kiln.log line of a refusal: once per field and kind of refusal, the entry's id left out ("" : the refusal's own text)
+    if (kinded) {
+        Found fd;
+        std::string ignored;
+        if (find_field(v, generic, &fd, &ignored) == KILN_OK)
+            p.note = v.name + "." + generic + " refused: " + (fd.whole || fd.field->reason.empty() ? "an entry has no value of it" : fd.field->reason);
+    } else if (const ViewField* f = v.field(field)) {
+        p.note = v.name + "." + f->path + " refused: " + (f->reason.empty() ? "an entry has no value of it" : f->reason);
+    }
+    // fix-views-perf: a column, "[]" with no index: one member of every element of a list ("entities[].templateIndex")
+    if (const size_t col = field.find("[]"); col != std::string::npos) {
+        const std::string list = field.substr(0, col), after = field.substr(col + 2);
+        const auto refuse = [&](KilnResult rc, std::string why) {
+            p.rc = rc, p.why = std::move(why);
+            return p;
+        };
+        if (field.find("[]", col + 2) != std::string::npos)
+            return refuse(KILN_ERR_INVALID_ARGUMENT, v.name + "." + field + ": a path reads the elements of one list at a time ([] once)");
+        if (!after.empty() && (after[0] != '.' || after.find('[') != std::string::npos))
+            return refuse(KILN_ERR_INVALID_ARGUMENT,
+                          v.name + "." + field + ": a column names one member of each element, below the [] (rewardItems[].count): no index or kind there");
+        Plan lp = make_plan(v, list);  // the list, as a read of it whole
+        if (lp.rc != KILN_OK) return lp;
+        if (lp.column || lp.whole || lp.element || lp.one.kind != FieldKind::List)
+            return refuse(KILN_ERR_INVALID_ARGUMENT, v.name + "." + list + " is not a list");
+        if (after.empty()) return lp;  // every element whole: the list itself
+        if (lp.one.element == FieldKind::Variant) {  // a list of kinds of value: each element's kind ("components[].$kind")
+            if (after != ".$kind")
+                return refuse(KILN_ERR_INVALID_ARGUMENT, v.name + "." + list + " is a list of kinds of value: read it whole, one element at a time, or each "
+                                                         "element's kind (" + list + "[].$kind)");
+            p.column = p.kinds = true, p.kind = lp.kind, p.kv = std::move(lp.kv), p.one = std::move(lp.one);
+            p.game = std::move(lp.game), p.rest = "$type", p.checks = std::move(lp.checks), p.generic = kind_generic(field);
+            return p;
+        }
+        Found fd;
+        if (const KilnResult rc = find_field(v, kind_generic(field), &fd, &p.why); rc != KILN_OK) return p.rc = rc, p;
+        const ViewField& f = *fd.field;
+        if (f.removed || f.kind == FieldKind::Unread || (f.kind == FieldKind::List && f.element == FieldKind::Unread))
+            return refuse(KILN_ERR_UNAVAILABLE, v.name + "." + f.path + ": " + f.reason);
+        const std::string under = lp.one.game + "[].";
+        if (fd.whole || fd.element || f.game.compare(0, under.size(), under) != 0 || f.game.find('[', under.size()) != std::string::npos)
+            return refuse(KILN_ERR_INVALID_ARGUMENT, v.name + "." + field + ": not one member of each element of " + list);
+        p.column = true, p.kind = fd.kv != nullptr, p.kv = std::move(fd.kv), p.one = f;
+        p.game = std::move(lp.game), p.rest = f.game.substr(under.size()), p.checks = std::move(lp.checks), p.generic = kind_generic(field);
+        return p;
+    }
+    if (kinded) {  // dev.32 J1d: a path through a kind ("components[lifeTime].lifeTime", "components[lifeTime#1]", "a.shape[sphere].radius")
+        Found fd;
+        if ((p.rc = find_field(v, generic, &fd, &p.why)) != KILN_OK) return p;
+        ViewField one = *fd.field;
+        if (fd.whole) {
+            one.path = fd.field->path + "[" + fd.whole->name + "]";
+            one.game = fd.field->game + (fd.field->kind == FieldKind::Variant ? "[=" : "[") + fd.whole->type + "]";
+        } else if (fd.element) {
+            one.path += "[]", one.game += "[]", one.kind = fd.field->element;
+        } else if (one.removed || one.kind == FieldKind::Unread || (one.kind == FieldKind::List && one.element == FieldKind::Unread)) {
+            p.why = v.name + "." + one.path + ": " + one.reason;
+            return p.rc = KILN_ERR_UNAVAILABLE, p;
+        }
+        std::string err;
+        const auto gp = concrete_game_path(v.name, one, field, &p.checks, &err);
+        if (!gp) return p.why = err, p.rc = KILN_ERR_INVALID_ARGUMENT, p;
+        p.kind = true, p.whole = fd.whole != nullptr, p.generic = generic, p.game = *gp;
+        p.object = fd.whole || (fd.element && fd.field->element == FieldKind::Variant);
+        // a kind of a list of kinds that is the root's member: the first bracket of the path selects it ("components[level#1]...")
+        if (const ViewField* list = var.find('[') == std::string::npos ? v.field(var) : nullptr;
+            list && fd.kv && list->kind == FieldKind::List && list->element == FieldKind::Variant && p.checks.empty()) {
+            const size_t open = field.find('['), close = field.find(']', open);
+            std::string name;
+            uint32_t nth = 0;
+            if (open == var.size() && close != std::string::npos && kind_selector_of(field.substr(open + 1, close - open - 1), &name, &nth))
+                p.presence = list->game, p.presence_type = fd.kv->kind.type, p.presence_nth = nth;
+        }
+        p.kv = std::move(fd.kv), p.one = std::move(one);
+        return p;
+    }
+    const ViewField* f = nullptr;
+    const auto gp = game_path(v, field, &f, &p.why);
+    if (!gp) return p.rc = f ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND, p;
+    if (f->kind == FieldKind::Unread || (f->kind == FieldKind::List && f->element == FieldKind::Unread)) {
+        p.why = v.name + "." + f->path + ": " + f->reason;
+        return p.rc = KILN_ERR_UNAVAILABLE, p;
+    }
+    // a list element by index reads as the element's kind; dev.32 J1d: one member holding a variant, and one element of a list of
+    // them, are read as the object of its kind's members (a kind of one scalar too: the walker's path ends at the variant's value)
+    const bool element = field.size() > 1 && field.back() == ']' && f->kind == FieldKind::List && generic_path(field) != f->path;
+    p.object = (element && f->element == FieldKind::Variant) || f->kind == FieldKind::Variant;
+    p.element = element;
+    p.one = *f;
+    if (element) p.one.kind = f->element;
+    p.game = *gp;
+    return p;
+}
+
+std::string Service::no_value(const View& v, const Plan& p, const Listing& es, size_t i) {
+    return v.name + "[" + es->ids[i] + "]." + (p.kind || p.column ? p.generic : p.one.path) + ": this entry has no value of it on this game build";
+}
+
+bool Service::kinds_held(const View& v, const Listing& es, size_t i, const std::string& list, std::unordered_map<std::string, uint32_t>* held) {
+    held->clear();
+    json types;
     std::string err;
-    const auto gp = concrete_game_path(v.name, one, field, &checks, &err);
-    if (!gp) return *why = err, KILN_ERR_INVALID_ARGUMENT;
-    const std::string place = v.name + "[" + es->ids[i] + "]";
-    const auto no_value = [&] { return *why = place + "." + generic + ": this entry has no value of it on this game build", KILN_ERR_UNAVAILABLE; };
+    if (env_.column) {
+        if (!env_.column(es->keys[i], v.type, list, "$type", &types, &err) || !types.is_array()) return false;
+    } else {  // the list read whole, each element's type picked out (a fake game's member read)
+        json whole;
+        if (!env_.member || !env_.member(es->keys[i], v.type, list, &whole, &err) || !whole.is_array()) return false;
+        types = json::array();
+        for (const json& x : whole) types.push_back(x.is_object() && x.contains("$type") ? x["$type"] : json(nullptr));
+    }
+    for (const json& t : types)
+        if (t.is_string()) ++(*held)[t.get<std::string>()];
+    return true;
+}
+
+KilnResult Service::read_plan(const View& v, const Plan& p, const std::string& field, const Listing& es, size_t i, Taken* taken, Conv* conv,
+                              json* out, std::string* why) {
+    if (p.rc != KILN_OK) return *why = p.why, p.rc;
     const auto& object = env_.member_object ? env_.member_object : env_.member;
-    for (const TypeCheck& c : checks) {  // one member holding a kind: it must hold that kind
+    const auto no_value = [&] {
+        *why = this->no_value(v, p, es, i);
+        return KILN_ERR_UNAVAILABLE;
+    };
+    std::string err;
+    for (const TypeCheck& c : p.checks) {  // one member holding a kind: it must hold that kind
         json held;
         if (!object || !object(es->keys[i], v.type, c.path, &held, &err) || !held.is_object() || held.value("$type", std::string()) != c.type)
             return no_value();
     }
-    json game;
-    const auto& read = fd.whole || (fd.element && fd.field->element == FieldKind::Variant) ? object : env_.member;
-    if (!read || !read(es->keys[i], v.type, *gp, &game, &err)) return no_value();
     const RefFn refs = refs_of(taken);
     const KindFn kinds = [this, &v](const ViewField& variant, const Kind& k, std::string* w) { return kind_view(v, variant, k, w).get(); };
-    std::optional<json> val;
-    if (fd.whole) val = kind_object(v, *fd.kv, game, refs, &err, kinds);
-    else val = kind_value(v, *fd.kv, one, game, refs, &err, kinds);
-    if (!val) {
+    const auto convert = [&](const json& game) {
+        return p.whole  ? kind_object(v, *p.kv, game, refs, &err, kinds, conv)
+               : p.kind ? kind_value(v, *p.kv, p.one, game, refs, &err, kinds, conv)
+                        : kiln_value(v, p.one, game, refs, &err, kinds, conv);
+    };
+    const auto refused = [&] {
+        // "quest.kind: ..." -> "quest[game:quest_odd].kind: ..."
+        const std::string place = v.name + "[" + es->ids[i] + "]";
         *why = err.compare(0, v.name.size() + 1, v.name + ".") == 0 ? place + err.substr(v.name.size()) : place + ": " + err;
         return KILN_ERR_UNAVAILABLE;
+    };
+    if (p.column) {  // fix-views-perf: every element's member, in the list's order
+        json values;
+        if (env_.column) {
+            if (!env_.column(es->keys[i], v.type, p.game, p.rest, &values, &err) || !values.is_array()) return no_value();
+        } else {
+            json whole;  // the list read whole, each element's member picked out (a fake game's member read)
+            if (!env_.member || !env_.member(es->keys[i], v.type, p.game, &whole, &err) || !whole.is_array()) return no_value();
+            values = json::array();
+            for (const json& x : whole) {
+                const json* cur = &x;
+                for (size_t start = 0; cur;) {
+                    const size_t dot = p.rest.find('.', start);
+                    const std::string seg = p.rest.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
+                    const auto it = cur->is_object() ? cur->find(seg) : cur->end();
+                    cur = cur->is_object() && it != cur->end() ? &*it : nullptr;
+                    if (dot == std::string::npos) break;
+                    start = dot + 1;
+                }
+                values.push_back(cur ? *cur : json(nullptr));
+            }
+        }
+        json a = json::array();
+        a.get_ref<json::array_t&>().reserve(values.size());
+        for (const json& x : values) {
+            if (p.kinds) {  // each element's kind: its Kiln name (null: an empty variant)
+                if (x.is_null()) {
+                    a.push_back(nullptr);
+                    continue;
+                }
+                const Kind* k = x.is_string() ? kind_typed(conv, p.one, x.get_ref<const std::string&>()) : nullptr;
+                if (!k) return err = v.name + "." + p.one.path + ": the game holds a kind of value Kiln has no name for on this build", refused();
+                a.push_back(k->name);
+                continue;
+            }
+            auto val = convert(x);
+            if (!val) return refused();
+            a.push_back(std::move(*val));
+        }
+        *out = std::move(a);
+        return KILN_OK;
     }
+    json game;
+    const auto& read = p.object ? object : env_.member;
+    if (!read || !read(es->keys[i], v.type, p.fill ? filled(p, field) : p.game, &game, &err)) return no_value();
+    auto val = convert(game);
+    if (!val) return refused();
     *out = std::move(*val);
     return KILN_OK;
 }
 
 KilnResult Service::read_one(const View& v, const Listing& es, size_t i, const std::string& field, Taken* taken, json* out, std::string* why) {
-    if (const std::string generic = kind_generic(field); generic.find('[') != std::string::npos) {
-        std::string var, kind, rest;
-        if (last_kind(generic, &var, &kind, &rest)) return read_kind(v, es, i, field, generic, taken, out, why);
-    }
-    const ViewField* f = nullptr;
-    const auto gp = game_path(v, field, &f, why);
-    if (!gp) return f ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
-    json game;
-    std::string err;
-    if (f->kind == FieldKind::Unread || (f->kind == FieldKind::List && f->element == FieldKind::Unread)) {
-        *why = v.name + "." + f->path + ": " + f->reason;
-        return KILN_ERR_UNAVAILABLE;
-    }
-    // dev.32 J1d: one member holding a variant, and one element of a list of them, are read as the object of its kind's members
-    // (a kind of one scalar too: the walker's path ends at the variant's value)
-    const bool variant_element = f->kind == FieldKind::List && f->element == FieldKind::Variant && field.back() == ']' && generic_path(field) != f->path;
-    const auto& read = (variant_element || f->kind == FieldKind::Variant) && env_.member_object ? env_.member_object : env_.member;
-    if (!read || !read(es->keys[i], v.type, *gp, &game, &err)) {
-        *why = v.name + "[" + es->ids[i] + "]." + f->path + ": this entry has no value of it on this game build";
-        return KILN_ERR_UNAVAILABLE;
-    }
-    const RefFn refs = refs_of(taken);
-    const KindFn kinds = [this, &v](const ViewField& variant, const Kind& k, std::string* w) { return kind_view(v, variant, k, w).get(); };
-    // a list element by index reads as the element's kind
-    ViewField one = *f;
-    if (field.size() > 1 && field.back() == ']' && f->kind == FieldKind::List && generic_path(field) != f->path) one.kind = f->element;
-    auto val = kiln_value(v, one, game, refs, &err, kinds);
-    if (!val) {
-        // "quest.kind: ..." -> "quest[game:quest_odd].kind: ..."
-        const std::string place = v.name + "[" + es->ids[i] + "]";
-        *why = err.compare(0, v.name.size() + 1, v.name + ".") == 0 ? place + err.substr(v.name.size()) : place + ": " + err;
-        return KILN_ERR_UNAVAILABLE;
-    }
-    *out = std::move(*val);
-    return KILN_OK;
+    Conv conv;
+    return read_plan(v, *plan_of(v, field), field, es, i, taken, &conv, out, why);
 }
 
 // dev.32 J1b: a name the catalog refuses (two kinds of game data derive it, or its pinned type is gone) says why
@@ -399,23 +644,16 @@ KilnResult Service::read(const std::string& view, const std::string& id, const s
     if (const KilnResult rc = find_entry(*v, id, &es, &i, &why); rc != KILN_OK) return *out = why, rc;
     json val;
     Taken taken{{v->name, es}};
-    const KilnResult rc = read_one(*v, es, i, field, &taken, &val, &why);
+    const PlanP p = plan_of(*v, field);
+    Conv conv;
+    const KilnResult rc = read_plan(*v, *p, field, es, i, &taken, &conv, &val, &why);
     if (rc != KILN_OK) {
         // logged once per field and kind of refusal (the entry's id is left out, so a refusal of every entry is one line)
-        const ViewField* f = v->field(field);
-        std::string var, kind, rest;
-        const std::string generic = kind_generic(field);
-        if (last_kind(generic, &var, &kind, &rest)) {  // dev.32 J1d: once per kind path and kind of refusal
-            Found fd;
-            std::string ignored;
-            const bool known = find_field(*v, generic, &fd, &ignored) == KILN_OK;
-            note(known ? v->name + "." + generic + " refused: " + (fd.whole || fd.field->reason.empty() ? "an entry has no value of it" : fd.field->reason) : why);
-            return *out = why, rc;
-        }
-        note(f ? v->name + "." + f->path + " refused: " + (f->reason.empty() ? "an entry has no value of it" : f->reason) : why);
+        note(p->note.empty() ? why : p->note);
         return *out = why, rc;
     }
-    *out = val.dump();
+    out->clear();
+    append_json(*out, val);
     return KILN_OK;
 }
 
@@ -458,8 +696,8 @@ KilnResult Service::select(const std::string& view, const std::string& selector,
     if (by_guid) {
         const auto first = es->by_guid.find(guid);
         if (first != es->by_guid.end()) a.push_back(es->ids[first->second]);
-        for (size_t i = 0; i < es->ids.size() && i < es->guids.size(); ++i)
-            if (es->guids[i] == guid && (first == es->by_guid.end() || i != first->second)) a.push_back(es->ids[i]);
+        if (const auto more = es->other_parts.find(guid); more != es->other_parts.end())
+            for (size_t i : more->second) a.push_back(es->ids[i]);
         *out = a.dump();
         return KILN_OK;
     }
@@ -489,11 +727,12 @@ KilnResult Service::entry(const std::string& view, const std::string& id, std::s
         size_t i = 0;
         if (const KilnResult rc = find_entry(*v, id, &es, &i, &why); rc != KILN_OK) return *out = why, rc;
         Taken taken{{v->name, es}};  // every field of the entry from the listing it was found in
+        Conv conv;
         for (const ViewField& f : v->fields) {
             if (f.path.find("[]") != std::string::npos) continue;
             json val;
             std::string r;
-            if (read_one(*v, es, i, f.path, &taken, &val, &r) == KILN_OK) fields[f.path] = std::move(val);
+            if (read_plan(*v, *plan_of(*v, f.path), f.path, es, i, &taken, &conv, &val, &r) == KILN_OK) fields[f.path] = std::move(val);
             else refused[f.path] = r;
         }
     }
@@ -522,6 +761,183 @@ KilnResult Service::kind_fields(const std::string& view, const std::string& kind
     return KILN_OK;
 }
 
+namespace {
+constexpr size_t kMaxManyIds = 65536, kMaxManyFields = 256, kMaxFieldPath = 1024;
+const char* const kManyForm = "a request is {\"ids\": [\"<id>\" or \"guid:<GUID>\", ...] or \"<selector>\", \"fields\": [\"<field>\", ...], \"reasons\"?: true or false}";
+}  // namespace
+
+// fix-views-perf: many fields of many entries in one call (kiln_registry_view.h read_many_json). One preparation, one listing and one
+// plan of each field for the whole call; each value as read() gives it, each refusal as read() words it (kiln.log: once a field).
+KilnResult Service::read_many(const std::string& view, const std::string& request, std::string* out) {
+    std::string why;
+    if (const KilnResult rc = prepare(&why); rc != KILN_OK) return *out = why, rc;
+    const View* v = catalog_.find(view);
+    if (!v) return *out = no_view(view), KILN_ERR_NOT_FOUND;
+    const json req = json::parse(request, nullptr, false);
+    if (!req.is_object()) return *out = kManyForm, KILN_ERR_INVALID_ARGUMENT;
+    const auto fit = req.find("fields");
+    const auto iit = req.find("ids");
+    const auto rit = req.find("reasons");
+    if (fit == req.end() || !fit->is_array() || fit->size() > kMaxManyFields || iit == req.end() || (!iit->is_array() && !iit->is_string()) ||
+        (iit->is_array() && iit->size() > kMaxManyIds) || (rit != req.end() && !rit->is_boolean()))
+        return *out = std::string(kManyForm) + " (at most 65536 ids and 256 fields)", KILN_ERR_INVALID_ARGUMENT;
+    std::vector<std::string> fields;
+    for (const json& f : *fit) {
+        if (!f.is_string() || f.get_ref<const std::string&>().empty() || f.get_ref<const std::string&>().size() > kMaxFieldPath)
+            return *out = std::string(kManyForm) + ": each field is a path of 1 to 1024 bytes", KILN_ERR_INVALID_ARGUMENT;
+        fields.push_back(f.get<std::string>());
+    }
+    const bool reasons = rit == req.end() || rit->get<bool>();
+    // the entries asked, in order: (the id asked, its entry; -1 none)
+    std::vector<std::pair<std::string, long>> asked;
+    Listing es;
+    std::vector<std::string> stable_ids;
+    if (v->stable) {
+        if (iit->is_string()) {
+            std::string text;
+            if (const KilnResult rc = select(view, iit->get<std::string>(), &text); rc != KILN_OK) return *out = text, rc;
+            const json a = json::parse(text, nullptr, false);
+            if (a.is_array())
+                for (const json& x : a)
+                    if (x.is_string()) stable_ids.push_back(x.get<std::string>());
+        } else {
+            for (const json& id : *iit) {
+                if (!id.is_string()) return *out = std::string(kManyForm) + ": each id is text", KILN_ERR_INVALID_ARGUMENT;
+                stable_ids.push_back(id.get<std::string>());
+            }
+        }
+        for (size_t k = 0; k < stable_ids.size(); ++k) asked.emplace_back(stable_ids[k], static_cast<long>(k));
+    } else {
+        es = entries(*v, &why);
+        if (!es) return *out = why, KILN_ERR_UNAVAILABLE;
+        if (iit->is_string()) {
+            std::string text;
+            const std::string sel = iit->get<std::string>();
+            if (sel.empty() || sel.size() > 4096) return *out = "a selector is an id, a glob over ids or a name", KILN_ERR_INVALID_ARGUMENT;
+            if (sel == "*") {
+                for (size_t i = 0; i < es->ids.size(); ++i) asked.emplace_back(es->ids[i], static_cast<long>(i));
+            } else {
+                if (const KilnResult rc = select(view, sel, &text); rc != KILN_OK) return *out = text, rc;
+                const json a = json::parse(text, nullptr, false);
+                if (a.is_array())
+                    for (const json& id : a) {
+                        if (!id.is_string()) continue;
+                        const auto it = es->by_id.find(id.get<std::string>());
+                        asked.emplace_back(id.get<std::string>(), it == es->by_id.end() ? -1L : static_cast<long>(it->second));
+                    }
+            }
+        } else {
+            for (const json& id : *iit) {
+                if (!id.is_string() || id.get_ref<const std::string&>().size() > kMaxFieldPath)
+                    return *out = std::string(kManyForm) + ": each id is text of at most 1024 bytes", KILN_ERR_INVALID_ARGUMENT;
+                const std::string& s = id.get_ref<const std::string&>();
+                long at = -1;
+                if (s.size() >= 5 && lower_ascii(s.substr(0, 5)) == "guid:") {  // the entry that names the resource (part 0 first)
+                    std::string g = lower_ascii(s.substr(5));
+                    if (g.size() == 38 && g.front() == '{' && g.back() == '}') g = g.substr(1, 36);
+                    if (const auto it = es->by_guid.find(g); it != es->by_guid.end()) at = static_cast<long>(it->second);
+                } else if (const auto it = es->by_id.find(s); it != es->by_id.end()) {
+                    at = static_cast<long>(it->second);
+                }
+                asked.emplace_back(s, at);
+            }
+        }
+    }
+    std::vector<PlanP> plans;
+    if (!v->stable)
+        for (const std::string& f : fields) plans.push_back(plan_of(*v, f));
+    std::vector<bool> noted(fields.size(), false);  // each field's kiln.log line once a call (note() keeps it once a start)
+    const auto log = [&](size_t k, const std::string& r) {
+        const std::string& line = plans.empty() || plans[k]->note.empty() ? r : plans[k]->note;
+        if (line == r || !noted[k]) note(line);
+        noted[k] = true;
+    };
+    std::string o = "{\"view\":" + json(view).dump() + ",\"fields\":" + json(fields).dump();
+    json every = json::object();  // fields no entry reads, each named once
+    for (size_t k = 0; k < plans.size(); ++k)
+        if (plans[k]->rc != KILN_OK) every[std::to_string(k)] = plans[k]->why, log(k, plans[k]->why);
+    if (!every.empty()) o += ",\"refused\":" + every.dump();
+    o += ",\"entries\":[";
+    Taken taken;
+    if (es) taken[v->name] = es;
+    Conv conv;
+    for (size_t n = 0; n < asked.size(); ++n) {
+        const auto& [id, at] = asked[n];
+        if (n) o += ',';
+        if (at < 0) {
+            o += "{\"id\":" + json(id).dump() + ",\"missing\":" + json(view + " has no entry " + id + " on this game build").dump() + "}";
+            continue;
+        }
+        const size_t i = static_cast<size_t>(at), start = o.size();
+        o += "{\"id\":" + json(v->stable ? id : es->ids[i]).dump();
+        if (!v->stable) o += ",\"guid\":\"" + es->guids[i] + "\"";
+        o += ",\"values\":[";
+        std::vector<size_t> refused;
+        json said = json::object();
+        size_t missing = 0;
+        std::map<std::string, std::pair<bool, std::unordered_map<std::string, uint32_t>>> held;  // list -> (read, kinds held: how many of each)
+        for (size_t k = 0; k < fields.size(); ++k) {
+            if (k) o += ',';
+            KilnResult rc;
+            std::string r;
+            if (v->stable) {
+                std::string text;
+                rc = read_stable(*v, id, fields[k], &text);
+                if (rc == KILN_OK) {
+                    json val = json::parse(text, nullptr, false);
+                    if (!val.is_discarded()) {
+                        append_json(o, val);
+                        continue;
+                    }
+                    rc = KILN_ERR_UNAVAILABLE, text = view + "[" + id + "]." + fields[k] + ": the registry's answer is not JSON";
+                }
+                missing += rc == KILN_ERR_NOT_FOUND && text == view + " has no entry " + id;
+                r = std::move(text);
+            } else {
+                if (plans[k]->rc != KILN_OK) {
+                    o += "null";
+                    continue;
+                }
+                const Plan& pk = *plans[k];
+                if (!pk.presence.empty()) {  // a kind of the root's list of kinds: the entry's kinds, once an entry
+                    auto [h, fresh] = held.try_emplace(pk.presence);
+                    if (fresh) h->second.first = kinds_held(*v, es, i, pk.presence, &h->second.second);
+                    const auto n = h->second.second.find(pk.presence_type);
+                    if (h->second.first && (n == h->second.second.end() || n->second <= pk.presence_nth)) {
+                        r = no_value(*v, pk, es, i), rc = KILN_ERR_UNAVAILABLE;
+                        o += "null";
+                        refused.push_back(k);
+                        if (reasons) said[std::to_string(k)] = r;
+                        log(k, r);
+                        continue;
+                    }
+                }
+                json val;
+                if ((rc = read_plan(*v, pk, fields[k], es, i, &taken, &conv, &val, &r)) == KILN_OK) {
+                    append_json(o, val);
+                    continue;
+                }
+            }
+            o += "null";
+            refused.push_back(k);
+            if (reasons) said[std::to_string(k)] = r;
+            log(k, r);
+        }
+        o += "]";
+        if (v->stable && !fields.empty() && missing == fields.size()) {  // the registry has no such entry: as an advanced view says it
+            o.resize(start);
+            o += "{\"id\":" + json(id).dump() + ",\"missing\":" + json(view + " has no entry " + id).dump() + "}";
+            continue;
+        }
+        if (!refused.empty()) o += ",\"refused\":" + json(refused).dump();
+        if (!said.empty()) o += ",\"reasons\":" + said.dump();
+        o += "}";
+    }
+    o += "]}";
+    *out = std::move(o);
+    return KILN_OK;
+}
+
 // ---- the C table
 
 namespace {
@@ -530,56 +946,73 @@ Service* g_service = nullptr;
 using stage::copy_out;
 using stage::str;
 using stage::str_ok;
-constexpr size_t kMaxName = 1024, kMaxSelector = 4096;
+constexpr size_t kMaxName = 1024, kMaxSelector = 4096, kMaxRequest = 4u << 20, kMaxKept = 64u << 20;
 
-KilnResult answer(KilnResult rc, const std::string& text, char* buf, size_t cap, size_t* out_len) {
+// fix-views-perf: the answer a call could not copy (KILN_ERR_BUFFER_TOO_SMALL), kept on the calling thread for the same call again
+// (the header's retry with cap >= *out_len + 1), which copies it instead of making it twice: a chunk's lists or a batch of reads
+// are megabytes, and every caller's first buffer is smaller. Any other call on the thread forgets it, and it serves only a retry
+// within kKeptFor (a caller back much later reads the game's values again: a live edit may have changed them).
+struct Kept {
+    int member = -1;
+    std::string args, text;
+    std::chrono::steady_clock::time_point at;
+};
+thread_local Kept t_kept;
+constexpr auto kKeptFor = std::chrono::seconds(2);
+
+std::string args_of(std::initializer_list<KilnStr> in) {
+    std::string a;
+    for (const KilnStr& s : in) a.append(s.ptr ? s.ptr : "", s.len).push_back('\0');
+    return a;
+}
+
+template <class Make>
+KilnResult answer(int member, std::initializer_list<KilnStr> in, Make make, char* buf, size_t cap, size_t* out_len) {
+    if (!g_service) return KILN_ERR_UNAVAILABLE;
     if (!buf && cap) return KILN_ERR_INVALID_ARGUMENT;
+    std::string args = args_of(in), text;
+    KilnResult rc;
+    if (t_kept.member == member && t_kept.args == args && std::chrono::steady_clock::now() - t_kept.at < kKeptFor) {
+        text = std::move(t_kept.text), rc = KILN_OK;
+        t_kept = Kept{};
+    } else {
+        t_kept = Kept{};
+        rc = make(&text);
+    }
     const KilnResult copied = copy_out(text, buf, cap, out_len);
+    if (rc == KILN_OK && copied == KILN_ERR_BUFFER_TOO_SMALL && text.size() <= kMaxKept)
+        t_kept = Kept{member, std::move(args), std::move(text), std::chrono::steady_clock::now()};
     return rc == KILN_OK ? copied : rc;  // a refusal keeps its code; its reason is in buf as far as it fits
 }
 KilnResult KILN_CALL t_views(char* buf, size_t cap, size_t* out_len) {
-    if (!g_service) return KILN_ERR_UNAVAILABLE;
-    std::string out;
-    const KilnResult rc = g_service->views(&out);
-    return answer(rc, out, buf, cap, out_len);
+    return answer(0, {}, [](std::string* o) { return g_service->views(o); }, buf, cap, out_len);
 }
 KilnResult KILN_CALL t_fields(KilnStr view, char* buf, size_t cap, size_t* out_len) {
     if (!str_ok(view, kMaxName)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!g_service) return KILN_ERR_UNAVAILABLE;
-    std::string out;
-    const KilnResult rc = g_service->fields(str(view), &out);
-    return answer(rc, out, buf, cap, out_len);
+    return answer(1, {view}, [&](std::string* o) { return g_service->fields(str(view), o); }, buf, cap, out_len);
 }
 KilnResult KILN_CALL t_read(KilnStr view, KilnStr id, KilnStr field, char* buf, size_t cap, size_t* out_len) {
     if (!str_ok(view, kMaxName) || !str_ok(id, kMaxName) || !str_ok(field, kMaxName)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!g_service) return KILN_ERR_UNAVAILABLE;
-    std::string out;
-    const KilnResult rc = g_service->read(str(view), str(id), str(field), &out);
-    return answer(rc, out, buf, cap, out_len);
+    return answer(2, {view, id, field}, [&](std::string* o) { return g_service->read(str(view), str(id), str(field), o); }, buf, cap, out_len);
 }
 KilnResult KILN_CALL t_select(KilnStr view, KilnStr selector, char* buf, size_t cap, size_t* out_len) {
     if (!str_ok(view, kMaxName) || !str_ok(selector, kMaxSelector)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!g_service) return KILN_ERR_UNAVAILABLE;
-    std::string out;
-    const KilnResult rc = g_service->select(str(view), str(selector), &out);
-    return answer(rc, out, buf, cap, out_len);
+    return answer(3, {view, selector}, [&](std::string* o) { return g_service->select(str(view), str(selector), o); }, buf, cap, out_len);
 }
 KilnResult KILN_CALL t_entry(KilnStr view, KilnStr id, char* buf, size_t cap, size_t* out_len) {
     if (!str_ok(view, kMaxName) || !str_ok(id, kMaxName)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!g_service) return KILN_ERR_UNAVAILABLE;
-    std::string out;
-    const KilnResult rc = g_service->entry(str(view), str(id), &out);
-    return answer(rc, out, buf, cap, out_len);
+    return answer(4, {view, id}, [&](std::string* o) { return g_service->entry(str(view), str(id), o); }, buf, cap, out_len);
 }
 KilnResult KILN_CALL t_kind_fields(KilnStr view, KilnStr kind, char* buf, size_t cap, size_t* out_len) {
     if (!str_ok(view, kMaxName) || !str_ok(kind, kMaxName)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!g_service) return KILN_ERR_UNAVAILABLE;
-    std::string out;
-    const KilnResult rc = g_service->kind_fields(str(view), str(kind), &out);
-    return answer(rc, out, buf, cap, out_len);
+    return answer(5, {view, kind}, [&](std::string* o) { return g_service->kind_fields(str(view), str(kind), o); }, buf, cap, out_len);
+}
+KilnResult KILN_CALL t_read_many(KilnStr view, KilnStr request, char* buf, size_t cap, size_t* out_len) {
+    if (!str_ok(view, kMaxName) || !str_ok(request, kMaxRequest)) return KILN_ERR_INVALID_ARGUMENT;
+    return answer(6, {view, request}, [&](std::string* o) { return g_service->read_many(str(view), str(request), o); }, buf, cap, out_len);
 }
 const KilnRegistryViewApi kTable = {{sizeof(KilnRegistryViewApi), KILN_REGISTRY_VIEW_VERSION}, &t_views, &t_fields, &t_read, &t_select, &t_entry,
-                                    &t_kind_fields};
+                                    &t_kind_fields, &t_read_many};
 
 }  // namespace
 
