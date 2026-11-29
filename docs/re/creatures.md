@@ -152,6 +152,18 @@ EMF flags for the relevant components:
   test matched A by that pointer.
 - Nothing of this is saved: templates are reloaded from the game files at every start (EMF; the save keeps template
   GUID + transform + a few components, docs/re/spawn.md).
+- **A copy must keep the template's arrays [dis] [refl].** `BlobArray` and `BlobString` fields are `{s32 offset from
+  the field to its data, u32 count}`, like every offset in a TemplateResource (7.8). A byte copy elsewhere reads its
+  arrays from wherever that offset lands next to the copy. Of the components a creature copies, `ActiveNpcState`
+  (`socializingSetup.sequences.greetings/talking/reactions` at `+0x1b0/+0x1b8/+0x1c0`), `FleeSensor` (`tags` `+0`) and
+  `SubEntities` (`+0`) have them; `Enemy01BehaviorState` has none. The villager's NpcSocializing handler (`0x1fcd80`,
+  dispatch `0x1ef600` state 11) reads them through the slot: `rbx = [ctx+0x450] + 0x1b0` (`0x1fd228`), `movsxd rax,
+  [rbx]`, count `[rbx+4]`, data `rbx + rax`, a random entry × 16, then the 16-byte ActorSequenceReference
+  (`0x1fd310`). Since 0.2.0-dev.31.32 kiln.creatures re-points those fields at the template's data in every copy
+  (refl.cpp `copy_component`, walking the reflection through structs, bases, typedefs and fixed arrays), and places
+  such a copy within 1 GB of the template data so the s32 reaches (the heap can be far more than 2 GB away under the exes'
+  high-entropy ASLR). A type with a reflection kind it cannot walk, or arrays out of reach, gets no copy
+  (`KILN_ERR_UNAVAILABLE`). Linux test: `native/services/creatures/tests/copy_relative_test.cpp`.
 
 ### 1.5 Stats and scaling
 - **Attributes [data].** `AttributeContainerResource` `8f1fd455-…` defines 40+ attribute structures with debug names and
@@ -978,6 +990,92 @@ Stations are AI-discovered targets, not an established persistent player-assigne
 Runtime metadata [lab]: NpcBed and StoreAssociatedNpcIds saved, not directly replicated; NpcCommon neither;
 ClientNpcBed replicated, not saved. Relationship entity ids are runtime-only; resolve stable NpcId again after load.
 Base count/size contracts and TriggerShape replication are in [build.md](build.md).
+
+### Home, leash and bed: why a follower lost his bed (0.2.0-dev.31.32; server 26430253) [dis] [refl] [data]
+
+Living Legends (Marshall) saw a villager under `Villager.Follow` lose his bed far from home: the bed "unoccupied", the
+house icon over him, no crafting, and walking him back did not help. Three pieces of the game, read with capstone on
+`f0d824be…` (the read-only copy in `sfi/out/binaries/server-26430253`), explain it and fix the design of Follow and Stay:
+
+- **Reset writes the home [dis].** NpcCommandEvent handler `0x1f3320`, type 0: SetState(Start) `0x1f6da0`, a flag and
+  the orientation in the component at ctx `+0x330` (`+0x49`, `+0x4c`), then the tracked write of the target's position
+  (32.32 fixed → float) into **ActiveNpcStateSaved.spawnPosition** (ctx `+0x1e0`, floats `+0/+4/+8`, store at
+  `0x1f3664`), then the move: a Teleport component op (`0x5f9f60`, hash `0x23384d40`) when ctx `+0x1a0` is set, else
+  `0x1ed350` directly. Type 1 (GoToPosition) writes only state Roam, decision WantsToRoam and
+  `NpcCommon.currentTargetPosition`; in state Start every type but 0 returns (`0x1f33f6`). Kiln's Follow caught up
+  with type 0 and `Stay()` sent type 0 where the villager stood: both moved the home.
+- **The bed upkeep drops a bed out of range, for good [dis].** `npc_bed` update `0x1f92a0`, per bed with an
+  `associatedNpc`: FindNpc `0x209840` → the NPC entity; its template ActiveNpcState (`r14`) and ActiveNpcStateSaved
+  (`rax`); when the home is not (0,0,0) (`0x1f93f5`..`0x1f940c`), the squared bed-to-home distance (bed position 32.32
+  minus home × 2^32, constants `0xbd862c` = 4294967296.0 and `0xbd81dc` = 2^-32) is compared with `bedRadius²`
+  (template `+0xbc`, `0x1f93da`). Beyond it (`0x1f948a`): an other-entity write of 4 bytes of zero (`0xbe8a38`) at
+  NpcCommon `+0x48` (bedId) of the NPC, and the bed's own `associatedNpc = 0` (`0x1f959c`). Both ends are gone, so
+  nothing restores the relation when the home comes back: only a new assignment (the summon tool, `Survivors.AssignBed`).
+  A home of (0,0,0) skips the check.
+- **The leash teleports a villager home [dis].** FSM `0x1fe460`, phase 1 (update), state not Start: the squared
+  distance from CurrentTransform (ctx `+0x168`) to the home is compared with `(max(targetRadius +0xb8, bedRadius +0xbc)
+  + 1.0)²` (the 1.0 at `0xbd6b90`, added at `0x1fe76a`); beyond it `0x1f7470(ctx, &home)` moves the villager to
+  its home (the same Teleport op or `0x1ed350`) and SetState(Roam). The FSM runs only when the worker `0x1f7850` finds
+  him ready (a player within 150 m: `NpcCommon.closestPlayerDistance +0x58` below the 150.0 at `0xbdba60`) and `resumeUpdateTimeOffset (+0x30)` is not
+  positive. 51 m for the game's villagers (targetRadius 8, bedRadius 50). So a follower whose home stays put is pulled
+  home as soon as he is 51 m out: the old Follow's moving home was what let him follow at all.
+- **The engine's teleport leaves the home alone [refl].** The `teleport` program (sigdb programs, update `0x916a0`)
+  declares writes to CurrentTransform, LastTransform, Teleport, TeleportCount (optional LerpTransform, MovementCollider,
+  ServerSubmerge, Velocity) and reads NpcCommon optionally; ActiveNpcStateSaved is in no list but `npc_active_behavior`'s.
+  `Kiln.Teleport` (kiln.world) adds that component; a villager hop was seen in a lab (world.md).
+- **The radii are template data read through the per-entity slot [dis] [refl].** ActiveNpcState 456 B,
+  `searchTargetSetup` (keen::active_npc::SearchTargetSetup, 8 B) at `+0xb8`: targetRadius `+0`, bedRadius `+4`. Readers
+  of template `+0xb8/+0xbc` after `mov reg, [ctx+0x450]` in `0x1e0000..0x210000`: the leash (above), the target search
+  `0x1f1d6b` (targetRadius), FindBed `0x1fc2b5` (bedRadius into `0x1f0a70`: a range query of up to 32 results centred
+  on the **home**, NpcCommon `queryId +0x38`); plus `npc_bed`'s other-entity template read. The worker's ctx `+0x450`
+  comes from the program iterator (ActiveNpcState is in `npc_active_behavior`'s `tpl` list), so a private copy through
+  the entity's template slot (§1.4, kiln.creatures' copies) changes it for that villager alone.
+
+**Fix (0.2.0-dev.31.32, managed/services/Kiln.Creatures/VillagerFollows.cs).** Follow catches up with the engine's
+teleport (`Teleport.ToEntity`, ground search), never Reset; `Stay()` holds the spot with GoTo (Kiln walks him back from
+beyond 4 m, teleports him back from beyond 40 m), never Reset. While either runs and only when the villager has to go
+farther than his leash, Kiln widens it for him alone: its own owner's layer on his private ActiveNpcState copy sets
+`searchTargetSetup.bedRadius` to his distance from home + 64 m, in steps of 256 m. Ending (StopFollowing, GoTo,
+Teleport, a new Follow or Stay, his or the target's despawn, the mod's unload) drops the layer; the game's leash then
+takes a villager out of range home. Nothing of it is saved (template data, §1.4): a save while following keeps the home
+and the bed, and after a reload the leash is the game's again.
+
+Side effects of the widened radius, while a follow or stay needs it: npc_bed compares the bed with a larger radius
+(harmless: the home did not move), FindBed's query around the home is as wide (it finds his own bed; at night the game
+still sends a follower to bed, Follow sends him back: the "Follow vs. routines" item), and kiln.survivors'
+`BedOutOfHomeRange` check reads the same copy. The copy keeps the template's socializing sequences (self-relative
+arrays, §1.4: before the review fix of this lane it read them from the bytes next to the copy, in NpcSocializing).
+
+Kiln's layer never outlives its world: kiln.creatures keeps a copy until its villager is gone, and re-points it on an
+entity of the next world with the same id and template (a hosted world loaded again in the same game). A narrow that
+kiln.creatures refuses (a mod unloading off the tick thread as a hosted world closes) is done again at the next pump;
+the layers of an older world go with a release of Kiln's own owner (`kiln.villagers:leash`) at the next world's first
+pump, before its follows widen anything.
+
+**[lab] Dedicated server 26430253, no player** (the published 0.2.0-dev.31.31 server pack with this branch's
+Kiln.Creatures, `mods/tests/villager-home-test`, two starts): **23 PASS, then 6 PASS, 0 FAIL**:
+- the cause: a Reset 120 m away moved the home, and `npc_bed` dropped the bed on both ends within 0.5 s:
+  `event: survivor 0x672da6c9 (NPC_Workshop_Blacksmith_Assistant_01): bed 2035 -> 0 (game) home (3806.0, 835.0, 1624.0)`;
+  a Reset back home did not bring it back (150 steps later still none); `AssignBed` did;
+- the fix: Follow caught up 120 m away (the engine's teleport, `(3807.5, 835.0, 1624.0)`), the home stayed within
+  0.05 m, the bed stayed his on both ends for 150 steps, `searchTargetSetup.bedRadius` read 256 from his private copy;
+  Stay there kept home and bed; StopFollowing read the shared 50 again; no game-origin bed change;
+- a save while following far away (`saved revision 2`), a graceful stop and a start: the home the one before the
+  follow, the same bed (by position, new entity ids), the shared template, no follow.
+
+**[lab] With a bot player** (`kiln.labbot`, dev.32 beta 2's server pack f4c1761f with this lane's commits
+cherry-picked, `mods/tests/villager-follow-bot-test`; second run **20 PASS, 0 FAIL**, the first run's one FAIL was the
+test measuring through a bot hanging 39 m above the ground):
+- with the player near, the villager left Start (Idle): the routine runs;
+- **the leash at run time**: put 120 m from home with the player there, he was home 0.48 s later, state Roam;
+- Follow 120 m and 400 m out: caught up, stayed within 1.5 m of the player (across the ground) for 900 steps each,
+  never back home, home and bed kept, bedRadius 512 in his private copy;
+- StopFollowing 400 m out: the game took him home within 0.1 s; home and bed as they were, the shared template again.
+The bot died at the 400 m spot in both runs while it stood still there (the game's own world), so the stay phase ran
+with a dead player near.
+
+**Not seen yet:** a game client (solo, a hosted world's host and guest), FindBed's wider query at night, how often a
+villager's routine walks him off a held spot over a long stay.
 
 ### The roster's 64-bit cache (chapter 17.3) [static] [refl] [data] [lab]
 

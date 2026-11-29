@@ -1,0 +1,400 @@
+// SPDX-License-Identifier: MIT
+// Villager.Follow and Villager.Stay: the bookkeeping, over the game side (IVillagerGame), so the rules are tested over a
+// fake world (managed/tests/Kiln.Creatures.Tests). Pumped once a second per villager from the creature pump.
+// Neither may move the villager's home: the game's bed upkeep drops a bed farther than the bed radius (50 m) from it, on
+// both ends and for good (Living Legends, Marshall). The game's Reset, bed upkeep and leash: docs/re/creatures.md,
+// "Home, leash and bed".
+
+namespace Kiln;
+
+/// <summary>What Follow and Stay need from the game. <see cref="GameVillagers"/> is the real one.</summary>
+internal interface IVillagerGame
+{
+    /// <summary>Milliseconds of a monotonic clock.</summary>
+    long NowMs { get; }
+
+    /// <summary>The server world in this process (Lifecycle.ServerSession): entity ids mean nothing in another one.</summary>
+    long Session { get; }
+
+    bool TryGetPosition(EntityId entity, out WorldPosition position);
+
+    /// <summary>The game's NpcCommandEvent GoToPosition.</summary>
+    void GoTo(Villager villager, WorldPosition at);
+
+    /// <summary>The game's NpcCommandEvent Reset: teleports it and makes the point its home. Follow and Stay never send
+    /// it (Villager.Teleport does, on purpose); the tests' fake world records it to check that.</summary>
+    void Reset(Villager villager, WorldPosition at);
+
+    /// <summary>Its home (ActiveNpcStateSaved.spawnPosition); false when unreadable or zero (the game's "none").</summary>
+    bool TryGetHome(EntityId entity, out WorldPosition home);
+
+    /// <summary>The engine's teleport (the Teleport component, fast travel's), which leaves the home alone: next to
+    /// <paramref name="nextTo"/>, or at <paramref name="at"/> when that is None. Null when it could not start.</summary>
+    Task? Move(Villager villager, WorldPosition at, EntityId nextTo);
+
+    /// <summary>Its leash as it reads it now: max(targetRadius, bedRadius) + 1 m of its ActiveNpcState; NaN unknown.</summary>
+    double LeashOf(Villager villager);
+
+    /// <summary>Kiln's own layer on the villager's private ActiveNpcState copy: bedRadius = <paramref name="bedRadius"/>.
+    /// False when refused.</summary>
+    bool Widen(Villager villager, double bedRadius);
+
+    /// <summary>Drops Kiln's layer; the villager reads the shared template again when no other layer is left. False when
+    /// it could not run now (off the tick thread or without a server world: a mod unloading as a hosted world closes).</summary>
+    bool Narrow(Villager villager);
+
+    /// <summary>Drops Kiln's layer from every villager (kiln.creatures' release of Kiln's owner: off the tick thread it
+    /// runs at the next Pre).</summary>
+    void NarrowAll();
+
+    /// <summary>Calls <paramref name="retired"/> when <paramref name="owner"/> (the mod that started a follow or a stay)
+    /// unloads.</summary>
+    void WhenRetired(object owner, Action retired);
+
+    void Warn(string text);
+}
+
+/// <summary>The follows and stays Kiln runs, one per villager. Neither ever moves the villager's home
+/// (ActiveNpcStateSaved.spawnPosition): a catch-up is the engine's teleport, a stay is a hold Kiln keeps with GoTo,
+/// and the game's leash (a villager farther than max(targetRadius, bedRadius) + 1 m from home is teleported home) is
+/// widened for this villager alone, in Kiln's layer on its private ActiveNpcState copy, only as far as it has to go.
+/// Nothing of that is saved: a saved game keeps the home and the bed, and after a reload the leash is the game's
+/// again.</summary>
+internal sealed class VillagerFollows
+{
+    internal const long PumpMs = 1000;
+    /// <summary>Kiln widens the leash once the villager (or a catch-up's destination) is within LeashTrigger m of it, to
+    /// LeashMargin m beyond where he is (about 10 s of walking).</summary>
+    internal const double LeashTrigger = 20, LeashMargin = 64;
+    /// <summary>The widened leash grows in steps, so the copy is written rarely.</summary>
+    internal const double LeashStep = 256;
+    /// <summary>A stay walks the villager back when he is farther than HoldDistance + 2 m from the spot (villagers stop
+    /// about 3 m short of a GoTo); beyond HoldCatchUp the engine's teleport brings him back.</summary>
+    internal const double HoldDistance = 2, HoldCatchUp = 40;
+
+    internal sealed class Entry
+    {
+        public required Villager V;
+        public EntityId Target;          // Follow: whom; None for a stay
+        public WorldPosition? Spot;      // Stay: where
+        public double Distance, CatchUp;
+        public long NextMs, Session;
+        public object? Owner;
+        public WorldPosition? Home;      // as it was when Kiln took the villager
+        public double Leash = double.NaN;  // the leash the villager reads now
+        public bool Widened;             // Kiln's layer is on
+        public bool NoWiden;             // the copy was refused: not asked again
+        public Task? Moving;             // a catch-up in flight
+    }
+
+    private readonly Dictionary<EntityId, Entry> _all = [];
+    private readonly IVillagerGame _game;
+    private bool _warnedNoWiden;
+    // the mods whose unload ends their follows and stays (Follow and Stay alike)
+    private readonly HashSet<object> _owners = [];
+    // Kiln's layers that could not be dropped when their follow or stay ended (a mod unloading off the tick thread as
+    // a hosted world closes): dropped at the next pump, on the tick
+    private readonly List<(Villager V, long Session)> _undropped = [];
+    // Kiln's layers may be left on villagers of an older server world: kiln.creatures keeps a copy until its villager
+    // is gone, and an entity id of the next world can name the same villager again (a hosted world loaded again in the
+    // same game). Then all of Kiln's layers go at the next pump, before this world's follows widen anything.
+    private bool _dropAll;
+
+    internal VillagerFollows(IVillagerGame game) => _game = game;
+
+    internal int Count => _all.Count;
+
+    /// <summary>A Follow runs (not a stay).</summary>
+    internal bool IsFollowing(EntityId entity) => _all.TryGetValue(entity, out var f) && f.Spot is null && f.Session == _game.Session;
+
+    internal void Follow(Villager v, EntityId target, double distance, double catchUp, object? owner)
+    {
+        var f = Take(v, owner);
+        f.Target = target;
+        f.Spot = null;
+        f.Distance = Math.Max(1, distance);
+        f.CatchUp = catchUp;
+        f.NextMs = 0;
+    }
+
+    /// <summary>Holds the villager where he stands. False when he has no position, or already stays within reach of
+    /// this spot (Living Legends' job loop calls Stay every 2 s at a station: nothing new is sent).</summary>
+    internal bool Stay(Villager v, object? owner)
+    {
+        if (!_game.TryGetPosition(v.Entity, out var p))
+        {
+            Stop(v.Entity);
+            return false;
+        }
+        if (_all.TryGetValue(v.Entity, out var held) && held.Session == _game.Session && held.Spot is { } s &&
+            s.DistanceTo(p) <= HoldDistance + 2)
+        {
+            held.Owner = owner;
+            Watch(owner);
+            return false;
+        }
+        var f = Take(v, owner);
+        f.Target = EntityId.None;
+        f.Spot = p;
+        f.Distance = HoldDistance;
+        f.CatchUp = HoldCatchUp;
+        f.NextMs = _game.NowMs + PumpMs;
+        _game.GoTo(v, p);  // stops a walk he is on (the game ignores it in state Start, where he stands anyway)
+        return true;
+    }
+
+    // The villager's entry: a running one keeps its home and leash (a Follow turning into a Stay widens nothing again).
+    private Entry Take(Villager v, object? owner)
+    {
+        if (_all.TryGetValue(v.Entity, out var f) && f.Session != _game.Session)
+        {
+            Forget(f);
+            f = null;
+        }
+        if (f == null)
+        {
+            f = new Entry
+            {
+                V = v, Session = _game.Session, Home = _game.TryGetHome(v.Entity, out var h) ? h : null, Leash = _game.LeashOf(v),
+            };
+            _all[v.Entity] = f;
+        }
+        f.Owner = owner;  // a catch-up in flight stays tracked: one teleport at a time
+        Watch(owner);
+        return f;
+    }
+
+    // The owner's unload ends its follows and stays, whichever of Follow and Stay it called first.
+    private void Watch(object? owner)
+    {
+        if (owner != null && _owners.Add(owner)) _game.WhenRetired(owner, () =>
+        {
+            _owners.Remove(owner);
+            Retire(owner);
+        });
+    }
+
+    // An entry of an older server world: its entity id names another entity now, so nothing is sent for it; a layer
+    // it had is dropped with all of Kiln's at the next pump.
+    private void Forget(Entry f)
+    {
+        _all.Remove(f.V.Entity);
+        if (f.Widened) _dropAll = true;
+    }
+
+    /// <summary>Ends a follow or a stay: Kiln's leash layer goes, and the game's leash takes a villager who is farther
+    /// from home than his leash home (its own teleport), with the home and the bed as they were.</summary>
+    internal void Stop(EntityId entity)
+    {
+        if (!_all.TryGetValue(entity, out var f)) return;
+        if (f.Session != _game.Session)
+        {
+            Forget(f);
+            return;
+        }
+        _all.Remove(entity);
+        Release(f);
+    }
+
+    private void Release(Entry f)
+    {
+        if (!f.Widened) return;
+        f.Widened = false;
+        if (!_game.Narrow(f.V)) _undropped.Add((f.V, f.Session));
+    }
+
+    // Kiln's layers that are still on villagers without a follow or stay that needs them: those of this world are
+    // dropped one by one, those of an older world all at once (before anything of this world is widened: the entries
+    // of an older world are forgotten at the start of this world's first pump).
+    private void DropLeftovers(long session)
+    {
+        foreach (var f in _all.Values.Where(f => f.Session != session).ToList()) Forget(f);
+        if (_undropped.Count > 0)
+        {
+            foreach (var (v, s) in _undropped)
+            {
+                if (s != session) _dropAll = true;
+                else if (!(_all.TryGetValue(v.Entity, out var f) && f.Widened)) _game.Narrow(v);  // unless a new one widened it
+            }
+            _undropped.Clear();
+        }
+        if (!_dropAll) return;
+        _dropAll = false;
+        _game.NarrowAll();
+        // defensive: a layer of this world went with them; it is widened again in this pump
+        foreach (var f in _all.Values.Where(f => f.Widened))
+        {
+            f.Widened = false;
+            f.Leash = _game.LeashOf(f.V);
+            f.NextMs = 0;
+        }
+    }
+
+    /// <summary>The owner (a mod) unloads: its follows and stays end.</summary>
+    internal void Retire(object owner)
+    {
+        foreach (var f in _all.Values.Where(f => ReferenceEquals(f.Owner, owner)).ToList()) Stop(f.V.Entity);
+    }
+
+    internal void Pump()
+    {
+        var session = _game.Session;
+        if (_dropAll || _undropped.Count > 0 || _all.Values.Any(f => f.Session != session)) DropLeftovers(session);
+        if (_all.Count == 0) return;
+        var now = _game.NowMs;
+        foreach (var f in _all.Values.ToList())
+        {
+            if (now < f.NextMs) continue;
+            f.NextMs = now + PumpMs;
+            if (!_game.TryGetPosition(f.V.Entity, out var me))
+            {
+                Stop(f.V.Entity);  // despawned
+                continue;
+            }
+            WorldPosition to;
+            if (f.Spot is { } spot) to = spot;
+            else if (!_game.TryGetPosition(f.Target, out to))
+            {
+                Stop(f.V.Entity);
+                continue;
+            }
+            var d = me.DistanceTo(to);
+            if (f.CatchUp > 0 && d > f.CatchUp)
+            {
+                if (f.Moving is { IsCompleted: false }) continue;
+                if (Reach(f, to) && (f.Moving = _game.Move(f.V, to, f.Spot is null ? f.Target : EntityId.None)) != null) continue;
+            }
+            Reach(f, me);
+            if (d > f.Distance + 2) _game.GoTo(f.V, to);
+        }
+    }
+
+    // Makes the villager's leash reach `at` with LeashMargin to spare once `at` comes within LeashTrigger of it. False
+    // when it cannot (no copy on this build) and `at` is beyond the leash he has.
+    private bool Reach(Entry f, WorldPosition at)
+    {
+        if (f.Home is not { } home) return true;  // no home: the game has nothing to pull him back to
+        var away = home.DistanceTo(at);
+        if (!double.IsNaN(f.Leash) && away <= f.Leash - LeashTrigger) return true;
+        if (f.NoWiden) return !double.IsNaN(f.Leash) && away <= f.Leash;
+        var radius = Math.Ceiling((away + LeashMargin) / LeashStep) * LeashStep;
+        if (_game.Widen(f.V, radius))
+        {
+            f.Widened = true;
+            f.Leash = double.IsNaN(f.Leash) ? radius + 1 : Math.Max(f.Leash, radius + 1);
+            return true;
+        }
+        f.NoWiden = true;  // asked once per villager: a refusal is the build's, and native logs each one
+        if (!_warnedNoWiden)
+        {
+            _warnedNoWiden = true;
+            _game.Warn($"villager {f.V.Entity}: the game's leash cannot be widened on this build (kiln.creatures' private " +
+                       $"ActiveNpcState copy refused): followers and stays stay within {f.Leash:F0} m of home; the game " +
+                       "takes a villager farther out home");
+        }
+        return !double.IsNaN(f.Leash) && away <= f.Leash;
+    }
+}
+
+/// <summary>The real game: kiln.world reads and teleports, kiln.creatures' NpcCommandEvent and private template copies.</summary>
+internal sealed unsafe class GameVillagers : IVillagerGame
+{
+    private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+
+    // Kiln's own owner of the leash layer: a mod's Ai.Reset or CreatureRef.Reset never drops it, and it never drops a mod's.
+    private static readonly Creatures.OwnerKey Owner = Creatures.OwnerKey.Named("kiln.villagers:leash");
+    private const string Npc = "ActiveNpcState", BedRadius = "searchTargetSetup.bedRadius", TargetRadius = "searchTargetSetup.targetRadius";
+
+    public long NowMs => Clock.ElapsedMilliseconds;
+    public long Session => Lifecycle.ServerSession;
+    public bool TryGetPosition(EntityId entity, out WorldPosition position) => World.TryGetPosition(entity, out position);
+    public void GoTo(Villager villager, WorldPosition at) => Villagers.Send(1, villager.NpcId, at, 0);
+    public void Reset(Villager villager, WorldPosition at) => Villagers.Send(0, villager.NpcId, at, 0);
+
+    // ActiveNpcStateSaved (48 B on 26430253): spawnPosition float3 at +0 (sigdb types; docs/re/creatures.md 7.6).
+    public bool TryGetHome(EntityId entity, out WorldPosition home)
+    {
+        home = default;
+        if (!World.TryRead<System.Numerics.Vector3>(entity, "ActiveNpcStateSaved", out var h)) return false;
+        if (!float.IsFinite(h.X) || !float.IsFinite(h.Y) || !float.IsFinite(h.Z) || h == System.Numerics.Vector3.Zero) return false;
+        home = new WorldPosition(h.X, h.Y, h.Z);
+        return true;
+    }
+
+    public Task? Move(Villager villager, WorldPosition at, EntityId nextTo)
+    {
+        if (!Teleport.Available) return null;
+        try
+        {
+            return nextTo.IsNone
+                ? Teleport.To(villager.Entity, at, new TeleportOptions { FindGround = true })
+                : Teleport.ToEntity(villager.Entity, nextTo);
+        }
+        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    public double LeashOf(Villager villager)
+    {
+        var t = CreaturesNative.T;
+        if (t == null) return double.NaN;
+        var target = Read(t, villager.Entity, TargetRadius);
+        var bed = Read(t, villager.Entity, BedRadius);
+        return double.IsNaN(target) || double.IsNaN(bed) ? double.NaN : Math.Max(target, bed) + 1;
+    }
+
+    private static double Read(CreaturesNative.Table* t, EntityId e, string path)
+    {
+        var cs = new CreaturesNative.Utf8(Npc);
+        var ps = new CreaturesNative.Utf8(path);
+        var buf = stackalloc byte[64];
+        nuint len = 0;
+        uint priv = 0;
+        int rc;
+        fixed (byte* a = cs.Bytes)
+        fixed (byte* b = ps.Bytes)
+            rc = t->AiGet(e.Value, cs.Str(a), ps.Str(b), buf, 64, &len, &priv);
+        return rc == CreaturesNative.Ok && double.TryParse(System.Text.Encoding.UTF8.GetString(buf, (int)len),
+            System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : double.NaN;
+    }
+
+    public bool Widen(Villager villager, double bedRadius)
+    {
+        var t = CreaturesNative.T;
+        if (t == null) return false;
+        var cs = new CreaturesNative.Utf8(Npc);
+        var ps = new CreaturesNative.Utf8(BedRadius);
+        var vs = new CreaturesNative.Utf8(bedRadius.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+        fixed (byte* a = cs.Bytes)
+        fixed (byte* b = ps.Bytes)
+        fixed (byte* d = vs.Bytes)
+            return t->AiSet(Owner.Native, villager.Entity.Value, cs.Str(a), ps.Str(b), vs.Str(d)) == CreaturesNative.Ok;
+    }
+
+    public bool Narrow(Villager villager)
+    {
+        var t = CreaturesNative.T;
+        if (t == null) return true;  // no kiln.creatures: no layer either
+        var cs = new CreaturesNative.Utf8(Npc);
+        var ps = new CreaturesNative.Utf8(BedRadius);
+        uint n = 0;
+        fixed (byte* a = cs.Bytes)
+        fixed (byte* b = ps.Bytes)
+            return t->AiReset(Owner.Native, villager.Entity.Value, cs.Str(a), ps.Str(b), &n) == CreaturesNative.Ok;
+    }
+
+    public void NarrowAll()
+    {
+        var t = CreaturesNative.T;
+        if (t != null) t->ReleaseOwner(Owner.Native);
+    }
+
+    public void WhenRetired(object owner, Action retired)
+    {
+        if (owner is ModContext mod) mod.Retiring += retired;
+    }
+
+    public void Warn(string text) => Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: " + text);
+}

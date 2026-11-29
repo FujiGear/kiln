@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Unit tests of Kiln.Creatures with no game: Villager.Follow and Stay (VillagerFollows) over a fake villager world that
+       plays the game's rules for home, leash and bed (docs/re/creatures.md 7.6). -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable><IsTestProject>true</IsTestProject><OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- not Kiln.Creatures.Tests: a namespace Kiln.Creatures would hide the class Kiln.Creatures -->
+    <RootNamespace>Kiln.CreaturesTests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit.v3" Version="3.1.0" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" />
+    <ProjectReference Include="../../services/Kiln.Creatures/Kiln.Creatures.csproj" />
+  </ItemGroup>
+</Project>
