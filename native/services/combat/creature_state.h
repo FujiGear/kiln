@@ -415,7 +415,7 @@ private:
         switch (w.bind) {
             case KILN_GATE_BIND_ONCE:
             case KILN_GATE_BIND_HOLD:
-            case KILN_GATE_BIND_REVERT: rc = put(e, m, w.value); break;
+            case KILN_GATE_BIND_REVERT: rc = put(e, m, w.value, w.bind == KILN_GATE_BIND_REVERT); break;
             case KILN_GATE_BIND_ARM: {
                 if (m.f != F::Invulnerable) return refuse(out, "gate:read_only: only invulnerable is held inline");
                 // the deciding pin (the last in load order) is an old holder's own (Combat.SetInvulnerable): the old holders
@@ -446,7 +446,7 @@ private:
         }
     }
 
-    KilnResult put(uint32_t e, const FieldMap& m, const KilnContentValue& v) {
+    KilnResult put(uint32_t e, const FieldMap& m, const KilnContentValue& v, bool revert) {
         switch (m.f) {
             case F::Health: {
                 const int64_t x = as_int(v);
@@ -468,11 +468,11 @@ private:
                 auto it = layers_.find(lk);
                 double below = 0;
                 const bool has_below = ops_.cr_below(ops_.user, e, m.a, m.b, &below) == KILN_OK;
-                // no layer is needed for the value beneath the Gate's (the old owners' layers, else the original), nor for the
-                // value the Gate found beneath it when it made its layer (a revert, a released hold: the old stack shows again,
-                // as it is now)
+                // no layer is needed for the value beneath the Gate's (the old owners' layers, else the original), nor, for a
+                // revert (a removal, a released hold), for the value the Gate found beneath it when it made its layer: the old
+                // stack shows again, as it is now. A mod's ONCE of that value is the mod's value: a layer
                 if ((has_below && same(v_float(below), v_float(x), m.whole)) ||
-                    (it != layers_.end() && same(v_float(it->second), v_float(x), m.whole))) {
+                    (revert && it != layers_.end() && same(v_float(it->second), v_float(x), m.whole))) {
                     if (it != layers_.end()) layers_.erase(it);
                     return ops_.cr_gate_clear(ops_.user, e, m.a, m.b);
                 }

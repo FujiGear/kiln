@@ -478,6 +478,21 @@ void test_binder_clamp_is_the_result() {
               std::to_string(x.game.ents[2].attr[KILN_ATTR_STAMINA]) + ")");
 }
 
+// A Gate ONCE of the value the old stack had when the Gate made its layer is that mod's value, not a revert: it stays a
+// layer above the old stack (which moved on meanwhile)
+void test_creatures_once_equal_old_below() {
+    Fixture f;
+    f.game.ents[6].below[Game::ck(KILN_CF_SCALE, 0)] = 1.5;  // an old mod's CreatureRef.Scale layer
+    f.put(f.mod("m"), "scale", 6, vf(2.25));
+    f.turn();
+    f.game.ents[6].below[Game::ck(KILN_CF_SCALE, 0)] = 3.0;  // the old mod changes its layer (beneath the Gate's)
+    const uint64_t t = f.put(f.mod("n"), "scale", 6, vf(1.5));
+    f.turn();
+    check(f.read("scale", 6).f == 1.5 && res(*f.g, t).outcome == KILN_GATE_APPLIED,
+          "a ONCE of 1.5 (the old stack's value when the Gate's layer was made) reads 1.5, APPLIED (read " +
+              std::to_string(f.read("scale", 6).f) + ")");
+}
+
 void test_revert_and_keep_on_removal() {
     Fixture f;
     const KilnOwner a = f.mod("a"), k = f.mod("k");
@@ -755,6 +770,7 @@ int main() {
     test_min_hold_composed_never_revives();
     test_old_invulnerable_immediate();
     test_binder_clamp_is_the_result();
+    test_creatures_once_equal_old_below();
     test_revert_and_keep_on_removal();
     test_stale_key();
     test_invulnerable_inline();
