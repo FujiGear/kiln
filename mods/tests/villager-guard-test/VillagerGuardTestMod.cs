@@ -8,7 +8,7 @@
 //   fighting (the owning mod's order, set here through Kiln.Combat's internal VillagerGuard, which VillagerCombat drives): a hit
 //     lands; a lethal one leaves him at 1 health and downs him; he is still there seconds later (the game deletes a villager who
 //     dies); downed, no hit lands;
-//   his hits: none lands on the player-ally skeleton, one lands on the Vukah;
+//   his hits while fighting: none lands on the player-ally skeleton, one lands on the Vukah; downed, his hit lands nowhere;
 //   downed policy (the default): 20 s later he is up at a quarter of his health, a civilian again.
 // Lines "villager-guard-test: PASS|FAIL|INFO ..." and a closing "summary: N PASS, M FAIL".
 using System.Reflection;
@@ -119,6 +119,16 @@ public sealed class VillagerGuardTestMod : Mod
             Check(rc == 0 && ModeOf(v) == (Fighting, true), $"the order: fighting and targetable (rc {rc})");
             r = await Combat.Damage(v, 10, vukah);
             Check(r.Applied && r.HealthAfter == max - 10, $"fighting: a hit lands ({r.State}, {r.HealthBefore} -> {r.HealthAfter})");
+            // ---- his hits while he fights (the review's rule: a downed villager's hits land nowhere, so before the lethal hit) ----
+            var ally = await Spawn.Entity("Player_Companion_Skeleton_Melee_GemOfNecromancy", new WorldPosition(at.X, at.Y, at.Z + 30));
+            spawned.Add(ally);
+            await Wait(2);
+            var allyBefore = Combat.GetHealth(ally)?.Current;
+            r = await Combat.Damage(ally, 10, v);
+            Check(r.State == HitState.Dropped && Combat.GetHealth(ally)?.Current == allyBefore, $"his hit on a player-ally skeleton does not land ({r.State}, {allyBefore} -> {Combat.GetHealth(ally)?.Current})");
+            var vukahBefore = Combat.GetHealth(vukah)?.Current;
+            r = await Combat.Damage(vukah, 10, v);
+            Check(r.Applied, $"his hit on the Vukah lands ({r.State}, {vukahBefore} -> {r.HealthAfter})");
             r = await Combat.Damage(v, 1_000_000, vukah);
             Check(r.Applied && r.HealthAfter == 1 && !r.KillingBlow, $"a lethal hit leaves him at 1 health ({r.State}, {r.HealthBefore} -> {r.HealthAfter}, killing blow {r.KillingBlow})");
             Check(ModeOf(v).Mode == Downed, $"and downs him (mode {ModeOf(v).Mode})");
@@ -131,16 +141,9 @@ public sealed class VillagerGuardTestMod : Mod
             r = await Combat.Kill(v, vukah);
             Check(r.State == HitState.Dropped && World.Exists(v), $"downed: Combat.Kill does not land either ({r.State})");
 
-            // ---- his hits: never on the players' side ----
-            var ally = await Spawn.Entity("Player_Companion_Skeleton_Melee_GemOfNecromancy", new WorldPosition(at.X, at.Y, at.Z + 30));
-            spawned.Add(ally);
-            await Wait(2);
-            var allyBefore = Combat.GetHealth(ally)?.Current;
-            r = await Combat.Damage(ally, 10, v);
-            Check(r.State == HitState.Dropped && Combat.GetHealth(ally)?.Current == allyBefore, $"his hit on a player-ally skeleton does not land ({r.State}, {allyBefore} -> {Combat.GetHealth(ally)?.Current})");
-            var vukahBefore = Combat.GetHealth(vukah)?.Current;
+            vukahBefore = Combat.GetHealth(vukah)?.Current;
             r = await Combat.Damage(vukah, 10, v);
-            Check(r.Applied, $"his hit on the Vukah lands ({r.State}, {vukahBefore} -> {r.HealthAfter})");
+            Check(r.State == HitState.Dropped && Combat.GetHealth(vukah)?.Current == vukahBefore, $"downed: his hit on the Vukah lands nowhere ({r.State}, {vukahBefore} -> {Combat.GetHealth(vukah)?.Current})");
 
             // ---- the default downed policy: 20 s, then up at a quarter of his health, a civilian ----
             var want = Math.Max(1, (int)Math.Round(max * 0.25, MidpointRounding.AwayFromZero));
