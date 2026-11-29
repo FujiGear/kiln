@@ -56,6 +56,47 @@ public sealed class GateViewsFakeTests
         Assert.Contains(Coverage.All, r => r.Area.StartsWith("Kiln.Gate", StringComparison.Ordinal) && r.Kind == CoverageKind.RecordingFake);
     }
 
+    // review of INT3a: the kit's holds answer as kiln.gate's do: a hold's ticket is Applied at its first step (it stayed Queued
+    // for good), and a mod's second hold of the same field and key replaces its first (one hold per mod per field and key: the
+    // kit kept both, so the first one's max still capped the field)
+    [Fact]
+    public void A_holds_ticket_is_applied_and_a_mods_second_hold_replaces_its_first()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<GateMod>(new ModManifest("gate-kit-holds"));
+        kiln.Step();
+        var wolf = GateKey.Of(new EntityRef(new EntityId(4712), 3));
+        kiln.Gate.Set(Health, wolf, 100);
+        var first = kiln.As(mod, () => Gate.Hold(Health, wolf, GateHoldKind.Max, 80));
+        Assert.Equal(GateOutcome.Queued, kiln.As(mod, () => first.Ticket.Poll()).Outcome);
+        kiln.Step();
+        Assert.Equal(80, kiln.Gate.Get(Health, wolf));
+        var applied = kiln.As(mod, () => first.Ticket.Poll());
+        Assert.Equal((GateOutcome.Applied, 100L, 80L), (applied.Outcome, applied.Before.Integer, applied.After.Integer));
+
+        // the same mod holds the field again, a max of 150: its first hold goes, the game's 140 stays
+        var second = kiln.As(mod, () => Gate.Hold(Health, wolf, GateHoldKind.Max, 150));
+        kiln.Gate.Set(Health, wolf, 140);
+        kiln.Step();
+        Assert.Equal(140, kiln.Gate.Get(Health, wolf));
+        var only = Assert.Single(kiln.Gate.Holds);
+        Assert.Equal(150L, only.Max.Integer);
+        Assert.Equal(GateOutcome.Applied, kiln.As(mod, () => second.Ticket.Poll()).Outcome);
+        Assert.Equal(GateOutcome.Applied, kiln.As(mod, () => first.Ticket.Poll()).Outcome);  // its result stays what it was
+        Assert.False(kiln.As(mod, () => first.Release()));  // the Gate holds it no longer
+        Assert.True(kiln.As(mod, () => second.Release()));
+        Assert.Empty(kiln.Gate.Holds);
+
+        // two holds of one mod asked in one step: the later one is the mod's, the earlier one is dropped (replaced)
+        var a = kiln.As(mod, () => Gate.Hold(Health, wolf, GateHoldKind.Pin, 10));
+        var b = kiln.As(mod, () => Gate.Hold(Health, wolf, GateHoldKind.Pin, 20));
+        kiln.Step();
+        Assert.Equal(20, kiln.Gate.Get(Health, wolf));
+        Assert.Equal(GateOutcome.Dropped, kiln.As(mod, () => a.Ticket.Poll()).Outcome);
+        Assert.Equal(GateOutcome.Applied, kiln.As(mod, () => b.Ticket.Poll()).Outcome);
+        Assert.Single(kiln.Gate.Holds);
+    }
+
     [Fact]
     public void A_mods_registry_views_read_the_entries_the_test_added()
     {

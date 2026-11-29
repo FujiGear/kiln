@@ -2,8 +2,10 @@
 // The kit's kiln.gate (INT3): Kiln.Gate's calls of the mod under test answered in memory, so Gate.Write, Hold, Release, Read
 // and Result run under dotnet test as on a server. A one-time write is applied at the next step (the Gate's next turn), in
 // the order it was asked, the relative ops on the value beneath; holds (pin, min, max, range) are applied over it at every
-// step, in the order they were taken, and a write a hold changes is Clamped. Values are the test's (HarnessGate.Set) or a
-// write's; a key the test never set reads as unavailable. Not modelled: actions, transactions, raw memory, frames, the
+// step, in the order they were taken, and a write a hold changes is Clamped. As in kiln.gate, a hold's ticket is Applied at its
+// first step, and a mod's new hold of a field and key replaces its earlier one there (one hold per mod per field and key; an
+// earlier ticket not answered yet is Dropped, replaced). Values are the test's (HarnessGate.Set) or a write's; a key the test
+// never set reads as unavailable. Not modelled: actions, transactions, raw memory, frames, the
 // report and the journal (refused, as kiln.gate does without them), removal reverts, client requests.
 #pragma warning disable KILNX031, KILNX032
 using System.Collections.Concurrent;
@@ -20,14 +22,14 @@ internal sealed class GateFake : IKitFake
 
     public void AddCoverage(List<CoverageRow> rows) => rows.Add(new CoverageRow("Kiln.Gate (KilnHarness.Gate)", CoverageKind.RecordingFake,
         ["kiln.gate"],
-        "writes applied at the next step in order (set, add, mul), holds (pin, min, max, range) at every step, results and reads over the test's values; no actions, transactions, raw memory, frames, report or journal (refused), no removal reverts"));
+        "writes applied at the next step in order (set, add, mul), holds (pin, min, max, range) at every step (one per mod per field and key, Applied at the first), results and reads over the test's values; no actions, transactions, raw memory, frames, report or journal (refused), no removal reverts"));
 }
 
 /// <summary>kiln.gate in memory: one value per (field, key), the writes waiting for the next step, the holds.</summary>
 internal sealed class KitGate : IGateBackend
 {
     internal sealed record WriteRec(ulong Owner, string Field, GateNative.Key Key, GateOp Op, GateNative.Value Value, ulong Ticket);
-    internal sealed record HoldRec(ulong Owner, string Field, GateNative.Key Key, GateHoldKind Kind, GateNative.Value Lo, GateNative.Value Hi, ulong Handle);
+    internal sealed record HoldRec(ulong Owner, string Field, GateNative.Key Key, GateHoldKind Kind, GateNative.Value Lo, GateNative.Value Hi, ulong Handle, ulong Ticket);
 
     private const int Ok = 0, NotFound = 2, Unavailable = 3;  // KilnResult
 
@@ -38,6 +40,7 @@ internal sealed class KitGate : IGateBackend
     private readonly Dictionary<(uint, uint, ulong, ulong), GateNative.Value> _values = [];
     private readonly List<WriteRec> _waiting = [];
     private readonly List<HoldRec> _holds = [];
+    private readonly HashSet<ulong> _armed = [];  // holds a step took already (the others were asked since the last step)
     private readonly ConcurrentDictionary<ulong, GateResult> _results = new();
     private readonly Dictionary<string, string> _refusals = new(StringComparer.Ordinal); // "registry.field" -> reason
     private ulong _next = 1;
@@ -115,6 +118,25 @@ internal sealed class KitGate : IGateBackend
         lock (_lock)
         {
             StepNow = step;
+            // the holds asked since the last step, in order: each replaces the same mod's hold of its field and key (kiln.gate's
+            // arm_hold: one hold per mod per field and key; an earlier ticket not answered yet is Dropped), before this step's
+            // writes and holds apply
+            var fresh = new List<HoldRec>();
+            foreach (var n in _holds.Where(h => !_armed.Contains(h.Handle)).ToList())
+            {
+                if (!_holds.Contains(n)) continue;
+                // the mod's holds taken before this one (the list is in the order they were taken)
+                foreach (var old in _holds.TakeWhile(o => !ReferenceEquals(o, n)).Where(o => o.Owner == n.Owner && o.Field == n.Field && SameKey(o.Key, n.Key)).ToList())
+                {
+                    _holds.Remove(old);
+                    _armed.Remove(old.Handle);
+                    fresh.Remove(old);
+                    if (_results.TryGetValue(old.Ticket, out var r) && r.Outcome == GateOutcome.Queued)
+                        _results[old.Ticket] = new GateResult(GateOutcome.Dropped, old.Ticket, step, default, default, "gate:no_hold: replaced");
+                }
+                _armed.Add(n.Handle);
+                fresh.Add(n);
+            }
             foreach (var w in _waiting)
             {
                 var h = HandleOf(w.Field);
@@ -129,6 +151,7 @@ internal sealed class KitGate : IGateBackend
                     GateValues.Public(before), GateValues.Public(held), clamped ? "gate:range: held by a hold of the kit" : "");
             }
             _waiting.Clear();
+            var befores = fresh.Select(n => _values.TryGetValue((HandleOf(n.Field), n.Key.Kind, n.Key.A, n.Key.B), out var v) ? v : default).ToList();
             foreach (var hold in _holds)
             {
                 var k = hold.Key;
@@ -136,8 +159,17 @@ internal sealed class KitGate : IGateBackend
                 _values.TryGetValue(slot, out var v);
                 _values[slot] = Held(hold.Field, k, v);
             }
+            // a new hold's ticket: Applied with the value it leaves (kiln.gate answers its first application)
+            for (var i = 0; i < fresh.Count; ++i)
+            {
+                var n = fresh[i];
+                _values.TryGetValue((HandleOf(n.Field), n.Key.Kind, n.Key.A, n.Key.B), out var after);
+                _results[n.Ticket] = new GateResult(GateOutcome.Applied, n.Ticket, step, GateValues.Public(befores[i]), GateValues.Public(after), "");
+            }
         }
     }
+
+    private static bool SameKey(GateNative.Key a, GateNative.Key b) => a.Kind == b.Kind && a.A == b.A && a.B == b.B;
 
     internal void End()
     {
@@ -145,6 +177,7 @@ internal sealed class KitGate : IGateBackend
         {
             _waiting.Clear();
             _holds.Clear();
+            _armed.Clear();
             _values.Clear();
             _results.Clear();
         }
@@ -284,7 +317,7 @@ internal sealed class KitGate : IGateBackend
             if (!_names.TryGetValue(h.Field, out var name)) return NotFound;
             handle = ++_next;
             ticket = ++_next;
-            _holds.Add(new HoldRec(owner, name, Normal(h.Key), (GateHoldKind)h.Kind, h.Lo, h.Hi, handle));
+            _holds.Add(new HoldRec(owner, name, Normal(h.Key), (GateHoldKind)h.Kind, h.Lo, h.Hi, handle, ticket));
             _results[ticket] = new GateResult(GateOutcome.Queued, ticket, StepNow, default, default, "");
         }
         return Ok;
@@ -292,7 +325,11 @@ internal sealed class KitGate : IGateBackend
 
     public int Release(ulong owner, ulong handle, uint removal)
     {
-        lock (_lock) return _holds.RemoveAll(h => h.Handle == handle && h.Owner == owner) > 0 ? Ok : NotFound;
+        lock (_lock)
+        {
+            _armed.Remove(handle);
+            return _holds.RemoveAll(h => h.Handle == handle && h.Owner == owner) > 0 ? Ok : NotFound;
+        }
     }
 
     public int Result(ulong ticket, out GateResult? result) =>
