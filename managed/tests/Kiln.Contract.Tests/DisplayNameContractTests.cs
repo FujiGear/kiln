@@ -89,7 +89,9 @@ public sealed class DisplayNameContractTests
     {
         var p = type.GetProperty("DisplayName")!;
         Assert.Equal(NullabilityState.NotNull, Read(type, "DisplayName"));        // [NotNull]: callers read a string
-        Assert.NotNull(p.GetCustomAttribute<System.Diagnostics.CodeAnalysis.NotNullAttribute>());
+        // the compiler puts the property's [NotNull] where the getter answers (its return value)
+        Assert.True(p.IsDefined(typeof(System.Diagnostics.CodeAnalysis.NotNullAttribute)) ||
+                    p.GetMethod!.ReturnParameter.IsDefined(typeof(System.Diagnostics.CodeAnalysis.NotNullAttribute)), type.Name);
         // the declared type is still string? (the record's constructor and init take null: the catalog has no name)
         Assert.Equal(settable ? NullabilityState.Nullable : NullabilityState.Unknown, Info(type, "DisplayName").WriteState);
         Assert.Equal(typeof(DisplayNameSource), type.GetProperty("DisplayNameSource")!.PropertyType);
