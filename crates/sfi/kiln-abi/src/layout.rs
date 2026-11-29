@@ -4984,7 +4984,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_saves::KilnSavesStatus, failed) == 104);
     assert!(core::mem::offset_of!(crate::services::kiln_saves::KilnSavesStatus, last_seq) == 112);
     assert!(core::mem::offset_of!(crate::services::kiln_saves::KilnSavesStatus, step) == 120);
-    assert!(core::mem::size_of::<crate::services::kiln_saves::KilnSavesApi>() == 64);
+    assert!(core::mem::size_of::<crate::services::kiln_saves::KilnSavesApi>() == 72);
     assert!(core::mem::align_of::<crate::services::kiln_saves::KilnSavesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_saves::KilnSavesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_saves::KilnSavesApi, status) == 8);
@@ -4994,6 +4994,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_saves::KilnSavesApi, path) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_saves::KilnSavesApi, set_pump_interval) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_saves::KilnSavesApi, stage_progress) == 56);
+    assert!(core::mem::offset_of!(crate::services::kiln_saves::KilnSavesApi, gate_table) == 64);
     assert!(core::mem::size_of::<crate::services::kiln_screen::KilnScreenEffect>() == 100);
     assert!(core::mem::align_of::<crate::services::kiln_screen::KilnScreenEffect>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenEffect, size) == 0);

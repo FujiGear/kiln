@@ -185,6 +185,9 @@ void world_started(uint32_t world_kind, uint64_t session) {
 void world_stopping(uint32_t world_kind) {
     if (g_gate) g_gate->world_stopping(world_kind);
 }
+void session_ending(uint32_t world_kind) {
+    if (g_gate) g_gate->session_ending(world_kind);
+}
 const KilnGateApi* table() { return g_gate ? &kTable : nullptr; }
 const KilnGateInternalApi* table_internal() { return g_gate ? &kInternal : nullptr; }
 
@@ -193,6 +196,7 @@ void for_each_record(uint32_t w, bool saved_only, const std::function<void(const
 }
 KilnResult persist_key(uint32_t f, const KilnGateKey& k, std::string* out) { return g_gate ? g_gate->persist_key(f, k, out) : KILN_ERR_UNAVAILABLE; }
 KilnResult match_key(uint32_t f, std::string_view p, KilnGateKey* out) { return g_gate ? g_gate->match_key(f, p, out) : KILN_ERR_UNAVAILABLE; }
+int32_t key_alive(uint32_t f, const KilnGateKey& k) { return g_gate ? g_gate->key_alive(f, k) : 0; }
 uint32_t field_by_name(std::string_view r, std::string_view f) { return g_gate ? g_gate->field_by_name(r, f) : 0; }
 uint32_t field_by_lock_id(std::string_view r, uint32_t id) { return g_gate ? g_gate->field_by_lock_id(r, id) : 0; }
 ModState mod_state(std::string_view mod) { return g_gate ? g_gate->mod_state(mod) : ModState::Absent; }

@@ -133,14 +133,19 @@ enum {
                                                 does not prevent death; invulnerability does) */
     KILN_GATE_F_LIST = 1u << 5,              /* a list: read_json, list ops in KilnGateWrite.json */
     KILN_GATE_F_ACTION = 1u << 6,            /* an action (KILN_GATE_ACTION only; arguments in json) */
-    KILN_GATE_F_LAYERED = 1u << 7            /* writes become its binder's layers (definitions): no hold */
+    KILN_GATE_F_LAYERED = 1u << 7,           /* writes become its binder's layers (definitions): no hold */
+    KILN_GATE_F_RESTORE = 1u << 8            /* its binder keeps the value itself (no game memory behind it, nothing the
+                                                game saves): at a world's load the Gate writes a saved ONCE record's
+                                                value back (a list: its JSON), not only its journal row */
 };
 
 /* KilnGateKey.kind. a and b are the binder's (each registry's docs say what they hold); the forms below are Kiln's. */
 enum {
     KILN_GATE_KEY_NONE = 0,
     KILN_GATE_KEY_ENTITY = 1,    /* a: entity id, b: its generation               e:4711.3 */
-    KILN_GATE_KEY_CHARACTER = 2, /* a: account, b: character id                    c:0110000100abcdef.2 */
+    KILN_GATE_KEY_CHARACTER = 2, /* a, b: the character id, a GUID: its first and last 8 bytes, little endian
+                                    (an account-only key, no character id on this build: a = account, b = 0)
+                                                                                     c:0110000100abcdef.<id, 32 hex> */
     KILN_GATE_KEY_ITEM = 3,      /* a: instance record id, b: 0 (or entity + stamp) i:5f1c09aa31d2e0b4, ie:9120.7 */
     KILN_GATE_KEY_HOLDER = 4,    /* a, b: the holder (an entity, a character)      h:<holder> */
     KILN_GATE_KEY_WORLD = 5,     /* a = b = 0                                       world */

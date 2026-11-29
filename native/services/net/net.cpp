@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder net (channel 12 of the game's connections, the Gameplay Ready gate, withholding from replication; the
+// Gate's own channel kiln:gate rides it, DESIGN 2.6, 8.1 G1b)
 // kiln.net: Kiln frames between clients and the server over game channel 12 (docs/re/network.md,
 // native/core/abi/services/kiln_net.h).
 //
