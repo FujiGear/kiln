@@ -5,7 +5,7 @@ namespace Kiln;
 
 /// <summary>One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and, as aliases, its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity while it is in game). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back. The Gate's instance registry playerState: one value per character key.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
-public static class PlayerState
+public static class CharacterState
 {
     /// <summary>The registry's name: <c>playerState</c>.</summary>
     public const string Name = "playerState";

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The Gate's keys of a player (0.2.0-dev.32 round 3, lane G8; DESIGN 2.2): playerState is keyed by the character (Kiln.Saves'
+// The Gate's keys of a player (0.2.0-dev.32 round 3, lane G8; DESIGN 2.2; in Kiln.Gate, so Kiln.Players needs no Gate): playerState is keyed by the character (Kiln.Saves'
 // CharacterKey: the Gate saves a held value with the world and finds the character again when it plays), inventoryState by
 // the holder entity. The character key's two words are the CharacterId GUID's two little-endian halves (lane G1b).
 using System.Diagnostics.CodeAnalysis;

@@ -2,7 +2,7 @@
   "$schema": "../registry-schema.schema.json",
   "registrySchema": 1,
   "registry": "playerState",
-  "typeName": "PlayerState",
+  "typeName": "CharacterState",
   "version": "0.1.0",
   "stability": "experimental",
   "experimentalId": "KILNX032",
@@ -24,7 +24,8 @@
       "replicates": "game",
       "doc": "The character level. A write sets it the way the game's admin command does (experience into the level 0), with the experience the level needs.",
       "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet"
+      "reason": "no lab proof of this field on this game build yet",
+      "joinedClient": "now"
     },
     "experience": {
       "type": "int",
@@ -34,28 +35,32 @@
       "replicates": "game",
       "doc": "Experience into the current level. At or above what the level needs, the game levels the character up in its next step.",
       "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet"
+      "reason": "no lab proof of this field on this game build yet",
+      "joinedClient": "now"
     },
     "experienceNeeded": {
       "type": "int",
       "min": 0,
       "max": 100000000,
       "readOnly": true,
-      "doc": "What the current level needs for the next one (0 until the game has set it)."
+      "doc": "What the current level needs for the next one (0 until the game has set it).",
+      "joinedClient": "now"
     },
     "skillPoints": {
       "type": "int",
       "min": -100000,
       "max": 100000,
       "readOnly": true,
-      "doc": "Skill points available: the total less what the unlocked nodes cost (negative: over budget, the game resets the tree at the next login)."
+      "doc": "Skill points available: the total less what the unlocked nodes cost (negative: over budget, the game resets the tree at the next login).",
+      "joinedClient": "now"
     },
     "skillPointsTotal": {
       "type": "int",
       "min": 0,
       "max": 100000,
       "readOnly": true,
-      "doc": "Skill points from the level and from skill-point knowledge."
+      "doc": "Skill points from the level and from skill-point knowledge.",
+      "joinedClient": "now"
     },
     "nodes": {
       "type": "list",
@@ -69,7 +74,8 @@
       "doc": "The unlocked skill nodes (SkillNodeId, a node with levels once per level). A write is a list op: a list (unlock what is missing, lock what is not in it), {\"add\": [ids]} or {\"remove\": [ids]}; each id is one unlock or lock through the game's own skill functions. A mod removed takes its own unlocks back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's).",
       "state": "unproven",
       "reason": "no lab proof of this field on this game build yet",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "now"
     },
     "knowledge": {
       "type": "list",
@@ -83,7 +89,8 @@
       "doc": "The knowledge entries the character knows (GameKnowledgeId). A write is {\"add\": [ids]} (grant through the game's knowledge path) or {\"remove\": [ids]} (revoke). A mod removed takes its own grants back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's).",
       "state": "unproven",
       "reason": "no lab proof of this field on this game build yet",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "now"
     },
     "rules": {
       "type": "struct",
@@ -96,7 +103,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "Building fly mode outside bases (kiln.rules FLY_ANYWHERE)."
+          "doc": "Building fly mode outside bases (kiln.rules FLY_ANYWHERE).",
+          "joinedClient": "serverOnly"
         },
         "buildOutsideBases": {
           "type": "bool",
@@ -106,7 +114,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "Build outside a base's zone (BUILD_OUTSIDE_BASES)."
+          "doc": "Build outside a base's zone (BUILD_OUTSIDE_BASES).",
+          "joinedClient": "serverOnly"
         },
         "ignoreNoBuildZones": {
           "type": "bool",
@@ -116,7 +125,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "Build in no-build zones (IGNORE_NO_BUILD_ZONES)."
+          "doc": "Build in no-build zones (IGNORE_NO_BUILD_ZONES).",
+          "joinedClient": "serverOnly"
         },
         "ignoreEnemies": {
           "type": "bool",
@@ -126,7 +136,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "Build with enemies nearby (IGNORE_ENEMIES)."
+          "doc": "Build with enemies nearby (IGNORE_ENEMIES).",
+          "joinedClient": "serverOnly"
         },
         "ignoreShroud": {
           "type": "bool",
@@ -136,7 +147,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "Build inside the Shroud (IGNORE_SHROUD)."
+          "doc": "Build inside the Shroud (IGNORE_SHROUD).",
+          "joinedClient": "serverOnly"
         },
         "ignoreBasePermissions": {
           "type": "bool",
@@ -146,7 +158,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "Build in other players' bases (IGNORE_BASE_PERMISSIONS)."
+          "doc": "Build in other players' bases (IGNORE_BASE_PERMISSIONS).",
+          "joinedClient": "serverOnly"
         },
         "shroudFreeze": {
           "type": "bool",
@@ -156,7 +169,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "The Shroud timer does not drain and the Shroud cannot kill (SHROUD_FREEZE)."
+          "doc": "The Shroud timer does not drain and the Shroud cannot kill (SHROUD_FREEZE).",
+          "joinedClient": "serverOnly"
         },
         "glideUnlimited": {
           "type": "bool",
@@ -166,7 +180,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "Gliding costs no stamina (GLIDE_UNLIMITED)."
+          "doc": "Gliding costs no stamina (GLIDE_UNLIMITED).",
+          "joinedClient": "serverOnly"
         },
         "glideBoost": {
           "type": "bool",
@@ -176,7 +191,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "Gliding like a plane (GLIDE_BOOST)."
+          "doc": "Gliding like a plane (GLIDE_BOOST).",
+          "joinedClient": "serverOnly"
         },
         "glideSteer": {
           "type": "bool",
@@ -186,7 +202,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "The glider's pitch is steered (GLIDE_STEER)."
+          "doc": "The glider's pitch is steered (GLIDE_STEER).",
+          "joinedClient": "serverOnly"
         },
         "freeCrafting": {
           "type": "bool",
@@ -196,7 +213,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "Crafting pays nothing (FREE_CRAFTING)."
+          "doc": "Crafting pays nothing (FREE_CRAFTING).",
+          "joinedClient": "serverOnly"
         },
         "keepConsumables": {
           "type": "bool",
@@ -206,7 +224,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "Arrows, thrown items, food and potions are not used up (KEEP_CONSUMABLES)."
+          "doc": "Arrows, thrown items, food and potions are not used up (KEEP_CONSUMABLES).",
+          "joinedClient": "serverOnly"
         },
         "flight": {
           "type": "bool",
@@ -216,7 +235,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "The character flies (CHARACTER_FLIGHT)."
+          "doc": "The character flies (CHARACTER_FLIGHT).",
+          "joinedClient": "serverOnly"
         },
         "noclip": {
           "type": "bool",
@@ -226,7 +246,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "The character moves through terrain, blocks and props (NOCLIP)."
+          "doc": "The character moves through terrain, blocks and props (NOCLIP).",
+          "joinedClient": "serverOnly"
         },
         "buildCost": {
           "type": "float",
@@ -240,7 +261,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "x what placing takes (1 = the game's; 0 = free)."
+          "doc": "x what placing takes (1 = the game's; 0 = free).",
+          "joinedClient": "serverOnly"
         },
         "buildRefund": {
           "type": "float",
@@ -254,7 +276,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "x what dismantling gives back (1 = the game's)."
+          "doc": "x what dismantling gives back (1 = the game's).",
+          "joinedClient": "serverOnly"
         },
         "digDamage": {
           "type": "float",
@@ -268,7 +291,8 @@
           ],
           "cadence": "step",
           "save": "session",
-          "doc": "x the damage a player's tools deal to terrain and blocks (1 = the game's)."
+          "doc": "x the damage a player's tools deal to terrain and blocks (1 = the game's).",
+          "joinedClient": "serverOnly"
         }
       }
     },
@@ -286,7 +310,8 @@
       "holdLimit": "step",
       "replicates": "game",
       "doc": "Alias of creatureState.health of the character's entity while it is in game (one value, one stack; refused gate:no_key while the character is away).",
-      "state": "proven"
+      "state": "proven",
+      "joinedClient": "now"
     },
     "attributes": {
       "type": "struct",
@@ -305,7 +330,8 @@
           "cadence": "step",
           "replicates": "game",
           "doc": "Alias of creatureState.attributes.stamina of the character's entity.",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "mana": {
           "type": "float",
@@ -321,7 +347,8 @@
           "cadence": "step",
           "replicates": "game",
           "doc": "Alias of creatureState.attributes.mana of the character's entity.",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "bodyHeat": {
           "type": "float",
@@ -337,7 +364,8 @@
           "cadence": "step",
           "replicates": "game",
           "doc": "Alias of creatureState.attributes.bodyHeat of the character's entity.",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         },
         "oxygen": {
           "type": "float",
@@ -353,7 +381,8 @@
           "cadence": "step",
           "replicates": "game",
           "doc": "Alias of creatureState.attributes.oxygen of the character's entity.",
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "now"
         }
       }
     }

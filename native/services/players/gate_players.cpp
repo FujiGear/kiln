@@ -209,8 +209,8 @@ struct State {
 std::unique_ptr<State> S;
 
 uint32_t index_of(std::string_view name) {
-    for (uint32_t i = 0; i < schema::kPlayerStateFieldCount; ++i)
-        if (act::sv(schema::kPlayerStateFields[i].name) == name) return i;
+    for (uint32_t i = 0; i < schema::kCharacterStateFieldCount; ++i)
+        if (act::sv(schema::kCharacterStateFields[i].name) == name) return i;
     return UINT32_MAX;
 }
 const RuleField* rule_of(uint32_t field) {
@@ -595,9 +595,9 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
     if (const uint32_t i = index_of("rules.digDamage"); i != UINT32_MAX) S->rules.push_back(RuleField{i, Rule::Dig, 0});
     KilnGateKindDesc& d = S->desc;
     d.size = sizeof d, d.space = KILN_GATE_SPACE_INST;
-    d.registry = KilnStr{schema::kPlayerStateRegistry, sizeof(schema::kPlayerStateRegistry) - 1};
-    d.fields = schema::kPlayerStateFields, d.field_count = schema::kPlayerStateFieldCount;
-    d.key_kind = schema::kPlayerStateKey, d.world_kind = KILN_WORLD_SERVER, d.side = schema::kPlayerStateSide;
+    d.registry = KilnStr{schema::kCharacterStateRegistry, sizeof(schema::kCharacterStateRegistry) - 1};
+    d.fields = schema::kCharacterStateFields, d.field_count = schema::kCharacterStateFieldCount;
+    d.key_kind = schema::kCharacterStateKey, d.world_kind = KILN_WORLD_SERVER, d.side = schema::kCharacterStateSide;
     d.hold_point = KILN_GATE_POINT_PRE, d.user = S.get();
     d.resolve_key = &k_resolve, d.format_key = &k_format, d.key_alive = &k_alive, d.read = &k_read, d.read_json = &k_read_json;
     d.write = &k_write, d.action = &k_action, d.persist_key = &k_persist, d.match_key = &k_match;
@@ -606,14 +606,14 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
         S.reset();
         return false;
     }
-    S->table = std::make_unique<act::Table>(schema::kPlayerStateActions, schema::kPlayerStateActionCount);
-    S->table->on(schema::kPlayerStateActAddExperience, &a_add_xp, nullptr);
-    S->table->on(schema::kPlayerStateActGiveSkillPoints, &a_points, nullptr);
-    S->table->on(schema::kPlayerStateActRespec, &a_respec, nullptr);
-    S->table->on(schema::kPlayerStateActUnlock, &a_unlock, nullptr);
-    S->table->on(schema::kPlayerStateActLock, &a_lock, nullptr);
-    S->table->on(schema::kPlayerStateActGrantKnowledge, &a_grant, nullptr);
-    S->table->on(schema::kPlayerStateActRevokeKnowledge, &a_revoke, nullptr);
+    S->table = std::make_unique<act::Table>(schema::kCharacterStateActions, schema::kCharacterStateActionCount);
+    S->table->on(schema::kCharacterStateActAddExperience, &a_add_xp, nullptr);
+    S->table->on(schema::kCharacterStateActGiveSkillPoints, &a_points, nullptr);
+    S->table->on(schema::kCharacterStateActRespec, &a_respec, nullptr);
+    S->table->on(schema::kCharacterStateActUnlock, &a_unlock, nullptr);
+    S->table->on(schema::kCharacterStateActLock, &a_lock, nullptr);
+    S->table->on(schema::kCharacterStateActGrantKnowledge, &a_grant, nullptr);
+    S->table->on(schema::kCharacterStateActRevokeKnowledge, &a_revoke, nullptr);
     S->table->attach(actions, service, d, S->first);
     if (gate->header.size >= offsetof(KilnGateInternalApi, register_alias) + sizeof(gate->register_alias))
         for (const auto& [name, target] : kAliases)
@@ -703,11 +703,11 @@ void progression_done(KilnOwner owner, const KilnProgressionRequest& rq, const K
     json args = json::object();
     const char* src = "Progression";
     switch (rq.op) {
-        case KILN_PROG_OP_ADD_EXPERIENCE: index = schema::kPlayerStateActAddExperience, args = {{"amount", rq.value}, {"source", rq.source}}, src = "Progression.AddExperience"; break;
-        case KILN_PROG_OP_GIVE_POINTS: index = schema::kPlayerStateActGiveSkillPoints, args = {{"points", rq.value}}, src = "Progression.GiveSkillPoints"; break;
-        case KILN_PROG_OP_RESPEC: index = schema::kPlayerStateActRespec, src = "Progression.Respec"; break;
-        case KILN_PROG_OP_UNLOCK: index = schema::kPlayerStateActUnlock, args = {{"node", rq.node}, {"force", (rq.flags & KILN_PROG_FORCE) != 0}}, src = "Progression.Unlock"; break;
-        case KILN_PROG_OP_LOCK: index = schema::kPlayerStateActLock, args = {{"node", rq.node}, {"force", (rq.flags & KILN_PROG_FORCE) != 0}}, src = "Progression.Lock"; break;
+        case KILN_PROG_OP_ADD_EXPERIENCE: index = schema::kCharacterStateActAddExperience, args = {{"amount", rq.value}, {"source", rq.source}}, src = "Progression.AddExperience"; break;
+        case KILN_PROG_OP_GIVE_POINTS: index = schema::kCharacterStateActGiveSkillPoints, args = {{"points", rq.value}}, src = "Progression.GiveSkillPoints"; break;
+        case KILN_PROG_OP_RESPEC: index = schema::kCharacterStateActRespec, src = "Progression.Respec"; break;
+        case KILN_PROG_OP_UNLOCK: index = schema::kCharacterStateActUnlock, args = {{"node", rq.node}, {"force", (rq.flags & KILN_PROG_FORCE) != 0}}, src = "Progression.Unlock"; break;
+        case KILN_PROG_OP_LOCK: index = schema::kCharacterStateActLock, args = {{"node", rq.node}, {"force", (rq.flags & KILN_PROG_FORCE) != 0}}, src = "Progression.Lock"; break;
         default: return;
     }
     json rc = {{"level", r.after.level}, {"experience", r.after.experience}, {"nodes", r.after.nodes}, {"skillPoints", r.after.points_available}};
@@ -722,7 +722,7 @@ void knowledge_done(KilnOwner owner, KilnEntity e, uint32_t id, uint32_t value, 
     if (!entity_key(e, &key)) return;
     json args = {{"id", id}};
     if (!revoke) args["value"] = value;
-    S->table->noted(owner, revoke ? schema::kPlayerStateActRevokeKnowledge : schema::kPlayerStateActGrantKnowledge, key, step_now(),
+    S->table->noted(owner, revoke ? schema::kCharacterStateActRevokeKnowledge : schema::kCharacterStateActGrantKnowledge, key, step_now(),
                     args.dump(), ok ? "{\"status\":\"done\"}" : "", revoke ? "Knowledge.Revoke" : "Knowledge.Grant",
                     ok ? KILN_GATE_APPLIED : KILN_GATE_REFUSED, why);
 }

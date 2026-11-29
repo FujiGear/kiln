@@ -87,7 +87,3 @@
 [KILNX001]static Kiln.LabBots.SetCamera(int id, Kiln.WorldPosition position, System.Numerics.Quaternion rotation, float distance = 0) -> void
 [KILNX001]static Kiln.LabBots.SetReady(int id, bool ready = true) -> void
 [KILNX001]static Kiln.LabBots.Status() -> Kiln.LabBotStatus!
-[KILNX032]Kiln.PlayerKeys
-[KILNX032]static Kiln.PlayerKeys.Character(System.Guid characterId) -> Kiln.GateKey
-[KILNX032]static Kiln.PlayerKeys.Inventory(Kiln.EntityId holder) -> Kiln.GateKey
-[KILNX032]static Kiln.PlayerKeys.Of(Kiln.PlayerRef player) -> Kiln.GateKey

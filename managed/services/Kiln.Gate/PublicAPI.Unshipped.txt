@@ -298,46 +298,124 @@
 ~[KILNX032]override Kiln.GateKey.Equals(object obj) -> bool
 ~[KILNX032]override Kiln.GateRawRef.Equals(object obj) -> bool
 ~[KILNX032]override Kiln.GateValue.Equals(object obj) -> bool
-[KILNX032]Kiln.PlayerState
-[KILNX032]const Kiln.PlayerState.Name = "playerState" -> string!
-[KILNX032]static readonly Kiln.PlayerState.Level -> Kiln.GateField<int>!
-[KILNX032]static readonly Kiln.PlayerState.Experience -> Kiln.GateField<int>!
-[KILNX032]static readonly Kiln.PlayerState.ExperienceNeeded -> Kiln.GateField<int>!
-[KILNX032]static readonly Kiln.PlayerState.SkillPoints -> Kiln.GateField<int>!
-[KILNX032]static readonly Kiln.PlayerState.SkillPointsTotal -> Kiln.GateField<int>!
-[KILNX032]static readonly Kiln.PlayerState.Nodes -> Kiln.GateField<string!>!
-[KILNX032]static readonly Kiln.PlayerState.Knowledge -> Kiln.GateField<string!>!
-[KILNX032]Kiln.PlayerState.Rules
-[KILNX032]static readonly Kiln.PlayerState.Rules.FlyAnywhere -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.BuildOutsideBases -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.IgnoreNoBuildZones -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.IgnoreEnemies -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.IgnoreShroud -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.IgnoreBasePermissions -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.ShroudFreeze -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.GlideUnlimited -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.GlideBoost -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.GlideSteer -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.FreeCrafting -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.KeepConsumables -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.Flight -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.Noclip -> Kiln.GateField<bool>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.BuildCost -> Kiln.GateField<double>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.BuildRefund -> Kiln.GateField<double>!
-[KILNX032]static readonly Kiln.PlayerState.Rules.DigDamage -> Kiln.GateField<double>!
-[KILNX032]static readonly Kiln.PlayerState.Health -> Kiln.GateField<int>!
-[KILNX032]Kiln.PlayerState.Attributes
-[KILNX032]static readonly Kiln.PlayerState.Attributes.Stamina -> Kiln.GateField<double>!
-[KILNX032]static readonly Kiln.PlayerState.Attributes.Mana -> Kiln.GateField<double>!
-[KILNX032]static readonly Kiln.PlayerState.Attributes.BodyHeat -> Kiln.GateField<double>!
-[KILNX032]static readonly Kiln.PlayerState.Attributes.Oxygen -> Kiln.GateField<double>!
-[KILNX032]static Kiln.PlayerState.AddExperience(Kiln.GateKey key, long amount, long? source = null) -> Kiln.GateAction!
-[KILNX032]static Kiln.PlayerState.GiveSkillPoints(Kiln.GateKey key, long points) -> Kiln.GateAction!
-[KILNX032]static Kiln.PlayerState.Respec(Kiln.GateKey key) -> Kiln.GateAction!
-[KILNX032]static Kiln.PlayerState.Unlock(Kiln.GateKey key, long node, bool? force = null) -> Kiln.GateAction!
-[KILNX032]static Kiln.PlayerState.Lock(Kiln.GateKey key, long node, bool? force = null) -> Kiln.GateAction!
-[KILNX032]static Kiln.PlayerState.GrantKnowledge(Kiln.GateKey key, long id, long? value = null) -> Kiln.GateAction!
-[KILNX032]static Kiln.PlayerState.RevokeKnowledge(Kiln.GateKey key, long id) -> Kiln.GateAction!
+[KILNX032]const Kiln.CreatureState.Name = "creatureState" -> string!
+[KILNX032]const Kiln.PetState.Name = "petState" -> string!
+[KILNX032]Kiln.CreatureState
+[KILNX032]Kiln.CreatureState.Attributes
+[KILNX032]Kiln.CreatureState.Loot
+[KILNX032]Kiln.CreatureState.Relations
+[KILNX032]Kiln.CreatureState.Resist
+[KILNX032]Kiln.PetState
+[KILNX032]Kiln.PetState.Taming
+[KILNX032]static Kiln.CreatureState.AcquireControl(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.AssignRoutine(Kiln.GateKey key, string! plan) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.Damage(Kiln.GateKey key, long amount, Kiln.GateKey? attacker = null, string? reaction = null, long? pushBack = null, double? aggro = null, bool? silent = null, bool? noCredit = null, bool? forceInterrupt = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.Heal(Kiln.GateKey key, long amount) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.Kill(Kiln.GateKey key, Kiln.GateKey? attacker = null, bool? noCredit = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.ReleaseControl(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.RemoveRoutine(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.ResumeRoutine(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.Say(Kiln.GateKey key, long tag, long? ms = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.SurvivorRequest(Kiln.GateKey key, string! request) -> Kiln.GateAction!
+[KILNX032]static Kiln.PetState.Command(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.PetState.Dismiss(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.PetState.Release(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.PetState.Revive(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.PetState.Summon(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+[KILNX032]static readonly Kiln.CreatureState.Attributes.BodyHeat -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CreatureState.Attributes.Mana -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CreatureState.Attributes.Oxygen -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CreatureState.Attributes.Stamina -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CreatureState.DamageFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Dead -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CreatureState.Faction -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Health -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CreatureState.HealthMax -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CreatureState.Invulnerable -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CreatureState.Level -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CreatureState.Loot.Disabled -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.Ancients -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.AutomatedPlayer -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.Cyclops -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.Drak -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.Environment -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.FarmAnimal -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.Fogger -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.HitAll -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.HitOthers -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.PlayerAlly -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.Player -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.Scavenger -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.Skeleton -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.Vukah -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.WildBeast -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.Wildlife -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.Blunt -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.Cut -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.Explosion -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.Fire -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.Ice -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.Lightning -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.Metal -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.Physical -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.Pierce -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.Poison -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.Shroud -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.SkillShot -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.Stone -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Resist.Wood -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.Scale -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.SpeedFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CreatureState.XpFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.PetState.Downed -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.PetState.Health -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.PetState.HealthMax -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.PetState.Level -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.PetState.Order -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.PetState.Summoned -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.PetState.Taming.HeldRefunds -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.PetState.Taming.Progress -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.PetState.Taming.Steps -> Kiln.GateField<int>!
+[KILNX032]Kiln.CharacterState
+[KILNX032]const Kiln.CharacterState.Name = "playerState" -> string!
+[KILNX032]static readonly Kiln.CharacterState.Level -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CharacterState.Experience -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CharacterState.ExperienceNeeded -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CharacterState.SkillPoints -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CharacterState.SkillPointsTotal -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CharacterState.Nodes -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CharacterState.Knowledge -> Kiln.GateField<string!>!
+[KILNX032]Kiln.CharacterState.Rules
+[KILNX032]static readonly Kiln.CharacterState.Rules.FlyAnywhere -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.BuildOutsideBases -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreNoBuildZones -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreEnemies -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreShroud -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreBasePermissions -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.ShroudFreeze -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.GlideUnlimited -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.GlideBoost -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.GlideSteer -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.FreeCrafting -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.KeepConsumables -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.Flight -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.Noclip -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.BuildCost -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.BuildRefund -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.DigDamage -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CharacterState.Health -> Kiln.GateField<int>!
+[KILNX032]Kiln.CharacterState.Attributes
+[KILNX032]static readonly Kiln.CharacterState.Attributes.Stamina -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CharacterState.Attributes.Mana -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CharacterState.Attributes.BodyHeat -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CharacterState.Attributes.Oxygen -> Kiln.GateField<double>!
+[KILNX032]static Kiln.CharacterState.AddExperience(Kiln.GateKey key, long amount, long? source = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CharacterState.GiveSkillPoints(Kiln.GateKey key, long points) -> Kiln.GateAction!
+[KILNX032]static Kiln.CharacterState.Respec(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.CharacterState.Unlock(Kiln.GateKey key, long node, bool? force = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CharacterState.Lock(Kiln.GateKey key, long node, bool? force = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CharacterState.GrantKnowledge(Kiln.GateKey key, long id, long? value = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CharacterState.RevokeKnowledge(Kiln.GateKey key, long id) -> Kiln.GateAction!
 [KILNX032]Kiln.ItemState
 [KILNX032]const Kiln.ItemState.Name = "itemState" -> string!
 [KILNX032]static readonly Kiln.ItemState.Durability -> Kiln.GateField<int>!
@@ -362,3 +440,7 @@
 [KILNX032]static Kiln.InventoryState.Equip(Kiln.GateKey key, long slot, long? equipmentSlot = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.InventoryState.Unequip(Kiln.GateKey key, long equipmentSlot) -> Kiln.GateAction!
 [KILNX032]static Kiln.InventoryState.Rename(Kiln.GateKey key, string! text) -> Kiln.GateAction!
+[KILNX032]Kiln.PlayerKeys
+[KILNX032]static Kiln.PlayerKeys.Character(System.Guid characterId) -> Kiln.GateKey
+[KILNX032]static Kiln.PlayerKeys.Inventory(Kiln.EntityId holder) -> Kiln.GateKey
+[KILNX032]static Kiln.PlayerKeys.Of(Kiln.PlayerRef player) -> Kiln.GateKey

@@ -5,7 +5,7 @@ Generated from schema/registry/playerState.json by tools/registrygen/registrygen
 One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and, as aliases, its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity while it is in game). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back.
 
 - Key: `character` (one value per character); side: server; version 0.1.0, experimental (KILNX032)
-- Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `PlayerState.<Field>`; refs: `playerState[<key>].<field>`.
+- Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `CharacterState.<Field>`; refs: `playerState[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |
 |---|---|---|---|---|---|

@@ -20,23 +20,27 @@
             "type": "int",
             "min": 0,
             "max": 4294967295,
-            "readOnly": true
+            "readOnly": true,
+            "joinedClient": "now"
           },
           "item": {
             "type": "int",
             "min": 0,
             "max": 4294967295,
-            "readOnly": true
+            "readOnly": true,
+            "joinedClient": "now"
           },
           "count": {
             "type": "int",
             "min": 0,
             "max": 100000,
-            "readOnly": true
+            "readOnly": true,
+            "joinedClient": "now"
           }
         }
       },
-      "doc": "Every stack: {slot (flat, as the save numbers it), item (the item id), count, itemState (ie:<entity>.<stamp> of gear, else absent), equipped}."
+      "doc": "Every stack: {slot (flat, as the save numbers it), item (the item id), count, itemState (ie:<entity>.<stamp> of gear, else absent), equipped}.",
+      "joinedClient": "now"
     }
   },
   "actions": {

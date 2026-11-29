@@ -6,7 +6,7 @@
     <RootNamespace>Kiln</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);CS1591;CS1573;KILNX032</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <!-- PlayerIdentity.cs over a fake roster, without a game. -->
@@ -19,7 +19,5 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
-    <!-- the Gate's keys of a player (PlayerKeys.cs, lane G8) -->
-    <ProjectReference Include="../Kiln.Gate/Kiln.Gate.csproj" Private="false" />
   </ItemGroup>
 </Project>

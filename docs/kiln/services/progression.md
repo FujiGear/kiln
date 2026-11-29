@@ -153,4 +153,4 @@ kiln-players.dll is the binder of the Gate's `playerState[c:<character>]` (docs/
 and experience as kiln.progression requests, skill points read-only, nodes and knowledge as list fields (each mod's own
 unlocks and grants are its layer, put back at its removal), Kiln's per-player rules, and the character's creature values as
 aliases of creatureState (one stack). submit keeps its behaviour and tells the Gate once the game ran a request: SetLevel and
-SetExperience are the caller's ONCE values, the other operations its noted actions. Keys: Kiln.Players' `PlayerKeys.Of(PlayerRef)`.
+SetExperience are the caller's ONCE values, the other operations its noted actions. Keys: Kiln.Gate's `PlayerKeys.Of(PlayerRef)`; Kiln.Gate's statics are `CharacterState.<Field>` (Kiln.Players' `PlayerState` enum keeps its name).
