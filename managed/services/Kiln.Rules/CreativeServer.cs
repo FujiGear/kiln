@@ -344,8 +344,8 @@ internal static class CreativeServer
                 return;
             case CreativeAsk.Creative:
                 // only the permission's holders: Creative.Set itself does not check who asks
-                Answer(player, CreativeTools.HasPermission(player) ? Creative.Set(player, req.Count != 0)
-                    : new CreativeResult(false, Creative.IsOn(player), "You may not use /creative."), local);
+                Answer(player, MenuResult(CreativeAsk.Creative, req.Count != 0, CreativeTools.HasPermission(player) ? Creative.Set(player, req.Count != 0)
+                    : new CreativeResult(false, Creative.IsOn(player), "You may not use /creative.")), local);
                 return;
             case CreativeAsk.Catalog:
                 SendPage(player, req.Count, local);
@@ -404,6 +404,10 @@ internal static class CreativeServer
             if (req.Slot != 0) CreativeNet.SendBackpack(player, new CreativeBackpackMsg(CreativeTools.BackpackSlots(player)), local);
         }, session);
     }
+
+    /// <summary>What the menu is told about a request it made: the command's long answer stays in chat.</summary>
+    internal static CreativeResult MenuResult(CreativeAsk kind, bool on, CreativeResult r) =>
+        kind == CreativeAsk.Creative && r.Ok ? r with { Message = on ? "Creative mode is on." : "Creative mode is off." } : r;
 
     private static void Answer(EntityId player, CreativeResult r, bool local)
     {

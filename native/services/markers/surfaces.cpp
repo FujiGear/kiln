@@ -5,8 +5,9 @@
 // kiln.markers' surfaces (chapter 04 §4.5, §4.6; plan S5, S6): at each client Post the client's rows (local and received)
 // are admitted per surface (select.h), their visibility events are made (visibility.h) and the admitted map rows are
 // appended to the game's map list (map_list.h), and written again after every client SimStep (issue 159). Rows:
-// markers.map and markers.map_text (here: a NativeTooltip row's text in its map entry, issue 160), markers.compass,
-// markers.world and markers.nameplates (the drawn surfaces).
+// markers.map, markers.map_text (here: a NativeTooltip row's text in its map entry, issue 160), markers.map_color (a
+// row's pin colour in its map entry, issue 162), markers.compass, markers.world and markers.nameplates (the drawn
+// surfaces).
 //
 // Threads: everything here runs on the client world's thread (its Post, its lifecycle, the link after its SimStep), except
 // the frame callback of the drawn surfaces, which only reads an immutable snapshot.
@@ -45,6 +46,7 @@ constexpr char kCompass[] = "markers.compass";
 constexpr char kWorld[] = "markers.world";
 constexpr char kNameplates[] = "markers.nameplates";
 constexpr char kMapText[] = "markers.map_text";
+constexpr char kMapColor[] = "markers.map_color";
 
 KilnStr str(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
@@ -68,6 +70,13 @@ std::string g_text_off = "needs the native map list's guards (markers.client_map
 uint32_t g_text_reason = KILN_CAP_REASON_SYMBOL_MISSING;
 int g_text_reported = -1;         // markers.map_text's last reported state, -1 none
 std::string g_text_reported_text;
+// the pin colour (issue 162): markers.map_pin_color resolved and the entry's colour byte is the measured one
+bool g_color_guards = false;
+std::string g_color_off = "needs the native map list's guards (markers.client_map)";
+uint32_t g_color_reason = KILN_CAP_REASON_SYMBOL_MISSING;
+bool g_color_on = false;          // markers.map_color now (the client thread's: update_map_row and post_map)
+int g_color_reported = -1;        // markers.map_color's last reported state, -1 none
+std::string g_color_reported_text;
 
 bool constant(const char* name, int64_t* out) { return g.api->constant && g.api->constant(str(name), out) == KILN_OK; }
 
@@ -135,6 +144,44 @@ void text_setup() {
     g_text_guards = true;
 }
 
+// ---- the pin colour (GitHub issue 162) --------------------------------------------------------------------------------
+// A Map row's Rgba becomes the nearest of the game's 8 custom-marker colours: its scheme byte goes into the entry's colour
+// byte (+0x80), which the map's pin draw (client 0xd7a4c0) reads from the slot every frame for a custom-pin icon type and
+// looks up in the UI bundle's colour schemes; other types never read it. Kiln calls and hooks nothing for it: the
+// feature's symbols are guards (docs/re/map.md, "The pin colour"). Without the feature markers.map_color stays off, map
+// pins stay white (scheme 0, the byte of before; Rgba still colours the compass and world labels) and kiln.log says so once.
+void color_setup() {
+    if (!g_map_guards) return;  // markers.map is off for good: the map row says why, and this row needs it
+    int64_t color = 0, count = 0;
+    if (!g.api->feature(str("markers.map_pin_color")) || !constant("markers/entry.color", &color) ||
+        !constant("markers/pin_colors.count", &count)) {
+        g_color_off = "the game's map pin colours cannot be found on this build (markers.map_pin_color)";
+        logf(KILN_LOG_WARN, "markers: the game's map pin colours cannot be found on this build (markers.map_pin_color): map "
+                            "icons stay white (markers.map_color off); Rgba still colours the compass and world labels");
+        return;
+    }
+    MapLayout l = g_layout;
+    if (color > 0 && color < g_layout.entry_size) l.color = static_cast<uint32_t>(color);
+    if (!l.color || !l.has_color() || count != kPinColorCount) {
+        g_color_off = "the map entry's colour byte or the game's colour table differs from the measured one (markers.map_pin_color)";
+        g_color_reason = KILN_CAP_REASON_FAULTED;
+        logf(KILN_LOG_WARN, "markers: %s: map icons stay white (markers.map_color off)", g_color_off.c_str());
+        return;
+    }
+    g_layout = l;
+    g_color_guards = true;
+}
+
+// markers.map_color now: on exactly when markers.map is on and the guards above hold (map_list.h map_color_row).
+void update_color_row(bool map_on) {
+    const TextRow t = map_color_row(map_on, g_color_guards, g_color_reason, g_color_off.c_str());
+    g_color_on = t.state == KILN_CAP_AVAILABLE;
+    if (static_cast<int>(t.state) == g_color_reported && g_color_reported_text == t.text) return;
+    g_color_reported = static_cast<int>(t.state);
+    g_color_reported_text = t.text;
+    report(kMapColor, t.state, t.reason, t.text);
+}
+
 // markers.map_text now: on exactly when markers.map is on and the guards above hold (map_list.h map_text_row).
 void update_text_row(bool map_on) {
     const TextRow t = map_text_row(map_on, g_text_guards, g_text_reason, g_text_off.c_str());
@@ -158,11 +205,11 @@ void update_map_row() {
     } else if (g.catalog->get() && (!g.catalog->map_verified() || g.catalog->changed())) {
         state = KILN_CAP_UNAVAILABLE, reason = KILN_CAP_REASON_POLICY, text = g.catalog->map_reason();
     }
-    // the text needs the map: it goes off before the map does and on after it
+    // the text and the colour need the map: they go off before the map does and on after it
     const bool map_on = state == KILN_CAP_AVAILABLE;
-    if (!map_on) update_text_row(false);
+    if (!map_on) update_text_row(false), update_color_row(false);
     g.sw->map.store(map_on);
-    if (map_on) update_text_row(true);
+    if (map_on) update_text_row(true), update_color_row(true);
     if (state == g_map_reported && text == g_map_reported_text) return;
     g_map_reported = state;
     g_map_reported_text = text;
@@ -311,7 +358,8 @@ void post_map(uint64_t epoch, const std::vector<uint32_t>& order) {
     const bool text_on = g.sw->map_text.load();  // issue 160: a NativeTooltip row's text (the arena's bytes) in its entry
     for (uint32_t i : order) {
         const Record& rec = g_rows[i].rec;
-        g_maprows.push_back(map_row(g_cand[i].x, g_cand[i].y, g_cand[i].z, rec.icon, rec.label_mode, rec.text, text_on));
+        // issue 162: the pin colour nearest to its Rgba, with markers.map_color on
+        g_maprows.push_back(map_row(g_cand[i].x, g_cand[i].y, g_cand[i].z, rec.icon, rec.label_mode, rec.text, text_on, rec.rgba, g_color_on));
     }
     AppendCall c{ui, g_maprows.data(), static_cast<uint32_t>(g_maprows.size()), 0, ListState::Ok};
     if (!guarded_append(&c)) return latch_map("writing the native map list faulted");
@@ -597,6 +645,7 @@ void surfaces_ready() {
     g_ui_status = g_uiapi && g_uiapi->header.size >= offsetof(KilnUiApi, status) + sizeof(g_uiapi->status) && g_uiapi->status;
     map_setup();
     text_setup();
+    color_setup();
     update_map_row();
     steps_setup();
     drawn_setup();

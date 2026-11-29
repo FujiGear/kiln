@@ -358,7 +358,7 @@ when no feed string survived optimization. Uninspectable archives, excessive nes
 the check. `release.py updater --present` requires the direct marker and all feeds and the public key in each
 launcher executable; plugin panic-path strings are an additional absence check, not required evidence in an
 optimized direct build. The deb's control fields and files (both builds); the rpm's files;
-`kilnctl bundle verify`; the server pack (`serverpack.py check`: only the server components, each file the runtime's
+`kilnctl bundle verify`; the server pack (`serverpack.py check`: only the server components, no .exe file, each file the runtime's
 bytes at its manifest path, safe names, sorted, one time, and a second build byte-identical) and the systemd units
 (the source's bytes); `kilnctl`/`kiln --version`, the Windows builds under Wine; every Linux ELF file (the
 AppImage unpacked with unsquashfs, the deb's and rpm's files, kilnctl, kiln, and nested zip/tar/compressed archives) needing no
@@ -804,9 +804,9 @@ publishing status.
   with the bundle as a folder that matches its manifest, no nested archive, a runtime zip that breaks its manifest
   refused, a zip with an archive inside never uploaded, also one renamed, no runtime file with a kilnctl that takes
   only the zip).
-  `python3 -I tools/release/test_serverpack.py`: the server pack builder (only the server components, manifest paths
-  and bytes, deterministic, safe names, tampered or unlisted files refused), also against the published dev.17 runtime
-  zip when it is there (`KILN_SERVERPACK_RUNTIME`).
+  `python3 -I tools/release/test_serverpack.py`: the server pack builder (only the server components, no .exe file, an
+  .exe it has no rule for stopping the build, manifest paths and bytes, deterministic, safe names, tampered or unlisted
+  files refused), also against the published dev.17 runtime zip when it is there (`KILN_SERVERPACK_RUNTIME`).
   `python3 -I tools/release/test_linux_release.py` also checks the updater scanner and upload gate offline, using
   generated throwaway public keys (no release credentials, sockets or Docker daemon).
 

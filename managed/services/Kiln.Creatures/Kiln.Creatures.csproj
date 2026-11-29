@@ -16,6 +16,8 @@
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
     <!-- Kiln.Pets' body setup and orders on a fake table: they write as the pet's defining mod -->
     <InternalsVisibleTo Include="Kiln.Pets.Tests" />
+    <!-- Villager.Follow and Stay over a fake game (VillagerFollows) -->
+    <InternalsVisibleTo Include="Kiln.Creatures.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />

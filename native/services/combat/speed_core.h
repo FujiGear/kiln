@@ -8,10 +8,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -41,16 +43,32 @@ struct Mark {
 
 // ---- the game's enums (reflected on 26430625 / 26430253: keen::actor::ActionSequenceTrigger,
 // keen::EquipmentSlotType, keen::ranged_weapon::WeaponType) ----
-enum Trigger : uint16_t { kPrimary = 1, kPrimaryTap = 2, kPrimaryHold = 3, kHeavy = 4, kSecondary = 5, kToolTrigger = 6 };
-enum EquipSlot : uint8_t { kSlotMelee = 1, kSlotTool = 2, kSlotMidRange = 4, kSlotRange = 5 };
+enum Trigger : uint16_t {
+    kPrimary = 1, kPrimaryTap = 2, kPrimaryHold = 3, kHeavy = 4, kSecondary = 5, kToolTrigger = 6,
+    kSpecialAbility = 15,  // a tool's skill swing (the axe's and the pickaxe's; a weapon's special is not classified)
+    // how server_player_ranged_weapon starts the shot and its recovery, with the bow (RangedWeapon.triggerWeaponInstance)
+    // as the used item (S 0xD9414 / C 0x2ED474: `mov word [rsp+0x20], 0x18` before the sequence start;
+    // docs/re/actionspeed-audit.md). Falls and deaths use it too, without an item (their writer clears the context).
+    kExternalOverride = 24,
+};
+enum EquipSlot : uint8_t { kSlotMelee = 1, kSlotTool = 2, kSlotBuildTool = 3, kSlotMidRange = 4, kSlotRange = 5 };
 constexpr uint8_t kWeaponBow = 0, kRangedUnknown = 0xFF;
 
-// The item part of the routes: an equipment slot type to the kind its actions can be (Bow = any ranged weapon; the
-// actor's ranged weapon type decides at classification).
-inline int item_kind_of_slot(uint8_t slot) {
+// keen::ItemFlag bits (KilnItemInfo.item_flags, reflected on 26430625): HasPIDE (an item entity of its own) and
+// IsTerraformer (the item digs or shapes terrain)
+constexpr uint32_t kFlagHasPide = 1u << 1, kFlagTerraformer = 1u << 7;
+
+// The item part of the routes: an item's equipment slot type and ItemFlag bits to the kind its actions can be (Bow = any
+// ranged weapon; the actor's ranged weapon type decides at classification). Pickaxes sit in the BuildTool slot
+// (Tool_T1_Pickaxe_Scrap_Grassland, category BuildTools: HasPIDE, IsTerraformer, IsSalvageable), next to the Construction
+// Hammer and the blueprint shapes (no item entity) and the water containers (an item entity for their fuel, UsesFuel, but
+// no terraformer): a BuildTool item is a tool only when it is gear that digs.
+inline int item_kind_of(uint8_t slot, uint32_t item_flags) {
     switch (slot) {
     case kSlotMelee: return KILN_ACTION_MELEE;
     case kSlotTool: return KILN_ACTION_TOOL;
+    case kSlotBuildTool:
+        return (item_flags & (kFlagHasPide | kFlagTerraformer)) == (kFlagHasPide | kFlagTerraformer) ? KILN_ACTION_TOOL : kNone;
     case kSlotMidRange:
     case kSlotRange: return KILN_ACTION_BOW;
     default: return kNone;
@@ -64,9 +82,11 @@ inline int classify(uint16_t trigger, int item_kind, uint8_t ranged_type) {
     const bool attack = trigger == kPrimary || trigger == kPrimaryTap || trigger == kPrimaryHold || trigger == kHeavy;
     switch (item_kind) {
     case KILN_ACTION_MELEE: return attack ? KILN_ACTION_MELEE : kNone;
-    case KILN_ACTION_TOOL: return attack || trigger == kToolTrigger ? KILN_ACTION_TOOL : kNone;
+    case KILN_ACTION_TOOL: return attack || trigger == kToolTrigger || trigger == kSpecialAbility ? KILN_ACTION_TOOL : kNone;
     case KILN_ACTION_BOW:
-        return (trigger == kPrimary || trigger == kPrimaryTap || trigger == kPrimaryHold) && ranged_type == kWeaponBow
+        // the draw (a Primary trigger of the bow's own sequences) and the shot (the ranged program's override)
+        return (trigger == kPrimary || trigger == kPrimaryTap || trigger == kPrimaryHold || trigger == kExternalOverride) &&
+                       ranged_type == kWeaponBow
                    ? KILN_ACTION_BOW
                    : kNone;
     default: return kNone;
@@ -79,9 +99,16 @@ inline float clamp_rate(float r) { return std::clamp(r, KILN_ACTION_SPEED_MIN, K
 constexpr int64_t kTimeLimit = INT64_C(1) << 56;  // larger magnitudes are the game's sentinels (±INT64_MAX): untouched
 constexpr float kSamplingAbove = 2.0f;  // Kiln.ActionSpeed.MeleeSamplingAbove: the melee sampler works above this rate
 
-// The step's elapsed sequence time (signed ns) at `rate`. Zero, negative and sentinel values are the game's.
+// A step longer than this keeps the game's time: a stall (a save, a hitch) is not multiplied into seconds of an action in
+// one step. Combat And Attack Tweaks gates the same way (ScaleStep: 0 < ns <= 250 ms; ScalePoseDelta: 0 < s <= 0.25);
+// neither caps the scaled value, so at 10x a 41 ms step becomes 0.41 s.
+constexpr int64_t kStepLimitNs = 250'000'000;
+constexpr float kDeltaLimitS = 0.25f;
+
+// The step's elapsed sequence time (signed ns) at `rate`. Zero, negative, sentinel values and steps over kStepLimitNs are
+// the game's.
 inline int64_t scale_elapsed(int64_t ns, float rate) {
-    if (rate == 1.0f || ns <= 0 || ns >= kTimeLimit) return ns;
+    if (rate == 1.0f || ns <= 0 || ns > kStepLimitNs) return ns;
     const double v = std::round(static_cast<double>(ns) * rate);
     return v >= static_cast<double>(kTimeLimit) ? kTimeLimit - 1 : std::max<int64_t>(1, static_cast<int64_t>(v));
 }
@@ -93,8 +120,8 @@ inline int64_t divide_duration(int64_t ns, float rate) {
     return v < 1.0 ? 1 : v >= static_cast<double>(kTimeLimit) ? kTimeLimit - 1 : static_cast<int64_t>(v);
 }
 
-// The graph evaluator's prepared delta (seconds) at `rate`.
-inline float scale_delta(float s, float rate) { return rate == 1.0f || !(s > 0.0f) || !std::isfinite(s) ? s : s * rate; }
+// The graph evaluator's prepared delta (seconds) at `rate`. Zero, negative, NaN and deltas over kDeltaLimitS are the game's.
+inline float scale_delta(float s, float rate) { return rate == 1.0f || !(s > 0.0f) || !(s <= kDeltaLimitS) ? s : s * rate; }
 
 inline uint32_t bits(float f) {
     uint32_t u;
@@ -381,8 +408,99 @@ struct Env {
     uint32_t now_ms = 0;
 };
 
+// The game's ActionSequenceTrigger names (reflected on 26430625 / 26430253), for kiln.log.
+inline const char* trigger_name(uint16_t t) {
+    static const char* const k[] = {"Invalid", "Primary", "Primary_Tap", "Primary_Hold", "Heavy", "Secondary", "Tool",
+                                    "Evade", "Block", "Parry", "Jump", "Glider", "Interact", "InteractHold", "Dismantle",
+                                    "SpecialAbility", "DropItem", "Sneak", "Sit", "Climb", "HitReaction", "Respawn",
+                                    "ExternalTrigger", "Parried", "ExternalAbortAndOverride", "Death", "ParriedOverride"};
+    return t < sizeof k / sizeof *k ? k[t] : "another trigger";
+}
+
 struct Counters {
     std::atomic<uint64_t> seq{0}, graph{0}, bow{0}, unmarked{0};
+
+    // The census kiln.log reports (the first question of a player's report: was the action scaled?): per action kind
+    // the sequence steps scaled; per trigger and used-item class the player steps the routes left at the game's timing
+    // while a rate was set, and the last such unclassified item per trigger. Relaxed counters: a summary, not a census
+    // to the step.
+    enum ItemClass : int { kNoItem = 0, kOtherItem = 1, kMeleeItem = 2, kBowItem = 3, kToolItem = 4, kClasses = 5 };
+    static constexpr int kTriggers = 28;  // ActionSequenceTrigger 0..26, and 27 for any other value
+    std::atomic<uint64_t> scaled[kKinds] = {};
+
+    void note_kept(uint16_t trigger, int item_kind, uint32_t item) {
+        const int t = trigger < kTriggers - 1 ? trigger : kTriggers - 1;
+        const int cls = !item ? kNoItem : item_kind >= 0 && item_kind < kKinds ? kMeleeItem + item_kind : kOtherItem;
+        kept_[t][cls].fetch_add(1, std::memory_order_relaxed);
+        if (cls == kOtherItem) last_[t].store(item, std::memory_order_relaxed);
+    }
+    uint64_t kept(int trigger, int cls) const {
+        return trigger >= 0 && trigger < kTriggers && cls >= 0 && cls < kClasses ? kept_[trigger][cls].load(std::memory_order_relaxed) : 0;
+    }
+    uint32_t last_item(int trigger) const {
+        return trigger >= 0 && trigger < kTriggers ? last_[trigger].load(std::memory_order_relaxed) : 0;
+    }
+    // Every counted step (kiln.log writes a line only when this moved).
+    uint64_t total() const {
+        uint64_t n = graph.load(std::memory_order_relaxed) + bow.load(std::memory_order_relaxed) +
+                     unmarked.load(std::memory_order_relaxed);
+        for (const auto& k : scaled) n += k.load(std::memory_order_relaxed);
+        for (const auto& row : kept_)
+            for (const auto& v : row) n += v.load(std::memory_order_relaxed);
+        return n;
+    }
+    // One line ("" before anything was counted): the steps scaled per kind, the graph and bow counts, then the kept
+    // (trigger, item class) pairs with the most steps first (at most `top`; steps without an item are not listed: idle,
+    // falls, deaths, unarmed).
+    std::string summary(size_t top = 6) const {
+        if (!total()) return {};
+        char buf[256];
+        std::snprintf(buf, sizeof buf,
+                      "sequence steps scaled: %llu melee, %llu bow, %llu tool; graph evaluations scaled: %llu; bow "
+                      "parameter blocks divided: %llu; runs outside a wrap: %llu",
+                      static_cast<unsigned long long>(scaled[KILN_ACTION_MELEE].load()),
+                      static_cast<unsigned long long>(scaled[KILN_ACTION_BOW].load()),
+                      static_cast<unsigned long long>(scaled[KILN_ACTION_TOOL].load()),
+                      static_cast<unsigned long long>(graph.load()), static_cast<unsigned long long>(bow.load()),
+                      static_cast<unsigned long long>(unmarked.load()));
+        std::string out = buf;
+        struct Row { uint64_t n; int t, cls; };
+        std::vector<Row> rows;
+        for (int t = 0; t < kTriggers; ++t)
+            for (int cls = kOtherItem; cls < kClasses; ++cls)
+                if (const uint64_t n = kept(t, cls)) rows.push_back({n, t, cls});
+        std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.n > b.n; });
+        if (rows.size() > top) rows.resize(top);
+        out += rows.empty() ? "; every player step with an item that a rate covers was scaled"
+                            : "; kept the game's timing while a rate was set:";
+        static const char* const what[] = {"", "an item Kiln does not classify", "a melee weapon", "a ranged weapon", "a tool"};
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const Row& r = rows[i];
+            char last[32] = "";
+            if (r.cls == kOtherItem) std::snprintf(last, sizeof last, " (last 0x%08x)", last_item(r.t));
+            std::snprintf(buf, sizeof buf, "%s %s with %s%s x%llu", i ? "," : "", trigger_name(static_cast<uint16_t>(r.t)),
+                          what[r.cls], last, static_cast<unsigned long long>(r.n));
+            out += buf;
+        }
+        return out;
+    }
+
+private:
+    std::atomic<uint64_t> kept_[kTriggers][kClasses] = {};
+    std::atomic<uint32_t> last_[kTriggers] = {};
+};
+
+// kiln.log's census line: at most one a minute (by the clock: a client world steps once a frame, and a host has two
+// worlds calling), and only when a counter moved since the last line.
+struct CensusClock {
+    static constexpr uint64_t kEveryMs = 60'000;
+    std::atomic<uint64_t> last_ms{0}, last_total{0};
+    bool due(uint64_t now_ms, uint64_t total) {
+        uint64_t was = last_ms.load(std::memory_order_relaxed);
+        if (was && now_ms - was < kEveryMs) return false;
+        if (!last_ms.compare_exchange_strong(was, now_ms, std::memory_order_relaxed)) return false;  // the other world
+        return last_total.exchange(total, std::memory_order_relaxed) != total;
+    }
 };
 
 inline uintptr_t reg_by_index(const KilnRegisters& r, int i) { return i == 6 ? r.rsi : i == 7 ? r.rdi : 0; }
@@ -420,13 +538,17 @@ inline void seq_clock(KilnRegisters& r, const Layout& L, const Env& env, Counter
     uint32_t item = 0;
     std::memcpy(&trigger, seq + L.seq_trigger, 2);
     std::memcpy(&item, seq + L.seq_item, 4);
-    const int kind = classify(trigger, env.items->kind(item), env.ranged->get(entity));
+    const int item_kind = env.items->kind(item);
+    const int kind = classify(trigger, item_kind, env.ranged->get(entity));
+    if (kind == kNone) c.note_kept(trigger, item_kind, item);
     const float rate = kind == kNone ? 1.0f : env.rates->rate(entity, kind);
     env.records->put(env.mark.scope, entity, rate, env.mark.step);
     if (rate == 1.0f) return;
     const int64_t before_elapsed = *elapsed;
     *elapsed = scale_elapsed(*elapsed, rate);
+    if (*elapsed == before_elapsed) return;  // a stall (or a 1 ns step at a slow rate): the game's time
     c.seq.fetch_add(1, std::memory_order_relaxed);
+    c.scaled[kind].fetch_add(1, std::memory_order_relaxed);
     if (seen && kind == KILN_ACTION_MELEE && L.seq_time >= 0 && L.seq_sub >= 0 && L.seq_id >= 0) {
         int64_t now = 0;
         uint32_t id = 0;
@@ -460,6 +582,7 @@ inline void graph_eval(KilnRegisters& r, const Env& env, Counters& c) {
     float s;
     std::memcpy(&s, r.xmm3.bytes, 4);
     const float t = scale_delta(s, rate);
+    if (bits(t) == bits(s)) return;  // no delta, or a stall's: the game's
     std::memcpy(r.xmm3.bytes, &t, 4);
     c.graph.fetch_add(1, std::memory_order_relaxed);
 }

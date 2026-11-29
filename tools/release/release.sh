@@ -60,7 +60,7 @@
 #   Nexus builds holding none of the self-update (feeds, updater key, plugin) and the direct ones all of it, the deb's
 #   control and files, the rpm's files, `kilnctl bundle verify`,
 #   kilnctl/kiln --version (Windows builds under Wine), every Linux ELF (in the AppImage, deb and rpm too) needing no
-#   glibc symbol version above 2.35, the server pack (only the server components, the runtime's bytes, rebuilt
+#   glibc symbol version above 2.35, the server pack (only the server components, no .exe, the runtime's bytes, rebuilt
 #   byte-identically) and the systemd units, kilnctl/kiln/the AppImage started on a clean Ubuntu 22.04 (a throwaway
 #   container: --selftest and the launcher's window),a mod from the packed templates built against the packed SDK,
 #   the NuGet feed against the nupkgs, the API reference's index.html (when built), the vsix's files, Authenticode signatures (when signed), every plugin DLL in the runtime's manifest (lib/plugins.py), and a scan of every file and archive for game data, home
@@ -892,7 +892,8 @@ cp "$deb" "$out/linux/$D"
 [[ -n $rpm ]] && cp "$rpm" "$out/linux/$R"
 [[ -n $setup ]] && cp "$setup" "$out/windows/$S"
 cp "$runtime_zip" "$out/runtime/kiln-runtime-$version.zip"
-# the server pack: the components kilnctl deploy --bundle installs on a server, as a flat zip a rented host's owner
+# the server pack: the components kilnctl deploy --bundle installs on a server (without .exe files, which rented hosts
+# block), as a flat zip a rented host's owner
 # unzips into the server folder over FTP (docs/kiln/dedicated-servers.md); deterministic, like the runtime zip
 python3 "$lib/serverpack.py" build "$out/runtime/kiln-runtime-$version.zip" --out "$out/runtime/kiln-server-$version.zip" \
   --readme "$here/templates/KILN-SERVER-README.txt" --version "$version" --epoch "$SOURCE_DATE_EPOCH" | tee -a "$log"

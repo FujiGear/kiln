@@ -525,9 +525,12 @@ internal sealed unsafe class CombatFake
 
     public int God(ulong owner, uint entity, bool on)
     {
-        if (Of(entity) is null && !IsPlayer(entity)) return FakeTables.NotFound;
+        // as kiln.combat: turning it on needs the entity (its health is read); turning it off does not (a hold on an entity
+        // that is gone, a player who left, is still released)
+        if (on && Of(entity) is null && !IsPlayer(entity)) return FakeTables.NotFound;
         lock (_lock)
         {
+            if (!on && !_god.ContainsKey(entity)) return FakeTables.Ok;
             if (!_god.TryGetValue(entity, out var owners)) _god[entity] = owners = [];
             if (on) owners.Add(owner);
             else owners.Remove(owner);

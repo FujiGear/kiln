@@ -22,6 +22,11 @@
     <ProjectReference Include="../../services/Kiln.Saves/Kiln.Saves.csproj" />
     <!-- SettingInfo for the operator range of settings_set (SettingsOpTests) -->
     <ProjectReference Include="../../services/Kiln.Settings/Kiln.Settings.csproj" />
+    <!-- altars_list (AltarsTests): the zones and sizes it reads are Kiln.Build's records -->
+    <ProjectReference Include="../../services/Kiln.Build/Kiln.Build.csproj" />
     <ProjectReference Include="../../../mods/Kiln.Admin/Kiln.Admin.csproj" />
+    <!-- GodReleaseTests: Kiln.Admin loaded in a KilnHarness (fake players, fake kiln.combat), driven over KAP -->
+    <ProjectReference Include="../../services/Kiln.Combat/Kiln.Combat.csproj" />
+    <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
   </ItemGroup>
 </Project>

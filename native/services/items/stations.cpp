@@ -1426,6 +1426,20 @@ struct PreviewCall {
 };
 thread_local PreviewCall t_preview;
 
+// Free crafting (AlphaNovaLight, 0.2.0-dev.31.31: with Kiln's free crafting on, Craft still needed the materials, in the
+// inventory, at stations and at NPC crafters): every crafting menu enables Craft only for its dry run's status 1, so the
+// same exact preview answers its material payment "paid" while the local player has FREE_CRAFTING, as the server's payment
+// answers the real craft (kiln.rules, creative.cpp). kiln-rules.dll's private kiln_rules_free_crafting_preview says whether
+// that holds (the local player's client rules; Creative Mode not running) and, asked with 1, counts one answered dry run.
+// Looked up on the client world's thread (client_pre) until found; null: free crafting does not reach the menus.
+using RulesFreeFn = int(KILN_CALL*)(int answered);
+std::atomic<RulesFreeFn> g_rules_free{nullptr};
+bool preview_free(bool answered = false) {
+    const RulesFreeFn f = g_rules_free.load(std::memory_order_acquire);
+    return f && f(answered ? 1 : 0) != 0;
+}
+LogLimit g_log_preview_free{8};
+
 // Which payer the preview's descriptor makes RecipeApply call (C 0x3f8fe3: tx+0xb0 bit 0x40 calls RecipePayAlt, else
 // InventoryPay). Each route is checked only on the code it runs through (GitHub #132): a foreign patch inside InventoryPay
 // (Building Tools 0.34.0 at 0x3f8aee) or BaseStockForPlayer (Unified Tweaks Live at 0x46fb65, Cross-Base Storage) is not
@@ -1646,7 +1660,7 @@ uint32_t __fastcall hk_preview_apply(void* tx, const void* recipe, const void* i
     t_preview = {};
     t_preview_diag = nullptr;
     PreviewDiagnostic diag{tx};
-    const bool scoped = !g_off.load() && ret == g_preview_ret && g_craft_on.load(std::memory_order_acquire);
+    const bool scoped = !g_off.load() && ret == g_preview_ret && (g_craft_on.load(std::memory_order_acquire) || preview_free());
     if (scoped) {
         t_preview_diag = &diag;
         if (tx && recipe && inputs && owner && owner <= kMaxPlayerEntity && amount > 0 && amount <= 1000) {
@@ -1683,6 +1697,18 @@ uint32_t craft_preview_impl(void* tx, void* costs, uint32_t owner, uint32_t amou
     if (!tx || t_preview.tx != tx || t_preview.owner != owner || t_preview.amount != amount || extra)
         return refuse("payment-scope");
     if (!t_preview.pay_ret || ret != t_preview.pay_ret) return refuse("payment-caller");
+    // Free crafting: the whole material payment, whatever the bag, the chests and the links hold (the native takes and the
+    // server's stock only qualify linked crafting's complement below). The descriptor's route must still be the game's code.
+    if (!g_off.load() && preview_free()) {
+        if (!preview_code_ok(diag ? &diag->code : nullptr, t_preview.route)) return refuse("payment-code");
+        if (!preview_free(true)) return refuse("free-crafting-off");
+        if (diag) diag->payment = nullptr;
+        if (const uint32_t n = g_log_preview_free.take())
+            LOGI("stations: client craft preview of recipe 0x%08x x%u: free crafting (the local player's FreeCrafting) answers "
+                 "the materials paid; native eligibility, water and output checks continue, nothing is taken%s",
+                 t_preview.recipe, amount, n > 1 ? " (more held back)" : "");
+        return 0;
+    }
     if (!t_preview.saw_take) return refuse("no-native-material-take");
     if (t_preview.take_error) return refuse(t_preview.take_error);
     if (!g_craft_on.load(std::memory_order_acquire) || g_off.load()) return refuse("snapshot-off");
@@ -1724,14 +1750,15 @@ uint32_t __fastcall hk_preview_alt(void* tx, void* costs, uint32_t owner, uint32
     if (!tx || (t_preview.tx != tx && !(t_preview_diag && t_preview_diag->tx == tx))) return game;
     return craft_preview_impl(tx, costs, owner, multiplier, extra, ret, game);
 }
+// Once a Kiln server's craft-stock snapshot is on (linked crafting) or the local player crafts free (free crafting).
 void preview_hook_on_demand() {
-    if (!g_preview_feat || g_preview_failed || g_preview_hooked.load() || !g_craft_on.load()) return;
+    if (!g_preview_feat || g_preview_failed || g_preview_hooked.load() || !(g_craft_on.load() || preview_free())) return;
     if (PreviewCodeRefusal why; !preview_code_ok(&why, kPreviewInstall)) {
         g_preview_failed = true;  // retried in the next client world (client_world, KILN_WORLD_STOPPING)
         char note[512]{};
         preview_code_note(why, note, sizeof note);
         LOGW("stations: linked craft preview stands down%s (the crafting menus' RecipeApply/RecipePayAlt route; existing hooks "
-             "kept; the game's own craft status is used; checked again in the next world)", note);
+             "kept; the game's own craft status is used, for linked and free crafting alike; checked again in the next world)", note);
         return;
     }
     if (!h_preview_fetch && !h_preview_fetch.install(g_api, g_owner, g_preview_fetch, reinterpret_cast<void*>(&hk_preview_fetch),
@@ -1760,7 +1787,8 @@ void preview_hook_on_demand() {
         return;
     }
     g_preview_hooked.store(true);
-    LOGI("stations: linked crafting's client dry-run material check hooked; native status and real payment remain authoritative");
+    LOGI("stations: the crafting menus' dry-run material check hooked (%s); native status and real payment remain authoritative",
+         g_craft_on.load() ? "linked crafting's server stock" : "free crafting");
 }
 
 // ---- the station screen's fill buttons on a Kiln client (GitHub #68, docs/re/stations.md §10.3) ----
@@ -5971,6 +5999,11 @@ void KILN_CALL client_pre(const KilnTickInfo*, void*) {
         }
         g_client_recipes.store(w ? reinterpret_cast<void*>(g_api->singleton(w, str("g38_items::RecipeRegistry"))) : nullptr,
                                std::memory_order_release);
+        // free crafting's answer for the crafting menus' dry run (kiln.rules, creative.cpp)
+        if (!g_rules_free.load(std::memory_order_relaxed))
+            if (const HMODULE rules = GetModuleHandleW(L"kiln-rules.dll"))
+                g_rules_free.store(reinterpret_cast<RulesFreeFn>(GetProcAddress(rules, "kiln_rules_free_crafting_preview")),
+                                   std::memory_order_release);
     }
     preview_hook_on_demand();
     fill_hook_on_demand();

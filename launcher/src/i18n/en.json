@@ -508,12 +508,12 @@
       "startSet": "Start point set",
       "startSetDetail": "Click another spot and pick “Route from … to here”.",
       "saveWaypoint": "Save waypoint",
-      "protectHere": "Protect an area here",
+      "protectHere": "New zone here",
       "zoneAddedDetail": "Owners and details on the Zones page.",
       "spotSubGround": "X {x} · Z {z} · ground ≈{h} m",
       "thisSpot": "This spot",
       "saveWaypointHere": "Save waypoint here…",
-      "protectHereMenu": "Protect an area here…",
+      "protectHereMenu": "New zone here…",
       "copyCoords": "Copy coordinates",
       "coordsCopied": "Coordinates copied",
       "unmarkFound": "Unmark found",
@@ -620,7 +620,7 @@
       "playerRowPos": "{x}, {z} · H {h}",
       "following": "Following",
       "follow": "Follow",
-      "zonesEmpty": "Click the map and pick “Protect an area here…”.",
+      "zonesEmpty": "Click the map and pick “New zone here…”.",
       "waypoints": "Waypoints",
       "waypointsEmpty": "Click the map and pick “Save waypoint here”.",
       "graves": "Graves",
@@ -631,7 +631,36 @@
       "showEnemies": "Show enemies within 80 m of each player (asks the server every 5 s)",
       "route": "Route",
       "clearRoute": "Clear route",
-      "routeEmpty": "Click a marker or the map and pick “Route …” to measure the distance from a player or a point."
+      "routeEmpty": "Click a marker or the map and pick “Route …” to measure the distance from a player or a point.",
+      "tpItemMe": "Teleport me here",
+      "tpItemMeTo": "Teleport me to {name}",
+      "dragRadius": "Or drag the yellow handle on the map.",
+      "altar": "Flame Altar",
+      "altars": "Flame Altars",
+      "altarZone": "{x} × {z} m build zone",
+      "altarLevelZone": "Level {level} · {zone}",
+      "altarBaseOf": {
+        "one": "One base with {count} altar",
+        "other": "One base with {count} altars"
+      },
+      "altarAbandoned": "Abandoned",
+      "altarsCount": {
+        "one": "{count} Flame Altar",
+        "other": "{count} Flame Altars"
+      },
+      "altarsCountLimit": {
+        "one": "{count} Flame Altar · Flame level {level} allows {limit}",
+        "other": "{count} Flame Altars · Flame level {level} allows {limit}"
+      },
+      "altarsNeedKilnRuns": "Flame Altars need Kiln {version} or later on the server (it runs {kiln}).",
+      "altarsNeedKiln": "Flame Altars need Kiln {version} or later on the server.",
+      "altarsError": "Flame Altars: {message}",
+      "showAltars": "Show Flame Altars and their build zones",
+      "altarsLegendAltar": "Altar",
+      "altarsLegendZone": "Build zone",
+      "altarsLegendAbandoned": "Abandoned",
+      "altarsEmpty": "No Flame Altars placed yet.",
+      "altarSearchSub": "Flame Altar · {pos}"
     },
     "crashes": {
       "title": "Crash reports",

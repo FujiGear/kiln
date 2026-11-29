@@ -213,6 +213,7 @@
     "note": {
       "aside_emf": "EMF: stepped aside for the real EMF.",
       "aside_emf_why": "EMF: stepped aside for the real EMF ({reason}).",
+      "shroudtopia_aside": "Also seen by Shroudtopia, which stood aside.",
       "aside": "Stepped aside: another {engine} loader runs these mods.",
       "aside_why": "Stepped aside: another {engine} loader runs these mods ({reason}).",
       "emf_idle": "EMF went idle on this game build: {reason}",
@@ -685,13 +686,142 @@
     "needs_creative": "Needs creative mode.",
     "tab": {
       "items": "Items",
-      "world": "World",
-      "rules": "Rules"
+      "powers": "Powers",
+      "world": "World"
     },
-    "rules": {
-      "yours": "Your rules: {rules}",
-      "game": "Your rules: the game's",
-      "key": "Key: {key} (Kiln menu > Keys to change it)."
+    "group": {
+      "building": "Building and mining",
+      "crafting": "Crafting and items",
+      "player": "Player",
+      "movement": "Flying and gliding"
+    },
+    "powers": {
+      "summary": "{on} of {total} powers on",
+      "needs_creative": "Turn creative mode on to change these.",
+      "unavailable": "not available",
+      "why": "Not available: {reason}",
+      "shared": "Another mod or rule also grants this, so it may stay on after you turn it off.",
+      "turns_on_as": "turns on as: {value}",
+      "old": "This server's Kiln can't switch powers one at a time.",
+      "yours": "What you have now: {rules}",
+      "none": "Nothing: the game's own rules apply.",
+      "key": "Key: {key} (Kiln menu > Keys to change it).",
+      "server": "About this server"
+    },
+    "power": {
+      "building_flight": {
+        "label": "Fly while building",
+        "help": "Use the builder's fly mode anywhere, not only inside a base. You land safely where the flight ends."
+      },
+      "build_outside": {
+        "label": "Build outside bases",
+        "help": "Place blocks away from a Flame Altar. What you build outside bases stays in the save."
+      },
+      "no_build_zones": {
+        "label": "Build in no-build zones",
+        "help": "Build near points of interest, dungeons and altars, where the game normally says no."
+      },
+      "near_enemies": {
+        "label": "Build near enemies",
+        "help": "Place blocks even when enemies are close by."
+      },
+      "build_in_shroud": {
+        "label": "Build in the Shroud",
+        "help": "Place blocks inside the Shroud."
+      },
+      "base_permissions": {
+        "label": "Build in other players' bases",
+        "help": "Ignore base permissions. The server has to allow this as well."
+      },
+      "building_costs": {
+        "label": "Building costs and refunds",
+        "help": "What placing blocks costs, and what taking them apart gives back."
+      },
+      "free_crafting": {
+        "label": "Free crafting",
+        "help": "Crafting takes no ingredients."
+      },
+      "no_consume": {
+        "label": "Keep consumables",
+        "help": "Arrows, thrown items, staff ammunition, food, potions and bandages are not used up."
+      },
+      "mining": {
+        "label": "Mining damage",
+        "help": "Your tools break terrain and blocks much faster."
+      },
+      "invulnerability": {
+        "label": "Invulnerability",
+        "help": "Hits do no damage, and your health is kept up."
+      },
+      "no_fall": {
+        "label": "No fall damage",
+        "help": "Falling never hurts, from any height."
+      },
+      "stamina": {
+        "label": "Keep stamina up",
+        "help": "Your stamina does not run out."
+      },
+      "mana": {
+        "label": "Keep mana up",
+        "help": "Your mana does not run out."
+      },
+      "shroud_timer": {
+        "label": "Freeze the Shroud timer",
+        "help": "The timer stops running down, so the Shroud cannot kill you."
+      },
+      "unlimited_gliding": {
+        "label": "Unlimited gliding",
+        "help": "Gliding costs no stamina and does not end when stamina would run out."
+      },
+      "glider_sink": {
+        "label": "Glider fall speed",
+        "help": "How fast the glider sinks. At zero it holds its height."
+      },
+      "glider_boost": {
+        "label": "Glider boost",
+        "help": "Hold sprint to speed the glider up along its path."
+      },
+      "glider_steering": {
+        "label": "Glider steering",
+        "help": "The glider's nose follows the movement keys: S raises it, W dives."
+      },
+      "water": {
+        "label": "Water refills",
+        "help": "Watering cans and other water containers refill by themselves."
+      },
+      "character_flight": {
+        "label": "Character flight",
+        "help": "Fly freely: jump to take off, hold jump to climb, sneak to sink."
+      },
+      "no_clip": {
+        "label": "No clip",
+        "help": "Fly through blocks and terrain without being stopped. Needs character flight."
+      }
+    },
+    "why": {
+      "preset": "This server's creative setup leaves it out.",
+      "build": "This version of the game can't do it yet.",
+      "policy": "This server doesn't allow it.",
+      "limits": "A server limit or another rule blocks it.",
+      "numeric": "The server's limits cancel it out.",
+      "unknown": "It isn't available here."
+    },
+    "value": {
+      "free": "free",
+      "none": "none",
+      "cost": "cost: {value}",
+      "refund": "refunds: {value}",
+      "percent": "{percent}%",
+      "instant": "instant",
+      "times": "{value}x damage",
+      "health_full": "health always full",
+      "health_least": "health at least {percent}%",
+      "full": "always full",
+      "least": "at least {percent}%",
+      "holds": "holds its height",
+      "sinks": "sinks at {percent}%",
+      "anywhere": "anywhere",
+      "building_areas": "building areas only"
     },
     "items": {
       "cannot_give": "This server's game build cannot give items.",
@@ -735,7 +865,8 @@
       "holding": "Holding {item} x{count}: click an empty slot (or one with the same item).",
       "put_back": "Put back",
       "hint": "Pick an item up with \"Place...\", then click a slot.",
-      "reading": "Reading your backpack..."
+      "reading": "Reading your backpack...",
+      "unknown": "Unknown item"
     },
     "item": {
       "stacks": "{category}, stacks to {count}",
@@ -749,7 +880,8 @@
       "count": "Count",
       "take": "Take {count}",
       "place": "Place...",
-      "place_tip": "Pick it up, then click a slot in the backpack grid below to put it there."
+      "place_tip": "Pick it up, then click a slot in the backpack grid below to put it there.",
+      "technical": "Internal name: {name} ({id})"
     },
     "rarity": {
       "common": "Common",
@@ -760,9 +892,9 @@
     },
     "map": {
       "caption": "Map reveal",
-      "unavailable": "This game build has no map reveal (Kiln did not find the fog of war here).",
+      "unavailable": "Map reveal isn't available in this version of the game.",
       "radius": "Reveal radius",
-      "game": "The game's",
+      "game": "Normal",
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Whole map",
@@ -770,7 +902,7 @@
     },
     "flight": {
       "caption": "Character flight",
-      "unavailable": "Character flight needs rules.json allowCharacterFlight and matching flight hooks in both games.",
+      "unavailable": "Not available: the server has to allow character flight (allowCharacterFlight in its rules.json), and both games need a Kiln that supports it.",
       "flight": "Flight",
       "off": "Off",
       "unlimited": "Unlimited",
@@ -785,7 +917,7 @@
       "admin_only": "Only an admin changes the time of day.",
       "help": "Jumps forward to the hour you pick.",
       "hour": "Hour",
-      "set": "Set"
+      "set_to": "Set to {time}"
     },
     "cycle": {
       "caption": "Day and night cycle",

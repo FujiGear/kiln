@@ -273,7 +273,7 @@ public sealed record RulesStatus(bool Flight, bool Placement, bool Costs, bool M
     /// <summary>Game client: the fog of war's discover call (the creative menu's map reveal).</summary>
     public bool MapReveal { get; init; }
 
-    /// <summary>Game client: the crafting menu's craftable amount (craft buttons stay enabled with FreeCrafting).</summary>
+    /// <summary>Game client: the crafting menus' dry run through kiln.items (Craft enabled without the materials with FreeCrafting).</summary>
     public bool CraftButtons { get; init; }
 
     /// <summary>Recipe payments answered "paid" so far.</summary>

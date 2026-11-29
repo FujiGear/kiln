@@ -26,9 +26,21 @@ install)**.
 | `KILN-SERVER-README.txt` | the short version of this page |
 
 Unzipped into the folder with `enshrouded_server.exe`, it's a complete install. It is the same set of files that
-`kilnctl deploy --bundle` installs on a server, byte for byte (checked on 0.2.0-dev.17: 380 files, about 117 MB
-unpacked, 50 MB zipped). It leaves out the client parts and the sample mod. Since 0.2.0-dev.18 it also holds the parts
-that run EMF, EML, ShroudForge and Enshwick mods (default parts on both sides), so it is larger than those dev.17 numbers.
+`kilnctl deploy --bundle` installs on a server, byte for byte, minus the `.exe` files (checked on 0.2.0-dev.17: 380
+files, about 117 MB unpacked, 50 MB zipped). It leaves out the client parts and the sample mod. Since 0.2.0-dev.18 it
+also holds the parts that run EMF, EML, ShroudForge and Enshwick mods (default parts on both sides), so it is larger
+than those dev.17 numbers.
+
+**There are no .exe files in the pack**, so it uploads to rented hosts that block them (GTXGaming, G-Portal and
+others do). Three files of the full runtime are left out, and a server runs none of them:
+
+| Left out | Why the server doesn't need it |
+|---|---|
+| `kiln/dotnet/dotnet.exe` | Kiln's core starts .NET itself, through `hostfxr.dll`; nothing starts `dotnet.exe` |
+| `kiln/dotnet/shared/Microsoft.NETCore.App/<version>/createdump.exe` | .NET's crash-dump helper. It only runs when you set `DOTNET_DbgEnableMiniDump`, which Kiln never does. If you do want .NET crash dumps on your own server, install the full runtime with `kilnctl` instead |
+| `kiln/tools/eml-inspect/windows-x86_64/kiln-eml-inspect.exe` | the Kiln Launcher's and `kilnctl`'s archive check; the server never runs it |
+
+The full runtime zip (`kiln-runtime-<version>.zip`) and the launcher still have all three.
 
 Before you start, every route:
 - Stop the server.

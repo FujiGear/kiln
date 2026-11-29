@@ -1,0 +1,9 @@
+{
+  "id": "villager-follow-bot-test",
+  "name": "Villager follow test with a bot player",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "entryAssembly": "VillagerFollowBotTest.dll",
+  "side": "server",
+  "clients": "none"
+}

@@ -67,8 +67,8 @@ Every member is optional (null: no opinion).
 | `KeepBuildsOutsideBases` | switch | placements outside bases kept in the save (Kiln.Build's regions); default: with `BuildOutsideBases` | server |
 | `BuildCost` | multiplier | what placing blocks, terrain and props takes (0 = free, which also lifts "missing materials"); 0 also makes upgrading a storage chest in place free | server (+ client for 0) |
 | `BuildRefund` | multiplier | what dismantling and undo give back | server |
-| `FreeCrafting` | switch | crafting takes nothing and needs nothing: the recipe's payment answers "paid" inside the game's own transaction, the output goes in as usual (crafting from your own inventory; stations and factories pay as usual). In the game's crafting menu the craft buttons stay enabled without the inputs (client hook) | server (+ client for the buttons) |
-| `KeepConsumables` | switch | fired arrows, thrown items (bombs) and staff ammunition are not used up: the game's two consume removals remove nothing. Food, drinks, potions and bandages are still used up (their removal site is not hooked yet) | server |
+| `FreeCrafting` | switch | crafting takes no materials and needs none: the recipe's payment answers "paid" inside the game's own transaction, the output goes in as usual. This covers every craft made from a crafting menu: in the inventory, at a crafting station and with an NPC crafter. A recipe's water is still taken. A production station's own cycle (smelter, kiln, loom and the others that work over time) still takes its inputs from the station's slots, and filling a station moves real items. In the game's crafting menus Craft and Craft x10 are enabled without the materials when the game's other checks pass (the menus' own dry run, through kiln.items) | server (+ client for the buttons) |
+| `KeepConsumables` | switch | fired arrows, thrown items (bombs), staff ammunition, health and mana potions and healing food are not used up: the game's consume removals remove nothing (`KeptConsumables`). Food and drink buffs, bandages, lotions, flasks and scrolls too, where `rules.consume_buff` resolves (`KeptFoodAndPotions`; see "How the hooks decide") | server |
 | `DigDamage` | multiplier | the damage the player's tools deal to terrain and blocks; 1000 = one hit | server |
 | `Invulnerable` | switch | no damage from hits | server |
 | `NoFallDamage` | switch | no damage and no hard-landing stagger from falls, from any height (Kiln.Combat's fall event, canceled); `Invulnerable` already covers falls | server |
@@ -160,13 +160,24 @@ An installed/server `<configDir>/rules/creative.json` replaces the built-in pres
 Only free crafting and kept consumables are added when unspecified; explicit `false` wins. The preset writer and
 its exact-byte upgrade rules are unchanged. No levels, unlocks, permissions or persistent player settings are added.
 
-While Creative is active, F7 **Rules** has a visible on/off row for **every** group below, including excluded groups.
-Each row distinguishes **Creative: on/off** (this set's request), **Effective** (fresh scoped merge, current server
-policy, server hooks and matching-client gates), and **On restores**. Excluded or denied restores show **locked** and
-the reason instead of a clickable no-op. An already requested but now denied effect can still be switched off.
-**Other owners** means another currently scoped rule set also grants a value that survives the merge/policy; it does
-not mean a denied request is effective. Off can therefore leave the effect effective. Status refreshes with the menu's
-existing two-second poll and immediately after a mutation. Older servers display controls as unavailable, not enabled.
+While Creative is active, F7 **Powers** (the page was called Rules before 0.2.0-dev.31.32) has a check box for **every** group
+below, including excluded groups, under four headings: **Building and mining**, **Crafting and items**, **Player** and
+**Flying and gliding**. Each power has a plain name ("Free crafting", not `FREE_CRAFTING` or `freeCrafting=on`), one dim
+line of help, and the check box shows whether Creative itself has it on (this set's request). A value is said with its
+unit where it differs from the game's: "cost: free, refunds: none", "always full", "at least 50%", "instant". The text
+comes from the **Effective** display string (fresh scoped merge, current server policy, server hooks and matching-client
+gates); an off power shows what switching it on restores ("turns on as: ..."). A power the server will not restore shows
+no check box but "not available" and the reason in a sentence ("This server doesn't allow it"), instead of a clickable
+no-op. An already requested but now denied effect keeps its check box, so it can still be switched off, and says the same
+"not available" sentence under it (the game build, a service, the server's limits or policy), so a ticked box never claims a
+power that does nothing. Character flight, which the built-in preset leaves out until a mode is picked, is not called
+unavailable for that: the mode picker under it switches it on. **Another mod or rule also grants this**
+means another currently scoped rule set also grants a value that survives the merge/policy; it does not mean a denied
+request is effective. Off can therefore leave the effect effective. A check box you just clicked shows what you asked for
+for up to 1.5 s, until the server's answer arrives. Status refreshes with the menu's existing two-second poll and
+immediately after a mutation. A server without the effect list (older Kiln) shows its one sentence of what you have and the
+character flight mode, with no switches, and the same folded "About this server". The texts are Kiln's own in-game texts
+(11 languages, `runtime/locales`); the server's display strings and reasons stay English and are only read by the menu.
 
 Commands (existing `kiln.command.creative`, Admin): `/creative effect`, `/creative effect <name>`,
 `/creative effect <name> on|off [player]`, `/creative status <player>`. Trusted server code uses
@@ -268,10 +279,13 @@ Creative mode's tools beyond the rules, in one Kiln screen: **F7** in the game (
   and retired entries), a search, a category, "without equipment" (weapons, armour, rings and gems left out). Pick an
   item: **Take 1**, **Take** a stack, or **Take** a count up to one stack (9,999 at most); gear gets a level and a rarity. Items go where the game puts
   picked-up items, with its "+N" popup. Needs creative mode.
-- **World**: the time of day (jump forward to an hour) and the day and night cycle: **Normal**, **Stopped** (the sun
-  stands still; sleeping doesn't move it), **Fast** (a whole day and night in about 90 s). Admins only; for the whole
-  world, until it is set back or the server restarts.
-- **Rules**: every modular effect toggle with requested/effective/restore/lock state (see above), plus which hooks work on this build.
+- **Powers**: every modular effect as a check box under four headings, with a plain name, a line of help, its value with
+  its unit and, when it cannot be switched on, why (see "Modular Creative effects"); "About this server" (folded) holds the
+  server's `/creative status` sentence.
+- **World**: the time of day (jump forward to an hour, or pick one with the slider and **Set to 14:30**) and the day and
+  night cycle: **Normal**, **Stopped** (the sun stands still; sleeping doesn't move it), **Fast** (a whole day and night in
+  about 90 s). Admins only; for the whole world, until it is set back or the server restarts. The map reveal sits on this
+  page too.
 - **Only what I have found** (journey): the list shows only items you have picked up, crafted or used (the game's
   item knowledge, read on the server), so you find or craft the first one as the game intends and then take as many as
   you like.
@@ -281,11 +295,12 @@ Creative mode's tools beyond the rules, in one Kiln screen: **F7** in the game (
   the item has, which its rarity decides) and, for weapons, **Gem slot** (an empty gem slot when the game's roll gave
   none). With "Only what I have found" the final level, including upgrades, is capped at your character's level
   (server side). Gear is refused if its minimum plus the requested upgrades cannot fit, or the character's level is unavailable.
-- **World > Map reveal**: the game's range, 200 m, 400 m or the whole map. Client only, for this session while creative
+- **World > Map reveal**: normal (the game's range), 200 m, 400 m or the whole map. Client only, for this session while creative
   mode is on (back to the game's when you leave the world or creative mode ends). What is uncovered stays uncovered
   for the character: the game saves it. "Whole map" sweeps the map over about a second, not in one frame.
-- **World > Character flight**: Off, Unlimited, or Building areas only (see "Character flight" below). Shown when the
-  server's `rules.json` allows it; a key for it (`kiln.creative.flight`, no default) toggles it in Kiln menu > Keys.
+- **Powers > Character flight**: the mode (Off, Unlimited, or Building areas only; see "Character flight" below) sits under
+  the Character flight check box. Shown when the server's `rules.json` allows it; a key for it (`kiln.creative.flight`, no
+  default) toggles it in Kiln menu > Keys. (Before 0.2.0-dev.31.32 it was on the World page.)
 - **Items > Backpack**: a grid of your backpack's slots. **Place...** picks the selected item up (with its count, level,
   rarity and options); clicking an empty slot, or one holding the same item, puts it there (the rest goes where the
   game puts it). The server checks that the slot is in your own backpack. This is pick-and-click: Kiln's overlay has
@@ -313,7 +328,15 @@ How the hooks decide (all fail soft: a symbol that does not resolve, or a return
 the hooked function, turns that one hook off):
 - **Free crafting**: the recipe function pays through the inventory payment (the one the storage upgrade uses) or, for
   recipes with flag 0x40, through a second payer. The payment answers 0 ("paid") when it is called from the recipe
-  function (its return address) and the transaction's operator is the inventory owner and has FREE_CRAFTING.
+  function (its return address) and the transaction's operator is the inventory owner and has FREE_CRAFTING. Every craft
+  from a crafting menu arrives so (the game's crafting event: the player is both, in the inventory, at a crafting station
+  and with an NPC crafter alike; lab 2026-11-07: a craft at a crafting station, with and without the inputs), so it pays
+  nothing there, whatever the bag, the base's chests and the linked sources hold. What stays the game's: the recipe's
+  water charges (a separate take after the payment: Kitchen soups, Alchemist potions), and a production station's cycle
+  (its operator is the station, which pays from its own slots when the cycle starts: free crafting never feeds a smelter
+  or a loom, and the station screen's fill buttons move real items from the player and the chests). Not covered either,
+  as before: the gem forge's insert and upgrade, dyeing, skill respecs, block placements (`BuildCost`) and the
+  storage-chest upgrade (`BuildCost` 0).
 - **Kept consumables**: three sequence-event removals each call `InventoryRemoveItems(…, actor, item, slot, 1)` and
   commit only on "nothing missing": the spawn path's `consume` (SpawnEntityEvent and SpawnImpact: bows, throwables,
   health and mana potions, healing food), PayUsageCost's `consume` (staffs) and, since this release, ApplyBuffEvent's
@@ -327,8 +350,18 @@ the hooked function, turns that one hook off):
 - **When they are installed**: at the first world (any kind), not at boot: kiln-flame fills `kiln.flame` in its
   `on_ready`, after this service's, so only then can kiln.rules tell whether Creative Mode runs. The inventory payment
   (free crafting, the storage upgrade) is hooked at the same time, or not at all while Creative Mode runs.
-- **Craft buttons** (client): the crafting menu enables its craft actions from the game's craftable-amount lookup; with
-  the local player's FREE_CRAFTING (sent by the server with the other client rules) it answers at least the amount asked.
+- **Craft buttons** (client): every crafting menu (the inventory, a crafting station, an NPC crafter, the altar) enables
+  Craft and Craft x10 only when its own dry run of the recipe (the recipe function on a transaction the menu always rolls
+  back) answers "ready". While the local player has FREE_CRAFTING (sent by the server with the other client rules, or the
+  hosting game's own), kiln.items' scoped dry run (`stations.craft_ui`, [docs/re/stations.md](../../re/stations.md) §10.2)
+  answers that dry run's material payment "paid", so the game's own checks still decide the rest: the workshop, shelter,
+  level, comfort and progress requirements, the water, and room for the output. Nothing is taken (the menu rolls its dry
+  run back); the server pays the real craft as above. `CraftButtons` is on when the client has `stations.craft_ui` and
+  kiln-items.dll's dry-run bridge at the first world (a later stand-down of the dry run is in kiln.log, not in
+  `CraftButtons`); the native creative status's `craft_ui` counts the dry runs answered so. Before this release a hook
+  on the menu's status cache raised its value to the amount asked: that cache holds statuses (1 ready, 2 to 5 refused),
+  not counts, so a refused Craft stayed refused and a ready Craft x10 was switched off. Nothing of the menu is hooked
+  any more.
 - **Map reveal** (client): the fog of war's discover call gets a wider range (its range is a diameter: 200 m = 400), or
   a grid of 512 m circles over the map, four per frame.
 

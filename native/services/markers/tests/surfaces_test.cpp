@@ -901,6 +901,149 @@ void map_text_row_follows_the_map_and_its_guards() {
     kmk_test::end("issue 160: markers.map_text is on exactly when markers.map is on and markers.map_tooltip_text resolved");
 }
 
+// ---- issue 162: the pin colour ------------------------------------------------------------------------------------------
+// A Map marker's Rgba becomes the nearest of the game's 8 custom-marker colours: kiln.markers writes that colour's scheme
+// byte at +0x80 of its own entries, the byte the map's draw (client 0xd7a4c0) reads for a custom-pin type and looks up in
+// the UI bundle's 8 colour schemes (docs/re/map.md, "The pin colour").
+
+MapLayout color_layout() {
+    MapLayout l = text_layout();
+    l.color = 0x80;
+    return l;
+}
+
+uint32_t rgba_of(const PinColor& c, uint8_t alpha = 0xff) {
+    return static_cast<uint32_t>(c.r) << 24 | static_cast<uint32_t>(c.g) << 16 | static_cast<uint32_t>(c.b) << 8 | alpha;
+}
+
+void pin_colors_are_the_games() {
+    kmk_test::begin();
+    // the game's table (FbUiBundle menu.map.customMarkers.colors, data build 1287369), in its order: scheme byte, base RGB
+    const struct { uint8_t scheme; uint32_t base, icon; } want[8] = {
+        {0, 0xe7e7e7, 0x444444}, {2, 0x8eaf7f, 0x2f4b24}, {1, 0xf2c4c4, 0x532828}, {3, 0xc6caf5, 0x222543},
+        {4, 0x9a732b, 0xf7e1c8}, {5, 0x6e4b86, 0xdcc7e2}, {6, 0x4b8683, 0xbdf2ef}, {7, 0x57575b, 0xc3c3ca}};
+    CHECK_EQ(kPinColorCount, 8u);
+    for (size_t i = 0; i < 8; ++i) {
+        const PinColor& c = kPinColors[i];
+        CHECK_EQ(c.scheme, want[i].scheme);
+        CHECK_EQ(static_cast<uint32_t>(c.r) << 16 | static_cast<uint32_t>(c.g) << 8 | c.b, want[i].base);
+        CHECK_EQ(static_cast<uint32_t>(c.icon_r) << 16 | static_cast<uint32_t>(c.icon_g) << 8 | c.icon_b, want[i].icon);
+        // each base colour is its own nearest, with any alpha: a mod that sets it gets exactly that colour
+        CHECK_EQ(nearest_pin_color(rgba_of(c)), c.scheme);
+        CHECK_EQ(nearest_pin_color(rgba_of(c, 0)), c.scheme);
+        CHECK_EQ(nearest_pin_color(rgba_of(c, 0x80)), c.scheme);
+    }
+    // the default Rgba is white: the scheme byte 0, the byte every Kiln row had before
+    CHECK_EQ(nearest_pin_color(0xffffffffu), 0);
+    // the nearest by appearance (CIELAB, CIE76), not by the scheme's name: the game's "Red" is pink, its "Blue" lavender,
+    // so pure red is nearest to gold and pure blue to purple
+    struct { uint32_t rgba; uint8_t scheme; } cases[] = {
+        {0x000000ffu, 7}, {0x808080ffu, 7}, {0xc0c0c0ffu, 0}, {0xff0000ffu, 4}, {0x00ff00ffu, 2}, {0x0000ffffu, 5},
+        {0xffff00ffu, 4}, {0xffa500ffu, 4}, {0x00ffffffu, 6}, {0xff00ffffu, 5}, {0xffc0cbffu, 1}, {0x87ceebffu, 3},
+        {0x008080ffu, 6}, {0x800080ffu, 5}, {0x006400ffu, 2}, {0xe6e6faffu, 0}};
+    for (const auto& c : cases) CHECK_EQ(nearest_pin_color(c.rgba), c.scheme);
+    // what docs/kiln/services/markers.md "Map colours" and the Rgba doc comment tell modders: every strong red, orange or
+    // brown gives gold, a strong blue, navy or hot pink purple; only pale pinks and blues reach the game's Red and Blue,
+    // and the palest colours give white
+    struct { uint32_t rgba; uint8_t scheme; } told[] = {
+        {0x8b0000ffu, 4}, {0xdc143cffu, 4}, {0xb22222ffu, 4}, {0xa52a2affu, 4}, {0xff8c00ffu, 4}, {0x000080ffu, 5},
+        {0x4169e1ffu, 5}, {0xff69b4ffu, 5}, {0xfa8072ffu, 1}, {0xffb6c1ffu, 1}, {0xb0c4deffu, 3}, {0xadd8e6ffu, 0}};
+    for (const auto& c : told) CHECK_EQ(nearest_pin_color(c.rgba), c.scheme);
+    // never a byte outside the game's table (a byte the draw does not find gives a black base): the RGB cube in steps of 15
+    bool in_table = true;
+    for (uint32_t r = 0; r < 256; r += 15)
+        for (uint32_t g = 0; g < 256; g += 15)
+            for (uint32_t b = 0; b < 256; b += 15) in_table &= nearest_pin_color(r << 24 | g << 16 | b << 8 | 0xffu) < kPinColorCount;
+    CHECK(in_table);
+    kmk_test::end("issue 162: the game's 8 pin colours, each its own nearest; white is scheme 0; the nearest by CIELAB distance, alpha ignored");
+}
+
+void pin_colour_in_the_entry() {
+    kmk_test::begin();
+    const MapLayout l = color_layout();
+    CHECK(l.valid() && l.has_color() && l.has_label());
+    CHECK(!text_layout().has_color() && text_layout().valid());
+    std::vector<uint8_t> plain(0xa0, 0xcd), pin(0xa0, 0xcd);
+    encode_entry(plain.data(), text_layout(), MapRow{3670.5, -12.25, 1500.0, 0x3a761350u});
+    // with the colour on, the scheme byte at +0x80 and every other byte as before
+    const MapRow r = map_row(3670.5, -12.25, 1500.0, 0x3a761350u, KILN_MARKER_LABEL_NONE, {}, true, 0x6e4b86ffu, true);
+    CHECK_EQ(r.color, 5);
+    encode_entry(pin.data(), l, r);
+    CHECK_EQ(pin[0x80], 5);
+    bool rest = true;
+    for (size_t i = 0; i < pin.size(); ++i)
+        if (i != 0x80) rest &= pin[i] == plain[i];
+    CHECK(rest);
+    // the default Rgba (white), the colour off (markers.map_color off) or a layout without the colour byte: the entry is
+    // byte for byte the one of before
+    const MapRow same[] = {map_row(3670.5, -12.25, 1500.0, 0x3a761350u, KILN_MARKER_LABEL_NONE, {}, true, 0xffffffffu, true),
+                           map_row(3670.5, -12.25, 1500.0, 0x3a761350u, KILN_MARKER_LABEL_NONE, {}, true, 0x6e4b86ffu, false),
+                           map_row(3670.5, -12.25, 1500.0, 0x3a761350u, KILN_MARKER_LABEL_NONE, {}, true)};
+    for (const MapRow& s : same) {
+        std::vector<uint8_t> e(0xa0, 0xcd);
+        encode_entry(e.data(), l, s);
+        CHECK(e == plain);
+    }
+    std::vector<uint8_t> e(0xa0, 0xcd);
+    encode_entry(e.data(), text_layout(), r);
+    CHECK(e == plain);
+    // the colour and the tooltip text together
+    const std::string text = "Golden chest 1";
+    encode_entry(e.data(), l, map_row(3670.5, -12.25, 1500.0, 0x3a761350u, KILN_MARKER_LABEL_NATIVE_TOOLTIP, text, true, 0x4b8683ffu, true));
+    CHECK_EQ(e[0x80], 6);
+    CHECK(game_name(e.data()) == text);
+    // a colour byte on another field or outside the entry is not a colour layout
+    for (uint32_t bad_off : {0x10u, 0x1fu, 0x30u, 0x34u, 0x50u, 0x5fu, 0x60u, 0x67u, 0xa0u}) {
+        MapLayout bad = color_layout();
+        bad.color = bad_off;
+        CHECK(!bad.has_color() && !bad.valid());
+    }
+    MapLayout plain_l = layout();  // without the text fields, +0x50 is free for the byte
+    plain_l.color = 0x50;
+    CHECK(plain_l.has_color() && plain_l.valid());
+    kmk_test::end("issue 162: the scheme byte at +0x80 of Kiln's entries; white, the colour off or no colour layout leave the entry as before");
+}
+
+void pin_colours_over_the_games_refill() {
+    kmk_test::begin();
+    // the list in a frame (issue 159) with colours: Kiln's rows carry their bytes through every refill, the game's rows
+    // keep theirs (the game's append does not touch +0x80; Frames' refill paints whole entries)
+    Frames w;
+    w.f.l = color_layout();
+    w.post_rows = {map_row(3815.4, 850.2, 1383.0, 0x8c1a2b3cu, KILN_MARKER_LABEL_NONE, {}, true, 0x8eaf7fffu, true),
+                   map_row(3700.0, 820.0, 1500.0, 0x8c1a2b3cu, KILN_MARKER_LABEL_NONE, {}, true, 0xffffffffu, true),
+                   map_row(3701.0, 820.0, 1500.0, 0x8c1a2b3cu, KILN_MARKER_LABEL_NONE, {}, true, 0x57575bffu, true)};
+    w.step(true);
+    CHECK(w.read(w.post_rows));
+    for (int i = 0; i < 4; ++i) {
+        w.step(false);
+        CHECK(w.read(w.post_rows));
+        CHECK(w.f.entry(w.game)[0x80] == 2 && w.f.entry(w.game + 1)[0x80] == 0 && w.f.entry(w.game + 2)[0x80] == 7);
+    }
+    // a new colour shows from the next Post on (the map reads the byte from the slot every frame)
+    w.post_rows[1] = map_row(3700.0, 820.0, 1500.0, 0x8c1a2b3cu, KILN_MARKER_LABEL_NONE, {}, true, 0xf2c4c4ffu, true);
+    w.step(true);
+    CHECK(w.read(w.post_rows));
+    CHECK_EQ(w.f.entry(w.game + 1)[0x80], 1);
+    w.step(false);
+    CHECK_EQ(w.f.entry(w.game + 1)[0x80], 1);
+    kmk_test::end("issue 162: Kiln's pin colours survive the game's clear and refill at every step; a new colour at the next Post; the game's rows untouched");
+}
+
+void map_color_row_follows_the_map_and_its_guards() {
+    kmk_test::begin();
+    const char* why = "the game's map pin colours cannot be found on this build (markers.map_pin_color)";
+    TextRow t = map_color_row(true, true, KILN_CAP_REASON_SYMBOL_MISSING, why);
+    CHECK(t.state == KILN_CAP_AVAILABLE && t.reason == KILN_CAP_REASON_NONE && std::string(t.text).empty());
+    t = map_color_row(true, false, KILN_CAP_REASON_SYMBOL_MISSING, why);
+    CHECK(t.state == KILN_CAP_UNAVAILABLE && t.reason == KILN_CAP_REASON_SYMBOL_MISSING && std::string(t.text) == why);
+    t = map_color_row(false, false, KILN_CAP_REASON_FAULTED, why);
+    CHECK(t.state == KILN_CAP_UNAVAILABLE && t.reason == KILN_CAP_REASON_FAULTED && std::string(t.text) == why);
+    t = map_color_row(false, true, KILN_CAP_REASON_SYMBOL_MISSING, why);
+    CHECK(t.state == KILN_CAP_UNAVAILABLE && t.reason == KILN_CAP_REASON_SERVICE_MISSING && std::strstr(t.text, "markers.map") != nullptr);
+    kmk_test::end("issue 162: markers.map_color is on exactly when markers.map is on and markers.map_pin_color resolved");
+}
+
 }  // namespace
 
 int main() {
@@ -923,5 +1066,9 @@ int main() {
     removed_marker_shows_no_stale_text();
     long_and_cjk_text();
     map_text_row_follows_the_map_and_its_guards();
+    pin_colors_are_the_games();
+    pin_colour_in_the_entry();
+    pin_colours_over_the_games_refill();
+    map_color_row_follows_the_map_and_its_guards();
     return kmk_test::finish("surfaces_test");
 }

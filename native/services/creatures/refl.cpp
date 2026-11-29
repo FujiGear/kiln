@@ -588,4 +588,114 @@ std::string fields_json(const TypeInfo& t) {
     return o;
 }
 
+// ---------------------------------------------------------------------------------------------- copies ----
+
+namespace {
+// The self-relative fields of `type` at `base`, each within `limit` (both in the component's bytes).
+bool walk_relative(uintptr_t type, uint32_t base, uint32_t limit, int depth, std::vector<uint32_t>* out, std::string* err) {
+    Rec r;
+    if (depth > 24 || !resolve_typedef(type, &r)) {
+        *err = "a field's reflection record is unreadable";
+        return false;
+    }
+    switch (r.kind) {
+        case K_BLOBARRAY:
+        case K_BLOBSTRING:
+            if (base + 8 > limit || out->size() >= 4096) {
+                *err = r.name + " at +" + std::to_string(base) + " is outside the component";
+                return false;
+            }
+            out->push_back(base);
+            return true;
+        case K_STRUCT: {
+            Rec b;  // a struct's `inner` is its base, at offset 0
+            if (r.inner && load(r.inner, &b) && b.kind == K_STRUCT && !walk_relative(r.inner, base, limit, depth + 1, out, err))
+                return false;
+            for (uint32_t i = 0; i < r.count; ++i) {
+                const uintptr_t fr = r.fields + static_cast<uintptr_t>(i) * L.field_stride;
+                uintptr_t tp = 0;
+                uint64_t o = 0;
+                if (!r.fields || !rd(fr + L.field_type, tp) || !rd(fr + L.field_offset, o) || base + o > limit) {
+                    *err = r.name + ": a field is unreadable";
+                    return false;
+                }
+                if (!walk_relative(tp, base + static_cast<uint32_t>(o), limit, depth + 1, out, err)) return false;
+            }
+            return true;
+        }
+        case K_ARRAY: {
+            if (r.count == 0) return true;
+            Rec el;
+            if (!r.inner || !resolve_typedef(r.inner, &el)) {
+                *err = r.name + ": its element type is unreadable";
+                return false;
+            }
+            const uint32_t es = el.size ? el.size : r.size / r.count;
+            std::vector<uint32_t> one;
+            if (!walk_relative(r.inner, 0, es, depth + 1, &one, err)) return false;
+            for (uint32_t k = 0; k < r.count && !one.empty(); ++k)
+                for (uint32_t o : one) {
+                    const uint64_t at = static_cast<uint64_t>(base) + static_cast<uint64_t>(k) * es + o;
+                    if (at + 8 > limit || out->size() >= 4096) {
+                        *err = r.name + ": an element is outside the component";
+                        return false;
+                    }
+                    out->push_back(static_cast<uint32_t>(at));
+                }
+            return true;
+        }
+        case K_REF:
+        case K_GUID:
+            return true;
+        default:
+            if (r.kind >= K_BOOL && r.kind <= K_BITMASK64) return true;  // numbers, enums, bitmasks
+            *err = r.name + " (reflection kind " + std::to_string(r.kind) + ") has a layout kiln.creatures does not know";
+            return false;
+    }
+}
+}  // namespace
+
+bool relative_fields(const TypeInfo& t, std::vector<uint32_t>* out, std::string* err) {
+    out->clear();
+    return walk_relative(t.record, 0, t.size, 0, out, err);
+}
+
+bool rebase_relative(uint8_t* copy, const void* original, uint32_t size, const std::vector<uint32_t>& offsets) {
+    // the target stays where it is: original + off + rel == copy + off + new rel
+    const int64_t delta = static_cast<int64_t>(reinterpret_cast<uintptr_t>(original)) -
+                          static_cast<int64_t>(reinterpret_cast<uintptr_t>(copy));
+    std::vector<int32_t> moved(offsets.size());
+    for (size_t i = 0; i < offsets.size(); ++i) {
+        if (static_cast<uint64_t>(offsets[i]) + 8 > size) return false;
+        int32_t rel = 0;
+        std::memcpy(&rel, copy + offsets[i], 4);
+        if (rel == 0) continue;  // no data: the game reads 0 as none
+        const int64_t n = delta + rel;
+        if (n == 0 || n < INT32_MIN || n > INT32_MAX) return false;
+        moved[i] = static_cast<int32_t>(n);
+    }
+    for (size_t i = 0; i < offsets.size(); ++i)
+        if (moved[i]) std::memcpy(copy + offsets[i], &moved[i], 4);
+    return true;
+}
+
+void blank_relative(uint8_t* copy, uint32_t size, const std::vector<uint32_t>& offsets) {
+    for (uint32_t off : offsets)
+        if (static_cast<uint64_t>(off) + 8 <= size) std::memset(copy + off, 0, 8);
+}
+
+KilnResult copy_component(const TypeInfo& t, const void* original, uint8_t* dst, std::vector<uint32_t>* relative,
+                          std::string* err) {
+    if (!seh_read(original, dst, t.size)) {
+        *err = "the template data is unreadable";
+        return KILN_ERR_INTERNAL;
+    }
+    if (!relative_fields(t, relative, err)) return KILN_ERR_UNAVAILABLE;
+    if (!rebase_relative(dst, original, t.size, *relative)) {
+        *err = "its arrays are out of reach of a copy here (more than 2 GB away)";
+        return KILN_ERR_UNAVAILABLE;
+    }
+    return KILN_OK;
+}
+
 }  // namespace kcr

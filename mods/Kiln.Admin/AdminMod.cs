@@ -45,6 +45,7 @@ public sealed class AdminMod : Mod
         Ops.RegisterCreaturesSafe(_bridge, Log);
         Ops.RegisterGameDataSafe(_bridge, Log);
         Ops.RegisterBuildSafe(_bridge, Log);
+        Ops.RegisterAltars(_bridge, Log);
         Ops.RegisterProgressionSafe(_bridge, Log);
         Ops.RegisterKnowledgeSafe(_bridge, Log);
         Ops.RegisterQuestsSafe(_bridge, Log);
@@ -95,6 +96,7 @@ public sealed class AdminMod : Mod
         if (wants || _metrics.Running)
             if (_metrics.Pre(wants, tick.WallDeltaMs, Stopwatch.GetTimestamp(), PlayerCount) is { } window) _tcp?.OfferMetrics(window);
         _restart?.Tick();
+        Ops.GodCheck();
         _tcp?.Drain();
         if (tick.Step % PollEverySteps == 0) _bridge.Poll();
         if (tick.Step % StateEverySteps == 0)

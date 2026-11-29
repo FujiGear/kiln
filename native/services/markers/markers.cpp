@@ -90,6 +90,7 @@ bool g_server_post = false;  // the server world's Post is ours
 constexpr char kLocal[] = "markers.local";
 constexpr char kCatalog[] = "markers.catalog";
 constexpr char kMapText[] = "markers.map_text";
+constexpr char kMapColor[] = "markers.map_color";
 
 // markers.catalog: a client reads the game's resources through kiln.assets; a dedicated server has none and takes the
 // catalog from a verified client over the marker link (not built yet).
@@ -108,6 +109,11 @@ void report_rows() {
         report(kMapText, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE,
                "the native map tooltip is a game client's; a server sends NativeTooltip markers (markers.send) and each "
                "player's Kiln shows the text where its client can (that player's markers.map_text)");
+    // markers.map_color (issue 162): the same; a server's Rgba goes out as before, each player's Kiln picks the pin colour
+    if (g.side != KILN_SIDE_CLIENT)
+        report(kMapColor, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE,
+               "map pin colours are a game client's; a server sends markers with their Rgba (markers.send) and each "
+               "player's Kiln colours the pin where its client can (that player's markers.map_color)");
     if (g.side != KILN_SIDE_CLIENT)
         report(kLocal, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "local markers are a game client's; a server sends them (markers.send)");
     else if (!g.lifecycle)

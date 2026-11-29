@@ -237,7 +237,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `ConsumablesKept { get; init; } -> ulong` — Consume removals skipped so far.
 - `Costs { get; init; } -> bool` — The material cost hooks work (BuildCost, BuildRefund).
 - `CostsScaled { get; init; } -> ulong` — Material lists scaled when placing.
-- `CraftButtons { get; init; } -> bool` — Game client: the crafting menu's craftable amount (craft buttons stay enabled with FreeCrafting).
+- `CraftButtons { get; init; } -> bool` — Game client: the crafting menus' dry run through kiln.items (Craft enabled without the materials with FreeCrafting).
 - `CraftsFree { get; init; } -> ulong` — Recipe payments answered "paid" so far.
 - `CursorCleared { get; init; } -> ulong` — Cursor evaluations where a refusal flag was cleared.
 - `Detail { get; init; } -> string` — What is switched off and why, as text; empty when nothing is.

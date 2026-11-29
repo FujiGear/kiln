@@ -675,13 +675,142 @@
     "needs_creative": "Nécessite le mode créatif.",
     "tab": {
       "items": "Objets",
-      "world": "Monde",
-      "rules": "Règles"
+      "powers": "Pouvoirs",
+      "world": "Monde"
     },
-    "rules": {
-      "yours": "Vos règles : {rules}",
-      "game": "Vos règles : celles du jeu",
-      "key": "Touche : {key} (menu Kiln > Touches pour la changer)."
+    "group": {
+      "building": "Construction et minage",
+      "crafting": "Fabrication et objets",
+      "player": "Joueur",
+      "movement": "Vol et planeur"
+    },
+    "powers": {
+      "summary": "{on} pouvoirs sur {total} activés",
+      "needs_creative": "Activez le mode créatif pour les modifier.",
+      "unavailable": "indisponible",
+      "why": "Indisponible : {reason}",
+      "shared": "Un autre mod ou une autre règle l'accorde aussi, donc il peut rester actif après désactivation.",
+      "turns_on_as": "s'active ainsi : {value}",
+      "old": "Le Kiln de ce serveur ne peut pas activer les pouvoirs un par un.",
+      "yours": "Ce que vous avez maintenant : {rules}",
+      "none": "Rien : les règles du jeu s'appliquent.",
+      "key": "Touche : {key} (menu Kiln > Touches pour la changer).",
+      "server": "À propos de ce serveur"
+    },
+    "power": {
+      "building_flight": {
+        "label": "Voler en construisant",
+        "help": "Utilisez le vol du mode construction partout, pas seulement dans une base. Vous atterrissez sans danger là où le vol se termine."
+      },
+      "build_outside": {
+        "label": "Construire hors des bases",
+        "help": "Placez des blocs loin d'un Flame Altar. Ce que vous construisez hors des bases reste dans la sauvegarde."
+      },
+      "no_build_zones": {
+        "label": "Construire dans les zones interdites",
+        "help": "Construisez près des points d'intérêt, des donjons et des autels, là où le jeu refuse d'habitude."
+      },
+      "near_enemies": {
+        "label": "Construire près des ennemis",
+        "help": "Placez des blocs même quand des ennemis sont proches."
+      },
+      "build_in_shroud": {
+        "label": "Construire dans le Shroud",
+        "help": "Placez des blocs dans le Shroud."
+      },
+      "base_permissions": {
+        "label": "Construire dans les bases des autres",
+        "help": "Ignorez les permissions des bases. Le serveur doit aussi l'autoriser."
+      },
+      "building_costs": {
+        "label": "Coûts et remboursements de construction",
+        "help": "Ce que coûte la pose de blocs et ce que rapporte leur démontage."
+      },
+      "free_crafting": {
+        "label": "Fabrication gratuite",
+        "help": "Fabriquer ne demande aucun ingrédient."
+      },
+      "no_consume": {
+        "label": "Garder les consommables",
+        "help": "Les flèches, objets lancés, munitions de bâton, nourriture, potions et bandages ne sont pas consommés."
+      },
+      "mining": {
+        "label": "Dégâts de minage",
+        "help": "Vos outils détruisent le terrain et les blocs bien plus vite."
+      },
+      "invulnerability": {
+        "label": "Invulnérabilité",
+        "help": "Les coups n'infligent aucun dégât, et votre santé reste haute."
+      },
+      "no_fall": {
+        "label": "Aucun dégât de chute",
+        "help": "Les chutes ne font jamais mal, quelle que soit la hauteur."
+      },
+      "stamina": {
+        "label": "Garder l'endurance",
+        "help": "Votre endurance ne s'épuise pas."
+      },
+      "mana": {
+        "label": "Garder le mana",
+        "help": "Votre mana ne s'épuise pas."
+      },
+      "shroud_timer": {
+        "label": "Figer le minuteur du Shroud",
+        "help": "Le minuteur ne baisse plus, donc le Shroud ne peut pas vous tuer."
+      },
+      "unlimited_gliding": {
+        "label": "Planeur illimité",
+        "help": "Planer ne coûte pas d'endurance et ne s'arrête pas quand elle serait épuisée."
+      },
+      "glider_sink": {
+        "label": "Vitesse de chute du planeur",
+        "help": "La vitesse à laquelle le planeur descend. À zéro, il garde son altitude."
+      },
+      "glider_boost": {
+        "label": "Accélération du planeur",
+        "help": "Maintenez sprint pour accélérer le planeur le long de sa trajectoire."
+      },
+      "glider_steering": {
+        "label": "Pilotage du planeur",
+        "help": "Le nez du planeur suit les touches de déplacement : S le relève, W pique."
+      },
+      "water": {
+        "label": "Eau qui se remplit",
+        "help": "Les arrosoirs et autres récipients d'eau se remplissent tout seuls."
+      },
+      "character_flight": {
+        "label": "Vol du personnage",
+        "help": "Volez librement : sautez pour décoller, maintenez saut pour monter, accroupissez-vous pour descendre."
+      },
+      "no_clip": {
+        "label": "Sans collision",
+        "help": "Traversez les blocs et le terrain sans être arrêté. Nécessite le vol du personnage."
+      }
+    },
+    "why": {
+      "preset": "La configuration créative de ce serveur l'exclut.",
+      "build": "Cette version du jeu ne peut pas encore le faire.",
+      "policy": "Ce serveur ne l'autorise pas.",
+      "limits": "Une limite du serveur ou une autre règle le bloque.",
+      "numeric": "Les limites du serveur l'annulent.",
+      "unknown": "Non disponible ici."
+    },
+    "value": {
+      "free": "gratuit",
+      "none": "aucun",
+      "cost": "coût : {value}",
+      "refund": "remboursement : {value}",
+      "percent": "{percent} %",
+      "instant": "instantané",
+      "times": "dégâts x{value}",
+      "health_full": "santé toujours pleine",
+      "health_least": "santé d'au moins {percent} %",
+      "full": "toujours plein",
+      "least": "au moins {percent} %",
+      "holds": "garde son altitude",
+      "sinks": "descend à {percent} %",
+      "anywhere": "partout",
+      "building_areas": "zones de construction uniquement"
     },
     "items": {
       "cannot_give": "La version du jeu de ce serveur ne peut pas donner d'objets.",
@@ -725,7 +854,8 @@
       "holding": "En main : {item} x{count} : cliquez sur un emplacement vide (ou un avec le même objet).",
       "put_back": "Reposer",
       "hint": "Prenez un objet avec « Placer... », puis cliquez sur un emplacement.",
-      "reading": "Lecture de votre sac à dos..."
+      "reading": "Lecture de votre sac à dos...",
+      "unknown": "Objet inconnu"
     },
     "item": {
       "stacks": "{category}, s'empile jusqu'à {count}",
@@ -739,7 +869,8 @@
       "count": "Quantité",
       "take": "Prendre {count}",
       "place": "Placer...",
-      "place_tip": "Prenez-le, puis cliquez sur un emplacement de la grille du sac à dos ci-dessous pour l'y mettre."
+      "place_tip": "Prenez-le, puis cliquez sur un emplacement de la grille du sac à dos ci-dessous pour l'y mettre.",
+      "technical": "Nom interne : {name} ({id})"
     },
     "rarity": {
       "common": "Commun",
@@ -750,9 +881,9 @@
     },
     "map": {
       "caption": "Révéler la carte",
-      "unavailable": "Cette version du jeu ne permet pas de révéler la carte (Kiln n'a pas trouvé le brouillard de guerre ici).",
+      "unavailable": "La révélation de la carte n'est pas disponible dans cette version du jeu.",
       "radius": "Rayon révélé",
-      "game": "Celui du jeu",
+      "game": "Normal",
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Toute la carte",
@@ -760,7 +891,7 @@
     },
     "flight": {
       "caption": "Vol du personnage",
-      "unavailable": "Le vol du personnage nécessite allowCharacterFlight dans rules.json et les hooks de vol correspondants dans les deux jeux.",
+      "unavailable": "Indisponible : le serveur doit autoriser le vol du personnage (allowCharacterFlight dans son rules.json), et les deux jeux ont besoin d'un Kiln qui le prend en charge.",
       "flight": "Vol",
       "off": "Désactivé",
       "unlimited": "Illimité",
@@ -775,7 +906,7 @@
       "admin_only": "Seul un admin peut changer l'heure de la journée.",
       "help": "Avance jusqu'à l'heure choisie.",
       "hour": "Heure",
-      "set": "Régler"
+      "set_to": "Régler sur {time}"
     },
     "cycle": {
       "caption": "Cycle jour et nuit",

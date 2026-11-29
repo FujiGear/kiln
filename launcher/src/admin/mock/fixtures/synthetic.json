@@ -42,6 +42,7 @@
   "backup_cancel_restore",
   "gameplay_status",
   "zones_list",
+  "altars_list",
   "zones_add",
   "zones_remove",
   "content_status",
@@ -137,6 +138,7 @@
     "backup_cancel_restore",
     "gameplay_status",
     "zones_list",
+    "altars_list",
     "zones_add",
     "zones_remove",
     "content_status",
@@ -1335,6 +1337,80 @@
     "[W 11:16:20.002] [mod:claims] no claims.json yet; starting empty",
     "[I 11:16:30.771] [service:kiln-saves.dll] saves: world written: revision 3015"
    ]
+  },
+  "altars_list": {
+   "altars": [
+    {
+     "entity": 5101,
+     "id": "6f1c2a90-0000-4000-8000-000000000001",
+     "base": "6f1c2a90-0000-4000-8000-000000000001",
+     "name": "Brannoc's hall",
+     "pos": {
+      "x": 4200.0,
+      "y": 60.0,
+      "z": 1800.0
+     },
+     "center": {
+      "x": 4200.0,
+      "y": 60.0,
+      "z": 1800.0
+     },
+     "half": {
+      "x": 60.0,
+      "y": 60.0,
+      "z": 60.0
+     },
+     "level": 3,
+     "abandoned": false
+    },
+    {
+     "entity": 5102,
+     "id": "6f1c2a90-0000-4000-8000-000000000002",
+     "base": "6f1c2a90-0000-4000-8000-000000000001",
+     "pos": {
+      "x": 4700.0,
+      "y": 62.0,
+      "z": 1800.0
+     },
+     "center": {
+      "x": 4700.0,
+      "y": 62.0,
+      "z": 1800.0
+     },
+     "half": {
+      "x": 40.0,
+      "y": 40.0,
+      "z": 40.0
+     },
+     "level": 2,
+     "abandoned": false
+    },
+    {
+     "entity": 5103,
+     "id": "6f1c2a90-0000-4000-8000-000000000003",
+     "base": "6f1c2a90-0000-4000-8000-000000000003",
+     "name": "Old camp",
+     "pos": {
+      "x": 1500.0,
+      "y": 52.0,
+      "z": 4200.0
+     },
+     "center": {
+      "x": 1500.0,
+      "y": 52.0,
+      "z": 4200.0
+     },
+     "half": {
+      "x": 20.0,
+      "y": 20.0,
+      "z": 20.0
+     },
+     "level": 1,
+     "abandoned": true
+    }
+   ],
+   "flameLevel": 4,
+   "limit": 6
   }
  },
  "content": {

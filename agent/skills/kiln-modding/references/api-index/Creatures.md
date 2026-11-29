@@ -501,15 +501,15 @@ enum: Death, TargetSelected, TargetLost, IsFinished, TargetUnreachable, TargetOu
 
 ## Villager — One friendly NPC.
 - `Entity { get; } -> EntityId` — The villager's entity.
-- `Follow(EntityId target, double distance = 4, double catchUp = 40) -> void` — Keeps walking after `target` (a GoTo when it is farther than `distance`), and is teleported to it beyond `catchUp`...
+- `Follow(EntityId target, double distance = 4, double catchUp = 40) -> void` — Keeps walking after `target` (a GoTo when it is farther than `distance` + 2 m), and is teleported next to it beyond...
 - `GoTo(WorldPosition target) -> void` — Walks to `target` (the game's GoToPosition).
-- `IsFollowing { get; } -> bool` — A `Villager.Follow` is running for it.
+- `IsFollowing { get; } -> bool` — A `Villager.Follow` is running for it (false for a `Villager.Stay`).
 - `NpcId { get; } -> uint` — FNV-1a-32 of its template GUID, the id of the game's roster.
 - `Position { get; } -> WorldPosition?` — Where it stands, null when it is gone.
 - `State { get; } -> VillagerState` — Its state machine now (Invalid when it is gone).
-- `Stay() -> void` — Stays where it stands: that becomes its home.
-- `StopFollowing() -> void` — Ends a `Villager.Follow`.
-- `Teleport(WorldPosition at, float yawDegrees = 0) -> void` — Teleports it to `at` and makes that its home (the game's Reset).
+- `Stay() -> void` — Stays where it stands; its home and its bed stay as they are (since 0.2.0-dev.31.32: before, the spot became its home).
+- `StopFollowing() -> void` — Ends a `Villager.Follow` or a `Villager.Stay`.
+- `Teleport(WorldPosition at, float yawDegrees = 0) -> void` — Teleports it to `at` and makes that its home (the game's Reset, what its summon tool does).
 
 ## Villagers — Friendly NPCs (villagers, crafters, traders, recruited NPCs, clones): find them and command them.
 - `static Available { get; } -> bool` — True when kiln.creatures can send the game's NpcCommandEvent on this build.

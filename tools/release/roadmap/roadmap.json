@@ -1,6 +1,76 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.31.32",
+      "date": "2026-11-29",
+      "title": "A readable creative menu, free crafting and altars on the map",
+      "summary": "The creative menu says what each power does in plain words, free crafting works without the materials on hand, god mode from an admin page ends with its player, the server pack uploads to hosts that block .exe files, the admin map shows your Flame Altars, and Kiln provides the framework for coloured mod pins on the world map and for attack speed mods on bows, pickaxes and tool skills, and a mod's follower keeps his bed.",
+      "patch": true,
+      "features": [
+        {
+          "title": "The creative menu in plain words",
+          "text": "The creative menu's Rules page is now Powers: a check box for each power with a line of help, grouped under four headings, values with their units, and a sentence when a power can't be switched on; /creative status lists every creative hook, in all 11 languages (thanks AlphaNovaLight).",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Free crafting without the materials",
+          "text": "With creative mode's free crafting on, Craft and Craft x10 work without the materials on hand, in your inventory, at crafting stations and with NPC crafters; the game's own recipe requirements and water still apply (thanks AlphaNovaLight).",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "God mode ends with its player",
+          "text": "God mode given from an admin page ends when that player leaves, so the next player in the slot no longer starts in god mode.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A server pack without .exe files",
+          "text": "The server pack leaves out the three .exe files a server never runs, so rented hosts that block .exe uploads take it; a command's console result keeps links as written (thanks AlphaNovaLight).",
+          "area": "servers",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Flame Altars on the admin map",
+          "text": "The admin map draws your server's Flame Altars and their build zones, makes a zone from a click with a handle to size it, and teleports players, yourself first, to a clicked spot; Kilnwarden 0.1.8 shows the same (thanks AlphaNovaLight).",
+          "area": "servers",
+          "gamePending": true
+        },
+        {
+          "title": "Coloured mod pins on the map",
+          "text": "Kiln provides the framework for a mod's pin on the world map to take one of the game's 8 pin colours (thanks cykel-far, kiln#162).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "One row for a mod Shroudtopia stood aside for",
+          "text": "A mod that another engine runs and Shroudtopia stood aside for, such as AZJ Loot Multiplier under ShroudForge, shows in the Kiln menu once, with a note (thanks HadToRegister).",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Attack speed on bows, pickaxes and tool skills",
+          "text": "Kiln provides the framework for attack speed mods such as Combat And Attack Tweaks to speed up bow shots, pickaxe swings and tool skills too, and joined players now get the server's speeds for their own swings and shots (thanks p0nx77 and the Combat And Attack Tweaks author).",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Followers keep their bed",
+          "text": "A villager a mod has following you or waiting somewhere, such as Living Legends' Sidekicks, keeps his home and his bed: Kiln no longer moves his home when he catches up with you (thanks Marshall, Living Legends).",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.31.31",
       "date": "2026-11-28",
       "title": "Server drag and drop, restarts and melee hits",

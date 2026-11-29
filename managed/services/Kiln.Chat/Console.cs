@@ -24,7 +24,14 @@ internal static class ConsoleControl
     private const long PollEveryMs = 250;
     private static long _nextPoll;
     private const int MaxFiles = 8, MaxLines = 64;
-    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+    // The result file is a local file that people and tools read, never HTML: the default encoder would write "&" as
+    // \u0026 (and "<", "'", "+" and every non-ASCII letter the same way), which broke a link copied out of it. Only
+    // JSON's own escapes remain.
+    private static readonly JsonSerializerOptions Indented = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     /// <summary>How long a result file waits for commands still running.</summary>
     internal static TimeSpan WaitForRunning = TimeSpan.FromSeconds(10);

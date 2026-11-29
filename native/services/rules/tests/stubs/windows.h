@@ -7,8 +7,14 @@
 #define __except(...) catch (...)
 #define EXCEPTION_EXECUTE_HANDLER 1
 using HMODULE = void*;
-inline HMODULE GetModuleHandleW(const wchar_t*) { return nullptr; }
-inline void* GetProcAddress(HMODULE, const char*) { return nullptr; }
+// A test may say which named module exports what (creative_hook_test: kiln-items.dll's bridge); null: no module is loaded.
+inline void* (*test_module_export)(const wchar_t* module, const char* name) = nullptr;
+inline HMODULE GetModuleHandleW(const wchar_t* module) {
+    return module && test_module_export ? const_cast<wchar_t*>(module) : nullptr;
+}
+inline void* GetProcAddress(HMODULE module, const char* name) {
+    return module && test_module_export ? test_module_export(static_cast<const wchar_t*>(module), name) : nullptr;
+}
 // kiln.items' pide.cpp (built here by pide_test) seeds its per-thread roll from these
 inline uint32_t GetCurrentThreadId() { return 1; }
 inline uint64_t GetTickCount64() { return 0; }

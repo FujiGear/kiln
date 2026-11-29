@@ -143,6 +143,23 @@
 .ka-grave svg { width: 100%; height: 100%; fill: none; stroke: #d9ccef; stroke-width: 1.8; padding: 3px; }
 .ka-zone span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font: 500 15px var(--k-font-ui); color: var(--k-ok); cursor: pointer;
   text-shadow: 0 0 3px #000, 0 0 6px #000; }
+/* Flame Altars (altars_list): a flame in ember with its name in the build zones' blue; abandoned ones in ash. The Live
+   tab's legend uses the same marks. */
+.ka-altar svg { width: 20px; height: 20px; fill: #ff9a3c; stroke: #1a0a04; stroke-width: 1.6; filter: drop-shadow(0 0 4px rgba(255, 140, 60, .7)); }
+.ka-altar span { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); white-space: nowrap; font: 500 14px/1 var(--k-font-ui); color: #a8dbff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.ka-altar.off svg { fill: #94857a; filter: none; }
+.ka-altar.off span { color: var(--k-text-2); }
+.ka-map[data-ltier="0"] .ka-altar span { display: none; }
+.ka-map-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--k-text-2); margin: 6px 2px 0; }
+.ka-map-legend span { display: flex; align-items: center; gap: 6px; }
+.ka-key-altar { display: inline-block; width: 10px; height: 12px; flex: none; background: #ff9a3c; border-radius: 50% 50% 45% 45% / 65% 65% 35% 35%; box-shadow: 0 0 0 1px #1a0a04; }
+.ka-key-altar.off { background: #94857a; }
+.ka-key-zone { display: inline-block; width: 12px; height: 12px; flex: none; border: 1.5px solid #7cc6ff; background: rgba(124, 198, 255, .12); }
+.ka-key-zone.off { border: 1.5px dashed #94857a; background: rgba(148, 133, 122, .12); }
+.ka-map-warn { color: var(--k-warn); }
+/* a zone draft's radius handle (MapEngine.setDraft): drag it to size the zone */
+.ka-zone-handle { border-radius: 50%; background: #f9c74f; box-shadow: 0 0 0 2px #0b0806, 0 0 8px rgba(249, 199, 79, .8); cursor: ew-resize; }
+.ka-map-draghint { margin: 0; font-size: 14px; }
 .ka-flash { animation: ka-flash 1s ease-in-out infinite; }
 @keyframes ka-flash { 50% { stroke-opacity: .25; } }
 @media (max-width: 1000px) { .ka-map-side { width: 270px; } .ka-map-results { right: 0; } }

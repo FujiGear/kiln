@@ -677,13 +677,142 @@
     "needs_creative": "Braucht den Kreativmodus.",
     "tab": {
       "items": "Gegenstände",
-      "world": "Welt",
-      "rules": "Regeln"
+      "powers": "Fähigkeiten",
+      "world": "Welt"
     },
-    "rules": {
-      "yours": "Deine Regeln: {rules}",
-      "game": "Deine Regeln: die des Spiels",
-      "key": "Taste: {key} (Kiln-Menü > Tasten zum Ändern)."
+    "group": {
+      "building": "Bauen und Abbauen",
+      "crafting": "Herstellen und Gegenstände",
+      "player": "Spieler",
+      "movement": "Fliegen und Gleiten"
+    },
+    "powers": {
+      "summary": "{on} von {total} Fähigkeiten an",
+      "needs_creative": "Schalte den Kreativmodus ein, um sie zu ändern.",
+      "unavailable": "nicht verfügbar",
+      "why": "Nicht verfügbar: {reason}",
+      "shared": "Eine andere Mod oder Regel gewährt dies ebenfalls, daher kann es nach dem Ausschalten an bleiben.",
+      "turns_on_as": "wird eingeschaltet als: {value}",
+      "old": "Das Kiln dieses Servers kann Fähigkeiten nicht einzeln schalten.",
+      "yours": "Das hast du jetzt: {rules}",
+      "none": "Nichts: Es gelten die Regeln des Spiels.",
+      "key": "Taste: {key} (Kiln-Menü > Tasten zum Ändern).",
+      "server": "Über diesen Server"
+    },
+    "power": {
+      "building_flight": {
+        "label": "Beim Bauen fliegen",
+        "help": "Nutze den Flugmodus des Bauens überall, nicht nur in einer Basis. Du landest sicher dort, wo der Flug endet."
+      },
+      "build_outside": {
+        "label": "Außerhalb von Basen bauen",
+        "help": "Platziere Blöcke fern eines Flame Altars. Was du außerhalb von Basen baust, bleibt im Spielstand."
+      },
+      "no_build_zones": {
+        "label": "In Bauverbotszonen bauen",
+        "help": "Baue in der Nähe von Sehenswürdigkeiten, Verliesen und Altären, wo das Spiel es sonst verbietet."
+      },
+      "near_enemies": {
+        "label": "In der Nähe von Feinden bauen",
+        "help": "Platziere Blöcke, auch wenn Feinde in der Nähe sind."
+      },
+      "build_in_shroud": {
+        "label": "Im Shroud bauen",
+        "help": "Platziere Blöcke im Shroud."
+      },
+      "base_permissions": {
+        "label": "In Basen anderer Spieler bauen",
+        "help": "Ignoriere Basisberechtigungen. Der Server muss dies ebenfalls erlauben."
+      },
+      "building_costs": {
+        "label": "Baukosten und Rückgabe",
+        "help": "Was das Platzieren von Blöcken kostet und was das Abbauen zurückgibt."
+      },
+      "free_crafting": {
+        "label": "Kostenloses Herstellen",
+        "help": "Herstellen braucht keine Zutaten."
+      },
+      "no_consume": {
+        "label": "Verbrauchsgüter behalten",
+        "help": "Pfeile, Wurfgegenstände, Stabmunition, Essen, Tränke und Verbände werden nicht verbraucht."
+      },
+      "mining": {
+        "label": "Abbauschaden",
+        "help": "Deine Werkzeuge zerstören Gelände und Blöcke viel schneller."
+      },
+      "invulnerability": {
+        "label": "Unverwundbarkeit",
+        "help": "Treffer richten keinen Schaden an, und deine Gesundheit bleibt oben."
+      },
+      "no_fall": {
+        "label": "Kein Fallschaden",
+        "help": "Stürze tun nie weh, aus jeder Höhe."
+      },
+      "stamina": {
+        "label": "Ausdauer hoch halten",
+        "help": "Deine Ausdauer geht nie aus."
+      },
+      "mana": {
+        "label": "Mana hoch halten",
+        "help": "Dein Mana geht nie aus."
+      },
+      "shroud_timer": {
+        "label": "Shroud-Zeit einfrieren",
+        "help": "Der Timer läuft nicht mehr ab, also kann dich der Shroud nicht töten."
+      },
+      "unlimited_gliding": {
+        "label": "Unbegrenztes Gleiten",
+        "help": "Gleiten kostet keine Ausdauer und endet nicht, wenn die Ausdauer ausginge."
+      },
+      "glider_sink": {
+        "label": "Fallgeschwindigkeit des Gleiters",
+        "help": "Wie schnell der Gleiter sinkt. Bei null hält er seine Höhe."
+      },
+      "glider_boost": {
+        "label": "Gleiter-Schub",
+        "help": "Halte Sprinten, um den Gleiter entlang seines Wegs zu beschleunigen."
+      },
+      "glider_steering": {
+        "label": "Gleiter-Steuerung",
+        "help": "Die Nase des Gleiters folgt den Bewegungstasten: S hebt sie, W geht in den Sturzflug."
+      },
+      "water": {
+        "label": "Wasser füllt sich auf",
+        "help": "Gießkannen und andere Wasserbehälter füllen sich von selbst wieder auf."
+      },
+      "character_flight": {
+        "label": "Charakterflug",
+        "help": "Fliege frei: Springe zum Abheben, halte Springen zum Steigen, schleiche zum Sinken."
+      },
+      "no_clip": {
+        "label": "No clip",
+        "help": "Fliege durch Blöcke und Gelände, ohne aufgehalten zu werden. Braucht Charakterflug."
+      }
+    },
+    "why": {
+      "preset": "Die Kreativ-Einrichtung dieses Servers lässt es aus.",
+      "build": "Diese Spielversion kann das noch nicht.",
+      "policy": "Dieser Server erlaubt es nicht.",
+      "limits": "Ein Limit des Servers oder eine andere Regel blockiert es.",
+      "numeric": "Die Limits des Servers heben es auf.",
+      "unknown": "Hier nicht verfügbar."
+    },
+    "value": {
+      "free": "kostenlos",
+      "none": "keine",
+      "cost": "Kosten: {value}",
+      "refund": "Rückgabe: {value}",
+      "percent": "{percent}%",
+      "instant": "sofort",
+      "times": "{value}x Schaden",
+      "health_full": "Leben immer voll",
+      "health_least": "Leben mindestens {percent}%",
+      "full": "immer voll",
+      "least": "mindestens {percent}%",
+      "holds": "hält die Höhe",
+      "sinks": "sinkt mit {percent}%",
+      "anywhere": "überall",
+      "building_areas": "nur Baugebiete"
     },
     "items": {
       "cannot_give": "Die Spielversion dieses Servers kann keine Gegenstände geben.",
@@ -727,7 +856,8 @@
       "holding": "Du hältst {item} x{count}: Klicke auf einen leeren Platz (oder einen mit demselben Gegenstand).",
       "put_back": "Zurücklegen",
       "hint": "Nimm einen Gegenstand mit \"Platzieren...\" auf und klicke dann auf einen Platz.",
-      "reading": "Rucksack wird gelesen..."
+      "reading": "Rucksack wird gelesen...",
+      "unknown": "Unbekannter Gegenstand"
     },
     "item": {
       "stacks": "{category}, stapelbar bis {count}",
@@ -741,7 +871,8 @@
       "count": "Anzahl",
       "take": "{count} nehmen",
       "place": "Platzieren...",
-      "place_tip": "Nimm es auf und klicke dann auf einen Platz im Rucksack unten, um es dort abzulegen."
+      "place_tip": "Nimm es auf und klicke dann auf einen Platz im Rucksack unten, um es dort abzulegen.",
+      "technical": "Interner Name: {name} ({id})"
     },
     "rarity": {
       "common": "Gewöhnlich",
@@ -752,9 +883,9 @@
     },
     "map": {
       "caption": "Karte aufdecken",
-      "unavailable": "Diese Spielversion kann die Karte nicht aufdecken (Kiln hat hier den Kriegsnebel nicht gefunden).",
+      "unavailable": "Das Aufdecken der Karte ist in dieser Spielversion nicht verfügbar.",
       "radius": "Radius",
-      "game": "Wie im Spiel",
+      "game": "Normal",
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Ganze Karte",
@@ -762,7 +893,7 @@
     },
     "flight": {
       "caption": "Charakterflug",
-      "unavailable": "Charakterflug braucht rules.json allowCharacterFlight und passende Flug-Hooks in beiden Spielen.",
+      "unavailable": "Nicht verfügbar: Der Server muss Charakterflug erlauben (allowCharacterFlight in seiner rules.json), und beide Spiele brauchen ein Kiln, das ihn unterstützt.",
       "flight": "Flug",
       "off": "Aus",
       "unlimited": "Unbegrenzt",
@@ -777,7 +908,7 @@
       "admin_only": "Nur ein Admin ändert die Tageszeit.",
       "help": "Springt vor zur gewählten Stunde.",
       "hour": "Stunde",
-      "set": "Setzen"
+      "set_to": "Auf {time} setzen"
     },
     "cycle": {
       "caption": "Tag-Nacht-Zyklus",

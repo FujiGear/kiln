@@ -61,6 +61,11 @@ Differences, all on the safe side:
   loader, a proxy loader, a native mod) loaded the same file, or a copy with the same size and bytes, before
   kiln-shroudtopia got to it. `state/shroudtopia.json` lists it as `own-loader` with the loaded module's path, and
   `kiln.log` has a warning. (GitHub issue 23: a loot mod's `CreateModInstance` ran twice and hooked the game twice.)
+  In the Kiln menu (Mods) such a mod is not listed a second time under Shroudtopia when another engine's loaded row has
+  the DLL that is in the process (the loaded module's path in the reason is that row's folder or lies in it: AZJ Loot
+  Multiplier run by ShroudForge's EML runtime loader): that row says "Also seen by Shroudtopia, which stood aside."
+  instead. A mod Shroudtopia runs, a stand-aside no loaded row owns (a same-bytes copy that a loader without a row loaded
+  from another folder, or a row that is off, not loaded, failed or still waiting), and a failed row stay Shroudtopia rows.
 
 ## ABI
 

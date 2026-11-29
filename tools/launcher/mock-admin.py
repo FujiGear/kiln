@@ -20,9 +20,11 @@ and stays local: launcher/assets-local/fixtures/kiln-admin.capture.json (gitigno
         Subscribes and prints pushes.
     mock-admin.py capture --server DIR [--out FILE]
         Calls the read-only ops of a real Kiln.Admin and writes a local capture (game names; gitignored path).
-    mock-admin.py synthesize [--from CAPTURE] [--out FILE]
+    mock-admin.py synthesize [--from CAPTURE] [--out FILE] [--check]
         Writes the committed synthetic fixture: Kiln's own results (ops, mods, configs, commands, permissions, network)
-        from a capture (or the current synthetic file), everything game-derived generated.
+        from a capture (or the current synthetic file), everything game-derived generated (a new op's result goes in
+        cmd_synthesize, never into the file by hand). --check writes nothing and exits 1 when FILE is not what
+        synthesize writes (its timestamp aside).
     mock-admin.py selftest
         Starts the mock on a free port, checks the handshake test vector, a wrong mac, ops, unknown ops, a push, ping.
 """
@@ -1377,6 +1379,24 @@ def _clean_permissions(p: dict) -> dict:
     return p
 
 
+def synthetic_altars():
+    """altars_list (Kiln.Admin Ops.Altars.cs, 0.2.0-dev.31.32): three invented Flame Altars away from the seed's players
+    and zones, two of one base (levels 3 and 2) and an abandoned one (level 1), each zone the game's full size for its
+    level (2 x half: 120, 80, 40 m). The launcher's altar specs (tests/admin-map-altars.spec.ts) read these."""
+    def altar(entity, n, base, name, x, y, z, half, level, abandoned):
+        a = {"entity": entity, "id": f"6f1c2a90-0000-4000-8000-{n:012d}", "base": f"6f1c2a90-0000-4000-8000-{base:012d}"}
+        if name:
+            a["name"] = name
+        at = {"x": float(x), "y": float(y), "z": float(z)}
+        a.update({"pos": at, "center": dict(at), "half": {"x": float(half), "y": float(half), "z": float(half)}, "level": level,
+                  "abandoned": abandoned})
+        return a
+    return {"altars": [altar(5101, 1, 1, "Brannoc's hall", 4200, 60, 1800, 60, 3, False),
+                       altar(5102, 2, 1, None, 4700, 62, 1800, 40, 2, False),
+                       altar(5103, 3, 3, "Old camp", 1500, 52, 4200, 20, 1, True)],
+            "flameLevel": 4, "limit": 6}
+
+
 def cmd_synthesize(args) -> int:
     src = Path(args.src) if args.src else (CAPTURED if CAPTURED.is_file() else SYNTHETIC)
     base = json.loads(src.read_text())
@@ -1411,6 +1431,7 @@ def cmd_synthesize(args) -> int:
         "[I 11:16:19.750] [service:kiln-content.dll] registries ready: 110 items, 30 recipes (synthetic)",
         "[W 11:16:20.002] [mod:claims] no claims.json yet; starting empty",
         "[I 11:16:30.771] [service:kiln-saves.dll] saves: world written: revision 3015"]}
+    results["altars_list"] = synthetic_altars()
     seed = copy.deepcopy(base.get("seed") or {})
     for dth in seed.get("combatDeaths", []):
         if dth.get("killerKind") == "creature":
@@ -1422,6 +1443,20 @@ def cmd_synthesize(args) -> int:
            "content": content, "items": [{"id": i["id"], "name": i["name"], "gear": i["gear"]} for i in items],
            "creatures": synthetic_creatures(), "crashReports": [], "seed": seed}
     dst = Path(args.out)
+    if getattr(args, "check", False):
+        # --check: what synthesize would write, against the file there now (all but its timestamp). A result added to the
+        # committed fixture by hand that synthesize does not make (a new op's) is lost at the next regeneration: make it here.
+        old = json.loads(dst.read_text()) if dst.is_file() else {}
+        old.pop("synthesized", None)
+        new = {k: v for k, v in out.items() if k != "synthesized"}
+        if old == new:
+            print(f"synthesize --check: {dst} is what synthesize writes from {src}", file=sys.stderr)
+            return 0
+        lost = sorted(set(old.get("results", {})) - set(new.get("results", {})))
+        changed = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
+        print(f"synthesize --check: {dst} differs from what synthesize writes from {src}: {', '.join(changed)}"
+              + (f"; results synthesize does not make: {', '.join(lost)}" if lost else ""), file=sys.stderr)
+        return 1
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
     print(f"wrote {dst} ({dst.stat().st_size} bytes) from {src}", file=sys.stderr)
@@ -1530,6 +1565,7 @@ def main(argv=None) -> int:
     y = sub.add_parser("synthesize")
     y.add_argument("--from", dest="src", default=None)
     y.add_argument("--out", default=str(SYNTHETIC))
+    y.add_argument("--check", action="store_true", help="write nothing: exit 1 when --out differs from what synthesize writes")
     sub.add_parser("selftest")
     args = ap.parse_args(argv)
     if args.cmd in ("call", "watch", "capture") and not args.server and not (args.endpoint and args.token_file):

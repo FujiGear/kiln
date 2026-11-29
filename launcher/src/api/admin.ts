@@ -126,7 +126,7 @@ export type KnownOp =
   | "spawn" | "spawn_item" | "despawn_spawned" | "settings_get" | "settings_set" | "settings_save" | "broadcast" | "tell"
   | "command" | "command_run" | "commands" | "time_get" | "time_set" | "weather_reset" | "health" | "heal" | "god" | "kill"
   | "damage" | "save_now" | "save_status" | "backup_list" | "backup_create" | "backup_restore" | "backup_cancel_restore"
-  | "gameplay_status" | "zones_list" | "zones_add" | "zones_remove" | "content_status" | "content_get" | "content_set"
+  | "gameplay_status" | "zones_list" | "zones_add" | "zones_remove" | "altars_list" | "content_status" | "content_get" | "content_set"
   | "content_reset" | "content_fields" | "content_search" | "content_entry" | "content_recipe" | "content_definitions"
   | "content_report" | "content_dump" | "content_reload" | "sync_status" | "config_list" | "config_get" | "config_set"
   | "config_reload" | "permissions_get" | "permissions_check" | "permissions_player_node" | "permissions_player_group"
@@ -239,6 +239,9 @@ export interface AdminHost {
   crashReportsFromDisk?: (serverId: ServerId) => Promise<AdminCrashFile[]>;
   /** The launcher restarts a server it manages (its own server_restart command, not Kiln.Admin's op). */
   restartManagedServer?: (serverId: ServerId) => Promise<unknown>;
+  /** A hook: the SteamID64 of the signed-in user's own player, where the host knows it (Kilnwarden: the account's
+   *  linked Steam sign-in); the map then offers "Teleport me here" first. Absent or null: every player alike. */
+  useSelfSteamId?: () => string | null | undefined;
 }
 
 const noArtStatus = (): AdminArtStatus | undefined => undefined;
