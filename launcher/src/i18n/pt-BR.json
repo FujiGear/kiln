@@ -681,7 +681,8 @@
         "title": "Escolha um lugar no mapa",
         "titleFor": "Escolha um lugar no mapa: {what}",
         "hint": "Clique no mapa em um lugar, um marcador, um jogador, um ponto de referência ou um altar e escolha “Usar este lugar”.",
-        "use": "Usar este lugar"
+        "use": "Usar este lugar",
+        "noHeight": "O mapa não tem altura para este lugar: digite você o y (a altura)."
       },
       "player": {
         "placeholder": "Buscar jogadores pelo nome",

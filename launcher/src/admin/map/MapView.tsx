@@ -16,6 +16,7 @@ import { deleteWaypoint, saveWaypoint, useHistory } from "../history";
 import type { EnemiesResult, Zone } from "../types";
 import { Banner, Button, TextInput, confirm, toastError, toastOk, agoS } from "../ui";
 import { ACTIONS, actionLabel, DEFAULT_DENY, useMapFocus, useZoneDraft, zoneArgs } from "../zones";
+import type { PickedSpot } from "../pick/spot";
 import type { Place } from "../api/creatures-admin";
 import type { Base, Team } from "../api/protect-admin";
 import { hostHasFeature, useHostOp } from "../catalog";
@@ -142,7 +143,7 @@ interface MenuState {
 }
 
 /** `pick`: the map is shown to choose a spot (pick/MapPick.tsx): every menu then starts with "Use this spot". */
-export function MapView({ height, pick }: { height: number; pick?: (pos: AdminPos) => void }) {
+export function MapView({ height, pick }: { height: number; pick?: (pos: PickedSpot) => void }) {
   const t = useT();
   const id = useServerId();
   const nav = useNavigate();
@@ -384,10 +385,10 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: AdminPo
       onMore={async () => { const y = await heightAt(pos, 0); useZoneDraft.getState().set({ x: pos.x, y: y ?? 0, z: pos.z }); nav("../zones"); }} /> });
   };
 
-  // choosing a spot for a form: the entry every menu starts with (a spot without a height of its own gets the ground's,
-  // or 0 without the map's height data: what is spawned or teleported there looks for the ground anyway)
+  // choosing a spot for a form: the entry every menu starts with. A spot without a height of its own gets the ground's
+  // from the map's height data; without that data it has none (null), and the form asks for it: never a made-up height
   const pickItems = (pos: Spot): MenuItem[] => (pick
-    ? [{ t: t("admin.pick.spot.use"), fn: async () => { const y = (await heightAt(pos, 1)) ?? pos.y ?? 0; pick({ x: +pos.x.toFixed(2), y: +y.toFixed(2), z: +pos.z.toFixed(2) }); } }, { sep: true, t: "" }]
+    ? [{ t: t("admin.pick.spot.use"), fn: async () => { const y = (await heightAt(pos, 1)) ?? pos.y ?? null; pick({ x: +pos.x.toFixed(2), y: y === null ? null : +y.toFixed(2), z: +pos.z.toFixed(2) }); } }, { sep: true, t: "" }]
     : []);
 
   menuRef.current = (mt: MenuTarget, point) => {

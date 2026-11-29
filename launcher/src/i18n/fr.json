@@ -681,7 +681,8 @@
         "title": "Choisir un endroit sur la carte",
         "titleFor": "Choisir un endroit sur la carte : {what}",
         "hint": "Cliquez sur la carte sur un endroit, un repère, un joueur, une balise ou un autel, puis choisissez « Utiliser cet endroit ».",
-        "use": "Utiliser cet endroit"
+        "use": "Utiliser cet endroit",
+        "noHeight": "La carte n'a pas de hauteur pour cet endroit : saisissez y (la hauteur) vous-même."
       },
       "player": {
         "placeholder": "Chercher des joueurs par nom",

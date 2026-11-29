@@ -681,7 +681,8 @@
         "title": "Scegli un punto sulla mappa",
         "titleFor": "Scegli un punto sulla mappa: {what}",
         "hint": "Clicca sulla mappa su un punto, un indicatore, un giocatore, un waypoint o un altare, poi scegli «Usa questo punto».",
-        "use": "Usa questo punto"
+        "use": "Usa questo punto",
+        "noHeight": "La mappa non ha un'altezza per questo punto: scrivi tu la y (l'altezza)."
       },
       "player": {
         "placeholder": "Cerca giocatori per nome",

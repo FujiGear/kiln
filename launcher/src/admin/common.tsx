@@ -7,7 +7,7 @@ import type { ServerId } from "../api/shared";
 import { t as tr, useT } from "../i18n";
 import type { ItemHit } from "./types";
 import { pickSpot, useSpotPick } from "./pick/spot";
-import { Banner, Button, Select, TextInput } from "./ui";
+import { Banner, Button, Select, TextInput, toastError } from "./ui";
 
 // ---------------------------------------------------------------- provider for pages mounted on their own
 
@@ -138,7 +138,12 @@ export function CoordInputs({ value, onChange, idPrefix, what }: { value: CoordT
   const canPick = useSpotPick((s) => s.hosted > 0);
   const fromMap = async () => {
     const p = await pickSpot(what ? t("admin.pick.spot.titleFor", { what }) : t("admin.pick.spot.title"));
-    if (p) onChange(coordText(p));
+    if (!p) return;
+    // a spot the map knows no height for keeps the form's own y, and says that it needs one
+    if (p.y === null) {
+      onChange({ x: String(round1(p.x)), y: value.y, z: String(round1(p.z)) });
+      if (value.y.trim() === "") toastError({ message: tr("admin.pick.spot.noHeight") });
+    } else onChange(coordText({ x: p.x, y: p.y, z: p.z }));
   };
   return (
     <div className="ka-coords-box">

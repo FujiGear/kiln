@@ -17,6 +17,10 @@ test("a form asks for a spot and gets the one picked; a closed dialog answers no
   const second = pickSpot("Spawner");
   answerSpot(null);
   expect(await second).toBeNull();
+  // a spot the map knows no height for says so (y null): the form keeps its own y or asks for one
+  const third = pickSpot("Place");
+  answerSpot({ x: 5, y: null, z: 6 });
+  expect(await third).toEqual({ x: 5, y: null, z: 6 });
   off();
 });
 

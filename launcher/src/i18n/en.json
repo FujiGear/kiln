@@ -810,7 +810,8 @@
         "title": "Pick a spot on the map",
         "titleFor": "Pick a spot on the map: {what}",
         "hint": "Click a spot, a marker, a player, a waypoint or an altar on the map, then choose “Use this spot”.",
-        "use": "Use this spot"
+        "use": "Use this spot",
+        "noHeight": "The map has no height for this spot: enter y (the height) yourself."
       },
       "player": {
         "placeholder": "Search players by name",

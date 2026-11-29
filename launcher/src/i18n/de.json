@@ -681,7 +681,8 @@
         "title": "Eine Stelle auf der Karte wählen",
         "titleFor": "Eine Stelle auf der Karte wählen: {what}",
         "hint": "Klicke auf der Karte auf eine Stelle, einen Marker, einen Spieler, einen Wegpunkt oder einen Altar und wähle dann „Diese Stelle verwenden“.",
-        "use": "Diese Stelle verwenden"
+        "use": "Diese Stelle verwenden",
+        "noHeight": "Die Karte kennt für diese Stelle keine Höhe: Gib y (die Höhe) selbst ein."
       },
       "player": {
         "placeholder": "Spieler nach Namen suchen",

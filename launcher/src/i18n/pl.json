@@ -685,7 +685,8 @@
         "title": "Wybierz miejsce na mapie",
         "titleFor": "Wybierz miejsce na mapie: {what}",
         "hint": "Kliknij na mapie miejsce, znacznik, gracza, punkt nawigacyjny albo ołtarz, a potem wybierz „Użyj tego miejsca”.",
-        "use": "Użyj tego miejsca"
+        "use": "Użyj tego miejsca",
+        "noHeight": "Mapa nie zna wysokości tego miejsca: wpisz y (wysokość) samodzielnie."
       },
       "player": {
         "placeholder": "Szukaj graczy po nazwie",

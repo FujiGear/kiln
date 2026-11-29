@@ -3,12 +3,19 @@
 // nothing else, so the forms (../common.tsx CoordInputs) and the map (../map/MapView.tsx) both use it without
 // importing each other. Where no map dialog is mounted (a page a host mounts on its own) nothing is offered.
 import { create } from "zustand";
-import type { AdminPos } from "../../api/admin";
+
+/** A spot picked on the map. `y` is null where the map knows no height there (a spot on a map without height data):
+ *  the form then keeps its own y, or asks for one; never a made-up height. */
+export interface PickedSpot {
+  x: number;
+  y: number | null;
+  z: number;
+}
 
 export interface SpotRequest {
   /** what the spot is for (the dialog's title) */
   title: string;
-  resolve: (pos: AdminPos | null) => void;
+  resolve: (pos: PickedSpot | null) => void;
 }
 
 export const useSpotPick = create<{ req: SpotRequest | null; hosted: number }>(() => ({ req: null, hosted: 0 }));
@@ -25,7 +32,7 @@ export function spotHost(): () => void {
 }
 
 /** Asks for a spot on the map; resolves to it, or null (closed, another question took its place, no map dialog). */
-export function pickSpot(title: string): Promise<AdminPos | null> {
+export function pickSpot(title: string): Promise<PickedSpot | null> {
   const s = useSpotPick.getState();
   if (s.hosted <= 0) return Promise.resolve(null);
   s.req?.resolve(null);
@@ -33,7 +40,7 @@ export function pickSpot(title: string): Promise<AdminPos | null> {
 }
 
 /** The map dialog's answer to the open question (null: closed without a spot). */
-export function answerSpot(pos: AdminPos | null): void {
+export function answerSpot(pos: PickedSpot | null): void {
   const req = useSpotPick.getState().req;
   if (!req) return;
   useSpotPick.setState({ req: null });
