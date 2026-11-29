@@ -31,14 +31,17 @@ internal sealed class VillagerArrivals
     private long _scannedMs = long.MinValue, _scannedSession = long.MinValue;
 
     /// <summary>The villagers now: scanned again when <see cref="ScanMs"/> passed, in another world, or when
-    /// <paramref name="fresh"/> (a handler's first pass).</summary>
+    /// <paramref name="fresh"/> (a handler's first pass). A look that fails keeps this world's last roster (nobody went;
+    /// none of another world) and is tried again <see cref="ScanMs"/> later.</summary>
     internal IReadOnlyList<Villager> Roster(bool fresh)
     {
         var now = NowMs();
         var session = Session();
         if (fresh || session != _scannedSession || now - _scannedMs >= ScanMs)
         {
-            _roster = Scan() ?? [];
+            var got = Scan();
+            if (got is not null) _roster = got;
+            else if (session != _scannedSession) _roster = [];
             _scannedMs = now;
             _scannedSession = session;
         }
