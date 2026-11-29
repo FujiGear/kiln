@@ -8,6 +8,16 @@ namespace Kiln.ItemsTests;
 
 public sealed unsafe class GiveEquipTests
 {
+    // 0.2.0-dev.32 (the Gate, lane G8): gear_scale_by after give_equip, and the gear request's durability word
+    [Fact]
+    public void GateAppendsGearScaleByAndTheDurabilityWord()
+    {
+        Assert.Equal(400, sizeof(ItemsNative.TableWithGearScaleBy));
+        Assert.Equal(392, (int)Marshal.OffsetOf<ItemsNative.TableWithGearScaleBy>(nameof(ItemsNative.TableWithGearScaleBy.GearScaleBy)));
+        Assert.Equal(40, sizeof(ItemsNative.GearRequest));
+        Assert.Equal(32, (int)Marshal.OffsetOf<ItemsNative.GearRequest>(nameof(ItemsNative.GearRequest.Durability)));
+    }
+
     [Fact]
     public void AbiAppendPreservesExistingTableAndResult()
     {

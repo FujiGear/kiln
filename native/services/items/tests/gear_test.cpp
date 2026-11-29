@@ -92,8 +92,8 @@ void requests() {
     x.reserved0 = 1;
     check(!request_valid(x), "request: reserved0 is refused");
     x = r;
-    x.reserved[1] = 1;  // package P7: the third reserved word became durability_max (checked in per_instance)
-    check(!request_valid(x), "request: reserved[1] is refused");
+    x.reserved = 1;  // package P7: the third reserved word became durability_max; 0.2.0-dev.32 the fourth durability
+    check(!request_valid(x), "request: the last reserved word is refused");
     x = req(KILN_ITEMS_GEAR_DURABILITY_REFRESH);
     x.available = 3;
     check(!request_valid(x), "request: available without AVAILABLE is refused (no silent field)");
@@ -528,8 +528,55 @@ void per_instance() {
 
 }  // namespace
 
+// 0.2.0-dev.32 (the Gate's itemState.durability, lane G8): DURABILITY sets current durability through the same plan
+void durability_set() {
+    KilnItemsGearRequest r = req(KILN_ITEMS_GEAR_DURABILITY);
+    r.durability = 40;
+    check(request_valid(r), "DURABILITY: a request");
+    KilnItemsGearRequest x = r;
+    x.durability = -1;
+    check(!request_valid(x), "DURABILITY: below 0 is refused");
+    x.durability = KILN_ITEMS_GEAR_MAX_DURABILITY + 1;
+    check(!request_valid(x), "DURABILITY: above the highest max is refused");
+    x = req(KILN_ITEMS_GEAR_DURABILITY | KILN_ITEMS_GEAR_DURABILITY_REPAIR);
+    x.durability = 10;
+    check(!request_valid(x), "DURABILITY with REPAIR is refused (both set current)");
+    x = req(KILN_ITEMS_GEAR_LEVEL);
+    x.level = 10;
+    x.durability = 5;
+    check(!request_valid(x), "durability without DURABILITY is refused (no silent field)");
+    Plan p = plan(r, rare_sword(), kInit, kEquipped);
+    check(p.status == KILN_ITEMS_GEAR_DONE && p.write_durability && p.after.durability == 40 && !p.write_durability_max &&
+              (p.changed & KILN_ITEMS_GEAR_CHANGED_DURABILITY),
+          "DURABILITY 40 of 120/160: current 40, max kept");
+    r.durability = 500;
+    p = plan(r, rare_sword(), kInit, kEquipped);
+    check(p.after.durability == 160, "DURABILITY above max: current at max (160)");
+    r.durability = 0;
+    p = plan(r, rare_sword(), kInit, kEquipped);
+    check(p.after.durability == 0 && p.write_durability, "DURABILITY 0: broken, as wear makes it");
+    r.durability = 120;
+    p = plan(r, rare_sword(), kInit, kEquipped);
+    check(p.status == KILN_ITEMS_GEAR_DONE && !p.write_durability && p.changed == 0, "DURABILITY as it is: nothing written");
+    KilnItemsGearState fresh = rare_sword();
+    fresh.state = 0;
+    r.durability = 50;
+    p = plan(r, fresh, kInit, kEquipped);
+    check(p.status == KILN_ITEMS_GEAR_REFUSED, "DURABILITY before the game computed it: REFUSED");
+    KilnItemsGearState none = rare_sword();
+    none.flags &= ~KILN_ITEMS_GEAR_HAS_DURABILITY;
+    p = plan(r, none, kInit, kEquipped);
+    check(p.status == KILN_ITEMS_GEAR_NOT_GEAR, "DURABILITY of an item without Durability: NOT_GEAR");
+    KilnItemsGearRequest both = req(KILN_ITEMS_GEAR_DURABILITY | KILN_ITEMS_GEAR_DURABILITY_MAX);
+    both.durability_max = 200;
+    both.durability = 190;
+    p = plan(both, rare_sword(), kInit, kEquipped);
+    check(p.after.durability_max == 200 && p.after.durability == 190, "DURABILITY with DURABILITY_MAX: 190 of the new 200");
+}
+
 int main() {
     requests();
+    durability_set();
     rarity();
     plans();
     upgrades();

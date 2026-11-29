@@ -196,7 +196,10 @@ public static unsafe partial class Items
         s.Stamp = stamp;
         if ((which & ItemsNative.ScalePower) != 0) s.Power = scale;
         if ((which & ItemsNative.ScaleArmor) != 0) s.Armor = scale;
-        var rc = t->GearScaleSet(&s);
+        // the Gate (lane G8): the scale is the calling mod's in itemState when this kiln.items takes its owner
+        var by = ((ItemsNative.Table*)t)->Header.Size >= sizeof(ItemsNative.TableWithGearScaleBy) ? ((ItemsNative.TableWithGearScaleBy*)t)->GearScaleBy : null;
+        var owner = Services.CallerOwner;
+        var rc = by != null && owner != 0 ? by(owner, &s) : t->GearScaleSet(&s);
         switch (rc)
         {
             case ItemsNative.Ok:
