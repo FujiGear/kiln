@@ -296,8 +296,8 @@ ChainRow chain_row_from(const json& j, const Schema& schema, const std::string& 
 }
 
 // a raw map key's spec (dev.32 R2d; FieldOutcome::raw_spec, map_key_spec: the key's kind on the entry, which the back-ends type
-// the chain with and registry.json's "applies" reads): n name, t type, o ops, ro read-only, mn/mx its range, ev enum values,
-// ap applies
+// the chain with and registry.json's "applies" reads), or a raw member's (review-base3: model.cpp Model::raw, the member's own
+// type, read-only and applies on this build): n name, t type, o ops, ro read-only, mn/mx its range, ev enum values, ap applies
 json key_spec_json(const FieldSpec& f) {
     json j = {{"n", f.name}, {"t", static_cast<int>(f.type)}, {"o", static_cast<int>(f.ops)}, {"ap", static_cast<int>(f.applies)}};
     put(j, "ro", f.read_only);
@@ -325,7 +325,8 @@ std::shared_ptr<const FieldSpec> key_spec_from(const json& j) {
     return std::make_shared<const FieldSpec>(std::move(f));
 }
 
-// an outcome: b base, c chain, r result, w winner, s summary (left out when no row is named), fi formula inputs, ks a raw map key's spec
+// an outcome: b base, c chain, r result, w winner, s summary (left out when no row is named), fi formula inputs, ks a raw map key's
+// or a raw member's spec, rw a raw member's path as first written (FieldOutcome::raw: registry.json's "field")
 json outcome_json(const FieldOutcome& fo) {
     json chain = json::array();
     for (const ChainRow& c : fo.chain) chain.push_back(chain_row_json(c));
@@ -337,7 +338,10 @@ json outcome_json(const FieldOutcome& fo) {
     if (m.last != -1 || m.prev_other != -1 || m.last_excl != -1 || m.prev_excl_other != -1)
         j["s"] = json::array({m.last, m.prev_other, m.last_excl, m.prev_excl_other});
     if (!fo.formula_inputs.empty()) j["fi"] = fo.formula_inputs;
-    if (fo.raw_spec && fo.raw.empty()) j["ks"] = key_spec_json(*fo.raw_spec);  // dev.32 R2d: a raw map key's own chain
+    // dev.32 R2d: a raw map key's own chain; review-base3: a raw member's too ("raw:<path>", an old path's write of a member no Kiln
+    // field covers): without them a kept plan's start named the member a restart field
+    if (fo.raw_spec) j["ks"] = key_spec_json(*fo.raw_spec);
+    put(j, "rw", fo.raw);
     return j;
 }
 FieldOutcome outcome_from(const json& j, const Schema& schema, const std::string& registry) {
@@ -358,6 +362,7 @@ FieldOutcome outcome_from(const json& j, const Schema& schema, const std::string
     for (const int i : {fo.summary.last, fo.summary.prev_other, fo.summary.last_excl, fo.summary.prev_excl_other})
         if (i < -1 || i >= last) bad("a summary names no row of its chain");
     if (const json* ks = opt(j, "ks")) fo.raw_spec = key_spec_from(*ks);
+    fo.raw = ostr(j, "rw");
     if (const json* fi = opt(j, "fi")) {
         if (!fi->is_array()) bad("formula inputs are not a list");
         for (const json& d : *fi) {

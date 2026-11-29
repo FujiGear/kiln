@@ -3208,6 +3208,50 @@ void plan_cache_keeps_a_raw_map_keys_chain(const std::string&) {
     check(body.find("\"rm\":\"\"") == std::string::npos, "an empty raw map key is left out of the text (the default)");
 }
 
+// review-base3 (P3x, named open in base3's report): a kept plan keeps a raw member's own chain ("raw:<path>": an old path's write
+// of a member no Kiln field covers, an old gamedata section's creature member) as composing gave it: the path as first written
+// (FieldOutcome::raw, registry.json's "field") and the member's spec on this build (raw_spec: its type, read-only, applies; the
+// live back-end and registry.json's "applies" read it). The plan's text kept a raw map key's spec only, so a start that took a
+// kept plan named such a member of a live registry a restart field, where the start that composed it said now.
+void plan_cache_keeps_a_raw_members_chain(const std::string&) {
+    plan_cache::Plan p;
+    FieldOutcome fo;
+    fo.base = Value::number(14.0);
+    ChainRow old;
+    old.kind = WriterKind::OldPack, old.mod = "oldmod", old.who = "oldmod: content/creatures.json", old.op.set = true;
+    old.op.value = Value::number(27.0), old.after = Value::number(27.0);
+    fo.chain = {old};
+    fo.result = Value::number(27.0), fo.winner = "oldmod";
+    fo.raw = "Enemy01BehaviorState.combatCommitmentSetup.view.range";
+    FieldSpec member;
+    member.name = fo.raw, member.type = kc::registry::FieldType::Float, member.applies = kc::registry::Applies::Now;
+    fo.raw_spec = std::make_shared<const FieldSpec>(member);
+    const FieldRef ref{"creatures", "game:enemy_vukah_melee", "raw:enemy01behaviorstate.combatcommitmentsetup.view.range"};
+    p.result.fields[ref] = fo;
+    const json text = plan_cache::plan_json(p);
+    plan_cache::Plan back;
+    std::string why;
+    check(plan_cache::plan_in(text, generated_schema(), &back, &why), "the plan reads back: " + why);
+    const auto it = back.result.fields.find(ref);
+    check(it != back.result.fields.end(), "the raw member's chain comes back");
+    if (it == back.result.fields.end()) return;
+    const FieldSpec* spec = it->second.raw_spec.get();
+    check(it->second.raw == fo.raw, "it keeps the path as first written: " + it->second.raw);
+    check(spec && spec->name == fo.raw && spec->type == kc::registry::FieldType::Float && spec->applies == kc::registry::Applies::Now && !spec->read_only,
+          "and the member's spec on this build (a float, applies now): " + text.dump().substr(0, 600));
+    // registry.json says the same of it from the kept plan as from the composing start
+    auto row_of = [&](const Result& r) {
+        const json doc = report_json(generated_schema(), r, ReportMeta{});
+        for (const json& f : doc["fields"])
+            if (f.value("registry", "") == "creatures" && f.value("raw", false)) return f;
+        return json();
+    };
+    const json composed = row_of(p.result), kept = row_of(back.result);
+    check(composed.value("applies", "") == "now" && kept.value("applies", "") == "now" && kept.value("field", "") == composed.value("field", "?"),
+          "registry.json's row is the same: composed " + composed.dump() + ", kept " + kept.dump());
+    check(plan_cache::plan_json(back) == text, "and the plan writes the same JSON again");
+}
+
 // P3x: the join's registry part over dev.32's registries. difficulty and world (boot back-end) and limits (Kiln's hooks) are
 // restart fields every joining client must hold the same of (joinedClient "restart", regmap clientNeeds): each takes part and has
 // its own digest. The live dev.32 registries (creatures, arsenals, perks, skills, buffs, abilities, lootRules, randomLoot) never
@@ -3362,7 +3406,7 @@ int main(int argc, char** argv) {
         {"plan_cache_keys_every_entry_source_member", [&] { plan_cache_keys_every_entry_source_member(dir); }},
         {"plan_cache_is_bounded", [&] { plan_cache_is_bounded(dir); }},
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
-        {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"plan_cache_keeps_each_rows_generation_and_game_base", [&] { plan_cache_keeps_each_rows_generation_and_game_base(dir); }}, {"plan_cache_keeps_a_raw_map_keys_chain", [&] { plan_cache_keeps_a_raw_map_keys_chain(dir); }},
+        {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"plan_cache_keeps_each_rows_generation_and_game_base", [&] { plan_cache_keeps_each_rows_generation_and_game_base(dir); }}, {"plan_cache_keeps_a_raw_map_keys_chain", [&] { plan_cache_keeps_a_raw_map_keys_chain(dir); }}, {"plan_cache_keeps_a_raw_members_chain", [&] { plan_cache_keeps_a_raw_members_chain(dir); }},
         {"plan_cache_keys_each_mods_generation", [&] { plan_cache_keys_each_mods_generation(dir); }},
         {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
