@@ -350,8 +350,9 @@ Unchanged game paths, driven by the roster entry:
 | `StopFollowing()` | stays | stays | Ends a Follow **or a Stay**. A villager farther than his leash from home is then taken home by the game, with his bed |
 
 A Follow or Stay also ends with `GoTo`, `Teleport`, another `Follow` or `Stay`, his or the target's despawn, and the
-calling mod's unload. None of it is saved: after a reload the villager's routine and leash are the game's again (a
-follower saved far from home goes home when a player comes near), and his home and bed are what they were. Before
+calling mod's unload (a mod that only calls `Stay` too). None of it is saved: after a reload the villager's routine and
+leash are the game's again (a follower saved far from home goes home when a player comes near), and his home and bed
+are what they were; a hosted world loaded again in the same game starts without Kiln's wider leash too. Before
 0.2.0-dev.31.32, Follow's catch-up and `Stay()` were a Reset, so they **moved the home**, and a bed more than 50 m
 from it was lost (Living Legends, Marshall).
 
