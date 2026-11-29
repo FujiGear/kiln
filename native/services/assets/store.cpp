@@ -1197,8 +1197,8 @@ std::vector<reg::Registration> registrations_locked() {
     return out;
 }
 // The registrations one entry is made of (under g_mu): the resource items of its key (g_item_at), the blobs of its hash or
-// registered for it, and every reference (they are few; a reference names the asset it uses). What a Gate read of one asset
-// needs, without building every entry.
+// registered for it, the Gate overrides that serve its bytes for another asset (its usedBy), and every reference (they are
+// few; a reference names the asset it uses). What a Gate read of one asset needs, without building every entry.
 std::vector<reg::Registration> registrations_of_locked(const reg::Id& id) {
     std::vector<reg::Registration> out;
     const std::string canon = reg::canonical(id);
@@ -1211,12 +1211,23 @@ std::vector<reg::Registration> registrations_of_locked(const reg::Id& id) {
         if (const auto at = g_item_at.find(k); at != g_item_at.end())
             for (size_t i : at->second) out.push_back(reg_of(g_items[i]));
     }
+    // a Gate override that serves this asset's bytes for another one: a use of it (its usedBy)
+    auto serves_this = [&](const RegCtx& c) {
+        if (c.via != "gate" || c.source.find(':') == std::string::npos || c.source.rfind("file:", 0) == 0) return false;
+        const auto of = reg::parse_id(c.source, &why);
+        return of && reg::canonical(*of) == canon;
+    };
     for (const BlobItem& b : g_blobs) {
         bool mine = id.form == reg::Id::Blob && b.hash.size == id.size && b.hash.h0 == id.h0 && b.hash.h1 == id.h1 && b.hash.h2 == id.h2;
         if (!mine && !b.ctx.for_asset.empty())
             if (const auto of = reg::parse_id(b.ctx.for_asset, &why)) mine = reg::canonical(*of) == canon;
-        if (mine) out.push_back(reg_of(b));
+        if (mine || serves_this(b.ctx)) out.push_back(reg_of(b));
     }
+    if (id.form == reg::Id::Resource || id.form == reg::Id::Blob)
+        for (const ResItem& it : g_items)
+            if (serves_this(it.ctx) && !(id.form == reg::Id::Resource && it.key.type == id.type && it.key.part == id.part &&
+                                         std::memcmp(it.key.g, id.guid, 16) == 0))
+                out.push_back(reg_of(it));
     for (const RefItem& x : g_refs) out.push_back(reg_of(x));
     return out;
 }

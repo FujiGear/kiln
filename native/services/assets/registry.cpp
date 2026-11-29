@@ -334,15 +334,21 @@ Snapshot build(const std::vector<Registration>& regs, NameFn name, void* user) {
         }
         for (Layer& l : e.layers)
             if (&l != served && l.state.empty()) l.state = "beneath";
+    }
+    // a Gate override that serves another asset's bytes is a use of that asset, as a reference's is (its entry is made when it
+    // has no layer of its own: usedBy is read through the Gate; the report lists entries with layers only)
+    std::vector<std::pair<std::string, std::string>> uses;  // (the used asset's id, the user's id)
+    for (const auto& [key, e] : s.entries)
         for (const Layer& l : e.layers)
-            if (l.via == "gate" && l.source.find(':') != std::string::npos && l.source.rfind("file:", 0) != 0) {
-                std::string why;
-                if (const auto target = parse_id(l.source, &why); target && target->form != Id::File) {
-                    auto t = s.entries.find(canonical(*target));
-                    if (t != s.entries.end() && std::find(t->second.used_by.begin(), t->second.used_by.end(), e.id) == t->second.used_by.end())
-                        t->second.used_by.push_back(e.id);
-                }
-            }
+            if (l.via == "gate" && l.source.find(':') != std::string::npos && l.source.rfind("file:", 0) != 0) uses.emplace_back(l.source, e.id);
+    for (const auto& [used, user] : uses) {
+        std::string why;
+        const auto target = parse_id(used, &why);
+        if (!target || target->form == Id::File || target->form == Id::Place) continue;
+        Entry& t = s.entries[canonical(*target)];
+        if (t.id.empty())
+            t.id = used, t.kind = target->form == Id::Blob ? "blob" : target->kind == "resource" ? kind_of(target->type, false) : target->kind;
+        if (std::find(t.used_by.begin(), t.used_by.end(), user) == t.used_by.end()) t.used_by.push_back(user);
     }
     return s;
 }
