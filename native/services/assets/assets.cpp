@@ -16,6 +16,7 @@
 #include "cooktrust.h"
 #include "nlohmann/json.hpp"
 #include "registry.h"
+#include "../content/registry/stage_generation.h"  // a mod's generation from its manifest (DESIGN 3.3; header only)
 #include "services/kiln_profile.h"
 #include "texture_rgba.h"
 
@@ -240,6 +241,46 @@ bool in_cooked(const fs::path& base, const fs::path& fp) {
 std::vector<std::string> g_loaded_dirs;
 std::mutex g_loaded_mu;
 
+// A mod folder's generation (DESIGN 3.3, the rules Kiln.Host's GateGeneration and kiln.content's stage_generation.h share):
+// kiln.mod.json, else native.json, else 0. The asset layers of an owner no rule names (a manifest's folder owner) and of a
+// service acting for a mod take it (store.cpp layer_generation: two stacks, owner Q1).
+int dir_generation(const fs::path& dir) {
+    for (const wchar_t* name : {L"kiln.mod.json", L"native.json"}) {
+        std::ifstream f(dir / name, std::ios::binary);
+        if (!f) continue;
+        const std::string text((std::istreambuf_iterator<char>(f)), {});
+        return name[0] == L'k' ? kc::registry::gate::manifest_generation(text) : kc::registry::gate::native_generation(text);
+    }
+    return 0;
+}
+// A loaded mod's generation by its id (the folders of this start's load order), kept per id.
+int mod_generation(const std::string& mod) {
+    static std::mutex mu;
+    static std::map<std::string, int> known;
+    {
+        std::lock_guard lock(mu);
+        if (const auto it = known.find(mod); it != known.end()) return it->second;
+    }
+    std::vector<std::string> dirs;
+    {
+        std::lock_guard lock(g_loaded_mu);
+        dirs = g_loaded_dirs;
+    }
+    int gen = 0;
+    bool found = false;
+    for (const std::string& dir : dirs)
+        if (kiln::boot::mod_id_of(fs::path(widen(dir))) == mod) {
+            gen = dir_generation(fs::path(widen(dir)));
+            found = true;
+            break;
+        }
+    if (found) {  // a mod not in the load order yet is asked again later
+        std::lock_guard lock(mu);
+        known.emplace(mod, gen);
+    }
+    return gen;
+}
+
 // Standard base64 (a boot document's inline resource); false on a character outside the alphabet.
 bool base64_decode(const std::string& in, std::vector<uint8_t>* out) {
     auto val = [](char c) -> int {
@@ -274,6 +315,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
     OriginScope origin(KILN_BLOB_ORIGIN_MANIFEST);  // every blob this registers (icons and textures too): catalog provenance
     const fs::path base = fs::path(widen(mod_dir)) / L"assets";
     const std::string manifest_mod = kiln::boot::mod_id_of(fs::path(widen(mod_dir)));  // the asset registry's layers name it
+    const int manifest_gen = dir_generation(fs::path(widen(mod_dir)));                 // and its generation (two stacks)
     const fs::path mf = base / L"assets.json";
     std::error_code ec;
     std::string why;
@@ -403,7 +445,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
         at_kind = kind;
         at_file = file;
         // the asset registry: each entry's registrations are its mod's layers, from this file (registry.h)
-        RegScope entry_scope({kind, "manifest", file.empty() ? std::string("inline") : "file:" + file, manifest_mod, "", ""});
+        RegScope entry_scope({kind, "manifest", file.empty() ? std::string("inline") : "file:" + file, manifest_mod, "", "", manifest_gen});
         // "side": "client" (soundcook's sounds and cues): a dedicated server has no sound system: not an error
         if (!g_client && e.value("side", "") == "client") {
             ++icons_server;
@@ -1044,6 +1086,7 @@ const KilnAssetsVfxApi kVfxTable = {
 void KILN_CALL on_ready(void*) {
     // the asset registry's Gate kind (DESIGN 6.1): before any manifest loads, so its layers name their owners from the start
     gate_register_assets_kind();
+    set_mod_generations(&mod_generation);  // a service's layers for a mod take that mod's generation (two stacks)
     const bool boot_profile = kiln::boot::collect(g_api, g_self, "assets", &prepare_boot, nullptr);
     // The resource system may already be up (services load after the game's early init on the client); try to bind.
     if (uintptr_t S = g_S.load()) on_resource_system_ready(S);

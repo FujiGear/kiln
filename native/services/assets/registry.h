@@ -57,6 +57,7 @@ struct Registration {
     enum What { Resource, Blob, Icon, Ref } what = Resource;
     uint64_t owner = 0;
     uint64_t sequence = 0;   // the store's order of this kind of registration (the last of a key or hash is served)
+    uint32_t generation = 0; // its layer generation (two stacks: a generation-1 layer is served over every generation-0 one)
     // resource / icon
     uint8_t guid[16] = {};
     uint32_t type = 0, part = 0;
@@ -94,7 +95,8 @@ struct Layer {
 struct Entry {
     std::string id, kind, source = "game";  // source: game, file, code, kiln (the served layer's)
     bool game = false;                       // the game has it
-    std::vector<Layer> layers;               // in the store's order; the served one is the last that serves
+    std::vector<Layer> layers;               // in the store's order; the served one is the last that serves of the highest
+                                             // generation (two stacks: new-SDK layers above old-SDK ones, owner Q1)
     std::vector<std::string> used_by;
     std::string internal;                    // the blobs an icon or a retexture made: "<asset id>"
 };

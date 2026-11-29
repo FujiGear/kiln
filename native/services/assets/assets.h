@@ -165,6 +165,7 @@ struct Served {
     uint32_t handle = 0;  // synthetic (new) or the game's (override); 0 until known
     bool is_new = false;
     uint64_t registration = 0;  // identifies this put, including replacements by the same owner/key
+    uint32_t generation = 0;    // the put's layer generation (two stacks: a generation-1 put of a key is served over generation 0)
 };
 struct ResourceRegistration {
     Key key;
@@ -299,6 +300,7 @@ uint32_t current_origin();
 // asset's id. Unset: a call of the API (via resource/blob, origin api or managed, source code).
 struct RegCtx {
     std::string via, origin, source, mod, label, for_asset;
+    int gen = -1;  // the layer's generation when the caller knows it (a manifest: its folder's kiln.mod.json); -1: its owner's
 };
 class RegScope {
 public:
@@ -319,9 +321,19 @@ struct OwnerNameRec {
     std::string mod, label;
     uint32_t generation = 0;
     bool known = false;
+    bool service = false;  // Kiln acting for itself or for a mod (kiln.vfx's cook): its layers take the mod's generation, else 0
 };
 using OwnerNameFn = OwnerNameRec (*)(KilnOwner owner);
 void set_owner_names(OwnerNameFn fn);
+// Two stacks (owner decision Q1, DESIGN 3.2): every layer has its mod's generation, taken when it is registered (outside the
+// store's lock). A generation-1 layer of an asset is served over every generation-0 one, whatever the order; within one
+// generation the store's order decides as before (the last registration of a key or hash), so old mods keep their bytes.
+// The owner's generation as the Gate composes it (a mod, a native mod, a plugin; a hosted package is 0); a service acting for
+// a mod, or an owner no rule names (a manifest's folder owner), takes that mod's (RegCtx::gen, else mod_generation(mod));
+// Kiln's own layers keep today's place (0).
+using ModGenerationFn = int (*)(const std::string& mod);  // a loaded mod's generation by its id (assets.cpp: its kiln.mod.json)
+void set_mod_generations(ModGenerationFn fn);
+uint32_t layer_generation(KilnOwner owner, const std::string& mod, const RegCtx* ctx);
 std::string store_registry_json();
 std::string store_registry_entry(const std::string& asset_id);  // one entry's JSON, "" when it has no layer
 uint64_t store_registry_generation();                             // moves with every change of a layer
@@ -351,8 +363,10 @@ struct LedgerEntry {
     uint32_t origin;    // one KILN_BLOB_ORIGIN_* bit (never GAME)
     uint64_t sequence;  // the registration's number (process-wide, from 1; a re-registration takes a new one)
     bool is_override;
+    uint32_t generation = 0;  // its layer generation: a generation-1 registration of a hash is served over generation 0
 };
-// Every live registration in the store's order (the order that decides which one is served: the last of a hash wins),
+// Every live registration in the store's order (the order that decides which one is served: the last of a hash wins, a
+// generation-1 one over every generation-0 one),
 // copied under the store lock; `generation`: the catalog generation the copy belongs to.
 std::vector<LedgerEntry> blob_ledger(uint64_t* generation);
 // The catalog generation: moves on every blob registration, removal, owner revert and readiness change.

@@ -110,6 +110,7 @@ struct ResItem {
     uint64_t registration = 0;
     std::vector<std::string> omissions{};  // deduplicated per put; removed/replaced registrations retain no reports
     RegCtx ctx{};                          // the asset registry's provenance of the put (RegScope)
+    uint32_t gen = 0;                      // its layer generation (layer_generation, taken at the put)
     bool skipped = false;                  // bound, but the game does not take it (a new key it has, an override of none)
     std::string skip_why{};
 };
@@ -122,6 +123,7 @@ struct BlobItem {
     uint32_t origin;    // KILN_BLOB_ORIGIN_* of the registration (since 0.2.0-dev.28)
     uint64_t sequence;  // its number; a removed registration leaves g_blobs (the catalog lists live ones only)
     RegCtx ctx{};       // the asset registry's provenance (RegScope)
+    uint32_t gen = 0;   // its layer generation (layer_generation, taken at the registration)
 };
 // A reference another Kiln service declared (kiln_assets.h ref_declare): an asset registry entry of its own (a VFX block, a
 // player state) that may name the asset it is served as.
@@ -129,6 +131,7 @@ struct RefItem {
     KilnOwner owner;
     std::string id, kind, asset, state, mod, label, source;
     uint64_t sequence;
+    uint32_t gen = 0;
 };
 struct IconItem {
     KilnOwner owner;
@@ -233,9 +236,11 @@ void rebuild_content_locked() {
         cursor += (size + 0x3FFF) & ~uint64_t(0x3FFF);
         return off;
     };
+    std::unordered_map<HashK, uint32_t, HashKHash> gen_of;  // the served registration's generation per hash
     for (auto& b : g_blobs) {
         const uint64_t off = place(b.size);
-        cs->entries[b.hash] = off;
+        // the last registration of a hash is served, a generation-1 one over every generation-0 one (two stacks)
+        if (auto [g, fresh] = gen_of.try_emplace(b.hash, b.gen); fresh || b.gen >= g->second) cs->entries[b.hash] = off, g->second = b.gen;
         cs->extents.push_back({off, b.size, b.bytes});
     }
     std::sort(cs->extents.begin(), cs->extents.end(), [](const Extent& a, const Extent& b) { return a.offset < b.offset; });
@@ -307,9 +312,19 @@ void reindex_locked() {
 // One bound item into a level of the index; `known` (the base, for a delta): what the level adds to.
 void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     if (it.key.type == kVfxType && !it.handle) return;  // skipped/refused VFX must not leak through resource_read/data
-    const Served sv{it.bytes, it.size, it.handle, it.is_new, it.registration};
-    s->keys[it.key] = sv;
-    if (it.handle) s->handles[it.handle] = sv;
+    const Served sv{it.bytes, it.size, it.handle, it.is_new, it.registration, it.gen};
+    // the last bound item of a key is served, a generation-1 one over every generation-0 one (two stacks, owner Q1)
+    auto serve = [&](Served& at, bool fresh) {
+        if (fresh || sv.generation >= at.generation) at = sv;
+    };
+    {
+        auto [at, fresh] = s->keys.try_emplace(it.key, sv);
+        serve(at->second, fresh);
+    }
+    if (it.handle) {
+        auto [at, fresh] = s->handles.try_emplace(it.handle, sv);
+        serve(at->second, fresh);
+    }
     if (it.is_new) {
         if (!(known && known->ever_new.count(it.key)) && s->ever_new.emplace(it.key, true).second) ++s->ever_new_by_type[it.key.type];
         auto& keys = s->new_by_type[it.key.type];
@@ -372,7 +387,7 @@ void rebuild_icons_locked() {
 }
 
 // resource_put core (under g_mu). Replaces this owner's earlier resource for the same key.
-KilnResult put_resource_locked(KilnOwner owner, const Key& k, const void* data, size_t len, uint32_t flags,
+KilnResult put_resource_locked(KilnOwner owner, const Key& k, const void* data, size_t len, uint32_t flags, uint32_t gen,
                                std::string_view mod = {}) {
     const uint8_t* copy = keep_copy(data, len);
     if (!copy && len) return KILN_ERR_INTERNAL;
@@ -393,6 +408,7 @@ KilnResult put_resource_locked(KilnOwner owner, const Key& k, const void* data, 
             it.bound = false;  // rebind (bytes changed; a new override keeps its handle after bind)
             it.skipped = false, it.skip_why.clear();
             it.ctx = std::move(ctx);
+            it.gen = gen;
             return KILN_OK;
         }
     at.push_back(g_items.size());
@@ -400,14 +416,16 @@ KilnResult put_resource_locked(KilnOwner owner, const Key& k, const void* data, 
     it.mod = std::move(origin);
     it.registration = ++g_next_resource_registration;
     it.ctx = std::move(ctx);
+    it.gen = gen;
     g_items.push_back(std::move(it));
     return KILN_OK;
 }
 
-// Precedence (unchanged by provenance): the content snapshot serves, for each hash, the last registration of it in g_blobs;
-// an owner's second registration of a hash replaces its first in place (keeps its place, takes a new sequence and origin).
+// Precedence (unchanged by provenance): the content snapshot serves, for each hash, the last registration of it in g_blobs, a
+// generation-1 one over every generation-0 one (two stacks); an owner's second registration of a hash replaces its first in
+// place (keeps its place, takes a new sequence, origin and generation).
 KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const HashK* fixed, bool is_override,
-                           HashK* out) {
+                           HashK* out, uint32_t gen) {
     const HashK h = fixed ? *fixed : content_hash_of(data, len);
     if (is_override && fixed && fixed->size != len) return KILN_ERR_INVALID_ARGUMENT;
     const uint8_t* copy = keep_copy(data, len);
@@ -423,10 +441,11 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
             b.origin = origin;
             b.sequence = ++g_next_sequence;
             b.ctx = std::move(ctx);
+            b.gen = gen;
             if (out) *out = h;
             return KILN_OK;
         }
-    g_blobs.push_back({owner, h, copy, len, is_override, origin, ++g_next_sequence, std::move(ctx)});
+    g_blobs.push_back({owner, h, copy, len, is_override, origin, ++g_next_sequence, std::move(ctx), gen});
     if (out) *out = h;
     return KILN_OK;
 }
@@ -623,7 +642,7 @@ std::vector<LedgerEntry> blob_ledger(uint64_t* generation) {
     if (generation) *generation = catalog_generation();
     std::vector<LedgerEntry> out;
     out.reserve(g_blobs.size());
-    for (const BlobItem& b : g_blobs) out.push_back({b.hash, b.owner, b.origin, b.sequence, b.is_override});
+    for (const BlobItem& b : g_blobs) out.push_back({b.hash, b.owner, b.origin, b.sequence, b.is_override, b.gen});
     return out;
 }
 
@@ -721,6 +740,9 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     k.type = key->type;
     k.part = key->part;
     std::vector<ResourceOmission> reports;
+    // the layer's generation (two stacks): asks the Gate's owner table, so before the store's lock
+    const RegCtx* scope = RegScope::current();
+    const uint32_t gen = layer_generation(owner, !mod.empty() ? std::string(mod) : scope ? scope->mod : std::string(), scope);
     std::unique_lock lock(g_mu);
     drain_retired_locked();
     if (retired_locked(owner, "resource", &k)) return KILN_ERR_REVOKED;
@@ -751,7 +773,7 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
             return KILN_ERR_UNAVAILABLE;
         }
     }
-    KilnResult r = put_resource_locked(owner, k, data, len, flags, mod);
+    KilnResult r = put_resource_locked(owner, k, data, len, flags, gen, mod);
     if (r != KILN_OK) return r;
     if (flags & KILN_ASSET_PUT_PIN) g_pinned.emplace(k, owner);
     const uintptr_t S = g_S.load();
@@ -932,11 +954,13 @@ KilnResult op_resource_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t
 KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out) {
     if (!data && len) return KILN_ERR_INVALID_ARGUMENT;
     if (!content_hooks_on()) return KILN_ERR_UNAVAILABLE;
+    const RegCtx* scope = RegScope::current();
+    const uint32_t gen = layer_generation(owner, scope ? scope->mod : std::string(), scope);  // before the store's lock
     std::lock_guard lock(g_mu);
     drain_retired_locked();
     if (retired_locked(owner, "blob")) return KILN_ERR_REVOKED;
     HashK h;
-    KilnResult r = add_blob_locked(owner, data, len, nullptr, false, &h);
+    KilnResult r = add_blob_locked(owner, data, len, nullptr, false, &h, gen);
     if (r == KILN_OK) {
         rebuild_content_locked();
         catalog_changed(kChangeRegistration);
@@ -950,10 +974,12 @@ KilnResult op_blob_override(KilnOwner owner, const KilnContentHash* hash, const 
     if (!content_hooks_on()) return KILN_ERR_UNAVAILABLE;
     HashK h;
     std::memcpy(&h, hash, 16);
+    const RegCtx* scope = RegScope::current();
+    const uint32_t gen = layer_generation(owner, scope ? scope->mod : std::string(), scope);  // before the store's lock
     std::lock_guard lock(g_mu);
     drain_retired_locked();
     if (retired_locked(owner, "blob override")) return KILN_ERR_REVOKED;
-    KilnResult r = add_blob_locked(owner, data, len, &h, true, nullptr);
+    KilnResult r = add_blob_locked(owner, data, len, &h, true, nullptr, gen);
     if (r == KILN_OK) {
         rebuild_content_locked();
         catalog_changed(kChangeRegistration);
@@ -1052,6 +1078,8 @@ KilnResult op_icon_register(KilnOwner owner, const uint8_t guid[16], const Rgba&
     k.type = KILN_ASSET_TYPE_UI_TEXTURE;
     k.part = 0;
     std::vector<ResourceOmission> reports;
+    const RegCtx* scope = RegScope::current();
+    const uint32_t gen = layer_generation(owner, scope ? scope->mod : std::string(), scope);  // before the store's lock
     std::unique_lock lock(g_mu);
     drain_retired_locked();
     if (retired_locked(owner, "icon", &k)) return KILN_ERR_REVOKED;
@@ -1065,10 +1093,10 @@ KilnResult op_icon_register(KilnOwner owner, const uint8_t guid[16], const Rgba&
         ctx.via = "icon";
         if (ctx.source == "code") ctx.source = "kiln";  // Kiln made the UI texture from the picture
         RegScope icon_scope(ctx);
-        put_resource_locked(owner, k, res, sizeof res, KILN_ASSET_PUT_NEW);
+        put_resource_locked(owner, k, res, sizeof res, KILN_ASSET_PUT_NEW, gen);
         ctx.for_asset = reg::resource_id("game", k.type, k.g, 0, true);
         RegScope pixels(ctx);
-        add_blob_locked(owner, sq.px.data(), sq.px.size(), nullptr, false, nullptr);
+        add_blob_locked(owner, sq.px.data(), sq.px.size(), nullptr, false, nullptr, gen);
     }
     // track the GUID state
     Guid16 g;
@@ -1142,6 +1170,7 @@ const RegCtx* RegScope::current() { return t_reg; }
 
 namespace {
 OwnerNameFn g_owner_names = nullptr;
+ModGenerationFn g_mod_generations = nullptr;
 reg::OwnerName owner_name(void*, uint64_t owner) {
     reg::OwnerName n;
     if (g_owner_names) {
@@ -1200,6 +1229,7 @@ reg::Registration reg_of(const ResItem& it) {
         std::memcpy(r.guid, it.key.g, 16);
         r.type = it.key.type, r.part = it.key.part, r.flags = it.flags;
         r.bound = it.bound, r.is_new = it.is_new, r.skipped = it.skipped, r.refused = it.vfx_refused;
+        r.generation = it.gen;
         r.pinned = g_pinned.count(it.key) != 0;
         r.game = it.bound ? (it.skipped ? !(it.flags & KILN_ASSET_PUT_OVERRIDE) : !it.is_new) : (it.flags & KILN_ASSET_PUT_OVERRIDE) != 0;
         r.skip_why = it.vfx_refused ? "the game's VFX table has no room for it (see kiln.log)" : it.skip_why;
@@ -1216,6 +1246,7 @@ reg::Registration reg_of(const BlobItem& b) {
         r.sequence = b.sequence;
         r.size = b.hash.size, r.h0 = b.hash.h0, r.h1 = b.hash.h1, r.h2 = b.hash.h2;
         r.is_override = b.is_override, r.game = b.is_override, r.bound = true;
+        r.generation = b.gen;
         copy_ctx(&r, b.ctx);
         return r;
     }
@@ -1229,6 +1260,7 @@ reg::Registration reg_of(const RefItem& x) {
         r.ref_id = x.id, r.ref_kind = x.kind, r.ref_asset = x.asset, r.ref_state = x.state;
         r.via = "ref", r.origin = "kiln", r.source = x.source.empty() ? "kiln" : x.source, r.mod = x.mod, r.label = x.label;
         r.bound = true;
+        r.generation = x.gen;
         return r;
     }
 }
@@ -1260,6 +1292,16 @@ std::shared_ptr<const reg::Snapshot> snapshot() {
 void set_owner_names(OwnerNameFn fn) {
     g_owner_names = fn;
     touch();
+}
+void set_mod_generations(ModGenerationFn fn) { g_mod_generations = fn; }
+
+// A layer's generation (two stacks, owner Q1; assets.h). Called before the store's lock (the owner table is the Gate's).
+uint32_t layer_generation(KilnOwner owner, const std::string& mod, const RegCtx* ctx) {
+    const OwnerNameRec n = g_owner_names && owner ? g_owner_names(owner) : OwnerNameRec{};
+    if (n.known && !n.service) return n.generation ? 1u : 0u;  // a mod, a native mod, a plugin (a hosted package: 0)
+    if (ctx && ctx->gen >= 0) return ctx->gen ? 1u : 0u;      // a manifest's folder owner: its kiln.mod.json
+    if (!mod.empty() && g_mod_generations) return g_mod_generations(mod) > 0 ? 1u : 0u;  // a service acting for a mod
+    return 0;  // Kiln's own layers (a service's build, the icons it makes): today's place among the others
 }
 uint64_t store_registry_generation() { return g_reg_gen.load(std::memory_order_acquire); }
 std::string store_registry_json() { return reg::report_json(*snapshot()); }
@@ -1325,6 +1367,7 @@ KilnResult op_ref_declare(KilnOwner owner, KilnStr text) {
     RefItem x{owner, reg::canonical(*id).substr(2), str("kind"), str("asset"), str("state"), str("mod"), str("label"), str("source"), 0};
     if (x.kind.empty()) x.kind = id->kind;
     if (!x.asset.empty() && !reg::parse_id(x.asset, &why)) return KILN_ERR_INVALID_ARGUMENT;
+    x.gen = layer_generation(owner, x.mod, nullptr);  // before the store's lock
     std::lock_guard lock(g_mu);
     drain_retired_locked();
     if (retired_locked(owner, "reference")) return KILN_ERR_REVOKED;

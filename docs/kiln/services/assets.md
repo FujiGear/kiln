@@ -141,9 +141,15 @@ assets, never their bytes (they stay in the mods' files and in the blob catalog)
 - **Every registration is a layer** of one asset entry with its owner: an assets.json entry (its mod, its file), a
   `Kiln.Assets` call (`Register`, `Override`, `OverrideTexture`, `AddBlob`, `OverrideBlob`, `RegisterIcon`), a native call of
   `kiln.assets`, kiln.vfx's built VFX and materials, kiln.playeranim's merged graph (the pin), Kiln.Blocks' Impact programs,
-  Kiln.Audio's cue overrides, and a Gate write. The **served layer** is the one the store serves, exactly as before the Gate:
-  the last registration of a key or hash (an owner's second registration replaces its first in place). Old mods keep their
-  bytes.
+  Kiln.Audio's cue overrides, and a Gate write. The **served layer** is the one the store serves: the last registration of
+  a key or hash (an owner's second registration replaces its first in place), with **two stacks** (owner decision Q1): a
+  layer of a mod built for the Gate (generation 1) is served over every layer of an older mod (generation 0), whatever the
+  load order. Among old mods nothing changes (the last registration, as before the Gate): old mods keep their bytes. A layer
+  takes its mod's generation when it is registered: the mod's owner's as the Gate composes it (Kiln.Host's order,
+  `declare_generation`; a hosted loader's package is 0); an assets.json entry its mod folder's `kiln.mod.json` (or
+  `native.json`); a Kiln service's layer for a mod (kiln.vfx's built VFX) that mod's; Kiln's own layers keep their place (0).
+  The content catalog's served registration and the report's winner follow the same rule, and the conflict line says when a
+  new-SDK layer sits above old-SDK ones.
 - **Ids**: `game:<kind>/<resource id>[/<part>]` for what the game has (kinds: model, texture, material, sound, vfx, animation,
   impactProgram, icon, uiImage; `game:resource.<type hash>/<id>` for any other resource), `<mod>:...` for what a mod adds,
   `game:blob/<size>-<h0>-<h1>-<h2>` for a content blob, `<mod>:<kind>/<name>` for a reference a Kiln service declared (a

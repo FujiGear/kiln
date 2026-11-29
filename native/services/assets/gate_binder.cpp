@@ -82,6 +82,7 @@ OwnerNameRec name_of(KilnOwner owner) {
     if (rc != KILN_OK && rc != KILN_ERR_REVOKED) return r;
     r.mod = info.mod, r.label = info.label, r.generation = info.generation;
     r.known = info.kind != KILN_GATE_OWNER_OTHER;
+    r.service = info.kind == KILN_GATE_OWNER_SERVICE;  // Kiln's own: its layers take the mod they are for (layer_generation)
     if (!r.known) r.label.clear(), r.mod.clear();  // an owner no rule names (a manifest's folder owner): the layer's own mod names it
     return r;
 }

@@ -236,7 +236,7 @@ Snapshot build(const std::vector<Registration>& regs, NameFn name, void* user) {
         l.owner = r.owner;
         l.mod = !r.mod.empty() ? r.mod : o.mod;
         l.who = !o.label.empty() ? o.label : !r.mod.empty() ? r.mod : !o.mod.empty() ? o.mod : "owner " + std::to_string(r.owner);
-        l.generation = o.generation;
+        l.generation = r.generation;  // the layer's own (store.cpp layer_generation): the stack it is served in
         l.via = r.via, l.origin = r.origin, l.source = r.source, l.label = r.label, l.sequence = r.sequence;
         return l;
     };
@@ -322,11 +322,12 @@ Snapshot build(const std::vector<Registration>& regs, NameFn name, void* user) {
                 if (std::find(t.used_by.begin(), t.used_by.end(), r.ref_id) == t.used_by.end()) t.used_by.push_back(r.ref_id);
             }
     }
-    // the served layer of each entry: the last that serves (the store's order), and its source; a Gate override names its asset
+    // the served layer of each entry: the last that serves (the store's order) of the highest generation (two stacks, owner Q1:
+    // a generation-1 layer over every generation-0 one, whatever the order), and its source; a Gate override names its asset
     for (auto& [key, e] : s.entries) {
         Layer* served = nullptr;
         for (Layer& l : e.layers)
-            if (l.state.empty() || l.state == "pending") served = &l;
+            if ((l.state.empty() || l.state == "pending") && (!served || l.generation >= served->generation)) served = &l;
         if (served) {
             served->served = true;
             e.source = source_class(served->source, served->origin);
@@ -370,7 +371,8 @@ json entry_doc(const Entry& e) {
     if (!e.used_by.empty()) j["usedBy"] = e.used_by;
     return j;
 }
-// Two owners layer one entry: the served layer wins, the others are beneath it (the store's order: last registration).
+// Two owners layer one entry: the served layer wins, the others are beneath it (the store's order: the last registration, a
+// generation-1 layer over every generation-0 one).
 bool conflict_of(const Entry& e, json* out) {
     std::vector<const Layer*> owners;
     std::set<std::string> seen;
@@ -384,17 +386,21 @@ bool conflict_of(const Entry& e, json* out) {
         if (l.served) win = &l;
     json losers = json::array();
     std::string names;
+    bool older = false;  // a loser of an older generation: the new-SDK layer is above it whatever the order (two stacks)
     for (const Layer* l : owners) {
         if (win && l->owner == win->owner && l->mod == win->mod) continue;
         const std::string n = l->mod.empty() ? l->who : l->mod;
         losers.push_back(n);
         names += (names.empty() ? "" : ", ") + n;
+        older = older || (win && l->generation < win->generation);
     }
     const std::string w = win ? (win->mod.empty() ? win->who : win->mod) : std::string();
     *out = {{"asset", e.id}, {"kind", "overridden"}, {"winner", w.empty() ? json(nullptr) : json(w)}, {"losers", losers},
             {"certainty", "certain"},
             {"text", w.empty() ? e.id + ": " + names + " layer it; none is served yet"
-                               : e.id + ": " + w + "'s layer is served over " + names + "'s (the later registration wins)"}};
+                     : older ? e.id + ": " + w + "'s layer is served over " + names +
+                                   "'s (a new-SDK layer sits above old-SDK layers, whatever the load order)"
+                             : e.id + ": " + w + "'s layer is served over " + names + "'s (the later registration wins)"}};
     return true;
 }
 }  // namespace

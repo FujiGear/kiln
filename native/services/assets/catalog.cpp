@@ -80,6 +80,7 @@ KilnBlobCatalogEntry entry_for(const HashK& h) {
 struct Contribution {
     uint32_t origins = 0;
     LedgerEntry winner{};
+    bool any = false;
 };
 
 // The snapshot of `keys` (sorted, distinct; the game's index, or empty) and `ledger`.
@@ -90,7 +91,9 @@ std::shared_ptr<Snapshot> build(uint32_t mode, uint64_t generation, const std::v
     for (const LedgerEntry& r : ledger) {
         Contribution& c = regs[r.hash];
         c.origins |= r.origin;
-        c.winner = r;  // the later registration of a hash is the one served (store.cpp: rebuild_content_locked)
+        // the later registration of a hash is the one served, a generation-1 one over every generation-0 one (store.cpp:
+        // rebuild_content_locked, two stacks)
+        if (!c.any || r.generation >= c.winner.generation) c.winner = r, c.any = true;
     }
     auto s = std::make_shared<Snapshot>();
     s->generation = generation;
