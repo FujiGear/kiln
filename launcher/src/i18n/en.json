@@ -762,6 +762,26 @@
       "altarsEmpty": "No Flame Altars placed yet.",
       "altarSearchSub": "Flame Altar · {pos}"
     },
+    "pick": {
+      "rawToggle": "Advanced: paste a raw id",
+      "listToggle": "Back to the list",
+      "useTyped": "Use “{text}” as typed (a raw id)",
+      "loading": "Loading the list…",
+      "searching": "Searching…",
+      "none": "Nothing matches. Try another word, or paste the id.",
+      "typeMore": "Type {n} letters or more to search.",
+      "more": "{n} more. Type to narrow the list.",
+      "notListed": "not in this server's list",
+      "noCatalog": "This server doesn't offer a list here (an older Kiln.Admin, or your role can't read it): type the id.",
+      "results": "Matches",
+      "stepLess": "Less: {label}",
+      "stepMore": "More: {label}",
+      "stepClear": "Back to the game's value: {label}",
+      "swatchCustom": "Another colour",
+      "choose": "Choose…",
+      "on": "On",
+      "off": "Off"
+    },
     "crashes": {
       "title": "Crash reports",
       "sub": "Kiln writes one when a mod or Kiln itself faults: the mod, the exception, the mod list and the log around it.",
