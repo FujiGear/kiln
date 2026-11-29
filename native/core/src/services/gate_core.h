@@ -165,6 +165,10 @@ public:
     uint64_t change_serial(uint32_t world_kind);
     void set_view(uint32_t field, const KilnGateKey& key, const std::vector<HoldView>& holds);
 
+    // ---- gate_host.h (G5a: the Native tier's already-applied raw writes and patches) ----
+    KilnResult note_raw(KilnOwner owner, const RawNote& note);
+    KilnResult raw_closed(KilnHandle patch, std::string_view outcome);
+
     // ---- tests and tick-stats ----
     Config& config() { return cfg_; }
     struct Stats {
@@ -175,6 +179,8 @@ public:
         uint32_t turn_us_last = 0, turn_us_max = 0, holds_us_last = 0, hold_lag_max = 0;
         size_t queued = 0, holds = 0, cells = 0, journal_bytes = 0, results = 0;
         size_t notices = 0;  // finished tickets waiting for the world's next delivery
+        size_t orphans = 0;         // rows and holds of revoked owners not settled yet (reverted, kept or adopted)
+        uint64_t orphan_scans = 0;  // full passes over them (every turn while one waits for a deadline, else every 32)
     };
     Stats stats(uint32_t world_kind);
 

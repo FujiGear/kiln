@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hooks (behaviour, D7: the detour chain writes only its own detours and cells; raw writes are hooks_gate.cpp's)
 // kiln.hooks v2 registry engine (design: hooks_chain.h). One safetyhook inline detour per target address; every Kiln
 // handler on that address is a link in a chain that is only ever walked through 8-byte cells.
 //

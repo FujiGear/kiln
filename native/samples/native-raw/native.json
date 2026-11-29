@@ -1,0 +1,15 @@
+{
+  // A native mod built for the Gate ("gate": 1): Kiln declares its owner generation 1, so its kiln.hooks write_owned is
+  // the Gate's queued raw write. Loaded at phase "boot"; it works on the server world's tick.
+  "$schema": "https://kiln.invalid/schema/native.schema.json",
+  "format": 1,
+  "id": "native-raw",
+  "name": "Native tier sample",
+  "version": "1.0.0",
+  "side": "server",
+  "dlls": ["native-raw.dll"],
+  "phase": "boot",
+  "init": "kiln_native_init",
+  "gate": 1,
+  "kiln": ">=0.2.0-dev"
+}

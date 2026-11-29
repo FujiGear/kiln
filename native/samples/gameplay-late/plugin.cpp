@@ -204,7 +204,7 @@ void KILN_CALL ready(void*) {
     if(!gameplay || gameplay->header.size<sizeof(KilnGameplayApi)) { log("gameplay-late: FAIL new gameplay table required"); return; }
     char path[4096]{}; size_t n=0;
     if(!api->path || api->path(KILN_PATH_CONTROL,path,sizeof path,&n)!=KILN_OK || !n || n>=sizeof path) return;
-    control=std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(path),n));
+    control=std::filesystem::path(std::u8string(path,path+n));  // UTF-8 bytes, element by element
     enabled=std::filesystem::exists(control / "gameplay-late.lab");
     if(!enabled) { log("gameplay-late: disabled (needs gameplay-late.lab at load)"); return; }
     KilnHandle h=0; auto rc=api->subscribe_tick(owner,KILN_TICK_PRE,&pre,nullptr,&h);

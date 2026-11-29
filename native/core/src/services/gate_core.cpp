@@ -455,7 +455,8 @@ struct Gate::Impl {
     }
 
     // ---- entries ----
-    enum class Op : uint8_t { Write, Hold, Release, SetRemoval, Txn, Note, Foreign, RemoveAbsent, Restore, Request };
+    enum class Op : uint8_t { Write, Hold, Release, SetRemoval, Txn, Note, Foreign, RemoveAbsent, Restore, Request,
+                              RawNote, RawClosed };  // RawNote/RawClosed: G5a's note_raw / raw_closed
     struct Entry {
         Op op = Op::Write;
         uint32_t kind = 0;   // write kind; hold kind; note kind
@@ -473,6 +474,8 @@ struct Gate::Impl {
         std::string json, source;
         std::shared_ptr<std::vector<Entry>> batch;
         std::shared_ptr<Record> rec;
+        std::shared_ptr<RawNote> rn;  // Op::RawNote (G5a)
+        std::string rawref;           // a raw write's ref as the caller named it ("sym:..."; "" for the address form)
     };
 
     // ---- holds, journal, cells ----
@@ -560,6 +563,9 @@ struct Gate::Impl {
         uint64_t step = 0;
         bool orphan = false, closed = false;
         uint64_t deadline = 0;
+        std::string ref;     // the caller's form ("sym:<name>+0x18:4"); "": the address form (G5a)
+        bool noted = false;  // note_raw: applied by the back-end itself, which also says when a patch is restored
+        uint64_t writes = 1; // noted writes of one owner to one place coalesced into this row (G5a)
     };
     struct Removed {
         std::string mod, ref, outcome, who;
@@ -1163,6 +1169,21 @@ struct Gate::Impl {
         return KILN_OK;
     }
 
+    // G5a: a raw ref's caller-named form for the report ("sym:<name>+0x18:4", "game:<view>/<id>/<path>"); "" for the address
+    // form, which the report prints from the address itself
+    static std::string raw_ref_named(std::string_view r) {
+        if (r.rfind("raw[", 0) == 0 && r.size() > 5 && r.back() == ']') r = r.substr(4, r.size() - 5);
+        if (r.rfind("sym:", 0) == 0 || r.rfind("game:", 0) == 0) return std::string(r.substr(0, 512));
+        return {};
+    }
+    static std::string raw_addr_text(uintptr_t a, size_t n) {
+        char b[64];
+        std::snprintf(b, sizeof b, "addr:0x%llx:%llu", static_cast<unsigned long long>(a), static_cast<unsigned long long>(n));
+        return b;
+    }
+    // a raw row as reports name it: the caller's form, else its address
+    static std::string raw_text(const RawRow& r) { return r.ref.empty() ? raw_addr_text(r.address, r.n) : r.ref; }
+
     // why this process cannot write the field ("" when it can); request_ok: a client may send it as a request
     std::string side_reason(const Kind& k, const FieldInfo& f, bool* request_ok) {
         *request_ok = false;
@@ -1383,6 +1404,7 @@ struct Gate::Impl {
         e.field = field, e.flags = w->flags, e.owner = owner, e.key = key, e.value = w->value;
         e.json.assign(sv(w->json));
         e.source = src_override.empty() ? std::string(sv(w->source)) : std::string(src_override);
+        if (field && field == raw_field && !w->field) e.rawref = raw_ref_named(sv(w->ref));
         // ---- refusals known now: a REFUSED ticket, never an error code ----
         if (!field) {
             const uint64_t t = new_ticket(owner, 0, wk);
@@ -1756,6 +1778,10 @@ struct Gate::Impl {
             own_group(std::move(e), false);
             return;
         }
+        if (e.op == Op::RawNote || e.op == Op::RawClosed) {  // G5a: raw rows are no cells
+            own_group(std::move(e), false);
+            return;
+        }
         CellKey ck{};
         bool have_cell = true;
         if (e.op == Op::Release) {
@@ -1875,6 +1901,7 @@ struct Gate::Impl {
 
     bool dropped_for_revoke(World& W, Entry& e) {
         if (e.op == Op::Note || e.op == Op::Foreign || e.op == Op::RemoveAbsent || e.op == Op::Restore) return false;
+        if (e.op == Op::RawNote || e.op == Op::RawClosed) return false;  // the bytes are written already: recorded (G5a)
         if (!e.owner || !tsnap(W, e.owner).revoked) return false;
         if (e.op == Op::Txn)
             for (Entry& b : *e.batch) finish(W.kind, b.ticket, KILN_GATE_DROPPED, nullptr, nullptr, "gate:revoked: its owner was revoked");
@@ -1897,6 +1924,8 @@ struct Gate::Impl {
         if (g.entries.empty()) return;
         Entry& first = g.entries.front();
         if (first.op == Op::Txn) return run_txn(W, first);
+        if (first.op == Op::RawNote) return note_raw_row(W, first);
+        if (first.op == Op::RawClosed) return close_raw_row(W, first);
         if (first.op == Op::Write && !g.cell) {
             std::shared_lock l(kmu);
             Kind* k;
@@ -3020,6 +3049,7 @@ struct Gate::Impl {
         row.gen = o.gen, row.cls = cls, row.kind = e.kind, row.removal = e.removal, row.before = before, row.after = bytes;
         row.step = W.step;
         row.covered = covered ? cov : "";
+        row.ref = e.rawref;
         if (!fits) row.outcome = "labelled: " + cname + " (generation 0: kept as today)";
         KilnResult rc;
         if (patch) {
@@ -3041,12 +3071,118 @@ struct Gate::Impl {
         {
             std::lock_guard l(W.tmx);
             W.raw.push_back(std::move(row));
-            if (W.raw.size() > 4096) {  // closed rows go first
-                auto it = std::find_if(W.raw.begin(), W.raw.end(), [](const RawRow& r) { return r.closed; });
-                W.raw.erase(it != W.raw.end() ? it : W.raw.begin());
-            }
+            trim_raw(W);
         }
         finish(W.kind, e.ticket, KILN_GATE_APPLIED, &bv, &av, fits ? "" : "gate:raw_unsafe: labelled (generation 0 keeps today's behaviour)", 0, ref);
+    }
+
+    // At most 4,096 raw rows per world (W.tmx held): past it, a row with nothing left to put back goes first: a closed one,
+    // then a kept one (removal KEEP: an old native mod's ownerless writes, "hooks:<dll>"), and only then the oldest (review
+    // of G5a: the oldest went whenever no row was closed, so an old native mod writing many places pushed out a mod's
+    // write that its removal still had to revert)
+    void trim_raw(World& W) {
+        if (W.raw.size() <= 4096) return;
+        auto it = std::find_if(W.raw.begin(), W.raw.end(), [](const RawRow& r) { return r.closed; });
+        if (it == W.raw.end())
+            it = std::find_if(W.raw.begin(), W.raw.end(), [](const RawRow& r) { return r.removal == KILN_GATE_REMOVAL_KEEP && r.kind == KILN_GATE_RAW_WRITE; });
+        if (it == W.raw.end()) it = W.raw.begin();
+        if (it->orphan) {
+            if (W.orphans) --W.orphans;
+            if (it->deadline == kInfTurn && W.waiting) --W.waiting;
+        }
+        W.raw.erase(it);
+    }
+
+    // ---- G5a: raw writes and patches the Native tier's back-end applied itself (note_raw), and patches it restored ----
+    // The bytes are in place already (an old kiln.hooks member's immediacy): the row is classified and covered for the
+    // report (labelled, never refused), journaled with the bytes before and after, and reverted (write) at the owner's
+    // removal as process_raw's rows are. A row of an owner revoked before this turn starts orphaned (its revoke has
+    // been processed already); a patch's row closes when the back-end says it restored it.
+    void note_raw_row(World& W, Entry& e) {
+        const RawNote& n = *e.rn;
+        const OwnerSnap& o = tsnap(W, e.owner);
+        // the same owner writing the same place again (a value written every step): one row, its last bytes after (the
+        // journal of that place, not one row per write: D10). Only when that owner's row is the newest open row of the
+        // place (review of G5a): another writer's row in between (another mod's write, a Gate RAW_WRITE) leaves this write
+        // a row of its own, so each removal puts back the bytes beneath its own write and removals unwind in order
+        if (e.kind == KILN_GATE_RAW_WRITE) {
+            std::lock_guard l(W.tmx);
+            const uintptr_t lo = n.address, hi = n.address + n.after.size();
+            for (auto it = W.raw.rbegin(); it != W.raw.rend(); ++it) {
+                if (it->closed || it->address >= hi || it->address + it->n <= lo) continue;  // another place, or put back
+                if (!(it->noted && !it->orphan && it->owner == e.owner && it->kind == KILN_GATE_RAW_WRITE &&
+                      it->address == n.address && it->n == n.after.size()))
+                    break;  // someone else's row (or another range) holds the place: a new row
+                {
+                    // the game changed the place since this owner's last write (the bytes beneath this write are not that
+                    // write's): the removal puts back the game's value beneath the last write, not a stale one
+                    if (n.before != it->after) it->before = n.before;
+                    it->after = n.after, it->step = W.step, it->removal = n.removal;
+                    ++it->writes;
+                    if (o.revoked) {
+                        it->orphan = true;
+                        it->deadline = deadline_for(W, o.mod);
+                        ++W.orphans;
+                        if (it->deadline == kInfTurn) ++W.waiting;
+                    }
+                    W.serial.fetch_add(1, std::memory_order_relaxed);
+                    return;
+                }
+            }
+        }
+        KilnGateRawBackend rb{};
+        {
+            std::shared_lock l(kmu);
+            if (have_raw) rb = raw;
+        }
+        uint32_t cls = KILN_GATE_RAW_UNKNOWN, covered = 0;
+        char cov[160] = {};
+        if (rb.classify) {
+            struct Probe {
+                KilnGateRawBackend* b;
+                uintptr_t addr;
+                size_t len;
+                uint32_t* cls;
+                uint32_t* covered;
+                char* name;
+            } probe{&rb, n.address, n.after.size(), &cls, &covered, cov};
+            if (!env.guard(env.user, [](void* p) {
+                    auto* x = static_cast<Probe*>(p);
+                    *x->cls = x->b->classify(x->b->user, x->addr, x->len);
+                    *x->covered = x->b->covered ? x->b->covered(x->b->user, x->addr, x->len, x->name, 160) : 0;
+                }, &probe))
+                cls = KILN_GATE_RAW_UNKNOWN, covered = 0;
+        }
+        const bool patch = e.kind == KILN_GATE_RAW_PATCH;
+        const bool fits = patch ? (cls == KILN_GATE_RAW_GAME_CODE || cls == KILN_GATE_RAW_GAME_RDATA) : cls == KILN_GATE_RAW_GAME_DATA;
+        static const char* const cls_name[] = {"unknown", "game code", "game data", "Kiln's image", "another module's image", "unmapped", "game read-only data"};
+        RawRow row;
+        row.address = n.address, row.n = n.after.size(), row.owner = e.owner, row.mod = o.mod, row.label = o.label;
+        row.source = n.source, row.gen = o.gen, row.cls = cls, row.kind = e.kind, row.removal = n.removal;
+        row.before = n.before, row.after = n.after, row.patch = n.patch, row.step = W.step;
+        row.covered = covered ? cov : "";
+        row.ref = n.ref;
+        row.noted = true;
+        if (!fits) row.outcome = std::string("labelled: ") + (cls < 7 ? cls_name[cls] : "unknown") + " (written through kiln.hooks, as before the Gate)";
+        if (o.revoked && !patch) {  // its owner went before this turn: removed with the owner's other rows
+            row.orphan = true;
+            row.deadline = deadline_for(W, o.mod);
+            ++W.orphans;
+            if (row.deadline == kInfTurn) ++W.waiting;  // the session ends: waiting for the final save, as process_revokes'
+        }
+        std::lock_guard l(W.tmx);
+        W.raw.push_back(std::move(row));
+        trim_raw(W);
+        W.serial.fetch_add(1, std::memory_order_relaxed);
+    }
+    void close_raw_row(World& W, Entry& e) {
+        for (RawRow& r : W.raw)
+            if (r.kind == KILN_GATE_RAW_PATCH && r.patch == e.handle && !r.closed) {
+                r.closed = true;
+                r.outcome = e.source;
+                removed_row(W, r.mod, "raw[" + raw_text(r) + "]", e.source, {});
+                return;
+            }
     }
 
     // ---- transactions: one turn, all or nothing ----
@@ -3224,10 +3360,13 @@ struct Gate::Impl {
         }
         for (RawRow& r : W.raw)
             if (set.count(r.owner) && !r.closed) {
-                if (r.kind == KILN_GATE_RAW_PATCH) {  // the back-end restores patches of a revoked owner (today's rule)
+                if (r.kind == KILN_GATE_RAW_PATCH && r.noted) {
+                    // an old kiln.hooks patch: restored by the owner's revoke_owner (today's rule), which the back-end tells
+                    // with raw_closed; until then it stays in place and open in the report
+                } else if (r.kind == KILN_GATE_RAW_PATCH) {  // the back-end restores patches of a revoked owner (today's rule)
                     r.closed = true;
                     r.outcome = "restored";
-                    removed_row(W, r.mod, "raw[addr:" + std::to_string(r.address) + "]", "restored", {});
+                    removed_row(W, r.mod, "raw[" + raw_text(r) + "]", "restored", {});
                 } else if (!r.orphan) {
                     r.orphan = true;
                     r.deadline = deadline_for(W, r.mod);
@@ -3254,6 +3393,7 @@ struct Gate::Impl {
         if (!W.orphans) return;
         // only restored rows waiting for their mod: look for its owner every 32 turns, not every turn
         if (W.orphans == W.waiting && W.turn_no % 32 != 0) return;
+        ++W.stats.orphan_scans;
         std::unordered_map<std::string, KilnOwner> live;
         auto live_of = [&](const std::string& mod) {
             auto it = live.find(mod);
@@ -3326,12 +3466,21 @@ struct Gate::Impl {
             const std::string ref = b.reg() + "[" + key_text_bind(b, c->gkey) + "]." + b.nm();
             revert_row(W, *c, b, r, ref);
         }
-        // raw rows
-        for (RawRow& r : W.raw) {
+        // raw rows, newest first: rows of one place unwind in order (each puts back the bytes beneath it). A reload's
+        // (mod_reload) wait for its END, then the grace, as the cells' rows do; the same mod back: the rows are its new
+        // owner's, so that owner's later real removal reverts them (D11; review of G5a: they kept the revoked owner and
+        // kReloadTurn, never reverted, and the orphan made every turn scan)
+        for (auto it = W.raw.rbegin(); it != W.raw.rend(); ++it) {
+            RawRow& r = *it;
+            if (!r.orphan) continue;
+            settle(r.mod, r.deadline, r.owner, r.orphan);
             if (!r.orphan || r.deadline > W.turn_no) continue;
-            if (live_of(r.mod)) { r.orphan = false; if (W.orphans) --W.orphans; continue; }
             r.orphan = false;
             if (W.orphans) --W.orphans;
+            if (const KilnOwner n = live_of(r.mod)) {
+                r.owner = n;
+                continue;
+            }
             revert_raw(W, r);
         }
     }
@@ -3416,7 +3565,7 @@ struct Gate::Impl {
             std::shared_lock l(kmu);
             if (have_raw) rb = raw;
         }
-        const std::string ref = "raw[addr:0x" + [&] { char b[24]; std::snprintf(b, sizeof b, "%llx", static_cast<unsigned long long>(r.address)); return std::string(b); }() + ":" + std::to_string(r.n) + "]";
+        const std::string ref = "raw[" + raw_text(r) + "]";
         r.closed = true;
         if (r.removal == KILN_GATE_REMOVAL_KEEP) { r.outcome = "kept"; removed_row(W, r.mod, ref, "kept", {}); return; }
         if (!rb.read || !rb.write) { r.outcome = "dropped"; removed_row(W, r.mod, ref, "dropped", {}); return; }
@@ -4142,12 +4291,14 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
             for (const auto& r : W.raw) {
                 if (!first) j += ',';
                 first = false;
-                char a[32];
-                std::snprintf(a, sizeof a, "0x%llx", static_cast<unsigned long long>(r.address));
-                j += "{\"ref\":" + jesc(std::string("addr:") + a + ":" + std::to_string(r.n)) + ",\"kind\":\"" +
+                // the ref as the caller named it (a symbol, a game path), "at" its address then; else the address form
+                j += "{\"ref\":" + jesc(Impl::raw_text(r)) +
+                     (r.ref.empty() ? std::string() : ",\"at\":" + jesc(Impl::raw_addr_text(r.address, r.n))) + ",\"kind\":\"" +
                      (r.kind == KILN_GATE_RAW_PATCH ? "patch" : "write") + "\",\"who\":" + jesc(r.label) +
                      ",\"generation\":" + std::to_string(r.gen) + ",\"class\":\"" + (r.cls < 7 ? cls[r.cls] : "unknown") + "\"" +
                      (r.covered.empty() ? "" : ",\"covered\":" + jesc(r.covered)) +
+                     (r.source.empty() ? "" : ",\"source\":" + jesc(r.source)) +
+                     (r.writes > 1 ? ",\"writes\":" + std::to_string(r.writes) : std::string()) +
                      (r.outcome.empty() ? "" : ",\"outcome\":" + jesc(r.outcome)) + "}";
             }
         }
@@ -4662,6 +4813,35 @@ void Gate::session_ending(uint32_t world_kind) {
 }
 void Gate::owner_revoked(KilnOwner owner) { impl_->owner_revoked(owner); }
 
+// ---- gate_host.h: the Native tier's already-applied raw writes and patches (G5a) ----
+KilnResult Gate::note_raw(KilnOwner owner, const RawNote& n) {
+    if (!owner || n.after.empty() || n.after.size() > 4096 || n.before.size() != n.after.size() ||
+        (n.kind != KILN_GATE_RAW_WRITE && n.kind != KILN_GATE_RAW_PATCH) || n.removal > KILN_GATE_REMOVAL_KEEP ||
+        n.ref.size() > 512 || n.source.size() > 512)
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (const KilnResult rc = impl_->owner_ok(owner)) return rc;
+    Impl::World& W = impl_->worlds[impl_->raw_world()];
+    if (W.queued.load(std::memory_order_relaxed) >= impl_->cfg.per_world_queue) return KILN_ERR_BUFFER_TOO_SMALL;
+    Impl::Entry e;
+    e.op = Impl::Op::RawNote;
+    e.owner = owner;
+    e.kind = n.kind;
+    e.field = impl_->raw_field;
+    e.key = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_RAW, n.address, n.after.size()};
+    e.rn = std::make_shared<RawNote>(n);
+    if (e.rn->removal == KILN_GATE_REMOVAL_DEFAULT) e.rn->removal = KILN_GATE_REMOVAL_REVERT;
+    return impl_->push(W, std::move(e), false);
+}
+KilnResult Gate::raw_closed(KilnHandle patch, std::string_view outcome) {
+    if (!patch || outcome.empty() || outcome.size() > 64) return KILN_ERR_INVALID_ARGUMENT;
+    Impl::Entry e;
+    e.op = Impl::Op::RawClosed;
+    e.handle = patch;
+    e.field = impl_->raw_field;
+    e.source.assign(outcome);
+    return impl_->push(impl_->worlds[impl_->raw_world()], std::move(e), false);
+}
+
 // ---- gate_host.h ----
 void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::function<void(const Record&)>& fn) {
     if (world_kind >= KILN_WORLD_KINDS) return;
@@ -4900,6 +5080,7 @@ Gate::Stats Gate::stats(uint32_t world_kind) {
     s.cells = W.cells.size();
     s.journal_bytes = W.journal_bytes;
     s.notices = W.finished.size();
+    s.orphans = W.orphans;
     std::lock_guard r(impl_->rmu);
     s.results = impl_->results.size();
     return s;

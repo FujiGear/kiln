@@ -20,6 +20,18 @@
  *
  * v2 (dev.21): see the "v2" block at the end of KilnHooksApi and native/core/abi/kiln_hook.hpp (a header-only C++
  * client with a safetyhook-like surface).
+ *
+ * The Native tier through the Gate (0.2.0-dev.32 round 3, owner decision D7; docs/kiln/services/gate.md "The raw tier"):
+ * read, write, patch and unpatch keep their signatures and what they do, and answer through kiln.gate's raw tier. A write
+ * or patch still lands when it is made, on any thread, and becomes a raw entry of kiln.gate (its owner, the bytes before
+ * and after, the memory's class, the Kiln field it falls in, Conflicts); read_owned is a Gate raw view (classified,
+ * counted against the owner's frame-read budget).
+ * The old write and read take no owner: the write's raw entries are filed under the module that called it ("hooks:<dll>",
+ * kept when that module goes, as before the Gate), the read stays a plain guarded copy counted per module. write_owned and read_owned (at the end) take the owner: an owned write
+ * is reverted when its owner goes (compare-before-write: a value the game or another mod changed since stays, reported
+ * "drifted"), and a patch is restored by revoke_owner as before. Hooks stay behaviour: detours and mid hooks are not
+ * raw entries; a handler that writes game memory (not its call frame) uses kiln.gate.
+ * gate: binder raw (the Native tier's ABI; its literals are labels like "chat/ChatLogAdd", no game access)
  */
 #ifndef KILN_HOOKS_H
 #define KILN_HOOKS_H
@@ -276,10 +288,13 @@ typedef struct KilnHooksApi {
                                         KilnHooksSigSummary* summary);
     KilnResult(KILN_CALL* unload_symbols)(KilnStr modid);
 
-    /* ---- memory (SEH-guarded) ---- */
+    /* ---- memory (SEH-guarded; through kiln.gate's raw tier since 0.2.0-dev.32, see the top of this file) ----
+     * read: as before (unreadable memory: KILN_ERR_NOT_FOUND), counted per calling module. write: lands now, recorded as
+     * the calling module's raw entry, kept when it goes. Prefer write_owned / read_owned below (owned, a Gate raw view). */
     KilnResult(KILN_CALL* read)(uintptr_t addr, void* dst, size_t n);
     KilnResult(KILN_CALL* write)(uintptr_t addr, const void* src, size_t n);
-    /* Overwrites n bytes at addr, remembering the originals; restored on unpatch, revoke or revoke_owner. */
+    /* Overwrites n bytes at addr, remembering the originals; restored on unpatch, revoke or revoke_owner. Recorded as the
+     * owner's raw entry (a patch) since 0.2.0-dev.32. */
     KilnResult(KILN_CALL* patch)(KilnOwner owner, uintptr_t addr, const void* bytes, size_t n, KilnHandle* out);
     KilnResult(KILN_CALL* unpatch)(KilnHandle h);
 
@@ -488,6 +503,24 @@ typedef struct KilnHooksApi {
     KilnResult(KILN_CALL* open_module)(KilnOwner owner, KilnStr name, KilnHooksModule* out);
     KilnResult(KILN_CALL* module_scan)(uintptr_t module_base, KilnStr pattern, uintptr_t* out, uint32_t cap,
                                        uint32_t* count);
+
+    /* ======== the Native tier through the Gate (since 0.2.0-dev.32): check header.size covers each member ========
+     * write_owned: writes n bytes at addr for `owner`, as kiln.gate's raw entry of that owner. For an owner built before
+     * the Gate (generation 0, and every owner while kiln.gate is not running) it lands now, on any thread, with write's
+     * results (KILN_OK; KILN_ERR_UNAVAILABLE: the range overlaps code a Kiln service protects; KILN_ERR_NOT_FOUND: the
+     * memory cannot be written), never refused for the memory's class (recorded with it). When the owner goes it is
+     * reverted if the memory still holds these bytes, else kept and reported "drifted"; a hot reload of the same mod keeps
+     * it. For an owner built for the Gate (generation 1) it is kiln.gate's RAW_WRITE: on the raw world's thread at once
+     * (KILN_ERR_UNAVAILABLE when the Gate refuses it: not game data, gate:raw_unsafe, or inside a Kiln field,
+     * gate:raw_covered), elsewhere at the Gate's next turn (KILN_OK; a refusal is in the Gate's report and kiln.log); at
+     * most 4096 bytes then (KILN_ERR_INVALID_ARGUMENT). KILN_ERR_INVALID_ARGUMENT: owner 0, src NULL, n 0.
+     *
+     * read_owned: copies n bytes at addr for `owner`: a Gate raw view (SEH-guarded, classified, counted against the
+     * owner's frame-read budget, never journaled). KILN_ERR_NOT_FOUND: unreadable or unmapped memory, or the budget is
+     * strict and spent; KILN_ERR_REVOKED: the owner is gone; KILN_ERR_INVALID_ARGUMENT: owner 0, dst NULL, n 0 or over
+     * 1 MiB. Any thread. */
+    KilnResult(KILN_CALL* write_owned)(KilnOwner owner, uintptr_t addr, const void* src, size_t n);
+    KilnResult(KILN_CALL* read_owned)(KilnOwner owner, uintptr_t addr, void* dst, size_t n);
 } KilnHooksApi;
 
 #ifdef __cplusplus
@@ -501,14 +534,18 @@ static_assert(offsetof(KilnHooksApi, read_original) == 296, "read_original is ap
 static_assert(offsetof(KilnHooksApi, code_state) == 304, "code_state is appended at 304");
 static_assert(offsetof(KilnHooksApi, open_module) == 312, "open_module is appended at 312");
 static_assert(offsetof(KilnHooksApi, module_scan) == 320, "module_scan is appended at 320");
-static_assert(sizeof(KilnHooksApi) == 328, "KilnHooksApi is 328 bytes");
+static_assert(offsetof(KilnHooksApi, write_owned) == 328, "write_owned is appended at 328");
+static_assert(offsetof(KilnHooksApi, read_owned) == 336, "read_owned is appended at 336");
+static_assert(sizeof(KilnHooksApi) == 344, "KilnHooksApi is 344 bytes");
 static_assert(sizeof(KilnHooksModule) == 48, "KilnHooksModule is 48 bytes");
 #else
 _Static_assert(offsetof(KilnHooksApi, read_original) == 296, "read_original is appended at 296");
 _Static_assert(offsetof(KilnHooksApi, code_state) == 304, "code_state is appended at 304");
 _Static_assert(offsetof(KilnHooksApi, open_module) == 312, "open_module is appended at 312");
 _Static_assert(offsetof(KilnHooksApi, module_scan) == 320, "module_scan is appended at 320");
-_Static_assert(sizeof(KilnHooksApi) == 328, "KilnHooksApi is 328 bytes");
+_Static_assert(offsetof(KilnHooksApi, write_owned) == 328, "write_owned is appended at 328");
+_Static_assert(offsetof(KilnHooksApi, read_owned) == 336, "read_owned is appended at 336");
+_Static_assert(sizeof(KilnHooksApi) == 344, "KilnHooksApi is 344 bytes");
 _Static_assert(sizeof(KilnHooksModule) == 48, "KilnHooksModule is 48 bytes");
 #endif
 

@@ -572,6 +572,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         try
         {
             owner = _host.OwnerCreate("mod:" + manifest.Id);
+            // the Gate knows the mod's owner from now (review of G5a): a hot reload's new instance is the same mod come back
+            // before it calls the Gate, so the old instance's values stay (GateHost.cs)
+            GateHost.Introduce(_host, owner, manifest.Id);
             if (manifest.SteamMessages) OwnerGrants.SteamMessages(_host, owner, manifest.Id);
             Kiln.Mod instance;
             if (!manifest.HasCode)

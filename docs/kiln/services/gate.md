@@ -273,6 +273,17 @@ is `gate:raw_covered:<field>`. **Generation 0 is never refused for class or cove
 labelled in the report (risk R3). Generation 1 is refused. A raw write is journaled with its bytes before and after, and
 reverted with compare-before-write. A patch is restored by the back-end when its owner is revoked (today's kiln.hooks rule).
 
+The back-end is `native/core/src/services/hooks_gate.cpp` (lane G5a; [hooks.md](hooks.md), "Memory through the Gate"). Its
+`resolve` takes `sym:<sigdb name>[+|-<offset>]:<bytes>` (Kiln's definitions, then the mod fragment the name's prefix
+names); a game path (`game:<view>/<id>/<member path>`) is a definitions edit, the registry IR's raw form, and resolves to
+nothing here. A raw row keeps the ref its caller gave: `report_json`'s `raw[]` names a symbol ref by it (`"ref":
+"sym:..."`, `"at": "addr:..."`) and carries `"source"`. kiln.hooks' old members keep their immediacy: a write or patch
+lands when it is made, on any thread, and the back-end tells the Gate with the in-core seam `note_raw` (gate_host.h; a
+queue push, never the turn lock), which records it at the raw world's next turn as the owner's raw row (classified and
+covered, labelled, never refused; reverted at the owner's removal, or kept: removal KEEP); `raw_closed` closes a patch's
+row when the back-end restored it (an old `unpatch`, `revoke`, `revoke_owner`). Raw rows belong to the raw world's session
+and go when it stops, as the other rows of a world do.
+
 ## Multiplayer seams (lane G1b)
 
 A server-owned field written on a joined client becomes a request (`request()`, or `write()` itself). G1b's channel sends it

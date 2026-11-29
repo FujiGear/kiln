@@ -25,6 +25,7 @@
 #include "../../plugins/compat/original_code_service.h"
 #include "../src/mod_values_host.h"  // KILN_MOD_VALUES_BACKEND_SERVICE (Kiln-internal)
 #include "../src/owners_internal.h"  // KILN_OWNERS_INTERNAL_SERVICE (Kiln-internal)
+#include "../src/gate_internal.h"    // KILN_GATE_INTERNAL_SERVICE (Kiln-internal, in-core)
 
 namespace {
 int checks = 0, failures = 0;
@@ -54,7 +55,11 @@ const KilnOwnersInternalApi owners_internal_own{{sizeof(KilnOwnersInternalApi), 
 const KilnOwnersInternalApi* owners_internal_table() { return &owners_internal_own; }  // stands for registry.cpp's table
 }  // namespace reg
 namespace svc {
-const void* find(std::string_view, uint32_t) { return nullptr; }
+// the in-core services' tables: kiln.internal.gate stands for services/gate_service.cpp's (KILN_SERVICE gate_internal)
+const KilnServiceHeader gate_internal_own{sizeof(KilnServiceHeader), KILN_GATE_INTERNAL_VERSION};
+const void* find(std::string_view name, uint32_t v) {
+    return name == KILN_GATE_INTERNAL_SERVICE && v <= KILN_GATE_INTERNAL_VERSION ? &gate_internal_own : nullptr;
+}
 }
 namespace profile { const void* table() { return nullptr; } }
 namespace progress { const void* table() { return nullptr; } }
@@ -276,6 +281,28 @@ void internal_owners_views() {
     alive.erase(7);
 }
 
+// kiln.internal.gate (gate_internal.h, G5a): the core's own in-core table, through the services' view and the managed host's
+// view only (Kiln.Host may hand the Gate its load order and reloads itself); nobody publishes the name.
+void internal_gate_views() {
+    using namespace kiln;
+    const KilnStr name{KILN_GATE_INTERNAL_SERVICE, std::strlen(KILN_GATE_INTERNAL_SERVICE)};
+    g_hooks = true;
+    check(api_service_services(name, 1) == &svc::gate_internal_own, "the services' view resolves kiln.internal.gate");
+    check(api_service_managed_host(name, 1) == &svc::gate_internal_own, "the managed host's view resolves kiln.internal.gate");
+    check(api_service(name, 1) == nullptr, "the plugins' view never resolves kiln.internal.gate");
+    check(api_service_managed_host(name, 2) == nullptr, "...not a later version");
+    const KilnServiceHeader spoof{sizeof(KilnServiceHeader), 1};
+    alive.insert(8);
+    service_owner_add(8);
+    last_log.clear();
+    check(api_register_service_services(8, name, &spoof) == KILN_ERR_INVALID_ARGUMENT && last_log == "warn",
+          "not even a Kiln service publishes kiln.internal.gate (reserved for the core, refused with a warning)");
+    check(api_register_service(2, name, &spoof) == KILN_ERR_INVALID_ARGUMENT, "nor a plugin");
+    check(api_service_managed_host(name, 1) == &svc::gate_internal_own && api_service(name, 1) == nullptr,
+          "the host's view still resolves the core's table, the plugins' view still nothing");
+    alive.erase(8);
+}
+
 // kiln.internal.registry: kiln-content.dll (a Kiln service owner) publishes it; the managed host's view resolves exactly that
 // published table, the plugins' never; a plugin cannot publish the name.
 void registry_host_view() {
@@ -301,6 +328,7 @@ void registry_host_view() {
 int main() {
     using namespace kiln;
     internal_owners_views();
+    internal_gate_views();
     registry_host_view();
     managed_host_view();
     launch_views();

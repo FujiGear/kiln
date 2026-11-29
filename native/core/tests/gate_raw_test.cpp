@@ -3,7 +3,12 @@
 // (gate_test_support.h RawMem): classification (game data takes writes, game code takes patches, Kiln's image and unmapped
 // memory take nothing), coverage (a raw write inside a mapped Kiln field), generation 0 kept as today (labelled, never
 // refused for class or coverage: risk R3) and generation 1 refused, revert/drift on removal, NOW writes on the world thread,
-// symbol refs resolved by the back-end, raw reads (classified, budgeted). Run by test-gate-raw.sh (ASan/UBSan).
+// symbol refs resolved by the back-end, raw reads (classified, budgeted). G5a: raw rows named by the caller's ref, and
+// note_raw / raw_closed (an old kiln.hooks write or patch the back-end applied itself: queued without waiting for a turn,
+// recorded at the next turn, reverted at removal, a patch closed when the back-end restored it). Run by test-gate-raw.sh
+// (ASan/UBSan).
+#include <future>
+
 #include "gate_test_support.h"
 
 using namespace gt;
@@ -196,6 +201,355 @@ void test_refs_and_reads() {
     check(has(res(g, tt).reason, "RAW_WRITE"), "a ONCE write of a raw ref is refused (raw entries take RAW_WRITE or RAW_PATCH)");
 }
 
+// G5a: a raw row is named by the ref its caller gave (a symbol), with its address beside it
+void test_ref_text() {
+    Fixture f;
+    const KilnOwner a = f.core.make("mod:new");
+    f.raw(a, "sym:test/counter+0x10:4", 0x42);
+    f.turn();
+    const std::string rep = report(*f.g);
+    check(has(rep, R"("ref":"sym:test/counter+0x10:4")") && has(rep, R"("at":")" + f.addr(f.mem.data, 0x10, 4) + "\""),
+          "the report names a raw row by its symbol ref, its address in \"at\"");
+    f.core.revoke(a);
+    f.turn();
+    f.turn();
+    check(f.u32(f.mem.data, 0x10) == 0 && has(report(*f.g), "raw[sym:test/counter+0x10:4]"),
+          "its removal row names the symbol ref too");
+    const KilnOwner b = f.core.make("mod:new");
+    f.raw(b, f.addr(f.mem.data, 0x20, 4), 9);
+    f.turn();
+    f.core.revoke(b);
+    f.turn();
+    f.turn();
+    check(has(report(*f.g), "raw[" + f.addr(f.mem.data, 0x20, 4) + "]"), "an address ref's removal row prints the address form (hex)");
+}
+
+kiln::gate::RawNote note(uintptr_t a, const std::string& before, const std::string& after, uint32_t kind = KILN_GATE_RAW_WRITE,
+                         KilnHandle patch = 0, uint32_t removal = 0) {
+    kiln::gate::RawNote n;
+    n.address = a, n.before = before, n.after = after, n.kind = kind, n.patch = patch, n.removal = removal;
+    n.source = "kiln.hooks write";
+    return n;
+}
+std::string le32(uint32_t v) { return std::string(reinterpret_cast<const char*>(&v), 4); }
+
+std::function<void()> g_inside_write;  // runs inside the fake back-end's write (a turn's raw write)
+
+// G5a: what the back-end applied itself is recorded at the next turn, owned, classified, reverted at removal
+void test_note_raw() {
+    Fixture f;
+    const KilnOwner old = f.core.make("mod:old"), nw = f.core.make("mod:new");
+    uint8_t* d = f.mem.data;
+    const uintptr_t a500 = reinterpret_cast<uintptr_t>(d) + 500;
+    // the back-end wrote the bytes already (an old kiln.hooks write); the Gate only records them
+    std::memcpy(d + 500, le32(0x77).data(), 4);
+    check(f.g->note_raw(old, note(a500, le32(0), le32(0x77))) == KILN_OK, "note_raw queues an applied raw write");
+    check(!has(report(*f.g), f.addr(d, 500, 4)), "nothing is recorded before the turn");
+    f.turn();
+    const std::string rep = report(*f.g);
+    check(f.u32(d, 500) == 0x77 && has(rep, R"("ref":")" + f.addr(d, 500, 4) + R"(","kind":"write","who":"old","generation":0,"class":"data")") &&
+              has(rep, R"("source":"kiln.hooks write")"),
+          "at the turn it is the owner's raw row: who, generation, class and source; the bytes stay as written");
+    check(has(journal(*f.g, "raw[" + f.addr(d, 500, 4) + "]"), R"("before":"00000000","after":"77000000")"),
+          "the journal keeps the bytes before and after");
+    // a generation-1 owner's note into game code: labelled, never refused (the bytes are there already)
+    f.mem.code[40] = 0x90;
+    const uintptr_t c40 = reinterpret_cast<uintptr_t>(f.mem.code) + 40;
+    check(f.g->note_raw(nw, note(c40, std::string(1, '\0'), std::string(1, '\x90'))) == KILN_OK, "a generation-1 note into code is taken");
+    f.turn();
+    check(f.mem.code[40] == 0x90 && has(report(*f.g), "labelled: game code (written through kiln.hooks"),
+          "a noted write is labelled with its class, never refused");
+    // KEEP, drifted and reverted at the owner's removal
+    const uintptr_t a504 = a500 + 4, a508 = a500 + 8;
+    std::memcpy(d + 504, le32(0x88).data(), 4);
+    std::memcpy(d + 508, le32(0x99).data(), 4);
+    f.g->note_raw(old, note(a504, le32(0), le32(0x88), KILN_GATE_RAW_WRITE, 0, KILN_GATE_REMOVAL_KEEP));
+    f.g->note_raw(old, note(a508, le32(0), le32(0x99)));
+    f.turn();
+    std::memcpy(d + 508, le32(0x1234).data(), 4);  // the game wrote it since
+    f.core.revoke(old);
+    f.turn();
+    f.turn();
+    check(f.u32(d, 500) == 0, "removal: a noted write reverts with compare-before-write");
+    check(f.u32(d, 504) == 0x88, "removal: a noted KEEP write stays");
+    check(f.u32(d, 508) == 0x1234 && has(report(*f.g), "drifted"), "removal: a noted write the game changed since stays (drifted)");
+    // a note whose owner went before the turn: its row starts orphaned, removed with the owner's others
+    const KilnOwner gone = f.core.make("mod:old");
+    std::memcpy(d + 600, le32(0x55).data(), 4);
+    f.g->note_raw(gone, note(reinterpret_cast<uintptr_t>(d) + 600, le32(0), le32(0x55)));
+    f.core.revoke(gone);
+    f.turn();
+    f.turn();
+    f.turn();
+    check(f.u32(d, 600) == 0, "a note of an owner revoked before its turn is reverted with the owner's rows");
+    // one owner writing one place every step: one row (its first bytes before, its last after), reverted to the first
+    const KilnOwner often = f.core.make("mod:old");
+    const uintptr_t a700 = reinterpret_cast<uintptr_t>(d) + 700;
+    for (uint32_t i = 1; i <= 50; ++i) {
+        std::memcpy(d + 700, le32(i).data(), 4);
+        f.g->note_raw(often, note(a700, le32(i - 1), le32(i)));
+        if (i % 10 == 0) f.turn();
+    }
+    const std::string rep2 = report(*f.g);
+    size_t rows = 0;
+    for (size_t at = rep2.find("\"ref\":\"" + f.addr(d, 700, 4) + "\""); at != std::string::npos;
+         at = rep2.find("\"ref\":\"" + f.addr(d, 700, 4) + "\"", at + 1))
+        ++rows;
+    check(rows == 1 && has(rep2, "\"writes\":50"), "50 noted writes of one owner to one place: one raw row, 50 writes");
+    check(has(journal(*f.g, "raw[" + f.addr(d, 700, 4) + "]"), R"("before":"00000000","after":"32000000")"),
+          "...its bytes before the first write and after the last");
+    f.core.revoke(often);
+    f.turn();
+    f.turn();
+    check(f.u32(d, 700) == 0, "...and its removal puts back the bytes before the first");
+    // arguments
+    check(f.g->note_raw(0, note(a500, le32(0), le32(1))) == KILN_ERR_INVALID_ARGUMENT, "owner 0: INVALID_ARGUMENT");
+    check(f.g->note_raw(nw, note(a500, std::string(2, '\0'), le32(1))) == KILN_ERR_INVALID_ARGUMENT, "before and after of two lengths: INVALID_ARGUMENT");
+    check(f.g->note_raw(nw, note(a500, std::string(4097, '\0'), std::string(4097, '\0'))) == KILN_ERR_INVALID_ARGUMENT, "more than 4096 bytes: INVALID_ARGUMENT");
+    check(f.g->note_raw(gone, note(a500, le32(0), le32(1))) == KILN_ERR_REVOKED, "a revoked owner: REVOKED");
+}
+
+// G5a: an old kiln.hooks patch stays open at its owner's revoke until the back-end says it restored it
+void test_noted_patch() {
+    Fixture f;
+    const KilnOwner old = f.core.make("mod:old");
+    const uintptr_t c = reinterpret_cast<uintptr_t>(f.mem.code) + 64;
+    f.mem.code[64] = 0xc3;  // the back-end patched it (kiln.hooks patch), handle 77
+    f.g->note_raw(old, note(c, std::string(1, '\0'), std::string(1, '\xc3'), KILN_GATE_RAW_PATCH, 77));
+    f.turn();
+    check(has(report(*f.g), R"("kind":"patch","who":"old","generation":0,"class":"code")"), "a noted patch is the owner's raw row");
+    f.core.revoke(old);
+    f.turn();
+    f.turn();
+    check(!has(report(*f.g), R"("outcome":"restored")"), "revoked: a noted patch stays open (kiln.hooks restores it on revoke_owner)");
+    check(f.g->raw_closed(77, "restored") == KILN_OK, "raw_closed queues the back-end's restore");
+    f.turn();
+    check(has(report(*f.g), R"("outcome":"restored")") && has(report(*f.g), "raw[" + f.addr(f.mem.code, 64, 1) + "]"),
+          "the next turn closes it: restored, with its removal row");
+    check(f.g->raw_closed(0, "restored") == KILN_ERR_INVALID_ARGUMENT, "raw_closed(0): INVALID_ARGUMENT");
+}
+
+// G5a: note_raw never waits for a running turn (an old kiln.hooks write from a job thread)
+void test_note_raw_never_waits() {
+    Fixture f;
+    const KilnOwner a = f.core.make("mod:old"), b = f.core.make("mod:old");
+    auto orig_write = f.mem.backend.write;
+    f.mem.backend.write = [](void* u, uintptr_t addr, const void* bytes, size_t n) -> KilnResult {
+        if (g_inside_write) {
+            auto once = std::move(g_inside_write);  // runs once; not destroyed while it runs
+            g_inside_write = nullptr;
+            once();
+        }
+        auto* m = static_cast<RawMem*>(u);
+        if (!m->in(m->data, addr, n)) return KILN_ERR_UNAVAILABLE;
+        std::memcpy(reinterpret_cast<void*>(addr), bytes, n);
+        return KILN_OK;
+    };
+    f.g->register_raw(f.svc, &f.mem.backend);
+    bool returned = false;
+    const uintptr_t a700 = reinterpret_cast<uintptr_t>(f.mem.data) + 700;
+    g_inside_write = [&] {
+        auto fut = std::async(std::launch::async, [&] { return f.g->note_raw(b, note(a700, le32(0), le32(5))); });
+        returned = fut.wait_for(std::chrono::seconds(2)) == std::future_status::ready && fut.get() == KILN_OK;
+    };
+    f.raw(a, f.addr(f.mem.data, 704, 4), 3);  // this turn's raw write runs the back-end inside the turn
+    f.turn();
+    check(returned, "note_raw from another thread returns while a turn runs (it only queues)");
+    f.turn();
+    check(has(report(*f.g), f.addr(f.mem.data, 700, 4)), "the note is recorded at the next turn");
+    (void)orig_write;
+}
+
+// review of G5a: a hot reload keeps an old mod's raw write (Memory.Write: write_owned's noted row), and the reloaded mod's
+// later real removal still puts it back (D11). Kiln.Host introduces each mod's new owner to the Gate when it makes it
+// (kiln.internal.gate owner_info), so the new instance counts as the same mod come back before it calls the Gate itself.
+void test_reload_keeps_raw() {
+    uint8_t* d = nullptr;
+    auto at = [&](size_t off) { return reinterpret_cast<uintptr_t>(d) + off; };
+    auto introduce = [](Gate& g, KilnOwner o) {
+        KilnGateOwnerInfo info{};
+        info.size = sizeof info;
+        return g.owner_info(o, &info);
+    };
+    {
+        // mod_reload BEGIN..END (Kiln.Host's hot reload); the new instance writes the place again, another value
+        Fixture f;
+        d = f.mem.data;
+        const KilnOwner o1 = f.core.make("mod:mw");
+        std::memcpy(d + 800, le32(0x77).data(), 4);
+        f.g->note_raw(o1, note(at(800), le32(0), le32(0x77)));
+        f.turn();
+        f.g->mod_reload(ks("mw"), KILN_GATE_RELOAD_BEGIN);
+        f.core.revoke(o1);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.u32(d, 800) == 0x77, "reload: the old instance's raw write stays while the reload runs");
+        const KilnOwner o2 = f.core.make("mod:mw");
+        check(introduce(*f.g, o2) == KILN_OK, "reload: the new instance is introduced to the Gate");
+        std::memcpy(d + 800, le32(0x88).data(), 4);
+        f.g->note_raw(o2, note(at(800), le32(0x77), le32(0x88)));
+        f.g->mod_reload(ks("mw"), KILN_GATE_RELOAD_END);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.u32(d, 800) == 0x88 && !has(report(*f.g), "reverted"), "reload: nothing is reverted (the same mod came back)");
+        check(f.g->stats(KILN_WORLD_SERVER).orphans == 0, "reload: no raw row stays orphaned after the reload's end");
+        f.core.revoke(o2);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.u32(d, 800) == 0, "the reloaded mod's real removal puts back the bytes before its first write (newest row first)");
+    }
+    {
+        // the new instance has not called the Gate yet (a mod that wrote at world start): introduced only
+        Fixture f;
+        d = f.mem.data;
+        const KilnOwner o1 = f.core.make("mod:quiet");
+        std::memcpy(d + 900, le32(0x55).data(), 4);
+        f.g->note_raw(o1, note(at(900), le32(0), le32(0x55)));
+        f.turn();
+        f.g->mod_reload(ks("quiet"), KILN_GATE_RELOAD_BEGIN);
+        f.core.revoke(o1);
+        f.turn();
+        const KilnOwner o2 = f.core.make("mod:quiet");
+        introduce(*f.g, o2);
+        f.g->mod_reload(ks("quiet"), KILN_GATE_RELOAD_END);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.u32(d, 900) == 0x55, "reload, new instance quiet: the old instance's raw write stays");
+        check(f.g->stats(KILN_WORLD_SERVER).orphans == 0, "reload, new instance quiet: its row is the new instance's (not orphaned)");
+        f.core.revoke(o2);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.u32(d, 900) == 0, "reload, new instance quiet: its real removal reverts the write");
+    }
+    {
+        // a reload Kiln.Host did not announce (no mod_reload): the new owner within the grace
+        Fixture f;
+        d = f.mem.data;
+        const KilnOwner o1 = f.core.make("mod:fast");
+        std::memcpy(d + 1000, le32(0x66).data(), 4);
+        f.g->note_raw(o1, note(at(1000), le32(0), le32(0x66)));
+        f.turn();
+        f.core.revoke(o1);
+        const KilnOwner o2 = f.core.make("mod:fast");
+        introduce(*f.g, o2);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.u32(d, 1000) == 0x66, "a quick reload keeps the raw write");
+        f.core.revoke(o2);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.u32(d, 1000) == 0, "...and the reloaded mod's removal reverts it");
+    }
+    {
+        // a reload whose mod did not come back (its load failed): the write goes, as an unload's (holds and ONCE alike)
+        Fixture f;
+        d = f.mem.data;
+        const KilnOwner o1 = f.core.make("mod:gone");
+        std::memcpy(d + 1100, le32(0x44).data(), 4);
+        f.g->note_raw(o1, note(at(1100), le32(0), le32(0x44)));
+        f.turn();
+        f.g->mod_reload(ks("gone"), KILN_GATE_RELOAD_BEGIN);
+        f.core.revoke(o1);
+        for (int i = 0; i < 3; ++i) f.turn();
+        f.g->mod_reload(ks("gone"), KILN_GATE_RELOAD_END);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.u32(d, 1100) == 0 && f.g->stats(KILN_WORLD_SERVER).orphans == 0,
+              "a reload that did not bring the mod back reverts its write after the reload's end");
+    }
+}
+
+// review of G5a: coalescing one owner's noted writes of one place never hides a value someone else wrote in between
+void test_coalescing_keeps_others() {
+    {
+        // another mod wrote the place between two of A's writes: A's second write is its own row, so A's removal puts
+        // back the other mod's value, and both removed in one turn unwind to the bytes before A's first write
+        Fixture f;
+        uint8_t* d = f.mem.data;
+        const uintptr_t a = reinterpret_cast<uintptr_t>(d) + 1300;
+        const KilnOwner ma = f.core.make("mod:a"), mb = f.core.make("mod:b");
+        std::memcpy(d + 1300, le32(1).data(), 4);
+        f.g->note_raw(ma, note(a, le32(0), le32(1)));
+        std::memcpy(d + 1300, le32(7).data(), 4);
+        f.g->note_raw(mb, note(a, le32(1), le32(7)));
+        std::memcpy(d + 1300, le32(2).data(), 4);
+        f.g->note_raw(ma, note(a, le32(7), le32(2)));
+        f.turn();
+        f.core.revoke(ma);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.u32(d, 1300) == 7, "A's removal puts back B's value written between A's writes (7), not the bytes before A's first (0)");
+        Fixture g;
+        d = g.mem.data;
+        const uintptr_t b = reinterpret_cast<uintptr_t>(d) + 1300;
+        const KilnOwner ga = g.core.make("mod:a"), gb = g.core.make("mod:b");
+        std::memcpy(d + 1300, le32(2).data(), 4);
+        g.g->note_raw(ga, note(b, le32(0), le32(1)));
+        g.g->note_raw(gb, note(b, le32(1), le32(7)));
+        g.g->note_raw(ga, note(b, le32(7), le32(2)));
+        g.turn();
+        g.core.revoke(ga);
+        g.core.revoke(gb);
+        for (int i = 0; i < 3; ++i) g.turn();
+        check(g.u32(d, 1300) == 0 && !has(report(*g.g), "drifted"), "both removed in one turn: the place unwinds to 0, nothing drifted");
+    }
+    {
+        // the game changed the place between two of A's writes: A's removal puts back the game's value beneath A's last
+        // write (50), not a stale one from before its first (0)
+        Fixture f;
+        uint8_t* d = f.mem.data;
+        const uintptr_t a = reinterpret_cast<uintptr_t>(d) + 1400;
+        const KilnOwner ma = f.core.make("mod:a");
+        std::memcpy(d + 1400, le32(2).data(), 4);
+        f.g->note_raw(ma, note(a, le32(0), le32(1)));
+        f.g->note_raw(ma, note(a, le32(50), le32(2)));
+        f.g->note_raw(ma, note(a, le32(2), le32(2)));  // the same value again, nothing changed it in between
+        f.turn();
+        const std::string rep = report(*f.g);
+        check(has(rep, "\"writes\":3"), "one owner's writes of one place stay one row");
+        f.core.revoke(ma);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.u32(d, 1400) == 50, "A's removal puts back the game's value beneath its last write (50), not a stale one (0)");
+    }
+}
+
+// review of G5a: the 4,096-row bound drops rows with nothing to revert first (closed ones, then kept ones: an old native
+// mod's ownerless writes), never a mod's write that its removal must still put back while such rows are there
+void test_row_bound_keeps_revertible() {
+    Fixture f;
+    uint8_t* d = f.mem.data;
+    const KilnOwner mod = f.core.make("mod:a"), dll = f.core.make("hooks:old-native.dll");
+    std::memcpy(d + 0, le32(5).data(), 4);
+    f.g->note_raw(mod, note(reinterpret_cast<uintptr_t>(d), le32(0), le32(5)));
+    f.turn();
+    // the old native mod's ownerless writes (kept when it goes), one byte each at 4,096 places
+    for (size_t i = 0; i < 4096; ++i) {
+        uint8_t* p = i < 2048 ? d + 2048 + i : f.mem.code + (i - 2048);
+        *p = 1;
+        f.g->note_raw(dll, note(reinterpret_cast<uintptr_t>(p), std::string(1, '\0'), std::string(1, '\1'), KILN_GATE_RAW_WRITE, 0,
+                                KILN_GATE_REMOVAL_KEEP));
+        if (i % 512 == 511) f.turn();
+    }
+    for (int i = 0; i < 4; ++i) f.turn();
+    f.core.revoke(mod);
+    for (int i = 0; i < 3; ++i) f.turn();
+    check(f.u32(d, 0) == 0, "past 4,096 raw rows a kept row goes first: the mod's write is still reverted at its removal");
+}
+
+// review of G5a: a server stop (session_end) is not a removal: a noted raw write stays through the mods' unload
+void test_session_end_keeps_raw() {
+    Fixture f;
+    uint8_t* d = f.mem.data;
+    const KilnOwner o = f.core.make("mod:stop");
+    std::memcpy(d + 1200, le32(0x33).data(), 4);
+    f.g->note_raw(o, note(reinterpret_cast<uintptr_t>(d) + 1200, le32(0), le32(0x33)));
+    f.turn();
+    f.g->session_ending(KILN_WORLD_SERVER);
+    f.core.revoke(o);  // the mods unload before the final save
+    // a mod whose write is noted and which unloads before the turn records it
+    const KilnOwner late = f.core.make("mod:late");
+    std::memcpy(d + 1204, le32(0x34).data(), 4);
+    f.g->note_raw(late, note(reinterpret_cast<uintptr_t>(d) + 1204, le32(0), le32(0x34)));
+    f.core.revoke(late);
+    const uint64_t scans0 = f.g->stats(KILN_WORLD_SERVER).orphan_scans;
+    for (int i = 0; i < 40; ++i) f.turn();
+    check(f.u32(d, 1200) == 0x33 && f.u32(d, 1204) == 0x34 && !has(report(*f.g), "reverted"),
+          "session end: noted raw writes are not reverted when the mods unload at a server stop");
+    check(f.g->stats(KILN_WORLD_SERVER).orphan_scans - scans0 <= 2,
+          "session end: rows waiting for the final save are looked at every 32 turns, not every turn");
+}
+
 }  // namespace
 
 int main() {
@@ -203,5 +557,13 @@ int main() {
     test_coverage();
     test_removal_and_now();
     test_refs_and_reads();
+    test_ref_text();
+    test_note_raw();
+    test_noted_patch();
+    test_note_raw_never_waits();
+    test_reload_keeps_raw();
+    test_coalescing_keeps_others();
+    test_row_bound_keeps_revertible();
+    test_session_end_keeps_raw();
     return finish("gate_raw_test");
 }

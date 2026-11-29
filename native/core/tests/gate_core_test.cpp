@@ -526,6 +526,26 @@ void test_reload_grace() {
     g.g->mod_reload(ks("x"), KILN_GATE_RELOAD_END);
     for (int i = 0; i < 5; ++i) g.turn();
     check(g.cr.get(1).health == 3, "mod_reload END with no new instance: released (reverted)");
+    // review of G5a: a ONCE kept through the reload because the new instance is the same mod, not because it took a hold:
+    // its new owner is only introduced (Kiln.Host's owner_info when it makes it), it calls nothing else
+    Fixture h;
+    const KilnOwner q1 = h.core.make("mod:quiet");
+    h.put(q1, 1, 4, vf(2.5));
+    h.turn();
+    const double game = 50;  // the creature's own stamina
+    h.g->mod_reload(ks("quiet"), KILN_GATE_RELOAD_BEGIN);
+    h.core.revoke(q1);
+    for (int i = 0; i < 3; ++i) h.turn();
+    const KilnOwner q2 = h.core.make("mod:quiet");
+    KilnGateOwnerInfo info{};
+    info.size = sizeof info;
+    check(h.g->owner_info(q2, &info) == KILN_OK, "the reloaded mod's new owner is introduced");
+    h.g->mod_reload(ks("quiet"), KILN_GATE_RELOAD_END);
+    for (int i = 0; i < 4; ++i) h.turn();
+    check(h.cr.get(4).stamina == 2.5, "reload: a ONCE stays when the new instance only exists (no hold, no write)");
+    h.core.revoke(q2);
+    for (int i = 0; i < 3; ++i) h.turn();
+    check(h.cr.get(4).stamina == game, "...and the reloaded mod's real removal reverts it");
 }
 
 void test_txn() {

@@ -3,6 +3,12 @@
 // target, every handler a link in an ordered chain); this file is the C table around it: ABI argument handling, the
 // v1 functions on top of the engine, SEH-guarded memory read/write, auto-restoring byte patches, image pattern scan,
 // sigdb symbol/constant lookup (core + mod-shipped fragments), and the hook map (state/hooks.json).
+// gate: binder raw (the Native tier, D7: read/write/patch answer through kiln.gate's raw tier, hooks_gate.cpp; the chain stays behaviour)
+//
+// The Native tier (dev.32 round 3, the Gate): read, write, patch, unpatch, write_owned and read_owned keep their
+// signatures and answer through the Native tier (NativeTier, hooks_internal.h; hooks_gate.cpp in kiln-core): a write or a
+// patch still lands when it is made and is recorded as its owner's raw entry in kiln.gate, a read is a Gate raw view.
+// Without the Native tier (host tests, a test build that links kiln.hooks alone) they are what they were before the Gate.
 //
 // In-core service: registered with KILN_SERVICE, picked up by the CMake glob.
 //
@@ -58,6 +64,7 @@ struct Patch {
     uintptr_t addr = 0;
     std::vector<uint8_t> original;
     uint64_t code_token = 0;
+    bool via_gate = false;  // made by kiln.gate's raw tier (a RAW_PATCH): restored when its owner retires
 };
 
 // Process lifetime, just like the installed detours.
@@ -194,20 +201,41 @@ KilnResult KILN_CALL h_unload_symbols(KilnStr modid) {
     return KILN_OK;
 }
 
+// The Native tier (hooks_gate.cpp, kiln-core): null in a build that links kiln.hooks alone
+std::atomic<const NativeTier*> g_tier{nullptr};
+const NativeTier* tier() { return g_tier.load(std::memory_order_acquire); }
+
+// The caller of a table function: the module whose code called it (the old read/write name no owner)
+#if defined(_MSC_VER) && !defined(__clang__)
+#define KILN_HOOKS_CALLER() _ReturnAddress()
+#else
+#define KILN_HOOKS_CALLER() __builtin_return_address(0)
+#endif
+
 KilnResult KILN_CALL h_read(uintptr_t addr, void* dst, size_t n) {
+    const void* caller = KILN_HOOKS_CALLER();
     if (!dst || n == 0) return KILN_ERR_INVALID_ARGUMENT;
-    return seh::copy(dst, reinterpret_cast<const void*>(addr), n) ? KILN_OK : KILN_ERR_NOT_FOUND;
+    if (const NativeTier* t = tier()) return t->read(caller, 0, addr, dst, n);
+    return copy_bytes(dst, addr, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
 KilnResult KILN_CALL h_write(uintptr_t addr, const void* src, size_t n) {
+    const void* caller = KILN_HOOKS_CALLER();
     if (!src || n == 0) return KILN_ERR_INVALID_ARGUMENT;
-    KILN_GUARD("write", KILN_ERR_INTERNAL, {
-        auto code_guard = code::registry().lock();
-        if (protected_refusal("write", kNoOwner, addr, n)) return KILN_ERR_UNAVAILABLE;
-        const bool ok = poke(addr, src, n);
-        code::registry().touch_locked();  // not a patch: its bytes stay unowned (FOREIGN); a failed copy may have changed some
-        return ok ? KILN_OK : KILN_ERR_NOT_FOUND;
-    });
+    if (const NativeTier* t = tier()) return t->write(caller, 0, addr, src, n);
+    return write_bytes(addr, src, n, 0);
+}
+
+// the Native tier through the Gate (0.2.0-dev.32 round 3): the owner's own read and write
+KilnResult KILN_CALL h_write_owned(KilnOwner owner, uintptr_t addr, const void* src, size_t n) {
+    if (!owner || !src || n == 0) return KILN_ERR_INVALID_ARGUMENT;
+    if (const NativeTier* t = tier()) return t->write(nullptr, owner, addr, src, n);
+    return write_bytes(addr, src, n, owner);
+}
+KilnResult KILN_CALL h_read_owned(KilnOwner owner, uintptr_t addr, void* dst, size_t n) {
+    if (!owner || !dst || n == 0 || n > (size_t{1} << 20)) return KILN_ERR_INVALID_ARGUMENT;
+    if (const NativeTier* t = tier()) return t->read(nullptr, owner, addr, dst, n);
+    return copy_bytes(dst, addr, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
 code::Image code_image() {
@@ -223,7 +251,47 @@ KilnResult KILN_CALL h_code_state(uintptr_t address, size_t size, uint32_t* stat
                return code::registry().code_state(code_image(), address, size, state, generation););
 }
 
+// restore + drop a patch; g_mutex held
+void restore_patch_locked(std::vector<Patch>::iterator it) {
+    auto code_guard = code::registry().lock();
+    poke(it->addr, it->original.data(), it->original.size());
+    code::registry().remove_locked(it->code_token);
+    patches().erase(it);
+}
+
 KilnResult KILN_CALL h_patch(KilnOwner owner, uintptr_t addr, const void* bytes, size_t n, KilnHandle* out) {
+    if (!bytes || n == 0 || n > 4096) return KILN_ERR_INVALID_ARGUMENT;
+    KilnHandle h = 0;
+    std::vector<uint8_t> original;
+    const KilnResult rc = patch_bytes(owner, addr, bytes, n, &h, false, &original);
+    if (rc == KILN_OK) {
+        if (out) *out = h;
+        // recorded as the owner's raw entry (the patch landed now, as before the Gate)
+        if (const NativeTier* t = tier()) t->patched(owner, addr, original.data(), static_cast<const uint8_t*>(bytes), n, h);
+    }
+    return rc;
+}
+
+}  // namespace
+
+// ---- the memory members' bodies (hooks_internal.h): the Native tier (hooks_gate.cpp) calls them as its back-end ----
+void set_native_tier(const NativeTier* t) { g_tier.store(t, std::memory_order_release); }
+
+bool copy_bytes(void* dst, uintptr_t src, size_t n) { return seh::copy(dst, reinterpret_cast<const void*>(src), n); }
+
+KilnResult write_bytes(uintptr_t addr, const void* src, size_t n, KilnOwner requester) {
+    if (!src || n == 0) return KILN_ERR_INVALID_ARGUMENT;
+    KILN_GUARD("write", KILN_ERR_INTERNAL, {
+        auto code_guard = code::registry().lock();
+        if (protected_refusal("write", requester ? requester : kNoOwner, addr, n)) return KILN_ERR_UNAVAILABLE;
+        const bool ok = poke(addr, src, n);
+        code::registry().touch_locked();  // not a patch: its bytes stay unowned (FOREIGN); a failed copy may have changed some
+        return ok ? KILN_OK : KILN_ERR_NOT_FOUND;
+    });
+}
+
+KilnResult patch_bytes(KilnOwner owner, uintptr_t addr, const void* bytes, size_t n, KilnHandle* out, bool via_gate,
+                       std::vector<uint8_t>* original_out) {
     if (!bytes || n == 0 || n > 4096) return KILN_ERR_INVALID_ARGUMENT;
     KILN_GUARD("patch", KILN_ERR_INTERNAL, {
         std::vector<uint8_t> original(n), installed(n);
@@ -241,7 +309,8 @@ KilnResult KILN_CALL h_patch(KilnOwner owner, uintptr_t addr, const void* bytes,
             return KILN_ERR_INTERNAL;
         }
         const KilnHandle handle = g_next_handle.fetch_add(1);
-        patches().push_back(Patch{handle, owner, addr, std::move(original), token});
+        if (original_out) *original_out = original;
+        patches().push_back(Patch{handle, owner, addr, std::move(original), token, via_gate});
         if (out) *out = handle;
         KLOG_I("hooks: patch %zu bytes at rva 0x%llx (handle %llu, owner %llu)", n,
                static_cast<unsigned long long>(addr - image().base), static_cast<unsigned long long>(handle),
@@ -250,21 +319,41 @@ KilnResult KILN_CALL h_patch(KilnOwner owner, uintptr_t addr, const void* bytes,
     });
 }
 
-// restore + drop a patch; g_mutex held
-void restore_patch_locked(std::vector<Patch>::iterator it) {
-    auto code_guard = code::registry().lock();
-    poke(it->addr, it->original.data(), it->original.size());
-    code::registry().remove_locked(it->code_token);
-    patches().erase(it);
-}
-
-KilnResult KILN_CALL h_unpatch(KilnHandle h) {
-    std::lock_guard lock(g_mutex);
-    auto it = std::find_if(patches().begin(), patches().end(), [&](const Patch& p) { return p.handle == h; });
-    if (it == patches().end()) return KILN_ERR_NOT_FOUND;
-    restore_patch_locked(it);
+KilnResult unpatch_bytes(KilnHandle h, const char* outcome) {
+    {
+        std::lock_guard lock(g_mutex);
+        auto it = std::find_if(patches().begin(), patches().end(), [&](const Patch& p) { return p.handle == h; });
+        if (it == patches().end()) return KILN_ERR_NOT_FOUND;
+        restore_patch_locked(it);
+    }
+    if (const NativeTier* t = tier(); t && outcome) t->restored(h, outcome);
     return KILN_OK;
 }
+
+size_t restore_gate_patches(KilnOwner owner) {
+    std::vector<KilnHandle> gone;
+    {
+        std::lock_guard lock(g_mutex);
+        auto& ps = patches();
+        for (auto it = ps.begin(); it != ps.end();) {
+            if (it->owner == owner && it->via_gate) {
+                gone.push_back(it->handle);
+                auto code_guard = code::registry().lock();
+                poke(it->addr, it->original.data(), it->original.size());
+                code::registry().remove_locked(it->code_token);
+                it = ps.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    if (const NativeTier* t = tier())
+        for (KilnHandle h : gone) t->restored(h, "restored");
+    return gone.size();
+}
+namespace {
+
+KilnResult KILN_CALL h_unpatch(KilnHandle h) { return unpatch_bytes(h, "unpatched"); }
 
 // ---- modules opened for hooks (open_module, since 0.2.0-dev.29.19) ----
 // A hook may go into the game's image, or into the executable sections of a module a caller opened: another mod's DLL
@@ -665,6 +754,7 @@ KilnResult KILN_CALL h_revoke(KilnHandle handle) {
 KilnResult KILN_CALL h_revoke_owner(KilnOwner owner) {
     static std::atomic<bool> once{false};
     size_t removed = guarded("revoke_owner", once, size_t{0}, [&] { return chain::revoke_owner(owner); });
+    std::vector<KilnHandle> restored;
     {
         std::lock_guard lock(g_mutex);
         auto& ps = patches();
@@ -673,6 +763,7 @@ KilnResult KILN_CALL h_revoke_owner(KilnOwner owner) {
                 auto code_guard = code::registry().lock();
                 poke(it->addr, it->original.data(), it->original.size());
                 code::registry().remove_locked(it->code_token);
+                restored.push_back(it->handle);
                 it = ps.erase(it);
                 ++removed;
             } else {
@@ -680,6 +771,8 @@ KilnResult KILN_CALL h_revoke_owner(KilnOwner owner) {
             }
         }
     }
+    if (const NativeTier* t = tier())  // their raw entries close (the Gate's report: restored)
+        for (KilnHandle h : restored) t->restored(h, "restored");
     if (removed) KLOG_I("hooks: revoked %zu hook(s)/patch(es) of owner %llu", removed,
                         static_cast<unsigned long long>(owner));
     return KILN_OK;
@@ -844,6 +937,9 @@ const KilnHooksApi kTable = {
     // hooks inside other modules (dev.29.19)
     &h_open_module,
     &h_module_scan,
+    // the Native tier through the Gate (0.2.0-dev.32 round 3)
+    &h_write_owned,
+    &h_read_owned,
 };
 
 std::mutex g_ready_mutex;
@@ -854,6 +950,7 @@ bool init() {
     KilnHandle h = 0;
     tick::subscribe_world(0, &on_world_event, nullptr, &h);  // first world: foreign check + hooks.json
     KLOG_I("hooks: ready (v2 registry, %zu target slots)", chain::kMaxTargets);
+    if (const NativeTier* t = tier()) t->start();  // the Native tier's back-end, when kiln.gate already runs
     return true;
 }
 
@@ -902,6 +999,8 @@ void boot_complete() {
 }
 
 static void boot_check() {
+    if (const NativeTier* t = tier(); t && !t->start())  // every service runs by now: kiln.gate's raw tier has its back-end
+        KLOG_W("hooks: kiln.gate is not running: kiln.hooks' memory members work as before the Gate, unrecorded");
     chain::refresh_symbols();
     chain::sweep();
     const size_t over = chain::check_foreign();

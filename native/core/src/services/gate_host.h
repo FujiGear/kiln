@@ -117,4 +117,28 @@ uint64_t change_serial(uint32_t world_kind);
 // report show them as the server's.
 void set_view(uint32_t field, const KilnGateKey& key, const std::vector<HoldView>& holds);
 
+// ---- the Native tier (G5a: services/hooks_gate.cpp, over kiln.hooks) ----
+// A raw write or patch the Native tier's back-end has already applied: an old kiln.hooks member (write, patch) or a
+// generation-0 Memory.Write lands when it is made, on any thread, as before the Gate. note_raw only queues it (the world's
+// queue lock, a leaf: it never waits for a turn); at the raw world's next turn it becomes the owner's raw row like a
+// RAW_WRITE / RAW_PATCH through write(): classified and covered by the back-end (labelled, never refused: the bytes are
+// already there), journaled with its bytes before and after, reported, and at the owner's removal a write is reverted with
+// compare-before-write (or kept: removal KEEP), a patch closes when the back-end says it restored it (raw_closed).
+struct RawNote {
+    uintptr_t address = 0;
+    std::string before, after;            // the bytes before and after (the same length, 1..4096)
+    uint32_t kind = KILN_GATE_RAW_WRITE;  // KILN_GATE_RAW_WRITE or KILN_GATE_RAW_PATCH
+    uint32_t removal = KILN_GATE_REMOVAL_REVERT;
+    KilnHandle patch = 0;                 // RAW_PATCH: the back-end's handle (raw_closed names it)
+    std::string ref;                      // the caller's form ("sym:<name>+0x18:4"); "": the address form
+    std::string source;                   // the report label ("kiln.hooks write")
+};
+// KILN_ERR_INVALID_ARGUMENT: owner 0, no bytes, before and after of different lengths, more than 4096 bytes, a bad kind or
+// removal; KILN_ERR_REVOKED: an owner the Gate cannot name (not alive); KILN_ERR_BUFFER_TOO_SMALL: the world's queue is
+// full (the bytes stay written, unrecorded); KILN_ERR_UNAVAILABLE: no Gate. Any thread.
+KilnResult note_raw(KilnOwner owner, const RawNote& note);
+// The back-end restored a patch itself (an old unpatch, revoke or revoke_owner): its row closes with `outcome`
+// ("restored", "unpatched") at the raw world's next turn. Any thread, a queue push only.
+KilnResult raw_closed(KilnHandle patch, std::string_view outcome);
+
 }  // namespace kiln::gate

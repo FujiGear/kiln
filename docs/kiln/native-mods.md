@@ -30,10 +30,17 @@ Ultimate ASI Loader when Kiln is not installed: [modding/native-asi.md](modding/
   "incompatible": ["creative-legacy"],   // or {"id": "<range>"}
   "enabled": true,                       // default switch; the player's state and the profile override it
   "kiln": ">=0.2.0-dev",                 // Kiln versions it works with
-  "builds": []                           // exe sha256s it was made for; others load with the note "untested build"
+  "builds": [],                          // exe sha256s it was made for; others load with the note "untested build"
+  "gate": 1                              // (0.2.0-dev.32) built for the Gate: generation 1, see below
 }
 ```
 Unknown keys are kept and logged as a warning.
+
+`gate` (0 or 1, since 0.2.0-dev.32): the Gate's generation of the mod, which Kiln declares for its owner (kiln.gate
+`declare_generation`). 1: built for the Gate: its kiln.hooks `write_owned` is the Gate's raw write (queued for the Gate's
+turn off the world thread, refused for memory that is not game data) and its relative Gate writes stack on the value
+beneath. 0 or absent: built before it: `write_owned` lands at once, as kiln.hooks' writes always did. Another value is
+ignored with a warning. Sample: `native/samples/native-raw`.
 
 ## Phases
 | Phase | When | Hooks | Notes |

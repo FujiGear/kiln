@@ -231,6 +231,8 @@ uint64_t change_serial(uint32_t w) { return g_gate ? g_gate->change_serial(w) : 
 void set_view(uint32_t f, const KilnGateKey& k, const std::vector<HoldView>& h) {
     if (g_gate) g_gate->set_view(f, k, h);
 }
+KilnResult note_raw(KilnOwner o, const RawNote& n) { return g_gate ? g_gate->note_raw(o, n) : KILN_ERR_UNAVAILABLE; }
+KilnResult raw_closed(KilnHandle p, std::string_view outcome) { return g_gate ? g_gate->raw_closed(p, outcome) : KILN_ERR_UNAVAILABLE; }
 
 // Both tables are in-core services: kiln.gate for every view; kiln.internal.gate only through the services' view (the
 // core's kiln.internal. name rule in api.cpp keeps it from plugins and managed mods).

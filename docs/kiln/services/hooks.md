@@ -350,6 +350,27 @@ state and never call into it again; do not wait and do not call game code. A cal
 already running on another thread is the service's own to guard. `unsubscribe_owner_retiring(handle)` may be called
 from inside the callback.
 
+## Memory through the Gate: the Native tier (since 0.2.0-dev.32)
+kiln.hooks' memory members answer through kiln.gate's raw tier ([gate.md](gate.md), "The raw tier"; owner decision D7):
+the access still works as it did, and it is now owned, reported and reverted. `services/hooks_gate.cpp` is the raw tier's
+back-end (it classifies addresses, resolves `sym:` refs through sigdb and holds patches) and the members' front-end:
+
+| Member | What it does now |
+|---|---|
+| `write` (no owner) | lands when it is made, on any thread, with the results it always had; at the Gate's next turn it is a raw entry of the module that called it (`hooks:<dll>`), kept when that module goes (no owner to revert for) |
+| `read` (no owner) | a guarded copy as before (unreadable memory is `KILN_ERR_NOT_FOUND`), counted per calling module; not budgeted (no owner), and as cheap as before: through the Gate's raw view it cost about 18 times a plain copy |
+| `patch` | lands now as before; the owner's raw patch in the Gate's report, closed by `unpatch` / `revoke` ("unpatched") and `revoke_owner` ("restored") |
+| `write_owned(owner, ...)` | a generation-0 owner's (and any owner's while kiln.gate is not running) lands now and is the owner's raw entry, reverted when the owner goes if the memory still holds those bytes (else "drifted", kept); a generation-1 owner's is kiln.gate's `RAW_WRITE`: at once on the raw world's thread, else at the next turn, refused for memory that is not game data (`gate:raw_unsafe`) |
+| `read_owned(owner, ...)` | the owner's Gate raw view (1 MiB at most; `KILN_ERR_REVOKED` for a gone owner) |
+
+Kiln's own binder code (kiln-core.dll and the kiln/services DLLs of this build, which the loader tells the Native tier)
+keeps the plain bodies: its reads and writes are binder access, not raw entries. A plugin or native mod is a caller
+like any other, whatever its file name. Managed `Memory.Write/Read/TryRead/ReadBytes` call `write_owned` / `read_owned`
+with the mod's owner; `Memory.Patch` is `patch`. KilnApi's `symbol`, `constant`, `singleton` and `server_world` are looked
+up by the same back-end and counted per calling module. `state/hooks.json` gains `"nativeTier": {"gate", "callers":
+[{who, reads, writes, patches, symbols, singletons, unrecorded?}]}`. Tests: `native/core/tests/test-hooks-gate.sh` (Wine:
+the real back-end with the real Gate core and service).
+
 ## Hooks inside another module: `open_module`, `module_scan` (since 0.2.0-dev.29.19)
 Every hook kind takes addresses in the game exe's image only (anything else: `KILN_ERR_INVALID_ARGUMENT`). To hook
 inside another loaded module (another mod's DLL, a loader's DLL), open it: `hooks->open_module(owner, name, &m)` (offset 312; `module_scan` at 320, table 328 bytes; check

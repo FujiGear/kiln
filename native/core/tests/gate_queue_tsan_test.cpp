@@ -109,7 +109,88 @@ void two_worlds() {
     check(srv.get(1).level == 9 && cli.get(1).level == 9, "two worlds: each world's CHANGE holds re-applied on its own thread");
 }
 
+// The Native tier (review of G5a): old kiln.hooks writes and patches are noted (note_raw, raw_closed) from many threads,
+// with mod_reload and revokes racing them, while the world thread runs turns (recording, coalescing, reverting) and readers
+// take the report and raw journals. The producers never touch the memory themselves: the bytes "already written" are only
+// described, and the turn alone reads and reverts them through the back-end.
+void native_tier() {
+    Core core;
+    core.real_clock = true;
+    Gate g(core.env());
+    core.gate = &g;
+    RawMem mem;
+    mem.build();
+    const KilnOwner svc = core.make("service:kiln-hooks");
+    g.register_raw(svc, &mem.backend);
+    std::atomic<bool> stop{false}, go{false};
+    std::atomic<uint64_t> step{0};
+    std::thread world([&] {
+        while (!go.load()) std::this_thread::yield();
+        while (!stop.load()) {
+            g.turn(KILN_WORLD_SERVER, step.fetch_add(1) + 1);
+            std::this_thread::yield();
+        }
+        // drain: the backlog first (TSan makes each turn slow), then the reload grace of the last revokes
+        for (int i = 0; i < 100000 && g.stats(KILN_WORLD_SERVER).queued; ++i) g.turn(KILN_WORLD_SERVER, step.fetch_add(1) + 1);
+        for (int i = 0; i < 50; ++i) g.turn(KILN_WORLD_SERVER, step.fetch_add(1) + 1);
+    });
+    core.world_thread[0] = world.get_id();
+    go = true;
+    auto le = [](uint32_t v) { return std::string(reinterpret_cast<const char*>(&v), 4); };
+    constexpr int kThreads = 6, kNotes = 3000;
+    std::atomic<int> refused{0};
+    std::vector<std::thread> producers;
+    for (int p = 0; p < kThreads; ++p)
+        producers.emplace_back([&, p] {
+            KilnOwner o = core.make("mod:n" + std::to_string(p));
+            const KilnOwner dll = core.make("hooks:n" + std::to_string(p) + ".dll");
+            for (int i = 1; i <= kNotes; ++i) {
+                kiln::gate::RawNote n;
+                n.address = reinterpret_cast<uintptr_t>(mem.data) + static_cast<uintptr_t>(p * 512 + (i % 64) * 4);
+                n.before = le(static_cast<uint32_t>(i - 1)), n.after = le(static_cast<uint32_t>(i));
+                n.source = "kiln.hooks write";
+                n.removal = i % 3 ? KILN_GATE_REMOVAL_REVERT : KILN_GATE_REMOVAL_KEEP;
+                if (g.note_raw(i % 5 ? o : dll, n) != KILN_OK) refused.fetch_add(1);
+                if (i % 101 == 0) {
+                    kiln::gate::RawNote pn;
+                    pn.address = reinterpret_cast<uintptr_t>(mem.code) + static_cast<uintptr_t>(p * 64);
+                    pn.before = std::string(1, '\0'), pn.after = std::string(1, '\xc3');
+                    pn.kind = KILN_GATE_RAW_PATCH, pn.patch = static_cast<KilnHandle>(1000 + p * kNotes + i);
+                    g.note_raw(o, pn);
+                    g.raw_closed(pn.patch, "unpatched");
+                }
+                if (i % 499 == 0) {  // a hot reload of this producer's mod, then plain revokes
+                    const std::string mod = "n" + std::to_string(p);
+                    g.mod_reload(ks(mod), KILN_GATE_RELOAD_BEGIN);
+                    core.revoke(o);
+                    o = core.make("mod:" + mod);
+                    KilnGateOwnerInfo info{};
+                    info.size = sizeof info;
+                    g.owner_info(o, &info);
+                    g.mod_reload(ks(mod), KILN_GATE_RELOAD_END);
+                }
+            }
+            core.revoke(o);
+        });
+    std::thread readers([&] {
+        while (!stop.load()) {
+            report(g);
+            journal(g, "raw[addr:0x" + [&] { char b[24]; std::snprintf(b, sizeof b, "%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(mem.data))); return std::string(b); }() + ":4]");
+            (void)g.stats(KILN_WORLD_SERVER);
+        }
+    });
+    for (auto& t : producers) t.join();
+    stop = true;
+    world.join();
+    readers.join();
+    check(refused.load() == 0, "native tier: every note queued (any thread, no turn waited for)");
+    const auto st = g.stats(KILN_WORLD_SERVER);
+    check(st.queued == 0, "native tier: the queue drained (" + std::to_string(st.queued) + " left)");
+    check(st.orphans == 0, "native tier: every removed owner's rows settled (" + std::to_string(st.orphans) + " orphans left)");
+}
+
 int main() {
+    native_tier();
     two_worlds();
     Core core;
     core.real_clock = true;

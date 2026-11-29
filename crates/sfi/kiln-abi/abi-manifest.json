@@ -3529,6 +3529,7 @@
             "raw_detour": 152,
             "read": 72,
             "read_original": 296,
+            "read_owned": 336,
             "revoke": 128,
             "revoke_owner": 136,
             "scan": 40,
@@ -3543,9 +3544,10 @@
             "unpatch": 96,
             "unsubscribe_owner_retiring": 248,
             "validate_typed": 264,
-            "write": 80
+            "write": 80,
+            "write_owned": 328
           },
-          "size": 328
+          "size": 344
         },
         "KilnHooksModule": {
           "align": 8,
@@ -3665,7 +3667,7 @@
           "size": 16
         }
       },
-      "sha256": "5b720c8d3fab2e60098cd27c7ae2e228681b1444044b54b6d20726efaa994835"
+      "sha256": "713e39a6b29fbd603b2d0bc250ebe36da5950f4fc6dd4f3fb6fb7c0d0fe38b39"
     },
     "native/core/abi/services/kiln_item_costs.h": {
       "function_macros": [],
@@ -11157,7 +11159,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "249faa11ee577c8e17e6dbe5a18e79bddf2255e4b112f3dedff5283a0de40626",
+    "src/layout.rs": "3cade71f56ca436d78d9e7328b0a2dc135f86df9d29c0621173d143d70a20cae",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -11190,7 +11192,7 @@
     "src/services/kiln_gate.rs": "1d9360b674cad67f27f6866a2ffeea18ed79e2fa4f48cf52018061991b97e7ad",
     "src/services/kiln_gate_actions.rs": "84d9d285174c4a4f5ca8c18636c1472e7057c882adad72d42422b3005b2b1ce5",
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
-    "src/services/kiln_hooks.rs": "d3ff34a15e0da4580df5ffcdd09dafd5d31d949e3cafcfc3924bf9d2c729c1b6",
+    "src/services/kiln_hooks.rs": "cccad39416d314111ef53f6b8f2654b9a44710183b8bc780d56705016c706e06",
     "src/services/kiln_item_costs.rs": "03ee279dcc3e9f4d9ac01b84bc12943d37cfa7bdbf2c0a8b03b20e780582e43e",
     "src/services/kiln_items.rs": "bbc31b2c66da92f6ef4afbced01011daceacf21fba72232e5b06b3b4d3721975",
     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",

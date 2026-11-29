@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.internal.hooks v1 (../hooks_protect_internal.h): code ranges Kiln's own services protect for their engine calls.
+// gate: binder raw (the Native tier's code registry: reads of the exe's code for the protected engine-call ranges)
 // The ranges live in kiln.hooks' code registry (hooks_code.h) under the lock kiln.hooks' writers of game code hold:
 // hooks.cpp's patch and write and hooks_chain.cpp's first detour on a target refuse an overlap there, before they read
 // the old bytes, write or stop a thread. api.cpp serves this table through the services' KilnApi only.
