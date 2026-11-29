@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (kiln.combat.speed: hooks for behaviour inside the game's own sequence clock and graph code, D7; the rates are Kiln.ActionSpeed's own values, not game data a mod writes)
 // kiln.combat.speed (native/core/abi/services/kiln_action_speed.h; Kiln.ActionSpeed in Kiln.Combat): per-player speed of
 // attacks and actions. Published by kiln-combat.dll next to kiln.combat, kept apart from the hit and fall code.
 //

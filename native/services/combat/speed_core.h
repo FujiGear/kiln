@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (kiln.combat.speed's decisions: Kiln's own rates applied inside the game's code paths)
 // kiln.combat.speed's logic without the game (header-only, so tests/speed_test.cpp checks the same code on the host):
 // the rate table, Kiln's routes (which action is Melee, Bow or Tool), the clock, graph and bow arithmetic, the per-run
 // action records and graph bindings, and the bodies of the four mid hooks over a register block. action_speed.cpp binds

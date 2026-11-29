@@ -295,8 +295,15 @@ void test_register_and_resolve() {
               fd.type == KILN_REGISTRY_TYPE_INT && (fd.holds & (1u << KILN_GATE_RANGE)),
           "creatureState[e:3.1].attributes.stamina resolves: entity 3, generation 1, an int with range holds");
     f.game.ents[4].gen = 7;
-    check(f.g->resolve(ks("creatureState[e:4].health"), &fd, &k) == KILN_OK && k.a == 4 && k.b == 7,
-          "a key without a generation takes the entity's generation now (e:4 -> e:4.7)");
+    check(f.g->resolve(ks("creatureState[e:4].health"), &fd, &k) == KILN_OK && k.a == 4 && k.b == 0,
+          "a key without a generation is the entity with this id now (e:4: b 0, as Kiln.Gate's GateKey.Of(EntityId))");
+    const uint64_t t0 = f.put(f.mod("z"), "health", 4, vi(150));
+    KilnGateWrite w0 = wr(f.field("health"), Fixture::key(4, 0), vi(160));
+    uint64_t t1 = 0;
+    f.g->write(f.mod("z2"), &w0, &t1);
+    f.turn();
+    check(res(*f.g, t0).outcome == KILN_GATE_APPLIED && res(*f.g, t1).outcome == KILN_GATE_APPLIED && f.game.ents[4].health == 160,
+          "a write with the generation (e:4.7) and one without (e:4) both apply");
     check(f.g->resolve(ks("creatureState[e:99].health"), &fd, &k) != KILN_OK || k.a == 0, "a key of no entity does not resolve");
     check(f.g->resolve(ks("creatureState.invulnerable"), &fd, &k) == KILN_OK && fd.cadence == KILN_GATE_CADENCE_INLINE,
           "invulnerable is held inline");
@@ -487,7 +494,7 @@ void test_old_api_notes() {
     f.j.value(7, hf, &k, &after);
     check(f.j.note(old, hf, k, before, after, KILN_GATE_ONCE, "Combat.SetHealth") == KILN_OK, "the write is noted under the mod");
     f.turn();
-    const std::string jr = journal(*f.g, "creatureState[e:7.1].health");
+    const std::string jr = journal(*f.g, "creatureState[e:7].health");
     check(has(jr, "oldmod") && has(jr, "Combat.SetHealth"), "the journal names the old mod and its API");
     check(f.game.set_health_calls == 0, "the note writes nothing (the old path already did)");
     // an old API's hit (Combat.Damage) is counted per (action, mod) when it concludes, never journaled nor reverted
@@ -503,7 +510,7 @@ void test_old_api_notes() {
     f.turn();
     check(f.game.ents[8].health == 60 && has(f.records(), R"("action":"creatureState.damage","who":"hitter","calls":1,"noted":1)"),
           "the old hit concluded (100 -> 60) and is counted for hitter as a noted creatureState.damage");
-    check(journal(*f.g, "creatureState[e:8.1].health").find("hitter") == std::string::npos, "an action's effect is not journaled");
+    check(journal(*f.g, "creatureState[e:8].health").find("hitter") == std::string::npos, "an action's effect is not journaled");
     f.b->note_heal(hitter, 8, 15, 15, 75, f.step, "Combat.Heal");
     check(has(f.records(), R"("action":"creatureState.heal","who":"hitter","calls":1,"noted":1)"), "an old heal is counted (noted)");
     f.core.revoke(old);

@@ -8,8 +8,9 @@
 // Rules (docs/kiln/services/gate.md "Binders"):
 //  - every callback runs on the server world's thread at the Gate turn (Pre), never under a Gate lock but the turn's;
 //    resolve_key / format_key parse and print only (format_key may run inside report_json under the turn lock);
-//  - one KilnGateKey per entity: KILN_GATE_KEY_ENTITY, a = entity id, b = its generation (a key whose generation moved on
-//    is gate:stale_key);
+//  - one KilnGateKey per entity: KILN_GATE_KEY_ENTITY, a = entity id, b = 0 ("the entity with this id now", what
+//    Kiln.Gate's GateKey.Of(EntityId) sends and what the old APIs' notes use, so both land on one journal cell) or b = its
+//    kiln.world generation (e:<id>.<generation>: gate:stale_key once the id names another entity);
 //  - ONCE, HOLD and REVERT write the absolute value the Gate composed; ARM and DISARM switch the inline hold of
 //    invulnerable (kiln.combat's own hit path enforces it);
 //  - kiln.creatures' owner layers (the old API, CreatureRef) are the old stack: the Gate writes one Kiln layer above
@@ -253,11 +254,11 @@ public:
         static const FieldMap none;
         return i < maps_.size() ? maps_[i] : none;
     }
-    // the entity's key now (false: no such entity)
+    // the entity's key now, without a generation (false: no such entity)
     bool key_of(uint32_t e, KilnGateKey* out) const {
         uint32_t gen = 0;
         if (!e || !ops_.generation(ops_.user, e, &gen)) return false;
-        *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, e, gen};
+        *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, e, 0};
         return true;
     }
     // reads a field as the Gate sees it (also for front-ends' notes: before and after)
@@ -301,7 +302,7 @@ public:
 private:
     static Binder* self(void* u) { return static_cast<Binder*>(u); }
 
-    // "e:4711.3" (the entity and its generation) or "e:4711" (its generation now)
+    // "e:4711.3" (the entity and its generation) or "e:4711" (the entity with this id now)
     static KilnResult KILN_CALL s_resolve_key(void* u, KilnStr text, KilnGateKey* out) {
         if (!out || !text.ptr || text.len < 3 || text.len > 40 || text.ptr[0] != 'e' || text.ptr[1] != ':') return KILN_ERR_NOT_FOUND;
         const std::string s(text.ptr + 2, text.len - 2);
@@ -318,8 +319,9 @@ private:
     }
     static KilnResult KILN_CALL s_format_key(void*, const KilnGateKey* key, char* buf, size_t cap, size_t* len) {
         char t[48];
-        const int n = std::snprintf(t, sizeof t, "e:%llu.%llu", static_cast<unsigned long long>(key ? key->a : 0),
-                                    static_cast<unsigned long long>(key ? key->b : 0));
+        const int n = key && key->b ? std::snprintf(t, sizeof t, "e:%llu.%llu", static_cast<unsigned long long>(key->a),
+                                                    static_cast<unsigned long long>(key->b))
+                                    : std::snprintf(t, sizeof t, "e:%llu", static_cast<unsigned long long>(key ? key->a : 0));
         if (len) *len = static_cast<size_t>(n);
         if (!buf || cap <= static_cast<size_t>(n)) return KILN_ERR_BUFFER_TOO_SMALL;
         std::memcpy(buf, t, static_cast<size_t>(n) + 1);
@@ -328,7 +330,7 @@ private:
     static int32_t KILN_CALL s_key_alive(void* u, const KilnGateKey* key) {
         uint32_t gen = 0;
         if (!key || !key->a || key->a > UINT32_MAX) return 0;
-        return self(u)->ops_.generation(self(u)->ops_.user, static_cast<uint32_t>(key->a), &gen) && gen == key->b ? 1 : 0;
+        return self(u)->ops_.generation(self(u)->ops_.user, static_cast<uint32_t>(key->a), &gen) && (key->b == 0 || gen == key->b) ? 1 : 0;
     }
     static KilnResult KILN_CALL s_read(void* u, const KilnGateKey* key, uint32_t field, KilnContentValue* out) {
         if (!key || !out) return KILN_ERR_INVALID_ARGUMENT;

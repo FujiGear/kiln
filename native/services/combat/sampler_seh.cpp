@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (the sampler's guarded engine calls)
 // kiln.combat.speed's melee sampler: every read, write and native call it makes, under SEH (sampler_bind.h's SEnv).
 // No frame here holds a C++ object with a destructor, as __try requires.
 #include <windows.h>
