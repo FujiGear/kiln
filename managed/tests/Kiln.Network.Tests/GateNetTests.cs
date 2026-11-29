@@ -94,6 +94,9 @@ public sealed class GateNetTests
     private sealed class Ident : IGateIdentity
     {
         public readonly Dictionary<uint, WorldPosition> At = [];
+        public readonly Dictionary<EntityRef, EntityId> ItemHolders = [];
+        public IReadOnlyDictionary<EntityRef, EntityId>? HoldersOf(IReadOnlyList<EntityId> items) =>
+            ItemHolders.Where(pair => items.Contains(pair.Key.Id)).ToDictionary();
         public WorldPosition? PositionOf(EntityId e) => At.TryGetValue(e.Value, out var p) ? p : null;
         public (ulong A, ulong B)? CharacterWordsOf(EntityId player) => player.Value == 7 ? (11UL, 22UL) : null;
         public string? CharacterTextOf(EntityId player) => player.Value == 7 ? "0110000100abcdef.hero" : null;
@@ -254,6 +257,44 @@ public sealed class GateNetTests
         var r = Assert.Single(send.Results);
         Assert.Equal(6u, r.Outcome);
         Assert.StartsWith("gate:uncertain", r.Reason);
+    }
+
+    [Fact]
+    public void A_carried_items_hold_follows_its_stamped_item_and_current_holder()
+    {
+        var native = new FakeNative();
+        var send = new FakeSend();
+        var identity = new Ident();
+        var server = new GateNetServer(native, send, () => identity, Mods());
+        var holder = Peer(3, 7);
+        var neighbor = Peer(4, 8);
+        var item = new EntityRef(new EntityId(9100), (2UL << 60) | 17);
+        var key = (3u, (ulong)item.Id.Value, item.Serial);
+        native.Keys = [key];
+        identity.ItemHolders[item] = holder.Player;
+
+        var pinned = 60;
+        var lastPin = new Dictionary<uint, int?>();
+        native.Next = (peer, _, reset) =>
+        {
+            int? current = native.Nexts[^1].Interest.Contains(key) ? pinned : null;
+            if (!reset && current == lastPin.GetValueOrDefault(peer)) return null;
+            lastPin[peer] = current;
+            return current?.ToString() ?? "empty";
+        };
+        server.Pass([holder, neighbor], 0);
+        Assert.Equal([(holder.Id, "60"), (neighbor.Id, "empty")], send.Views);
+
+        send.Views.Clear();
+        pinned = 45;
+        server.Pass([holder, neighbor], 250);
+        Assert.Equal([(holder.Id, "45")], send.Views);
+
+        send.Views.Clear();
+        identity.ItemHolders.Clear();
+        identity.ItemHolders[new EntityRef(item.Id, item.Serial + 1)] = neighbor.Player;
+        server.Pass([holder, neighbor], 500);
+        Assert.Equal([(holder.Id, "empty")], send.Views);
     }
 
     [Fact]

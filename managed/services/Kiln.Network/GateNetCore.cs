@@ -18,6 +18,7 @@ internal interface IGateNetSend
 internal interface IGateIdentity
 {
     WorldPosition? PositionOf(EntityId entity);
+    IReadOnlyDictionary<EntityRef, EntityId>? HoldersOf(IReadOnlyList<EntityId> items) => null;
     (ulong A, ulong B)? CharacterWordsOf(EntityId player);  // the player's character as the Gate's key words
     string? CharacterTextOf(EntityId player);             // ... and as key text ("0110000100abcdef.<id>")
     ulong SteamIdOf(EntityId player);                      // the player's Steam id (0: unknown), for reports' "client:<id>"
@@ -31,7 +32,7 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
     internal const long PendingTimeoutMs = 10_000, ViewEveryMs = 250, ResyncEveryMs = 1_000;
     internal const double InterestRadius = 64;
     internal const int PeerBytesPerSecond = 4096, JoinSnapshotBytes = 64 * 1024;
-    internal const uint KeyEntity = 1, KeyCharacter = 2, KeyWorld = 5;  // KILN_GATE_KEY_*
+    internal const uint KeyEntity = 1, KeyCharacter = 2, KeyItem = 3, KeyWorld = 5;  // KILN_GATE_KEY_*
     private const uint Queued = 0, Refused = 3, PendingOutcome = 5, Uncertain = 6;  // KILN_GATE_* outcomes
 
     private sealed class PeerState
@@ -142,8 +143,14 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
         }
         if (now - _lastView < ViewEveryMs) return;
         _lastView = now;
+        if (peers.Count == 0) return;
         var keys = native.ViewKeys(out _);
         var ident = identity();
+        List<EntityId>? items = null;
+        foreach (var key in keys)
+            if (key.Kind == KeyItem && key.A is > 0 and <= uint.MaxValue)
+                (items ??= []).Add(new EntityId((uint)key.A));
+        var holders = items is null ? null : ident.HoldersOf(items);
         foreach (var peer in peers)
         {
             var s = State(peer, now);
@@ -157,7 +164,7 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
             if (s.Reset && s.Joined && s.Tokens < 0) continue;
             var budget = s.Reset ? JoinSnapshotBytes : (int)s.Tokens;
             if (budget < 256) continue;  // over its 4 KiB/s: the newest state goes at a later pass
-            var interest = Interest(peer, keys, ident);
+            var interest = Interest(peer, keys, ident, holders);
             var update = native.ViewNext(peer.Id, interest, budget, s.Reset);
             if (update is null) continue;
             send.View(peer, update);
@@ -171,8 +178,9 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
     }
 
     /// <summary>The keys a peer sees (DESIGN 2.7): its own player and character, the world, and entities within 64 m of its
-    /// player. Its items and pets wait for their registries' binders (G7, G8).</summary>
-    internal static List<(uint Kind, ulong A, ulong B)> Interest(NetPeer peer, IReadOnlyList<(uint Kind, ulong A, ulong B)> keys, IGateIdentity ident)
+    /// player. Item keys follow their current holder and stamp.</summary>
+    internal static List<(uint Kind, ulong A, ulong B)> Interest(NetPeer peer, IReadOnlyList<(uint Kind, ulong A, ulong B)> keys, IGateIdentity ident,
+        IReadOnlyDictionary<EntityRef, EntityId>? holders)
     {
         var list = new List<(uint, ulong, ulong)>();
         var me = peer.Player;
@@ -183,6 +191,8 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
             var take = k.Kind switch
             {
                 KeyWorld => true,
+                KeyItem => !me.IsNone && k.A <= uint.MaxValue && holders is not null &&
+                    holders.TryGetValue(new EntityRef(new EntityId((uint)k.A), k.B), out var holder) && holder == me,
                 KeyCharacter => mine is { } c && c.A == k.A && c.B == k.B,
                 KeyEntity when !me.IsNone && k.A == me.Value => true,
                 KeyEntity when at is { } p && ident.PositionOf(new EntityId((uint)k.A)) is { } q =>

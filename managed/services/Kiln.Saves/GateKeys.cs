@@ -560,6 +560,29 @@ internal sealed class GateIdentity : IGateIdentity
         }
     }
 
+    public IReadOnlyDictionary<EntityRef, EntityId>? HoldersOf(IReadOnlyList<EntityId> items)
+    {
+        try
+        {
+            ItemInstances.Require();
+            var rows = new ItemsNative.Instance[items.Count];
+            for (int i = 0; i < rows.Length; i++) rows[i].Entity = items[i].Value;
+            ItemInstances.ReadRaw(rows, ItemsNative.ReadLocation, "the Gate's item interest");
+            var holders = new Dictionary<EntityRef, EntityId>();
+            foreach (ref readonly var row in rows.AsSpan())
+            {
+                var item = ItemInstances.RefOf(in row);
+                var location = ItemInstances.LocationOf(in row);
+                if (!item.IsNone && location.IsPlaced) holders[item.Entity] = location.Holder;
+            }
+            return holders;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     public (ulong A, ulong B)? CharacterWordsOf(EntityId player) =>
         CharacterStore.KeyOf(player) is { IsNone: false } c ? GateKeys.Words(c) : null;
 
