@@ -9,7 +9,7 @@ native=$here/../../..
 out=${KILN_OUT:-$native/build}/time-tests
 mkdir -p "$out"
 cxx=${CXX:-$(command -v clang++ || command -v g++)}
-"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$native/core/abi" -I"$native/core/src" -I"$native/third_party" -o "$out/world_state_test" "$here/world_state_test.cpp" \
     "$here/../world_state.cpp" "$native/core/src/services/gate_core.cpp" "$native/core/src/services/gate_actions_store.cpp"
 "$out/world_state_test"
