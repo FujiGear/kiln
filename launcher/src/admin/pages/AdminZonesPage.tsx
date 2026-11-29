@@ -11,6 +11,7 @@ import { useAdminCall, useAdminQuery, useAdminState, type AdminPlayer } from "..
 import { useT } from "../../i18n";
 import { CoordInputs, NeedsOp, playerName, round1, steamIdError, useServerId, withAdmin } from "../common";
 import { Choice } from "../pick/controls";
+import { SteamIdPicker } from "../pick/PlayerPicker";
 import { OfflineNote } from "../ConnectionBar";
 import { knownPlayers, useHistory } from "../history";
 import type { GameplayStatus, PermissionsModel, Zone } from "../types";
@@ -100,7 +101,6 @@ function ZonesPage() {
 function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extended, bases }: { form: ZoneForm; setForm: (f: ZoneForm) => void; players: AdminPlayer[]; names: Map<string, string>; onSave: () => void; saving: boolean; extended: boolean; bases: Base[] }) {
   const t = useT();
   const [at, setAt] = useState("");
-  const [newOwner, setNewOwner] = useState("");
   const set = (p: Partial<ZoneForm>) => setForm({ ...f, ...p });
   const owners = [...new Set([...players.map((p) => p.steamId).filter(Boolean) as string[], ...f.owners, ...names.keys()])];
   return (
@@ -169,15 +169,13 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extend
             </label>
           )) : <span className="k-hint">{t("admin.zones.noKnownPlayers")}</span>}
         </div>
-        <div className="ka-inline" style={{ flexWrap: "nowrap" }}>
-          <TextInput aria-label={t("admin.zones.addOwner")} placeholder="SteamID64" maxLength={17} value={newOwner} onChange={(e) => setNewOwner(e.target.value)} mono />
-          <Button size="s" onClick={() => {
-            const err = steamIdError(newOwner, true);
+        <SteamIdPicker aria-label={t("admin.zones.addOwner")} placeholder={t("admin.pick.player.add")} value="" exclude={f.owners}
+          onChange={(sid) => {
+            if (!sid) return;
+            const err = steamIdError(sid, true);
             if (err) return toastError({ message: err });
-            if (!f.owners.includes(newOwner.trim())) set({ owners: [...f.owners, newOwner.trim()] });
-            setNewOwner("");
-          }}>{t("common.add")}</Button>
-        </div>
+            if (!f.owners.includes(sid)) set({ owners: [...f.owners, sid] });
+          }} />
       </Field>
       <Toggle checked={f.allowAdmins} onChange={(v) => set({ allowAdmins: v })} label={t("admin.zones.adminsToo")} />
       <div className="k-row" style={{ justifyContent: "flex-end" }}>

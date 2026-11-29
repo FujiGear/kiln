@@ -9,6 +9,7 @@ import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, steamIdError,
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Badge, Banner, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, fmtAgo, fmtPos, toastError, toastOk } from "../ui";
+import { SteamIdPicker } from "../pick/PlayerPicker";
 import {
   BASE_DEFAULT_KINDS, BASE_KINDS, LIMITS, OBJECT_DEFAULT_DENY, OBJECT_DENY, nameOf, objectProblem, parseSlots, slotsText,
   type Base, type BaseProtect, type Kind, type LockedObject, type ObjectDeny, type ObjectProtectArgs, type Problem, type Team,
@@ -104,7 +105,6 @@ function BaseForm({ base, teams, onDone }: { base: Base; teams: Team[]; onDone: 
   const names = useNames();
   const [team, setTeam] = useState<string | null>(base.team);
   const [players, setPlayers] = useState<string[]>(base.players);
-  const [add, setAdd] = useState("");
   const [founder, setFounder] = useState(base.founder ?? "");
   const [p, setP] = useState<BaseProtect>(() => (base.protect.on ? base.protect : { ...base.protect, kinds: base.protect.kinds.length ? base.protect.kinds : [...BASE_DEFAULT_KINDS] }));
   const save = useAdminCall<Base[]>("bases_set", { invalidates: ["bases_list", "zones_list"], onSuccess: () => { toastOk(t("admin.bases.saved", { name: base.name || base.key })); onDone(); }, onError: (e) => toastError(e) });
@@ -124,19 +124,17 @@ function BaseForm({ base, teams, onDone }: { base: Base; teams: Team[]; onDone: 
           <Field label={t("admin.bases.ownerPlayers")}>
             <div className="k-stack" style={{ gap: 4 }}>
               {players.map((s) => <div key={s} className="ka-inline"><span>{nameOf(s, teams, names)} <span className="k-hint k-mono">{s}</span></span><Button size="s" variant="ghost" onClick={() => setPlayers(players.filter((x) => x !== s))}>{t("common.remove")}</Button></div>)}
-              <div className="ka-inline" style={{ flexWrap: "nowrap" }}>
-                <TextInput aria-label={t("admin.bases.addPlayer")} placeholder="SteamID64" maxLength={17} value={add} onChange={(e) => setAdd(e.target.value)} mono />
-                <Button size="s" onClick={() => {
-                  const err = steamIdError(add, true);
+              <SteamIdPicker aria-label={t("admin.bases.addPlayer")} placeholder={t("admin.pick.player.add")} value="" exclude={players}
+                onChange={(sid) => {
+                  if (!sid) return;
+                  const err = steamIdError(sid, true);
                   if (err) return toastError({ message: err });
-                  if (!players.includes(add.trim())) setPlayers([...players, add.trim()]);
-                  setAdd("");
-                }}>{t("common.add")}</Button>
-              </div>
+                  if (!players.includes(sid)) setPlayers([...players, sid]);
+                }} />
             </div>
           </Field>
         ) : null}
-        <Field label={t("admin.bases.founder")} hint={t("admin.bases.founderHint")}><TextInput value={founder} maxLength={17} placeholder="SteamID64" onChange={(e) => setFounder(e.target.value.trim())} mono /></Field>
+        <Field label={t("admin.bases.founder")} hint={t("admin.bases.founderHint")}><SteamIdPicker aria-label={t("admin.bases.founder")} value={founder} onChange={setFounder} /></Field>
         <Toggle label={t("admin.bases.protectOn")} checked={p.on} onChange={(on) => up({ on })} />
         {p.on ? (
           <>
@@ -205,7 +203,8 @@ export function LockObjectCard({ lock, teams, entity, onDone }: { lock: LockedOb
   const [pos, setPos] = useState<CoordText>(lock ? { x: String(lock.pos.x), y: String(lock.pos.y), z: String(lock.pos.z) } : coordText(null));
   const [deny, setDeny] = useState<ObjectDeny[]>(lock?.deny ?? [...OBJECT_DEFAULT_DENY]);
   const [team, setTeam] = useState<string | null>(lock?.team ?? null);
-  const [players, setPlayers] = useState(lock?.players.join(", ") ?? "");
+  const [players, setPlayers] = useState<string[]>(lock?.players ?? []);
+  const names = useNames();
   const [slots, setSlots] = useState(slotsText(lock?.slots));
   const [label, setLabel] = useState(lock?.label ?? "");
   const [admins, setAdmins] = useState(lock?.allowAdmins ?? true);
@@ -215,7 +214,7 @@ export function LockObjectCard({ lock, teams, entity, onDone }: { lock: LockedOb
   const submit = () => {
     const sl = parseSlots(slots);
     if (sl === undefined) return toastError({ message: problemText({ field: "slots" }) });
-    const ps = players.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
+    const ps = players;
     let where: ObjectProtectArgs;
     if (byEntity) {
       if (ent == null) return toastError({ message: t("admin.bases.needEntity") });
@@ -250,7 +249,20 @@ export function LockObjectCard({ lock, teams, entity, onDone }: { lock: LockedOb
         <Field label={t("admin.bases.ownerTeam")}>
           <Select aria-label={t("admin.bases.ownerTeam")} value={team ?? ""} onChange={(v) => setTeam(v || null)} options={[{ value: "", label: t("admin.bases.noTeam") }, ...teams.map((x) => ({ value: x.id, label: x.name }))]} />
         </Field>
-        {!team ? <Field label={t("admin.bases.ownerPlayers")} hint={t("admin.bases.playersHint")}><TextInput value={players} onChange={(e) => setPlayers(e.target.value)} mono /></Field> : null}
+        {!team ? (
+          <Field label={t("admin.bases.ownerPlayers")}>
+            <div className="k-stack" style={{ gap: 4 }}>
+              {players.map((s) => <div key={s} className="ka-inline"><span>{nameOf(s, teams, names)} <span className="k-hint k-mono">{s}</span></span><Button size="s" variant="ghost" onClick={() => setPlayers(players.filter((x) => x !== s))}>{t("common.remove")}</Button></div>)}
+              <SteamIdPicker aria-label={t("admin.bases.addPlayer")} placeholder={t("admin.pick.player.add")} value="" exclude={players}
+                onChange={(sid) => {
+                  if (!sid) return;
+                  const err = steamIdError(sid, true);
+                  if (err) return toastError({ message: err });
+                  if (!players.includes(sid)) setPlayers([...players, sid]);
+                }} />
+            </div>
+          </Field>
+        ) : null}
         <Field label={t("admin.bases.slots")} hint={t("admin.bases.slotsHint")}><TextInput value={slots} placeholder={t("admin.bases.allSlots")} onChange={(e) => setSlots(e.target.value)} mono /></Field>
         <Field label={t("admin.bases.label")} hint={t("admin.bases.labelHint")}><TextInput value={label} maxLength={LIMITS.labelMax} onChange={(e) => setLabel(e.target.value)} /></Field>
         <Toggle label={t("admin.bases.adminsToo")} checked={admins} onChange={setAdmins} />

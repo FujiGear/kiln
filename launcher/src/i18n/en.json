@@ -816,6 +816,19 @@
         "use": "Use this spot",
         "picked": "Spot taken from the map"
       },
+      "player": {
+        "placeholder": "Search players by name",
+        "raw": "SteamID64 (17 digits)",
+        "online": "online",
+        "inWorld": "In the world",
+        "seen": "Seen before",
+        "add": "Add a player: search by name, or paste a SteamID64",
+        "open": "Open a player: search by name, or paste a SteamID64"
+      },
+      "node": {
+        "placeholder": "Search permission nodes",
+        "raw": "A node, e.g. claims.command.claim or claims.*"
+      },
       "entry": {
         "raw": "Entry name or 0x id",
         "all": "All"

@@ -10,6 +10,9 @@ import { GROUP, NeedsOp, nodeError, steamIdError, useServerId, withAdmin } from 
 import { OfflineNote } from "../ConnectionBar";
 import { knownPlayers, useHistory } from "../history";
 import type { PermissionCheck, PermissionsModel } from "../types";
+import { Choice } from "../pick/controls";
+import { NodePicker } from "../pick/NodePicker";
+import { SteamIdPickerView } from "../pick/PlayerPicker";
 import { Avatar, Badge, Banner, Button, Card, EmptyState, KeyValue, Page, PageHeader, Select, Table, Tabs, TextInput, Toggle, agoS, confirm, toastError, toastOk } from "../ui";
 
 type Tab = "groups" | "players" | "check" | "nodes";
@@ -38,11 +41,6 @@ function PermissionsPage() {
         ]} />
         {q.error ? <Banner tone="warn" title={t("admin.permissions.readFailed")}>{q.error.message}</Banner> : null}
         {!d ? <div className="k-muted">{t("admin.map.loading")}</div> : null}
-        <datalist id="ka-nodes">
-          {(d?.nodes ?? []).map((n) => <option key={n.node} value={n.node}>{n.description}</option>)}
-          {[...new Set((d?.nodes ?? []).map((n) => n.node.split(".")[0]))].map((m) => <option key={m} value={`${m}.*`}>{t("admin.permissions.everyNodeOf", { mod: m })}</option>)}
-          <option value="*">{t("admin.permissions.everyNode")}</option>
-        </datalist>
         {d && tab === "groups" ? <GroupsTab d={d} put={put} /> : null}
         {d && tab === "players" ? <PlayersTab d={d} put={put} person={person} setPerson={setPerson} check={(sid) => { setCheckFor({ sid, node: "" }); setTab("check"); }} /> : null}
         {d && tab === "check" ? <CheckTab d={d} initial={checkFor} /> : null}
@@ -76,7 +74,7 @@ function Rules({ rules, onRemove }: { rules: string[]; onRemove: (node: string) 
   );
 }
 
-function RuleForm({ onAdd }: { onAdd: (node: string, allow: boolean) => void }) {
+function RuleForm({ nodes, onAdd }: { nodes: NonNullable<PermissionsModel["nodes"]>; onAdd: (node: string, allow: boolean) => void }) {
   const t = useT();
   const [node, setNode] = useState("");
   const [allow, setAllow] = useState("1");
@@ -88,9 +86,9 @@ function RuleForm({ onAdd }: { onAdd: (node: string, allow: boolean) => void }) 
     setNode("");
   };
   return (
-    <span className="ka-inline">
-      <TextInput aria-label={t("admin.permissions.node")} list="ka-nodes" placeholder={t("admin.permissions.nodePlaceholder")} value={node} onChange={(e) => setNode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} style={{ width: 280 }} mono />
-      <Select aria-label={t("admin.permissions.allowOrDeny")} value={allow} onChange={setAllow} options={[{ value: "1", label: t("admin.permissions.allow") }, { value: "0", label: t("admin.permissions.deny") }]} />
+    <span className="ka-inline" style={{ flex: 1, alignItems: "flex-start" }}>
+      <NodePicker aria-label={t("admin.permissions.node")} nodes={nodes} value={node} onChange={setNode} placeholder={t("admin.permissions.nodePlaceholder")} />
+      <Choice aria-label={t("admin.permissions.allowOrDeny")} value={allow} onChange={setAllow} options={[{ value: "1", label: t("admin.permissions.allow") }, { value: "0", label: t("admin.permissions.deny") }]} />
       <Button size="s" onClick={add}>{t("admin.permissions.addRule")}</Button>
     </span>
   );
@@ -147,7 +145,7 @@ function GroupsTab({ d, put }: { d: PermissionsModel; put: (m: PermissionsModel)
                   <span className="ka-label">{t("admin.permissions.rules")}</span>
                   <Rules rules={x.nodes ?? []} onRemove={(node) => edit({ group: g, node, allow: null }, t("admin.permissions.removedRule", { who: g, node }))} />
                 </div>
-                <div className="ka-inline"><span className="ka-label" /><RuleForm onAdd={(node, allow) => edit({ group: g, node, allow }, allow ? t("admin.permissions.groupAllows", { group: g, node }) : t("admin.permissions.groupDenies", { group: g, node }))} /></div>
+                <div className="ka-inline"><span className="ka-label" /><RuleForm nodes={d.nodes ?? []} onAdd={(node, allow) => edit({ group: g, node, allow }, allow ? t("admin.permissions.groupAllows", { group: g, node }) : t("admin.permissions.groupDenies", { group: g, node }))} /></div>
               </div>
             );
           })}
@@ -201,14 +199,13 @@ function PlayersTab({ d, put, person, setPerson, check }: { d: PermissionsModel;
   const online = new Map((st.state?.players ?? []).filter((p) => p.steamId).map((p) => [p.steamId!, p]));
   const people = knownPlayers(hist, d.players ?? {});
   for (const [sid, p] of online) if (!people.some((x) => x.steamId === sid)) people.unshift({ steamId: sid, name: p.name, firstSeen: 0, lastSeen: Date.now() / 1000 });
-  const [add, setAdd] = useState("");
   const sel = person ?? people[0]?.steamId ?? null;
   return (
     <div className="ka-split list-left">
       <Card title={t("admin.pages.players")} flush>
-        <div style={{ padding: "10px 12px", borderBottom: "1px solid var(--k-line)" }} className="ka-inline">
-          <TextInput aria-label="SteamID64" placeholder="SteamID64" maxLength={17} value={add} onChange={(e) => setAdd(e.target.value)} style={{ width: 170 }} mono />
-          <Button size="s" onClick={() => { const e = steamIdError(add); if (e) return toastError({ message: e }); setPerson(add.trim()); setAdd(""); }}>{t("common.open")}</Button>
+        <div style={{ padding: "10px 12px", borderBottom: "1px solid var(--k-line)" }}>
+          <SteamIdPickerView aria-label={t("admin.pick.player.open")} placeholder={t("admin.pick.player.open")} value="" players={people.map((p) => ({ ...p, online: online.has(p.steamId) }))}
+            onChange={(sid) => { if (!sid) return; const e = steamIdError(sid); if (e) return toastError({ message: e }); setPerson(sid); }} />
         </div>
         <div className="ka-pick" style={{ padding: 6 }}>
           {people.length ? people.map((p) => (
@@ -256,7 +253,7 @@ function PersonPanel({ d, put, sid, name, online, lastSeen, check }: { d: Permis
           <span className="ka-label">{t("admin.permissions.ownRules")}</span>
           <Rules rules={rec.nodes} onRemove={(n) => node.mutate({ steamId: sid, node: n, allow: null }, { onSuccess: () => toastOk(t("admin.permissions.removedRule", { who, node: n })) })} />
         </div>
-        <div className="ka-inline"><span className="ka-label" /><RuleForm onAdd={(n, allow) => node.mutate({ steamId: sid, node: n, allow, ...nameArg }, { onSuccess: () => toastOk(allow ? t("admin.permissions.playerAllowed", { who, node: n }) : t("admin.permissions.playerDenied", { who, node: n })) })} /></div>
+        <div className="ka-inline"><span className="ka-label" /><RuleForm nodes={d.nodes ?? []} onAdd={(n, allow) => node.mutate({ steamId: sid, node: n, allow, ...nameArg }, { onSuccess: () => toastOk(allow ? t("admin.permissions.playerAllowed", { who, node: n }) : t("admin.permissions.playerDenied", { who, node: n })) })} /></div>
         <span className="k-hint">{t("admin.permissions.ownBeats")}</span>
       </div>
     </Card>
@@ -292,11 +289,9 @@ function CheckTab({ d, initial }: { d: PermissionsModel; initial: { sid: string;
   return (
     <>
       <Card title={t("admin.permissions.checkTitle")} sub={t("admin.permissions.checkSub")}>
-        <div className="ka-inline">
-          <Select aria-label={t("admin.zones.player")} value={people.some((p) => p.steamId === sid) ? sid : ""} onChange={(v) => v && setSid(v)} options={[{ value: "", label: t("admin.permissions.playerOption") }, ...people.map((p) => ({ value: p.steamId, label: p.name || p.steamId }))]} />
-          <span className="k-muted">{t("admin.permissions.or")}</span>
-          <TextInput aria-label="SteamID64" placeholder="SteamID64" maxLength={17} value={sid} onChange={(e) => setSid(e.target.value)} style={{ width: 170 }} mono />
-          <TextInput aria-label={t("admin.permissions.node")} list="ka-nodes" placeholder={t("admin.permissions.nodeCheckPlaceholder")} value={node} onChange={(e) => setNode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} style={{ width: 300 }} mono />
+        <div className="ka-inline" style={{ alignItems: "flex-start" }}>
+          <SteamIdPickerView aria-label={t("admin.zones.player")} placeholder={t("admin.permissions.playerOption")} value={sid} onChange={setSid} players={people} />
+          <NodePicker aria-label={t("admin.permissions.node")} nodes={d.nodes ?? []} value={node} onChange={setNode} placeholder={t("admin.permissions.nodeCheckPlaceholder")} />
           <Button variant="primary" loading={run.isPending} onClick={go}>{t("admin.permissions.tabCheck")}</Button>
         </div>
       </Card>
