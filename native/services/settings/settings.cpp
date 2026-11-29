@@ -18,9 +18,9 @@
 //  - save(): on a dedicated server into enshrouded_server.json (config.cpp); on a client-hosted world into the world's
 //    own settings, its save slot record (world_save.cpp, docs/re/world-settings.md): the live values are taken on the
 //    tick thread and handed to the game's main thread, where the game's own store (the one its world settings menu
-//    reaches) puts them into the record with the Custom preset and the game's save system writes the slot; and into the
-//    save system's copy of the running world, from which the world's own saves write the slot (while the game is not
-//    saving the world: else on a later frame).
+//    reaches) puts them into the record with the Custom preset and the game's save system writes the slot; then, back on
+//    the tick thread (the server world's, which commits the world's own saves), into the save system's copy of the
+//    running world, from which those saves write the slot (while the game is not saving the world: else a later step).
 #include <windows.h>
 
 #include <atomic>
@@ -84,7 +84,7 @@ uintptr_t g_world_store = 0;      // the game's own store (settings/WorldSetting
 std::atomic<bool> g_world_direct_warned{false};
 std::atomic<uint64_t> g_world_epoch{0};  // +1 when the server world closes: a store posted before it is dropped
 std::atomic<uint64_t> g_world_seq{0};    // the latest save() on a client-hosted world: an older store still waiting is dropped
-constexpr unsigned kWorldStoreTries = 600;  // client world steps (10 s or more) a store waits for the game's own world save
+constexpr unsigned kWorldStoreTries = 600;  // server world steps (10 s at 60/s) the copy waits for the game's own world save
 const kset::world::Memory kWorldMem{&kset::read, &kset::write};
 
 // ---- tick-thread state ----
@@ -742,37 +742,68 @@ struct WorldJob {
     uint64_t epoch = 0;
     uint64_t seq = 0;
     unsigned tries = 0;
+    std::string record;  // what the main thread's store said
 };
+
+void log_world_job(const WorldJob* job, bool ok, const std::string& msg) {
+    logf(ok ? KILN_LOG_INFO : KILN_LOG_ERROR, "settings: save: the world '%s' (slot 0x%04x): %zu settings: %s",
+         job->target.name.c_str(), static_cast<unsigned>(job->target.slot), job->count, msg.c_str());
+}
+
+// On the tick thread (posted to the server world after the record was stored): the running world's copy, from which the
+// world's own saves write the slot. Those saves are committed on this thread (the server's save state machine, on a
+// hosted client the GameServer thread), so while the save thread's world flag is 0 here no save can start before the
+// copy is written; while it is 1 the job waits for a later step.
+void KILN_CALL world_copy_task(void* user) {
+    WorldJob* job = static_cast<WorldJob*>(user);
+    bool ok = false, retry = false;
+    std::string msg;
+    if (job->seq != g_world_seq.load(std::memory_order_acquire))
+        ok = true, msg = "a later Save() writes the running world's copy";
+    else if (job->epoch != g_world_epoch.load(std::memory_order_acquire))
+        msg = "the world closed before the running world's copy took them: its last save had the old values";
+    else
+        ok = kset::world::store_running(WL, kWorldMem, job->target, job->image, retry, msg);
+    if (!ok && retry) {
+        if (++job->tries < kWorldStoreTries &&
+            g_api->post_world(g_owner, KILN_WORLD_SERVER, &world_copy_task, job) == KILN_OK)
+            return;
+        msg += " (still after " + std::to_string(job->tries) + " steps): its next save writes the old values back; Save() again";
+    }
+    log_world_job(job, ok, job->record + "; " + msg);
+    delete job;
+}
 
 // On the game's main thread (posted to the client world, which steps there): the game's own store puts the values into
 // the world's save slot record, where its world settings menu and the next start read them, and marks the record for
-// its save system, which writes the slot at its next update; the running world's copy gets them for its own saves.
-// While the game's save thread loads or saves the world, the job waits for a later step.
+// its save system, which writes the slot at its next update; then the tick thread writes the running world's copy.
 void KILN_CALL world_store_task(void* user) {
     WorldJob* job = static_cast<WorldJob*>(user);
     if (job->seq != g_world_seq.load(std::memory_order_acquire)) {
         delete job;  // a later save() holds every value and stores them itself
         return;
     }
-    bool direct = false, retry = false;
+    bool direct = false;
     std::string msg;
     const bool ok =
         job->epoch == g_world_epoch.load(std::memory_order_acquire)
             ? kset::world::store(WL, kWorldMem, g_world_store, &kset::call_world_store, job->target, job->image, direct,
-                                 retry, msg)
+                                 msg)
             : (msg = "the world closed before the game's main thread took the values; nothing written", false);
-    if (!ok && retry) {
-        if (++job->tries < kWorldStoreTries &&
-            g_api->post_world(g_owner, KILN_WORLD_CLIENT, &world_store_task, job) == KILN_OK)
-            return;
-        msg += " (still after " + std::to_string(job->tries) + " steps); Save() again";
-    }
     if (ok && direct && !g_world_direct_warned.exchange(true))
         logf(KILN_LOG_WARN, "settings: save: the game's own world settings store (settings/WorldSettingsStore) is not "
                             "known on this game build; Kiln wrote the world's save slot record itself (the same three "
                             "fields: settings, preset, the changed mark)");
-    logf(ok ? KILN_LOG_INFO : KILN_LOG_ERROR, "settings: save: the world '%s' (slot 0x%04x): %zu settings: %s",
-         job->target.name.c_str(), static_cast<unsigned>(job->target.slot), job->count, msg.c_str());
+    if (ok) {
+        job->record = std::move(msg);
+        if (g_api->post_world(g_owner, KILN_WORLD_SERVER, &world_copy_task, job) == KILN_OK) return;
+        msg = job->record + "; the server world's thread cannot be reached, so the running world's copy keeps the old "
+                            "values and its next save writes them back; Save() again";
+        log_world_job(job, false, msg);
+        delete job;
+        return;
+    }
+    log_world_job(job, false, msg);
     delete job;
 }
 
