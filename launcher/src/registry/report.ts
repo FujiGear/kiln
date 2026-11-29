@@ -14,6 +14,9 @@ export function isRawMapKey(registry: string, field: string): boolean {
   return !!m && !!rawMaps.get(registry)?.has(m[1]);
 }
 function isKilnField(registry: string, field: string): boolean {
+  // a declared registry ("<mod>:<name>", "kiln:<name>"; since 0.2.0-dev.32, G13): its fields are Kiln names by its declaration,
+  // which ids.lock does not list; only a declared registry's name holds a ':'
+  if (registry.includes(":")) return true;
   const normalized = field.replace(/\[(?:\d+|\*)\]/g, "[]");
   const fields = kilnFields.get(registry);
   return (!!fields && (fields.has(normalized) || fields.has(normalized.replace(/\[\]$/, "")))) || isRawMapKey(registry, field);

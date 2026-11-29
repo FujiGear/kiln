@@ -25,6 +25,17 @@ describe("untrusted registry report", () => {
     expect(r.baseOrigin).toBe("live");
   });
   test("empty is a valid report, not a missing file", () => expect(parse(emptyRegistryFixture()).empty).toBe(true));
+  test("a declared registry's fields are Kiln fields; a field no registry has is still unknown", () => {
+    const row = (registry: string, id: string, field: string) => ({ registry, id, field, applies: "now", base: { origin: "archive", value: 1 },
+      writers: [{ kind: "registry", mod: "declared-edit-test", stage: "alter", n: 0, op: { mul: 10 }, value: 10, certainty: "certain" }], result: 10, winner: "declared-edit-test" });
+    const fixture = registryFixture();
+    const r = parse({ ...fixture, fields: [row("kiln:rarityRolls", "workshop-sample:sample-rolls", "weights.legendary"),
+      row("workshop-sample:workshops", "workshop-sample:sawmill", "speed"), row("items", "game:fixture_stack", "noSuchField")],
+      counts: { ...fixture.counts, fields: 3 } });
+    expect(r.fields.map(f => f.field)).toEqual(["weights.legendary", "speed", r.fields[2].field]);
+    expect(r.fields[2].field).not.toBe("noSuchField");
+    expect(r.fields[2].field).toContain("noSuchField");
+  });
   test("entry outcomes retain bounded Kiln provenance and distinguish pending intent from applied visibility", () => {
     const r = parse({ ...emptyRegistryFixture(),
       added: [{ registry: "items", id: "maker:logs", state: "pendingWorld", mod: "maker", source: "content/entries.json", like: "game:wood", base: "game:wood", address: "0xDEADBEEF" }],
