@@ -1,7 +1,7 @@
 // The admin pickers' pure parts (src/admin/pick/logic.ts): how typing narrows a list, the list's keys, what counts as a
 // pasted raw id, and the steppers' arithmetic.   bun test unit/admin-pick-logic.test.ts
 import { expect, test } from "bun:test";
-import { Settle, exactPick, fold, groupOptions, keyStep, looksLikeId, optionFor, pickOnBlur, rankOptions, stepValue, type PickOption, isExact, placeList } from "../src/admin/pick/logic";
+import { Settle, exactPick, fold, groupOptions, keyStep, looksLikeId, optionFor, pickOnBlur, rankOptions, stepValue, type PickOption, isExact, placeList, listHost, inView } from "../src/admin/pick/logic";
 
 const o = (id: string, name: string, more: Partial<PickOption> = {}): PickOption => ({ id, name, ...more });
 const CREATURES = [
@@ -210,6 +210,36 @@ test("on a phone the list is a sheet: the window's width, from under the box to 
   expect(low.maxHeight).toBe(686);
   // a window a little wider than a phone is no sheet
   expect(placeList({ left: 16, top: 120, right: 330, bottom: 156 }, { width: 700, height: 844 }).sheet).toBe(false);
+});
+
+test("in a modal dialog the list is drawn inside the dialog, not on the body: screen readers keep to an open aria-modal dialog", () => {
+  type N = { parentNode: N | null; getAttribute?: (k: string) => string | null; tag: string };
+  const el = (tag: string, parentNode: N | null, attrs: Record<string, string> = {}): N => ({ tag, parentNode, getAttribute: (k) => attrs[k] ?? null });
+  const doc: N = { tag: "#document", parentNode: null };
+  const body = el("body", doc);
+  const dialog = el("dialog", body, { role: "dialog", "aria-modal": "true" });
+  const form = el("form", el("div", dialog));
+  const box = el("div", form);
+  expect(listHost(box)?.tag).toBe("dialog");
+  // a picker on a page (no modal dialog around it): the body
+  expect(listHost(el("div", el("main", body)))).toBeNull();
+  // a dialog that is not modal does not hide the rest of the page: the body
+  expect(listHost(el("div", el("section", body, { role: "dialog", "aria-modal": "false" })))).toBeNull();
+  expect(listHost(null)).toBeNull();
+});
+
+test("a list is drawn only while its box can be seen: a box scrolled out of its scroll box (or the window) hides it", () => {
+  const clip = { left: 0, top: 60, right: 1200, bottom: 900 };
+  // in view, and partly in view
+  expect(inView({ left: 100, top: 200, right: 400, bottom: 236 }, [clip])).toBe(true);
+  expect(inView({ left: 100, top: 40, right: 400, bottom: 76 }, [clip])).toBe(true);
+  // scrolled up under the page's head, or down past its foot
+  expect(inView({ left: 100, top: 10, right: 400, bottom: 46 }, [clip])).toBe(false);
+  expect(inView({ left: 100, top: 910, right: 400, bottom: 946 }, [clip])).toBe(false);
+  // every scroll box counts: the inner one cuts it off although the window still shows it
+  expect(inView({ left: 100, top: 200, right: 400, bottom: 236 }, [clip, { left: 0, top: 300, right: 1200, bottom: 700 }])).toBe(false);
+  // nothing that clips: in view
+  expect(inView({ left: 100, top: 200, right: 400, bottom: 236 }, [])).toBe(true);
 });
 
 // ---------------------------------------------------------------- an entry also goes by its debug name

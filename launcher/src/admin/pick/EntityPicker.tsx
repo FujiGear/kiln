@@ -11,8 +11,10 @@
 // A row is two lines: the name on top, always whole (a guessed name in its own style: ./names.tsx), and under it,
 // muted, the row's facts and its id. A debug name or an id is never the first line.
 // The open list is drawn on the page's body (a portal, `position: fixed`, ./logic.ts placeList), so it can be wider
-// than a picker in a narrow column and no scroll box clips it; on a phone-width window it is a sheet from under the
-// box to the window's foot. It fades in and out (about 150 ms; none with reduced motion: a closed list then goes at
+// than a picker in a narrow column and no scroll box clips it; in a modal dialog it is drawn inside the dialog instead
+// (./logic.ts listHost: screen readers keep to an open aria-modal dialog). It follows its box, and is not drawn while
+// the box is scrolled out of sight (./logic.ts inView). On a phone-width window it is a sheet from under the box to
+// the window's foot. It fades in and out (about 150 ms; none with reduced motion: a closed list then goes at
 // once, else it stays for its fade, no longer a listbox, hidden from the keyboard and screen readers), shows skeleton
 // rows while a search is on its way, and says what to do when it has nothing.
 // Looks: the design system's input, plus .ka-pick-* (admin.css); only the launcher's --k-* tokens, so a host's theme
@@ -22,7 +24,7 @@ import { cloneElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useSt
 import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
 import { IconButton, TextInput, cx } from "../ui";
-import { exactPick, groupOptions, isExact, keyStep, optionFor, pickOnBlur, placeList, rankOptions, type ListPlace, type ListState, type PickOption, type PickTag } from "./logic";
+import { exactPick, groupOptions, inView, isExact, keyStep, listHost, optionFor, pickOnBlur, placeList, rankOptions, type Box, type HostNode, type ListPlace, type ListState, type PickOption, type PickTag } from "./logic";
 
 export interface EntityPickerProps<T = unknown> {
   /** the stored id ("": nothing chosen) */
@@ -112,8 +114,9 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   const [st, setSt] = useState<ListState>({ open: !!p.defaultOpen, at: p.defaultAt ?? -1 });
   // the plain id box's text while it is typed in (null: the stored id)
   const [rawText, setRawText] = useState<string | null>(null);
-  // where the open list stands in the window (null: not measured yet, or no window: it hangs under the box)
-  const [place, setPlace] = useState<ListPlace | null>(null);
+  // where the open list stands in the window (null: not measured yet, or no window: it hangs under the box); `away`:
+  // its box is scrolled out of sight, so the list is not drawn
+  const [place, setPlace] = useState<(ListPlace & { away: boolean }) | null>(null);
   // a closed list stays for its fade: what it showed last, and whether it is still fading
   const [leaving, setLeaving] = useState(false);
   const lastList = useRef<ReactElement | null>(null);
@@ -152,12 +155,21 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   const open = st.open && !(raw && !p.closed) && !p.unavailable;
   useLayout(() => {
     if (!open || typeof window === "undefined") { setPlace(null); return; }
+    // the boxes around the picker that cut off what leaves them (a scrolling page, a dialog's body): found once
+    const clipping: Element[] = [];
+    for (let a = frame.current?.parentElement ?? null; a && a !== document.documentElement; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") clipping.push(a);
+    }
+    const rect = (r: DOMRect): Box => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
     const measure = () => {
       const el = frame.current;
       if (!el) return;
-      const r = el.getBoundingClientRect();
-      const next = placeList({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }, { width: window.innerWidth, height: window.visualViewport?.height ?? window.innerHeight });
-      setPlace((was) => (was && was.sheet === next.sheet && was.above === next.above && was.left === next.left && was.width === next.width && was.top === next.top && was.bottom === next.bottom && was.maxHeight === next.maxHeight ? was : next));
+      const box = rect(el.getBoundingClientRect());
+      const view = { width: window.innerWidth, height: window.visualViewport?.height ?? window.innerHeight };
+      const away = !inView(box, [{ left: 0, top: 0, right: view.width, bottom: view.height }, ...clipping.map((a) => rect(a.getBoundingClientRect()))]);
+      const next = { ...placeList(box, view), away };
+      setPlace((was) => (was && was.sheet === next.sheet && was.above === next.above && was.left === next.left && was.width === next.width && was.top === next.top && was.bottom === next.bottom && was.maxHeight === next.maxHeight && was.away === next.away ? was : next));
       return next;
     };
     const first = measure();
@@ -240,7 +252,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   let n = 0;
   const listbox = st.open ? (
     <div ref={list} id={listId} role="listbox" aria-label={p["aria-label"] ?? t("admin.pick.results")} aria-busy={p.loading || undefined}
-      className={cx("ka-pick-list", place?.sheet && "sheet")} data-placed={place ? "" : undefined} data-above={place?.above ? "" : undefined}
+      className={cx("ka-pick-list", place?.sheet && "sheet", place?.away && "away")} data-placed={place ? "" : undefined} data-above={place?.above ? "" : undefined}
       style={place ? { left: place.left, width: place.width, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight, height: place.sheet && !place.above ? place.maxHeight : undefined } : undefined}
       // the list's own scroll bar and its gaps are not a way out of the box: the focus stays where the typing is
       onMouseDown={(e) => e.preventDefault()}>
@@ -300,8 +312,10 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
     ? cloneElement(lastList.current as ReactElement<Record<string, unknown>>, { ref: undefined, id: undefined, role: undefined, "aria-label": undefined, "aria-hidden": true, inert: "", className: `${(lastList.current.props as { className?: string }).className ?? ""} leaving` })
     : null;
   const drawn = listbox ?? ghost;
-  // on the page's body once it is placed there; where there is no window (a static render) it hangs under the box
+  // on the page's body (or in the modal dialog the picker is in) once it is placed there; where there is no window (a
+  // static render) it hangs under the box
   const onBody = !!drawn && (drawn.props as { "data-placed"?: string })["data-placed"] !== undefined && typeof document !== "undefined";
+  const host = onBody ? (listHost<HostNode>(frame.current) as HTMLElement | null) ?? document.body : null;
   return (
     <div className={cx("ka-picker", st.open && "open", p.className)} data-mode="list">
       <div ref={frame} className="ka-pick-box">
@@ -334,7 +348,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
           <IconButton size="s" className="ka-pick-mode" label={t("admin.pick.rawToggle")} icon={<Hash aria-hidden />} disabled={p.disabled}
             onMouseDown={(e) => e.preventDefault()} onClick={() => { setRaw(true); done(); }} />
         )}
-        {drawn ? (onBody ? createPortal(drawn, document.body) : drawn) : null}
+        {drawn ? (host ? createPortal(drawn, host) : drawn) : null}
       </div>
       {p.value && text === null ? (
         <div key={p.value} className="ka-pick-line">

@@ -49,6 +49,35 @@ test("a session with gamedata_set alone has no reset or first-edit Undo", async 
 });
 
 test.describe("Kilnwarden's Raids > New group", () => {
+  test("the open list is not drawn while its box is scrolled out of sight, and comes back with it", async ({ page }) => {
+    // the list is on the body: a box scrolled up under the page's head left its list floating there, with no box
+    await page.setViewportSize({ width: 1280, height: 480 });
+    await kilnwardenHost(page);
+    await kapServer(page);
+    await page.goto(HARNESS("raids"));
+    await page.getByRole("button", { name: "Add group" }).click(LOAD);
+    const box = page.locator(".k-card", { hasText: "New group" }).getByRole("combobox", { name: "Creature" });
+    await box.click();
+    const list = page.getByRole("listbox", { name: "Creature" });
+    await expect(list.getByRole("option").first()).toBeVisible(LOAD);
+    // the page's own scroll box (as Kilnwarden's and the launcher's pages scroll) takes the box above its top
+    const out = await box.evaluate((el) => {
+      let s = el.parentElement;
+      while (s && !(s.scrollHeight > s.clientHeight && /auto|scroll/.test(getComputedStyle(s).overflowY))) s = s.parentElement;
+      if (!s) return false;
+      s.scrollTop += el.getBoundingClientRect().bottom - s.getBoundingClientRect().top + 40;
+      return el.getBoundingClientRect().bottom < s.getBoundingClientRect().top;
+    });
+    expect(out, "the box is scrolled out of sight").toBe(true);
+    await expect(list).toBeHidden();
+    await expect(box).toBeFocused();
+    // scrolled back, the list is there again, under its box
+    await box.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect(list).toBeVisible();
+    const [b, l] = [(await box.boundingBox())!, (await list.boundingBox())!];
+    expect(Math.abs(l.y - (b.y + b.height)) <= 8 || Math.abs(l.y + l.height - b.y) <= 8, "the list stands at its box").toBe(true);
+  });
+
   test("the Creature field is a picker: search, arrows, Enter, Esc; the stored id's name; a raw id", async ({ page }) => {
     await kilnwardenHost(page);
     const kap = await kapServer(page);

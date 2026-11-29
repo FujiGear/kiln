@@ -193,6 +193,29 @@ export function placeList(box: Box, view: { width: number; height: number }): Li
     : { sheet, above, left, width, top: box.bottom + gap, maxHeight };
 }
 
+/** True while a box can be seen: it overlaps every one of `clips` (the window and each box around it that scrolls or
+ *  cuts off what overflows it). A list whose box was scrolled away is not drawn: drawn on the body, it would float over
+ *  the page's head or foot with no box to belong to. */
+export function inView(box: Box, clips: readonly Box[]): boolean {
+  return clips.every((c) => box.right > c.left && box.left < c.right && box.bottom > c.top && box.top < c.bottom);
+}
+
+/** A node as far as listHost walks it (a DOM node; a plain object in the tests). */
+export interface HostNode {
+  parentNode: HostNode | null;
+  getAttribute?: (name: string) => string | null;
+}
+
+/** Where a picker's open list is drawn: in the modal dialog the picker is in (its element with aria-modal="true"),
+ *  else (null) on the page's body. While an aria-modal dialog is open, screen readers leave out everything outside it,
+ *  so a list on the body would be out of their reach (the options aria-activedescendant names); inside the dialog it
+ *  is still `position: fixed` (a dialog has no transform once it has opened), above the dialog's own content. */
+export function listHost<N extends HostNode>(from: N | null): N | null {
+  for (let n: HostNode | null = from; n; n = n.parentNode)
+    if (typeof n.getAttribute === "function" && n.getAttribute("aria-modal") === "true") return n as N;
+  return null;
+}
+
 // ---------------------------------------------------------------- raw ids
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

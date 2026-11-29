@@ -147,6 +147,8 @@ input.ka-name-guess { cursor: text; }
 .ka-pick-list[data-placed] { position: fixed; z-index: 55; top: auto; }
 .ka-pick-list[data-above] { transform-origin: 50% 100%; animation-name: ka-pick-in-up; }
 .ka-pick-list.leaving { pointer-events: none; animation: ka-pick-out .12s ease-in forwards; }
+/* its box is scrolled out of sight (under the page's head, past a dialog's foot): not drawn until it is back */
+.ka-pick-list.away { visibility: hidden; pointer-events: none; }
 .ka-pick-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 4px 8px; border: 0; border-radius: var(--k-radius-s); background: none;
   color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background .12s, box-shadow .12s; }
 .ka-pick-row:hover { background: var(--k-warm-1); }
