@@ -654,12 +654,63 @@ void test_txn() {
     f.g->txn_begin(a, &txn4);
     KilnGateWrite z1 = wr(f.cr.field(0), Creatures::key(6), vi(666));
     z1.txn = txn4;
+    std::vector<uint64_t> dropped;
+    KilnHandle sub = 0;
+    f.g->subscribe(a, 1u << KILN_GATE_DROPPED,
+                   [](const KilnGateResult* r, KilnStr, void* u) {
+                       static_cast<std::vector<uint64_t>*>(u)->push_back(r->ticket);
+                   }, &dropped, &sub);
     f.g->write(a, &z1, &z);
+    check(res(*f.g, z).outcome == KILN_GATE_QUEUED, "txn_abort: a caller can await its member before the abort");
     f.g->txn_abort(a, txn4);
     f.turn();
+    check(dropped == std::vector<uint64_t>{z}, "txn_abort: the next turn delivers the member's DROPPED notice");
     check(f.cr.get(6).health == 100 && res(*f.g, z).outcome == KILN_GATE_DROPPED, "txn_abort: its writes are DROPPED");
     (void)t1;
     (void)tt;
+}
+
+void test_txn_abort_notice_after_result_eviction() {
+    kiln::gate::Config cfg;
+    cfg.results_max = 1;
+    Fixture f(cfg);
+    const KilnOwner mod = f.mod("abort-under-result-pressure");
+    uint64_t txn = 0, first = 0, second = 0;
+    f.g->txn_begin(mod, &txn);
+    KilnGateWrite w = wr(f.cr.field(0), Creatures::key(1), vi(111));
+    w.txn = txn;
+    f.g->write(mod, &w, &first);
+    w.key = Creatures::key(2);
+    f.g->write(mod, &w, &second);
+
+    struct Notices {
+        Gate* gate;
+        uint64_t first, second;
+        std::vector<uint64_t> dropped;
+    } notices{f.g.get(), first, second, {}};
+    KilnHandle sub = 0;
+    f.g->subscribe(mod, 1u << KILN_GATE_DROPPED,
+                   [](const KilnGateResult* r, KilnStr, void* u) {
+                       auto& n = *static_cast<Notices*>(u);
+                       n.dropped.push_back(r->ticket);
+                       if (r->ticket == n.first) {
+                           // Consume the other cached result after notices detach, before its callback.
+                           res(*n.gate, n.second);
+                           res(*n.gate, n.second);
+                       }
+                   }, &notices, &sub);
+    check(res(*f.g, first).outcome == KILN_GATE_QUEUED && res(*f.g, second).outcome == KILN_GATE_QUEUED,
+          "txn abort notices: both member results are awaited while queued");
+    f.g->txn_abort(mod, txn);
+    f.turn();
+    KilnGateResult evicted{};
+    evicted.size = sizeof evicted;
+    check(f.g->result(first, &evicted) == KILN_ERR_NOT_FOUND,
+          "txn abort notices: the oldest result was evicted from the bounded cache");
+    check(notices.dropped == std::vector<uint64_t>{first, second},
+          "txn abort notices: both awaited members receive DROPPED despite eviction");
+    check(f.g->result(second, &evicted) == KILN_ERR_NOT_FOUND,
+          "txn abort notices: the read-twice limit still applies during delivery");
 }
 
 void test_threads() {
@@ -1713,6 +1764,7 @@ int main() {
     test_removal();
     test_reload_grace();
     test_txn();
+    test_txn_abort_notice_after_result_eviction();
     test_threads();
     test_sides();
     test_foreign_layered_actions_events();

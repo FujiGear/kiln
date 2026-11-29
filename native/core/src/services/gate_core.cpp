@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <set>
@@ -741,6 +742,8 @@ struct Gate::Impl {
     std::mutex rmu;
     std::unordered_map<uint64_t, Slot> results;
     std::deque<std::pair<uint64_t, uint64_t>> result_order;  // (ticket, created), in creation order: pruning is FIFO
+    // Snapshot aborted members under rmu so delivery survives pruning and callers consuming their cached results.
+    std::deque<Slot> txn_drop_notices[KILN_WORLD_KINDS];
     std::atomic<uint64_t> next_ticket{1};
     std::atomic<uint64_t> next_handle{1};
 
@@ -1066,37 +1069,44 @@ struct Gate::Impl {
             W.finished.erase(W.finished.begin(), W.finished.begin() + static_cast<std::ptrdiff_t>(W.finished.size() - cfg.per_world_queue));
     }
 
+    void drop_transaction_writes(const Txn& txn, std::string_view reason) {
+        std::lock_guard l(rmu);
+        for (const Entry& e : txn.writes) {
+            auto it = results.find(e.ticket);
+            if (it == results.end()) continue;
+            Slot& slot = it->second;
+            slot.r.outcome = KILN_GATE_DROPPED;
+            set_reason(slot.r.reason, reason);
+            auto& notices = txn_drop_notices[slot.world];
+            notices.push_back(slot);
+            if (notices.size() > cfg.per_world_queue && !env.has_world(env.user, slot.world)) notices.pop_front();
+        }
+    }
+
     void prune_subs() {
         std::lock_guard l(smu);
         std::erase_if(subs, [](const auto& sub) { return sub->calls.retired(); });
     }
 
-    void deliver(const std::vector<uint64_t>& done) {
-        if (done.empty()) return;
+    void deliver(const std::vector<uint64_t>& done, const std::vector<Slot>& dropped) {
+        if (done.empty() && dropped.empty()) return;
         std::vector<std::shared_ptr<Sub>> s;
         {
             std::lock_guard l(smu);
             s = subs;
         }
         if (s.empty()) return;
-        for (const uint64_t t : done) {
-            KilnGateResult r{};
-            KilnOwner owner = 0;
-            KilnGateKey key{};
-            std::string ref;
-            {
-                std::lock_guard l(rmu);
-                auto it = results.find(t);
-                if (it == results.end()) continue;
-                r = it->second.r;
-                owner = it->second.owner;
-                key = it->second.key;
-                ref = it->second.ref;
+        auto notify = [&](const Slot& slot) {
+            const KilnGateResult& r = slot.r;
+            std::string formatted;
+            std::string_view ref = slot.ref;
+            if (ref.empty() && r.field) {
+                formatted = ref_text(r.field, slot.key);
+                ref = formatted;
             }
-            if (ref.empty() && r.field) ref = ref_text(r.field, key);
             for (const auto& sub : s) {
                 if (!(sub->mask & (1u << r.outcome))) continue;
-                if (!(sub->mask & KILN_GATE_NOTICE_ALL_OWNERS) && sub->owner != owner) continue;
+                if (!(sub->mask & KILN_GATE_NOTICE_ALL_OWNERS) && sub->owner != slot.owner) continue;
                 {
                     CallbackState::Call call(sub->calls);
                     if (!call.owner) continue;
@@ -1115,7 +1125,18 @@ struct Gate::Impl {
                 }
                 if (sub->calls.retired()) prune_subs();
             }
+        };
+        for (const uint64_t t : done) {
+            Slot slot;
+            {
+                std::lock_guard l(rmu);
+                auto it = results.find(t);
+                if (it == results.end()) continue;
+                slot = it->second;
+            }
+            notify(slot);
         }
+        for (const Slot& slot : dropped) notify(slot);
     }
 
     void log(int level, const std::string& text) { env.log(env.user, level, text.c_str()); }
@@ -1976,8 +1997,15 @@ struct Gate::Impl {
         flush_published(W);
         std::vector<uint64_t> notices;
         notices.swap(W.finished);
+        std::vector<Slot> dropped;
+        {
+            std::lock_guard l(rmu);
+            auto& pending = txn_drop_notices[W.kind];
+            dropped.assign(std::make_move_iterator(pending.begin()), std::make_move_iterator(pending.end()));
+            pending.clear();
+        }
         tl.unlock();
-        deliver(notices);
+        deliver(notices, dropped);
         --t_in_turn;
     }
     uint64_t last_applied[KILN_WORLD_KINDS] = {};
@@ -4243,13 +4271,7 @@ KilnResult Gate::txn_abort(KilnOwner owner, uint64_t txn) {
         t = std::move(it->second);
         impl_->txns.erase(it);
     }
-    std::lock_guard l(impl_->rmu);
-    for (Impl::Entry& e : t.writes) {
-        auto it = impl_->results.find(e.ticket);
-        if (it == impl_->results.end()) continue;
-        it->second.r.outcome = KILN_GATE_DROPPED;
-        set_reason(it->second.r.reason, "gate:txn: aborted");
-    }
+    impl_->drop_transaction_writes(t, "gate:txn: aborted");
     return KILN_OK;
 }
 
