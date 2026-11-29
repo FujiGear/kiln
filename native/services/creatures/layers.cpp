@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (the owner layers are the old stack; the Gate's layer is kept above them: gate_set)
 // kiln.creatures: per-entity values with per-owner layers, and private template copies.
 //
 // Values: every (entity, field, index) keeps the value it had before the first change (`original`) and a stack of

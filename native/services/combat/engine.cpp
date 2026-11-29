@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (kiln.combat's guarded engine access: health, attributes, hits)
 // kiln.combat: guarded engine access. Every raw read or engine call that depends on a layout runs under structured
 // exception handling, so a wrong layout on an unknown build turns into "no value", never a crash. No C++ object with
 // a destructor lives in a __try frame.

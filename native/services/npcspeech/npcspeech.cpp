@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (say: Kiln's lines in the game's speech bubble; the ABI has no owner, so its calls are not counted per mod)
 // kiln.npcspeech: Kiln's lines in the game's own speech bubble over a friendly NPC. Contract:
 // native/core/abi/services/kiln_npcspeech.h; evidence: docs/re/npc-speech.md; usage: docs/kiln/services/npc-speech.md.
 //

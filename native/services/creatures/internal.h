@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (kiln.creatures' internals: the per-entity values' and private copies' memory access)
 // kiln.creatures internals. Engine facts come from sigdb/symbols/server.d/creatures.json (and kiln.gameplay's emitter,
 // world/CurrentEntityId); docs/re/creatures.md has the evidence. Every raw read or engine call that depends on a layout
 // is wrapped in SEH (seh.cpp): a wrong layout on an unknown build turns into "no value", never a crash.

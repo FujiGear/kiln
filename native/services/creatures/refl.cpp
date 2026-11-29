@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (reflection paths of the private copies: Kiln's translation, never a mod's)
 // kiln.creatures: field paths inside template components through the game's own reflection (TypeByHash; the same
 // type records kiln.content reads: docs/re/content.md). A path is resolved on the running build, so private copies
 // never depend on offsets compiled into Kiln. Typed values are parsed from / formatted as text.
