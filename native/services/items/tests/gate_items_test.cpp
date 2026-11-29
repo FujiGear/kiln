@@ -15,6 +15,7 @@
 
 #include <deque>
 #include <functional>
+#include <set>
 
 using namespace gt;
 using kiln::gate::ActionStore;
@@ -419,6 +420,8 @@ std::optional<ModState> hosted_state(std::string_view mod) { return g_gate->host
 KilnResult restore(const Record& r, std::string* why) { return g_gate->restore(r, why); }
 KilnResult remove_absent(const Record& r) { return g_gate->remove_absent(r); }
 void report_unmatched(std::string_view r, std::string_view k, std::string_view m, std::string_view why) { g_gate->report_unmatched(r, k, m, why); }
+void set_away(AwayFn fn) { Gate::set_away(fn); }
+KilnResult rekey(uint32_t w, const KilnGateKey& from, const KilnGateKey& to) { return g_gate->rekey(w, from, to); }
 }  // namespace kiln::gate
 
 namespace {
@@ -504,6 +507,90 @@ void test_saved_with_the_world() {
         check(f.game.items[9500].durability == 60 && e.carried() == 0, "restart: ... and the re-armed hold restores it");
     }
 }
+
+// review of G8p: Kiln.Saves' word on an item key the binder says names nothing now (gate_host.h set_away), standing in: the
+// items whose instance record waits for their player (the player left with them)
+std::set<std::pair<uint64_t, uint64_t>> g_away;
+int32_t away_of(std::string_view registry, const KilnGateKey& k) {
+    return registry == "itemState" && k.kind == KILN_GATE_KEY_ITEM && g_away.count({k.a, k.b}) ? KILN_GATE_KEY_AWAY : KILN_GATE_KEY_GONE;
+}
+bool held(Gate& g, uint64_t entity, uint64_t serial, const std::string& mod) {
+    bool found = false;
+    g.for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& r) {
+        found |= r.hold && r.mod == mod && r.key.kind == KILN_GATE_KEY_ITEM && r.key.a == entity && r.key.b == serial;
+    });
+    return found;
+}
+KilnGateKey item(uint64_t entity, uint64_t serial) { return KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ITEM, entity, serial}; }
+
+// A hold on an item a player carries survives the player's leave: the item entity goes (the binder: GONE), Kiln.Saves keeps
+// its record waiting (AWAY), so the hold stays armed and is saved under the record; when the player is back in the session
+// and Kiln.Saves found the sword again as another entity, the hold moves to it (rekey) and holds it, and the mod's own hold
+// handle still releases it. A destroyed item (Kiln.Saves keeps nothing of it) still loses its hold.
+void test_leave_and_back() {
+    const uint64_t serial7 = (2ull << 60) | 7, serial3 = (2ull << 60) | 3, serial5 = (2ull << 60) | 5;
+    Gate::set_away(&away_of);
+    g_away.clear();
+    ItemKeys keys;
+    keys.records[{9120, serial7}] = "5f1c09aa31d2e0b4";
+    Fixture f;
+    f.g->set_mod_order(ks(R"([{"mod":"m","gate":1,"state":"loaded"}])"));
+    const KilnOwner m = f.mod("m");
+    f.game.items[9120].durability = 40;
+    KilnGateHold h = hd(0, KilnGateKey{}, KILN_GATE_MIN, vi(60));
+    h.ref = ks("itemState[ie:9120.7].durability");
+    KilnHandle hh = 0;
+    check(f.g->hold(m, &h, &hh, nullptr) == KILN_OK, "leave: m holds the sword's durability at 60 or more");
+    f.tick();
+    f.tick();
+    check(f.game.items[9120].durability == 60, "leave: the hold raised it to 60");
+    f.game.items.erase(9120);  // the player leaves with the sword: its entity goes
+    g_away.insert({9120, serial7});  // Kiln.Saves keeps the sword's record waiting for the character
+    for (int i = 0; i < 3; ++i) f.tick();
+    check(held(*f.g, 9120, serial7, "m"), "leave: the hold stays armed while Kiln.Saves keeps the sword's record waiting (AWAY)");
+    std::vector<std::pair<std::string, std::string>> staged;
+    {
+        gs::HostCore hc;
+        gs::Engine e(hc, keys);
+        e.set_kiln("test");
+        staged = e.stage(3012, 0);
+    }
+    bool saved = false;
+    if (staged.size() == 1)
+        for (const gs::Record& r : gs::decode(staged[0].second).bundle.records)
+            saved |= r.key == "i:5f1c09aa31d2e0b4" && r.owner == "m" && r.kind == gs::Kind::Hold && r.name == "durability" && r.lo.i == 60;
+    check(saved, "leave: ... and a save (the server's stop) stages it under the sword's record (i:<record id>)");
+
+    // the player is back in the same session: the sword is entity 9500 with stamp 3, and the game wore it to 30 meanwhile
+    f.game.items[9500] = Item{3};
+    f.game.items[9500].durability = 30;
+    check(f.g->rekey(KILN_WORLD_SERVER, item(9120, serial7), item(9500, serial3)) == KILN_OK, "back: Kiln.Saves found the sword again");
+    g_away.clear();
+    for (int i = 0; i < 3; ++i) f.tick();
+    check(f.game.items[9500].durability == 60 && held(*f.g, 9500, serial3, "m") && !held(*f.g, 9120, serial7, "m"),
+          "back: the hold moved to the sword's new entity and stamp, and holds it");
+    f.game.items[9500].durability = 20;  // the game wears it
+    for (int i = 0; i < 2; ++i) f.tick();
+    check(f.game.items[9500].durability == 60, "back: ... and keeps holding it");
+    check(f.g->release(m, hh, KILN_GATE_REMOVAL_KEEP) == KILN_OK, "back: the mod's own hold handle still names the hold");
+    for (int i = 0; i < 2; ++i) f.tick();
+    check(!held(*f.g, 9500, serial3, "m"), "back: ... and releases it");
+
+    // a destroyed item: Kiln.Saves keeps nothing of it (GONE): its hold is dropped, as before
+    f.game.items[9600] = Item{5};
+    f.game.items[9600].durability = 50;
+    KilnGateHold h2 = hd(0, KilnGateKey{}, KILN_GATE_MIN, vi(70));
+    h2.ref = ks("itemState[ie:9600.5].durability");
+    KilnHandle hh2 = 0;
+    check(f.g->hold(m, &h2, &hh2, nullptr) == KILN_OK, "destroyed: m holds another sword's durability");
+    f.tick();
+    f.tick();
+    check(f.game.items[9600].durability == 70 && held(*f.g, 9600, serial5, "m"), "destroyed: the hold holds it");
+    f.game.items.erase(9600);
+    for (int i = 0; i < 2; ++i) f.tick();
+    check(!held(*f.g, 9600, serial5, "m"), "destroyed: the item is gone and Kiln.Saves keeps no record of it: its hold is dropped");
+    Gate::set_away(nullptr);
+}
 }  // namespace
 
 int main() {
@@ -513,5 +600,6 @@ int main() {
     test_inventory();
     test_front_callback_before_return();
     test_saved_with_the_world();
+    test_leave_and_back();
     return finish("gate_items_test");
 }

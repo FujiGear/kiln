@@ -157,4 +157,19 @@ KilnResult raw_closed(KilnHandle patch, std::string_view outcome);
 // starts (boot's foreign scan runs at the game's entry point).
 void note_loader(std::string_view loader, std::string_view detail);
 
+// ---- items a player carried away (review of G8p) ----
+// An item entity goes with its player when the player leaves (the item comes back as another entity and stamp at the next
+// join), so the itemState binder answers KILN_GATE_KEY_GONE for its key. Kiln.Saves keeps the item's instance record waiting
+// for the character meanwhile; asked about such a key (the binder said GONE), it answers KILN_GATE_KEY_AWAY, and the key is
+// AWAY as a character not in game is: its holds stay armed and are saved (under the record, i:<record id>), writes and
+// reads now are refused. Anything else (an item destroyed, or of a holder the saves keep nothing of): GONE, as before.
+// Only KILN_GATE_KEY_ITEM keys are asked. Called on the world's thread inside the Gate's own calls: it must not call the
+// Gate. Process-wide (set before or after the Gate exists); nullptr: none.
+using AwayFn = int32_t (*)(std::string_view registry, const KilnGateKey& key);
+void set_away(AwayFn fn);
+// Kiln.Saves found such an item again (its player is back): every cell of `from` (holds, journal rows; same field) moves to
+// `to` at the world's next turn, before its holds are checked, so the mods' hold handles keep working and the holds apply to
+// the item as it is now. A cell `to` already has: the holds and rows of owners it lacks join it (its own win). Any thread.
+KilnResult rekey(uint32_t world_kind, const KilnGateKey& from, const KilnGateKey& to);
+
 }  // namespace kiln::gate

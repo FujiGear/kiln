@@ -174,6 +174,10 @@ public:
     std::optional<ModState> hosted_state(std::string_view mod);
     std::string loaders_json();
 
+    // ---- gate_host.h (review of G8p: items a player carried away) ----
+    static void set_away(AwayFn fn);  // process-wide, before a Gate exists too
+    KilnResult rekey(uint32_t world_kind, const KilnGateKey& from, const KilnGateKey& to);
+
     // ---- tests and tick-stats ----
     Config& config() { return cfg_; }
     struct Stats {
