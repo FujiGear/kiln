@@ -112,6 +112,42 @@ static void loader() {
     CHECK(!d.digest.empty(), "a digest");
 }
 
+static void declared_list_lengths() {
+    json doc = json::parse(R"({"registrySchema":1,"registry":"busy-hands:bins","declaredBy":"busy-hands",
+        "version":"0.1.0","doc":"Storage bins.","applies":"now","backend":"binder","fields":{
+        "sizes":{"type":"list","ops":"indexed","fixedLength":2,"of":{"type":"int","min":0,"max":9}}}})");
+    Host h;
+    auto declare = [&] (std::vector<std::string>* errors) {
+        return h.declare(doc, "busy-hands", "bins.json", 0, false, builtin(), errors);
+    };
+    std::vector<std::string> errors;
+    doc["entries"]["busy-hands:small"]["sizes"] = {1};
+    CHECK(!declare(&errors) && any_has(errors, "sizes"), "a declared entry must match fixedLength");
+    doc.erase("entries");
+    auto& sizes = doc["fields"]["sizes"];
+    sizes["default"] = {1};
+    errors.clear();
+    CHECK(!declare(&errors) && any_has(errors, "sizes"), "a list default must match fixedLength");
+
+    sizes.erase("fixedLength");
+    sizes["lengthField"] = "slots";
+    sizes["lengthOffset"] = -1;
+    doc["fields"]["slots"] = {{"type", "int"}, {"min", 0}, {"max", 8}, {"readOnly", true}, {"default", 3}};
+    errors.clear();
+    CHECK(!declare(&errors) && any_has(errors, "sizes"), "a list default must agree with its count default and offset");
+    sizes["default"] = {1, 2};
+    errors.clear();
+    CHECK(declare(&errors), "matching list and count defaults are accepted");
+    std::string why;
+    CHECK(h.provide("busy-hands:bins", "busy-hands", false, {{"busy-hands:small", json::object()}}, &why),
+          "a binder entry can inherit both defaults");
+    CHECK(!h.provide("busy-hands:bins", "busy-hands", false, {{"busy-hands:small", {{"slots", 4}}}}, &why) &&
+              why.find("sizes") != std::string::npos, "binder count overrides must agree with the inherited list");
+    std::string value;
+    CHECK(h.read(0, "busy-hands:bins", "busy-hands:small", "slots", &value) == KILN_OK && value == "3",
+          "a rejected binder entry preserves the previous value");
+}
+
 static void refusals() {
     struct Case {
         const char* what;
@@ -824,6 +860,7 @@ static void review_overlay_after_recompose() {
 
 int main(int argc, char** argv) {
     loader();
+    declared_list_lengths();
     refusals();
     stage_composes_and_reports();
     binder();

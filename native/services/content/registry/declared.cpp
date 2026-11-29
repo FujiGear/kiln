@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <limits>
 
 #include "kiln_api.h"
 #include "../../../core/src/services/boot_gamedata.h"
@@ -267,11 +268,13 @@ struct Walk {
                     else f.fixed_length = spec["fixedLength"].get<size_t>();
                 }
                 if (spec.contains("lengthField")) {
-                    if (!spec["lengthField"].is_string()) err(path + ": lengthField names a field");
+                    if (!spec["lengthField"].is_string() || spec["lengthField"].get_ref<const std::string&>().empty()) err(path + ": lengthField names a field");
                     else f.length_field = spec["lengthField"].get<std::string>();
                 }
                 if (spec.contains("lengthOffset")) {
-                    if (!spec["lengthOffset"].is_number_integer() || !spec.contains("lengthField")) err(path + ": lengthOffset is a whole number beside lengthField");
+                    if (!spec["lengthOffset"].is_number_integer() || !spec.contains("lengthField") ||
+                        (spec["lengthOffset"].is_number_unsigned() && spec["lengthOffset"].get<uint64_t>() > std::numeric_limits<int64_t>::max()))
+                        err(path + ": lengthOffset is a signed whole number beside lengthField");
                     else f.length_offset = spec["lengthOffset"].get<int64_t>();
                 }
                 if (spec.contains("fixedLength") && spec.contains("lengthField")) err(path + ": fixedLength or lengthField, not both");
@@ -326,6 +329,28 @@ bool name_ok(const std::string& name, std::string* mod, std::string* local, std:
 }
 
 namespace {
+std::string list_length_error(const RegistrySpec& spec, const std::map<std::string, Value>& fields, bool defaults) {
+    for (const auto& [path, value] : fields) {
+        if (value.kind != Value::List) continue;
+        const FieldSpec& f = spec.fields.at(path);
+        if (f.fixed_length && value.list.size() != f.fixed_length)
+            return path + " holds exactly " + std::to_string(f.fixed_length) + " values";
+        if (f.length_field.empty()) continue;
+        const auto it = fields.find(f.length_field);
+        if (it == fields.end()) {
+            if (defaults) continue;  // an entry may supply the count for a default list
+            return path + " needs its lengthField " + f.length_field;
+        }
+        const int64_t count = it->second.i, offset = f.length_offset;
+        if ((offset > 0 && count > std::numeric_limits<int64_t>::max() - offset) ||
+            (offset < 0 && count < std::numeric_limits<int64_t>::min() - offset) ||
+            count + offset != static_cast<int64_t>(value.list.size()))
+            return path + " has " + std::to_string(value.list.size()) + " values; its lengthField " + f.length_field +
+                   " is " + std::to_string(count) + " with lengthOffset " + std::to_string(offset);
+    }
+    return {};
+}
+
 bool parse_checked(const json& doc, const std::string& mod, const std::string& source, bool kiln_own, const Schema& known, Declaration* out,
                    std::vector<std::string>* errors);
 }  // namespace
@@ -486,6 +511,7 @@ bool parse_checked(const json& doc, const std::string& mod, const std::string& s
         if (!value_of(j, *f, false, &v, &e)) err("default of " + e);
         else default_values += values_of(v), out->defaults[p] = std::move(v);
     }
+    if (const std::string why = list_length_error(out->spec, out->defaults, true); !why.empty()) err("default of " + why);
     if (default_values > kMaxValues) err("the defaults hold " + std::to_string(default_values) + " values: at most " + std::to_string(kMaxValues) + " of one declared registry");
     if (doc.contains("entries") && errors->size() == before) {
         std::vector<std::string> ee;
@@ -555,6 +581,7 @@ bool parse_entries(const json& doc, const Declaration& d, std::vector<BaseModel:
         fill(it.value(), "");
         for (const auto& [p, v] : d.defaults)
             if (!e.fields.count(p)) e.fields[p] = v;
+        if (const std::string why = list_length_error(d.spec, e.fields, false); !why.empty()) errors->push_back(id + ": " + why);
         for (const auto& [p, v] : e.fields) held += values_of(v);
         if (held > kMaxValues) {
             errors->push_back("the entries hold more than " + std::to_string(kMaxValues) + " values (every entry's fields with " + d.name +
