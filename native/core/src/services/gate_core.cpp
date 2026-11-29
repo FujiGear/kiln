@@ -14,6 +14,8 @@
 #include <unordered_set>
 #include <utility>
 
+#include "nlohmann/json.hpp"
+
 namespace kiln::gate {
 namespace {
 
@@ -23,6 +25,14 @@ thread_local int t_in_turn = 0;  // > 0 while this thread runs a Gate turn or ho
 
 std::string_view sv(KilnStr s) { return s.ptr && s.len ? std::string_view(s.ptr, s.len) : std::string_view(); }
 bool readable(KilnStr s) { return s.len == 0 || s.ptr != nullptr; }
+
+// Two list values (a binder's read_json text, or a saved one that went through the gate/ bundle's JSON) are the same list:
+// compared as JSON (the bundle writes it in its own form: spacing, number forms); text that is no JSON compares as text
+bool same_json(std::string_view a, std::string_view b) {
+    if (a == b) return true;
+    const nlohmann::json x = nlohmann::json::parse(a, nullptr, false), y = nlohmann::json::parse(b, nullptr, false);
+    return !x.is_discarded() && !y.is_discarded() && x == y;
+}
 
 std::string lower(std::string_view s) {
     std::string r(s);
@@ -498,6 +508,9 @@ struct Gate::Impl {
         bool orphan = false;
         uint64_t deadline = 0;
         std::string source;
+        // a list row (kRowList) of a field saved with the world: the list before the owner's first op and after its last
+        // (the binder's read_json text, a JSON array; "" when it has none), for the gate/ bundles (G1b)
+        std::string before_json, after_json;
     };
     struct Ev {
         uint64_t step = 0;
@@ -1850,6 +1863,34 @@ struct Gate::Impl {
         if (!guarded(b.kind_index, [&] { rc = b.desc.read(b.desc.user, &key, b.local, out); })) return KILN_ERR_INTERNAL;
         return rc;
     }
+    // a list field's value through the binder's read_json (a JSON array, at most 64 KiB); false: none (no read_json, a refusal,
+    // a fault, more than 64 KiB, not an array)
+    bool bread_json(const Bind& b, const KilnGateKey& key, std::string* out) {
+        out->clear();
+        if (!b.desc.read_json) return false;
+        std::string text(64 * 1024, '\0');
+        size_t len = 0;
+        KilnResult rc = KILN_ERR_INTERNAL;
+        if (!guarded(b.kind_index, [&] { rc = b.desc.read_json(b.desc.user, &key, b.local, text.data(), text.size(), &len); })) return false;
+        if (rc != KILN_OK || len >= text.size()) return false;
+        text.resize(len);
+        const size_t at = text.find_first_not_of(" \t\r\n");
+        if (at == std::string::npos || text[at] != '[') return false;
+        *out = std::move(text);
+        return true;
+    }
+    // the field is saved with the world (an instance field of a kind that saves, not a session field)
+    bool saved_field(const Bind& b, uint32_t field) {
+        if (b.space != KILN_GATE_SPACE_INST || (b.desc.flags & KILN_GATE_KIND_NO_SAVE)) return false;
+        std::shared_lock l(kmu);
+        return field && field <= fields.size() && fields[field - 1].desc.save != KILN_GATE_SAVE_SESSION;
+    }
+    static void set_json(World& W, std::string& slot, std::string v) {
+        W.journal_bytes -= std::min(W.journal_bytes, slot.size());
+        W.journal_bytes += v.size();
+        slot = std::move(v);
+    }
+
     // write through the binder: out's outcome APPLIED / REFUSED / PENDING (a missing write member refuses)
     void bwrite(World& W, const Bind& b, const KilnGateKey& key, KilnGateBindWrite& w, KilnGateResult* out,
                 const Value& before) {
@@ -2030,7 +2071,10 @@ struct Gate::Impl {
             case Op::Note: note_cell(W, c, e); break;
             case Op::Foreign: foreign_cell(W, c, e); break;
             case Op::RemoveAbsent: remove_absent_cell(W, c, b, e, ref()); break;
-            case Op::Restore: holds_changed |= restore_cell(W, c, b, e); break;
+            case Op::Restore:
+                holds_changed |= restore_cell(W, c, b, e);
+                restore_value(W, c, b, e, ref());
+                break;
             default: break;
             }
         }
@@ -2181,7 +2225,7 @@ struct Gate::Impl {
     static size_t journal_cost(const Cell& c) {
         if (!c.journal) return 0;
         size_t n = sizeof(Cell);
-        for (const OwnerRow& r : c.rows) n += sizeof(OwnerRow) + r.mod.size() + r.label.size();
+        for (const OwnerRow& r : c.rows) n += sizeof(OwnerRow) + r.mod.size() + r.label.size() + r.before_json.size() + r.after_json.size();
         return n;
     }
 
@@ -2663,6 +2707,21 @@ struct Gate::Impl {
             finish(W.kind, e.ticket, KILN_GATE_DROPPED, nullptr, nullptr, "gate:stale_key: " + ref + " names nothing now", 0, ref);
             return;
         }
+        // a field saved with the world (G1b): the list before this owner's first op, and after each, for the gate/ bundles
+        const bool keep_json = !(e.flags & KILN_GATE_SESSION) && saved_field(b, e.field);
+        std::string before_json;
+        bool first = false;
+        if (keep_json) {
+            {
+                std::lock_guard l(W.tmx);
+                auto it = W.cells.find(cell_of(e.field, e.key));
+                first = true;
+                if (it != W.cells.end())
+                    for (const OwnerRow& r : it->second.rows)
+                        if (r.mod == o.mod && r.kind == kRowList) first = r.before_json.empty();
+            }
+            if (first) bread_json(b, e.key, &before_json);
+        }
         KilnGateBindWrite bw{};
         bw.bind = KILN_GATE_BIND_ONCE;
         bw.value = e.value;
@@ -2675,10 +2734,15 @@ struct Gate::Impl {
         KilnGateResult r{};
         bwrite(W, b, e.key, bw, &r, Value{});
         if (r.outcome != KILN_GATE_REFUSED) {
+            // PENDING: the binder writes later; its value is read at the owner's next op (the last read one is saved)
+            std::string after_json;
+            if (keep_json && r.outcome == KILN_GATE_APPLIED) bread_json(b, e.key, &after_json);
             Cell& c = cell(W, cell_of(e.field, e.key), e.key);
             journal_touch(W, c, Value{});
             std::lock_guard l(W.tmx);
             OwnerRow& row = row_of_locked(W, c, o, kRowList);
+            if (first && !before_json.empty()) set_json(W, row.before_json, std::move(before_json));
+            if (!after_json.empty()) set_json(W, row.after_json, std::move(after_json));
             row.step = W.step, row.source = e.source, row.owner = e.owner, row.removal = e.removal;
             if (row.orphan) { row.orphan = false; if (W.orphans) --W.orphans; }
             ++row.writes;
@@ -3181,6 +3245,27 @@ struct Gate::Impl {
     void remove_absent_cell(World& W, Cell& c, const Bind& b, Entry& e, const std::string& ref) {
         const Record& r = *e.rec;
         if (r.removal == KILN_GATE_REMOVAL_KEEP) { removed_row(W, r.mod, ref, "kept", {}); return; }
+        if (b.flags & KILN_GATE_F_LIST) {
+            // a list: compare-before-write by value (the binder's text against the saved one, as JSON), then the list before
+            // the mod's first op back through the binder (it kept no layer of the mod over the restart)
+            std::string cur;
+            if (alive(b, c.gkey) != 1 || !bread_json(b, c.gkey, &cur)) { removed_row(W, r.mod, ref, "dropped", {}); return; }
+            if (r.last_json.empty() || !same_json(cur, r.last_json)) { removed_row(W, r.mod, ref, "drifted", "unknown"); return; }
+            if (r.base_json.empty()) { removed_row(W, r.mod, ref, "kept: the list before it is not known", {}); return; }
+            if (same_json(cur, r.base_json)) { removed_row(W, r.mod, ref, "reverted", {}); return; }
+            KilnGateBindWrite bw{};
+            bw.bind = KILN_GATE_BIND_REVERT;
+            bw.flags = KILN_GATE_BIND_F_SAVED;
+            bw.json = KilnStr{r.base_json.data(), r.base_json.size()};
+            bw.source = KilnStr{r.mod.data(), r.mod.size()};
+            KilnGateResult res{};
+            bwrite(W, b, c.gkey, bw, &res, Value{});
+            removed_row(W, r.mod, ref,
+                        res.outcome == KILN_GATE_REFUSED ? std::string("kept: ") + (res.reason[0] ? res.reason : "the binder cannot put the list back")
+                                                         : "reverted",
+                        {});
+            return;
+        }
         Value cur{};
         if (alive(b, c.gkey) != 1 || bread(b, c.gkey, &cur) != KILN_OK) { removed_row(W, r.mod, ref, "dropped", {}); return; }
         if (!same(cur, r.last)) { removed_row(W, r.mod, ref, "drifted", "unknown"); return; }
@@ -3204,6 +3289,16 @@ struct Gate::Impl {
             OwnerSnap o;
             o.id = live_owner_of_locked_free(r.mod);
             o.mod = r.mod, o.label = r.label.empty() ? r.mod : r.label, o.gen = r.generation;
+            if (b.flags & KILN_GATE_F_LIST) {  // a list row: its lists before and after, for the next save and a removal
+                OwnerRow& row = row_of_locked(W, c, o, kRowList);
+                set_json(W, row.before_json, r.base_json);
+                set_json(W, row.after_json, r.last_json);
+                row.step = r.since, row.removal = r.removal, row.writes = 1, row.source = r.label.empty() ? r.mod : r.label;
+                c.since = r.since;
+                c.game_count = r.game_count, c.game_last = r.game_last, c.game_step = r.game_step;
+                if (!o.id) { row.orphan = true; row.deadline = kInfTurn; ++W.orphans; ++W.waiting; }
+                return false;
+            }
             OwnerRow& row = row_of_locked(W, c, o, KILN_GATE_ONCE);
             row.before = r.base, row.after = r.last, row.step = r.since, row.removal = r.removal, row.writes = 1;
             c.base = r.base, c.last = r.last, c.has_last = true, c.since = r.since;
@@ -3234,6 +3329,46 @@ struct Gate::Impl {
             W.after_programs[b.kind_index].insert(c.key);
         c.recompose = true;
         return true;
+    }
+    // A restored ONCE row of a KILN_GATE_F_RESTORE field (a value its binder keeps: nothing the game saved holds it): its
+    // last value goes back to the binder, as BIND_ONCE with KILN_GATE_BIND_F_SAVED (a list: the whole list), under the
+    // holds the cell has. Outside the Gate's locks (a binder call); the cell's composed state follows the write.
+    void restore_value(World& W, Cell& c, const Bind& b, const Entry& e, const std::string& ref) {
+        const Record& r = *e.rec;
+        if (r.hold || !(b.flags & KILN_GATE_F_RESTORE)) return;
+        const bool list = (b.flags & KILN_GATE_F_LIST) != 0;
+        if (list ? r.last_json.empty() : r.last.type == KILN_CV_NONE) return;
+        auto refused = [&](const std::string& why) {
+            log(KILN_LOG_WARN, "gate: " + ref + ": " + r.mod + "'s saved value was not written back at the load (" + why + ")");
+        };
+        if (alive(b, c.gkey) != 1) return refused("gate:stale_key: it names nothing now");
+        KilnGateBindWrite bw{};
+        bw.bind = KILN_GATE_BIND_ONCE;
+        bw.owner = live_owner_of(r.mod);  // 0 while the mod's instance has not appeared (source names it)
+        bw.generation = r.generation;
+        bw.flags = KILN_GATE_BIND_F_SAVED;
+        const std::string& source = r.label.empty() ? r.mod : r.label;
+        bw.source = KilnStr{source.data(), source.size()};
+        Value cur{}, target{};
+        if (list) {
+            bw.json = KilnStr{r.last_json.data(), r.last_json.size()};
+        } else {
+            bread(b, c.gkey, &cur);
+            {
+                std::lock_guard l(W.tmx);
+                target = apply_holds(c, r.last, nullptr);
+            }
+            bw.value = target, bw.hi = target;
+        }
+        KilnGateResult res{};
+        bwrite(W, b, c.gkey, bw, &res, cur);
+        if (res.outcome == KILN_GATE_REFUSED) return refused(res.reason[0] ? res.reason : "the binder refused");
+        if (list) return;
+        std::lock_guard l(W.tmx);
+        c.last = target, c.left = target, c.has_last = c.has_left = true;
+        c.unheld = r.last, c.has_unheld = true, c.held_made = !same(target, r.last);
+        c.published = target, c.has_published = true;
+        publish(W, c, target);
     }
     KilnOwner live_owner_of_locked_free(const std::string& mod) {
         // jmu is held by the caller; live_owner_of takes omu only (a leaf after jmu is fine: never the other way round)
@@ -4244,6 +4379,16 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 out.push_back(std::move(r));
             }
             for (const Impl::OwnerRow& row : c.rows) {
+                if (row.kind == kRowList) {  // a list row: its lists (a binder without read_json has none: not saved)
+                    if (row.after_json.empty()) continue;
+                    Record r;
+                    r.world_kind = world_kind, r.field = ck.field, r.key = c.gkey, r.registry = b.reg(), r.field_name = b.nm();
+                    r.lock_id = lock_id, r.mod = row.mod, r.label = row.label, r.generation = row.gen, r.hold = false;
+                    r.removal = row.removal, r.base_json = row.before_json, r.last_json = row.after_json, r.since = row.step;
+                    r.game_count = c.game_count, r.game_step = c.game_step, r.game_last = c.game_last;
+                    out.push_back(std::move(r));
+                    continue;
+                }
                 if (row.kind != KILN_GATE_ONCE) continue;  // a ONCE whose revert is still possible
                 if (saved_only && !same(c.has_left ? c.left : c.last, row.after)) continue;  // no longer the mod's
                 Record r;

@@ -133,7 +133,10 @@ enum {
                                                 does not prevent death; invulnerability does) */
     KILN_GATE_F_LIST = 1u << 5,              /* a list: read_json, list ops in KilnGateWrite.json */
     KILN_GATE_F_ACTION = 1u << 6,            /* an action (KILN_GATE_ACTION only; arguments in json) */
-    KILN_GATE_F_LAYERED = 1u << 7            /* writes become its binder's layers (definitions): no hold */
+    KILN_GATE_F_LAYERED = 1u << 7,           /* writes become its binder's layers (definitions): no hold */
+    KILN_GATE_F_RESTORE = 1u << 8            /* its binder keeps the value itself (no game memory behind it, nothing the
+                                                game saves): at a world's load the Gate writes a saved ONCE record's
+                                                value back (a list: its JSON), not only its journal row */
 };
 
 /* KilnGateKey.kind. a and b are the binder's (each registry's docs say what they hold); the forms below are Kiln's. */

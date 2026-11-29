@@ -199,6 +199,14 @@ KilnResult KILN_CALL t_view_forget(uint32_t peer) {
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_check(KilnStr ref, char* why, size_t cap) {
+    std::lock_guard lock(g_mutex);
+    if (ref.len && !ref.ptr) return KILN_ERR_INVALID_ARGUMENT;
+    const std::string w = core().refusal(std::string(sv(ref).substr(0, kMaxRefBytes)));
+    copy_why(w, why, cap);
+    return w.empty() ? KILN_OK : KILN_ERR_UNAVAILABLE;
+}
+
 const KilnGateNetApi kTable = {{sizeof(KilnGateNetApi), KILN_GATE_NET_VERSION},
                                sizeof(KilnGateNetApi),
                                0,
@@ -211,7 +219,8 @@ const KilnGateNetApi kTable = {{sizeof(KilnGateNetApi), KILN_GATE_NET_VERSION},
                                &t_result,
                                &t_view_keys,
                                &t_view_next,
-                               &t_view_forget};
+                               &t_view_forget,
+                               &t_check};
 }  // namespace
 
 void set_core(NetCore* core) {

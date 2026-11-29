@@ -70,6 +70,13 @@ public sealed class GateNetTests
             return Next(peer, budget, reset);
         }
         public void ViewForget(uint peer) => Forgotten.Add(peer);
+        public readonly List<string> Checked = [];
+        public string? Refusal(string reference)
+        {
+            Checked.Add(reference);
+            return reference.StartsWith("cameraState[", StringComparison.Ordinal)
+                ? "gate:client_owned: cameraState[e:7.1].distance lives in each client's own Gate" : null;
+        }
     }
 
     private sealed class FakeSend : IGateNetSend
@@ -151,6 +158,26 @@ public sealed class GateNetTests
         Assert.Equal(75.0, seen.Value);
         Assert.Equal("client-mod", seen.Mod);
         Assert.Same(sender, seen.Sender);
+    }
+
+    [Fact]
+    public void A_request_for_a_client_owned_field_is_refused_client_owned_before_the_mods_see_it()
+    {
+        var native = new FakeNative();
+        var send = new FakeSend();
+        GateRequestEvent? seen = null;
+        var server = new GateNetServer(native, send, () => new Ident(), Mods((Mod("lenient", 1), e => { seen = e; e.Accept(); })));
+        server.OnRequest(Peer(3, 7), Request(77, "cameraState[e:7.1].distance"), 0);
+        Assert.Equal(["cameraState[e:7.1].distance"], native.Checked);
+        Assert.Null(seen);  // no mod was asked: no mod can make the server write a client's own value
+        Assert.Empty(native.Accepted);
+        var r = Assert.Single(send.Results);
+        Assert.Equal((3u, 77UL, 3u), (r.Peer, r.Ticket, r.Outcome));
+        Assert.StartsWith("gate:client_owned", r.Reason);
+        // a server-owned field still goes to the mods
+        server.OnRequest(Peer(3, 7), Request(78, "creatureState[e:7.1].attributes.stamina"), 0);
+        Assert.NotNull(seen);
+        Assert.Single(native.Accepted);
     }
 
     [Fact]

@@ -535,7 +535,8 @@ private void OnRequest(GateRequestEvent e)          // server
 | `TargetsSender` | the key is the sender's own player entity or its character |
 | `Accept()`, `Refuse(reason)`, `AcceptedBy`, `Refusal` | the decision (the first accept names the owner; a refusal always wins) |
 
-A client never gets more than it may: raw writes, writes applied at once and GUID values are refused before the event;
+A client never gets more than it may: raw writes, writes applied at once and GUID values are refused before the event,
+and so is a request for a client-owned field (camera, UI: each client's own Gate), `gate:client_owned`;
 a request is bounded (ref 512 bytes, arguments 64 KiB, a mod id); more than 32 requests a second from one client (a
 burst of 64) are refused `gate:rate_limit`. Without the channel (an older server, a server without the Gate) the
 client's Gate refuses such writes `gate:server_owned`; requests not sent when the connection closes are refused

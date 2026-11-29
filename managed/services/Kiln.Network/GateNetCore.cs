@@ -69,6 +69,13 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
             return;
         }
         s.RequestTokens -= 1;
+        // a client-owned field (camera, UI: each client's own Gate) is never the server's to write: refused before any mod
+        // is asked, so no mod's acceptance can make the server write it (review of G1b, from G15)
+        if (native.Refusal(parsed.Ref) is { } notHere)
+        {
+            Refuse(sender, parsed.Ticket, notHere);
+            return;
+        }
         var ident = identity();
         var (_, key, _) = GateRequestEvent.Split(parsed.Ref);
         var targets = !sender.Player.IsNone &&
