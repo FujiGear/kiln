@@ -298,6 +298,19 @@ public sealed class PlayerIdentityTests : IDisposable
     }
 
     [Fact]
+    public void The_stamp_is_the_one_the_Gates_native_binders_derive()
+    {
+        // fix-entityref-key: GateKey.Of(EntityRef) sends this stamp in the key's b, and creatureState, frame and playerState's
+        // claim derive it again from kiln.players' handle and join step (native/core/src/entity_stamp.h player()). The native
+        // tests pin the same values: INT3b's lab bot (slot 15, handle 0x154f, joined at step 7003) and the masks' limit.
+        var bot = new Player { Entity = new EntityId(16), Slot = 15, State = PlayerState.InGame, Handle = 0x154f, JoinedStep = 7003 };
+        Assert.Equal(0x1800015400001b5bUL, PlayerIdentity.StampOf(bot));
+        Assert.Equal(1729383717199158107UL, PlayerIdentity.StampOf(bot));  // its key's text: e:16.1729383717199158107
+        var max = bot with { Handle = uint.MaxValue, JoinedStep = ulong.MaxValue };
+        Assert.Equal(ulong.MaxValue >> 3, PlayerIdentity.StampOf(max));
+    }
+
+    [Fact]
     public void The_largest_generation_and_step_still_fit_the_seams_stamp()
     {
         // IdentitySources.Stamp refuses 0 and anything above 2^60 - 1; the packing masks into exactly that range.

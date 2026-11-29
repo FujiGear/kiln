@@ -5,6 +5,7 @@
 // owner's own layer put back at its removal, Kiln's rules, actions with receipts, the old APIs' notes and the creature
 // aliases. Run by native/services/players/tests/test-gate-players.sh (ASan/UBSan).
 #include "../../../core/tests/gate_test_support.h"
+#include "../../../core/src/entity_stamp.h"
 #include "../../../core/src/services/gate_actions_store.h"
 #include "../gate_players.h"
 #include "services/kiln_registry.h"
@@ -17,6 +18,7 @@
 using namespace gt;
 using kiln::gate::ActionStore;
 using kiln::gate::Gate;
+
 namespace gp = kiln::gate_players;
 
 namespace {
@@ -24,6 +26,7 @@ namespace {
 // ---- the fake game ----
 struct Player {
     uint64_t a = 0, b = 0, account = 0;
+    uint64_t stamp = 0;  // the session's Kiln identity stamp (Kiln.Players StampOf; 0: none)
     int64_t level = 5, experience = 10, needed = 100;
     std::set<uint32_t> nodes, knowledge;
     KilnRulesPlayer rules{};
@@ -120,6 +123,12 @@ struct Game {
             return KILN_OK;
         };
         b.step = [](void* u) { return of(u)->step; };
+        b.session_stamp = [](void* u, KilnEntity e, uint64_t* out) {
+            auto it = of(u)->players.find(e);
+            if (it == of(u)->players.end() || !it->second.stamp) return false;
+            *out = it->second.stamp;
+            return true;
+        };
         b.combat_get = [](void* u, KilnEntity e, uint32_t attr, int32_t* out) -> KilnResult {
             if (!of(u)->cr || attr != KILN_ATTR_HEALTH) return KILN_ERR_UNAVAILABLE;
             std::lock_guard l(of(u)->cr->mu);
@@ -598,6 +607,59 @@ void test_claim_generation() {
           "the ref of the generation alive now is the character's cell (300)");
 }
 
+// fix-entityref-key (INT3b): GateKey.Of(EntityRef) of a player's entity sends the session's Kiln identity stamp (Kiln.Players
+// StampOf, core/src/entity_stamp.h) in the key's b, not a kiln.world generation. The claim takes it while that session plays
+// the entity (the character's cell: one stack with playerState); once the slot's next session plays it (the same entity id
+// and generation), the old ref stays creatureState's own key, stale, never the new player's character
+void test_claim_entity_ref() {
+    namespace es = kiln::entitystamp;
+    Fixture f;
+    const KilnOwner a = f.mod("a");
+    f.g->set_mapping(gp::field("health"), KILN_REGISTRY_MAPPED, ks(""));
+    f.cr.set_health(1, 100);
+    f.game.players[1].stamp = es::player(0x40, 120);  // slot 0, handle generation 1, joined at step 120
+    const uint64_t s1 = f.game.players[1].stamp;
+    const std::string old_ref = "creatureState[e:1." + std::to_string(s1) + "].health";
+    KilnGateHold h = hd(0, KilnGateKey{}, KILN_GATE_MIN, vi(300));
+    h.ref = ks(old_ref);
+    KilnHandle hh = 0;
+    check(f.g->hold(a, &h, &hh, nullptr) == KILN_OK && hh, "a min hold through the player's EntityRef (e:1.<session stamp>)");
+    f.turn();
+    check(f.cr.get(1).health == 300 && has(journal(*f.g, old_ref), "playerState[c:"),
+          "the player's EntityRef is the character's cell: the hold applies (health " + std::to_string(f.cr.get(1).health) + ")");
+    KilnGateWrite w = wr(f.cr.first, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, 1, s1}, vi(350));  // the binary key
+    uint64_t t = 0;
+    f.g->write(a, &w, &t);
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && f.cr.get(1).health == 350,
+          std::string("a write by handle through the same key applies there too (350, ") + res(*f.g, t).reason + ")");
+    // the player left; another connection plays slot 0 now (entity 1, generation 1 again) with another character
+    static const uint8_t kId2[16] = {0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f};
+    Player p2;
+    gp::words_of(kId2, &p2.a, &p2.b);
+    p2.account = 0x0110000100abcd00ull;
+    p2.rules = f.game.players[1].rules;
+    p2.stamp = es::player(0x80, 900);
+    f.game.players[1] = p2;
+    f.cr.set_health(1, 100);
+    const uint64_t t2 = f.put(a, old_ref, vi(450));
+    f.turn();
+    const KilnGateResult r2 = res(*f.g, t2);
+    check(r2.outcome == KILN_GATE_DROPPED && has(r2.reason, "gate:stale_key") && f.cr.get(1).health == 100,
+          std::string("a reused slot's old ref is creatureState's own stale key: DROPPED, the new player untouched (") + r2.reason +
+              ", health " + std::to_string(f.cr.get(1).health) + ")");
+    const uint64_t t3 = f.put(a, "creatureState[e:1." + std::to_string(p2.stamp) + "].health", vi(260));
+    f.turn();
+    check(res(*f.g, t3).outcome == KILN_GATE_APPLIED && f.cr.get(1).health == 260 &&
+              has(journal(*f.g, "creatureState[e:1." + std::to_string(p2.stamp) + "].health"), "playerState[c:"),
+          "the new session's ref is the new character's cell (260)");
+    // a stamp of another place (kiln.spawn's) on a player's entity is never the character's
+    const uint64_t t4 = f.put(a, "creatureState[e:1." + std::to_string(es::spawn(true, 77, 0)) + "].health", vi(5));
+    f.turn();
+    check(res(*f.g, t4).outcome != KILN_GATE_APPLIED && f.cr.get(1).health == 260, "a kiln.spawn stamp on a player's entity is not claimed");
+    f.g->release(a, hh, 0);
+}
+
 // review of G8: a request the game ran with another value than the one asked (SET_LEVEL keeps the level within the cap)
 // completes CLAMPED with the kept value, not APPLIED
 void test_completion_kept_value() {
@@ -650,6 +712,7 @@ int main() {
     test_claim();
     test_creature_values_like_creature_state();
     test_claim_generation();
+    test_claim_entity_ref();
     test_completion_kept_value();
     test_hold_over_cap();
     return finish("gate_players_test");

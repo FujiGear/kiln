@@ -108,7 +108,8 @@ public enum GateKeyKind
 {
     /// <summary>No key.</summary>
     None = 0,
-    /// <summary>A live entity: id and generation (<c>e:4711.3</c>).</summary>
+    /// <summary>A live entity: its id, and a kiln.world generation (<c>e:4711.3</c>) or an <see cref="EntityRef"/>'s serial
+    /// (<c>e:4711.&lt;serial&gt;</c>), or neither (<c>e:4711</c>: the one alive now).</summary>
     Entity = 1,
     /// <summary>A character: account and character id (<c>c:0110000100abcdef.2</c>).</summary>
     Character = 2,
@@ -150,7 +151,7 @@ public readonly record struct GateKey
     /// <summary>The key's first number (its meaning is the kind's: an entity id, an account, a record id).</summary>
     public ulong A { get; }
 
-    /// <summary>The key's second number (an entity's generation, a character id).</summary>
+    /// <summary>The key's second number (an entity's generation or its ref's serial, a character id).</summary>
     public ulong B { get; }
 
     /// <summary>The Kiln id of a definitions key (<see cref="GateKeyKind.Id"/>), or the text of a key Kiln resolves itself.</summary>
@@ -159,7 +160,10 @@ public readonly record struct GateKey
     /// <summary>A live entity by its id (any generation: the one alive now).</summary>
     public static GateKey Of(EntityId entity) => new(GateKeyKind.Entity, entity.Value, 0, null);
 
-    /// <summary>A live entity by its id and serial (refused <c>gate:stale_key</c> once the id names another entity).</summary>
+    /// <summary>A live entity by its id and serial: the ref's whole <see cref="EntityRef.Serial"/> is the key's
+    /// <see cref="B"/> (<c>e:16.1729383717199158107</c>). The key names the entity only while it carries that serial: a write
+    /// or hold through it is DROPPED <c>gate:stale_key</c> once the id names another spawn, or (a player) once another session
+    /// plays the slot. A ref without a serial is <see cref="Of(EntityId)"/>'s key.</summary>
     public static GateKey Of(EntityRef entity) => new(GateKeyKind.Entity, entity.Id.Value, entity.Serial, null);
 
     /// <summary>One item in the world by its entity and serial.</summary>

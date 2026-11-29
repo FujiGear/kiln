@@ -34,6 +34,7 @@ const KilnWorldApi* g_world = nullptr;
 const KilnCreaturesApi* g_creatures = nullptr;
 const KilnNpcAiApi* g_npcai = nullptr;
 uint32_t g_npcai_owner = 0;
+kiln::entitystamp::Source g_stamps;  // the Kiln identity stamps of GateKey.Of(EntityRef)'s keys (kiln.players, kiln.spawn)
 bool g_registered = false;
 uint64_t g_step = 0;
 
@@ -79,6 +80,7 @@ cstate::Ops make_ops() {
         *gen = ref.generation;
         return true;
     };
+    o.stamp = [](void*, uint32_t e, uint32_t place, uint64_t* out) { return g_stamps.now(e, place, out); };
     o.health = [](void*, uint32_t e, KilnHealth* out) { return g_side.health(e, out); };
     o.set_health = [](void*, uint32_t e, int32_t v) { return g_side.set_health(e, v); };
     o.attr_get = [](void*, uint32_t e, uint32_t kind, int32_t* out) { return g_side.attr_get(e, kind, out); };
@@ -144,6 +146,7 @@ void boot(const KilnApi* api, KilnOwner owner, const CombatSide& side) {
     static constexpr char kRefused[] = "kiln.combat: the Gate did not take the creatureState kind (the old APIs write as before)";
     g_api = api;
     g_owner = owner;
+    g_stamps.init(api);
     g_side = side;
     g_gate = svc<KilnGateApi>(KILN_GATE_SERVICE, KILN_GATE_VERSION);
     g_internal = svc<KilnGateInternalApi>(KILN_GATE_INTERNAL_SERVICE, KILN_GATE_INTERNAL_VERSION);

@@ -13,6 +13,7 @@
 #include <string>
 
 #include "gate_players.h"
+#include "../../core/src/entity_stamp.h"
 #include "kiln_players_gate_internal.h"
 #include "progression.h"
 #include "../characters/kiln_characters.h"
@@ -184,6 +185,10 @@ bool generation(void*, KilnEntity e, uint32_t* out) {
     *out = ref.generation;
     return true;
 }
+// the Kiln identity stamp of the session playing entity e now (Kiln.Players StampOf over kiln.players' table get, as
+// Kiln.Players reads it: what GateKey.Of(EntityRef) of a player sends; any thread, the last Pre snapshot)
+kiln::entitystamp::Source g_stamps;
+bool session_stamp(void*, KilnEntity e, uint64_t* out) { return g_stamps.now(e, kiln::entitystamp::kPlayers, out); }
 uint64_t step(void*) { return g_step.load(std::memory_order_relaxed); }
 
 // ---- kiln.internal.players.gate: other DLLs' old APIs ----
@@ -205,6 +210,7 @@ const KilnPlayersGateInternalApi kTable = {
 void main(const KilnApi* api, KilnOwner owner) {
     g_api = api;
     g_owner = owner;
+    g_stamps.init(api);
     api->register_service(owner, KilnStr{KILN_PLAYERS_GATE_INTERNAL_SERVICE, sizeof(KILN_PLAYERS_GATE_INTERNAL_SERVICE) - 1}, &kTable);
 }
 
@@ -218,7 +224,7 @@ void ready() {
     b.entity_of = &entity_of, b.key_of = &key_of, b.progression = &progression, b.nodes = &nodes, b.submit = &submit;
     b.knowledge = &know_list, b.knowledge_change = &know_change, b.knowledge_done = &know_done;
     b.rules_get = &rules_get, b.rules_set = &rules_set, b.step = &step;
-    b.combat_get = &combat_get, b.combat_set = &combat_set, b.generation = &generation;
+    b.combat_get = &combat_get, b.combat_set = &combat_set, b.generation = &generation, b.session_stamp = &session_stamp;
     std::string why;
     g_started = kiln::gate_players::start(gate, acts, g_owner, b, &why);
     const std::string line = g_started ? "players: playerState is a kind of the Gate (progression, knowledge, rules; a character's health and attributes: it claims creatureState of its entity)"
