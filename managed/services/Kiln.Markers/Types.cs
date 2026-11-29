@@ -81,7 +81,13 @@ public readonly record struct MarkerIcon(uint Id)
 /// <param name="Height">Metres above the point for the world label, in [-128, 128].</param>
 /// <param name="MaxDistance">Metres from the camera beyond which it is not shown, in [0, 100000]; 0 = unlimited.</param>
 /// <param name="Priority">Higher first when a surface has no room, in [-32768, 32767].</param>
-/// <param name="Rgba">Colour of the compass glyph and the world label, 0xRRGGBBAA (map icons keep the game's colours).</param>
+/// <param name="Rgba">Colour of the compass glyph, the world label and a custom-pin map icon, 0xRRGGBBAA (other map icons
+/// keep the game's colours). On the map it is the nearest of the game's 8 pin colours (white, green, pink, lavender, gold,
+/// purple, teal, grey; alpha ignored) for the custom-pin icon types (<c>icon_chest</c> and the other <c>icon_*</c> pins,
+/// <c>MarkerIconInfo.Flags</c> 16), where <c>markers.map_color</c> is on; where it is off, map pins stay white. The nearest
+/// is by look, not by the game's names (its "Red" is a pale pink, its "Blue" a pale lavender): a red, orange or brown pin is
+/// gold, a strong blue or navy one purple. For an exact pin colour set one of the 8 values (gold <c>0x9A732BFF</c>, pink
+/// <c>0xF2C4C4FF</c>, ...: the table in docs/kiln/services/markers.md, "Map colours").</param>
 /// <param name="MapLabel">What the map shows for the text: <see cref="MarkerMapLabel.NativeTooltip"/> makes it the title of
 /// the game's own map tooltip. <see cref="MarkerMapLabel.None"/> by default.</param>
 public sealed partial record MarkerSpec(string Id, WorldPosition Position, string Text, MarkerIcon Icon,

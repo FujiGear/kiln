@@ -14,7 +14,9 @@
 // views stay zero: the native compass cannot reach an id-0 entry. MapLabel.NativeTooltip with markers.map_text on
 // (GitHub issue 160) adds the entry's text view: +label the record's text {pointer, u64 length} in kiln.markers' arena,
 // +label_hash its hash as the game computes it. The game's name resolver takes that view before anything else, so it is
-// the tooltip's title (docs/re/map.md, "The tooltip's name").
+// the tooltip's title (docs/re/map.md, "The tooltip's name"). The pin colour (GitHub issue 162) with markers.map_color on
+// adds +color: the scheme byte of the game's custom-marker colour nearest to the marker's Rgba, which the map's draw reads
+// for a custom-pin icon type (docs/re/map.md, "The pin colour"); white, the default, is scheme 0, the byte of before.
 #ifndef KILN_MARKERS_MAP_LIST_H
 #define KILN_MARKERS_MAP_LIST_H
 #include <cstddef>
@@ -34,8 +36,11 @@ struct MapLayout {
     uint32_t visibility = 0;
     uint32_t label = 0;        // the text view {const char*, u64 length} (markers/entry.label); 0: no text is written
     uint32_t label_hash = 0;   // its hash, u64 (markers/entry.label_hash)
-    bool valid() const;        // offsets inside the entry, sizes the measured ones; a text layout when label is set
+    uint32_t color = 0;        // the pin colour's scheme byte, u8 (markers/entry.color); 0: no colour is written
+    bool valid() const;        // offsets inside the entry, sizes the measured ones; a text layout when label is set, a
+                               // colour layout when color is set
     bool has_label() const;    // label set, the view and the hash inside the entry and apart from every other field
+    bool has_color() const;    // color set, inside the entry and apart from every other field (the text's when set)
 };
 
 struct MapRow {
@@ -46,6 +51,9 @@ struct MapRow {
     const char* text = nullptr;
     uint64_t text_len = 0;
     uint64_t text_hash = 0;
+    // The pin colour (issue 162): the scheme byte (keen::CustomMapMarkerColorScheme) nearest to the marker's Rgba with
+    // markers.map_color on; 0 (White, the default Rgba's) leaves the entry's byte zero, as before.
+    uint8_t color = 0;
 };
 
 enum class ListState { Ok, BadHeader };
@@ -98,9 +106,11 @@ uint32_t rewrite_kept(uint8_t* ui, const MapLayout& l, const MapKeep& keep, uint
 // sign-extended (MOVSX), seed 0xcbf29ce484222325, multiplier 0x100000001b3.
 uint64_t label_hash(const char* p, size_t n);
 
-// The row a client row puts in the map list: its position and icon, and its text when its map label is NativeTooltip,
-// the text is not empty and text_on (markers.map_text). `text` must outlive the row (the arena's bytes do).
-MapRow map_row(double x, double y, double z, uint32_t icon, uint32_t label_mode, std::string_view text, bool text_on);
+// The row a client row puts in the map list: its position and icon, its text when its map label is NativeTooltip,
+// the text is not empty and text_on (markers.map_text), and the pin colour nearest to rgba when color_on
+// (markers.map_color). `text` must outlive the row (the arena's bytes do).
+MapRow map_row(double x, double y, double z, uint32_t icon, uint32_t label_mode, std::string_view text, bool text_on,
+               uint32_t rgba = 0xffffffffu, bool color_on = false);
 
 // markers.map_text on a game client: on exactly when markers.map is on and the tooltip text's guards hold
 // (markers.map_tooltip_text resolved, its layout the measured one). Off with the guards' reason and words, else naming
@@ -111,6 +121,30 @@ struct TextRow {
     const char* text;
 };
 TextRow map_text_row(bool map_on, bool text_guards, uint32_t guard_reason, const char* guard_text);
+
+// ---- the pin colour (GitHub issue 162) --------------------------------------------------------------------------------
+// The game's 8 custom-marker colours (FbUiBundle menu.map.customMarkers.colors, client 26430625, data build 1287369), in
+// the game's table order (the order of its colour picker): the scheme byte the map's draw looks up, the base colour the
+// pin's marker is drawn in, the icon colour its icon is drawn in (sRGB; both at intensity 1). docs/re/map.md, "The pin
+// colour"; docs/kiln/services/markers.md, "Map colours".
+struct PinColor {
+    uint8_t scheme;          // keen::CustomMapMarkerColorScheme: White 0, Red 1, Green 2, Blue 3, Yellow 4, Purple 5,
+                             // Turquoise 6, Black 7
+    uint8_t r, g, b;         // baseColor
+    uint8_t icon_r, icon_g, icon_b;  // iconColor
+    const char* name;        // what a player sees: white, green, pink, lavender, gold, purple, teal, grey
+};
+inline constexpr uint32_t kPinColorCount = 8;
+extern const PinColor kPinColors[kPinColorCount];
+
+// The scheme byte of the base colour nearest to rgba (0xRRGGBBAA; alpha ignored): the smallest CIELAB distance (CIE76,
+// sRGB with the D65 white), the earlier row on a tie. Each base colour maps to itself; 0xffffffff (white) to 0.
+uint8_t nearest_pin_color(uint32_t rgba);
+
+// markers.map_color on a game client: on exactly when markers.map is on and the pin colour's guards hold
+// (markers.map_pin_color resolved, its byte the measured one, 8 schemes). Off with the guards' reason and words, else
+// naming markers.map. `guard_text` must outlive the result.
+TextRow map_color_row(bool map_on, bool color_guards, uint32_t guard_reason, const char* guard_text);
 
 }  // namespace kmk
 #endif

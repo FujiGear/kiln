@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified through Steam (GE-Proton11-11), policy any, core + every service + kiln-emf + probe + ui-test + menubuttons: side client, sigdb 306/306 symbols, 434/434 constants (client.d composed), SimStep + WorldDestroy hooked, boot complete, 0 errors; main menu entries Kiln / ui-test / Mods (the Kiln sample screen opened); hosted a LOCAL world offline (saves: world loaded: slot 0x0002 (world1.ksd)): server world 60 steps/s on the GameServer thread, client and prediction worlds on the main thread, local player 1; ui-test all checks PASS (screens MainMenu/Loading/InGame/PauseMenu/Map/Crafting, menu entries chosen, crafting state), Kiln crafting tabs and subcategories shown, Insert overlay; tick cost as on ce6fdba6 (server step p50 2.5 ms, Kiln Pre 0.037 ms; client 1.2 ms); back to the menu (worlds stopping, shutdown save), clean quit (Shutdown 'Steam'). Not covered: joining a remote server, service write paths on the client. Added in dev.22 from static analysis only (resolved offline with sigdb_check.py, not yet seen running): ui.menu_page, ui.menu_page_sound, ui.error_popup (ui/PreGameCredits, ui/PreGameCreditsRet, ui/UiPlaySound and their constants). Levels (record 2, refreshed offline on 2026-11-11, no client run): lab = the names the boot above resolved, as its record listed them (199 named symbols, 434 constants, 106 features), each resolving to the same value today; every service loaded in that boot, but only ui-test ran, so lab here means loaded with Kiln's checks passing, not that the service test mods ran on the client. static = everything else, resolved offline only: the 186 @ probes (the boot's record did not list probes), the dev.22 ui names above, and every name declared since (the services audio, characters, emf-net, npcai, pacing, progression, quests, render, rules, skills, types and vfx, and new names of combat, creatures, gamedata, items, net, players, time and ui): 158 symbols, 210 constants and 70 features. sigdb now declares 543 symbols (441 defined, 102 captured), 644 constants (595 defined, 49 captured) and 176 features; all of them resolve offline on this exe.",
   "declared": {
-    "symbols": 1171,
-    "constants": 1218,
-    "features": 308
+    "symbols": 1175,
+    "constants": 1220,
+    "features": 309
   },
   "features": {
     "abilities.attributes": true,
@@ -152,6 +152,7 @@
     "markers.anchors.server": true,
     "markers.client_map": true,
     "markers.client_map_steps": true,
+    "markers.map_pin_color": true,
     "markers.map_tooltip_text": true,
     "models.chain2.readers": true,
     "models.cloth.readers": true,
@@ -640,6 +641,7 @@
     "locks/client.LockRowCount": "0xbf73be",
     "locks/client.UiLockCountRet": "0x2bc483",
     "markers/Clear": "0x304470",
+    "markers/MapIconDraw": "0xd7a4c0",
     "markers/MapName": "0xd3d350",
     "markers/PlayerText": "0xd28af0",
     "markers/TooltipTexts": "0xd1df80",
@@ -1553,6 +1555,7 @@
     "locks/lock.item": "0x10",
     "locks/lock.mask": "0x18",
     "markers/custom.capacity_offset": "0x396a38",
+    "markers/entry.color": "0x80",
     "markers/entry.label": "0x50",
     "markers/entry.label_hash": "0x60",
     "markers/entry.label_len": "0x58",
@@ -1567,6 +1570,7 @@
     "markers/list.capacity": "0x400",
     "markers/main.capacity_offset": "0x36ea10",
     "markers/main.count": "0x36ea08",
+    "markers/pin_colors.count": "0x8",
     "markers/special.capacity_offset": "0x3e6a88",
     "markers/special.count": "0x3e6a80",
     "models/chain2.directMaxStepNs": "0x1f78a40",
@@ -3771,6 +3775,24 @@
       },
       "features": {
         "survivors.assignment.layout": "static"
+      }
+    },
+    "dev31-markers-map-color": {
+      "level": "static",
+      "date": "2026-11-28",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@markers/CanvasItem.draw": "static",
+        "@markers/CustomPins.color": "static",
+        "@markers/MapIconDraw.color": "static",
+        "markers/MapIconDraw": "static"
+      },
+      "constants": {
+        "markers/entry.color": "static",
+        "markers/pin_colors.count": "static"
+      },
+      "features": {
+        "markers.map_pin_color": "static"
       }
     },
     "dev31-markers-map-text": {

@@ -32,10 +32,14 @@ internal static class MarkersCaps
     /// <summary>The native map tooltip shows a marker's text (MarkerMapLabel.NativeTooltip): markers.map and the tooltip check
     /// (sigdb markers.map_tooltip_text) on a game client; WrongSide on a dedicated server, which sends such markers.</summary>
     public const string MapText = "markers.map_text";
+    /// <summary>A custom-pin map icon takes the nearest of the game's 8 pin colours to the marker's Rgba: markers.map and the
+    /// pin colour check (sigdb markers.map_pin_color) on a game client; WrongSide on a dedicated server. Never refuses: when
+    /// off, map pins stay white.</summary>
+    public const string MapColor = "markers.map_color";
     /// <summary>sigdb: the guards of the native map list.</summary>
     public const string ClientMap = "markers.client_map";
 
-    private static readonly string[] ServiceRows = [Local, Catalog, Map, Compass, World, Nameplates, Send, MapText];
+    private static readonly string[] ServiceRows = [Local, Catalog, Map, Compass, World, Nameplates, Send, MapText, MapColor];
     private static readonly string[] Features = [ClientMap, AnchorsServer, AnchorsClient];
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);
