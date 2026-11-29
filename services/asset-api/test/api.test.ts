@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: MIT
+// The Worker end to end over the in-memory bindings (test/mock.ts): what a browser gets, what reaches the bucket.
+import { beforeEach, describe, expect, test } from "bun:test";
+import { handle, resetMemo, type Env } from "../src/api";
+import { Limiter, MemBucket, MemCache, Points, WaitCtx, env, publish, sha256 } from "./mock";
+
+const HOST = "https://assets.kiln.nexus";
+let bucket: MemBucket, cache: MemCache, ctx: WaitCtx;
+
+async function get(path: string, init: RequestInit & { ip?: string } = {}, e?: Env) {
+  const headers = new Headers(init.headers);
+  headers.set("CF-Connecting-IP", init.ip ?? "203.0.113.7");
+  const res = await handle(new Request(path.startsWith("http") ? path : HOST + path, { ...init, headers }), e ?? env(bucket), ctx, cache);
+  await ctx.settle();
+  return res;
+}
+
+beforeEach(() => {
+  resetMemo();
+  bucket = new MemBucket();
+  cache = new MemCache();
+  ctx = new WaitCtx();
+  publish(bucket, "items", [
+    { build: "1285601", entries: { Old_Item: { data: "old" } } },
+    { build: "1287369", entries: { Weapon_Sword_T1: { data: "SWORD96", variants: { "48": "SWORD48" } }, "kiln-storage-terminal.flame-relay": { data: "RELAY" } } },
+  ]);
+  publish(bucket, "names", [{ build: "1287369", entries: { "en-us": { data: '{"items":{"1":"Sword"}}', ext: "json" } } }]);
+});
+
+describe("assets", () => {
+  test("an icon: its bytes, immutable, its content as ETag, open to every origin", async () => {
+    const r = await get("/v1/items/1287369/Weapon_Sword_T1.webp");
+    expect(r.status).toBe(200);
+    expect(await r.text()).toBe("SWORD96");
+    expect(r.headers.get("Content-Type")).toBe("image/webp");
+    expect(r.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    expect(r.headers.get("ETag")).toBe(`"${sha256("SWORD96")}"`);
+    expect(r.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(r.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(r.headers.get("Cross-Origin-Resource-Policy")).toBe("cross-origin");
+    expect(r.headers.get("Kiln-Asset-Build")).toBe("1287369");
+    expect(r.headers.get("Set-Cookie")).toBeNull();
+  });
+
+  test("the admin pages' alias and a size variant", async () => {
+    expect(await (await get("/v1/items/1287369/icons/Weapon_Sword_T1_icon.webp")).text()).toBe("SWORD96");
+    expect(await (await get("/v1/items/1287369/Weapon_Sword_T1@48.webp")).text()).toBe("SWORD48");
+    expect((await get("/v1/items/1287369/kiln-storage-terminal.flame-relay@48.webp")).status).toBe(404);
+  });
+
+  test("a second request is the edge cache's: the bucket is not asked again, a query string changes nothing", async () => {
+    await get("/v1/items/1287369/Weapon_Sword_T1.webp");
+    const gets = bucket.gets;
+    const again = await get("/v1/items/1287369/Weapon_Sword_T1.webp?bust=1");
+    expect(await again.text()).toBe("SWORD96");
+    expect(bucket.gets).toBe(gets);
+    expect(cache.entries.size).toBe(1);
+  });
+
+  test("If-None-Match gives 304 from the bucket and from the cache", async () => {
+    const tag = `"${sha256("SWORD96")}"`;
+    const first = await get("/v1/items/1287369/Weapon_Sword_T1.webp", { headers: { "If-None-Match": tag } });
+    expect(first.status).toBe(304);
+    expect(first.headers.get("ETag")).toBe(tag);
+    expect(await first.text()).toBe("");
+    const second = await get("/v1/items/1287369/Weapon_Sword_T1.webp", { headers: { "If-None-Match": `W/${tag}` } });
+    expect(second.status).toBe(304);
+    expect(second.headers.get("Cache-Control")).toContain("immutable");
+  });
+
+  test("HEAD: the headers without the body", async () => {
+    const r = await get("/v1/items/1287369/Weapon_Sword_T1.webp", { method: "HEAD" });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("Content-Length")).toBe("7");
+    expect(await r.text()).toBe("");
+  });
+
+  test("an id the build does not have: 404, short-cached, and the next one costs the bucket nothing", async () => {
+    const r = await get("/v1/items/1287369/No_Such_Item.webp");
+    expect(r.status).toBe(404);
+    expect(r.headers.get("Cache-Control")).toBe("public, max-age=60");
+    expect((await r.json()).error).toBe("no_asset");
+    const gets = bucket.gets;
+    await get("/v1/items/1287369/No_Such_Item.webp");
+    expect(bucket.gets).toBe(gets);
+  });
+
+  test("names are JSON", async () => {
+    const r = await get("/v1/names/1287369/en-us.json");
+    expect(r.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
+    expect((await r.json()).items["1"]).toBe("Sword");
+  });
+});
+
+describe("builds", () => {
+  test("latest redirects to the latest build, briefly cached", async () => {
+    const r = await get("/v1/items/latest/icons/Weapon_Sword_T1_icon.webp");
+    expect(r.status).toBe(302);
+    expect(r.headers.get("Location")).toBe("/v1/items/1287369/icons/Weapon_Sword_T1_icon.webp");
+    expect(r.headers.get("Cache-Control")).toBe("public, max-age=60");
+  });
+
+  test("a build without a pack redirects to the latest one and says so", async () => {
+    const r = await get("/v1/items/1290000/Weapon_Sword_T1.webp");
+    expect(r.status).toBe(302);
+    expect(r.headers.get("Location")).toBe("/v1/items/1287369/Weapon_Sword_T1.webp");
+    expect(r.headers.get("Kiln-Asset-Fallback")).toBe("latest");
+    expect(r.headers.get("Cache-Control")).toBe("public, max-age=300");
+  });
+
+  test("an older published build is still served as it was", async () => {
+    expect(await (await get("/v1/items/1285601/Old_Item.webp")).text()).toBe("old");
+    expect((await get("/v1/items/1287369/Old_Item.webp")).status).toBe(404);
+  });
+
+  test("a kind with nothing published", async () => {
+    const r = await get("/v1/creatures/1287369/Enemy_Fogger_Ranger.webp");
+    expect(r.status).toBe(404);
+    expect((await r.json()).error).toBe("not_published");
+  });
+
+  test("the manifest and the builds list", async () => {
+    const m = await get("/v1/items/1287369/manifest.json");
+    expect(m.status).toBe(200);
+    expect(m.headers.get("Cache-Control")).toContain("immutable");
+    const doc = await m.json();
+    expect(doc.entries.Weapon_Sword_T1.variants["48"].sha256).toBe(sha256("SWORD48"));
+    expect(m.headers.get("ETag")).toMatch(/^"[0-9a-f]{64}"$/);
+    const b = await (await get("/v1/items")).json();
+    expect(b.latest).toBe("1287369");
+    expect(b.builds.map((x: { build: string }) => x.build)).toEqual(["1285601", "1287369"]);
+    expect(b.sizes).toEqual([96, 48]);
+  });
+});
+
+describe("the service", () => {
+  test("the index names every kind and that kiln.nexus is not Nexus Mods", async () => {
+    const r = await get("/");
+    const d = await r.json();
+    expect(d.kinds.map((k: { kind: string }) => k.kind)).toEqual(["items", "creatures", "names"]);
+    expect(d.notice).toContain("no affiliation with Nexus Mods");
+    expect(r.headers.get("Content-Type")).toContain("application/json");
+  });
+
+  test("CORS preflight, other methods refused", async () => {
+    const o = await get("/v1/items/1287369/Weapon_Sword_T1.webp", { method: "OPTIONS" });
+    expect(o.status).toBe(204);
+    expect(o.headers.get("Access-Control-Allow-Methods")).toBe("GET, HEAD, OPTIONS");
+    expect(o.headers.get("Access-Control-Allow-Headers")).toContain("If-None-Match");
+    const p = await get("/v1/items/1287369/Weapon_Sword_T1.webp", { method: "POST", body: "x" });
+    expect(p.status).toBe(405);
+    expect(p.headers.get("Allow")).toBe("GET, HEAD, OPTIONS");
+  });
+
+  test("plain http goes to https", async () => {
+    const r = await get("http://assets.kiln.nexus/v1/items", {}, { BUCKET: bucket });
+    expect(r.status).toBe(302);
+    expect(r.headers.get("Location")).toBe("https://assets.kiln.nexus/v1/items");
+  });
+
+  test("per-address limits: 429 with Retry-After; cache hits do not count against the bucket's limit", async () => {
+    const e = env(bucket, { LIMIT_ALL: new Limiter(5), LIMIT_MISS: new Limiter(1) });
+    expect((await get("/v1/items/1287369/Weapon_Sword_T1.webp", {}, e)).status).toBe(200);
+    // a hit: fine although the miss limit is used up
+    expect((await get("/v1/items/1287369/Weapon_Sword_T1.webp", {}, e)).status).toBe(200);
+    const miss = await get("/v1/items/1287369/Weapon_Sword_T1@48.webp", {}, e);
+    expect(miss.status).toBe(429);
+    expect(miss.headers.get("Retry-After")).toBe("60");
+    expect(miss.headers.get("Cache-Control")).toBe("no-store");
+    // another address has its own count
+    expect((await get("/v1/items/1287369/Weapon_Sword_T1@48.webp", { ip: "198.51.100.1" }, e)).status).toBe(200);
+    for (let i = 0; i < 3; i++) await get("/v1/items/1287369/Weapon_Sword_T1.webp", {}, e);
+    expect((await get("/v1/items/1287369/Weapon_Sword_T1.webp", {}, e)).status).toBe(429);
+    expect(cache.entries.size).toBe(2);
+  });
+
+  test("health: the bucket's answer, never cached", async () => {
+    const ok = await get("/v1/health");
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).storage).toBe("ok");
+    expect(ok.headers.get("Cache-Control")).toBe("no-store");
+    bucket.fail = true;
+    // a new isolate (or 10 s later): the bucket is asked again
+    resetMemo();
+    const down = await get("/v1/health");
+    expect(down.status).toBe(503);
+  });
+
+  test("health asks the bucket at most once per isolate in 10 s (it cannot be used to make R2 reads)", async () => {
+    for (let i = 0; i < 5; i++) expect((await get("/v1/health", { ip: `198.51.100.${i}` })).status).toBe(200);
+    expect(bucket.heads).toBe(1);
+  });
+
+  test("a bucket that fails: 502, nothing cached", async () => {
+    bucket.fail = true;
+    const r = await get("/v1/items/1287369/Weapon_Sword_T1.webp");
+    expect(r.status).toBe(502);
+    expect(r.headers.get("Cache-Control")).toBe("no-store");
+    expect(cache.entries.size).toBe(0);
+    bucket.fail = false;
+    expect((await get("/v1/items/1287369/Weapon_Sword_T1.webp")).status).toBe(200);
+  });
+
+  test("a manifest naming a blob that is not there is the bucket's fault (502), not the client's", async () => {
+    for (const k of [...bucket.objects.keys()]) if (k === `blobs/${sha256("RELAY")}.webp`) bucket.objects.delete(k);
+    const r = await get("/v1/items/1287369/kiln-storage-terminal.flame-relay.webp");
+    expect(r.status).toBe(502);
+    expect((await r.json()).error).toBe("bad_store");
+  });
+
+  test("a listed manifest that was missing is read again once it is there (an isolate never keeps the miss)", async () => {
+    const key = "v1/items/1287369/manifest.json";
+    const saved = bucket.objects.get(key)!;
+    bucket.objects.delete(key);
+    expect((await get("/v1/items/1287369/Weapon_Sword_T1.webp")).status).toBe(502);
+    bucket.objects.set(key, saved);
+    expect((await get("/v1/items/1287369/Weapon_Sword_T1.webp")).status).toBe(200);
+  });
+
+  test("a manifest for another build or kind is refused", async () => {
+    bucket.put("v1/items/1287369/manifest.json", JSON.stringify({ format: 1, kind: "items", build: "1", generated: "", entries: {} }));
+    expect((await get("/v1/items/1287369/Weapon_Sword_T1.webp")).status).toBe(502);
+  });
+
+  test("metrics: one data point per request, with no address in it", async () => {
+    const m = new Points();
+    await get("/v1/items/1287369/Weapon_Sword_T1.webp", {}, env(bucket, { METRICS: m }));
+    await get("/v1/items/1287369/Weapon_Sword_T1.webp", {}, env(bucket, { METRICS: m }));
+    expect(m.points.length).toBe(2);
+    expect(m.points[0]!.blobs!.slice(0, 5)).toEqual(["asset", "items", "1287369", "200", "miss"]);
+    expect(m.points[1]!.blobs![4]).toBe("hit");
+    expect(JSON.stringify(m.points)).not.toContain("203.0.113.7");
+  });
+});

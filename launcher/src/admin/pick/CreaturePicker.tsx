@@ -1,7 +1,8 @@
 // The creature picker: the server's creature catalog (Kiln.Admin's creature_catalog: every template and every variant
 // a mod registered) as a searchable list, wherever a page wants a creature: a spawner, "Summon now", a raid group's
 // lines, the Spawn page. It shows the display name, the template name in small text, the kind (the list's groups),
-// the level and whether it is a boss. Stored by template name (`by="name"`: what creature_spawn, spawners_set and
+// the level and whether it is a boss, with the creature's picture (./icons.tsx CreatureIcon: the host's portrait, else a
+// glyph of its kind or type). Stored by template name (`by="name"`: what creature_spawn, spawners_set and
 // groups_set take) or by template GUID (`by="guid"`: the Spawn page's `spawn` op).
 // Without the catalog (an older Kiln.Admin, a role whose session does not list the op) and without a list of the
 // page's own, it is the text box it replaced, with a hint (EntityPicker `unavailable`).
@@ -67,9 +68,9 @@ export interface CreaturePickerProps {
   "aria-label"?: string;
 }
 
-/** A creature's tile: its kind's glyph for now (the game ships no picture per creature), a boss and a mod's creature
- *  with their own edge. */
-const icon = (o: PickOption<CreatureRow>) => <CreatureIcon kind={o.data?.kind} boss={o.data?.boss} modded={o.data?.runtime} />;
+/** A creature's tile: its portrait where the host has one (AdminHost.creatureIconsRoot), else its kind's glyph; a boss
+ *  and a mod's creature with their own edge. */
+const icon = (o: PickOption<CreatureRow>) => <CreatureIcon creature={o.data} modded={o.data?.runtime} />;
 
 /** The picker over rows somebody else fetched. `has`: the server serves creature_catalog to this session. */
 export function CreaturePickerView({ rows, has, loading, by = "name", value, onChange, placeholder, ...rest }: Omit<CreaturePickerProps, "extra"> & { rows: readonly CreatureRow[]; has: boolean; loading?: boolean }) {
