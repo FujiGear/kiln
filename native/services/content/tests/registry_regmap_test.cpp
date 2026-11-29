@@ -430,7 +430,10 @@ int main(int argc, char** argv) {
                                              {"balance", "salvage.start"}, {"balance", "unlockCost.item"}, {"creatures", "sight.coneAngle"},
                                              {"perks", "damage.cut"}, {"perks", "damage.enabled"},
                                              // G7: the taming fields made writable (live), proven by TM3's regproof's round trip
-                                             {"creatures", "tameable"}, {"creatures", "favoriteBait"}, {"creatures", "tamingSteps"}}) {
+                                             {"creatures", "tameable"}, {"creatures", "favoriteBait"}, {"creatures", "tamingSteps"},
+                                             // INT3b: G11b's items.toolWear (sampled through kiln.toolwear's status) and G6b's live skills.links
+                                             // (a link taken away), proven by INT3b's regproof and mirrored
+                                             {"items", "toolWear"}, {"skills", "links"}}) {
                 const bool ok = one.mapping(reg, field, &why) == Mapping::Mapped;
                 if (!ok) std::printf("  %s: %s.%s: %s\n", side, reg, field, why.c_str());
                 CHECK(ok);

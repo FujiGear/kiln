@@ -1022,7 +1022,7 @@
   "meaning": {
     "buffs.configs": "unproven: what a config does is the buff's program's, and one config id means different things in different programs; Kiln proves an edit's read, write and revert on this game build, never what a key means"
   },
-  "proof": "kilnctl regproof (2026-11-29 12:14:13Z): first build (no reflection diff); formulas 10/10; round trip 344/350 fields; ids 0 kept, 30794 added, 0 removed, 0 GUID changes; rows ok 344/350 (6 unproven)",
+  "proof": "kilnctl regproof (2026-11-29 17:14:25Z): first build (no reflection diff); formulas 10/10; round trip 345/351 fields; ids 0 kept, 30794 added, 0 removed, 0 GUID changes; rows ok 345/351 (6 unproven)",
   "provenBy": "lab",
   "reasons": {
     "items.fuel.burnTime": "no game code reads an item's burn time on this build, only whether the item is a fuel, so an edit of it would change nothing",
@@ -1033,7 +1033,7 @@
     "perks.damage.wood": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing"
   },
   "regmap": 1,
-  "regmapDigest": "1663c36564d940ec124701770fc89126aa534a4f5ecbfedb1292246a4e674c2a",
+  "regmapDigest": "8f9803ae0714c8052fb6d1b7aff591aaa04650cd01fea6c4b06216c76bed94c5",
   "rows": {
     "abilities.length": "ok",
     "abilities.timing.buff": "ok",
@@ -1273,6 +1273,7 @@
     "items.socket": "ok",
     "items.speed": "ok",
     "items.staminaCost": "ok",
+    "items.toolWear": "ok",
     "items.visualTemplate": "ok",
     "limits.giftingRange": "ok",
     "limits.maxAltars": "ok",
