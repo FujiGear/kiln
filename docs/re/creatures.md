@@ -1226,10 +1226,10 @@ back afterwards.
 **The way home** (the FSM wrapper `0x1fe460`, phase 1, every state but Start): when the entity is farther from its saved
 home than max(template `+0xb8` `searchTargetSetup.targetRadius`, `+0xbc` `bedRadius`) + 1 m (51 m for the vanilla
 villagers), `0x1f7470` **teleports it home** (`0x1ed350` with the home position, or the deferred event) and SetState(Roam)
-follows (`0x1fe7c3`). The radii are read from the template each update: a `Villager.SetRanges` edit of the template
-moves this limit at once. A Follow whose home stays behind would be teleported back at 51 m: Kiln's Follow keeps a home
-near the follower (a catch-up is a Reset), and a fix that keeps the old home while following must keep the villager
-inside this radius or suppress this branch (0.2.0-dev.31.32, lane ll-home-fix: noted for it on 11-29).
+follows (`0x1fe7c3`). The radii are read through the entity's template slot each update, so a layer on the villager's
+private ActiveNpcState copy moves this limit at once for that villager alone: a mod's `Villager.SetRanges`, and Kiln's
+own wider bed radius while a Follow or a Stay (0.2.0-dev.31.32, which keep the old home) or a `HoldAt` at a far spot
+(0.2.0-dev.31.33) needs it. Before 0.2.0-dev.31.32 a Follow's catch-up was a Reset, which moved the home along instead.
 
 **The biome map** `keen::BiomeMapResource` (type `0x6287e034`, `509feadb…`): `keen::Biome` values from the client's
 reflection: Default 0, Grassland 1, Desert 2, Wetland 3, Steppes 4, Deepforest 5, ColdHeights 6, TallTrees 7,

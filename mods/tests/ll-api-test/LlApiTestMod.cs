@@ -8,7 +8,8 @@
 //   M  the biome map: its extent, the biome at the base and at the altar, and the whole map written to the mod's data
 //      folder (biome-map.bin) to look at;
 //   N  notices with no client: the row, NotInGame for an entity that is no player, ShowAll reaches nobody;
-//   H  a hold on the summoned survivor: CanHold, IsHeld, Release (no player: the villager stays in Start, so only that).
+//   H  a hold on the summoned survivor: CanHold, IsHeld, Release (no player: the villager stays in Start, so only that),
+//      and a hold 200 m from home widening his bed radius over a SetRanges, back to the mod's after the release.
 // Output: "ll-api-test: PASS <what>" / "FAIL <what>: <why>" in kiln/logs/kiln.log, then "ll-api-test done: N PASS, M FAIL".
 using System.Diagnostics;
 using Kiln;
@@ -261,6 +262,18 @@ public sealed class LlApiTestMod : Mod
             await Steps(30);
             v.Release();
             Check(!v.IsHeld, "Release ends it");
+            // review: a spot 200 m from home widens the game's leash for him alone while the hold lasts (Kiln's own layer
+            // on his private ActiveNpcState copy), and stays on top of a SetRanges written meanwhile
+            v.HoldAt(new WorldPosition(3802, 835, 1700), TimeSpan.FromSeconds(30));
+            await Steps(2);
+            Check(v.Ranges is { Bed: >= 256.0 }, $"HoldAt 200 m from home widens his bed radius: {v.Ranges}");
+            v.SetRanges(bed: 100);
+            await Steps(2);
+            Check(v.Ranges is { Bed: >= 256.0 }, $"a SetRanges during the hold leaves Kiln's wider layer on top: {v.Ranges}");
+            v.Release();
+            await Steps(2);
+            Check(v.Ranges is { Bed: 100.0 }, $"Release: the mod's own 100 m again: {v.Ranges}");
+            v.SetRanges(bed: 120);
             v.Follow(far);
             Check(v.IsHeld && v.IsFollowing, "a Follow holds the villager too");
             v.Release();
