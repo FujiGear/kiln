@@ -107,7 +107,7 @@ SWITCH_PLACES = (
     ('native/services/content/registry/stage_generation.h', re.compile(r'kSwitchApi = "([^"]+)";')),
     ('crates/kiln-manage/src/manifest.rs', re.compile(r'pub const GATE_SWITCH_API: &str = "([^"]+)";')),
     ('schema/kiln.mod.schema.json', re.compile(r"the Gate's switch API \(([0-9][0-9.]*[0-9])")),
-    # review-base3: what mod authors read (it still said 0.2.29 after the switch had moved to 0.2.31 and 0.2.32)
+    # review-base3: what mod authors read (it still said 0.2.29 after the switch had moved to 0.2.31 and 0.2.32; INT3d: 0.2.33)
     ('docs/kiln/modding/manifest.md', re.compile(r"at least the Gate's switch API \(([0-9][0-9.]*[0-9])\)")),
 )
 

@@ -17,7 +17,7 @@ internal static class GateGeneration
 {
     /// <summary>The mod API version of the release that ships the Gate (work-f4 sets it at release: this,
     /// stage_generation.h kSwitchApi, manifest.rs GATE_SWITCH_API and gate_generation_cases.json in one change).</summary>
-    public const string SwitchApi = "0.2.32";
+    public const string SwitchApi = "0.2.33";
 
     /// <summary>The mod's generation: 0 or 1.</summary>
     public static int Of(Manifest m)

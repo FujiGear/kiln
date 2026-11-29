@@ -1,5 +1,5 @@
 {
-  "raw": "{\n  \"gate\": 1,\n  \"id\": \"stacker\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"entryAssembly\": \"Stacker.dll\",\n  // written by Kiln.Sdk since 0.2.0-dev.32 round 3: built for the Gate, and the mod API it compiled against\n  \"kilnBuild\": { \"version\": \"0.2.0-dev+20261129.62334eb\", \"created\": \"2026-11-29T07:08:42Z\", \"api\": \"0.2.32\" },\n}",
+  "raw": "{\n  \"gate\": 1,\n  \"id\": \"stacker\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"entryAssembly\": \"Stacker.dll\",\n  // written by Kiln.Sdk since 0.2.0-dev.32 round 3: built for the Gate, and the mod API it compiled against\n  \"kilnBuild\": { \"version\": \"0.2.0-dev+20261129.62334eb\", \"created\": \"2026-11-29T07:08:42Z\", \"api\": \"0.2.33\" },\n}",
   "expect": {
     "ok": true,
     "manifest": {

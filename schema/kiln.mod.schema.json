@@ -125,7 +125,7 @@
       "properties": {
         "version": { "description": "The build as the runtime bundle names it: <semver>+<yyyymmdd>.<git>, e.g. 0.2.0-dev+20261106.0f0a3f6." },
         "created": { "description": "The commit's time, yyyy-MM-ddTHH:mm:ssZ (the runtime bundle's created): it orders two builds of one day. Another form is dropped." },
-        "api": { "description": "The mod API version of the Kiln.Api the mod compiled against (Kiln.Mods.ApiVersion), written by Kiln.Sdk since 0.2.0-dev.32 round 3. At or above the Gate's switch API (0.2.32, the mod API of the release that ships the Gate) the mod is built for the Gate (see \"gate\"). Another form is ignored with a warning." }
+        "api": { "description": "The mod API version of the Kiln.Api the mod compiled against (Kiln.Mods.ApiVersion), written by Kiln.Sdk since 0.2.0-dev.32 round 3. At or above the Gate's switch API (0.2.33, the mod API of the release that ships the Gate) the mod is built for the Gate (see \"gate\"). Another form is ignored with a warning." }
       }
     },
     "gate": {
