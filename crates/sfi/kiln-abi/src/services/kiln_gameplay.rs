@@ -4,6 +4,11 @@
 use crate::*;
 pub type KilnGameplayFn = Option<unsafe extern "C" fn(*mut KilnGameplayEvent, *mut core::ffi::c_void) -> u32>;
 pub const KILN_GAMEPLAY_ALLOW: i32 = 2;
+pub const KILN_GAMEPLAY_ALTAR: i32 = 16;
+pub const KILN_GAMEPLAY_ALTAR_ABANDON: i32 = 0;
+pub const KILN_GAMEPLAY_ALTAR_RECLAIM: i32 = 1;
+pub const KILN_GAMEPLAY_ALTAR_REMOVE_WATER: i32 = 2;
+pub const KILN_GAMEPLAY_ALTAR_SET_SPAWN: i32 = 3;
 pub const KILN_GAMEPLAY_BUILD: i32 = 7;
 pub const KILN_GAMEPLAY_BUILD_DISMANTLE: i32 = 3;
 pub const KILN_GAMEPLAY_BUILD_PICK_UP_PROP: i32 = 4;
@@ -13,9 +18,15 @@ pub const KILN_GAMEPLAY_BUILD_TERRAFORM: i32 = 5;
 pub const KILN_GAMEPLAY_CANCEL: i32 = 1;
 pub const KILN_GAMEPLAY_COMPONENT_ADD: i32 = 1;
 pub const KILN_GAMEPLAY_COMPONENT_REMOVE: i32 = 2;
+pub const KILN_GAMEPLAY_CONTAINER_AREA_DEPOSIT: i32 = 1;
+pub const KILN_GAMEPLAY_CONTAINER_OP: i32 = 15;
+pub const KILN_GAMEPLAY_CONTAINER_SORT: i32 = 0;
+pub const KILN_GAMEPLAY_CONTAINER_UPGRADE: i32 = 2;
 pub const KILN_GAMEPLAY_CRAFT: i32 = 1;
 pub const KILN_GAMEPLAY_CRAFTED: i32 = 2;
 pub const KILN_GAMEPLAY_DENY_ALL: i32 = 127;
+pub const KILN_GAMEPLAY_DENY_ALL2: i32 = 511;
+pub const KILN_GAMEPLAY_DENY_ALTAR: i32 = 256;
 pub const KILN_GAMEPLAY_DENY_BREAK: i32 = 2;
 pub const KILN_GAMEPLAY_DENY_BUILD: i32 = 1;
 pub const KILN_GAMEPLAY_DENY_CRAFT: i32 = 32;
@@ -23,6 +34,7 @@ pub const KILN_GAMEPLAY_DENY_INTERACT: i32 = 8;
 pub const KILN_GAMEPLAY_DENY_LOOT: i32 = 16;
 pub const KILN_GAMEPLAY_DENY_SPAWN: i32 = 64;
 pub const KILN_GAMEPLAY_DENY_TERRAFORM: i32 = 4;
+pub const KILN_GAMEPLAY_DENY_TRANSFER: i32 = 128;
 pub const KILN_GAMEPLAY_DISCARD: i32 = 13;
 pub const KILN_GAMEPLAY_DISCARD_DESTROY: i32 = 1;
 pub const KILN_GAMEPLAY_DISCARD_TRASH: i32 = 2;
@@ -54,6 +66,18 @@ pub const KILN_GAMEPLAY_INJECT_LOOT: i32 = 3;
 pub const KILN_GAMEPLAY_INTERACT: i32 = 3;
 pub const KILN_GAMEPLAY_INTERACTED: i32 = 4;
 pub const KILN_GAMEPLAY_KEEP: i32 = 0;
+pub const KILN_GAMEPLAY_KIND_ALL: i32 = -1;
+pub const KILN_GAMEPLAY_KIND_ALTAR: i32 = 8;
+pub const KILN_GAMEPLAY_KIND_BED: i32 = 16;
+pub const KILN_GAMEPLAY_KIND_CONTAINER: i32 = 1;
+pub const KILN_GAMEPLAY_KIND_CREATURE: i32 = 256;
+pub const KILN_GAMEPLAY_KIND_DOOR: i32 = 2;
+pub const KILN_GAMEPLAY_KIND_NONE: i32 = 0;
+pub const KILN_GAMEPLAY_KIND_NPC: i32 = 128;
+pub const KILN_GAMEPLAY_KIND_OTHER: i32 = -2147483648;
+pub const KILN_GAMEPLAY_KIND_PORTAL: i32 = 64;
+pub const KILN_GAMEPLAY_KIND_STATION: i32 = 4;
+pub const KILN_GAMEPLAY_KIND_SWITCH: i32 = 32;
 pub const KILN_GAMEPLAY_LOOT: i32 = 5;
 pub const KILN_GAMEPLAY_MAX_OUTPUTS: u32 = 8;
 pub const KILN_GAMEPLAY_PHASE_POST: i32 = 1;
@@ -64,6 +88,11 @@ pub const KILN_GAMEPLAY_SPAWN: i32 = 10;
 pub const KILN_GAMEPLAY_TELEPORT: i32 = 8;
 pub const KILN_GAMEPLAY_TELEPORTED: i32 = 9;
 pub const KILN_GAMEPLAY_TICK: i32 = 0;
+pub const KILN_GAMEPLAY_TRANSFER: i32 = 14;
+pub const KILN_GAMEPLAY_TRANSFER_ALL: i32 = 2;
+pub const KILN_GAMEPLAY_TRANSFER_AMOUNT: i32 = 3;
+pub const KILN_GAMEPLAY_TRANSFER_HALF: i32 = 1;
+pub const KILN_GAMEPLAY_TRANSFER_ONE: i32 = 0;
 pub const KILN_GAMEPLAY_VERSION: u32 = 1;
 pub const KILN_GAMEPLAY_ZONE_ALLOW_ADMINS: i32 = 1;
 pub const KILN_GAMEPLAY_ZONE_BOX: i32 = 2;
@@ -99,6 +128,8 @@ pub struct KilnGameplayEvent {
     pub output_count: u32,
     pub phase: u32,
     pub outputs: [KilnGameplayItem; 8],
+    pub host_kind: u32,
+    pub object: u32,
 }
 
 #[repr(C)]
