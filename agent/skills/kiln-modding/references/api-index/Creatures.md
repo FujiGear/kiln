@@ -628,6 +628,7 @@ enum: Unarmed, SwordAndShield, Greatsword, Hammer, DualDaggers
 - `Villager { get; } -> Villager` — The villager.
 
 ## Villagers — Friendly NPCs (villagers, crafters, traders, recruited NPCs, clones): find them and command them.
+- `static AppearedOrPresent -> Action<Villager>` `0.2.31` — Every villager in the world, once: first those already there when you subscribe (at the start of the next step)...
 - `static Available { get; } -> bool` — True when kiln.creatures can send the game's NpcCommandEvent on this build.
 - `static CanHold { get; } -> bool` `0.2.30` — Kiln can hold villagers here (`Villagers.HoldCapability`): a server world runs with kiln.routines' holds.
 - `static CanSetHome { get; } -> bool` `0.2.30` — Kiln can set a villager's home here (`Villagers.HomeCapability`).

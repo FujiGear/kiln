@@ -90,7 +90,7 @@
         },
         {
           "name": "abilities.buffs",
-          "members": 2
+          "members": 3
         },
         {
           "name": "abilities.natives.attach",
@@ -245,7 +245,7 @@
         },
         {
           "name": "identity.entities",
-          "members": 20
+          "members": 22
         },
         {
           "name": "items.inventory_kinds",
