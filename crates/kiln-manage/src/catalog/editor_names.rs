@@ -1,6 +1,7 @@
 //! Save-editor display names from the installed game, never bundled game text. Sections: items (by item number),
 //! skills (skill node id), knowledge (recipe id) and creatures (by template name: the names a creature template's own
-//! data gives it, a boss's health bar and an NPC's name; Kiln's asset API serves them per language, the `names` kind).
+//! data gives it, a boss's health bar and a villager's name; Kiln's asset API serves them per language, the `names`
+//! kind).
 use super::decode::{Decoder, Offsets, blob_array_at, blob_string_at, guid_bytes_at, guid_value, scalar, u32_at};
 use super::extract::{Src, read_loca_all};
 use crate::Result;
@@ -115,18 +116,20 @@ pub(crate) fn extract(game_dir: &Path) -> Result<Names> {
 }
 
 /// Where a creature template's names are: `TemplateResource.name` and `.components` (a blob array of
-/// `BlobVariant<Component>`: a type hash and a body offset), and per component type the hash and the offset of its
-/// `LocaTagReference` name field, in the order they win.
+/// `BlobVariant<Component>`: a type hash and a body offset), per component type the hash and the offset of its
+/// `LocaTagReference` name field, in the order they win, and the components that make a template a creature (its AI
+/// program: enemy, wildlife, animal, villager), so a map label's `LocaTagComponent` is no creature name.
 struct CreatureNameLayout {
     name: usize,
     components: usize,
     variant: usize,
     fields: Vec<(u32, usize)>,
+    creature: Vec<u32>,
 }
 
-/// A template's name and the loca tags of its own names (in `fields` order), or None for a template without one.
-/// The game names a creature in its data only for a boss (`BossHealthBar.displayName`, the bar's title) and an NPC
-/// (`NpcSetup.name`); other creatures' `HealthBar` has no name.
+/// A creature template's name and the loca tags of its own names (in `fields` order), or None for a template that is
+/// no creature or has no name. The game names a creature in its data only for a boss (`BossHealthBar.displayName`, the
+/// bar's title) and a villager (`LocaTagComponent.locaTag`, `NpcSetup.name`); other creatures' `HealthBar` has none.
 fn creature_name_tags(b: &[u8], l: &CreatureNameLayout) -> Option<(String, Vec<u32>)> {
     let name = blob_string_at(b, l.name);
     if name.is_empty() {
@@ -134,9 +137,11 @@ fn creature_name_tags(b: &[u8], l: &CreatureNameLayout) -> Option<(String, Vec<u
     }
     let (base, n) = blob_array_at(b, l.components)?;
     let mut found: Vec<(usize, u32)> = Vec::new();
+    let mut creature = l.creature.is_empty();
     for i in 0..n.min(512) {
         let at = base + l.variant * i;
         let (Some(h), Some(rel)) = (u32_at(b, at), u32_at(b, at + 4)) else { break };
+        creature |= l.creature.contains(&h);
         let Ok(body) = usize::try_from(at as i64 + 4 + rel as i32 as i64) else { continue };
         for (rank, (hash, off)) in l.fields.iter().enumerate() {
             if h == *hash
@@ -147,7 +152,7 @@ fn creature_name_tags(b: &[u8], l: &CreatureNameLayout) -> Option<(String, Vec<u
         }
     }
     found.sort_by_key(|(rank, _)| *rank);
-    (!found.is_empty()).then(|| (name, found.into_iter().map(|(_, t)| t).collect()))
+    (creature && !found.is_empty()).then(|| (name, found.into_iter().map(|(_, t)| t).collect()))
 }
 
 /// Every creature template that names itself, by template name (what creature_catalog's `name` is).
@@ -159,11 +164,19 @@ fn creature_names(s: &Src, o: &Offsets) -> Result<BTreeMap<String, Vec<u32>>> {
         .map(|t| t.size as usize)
         .filter(|n| *n > 0)
         .ok_or_else(|| crate::Error::new(crate::ErrorCode::Unsupported, "no BlobVariant<Component> in this game's reflection"))?;
-    let fields = [("keen::ecs::BossHealthBar", "displayName"), ("keen::ecs::NpcSetup", "name")]
+    let fields = [("keen::ecs::BossHealthBar", "displayName"), ("keen::ecs::LocaTagComponent", "locaTag"), ("keen::ecs::NpcSetup", "name")]
         .iter()
         .filter_map(|(t, f)| Some((s.types.get(t)?.hash, o.get(t, f)?)))
         .collect();
-    let l = CreatureNameLayout { name: o.need(T, "name")?, components: o.need(T, "components")?, variant, fields };
+    // the AI programs native/services/creatures/gen_catalog.py sorts creatures by (Kiln.Creatures' kinds)
+    let creature: Vec<u32> = ["keen::ecs::Enemy01BehaviorState", "keen::ecs::Wildlife", "keen::ecs::Animal", "keen::ecs::ActiveNpcState"]
+        .iter()
+        .filter_map(|t| Some(s.types.get(t)?.hash))
+        .collect();
+    if creature.is_empty() {
+        return Err(crate::Error::new(crate::ErrorCode::Unsupported, "no creature components in this game's reflection"));
+    }
+    let l = CreatureNameLayout { name: o.need(T, "name")?, components: o.need(T, "components")?, variant, fields, creature };
     let mut out = BTreeMap::new();
     for (ix, key) in s.of_type(T)? {
         if key.part != 0 {
@@ -276,20 +289,25 @@ mod tests {
     }
 
     #[test]
-    fn creature_names_from_a_bosss_health_bar_before_an_npcs_name_and_none_without() {
+    fn creature_names_of_creatures_only_a_bosss_health_bar_first_none_without() {
         const BOSS_BAR: u32 = 0x1111;
         const NPC: u32 = 0x2222;
         const HEALTH_BAR: u32 = 0x5857011E;
-        let l = CreatureNameLayout { name: 0, components: 8, variant: 8, fields: vec![(BOSS_BAR, 4), (NPC, 4)] };
+        const ENEMY_AI: u32 = 0x3333;
+        const VILLAGER: u32 = 0x4444;
+        let l = CreatureNameLayout { name: 0, components: 8, variant: 8, fields: vec![(BOSS_BAR, 4), (NPC, 4)], creature: vec![ENEMY_AI, VILLAGER] };
         let (g1, g2) = ([1u8; 16], [2u8; 16]);
-        let (name, tags) = creature_name_tags(&template("Enemy_Boss_Test_Golem", &[(HEALTH_BAR, [9u8; 16]), (NPC, g2), (BOSS_BAR, g1)]), &l).unwrap();
+        let (name, tags) = creature_name_tags(&template("Enemy_Boss_Test_Golem", &[(ENEMY_AI, [0u8; 16]), (HEALTH_BAR, [9u8; 16]), (NPC, g2), (BOSS_BAR, g1)]), &l).unwrap();
         assert_eq!(name, "Enemy_Boss_Test_Golem");
         assert_eq!(tags, vec![fnv1a32(&g1), fnv1a32(&g2)]);
         // an ordinary enemy: a health bar has no name
-        assert!(creature_name_tags(&template("Enemy_Fogger_Ranger", &[(HEALTH_BAR, [9u8; 16])]), &l).is_none());
+        assert!(creature_name_tags(&template("Enemy_Fogger_Ranger", &[(ENEMY_AI, [0u8; 16]), (HEALTH_BAR, [9u8; 16])]), &l).is_none());
+        // a name on something that is no creature (a map label's loca tag)
+        assert!(creature_name_tags(&template("8kMapLabel_Test", &[(NPC, g2)]), &l).is_none());
+        assert_eq!(creature_name_tags(&template("NPC_Test_Smith", &[(VILLAGER, [0u8; 16]), (NPC, g2)]), &l).unwrap().1, vec![fnv1a32(&g2)]);
         // a null name reference is no name; a template without a name is skipped
-        assert!(creature_name_tags(&template("NPC_Empty", &[(NPC, [0u8; 16])]), &l).is_none());
-        assert!(creature_name_tags(&template("", &[(NPC, g2)]), &l).is_none());
+        assert!(creature_name_tags(&template("NPC_Empty", &[(VILLAGER, [0u8; 16]), (NPC, [0u8; 16])]), &l).is_none());
+        assert!(creature_name_tags(&template("", &[(VILLAGER, [0u8; 16]), (NPC, g2)]), &l).is_none());
         // a cut-off blob never reads past its end
         let mut short = template("NPC_Cut", &[(NPC, g2)]);
         short.truncate(20);
