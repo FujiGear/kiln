@@ -3163,6 +3163,51 @@ void plan_cache_keeps_each_rows_generation_and_game_base(const std::string&) {
     check(body.find("\"g\":0") == std::string::npos, "generation 0 is left out of the text (the default)");
 }
 
+// base3 (R2d x P3x): a kept plan keeps a raw map key's chain as composing gave it: the key's own spec (its kind on the entry: the
+// back-ends type the chain with it, registry.json's "applies" reads it) and each row's and line's raw map key (registry.json
+// "rawMap"). Without them a start that took a kept plan named a buff's config a restart field and dropped every rawMap.
+void plan_cache_keeps_a_raw_map_keys_chain(const std::string&) {
+    plan_cache::Plan p;
+    FieldOutcome own;  // a config only the raw map names: the key's own chain, typed by its kind on the entry
+    own.base = Value::number(2.0);
+    ChainRow a;
+    a.kind = WriterKind::Registry, a.mod = a.who = "a", a.op.mul = 2, a.after = Value::number(4.0);
+    own.chain = {a};
+    own.result = Value::number(4.0), own.winner = "a";
+    own.raw_spec = std::make_shared<const FieldSpec>(kc::registry::map_key_spec("configs.0x33333333", "enum", {"low", "high"}, kc::registry::Applies::Now));
+    p.result.fields[{"buffs", "game:buff_burn", "configs.0x33333333"}] = own;
+    FieldOutcome named;  // a named field another mod wrote as the raw map key that is its place on this entry
+    named.base = Value::number(1.0);
+    ChainRow b;
+    b.kind = WriterKind::Registry, b.mod = b.who = "b", b.op.set = true, b.op.value = Value::number(0.5), b.after = Value::number(0.5);
+    b.raw_map = "configs.0x765574f2";
+    named.chain = {b};
+    named.result = Value::number(0.5), named.winner = "b";
+    p.result.fields[{"buffs", "game:buff_burn", "tick.interval"}] = named;
+    Line l;
+    l.kind = LineKind::Overridden, l.field = {"buffs", "game:buff_burn", "tick.interval"}, l.winner = "b", l.loser = "a", l.text = "x";
+    l.raw_map = "configs.0x765574f2";
+    p.result.lines.push_back(l);
+    const json text = plan_cache::plan_json(p);
+    plan_cache::Plan back;
+    std::string why;
+    check(plan_cache::plan_in(text, generated_schema(), &back, &why), "the plan reads back: " + why);
+    const auto o = back.result.fields.find({"buffs", "game:buff_burn", "configs.0x33333333"});
+    const auto n = back.result.fields.find({"buffs", "game:buff_burn", "tick.interval"});
+    check(o != back.result.fields.end() && n != back.result.fields.end(), "both chains come back");
+    if (o == back.result.fields.end() || n == back.result.fields.end()) return;
+    const FieldSpec* ks = o->second.raw_spec.get();
+    check(ks && ks->name == "configs.0x33333333" && ks->type == kc::registry::FieldType::Enum && ks->applies == kc::registry::Applies::Now &&
+              ks->ops == kc::registry::FieldOps::Set && ks->enum_values == std::vector<std::string>{"low", "high"},
+          "the key's own chain keeps its spec (kind enum, applies now): " + text.dump().substr(0, 600));
+    check(!n->second.raw_spec, "a named field's chain has none (the schema's spec is its)");
+    check(n->second.chain.size() == 1 && n->second.chain[0].raw_map == "configs.0x765574f2", "the row keeps the raw map key it was written as");
+    check(back.result.lines.size() == 1 && back.result.lines[0].raw_map == "configs.0x765574f2", "the line keeps the raw map key it names");
+    check(plan_cache::plan_json(back) == text, "and the plan writes the same JSON again");
+    const std::string body = text.dump();
+    check(body.find("\"rm\":\"\"") == std::string::npos, "an empty raw map key is left out of the text (the default)");
+}
+
 // P3x: the join's registry part over dev.32's registries. difficulty and world (boot back-end) and limits (Kiln's hooks) are
 // restart fields every joining client must hold the same of (joinedClient "restart", regmap clientNeeds): each takes part and has
 // its own digest. The live dev.32 registries (creatures, arsenals, perks, skills, buffs, abilities, lootRules, randomLoot) never
@@ -3317,7 +3362,7 @@ int main(int argc, char** argv) {
         {"plan_cache_keys_every_entry_source_member", [&] { plan_cache_keys_every_entry_source_member(dir); }},
         {"plan_cache_is_bounded", [&] { plan_cache_is_bounded(dir); }},
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
-        {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"plan_cache_keeps_each_rows_generation_and_game_base", [&] { plan_cache_keeps_each_rows_generation_and_game_base(dir); }},
+        {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"plan_cache_keeps_each_rows_generation_and_game_base", [&] { plan_cache_keeps_each_rows_generation_and_game_base(dir); }}, {"plan_cache_keeps_a_raw_map_keys_chain", [&] { plan_cache_keeps_a_raw_map_keys_chain(dir); }},
         {"plan_cache_keys_each_mods_generation", [&] { plan_cache_keys_each_mods_generation(dir); }},
         {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
