@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "creatures",
   "typeName": "Creature",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "doc": "Every creature the game defines: enemies, wildlife, farm animals and villagers: their level, faction, size, health and damage scaling, resistances, speeds, random loot, the enemy's sight, and a wild animal's taming (tameable, steps, favourite bait). An edit is global: every creature of the entry, now or later, as the field says.",
@@ -403,6 +403,48 @@
           "doc": "Within this distance, in metres, the enemy engages a target it sees at once.",
           "joinedClient": "serverOnly",
           "unit": "m"
+        },
+        "coneAngle": {
+          "type": "float",
+          "min": 0,
+          "max": 180,
+          "ops": "number",
+          "unit": "degrees",
+          "doc": "Half the angle of the enemy's view cone, in degrees, to either side of where it looks.",
+          "joinedClient": "serverOnly"
+        },
+        "nightFactor": {
+          "type": "float",
+          "min": 0,
+          "max": 10,
+          "ops": "number",
+          "doc": "How far the enemy sees at night, as a factor of its range.",
+          "joinedClient": "serverOnly"
+        },
+        "waterFactor": {
+          "type": "float",
+          "min": 0,
+          "max": 10,
+          "ops": "number",
+          "doc": "How far the enemy sees a target in water, as a factor of its range.",
+          "joinedClient": "serverOnly"
+        },
+        "knownTargetFactor": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "doc": "How far the enemy keeps seeing a target it already knows, as a factor of its range.",
+          "joinedClient": "serverOnly"
+        },
+        "engageRangeMoving": {
+          "type": "float",
+          "min": 0,
+          "max": 10000,
+          "ops": "number",
+          "unit": "m",
+          "doc": "Within this distance, in metres, the enemy engages a moving target it sees at once (0: its combat distances and half a metre).",
+          "joinedClient": "serverOnly"
         }
       }
     },

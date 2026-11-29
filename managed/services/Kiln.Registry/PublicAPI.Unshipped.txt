@@ -22,6 +22,27 @@
 [KILNX031]Kiln.Registry.AbilityTiming.Shake.set -> void
 [KILNX031]Kiln.Registry.AbilityTiming.Sound.get -> System.TimeSpan
 [KILNX031]Kiln.Registry.AbilityTiming.Sound.set -> void
+[KILNX031]Kiln.Registry.BalanceEntry.Salvage.get -> Kiln.Registry.BalanceSalvage!
+[KILNX031]Kiln.Registry.BalanceSalvage
+[KILNX031]Kiln.Registry.BalanceSalvage.End.get -> int
+[KILNX031]Kiln.Registry.BalanceSalvage.End.set -> void
+[KILNX031]Kiln.Registry.BalanceSalvage.Start.get -> int
+[KILNX031]Kiln.Registry.BalanceSalvage.Start.set -> void
+[KILNX031]Kiln.Registry.BalanceUnlockCost.Item.get -> Kiln.Registry.RegistryId?
+[KILNX031]Kiln.Registry.CreatureSight.ConeAngle.get -> double
+[KILNX031]Kiln.Registry.CreatureSight.ConeAngle.set -> void
+[KILNX031]Kiln.Registry.CreatureSight.EngageRangeMoving.get -> double
+[KILNX031]Kiln.Registry.CreatureSight.EngageRangeMoving.set -> void
+[KILNX031]Kiln.Registry.CreatureSight.KnownTargetFactor.get -> double
+[KILNX031]Kiln.Registry.CreatureSight.KnownTargetFactor.set -> void
+[KILNX031]Kiln.Registry.CreatureSight.NightFactor.get -> double
+[KILNX031]Kiln.Registry.CreatureSight.NightFactor.set -> void
+[KILNX031]Kiln.Registry.CreatureSight.WaterFactor.get -> double
+[KILNX031]Kiln.Registry.CreatureSight.WaterFactor.set -> void
+[KILNX031]Kiln.Registry.ItemEntry.Category.get -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.ItemEntry.EquipSlot.get -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.ItemEntry.PlacedTemplate.get -> Kiln.Registry.RegistryId?
+[KILNX031]Kiln.Registry.ItemEntry.VisualTemplate.get -> Kiln.Registry.RegistryId?
 [KILNX031]Kiln.Registry.RegistryArsenalAttack
 [KILNX031]Kiln.Registry.RegistryArsenalAttack.Chance.get -> double
 [KILNX031]Kiln.Registry.RegistryArsenalAttack.Chance.set -> void
@@ -568,10 +589,68 @@
 [KILNX031]Kiln.Registry.RegistryEntry.Registry.get -> string!
 [KILNX031]Kiln.Registry.RegistryEntry.Set(string! field, object? value) -> void
 [KILNX031]Kiln.Registry.RegistryEntry.Spec(string! field) -> Kiln.Registry.RegistryFieldSpec!
+[KILNX031]Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.Arrow = 6 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.Backpack = 38 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyBeard = 22 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyChest = 25 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyCollar = 24 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyCrotch = 27 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyEyebrows = 21 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyFeet = 33 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyHair = 20 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyHands = 30 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyHead = 19 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyLowerArms = 29 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyLowerLegs = 32 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyNeck = 23 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyUpperArms = 28 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyUpperLegs = 31 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BodyWaist = 26 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.BuildTool = 3 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.Chest = 14 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.Consumable = 36 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.Feet = 17 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.FishingBait = 8 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.Glider = 35 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.Hands = 15 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.Head = 13 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.HookShot = 34 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.Legs = 16 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.MeleeWeapon = 1 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.MidRangeWeapon = 4 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.None = 0 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.OvergrowthMaterial = 12 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.RangeWeapon = 5 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.Ring = 37 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.RoofMaterial = 11 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.Shield = 18 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.Spell = 7 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.TerrainMaterial = 9 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.Tool = 2 -> Kiln.Registry.RegistryEquipSlot
+[KILNX031]Kiln.Registry.RegistryEquipSlot.WallMaterial = 10 -> Kiln.Registry.RegistryEquipSlot
 [KILNX031]Kiln.Registry.RegistryFieldAttribute.Raw.get -> bool
 [KILNX031]Kiln.Registry.RegistryFieldAttribute.Raw.set -> void
 [KILNX031]Kiln.Registry.RegistryFieldSpec.Raw.get -> bool
 [KILNX031]Kiln.Registry.RegistryFieldType.Map = 9 -> Kiln.Registry.RegistryFieldType
+[KILNX031]Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.Ammunition = 8 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.AnimalFood = 13 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.Blueprints = 10 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.BuildTools = 6 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.Collectibles = 12 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.ColorPalette = 16 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.Consumables = 7 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.Currency = 11 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.Customization = 0 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.Equipment = 1 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.FishingRod = 5 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.Instrument = 4 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.Materials = 9 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.PetFood = 14 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.Tools = 3 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.WeaponGem = 15 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryItemCategory.Weapons = 2 -> Kiln.Registry.RegistryItemCategory
 [KILNX031]Kiln.Registry.RegistryRawKind
 [KILNX031]Kiln.Registry.RegistryRawKind.Bool = 4 -> Kiln.Registry.RegistryRawKind
 [KILNX031]Kiln.Registry.RegistryRawKind.Enum = 5 -> Kiln.Registry.RegistryRawKind

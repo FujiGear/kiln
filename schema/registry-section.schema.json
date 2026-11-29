@@ -1072,7 +1072,9 @@
             "unlockCost.armor",
             "unlockCost.rings",
             "unlockCost.advanced",
-            "unlockCost.advancedFrom"
+            "unlockCost.advancedFrom",
+            "salvage.start",
+            "salvage.end"
           ]
         },
         "fieldIndexed": {
@@ -1484,6 +1486,11 @@
             "loot.slots.max",
             "sight.range",
             "sight.engageRange",
+            "sight.coneAngle",
+            "sight.nightFactor",
+            "sight.waterFactor",
+            "sight.knownTargetFactor",
+            "sight.engageRangeMoving",
             "tamingSteps"
           ]
         },

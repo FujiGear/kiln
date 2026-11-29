@@ -260,6 +260,26 @@ public sealed partial class CreatureSight
     /// <summary>Within this distance, in metres, the enemy engages a target it sees at once.</summary>
     [RegistryField("creatures.sight.engageRange", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public double EngageRange { get => RegistryCells.Double(_c, CreatureFields.SightEngageRange, _i); set => RegistryCells.Set(_c, CreatureFields.SightEngageRange, _i, value); }
+
+    /// <summary>Half the angle of the enemy's view cone, in degrees, to either side of where it looks.</summary>
+    [RegistryField("creatures.sight.coneAngle", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public double ConeAngle { get => RegistryCells.Double(_c, CreatureFields.SightConeAngle, _i); set => RegistryCells.Set(_c, CreatureFields.SightConeAngle, _i, value); }
+
+    /// <summary>How far the enemy sees at night, as a factor of its range.</summary>
+    [RegistryField("creatures.sight.nightFactor", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public double NightFactor { get => RegistryCells.Double(_c, CreatureFields.SightNightFactor, _i); set => RegistryCells.Set(_c, CreatureFields.SightNightFactor, _i, value); }
+
+    /// <summary>How far the enemy sees a target in water, as a factor of its range.</summary>
+    [RegistryField("creatures.sight.waterFactor", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public double WaterFactor { get => RegistryCells.Double(_c, CreatureFields.SightWaterFactor, _i); set => RegistryCells.Set(_c, CreatureFields.SightWaterFactor, _i, value); }
+
+    /// <summary>How far the enemy keeps seeing a target it already knows, as a factor of its range.</summary>
+    [RegistryField("creatures.sight.knownTargetFactor", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public double KnownTargetFactor { get => RegistryCells.Double(_c, CreatureFields.SightKnownTargetFactor, _i); set => RegistryCells.Set(_c, CreatureFields.SightKnownTargetFactor, _i, value); }
+
+    /// <summary>Within this distance, in metres, the enemy engages a moving target it sees at once (0: its combat distances and half a metre).</summary>
+    [RegistryField("creatures.sight.engageRangeMoving", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public double EngageRangeMoving { get => RegistryCells.Double(_c, CreatureFields.SightEngageRangeMoving, _i); set => RegistryCells.Set(_c, CreatureFields.SightEngageRangeMoving, _i, value); }
 }
 
 /// <summary>What the creature is, by the behaviour it has: an enemy, a wild animal, a farm animal or pet, a villager.</summary>
@@ -363,6 +383,11 @@ internal static class CreatureFields
     internal const int Arsenal = 0x00070023;
     internal const int SightRange = 0x00070024;
     internal const int SightEngageRange = 0x00070025;
+    internal const int SightConeAngle = 0x00070029;
+    internal const int SightNightFactor = 0x0007002a;
+    internal const int SightWaterFactor = 0x0007002b;
+    internal const int SightKnownTargetFactor = 0x0007002c;
+    internal const int SightEngageRangeMoving = 0x0007002d;
     internal const int Tameable = 0x00070026;
     internal const int TamingSteps = 0x00070027;
     internal const int FavoriteBait = 0x00070028;

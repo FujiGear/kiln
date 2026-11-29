@@ -365,6 +365,36 @@
       "read": "restart",
       "backend": "boot",
       "clientNeeds": true
+    },
+    "salvage.start": {
+      "paths": [
+        "trashStart"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 13 (G11): the game's Trash of a gear item (ItemAction 2, inventory_actions 0x1a15de) computes its runes in 0x93bab0 from the resident balancing table: trashStart +0xe8 and trashEnd +0xec (0x93bb4b, 0x93bb55), the upgrade cost 0x93fa30 (perkUpgradeCostSeed, perkCostCreep, the slot factors) and perkCostItem +0x100 (0x93bbd4, the rune it gives)"
+    },
+    "salvage.end": {
+      "paths": [
+        "trashEnd"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 13 (G11): the game's Trash of a gear item (ItemAction 2, inventory_actions 0x1a15de) computes its runes in 0x93bab0 from the resident balancing table: trashStart +0xe8 and trashEnd +0xec (0x93bb4b, 0x93bb55), the upgrade cost 0x93fa30 (perkUpgradeCostSeed, perkCostCreep, the slot factors) and perkCostItem +0x100 (0x93bbd4, the rune it gives)"
+    },
+    "unlockCost.item": {
+      "paths": [
+        "perkCostItem"
+      ],
+      "conv": "ref",
+      "read": "now",
+      "backend": "none",
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 13 (G11): the game's Trash of a gear item (ItemAction 2, inventory_actions 0x1a15de) computes its runes in 0x93bab0 from the resident balancing table: trashStart +0xe8 and trashEnd +0xec (0x93bb4b, 0x93bb55), the upgrade cost 0x93fa30 (perkUpgradeCostSeed, perkCostCreep, the slot factors) and perkCostItem +0x100 (0x93bbd4, the rune it gives)"
     }
   }
 }

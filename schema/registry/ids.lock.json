@@ -4,7 +4,7 @@
   "registries": {
     "items": {
       "id": 1,
-      "version": "0.1.5",
+      "version": "0.1.6",
       "since": "0.1.0",
       "history": [
         {
@@ -24,6 +24,9 @@
         },
         {
           "version": "0.1.5"
+        },
+        {
+          "version": "0.1.6"
         }
       ],
       "fields": {
@@ -623,6 +626,100 @@
           "readOnly": false,
           "min": -10,
           "max": 10
+        },
+        "category": {
+          "id": 61,
+          "since": "0.1.6",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "values": [
+            "customization",
+            "equipment",
+            "weapons",
+            "tools",
+            "instrument",
+            "fishingRod",
+            "buildTools",
+            "consumables",
+            "ammunition",
+            "materials",
+            "blueprints",
+            "currency",
+            "collectibles",
+            "animalFood",
+            "petFood",
+            "weaponGem",
+            "colorPalette"
+          ]
+        },
+        "equipSlot": {
+          "id": 62,
+          "since": "0.1.6",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "values": [
+            "none",
+            "meleeWeapon",
+            "tool",
+            "buildTool",
+            "midRangeWeapon",
+            "rangeWeapon",
+            "arrow",
+            "spell",
+            "fishingBait",
+            "terrainMaterial",
+            "wallMaterial",
+            "roofMaterial",
+            "overgrowthMaterial",
+            "head",
+            "chest",
+            "hands",
+            "legs",
+            "feet",
+            "shield",
+            "bodyHead",
+            "bodyHair",
+            "bodyEyebrows",
+            "bodyBeard",
+            "bodyNeck",
+            "bodyCollar",
+            "bodyChest",
+            "bodyWaist",
+            "bodyCrotch",
+            "bodyUpperArms",
+            "bodyLowerArms",
+            "bodyHands",
+            "bodyUpperLegs",
+            "bodyLowerLegs",
+            "bodyFeet",
+            "hookShot",
+            "glider",
+            "consumable",
+            "ring",
+            "backpack"
+          ]
+        },
+        "placedTemplate": {
+          "id": 63,
+          "since": "0.1.6",
+          "kind": "ref",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "optional": true
+        },
+        "visualTemplate": {
+          "id": 64,
+          "since": "0.1.6",
+          "kind": "ref",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "optional": true
         }
       },
       "retired": {}
@@ -891,7 +988,7 @@
     },
     "balance": {
       "id": 5,
-      "version": "0.1.1",
+      "version": "0.1.2",
       "since": "0.1.0",
       "history": [
         {
@@ -899,6 +996,9 @@
         },
         {
           "version": "0.1.1"
+        },
+        {
+          "version": "0.1.2"
         }
       ],
       "fields": {
@@ -1309,6 +1409,35 @@
           "readOnly": true,
           "min": 0,
           "max": 100000
+        },
+        "unlockCost.item": {
+          "id": 41,
+          "since": "0.1.2",
+          "kind": "ref",
+          "applies": "restart",
+          "ops": "none",
+          "readOnly": true,
+          "optional": true
+        },
+        "salvage.start": {
+          "id": 42,
+          "since": "0.1.2",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "salvage.end": {
+          "id": 43,
+          "since": "0.1.2",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
         }
       },
       "retired": {}
@@ -1388,7 +1517,7 @@
     },
     "creatures": {
       "id": 7,
-      "version": "0.1.1",
+      "version": "0.1.2",
       "since": "0.1.0",
       "history": [
         {
@@ -1396,6 +1525,9 @@
         },
         {
           "version": "0.1.1"
+        },
+        {
+          "version": "0.1.2"
         }
       ],
       "fields": {
@@ -1812,6 +1944,56 @@
           "ops": "none",
           "readOnly": true,
           "optional": true
+        },
+        "sight.coneAngle": {
+          "id": 41,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 180
+        },
+        "sight.nightFactor": {
+          "id": 42,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 10
+        },
+        "sight.waterFactor": {
+          "id": 43,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 10
+        },
+        "sight.knownTargetFactor": {
+          "id": 44,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "sight.engageRangeMoving": {
+          "id": 45,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 10000
         }
       },
       "retired": {}

@@ -819,11 +819,12 @@ class Repository(unittest.TestCase):
         # since dev.32 (altarsPerFlameLevel up to 255 with limits.maxAltars: a wider range, additive); buffs and abilities 0.1.1
         # since dev.32 round 2 (magnitude, tick.interval, length), buffs 0.1.2 since R2d (configs, the raw map: an added field);
         # skills 0.1.1 since dev.32 R3c (amount, amountPerLevel and links added); difficulty 0.1.1 since OWNER-CALLS (bounds reach
-        # their value type's own limits: a wider range)
+        # their value type's own limits: a wider range); round 3 (the Gate, G11): balance 0.1.2 (salvage, unlockCost.item), items
+        # 0.1.6 (category, equipSlot, placedTemplate, visualTemplate: read-only fields added)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.5", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.1",
+                         {"balance": "0.1.2", "drops": "0.1.0", "items": "0.1.6", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.1",
                           "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
@@ -852,10 +853,10 @@ class Repository(unittest.TestCase):
         for name in ("creatures", "arsenals", "perks"):
             self.assertIn(name, m.registries)
             r = m.registries[name]
-            # creatures 0.1.1: the taming fields added within the 0.1 line (dev.32 TAME review); perks 0.1.1 since round 3 (G11:
-            # perks.damage's traced read time)
+            # creatures 0.1.1: the taming fields added within the 0.1 line (dev.32 TAME review); 0.1.2 and perks 0.1.1 since round 3
+            # (G11: creatures' sight members, perks.damage's traced read time)
             self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"]),
-                             ({"creatures": "0.1.1", "perks": "0.1.1"}.get(name, "0.1.0"), "experimental", "KILNX031"))
+                             ({"creatures": "0.1.2", "perks": "0.1.1"}.get(name, "0.1.0"), "experimental", "KILNX031"))
             self.assertEqual(r.doc["entry"], {"add": False, "remove": False})
         rows = {f.qualified: f for r in m.registries.values() for f in r.rows}
         self.assertTrue(rows["creatures.kind"].read_only)
@@ -926,7 +927,8 @@ class Repository(unittest.TestCase):
                 "bonus.fellDamage": "float"}  # TM2 (owner): the Fog Elixir's damage against the Fell, items 0.1.5
         self.assertEqual({k: items[k].kind for k in want}, want)
         self.assertTrue(all(items[k].applies == "now" and not items[k].read_only for k in want))
-        self.assertEqual(m.registries["items"].version, "0.1.5")
+        self.assertEqual(m.registries["items"].version, "0.1.6")
+
 
 
 # dev.32 R2d (owner 11-27: "Add an open raw map too"): a raw map field, every config of an entry by the game's config id. Its

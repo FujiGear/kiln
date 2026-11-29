@@ -4,7 +4,7 @@
 
 Every item the game or a mod defines: stack sizes, rarity, levels, the gear numbers a tooltip shows (power, speed, damage, armour), costs, perks and sockets.
 
-Schema version 0.1.5, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.ItemEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.6, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.ItemEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -91,6 +91,10 @@ Groups of fields:
 | `restore.mana` | float 0..100000 | now | number | 0.1.3 | mapped | now | The mana a use of the item gives (a mana potion's). A whole number on this game build: a fraction is refused. Read at each use. Items without it read null and refuse an edit. |
 | `restore.healthShare` | float 0..1 | now | number | 0.1.4 | mapped | now | The share of its user's maximum health a use of the item heals (a bandage's: 0.04 to 0.08). It replaces the amount of the buff the item applies (buffs.magnitude). Read at each use. Items without it read null and refuse an edit. |
 | `restore.manaGain` | float 0..100000 | now | number | 0.1.4 | mapped | now | The mana a use gains as it goes: a mana-over-time potion's at each tick, a mana leech beam spell's at each hit. It replaces the amount of the buff the item applies (buffs.magnitude). The spells keep it as whole numbers (a fraction is refused there). Read at each use. Items without it read null and refuse an edit. |
+| `category` | enum (customization, equipment, weapons, tools, instrument, fishingRod, buildTools, consumables, ammunition, materials, blueprints, currency, collectibles, animalFood, petFood, weaponGem, colorPalette) | now | read-only | 0.1.6 | mapped | serverOnly | The item's category: where the inventory sorts it and what kind of item the game treats it as. |
+| `equipSlot` | enum (none, meleeWeapon, tool, buildTool, midRangeWeapon, rangeWeapon, arrow, spell, fishingBait, terrainMaterial, wallMaterial, roofMaterial, overgrowthMaterial, head, chest, hands, legs, feet, shield, bodyHead, bodyHair, bodyEyebrows, bodyBeard, bodyNeck, bodyCollar, bodyChest, bodyWaist, bodyCrotch, bodyUpperArms, bodyLowerArms, bodyHands, bodyUpperLegs, bodyLowerLegs, bodyFeet, hookShot, glider, consumable, ring, backpack) | now | read-only | 0.1.6 | mapped | serverOnly | The equipment slot the item goes in (none: an item no slot takes): a weapon, a tool, an armour piece, a ring, a body part of the character, a building material. |
+| `placedTemplate` | ref templates, optional | now | read-only | 0.1.6 | mapped | serverOnly | What the item places or launches: the template of a placed prop, a station, a projectile or a thrown bomb; absent for an item that places nothing. |
+| `visualTemplate` | ref templates, optional | now | read-only | 0.1.6 | mapped | serverOnly | The template the item is drawn with while equipped: the one a holster shows on the back or the belt; absent for an item without one. |
 
 ## Traits
 
@@ -143,6 +147,10 @@ An item's own effect numbers (items 0.1.2 to 0.1.4, dev.32) are its impact confi
   `magnitude` ([buffs](buffs.md)): edit the item's field.
 - `bonus.fellDamage` (items 0.1.5): the damage against the Fell the Fog Elixir's buff adds, as a share (its 0.1 on this build). A
   food's or a ring's damage against the Fell is another config, not this field.
+- Read-only (items 0.1.6, round 3): `category` (where the inventory sorts it), `equipSlot` (the slot it goes in: a weapon, a
+  tool, an armour piece, a ring, a body part, a building material; `none` for an item no slot takes), `placedTemplate` (what it
+  places, casts or throws: a `templates` id) and `visualTemplate` (what it is drawn with while equipped, the template a holster
+  shows). Select by them with `where`: `{"where": {"equipSlot": "ring"}}`.
 
 ## Edit it from C#
 

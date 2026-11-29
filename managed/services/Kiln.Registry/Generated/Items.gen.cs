@@ -95,6 +95,22 @@ public sealed partial class ItemEntry : IRegistryEntry
 
     /// <summary>What a use of the item gives back: a potion's health or mana, a bandage's share of health, a mana-over-time potion's mana per tick.</summary>
     public ItemRestore Restore => new(_c, _i);
+
+    /// <summary>The item's category: where the inventory sorts it and what kind of item the game treats it as.</summary>
+    [RegistryField("items.category", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public RegistryItemCategory Category => (RegistryItemCategory)RegistryCells.Enum(_c, ItemFields.Category, _i, RegistryItemCategoryNames.All);
+
+    /// <summary>The equipment slot the item goes in (none: an item no slot takes): a weapon, a tool, an armour piece, a ring, a body part of the character, a building material.</summary>
+    [RegistryField("items.equipSlot", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public RegistryEquipSlot EquipSlot => (RegistryEquipSlot)RegistryCells.Enum(_c, ItemFields.EquipSlot, _i, RegistryEquipSlotNames.All);
+
+    /// <summary>What the item places or launches: the template of a placed prop, a station, a projectile or a thrown bomb; absent for an item that places nothing.</summary>
+    [RegistryField("items.placedTemplate", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public RegistryId? PlacedTemplate => RegistryCells.OptionalId(_c, ItemFields.PlacedTemplate, _i);
+
+    /// <summary>The template the item is drawn with while equipped: the one a holster shows on the back or the belt; absent for an item without one.</summary>
+    [RegistryField("items.visualTemplate", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public RegistryId? VisualTemplate => RegistryCells.OptionalId(_c, ItemFields.VisualTemplate, _i);
 }
 
 /// <summary>The item's level range. New copies are made inside it; a save load clamps existing copies into it.</summary>
@@ -387,6 +403,140 @@ internal static class RegistryRarityNames
     internal static readonly string[] All = { "common", "uncommon", "rare", "epic", "legendary" };
 }
 
+/// <summary>The item's category: where the inventory sorts it and what kind of item the game treats it as.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public enum RegistryItemCategory
+{
+    /// <summary>customization</summary>
+    Customization = 0,
+    /// <summary>equipment</summary>
+    Equipment = 1,
+    /// <summary>weapons</summary>
+    Weapons = 2,
+    /// <summary>tools</summary>
+    Tools = 3,
+    /// <summary>instrument</summary>
+    Instrument = 4,
+    /// <summary>fishingRod</summary>
+    FishingRod = 5,
+    /// <summary>buildTools</summary>
+    BuildTools = 6,
+    /// <summary>consumables</summary>
+    Consumables = 7,
+    /// <summary>ammunition</summary>
+    Ammunition = 8,
+    /// <summary>materials</summary>
+    Materials = 9,
+    /// <summary>blueprints</summary>
+    Blueprints = 10,
+    /// <summary>currency</summary>
+    Currency = 11,
+    /// <summary>collectibles</summary>
+    Collectibles = 12,
+    /// <summary>animalFood</summary>
+    AnimalFood = 13,
+    /// <summary>petFood</summary>
+    PetFood = 14,
+    /// <summary>weaponGem</summary>
+    WeaponGem = 15,
+    /// <summary>colorPalette</summary>
+    ColorPalette = 16,
+}
+
+internal static class RegistryItemCategoryNames
+{
+    internal static readonly string[] All = { "customization", "equipment", "weapons", "tools", "instrument", "fishingRod", "buildTools", "consumables", "ammunition", "materials", "blueprints", "currency", "collectibles", "animalFood", "petFood", "weaponGem", "colorPalette" };
+}
+
+/// <summary>The equipment slot the item goes in (none: an item no slot takes): a weapon, a tool, an armour piece, a ring, a body part of the character, a building material.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public enum RegistryEquipSlot
+{
+    /// <summary>none</summary>
+    None = 0,
+    /// <summary>meleeWeapon</summary>
+    MeleeWeapon = 1,
+    /// <summary>tool</summary>
+    Tool = 2,
+    /// <summary>buildTool</summary>
+    BuildTool = 3,
+    /// <summary>midRangeWeapon</summary>
+    MidRangeWeapon = 4,
+    /// <summary>rangeWeapon</summary>
+    RangeWeapon = 5,
+    /// <summary>arrow</summary>
+    Arrow = 6,
+    /// <summary>spell</summary>
+    Spell = 7,
+    /// <summary>fishingBait</summary>
+    FishingBait = 8,
+    /// <summary>terrainMaterial</summary>
+    TerrainMaterial = 9,
+    /// <summary>wallMaterial</summary>
+    WallMaterial = 10,
+    /// <summary>roofMaterial</summary>
+    RoofMaterial = 11,
+    /// <summary>overgrowthMaterial</summary>
+    OvergrowthMaterial = 12,
+    /// <summary>head</summary>
+    Head = 13,
+    /// <summary>chest</summary>
+    Chest = 14,
+    /// <summary>hands</summary>
+    Hands = 15,
+    /// <summary>legs</summary>
+    Legs = 16,
+    /// <summary>feet</summary>
+    Feet = 17,
+    /// <summary>shield</summary>
+    Shield = 18,
+    /// <summary>bodyHead</summary>
+    BodyHead = 19,
+    /// <summary>bodyHair</summary>
+    BodyHair = 20,
+    /// <summary>bodyEyebrows</summary>
+    BodyEyebrows = 21,
+    /// <summary>bodyBeard</summary>
+    BodyBeard = 22,
+    /// <summary>bodyNeck</summary>
+    BodyNeck = 23,
+    /// <summary>bodyCollar</summary>
+    BodyCollar = 24,
+    /// <summary>bodyChest</summary>
+    BodyChest = 25,
+    /// <summary>bodyWaist</summary>
+    BodyWaist = 26,
+    /// <summary>bodyCrotch</summary>
+    BodyCrotch = 27,
+    /// <summary>bodyUpperArms</summary>
+    BodyUpperArms = 28,
+    /// <summary>bodyLowerArms</summary>
+    BodyLowerArms = 29,
+    /// <summary>bodyHands</summary>
+    BodyHands = 30,
+    /// <summary>bodyUpperLegs</summary>
+    BodyUpperLegs = 31,
+    /// <summary>bodyLowerLegs</summary>
+    BodyLowerLegs = 32,
+    /// <summary>bodyFeet</summary>
+    BodyFeet = 33,
+    /// <summary>hookShot</summary>
+    HookShot = 34,
+    /// <summary>glider</summary>
+    Glider = 35,
+    /// <summary>consumable</summary>
+    Consumable = 36,
+    /// <summary>ring</summary>
+    Ring = 37,
+    /// <summary>backpack</summary>
+    Backpack = 38,
+}
+
+internal static class RegistryEquipSlotNames
+{
+    internal static readonly string[] All = { "none", "meleeWeapon", "tool", "buildTool", "midRangeWeapon", "rangeWeapon", "arrow", "spell", "fishingBait", "terrainMaterial", "wallMaterial", "roofMaterial", "overgrowthMaterial", "head", "chest", "hands", "legs", "feet", "shield", "bodyHead", "bodyHair", "bodyEyebrows", "bodyBeard", "bodyNeck", "bodyCollar", "bodyChest", "bodyWaist", "bodyCrotch", "bodyUpperArms", "bodyLowerArms", "bodyHands", "bodyUpperLegs", "bodyLowerLegs", "bodyFeet", "hookShot", "glider", "consumable", "ring", "backpack" };
+}
+
 internal static class ItemFields
 {
     internal const int MaxStack = 0x00010001;
@@ -449,4 +599,8 @@ internal static class ItemFields
     internal const int RestoreMana = 0x00010036;
     internal const int RestoreHealthShare = 0x0001003a;
     internal const int RestoreManaGain = 0x0001003b;
+    internal const int Category = 0x0001003d;
+    internal const int EquipSlot = 0x0001003e;
+    internal const int PlacedTemplate = 0x0001003f;
+    internal const int VisualTemplate = 0x00010040;
 }
