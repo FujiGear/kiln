@@ -579,8 +579,9 @@ KilnResult Service::read_plan(const View& v, const Plan& p, const std::string& f
 }
 
 KilnResult Service::read_one(const View& v, const Listing& es, size_t i, const std::string& field, Taken* taken, json* out, std::string* why) {
+    const PlanP p = plan_of(v, field);  // outlives the converter (Codex R2-02)
     Conv conv;
-    return read_plan(v, *plan_of(v, field), field, es, i, taken, &conv, out, why);
+    return read_plan(v, *p, field, es, i, taken, &conv, out, why);
 }
 
 // dev.32 J1b: a name the catalog refuses (two kinds of game data derive it, or its pinned type is gone) says why
@@ -727,12 +728,16 @@ KilnResult Service::entry(const std::string& view, const std::string& id, std::s
         size_t i = 0;
         if (const KilnResult rc = find_entry(*v, id, &es, &i, &why); rc != KILN_OK) return *out = why, rc;
         Taken taken{{v->name, es}};  // every field of the entry from the listing it was found in
+        // Codex R2-02: the fields' plans live as long as the converter they share (it keeps pointers into each plan's row; a plan the
+        // cache did not keep, made for this call, died after its field and a later field's plan could take its memory)
+        std::vector<PlanP> plans;
         Conv conv;
         for (const ViewField& f : v->fields) {
             if (f.path.find("[]") != std::string::npos) continue;
             json val;
             std::string r;
-            if (read_plan(*v, *plan_of(*v, f.path), f.path, es, i, &taken, &conv, &val, &r) == KILN_OK) fields[f.path] = std::move(val);
+            plans.push_back(plan_of(*v, f.path));
+            if (read_plan(*v, *plans.back(), f.path, es, i, &taken, &conv, &val, &r) == KILN_OK) fields[f.path] = std::move(val);
             else refused[f.path] = r;
         }
     }

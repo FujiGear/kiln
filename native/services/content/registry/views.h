@@ -231,8 +231,10 @@ using RefFn = std::function<std::optional<std::string>(const std::string& view, 
 using KindFn = std::function<const KindView*(const ViewField& variant, const Kind& kind, std::string* why)>;
 // fix-views-perf: what the conversions of one read, or of one batch of reads, find once and use for every value: each struct
 // element's rows (a chunk's 1,300 entities converted with one look at the view's rows, not one per entity), a variant field's
-// kinds by type and their catalogs. It holds pointers into catalogs that outlive it (the service's, kept for the process); one
-// thread at a time. The conversions below without one make their own for the call.
+// kinds by type and their catalogs. It holds pointers into catalogs that outlive it (the service's, kept for the process) and into
+// the rows it is given (a field plan's copy of its row): every row given to it must outlive it (Codex R2-02: a plan made for one
+// field died before the next, which could take its memory). One thread at a time. The conversions below without one make their
+// own for the call.
 class Conv {
    public:
     Conv();

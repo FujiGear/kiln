@@ -303,9 +303,43 @@ bool has(const std::vector<std::string>& v, const std::string& part) {
         if (s.find(part) != std::string::npos) return true;
     return false;
 }
+
+// Codex R2-02: one entry's fields share one converter, and with the plan cache full each field's plan is made for the call. Run in
+// a child process without ASan's quarantine (main below), where a freed block is handed out again at once as the game's heap does:
+// the next field's plan takes the memory of the one before it.
+int entry_plans_child() {
+    Game h;
+    quests(h);
+    templates(h);
+    views::Service s(template_env(h));
+    std::string out, one;
+    for (int i = 0; i < 4096; ++i) s.read("template", "game:stone", "nope" + std::to_string(i), &out);  // the plan cache full
+    const std::string fb = "game:projectile_fireball";
+    CHECK(s.entry("template", fb, &out) == KILN_OK);
+    const json j = json::parse(out, nullptr, false);
+    for (const char* f : {"shape", "components"})  // two variant fields, one after the other: each as its own read gives it
+        CHECK(s.read("template", fb, f, &one) == KILN_OK && j["fields"].contains(f) && j["fields"][f] == json::parse(one, nullptr, false));
+    std::printf("registry-view-service-test (entry plans, child): %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc > 1 && std::strcmp(argv[1], "--entry-plans") == 0) return entry_plans_child();
+    // ---- Codex R2-02: an entry read with the plan cache full gives each variant field as its own read does (the converter kept
+    // pointers into each field's plan after it was gone: a later field's plan in its memory read through the earlier one's kinds)
+    {
+        char self[4096];
+        const ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+        CHECK(n > 0);
+        if (n > 0) {
+            self[n] = 0;
+            const char* was = std::getenv("ASAN_OPTIONS");
+            const std::string cmd = std::string("ASAN_OPTIONS='") + (was ? std::string(was) + ":" : "") +
+                                    "quarantine_size_mb=0:thread_local_quarantine_size_kb=0' '" + self + "' --entry-plans";
+            CHECK(std::system(cmd.c_str()) == 0);
+        }
+    }
     // ---- not before the stage
     {
         Game g;
