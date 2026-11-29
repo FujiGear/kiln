@@ -2,7 +2,7 @@
   "id": "workshop-sample",
   "name": "Workshop registry (sample)",
   "version": "1.0.0",
-  "apiVersion": "0.2.30",
+  "apiVersion": "0.2",
   "side": "server",
   "clients": "none",
   "description": "A mod-declared registry, without code: registries/workshops.json declares workshop-sample:workshops (how fast each workshop works, how many slots it has); other mods edit it in their data packs' registry sections as they edit the game's registries, and Conflicts shows every writer. blocks/rolls.json adds a rarity roll rule and a loot table, so kiln:rarityRolls and kiln:lootTables have an entry of this mod."
