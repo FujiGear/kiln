@@ -23,6 +23,8 @@
 #include "../src/gate_schema.g.h"
 #include "../src/services/client_gate.h"
 #include "../src/services/gate_actions_store.h"
+#include "../../services/audio/gate_kind.h"
+#include "../../services/camera/gate_kind.h"
 #include "../../services/screen/gate_kind.h"
 
 namespace {
@@ -340,6 +342,62 @@ void screen_mapper() {
           "screen: gamma 0 is refused by the schema (0.1..5)");
 }
 
+void camera_mapper() {
+    A::Args a;
+    std::string why;
+    KilnCameraRequest r{};
+    check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActApply, R"({"durationMs": 3000, "fov": 40, "priority": 5})", &a, &why) &&
+              kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 9, &r, &why) && r.size == sizeof r && r.parts == KILN_CAMERA_LENS &&
+              r.endpoint == KILN_CAMERA_LOCAL_VISUAL && r.player_entity == 0 && r.lens_source == KILN_CAMERA_LENS_CONSTANT &&
+              r.fov_y_degrees == 40 && r.duration_ms == 3000 && r.priority == 5 && r.input_policy == KILN_CAMERA_VISUAL_ONLY,
+          "camera: a lens lease for the local player (player 0: LOCAL_VISUAL's local player)");
+    check(args_of(gs::kPlayerCameraActions, gs::kPlayerCameraActVisual, R"({"durationMs": 800, "shakeAmplitude": 0.2, "shakeFalloffMs": 300})", &a, &why) &&
+              kcam::visual_from_args(a, KILN_CAMERA_REMOTE_VISUAL, 9, &r, &why) && r.parts == KILN_CAMERA_SHAKE && r.player_entity == 9 &&
+              r.shake.amplitude_metres == 0.2f && r.shake.frequency_hz == 8.0f && r.shake.falloff_ms == 300 && r.lens_source == 0,
+          "camera: a shake sent to player 9 (REMOTE_VISUAL)");
+    check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActApply, R"({"durationMs": 800})", &a, &why) &&
+              !kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why) && has(why, "a lens"),
+          "camera: a lease with neither lens nor shake is refused");
+    check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActApply, R"({"durationMs": 100, "fov": 50, "blendInMs": 80, "blendOutMs": 80})", &a, &why) &&
+              !kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why) && has(why, "blend"),
+          "camera: blends longer than the lease are refused");
+    check(!args_of(gs::kLocalCameraActions, gs::kLocalCameraActApply, R"({"fov": 50})", &a, &why) && has(why, "durationMs"),
+          "camera: durationMs is required (the schema)");
+    check(args_of(gs::kPlayerCameraActions, gs::kPlayerCameraActMode, R"({"camera": 12, "durationMs": 5000, "transition": "lerp"})", &a, &why) &&
+              kcam::mode_from_args(a, 4, &r, &why) && r.parts == KILN_CAMERA_MODE && r.endpoint == KILN_CAMERA_SERVER_MODE &&
+              r.player_entity == 4 && r.camera_id == 12 && r.transition_override == KILN_CAMERA_TRANSITION_LERP &&
+              r.input_policy == KILN_CAMERA_STOCK_MODE && r.duration_ms == 5000,
+          "camera: a stock mode for player 4 (SERVER_MODE, stock input)");
+    check(!args_of(gs::kPlayerCameraActions, gs::kPlayerCameraActMode, R"({"camera": 46, "durationMs": 5})", &a, &why) && has(why, "camera"),
+          "camera: a stock camera id past 45 is refused (the schema)");
+    check(has(kcam::refusal(KILN_ERR_WRONG_THREAD), "gate:wrong_thread") && has(kcam::refusal(KILN_ERR_UNAVAILABLE), "gate:unavailable"),
+          "camera: kiln.camera's immediate refusals as gate: tokens");
+}
+
+void audio_mapper() {
+    A::Args a;
+    std::string why;
+    KilnAudioPlay p{};
+    uint8_t g[16] = {};
+    check(kau::guid_bytes("00112233-4455-6677-8899-aabbccddeeff", g) && g[0] == 0x33 && g[3] == 0x00 && g[4] == 0x55 && g[6] == 0x77 &&
+              g[8] == 0x88 && g[15] == 0xff,
+          "audio: a GUID in .NET's ToByteArray order (the game's byte order)");
+    check(!kau::guid_bytes("00000000-0000-0000-0000-000000000000", g) && !kau::guid_bytes("0011-22", g), "audio: an empty or short GUID is no cue");
+    check(args_of(gs::kLocalAudioActions, gs::kLocalAudioActPlay, R"({"cue": "{00112233-4455-6677-8899-aabbccddeeff}", "at": [1, 2, 3], "volume": 0.5, "fadeInMs": 20})", &a, &why) &&
+              kau::play_from_args(a, &p, &why) && p.size == sizeof p && p.flags == KILN_AUDIO_AT && p.position.y == 2 && p.volume == 0.5f &&
+              p.fade_in_ns == 20000000 && p.scene == KILN_AUDIO_SCENE_GAME,
+          "audio: a cue at a place (scene game, faded in)");
+    check(args_of(gs::kLocalAudioActions, gs::kLocalAudioActPlay, R"({"cue": "00112233-4455-6677-8899-aabbccddeeff", "follow": 77, "at": [0, 0, 0]})", &a, &why) &&
+              kau::play_from_args(a, &p, &why) && p.flags == (KILN_AUDIO_AT | KILN_AUDIO_FOLLOW | KILN_AUDIO_VERIFY) && p.entity == 77,
+          "audio: follow + at follows only an entity near there (VERIFY)");
+    check(args_of(gs::kLocalAudioActions, gs::kLocalAudioActPlay, R"({"cue": "00112233-4455-6677-8899-aabbccddeeff", "scene": 5})", &a, &why) &&
+              !kau::play_from_args(a, &p, &why) && has(why, "voice chat"),
+          "audio: the voice chat scene is refused");
+    check(!args_of(gs::kLocalAudioActions, gs::kLocalAudioActPlay, R"({"volume": 1})", &a, &why) && has(why, "cue"), "audio: cue is required (the schema)");
+    check(!args_of(gs::kLocalAudioActions, gs::kLocalAudioActPlay, R"({"cue": "x", "scene": 7})", &a, &why) && has(why, "scene"),
+          "audio: a scene past the game's 7 is refused (the schema)");
+}
+
 }  // namespace
 
 int main() {
@@ -347,5 +405,7 @@ int main() {
     server_side();
     server_owned();
     screen_mapper();
+    camera_mapper();
+    audio_mapper();
     return finish("client_gate_test");
 }

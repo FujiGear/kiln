@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localAudio (Keen's sound system, scenes and voice-over manager: kiln.audio plays for the client-owned
+// kind localAudio, schema/registry/localAudio.json; sound replacement is an asset layer, G12; DESIGN 8.1 G15)
 // kiln.audio, the game layer: symbols from sigdb/symbols/client.d/audio.json, three raw kiln.hooks links and SEH-guarded calls
 // into Keen's sound system (docs/re/audio.md section 3).
 //  - SoundScenesInit (post): runs once at start-up from the client state machine with (scene table, SoundSystem*,

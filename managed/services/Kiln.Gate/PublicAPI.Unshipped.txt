@@ -345,7 +345,7 @@
 [KILNX032]const Kiln.LocalRender.Name = "localRender" -> string!
 [KILNX032]static readonly Kiln.LocalRender.Outlines -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.LocalRender.OverlayOpen -> Kiln.GateField<bool>!
-[KILNX032]static Kiln.LocalRender.Outline(Kiln.GateKey key, long entity, long? rgba = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalRender.Outline(Kiln.GateKey key, long entity, long rgba, long? priority = null, long? durationMs = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.LocalRender.ClearOutlines(Kiln.GateKey key) -> Kiln.GateAction!
 [KILNX032]static Kiln.LocalRender.GameUi(Kiln.GateKey key) -> Kiln.GateAction!
 [KILNX032]Kiln.LocalScreen

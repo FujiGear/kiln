@@ -14,11 +14,13 @@ public static class LocalRender
     /// <summary>Kiln's overlay has the input (its menu or a window takes the mouse). (read-only)</summary>
     public static readonly global::Kiln.GateField<bool> OverlayOpen = new("localRender", "overlayOpen");
     /// <summary>Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline).</summary>
-    public static global::Kiln.GateAction Outline(global::Kiln.GateKey key, long entity, long? rgba = null)
+    public static global::Kiln.GateAction Outline(global::Kiln.GateKey key, long entity, long rgba, long? priority = null, long? durationMs = null)
     {
         var a = new global::Kiln.GateArgs();
         a.Set("entity", entity);
-        if (rgba != null) a.Set("rgba", rgba.Value);
+        a.Set("rgba", rgba);
+        if (priority != null) a.Set("priority", priority.Value);
+        if (durationMs != null) a.Set("durationMs", durationMs.Value);
         return global::Kiln.GateActions.Of(Name, key, "outline", a);
     }
     /// <summary>Removes every outline of the calling mod.</summary>

@@ -9,6 +9,11 @@
 // Each drain also polls the game for every live handle (SoundIsPlaying: the instance still exists), moves following
 // sounds to their entity's CurrentTransform, applies stop/volume/position requests, and forgets finished handles
 // after 60 s. Handles are Kiln ids; the game's instance ids behind them are generation-checked by the game.
+//
+// The Gate (lane G15): kiln.audio is the binder of the client-owned kind localAudio (schema/registry/localAudio.json;
+// gate_kind.h, ../../core/src/services/client_gate.h): its views (live, voiceVolume) and its actions (play, stop) for
+// Kiln.Gate under the calling mod's owner at the client turn. The table keeps its immediate behaviour and records each call
+// with the Gate under its caller (a handle's stop, volume and position under the sound's owner).
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -20,7 +25,10 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../../core/src/gate_schema.g.h"
+#include "../../core/src/services/client_gate.h"
 #include "audio.h"
+#include "gate_kind.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_client.h"
 #include "services/kiln_ui.h"
@@ -973,19 +981,123 @@ KilnResult KILN_CALL api_status_json(char* buf, size_t cap, size_t* out_len) {
 static_assert(sizeof(KilnAudioPlay) == 72 && sizeof(KilnSoundInfo) == 88 && sizeof(KilnAudioStatus) == 144 &&
               sizeof(KilnAudioApi) == 104);
 
+// ---- the Gate's localAudio kind; the table's calls recorded with it ----
+namespace cg = kiln::clientgate;
+namespace gs = kiln::gate::schema;
+
+KilnOwner owner_of(KilnSound h) {
+    std::lock_guard lk(g_mu);
+    auto it = g_entries.find(h);
+    return it == g_entries.end() ? 0 : it->second.owner;
+}
+KilnResult KILN_CALL gate_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
+    KilnAudioStatus st{};
+    st.size = sizeof st;
+    api_status(&st);
+    switch (field) {
+    case 0: *out = cg::vint(st.live); return KILN_OK;           // live
+    case 1: *out = cg::vflt(st.voice_volume); return KILN_OK;   // voiceVolume
+    default: return KILN_ERR_INVALID_ARGUMENT;
+    }
+}
+cg::Kind& gate_kind() {
+    static cg::Kind k = [] {
+        cg::Callbacks cb;
+        cb.read = &gate_read;
+        return cg::Kind(gs::kLocalAudioRegistry, gs::kLocalAudioFields, gs::kLocalAudioFieldCount, gs::kLocalAudioActions,
+                        gs::kLocalAudioActionCount, gs::kLocalAudioKey, KILN_WORLD_CLIENT, gs::kLocalAudioSide, cb,
+                        KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
+    }();
+    return k;
+}
+void record(KilnOwner owner, uint32_t act, const char* source, KilnSound h, const char* receipt_name = "sound") {
+    if (h) gate_kind().noted(owner, act, cg::world_key(), source, {}, cg::receipt(receipt_name, static_cast<int64_t>(h)));
+    else gate_kind().noted(owner, act, cg::world_key(), source, {}, {}, KILN_GATE_REFUSED, "gate:refused: kiln.audio took no request");
+}
+void gate_play(void*, kiln::gate::actions::Call& c) {
+    KilnAudioPlay p{};
+    std::string why;
+    if (!play_from_args(c.args, &p, &why)) return c.refuse(why);
+    const KilnSound h = api_play(c.w.owner, &p);
+    if (!h) return c.refuse("gate:refused: kiln.audio took no sound (4096 live, or a follow without an entity)");
+    c.after = cg::vint(h);
+    c.applied(cg::receipt("sound", static_cast<int64_t>(h)));
+}
+void gate_stop(void*, kiln::gate::actions::Call& c) {
+    const int64_t fade = c.args.integer("fadeMs", 0) * 1000000;
+    const KilnSound h = static_cast<KilnSound>(c.args.integer("sound", 0));
+    if (!h) return c.applied(cg::receipt("stopped", static_cast<int64_t>(api_stop_owner(c.w.owner, fade))));
+    if (owner_of(h) != c.w.owner) return c.refuse("gate:no_key: no sound " + std::to_string(h) + " of the calling mod");
+    c.applied(cg::receipt("stopped", static_cast<int64_t>(api_stop(h, fade) == KILN_OK ? 1 : 0)));
+}
+void attach_gate() {
+    cg::Kind& k = gate_kind();
+    k.table().on(gs::kLocalAudioActPlay, &gate_play, nullptr);
+    k.table().on(gs::kLocalAudioActStop, &gate_stop, nullptr);
+    const auto* gate = static_cast<const KilnGateInternalApi*>(g_api->service(cg::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
+    const auto* acts = static_cast<const KilnGateActionsInternalApi*>(
+        g_api->service(cg::str(KILN_GATE_ACTIONS_INTERNAL_SERVICE), KILN_GATE_ACTIONS_INTERNAL_VERSION));
+    std::string why;
+    if (k.attach(gate, acts, g_owner, &why)) KA_I("audio: localAudio is a client-owned kind of the Gate%s%s", why.empty() ? "" : ": ", why.c_str());
+    else KA_I("audio: not on the Gate (%s)", why.c_str());
+}
+
+KilnSound KILN_CALL t_play(KilnOwner owner, const KilnAudioPlay* r) {
+    const KilnSound h = api_play(owner, r);
+    record(owner, gs::kLocalAudioActPlay, "kiln.audio play", h);
+    return h;
+}
+KilnResult KILN_CALL t_stop(KilnSound h, int64_t fade_ns) {
+    const KilnOwner owner = owner_of(h);
+    const KilnResult rc = api_stop(h, fade_ns);
+    if (rc == KILN_OK) record(owner, gs::kLocalAudioActStop, "kiln.audio stop", 1, "stopped");
+    return rc;
+}
+// volume and position may follow a value every frame: one record a second
+KilnResult KILN_CALL t_set_volume(KilnSound h, float volume, int64_t fade_ns) {
+    const KilnResult rc = api_set_volume(h, volume, fade_ns);
+    if (rc == KILN_OK) gate_kind().noted_coalesced(owner_of(h), gs::kLocalAudioActPlay, cg::world_key(), "kiln.audio set_volume");
+    return rc;
+}
+KilnResult KILN_CALL t_set_position(KilnSound h, const KilnVec3* position) {
+    const KilnResult rc = api_set_position(h, position);
+    if (rc == KILN_OK) gate_kind().noted_coalesced(owner_of(h), gs::kLocalAudioActPlay, cg::world_key(), "kiln.audio set_position");
+    return rc;
+}
+uint32_t KILN_CALL t_stop_owner(KilnOwner owner, int64_t fade_ns) {
+    const uint32_t n = api_stop_owner(owner, fade_ns);
+    if (n) record(owner, gs::kLocalAudioActStop, "kiln.audio stop_owner", n, "stopped");
+    return n;
+}
+KilnSound KILN_CALL t_voiceover_play(KilnOwner owner, const uint8_t vo[16], KilnEntity speaker, const KilnVec3* position) {
+    const KilnSound h = api_voiceover_play(owner, vo, speaker, position);
+    record(owner, gs::kLocalAudioActVoiceover, "kiln.audio voiceover_play", h);
+    return h;
+}
+KilnResult KILN_CALL t_voiceover_stop(int64_t fade_ns) {
+    const KilnResult rc = api_voiceover_stop(fade_ns);
+    record(0, gs::kLocalAudioActVoiceover, "kiln.audio voiceover_stop", 1, "stopped");  // no owner in the table: the service's
+    return rc;
+}
+KilnSound KILN_CALL t_narrate(KilnOwner owner, const uint8_t vo[16], uint32_t name_loca, uint32_t desc_loca) {
+    const KilnSound h = api_narrate(owner, vo, name_loca, desc_loca);
+    record(owner, gs::kLocalAudioActNarrate, "kiln.audio narrate", h);
+    return h;
+}
+
 const KilnAudioApi kTable = {
     {sizeof(KilnAudioApi), KILN_AUDIO_VERSION},
     &api_status,
-    &api_play,
-    &api_stop,
-    &api_set_volume,
-    &api_set_position,
+    &t_play,
+    &t_stop,
+    &t_set_volume,
+    &t_set_position,
     &api_state,
     &api_info,
-    &api_stop_owner,
-    &api_voiceover_play,
-    &api_voiceover_stop,
-    &api_narrate,
+    &t_stop_owner,
+    &t_voiceover_play,
+    &t_voiceover_stop,
+    &t_narrate,
     &api_status_json,
 };
 
@@ -1004,6 +1116,7 @@ void KILN_CALL on_ready(void*) {
         KA_W("audio: no kiln.ui.tick: sounds start at the next client-world step only (nothing plays in the menus)");
     }
     if (!g_assets) KA_W("audio: no kiln.assets: voice-over language slots are not checked before playing");
+    attach_gate();
 }
 
 }  // namespace

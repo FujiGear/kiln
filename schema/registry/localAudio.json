@@ -40,9 +40,9 @@
         },
         "scene": {
           "type": "int",
-          "doc": "KILN_AUDIO_SCENE_* (kiln_audio.h); absent: the game sounds scene.",
+          "doc": "KILN_AUDIO_SCENE_* (kiln_audio.h: 0 music, 1 ui, 2 game, 3 ambience, 4 character, 6 lore); absent: 2, the world.",
           "min": 0,
-          "max": 15,
+          "max": 6,
           "required": false
         },
         "at": {

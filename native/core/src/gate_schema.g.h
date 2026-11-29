@@ -69,7 +69,7 @@ inline constexpr uint32_t kLocalAudioFieldPlay = 2;
 inline constexpr uint32_t kLocalAudioActPlay = 0;
 inline constexpr KilnGateActionArg kLocalAudioPlayArgs[] = {
     {{"cue", 3}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The cue's SoundContainerResource GUID (8-4-4-4-12 hex).", 55}},
-    {{"scene", 5}, KILN_GATE_ARG_INT, 0u, 0.0, 15.0, {nullptr, 0}, {"KILN_AUDIO_SCENE_* (kiln_audio.h); absent: the game sounds scene.", 65}},
+    {{"scene", 5}, KILN_GATE_ARG_INT, 0u, 0.0, 6.0, {nullptr, 0}, {"KILN_AUDIO_SCENE_* (kiln_audio.h: 0 music, 1 ui, 2 game, 3 ambience, 4 character, 6 lore); absent: 2, the world.", 112}},
     {{"at", 2}, KILN_GATE_ARG_VEC3, 0u, 1.0, 0.0, {nullptr, 0}, {"Where, world metres (absent: 2D).", 33}},
     {{"follow", 6}, KILN_GATE_ARG_INT, 0u, 1.0, 4294967295.0, {nullptr, 0}, {"A client-world entity it follows.", 33}},
     {{"volume", 6}, KILN_GATE_ARG_NUMBER, 0u, 0.0, 1.0, {nullptr, 0}, {"0..1, times the cue's own volume and the player's slider.", 57}},
@@ -277,14 +277,16 @@ inline constexpr uint32_t kLocalRenderFieldOutline = 2;
 inline constexpr uint32_t kLocalRenderActOutline = 0;
 inline constexpr KilnGateActionArg kLocalRenderOutlineArgs[] = {
     {{"entity", 6}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 4294967295.0, {nullptr, 0}, {"The client-world entity.", 24}},
-    {{"rgba", 4}, KILN_GATE_ARG_INT, 0u, 0.0, 4294967295.0, {nullptr, 0}, {"The colour, 0xRRGGBBAA (absent: the game's highlight colour).", 61}},
+    {{"rgba", 4}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 4294967295.0, {nullptr, 0}, {"The colour, 0xRRGGBBAA (alpha above 0).", 39}},
+    {{"priority", 8}, KILN_GATE_ARG_INT, 0u, -1000000.0, 1000000.0, {nullptr, 0}, {"Among mods' outlines of one entity the higher wins (ties: the newest).", 70}},
+    {{"durationMs", 10}, KILN_GATE_ARG_INT, 0u, 1.0, 86400000.0, {nullptr, 0}, {"How long, milliseconds (absent: until removed).", 47}},
 };
 inline constexpr uint32_t kLocalRenderFieldClearOutlines = 3;
 inline constexpr uint32_t kLocalRenderActClearOutlines = 1;
 inline constexpr uint32_t kLocalRenderFieldGameUi = 4;
 inline constexpr uint32_t kLocalRenderActGameUi = 2;
 inline constexpr KilnGateActionDesc kLocalRenderActions[] = {
-    {sizeof(KilnGateActionDesc), 2, {"outline", 7}, {"Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline).", 91}, {"{\"outline\":\"int\"}", 17}, kLocalRenderOutlineArgs, 2u,
+    {sizeof(KilnGateActionDesc), 2, {"outline", 7}, {"Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline).", 91}, {"{\"outline\":\"int\"}", 17}, kLocalRenderOutlineArgs, 4u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
     {sizeof(KilnGateActionDesc), 3, {"clearOutlines", 13}, {"Removes every outline of the calling mod.", 41}, {"{\"cleared\":\"bool\"}", 18}, nullptr, 0u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
