@@ -61,7 +61,7 @@ void find_cb(uint32_t entity, void* user) {
 }
 
 void on_tick(EmfWorld* w, void*) {
-    if (g_idle || A->world_kind(w) != EMF_WORLD_SERVER || g_phase >= 3) return;
+    if (g_idle || A->world_kind(w) != EMF_WORLD_SERVER || g_phase == 3) return;  // 3: done
     if (++g_ticks < 250) return;
     if (g_phase == 0) {
         g_phase = 1;
