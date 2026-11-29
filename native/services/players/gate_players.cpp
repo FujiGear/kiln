@@ -592,6 +592,13 @@ KilnResult KILN_CALL claim_map(void*, const KilnGateKey* key, char* buf, size_t 
     if (!key || key->kind != KILN_GATE_KEY_ENTITY || key->a == 0 || key->a > 0xffffffffull) return KILN_ERR_NOT_FOUND;
     uint64_t a = 0, b = 0, account = 0;
     if (!S || !S->be.key_of || !S->be.key_of(S->be.user, static_cast<KilnEntity>(key->a), &a, &b, &account)) return KILN_ERR_NOT_FOUND;
+    // a ref with a generation (GateKey.Of(EntityRef)) is the character's only while it names the entity alive now: one of an
+    // earlier generation (the slot's player before, a stale ref) stays creatureState's own, its stale key (review of G8)
+    if (key->b != 0) {
+        uint32_t gen = 0;
+        if (!S->be.generation || !S->be.generation(S->be.user, static_cast<KilnEntity>(key->a), &gen) || gen != key->b)
+            return KILN_ERR_NOT_FOUND;
+    }
     if (account) {
         std::lock_guard l(S->mu);
         S->accounts[{a, b}] = account;

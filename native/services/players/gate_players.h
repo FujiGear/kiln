@@ -79,6 +79,9 @@ struct Backend {
     // the character's creature values on its entity now (kiln.combat's own unjournaled get / set; attr: KILN_ATTR_*)
     KilnResult (*combat_get)(void* user, KilnEntity e, uint32_t attr, int32_t* out) = nullptr;
     KilnResult (*combat_set)(void* user, KilnEntity e, uint32_t attr, int32_t value) = nullptr;
+    // kiln.world's generation of an entity now (what a creatureState key's b names; false: not known). Any thread. A claimed
+    // creatureState key with a generation is the character's only while it names the entity alive now (none: not claimed)
+    bool (*generation)(void* user, KilnEntity e, uint32_t* out) = nullptr;
     // the world step (results and notes carry it)
     uint64_t (*step)(void* user) = nullptr;
 };

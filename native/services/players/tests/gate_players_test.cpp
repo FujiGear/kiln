@@ -134,6 +134,15 @@ struct Game {
             ent.health = std::clamp<int64_t>(v, 0, ent.health_max);  // kiln.combat keeps health within 0..max
             return KILN_OK;
         };
+        // kiln.world's generation of an entity (a creatureState key's b)
+        b.generation = [](void* u, KilnEntity e, uint32_t* out) {
+            if (!of(u)->cr) return false;
+            std::lock_guard l(of(u)->cr->mu);
+            auto it = of(u)->cr->ents.find(e);
+            if (it == of(u)->cr->ents.end()) return false;
+            *out = it->second.gen;
+            return true;
+        };
         return b;
     }
     // the game's step: kiln.progression's program runs the queue, its results come back (callbacks), knowledge applies
@@ -569,6 +578,25 @@ void test_creature_values_like_creature_state() {
     f.g->release(a, hh, 0);
 }
 
+// review of G8: a creatureState ref of a player's entity with a generation is the character's only while that generation is
+// the entity alive now; a ref of an earlier one (the slot's player before, a stale EntityRef) is creatureState's own stale key,
+// never the character playing that entity id now
+void test_claim_generation() {
+    Fixture f;
+    const KilnOwner a = f.mod("a");
+    f.g->set_mapping(gp::field("health"), KILN_REGISTRY_MAPPED, ks(""));
+    f.cr.set_health(1, 100);
+    const uint64_t t = f.put(a, "creatureState[e:1.2].health", vi(300));  // entity 1 is generation 1 now
+    f.turn();
+    const KilnGateResult r = res(*f.g, t);
+    check(f.cr.get(1).health == 100 && r.outcome != KILN_GATE_APPLIED,
+          std::string("a stale generation's ref is not the character playing entity 1 now (") + r.reason + ")");
+    const uint64_t t2 = f.put(a, "creatureState[e:1.1].health", vi(300));
+    f.turn();
+    check(res(*f.g, t2).outcome == KILN_GATE_APPLIED && f.cr.get(1).health == 300 && has(journal(*f.g, "creatureState[e:1.1].health"), "playerState[c:"),
+          "the ref of the generation alive now is the character's cell (300)");
+}
+
 }  // namespace
 
 int main() {
@@ -578,5 +606,6 @@ int main() {
     test_rules_and_actions();
     test_claim();
     test_creature_values_like_creature_state();
+    test_claim_generation();
     return finish("gate_players_test");
 }

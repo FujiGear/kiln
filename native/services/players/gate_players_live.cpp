@@ -19,6 +19,7 @@
 #include "../quests/kiln_knowledge.h"
 #include "services/kiln_players.h"
 #include "services/kiln_combat.h"
+#include "services/kiln_world.h"
 
 namespace kiln::gate_players_live {
 namespace {
@@ -173,6 +174,16 @@ KilnResult combat_set(void*, KilnEntity e, uint32_t attr, int32_t value) {
     v.size = sizeof v;
     return c->attribute_set(e, id, value, &v);
 }
+// kiln.world's generation of an entity (any thread; a creatureState key's b, as creatureState's binder checks it)
+bool generation(void*, KilnEntity e, uint32_t* out) {
+    const auto* w = table<KilnWorldApi>(KILN_WORLD_SERVICE, KILN_WORLD_VERSION, offsetof(KilnWorldApi, entity_open) + sizeof(void*));
+    if (!w || !w->entity_open) return false;
+    KilnObjectRef ref{};
+    ref.size = sizeof ref;
+    if (w->entity_open(g_owner, 1, KILN_WORLD_SERVER, 0, e, &ref) != KILN_OK) return false;
+    *out = ref.generation;
+    return true;
+}
 uint64_t step(void*) { return g_step.load(std::memory_order_relaxed); }
 
 // ---- kiln.internal.players.gate: other DLLs' old APIs ----
@@ -207,7 +218,7 @@ void ready() {
     b.entity_of = &entity_of, b.key_of = &key_of, b.progression = &progression, b.nodes = &nodes, b.submit = &submit;
     b.knowledge = &know_list, b.knowledge_change = &know_change, b.knowledge_done = &know_done;
     b.rules_get = &rules_get, b.rules_set = &rules_set, b.step = &step;
-    b.combat_get = &combat_get, b.combat_set = &combat_set;
+    b.combat_get = &combat_get, b.combat_set = &combat_set, b.generation = &generation;
     std::string why;
     g_started = kiln::gate_players::start(gate, acts, g_owner, b, &why);
     const std::string line = g_started ? "players: playerState is a kind of the Gate (progression, knowledge, rules; a character's health and attributes: it claims creatureState of its entity)"
