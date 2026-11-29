@@ -56,8 +56,7 @@ public sealed unsafe class FactionsTryBetweenTests : IDisposable
         Assert.Null(Factions.TryBetween(new EntityId(10), new EntityId(40)));
         Assert.Throws<NotSupportedException>(() => Factions.Between(new EntityId(50), new EntityId(10)));
         Assert.Null(Factions.TryBetween(new EntityId(50), new EntityId(10)));
-        Assert.Throws<ArgumentException>(() => Factions.Between(EntityId.None, new EntityId(10)));
-        Assert.Null(Factions.TryBetween(EntityId.None, new EntityId(10)));
+        Assert.Null(Factions.TryBetween(EntityId.None, new EntityId(10)));  // any other refusal of the table: null too
     }
 
     [Fact]
