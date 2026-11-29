@@ -57,15 +57,34 @@ internal sealed partial class GamePetWorld
     private partial bool ActivateBody(PetBody body, out string? reason)
     {
         reason = null;
-        if (Tag(body).Control is { Prepared: false }) return false;
-        return NativeActivate(body, out reason);
+        var tag = Tag(body);
+        if (tag.Control is { Prepared: false }) return false;
+        if (!NativeActivate(body, out reason)) return false;
+        // a brain pet: its creature block's brain writes under the pet's base lease from now (PetMovementMode.Brain)
+        if (tag.Request.Definition.Movement.Mode == PetMovementMode.Brain && tag.Control is { } c && tag.Request.Creature.Variant is { } variant)
+        {
+            if (PetsRuntime.Brains is not { } brains)
+            {
+                reason = "BrainUnavailable: no creature brain host (Kiln.Blocks) for this brain pet";
+                return false;
+            }
+            try { PetsRuntime.As(PetsRuntime.DefiningMod(tag.Request.Definition.Id), () => brains.Start(body.Entity.Id, variant, c.Base)); }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException or KeyNotFoundException or NotSupportedException)
+            {
+                reason = $"BrainUnavailable: the creature's brain did not start ({e.Message})";
+                return false;
+            }
+            tag.BrainStarted = true;
+        }
+        return true;
     }
 
     private partial bool SetOrder(PetBody body, PetOrder order, EntityRef target, out string? reason)
     {
         var tag = Tag(body);
-        if (tag.Control is not { } c)
+        if (tag.Control is not { } c || tag.Request.Definition.Movement.Mode == PetMovementMode.Brain)
         {
+            // a brain pet's orders move no lease: its brain reads them (NpcControl.Pet) and decides
             reason = null;
             return true;
         }
@@ -75,6 +94,16 @@ internal sealed partial class GamePetWorld
     private partial bool Detach(PetBody body, PetChangeCause cause)
     {
         var tag = Tag(body);
+        if (tag.BrainStarted)
+        {
+            // the brain stops first and writes nothing from now (the pet's lease stays ours to quarantine)
+            tag.BrainStarted = false;
+            try { PetsRuntime.Brains?.Stop(body.Entity.Id); }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException)
+            {
+                PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: body {body}: its brain did not stop cleanly: {e.Message}");
+            }
+        }
         if (tag.Control is not { } c) return true;
         if (!tag.Quarantined)
         {

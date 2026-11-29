@@ -553,9 +553,46 @@ What schema/registry/skills.json and regmap/common/skills.json rest on.
   unlocked nodes' costs against the character's points: a raised cost can put a saved character over them, and the game
   resets the whole tree for free at that join (registry/saves.cpp `skillTree`, warn). `maxLevel` and the links stay
   read-only (a saved level above a lowered maxLevel, or a node cut off from a root, resets the whole tree too).
-- **Not mapped.** The nodes' config values (`configValues`: 151 nodes hold the amount config `0x0a0c87e7` in five storage
-  kinds, Sint32, Float, ScaledFloat, ScaledSint32, ScaledUint32) and links have no Kiln field yet: kiln.gamedata's `skills`
-  section edits them by path.
+- **Values (dev.32 R3c: `skills.amount`, `skills.amountPerLevel`).** 151 nodes hold the amount config `0x0a0c87e7` (the
+  program variable every attribute and most passive nodes read: how much the node gives), never twice, in five storage kinds:
+
+  | Kind (array) | Nodes | Of them | `value` | `scaleFactor` |
+  |---|---|---|---|---|
+  | `Sint32ImpactConfig` (simple) | 76 | 59 attribute nodes, 16 active, 1 passive; none with levels | 1 (59), 5..100 | – |
+  | `FloatImpactConfig` (simple) | 10 | 7 passives without levels, 3 with | 0.08..0.5 | – |
+  | `ScaledFloatImpactConfig` (scaled) | 60 | 56 passive + 4 active, all with levels (maxLevel 3) | 0.0 | -1.0..5.0 (0.05 and 0.1 on 15 each) |
+  | `ScaledSint32ImpactConfig` (scaled) | 4 | passives with levels | 0 | 1.0 (3), 60.0 |
+  | `ScaledUint32ImpactConfig` (scaled) | 1 | a passive with levels | 0 | 1.0 |
+
+  Every scaled one has `function` Linear over the node impact's own attribute `bbf879a8-…` (its level: a skill impact of a
+  node with levels carries `Level {level, 99}`, section 4 above; **[inf]**), so a node with levels gives about `scaleFactor`
+  more at each level, over a `value` of 0. No amount config has a loca tag and no node holding one has a `uiValues` row: no
+  tooltip value follows (the skill screen's texts are loca strings).
+  - *Fields.* `amount` is the config's `value` (whole numbers on the Sint32 kinds: a fraction is refused, never rounded, as
+    items' costs; ScaledUint32 takes no negative number); `amountPerLevel` is a scaled config's `scaleFactor` (a float on all
+    three scaled kinds). A node without the config reads both null; a node with a simple one reads `amountPerLevel` null.
+  - *When the game reads them.* A config's value is copied into each impact instance as it starts (section 1, "Binding at
+    instance start") **[dis]**; a node's impact is started by `handle_skill_impacts` (section 4 above) when the node is
+    unlocked, and for a character's unlocked nodes when the character comes into a world **[inf]**. So an edit reaches a
+    character's node effect the next time its impact starts (an unlock, a join); an impact already running keeps the values it
+    started with. The same as `perks.value`: `now`, with that said in the field's doc.
+  - *Which bytes, who follows.* The configs are blob arrays inside the skill tree resource the world's tree points into
+    (above), the same bytes kiln.gamedata's `skills` section edits (`configValues.0x0a0c87e7`,
+    `configValues.0x0a0c87e7.scaleFactor`): the registry's layer goes there, and the content sync carries it to Kiln clients
+    as the section's own. The effect runs on the server (attribute and buff results replicate) **[inf]**.
+  - *Saves.* None: a save keeps unlocked ids and levels, never config values.
+- **Links (dev.32 R3c: `skills.links`, read-only).** The 312 links (`SkillTreeNodeLink {id, sourceNode, targetNode,
+  isBidirectional}`, 16 bytes; all `isBidirectional` false) are each in their source's `outgoingLinks` and their target's
+  `incomingLinks` (blob arrays of link ids). Reachable (`0x91f990`) walks both lists through the tree's link map (built once
+  per world from the resource, its records pointing into it): a node can be unlocked when one node it is linked with,
+  either way, is unlocked or is a root. So `links` is the nodes linked with a node (sources of its incoming links, targets
+  of its outgoing ones): 1 to 7 per node on this build, read at every unlock check and by the join check's connectivity
+  walk (`0x96f8b0`).
+  - *Why not writable.* A link edit changes three lists (both nodes' lists and the links array), so it is structural; the
+    world's link map is built once per world, so a new link id is never in it before the next world; and a removed link can
+    cut a character's unlocked nodes off every root, which the game's join check answers with the free reset of the whole
+    tree (above: "Joins, saves, unknown ids"). Links into or out of new nodes are kiln.skills' (`from` / `to`); a link
+    between two game nodes is not offered. Edits of `links` are refused (read-only).
 
 ### Perks **[data]**
 365 `Perk` resources, listed by `PerkCollectionResource`. Two kinds:
@@ -769,8 +806,9 @@ argument is the `BuffType*`:
   ReplaceAtEnd 15, Invalid 10; slots Buff 127, Debuff 118, Food 17, TerrainDebuff 11, Rested 1; defaultLifeTime 0 to 900 s.
 - Magnitude and tick rate are configs of each buff's own program (`impactValues`: 346 config ids in the game, the buffs use
   75; the most common are AttackMod 23, Stamina_Recharge 19, DebuffType 19, SpawnEntityOnTick 15 and a TimeImpactConfig
-  whose programs call it Duration, Interval or WaitTime, 15): no single field means the same in every buff, so the registry
-  has none yet.
+  whose programs call it Duration, Interval or WaitTime, 15): no single field means the same in every buff. Since round 2 the
+  registry names the one amount a buff carries (`buffs.magnitude`) and the tick interval of the programs whose wait it has traced
+  (`buffs.tick.interval`): section 11.
 
 **Abilities: the sequence window walker `0x34520` -> `0x34620`.** It reads each event's `time` (`+0`) and `duration` (`+8`) from
 the sub-sequence's events at every step and stops at the first event whose time is at or after the window's end
@@ -779,9 +817,29 @@ the sub-sequence's events at every step and stops at the first event whose time 
 - actor_pay_usage_cost `0x4539e` (PayUsageCost `0x4e5c0937`), call at `0x45408`;
 - actor_apply_buff `0x75c09` (ApplyBuffEvent `0xf02be4c8`), call at `0x75caf`.
 
+- dev.32 J1b (out/j1b/re, the exes read as data with capstone): two more of the walker's 43 callers dispatch the kinds
+  SpellTweaks moves by path: `0x7805e` (call at `0x780ee`) compares each window event's type hash with CameraShakeEvent
+  `0x500a1d72` (`0x7811b`), and `0x79cb1` (call at `0x79d61`) with SfxNotifierEvent `0x306db875` (`0x79da9`) and
+  TriggerNoiseEvent `0xed2e6db7` (`0x7a12e`) among others. No server function uses VfxNotifierEvent `0x8e653f0` as an immediate:
+  the server never reads a visual effect's time. On client 5d9ef2f1, `0x2653f1` and `0x2fe42f` dispatch VfxNotifierEvent with
+  SfxNotifierEvent, `0x2674d1` SfxNotifierEvent with TriggerNoiseEvent, `0x264f1e` CameraShakeEvent and `0x260a7d`
+  TriggerNoiseEvent: the notifiers the client plays from its own sequence copy (below). These are `abilities.timing.sound`,
+  `.effect`, `.shake` and `.noise`.
+- (review of J1b, client 5d9ef2f1, capstone over a read-only copy) the client's window walker is `0x217580` -> `0x217680`, the
+  server's `0x34520` -> `0x34620` instruction for instruction (`test byte [rdx+0x1b1], 1`, the sub-sequence accessor `0xe8b790`,
+  the window's ends from `+0x1b8`/`+0x1c0`). `0x2653f1` calls it at `0x265737` with no type filter (the filter's flag
+  `[rbp-8]` cleared at `0x2656ed`) and switches on each window event's type hash: VfxNotifierEvent at `0x2657bc`,
+  SfxNotifierEvent at `0x2657d4`; `0x264f1e` calls it at `0x264fae` (CameraShakeEvent at `0x264fdb`) and `0x2674d1` at
+  `0x267581` (SfxNotifierEvent `0x2675c9`, TriggerNoiseEvent `0x26794e`). So on the client too these times are **read now**, at
+  each playback **[dis]**, `effect`'s included (its one reader). `0x2fe42f` and `0x260a7d` walk a list another path builds
+  (`0x25c1e0`, not the sequence walker; not traced), and the server's other TriggerNoiseEvent user `0x73bbd` walks the list
+  `0x9a5600` builds (a normalised-time walker, not the sequence walker; not traced). Server `0x79cb1`'s SfxNotifierEvent case
+  (`0x79eeb`) makes a 0xa8-byte record (hash `0xd079d101`, through `0x5fcfc0`) for each sound with a non-zero `+0xa4`; what reads
+  it on a dedicated server is not traced.
+
 So an event's time is **read now**, at each playback (Kiln keeps the list sorted after a change: gamedata.md "Event order").
 The sub-sequence accessors `0x9328d0` / `0x932930` (registry Find `0x9327c0`) hand the sub-sequence to the walkers; no caller
-reads `length` (`+8`) right after them, and its reader is not traced: the registry has no `length` field yet.
+reads `length` (`+8`) right after them; the sequence start copies it (section 11: `abilities.length`).
 - The 2,157 sequences (decoded with tools/kfc): 5 have a second part; every events list is sorted by time and the first event of
   a kind is its earliest. First moments: SpawnImpact in 442 sequences, SpawnEntityEvent 418, PayUsageCost 152, ApplyBuffEvent
   106; another event of the same kind at the first moment in 99, 42 and 31 of them (Fireball I: two PayUsageCost at 0.65 s).
@@ -790,3 +848,112 @@ reads `length` (`+8`) right after them, and its reader is not traced: the regist
 - No player cooldown exists beyond this timing (section "Short answers"). Two programs (a742438c-…, b1e3f38c-…) take a cooldown
   as a buff (configs CooldownBuff, CooldownDelayBuff, CooldownDebuffDuration); where that buff's time is its own, it is the
   buff's `buffs.duration` [hyp for which items use them].
+
+## 11. Buff magnitude and tick interval, ability length, impacts and the launch (dev.32 round 2; server f0d824be, build 26430253) **[dis] [data]**
+Evidence for `regmap/common/buffs.json` (`magnitude`, `tick.interval`), `abilities.json` (`length`), `impacts.json` and
+`items.json` (`launch.*`). Buff records decoded offline with tools/kfc from the lab base install's KFC; the buff programs with
+`tools/impact/impact.py dis` (both read as data); capstone over a read-only copy of the server exe, RVAs of this build.
+
+**Buff magnitude.** A buff's amounts are its record's `impactValues` (`BuffType+0x60`), copied into the buff entity's impact
+instance as it starts (§1, `impact_initialize` 0x197250: the BuffType's configs, then the used item's, which override an id they
+share). The 274 records: 156 carry no config at all (their program's own literals act), 56 carry exactly one Sint32 or float config
+(19 Sint32, 37 float) and 32 carry more than one. The one config of the 56 is the amount the buff's program applies: the slows'
+MovementMod (program 7273aee2: -0.3 to -0.9), the burn's FireDamage per tick (51a10f44: 3, 6, 9, 12), the shock-like debuffs'
+AttackMod passed to their applyDamage (11dc1506, 659c5f91, e96e628e, c89da6d4), a stamina regeneration's points (c5f04f2b: 10 to
+60), an attribute buff's Value with its AttributeReference (937e39f4, 00d95bee, 9781b46d), the shroud time loss (07d4ce76: -60,
+-240). So `buffs.magnitude` is the regmap's `"config": "shown"` (the one whole or fractional config, as `perks.value`), and a buff
+with none or several reads null. The food buffs carry their 20 to 22 attribute configs at 0 and the potions their percentage at 0:
+the food or potion item applies them with its own configs (the used item's override), so their amounts are the item's. Review [data]: the buffs referenced only by items (an item's `equipment.appliedBuff`, or an `ApplyBuffEvent.buffTypeOverride` of a use sequence and the items naming that sequence) whose own `impactValues` hold the buff's one config id: 6 of the 56 (the bandages' heal 0x703d61ca, the Fog Elixir's 0xc106d384, the bad Butter's slow 0x65d4559d, a gem's burn 0x854ea8fa, two attribute buffs 0x0a0c87e7), 7 with the health potions' heal over time (0xbbe4bf53: all 12 items naming its use sequence carry it; its other sequence is named by no item). An edit of such a buff's amount changes nothing where its item applies it. The mana potions' buff (0xec54a581) is applied by 10 items, 5 of which carry their own (the over-time ones).
+
+**Tick interval.** A ticking buff's program waits on a Time config between two ticks with the VM's wait loop (`gload $X; ltime;
+iadd; L: dup; ltime; ileq; brt; rvm; br L`) and loops. Per program (tools/impact dis):
+
+| Program | Loop | The interval's config |
+|---|---|---|
+| 51a10f44 (burn, 5 buffs) | wait InitialWaitTime, fire damage (FireDamage), wait WaitTime (0 in every record), repeat | `0x765574f2` InitialWaitTime (0.9 s) |
+| 11dc1506, c89da6d4 | applyDamage (AttackMod), wait WaitTime, repeat | `0xe21b4b72` WaitTime (0.2 s, 0.333 s) |
+| 659c5f91, e96e628e | wait InitialWaitTime (unset: 0), applyDamage, wait WaitTime, repeat | `0xe21b4b72` WaitTime (0.2 s) |
+| 8131057d | wait (its variable WaitTime2 binds `0xe21b4b72`), spawn on tick and applyDamage, repeat | `0xe21b4b72` (0.5 s) |
+| 38094cc1 | wait WaitTime2 (`0xaa1f9d8c`, PostWaitTime), applyDamage and spawn on tick, repeat | `0xaa1f9d8c` (0.32 s on one record) |
+
+The config ids mean different things in other programs (WaitDuration `0x952ec6b4` is a one-time delay before a follow-up buff in
+9130bf18), so the row maps a program to its config (`"config": "program"`, `"programs"`), by the record's `impact` (`+0x4c`) as it
+holds it. 16 of the 274 records carry the time; the other buffs of these programs (the poison f10ff30e) take their program's default.
+Like every config, the time is copied into the instance as it starts: a buff already running keeps its interval.
+
+**Ability length [dis].** The sequence start (the chunk at 0x373b8) finds the playing sub-sequence (`0x9328d0`, call at 0x37431:
+the sequence registry's record, `+0x10` its sub-sequences, 72 bytes each, the index at the playback's `+0x170`) and copies its
+`length` (`SequenceResource+8`, 0x3756f) into the actor's playback end (`+0x188`, 0x3759e); the start's other chunk (0x366ba)
+zeroes it first. The step's end check 0x348a0 runs while the sequence plays (`+0x1b1` bit 0), is not held by a loop (bit 2) and has
+no keep-alive mask (`+0xbe8`): when the playback time (`+0x180`) reaches the copy (0x348d5) it ends the sequence (the state cleared
+at 0x34915). Nothing else reads `+0x188` but a queued trigger's own (0x3710b, another structure). So the length is read at each
+start: the next playback takes a change; one playing keeps its end; a looping or kept-alive sequence ends by its own rules.
+
+**Impacts [data].** 863 of the 12,269 templates hold an `ecs::Impact` component: 339 also hold `Projectile` (`Projectile_*`, 301 of
+them by name; the component is an empty tag), 524 do not (148 `Explosion_*`, 81 `Zone_*`, attack and terraform volumes). 672 hold a
+`LifeTime` (all 339 projectiles), a dynamic component copied into each entity as it spawns (docs/re/creatures.md 1.3; the lab of
+docs/kiln/services/gamedata.md: a Fireball projectile spawned after a change had the new LifeTime). `ImpactConfiguration` (a
+template-only component) is copied into the impact instance as its program starts (§1); 267 carry PushBackStrength
+(`PushBackForceConfig` `0xe5254945`, values None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal), the variable their
+applyDamage passes. The collider's size and a projectile's gravity were left unmapped by R2c (their readers were not traced); dev.32 J1c traced
+both (below).
+
+**Impact size and gravity (dev.32 J1c) [dis] [data].** The two values R2c left unmapped (`impacts.radius`, `impacts.gravity`):
+- **Size.** `ColliderResourceComponent` is a template-only component (the `tpl` list of the programs that read it; docs/re/world.md:
+  `resolveAccess` takes tpl names from the template map). It holds one `ColliderResourceData` per collider mode (`colliders`,
+  stride 0x38: `dataArray`, a list of `ColliderData` variants: `SphereColliderData`, `BoxColliderData`, `CapsuleColliderData`,
+  `CylinderColliderData`, ...; a sphere's shape is `SphereColliderShape {radius}` at +0x50). The `collider` program (server update
+  `0x6b9170`, every step) makes an entity's collider when its `Collider.colliderId` is 0: it takes the element of the entity's
+  collider mode (`activeColliderSetup`, clamped to the count) and calls the ColliderSystem's create (`0x61b6a0`), which **keeps that
+  element's address** (`+0x68` of the system's collider record) and takes the collider's bounds from it (`0x619d20`: every shape of
+  `dataArray`); `move_colliders` (`0x6b9bb0`, every step) updates the colliders as their entities move. No copy of the shape is
+  made: the shapes are read from the template's own memory, so an impact that spawns after an edit has the new size, and one in
+  the world takes it at its next bounds update. The registry maps the radius of the first sphere of the normal collider
+  (`colliders[0]`, the Default mode): `colliders[0].dataArray[keen::ecs::SphereColliderData#0].shape.radius`; an impact whose
+  first collider has no sphere reads null.
+- **Gravity.** `StaticGravityModifier {modifier}` is a dynamic (per-entity) component: it is in the `read` list of
+  `gravity_calculate_static_modifier` (`0xa1d50`, every step, which scales the entity's `Gravity` by it) and written by
+  `airwolf_skill` (template components are never written). A dynamic component is copied from the template into each entity as
+  it spawns (docs/re/creatures.md 1.3, the lab of nine such components; LifeTime above), so an impact spawned after an edit gets
+  the new factor, and one in the world keeps its own. 60 of the impacts hold one on f0d824be (59 projectiles and one area, `game:vfx_player_icendiary_grenade_fuse`; the J1c lab's values export; the Fireball projectile 0.1).
+
+**The launch [dis] [data].** A spawn event with an empty template spawns the used item's (or the ammunition's) `placedEntity` at its
+`equipment.placedEntityLocalSpawnVelocity` (`ItemInfo+0x430`), read by actor_spawn_entity at each spawn (§2, "What an empty
+SpawnEntityEvent spawns"). Of the 4,268 items, 209 launch straight ahead (z only: staffs 20, wands 15 to 45, spells 30 to 42, bows 90
+to 100) and 51 throw with an upward part (y: grenades, baits, thrown food). Review [data]: of the 52 SpawnEntityEvents with an empty template in sequences that items with a velocity name, one sets `ignoreSpawnVelocity` (Attack_Player_Staff_FixedAnim_LightningBall, the Lightning Ball spells' cast): it launches at the event's own `spawnVelocity`, so those items' `items.launch.*` change nothing there. Whether a spawn with a template of its own takes the item's velocity is not traced.
+
+## 12. A buff's configs as a raw map (dev.32 round 2, R2d; server f0d824be, build 26430253) **[data] [dis]**
+Evidence for `regmap/common/buffs.json` `configs`: every config a buff record carries, by its config id, for power users. Buff
+records decoded offline with tools/kfc from the lab base install's KFC (read as data).
+
+**What the record holds [data].** A BuffType's `impactValues` (`+0x60`, `impact::Configurations`) is two lists, `simple` and
+`scaled`, of variants, each with its `configId` (`HashKey32`). On this build the 274 records carry 485 configs, all `simple` (no
+`scaled` one), over 75 distinct ids; 118 records carry at least one, 156 none. By variant type: `Sint32ImpactConfig` 184,
+`FloatImpactConfig` 161, `TimeImpactConfig` 43, `BuffImpactConfig` 37, `TemplateImpactConfig` 20, `MaterialIdImpactConfig` 13,
+`Uint32ImpactConfig` 11, `AttributeReferenceConfig` 10, `HitReactionTypeConfig` 3, `PushBackForceConfig` 3 (the last two hold an
+enum). The type is the record's, not the id's: `0xc24ecbbb` and `0x0a0c87e7` are a Sint32 config in some records and a float one
+in others, so a map key's kind is read per entry, never per id.
+
+**When the game reads it [dis].** Every config of the record is copied into the buff entity's impact instance as it starts
+(section 1, `impact_initialize` 0x197250: `BuffComponent` -> getBuffType 0x933710 -> `BuffType+0x60`, through `0x98c7f0`), then the
+used item's configs, which override an id they share. A program variable with that `configId` takes the value; a config no variable
+of the buff's program names is copied and read by nothing. So every key is read at each application (the next application takes an
+edit; a running buff keeps what it started with), the same read time `buffs.magnitude` and `buffs.tick.interval` rest on (section
+11).
+
+**What a key means is the program's [data].** The same id is bound by unlike variables in different programs (section 11: WaitTime
+`0xe21b4b72` is a shock's interval and a burn's extra wait; `0x952ec6b4` a one-time delay in 9130bf18); `0xa92ea7be` and
+`0x854ea8fa` are carried by buffs of 12 programs each. Kiln proves a key's read, write, revert and the record's bytes after a revert,
+never what the value does: that is why the named fields map a meaning per program (`"config": "shown"` / `"program"`), and why the
+raw map's meaning is unproven by design.
+
+**Writable kinds.** A key's value keeps its record's variant type (Kiln never changes a config's type, so the program's
+`Config Variable ... type did not match` check cannot fire): Sint32 and Uint32 (whole numbers; a fraction refused, never rounded),
+float, time (seconds; the game keeps nanoseconds) and bool, and an enum config by the game's value name. References (a buff,
+a template, an attribute) and material ids (the raw map's `other`) are read, not written: a reference is checked against loaded resources by kiln.gamedata's
+own paths (`docs/kiln/services/gamedata.md` "Paths"), which the raw map does not take over.
+
+**One value, two names.** A key that is a buff's `magnitude` config (its one Sint32 or float config) or its `tick.interval` config
+(the time its program waits on) is one place in the record: the registry composes an edit of either as that named field's edit. Which key
+that is comes from the game's own records; a data pack that sets the buff's `impact` or adds a config can move it in a world, which the
+live binder checks (adding-a-registry.md P114).

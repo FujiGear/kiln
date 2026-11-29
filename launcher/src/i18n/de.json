@@ -2342,6 +2342,60 @@
       "from": "{description} Von {owner}.",
       "noDescription": "Keine Beschreibung.",
       "needs": "Braucht {node} {permission}"
+    },
+    "addMods": {
+      "add": "Mods hinzufügen",
+      "addHint": "Mod-Archive oder DLLs für diesen Server auswählen",
+      "dropHint": "Zieh Mod-Archive, Ordner oder DLLs irgendwo auf diese Seite, um sie {name} hinzuzufügen. Du siehst, wohin jede kommt, bevor sich etwas ändert.",
+      "veilWord": "Zum Hinzufügen ablegen",
+      "veilHint": "in den Ordner von {name}",
+      "veilRemote": "Dieser Server läuft auf einem anderen Computer",
+      "title": "Mods zu {name} hinzufügen",
+      "intro": "Kiln liest jede Datei wie beim Ablegen im Fenster und zeigt, wohin sie im Serverordner kommt. Nichts ändert sich, bis du installierst.",
+      "reading": "Dateien werden gelesen.",
+      "cantRead": "Die Dateien ließen sich nicht lesen",
+      "planLabel": "Was wohin kommt",
+      "new": "Neu",
+      "update": "Update",
+      "same": "Schon da",
+      "refused": "Passt nicht hierher",
+      "replaces": "Ersetzt {version}.",
+      "staysOff": "Bleibt aus, wie die Kopie auf dem Server.",
+      "itemHot": "Wird sofort in den laufenden Server geladen.",
+      "itemRestart": "Wird beim nächsten Start geladen.",
+      "itemStop": "Braucht einen gestoppten Server.",
+      "nothing": "Nichts auf dem Server zu installieren: Jede Mod ist schon da oder passt nicht auf ihn.",
+      "stopTitle": "Stoppe zuerst den Server",
+      "stopText": "{names} kann sich nicht ändern, solange der Server läuft. Installieren stoppt ihn, legt die Mods hinein und startet ihn wieder.",
+      "runningTitle": "Der Server läuft",
+      "restartText": "Neue native Mods laden beim nächsten Start: Starte ihn nach der Installation neu.",
+      "hotText": "Kiln lädt die Kiln-Mods sofort in ihn.",
+      "profileTitle": "Dein Profil",
+      "profileAlso": "{name} auch zu {profile} hinzufügen",
+      "profileAlsoHint": "Spieler brauchen diese Mod zum Beitreten, du auch.",
+      "profileInstead": "{name} stattdessen zu {profile} hinzufügen",
+      "profileInsteadHint": "Nur das Spiel führt diese Mod aus.",
+      "noProfile": "Lade ein Profil unter Spielen, um die Mods, die Spieler brauchen, von hier aus hinzuzufügen.",
+      "profileOnly": "Zu meinem Profil hinzufügen",
+      "installCount": "Installieren ({count})",
+      "stopInstall": "Stoppen, installieren, wieder starten",
+      "leftOut": "Ausgelassen und Hinweise ({count})",
+      "added": "Zu {name} hinzugefügt: {mods}",
+      "addedHot": "In den laufenden Server geladen.",
+      "addedRestart": "Sie laden beim nächsten Start: Starte den Server neu, um sie jetzt zu laden.",
+      "addedNext": "Sie laden beim nächsten Start.",
+      "restart": "Neu starten",
+      "failed": "Mods nicht hinzugefügt",
+      "profileAdded": "Zu {profile} hinzugefügt: {mods}",
+      "profileNextPlay": "Das Spiel läuft: Sie laden beim nächsten Spielen.",
+      "profileFailed": "Nicht zu deinem Profil hinzugefügt",
+      "remoteTitle": "Dieser Server läuft auf einem anderen Computer",
+      "remote": "Ablegen und Mods hinzufügen legen Dateien in einen Serverordner auf diesem Computer; dieser Server ist auf {host}, per SSH erreicht.",
+      "remoteKilnwarden": "Kilnwarden läuft darauf: Leg die Mods auf der Mods-Seite seines Webpanels ab (Kilnwarden 0.1.5 oder neuer).",
+      "remoteNoKilnwarden": "Kilnwarden 0.1.5 oder neuer auf diesem Server nimmt Mods an, die du auf der Mods-Seite seines Webpanels ablegst; ohne ihn kopiere sie selbst in seinen Ordner kiln/mods.",
+      "flowTitle": "Mods werden zu {name} hinzugefügt",
+      "stepMods": "Mods installieren",
+      "flowDone": "Mods hinzugefügt, Server läuft."
     }
   },
   "play": {
@@ -2741,6 +2795,7 @@
       "defaultGame": "Standardspiel",
       "firstFound": "Zuerst gefundenes",
       "savesKeep": "Spielstand-Sicherungen behalten",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "Pro Spiel.",
       "keepVersions": "Frühere Versionen behalten",
       "keepVersionsHint": "Pro Mod, bei einem Update: ihre frühere Version und ihre damaligen Einstellungen, für Zurückrollen in ihrem Menü. 0 behält keine.",
@@ -2825,7 +2880,12 @@
       "addFolder": "Ordner hinzufügen",
       "forgetAsk": "Dieses Spiel vergessen?",
       "forgetMessage": "Nur der Eintrag im Launcher verschwindet. Spielordner und Kiln bleiben.",
-      "startTip": "Wie Kiln dieses Spiel startet: über Steam oder direkt"
+      "startTip": "Wie Kiln dieses Spiel startet: über Steam oder direkt",
+      "steamcmdPath": "Jetzt: steamcmd aus PATH.",
+      "steamcmdUses": "Jetzt: {path}",
+      "steamcmdSaved": "SteamCMD-Pfad gespeichert.",
+      "steamcmdCleared": "Der Launcher nutzt wieder steamcmd aus PATH.",
+      "steamcmdClear": "PATH nutzen"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -3039,7 +3099,11 @@
       "noMarkers": "keine Markierungsdaten"
     },
     "typeToConfirm": "Zum Entfernen den Namen einer Mod eintippen",
-    "typeToConfirmHint": "Aus: Eine Mod zu entfernen ist ein Klick auf Entfernen. Deinstallieren, Profile, Server und Sicherungen fragen immer nach."
+    "typeToConfirmHint": "Aus: Eine Mod zu entfernen ist ein Klick auf Entfernen. Deinstallieren, Profile, Server und Sicherungen fragen immer nach.",
+    "rows": {
+      "steamcmd": "Installiert und aktualisiert deine dedizierten Server.",
+      "steamcmdMore": "Das Programm oder der Ordner, in dem es liegt: steamcmd.exe unter Windows, steamcmd.sh oder steamcmd unter Linux. Der Launcher prüft es beim Speichern und startet nichts anderes. Nur der Launcher legt es fest: das Webpanel eines Servers zeigt es an, kann es aber nicht ändern. Leer: steamcmd aus PATH."
+    }
   },
   "configEditor": {
     "unavailable": "Konfigurationen nicht verfügbar",
@@ -3055,7 +3119,23 @@
     "file": "Datei",
     "cantRead": "Nicht lesbar",
     "saved": "Gespeichert",
-    "revert": "Verwerfen"
+    "revert": "Verwerfen",
+    "orphans": {
+      "group": "Nicht installiert: für den Fall aufbewahrt, dass du sie wieder hinzufügst",
+      "badge": "Nicht installiert",
+      "hint": "{name} ist nicht installiert. Die Einstellungen bleiben erhalten, falls du sie wieder hinzufügst. Hier sind sie schreibgeschützt: Änderungen bewirken nichts, solange die Mod fehlt.",
+      "clear": "Einstellungen löschen",
+      "clearAll": "Alle löschen",
+      "clearFor": "Einstellungen von {name} löschen",
+      "confirmOne": "Einstellungen von {name} löschen?",
+      "confirmAll": "Die Einstellungen aller nicht installierten Mods löschen?",
+      "confirmBody": "Kiln kopiert diese Dateien zuerst in seine Einstellungs-Backups, damit du sie von Hand zurückholen kannst. Die Einstellungen installierter Mods werden nie angerührt. Fügst du die Mod später wieder hinzu, startet sie mit ihren Standardwerten.",
+      "confirmAction": "Löschen",
+      "cleared": "Einstellungen gelöscht",
+      "clearedDetail": "Eine Kopie liegt in {path}.",
+      "nothing": "Nichts zu löschen",
+      "nothingDetail": "Diese Dateien waren schon weg."
+    }
   },
   "dataFolderSettings": {
     "dialogFailed": "Der Ordnerdialog konnte nicht geöffnet werden",
@@ -4423,7 +4503,9 @@
     "launcherUses": "Der Launcher nutzt",
     "tagline": "Mods für Enshrouded. Theme und Design: frostdev.",
     "credits": "Mitwirkende",
-    "creditsFrom": "Aus CREDITS.md"
+    "creditsFrom": "Aus CREDITS.md",
+    "supportKiln": "Kiln unterstützen",
+    "supportText": "Kiln ist kostenlos und Open Source. Wenn es dir hilft, kannst du seine Entwicklung auf Ko-fi unterstützen."
   },
   "saves": {
     "kind": {
@@ -6423,7 +6505,10 @@
       "notJson": "Der Registerbericht ist kein gültiges JSON.",
       "format": "Nicht unterstütztes Format des Registerberichts (erwartet: 1).",
       "malformed": "Ungültiger Registerbericht ({part})."
-    }
+    },
+    "rawMapField": "{field} (Rohwert-Map: die Bedeutung dieser Konfiguration ist nicht belegt)",
+    "rawMapWriter": "Geschrieben als {key} (Rohwert-Map)",
+    "rawMapConflict": "Ein Ziel, zwei Namen: {key} (Rohwert-Map) und sein benanntes Feld"
   },
   "playerStorage": {
     "tab": "Lager",

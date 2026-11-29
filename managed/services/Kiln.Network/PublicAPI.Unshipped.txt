@@ -28,3 +28,4 @@ Kiln.NetworkConfig.ReplaySync.get -> bool
 Kiln.NetworkConfig.ReplaySync.init -> void
 static Kiln.Network.ReplaySync.get -> bool
 static Kiln.Network.ReplaySync.set -> void
+[KILNX001]static Kiln.Network.LabStandIn(Kiln.NetPeer! labPeer, Kiln.EntityId player) -> void

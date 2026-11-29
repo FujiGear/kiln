@@ -4,9 +4,9 @@ using Kiln;
 namespace GemSample;
 
 /// <summary>
-/// Sample: a new gem and a tweak of a game gem, from content/gems.json alone (no gem code). The Gem of Deep Cuts is a
-/// kiln.content clone of the Gem of Bleeding with its own GUID, texts, icon, rarity and numbers; the game's Gem of
-/// Bleeding bleeds 1.5 times as long. This class only logs the values the world got, once per world load:
+/// Sample: a new gem and a tweak of a game gem, from data alone (no gem code). content/gems.json: the Gem of Deep Cuts is a
+/// kiln.content clone of the Gem of Bleeding with its own GUID, texts, icon, rarity and numbers; content/gems-registry.json
+/// (since 0.2.0-dev.32, a registry edit of items.gem.debuffDuration): the game's Gem of Bleeding bleeds 1.5 times as long. This class only logs the values the world got, once per world load:
 /// <c>gemsample: Gem of Deep Cuts 0x...: cut damage 14 (game gem 8), duration 9 s; Gem of Bleeding duration 9 s (game 6 s)</c>.
 /// Get the gem with Kiln.Admin or a mod's <c>Items.Give(player, "GemSample_Gem_DeepCuts")</c>; socket it at a Shroud Forge
 /// like any gem.

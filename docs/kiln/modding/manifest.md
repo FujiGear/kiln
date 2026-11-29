@@ -28,6 +28,7 @@ the same file). v1 manifests (id, name, version, apiVersion, entryAssembly, entr
   "exports": ["MyMod.Api.dll"],         // assemblies dependents compile against (shared at run time)
   "advanced": false,                    // opt into the advanced tier (ModInfo.Advanced)
   "steamMessages": false,               // the mod opens its own Steam peer message leases (see "steamMessages")
+  "views": "prepare",                   // "advanced": the mod reads only advanced registry views (see "views")
   "systems": { "replaces": ["fuel_setup"] },  // the game's ECS programs the mod replaces, a declaration (see "systems")
   "writes": ["Fuel", "ScaleComponent"], // component types the mod writes through the game's write tracking (see "writes")
   "tests": { "autoRun": true, "timeoutSeconds": 20 },  // Kiln.Testing (testing.md)
@@ -90,6 +91,14 @@ the server) restarts`).
   messages, and does not stop other code in the game's process.
 - Steam peer messages reach players by Steam id, outside the game's connection and its admission: treat every message
   as untrusted, and prefer Kiln.Network's channels when the players are on the same server.
+
+## Registry views (`views`, since 0.2.0-dev.32)
+A mod whose code uses `RegistryViews` gets the registry's values prepared while the game loads, so its first stable view read
+is ready ([registries/views.md](registries/views.md)): `"views": "prepare"`, the default. A mod that reads **only advanced
+views** (the game's own data by type: `itemInfo`, `template`, ...) never needs those values; `"views": "advanced"` says so, and the
+start skips the preparation for it (seconds of the load screen on a server; kiln.log names the mod). Any other value refuses the
+manifest (`views '...' must be prepare or advanced`). A stable view read by such a mod still works: it waits for the values the
+first time, as a read from code Kiln cannot see does.
 
 ## What the mod does to the game's ECS programs (`systems`, since 0.2.0-dev.29)
 `systems` is an object that says what the mod does to the game's own ECS programs ([Kiln.Systems](../services/systems.md)).
@@ -244,7 +253,7 @@ requires the key to name the assembly it builds (KILN001).
 An exclusive upper bound `<X.Y.Z` also excludes the pre-releases of X.Y.Z (`<2` rejects `2.0.0-beta`); pre-releases
 inside a range match. **apiVersion** is special: a bare version means "this API or a later one with the same
 major" (the mod API stays additive within a major, 0.x included), so `"0.1"` mods load on API 0.2. The running
-Kiln's API: `Kiln.Mods.RuntimeApiVersion` (0.2.26). The const `Kiln.Mods.ApiVersion` is obsolete: it is copied into a
+Kiln's API: `Kiln.Mods.RuntimeApiVersion` (0.2.29). The const `Kiln.Mods.ApiVersion` is obsolete: it is copied into a
 mod when the mod is built, so it says the API the mod was built against. A release refuses to ship when a public
 member of the previous release was removed (`tools/release/api-gate.sh`, and `pack.sh` compares against
 `KILN_API_BASELINE`). A release also builds its SDK packages as a NuGet feed (`sdk/feed/`); its URL is given here once

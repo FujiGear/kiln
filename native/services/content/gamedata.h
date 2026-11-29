@@ -137,6 +137,15 @@ std::vector<uint32_t> config_ids(const std::string& alias);  // alias / 0x id ->
 // The ids of the configs below a keen::impact::Configurations node whose type is one of briefs (by its name without namespaces:
 // "Sint32ImpactConfig"), simple then scaled, in order (registry perks.value: a perk's one whole or fractional value).
 std::vector<uint32_t> configs_of_types(const Node& configs, const std::vector<std::string>& briefs);
+// Every config below a keen::impact::Configurations node, simple then scaled, in order (dev.32 R2d: the registry's raw map,
+// buffs.configs): its id, its type's name without namespaces ("TimeImpactConfig"), whether it is a scaled one, and its node.
+struct ConfigAt {
+    uint32_t id = 0;
+    std::string brief;
+    bool scaled = false;
+    Node node;
+};
+std::vector<ConfigAt> configs_at(const Node& configs);
 std::string config_name(uint32_t id);                         // the best alias, else "0x%08x"
 gjson configs_json();
 void configs_build();                                         // program variables + the C++-read table (once)

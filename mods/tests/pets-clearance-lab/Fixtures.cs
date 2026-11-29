@@ -11,21 +11,23 @@ internal sealed record FixtureSpec(string Name, string Kind, int Gap, int Head, 
     public double GapMeters => Gap * Geometry.Cell;
     public double HeadMeters => Head == 0 ? double.PositiveInfinity : Head * Geometry.Cell;
 
-    /// <summary>The fixtures of the brief: straight corridors 0.5/1/2 m wide with 1/2/3 m headroom (3 m long), a door-wall
-    /// doorway (2 x 2.5 m, as the game's 4 m door wall cuts it, 0.5 m deep), two S-bends (two 90 degree corners) 1 and
-    /// 2 m wide, and the wide/high control (the room's whole 5 m width, open). Two more close the 0.5 m steps a 2 m body
-    /// needs: a 1.5 m gap under 3 m and 1.5 m of headroom over 2 m (tools/pets-clearance/profiles.py: a pair vouches for
-    /// a body only when no passage one cell narrower or lower than it went unmeasured).</summary>
+    /// <summary>The fixtures of the brief: straight corridors 0.5/1/2 m wide with 0.5/1/1.5/2/3 m headroom (3 m long), a
+    /// 1.5 m gap under 3 m, a door-wall doorway (2 x 2.5 m, as the game's 4 m door wall cuts it, 0.5 m deep), two S-bends
+    /// (two 90 degree corners) 1 and 2 m wide, and the wide/high control (the room's whole 5 m width, open). Every gap and
+    /// headroom is measured in 0.5 m steps (tools/pets-clearance/profiles.py: a pair vouches for a body only when no
+    /// passage one cell narrower or lower than it went unmeasured): the 1.5 m gap and 1.5 m headroom close the steps a 2 m
+    /// body needs; the 0.5 m headroom (PETS-4) is the ceiling VerticalSpace 1 must refuse before it vouches for a body
+    /// shorter than 1 m, and the low ceilings over the 0.5 and 1 m gaps are what HorizontalSpace 0 meets in a narrow
+    /// passage.</summary>
     public static IReadOnlyList<FixtureSpec> All { get; } = BuildAll();
 
     private static List<FixtureSpec> BuildAll()
     {
         var all = new List<FixtureSpec>();
         foreach (var g in new[] { 1, 2, 4 })
-            foreach (var h in new[] { 2, 4, 6 })
+            foreach (var h in new[] { 1, 2, 3, 4, 6 })
                 all.Add(Corridor(g, h));
         all.Add(Corridor(3, 6));
-        all.Add(Corridor(4, 3));
         all.Add(new FixtureSpec("doorway-w2-h2.5", "doorway", 4, 5, 1));
         all.Add(new FixtureSpec("corner-w1", "corner", 2, 0, 8 + 2));
         all.Add(new FixtureSpec("corner-w2", "corner", 4, 0, 8 + 4));

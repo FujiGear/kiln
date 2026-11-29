@@ -292,6 +292,10 @@ used. How it works: `docs/re/labbot.md`.
    camera is and looks: an item whose use spawns at the "crosshair", such as an animal bait, starts there and flies along
    the view). Then `Abilities.UseItem(entity, slot)` uses an item from its inventory the way the game does for a hotbar
    use; `Items.Give` gives it one first.
+5. A Kiln game on the wire for a bot (since dev.32 PETS-2): `Network.LabStandIn(labPeer, botEntity)` (Kiln.Network, lab
+   only, `KILNX001`) lets a lab peer stand in for the bot's player, so a lab script checks channels the server addresses
+   to a player (the server's messages to it go to the lab peer, the lab peer's messages are the player's). From Python:
+   `labbot.Lab(port, channels=[("kiln:pets", "1")]).stand_in(bot)`, then `send`, `take`, `drain` (tools/lab/README.md).
 
 The bot's name picks its character and account, so the same name is the same character on a world: its per-character
 data (pets, quests) is there when it joins again, in this server session or a later one. Each bot needs a machine index

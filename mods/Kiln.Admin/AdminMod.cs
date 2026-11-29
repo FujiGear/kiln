@@ -53,9 +53,11 @@ public sealed class AdminMod : Mod
         Ops.RegisterReplicationSafe(_bridge, Log);
         _restartHost = new GameRestartHost(Log, Context.DataDirectory);
         if (GameRestartHost.DeleteMarker(_restartHost.MarkerPath, Log)) Log.Info($"removed a leftover {Ops.RestartMarker} (kilnctl did not take it)");
-        _restart = new RestartController(_restartHost, RestartSupport.FromEnvironment());
+        var dataDir = Context.DataDirectory;
+        _restart = new RestartController(_restartHost, () => RestartSupport.FromEnvironment(dataDir));
         Ops.RegisterRestart(_bridge, Log, _restart);
         Ops.RegisterLogin(_bridge, Log, new LoginTokens(() => Environment.TickCount64));
+        Ops.RegisterSupervisor(_bridge, Log, dataDir);
         StartTcp(config);
         Context.Tick.Pre += OnPre;
         Log.Info($"file bridge at {_bridge.Directory}; ops: {string.Join(", ", _bridge.OpNames)}");
@@ -126,6 +128,8 @@ public sealed class AdminMod : Mod
             var t = new TcpAdmin(_bridge, Log, Context.DataDirectory, Ops.ServerIdent, Game.KilnVersion, Context.Info.Version)
             {
                 RestartInfo = _restart?.Support.ToJson(),
+                // asked at every handshake: a launcher's heartbeat can come and go while the server runs
+                RestartInfoSource = _restart is { } rc ? () => rc.Support.ToJson() : null,
             };
             if (!t.Start(port, candidates)) return;
             _tcp = t;

@@ -56,12 +56,14 @@ internal enum TaskScope
 
 internal readonly struct ThreadContext
 {
-    public ThreadContext(ThreadKind kind, string where, TaskScope task = TaskScope.None, ThreadKind home = ThreadKind.Unknown)
+    public ThreadContext(ThreadKind kind, string where, TaskScope task = TaskScope.None, ThreadKind home = ThreadKind.Unknown,
+        RegistryPass? pass = null)
     {
         Kind = kind;
         Where = where;
         Task = task;
         Home = home;
+        Pass = pass;
     }
 
     public ThreadKind Kind { get; }
@@ -77,9 +79,13 @@ internal readonly struct ThreadContext
     /// world's step on the main thread), <see cref="ThreadKind.Game"/> when that is not known. Unknown outside tasks.</summary>
     public ThreadKind Home { get; }
 
-    public ThreadContext WithTask(TaskScope task) => new(Kind, Where, task, Home);
+    /// <summary>Code of a <c>Mod.OnRegistry</c> pass that may run off the tick (KILN101 only, owner 2026-11-27): the pass,
+    /// its points and why. Null everywhere else.</summary>
+    public RegistryPass? Pass { get; }
 
-    public ThreadContext WithHome(ThreadKind home) => new(Kind, Where, Task, home);
+    public ThreadContext WithTask(TaskScope task) => new(Kind, Where, task, Home, Pass);
+
+    public ThreadContext WithHome(ThreadKind home) => new(Kind, Where, Task, home, Pass);
 
     /// <summary>Every kind but the internal Continue: the code's own flow (hops, ConfigureAwait) can change it.</summary>
     public static bool Flows(ThreadKind kind) => kind != ThreadKind.Continue;
@@ -91,13 +97,77 @@ internal readonly struct ThreadContext
     public static readonly ThreadContext Continue = new(ThreadKind.Continue, "");
 }
 
+/// <summary>A <c>Mod.OnRegistry</c> pass that may run off the tick (owner 2026-11-27, review of LOOT-2 finding 8). Kiln runs
+/// the GameStart pass on the game's data-stage thread, before any world tick (a tick-thread API throws there and Kiln drops
+/// the mod's GameStart edits), and a WorldLoad pass re-authored on request (<c>Registries.Reauthor</c>) on a worker thread of
+/// Kiln's (Kiln then moves that mod's re-authored passes to the world tick). ModLoad, HotReload and a world's own WorldLoad
+/// pass run on the world's thread. <see cref="Points"/>: the entry points (RegistryEntryPoint bits) the code may run at.</summary>
+internal sealed class RegistryPass
+{
+    internal const int GameStart = 1, ModLoad = 2, WorldLoad = 4, HotReload = 8, Automatic = 15;
+
+    public RegistryPass(SyntaxNode method, int points, bool reauthor)
+    {
+        Method = method;
+        Points = points & Automatic;
+        Reauthor = reauthor;
+    }
+
+    /// <summary>The OnRegistry override's declaration: entry-point checks are read up to it.</summary>
+    public SyntaxNode Method { get; }
+
+    public int Points { get; }
+
+    /// <summary>The mod calls Registries.Reauthor somewhere in its compilation: its WorldLoad pass may be re-authored.</summary>
+    public bool Reauthor { get; }
+
+    /// <summary>The points of <see cref="Points"/> that run off the tick.</summary>
+    public int OffTick => Points & (GameStart | (Reauthor ? WorldLoad : 0));
+
+    public RegistryPass At(int points) => new(Method, points, Reauthor);
+
+    /// <summary>Completes "this OnRegistry pass may run off it: ...".</summary>
+    public string Where => (OffTick & GameStart) != 0 && (OffTick & WorldLoad) != 0
+        ? "at GameStart it runs on the game's data-stage thread, before the first world tick, and a WorldLoad pass re-authored by Registries.Reauthor runs on a worker thread of Kiln's"
+        : (OffTick & GameStart) != 0
+            ? "at GameStart it runs on the game's data-stage thread, before the first world tick"
+            : "a WorldLoad pass re-authored by Registries.Reauthor runs on a worker thread of Kiln's";
+
+    /// <summary>What Kiln does at run time, and what to do instead.</summary>
+    public string Hint
+    {
+        get
+        {
+            if ((OffTick & GameStart) == 0)
+                return "Kiln then moves this mod's re-authored passes to the world tick at run time (slower): read game state before " +
+                       "Registries.Reauthor and keep it in the mod";
+            if ((OffTick & WorldLoad) == 0)
+                return "the call throws there and Kiln drops the mod's GameStart edits: make edits that need game state at a later " +
+                       "point ([RegistryEntryPoints] WorldLoad or ModLoad) and check context.EntryPoint";
+            return "at GameStart the call throws and Kiln drops the mod's GameStart edits, and in a re-authored pass Kiln moves this " +
+                   "mod's re-authored passes to the world tick at run time (slower): read game state before Registries.Reauthor and keep " +
+                   "it in the mod, and check context.EntryPoint for edits that need game state";
+        }
+    }
+
+    /// <summary>For the other rules' messages ("this code runs ..."): off the tick, and why.</summary>
+    public string Text => "off the tick in an OnRegistry pass (" + Where + ")";
+}
+
 /// <summary>Classifies code by the thread it runs on (KILN101, KILN105). One per compilation.</summary>
 internal sealed class ThreadClassifier
 {
     private readonly Compilation _compilation;
     private readonly ConcurrentDictionary<IMethodSymbol, ThreadContext> _methods = new(SymbolEqualityComparer.Default);
+    // KILN101's classifier also places Mod.OnRegistry passes that may run off the tick (owner 2026-11-27); the other rules
+    // keep their view of them (the pass's body unknown, its stage callbacks a Kiln callback's game thread)
+    private readonly bool _registryPasses;
 
-    public ThreadClassifier(Compilation compilation) => _compilation = compilation;
+    public ThreadClassifier(Compilation compilation, bool registryPasses = false)
+    {
+        _compilation = compilation;
+        _registryPasses = registryPasses;
+    }
 
     public ThreadContext Classify(SyntaxNode node, SemanticModel model, CancellationToken ct) =>
         Classify(node, model, ct, new HashSet<ISymbol>(SymbolEqualityComparer.Default));
@@ -121,8 +191,364 @@ internal sealed class ThreadClassifier
         var entry = EntryContext(function, model, ct, visiting);
         // Even with an unknown entry, leaving through ConfigureAwait(false) or hopping to the tick inside the
         // function itself settles the thread from that point on (the behaviour KILN101 always had for plain methods).
-        if (!ThreadContext.Flows(entry.Kind)) return entry;
-        return FlowAt(function, node, entry, model, ct, visiting);
+        var at = ThreadContext.Flows(entry.Kind) ? FlowAt(function, node, entry, model, ct, visiting) : entry;
+        return at.Pass is { } pass ? InPass(at, pass, node, model, ct) : at;
+    }
+
+    // ---- Mod.OnRegistry (KILN101, owner 2026-11-27) ----
+
+    /// <summary>Code of an OnRegistry pass: off the tick at the points that run off it and that the code's own checks of
+    /// <c>context.EntryPoint</c> still let in; with none left (a check that leaves GameStart out, in a mod that never
+    /// re-authors), not known, as before.</summary>
+    private static ThreadContext InPass(ThreadContext at, RegistryPass pass, SyntaxNode node, SemanticModel model, CancellationToken ct)
+    {
+        var here = pass.At(pass.Points & PointsAt(node, pass.Method, model, ct));
+        return here.OffTick == 0 ? ThreadContext.Unknown : new ThreadContext(ThreadKind.Off, here.Text, at.Task, at.Home, here);
+    }
+
+    /// <summary>The OnRegistry pass of an override of <c>Kiln.Mod.OnRegistry</c>, when some of its declared points may run off
+    /// the tick; null otherwise.</summary>
+    private RegistryPass? PassOf(IMethodSymbol m, CancellationToken ct)
+    {
+        if (!_registryPasses || m.Name != "OnRegistry") return null;
+        var overrides = false;
+        for (var o = m.OverriddenMethod; o != null && !overrides; o = o.OverriddenMethod)
+            overrides = o.ContainingType is { Name: "Mod" } t && t.ContainingNamespace?.ToDisplayString() == "Kiln" && t.ContainingAssembly?.Name == "Kiln.Api";
+        if (!overrides || m.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) is not { } method) return null;
+        var pass = new RegistryPass(method, DeclaredPoints(m), CallsReauthor(ct));
+        return pass.OffTick == 0 ? null : pass;
+    }
+
+    /// <summary>The automatic points the override runs at (Kiln.Host's RegistryDeclarations.PointsOf): those of every concrete
+    /// mod type of this compilation whose OnRegistry it is, or its own type's when it has none here (a library's base).</summary>
+    private int DeclaredPoints(IMethodSymbol onRegistry)
+    {
+        var declaring = onRegistry.ContainingType;
+        int points = 0;
+        var any = false;
+        foreach (var t in SourceTypes())
+        {
+            if (t.IsAbstract || t.TypeKind != TypeKind.Class) continue;
+            var derives = false;
+            // by original definition: M : Base<int> is a Base<T> (review of OWNER-CALLS: a generic base took its own points)
+            for (var b = t; b != null && !derives; b = b.BaseType) derives = SymbolEqualityComparer.Default.Equals(b.OriginalDefinition, declaring.OriginalDefinition);
+            if (!derives || !SymbolEqualityComparer.Default.Equals(EffectiveOnRegistry(t)?.OriginalDefinition, onRegistry.OriginalDefinition)) continue;
+            points |= PointsOf(t);
+            any = true;
+        }
+        return any ? points : PointsOf(declaring);
+    }
+
+    private static IMethodSymbol? EffectiveOnRegistry(INamedTypeSymbol type)
+    {
+        for (var t = type; t != null; t = t.BaseType)
+            foreach (var m in t.GetMembers("OnRegistry").OfType<IMethodSymbol>())
+                if (m.IsOverride) return m;
+        return null;
+    }
+
+    /// <summary>[RegistryEntryPoints(...)] on the type or its nearest base that has one; none on a real override: GameStart.</summary>
+    private static int PointsOf(INamedTypeSymbol type)
+    {
+        for (var t = type; t != null && !(t.Name == "Mod" && t.ContainingNamespace?.ToDisplayString() == "Kiln"); t = t.BaseType)
+            foreach (var a in t.GetAttributes())
+                if (a.AttributeClass is { Name: "RegistryEntryPointsAttribute" } c && c.ContainingNamespace?.ToDisplayString() == "Kiln")
+                    return a.ConstructorArguments.Length == 1 && a.ConstructorArguments[0].Value is { } raw
+                        ? (int)(System.Convert.ToInt64(raw, System.Globalization.CultureInfo.InvariantCulture) & RegistryPass.Automatic)
+                        : 0;
+        return RegistryPass.GameStart;
+    }
+
+    private IReadOnlyList<INamedTypeSymbol>? _types;
+
+    private IReadOnlyList<INamedTypeSymbol> SourceTypes()
+    {
+        if (_types is { } known) return known;
+        var list = new List<INamedTypeSymbol>();
+        void Walk(INamespaceOrTypeSymbol container)
+        {
+            foreach (var member in container.GetMembers())
+                switch (member)
+                {
+                    case INamespaceSymbol ns: Walk(ns); break;
+                    case INamedTypeSymbol t: list.Add(t); Walk(t); break;
+                }
+        }
+        Walk(_compilation.Assembly.GlobalNamespace);
+        return _types = list;
+    }
+
+    // 0: not looked for yet; 1: the compilation never calls Registries.Reauthor; 2: it does
+    private int _reauthor;
+
+    /// <summary>Whether the compilation calls (or hands out) <c>Kiln.Registry.Registries.Reauthor</c> anywhere (the entry class
+    /// since 0.2.0-dev.32; its older name <c>Registry</c> forwards dev.31's members, which had no Reauthor).</summary>
+    private bool CallsReauthor(CancellationToken ct)
+    {
+        var known = Volatile.Read(ref _reauthor);
+        if (known != 0) return known == 2;
+        var found = false;
+        foreach (var tree in _compilation.SyntaxTrees)
+        {
+            ct.ThrowIfCancellationRequested();
+            var ids = tree.GetRoot(ct).DescendantNodes().OfType<IdentifierNameSyntax>().Where(id => id.Identifier.ValueText == "Reauthor").ToList();
+            if (ids.Count == 0) continue;
+            var model = _compilation.GetSemanticModel(tree);
+            foreach (var id in ids)
+            {
+                var info = model.GetSymbolInfo(id, ct);
+                if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol { Name: "Reauthor" } s && IsEntryClass(s.ContainingType))
+                {
+                    found = true;
+                    break;
+                }
+            }
+            if (found) break;
+        }
+        Volatile.Write(ref _reauthor, found ? 2 : 1);
+        return found;
+    }
+
+    /// <summary>Kiln.Registry's static entry class: <c>Registries</c> (0.2.0-dev.32), or <c>Registry</c>, the forwarder of dev.31's
+    /// members. Its Change and Read take lambdas Kiln runs later on the world tick, never in the pass (TM2: the analyzer keyed on
+    /// Registry only, so beta 1's Registries.Change looked like a stage callback and Registries.Reauthor like no call).</summary>
+    private static bool IsEntryClass(ITypeSymbol? type) => IsKilnType(type, "Registry.Registries") || IsKilnType(type, "Registry.Registry");
+
+    /// <summary>A lambda handed to the stage's own callbacks (RegistryStage.Add/Alter/Final, an entry list's Alter/Final,
+    /// AddLike's configure, a list's RemoveWhere): it runs at once, in its pass. The pass's thread there, when the code around
+    /// the call is a pass KILN101 places; null otherwise (a Kiln callback, as before).</summary>
+    private ThreadContext? InItsPass(ExpressionSyntax f, SemanticModel model, CancellationToken ct, HashSet<ISymbol> visiting)
+    {
+        if (!_registryPasses) return null;
+        SyntaxNode e = f;
+        while (e.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax) e = e.Parent;
+        if (e.Parent is not ArgumentSyntax { Parent: ArgumentListSyntax { Parent: { } call } }) return null;
+        var info = model.GetSymbolInfo(call, ct);
+        if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not IMethodSymbol target) return null;
+        target = target.ReducedFrom ?? target;
+        if (target.ContainingAssembly?.Name != "Kiln.Registry" || IsEntryClass(target.ContainingType)) return null;
+        if (OuterFunction(f) is not { } outer) return null;
+        var outerEntry = EntryContext(outer, model, ct, visiting);
+        var at = ThreadContext.Flows(outerEntry.Kind) ? FlowAt(outer, f, outerEntry, model, ct, visiting) : outerEntry;
+        return at.Pass is not null ? at : null;
+    }
+
+    /// <summary>The entry points (RegistryPass bits) at which <paramref name="node"/> can run, as far as the checks of
+    /// <c>context.EntryPoint</c> around it in <paramref name="method"/> say: the branch of an <c>if</c>, <c>?:</c>, <c>&amp;&amp;</c>,
+    /// <c>||</c> or <c>switch</c> section it is in, and statements before it in its block that leave the block
+    /// (<c>if (context.EntryPoint != RegistryEntryPoint.WorldLoad) return;</c>). A check it cannot read lets every point in.</summary>
+    private static int PointsAt(SyntaxNode node, SyntaxNode method, SemanticModel model, CancellationToken ct)
+    {
+        var mask = RegistryPass.Automatic;
+        var child = node;
+        for (var n = node.Parent; n != null && child != method; child = n, n = n.Parent)
+        {
+            if (n is LocalFunctionStatementSyntax) break;  // a local function's checks are its call sites'
+            switch (n)
+            {
+                case IfStatementSyntax ifs when child == ifs.Statement:
+                    mask &= Holds(ifs.Condition, true, model, ct);
+                    break;
+                case ElseClauseSyntax { Parent: IfStatementSyntax ifs }:
+                    mask &= Holds(ifs.Condition, false, model, ct);
+                    break;
+                case ConditionalExpressionSyntax ce when child == ce.WhenTrue:
+                    mask &= Holds(ce.Condition, true, model, ct);
+                    break;
+                case ConditionalExpressionSyntax ce when child == ce.WhenFalse:
+                    mask &= Holds(ce.Condition, false, model, ct);
+                    break;
+                case BinaryExpressionSyntax b when b.IsKind(SyntaxKind.LogicalAndExpression) && child == b.Right:
+                    mask &= Holds(b.Left, true, model, ct);
+                    break;
+                case BinaryExpressionSyntax b when b.IsKind(SyntaxKind.LogicalOrExpression) && child == b.Right:
+                    mask &= Holds(b.Left, false, model, ct);
+                    break;
+                case SwitchSectionSyntax section when section.Parent is SwitchStatementSyntax sw:
+                    mask &= SectionPoints(sw, section, model, ct);
+                    if (child is StatementSyntax inSection) mask &= AfterExits(section.Statements, inSection, model, ct);
+                    break;
+                case BlockSyntax block when child is StatementSyntax statement:
+                    mask &= AfterExits(block.Statements, statement, model, ct);
+                    break;
+            }
+        }
+        return mask;
+    }
+
+    /// <summary>The statements before <paramref name="statement"/> in its list that leave it under a check let only the
+    /// points through that fail the check.</summary>
+    private static int AfterExits(SyntaxList<StatementSyntax> statements, StatementSyntax statement, SemanticModel model, CancellationToken ct)
+    {
+        if (statements.Any(s => s is LabeledStatementSyntax)) return RegistryPass.Automatic;  // a goto could land after the check
+        var mask = RegistryPass.Automatic;
+        foreach (var s in statements)
+        {
+            if (s == statement) break;
+            if (s is not IfStatementSyntax ifs) continue;
+            var then = Exits(ifs.Statement);
+            var otherwise = ifs.Else is { } e && Exits(e.Statement);
+            if (then && !otherwise) mask &= Holds(ifs.Condition, false, model, ct);
+            else if (otherwise && !then) mask &= Holds(ifs.Condition, true, model, ct);
+        }
+        return mask;
+    }
+
+    private static bool Exits(StatementSyntax s) => s switch
+    {
+        ReturnStatementSyntax or ThrowStatementSyntax or BreakStatementSyntax or ContinueStatementSyntax => true,
+        BlockSyntax { Statements.Count: > 0 } b => Exits(b.Statements.Last()),
+        _ => false,
+    };
+
+    private static readonly int[] Points = { RegistryPass.GameStart, RegistryPass.ModLoad, RegistryPass.WorldLoad, RegistryPass.HotReload };
+
+    /// <summary>The points at which <paramref name="condition"/> can be <paramref name="value"/>. A condition that does not read
+    /// <c>context.EntryPoint</c> (or that this cannot evaluate) can be either everywhere.</summary>
+    private static int Holds(ExpressionSyntax condition, bool value, SemanticModel model, CancellationToken ct)
+    {
+        if (!condition.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(id => id.Identifier.ValueText == "EntryPoint")) return RegistryPass.Automatic;
+        if (model.GetOperation(condition, ct) is not { } op) return RegistryPass.Automatic;
+        var mask = 0;
+        foreach (var p in Points)
+            if (Truth(op, p) is not { } t || t == value) mask |= p;
+        return mask;
+    }
+
+    /// <summary>The points at which the code of a switch section on <c>context.EntryPoint</c> can run.</summary>
+    private static int SectionPoints(SwitchStatementSyntax sw, SwitchSectionSyntax section, SemanticModel model, CancellationToken ct)
+    {
+        if (model.GetOperation(sw, ct) is not ISwitchOperation op) return RegistryPass.Automatic;
+        var mask = 0;
+        foreach (var p in Points)
+        {
+            if (Value(op.Value, p) is not { } v)
+            {
+                mask |= p;
+                continue;
+            }
+            bool reached = false, taken = false, isDefault = false;
+            foreach (var c in op.Cases)
+            {
+                bool may = false, sure = false;
+                foreach (var clause in c.Clauses)
+                    switch (clause)
+                    {
+                        case IDefaultCaseClauseOperation:
+                            if (c.Syntax == section) isDefault = true;
+                            break;
+                        case ISingleValueCaseClauseOperation single:
+                            if (Value(single.Value, p) is not { } k) may = true;
+                            else if (k == v) may = sure = true;
+                            break;
+                        case IPatternCaseClauseOperation pattern:
+                            var m = Matches(pattern.Pattern, v, p);
+                            if (m != false) may = true;
+                            if (m == true && pattern.Guard is null) sure = true;
+                            break;
+                        default:
+                            may = true;
+                            break;
+                    }
+                if (c.Syntax == section && may && !taken) reached = true;
+                taken |= sure;
+            }
+            if (reached || (isDefault && !taken)) mask |= p;
+        }
+        return mask;
+    }
+
+    /// <summary>A condition's truth at entry point <paramref name="p"/>; null when this cannot tell (it reads something else).</summary>
+    private static bool? Truth(IOperation op, long p)
+    {
+        switch (op)
+        {
+            case IConversionOperation c:
+                return Truth(c.Operand, p);
+            case { ConstantValue: { HasValue: true, Value: bool b } }:
+                return b;
+            case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } u:
+                return Truth(u.Operand, p) is { } t ? !t : null;
+            case IBinaryOperation bin:
+            {
+                var isBool = bin.LeftOperand.Type?.SpecialType == SpecialType.System_Boolean;
+                switch (bin.OperatorKind)
+                {
+                    case BinaryOperatorKind.ConditionalAnd:
+                    case BinaryOperatorKind.And when isBool:
+                    {
+                        var l = Truth(bin.LeftOperand, p);
+                        var r = Truth(bin.RightOperand, p);
+                        return l == false || r == false ? false : l == true && r == true ? true : null;
+                    }
+                    case BinaryOperatorKind.ConditionalOr:
+                    case BinaryOperatorKind.Or when isBool:
+                    {
+                        var l = Truth(bin.LeftOperand, p);
+                        var r = Truth(bin.RightOperand, p);
+                        return l == true || r == true ? true : l == false && r == false ? false : null;
+                    }
+                    case BinaryOperatorKind.ExclusiveOr when isBool:
+                        return Truth(bin.LeftOperand, p) is { } xl && Truth(bin.RightOperand, p) is { } xr ? xl ^ xr : null;
+                    case BinaryOperatorKind.Equals:
+                    case BinaryOperatorKind.NotEquals:
+                    {
+                        bool? same = isBool
+                            ? Truth(bin.LeftOperand, p) is { } bl && Truth(bin.RightOperand, p) is { } br ? bl == br : null
+                            : Value(bin.LeftOperand, p) is { } vl && Value(bin.RightOperand, p) is { } vr ? vl == vr : null;
+                        return same is { } s ? s == (bin.OperatorKind == BinaryOperatorKind.Equals) : null;
+                    }
+                }
+                return null;
+            }
+            case IIsPatternOperation ip:
+                return Value(ip.Value, p) is { } v ? Matches(ip.Pattern, v, p) : null;
+            case IInvocationOperation { TargetMethod.Name: "HasFlag", Instance: { } instance, Arguments.Length: 1 } inv
+                when inv.TargetMethod.ContainingType?.SpecialType == SpecialType.System_Enum:
+                return Value(instance, p) is { } fv && Value(inv.Arguments[0].Value, p) is { } flag ? (fv & flag) == flag : null;
+        }
+        return null;
+    }
+
+    /// <summary>A whole-number value at entry point <paramref name="p"/>: a constant, <c>context.EntryPoint</c> itself, or bit
+    /// operations of those; null otherwise.</summary>
+    private static long? Value(IOperation op, long p)
+    {
+        switch (op)
+        {
+            case { ConstantValue: { HasValue: true, Value: int or long or short or sbyte or byte or ushort or uint } k }:
+                return System.Convert.ToInt64(k.Value, System.Globalization.CultureInfo.InvariantCulture);
+            case IConversionOperation c:
+                return Value(c.Operand, p);
+            case IPropertyReferenceOperation { Property: { Name: "EntryPoint" } prop } when IsKilnType(prop.ContainingType, "RegistryContext"):
+                return p;
+            case IBinaryOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr } bin
+                when Value(bin.LeftOperand, p) is { } l && Value(bin.RightOperand, p) is { } r:
+                return bin.OperatorKind switch { BinaryOperatorKind.And => l & r, BinaryOperatorKind.Or => l | r, _ => l ^ r };
+        }
+        return null;
+    }
+
+    private static bool? Matches(IPatternOperation pattern, long v, long p)
+    {
+        switch (pattern)
+        {
+            case IConstantPatternOperation c:
+                return Value(c.Value, p) is { } k ? k == v : null;
+            case INegatedPatternOperation n:
+                return Matches(n.Pattern, v, p) is { } t ? !t : null;
+            case IBinaryPatternOperation b:
+            {
+                var l = Matches(b.LeftPattern, v, p);
+                var r = Matches(b.RightPattern, v, p);
+                return b.OperatorKind == BinaryOperatorKind.Or
+                    ? l == true || r == true ? true : l == false && r == false ? false : null
+                    : l == false || r == false ? false : l == true && r == true ? true : null;
+            }
+            case IDiscardPatternOperation:
+                return true;
+        }
+        return null;
     }
 
     /// <summary>Where execution of <paramref name="function"/> starts: a lambda by the call it is handed to, a local
@@ -135,6 +561,8 @@ internal sealed class ThreadClassifier
             case AnonymousFunctionExpressionSyntax f:
             {
                 var use = ClassifyDelegateUse(f, model, ct);
+                // a stage callback runs at once in its OnRegistry pass (KILN101's classifier): the pass's thread
+                if (use.Kind == ThreadKind.Game && InItsPass(f, model, ct, visiting) is { } pass) return pass;
                 if (use.Kind != ThreadKind.Continue) return WithTaskHome(use, f, model, ct, visiting);
                 var outer = OuterFunction(f);
                 if (outer is null) return ThreadContext.Unknown;
@@ -209,10 +637,27 @@ internal sealed class ThreadClassifier
                         use = WithTaskHome(use, expr, model, ct, visiting);
                     }
                 }
+                // a call in an OnRegistry pass (KILN101): the checks of context.EntryPoint around the call narrow the points
+                // the local function runs at, as they narrow the call's own code (review of OWNER-CALLS)
+                if (use.Kind == ThreadKind.Off && use.Pass is { } p)
+                {
+                    var narrowed = p.At(p.Points & PointsAt(id, p.Method, model, ct));
+                    use = new ThreadContext(ThreadKind.Off, narrowed.Text, use.Task, use.Home, narrowed);
+                }
                 (uses ??= new List<ThreadContext>()).Add(use);
             }
             if (uses is null || uses.Count == 0)
                 return OuterFunction(lf) is { } outer ? EntryContext(outer, model, ct, visiting) : ThreadContext.Unknown;
+            // every call in the same pass: the local function runs at the points of all of them (InPass reads its own checks,
+            // and leaves it unknown when no point off the tick is left)
+            if (uses.All(u => u.Kind == ThreadKind.Off && u.Pass is { } up && up.Method == uses[0].Pass!.Method))
+            {
+                var points = 0;
+                foreach (var u in uses) points |= u.Pass!.Points;
+                var joined = uses[0].Pass!.At(points);
+                var meet = Meet(uses);
+                return new ThreadContext(ThreadKind.Off, joined.Text, meet.Task, meet.Home, joined);
+            }
             return Meet(uses);
         }
         finally
@@ -685,6 +1130,8 @@ internal sealed class ThreadClassifier
         for (var o = m.OverriddenMethod; o != null; o = o.OverriddenMethod)
             if (o.ContainingType is { Name: "Mod" } t && t.ContainingNamespace?.ToDisplayString() == "Kiln" && o.Name is "OnLoad" or "OnUnload")
                 return new ThreadContext(ThreadKind.Tick, $"the tick thread ({m.Name})");
+        // a pass that may run off the tick (KILN101's classifier); a pass on the world's thread stays unknown, as before
+        if (PassOf(m, ct) is { } pass) return new ThreadContext(ThreadKind.Off, pass.Text, pass: pass);
         foreach (var a in m.GetAttributes())
         {
             var c = a.AttributeClass;

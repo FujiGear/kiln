@@ -10,7 +10,7 @@
 //                { "kind": "tool", "item": "game:tool_t1_fishingrod_basic", "wear": 1, "allowBreak": false },
 //                { "kind": "native", "steps": 1 } ],
 //     "rangeMeters": 3, "requireThresholdUntilCommit": true, "inactivitySeconds": 30, "maxAttemptSeconds": 300,
-//     "refund": "nonRefundable", "removeTarget": true, "summonPet": true }
+//     "refund": "nonRefundable", "removeTarget": true, "summonPet": true, "holdRefundsSeconds": 0 }
 using System.Globalization;
 using System.Text.Json;
 
@@ -19,7 +19,8 @@ namespace Kiln;
 internal static class TamingJson
 {
     private static readonly string[] Top =
-        ["id", "creatures", "steps", "rangeMeters", "requireThresholdUntilCommit", "inactivitySeconds", "maxAttemptSeconds", "refund", "pet", "removeTarget", "summonPet"];
+        ["id", "creatures", "steps", "rangeMeters", "requireThresholdUntilCommit", "inactivitySeconds", "maxAttemptSeconds", "refund", "pet", "removeTarget", "summonPet",
+            "holdRefundsSeconds"];
 
     /// <summary>The definitions in <paramref name="json"/>; <paramref name="item"/> resolves an item id (its path for
     /// errors) to the exact item.</summary>
@@ -64,6 +65,7 @@ internal static class TamingJson
             Pet = Str(o, "pet", path),
             RemoveTarget = Bool(o, "removeTarget", path) ?? true,
             SummonPet = Bool(o, "summonPet", path) ?? true,
+            HoldRefunds = HoldOf(Num(o, "holdRefundsSeconds", path) ?? 0, path),
         };
         try { TamingEngine.Validate(d); }
         catch (ArgumentException e) { throw Bad(path, e.Message.Replace(" (Parameter 'd')", "")); }
@@ -132,6 +134,10 @@ internal static class TamingJson
         }
         return list;
     }
+
+    // holdRefundsSeconds as the TimeSpan a definition holds; out of range is refused here, before a TimeSpan of it is made
+    private static TimeSpan HoldOf(double seconds, string path) => seconds is >= 0 and <= TamingEngine.MaxHoldRefundsSeconds
+        ? TimeSpan.FromSeconds(seconds) : throw Bad($"{path}.holdRefundsSeconds", "is 0 to 86400");
 
     private static double? Num(JsonElement o, string name, string path)
     {

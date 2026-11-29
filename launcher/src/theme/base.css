@@ -287,6 +287,14 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-dropveil .k-niche { transform: scale(1.25); animation: k-rise .52s var(--k-out) backwards; }
 @keyframes k-veil { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .k-dropveil, .k-dropveil .k-niche { animation: none; } }
+/* a server's Mods page takes drops itself (pages/servers/ServerModsDrop.tsx): its frame adds no box, the veil is the
+   window's with the server's name; the Add mods dialog lists each mod with where it goes in the server folder */
+.k-srv-drop { display: contents; }
+.k-srv-add-list { margin: 0; padding: 0; list-style: none; }
+.k-srv-add-row { align-items: flex-start; gap: 12px; }
+.k-srv-add-row > .k-badge { flex: none; min-width: 92px; justify-content: center; margin-top: 2px; }
+.k-srv-add-to { font-size: 14.5px; color: var(--k-ember-300); overflow-wrap: anywhere; }
+.k-srv-add-fold > summary { cursor: pointer; }
 
 /* ---------------------------------------------------------------- the sheet */
 .k-sheet { position: absolute; left: 24px; right: 24px; top: 76px; bottom: 0; z-index: 3; display: flex; overflow: hidden;

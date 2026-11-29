@@ -67,7 +67,15 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 # and a game client (joined or hosting): on_ready returns on each, and only a client registers for the game's resources.
 # Anchors and surfaces are stand-ins (game hooks, render); the link is real. One child process per case.
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/stubs" -I"$src" \
-  -I"$abi" "$here/ready_test.cpp" "$src/markers.cpp" "$src/link.cpp" "$src/server.cpp" "$src/receiver.cpp" "$src/bridge.cpp" \
+  -I"$abi" "$here/ready_test.cpp" "$src/markers.cpp" "$src/map_hits.cpp" "$src/link.cpp" "$src/server.cpp" "$src/receiver.cpp" "$src/bridge.cpp" \
   "$src/wire.cpp" "$src/catalog.cpp" "$src/store.cpp" "$src/events.cpp" "$src/arena.cpp" "$src/text.cpp" "$src/guard.cpp" \
   -o "$out/ready_test"
 "$out/ready_test"
+
+# kiln.markers.map v1 (issue 154): the rows a client step put on the map, for Kiln.Map's hit test.
+printf '#include "services/kiln_markers_map.h"\n_Static_assert(sizeof(KilnMarkerMapRow) == 176, "row");\n' |
+  gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$abi" -x c -
+echo "PASS kiln_markers_map.h compiles as C11"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
+  "$here/map_hits_test.cpp" "$src/map_hits.cpp" -o "$out/map_hits_test"
+"$out/map_hits_test"
