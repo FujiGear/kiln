@@ -313,6 +313,15 @@ void registry_yield_test() {
     check("stack.names-it", std::any_of(st_notes.begin(), st_notes.end(), [](const std::string& n) {
               return n.find("sturdy") != std::string::npos && n.find("health") != std::string::npos && n.find("stacks on") != std::string::npos;
           }), st_notes.empty() ? "" : st_notes[0]);
+
+    // review-gate-g11b: a field row whose earlier writers the report left out ("writersLeftOut": more than 64 on the field) cannot
+    // say every registry row is a Gate mod's relative op (an older mod's edit among the cut ones keeps the game's value as its base),
+    // so it does not stack: the tweak yields, the registry's value stands, as before the Gate
+    why.clear();
+    const auto partial = registry_material_writes(R"({"fields": [
+      {"registry": "materials", "id": "game:building_0000001b", "field": "health", "writersLeftOut": 3,
+       "writers": [{"kind": "registry", "mod": "newdig", "generation": 1, "op": {"mul": 2}}], "winner": "newdig"}]})", &why);
+    check("stack.a-cut-chain-does-not-stack", partial.size() == 1 && partial[0].stacks.empty(), std::to_string(partial.size()) + " " + why);
 }
 
 void crafting_props_test() {

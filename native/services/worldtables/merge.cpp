@@ -1806,9 +1806,11 @@ std::vector<RegistryWrite> registry_material_writes(const std::string& report, s
         RegistryWrite w;
         w.registry = reg, w.id = f["id"].get<std::string>(), w.field = f["field"].get<std::string>();
         if (f.contains("winner") && f["winner"].is_string()) w.mod = f["winner"].get<std::string>();
-        // decision 5 (G11b): a Gate mod's relative ops stack on the value beneath, when every registry row of the field is one
-        bool stacks = true;
+        // decision 5 (G11b): a Gate mod's relative ops stack on the value beneath, when every registry row of the field is one; a
+        // row whose earlier writers the report left out (writersLeftOut) cannot say so (review-gate-g11b): the registry's value stands
+        bool stacks = !(f.contains("writersLeftOut") && f["writersLeftOut"].is_number() && f["writersLeftOut"].get<double>() > 0);
         for (const ojson& r : *writers) {
+            if (!stacks) break;
             if (!r.is_object() || !r.contains("kind") || !r["kind"].is_string() || r["kind"].get<std::string>() != "registry") continue;
             if (r.contains("standIn") && r["standIn"].is_boolean() && r["standIn"].get<bool>()) continue;
             const bool gate = r.contains("generation") && r["generation"].is_number_integer() && r["generation"].get<int64_t>() == 1;
