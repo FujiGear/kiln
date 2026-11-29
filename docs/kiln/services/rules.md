@@ -168,13 +168,16 @@ unit where it differs from the game's: "cost: free, refunds: none", "always full
 comes from the **Effective** display string (fresh scoped merge, current server policy, server hooks and matching-client
 gates); an off power shows what switching it on restores ("turns on as: ..."). A power the server will not restore shows
 no check box but "not available" and the reason in a sentence ("This server doesn't allow it"), instead of a clickable
-no-op. An already requested but now denied effect can still be switched off. **Another mod or rule also grants this**
+no-op. An already requested but now denied effect keeps its check box, so it can still be switched off, and says the same
+"not available" sentence under it (the game build, a service, the server's limits or policy), so a ticked box never claims a
+power that does nothing. Character flight, which the built-in preset leaves out until a mode is picked, is not called
+unavailable for that: the mode picker under it switches it on. **Another mod or rule also grants this**
 means another currently scoped rule set also grants a value that survives the merge/policy; it does not mean a denied
 request is effective. Off can therefore leave the effect effective. A check box you just clicked shows what you asked for
 for up to 1.5 s, until the server's answer arrives. Status refreshes with the menu's existing two-second poll and
 immediately after a mutation. A server without the effect list (older Kiln) shows its one sentence of what you have and the
-character flight mode, with no switches. The texts are Kiln's own in-game texts (11 languages, `runtime/locales`); the
-server's display strings and reasons stay English and are only read by the menu.
+character flight mode, with no switches, and the same folded "About this server". The texts are Kiln's own in-game texts
+(11 languages, `runtime/locales`); the server's display strings and reasons stay English and are only read by the menu.
 
 Commands (existing `kiln.command.creative`, Admin): `/creative effect`, `/creative effect <name>`,
 `/creative effect <name> on|off [player]`, `/creative status <player>`. Trusted server code uses

@@ -20,7 +20,8 @@ internal enum CreativeGroup { Building, Crafting, Player, Movement }
 /// <param name="CanToggle">The switch works: creative mode is on, and it is on already (it can be withdrawn) or can be put on.</param>
 /// <param name="Value">What it does now, with its unit ("cost: free", "always full"), or what it would do when switched on; null when
 /// there is nothing to say beyond on and off.</param>
-/// <param name="Why">Why it cannot be switched on; null when it can, or creative mode is off.</param>
+/// <param name="Why">Why it cannot be switched on, or why it does nothing while it is on (the game build, a service, the server's
+/// limits); null when nothing stands in its way, or creative mode is off.</param>
 /// <param name="Shared">Another mod or rule also grants it.</param>
 internal sealed record CreativePower(string Name, CreativeGroup Group, string Label, string Help, bool On, bool CanToggle,
     string? Value, string? Why, bool Shared);
@@ -179,9 +180,16 @@ internal static partial class CreativeText
                 if (value is null && !e.Requested && can && Value(e.Name, e.Restore) is { } restored)
                     value = KilnText.T("creative.powers.turns_on_as", ("value", restored));
             }
+            // The server's lock reason says the effect cannot take effect: before it is switched on, or while it is on (it can
+            // still be withdrawn, but a ticked box alone would say it works). Character flight is the one power the built-in
+            // preset leaves out on purpose: its mode picker (under the row) switches it on, so that is no reason to show.
+            var why = active && e.Locked is { } locked && !PickedByMode(e, locked) ? Why(locked, true) : null;
             rows.Add(new CreativePower(e.Name, GroupOf(e.Name), Label(e.Name), Help(e.Name), active && Shown(e.Requested, asked, now), can, value,
-                active && !can ? Why(e.Locked, true) : null, active && e.OtherOwners));
+                why, active && e.OtherOwners));
         }
         return rows;
     }
+
+    private static bool PickedByMode(CreativeEffectState e, string locked) =>
+        e.Name == "character-flight" && !e.Requested && locked.StartsWith(CreativeWhy.Preset, StringComparison.Ordinal);
 }

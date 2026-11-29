@@ -392,6 +392,7 @@ internal static class CreativeMenu
             DrawFlightMode(ui, s);
             ui.Spacing();
             ui.TextDisabled(KilnText.T("creative.powers.key", ("key", key)));
+            DrawServerHooks(ui, s);
             return;
         }
         var now = Environment.TickCount64;
@@ -411,6 +412,12 @@ internal static class CreativeMenu
         }
         ui.EndChild();
         ui.TextDisabled(KilnText.T("creative.powers.key", ("key", key)));
+        DrawServerHooks(ui, s);
+    }
+
+    // The server's /creative status sentence (English, what works on its build), folded: for those who ask.
+    private static void DrawServerHooks(UiDraw ui, CreativeStateMsg s)
+    {
         if (s.Hooks.Length > 0 && ui.CollapsingHeader(KilnText.T("creative.powers.server") + "###creative.server")) ui.TextWrapped(s.Hooks);
     }
 
