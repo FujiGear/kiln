@@ -38,8 +38,10 @@ inline void refuse_unmapped_edits(const map::RegMap& rm, const Schema& schema, B
             reason = e.registry + " " + (e.entry == EntryOp::Add ? "add " + e.add_id : "remove " + e.select.id) +
                      ": entry add and remove have no back-end in this release (no game entry is removed and no new entry is created); this edit was not applied";
         } else if (e.entry == EntryOp::Add) {
-            if ((e.registry != "items" && e.registry != "recipes") || e.like.empty()) {
-                bad = true; reason = e.registry + " add requires a supported registry and an explicit like Kiln id";
+            // dev.32 round 3 (G6): every registry whose schema has entry add (its back-end's support is the stage's own check)
+            const RegistrySpec* added_to = schema.registry(e.registry);
+            if (!added_to || !added_to->add || e.like.empty()) {
+                bad = true; reason = e.registry + " add requires a registry with entry add and an explicit like Kiln id";
             }
             for (const auto& [k, v] : e.add_fields) {
                 if (bad) break;

@@ -1877,11 +1877,12 @@ void effect_replay(const std::string& dir) {
         json snapshot;  // J3c: the start snapshot (Runner::schema_json) the join reads
     };
     auto start = [&](Files files, const std::string& exe, const std::string& journal_text, std::vector<stage::Env::DataFile> (*data)(const Schema&),
-                     std::vector<OldWrite> old = {}) {
+                     std::vector<OldWrite> old = {}, bool no_base = false) {
         TreeView view = world();
         Start s;
         s.files = std::move(files);
         stage::Env e = env_of(&view, &s.files, dir, data);
+        if (no_base) e.source = [](std::string* why) -> std::unique_ptr<model::Source> { *why = "test: the archive cannot be read"; return nullptr; };
         e.exe_sha256 = exe;
         e.writer = "kiln-eml";
         e.archive_journal = [&](std::string* generation, std::string*) -> std::optional<std::string> { return *generation = live, journal_text; };
@@ -2027,6 +2028,27 @@ void effect_replay(const std::string& dir) {
     mis["fields"][0]["value"] = 0;  // below maxStack's minimum on this build
     misfit.data[file] = mis.dump();
     refused_with(misfit, other, journal(false, "1.0.0"), "does not fit");
+    // G6 (J3c's open points): a recorded drop list replays onto a table only with the same items in the same order (the live
+    // back-end writes counts by position), and a start whose base cannot be read says why nothing is replayed
+    {
+        auto drops_record = [&](const std::string& item) {
+            Files f = later;
+            json dr = json::parse(f.data[file]);
+            dr["fields"] = json::array({{{"registry", "drops"}, {"id", "game:chest_a"}, {"field", "entries"},
+                                         {"value", json::array({{{"item", item}, {"count", {{"min", 5}, {"max", 5}}}, {"chance", 1.0}, {"weight", 1.0}}})}}});
+            f.data[file] = dr.dump();
+            return f;
+        };
+        Start moved = start(drops_record("game:material_t1_wood_logs"), other, journal(false, "1.0.0"), &no_sections);
+        check(row0(moved.rep).value("state", "") == "refused" &&
+                  row0(moved.rep).value("text", "").find("the drop table holds other stacks than when its effect was recorded (stack 0 was game:material_t1_wood_logs") != std::string::npos,
+              "a recorded drop list over a table whose stacks changed: refused whole, never counts on other items: " + moved.rep.value("replay", json()).dump());
+        Start same = start(drops_record("game:plank"), other, journal(false, "1.0.0"), &no_sections);
+        check(row0(same.rep).value("state", "") == "replayed", "the same stacks in the same order: replayed: " + same.rep.value("replay", json()).dump());
+        Start blind = start(later, other, journal(false, "1.0.0"), &sections, {}, true);
+        check(row0(blind.rep).value("state", "") == "refused" && row0(blind.rep).value("text", "").find("the registry's base could not be read at this start (test: the archive cannot be read)") != std::string::npos,
+              "a start whose base cannot be read says why nothing is replayed: " + blind.rep.value("replay", json()).dump());
+    }
     {
         Start s = start(later, other, journal(false, "1.0.0"), &colliding_sections);
         const json* r = plank(s.rep);

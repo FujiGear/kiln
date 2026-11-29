@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt offline cook (resource builders over byte copies: knowledge maps, journal, roster, template edits; no game memory)
 // Resource builders (questbuild.h): knowledge maps, journal, NPC roster, template edits. Layouts: docs/re/quests.md
 // sections 1 and 2, docs/re/creatures.md section 7 (reflection of svn 1287369).
 #include "questbuild.h"

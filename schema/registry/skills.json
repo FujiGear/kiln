@@ -9,8 +9,8 @@
   "doc": "The nodes of the game's skill tree: what each costs in skill points, how much it gives (and how that grows with its level), how many levels it has, its kind and class, the nodes it is linked with and the ability it unlocks.",
   "ids": {
     "game": "game:skill_<node id>",
-    "mod": "(none: a mod adds nodes through kiln.skills)",
-    "rule": "A node has no debug name: it is game:skill_<its 32-bit node id as 8 hex digits> (game:skill_4475e8dd), the name Kiln's skills data-pack section and catalogs already give it. Nodes a mod adds through Kiln's skill tree service are not entries: their definition holds their cost."
+    "mod": "<mod id>:<name>",
+    "rule": "A node has no debug name: it is game:skill_<its 32-bit node id as 8 hex digits> (game:skill_4475e8dd), the name Kiln's skills data-pack section and catalogs already give it. A node a mod adds is <mod id>:<name>, its 32-bit node id FNV-1a of its GUID."
   },
   "traits": {
     "active": "unlocks an ability (kind active)",
@@ -100,13 +100,13 @@
       },
       "readOnly": true,
       "applies": "now",
-      "doc": "The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). Read-only: a link changes both nodes and the tree the world builds once, and a link taken away can cut a character's unlocked nodes off every root, which the game answers with a free reset of the whole tree at the next join. A mod links new nodes into the tree through Kiln's skill tree service.",
+      "doc": "The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). Given when a node is added (its links in the tree the world builds); read-only for every other node: a link changes both nodes and the tree the world builds once, and a link taken away can cut a character's unlocked nodes off every root, which the game answers with a free reset of the whole tree at the next join.",
       "joinedClient": "serverOnly"
     }
   },
   "entry": {
-    "add": false,
-    "addDoc": "A mod adds skill nodes through Kiln's skill tree service (kiln.skills: a node like another, its links, cost and levels), which keeps every character's save valid with or without the mod; such a node's definition holds its cost and values, it is no entry here.",
+    "add": true,
+    "addDoc": "GameStart only. A node of the game's tree like a game node (its effect, kind, class and levels) under the mod's id, made by Kiln's skill tree service (kiln.skills) and built into the tree when a world loads; links (given at the add, else the like node's) name the nodes it is unlocked from. Every character's save stays valid with or without the mod (a node that is gone is taken off before the game checks the tree). A node like a root is refused: a mod's node is never a new root.",
     "remove": false,
     "removeDoc": "A game node is never removed: a character whose save holds it, or a node it links to, would get the game's free reset of the whole tree at the next join."
   },

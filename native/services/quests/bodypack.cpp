@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt offline cook (authored NPC bodies from the mod's files into resource bytes; no game memory)
 // The selected Fisher contract, chapter 16f section 5.2. Layout metadata only, never copied game defaults.
 #include "bodypack.h"
 #include "../../core/abi/services/kiln_capacity_util.hpp"

@@ -22,6 +22,7 @@
 #include "../content.h"
 #include "../pack_lowering.h"
 #include "../refs.h"
+#include "../registry_entries.h"
 #include "../registry_live.h"
 #include "../include/kiln_registry_host.h"
 #include "../../../core/src/owners_internal.h"
@@ -138,6 +139,18 @@ ReportWriter& report_writer() {
 ReportWriter& base_worker() {
     static ReportWriter& worker = *new ReportWriter([](const char* what) { LOGW("registry: the base preparation stopped: %s", what); });
     return worker;
+}
+
+bool pin_definition(const EntryRef& ref, const json& body, std::string* why);
+// G6 (registry_entries.h): every mod-made entry's back-end (the registry's adds: kiln.content, kiln.gamedata, kiln.skills), its
+// registration in a world and its copied values, and the older front-ends' definitions adopted as registry entries.
+void wire_entries(RegistryLive& in) {
+    in.define_entry = &registry_entry_define_native;
+    in.forget_entry = &registry_entry_forget_native;
+    in.pin_definition = &pin_definition;
+    in.entry_registered = &registry_entry_registered_native;
+    in.record_entry = &registry_entry_record_native;
+    in.adopt = &registry_entries_adopt_native;
 }
 
 // Install-wide compatibility, deliberately outside the per-build cache tree and every save directory.
@@ -968,12 +981,6 @@ void bind_service() {
         in.partial_base = h.partial_base;
         in.decoded = *h.decoded;
         in.added_guid = &model::added_guid;
-        in.define_entry = &registry_entry_define_native;
-        in.forget_entry = &registry_entry_forget_native;
-        in.pin_definition = &pin_definition;
-        in.entry_registered = [](const EntryRef& ref, std::string* why) {
-            return nc_registry_registered(ref.registry == "items" ? KILN_CONTENT_ITEMS : KILN_CONTENT_RECIPES, ref.id, why);
-        };
         in.prepare_visibility = [](const Result& result, const std::map<std::string, uint32_t>& nums) {
             static uint64_t generation = 0; // store lock, world's registration thread
             auto view = std::make_shared<Visibility>(); view->generation = ++generation;
@@ -998,9 +1005,6 @@ void bind_service() {
         };
         in.verify_visibility = &nc_registry_verify_visibility;
         in.publish_visibility = &nc_registry_publish_visibility;
-        in.record_entry = [](const EntryRef& ref, const json& fields) {
-            nc_registry_record(ref.registry == "items" ? KILN_CONTENT_ITEMS : KILN_CONTENT_RECIPES, ref.id, fields.dump());
-        };
         if (h.pre_refused) in.pre_refused = *h.pre_refused;
         if (h.boot_fields) in.boot_fields = *h.boot_fields;
         in.check = h.check;
@@ -1013,6 +1017,7 @@ void bind_service() {
         in.suspects = &drift_suspects_now;
         in.owner_name = &owner_text;
         in.runtime_writes = &runtime_writes_now;
+        wire_entries(in);  // the older front-ends' definitions are adopted at each world's begin (registry_live.cpp), a deferred base's when it is installed
         if (!in.result.definitions.empty()) registry_entries_prepare(&in);
         Result reconciled = in.result;
         const auto schema = in.schema;

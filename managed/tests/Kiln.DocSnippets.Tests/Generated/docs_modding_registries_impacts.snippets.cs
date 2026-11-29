@@ -10,7 +10,7 @@ namespace DocSnippets.docs_modding_registries_impacts_1
         public override void OnRegistry(RegistryContext context)
         {
             if (!Kiln.Registry.Registries.Available) return;
-#line 70 "docs/kiln/modding/registries/impacts.md"
+#line 74 "docs/kiln/modding/registries/impacts.md"
 Kiln.Registry.Registries.For(context).Alter(stage =>
 {
     var bolt = stage.Impacts["game:projectile_player_staff_fireball_1"];

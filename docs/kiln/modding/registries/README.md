@@ -328,10 +328,12 @@ results remain snapshots. A resolved `Registries.Read(stage => ...)` frame is ex
 |---|---|---|
 | `items` | `AddLike(id, like, configure)` on the stage's Items collection | Hide from random-loot candidates and recipes; disable direct-drop slots that name the item. |
 | `recipes` | `AddLike(id, like, configure)` on the stage's Recipes collection | Hide from station lists and the all-recipes/crafting view. |
-| `loot` | Not supported | `Remove(pattern)` on the stage's Loot collection excludes random-loot candidates; it does not remove the item, its recipes or direct drops. |
+| `recipes` (at a station) | `AddLike(id, like, station, configure)`: a game station or one a mod adds | as above |
+| `loot` | `AddLike(id, like, configure)`: the item the same mod adds (same id) drops as random loot like the like item, with the stack sizes set (0.2.0-dev.32) | `Remove(pattern)` on the stage's Loot collection excludes random-loot candidates; it does not remove the item, its recipes or direct drops. |
+| `creatures`, `impacts`, `buffs`, `perks`, `abilities` | `AddLike(id, like, configure)`: a kiln.gamedata clone of the like game entry (0.2.0-dev.32); the fields set are its own | Not supported |
 | `drops`, `balance`, `world`, `difficulty`, `limits` | Not supported | Not supported; ordinary mapped field/list edits remain separate. |
-| `skills` | Not supported: a mod adds skill nodes through Kiln's skill tree service ([skills.md](../../services/skills.md)), which keeps characters' saves valid with or without it | Not supported: a character whose save holds a removed node, or a node linked to it, would get the game's free reset of the whole tree |
-| `stations` | Not supported: the game reads its stations once at start and every placed station names one; add a station as a placeable block | Not supported: placed stations in a saved world name it. Hide its recipes instead (`recipes` remove with `where: {station: ...}`) |
+| `skills` | `AddLike(id, like, links, configure)` (or without links: linked as its like node): a node of the game's tree like a game node, built by Kiln's skill tree service ([skills.md](../../services/skills.md)) when the world loads; characters' saves stay valid with or without it (0.2.0-dev.32) | Not supported: a character whose save holds a removed node, or a node linked to it, would get the game's free reset of the whole tree |
+| `stations` | `AddLike(id, like, item, configure)`: a workshop of the mod's own placed by that item (one a mod adds); the recipes that name it are its recipes (0.2.0-dev.32) | Not supported: placed stations in a saved world name it. Hide its recipes instead (`recipes` remove with `where: {station: ...}`) |
 | `storage` | Not supported: entries are the game's templates; a new container is a template of its own (a kiln.gamedata clone or a block), made crafting stock here by its id | Not supported: placed containers need their template. `craftingStock: false` takes a container out of the base's stock |
 
 A registry that takes no add or remove refuses one with its reason, in kiln.log and registry.json (`skills: entries are not
@@ -349,7 +351,17 @@ if (context.EntryPoint == RegistryEntryPoint.GameStart)
 }
 ```
 
-AddLike requires an explicit present Kiln `like` id; clone chains end at a game entry. A recipe inherits its base's station,
+**One definition path (0.2.0-dev.32).** An added entry is made by the back-end Kiln's older APIs use (kiln.content's definitions,
+kiln.gamedata's clones, kiln.skills' nodes), and what those APIs, data packs' add lists and blocks define is a registry entry
+too: `<mod>:<its name without "<mod>.">` in each registry its base is an entry of, listed in registry.json's `added` with its
+`source` (`front-end:kiln.gamedata define`, `front-end:NewContent.Register`, `front-end:a block (boot generation)`, ...), reachable by
+other mods' edits through the live back-end (`Registry.Change`) and at GameStart; it is adopted when the world begins, so one
+defined after that is an entry from the next world. Such an entry keeps its own definition and
+timing (its GUID, bytes and values are what its API made); an edit of one of its restart fields is refused RestartRequired for the
+start, as it is defined after the start's restart fields were written.
+
+AddLike requires an explicit present Kiln `like` id; clone chains end at a game entry (for creatures, impacts, buffs, perks,
+abilities and skills the like is a game entry itself: a copy of another added one is refused). A recipe inherits its base's station,
 inputs, outputs, duration and unlock rule. Configure uses the ordinary typed fields/lists, buffered as one add; a throwing
 configure publishes nothing. New ids belong to the bound mod, are lower case, and cannot use a game's clash suffix.
 Identity reuses Kiln's deterministic registry GUID rule; zero/colliding native ids are refused, never silently reminted.

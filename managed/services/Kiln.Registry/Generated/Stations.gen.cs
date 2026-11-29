@@ -17,7 +17,7 @@ public sealed partial class StationEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "stations";
 
-    /// <summary>The item that builds the station (a villager's station: the villager's item); absent for the stations of the flame altar and a few others without one.</summary>
+    /// <summary>The item that builds the station (a villager's station: the villager's item); absent for the stations of the flame altar and a few others without one. Given when a station is added (the item a mod adds that places it); read-only for the game's stations.</summary>
     [RegistryField("stations.item", RegistryApplies.Restart, JoinedClient = "serverOnly")]
     public RegistryId? Item => RegistryCells.OptionalId(_c, StationFields.Item, _i);
 

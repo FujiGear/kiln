@@ -78,9 +78,10 @@
     }
   },
   "entry": {
-    "add": false,
+    "add": true,
+    "addDoc": "GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.",
     "remove": false,
-    "removeDoc": "Impacts cannot be added or removed through the registry: kiln.gamedata template clones and Kiln.Blocks add impacts."
+    "removeDoc": "Impacts are never removed: an ability or item that spawns one names it."
   },
   "raw": "allowed"
 }

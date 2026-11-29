@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the items and recipes entries' back-end: registry AddLike lowers into nc_define, and NewContent.Register, data packs' and blocks' items and recipes are registry entries too, registry_entries.h)
 // kiln.content: new items and recipes (Forge's DeferredRegister) on the server and in the game client.
 //
 // A definition names a fixed GUID (id = FNV-1a over its 16 bytes, as the game computes ItemId / RecipeId), a base
@@ -50,6 +51,8 @@
 #include "menulayout.h"  // kiln.stationmenus: station menu layouts and the own workshops' trees (own_build)
 #include "nlohmann/json.hpp"
 #include "recipe_water.h"
+#include "registry_entries.h"
+#include "services/kiln_gamedata.h"  // KILN_GD_TEMPLATES: an added station's placed form is a template clone
 #include "registry_live.h"
 #include "registry/visibility.h"
 #include "refs.h"
@@ -2330,11 +2333,15 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
             for (uint32_t i = 0; i < cnt; ++i) {
                 const uintptr_t sa = odata + i * static_cast<uintptr_t>(GL.stack_size);
                 rd(sa, p + i * GL.stack_size, GL.stack_size);
-                // the game's values, not the drop rules' (the rules are applied again to the copy)
-                for (uint32_t fo : {DL.s_min, DL.s_max, DL.s_chance, DL.s_weight}) store_original(sa + fo, 4, p + i * GL.stack_size + fo);
+                // the game's own values, not the drop rules' (the rules are applied again to the copy), nor a replayed package's
+                // stand-in (J3c's open point, G6): that follows the copy as a layer below, so its withdrawal takes it off the copy too
+                for (uint32_t fo : {DL.s_min, DL.s_max, DL.s_chance, DL.s_weight}) store_game_original(sa + fo, 4, p + i * GL.stack_size + fo);
             }
             for (size_t i = 0; i < list.size(); ++i) stack_bytes(*list[i], p + (cnt + i) * GL.stack_size);
             ndata = reinterpret_cast<uintptr_t>(p);
+            for (uint32_t i = 0; i < cnt; ++i)
+                for (uint32_t fo : {DL.s_min, DL.s_max, DL.s_chance, DL.s_weight})
+                    store_follow_stand_ins(odata + i * static_cast<uintptr_t>(GL.stack_size) + fo, ndata + i * static_cast<uintptr_t>(GL.stack_size) + fo, 4);
         } else {  // plain group: its child groups copied (headers rebased) + one group with the new stacks
             ncount = cnt + 1;
             const size_t gbytes = ncount * size_t(GL.size), sbytes = list.size() * size_t(GL.stack_size);
@@ -4321,8 +4328,80 @@ void nc_registry_record(uint32_t kind, const std::string& id, const std::string&
     }
 }
 
+// J3c's open point (G6): a clone of a game item whose values a replayed package stands in for inherits them, as layers that follow
+// the package (its withdrawal takes them off the clone too); a value the clone's own definition set stays its own. The live
+// back-end calls it once its stand-ins are put (a world's begin, after the clones were built at its ready). store_mutex held.
+void nc_follow_stand_ins() {
+    std::lock_guard lock(store_mutex());
+    size_t put = 0;
+    for (const DefPtr& d : g_defs) {
+        if (d->kind != KILN_CONTENT_ITEMS || d->placeholder || d->internal) continue;
+        for (const auto& [base, c] : d->clones) {
+            if (!c.at || !base) continue;
+            uint32_t base_id = 0;
+            if (!rd(base + L.i_id, &base_id, 4) || nc_is_new(KILN_CONTENT_ITEMS, base_id)) continue;  // a clone of a clone: as that clone is
+            for (const Field& f : L.item.fields)
+                if (f.bytes && f.bytes <= kSlotBytes && f.offset != L.i_id) put += store_follow_stand_ins(base + f.offset, c.at + f.offset, static_cast<uint8_t>(f.bytes), &d->id);
+        }
+    }
+    if (put) {
+        std::string err;
+        store_flush(&err);
+        LOGI("new content: %zu value(s) a replayed package stands in for follow the items cloned from them%s%s", put, err.empty() ? "" : ": ", err.c_str());
+    }
+}
+
+namespace {
+[[maybe_unused]] const bool g_follow_hooked = (registry_live_after_stand_ins = &nc_follow_stand_ins, true);
+}
+
+// An adopted entry (registry_entries.h): an older front-end's item or recipe, found by its GUID.
+bool nc_registered_guid(uint32_t kind, const std::string& guid, std::string* why) {
+    std::lock_guard lock(store_mutex());
+    const uint32_t world = active_kind();
+    if (world >= KILN_WORLD_KINDS || !active_world()) return *why = "entry registration waits for a world", false;
+    for (const auto& definition : g_defs) {
+        if (definition->kind != kind || definition->guid_s != guid) continue;
+        const auto& registered = kind == KILN_CONTENT_ITEMS ? g_ws[world].items : g_ws[world].recipes;
+        if (definition->error.empty() && registered.count(definition->id)) return true;
+        return *why = definition->error.empty() ? "entry did not register in this world" : definition->error, false;
+    }
+    return *why = "kiln.content has no definition of it", false;
+}
+
+// The items and recipes older front-ends defined (NewContent.Register, a data pack's items/recipes, Kiln.Blocks' items): each is a
+// registry entry too (registry_entries.h adopts it at each world's begin). Not the registry's own, Kiln's own, a
+// placeholder or a server's sync.
+std::vector<FrontEndEntry> nc_front_end_entries() {
+    std::vector<FrontEndEntry> out;
+    std::lock_guard lock(store_mutex());
+    for (const DefPtr& d : g_defs) {
+        if (d->orphan || d->placeholder || d->internal || !d->registry_id.empty() || d->mod.empty() || d->owner_label == "server sync") continue;
+        if (d->kind != KILN_CONTENT_ITEMS && d->kind != KILN_CONTENT_RECIPES) continue;
+        out.push_back({false, d->kind, d->guid_s, d->name, d->base, d->mod, d->pack ? "a data pack's definition" : "NewContent.Register"});
+    }
+    return out;
+}
+
 bool nc_registry_supports(const std::string& registry, bool add, std::string* why) {
     const bool client = g_api && g_api->side() == KILN_SIDE_CLIENT;
+    if (add) {  // dev.32 round 3 (G6): every registry with an entry back-end (registry_entries.h)
+        uint32_t kind = 0;
+        switch (registry_entry_backend(registry, &kind)) {
+        case EntryBackend::GameData: return clones_section_available(kind, why);
+        case EntryBackend::Skills: {
+            const auto* s = g_api ? g_api->service(KilnStr{"kiln.skills", 11}, 1) : nullptr;
+            return s ? true : (*why = "kiln.skills is not loaded: an added skill node has no tree to go in", false);
+        }
+        case EntryBackend::Loot:
+            if (!N.on || !layouts()) return *why = "content definitions are unavailable on this build", false;
+            return N.loot ? true : (*why = "random loot of new items is off on this build (content.loot_new)", false);
+        case EntryBackend::Station:
+            if (!N.on || !layouts() || !E.recipes) return *why = "recipes of a workshop of a mod's own are unavailable on this build", false;
+            return clones_section_available(KILN_GD_TEMPLATES, why);  // what a player places: a template clone of its own
+        default: break;
+        }
+    }
     if (!N.on || !layouts()) return *why = "content definitions are unavailable on this build", false;
     if (add && (registry == "items" || (registry == "recipes" && E.recipes))) return true;
     if (!add && registry == "loot" && N.loot) return true;

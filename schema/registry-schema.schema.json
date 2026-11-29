@@ -100,7 +100,7 @@
         },
         "addDoc": {
           "type": "string",
-          "description": "Why mods cannot add entries to this registry (add false), in Kiln words: kiln.content's refusal of an add says it, and the registry's page shows it."
+          "description": "Why mods cannot add entries to this registry (add false), or what an added entry is and which back-end makes it (add true), in Kiln words: kiln.content's refusal of an add says it, and the registry's page shows it."
         },
         "remove": {
           "enum": [

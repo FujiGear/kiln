@@ -10,8 +10,8 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 ## Ids
 
-- Game entries: `game:buff_<its 32-bit buff id as 8 hex digits>`. Mod entries: `(none: a mod adds a buff as a kiln.gamedata clone or a status block)`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
-- A game buff has no debug name: its stable name is buff_ and its 32-bit buff id in lower-case hex (the id kiln.gamedata shows, and the one saves and the network carry), so the buff kiln.gamedata calls buff_cdbe9c80 is game:buff_cdbe9c80.
+- Game entries: `game:buff_<its 32-bit buff id as 8 hex digits>`. Mod entries: `<mod id>:<name>`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
+- A game buff has no debug name: its stable name is buff_ and its 32-bit buff id in lower-case hex (the id kiln.gamedata shows, and the one saves and the network carry), so the buff kiln.gamedata calls buff_cdbe9c80 is game:buff_cdbe9c80. A buff a mod adds is <mod id>:<name>; a kiln.gamedata clone or status block of a mod is <mod id>:<its name without the "<mod id>." in front>.
 
 ## Fields
 
@@ -33,8 +33,9 @@ Groups of fields:
 
 ## Entries
 
-- Add (stage add, id `<your mod id>:<name>`): no.
-- Remove: no. Buffs cannot be added or removed through the registry: kiln.gamedata clones and status blocks add buffs.
+- Add (stage add, id `<your mod id>:<name>`): yes. GameStart only. A copy of a game buff's record (its program, configs and look) under the mod's id, made by kiln.gamedata's buff clones (they take a record of the process's buff room). Buff clones a mod makes through kiln.gamedata or a status block are entries of their mod too.
+- Add requires GameStart and an explicit present Kiln `like` id; clone chains end at a game entry. Kiln retains the stable identity and pins the structural base install-wide. Use a new id for an incompatible base.
+- Remove: no. Buffs are never removed: a character's save and a running effect name a buff by its id.
 - Raw game paths in edits (the Advanced tier): refused.
 
 ## Edit it from a data pack
@@ -65,8 +66,11 @@ Groups of fields:
   without the key refuses the edit; the raw map adds no config ([the raw map](README.md#raw-configs-buffsconfigs-the-raw-tier)).
 - A buff **applied with a time of its own** (an item, an ability or a program that gives one) keeps it: `duration` is the time
   of an application that gives none. A food buff's time is also scaled by the world's food buff duration setting.
-- No raw paths and no entry add or remove: a mod's own buffs are kiln.gamedata clones or blocks. The old `buffs` data-pack
-  section (the game's own paths) keeps working; a registry edit is the later layer and wins (reported).
+- No raw paths and no entry remove. **Entry add** (0.2.0-dev.32, GameStart only): `{"registry": "buffs", "entry": "add", "id":
+  "<mod>:<name>", "like": "game:buff_5f425faf"}` (C# `Buffs.AddLike`) is a kiln.gamedata buff clone of the like buff (one record of
+  the process's buff room); the fields given are its own. A buff clone a mod makes through kiln.gamedata or a status block is an
+  entry of its mod too (`<mod>:<its name without "<mod>.">`): registry.json lists it, other mods' edits reach it. The old `buffs`
+  data-pack section (the game's own paths) keeps working; a registry edit is the later layer and wins (reported).
 
 ## Edit it from C#
 

@@ -854,6 +854,57 @@ struct Runner::Impl {
     json replay_join = nullptr;
     // After compose: a replayed package any of whose edits the stage refused (a conflict, a saves check, an entry this base
     // lacks) is refused whole: its input goes and the caller composes again. true: one went.
+    // J3c's open point (G6): a replayed drop list lands by position (the live back-end's drops binder keeps a table's stacks and
+    // writes their counts, chances and weights in walk order), so a recorded list is replayed only onto a table that holds the
+    // same items in the same order. A game update that reordered or changed its stacks refuses the package (all or nothing),
+    // never puts counts on other items.
+    std::vector<Refusal> replay_drop_lists(const Result& r) {
+        std::vector<Refusal> out;
+        for (const auto& [ref, fo] : r.fields) {
+            if (ref.registry != "drops" || ref.field != "entries") continue;
+            for (const ChainRow& c : fo.chain) {
+                if (!c.stand_in || !replay_ids.count(c.mod) || c.element.on) continue;
+                const Value recorded = c.op.set ? c.op.value : c.list == ListOp::Replace ? Value::of_list(c.list_values) : Value();
+                if (recorded.kind == Value::None) continue;
+                std::string why;
+                if (recorded.kind != Value::List || fo.base.kind != Value::List) {
+                    why = "this build's stacks of the table were not read";
+                } else if (recorded.list.size() != fo.base.list.size()) {
+                    why = "it held " + std::to_string(recorded.list.size()) + " stacks when the effect was recorded, " + std::to_string(fo.base.list.size()) + " now";
+                } else {
+                    for (size_t i = 0; i < recorded.list.size() && why.empty(); ++i) {
+                        const Value* was = recorded.list[i].leaf("item");
+                        const Value* is = fo.base.list[i].leaf("item");
+                        if (!was || !is || was->t != is->t)
+                            why = "stack " + std::to_string(i) + " was " + (was ? was->t : std::string("unnamed")) + " when the effect was recorded and is " +
+                                  (is ? is->t : std::string("unnamed")) + " now";
+                    }
+                }
+                if (why.empty()) continue;
+                Refusal x;
+                x.mod = c.mod, x.registry = ref.registry, x.id = ref.id, x.field = ref.field;
+                x.reason = ref.text() + ": the drop table holds other stacks than when its effect was recorded (" + why + "): its counts would land on other items";
+                out.push_back(std::move(x));
+            }
+        }
+        return out;
+    }
+    // J3c's open point (G6): a start whose base could not be read puts no stand-ins (each is composed and bound over the archive
+    // value it stands for): every package this start would replay says so and why, and is not replayed.
+    void replay_without_base(std::vector<ModInput>* inputs, const std::string& why) {
+        for (replay::Outcome& row : replay_rows) {
+            if (row.state != "replayed") continue;
+            const std::string id = replay::mod_id_of(row.who);
+            row.state = "refused";
+            row.text = "the registry's base could not be read at this start (" + (why.empty() ? std::string("no base source") : why) +
+                       "): its recorded effect is not replayed, as a stand-in stands where the archive value it replaces lies";
+            row.fields = 0;
+            log(1, "registry: replay: " + archive_writer_label(row.who) + ": " + row.text);
+            replay_ids.erase(id);
+            replay_records.erase(row.who);
+            inputs->erase(std::remove_if(inputs->begin(), inputs->end(), [&](const ModInput& in) { return in.id == id; }), inputs->end());
+        }
+    }
     bool unreplay(std::vector<ModInput>* inputs, const std::vector<Refusal>& refused) {
         bool gone = false;
         for (replay::Outcome& row : replay_rows) {
@@ -1936,6 +1987,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         } else if (eager) {
             d.log(1, "registry: the base could not be read at the stage (" + why + "); it is prepared at first use instead");
         }
+        d.replay_without_base(&inputs, why);
         d.meta.base.origin = "none";
     } else if (!eager) {
         if (ids_missing && !ledger_written) write_id_ledger(*src);
@@ -1944,6 +1996,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         d.meta.base.origin = "none";
     } else if (!src) {
         d.log(2, "registry: the stage has no base to read (" + why + "): nothing of the registry is applied in this start");
+        d.replay_without_base(&inputs, why);
         d.record_none();
         std::lock_guard lk(d.mu);
         d.counts.failed = true;
@@ -2138,6 +2191,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         if (src) r = compose_checked(inputs, rolled);
         // a replayed package is all or nothing: one of its edits refused takes it out, and the stage composes again; so does one
         // below an old boot document's relative change of its field (review-j3)
+        if (src && d.unreplay(&inputs, d.replay_drop_lists(r))) r = compose_checked(inputs, rolled);
         if (src && d.unreplay(&inputs, d.replay_over_old(r))) r = compose_checked(inputs, rolled);
         if (src && d.unreplay(&inputs, r.refused)) r = compose_checked(inputs, rolled);
         if (src && d.unreplay(&inputs, save_refused)) r = compose_checked(inputs, rolled);

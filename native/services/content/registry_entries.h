@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+// kiln.content: mod-made entries through the registry (dev.32 round 3, the Gate lane G6; DESIGN 8.1 rows newcontent.cpp and
+// gamedata_clones.cpp, 8.4 rows 6 and 7).
+//
+// One definition path. A registry entry add (`AddLike`, a data pack's `"entry": "add"`) lowers into the definition function
+// of the entry's back-end, and every older front-end ends in the same one:
+//   items, recipes            nc_define (newcontent.cpp): NewContent.Register, Kiln.Blocks' items and recipes, packs' items/recipes
+//   creatures, impacts        kiln.gamedata template clones   (clones_define, gamedata_clones.cpp)
+//   buffs, perks              kiln.gamedata buff / perk clones (Kiln.Blocks' status and perk blocks, GameDataRegistry.Define)
+//   abilities                 kiln.gamedata sequence clones
+//   skills                    kiln.skills node definitions (a node like another, its links built into the tree at boot)
+//   loot                      the added item's own random-loot entry (its definition's "loot", like another item)
+//   stations                  a workshop of the mod's own (the recipes naming the station build it, newcontent's workshops)
+// An entry made by an older front-end keeps its own path and timing (same GUID, bytes and values; owner decision D6) and is a
+// registry entry too: at each world's begin (after the mods' OnLoad and the world's ready) it is adopted under a Kiln id of its mod, with its base as
+// `like`, so registry.json lists it as added and other mods' registry edits reach it through the live back-end.
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "registry_live.h"
+
+namespace kc {
+
+enum class EntryBackend : uint8_t { None, Content, GameData, Skills, Loot, Station };
+// The back-end that defines an added entry of `registry`; kind: the content kind (KILN_CONTENT_*) or the gamedata section
+// (KILN_GD_*) it lands in. None: the registry has no entry add.
+EntryBackend registry_entry_backend(const std::string& registry, uint32_t* kind = nullptr);
+
+// The batch source of an adopted entry: "front-end:<what>". Such a definition is never defined again by the registry.
+inline constexpr char kFrontEndSource[] = "front-end:";
+inline bool front_end_definition(const registry::EntryDefinition& d) { return d.source.rfind(kFrontEndSource, 0) == 0; }
+
+// A definition an older front-end made (kiln.gamedata define, NewContent.Register, a pack's add list, a block).
+struct FrontEndEntry {
+    bool gamedata = false;  // section is a KILN_GD_* section; else kind is KILN_CONTENT_ITEMS / RECIPES
+    uint32_t section = 0;
+    std::string guid;   // lower-case GUID text
+    std::string name;   // its debug name
+    std::string base;   // as the definition named it: a GUID, "0x<id>", or a name
+    std::string mod;    // the owner's mod id
+    std::string what;   // "kiln.gamedata define", "NewContent.Register", ...
+};
+// The definitions older front-ends made in this process that a registry entry can stand for (not Kiln's own, not
+// placeholders, not a server's sync, not the registry's own). Native: gamedata_clones.cpp and newcontent.cpp.
+std::vector<FrontEndEntry> clones_front_end_entries();
+std::vector<FrontEndEntry> nc_front_end_entries();
+
+// Adopts `defs` into `in` (a world's begin, or a deferred base's install): one add per entry and registry under its
+// mod, with `like` its base where the base is an entry there, then the composition again. Returns how many entries; notes:
+// why one was left out (kiln.log).
+size_t registry_entries_adopt(RegistryLive* in, const std::vector<FrontEndEntry>& defs, std::vector<std::string>* notes);
+// registry_entries_adopt over this process's definitions (clones_front_end_entries, nc_front_end_entries), with the adopted
+// clones marked for the live back-end and the notes in kiln.log. RegistryLive::adopt (stage_service.cpp wires it; registry_live.cpp calls it at each world's begin and at install_live_base).
+size_t registry_entries_adopt_native(RegistryLive* in);
+// The Kiln id an adopted definition gets in `registry`: <mod>:<its name without the "<mod>." prefix>, lower case, every
+// character outside a-z 0-9 . _ - as '_'; empty when no id fits.
+std::string front_end_id(const std::string& mod, const std::string& name);
+
+// The native back-ends (stage_service.cpp wires them into RegistryLive): whether an added or adopted entry registered in this
+// world, and the copied effective values a placeholder keeps (items, recipes; the others keep their definition).
+bool registry_entry_registered_native(const registry::EntryRef& ref, std::string* why);
+void registry_entry_record_native(const registry::EntryRef& ref, const registry::json& fields);
+// Every added and adopted entry the live back-end may find in kiln.gamedata's sections (a clone is no entry of a registry
+// otherwise: the registries name the game's entries). gamedata_clones.cpp.
+void clones_registry_mark(const uint8_t guid[16]);
+bool clones_registry_known(const uint8_t guid[16]);
+// Whether kiln.gamedata defines clones of `section` on this build (templates: the game's template registration resolved).
+bool clones_section_available(uint32_t section, std::string* why);
+// The state kiln.gamedata gives a clone ("registered", "defined", "pending", "error", ...); empty for none.
+std::string clones_state(const uint8_t guid[16], std::string* problem);
+
+// The kiln.skills define document of an added skill node (registry_entry_define_native): {"mod", "cache": false, "nodes": [the node]}.
+// The node is its mod's (kiln.skills orders the native slots by mod, so one mod's nodes never move for another's) and stays out of
+// kiln.skills' cache of code definitions: the registry defines it again at every start, and a node its mod no longer adds is gone.
+registry::json registry_skills_document(const registry::json& body);
+
+// J3c's open point (G6): newcontent's item clones follow a replayed package's stand-ins once they are put; registry_live.cpp calls
+// it after put_stand_ins, newcontent.cpp installs nc_follow_stand_ins (unset in a build or a test without newcontent).
+inline void (*registry_live_after_stand_ins)() = nullptr;
+void nc_follow_stand_ins();
+
+}  // namespace kc

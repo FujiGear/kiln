@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt offline cook (admission checks of authored bodies over file bytes and digests; no game memory)
 // 16f S3 authored-body admission (bodyadmit.h). No resource is published here.
 #include "bodyadmit.h"
 

@@ -23,7 +23,10 @@ its end), and a moment after the new end never comes.
   events).
 - An ability that has no such moment refuses the edit; a time after the ability ends never comes.
 - A spell's costs are its item's (`items.manaCost`, `items.staminaCost`); the game has no cooldown for players beyond this timing.
-- No raw paths and no entry add or remove: a mod's own abilities are kiln.gamedata clones or ability blocks. The old `sequences`
+- No raw paths and no entry remove. **Entry add** (0.2.0-dev.32, GameStart only): `{"registry": "abilities", "entry": "add", "id":
+  "<mod>:<name>", "like": "game:<ability>"}` (C# `Abilities.AddLike`) is a kiln.gamedata sequence clone of the like ability; the
+  fields given are its own. A sequence clone a mod makes through kiln.gamedata or an ability block is an entry of its mod too
+  (`<mod>:<its name without "<mod>.">`), listed in registry.json's `added`, and other mods' edits reach it. The old `sequences`
   data-pack section (the game's own paths) keeps working; a registry edit is the later layer and wins (reported).
 
 ## Edit it from C#

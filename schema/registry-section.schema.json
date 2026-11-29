@@ -774,8 +774,23 @@
             },
             "entry": {
               "enum": [
+                "add",
                 "remove"
               ]
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^(?!(game|kiln):)[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+$"
+            },
+            "like": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fields": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/loot/$defs/field"
+              }
             }
           }
         }
@@ -1519,6 +1534,25 @@
             "raw": {
               "type": "object",
               "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            },
+            "entry": {
+              "enum": [
+                "add"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^(?!(game|kiln):)[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+$"
+            },
+            "like": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fields": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/creatures/$defs/field"
+              }
             }
           }
         }
@@ -1587,6 +1621,25 @@
             "raw": {
               "type": "object",
               "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            },
+            "entry": {
+              "enum": [
+                "add"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^(?!(game|kiln):)[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+$"
+            },
+            "like": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fields": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/perks/$defs/field"
+              }
             }
           }
         }
@@ -1629,6 +1682,25 @@
             },
             "yield": {
               "type": "boolean"
+            },
+            "entry": {
+              "enum": [
+                "add"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^(?!(game|kiln):)[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+$"
+            },
+            "like": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fields": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/skills/$defs/field"
+              }
             }
           }
         }
@@ -1668,6 +1740,25 @@
             },
             "yield": {
               "type": "boolean"
+            },
+            "entry": {
+              "enum": [
+                "add"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^(?!(game|kiln):)[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+$"
+            },
+            "like": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fields": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/stations/$defs/field"
+              }
             }
           }
         }
@@ -1716,6 +1807,25 @@
             },
             "yield": {
               "type": "boolean"
+            },
+            "entry": {
+              "enum": [
+                "add"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^(?!(game|kiln):)[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+$"
+            },
+            "like": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fields": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/abilities/$defs/field"
+              }
             }
           }
         }
@@ -1771,6 +1881,25 @@
             },
             "yield": {
               "type": "boolean"
+            },
+            "entry": {
+              "enum": [
+                "add"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^(?!(game|kiln):)[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+$"
+            },
+            "like": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fields": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/buffs/$defs/field"
+              }
             }
           }
         }
@@ -2739,6 +2868,25 @@
             "raw": {
               "type": "object",
               "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            },
+            "entry": {
+              "enum": [
+                "add"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^(?!(game|kiln):)[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+$"
+            },
+            "like": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fields": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/impacts/$defs/field"
+              }
             }
           }
         }

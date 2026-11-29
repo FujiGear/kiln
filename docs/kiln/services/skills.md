@@ -66,6 +66,12 @@ Kiln's code way is `GameTree.Define(new GameNodeDefinition { ... })` (same field
 New config values that the like node doesn't have (e.g. a `BuffType` pointing at a kiln.gamedata buff clone) go
 through kiln.gamedata's `skills` section on the new node's `0x` id. Its registry reads the expanded resource.
 
+Since 0.2.0-dev.32 the skills registry adds nodes through this service too: a registry entry add (`Skills.AddLike(id, like, links,
+...)`, a data pack's `{"registry": "skills", "entry": "add", ...}`) is a node definition here (`like` the game node, `from` its links,
+`cost`), under the entry's stable GUID (its node id FNV-1a of it), built into the tree the next world reads like any other node.
+It is its mod's node (the native slots go by mod) and is never in the cache of code definitions: the registry defines it again at
+every start, so a node its mod no longer adds is gone (`define`'s `{"mod", "cache": false, "nodes"}`).
+
 ### When it takes effect
 - Each world's `g38_skilltree::SkillTree` reads the resource **once**, in its loader. Kiln builds the expanded
   resource right before that loader runs and serves it as an override of the game's resource (kiln.assets). The game

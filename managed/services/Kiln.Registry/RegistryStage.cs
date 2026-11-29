@@ -205,7 +205,7 @@ public sealed class RegistryStage
         }
         return value;
     }
-    internal void AddEntry<T>(string registry, RegistryId id, RegistryId like, Func<RegistryId, IRegistryCells, T> create, Action<T> configure)
+    internal void AddEntry<T>(string registry, RegistryId id, RegistryId like, Func<RegistryId, IRegistryCells, T> create, Action<T> configure, JsonObject? given = null)
     {
         Context.Ensure(); ArgumentNullException.ThrowIfNull(configure);
         if (id.Value is null || id.Mod != Context.ModId || id.Name.Contains('~')) throw new ArgumentException("a new entry uses the current mod's namespace and a fresh lower-case name", nameof(id));
@@ -220,7 +220,9 @@ public sealed class RegistryStage
         }
         var key = (registry, id.Value);
         if (_added.ContainsKey(key)) throw new ArgumentException("this callback already added that entry id", nameof(id));
-        var fields = new JsonObject(); _added.Add(key, (like.Value, fields));
+        // given (0.2.0-dev.32 G6): read-only fields an added entry is given at its add (an added recipe's station, an added station's
+        // item, an added node's links): its definition, which its back-end takes; never an edit of an existing entry
+        var fields = given?.DeepClone().AsObject() ?? new JsonObject(); _added.Add(key, (like.Value, fields));
         try
         {
             configure(create(id, new EntryCells(this, registry, id.Value, RegistryPhase.Add)));
@@ -509,7 +511,7 @@ public sealed class RegistryEntries<T> where T : IRegistryEntry
     private readonly Func<RegistryId, IRegistryCells, T> _create;
     internal RegistryEntries(RegistryStage stage, string registry, Func<RegistryId, IRegistryCells, T> create)
         => (_stage, _registry, _create) = (stage, registry, create);
-    internal void AddLikeCore(RegistryId id, RegistryId like, Action<T> configure) => _stage.AddEntry(_registry, id, like, _create, configure);
+    internal void AddLikeCore(RegistryId id, RegistryId like, Action<T> configure, JsonObject? given = null) => _stage.AddEntry(_registry, id, like, _create, configure, given);
     internal void RemoveCore(string pattern) => _stage.RemoveEntry(_registry, pattern);
     /// <summary>One entry by its Kiln id.</summary>
     public T this[RegistryId id]

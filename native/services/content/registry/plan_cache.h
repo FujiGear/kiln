@@ -38,7 +38,7 @@ namespace kc::registry::plan_cache {
 inline constexpr const char* kFormat = "kiln-plan-cache 1";
 // Bumped whenever composition could give another result for the same inputs (compose.cpp, saves.cpp's judge of restart fields,
 // the old paths' rows in boot_bridge.cpp): part of every key, next to Kiln's build stamp.
-inline constexpr const char* kComposeVersion = "kiln-compose 1";
+inline constexpr const char* kComposeVersion = "kiln-compose 2";  // 2: G6, an add gives its read-only definition fields (given_at_add)
 inline constexpr size_t kKeep = 8;                    // entries kept (newest first)
 inline constexpr size_t kMaxBytes = size_t{64} << 20;  // bytes kept in all; one entry over half of it is not kept
 inline constexpr const char* kDir = "plan-cache";

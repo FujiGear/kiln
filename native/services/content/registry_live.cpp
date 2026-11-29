@@ -2,6 +2,7 @@
 // gate: binder definitions (kiln.content's live back-end: the Gate's LAYERED definitions kinds, both bands of the flip)
 // kiln.content: the registry's live back-end (registry P1 slice S9). What it does and why: registry_live.h.
 #include "registry_live.h"
+#include "registry_entries.h"
 #include "registry/saves.h"
 
 #include <algorithm>
@@ -1770,6 +1771,7 @@ void put_stand_ins() {
                 if (refs.empty() || refs.back() != ref) refs.push_back(ref);
             }
     for (const std::string& mod : plan_order(by)) put_package(mod, by[mod]);
+    if (!by.empty() && registry_live_after_stand_ins) registry_live_after_stand_ins();  // G6: newcontent's clones of stood-in items
 }
 
 bool absolute_row(const ChainRow& r) {
@@ -2870,8 +2872,10 @@ void install_live_base(registry::stage::LiveData&& data) {
     g.in->ids = std::move(data.ids); g.in->nums = std::move(data.nums); g.in->decoded = std::move(data.decoded);
     g.in->partial_base = false;  // the whole base now
     g.prepared.reset();  // built at its first need (prepared_base)
-    index_base();
     g.in->prepare = {};
+    // G6: the older front-ends' definitions, now that the whole base is here; live changes compose over the result with them
+    if (g.in->adopt && g.in->adopt(g.in.get())) g.stage_result = std::make_shared<const registry::Result>(g.in->result);
+    index_base();
     ++g.epoch, ++g.bind_epoch;
 }
 // Under store_mutex (a pack application's late recomposition, whose caller holds the lock): prepare and install at once.
@@ -4423,6 +4427,13 @@ void registry_live_world_begin(uint32_t kind) {
     std::vector<std::string> named = ask ? suspects() : std::vector<std::string>{};
     std::lock_guard lock(store_mutex()); g.world = ++g_next_world; g.world_kind = kind; ++g.epoch, ++g.bind_epoch;
     if (ask) g.suspects = std::move(named);
+    // G6: the older front-ends' definitions as registry entries, before this world binds anything: those of the boot and of
+    // the mods' OnLoad (on a dedicated server it runs after the stage's hand-over), registered by the world's ready just now
+    if (g.in && !g.in->prepare && g.in->adopt && g.in->adopt(g.in.get())) {
+        g.stage_result = std::make_shared<const registry::Result>(g.in->result);
+        g.prepared.reset();
+        index_base();
+    }
     put_stand_ins();  // J3c: a replayed package's values below every pack, before this world's packs apply
     if (g.in && (!g.entry_failures.empty() || !g.removal_failures.empty())) {
         g.entry_failures.clear(); g.removal_failures.clear(); rebuild_entry_stage();

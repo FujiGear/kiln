@@ -1724,7 +1724,7 @@ def render_doc(model, lock, reg):
     e = d["entry"]
     out += ["## Entries", ""]
     out.append(f"- Add (stage add, id {code('<your mod id>:<name>')}): {'yes' if e.get('add') else 'no'}." +
-               (f" {e['addDoc']}" if not e.get("add") and e.get("addDoc") else ""))
+               (f" {e['addDoc']}" if e.get("addDoc") else ""))
     if e.get("add"):
         out.append("- Add requires GameStart and an explicit present Kiln `like` id; clone chains end at a game entry. "
                    "Kiln retains the stable identity and pins the structural base install-wide. Use a new id for an incompatible base.")

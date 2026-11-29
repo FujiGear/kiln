@@ -52,7 +52,8 @@ Groups of fields:
 
 ## Entries
 
-- Add (stage add, id `<your mod id>:<name>`): no.
+- Add (stage add, id `<your mod id>:<name>`): yes. GameStart only. A copy of a game perk under the mod's id (kiln.gamedata's perk clones); items name it in their perks. The clones of perks a mod makes through kiln.gamedata or a perk block are entries of their mod too.
+- Add requires GameStart and an explicit present Kiln `like` id; clone chains end at a game entry. Kiln retains the stable identity and pins the structural base install-wide. Use a new id for an incompatible base.
 - Remove: no.
 - Raw game paths in edits (the Advanced tier): allowed.
 

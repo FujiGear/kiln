@@ -10,7 +10,7 @@ namespace DocSnippets.docs_modding_registries_abilities_1
         public override void OnRegistry(RegistryContext context)
         {
             if (!Kiln.Registry.Registries.Available) return;
-#line 73 "docs/kiln/modding/registries/abilities.md"
+#line 77 "docs/kiln/modding/registries/abilities.md"
 Kiln.Registry.Registries.For(context).Alter(stage =>
 {
     var cast = stage.Abilities["game:attack_player_staff_fixedanim_fireball_fast"];

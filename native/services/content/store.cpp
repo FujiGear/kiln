@@ -764,6 +764,26 @@ bool store_game_original(uintptr_t addr, uint8_t n, uint8_t* out) {
     return true;
 }
 
+size_t store_follow_stand_ins(uintptr_t from, uintptr_t to, uint8_t n, const uint32_t* id) {
+    std::lock_guard lock(g_mu);
+    const auto it = g_slots.find(from);
+    if (from == to || it == g_slots.end() || it->second.n != n || n > kSlotBytes) return 0;
+    std::vector<Layer> stand;
+    for (const Layer& l : it->second.layers)
+        if (is_standin_seq(l.seq)) stand.push_back(l);
+    if (stand.empty()) return 0;
+    // the copy's own value: its slot's original if it has one, else its bytes now; a value its definition set is its own
+    uint8_t own[kSlotBytes] = {};
+    if (const auto t = g_slots.find(to); t != g_slots.end() && t->second.n == n) std::memcpy(own, t->second.original, n);
+    else if (!rd(to, own, n)) return 0;
+    if (std::memcmp(own, it->second.original, n) != 0) return 0;
+    const Slot& src = it->second;
+    size_t put = 0;
+    for (const Layer& l : stand)
+        if (put_layer(l.owner, l.seq, src.kind, id ? *id : src.id, src.field, src.sub, to, n, l.eval ? nullptr : l.bytes, l.eval, l.source, l.mod.empty() ? nullptr : &l.mod)) ++put;
+    return put;
+}
+
 size_t store_flush(std::string* error) { return store_flush_checked(error, nullptr); }
 
 size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten) {

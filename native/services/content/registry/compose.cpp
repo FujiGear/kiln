@@ -217,6 +217,9 @@ struct EntryState {
     bool removed = false;
     std::string removed_by, removed_in;
     bool added = false;  // a mod's entry: its raw members are its like entry's
+    // G6: an older front-end's definition adopted as an entry (registry_entries.h, its batch's source "front-end:..."): reached by
+    // its exact id only, never by a glob, so an older mod's wildcard edit keeps the numbers it gave before the entry was adopted
+    bool adopted = false;
     std::string like;
     bool retired = false;  // the ids ledger retired this id: never added again, never edited
     std::vector<std::string> archive;  // BaseModel::Entry::archive: the archive-writer packages that wrote it (a game entry only)
@@ -523,7 +526,10 @@ bool select(const View& v, const Schema& schema, const State& s, const std::stri
     const State* root = s.root();
     std::vector<std::pair<size_t, const std::string*>> hits;
     for (auto it = root->at.lower_bound(EntryKey{reg, prefix}); it != root->at.end() && it->first.registry == reg && it->first.id.compare(0, prefix.size(), prefix) == 0; ++it)
-        if (v.exists(reg, it->first.id) && glob_ci(id, it->first.id) && keep(it->first.id)) hits.emplace_back(it->second, &it->first.id);
+        if (v.exists(reg, it->first.id) && glob_ci(id, it->first.id) && keep(it->first.id)) {
+            if (const EntryState* e = s.entry(reg, it->first.id); e && e->adopted) continue;  // G6: by its exact id only
+            hits.emplace_back(it->second, &it->first.id);
+        }
     std::sort(hits.begin(), hits.end());
     ids->reserve(hits.size());
     for (const auto& [at, e] : hits) ids->push_back(*e);
@@ -1086,18 +1092,21 @@ void run_edit(Ctx& c, State& s, const Who& w, const Edit& e, bool report, const 
             c.refused_add.try_emplace({e.registry, e.add_id}, why);
             refuse(c, w, e, why);
         };
-        std::vector<std::pair<const FieldSpec*, Value>> given;
+        // given: the entry's own field values (rows its back-ends write); defined: a read-only field its definition takes (G6,
+        // given_at_add: an added recipe's station, an added station's item, an added node's links), the entry's own base value
+        std::vector<std::pair<const FieldSpec*, Value>> given, defined;
         for (const auto& [k, v] : e.add_fields) {
             const FieldSpec* f = reg->field(k);
             std::string why;
             if (!f) return refuse_add(e.registry + " has no field \"" + k + "\"; the entry is not added");
-            if (f->read_only) return refuse_add(e.registry + "." + k + " is read-only; the entry is not added");
+            if (f->read_only && !given_at_add(e.registry, k)) return refuse_add(e.registry + "." + k + " is read-only; the entry is not added");
             if (!value_fits(v, *f, &why)) return refuse_add(why + "; the entry is not added");
-            given.emplace_back(f, v);
+            (f->read_only ? defined : given).emplace_back(f, v);
         }
         EntryState n;
         n.id = e.add_id;
         n.added = true;
+        n.adopted = w.source.rfind("front-end:", 0) == 0;
         n.like = lower(e.like);
         if (!n.like.empty()) {
             const EntryState* l = s.entry(e.registry, n.like);
@@ -1107,6 +1116,7 @@ void run_edit(Ctx& c, State& s, const Who& w, const Edit& e, bool report, const 
             for (auto it = s.fields.lower_bound({e.registry, n.like, ""}); it != s.fields.end() && it->first.registry == e.registry && it->first.id == n.like; ++it)
                 n.base[it->first.field] = it->second.result;
         }
+        for (const auto& [f, v] : defined) n.base[f->name] = v;
         s.add_entry(e.registry, std::move(n));
         if (report) c.out.added.push_back({e.registry, e.add_id});
         c.adders[{e.registry, e.add_id}] = {w.mod, w.source, e.n};

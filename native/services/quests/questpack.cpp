@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt offline cook (pure byte work: quests/*.json and copies of resources kiln.assets hands it, compiled into new resource bytes; no game memory)
 // quests/*.json -> the game's resources. The JSON format: docs/kiln/services/npcs.md.
 //
 // What becomes what (evidence: docs/re/quests.md, docs/re/creatures.md section 7). The game's UI is the default: only

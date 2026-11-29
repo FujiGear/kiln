@@ -9,7 +9,7 @@
   "doc": "The game's crafting stations: the workbench, the production stations and the crafters' stations of the villagers. A recipe names its station (recipes.station), so a station's recipes are the recipes that name it.",
   "ids": {
     "game": "game:<the station's item>",
-    "mod": "(none yet)",
+    "mod": "<mod id>:<name>",
     "rule": "A station has the id of the item that builds or offers it (the workbench is game:craftingstation_workbench, the forge game:prop_production_t1_forge, the blacksmith game:npc_crafter_blacksmith01). A station without an item is game:station_<its 32-bit station id as 8 hex digits>. When two stations would get the same id, the one that held it first keeps it and the other is <id>~<first 8 hex digits of its GUID>."
   },
   "traits": {
@@ -22,7 +22,7 @@
       "readOnly": true,
       "optional": true,
       "applies": "restart",
-      "doc": "The item that builds the station (a villager's station: the villager's item); absent for the stations of the flame altar and a few others without one.",
+      "doc": "The item that builds the station (a villager's station: the villager's item); absent for the stations of the flame altar and a few others without one. Given when a station is added (the item a mod adds that places it); read-only for the game's stations.",
       "joinedClient": "serverOnly"
     },
     "npc": {
@@ -34,8 +34,8 @@
     }
   },
   "entry": {
-    "add": false,
-    "addDoc": "The game reads its stations once at start, and every placed station names one: a mod adds a station as a placeable block with its own recipes.",
+    "add": true,
+    "addDoc": "GameStart only. A crafting station of the mod's own like a game station, placed by the item given in item (an item a mod adds): the recipes that name it as their station are its recipes (a workshop of the mod's own). The game reads its stations once at start, so an added station is there from the next start a mod's recipe names it.",
     "remove": false,
     "removeDoc": "A station is never removed: every placed one in a saved world names it. Hide its recipes instead (recipes remove with where station)."
   },

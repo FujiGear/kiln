@@ -45,7 +45,7 @@ public sealed partial class SkillNodeEntry : IRegistryEntry
     [RegistryField("skills.amountPerLevel", RegistryApplies.Now, JoinedClient = "now")]
     public double AmountPerLevel { get => RegistryCells.Double(_c, SkillNodeFields.AmountPerLevel, _i); set => RegistryCells.Set(_c, SkillNodeFields.AmountPerLevel, _i, value); }
 
-    /// <summary>The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). Read-only: a link changes both nodes and the tree the world builds once, and a link taken away can cut a character's unlocked nodes off every root, which the game answers with a free reset of the whole tree at the next join. A mod links new nodes into the tree through Kiln's skill tree service.</summary>
+    /// <summary>The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). Given when a node is added (its links in the tree the world builds); read-only for every other node: a link changes both nodes and the tree the world builds once, and a link taken away can cut a character's unlocked nodes off every root, which the game answers with a free reset of the whole tree at the next join.</summary>
     [RegistryField("skills.links", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public global::System.Collections.Generic.IReadOnlyList<RegistryId> Links => new RegistryValueList<RegistryId>(_c, SkillNodeFields.Links, static (c, i) => RegistryCells.Id(c, SkillNodeFields.Links, i));
 }

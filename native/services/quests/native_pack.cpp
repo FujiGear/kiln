@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder quests (mods' quest and NPC definitions as boot-time resources handed to kiln.assets before the game reads them; the hook on ResourceInit only says when)
 // Boot-time resources for mods' quests and NPCs in the game's UI (docs/kiln/services/npcs.md): reads every enabled mod's
 // quests/*.json, compiles what goes to the game (questpack.cpp) and registers the rebuilt GameKnowledgeResource,
 // JournalRegistryResource, NpcCollection and templates with kiln.assets, before the game reads them.

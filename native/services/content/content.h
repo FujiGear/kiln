@@ -395,6 +395,11 @@ uint32_t store_drop_band_many(KilnOwner owner, const std::vector<uintptr_t>& add
 bool store_original(uintptr_t addr, uint8_t n, uint8_t* out);
 // The game's own original bytes if the slot exists, under any stand-in (registry_live.cpp: what a stand-in is evaluated over).
 bool store_game_original(uintptr_t addr, uint8_t n, uint8_t* out);
+// J3c's open points (G6, newcontent's item clones and drop-table copies): a copy the game reads in a slot's place carries the slot's
+// stand-in layers (a replayed package's, kStandInSeq) as layers of the same owners and band at `to` (the slot's kind, field and sub;
+// id: the copy's own id if given), so a replayed value follows the copy and its withdrawal (store_drop_owner) takes it off the copy
+// too. Nothing where the slot has no stand-in, or where the copy's own value is not the slot's game original (its own definition's).
+size_t store_follow_stand_ins(uintptr_t from, uintptr_t to, uint8_t n, const uint32_t* id = nullptr);
 void store_originals(uintptr_t addr, size_t size, uint8_t* out);  // out holds a copy of this memory: what rules changed in it goes back to the original
 // The same without the store's lock (a leaf lock only, safe under another subsystem's lock): bytes holds a copy of
 // [addr, addr + size); every slot fully inside it gets its original bytes back (review4 NS1, the registry's lazy base).

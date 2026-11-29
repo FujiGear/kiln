@@ -1,0 +1,10 @@
+{
+  "id": "registry-entries-g6-test",
+  "name": "Registry entries through the Gate (G6) lab checks",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "RegistryEntriesG6Test.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Dedicated-server checks of dev.32 round 3 lane G6: entry add for creatures, impacts, buffs, perks, abilities, skills, loot and stations next to items and recipes, each made by its own back-end and used in the world; an older block's clone adopted as a registry entry, unchanged, and edited through the live back-end."
+}

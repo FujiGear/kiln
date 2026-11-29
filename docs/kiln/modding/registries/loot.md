@@ -32,7 +32,8 @@ Groups of fields:
 
 ## Entries
 
-- Add (stage add, id `<your mod id>:<name>`): no.
+- Add (stage add, id `<your mod id>:<name>`): yes. GameStart only. Makes an item the same mod adds (items add, the same id) drop as random loot like another item: its labels, rarities and where it drops, with the stack sizes given. Loot entries need random loot of new items on the build (content.loot_new).
+- Add requires GameStart and an explicit present Kiln `like` id; clone chains end at a game entry. Kiln retains the stable identity and pins the structural base install-wide. Use a new id for an incompatible base.
 - Remove (disabled): GameStart only. Excludes the entry from random-loot candidates, retaining its record and item. Recipes, direct drops and already-owned copies are unchanged.
 - Raw game paths in edits (the Advanced tier): allowed.
 
@@ -46,7 +47,9 @@ shape as every registry ([items](items.md#edit-it-from-a-data-pack)):
   `fixedRarity`: one name, `none` to roll from `rarities`.
 - Take an item out of the random-loot candidates (GameStart only): `{"registry": "loot", "entry": "remove", "select": {"id": "game:material_t1_wood_logs"}}`.
   The item, its recipes and its direct drops stay ([what removal keeps](README.md#entry-add-and-remove-gamestart-only)).
-  A loot entry cannot be added: an item that has none cannot drop as random loot through this registry.
+  **Entry add** (0.2.0-dev.32, GameStart only): `{"registry": "loot", "entry": "add", "id": "<mod>:<item>", "like": "game:<item>",
+  "fields": {"stack.min": 1, "stack.max": 3}}` makes an item the same mod adds (`items` add, the same id) drop as random loot like
+  the like item (its labels and rarities: where it drops), with those stack sizes. It needs random loot of new items on the build.
 
 ## Edit it from C#
 
@@ -96,6 +99,6 @@ keeps what it got.
 
 ## Known limits
 
-- Entries cannot be added, and removal only filters random-loot candidates: direct drops (a drop table's own entries) are the
-  [drops](drops.md) registry's.
+- An entry is added only for an item the same mod adds, and removal only filters random-loot candidates: direct drops (a drop
+  table's own entries) are the [drops](drops.md) registry's.
 - Not yet seen in a real game: a stack or rarity change in a real roll on a joined server.
