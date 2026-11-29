@@ -69,12 +69,14 @@ namespace gs = kiln::gate_save;
 
 // Kiln.Saves' keys, standing in: a creature is "t:wolf@<id>" (its place, matched back to the same id after the restart)
 struct Keys final : gs::Host {
+    bool waiting = false;
     bool persist(const std::string&, const gs::Key& live, std::string& text) override {
         if (live.kind != KILN_GATE_KEY_ENTITY) return false;
         text = "t:wolf@" + std::to_string(live.a);
         return true;
     }
     gs::Match match(const std::string&, const std::string& text, gs::Key& live, std::string&) override {
+        if (waiting) return gs::Match::Waiting;
         unsigned long long a = 0;
         if (std::sscanf(text.c_str(), "t:wolf@%llu", &a) != 1) return gs::Match::NoMatcher;
         live = gs::Key{KILN_GATE_KEY_ENTITY, a, 1};
@@ -154,6 +156,32 @@ int main() {
         }
         check(staged.size() == 1 && staged[0].first == "creatureState" && hold && once,
               "save: the core's hold and once rows staged as format 1 records (Kiln.Saves' keys, ids.lock ids, bounds, base, last)");
+    }
+
+    // Both keys appear while the final save is staging. The world stops before either queued operation runs.
+    {
+        World w;
+        w.g->set_mod_order(ks(R"([{"mod":"keep","gate":1,"state":"loaded"}])"));
+        gs::HostCore hc;
+        Keys keys;
+        gs::Engine e(hc, keys);
+        keys.waiting = true;
+        e.load(staged, 3011, 0);
+        keys.waiting = false;
+        const auto final_save = e.stage(3012, 1);
+        const gs::Bundle b = final_save.empty() ? gs::Bundle{} : gs::decode(final_save.front().second).bundle;
+        check(b.records.size() == 2, "final staging keeps both newly matched records until the turn takes them");
+        w.g->world_stopping(KILN_WORLD_SERVER);
+        w.g->world_started(KILN_WORLD_SERVER, 2);
+        w.cr.ents[2].health = 222;
+        e.load(final_save, 3012, 0);
+        w.turn();
+        check(w.g->stats(0).holds == 1 && w.cr.get(1).stamina == 80 && w.cr.get(2).health == 100,
+              "the staged bundle re-arms exactly one hold and completes the absent owner's removal");
+        const auto applied = e.stage(3013, 1);
+        const gs::Bundle after = applied.empty() ? gs::Bundle{} : gs::decode(applied.front().second).bundle;
+        check(after.records.size() == 1 && after.records.front().owner == "keep",
+              "the next save contains the live hold once and omits the completed removal");
     }
 
     // ---- a restart: keep is loaded, gone is not installed, broken failed to load ----

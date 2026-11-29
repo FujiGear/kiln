@@ -114,6 +114,7 @@ private:
         gate::for_each_record(world_, true, [this](const gate::Record& g) {
             if (g.lock_id == 0 || (g.flags & KILN_GATE_SESSION)) return;  // a field without an ids.lock id cannot be found again
             LiveRecord lr;
+            lr.saved_input = g.saved_input;
             lr.field = g.lock_id;
             lr.name = g.field_name;
             lr.key = Key{g.key.kind, g.key.a, g.key.b};
@@ -144,6 +145,7 @@ private:
             reason = "gate:not_exact: a hold's bounds are scalar values (a list field has no holds)";
             return false;
         }
+        g.saved_input = std::make_shared<Record>(r);
         g.world_kind = world_;
         g.field = gate::field_by_lock_id(registry, r.field);
         if (!g.field) {

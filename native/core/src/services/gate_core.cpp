@@ -5296,6 +5296,17 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 out.push_back(std::move(r));
             }
         }
+        if (saved_only) {
+            // Both queue stages belong to this snapshot. The turn moves entries to groups and then into
+            // the journal under tmx, so an entry cannot disappear or be counted twice across that handoff.
+            auto append_queued = [&](const std::vector<Impl::Entry>& entries) {
+                for (const auto& e : entries)
+                    if (e.rec && !(e.rec->flags & KILN_GATE_SESSION)) out.push_back(*e.rec);
+            };
+            for (const auto& group : W.groups) append_queued(group.entries);
+            std::lock_guard q(W.qmu);
+            append_queued(W.incoming);
+        }
     }
     for (const Record& r : out) fn(r);
 }
