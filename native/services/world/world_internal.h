@@ -283,6 +283,7 @@ void gate_frame_after_programs(uint64_t step);  // the write program's update: t
 void gate_frame_note_write(KilnOwner owner, uint32_t entity, uint32_t offset, const uint8_t* before, const uint8_t* after,
                            uint32_t length, const std::string& mod);  // an old path's CurrentTransform write ran
 void gate_frame_note_teleport(KilnOwner owner, const KilnTeleportRequest& r);  // an old path's teleport was asked
+void gate_frame_count_write(KilnOwner owner, uint32_t component);  // an old path's tracked write ran (Pre): counted
 // programs.cpp: the declared programs' write slots (Q6)
 struct ProgramSlotRow {
     std::string program, mod;  // its name; the mod its boot reservation names ("" for one registered at run time)

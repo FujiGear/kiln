@@ -42,6 +42,7 @@ enum : uint32_t {
     kPosX = 0, kPosY, kPosZ,        // transform.position.x/y/z (metres)
     kScaleX, kScaleY, kScaleZ,      // transform.scale.x/y/z
     kProgramSlots,                  // programSlots (read-only list: the declared programs' write slots)
+    kTrackedWrites,                 // trackedWrites (read-only list: the old paths' tracked writes per mod and component)
     kTeleport,                      // teleport (an action)
     kFieldCount
 };
@@ -117,8 +118,10 @@ struct FrameWorld {
     void* user = nullptr;
     // the entity's CurrentTransform bytes now (NULL: none); valid until the callback returns
     const uint8_t* (*transform)(void* user, uint32_t entity, uint32_t* size) = nullptr;
-    // the entity id's generation now (0: no such entity)
+    // the entity id's generation now (0: no such entity); asked only of a key that names a generation
     uint32_t (*generation)(void* user, uint32_t entity) = nullptr;
+    // does an entity live under the id now (cheap: the key "e:<id>" of any generation)
+    bool (*exists)(void* user, uint32_t entity) = nullptr;
     // can CurrentTransform be written through tracked writes now? why: what is missing
     bool (*writable)(void* user, std::string* why) = nullptr;
     // a tracked read-modify-write of CurrentTransform (kiln.world write_submit with a change callback); the result
@@ -132,6 +135,8 @@ struct FrameWorld {
     KilnResult (*teleport)(void* user, const KilnTeleportRequest* r, uint64_t* id) = nullptr;
     // the declared programs' write slots as JSON (read_json of programSlots); any thread
     std::string (*slots_json)(void* user) = nullptr;
+    // the old paths' tracked writes per (mod, component) as JSON (read_json of trackedWrites); any thread
+    std::string (*tracked_json)(void* user) = nullptr;
     // a component of an entity (the frame back-end); world_kind: KILN_WORLD_*
     const void* (*component)(void* user, uint32_t world_kind, uint32_t entity, uint32_t hash, uint32_t* size) = nullptr;
 };
@@ -177,6 +182,7 @@ public:
             fd("transform.scale.y", KILN_REGISTRY_TYPE_FLOAT, kAll, 0, KILN_REGISTRY_MAPPED, 1e-6, 1e6, nullptr),
             fd("transform.scale.z", KILN_REGISTRY_TYPE_FLOAT, kAll, 0, KILN_REGISTRY_MAPPED, 1e-6, 1e6, nullptr),
             fd("programSlots", KILN_REGISTRY_TYPE_LIST, 0, KILN_GATE_F_READ_ONLY | KILN_GATE_F_LIST, KILN_REGISTRY_MAPPED, 1, 0, nullptr),
+            fd("trackedWrites", KILN_REGISTRY_TYPE_LIST, 0, KILN_GATE_F_READ_ONLY | KILN_GATE_F_LIST, KILN_REGISTRY_MAPPED, 1, 0, nullptr),
             fd("teleport", KILN_REGISTRY_TYPE_INT, 0, KILN_GATE_F_ACTION, KILN_REGISTRY_MAPPED, 1, 0, nullptr),
         };
         desc_ = KilnGateKindDesc{};
@@ -308,9 +314,21 @@ private:
     }
     bool alive(const KilnGateKey& k) const {
         if (k.kind == KILN_GATE_KEY_WORLD) return true;
-        if (!w_.generation || k.a == 0 || k.a > 0xffffffffull) return false;
+        if (k.a == 0 || k.a > 0xffffffffull) return false;
+        if (k.b == 0 && w_.exists) return w_.exists(w_.user, static_cast<uint32_t>(k.a));
+        if (!w_.generation) return false;
         const uint32_t g = w_.generation(w_.user, static_cast<uint32_t>(k.a));
         return g != 0 && (k.b == 0 || g == k.b);
+    }
+    // can CurrentTransform be written now: asked once per step (the turn writes many fields in one step)
+    bool writable(uint64_t step, std::string* why) {
+        if (step != writable_step_ || !step) {
+            writable_step_ = step;
+            writable_why_.clear();
+            writable_ok_ = w_.writable(w_.user, &writable_why_);
+        }
+        if (!writable_ok_ && why) *why = writable_why_;
+        return writable_ok_;
     }
     static int32_t KILN_CALL s_key_alive(void* u, const KilnGateKey* k) { return k && me(u)->alive(*k) ? 1 : 0; }
 
@@ -327,8 +345,9 @@ private:
     }
     static KilnResult KILN_CALL s_read_json(void* u, const KilnGateKey*, uint32_t f, char* buf, size_t cap, size_t* len) {
         Binder* b = me(u);
-        if (f != kProgramSlots || !b->w_.slots_json) return KILN_ERR_NOT_FOUND;
-        const std::string s = b->w_.slots_json(b->w_.user);
+        const auto fn = f == kProgramSlots ? b->w_.slots_json : f == kTrackedWrites ? b->w_.tracked_json : nullptr;
+        if (!fn) return KILN_ERR_NOT_FOUND;
+        const std::string s = fn(b->w_.user);
         if (len) *len = s.size();
         if (!cap) return KILN_ERR_BUFFER_TOO_SMALL;
         std::snprintf(buf, cap, "%s", s.c_str());
@@ -348,9 +367,9 @@ private:
         if (w->bind != KILN_GATE_BIND_ONCE && w->bind != KILN_GATE_BIND_HOLD && w->bind != KILN_GATE_BIND_REVERT)
             return refuse(out, KILN_GATE_REFUSED, "gate:read_only: a frame field takes values (no layers, no inline holds)"), KILN_OK;
         if (k->kind != KILN_GATE_KEY_ENTITY) return refuse(out, KILN_GATE_REFUSED, "gate:no_key: a frame value is an entity's (e:<id>)"), KILN_OK;
-        if (!b->alive(*k)) return refuse(out, KILN_GATE_DROPPED, "gate:stale_key: " + key_text(*k) + " names no entity now"), KILN_OK;
+        // the key's liveness is the core's (key_alive before every write); the tracked write checks the entity again
         std::string why;
-        if (!b->w_.writable(b->w_.user, &why)) return refuse(out, KILN_GATE_REFUSED, "gate:unmapped: " + why), KILN_OK;
+        if (!b->writable(w->step, &why)) return refuse(out, KILN_GATE_REFUSED, "gate:unmapped: " + why), KILN_OK;
         const double v = w->value.type == KILN_CV_FLOAT || w->value.type == KILN_CV_TIME ? w->value.f : static_cast<double>(w->value.i);
         // inside the write program (a hold re-applied at the after-programs point): written now
         if (!w->ticket && b->w_.write_now) {
@@ -494,6 +513,9 @@ private:
     uint32_t kind_ = 0, first_ = 0;
     std::atomic<uint64_t> notes_{0}, writes_{0};
     std::atomic<bool> pre_fallback_{false};
+    uint64_t writable_step_ = 0;  // the world thread's (the turn and the hold point)
+    bool writable_ok_ = false;
+    std::string writable_why_;
 };
 
 }  // namespace kw::gateframe

@@ -480,6 +480,7 @@ void read_bits(uintptr_t world) {
 void deliver(WriteJob& job) {
     // an old path's tracked write of CurrentTransform (World.Write*, SetTransformScale, a native write_submit): the
     // Gate's frame fields it changed, noted under its owner (gate_frame.cpp; the Gate's own writes are kiln.world's)
+    if (job.status == KILN_WORLD_WRITE_DONE) gate_frame_count_write(job.owner, job.component);  // frame[world].trackedWrites
     if (job.status == KILN_WORLD_WRITE_DONE && job.read && job.component == kCurrentTransformHash)
         gate_frame_note_write(job.owner, job.entity, job.change ? 0 : job.offset, job.before.data(), job.after.data(),
                               static_cast<uint32_t>(std::min(job.before.size(), job.after.size())), job.mod);
