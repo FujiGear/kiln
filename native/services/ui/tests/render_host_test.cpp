@@ -20,6 +20,10 @@ KilnResult KILN_CALL outline_add(KilnOwner, KilnEntity, const KilnRenderOutline*
 KilnResult KILN_CALL outline_info(KilnHandle, KilnRenderOutlineInfo*) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL outline_remove(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL outline_clear(KilnOwner) { return KILN_OK; }
+// the table serves them through the Gate's recording wrappers (gate_kind.cpp, lane G15): here straight through
+KilnResult KILN_CALL gate_outline_add(KilnOwner o, KilnEntity e, const KilnRenderOutline* p, KilnHandle* h) { return outline_add(o, e, p, h); }
+KilnResult KILN_CALL gate_outline_remove(KilnHandle h) { return outline_remove(h); }
+KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); }
 KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_UNAVAILABLE; }
 }
 

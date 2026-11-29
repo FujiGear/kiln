@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
+// menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // kiln.ui: how the game's FSR 3 inputs become Intel XeSS's (upscale_xess.cpp; docs/kiln/graphics.md). Plain logic over
 // Vulkan's headers (no windows.h): host test tests/xess_test.cpp.
 //

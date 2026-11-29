@@ -506,6 +506,67 @@ for (var r = lease.Receive(4100, buffer); r.Ok; r = lease.Receive(4100, buffer))
 - Tested: `managed/tests/Kiln.Network.Tests/SteamMessagesTests.cs` over a fake kiln.net; the native side's host tests and
   a two-process test over a stand-in Steam library. Not run with real Steam yet.
 
+## The Gate in multiplayer: `kiln:gate` and `GateRequestEvent` (0.2.0-dev.32)
+
+The server owns every shared instance registry (creatures' health and attributes, players' progression, items' values,
+the world's time and weather, pets: [the Gate](services/gate.md)). A client's Gate has views of it and sends requests;
+client-only kinds (camera, UI, local visuals) are the client's own and never reach anyone else.
+
+**Requests.** A client mod's `Gate.Write` of a server-owned field (native mods: `kiln.gate` `request`, or `write` on a
+client) becomes a request on the channel `kiln:gate`. On the server Kiln raises `GateRequestEvent` (tick thread). Kiln
+applies nothing by itself: **a request is written only when a server-side mod calls `Accept()`**, and any mod's
+`Refuse(reason)` vetoes it. An accepted request runs under the accepting mod's owner at the next Gate turn, exactly like
+that mod's own write, and reports name it `client:<account id> via <mod>`. The client's ticket gets the outcome:
+`APPLIED`, `CLAMPED` (a hold changed it), `REFUSED` with the reason (`gate:server_owned` when no mod accepted it,
+`gate:refused_by:<mod>: ...`, the Gate's own refusals), or `UNCERTAIN` when the server's Gate gave none within 10 s.
+
+```csharp
+[Subscribe]
+private void OnRequest(GateRequestEvent e)          // server
+{
+    // players may set their own stamina through my-mod's client side, nobody else's
+    if (e.Mod == "my-mod" && e.TargetsSender && e.Field == "attributes.stamina") e.Accept();
+}
+```
+
+| Member | Meaning |
+|---|---|
+| `Sender`, `Player` | the client, its player entity |
+| `Mod`, `Source` | the client mod that asked and its label, as the client sent them (another machine: may lie) |
+| `Ref`, `Registry`, `Key`, `Field` | `creatureState[e:4711.3].attributes.stamina`, split |
+| `Kind`, `Op`, `Value`, `Arguments` | `Once` or `Action`; `Set`/`Add`/`Mul`; a `bool`, `long` or `double`; an action's JSON |
+| `TargetsSender` | the key is the sender's own player entity or its character |
+| `Accept()`, `Refuse(reason)`, `AcceptedBy`, `Refusal` | the decision (the first accept names the owner; a refusal always wins) |
+
+A client never gets more than it may: raw writes, writes applied at once and GUID values are refused before the event,
+and so is a request for a client-owned field (camera, UI: each client's own Gate), `gate:client_owned`;
+a request is bounded (ref 512 bytes, arguments 64 KiB, a mod id); more than 32 requests a second from one client (a
+burst of 64) are refused `gate:rate_limit`. Without the channel (an older server, a server without the Gate) the
+client's Gate refuses such writes `gate:server_owned`; requests not sent when the connection closes are refused
+`gate:no_channel`.
+
+**Views.** Values the game replicates itself (health, transforms) reach clients as they always did. What only Kiln knows
+(holds: which mod pins or bounds a field, and the bounds) goes over `kiln:gate`: each peer gets the holds of the keys in
+its interest set (its own player entity and character, the world, entities within 64 m of its player), as numbered
+updates with the changes since the last one, at most 4 KiB a second (what does not fit waits and then goes in its newest
+state), and one snapshot of at most 64 KiB when it joins. Nothing is built or sent while no mod holds anything. A
+client takes an update only right after the one it names; after a lost one it asks to be started over (at most once a
+second). A client's `Gate.Read` and reports then show the server's holds and owners for those keys.
+
+**Wire** (`kiln:gate` v1, not required): message 1 client to server: `str request` (JSON: `v`, `ticket`, `ref`, `kind`,
+`op`, `value`, `json`, `removal`, `flags`, `mod`, `source`); 2 server to client: `u64 ticket, u32 outcome, str
+reason`; 3 server to client: `str update` (JSON: `v`, `seq`, `prev`, `reset`, `gone[]`, `set[]`, each entry `r`
+registry, `f` field, `k` key words, `h` holds with `m` mod, `k` kind, `lo`/`hi`, `g` generation); 4 client to server:
+`u8 0`, start me over.
+
+**Hosted worlds.** A client that hosts runs the server's Gate for its world and a client Gate for its own game in one
+process; its own game is a connection like any other.
+
+**Tested** offline: `managed/tests/Kiln.Network.Tests/GateNetTests.cs` (the decision, the veto, the rate limit, outcomes
+and the 10 s timeout, interest sets and the byte budget, the client's side) and the native half's host tests
+(`native/core/tests/test-gate-net.sh`: the request codec against a hostile client, the outbox, view updates and the
+client's store, the table on the core's seams). Not shown in a real game yet.
+
 ## Limits
 - Game frames are zero-padded to 4 bytes; Kiln trims the padding in fragments and JSON messages.
 - Frames up to kiln.net's `max_frame` (8000 bytes, under the game's 8192 per message on channel 12). Bigger messages

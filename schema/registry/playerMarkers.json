@@ -1,0 +1,60 @@
+{
+  "registrySchema": 1,
+  "registry": "playerMarkers",
+  "typeName": "PlayerMarkers",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "Markers the server sends to one player (kiln.markers' server layers; e:0 is not a key: the broadcast layer is noted under the sender only). Server-owned: what one player is sent, never another's view.",
+  "kind": "instance",
+  "key": "entity",
+  "side": "server",
+  "worldKind": "server",
+  "fields": {
+    "sent": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 1000000,
+      "doc": "Marker sends to this recipient that kiln.markers accepted in this session (every mod; a count Kiln keeps).",
+      "state": "proven",
+      "save": "session",
+      "joinedClient": "serverOnly"
+    }
+  },
+  "actions": {
+    "send": {
+      "doc": "A marker sent to the player (kiln.markers send). Old calls are recorded here with their mod.",
+      "arguments": {},
+      "state": "unproven",
+      "reason": "performed through Kiln.Markers' Markers.Send (its calls are recorded here with their mod); not a Gate action yet"
+    },
+    "unsend": {
+      "doc": "Takes a sent marker of the calling mod back by its key.",
+      "arguments": {
+        "key": {
+          "type": "string",
+          "doc": "The marker's key."
+        }
+      },
+      "receipt": {
+        "removed": "bool"
+      },
+      "state": "proven"
+    },
+    "clear": {
+      "doc": "Takes back every marker the calling mod sent to the player.",
+      "arguments": {},
+      "receipt": {
+        "cleared": "bool"
+      },
+      "state": "proven"
+    },
+    "suppress": {
+      "doc": "Hides a sent marker from the player without removing it. Old calls are recorded here with their mod.",
+      "arguments": {},
+      "state": "unproven",
+      "reason": "performed through Kiln.Markers (its calls are recorded here with their mod); not a Gate action yet"
+    }
+  }
+}

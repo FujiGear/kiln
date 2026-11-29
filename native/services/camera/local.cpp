@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localCamera (the game client's camera as it was drawn and kiln.camera's local render transaction: the
+// client-owned kind localCamera's views and its LOCAL_VISUAL leases, schema/registry/localCamera.json; DESIGN 8.1 G15)
 // kiln.camera on a game client: local.h says what it is. This file is the glue to the game (sigdb, kiln.hooks, kiln.client,
 // kiln.types, GetComponent, the client world's lifecycle, guarded memory); the logic it drives is in capture.cpp,
 // sampler.cpp and render_tx.cpp.

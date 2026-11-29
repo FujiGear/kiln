@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localCamera (the game client's camera as it was drawn and kiln.camera's local render transaction: the
+// client-owned kind localCamera's views and its LOCAL_VISUAL leases, schema/registry/localCamera.json; DESIGN 8.1 G15)
 // kiln.camera's client sampler (chapter 03, 4.2, 2.13): in the client world's Pre(N), before the step runs, it copies
 // the RenderTransform of the local player (and, for a follow profile, of its target) through the game's GetComponent:
 // the results of completed step N-1, values only, with the step, the capture time and the world's epoch. The render

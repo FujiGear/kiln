@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localPlayer (the game client's world session, local player, input writer and game input kiln.client
+// reads and emits through the local player's own input path: the client-owned kind localPlayer,
+// schema/registry/localPlayer.json; DESIGN 8.1 G15)
 // kiln.client.game_input v1 (abi/services/kiln_client_game_input.h): the table, the live facts and the hooks. The rules
 // are client_game_input.cpp's (host-tested); this file gives them the game:
 //  - the samples: kiln.client's observation of the local input writer (client_input.h; one link shared with building
@@ -22,6 +25,7 @@
 #include "../sigdb.h"
 #include "../tick.h"
 #include "client_game_input.h"
+#include "client_gate_build.h"
 #include "client_input.h"
 #include "hooks_chain.h"
 #include "hooks_internal.h"
@@ -321,7 +325,10 @@ KilnResult KILN_CALL c_subscribe(KilnOwner owner, KilnGameInputFn fn, void* user
 }
 KilnResult KILN_CALL c_repeat(KilnOwner owner, uint32_t action, uint32_t interval_ms, KilnGameInputCondFn cond,
                               void* user, KilnHandle* out) {
-    return gi::repeat(env(), owner, action, interval_ms, cond, user, out);
+    const KilnResult rc = gi::repeat(env(), owner, action, interval_ms, cond, user, out);
+    // the Gate (G15): game input Kiln emits for a mod, recorded under it as localPlayer's input (client_gate_kinds.cpp)
+    if (owner) clientgate::client_gate_noted(owner, 1, "kiln.client.game_input repeat", rc, 0);
+    return rc;
 }
 KilnResult KILN_CALL c_unsubscribe(KilnHandle handle) { return gi::unsubscribe(handle); }
 

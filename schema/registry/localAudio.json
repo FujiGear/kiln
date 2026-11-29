@@ -1,0 +1,118 @@
+{
+  "registrySchema": 1,
+  "registry": "localAudio",
+  "typeName": "LocalAudio",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "Sounds this client plays (kiln.audio: cues in a scene, voice-over lines, narration). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).",
+  "kind": "instance",
+  "key": "world",
+  "side": "client",
+  "worldKind": "client",
+  "fields": {
+    "live": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 4096,
+      "doc": "Kiln's sounds pending or playing.",
+      "state": "proven",
+      "save": "session",
+      "joinedClient": "localOnly"
+    },
+    "voiceVolume": {
+      "type": "float",
+      "readOnly": true,
+      "min": 0,
+      "max": 100,
+      "doc": "The voice-over volume the game's manager applies.",
+      "state": "proven",
+      "save": "session",
+      "joinedClient": "localOnly"
+    }
+  },
+  "actions": {
+    "play": {
+      "doc": "Plays a cue for the calling mod (kiln.audio play): 2D, at a place, or following an entity.",
+      "arguments": {
+        "cue": {
+          "type": "string",
+          "doc": "The cue's SoundContainerResource GUID (8-4-4-4-12 hex)."
+        },
+        "scene": {
+          "type": "int",
+          "doc": "KILN_AUDIO_SCENE_* (kiln_audio.h: 0 music, 1 ui, 2 game, 3 ambience, 4 character, 6 lore); absent: 2, the world.",
+          "min": 0,
+          "max": 6,
+          "required": false
+        },
+        "at": {
+          "type": "vec3",
+          "doc": "Where, world metres (absent: 2D).",
+          "required": false
+        },
+        "follow": {
+          "type": "int",
+          "doc": "A client-world entity it follows.",
+          "min": 1,
+          "max": 4294967295,
+          "required": false
+        },
+        "volume": {
+          "type": "number",
+          "doc": "0..1, times the cue's own volume and the player's slider.",
+          "min": 0,
+          "max": 1,
+          "required": false
+        },
+        "fadeInMs": {
+          "type": "int",
+          "doc": "Start silent and fade in, milliseconds.",
+          "min": 0,
+          "max": 60000,
+          "required": false
+        }
+      },
+      "receipt": {
+        "sound": "int"
+      },
+      "state": "proven"
+    },
+    "stop": {
+      "doc": "Stops one sound of the calling mod (sound), or every sound and line it started (no sound).",
+      "arguments": {
+        "sound": {
+          "type": "int",
+          "doc": "The sound's handle.",
+          "min": 1,
+          "max": 9007199254740991,
+          "required": false
+        },
+        "fadeMs": {
+          "type": "int",
+          "doc": "Fade, milliseconds (0: the game's default).",
+          "min": 0,
+          "max": 60000,
+          "required": false
+        }
+      },
+      "receipt": {
+        "stopped": "int"
+      },
+      "state": "proven"
+    },
+    "voiceover": {
+      "doc": "A voice-over line on the game's dialogue channel. Old calls are recorded here with their mod.",
+      "arguments": {},
+      "state": "unproven",
+      "reason": "performed through Kiln.Audio's Voiceover.Play (its calls are recorded here with their mod); not a Gate action yet"
+    },
+    "narrate": {
+      "doc": "A voice-over line through the lore queue. Old calls are recorded here with their mod.",
+      "arguments": {},
+      "state": "unproven",
+      "reason": "performed through Kiln.Audio's Voiceover.Narrate (its calls are recorded here with their mod); not a Gate action yet"
+    }
+  }
+}

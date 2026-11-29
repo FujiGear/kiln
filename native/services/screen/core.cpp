@@ -107,6 +107,13 @@ bool Mixer::playing(uint32_t handle) const {
     return std::any_of(live_.begin(), live_.end(), [&](const Live& l) { return l.handle == handle; });
 }
 
+KilnOwner Mixer::owner_of(uint32_t handle) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    for (const Live& l : live_)
+        if (l.handle == handle) return l.owner;
+    return 0;
+}
+
 uint32_t Mixer::stop_owner(KilnOwner owner, bool immediate) {
     std::lock_guard<std::mutex> lk(mu_);
     uint32_t n = 0;

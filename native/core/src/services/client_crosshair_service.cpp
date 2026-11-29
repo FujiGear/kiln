@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localPlayer (the game client's crosshair trace kiln.client.crosshair copies: the client-owned kind
+// localPlayer's crosshair views, schema/registry/localPlayer.json; DESIGN 8.1 G15)
 // kiln.client.crosshair v1 (abi/services/kiln_client_crosshair.h): the table, the live facts and the hook. The rules
 // are client_crosshair.cpp's (host-tested); this file gives them the game: the client world's Pre (its session and step)
 // and STOPPING, and the producer: one kiln.hooks mid link at the sigdb point client/CrosshairObserved (client_cursor,

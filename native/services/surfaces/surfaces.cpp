@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localSurfaces (the game's surface tables kiln.surfaces reads through kiln.assets at its table writer's
+// moment: the view kind localSurfaces, schema/registry/localSurfaces.json; what it serves is an asset layer, G12;
+// DESIGN 8.1 G15)
 // kiln.surfaces: the plugin. cook/ does the work over bytes; this file finds the moment (a kiln.worldtables table writer), reads the game's
 // tables through kiln.assets, cooks with a disk cache, serves blobs and tables, and reports. native/core/abi/services/kiln_surfaces.h,
 // docs/kiln/services/surfaces.md.
 //
 // Everything is served or nothing is: a problem leaves the game's tables untouched, with a line in kiln.log. New materials then draw the shader's
 // fallback (a flat stone brick), which is safe: the renderer bounds the slot index by the table's count.
+//
+// The Gate (lane G15): kiln.surfaces is the binder of the view kind localSurfaces (schema/registry/localSurfaces.json: its
+// state, read on any thread); what it serves goes through kiln.assets (resource and blob overrides: asset layers, G12).
 #include <windows.h>
 
 #include <algorithm>
@@ -19,6 +25,8 @@
 #include <string>
 #include <vector>
 
+#include "../../core/src/gate_schema.g.h"
+#include "../../core/src/services/client_gate.h"
 #include "cook/surfacecook.h"
 #include "kiln_api.h"
 #include "services/kiln_assets.h"
@@ -341,6 +349,24 @@ KilnResult KILN_CALL t_status(char* buf, size_t cap, size_t* out_len) {
 }
 const KilnSurfacesApi kTable = {{sizeof(KilnSurfacesApi), KILN_SURFACES_VERSION}, &t_state, &t_status};
 
+// the Gate's localSurfaces view kind
+KilnResult KILN_CALL gate_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
+    if (field != 0) return KILN_ERR_INVALID_ARGUMENT;
+    *out = kiln::clientgate::vint(t_state());  // state
+    return KILN_OK;
+}
+kiln::clientgate::Kind& gate_kind() {
+    namespace gs = kiln::gate::schema;
+    static kiln::clientgate::Kind k = [] {
+        kiln::clientgate::Callbacks cb;
+        cb.read = &gate_read;
+        return kiln::clientgate::Kind(gs::kLocalSurfacesRegistry, gs::kLocalSurfacesFields, gs::kLocalSurfacesFieldCount, nullptr, 0,
+                                      gs::kLocalSurfacesKey, KILN_WORLD_CLIENT, gs::kLocalSurfacesSide, cb,
+                                      KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
+    }();
+    return k;
+}
+
 // kiln/config/surfaces.json {"enabled": false} turns it off.
 bool enabled() {
     const std::string dir = api_path(KILN_PATH_CONFIG);
@@ -387,6 +413,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->version = KilnStr{"1", 1};
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_SURFACES_SERVICE, sizeof(KILN_SURFACES_SERVICE) - 1}, &kTable);
     if (rc != KILN_OK) return rc;
+    std::string why;
+    if (!gate_kind().attach(static_cast<const KilnGateInternalApi*>(api->service(kiln::clientgate::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION)),
+                            nullptr, owner, &why))
+        SF_I("surfaces: not on the Gate (%s)", why.c_str());
     if (api->side() != KILN_SIDE_CLIENT) {
         g_state.store(KILN_SURFACES_NO_TABLES);
         g_status = "{\"state\":\"no tables\"}";

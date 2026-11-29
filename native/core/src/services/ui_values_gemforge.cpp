@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // Read-only GEMS grid entry capture. The game's temporary pointers never leave the wrapper.
 #include <algorithm>
 #include <array>

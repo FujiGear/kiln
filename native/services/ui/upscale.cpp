@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
+// menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // kiln.ui: Kiln's upscaler swap behind the game's FSR 3 option (0.2.0-dev.29.18 phase B; docs/kiln/graphics.md
 // "Upscaler behind the game's FSR 3"; proven on the real client by spike B0, the wave's out/upscale-b0/REPORT.md).
 //

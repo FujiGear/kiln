@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localCamera (the game client's camera as it was drawn and kiln.camera's local render transaction: the
+// client-owned kind localCamera's views and its LOCAL_VISUAL leases, schema/registry/localCamera.json; DESIGN 8.1 G15)
 // kiln.camera's final camera snapshot (chapter 03, 2.10a, 2.10b, 4.5): what a frame was really drawn with.
 //
 // Two mid hooks in the game's renderer feed it. camera/RenderFovSelected (the selection: r13 = renderer) is where the

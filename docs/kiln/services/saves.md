@@ -551,6 +551,66 @@ or an entity id (a holder or an item) narrows it. Without an argument, once a ke
 says what goes to players' games (games served, updates, values and bytes sent, updates acknowledged, start-overs after a loss). Kiln.Saves registers it late-bound, by name, when Kiln.Chat is loaded
 (the first key's declaration, or the first service tick); a mod that only stores data does not load the chat library.
 
+## The Gate's records (0.2.0-dev.32)
+
+The Gate's instance registries ([gate.md](gate.md): one creature's health, a player's level, the world's time) keep
+what mods did to live values with the world: a hold (pin, min, max, range) and a once write whose revert is still possible.
+Nothing else: a value no mod wrote or holds is the game's, and the game saves it. Definitions (registries of items,
+recipes, ...) are not saved; mods author them again at every start.
+
+- **Where:** one bundle per instance registry, scope `gate/<registry>`, in the same generations as every mod's data, so a
+  world file of revision R always pairs with the Gate records of R (the crash rule above holds unchanged).
+- **Format 1:**
+
+```json
+{ "format": 1, "registry": "creatureState", "schema": "0.1.0", "kiln": "0.2.0-dev.32",
+  "records": [ {
+    "key": "t:6a1f...@1024.5,88.0,-310.2",        // the persistent key (below)
+    "field": 7, "name": "attributes.stamina",      // the field's ids.lock id and the name it had
+    "owner": "my-mod", "generation": 1,
+    "kind": "hold", "hold": "min", "lo": 50.0, "cadence": "step",
+    "removal": "revert", "base": 120.0, "last": 120.0, "since": 3011,
+    "game": { "count": 14, "last": 31.0, "step": 90122 },
+    "missed": 1, "parked": "unmatched" } ] }      // only on a record that was not applied at its last load
+```
+
+  Values keep their type: `50` is an integer, `50.0` a float, `true` a bool, `{"time": s}` a time, a list field's value
+  a JSON array. Members a newer Kiln of format 1 wrote and this one does not know are written back unchanged; a bundle of
+  a newer format (or one that does not read) is kept as it is and written back, and this build's records of that registry
+  go beside it (`gate/<registry>~1`).
+- **Keys:** only identities kiln.saves already matches, never a guess. A creature or another world entity: its template
+  and position at the save (`t:<template>@x,y,z`), carried by a Kiln service attachment of the strict EntityData scope
+  `kiln:gate`, so it is matched after a restart exactly as Kiln.World's transform scales are (one candidate in the
+  radius, else it waits; two candidates: never applied). A player's entity or a character: `c:<character key>`. The world:
+  `world`. A pet: `pet:<id>`. A key this build cannot match (items and inventories until their registry's binder: G8) is
+  kept and never applied; a key kind a binder persists itself is matched by that binder.
+- **Migration:** fields map by their ids.lock id (a renamed field comes back under its new name); a retired or unknown id,
+  or a value whose type no longer fits, is parked, never applied.
+- **At a world's load, per record:**
+  1. its key matches nothing (the creature is gone or not streamed in yet, the match is uncertain): it waits and is asked
+     again about once a second; one not found within 10 minutes counts as a load without a match (found later, that is
+     undone). It is kept in the saves meanwhile; **after 3 loads without a match it is dropped** (reported). A character
+     not in game is not a miss: its records wait for its next join;
+  2. its mod is loaded: a hold is re-armed under the mod's owner, a once record is the field's journal again (a later
+     removal can still revert it). A value no game save holds (its binder keeps it: `KILN_GATE_F_RESTORE`, e.g. a
+     taming refund) is also written back. A list field's record carries the list before the mod's first op and after
+     its last;
+  3. its mod is installed but did not load (failed, faulted, waiting, switched off by `mods.hosted`): **set aside for the
+     session, never reverted** (owner answer Q2); re-armed if the mod loads later in the session; kept in the saves;
+  4. its mod is not installed (or has a `.disabled` file): removed: revert (the value before the mod, compare-before-write
+     against what Kiln last wrote; a list compared as JSON) or keep (the mod's flag), at the next Gate turn; the record
+     goes and the report says what happened (`gate.removed[]`: reverted, kept, drifted).
+  A hosted loader's package (`emf:<mod>`) or a Kiln service is never taken for uninstalled unless its host says so.
+- **Without the Gate core** (an older core, or a kiln.saves without `gate_table`): the bundles are kept as they were
+  loaded and written back unchanged; nothing is lost.
+- **Report:** `Kiln.Saves` logs each load (`gate: saved records of generation R: ...`); the core's report and
+  `registry.json` list parked and removed records.
+- **The native half** is the core's (native/core/src/services/gate_save.cpp, Kiln-internal table
+  `kiln.internal.gate.records`), which kiln.saves hands Kiln.Saves through `gate_table` (below). Tested:
+  `native/core/tests/test-gate-save.sh` (format, migration, the load rules over a fake core, the table, the adapter on
+  the core's frozen seams) and `managed/tests/Kiln.Saves.Tests/GateRecordsTests.cs` (the bundles in the real store's
+  generations, a restart, keys after a restart, mod states). Not shown in a real game yet.
+
 ## Saves
 
 | Member | Notes |
@@ -688,7 +748,10 @@ when the game logged the line being delivered; kiln.saves times the shutdown fro
 
 The pump (`set_pump`) is taken by Kiln.Saves; native plugins poll `next_event` (a ring of 256). So is `stage_progress`
 (appended in 0.2.0-dev.29.3, `KILN_SAVES_CAN_STAGE_BARRIER` in `status.features`): the pump reports each staging it hands
-its writer, the writer each one it has on disk, and the world write waits for them (see "Off the tick thread").
+its writer, the writer each one it has on disk, and the world write waits for them (see "Off the tick thread"). So is
+`gate_table` (appended in 0.2.0-dev.32): it hands Kiln's managed services the core's two Kiln-internal Gate tables by name
+(`kiln.internal.gate.records` for Kiln.Saves, `kiln.internal.gate.net` for Kiln.Network), since the managed host's KilnApi
+resolves no `kiln.internal.*` name; no other name, and no ABI promise behind the pointer.
 
 ## Limits
 - One world per server (the dedicated server's `saveDirectory/world0.ksd`). A brand-new world has no id until its

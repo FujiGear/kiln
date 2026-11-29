@@ -222,6 +222,21 @@ uint32_t Core::live_leases() const {
     return static_cast<uint32_t>(leases_.size());
 }
 
+uint32_t Core::leases_of(uint32_t player) const {
+    std::lock_guard<std::mutex> lock(m_);
+    uint32_t n = 0;
+    for (const auto& [id, l] : leases_) n += l.player == player && l.endpoint != KILN_CAMERA_LOCAL_VISUAL;
+    return n;
+}
+
+bool Core::lease_of(KilnOwner owner, KilnCameraLease lease, uint32_t* endpoint, uint32_t* player) const {
+    std::lock_guard<std::mutex> lock(m_);
+    const auto it = leases_.find(lease);
+    if (it == leases_.end() || it->second.owner != owner) return false;
+    *endpoint = it->second.endpoint, *player = it->second.player;
+    return true;
+}
+
 uint64_t Core::active_revision(KilnCameraLease lease) const {
     std::lock_guard<std::mutex> lock(m_);
     const auto it = leases_.find(lease);

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localCamera (the game client's camera as it was drawn and kiln.camera's local render transaction: the
+// client-owned kind localCamera's views and its LOCAL_VISUAL leases, schema/registry/localCamera.json; DESIGN 8.1 G15)
 // kiln.camera's final camera snapshot: snapshot.h says what it is and which thread may do what.
 #include "snapshot.h"
 

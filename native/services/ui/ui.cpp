@@ -868,6 +868,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         }
     } catch (...) {
     }
+    gate_attach(api, owner);  // the Gate's client-owned kind localRender (gate_kind.cpp), before the game's UI goes in
     // the game's own UI (screens, menu entries, crafting): independent of the overlay's Vulkan hooks
     const bool game = game_install();
     render_install();  // kiln.render's camera (screen drawing works without it)

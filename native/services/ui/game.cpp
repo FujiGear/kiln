@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
+// menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // kiln.ui: the game's own UI (docs/re/game-ui.md, sigdb/symbols/client.d/ui.json).
 //  - GameUiFrame: the game's UI update, once per UI frame on the UI thread (also in the main menu). After it Kiln reads
 //    the UI state (keen::UiState, keen::HudScreenType, the interaction entity, the crafting menu's selection, the
@@ -630,7 +633,12 @@ bool game_install() {
     }
     add_builtin_entries();
     chat_input_probe_install();  // opt-in read-only probe or KILN_CHAT_HISTORY preview; default no hook
-    footer_install();  // Kiln's line in the main menu's footer (menu_footer.cpp): its own log line
+    const bool footer = footer_install();  // Kiln's line in the main menu's footer (menu_footer.cpp): its own log line
+    // the Gate (localRender's gameUi, gate_kind.cpp): Kiln's own lines in the game's menus, once each, under kiln.ui
+    if (L.main_menu || L.system_menu || L.crafting) gate_game_ui("kiln.ui game menus (Kiln's entries in the main, pause and crafting menus)");
+    if (page) gate_game_ui("kiln.ui main-menu page");
+    if (popups) gate_game_ui("kiln.ui popup panels");
+    if (footer) gate_game_ui("kiln.ui main-menu footer line");
     logf(KILN_LOG_INFO, "ui: game UI hooked: screens on, main menu %s, pause menu %s, crafting %s, language %s, main-menu page %s, popups %s",
          L.main_menu ? "on" : "off", L.system_menu ? "on" : "off", L.crafting ? "on" : "off", L.language ? "on" : "off",
          page ? "on" : "off", popups ? "on" : "off");

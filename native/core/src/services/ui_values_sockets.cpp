@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // gems.sockets on the client (kiln_ui_values.h, gemforge_sockets): the Gem Forge's WEAPONS list and its GEMS list's
 // carrier pass build their item filter on the stack with a category mask of Weapons (client 26430625: `mov dword
 // [rsp+0x6c], 4` at 0xcafc81 in ui/GemForgeLists, `mov dword [rsp+0x4c], 4` at 0xd27d78 in ui/GemForgeCandidates),

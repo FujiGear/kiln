@@ -5,6 +5,12 @@
 // This file is the glue to the core (glue.h): it publishes both tables and the capability rows, feeds the store (store.h)
 // and the parts (anchors, surfaces, link) the world lifecycle and each world's Post, and delivers the queued notifications
 // at each step (and on the stopping thread when a world stops).
+//
+// The Gate (lane G15; DESIGN 2.6, owner decision 12): kiln.markers is the binder of two kinds (client_gate.h):
+//  - localMarkers (client-owned, the client world): the local store's records as a view, remove and clear as actions for
+//    Kiln.Gate under the calling mod's owner at the client turn (set stays Kiln.Markers': a spec is more than a JSON line);
+//  - playerMarkers (server-owned, keyed by the recipient; e:0 is the broadcast layer): what the server sends one player.
+// The table keeps its immediate behaviour and records each call with the Gate under its caller, on the kind of its layer.
 #include <windows.h>
 
 #include <atomic>
@@ -22,6 +28,8 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_markers.h"
 
+#include "../../core/src/gate_schema.g.h"
+#include "../../core/src/services/client_gate.h"
 #include "arena.h"
 #include "catalog.h"
 #include "events.h"
@@ -320,14 +328,123 @@ KilnResult KILN_CALL t_capture_anchor(KilnOwner owner, uint32_t kind, uint64_t e
     return kmk::anchors_capture(owner, kind, epoch, entity, out);
 }
 KilnResult KILN_CALL t_release_anchor(KilnOwner owner, KilnMarkerAnchor anchor) { return kmk::anchors_release(owner, anchor); }
-KilnResult KILN_CALL t_set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMarkerResult* r) { return g_store.set_local(owner, spec, r); }
-KilnResult KILN_CALL t_remove_local(KilnOwner owner, KilnStr key, KilnMarkerResult* r) { return g_store.remove_local(owner, key, r); }
-KilnResult KILN_CALL t_clear_local(KilnOwner owner, KilnMarkerResult* r) { return g_store.clear_local(owner, r); }
-KilnResult KILN_CALL t_send(KilnOwner owner, KilnEntity to, const KilnMarkerSpec* spec, KilnMarkerResult* r) { return kmk::link_send(owner, to, spec, r); }
-KilnResult KILN_CALL t_unsend(KilnOwner owner, KilnEntity to, KilnStr key, KilnMarkerResult* r) { return kmk::link_unsend(owner, to, key, r); }
-KilnResult KILN_CALL t_clear_sent(KilnOwner owner, KilnEntity to, KilnMarkerResult* r) { return kmk::link_clear_sent(owner, to, r); }
+// ---- the Gate's kinds ----
+namespace cg = kiln::clientgate;
+namespace gs = kiln::gate::schema;
+
+std::mutex g_sent_mu;  // a leaf
+std::unordered_map<KilnEntity, uint32_t> g_sent;  // accepted sends per recipient this session (bounded by the players)
+
+KilnResult KILN_CALL local_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
+    if (field != 0) return KILN_ERR_INVALID_ARGUMENT;
+    *out = cg::vint(g_store.local_count());  // count
+    return KILN_OK;
+}
+KilnResult KILN_CALL player_read(void*, uint32_t field, const KilnGateKey& key, KilnContentValue* out) {
+    if (field != 0) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard l(g_sent_mu);
+    auto it = g_sent.find(static_cast<KilnEntity>(key.a));
+    *out = cg::vint(it == g_sent.end() ? 0 : it->second);  // sent
+    return KILN_OK;
+}
+cg::Kind& local_kind() {
+    static cg::Kind k = [] {
+        cg::Callbacks cb;
+        cb.read = &local_read;
+        return cg::Kind(gs::kLocalMarkersRegistry, gs::kLocalMarkersFields, gs::kLocalMarkersFieldCount, gs::kLocalMarkersActions,
+                        gs::kLocalMarkersActionCount, gs::kLocalMarkersKey, KILN_WORLD_CLIENT, gs::kLocalMarkersSide, cb,
+                        KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
+    }();
+    return k;
+}
+cg::Kind& player_kind() {
+    static cg::Kind k = [] {
+        cg::Callbacks cb;
+        cb.read = &player_read;
+        return cg::Kind(gs::kPlayerMarkersRegistry, gs::kPlayerMarkersFields, gs::kPlayerMarkersFieldCount, gs::kPlayerMarkersActions,
+                        gs::kPlayerMarkersActionCount, gs::kPlayerMarkersKey, KILN_WORLD_SERVER, gs::kPlayerMarkersSide, cb,
+                        KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
+    }();
+    return k;
+}
+// one old call, recorded under its caller: refusals carry the store's words
+void record(cg::Kind& k, KilnOwner owner, uint32_t act, const KilnGateKey& key, const char* source, KilnResult rc, const KilnMarkerResult* r) {
+    const bool ok = rc == KILN_OK && r && r->status == KILN_MARKER_ACCEPTED;
+    if (ok) k.noted(owner, act, key, source, {}, "{\"affected\":" + std::to_string(r->affected) + "}");
+    else k.noted(owner, act, key, source, {}, {}, KILN_GATE_REFUSED,
+                 std::string("gate:refused: ") + (r && r->reason[0] ? r->reason : ("kiln.markers answered " + std::to_string(rc)).c_str()));
+}
+std::string text_of(const KilnMarkerResult& r, KilnResult rc) { return r.reason[0] ? std::string(r.reason) : "kiln.markers answered " + std::to_string(rc); }
+void gate_remove(void*, kiln::gate::actions::Call& c) {
+    const std::string key = c.args.text("key");
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    const bool local = c.key.kind == KILN_GATE_KEY_WORLD;
+    const KilnResult rc = local ? g_store.remove_local(c.w.owner, KilnStr{key.data(), key.size()}, &r)
+                                : kmk::link_unsend(c.w.owner, static_cast<KilnEntity>(c.key.a), KilnStr{key.data(), key.size()}, &r);
+    if (rc != KILN_OK || r.status != KILN_MARKER_ACCEPTED) return c.refuse("gate:refused: " + text_of(r, rc));
+    c.applied(cg::receipt("removed", r.affected > 0));
+}
+void gate_clear(void*, kiln::gate::actions::Call& c) {
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    const bool local = c.key.kind == KILN_GATE_KEY_WORLD;
+    const KilnResult rc = local ? g_store.clear_local(c.w.owner, &r) : kmk::link_clear_sent(c.w.owner, static_cast<KilnEntity>(c.key.a), &r);
+    if (rc != KILN_OK || r.status != KILN_MARKER_ACCEPTED) return c.refuse("gate:refused: " + text_of(r, rc));
+    c.applied(cg::receipt("cleared", true));
+}
+void attach_gate() {
+    local_kind().table().on(gs::kLocalMarkersActRemove, &gate_remove, nullptr);
+    local_kind().table().on(gs::kLocalMarkersActClear, &gate_clear, nullptr);
+    player_kind().table().on(gs::kPlayerMarkersActUnsend, &gate_remove, nullptr);
+    player_kind().table().on(gs::kPlayerMarkersActClear, &gate_clear, nullptr);
+    const auto* gate = static_cast<const KilnGateInternalApi*>(g.api->service(cg::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
+    const auto* acts = static_cast<const KilnGateActionsInternalApi*>(
+        g.api->service(cg::str(KILN_GATE_ACTIONS_INTERNAL_SERVICE), KILN_GATE_ACTIONS_INTERNAL_VERSION));
+    std::string a, b;
+    const bool l = local_kind().attach(gate, acts, g.owner, &a), p = player_kind().attach(gate, acts, g.owner, &b);
+    if (l && p) logf(KILN_LOG_INFO, "markers: localMarkers (client-owned) and playerMarkers are kinds of the Gate");
+    else logf(KILN_LOG_INFO, "markers: not on the Gate (%s%s%s)", a.c_str(), a.empty() || b.empty() ? "" : "; ", b.c_str());
+}
+
+KilnResult KILN_CALL t_set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMarkerResult* r) {
+    const KilnResult rc = g_store.set_local(owner, spec, r);
+    record(local_kind(), owner, gs::kLocalMarkersActSet, cg::world_key(), "kiln.markers set_local", rc, r);
+    return rc;
+}
+KilnResult KILN_CALL t_remove_local(KilnOwner owner, KilnStr key, KilnMarkerResult* r) {
+    const KilnResult rc = g_store.remove_local(owner, key, r);
+    record(local_kind(), owner, gs::kLocalMarkersActRemove, cg::world_key(), "kiln.markers remove_local", rc, r);
+    return rc;
+}
+KilnResult KILN_CALL t_clear_local(KilnOwner owner, KilnMarkerResult* r) {
+    const KilnResult rc = g_store.clear_local(owner, r);
+    record(local_kind(), owner, gs::kLocalMarkersActClear, cg::world_key(), "kiln.markers clear_local", rc, r);
+    return rc;
+}
+KilnResult KILN_CALL t_send(KilnOwner owner, KilnEntity to, const KilnMarkerSpec* spec, KilnMarkerResult* r) {
+    const KilnResult rc = kmk::link_send(owner, to, spec, r);
+    if (rc == KILN_OK && r && r->status == KILN_MARKER_ACCEPTED) {
+        std::lock_guard l(g_sent_mu);
+        if (g_sent.size() < 65536) ++g_sent[to];
+    }
+    record(player_kind(), owner, gs::kPlayerMarkersActSend, cg::entity(to), "kiln.markers send", rc, r);
+    return rc;
+}
+KilnResult KILN_CALL t_unsend(KilnOwner owner, KilnEntity to, KilnStr key, KilnMarkerResult* r) {
+    const KilnResult rc = kmk::link_unsend(owner, to, key, r);
+    record(player_kind(), owner, gs::kPlayerMarkersActUnsend, cg::entity(to), "kiln.markers unsend", rc, r);
+    return rc;
+}
+KilnResult KILN_CALL t_clear_sent(KilnOwner owner, KilnEntity to, KilnMarkerResult* r) {
+    const KilnResult rc = kmk::link_clear_sent(owner, to, r);
+    record(player_kind(), owner, gs::kPlayerMarkersActClear, cg::entity(to), "kiln.markers clear_sent", rc, r);
+    return rc;
+}
 KilnResult KILN_CALL t_suppress_sent(KilnOwner owner, KilnEntity to, KilnStr key, KilnMarkerResult* r) {
-    return kmk::link_suppress_sent(owner, to, key, r);
+    const KilnResult rc = kmk::link_suppress_sent(owner, to, key, r);
+    record(player_kind(), owner, gs::kPlayerMarkersActSuppress, cg::entity(to), "kiln.markers suppress_sent", rc, r);
+    return rc;
 }
 KilnResult KILN_CALL t_subscribe(KilnOwner owner, KilnMarkerChangedFn changed, KilnMarkerVisibilityFn visibility, KilnMarkerCatalogFn catalog,
                                  void* user, KilnHandle* out) {
@@ -440,6 +557,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g.server_post = g_server_post;
     g_switches.local = g.side == KILN_SIDE_CLIENT && g.lifecycle && g_client_post;
     kmk::anchors_start();
+    attach_gate();  // the Gate's localMarkers and playerMarkers (a core without the Gate: nothing changes)
     KilnResult rc = api->register_service(owner, KM_STR(KILN_MARKERS_SERVICE), &kTable);
     if (rc != KILN_OK) return rc;
     rc = api->register_service(owner, KM_STR(KILN_MARKERS_BRIDGE_SERVICE), &kmk::kBridgeTable);

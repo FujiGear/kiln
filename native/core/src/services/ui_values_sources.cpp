@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // ui.gemforge.sources (0.2.0-dev.29.15, GitHub issue 61): chest gems a server offered to this player, in the game's own
 // GEMS grid at the Shroud Forge (kiln_ui_values.h gemforge_sources). Static evidence, client 26430625
 // (docs/re/gems-forge.md, "Chest gems in the GEMS grid"):

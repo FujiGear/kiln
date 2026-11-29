@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerAnimation (the player's animation graph and the game's type layouts as kiln.playeranim reads
+// them: the view kind playerAnimation, schema/registry/playerAnimation.json; the merged graph is an asset layer, G12;
+// DESIGN 8.1 G15)
 // See blob.h. The rules are tools/kfc/kfc/blob.py and blobwrite.py; where the Python reads past a buffer the way Python
 // slices do (a negative offset counts from the end, a slice stops at the end), this code does the same, so that a
 // graph the Python decodes into garbage is garbage here too and fails the same round-trip check.

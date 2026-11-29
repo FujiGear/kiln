@@ -1,0 +1,84 @@
+{
+  "registrySchema": 1,
+  "registry": "localRender",
+  "typeName": "LocalRender",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "What Kiln draws over or into this client's frames (kiln.ui: outlines of entities in the game's own highlight, the overlay, the graphics tools and the upscaler behind the game's FSR 3 option, the main menu's Kiln line and page). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).",
+  "kind": "instance",
+  "key": "world",
+  "side": "client",
+  "worldKind": "client",
+  "fields": {
+    "outlines": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 65536,
+      "doc": "Entity outlines of every mod drawn now.",
+      "state": "proven",
+      "save": "session",
+      "joinedClient": "localOnly"
+    },
+    "overlayOpen": {
+      "type": "bool",
+      "readOnly": true,
+      "doc": "Kiln's overlay has the input (its menu or a window takes the mouse).",
+      "state": "proven",
+      "save": "session",
+      "joinedClient": "localOnly"
+    }
+  },
+  "actions": {
+    "outline": {
+      "doc": "Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline).",
+      "arguments": {
+        "entity": {
+          "type": "int",
+          "doc": "The client-world entity.",
+          "min": 1,
+          "max": 4294967295
+        },
+        "rgba": {
+          "type": "int",
+          "doc": "The colour, 0xRRGGBBAA (alpha above 0).",
+          "min": 1,
+          "max": 4294967295
+        },
+        "priority": {
+          "type": "int",
+          "doc": "Among mods' outlines of one entity the higher wins (ties: the newest).",
+          "min": -1000000,
+          "max": 1000000,
+          "required": false
+        },
+        "durationMs": {
+          "type": "int",
+          "doc": "How long, milliseconds (absent: until removed).",
+          "min": 1,
+          "max": 86400000,
+          "required": false
+        }
+      },
+      "receipt": {
+        "outline": "int"
+      },
+      "state": "proven"
+    },
+    "clearOutlines": {
+      "doc": "Removes every outline of the calling mod.",
+      "arguments": {},
+      "receipt": {
+        "cleared": "bool"
+      },
+      "state": "proven"
+    },
+    "gameUi": {
+      "doc": "Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups). Old calls are recorded here with their mod.",
+      "arguments": {},
+      "state": "unproven",
+      "reason": "performed through kiln.ui (its calls are recorded here with their mod); not a Gate action yet"
+    }
+  }
+}

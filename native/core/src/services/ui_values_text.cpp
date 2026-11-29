@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // kiln.ui.values: the process-lifetime text store (chapter 05a §5.2).
 //
 // The game keeps a GameText {utf8, bytes, fnv} tuple and not a copy of the bytes, and nothing measured says when it is

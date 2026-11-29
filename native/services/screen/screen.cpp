@@ -2,6 +2,11 @@
 // kiln.screen: the service. The effect list is core.cpp, the Vulkan is pass.cpp; this file ties them to kiln.ui's present (kiln_ui.h) and to
 // the C table (kiln_screen.h).
 //
+// The Gate (lane G15): kiln.screen is the binder of the client-owned kind localScreen (schema/registry/localScreen.json;
+// ../../core/src/services/client_gate.h): its view fields (playing, ready) and its actions (play, stop) for Kiln.Gate, at the
+// client world's turn under the calling mod's owner. The old table below keeps its immediate behaviour and records each call
+// with the Gate under its caller (an effect's stop and strength under the effect's owner).
+//
 // Nothing playing means no demand on kiln.ui, which then doesn't call here at all: its present costs one relaxed load. A few seconds after the
 // last effect the copy of the frame is freed as well.
 #include <windows.h>
@@ -17,7 +22,10 @@
 #include <mutex>
 #include <string>
 
+#include "../../core/src/gate_schema.g.h"
+#include "../../core/src/services/client_gate.h"
 #include "core.h"
+#include "gate_kind.h"
 #include "kiln_api.h"
 #include "pass.h"
 #include "services/kiln_screen.h"
@@ -117,7 +125,12 @@ KilnResult KILN_CALL t_status(KilnScreenStatus* out) {
     return KILN_OK;
 }
 
-uint32_t KILN_CALL t_play(KilnOwner owner, const KilnScreenEffect* effect) {
+namespace cg = kiln::clientgate;
+namespace gs = kiln::gate::schema;
+cg::Kind& gate_kind();
+
+// one play, for the old table and for the Gate's play action
+uint32_t play_effect(KilnOwner owner, const KilnScreenEffect* effect) {
     if (!effect || effect->size < sizeof(KilnScreenEffect) || !g_enabled || !g_ui || pass().off()) {
         g_refused.fetch_add(1);
         return 0;
@@ -139,10 +152,67 @@ uint32_t KILN_CALL t_play(KilnOwner owner, const KilnScreenEffect* effect) {
     return h;
 }
 
-KilnResult KILN_CALL t_stop(uint32_t handle, int32_t immediate) { return g_mixer.stop(handle, immediate != 0) ? KILN_OK : KILN_ERR_NOT_FOUND; }
-KilnResult KILN_CALL t_set_strength(uint32_t handle, float strength) { return g_mixer.set_strength(handle, strength) ? KILN_OK : KILN_ERR_NOT_FOUND; }
+uint32_t KILN_CALL t_play(KilnOwner owner, const KilnScreenEffect* effect) {
+    const uint32_t h = play_effect(owner, effect);
+    if (h) gate_kind().noted(owner, gs::kLocalScreenActPlay, cg::world_key(), "kiln.screen play", {}, cg::receipt("handle", static_cast<int64_t>(h)));
+    else gate_kind().noted(owner, gs::kLocalScreenActPlay, cg::world_key(), "kiln.screen play", {}, {}, KILN_GATE_REFUSED, "gate:refused: off, or 8 effects playing");
+    return h;
+}
+KilnResult KILN_CALL t_stop(uint32_t handle, int32_t immediate) {
+    const KilnOwner owner = g_mixer.owner_of(handle);
+    if (!g_mixer.stop(handle, immediate != 0)) return KILN_ERR_NOT_FOUND;
+    gate_kind().noted(owner, gs::kLocalScreenActStop, cg::world_key(), "kiln.screen stop", {}, cg::receipt("stopped", static_cast<int64_t>(1)));
+    return KILN_OK;
+}
+// a strength that follows a value is set every frame: one record a second
+KilnResult KILN_CALL t_set_strength(uint32_t handle, float strength) {
+    const KilnOwner owner = g_mixer.owner_of(handle);
+    if (!g_mixer.set_strength(handle, strength)) return KILN_ERR_NOT_FOUND;
+    gate_kind().noted_coalesced(owner, gs::kLocalScreenActPlay, cg::world_key(), "kiln.screen set_strength");
+    return KILN_OK;
+}
 int32_t KILN_CALL t_is_playing(uint32_t handle) { return g_mixer.playing(handle) ? 1 : 0; }
-uint32_t KILN_CALL t_stop_owner(KilnOwner owner, int32_t immediate) { return g_mixer.stop_owner(owner, immediate != 0); }
+uint32_t KILN_CALL t_stop_owner(KilnOwner owner, int32_t immediate) {
+    const uint32_t n = g_mixer.stop_owner(owner, immediate != 0);
+    if (n) gate_kind().noted(owner, gs::kLocalScreenActStop, cg::world_key(), "kiln.screen stop_owner", {}, cg::receipt("stopped", static_cast<int64_t>(n)));
+    return n;
+}
+
+// ---- the Gate's localScreen kind ----
+KilnResult KILN_CALL gate_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
+    switch (field) {
+    case 0: *out = cg::vint(g_mixer.count()); return KILN_OK;          // playing
+    case 1: *out = cg::vbool(pass().status().ready); return KILN_OK;   // ready
+    default: return KILN_ERR_INVALID_ARGUMENT;
+    }
+}
+void gate_play(void*, kiln::gate::actions::Call& c) {
+    KilnScreenEffect e{};
+    std::string why;
+    if (!kscreen::effect_from_args(c.args, &e, &why)) return c.refuse(why);
+    const uint32_t h = play_effect(c.w.owner, &e);
+    if (!h) return c.refuse(pass().off() || !g_enabled ? "gate:unavailable: kiln.screen is off (kiln.log says why)"
+                                                       : "gate:refused: 8 effects are playing, the most kiln.screen takes");
+    c.after = cg::vint(h);
+    c.applied(cg::receipt("handle", static_cast<int64_t>(h)));
+}
+void gate_stop(void*, kiln::gate::actions::Call& c) {
+    const uint32_t handle = static_cast<uint32_t>(c.args.integer("handle", 0));
+    const bool now = c.args.flag("immediate", false);
+    if (!handle) return c.applied(cg::receipt("stopped", static_cast<int64_t>(g_mixer.stop_owner(c.w.owner, now))));
+    if (g_mixer.owner_of(handle) != c.w.owner) return c.refuse("gate:no_key: no effect #" + std::to_string(handle) + " of the calling mod plays");
+    c.applied(cg::receipt("stopped", static_cast<int64_t>(g_mixer.stop(handle, now) ? 1 : 0)));
+}
+cg::Kind& gate_kind() {
+    static cg::Kind k = [] {
+        cg::Callbacks cb;
+        cb.read = &gate_read;
+        return cg::Kind(gs::kLocalScreenRegistry, gs::kLocalScreenFields, gs::kLocalScreenFieldCount, gs::kLocalScreenActions,
+                        gs::kLocalScreenActionCount, gs::kLocalScreenKey, KILN_WORLD_CLIENT, gs::kLocalScreenSide, cb,
+                        KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
+    }();
+    return k;
+}
 
 const KilnScreenApi kTable = {{sizeof(KilnScreenApi), KILN_SCREEN_VERSION}, &t_status, &t_play, &t_stop, &t_set_strength, &t_is_playing, &t_stop_owner};
 
@@ -169,6 +239,19 @@ bool switched_off() {
     }
 }
 
+// the Gate (a core without it: kiln.screen works as before and records nothing)
+void attach_gate() {
+    cg::Kind& k = gate_kind();
+    k.table().on(gs::kLocalScreenActPlay, &gate_play, nullptr);
+    k.table().on(gs::kLocalScreenActStop, &gate_stop, nullptr);
+    const auto* gate = static_cast<const KilnGateInternalApi*>(g_api->service(cg::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
+    const auto* acts = static_cast<const KilnGateActionsInternalApi*>(
+        g_api->service(cg::str(KILN_GATE_ACTIONS_INTERNAL_SERVICE), KILN_GATE_ACTIONS_INTERNAL_VERSION));
+    std::string why;
+    if (k.attach(gate, acts, g_owner, &why)) logf(KILN_LOG_INFO, "screen: localScreen is a client-owned kind of the Gate%s%s", why.empty() ? "" : ": ", why.c_str());
+    else logf(KILN_LOG_INFO, "screen: not on the Gate (%s)", why.c_str());
+}
+
 void on_ready(void*) {
     KilnStr name{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1};
     const auto* ui = static_cast<const KilnUiApi*>(g_api->service(name, KILN_UI_VERSION));
@@ -185,6 +268,7 @@ void on_ready(void*) {
     ui->add_swapchain_usage(kTransferSrcUsage);
     g_ui = ui;
     g_enabled = true;
+    attach_gate();
     logf(KILN_LOG_INFO, "screen: ready (it draws over the game's UI at this level); kiln/config/screen.json {\"enabled\": false} turns it off");
 }
 

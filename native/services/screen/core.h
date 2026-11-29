@@ -40,6 +40,8 @@ public:
     bool stop(uint32_t handle, bool immediate);
     bool set_strength(uint32_t handle, float strength);
     bool playing(uint32_t handle) const;
+    // who plays it (0: no such effect): the Gate records an old stop or strength under that owner (lane G15)
+    KilnOwner owner_of(uint32_t handle) const;
     uint32_t stop_owner(KilnOwner owner, bool immediate);
     void clear();
     uint32_t count() const;

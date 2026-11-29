@@ -519,10 +519,60 @@ def check_instance(d, name):
             errs.append(f"{name}: action {a!r} is not a Kiln name (lower camel case)")
         if not isinstance(spec, dict) or not isinstance(spec.get("doc"), str) or not isinstance(spec.get("arguments", {}), dict):
             errs.append(f"{name}: action {a!r} needs a doc and its arguments (an object of argument name -> JSON schema)")
-        elif set(spec) - {"doc", "arguments"}:
-            errs.append(f"{name}: action {a!r} takes doc and arguments only")
+        elif set(spec) - ACTION_KEYS:
+            errs.append(f"{name}: action {a!r} takes {', '.join(sorted(ACTION_KEYS))} only")
+        else:
+            errs += check_action(name, a, spec)
     if set(actions) & set((d.get("fields") or {}).keys()):
         errs.append(f"{name}: an action and a field share a name")
+    return errs
+
+
+# the Gate's actions framework (lane G10; native/core/src/gate_actions.h): what one action of an instance registry declares
+ACTION_KEYS = {"doc", "arguments", "receipt", "pending", "state", "reason"}
+ARG_TYPES = {"number": "KILN_GATE_ARG_NUMBER", "int": "KILN_GATE_ARG_INT", "bool": "KILN_GATE_ARG_BOOL",
+             "string": "KILN_GATE_ARG_STRING", "id": "KILN_GATE_ARG_ID", "key": "KILN_GATE_ARG_KEY",
+             "vec3": "KILN_GATE_ARG_VEC3", "enum": "KILN_GATE_ARG_ENUM", "json": "KILN_GATE_ARG_JSON"}
+ARG_KEYS = {"type", "required", "min", "max", "values", "doc"}
+RECEIPT_TYPES = {"number", "int", "bool", "string", "id", "key", "vec3", "json", "list"}
+
+
+def check_action(name, a, spec):
+    """One action: its arguments (type, required, range, enum values, doc), its receipt's fields, pending, state/reason."""
+    errs = []
+    q = f"{name}.{a}"
+    for arg, aspec in (spec.get("arguments") or {}).items():
+        if not NAME.match(arg):
+            errs.append(f"{q}: argument {arg!r} is not a Kiln name (lower camel case)")
+        if not isinstance(aspec, dict) or aspec.get("type") not in ARG_TYPES:
+            errs.append(f"{q}: argument {arg!r} needs a type ({', '.join(ARG_TYPES)})")
+            continue
+        if set(aspec) - ARG_KEYS:
+            errs.append(f"{q}: argument {arg!r} takes {', '.join(sorted(ARG_KEYS))} only")
+        if "required" in aspec and not isinstance(aspec["required"], bool):
+            errs.append(f"{q}: argument {arg!r}: required is true or false")
+        for k in ("min", "max"):
+            if k in aspec and (aspec["type"] not in ("number", "int") or isinstance(aspec[k], bool) or not isinstance(aspec[k], (int, float))):
+                errs.append(f"{q}: argument {arg!r}: {k} is a number of a number or int argument")
+        if isinstance(aspec.get("min"), (int, float)) and isinstance(aspec.get("max"), (int, float)) and aspec["min"] > aspec["max"]:
+            errs.append(f"{q}: argument {arg!r}: min is above max")
+        vals = aspec.get("values")
+        if aspec["type"] == "enum":
+            if not isinstance(vals, list) or not vals or any(not isinstance(v, str) or not NAME.match(v) for v in vals) or len(set(vals)) != len(vals):
+                errs.append(f"{q}: argument {arg!r}: an enum's values are Kiln names, each once")
+        elif vals is not None:
+            errs.append(f"{q}: argument {arg!r}: values are an enum's")
+        if "doc" in aspec and not isinstance(aspec["doc"], str):
+            errs.append(f"{q}: argument {arg!r}: doc is a string")
+    rec = spec.get("receipt", {})
+    if not isinstance(rec, dict) or any(not NAME.match(k) or v not in RECEIPT_TYPES for k, v in rec.items()):
+        errs.append(f"{q}: receipt is an object of field name -> {', '.join(sorted(RECEIPT_TYPES))}")
+    if "pending" in spec and not isinstance(spec["pending"], bool):
+        errs.append(f"{q}: pending is true or false (the game finishes it in a later step)")
+    if spec.get("state", "unproven") not in ("proven", "unproven"):
+        errs.append(f"{q}: state is proven or unproven")
+    if spec.get("reason") is not None and (spec.get("state", "unproven") != "unproven" or not isinstance(spec["reason"], str)):
+        errs.append(f"{q}: reason is the text of an unproven action")
     return errs
 
 
@@ -1987,6 +2037,7 @@ def render_gate_native(regs, lock):
            "",
            "#include \"gate_internal.h\"",
            "#include \"services/kiln_registry.h\"",
+           *(["#include \"gate_actions.h\""] if any(r.doc.get("actions") for r in regs) else []),
            "",
            "namespace kiln::gate::schema {",
            ""]
@@ -2013,11 +2064,112 @@ def render_gate_native(regs, lock):
             out.append(f"    {{{{{cstr(r.path)}, {len(r.path.encode())}}}, {GATE_TYPE[r.kind]}, KILN_REGISTRY_APPLIES_NOW, {holds}, {cad},")
             out.append(f"     {gate_flags(reg, r)}, {save}, {'KILN_REGISTRY_MAPPED' if proven else 'KILN_REGISTRY_UNPROVEN'}, {field_id(lock, r)}u,")
             out.append(f"     {lo_t}, {hi_t}, {{{cstr(reason)}, {len(reason.encode())}}}}},")
+        acts = reg.doc.get("actions") or {}
+        first_action = len(gate_fields(reg))
+        # the actions framework (gate_actions.h): one KILN_GATE_F_ACTION field per action after the value fields
+        for a, spec in acts.items():
+            proven = spec.get("state", "unproven") == "proven"
+            reason = "" if proven else spec.get("reason") or "no lab proof of this action on this game build yet"
+            flags = "KILN_GATE_F_ACTION" + (" | KILN_GATE_F_CLIENT_OWNED" if reg.doc.get("side") == "client" else "")
+            out.append(f"    {{{{{cstr(a)}, {len(a.encode())}}}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,")
+            out.append(f"     {flags}, KILN_GATE_SAVE_SESSION, {'KILN_REGISTRY_MAPPED' if proven else 'KILN_REGISTRY_UNPROVEN'}, 0u,")
+            out.append(f"     1.0, 0.0, {{{cstr(reason)}, {len(reason.encode())}}}}},")
         out.append("};")
         out.append(f"inline constexpr uint32_t k{t}FieldCount = sizeof(k{t}Fields) / sizeof(k{t}Fields[0]);")
+        if acts:
+            out += render_gate_actions(reg, t, first_action)
         out.append("")
     out.append("}  // namespace kiln::gate::schema")
     return "\n".join(out) + "\n"
+
+
+def cks(text):
+    return "{" + cstr(text) + ", " + str(len((text or "").encode())) + "}" if text else "{nullptr, 0}"
+
+
+def render_gate_actions(reg, t, first):
+    """The actions framework's descriptors of one registry (gate_actions.h KilnGateActionDesc, KilnGateActionArg)."""
+    out = [f"// {reg.name}'s actions (kiln::gate::actions::Table; field k{t}Field<Name>, table index k{t}Act<Name>)"]
+    acts = reg.doc.get("actions") or {}
+    for i, (a, spec) in enumerate(acts.items()):
+        out.append(f"inline constexpr uint32_t k{t}Field{pascal(a)} = {first + i};")
+        out.append(f"inline constexpr uint32_t k{t}Act{pascal(a)} = {i};")
+        args = spec.get("arguments") or {}
+        if args:
+            out.append(f"inline constexpr KilnGateActionArg k{t}{pascal(a)}Args[] = {{")
+            for n, aspec in args.items():
+                flags = "KILN_GATE_ARG_REQUIRED" if aspec.get("required", True) else "0u"
+                lo, hi = aspec.get("min"), aspec.get("max")
+                lo_t, hi_t = (cnum(lo), cnum(hi)) if lo is not None or hi is not None else ("1.0", "0.0")
+                if lo is None and hi is not None:
+                    lo_t = "-1e308"
+                if hi is None and lo is not None:
+                    hi_t = "1e308"
+                vals = ",".join(aspec.get("values") or [])
+                out.append(f"    {{{cks(n)}, {ARG_TYPES[aspec['type']]}, {flags}, {lo_t}, {hi_t}, {cks(vals)}, {cks(aspec.get('doc'))}}},")
+            out.append("};")
+    out.append(f"inline constexpr KilnGateActionDesc k{t}Actions[] = {{")
+    for i, (a, spec) in enumerate(acts.items()):
+        flags = []
+        if spec.get("pending"):
+            flags.append("KILN_GATE_ACTION_F_PENDING")
+        if spec.get("receipt"):
+            flags.append("KILN_GATE_ACTION_F_RECEIPT")
+        if reg.doc.get("side") == "client":
+            flags.append("KILN_GATE_ACTION_F_CLIENT")
+        receipt = json.dumps(spec.get("receipt"), separators=(",", ":")) if spec.get("receipt") else ""
+        args = spec.get("arguments") or {}
+        arr = f"k{t}{pascal(a)}Args" if args else "nullptr"
+        out.append(f"    {{sizeof(KilnGateActionDesc), {first + i}, {cks(a)}, {cks(spec.get('doc'))}, {cks(receipt)}, {arr}, {len(args)}u,")
+        out.append(f"     {' | '.join(flags) or '0u'}}},")
+    out.append("};")
+    out.append(f"inline constexpr uint32_t k{t}ActionCount = sizeof(k{t}Actions) / sizeof(k{t}Actions[0]);")
+    return out
+
+
+CS_KEYWORDS = {"abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const", "continue",
+               "decimal", "default", "delegate", "do", "double", "else", "enum", "event", "explicit", "extern", "false", "finally",
+               "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
+               "long", "namespace", "new", "null", "object", "operator", "out", "override", "params", "private", "protected",
+               "public", "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc", "static", "string",
+               "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort",
+               "using", "virtual", "void", "volatile", "while"}
+ARG_CS = {"number": "double", "int": "long", "bool": "bool", "string": "string", "id": "string", "key": "global::Kiln.GateKey",
+          "enum": "string", "json": "string"}
+
+
+def render_gate_cs_action(reg, a, spec):
+    """A typed builder of one action: CreatureState.Damage(key, amount, kind = null) -> GateAction (GateArgs inside)."""
+    args = list((spec.get("arguments") or {}).items())
+    req = [(n, s) for n, s in args if s.get("required", True)]
+    opt = [(n, s) for n, s in args if not s.get("required", True)]
+    params, body = ["global::Kiln.GateKey key"], []
+
+    def pname(n):
+        p = n + "Argument" if n == "key" else n
+        return "@" + p if p in CS_KEYWORDS else p
+
+    for n, s in req + opt:
+        p, optional = pname(n), (n, s) in opt
+        if s["type"] == "vec3":
+            params.append(f"global::System.Numerics.Vector3{'?' if optional else ''} {p}{' = null' if optional else ''}")
+            v = f"{p}.Value" if optional else p
+            line = f"a.Set({json.dumps(n)}, {v}.X, {v}.Y, {v}.Z);"
+        else:
+            cs = ARG_CS[s["type"]]
+            nullable = optional and not cs.startswith("string")
+            params.append(f"{cs}{'?' if optional else ''} {p}{' = null' if optional else ''}")
+            call = "SetJson" if s["type"] == "json" else "Set"
+            line = f"a.{call}({json.dumps(n)}, {p}{'.Value' if nullable else ''});"
+        body.append(f"        if ({p} != null) {line}" if optional else f"        {line}")
+    lines = summary(spec.get("doc", a) + (" The game finishes it in a later step (its result is pending first)." if spec.get("pending") else ""), "    ")
+    lines.append(f"    public static global::Kiln.GateAction {pascal(a)}({', '.join(params)})")
+    lines.append("    {")
+    lines.append("        var a = new global::Kiln.GateArgs();")
+    lines += body
+    lines.append(f"        return global::Kiln.GateActions.Of(Name, key, {json.dumps(a)}, a);")
+    lines.append("    }")
+    return lines
 
 
 def render_gate_cs(reg):
@@ -2064,9 +2216,7 @@ def render_gate_cs(reg):
             lines.append(f"{pad}public static readonly global::Kiln.GateField<{cs}> {pascal(key)} = new({json.dumps(reg.name)}, {json.dumps(r.path)});")
     emit(tree, 4)
     for a, spec in (reg.doc.get("actions") or {}).items():
-        lines.extend(summary(spec.get("doc", a) + " Arguments: a JSON object (the registry's docs).", "    "))
-        lines.append(f"    public static global::Kiln.GateAction {pascal(a)}(global::Kiln.GateKey key, string arguments) =>")
-        lines.append(f"        new({json.dumps(reg.name + '[')} + key + {json.dumps('].' + a)}, arguments);")
+        lines += render_gate_cs_action(reg, a, spec)
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -2099,7 +2249,21 @@ def render_gate_doc(reg, lock):
     if acts:
         lines += ["", "| Action | Arguments | What it does |", "|---|---|---|"]
         for a, spec in acts.items():
-            lines.append(f"| {q}{a}{q} | {', '.join(q + k + q for k in (spec.get('arguments') or {})) or '-'} | {spec.get('doc', '')} |")
+            def arg_text(k, sp):
+                t = sp.get("type", "?") + ("" if sp.get("required", True) else ", optional")
+                if sp.get("min") is not None or sp.get("max") is not None:
+                    t += f", {sp.get('min', '')}..{sp.get('max', '')}"
+                if sp.get("values"):
+                    t += ": " + "/".join(sp["values"])
+                return f"{q}{k}{q} ({t})"
+            what = spec.get("doc", "")
+            if spec.get("receipt"):
+                what += " Receipt: " + ", ".join(f"{q}{k}{q} ({v})" for k, v in spec["receipt"].items()) + "."
+            if spec.get("pending"):
+                what += " Pending first: the game finishes it in a later step."
+            if spec.get("state", "unproven") == "unproven":
+                what += " Unproven: refused (" + (spec.get("reason") or "no lab proof of this action on this game build yet") + ")."
+            lines.append(f"| {q}{a}{q} | {', '.join(arg_text(k, sp) for k, sp in (spec.get('arguments') or {}).items()) or '-'} | {what} |")
     return "\n".join(lines) + "\n"
 
 

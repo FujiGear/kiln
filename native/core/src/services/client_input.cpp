@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localPlayer (the game client's world session, local player, input writer and game input kiln.client
+// reads and emits through the local player's own input path: the client-owned kind localPlayer,
+// schema/registry/localPlayer.json; DESIGN 8.1 G15)
 // kiln.client's local input selection and the entry of its observation (client_input.h).
 #include "client_input.h"
 
