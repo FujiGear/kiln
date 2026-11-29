@@ -550,9 +550,54 @@ void test_session_end_keeps_raw() {
           "session end: rows waiting for the final save are looked at every 32 turns, not every turn");
 }
 
+// INT3 (review-g5b): ~500 noted writes a step, each to its own place, find their place's row through an index of the open
+// rows: a few rows looked at per write, not every open row (it was O(n^2) per step); coalescing and order stay as they were
+void test_int3_raw_index() {
+    Fixture f;
+    const KilnOwner old = f.core.make("mod:old"), other = f.core.make("mod:old2");
+    uint8_t* d = f.mem.data;
+    auto at = [&](size_t off) { return reinterpret_cast<uintptr_t>(d) + off; };
+    constexpr size_t kPlaces = 500;
+    for (uint32_t step = 1; step <= 4; ++step) {
+        for (size_t i = 0; i < kPlaces; ++i) {
+            std::memcpy(d + i * 8, le32(step).data(), 4);
+            f.g->note_raw(old, note(at(i * 8), le32(step - 1), le32(step)));
+        }
+        f.turn();
+    }
+    const auto st = f.g->stats(KILN_WORLD_SERVER);
+    const std::string rep = report(*f.g);
+    size_t rows = 0;
+    for (size_t p = rep.find("\"writes\":4"); p != std::string::npos; p = rep.find("\"writes\":4", p + 1)) ++rows;
+    check(rows == kPlaces, "500 places written 4 times: 500 rows of 4 writes (" + std::to_string(rows) + ")");
+    check(st.raw_looks <= 4 * kPlaces * 4, "rows looked at per noted write: a few, not every open row (" +
+                                                std::to_string(st.raw_looks) + " for " + std::to_string(4 * kPlaces) + " writes)");
+    // another writer in between still makes a row of its own, and overlapping places still split rows
+    std::memcpy(d + 8, le32(0x99).data(), 4);
+    f.g->note_raw(other, note(at(8), le32(4), le32(0x99)));
+    std::memcpy(d + 8, le32(0x9a).data(), 4);
+    f.g->note_raw(old, note(at(8), le32(0x99), le32(0x9a)));
+    std::memcpy(d + 18, le32(0x77).data(), 4);  // overlaps the places at 16 and 24
+    f.g->note_raw(old, note(at(18), le32(0), le32(0x77)));
+    std::memcpy(d + 16, le32(5).data(), 4);
+    f.g->note_raw(old, note(at(16), le32(4), le32(5)));
+    f.turn();
+    const std::string r2 = report(*f.g);
+    size_t n8 = 0, n16 = 0;
+    for (size_t p = r2.find(f.addr(d, 8, 4) + "\""); p != std::string::npos; p = r2.find(f.addr(d, 8, 4) + "\"", p + 1)) ++n8;
+    for (size_t p = r2.find(f.addr(d, 16, 4) + "\""); p != std::string::npos; p = r2.find(f.addr(d, 16, 4) + "\"", p + 1)) ++n16;
+    check(n8 >= 3, "another writer's row between two of one owner's: the later write is a row of its own (" + std::to_string(n8) + ")");
+    check(n16 >= 2, "a place an overlapping row covers since: a row of its own (" + std::to_string(n16) + ")");
+    f.core.revoke(other);
+    f.core.revoke(old);
+    for (int i = 0; i < 4; ++i) f.turn();
+    check(f.u32(d, 0) == 0 && f.u32(d, 8 * 100) == 0, "removal: the coalesced rows revert to the bytes before the first write");
+}
+
 }  // namespace
 
 int main() {
+    test_int3_raw_index();
     test_classification();
     test_coverage();
     test_removal_and_now();

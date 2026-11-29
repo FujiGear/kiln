@@ -186,6 +186,7 @@ public:
         size_t notices = 0;  // finished tickets waiting for the world's next delivery
         size_t orphans = 0;         // rows and holds of revoked owners not settled yet (reverted, kept or adopted)
         uint64_t orphan_scans = 0;  // full passes over them (every turn while one waits for a deadline, else every 32)
+        uint64_t raw_looks = 0;     // raw rows looked at to find a noted write's place (INT3: an index, not every open row)
     };
     Stats stats(uint32_t world_kind);
 

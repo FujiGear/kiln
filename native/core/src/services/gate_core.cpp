@@ -566,6 +566,7 @@ struct Gate::Impl {
         std::string ref;     // the caller's form ("sym:<name>+0x18:4"); "": the address form (G5a)
         bool noted = false;  // note_raw: applied by the back-end itself, which also says when a patch is restored
         uint64_t writes = 1; // noted writes of one owner to one place coalesced into this row (G5a)
+        uint64_t seq = 0;    // INT3: its place in W.raw (rows are appended in seq order; W.raw_at indexes them)
     };
     struct Removed {
         std::string mod, ref, outcome, who;
@@ -621,6 +622,12 @@ struct Gate::Impl {
         std::vector<CellKey> rr;
         size_t rr_pos = 0;
         std::vector<RawRow> raw;
+        // INT3 (review-g5b): the raw rows by start address (seq), so a noted write finds its place's newest open row without
+        // looking at every row (~500 noted writes a step were O(n^2)). A closed row's entry goes when it is next looked at,
+        // a trimmed row's at its trim; raw_span is the longest row indexed (how far before a place a covering row starts)
+        uint64_t raw_seq = 0;
+        std::multimap<uintptr_t, uint64_t> raw_at;
+        size_t raw_span = 0;
         std::deque<Removed> removed;
         std::deque<SameTurn> same_turn;
         std::vector<Record> parked_records;
@@ -3070,6 +3077,7 @@ struct Gate::Impl {
         }
         {
             std::lock_guard l(W.tmx);
+            raw_index(W, row);
             W.raw.push_back(std::move(row));
             trim_raw(W);
         }
@@ -3090,7 +3098,38 @@ struct Gate::Impl {
             if (W.orphans) --W.orphans;
             if (it->deadline == kInfTurn && W.waiting) --W.waiting;
         }
+        for (auto [a, z] = W.raw_at.equal_range(it->address); a != z; ++a)
+            if (a->second == it->seq) {
+                W.raw_at.erase(a);
+                break;
+            }
         W.raw.erase(it);
+    }
+
+    // INT3: a new raw row's seq and index entry (W.tmx held; before it is appended)
+    void raw_index(World& W, RawRow& r) {
+        r.seq = ++W.raw_seq;
+        W.raw_at.emplace(r.address, r.seq);
+        W.raw_span = std::max(W.raw_span, r.n);
+    }
+    RawRow* raw_by_seq(World& W, uint64_t seq) {
+        auto it = std::lower_bound(W.raw.begin(), W.raw.end(), seq, [](const RawRow& r, uint64_t q) { return r.seq < q; });
+        return it != W.raw.end() && it->seq == seq ? &*it : nullptr;
+    }
+    // the newest open row that covers part of [lo, hi), or null (W.tmx held)
+    RawRow* raw_newest(World& W, uintptr_t lo, uintptr_t hi) {
+        RawRow* best = nullptr;
+        for (auto it = W.raw_at.lower_bound(lo > W.raw_span ? lo - W.raw_span : 0); it != W.raw_at.end() && it->first < hi;) {
+            ++W.stats.raw_looks;
+            RawRow* r = raw_by_seq(W, it->second);
+            if (!r || r->closed) {
+                it = W.raw_at.erase(it);  // put back (closed rows never open again) or trimmed
+                continue;
+            }
+            if (r->address + r->n > lo && (!best || r->seq > best->seq)) best = r;
+            ++it;
+        }
+        return best;
     }
 
     // ---- G5a: raw writes and patches the Native tier's back-end applied itself (note_raw), and patches it restored ----
@@ -3108,27 +3147,25 @@ struct Gate::Impl {
         if (e.kind == KILN_GATE_RAW_WRITE) {
             std::lock_guard l(W.tmx);
             const uintptr_t lo = n.address, hi = n.address + n.after.size();
-            for (auto it = W.raw.rbegin(); it != W.raw.rend(); ++it) {
-                if (it->closed || it->address >= hi || it->address + it->n <= lo) continue;  // another place, or put back
-                if (!(it->noted && !it->orphan && it->owner == e.owner && it->kind == KILN_GATE_RAW_WRITE &&
-                      it->address == n.address && it->n == n.after.size()))
-                    break;  // someone else's row (or another range) holds the place: a new row
-                {
-                    // the game changed the place since this owner's last write (the bytes beneath this write are not that
-                    // write's): the removal puts back the game's value beneath the last write, not a stale one
-                    if (n.before != it->after) it->before = n.before;
-                    it->after = n.after, it->step = W.step, it->removal = n.removal;
-                    ++it->writes;
-                    if (o.revoked) {
-                        it->orphan = true;
-                        it->deadline = deadline_for(W, o.mod);
-                        ++W.orphans;
-                        if (it->deadline == kInfTurn) ++W.waiting;
-                    }
-                    W.serial.fetch_add(1, std::memory_order_relaxed);
-                    return;
+            // the newest open row of the place (W.raw_at), never a walk over every row (INT3)
+            RawRow* it = raw_newest(W, lo, hi);
+            if (it && it->noted && !it->orphan && it->owner == e.owner && it->kind == KILN_GATE_RAW_WRITE && it->address == n.address &&
+                it->n == n.after.size()) {
+                // the game changed the place since this owner's last write (the bytes beneath this write are not that
+                // write's): the removal puts back the game's value beneath the last write, not a stale one
+                if (n.before != it->after) it->before = n.before;
+                it->after = n.after, it->step = W.step, it->removal = n.removal;
+                ++it->writes;
+                if (o.revoked) {
+                    it->orphan = true;
+                    it->deadline = deadline_for(W, o.mod);
+                    ++W.orphans;
+                    if (it->deadline == kInfTurn) ++W.waiting;
                 }
+                W.serial.fetch_add(1, std::memory_order_relaxed);
+                return;
             }
+            // someone else's row (or another range) holds the place, or none does: a new row
         }
         KilnGateRawBackend rb{};
         {
@@ -3171,6 +3208,7 @@ struct Gate::Impl {
             if (row.deadline == kInfTurn) ++W.waiting;  // the session ends: waiting for the final save, as process_revokes'
         }
         std::lock_guard l(W.tmx);
+        raw_index(W, row);
         W.raw.push_back(std::move(row));
         trim_raw(W);
         W.serial.fetch_add(1, std::memory_order_relaxed);
@@ -4863,6 +4901,8 @@ void Gate::world_stopping(uint32_t world_kind) {
         W.rr.clear();
         W.rr_pos = 0;
         W.raw.clear();
+        W.raw_at.clear();
+        W.raw_span = 0;
         W.journal_cells = 0;
         W.journal_bytes = 0;
         W.orphans = 0;
