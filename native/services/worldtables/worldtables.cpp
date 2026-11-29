@@ -714,6 +714,17 @@ std::string status_text() {
         m["block"] = t.block;
         m["material"] = t.material;
         m["id"] = t.cell;
+        // review-gate-g11b: the strength fields the materials registries decided: "registry" (left out, the registry's value stands)
+        // or "stacked" (a Gate mod's relative edit on this tweak's value, the value in effect; registry.json's result is the game's)
+        if (!t.registry.empty()) {
+            ojson by = ojson::array();
+            for (const RegistryDecision& d : t.registry) {
+                ojson x = {{"field", d.field}, {"by", d.by}, {"decision", d.stacked ? "stacked" : "registry"}};
+                if (d.stacked) x["value"] = static_cast<int64_t>(d.value);
+                by.push_back(std::move(x));
+            }
+            m["registry"] = std::move(by);
+        }
         tweaks.push_back(std::move(m));
     }
     o["tweaks"] = std::move(tweaks);

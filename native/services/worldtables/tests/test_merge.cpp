@@ -314,6 +314,19 @@ void registry_yield_test() {
               return n.find("sturdy") != std::string::npos && n.find("health") != std::string::npos && n.find("stacks on") != std::string::npos;
           }), st_notes.empty() ? "" : st_notes[0]);
 
+    // review-gate-g11b: registry.json's result for a stacked field is computed on the game's value (kiln.content writes it before this
+    // merge stacks), so the tweak keeps what the registries decided for each field, for status.json: the value in effect when stacked
+    const auto decided = [](const Tweak& t, const char* field) -> const RegistryDecision* {
+        for (const RegistryDecision& d : t.registry)
+            if (d.field == field) return &d;
+        return nullptr;
+    };
+    const RegistryDecision* hp = decided(st[0], "health");
+    const RegistryDecision* bpl = decided(st[0], "blocksPerLoot");
+    check("stack.status-has-the-value-in-effect", hp && hp->stacked && hp->value == 1010 && hp->by.find("newdig2") != std::string::npos &&
+                                                      bpl && !bpl->stacked && st[0].registry.size() == 2 && st[1].registry.size() == 1 && !st[1].registry[0].stacked,
+          hp ? hp->by : "no health decision");
+
     // review-gate-g11b: a field row whose earlier writers the report left out ("writersLeftOut": more than 64 on the field) cannot
     // say every registry row is a Gate mod's relative op (an older mod's edit among the cut ones keeps the game's value as its base),
     // so it does not stack: the tweak yields, the registry's value stands, as before the Gate

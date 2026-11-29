@@ -48,7 +48,9 @@ A `MaterialTweakBlock` of the same field lies **below** a registry edit: the twe
 registry edit) and applies its other fields. A relative edit (`mul`, `add`) of a mod built for the Gate stacks on the value
 beneath it, a tweak's included: a tweak's health 500 with such a mod's `{"mul": 2}` is 1000 (decision 5; `health` and
 `blocksPerLoot`). A mod built before the Gate keeps computing on the game's value, and its edit replaces the tweak's, as does an
-absolute value or `"base": "game"`.
+absolute value or `"base": "game"`. registry.json's result for a stacked field is still computed on the game's value (kiln.content
+writes it before kiln.worldtables stacks); the value in effect is in `kiln/data/worldtables/status.json` (the tweak's `registry`
+row, `"decision": "stacked"`) and in kiln.log.
 
 ## Edit it from C#
 

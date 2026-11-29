@@ -1862,6 +1862,7 @@ size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryW
     // every tweak stays, also one with no strength field left: its surface (a client's look, kiln.surfaces through tweak_at) is
     // no field of these registries, and the merge writes no strength of a tweak without one
     for (Tweak& t : *tweaks) {
+        t.registry.clear();
         // hi: the field's top for a whole-number field a Gate mod's relative op can stack on; 0 for one it cannot (an enum, the loot item)
         const auto decide = [&](auto& member, const char* field, double hi) {
             if (!member) return;
@@ -1876,6 +1877,7 @@ size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryW
                     const V was = *member;
                     member = static_cast<V>(v);
                     ++n;
+                    t.registry.push_back({field, by_whom, true, static_cast<double>(*member)});
                     if (notes)
                         notes->push_back("tweak " + t.block + " (mod " + t.mod + "): " + t.material + " " + field + " " + std::to_string(was) + " -> " +
                                          std::to_string(*member) + ": " + by_whom + " stacks on this block (a mod built for the Gate)");
@@ -1884,6 +1886,7 @@ size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryW
             }
             member.reset();
             ++n;
+            t.registry.push_back({field, by_whom, false, 0});
             if (notes)
                 notes->push_back("tweak " + t.block + " (mod " + t.mod + "): " + t.material + " " + field + " is left as the registry has it: " + by_whom +
                                  " sits above this block");

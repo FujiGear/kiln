@@ -70,7 +70,11 @@ hardness, health, breaks and blocksPerLoot per material, and the loot item read-
   so a `MaterialTweakBlock` leaves out each field a registry edit wrote for that material, and kiln.log says so:
   `worldtables: tweak harder (mod old): StoneRough hardness is left as the registry has it: materials[game:building_0000001b].hardness (mod rocks) sits above this block`.
   The tweak's other fields apply, and its `surface` always does (a look is no registry field), also when the registry has every
-  strength field the tweak sets. With no registry edit of a material nothing here changes.
+  strength field the tweak sets. With no registry edit of a material nothing here changes. Where every registry row of `health` or
+  `blocksPerLoot` is a relative edit (`mul`, `add`) of a mod built for the Gate, the edit stacks on the tweak's value instead
+  (decision 5; a result outside the field's range leaves the field out as above): registry.json's result is then the one on the
+  game's value, and status.json's tweak row has the value in effect (`"registry": [{"field": "health", "decision": "stacked",
+  "value": 1000, "by": "..."}]`; `"decision": "registry"` for a field left out).
 - The service reads which fields a registry edit wrote from kiln.registry's report (`report_json`); without kiln.registry (or before
   its stage ends) every tweak applies as written. A replayed package's stand-in (effect replay) is no such edit: like the
   package's own archive value it lies below a tweak.
@@ -205,7 +209,7 @@ off this session`. `kiln/config/worldtables.json` `{"enabled": false}` turns it 
 ## Status
 - kiln.log: every tweak (`tweak hard-wood (mod x): WoodRough (143): hardness SlightlyHard -> ModeratelyHard`), every material with its id, what was refused,
   the hash.
-- `kiln/data/worldtables/status.json`, `WorldTables.StatusJson()`, C `status_json`: state, hash, ids, tweaks, shapes (item, id, size), errors, refusals, and each table's bytes and
+- `kiln/data/worldtables/status.json`, `WorldTables.StatusJson()`, C `status_json`: state, hash, ids, tweaks (with the strength fields the materials registries decided), shapes (item, id, size), errors, refusals, and each table's bytes and
   FNV-1a against the game's.
 
 ## Tests

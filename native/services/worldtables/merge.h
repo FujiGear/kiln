@@ -59,11 +59,21 @@ struct Strength {
     bool any() const { return hardness || health || breaks || items_per_blocks || drops; }
 };
 
+// What the materials registries decided for one strength field of a tweak (yield_to_registry, review-gate-g11b): left out (the
+// registry's value stands) or stacked (a Gate mod's relative edit on the tweak's value: `value` is what the merge writes, where
+// registry.json's result, written by kiln.content before this merge, is computed on the game's value). status.json lists them.
+struct RegistryDecision {
+    std::string field, by;  // "health"; "materials[game:building_0000001b].health (mod newdig2)"
+    bool stacked = false;
+    double value = 0;
+};
+
 struct Tweak {
     std::string mod, dir, block, material, definition;
     Strength strength;
     // after resolving
     int cell = -1;
+    std::vector<RegistryDecision> registry;  // after yield_to_registry
 };
 
 struct Material {
