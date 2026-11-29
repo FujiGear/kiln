@@ -46,8 +46,9 @@ def ksince(mark, pat=None):
     return [ln for ln in data.splitlines() if pat is None or re.search(pat, ln)]
 
 
-def op(name, **args):
+def op(_op, **args):
     rid = "tt-" + uuid.uuid4().hex[:10]
+    name = _op
     req = dict(args, op=name)
     tmp = f"{BRIDGE}/requests/{rid}.tmp"
     with open(tmp, "w") as f:
@@ -66,10 +67,10 @@ def op(name, **args):
     raise RuntimeError(f"no answer to {name}")
 
 
-def data(name, **args):
-    r = op(name, **args)
+def data(_op, **args):
+    r = op(_op, **args)
     if not r.get("ok"):
-        raise RuntimeError(f"{name}: {r.get('error')}")
+        raise RuntimeError(f"{_op}: {r.get('error')}")
     return r.get("data")
 
 
@@ -142,7 +143,9 @@ def first(lab):
     mark = last_told(b)
     res, out = cmd(a, "team invite Team Birch")
     check(res == "done" and "You invited Team Birch to Red." in out, "/team invite by a leader")
-    check(told(b, mark, "invites you to team Red"), "the invited bot is told privately")
+    ok = told(b, mark, "invites you to team Red")
+    log("told Team Birch since", mark, [t.get("text") for t in b.told(mark)][-4:], "Team Alder:", [t.get("text") for t in a.told()][-3:])
+    check(ok, "the invited bot is told privately")
     res, out = cmd(b, "team invite Team Alder")
     check(res != "done" and "You are in no team." in out, "a player with no team cannot invite")
     res, out = cmd(b, "team join Red")
