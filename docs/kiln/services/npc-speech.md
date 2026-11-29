@@ -1,5 +1,7 @@
 # Kiln.Npcs: your lines in the game's NPC speech bubble and dialogue menu
 
+Kiln provides the framework for NPC dialogue mods. Players see nothing new until they run a mod that uses it.
+
 A mod puts its own text in the game's own speech bubble over a friendly NPC: a villager (Ramone, Hannah, ...), a
 craftsperson (the Blacksmith, the Alchemist, ...) or an assistant, and since 0.2.0-dev.32 in the NPC's dialogue menu
 (E). Decided by the host and shown by every player whose game runs Kiln:
@@ -24,7 +26,7 @@ Larder).
 |---|---|
 | C table | `native/core/abi/services/kiln_npcspeech.h` (`kiln.npcspeech` v1, game client only) |
 | Native | `native/services/npcspeech/` → `kiln/services/kiln-npcspeech.dll` (`npcspeech_core.h`: the rule inside the game's calls) |
-| Managed | `managed/services/Kiln.Blocks/Npc/Speech/` (`Npcs`, `NpcSpeech`, `SpeechMode`, `SpeechResult`, `SayOptions`, `SpeechPick`, `NpcLineKind`, `NpcLineContext`, `NpcTopics`, `NpcTopic`, `NpcTopicContext`, `NpcTopicHint`; channels `kiln:npcspeech` v1 and `kiln:npcdialog` v1) |
+| Managed | `managed/services/Kiln.Blocks/Npc/Speech/` (`Npcs`, `NpcSpeech`, `NpcLines`, `SpeechMode`, `SpeechResult`, `SayOptions`, `SpeechPick`, `NpcLineKind`, `NpcLineContext`, `NpcTopics`, `NpcTopic`, `NpcTopicContext`, `NpcTopicHint`; channels `kiln:npcspeech` v1 and `kiln:npcdialog` v1) |
 | Symbols | `sigdb/symbols/client.d/npcspeech.json` (features `npcspeech.bubble`, `npcspeech.voice`), `client.d/npcdialog.json` (`npcspeech.farewell`, `npcspeech.menu_line`, `npcspeech.topics`) |
 | Sample | `mods/samples/HungryCrafter` (`/hunger starve|feed [all]`) |
 | Tests | `native/services/npcspeech/tests/run.sh` (host: the bubble rule, the picks and the voice-over mute on fake structs; `npcdialog_test.cpp`: farewells, the menu's line, replies and topics on a fake dialogue window), `managed/tests/Kiln.Blocks.Tests/NpcSpeechTests.cs`, `NpcDialogTests.cs`, `managed/tests/Kiln.TestKit.Tests/NpcSpeechFakeTests.cs`; lab: `mods/tests/npcspeech-test` (console driver) + `tools/nettest/npcspeechtest.py` and `npcdialogtest.py` (dev.32, 31.21-like and vanilla lab peers, a LABBOT bot) |
@@ -51,8 +53,9 @@ Larder).
 
 - **0.2.0-dev.32 (picks, farewells, the menu's line, talk pages): static only** on client 26430625 (the dialogue
   window's functions and fields read in the code, `client.d/npcdialog.json` resolves all of them there, and the host
-  tests run the rules on fake structs). The lab: see the lane report (dedicated server 26430253, Kiln lab peers, a LABBOT
-  bot). Nothing of the menu parts has been seen in a real game yet.
+  tests run the rules on fake structs). Lab (dedicated server 26430253, dev.32, 31.21-like and vanilla lab peers and a LABBOT
+  bot player, 2026-11-27): `npcdialogtest.py` 29 PASS, 0 FAIL and `npcspeechtest.py` 17 PASS, 0 FAIL. Nothing of the menu parts
+  has been seen in a real game yet.
 
 ## Using it
 
@@ -60,18 +63,18 @@ Larder).
 using Kiln;
 
 // once: over the NPC's head now, for 6 seconds, no voice
-Npcs.Say(npc, "I'm starving...", TimeSpan.FromSeconds(6));
-Npcs.Say(npc, UiText.Of(("en", "I'm starving..."), ("de", "Ich verhungere...")), TimeSpan.FromSeconds(6));
+_ = Npcs.Say(npc, "I'm starving...", TimeSpan.FromSeconds(6));
+_ = Npcs.Say(npc, UiText.Of(("en", "I'm starving..."), ("de", "Ich verhungere...")), TimeSpan.FromSeconds(6));
 
 // while hungry: its greetings are yours
 var speech = Npcs.Speech(npc);       // this mod's override of that NPC
 speech.Priority = 10;                // optional: outranks other mods' overrides of the same NPC
-speech.Replace("No food, no work.", "My stomach is louder than my anvil.");
+_ = speech.Replace("No food, no work.", "My stomach is louder than my anvil.");
 // or: speech.Suppress();            // no greeting bubble at all
 
 // fed again
 speech.Clear();
-Npcs.Say(npc, "Thank you, Flameborn!", TimeSpan.FromSeconds(5));
+_ = Npcs.Say(npc, "Thank you, Flameborn!", TimeSpan.FromSeconds(5));
 ```
 
 Find the NPCs with `Villagers.List()` / `Villagers.Of(entity)` (Kiln.Creatures) and check `Npcs.CanSpeak(entity)`.
@@ -82,26 +85,26 @@ Find the NPCs with `Villagers.List()` / `Villagers.Of(entity)` (Kiln.Creatures) 
 // greetings: a new line at each greeting (the default is SpeechPick.Random, never the same twice in a row)
 var speech = Npcs.Speech(npc);
 speech.Pick = SpeechPick.InOrder;                  // or SpeechPick.Seeded(42), or SpeechPick.By(ctx => ...)
-speech.Replace("No food, no work.", "My stomach is louder than my anvil.");
+_ = speech.Replace("No food, no work.", "My stomach is louder than my anvil.");
 
 // farewells: the line in the menu's speech box when a player leaves it
-Npcs.Farewells(npc).Replace("Come back with something to eat.", "Don't forget me, Flameborn.");
+_ = Npcs.Farewells(npc).Replace("Come back with something to eat.", "Don't forget me, Flameborn.");
 
 // the menu's own line when a player opens it; per player: SpeechPick.By (-1 = no line for that player)
 var plea = Npcs.MenuLine(npc);
 plea.Pick = SpeechPick.By(ctx => fed.Contains(ctx.Player) ? -1 : 0);
-plea.Replace("Please, Flameborn, I haven't eaten in days.");
+_ = plea.Replace("Please, Flameborn, I haven't eaten in days.");
 plea.Refresh();                                    // after `fed` changed: ask again for every player now
 
 // a talk page: your topics after the NPC's own (a villager without topics gets a page)
-Npcs.Topics(npc).Set(new NpcTopic("feed", "Here, have some bread.")
+_ = Npcs.Topics(npc).Set(new NpcTopic("feed", "Here, have some bread.")
 {
     Reply = "Bread! Bless you.",                   // in the speech box when picked (null: none)
     Hint = NpcTopicHint.Attention,                 // the list's marker
     OnPick = ctx =>                                // on the host, for the player who picked it
     {
         Feed(ctx.Npc, ctx.Player);
-        ctx.Reply("Now I can work again.");        // to that player only (Npcs.MenuSay)
+        _ = ctx.Reply("Now I can work again.");    // to that player only (Npcs.MenuSay)
     },
 });
 Npcs.Topics(npc).Clear();
@@ -111,8 +114,8 @@ Npcs.Topics(npc).Clear();
 |---|---|---|
 | `SpeechPick NpcSpeech.Pick` | any | how Replace picks per greeting (farewell, menu open): `SpeechPick.Random` (default), `InOrder`, `Seeded(int)`, `By(Func<NpcLineContext, int>)`; set it before Replace |
 | `NpcLineKind NpcSpeech.Kind`, `void NpcSpeech.Refresh()` | any | which line (Greeting, Farewell, MenuLine); ask a `By` callback again for every player now |
-| `NpcSpeech Npcs.Farewells(EntityId npc)` | any | this mod's override of the NPC's farewells: `Replace`, `Clear`, `Pick`, `Priority` (Suppress answers `Ok: false`) |
-| `NpcSpeech Npcs.MenuLine(EntityId npc)` | any | this mod's override of the NPC's own line in its menu: `Replace`, `Clear`, `Pick`, `Priority` |
+| `NpcLines Npcs.Farewells(EntityId npc)` | any | this mod's override of the NPC's farewells: `Replace`, `Clear`, `Pick`, `Priority` (no `Suppress`: the menu's speech box shows a line or the game's) |
+| `NpcLines Npcs.MenuLine(EntityId npc)` | any | this mod's override of the NPC's own line in its menu: `Replace`, `Clear`, `Pick`, `Priority` |
 | `SpeechResult Npcs.MenuSay(EntityId npc, EntityId player, string\|UiText text)` | any | one line in that player's menu with the NPC: now if it is open, else when it opens within 5 s; once |
 | `NpcTopics Npcs.Topics(EntityId npc)` | any | this mod's topics on the NPC's talk page: `Set(params NpcTopic[])`, `Add`, `Remove(id)`, `Clear()`, `List` |
 | `NpcTopic(string id, string\|UiText label)` | any | `Reply` (UiText?), `Hint` (`NpcTopicHint`), `Close` (the dialogue ends after the Reply), `OnPick` (`Action<NpcTopicContext>`) |
@@ -281,9 +284,9 @@ client's bubble of each NPC would be told.
 ```csharp
 using var h = new KilnHarness();
 h.Step();
-h.Run(() => Npcs.Say(npc, "I'm starving...", TimeSpan.FromSeconds(30)));
+Assert.True(h.Run(() => Npcs.Say(npc, "I'm starving...", TimeSpan.FromSeconds(30))).Ok);
 Assert.Equal("I'm starving...", h.NpcSpeech.Saying(npc));
-h.Run(() => Npcs.Speech(npc).Replace("No food, no work."));
+Assert.True(h.Run(() => Npcs.Speech(npc).Replace("No food, no work.")).Ok);
 Assert.Equal(SpeechMode.Replace, h.NpcSpeech.ModeOf(npc));
 Assert.Equal(["No food, no work."], h.NpcSpeech.LinesOf(npc));      // LinesOf(npc, "de-de"): German
 ```
@@ -293,7 +296,7 @@ Since 0.2.0-dev.32: `PickOf(npc, kind)` ("Random", "InOrder", "Seeded(n)", "By")
 player)`, which runs the topic's `OnPick` as the host would for that player:
 
 ```csharp
-h.Run(() => Npcs.Topics(npc).Set(new NpcTopic("feed", "Here, have some bread.") { OnPick = ctx => ctx.Reply("Thanks!") }));
+Assert.True(h.Run(() => Npcs.Topics(npc).Set(new NpcTopic("feed", "Here, have some bread.") { OnPick = ctx => _ = ctx.Reply("Thanks!") })).Ok);
 Assert.Equal(["Here, have some bread."], h.NpcSpeech.TopicsOf(npc));
 Assert.True(h.NpcSpeech.PickTopic(npc, "feed", player));
 Assert.Equal([(npc, "Thanks!")], h.NpcSpeech.RepliesTo(player));

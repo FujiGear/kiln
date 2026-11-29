@@ -7,12 +7,15 @@
 // Two kinds of profile:
 //   - a creature profile names one creature (its Kiln id): that creature was calibrated;
 //   - a body profile ("match": "body") names a body: at least three walking creatures with exactly that body were
-//     calibrated on the build at the scale and every one passed with the same pair (the routes kiln.queries finds do not
-//     depend on the creature, and the walk is the movement collider's: tools/pets-clearance, docs/kiln/services/pets.md).
+//     calibrated on the build at the scale, and its pair is the best one every one of them passed and vouches for (the
+//     routes kiln.queries finds do not depend on the creature, and the walk is the movement collider's:
+//     tools/pets-clearance, docs/kiln/services/pets.md).
 //     It applies to every walking creature with that body.
-// A creature profile wins over a body profile; where profiles come from, first match wins:
-//   1. the defining mod's own <mod folder>/pets/clearance.json, for that mod's pets only (its creature, its scale);
-//   2. the server's kiln/data/kiln.pets/clearance.json (an operator's or a calibration run's file);
+// The sources, in order; any profile of an earlier source beats any profile of a later one, and within one source a
+// creature profile beats a body profile (owner 11-27: operator creature, operator body, mod creature, mod body, Kiln
+// creature, Kiln body; kiln.log notes once per creature when the operator's overrides a mod's):
+//   1. the server's kiln/data/kiln.pets/clearance.json (an operator's or a calibration run's file);
+//   2. the defining mod's own <mod folder>/pets/clearance.json, for that mod's pets only (its creature, its scale);
 //   3. Kiln's shipped profiles (clearance.json, embedded in Kiln.Pets.dll; tools/pets-clearance makes them).
 // Format 1 (docs/kiln/services/pets.md):
 //   {"format": 1, "profiles": [{"creature": "game:enemy_wildbeast_wolf", "scale": 1, "game": 1287369,
@@ -91,6 +94,8 @@ internal static class PetClearance
     internal static Func<PetDefinition, PetClearanceBody?> BodyOf { get; set; } = TemplateBody;
     /// <summary>Kiln's shipped profiles (the embedded clearance.json), or null.</summary>
     internal static Func<string?> ShippedJson { get; set; } = ReadShipped;
+    /// <summary>Where an operator override is noted (kiln.log; tests capture it).</summary>
+    internal static Action<string> Note { get; set; } = m => PetsRuntime.Log(LogLevel.Info, m);
     /// <summary>The server's file (kiln/data/kiln.pets/clearance.json).</summary>
     internal static Func<string> ServerFile { get; set; } = () => Path.Combine(KilnPaths.Root, "data", "kiln.pets", FileName);
     /// <summary>A mod's folder by its id (case-insensitive), or null.</summary>
@@ -139,20 +144,20 @@ internal static class PetClearance
             why = $"{Unverified}: the body of {def.Creature} cannot be read here to check its measured profile; the pet catches up instead of walking";
             return null;
         }
-        // the creature's own profiles first (every source), then the body profiles (walking bodies only)
+        // source by source (the operator's, the defining mod's, Kiln's: the candidates' order), within one its creature
+        // profile, then its body profile (walking bodies only)
+        bool Fits(PetClearanceEntry c) => c.Body.Same(body) && (!c.ByBody || body.Walker);
+        var sources = new List<string>();
         foreach (var c in mine)
-            if (!c.ByBody && c.Body.Same(body))
-            {
-                why = null;
-                return c.Profile;
-            }
-        if (body.Walker)
-            foreach (var c in mine)
-                if (c.ByBody && c.Body.Same(body))
-                {
-                    why = null;
-                    return c.Profile;
-                }
+            if (!sources.Contains(c.Source)) sources.Add(c.Source);
+        foreach (var source in sources)
+        {
+            var hit = mine.FirstOrDefault(c => c.Source == source && !c.ByBody && Fits(c)) ?? mine.FirstOrDefault(c => c.Source == source && c.ByBody && Fits(c));
+            if (hit is null) continue;
+            Overrode(def, where, hit, mine.Where(Fits));
+            why = null;
+            return hit.Profile;
+        }
         var own = mine.FirstOrDefault(c => !c.ByBody);
         why = own is not null
             ? $"{Unverified}: the body of {def.Creature} changed since its path clearance was measured (measured: {own.Body}; now: {body}); the pet catches up instead of walking"
@@ -162,17 +167,35 @@ internal static class PetClearance
         return null;
     }
 
+    private const string ServerSource = "the server's kiln/data/kiln.pets";
+    private static readonly HashSet<string> Noted = new(StringComparer.Ordinal);
+
+    // the server operator's profile answered where the defining mod's own would have (its creature's or body's, whichever of
+    // the two): noted once per creature and scale
+    private static void Overrode(PetDefinition def, string where, PetClearanceEntry chosen, IEnumerable<PetClearanceEntry> fitting)
+    {
+        if (chosen.Source != ServerSource ||
+            fitting.Where(x => x.Source.StartsWith("mod ", StringComparison.Ordinal)).OrderBy(x => x.ByBody).FirstOrDefault() is not { } mods) return;
+        lock (Gate)
+            if (!Noted.Add($"{def.Creature.ToLowerInvariant()}|{where}|{mods.Source}"))
+                return;
+        static string Kind(PetClearanceEntry e) => e.ByBody ? "body profile" : "creature profile";
+        Note($"Kiln.Pets: the server's clearance {Kind(chosen)} for {where} ({chosen.Profile.HorizontalSpace}/{chosen.Profile.VerticalSpace}) overrides " +
+             $"{mods.Source}'s {Kind(mods)} ({mods.Profile.HorizontalSpace}/{mods.Profile.VerticalSpace}): the operator's file wins; remove its entry in " +
+             "kiln/data/kiln.pets/clearance.json to use the mod's");
+    }
+
     /// <summary>Every profile at the scale for the creature (its own) or for a body, in the order of the sources (the
-    /// defining mod's, the server's, Kiln's).</summary>
+    /// server operator's, the defining mod's, Kiln's).</summary>
     private static List<PetClearanceEntry> Candidates(PetDefinition def, double scale)
     {
         var all = new List<PetClearanceEntry>();
         lock (Gate)
         {
             if (!SourcesOn) return all;
+            all.AddRange(Read(ServerFile(), ServerSource));
             var mod = ModOf(def.Id);
             if (mod is not null && ModFolder(mod) is { } dir) all.AddRange(Read(Path.Combine(dir, "pets", FileName), $"mod {mod}"));
-            all.AddRange(Read(ServerFile(), "the server's kiln/data/kiln.pets"));
             all.AddRange(Shipped());
         }
         return all.Where(e => (e.ByBody || SameCreature(e.Creature!, def.Creature)) && Math.Abs(e.Scale - scale) < 1e-6).ToList();
@@ -212,7 +235,13 @@ internal static class PetClearance
         s.Entries = [];
         if (stamp == DateTime.MinValue) return s.Entries;
         try { s.Entries = Parse(File.ReadAllText(path), label, out var problems).ToList(); Warn(path, problems); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Warn(path, [$"not read: {e.Message}"]); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // read again at the next recheck: a file held open while it is written, or one whose permissions are fixed,
+            // keeps its last write time, so its stamp alone would never bring its profiles back
+            s.Stamp = DateTime.MinValue;
+            Warn(path, [$"not read: {e.Message}"]);
+        }
         return s.Entries;
     }
 
@@ -280,8 +309,8 @@ internal static class PetClearance
                 if (creature is null || creature.IndexOf(':') <= 0) { problems.Add($"{name}: \"creature\" is not a creature's Kiln id"); continue; }
                 name = $"{name} ({creature})";
             }
-            var scale = Num(p["scale"]) ?? 1;
-            if (!double.IsFinite(scale) || scale < 0.25 || scale > 4) { problems.Add($"{name}: \"scale\" is outside 0.25..4"); continue; }
+            var scale = p["scale"] is null ? 1 : Num(p["scale"]) ?? double.NaN;   // no scale is 1; text or true is no scale
+            if (!double.IsFinite(scale) || scale < 0.25 || scale > 4) { problems.Add($"{name}: \"scale\" is not a number in 0.25..4"); continue; }
             if (Int(p["game"]) is not { } game || game <= 0) { problems.Add($"{name}: no \"game\" build number (a profile is measured on one game build)"); continue; }
             var h = Num(p["horizontalSpace"]);
             var v = Num(p["verticalSpace"]);
@@ -464,6 +493,7 @@ internal static class PetClearance
             Overrides.Clear();
             Files.Clear();
             Warned.Clear();
+            Noted.Clear();
             Bodies.Clear();
             _shipped = null;
             SourcesOn = false;
@@ -474,6 +504,7 @@ internal static class PetClearance
             ServerFile = () => Path.Combine(KilnPaths.Root, "data", "kiln.pets", FileName);
             ModFolder = ModDirectory;
             Clock = () => Environment.TickCount64 / 1000.0;
+            Note = m => PetsRuntime.Log(LogLevel.Info, m);
         }
     }
 }

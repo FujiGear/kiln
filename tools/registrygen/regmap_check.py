@@ -40,7 +40,7 @@ BITMASKS = (K_BM8, K_BM16, K_BM32, K_BM64)
 ARRAYS = (K_STATIC_ARRAY, K_BLOB_ARRAY)
 READ_RANK = {"now": 0, "worldLoad": 1, "restart": 2}
 CONVS = ("int", "float", "bool", "time", "enum", "flags", "ref", "refList", "formula", "impactConfig", "list", "stackCount",
-         "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag")
+         "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag", "configMap", "hasComponent", "nodeLinks")
 TEMPLATE = "keen::ecs::TemplateResource"  # a template's paths start at one of its components, by type name (Level.dataStorage[0])
 # One member of a path: a name, then optionally selectors: [<index>] (an array's element) or [<Type>#<k>] (the k-th element of
 # that type in a list of variants; Type qualified, or its last name part when one variant of the list's base has it). The
@@ -48,6 +48,78 @@ TEMPLATE = "keen::ecs::TemplateResource"  # a template's paths start at one of i
 PART = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)((?:\[[^\[\]]+\])*)$")
 SELECTOR = re.compile(r"\[([^\[\]]+)\]")
 FIRST_EVENT_TIME = re.compile(r"\[[^\[\]#]+#0\]\.time$")
+# an impactConfig "program" row's programs: a program's GUID (kiln.content's guid_text, lower case) -> a config id
+GUID_TEXT = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+CONFIG_ID = re.compile(r"^0x[0-9a-f]{8}$")
+# TM2 (R3c's skills.amountPerLevel on J1c's check): "0x<id>.<member>" names one member of the config (a scaled config's growth,
+# scaleFactor); its kind is that member's own storage
+CONFIG_MEMBER = re.compile(r"^(0x[0-9a-f]{8})\.([A-Za-z_][A-Za-z0-9_]*)$")
+
+
+def config_member(config):
+    """(the config id, the member a row names after it, or None) of an impactConfig row's "config"; None for another form."""
+    if isinstance(config, str):
+        m = CONFIG_MEMBER.match(config)
+        if m:
+            return m.group(1), m.group(2)
+        if CONFIG_ID.match(config):
+            return config, None
+    return None
+# an impactConfig row's "config": Kiln's names of item costs (regmap.cpp, model.cpp config_path), "shown" (the entry's one whole or
+# fractional config), "program" (by the entry's Impact program, "programs"), or the config's id
+CONFIG_NAMES = ("ManaCost", "StaminaCost", "shown", "program")
+# dev.32 J1c: the impact-config kinds the proof producer and kilnctl name (runner/kilnctl roundtrip.rs CONFIG_KIND_TABLE): the game's
+# config type of each and the storage of its value. A scaled config keeps its value at another place than a plain one, so it is a
+# kind of its own; an enum config's types are one per enum (none here). A kind whose value is stored otherwise on a build is another
+# kind there (a whole-number kind's binder refuses fractions, P3): every row over impact configs is then wrong on that build.
+CONFIG_KINDS = (
+    ("sint32", "keen::impact::Sint32ImpactConfig", "whole"),
+    ("float", "keen::impact::FloatImpactConfig", "float"),
+    ("time", "keen::impact::TimeImpactConfig", "time"),
+    ("uint32", "keen::impact::Uint32ImpactConfig", "whole"),
+    ("scaledSint32", "keen::impact::ScaledSint32ImpactConfig", "whole"),
+    ("scaledFloat", "keen::impact::ScaledFloatImpactConfig", "float"),
+    ("scaledTime", "keen::impact::ScaledTimeImpactConfig", "time"),
+    ("scaledUint32", "keen::impact::ScaledUint32ImpactConfig", "whole"),
+)
+
+
+# The Impact VM's type hash of a Time variable (GLOAD/GSTORE take its nanoseconds as milliseconds; docs/re/abilities.md section 3)
+IMPACT_TIME_TYPE = 0xdfe4e404
+
+
+def NO_PROGRAM_DATA(_guid):
+    """TypeDb.programs of an exe whose game data (the .kfc beside it) cannot be read: no program can be vouched for."""
+    raise LookupError("no .kfc beside the exe")
+
+
+def program_reader(exe, dump):
+    """The Impact programs of the game data beside `exe` (its .kfc), decoded with the exe's own reflection: guid -> [(configId,
+    variable type hash)], or None for a program the data lacks. NO_PROGRAM_DATA when there is no readable .kfc."""
+    try:
+        from kfc import blob, refl  # noqa: E402 (tools/kfc on sys.path: TypeDb.from_exe)
+        from kfc.archive import Kfc, ResourceKey  # noqa: E402
+        # the game's own archive: a mod loader's patched one holds its mods' resources where the game's were (Kfc.unpatched)
+        archive = Kfc.unpatched(exe.parent) or Kfc(exe.parent)
+        types = refl.TypeDb(dump)
+        prog_t = types.get("keen::ImpactProgram")
+        if prog_t is None:
+            return NO_PROGRAM_DATA
+        dec = blob.Decoder(types)
+    except (OSError, ValueError, ImportError):
+        return NO_PROGRAM_DATA
+    cache = {}
+
+    def read(guid):
+        if guid not in cache:
+            key = ResourceKey(guid, prog_t["hash"], 0)
+            if not archive.has(key):
+                cache[guid] = None
+            else:
+                p = dec.decode(prog_t, archive.read(key))
+                cache[guid] = [(v["configId"]["value"], v["type"]["value"]) for v in p.get("dataLayout") or []]
+        return cache[guid]
+    return read
 
 
 def split_path(dotted):
@@ -98,12 +170,18 @@ class TypeDb:
     def from_exe(cls, exe):
         sys.path.insert(0, str(HERE.parent / "kfc"))
         from kfc import refl  # noqa: E402
-        db = cls.from_refl(refl.extract(str(exe)))
+        dump = refl.extract(str(exe))
+        db = cls.from_refl(dump)
         db.exe_path = str(exe)
+        db.programs = program_reader(Path(exe), dump)
         return db
 
     exe_path = ""
     side = ""
+    # TM2 (review of R2c): with an exe, its game data's Impact programs: a program's GUID (guid_text) -> [(configId, the variable's
+    # Impact type hash)] of its data layout, or None when the build's data has no such program; NO_PROGRAM_DATA when the data
+    # beside the exe cannot be read; None (no exe) checks nothing
+    programs = None
 
     def hook_names(self, root):
         """The sigdb names of the hooks registries this exe resolves (its side's limits fragment), or None without an exe."""
@@ -304,6 +382,11 @@ def kind_name(t):
     return f"{t['name']} ({names.get(t['kind'], 'kind ' + str(t['kind']))})" if t else "?"
 
 
+def row_registry(q):
+    """The registry of a qualified field ("skills.links" -> "skills")."""
+    return q.split(".", 1)[0]
+
+
 def check_conv(db, q, conv, types, row, spec):
     """Errors of one row's member types against its conversion."""
     errs = []
@@ -397,6 +480,34 @@ def check_conv(db, q, conv, types, row, spec):
                 errs.append(f"{q}: the schema's value {k} has no component in the row")
         if row.get("backend") != "none":
             errs.append(f"{q}: a component row is read-only (backend none)")
+    elif conv == "hasComponent":
+        # dev.32 R3c (storage.craftingStock, water): whether the template holds one component, a bool; the boot back-end adds
+        # it (zeroed) or removes it on its copy; "needs": the components a template must hold to be given it
+        paths = row.get("paths", [])
+        if len(paths) != 1 or not PART.match(str(paths[0])) or "[" in str(paths[0]) or db.component(str(paths[0])) is None:
+            errs.append(f"{q}: a hasComponent row names one component type (its one path)")
+        if spec.get("type") != "bool":
+            errs.append(f"{q}: a hasComponent row is a bool (the schema says {spec.get('type')})")
+        needs = row.get("needs", [])
+        if not isinstance(needs, list):
+            errs.append(f"{q}: needs is a list of component types")
+        else:
+            for c in needs:
+                if db.component(str(c)) is None:
+                    errs.append(f"{q}: needs {c}: not a component type of the type source")
+    elif conv == "nodeLinks":
+        # dev.32 R3c (skills.links): the entry's incoming and outgoing link ids; the entries linked with it share one, read-only
+        if len(row.get("paths", [])) != 2:
+            errs.append(f"{q}: a nodeLinks row names the entry's two lists of link ids (incoming, outgoing)")
+        for i in range(min(2, len(rs))):
+            if want(i, lambda r: r["kind"] in ARRAYS, "an array of link ids"):
+                el = db.resolve(db.element(types[i]))
+                if not is_id(el):
+                    errs.append(f"{q}: {row['paths'][i]} does not hold ids")
+        if spec.get("type") != "ref" or spec.get("registry") != row_registry(q):  # the list's element (check_rows hands its scalar spec)
+            errs.append(f"{q}: a nodeLinks row is a list of references to its own registry's entries")
+        if row.get("backend") != "none":
+            errs.append(f"{q}: a nodeLinks row is read-only (backend none)")
     elif conv == "refList":
         if want(0, lambda r: r["kind"] in ARRAYS, "an array of references first"):
             el = db.resolve(db.element(types[0]))
@@ -413,6 +524,83 @@ def check_conv(db, q, conv, types, row, spec):
         for i in range(len(rs)):
             want(i, is_num, "a number")
     elif conv == "impactConfig":
+        want(0, lambda r: r["name"] == "keen::impact::Configurations", "the impact configurations")
+        # dev.32 (buffs.tick.interval): "config": "program" takes the config id from "programs", by the entry's Impact program
+        # (the reference the second path names), as the native loader does (regmap.cpp load_common)
+        progs = row.get("programs")
+        if row.get("config") == "program":
+            want(1, lambda r: r["kind"] == K_OBJECT_REF, "the entry's program (an object reference) second")
+            if not isinstance(progs, dict) or not progs:
+                errs.append(f"{q}: a program config row maps each program it knows to its config id (\"programs\")")
+            else:
+                for g, cid in progs.items():
+                    if not GUID_TEXT.match(g) or not isinstance(cid, str) or not CONFIG_ID.match(cid):
+                        errs.append(f"{q}: programs maps a program's GUID (lower case) to a config id (0x and 8 hex digits): {g!r}: {cid!r}")
+        elif progs is not None:
+            errs.append(f"{q}: programs is for a row whose config is \"program\"")
+        # TM2 (review of R2c): each listed program, in this exe's game data, still holds a Time variable bound to the mapped id;
+        # a game update that rewrote a program under the same GUID would otherwise keep the row's old meaning unseen
+        if row.get("config") == "program" and isinstance(progs, dict) and db.programs is not None:
+            for g, cid in sorted(progs.items()):
+                if not isinstance(cid, str) or not CONFIG_ID.match(cid):
+                    continue
+                try:
+                    variables = db.programs(g)
+                except LookupError as e:
+                    errs.append(f"{q}: the program rows cannot be checked against this exe's game data ({e}): put the exe beside its .kfc")
+                    break
+                if variables is None:
+                    errs.append(f"{q}: the program {g} is not in this build's data: its row needs a Kiln update")
+                elif not any(c == int(cid, 16) and ty == IMPACT_TIME_TYPE for c, ty in variables):
+                    errs.append(f"{q}: the program {g} holds no time value bound to {cid} on this build (its tick interval moved): "
+                                "its row needs a Kiln update")
+        config = row.get("config")
+        named = config_member(config)
+        if not isinstance(config, str) or not (config in CONFIG_NAMES or named):
+            errs.append(f"{q}: an impactConfig row names its config: {', '.join(CONFIG_NAMES)}, its id (0x and 8 lower-case hex "
+                        f"digits) or a member of it (0x<id>.<member>), not {config!r}")
+        elif named and named[1] is not None:
+            # a member of the config (TM2): its own storage is the kind; every scaled kind's type the build has holds it as a number
+            member, found = named[1], False
+            for kind, type_name, _ in CONFIG_KINDS:
+                if not kind.startswith("scaled") or db.get(type_name) is None:
+                    continue
+                mt = db.member_type(type_name, member)
+                m = db.resolve(mt) if mt is not None else None
+                if m is None:
+                    continue
+                found = True
+                if m["kind"] not in INT_RANGE and m["kind"] not in FLOATS:
+                    errs.append(f"{q}: {type_name}.{member} is {kind_name(m)} on this build, not a number")
+            if not found:
+                errs.append(f"{q}: no scaled config type of this build has the member {member!r}")
+        # dev.32 J1c: the build's config kinds hold their values in their kinds' storage (a kind the build lacks is fine)
+        stores = {"whole": lambda r: r["kind"] in INT_RANGE, "float": lambda r: r["kind"] in FLOATS,
+                  "time": lambda r: r["name"] == "keen::Time"}
+        for kind, type_name, storage in CONFIG_KINDS:
+            if db.get(type_name) is None:
+                continue
+            vt = db.member_type(type_name, "value")
+            value = db.resolve(vt) if vt is not None else None
+            if value is None or not stores[storage](value):
+                errs.append(f"{q}: {type_name}'s value is {kind_name(value)} on this build, the config kind {kind} is stored as "
+                            f"{storage}: the kinds of impact configs need a Kiln update")
+        # review of dev.32 round 2 (impacts.pushBack): an enum field's config maps each schema value to the game's name, as an enum
+        # row does (the live binder writes only through the row's values; the model reads a game name the row lacks as no value)
+        if spec.get("type") == "enum":
+            values = row.get("values") or {}
+            for k in spec.get("values", []):
+                if k not in values:
+                    errs.append(f"{q}: the schema's value {k} has no game name in the row")
+            for k in values:
+                if k not in spec.get("values", []):
+                    errs.append(f"{q}: {k} is not a value of the schema's field")
+        elif "values" in row:
+            errs.append(f"{q}: values are for an impactConfig row of an enum field")
+    elif conv == "configMap":
+        # dev.32 R2d (buffs.configs): every config of the entry by its id, the configurations themselves
+        if len(rs) != 1:
+            errs.append(f"{q}: a configMap row has one path, the impact configurations")
         want(0, lambda r: r["name"] == "keen::impact::Configurations", "the impact configurations")
     elif conv == "list":
         if want(0, lambda r: r["kind"] in ARRAYS, "an array"):
@@ -475,11 +663,12 @@ def check(root, db):
         # a refusal reason is shown to players and mod authors: Kiln words only (the game's names belong in "evidence")
         game = rg.game_names(root, model.registries)
         for f, row in rows.items():
-            reason = str(row.get("reason") or "")
-            bad = rg.GAME_WORDS.search(reason) or next((w for w in sorted(game) if re.search(r"\b" + re.escape(w) + r"\b", reason)), None)
-            if bad:
-                res.errors.append(f"{name}.{f}: the reason names the game's {bad.group(0) if hasattr(bad, 'group') else bad!r} "
-                                  "(Kiln words only; game members go in evidence)")
+            for key in ("reason", "meaningReason"):  # meaningReason: a raw map's (dev.32 R2d), shown as its record's meaning
+                reason = str(row.get(key) or "")
+                bad = rg.GAME_WORDS.search(reason) or next((w for w in sorted(game) if re.search(r"\b" + re.escape(w) + r"\b", reason)), None)
+                if bad:
+                    res.errors.append(f"{name}.{f}: the {key} names the game's {bad.group(0) if hasattr(bad, 'group') else bad!r} "
+                                      "(Kiln words only; game members go in evidence)")
         # 0.2.0-dev.32 (P3x): the join's registry part (kiln.registry.boot, docs/kiln/network.md "Registry boot values and
         # order") holds a field exactly when every joining client must hold the same value of it: a boot- or hook-routed row a
         # client needs (clientNeeds). The schema says so to mod authors as joinedClient "restart"; the two must agree, else a
@@ -532,6 +721,21 @@ def check(root, db):
                     for c in wc:
                         if db.component(str(c)) is None:
                             res.errors.append(f"{name}: entries.withComponent {c}: not a component type of the type source")
+        if "traits" in e:  # dev.32 R3c: a template entry's Kiln traits by the components it holds
+            tr = e["traits"]
+            schema_traits = set((model.registries[name].doc.get("traits") or {}).keys()) if name in model.registries else set()
+            if rtype != TEMPLATE or e.get("kind") != "resource" or not isinstance(tr, dict):
+                res.errors.append(f"{name}: entries.traits maps a Kiln trait to component types (template entries)")
+            else:
+                for trait, comps in tr.items():
+                    if trait not in schema_traits:
+                        res.errors.append(f"{name}: entries.traits.{trait}: the schema has no such trait")
+                    if not isinstance(comps, list) or not comps:
+                        res.errors.append(f"{name}: entries.traits.{trait} is a list of component types")
+                        continue
+                    for c in comps:
+                        if db.component(str(c)) is None:
+                            res.errors.append(f"{name}: entries.traits.{trait} {c}: not a component type of the type source")
         if e.get("keyMember") and e.get("key") != "items":
             res.errors.append(f"{name}: entries.keyMember goes with \"key\": \"items\"")
         check_rows(db, name, specs, rows, res, entry_root, root_t is not None)
@@ -577,6 +781,18 @@ def check_rows(db, name, specs, rows, res, entry_root, root_known):
                 for sel in SELECTOR.findall(p):
                     if not sel.isdigit() and "::" not in sel.partition("#")[0]:
                         errs.append(f"{q}: [{sel}] names a variant type by its last name; Kiln's mapping names it qualified")
+            # dev.32 R2d: a raw map's row (conv configMap) maps its mechanics, never a meaning: it says so, with the reason in
+            # Kiln words players and mod authors read; only a raw-tier field's row may say it, and a raw map takes no other conv
+            raw_tier = spec_row.spec.get("tier") == "raw"
+            if raw_tier != (conv == "configMap"):
+                errs.append(f"{q}: a raw map's row is conv configMap, and a configMap row is a raw map's")
+            if raw_tier:
+                if row.get("meaning") != "unproven":
+                    errs.append(f"{q}: a raw map's row says its meaning is unproven (\"meaning\": \"unproven\"): Kiln proves its mechanics only")
+                if not str(row.get("meaningReason") or ""):
+                    errs.append(f"{q}: a raw map's row says why its meaning is unproven (meaningReason, Kiln words)")
+            elif "meaning" in row or "meaningReason" in row:
+                errs.append(f"{q}: meaning and meaningReason are for a raw map's row (a named field's meaning is proven)")
             # dev.32: the native loader (regmap.cpp load_common) turns such a row off; fail it here first
             if "resize" in row and (not isinstance(row["resize"], bool) or (row["resize"] and (conv != "list" or backend != "boot"))):
                 errs.append(f"{q}: resize is true or false, and only for a list row of the boot back-end")
@@ -771,13 +987,22 @@ def record(root, db, side, game_build, steam_build, entries=None, previous=None,
         aliases, table = compute_aliases(root, entries, previous, previous_table, game_build)
     else:
         aliases, table = (previous or {}).get("aliases") or {"renames": [], "removals": [], "suffixes": []}, None
-    return {"regmap": 1, "side": side, "exeSha256": db.exe_sha256, "gameBuild": game_build, "steamBuild": steam_build,
+    # dev.32 R2d: a raw map's row is ok for its mechanics; the record says that what a key means is not proven (its reason)
+    meaning = {}
+    for name, m in sorted(load_regmap(root).items()):
+        for f, row in sorted((m.get("rows") or {}).items()):
+            if isinstance(row, dict) and row.get("meaning") == "unproven":
+                meaning[f"{name}.{f}"] = "unproven: " + str(row.get("meaningReason") or "")
+    rec = {"regmap": 1, "side": side, "exeSha256": db.exe_sha256, "gameBuild": game_build, "steamBuild": steam_build,
             # verified: the proof covered every root type; a row that failed it is listed "unmapped" and refused alone
             "verified": not res.absent,
             "proof": proof,
             "layouts": {k: f"0x{v:08x}" for k, v in sorted(res.layouts.items()) if v is not None},
             "rows": dict(sorted(res.rows.items())),
-            "aliases": aliases}, table
+            "aliases": aliases}
+    if meaning:
+        rec["meaning"] = meaning
+    return rec, table
 
 
 def main(argv=None):

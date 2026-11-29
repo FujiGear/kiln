@@ -233,7 +233,16 @@ void table() {
 
 }  // namespace
 
+// TAME-2: a stack refund gives into the cost's slot while that slot is one of the holder's; otherwise (a later session's
+// inventory tree, a bag that went away) the game picks the slot, as for any give, instead of the refund being refused
+void refund_slots() {
+    check(refund_slot(kSlot, true) == kSlot, "a refund prefers the cost's slot while it is one of the holder's");
+    check(refund_slot(kSlot, false) == 0, "a slot that is no longer the holder's leaves the slot to the game's own choice");
+    check(refund_slot(0, false) == 0, "no slot: the game's choice");
+}
+
 int main() {
+    refund_slots();
     shapes();
     wear_math();
     table();

@@ -499,7 +499,8 @@ void sync_checks(EmfWorld* w) {
     const bool g1 = A->world_setting_get("loot", &loot), g2 = A->world_setting_get("day_minutes", &dmin);
     std::snprintf(b, sizeof b, "%u settings; loot (alias) %.2f, day_minutes %.1f", nset, loot, dmin);
     check(nset >= 30 && g1 && g2 && dmin >= 2 && dmin <= 60, "world_setting_info / world_setting_get with short names, minutes", b);
-    check(!A->world_setting_set("xp_combat", 99, 0), "world_setting_set out of range is refused");
+    // Kiln 0.2.0-dev.32: no range limits a mod's value ("no limits for mods"); a value that is not a number still is
+    check(!A->world_setting_set("xp_combat", std::nan(""), 0), "world_setting_set of a value that is not a number is refused");
     // screen / chat on a server
     check(A->hud_set("emf_probe.line", "probe", EMF_HUD_TOP_RIGHT, 0) && A->hud_set("emf_probe.line", "", 0, 0),
           "hud_set keeps / removes a line (nothing to draw on a server)");

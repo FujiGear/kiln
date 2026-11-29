@@ -15,11 +15,21 @@ internal sealed class FakeTamingWorld : ITamingWorld
 
     public TamingOwner? Owner(PlayerRef player, out string? reason)
     {
-        reason = Owners.ContainsKey(player) ? null : "WrongOwner: the player is not in game";
+        reason = Owners.ContainsKey(player) ? null : "OwnerOffline: the player is not in game";
         return Owners.TryGetValue(player, out var o) ? o : null;
     }
 
     public TamingTarget? Target(EntityRef target) => Targets.TryGetValue(target.Id, out var t) ? t : null;
+
+    /// <summary>People in game by person (a later session's owner: a new entity and session).</summary>
+    public readonly List<TamingOwner> Back = new();
+
+    public TamingOwner? Returned(PlayerRef person)
+    {
+        foreach (var o in Owners.Values.Concat(Back))
+            if (o.Player.IsSamePerson(person) && o.Player.CharacterId == person.CharacterId) return o;
+        return null;
+    }
 }
 
 internal sealed class FakeTamingCosts : ITamingCosts
@@ -61,6 +71,18 @@ internal sealed class FakeTamingCosts : ITamingCosts
     }
 
     public IReadOnlyList<InventorySlot> Slots(EntityRef owner) => Inventory;
+
+    public readonly List<(CostReceipt Paid, EntityRef Holder, Guid Request)> RefundsTo = new();
+    public Func<CostReceipt, EntityRef, Guid, CostReceipt>? RefundToAnswer;
+
+    public Task<CostReceipt> RefundTo(CostReceipt paid, EntityRef holder, Guid requestId)
+    {
+        RefundsTo.Add((paid, holder, requestId));
+        return Task.FromResult(RefundToAnswer?.Invoke(paid, holder, requestId) ?? new CostReceipt(paid.Item, paid.Taken, paid.Taken, true)
+        {
+            RequestId = requestId, RefundOf = paid.RequestId, Kind = CostKind.StackRefund, Selection = paid.Selection! with { InventoryOwner = holder },
+        });
+    }
 }
 
 internal sealed class FakeBinder : ITamingBinder
@@ -114,9 +136,9 @@ internal sealed class TamingFixture
     public readonly EntityRef Wolf = new(new EntityId(500), 7);
     public readonly EntityRef Dog = new(new EntityId(501), 8);
 
-    public TamingFixture()
+    public TamingFixture(ITamingHeldStore? held = null)
     {
-        Engine = new TamingEngine(World, Costs)
+        Engine = new TamingEngine(World, Costs, held)
         {
             Binder = Binder,
             Ask = ev =>
@@ -153,7 +175,8 @@ internal sealed class TamingFixture
     public TamingResult Begin(EntityRef? target = null, PlayerRef? who = null, Guid? id = null, string def = "mod-a:wolf") =>
         Engine.Begin(who ?? A, target ?? Wolf, def, id ?? Guid.NewGuid());
 
-    public static TamingToken Token(TamingProgress p, Guid? id = null) => new(id ?? Guid.NewGuid(), p.StepChallenge, p.Revision, p.CompletedSteps);
+    /// <summary>A request made on <paramref name="p"/>'s view (its token), under <paramref name="id"/> or a new id.</summary>
+    public static TamingRequest Token(TamingProgress p, Guid? id = null) => new(id ?? Guid.NewGuid(), p.Token);
 
     public TamingResult Advance(TamingProgress p, ItemSelection? s = null, Guid? id = null, PlayerRef? who = null) =>
         Done(Engine.Advance(who ?? A, p.Id, Token(p, id), s));

@@ -41,11 +41,16 @@ enum {
     KILN_SETTING_F_LIVE = 0x01,     /* the server uses a new value without a restart                                */
     KILN_SETTING_F_CLIENT = 0x02,   /* players' games read it too: they follow once the resent block arrives       */
     KILN_SETTING_F_NEXT = 0x04,     /* applies to what happens next (a spawn, a death, a loot roll), not to the past */
-    KILN_SETTING_F_RANGE = 0x08,    /* min/max are the documented range of enshrouded_server_readme.txt            */
+    KILN_SETTING_F_RANGE = 0x08,    /* min/max are the setting's range: the game's own (Kiln's difficulty registry,
+                                       since 0.2.0-dev.32), else the documented one of enshrouded_server_readme.txt  */
     KILN_SETTING_F_UNKNOWN = 0x10,  /* a field of this game build that kiln.settings does not know: no range, set
                                        needs KILN_SETTINGS_SET_ANY_VALUE                                          */
     KILN_SETTING_F_CHANGED = 0x20,  /* value differs from the world's own value (`initial`)                        */
     KILN_SETTING_F_VERIFIED = 0x40, /* the live effect was observed in a lab (docs/re/settings.md)                 */
+    KILN_SETTING_F_OUTSIDE = 0x80,  /* (since 0.2.0-dev.32) value is outside min..max, the game's own range: a mod set
+                                       it (set() refuses no value for its range); the game keeps it at the next start
+                                       through that mod's layer in the difficulty registry (docs/kiln/services/
+                                       settings.md)                                                              */
 };
 
 typedef struct KilnSettingValue {
@@ -65,7 +70,10 @@ typedef struct KilnSettingInfo {
     uint32_t flags;            /* KILN_SETTING_F_*                                                                 */
     uint32_t offset;           /* byte offset in keen::ecs::GameSettings (diagnostics)                            */
     uint32_t option_count;     /* ENUM: number of options (option(index, 0..option_count-1))                      */
-    double min, max;           /* what set accepts without SET_ANY_VALUE (DURATION: ns; ENUM: lowest/highest value) */
+    double min, max;           /* the game's own range (DURATION: ns; ENUM: lowest/highest value): the bounds of Kiln's
+                                  difficulty registry without Kiln's layers for mods' values (the readme's range where the
+                                  registry cannot say). Since 0.2.0-dev.32 not a limit of set(): F_OUTSIDE says a value is
+                                  outside it. Before 0.2.0-dev.32: what set accepted without SET_ANY_VALUE.        */
     KilnSettingValue value;    /* now                                                                              */
     KilnSettingValue initial;  /* the world's own value: what the block held when kiln.settings first read it      */
     KilnSettingValue default_value; /* the game's "Default" preset (readme); kind 0 when unknown                   */
@@ -96,8 +104,9 @@ typedef struct KilnSettingsStatus {
 /* set / reset flags */
 enum {
     KILN_SETTINGS_SET_NO_RESEND = 0x1u,  /* do not send the block to players yet (batch several sets, then resend())  */
-    KILN_SETTINGS_SET_ANY_VALUE = 0x2u,  /* skip the documented range; the value must still be sane for its kind
-                                            (factor 0..100, duration 1 s..24 h, a valid option)                      */
+    KILN_SETTINGS_SET_ANY_VALUE = 0x2u,  /* write a setting Kiln does not know on this game build (F_UNKNOWN). Since
+                                            0.2.0-dev.32 set() checks no range for any setting, so the flag changes
+                                            nothing else (before: it skipped the documented range)                    */
 };
 
 typedef struct KilnSettingsApi {
@@ -115,9 +124,18 @@ typedef struct KilnSettingsApi {
     KilnResult(KILN_CALL* get)(uint32_t index, KilnSettingValue* out);
     /* Writes the value into the live block and (unless SET_NO_RESEND) asks the game to send the block to every player.
      * value->kind 0 or the setting's own kind; a FLOAT setting takes `number`, every other kind takes `integer` (a
-     * FLOAT value with a whole number is accepted for them too). KILN_ERR_INVALID_ARGUMENT when refused: last_error
-     * says why ("enemyDamageFactor: allowed 0.25 to 5"). out_before (may be NULL) = the value before. Setting the value
-     * it already has is OK and changes nothing. */
+     * FLOAT value with a whole number is accepted for them too). No range (since 0.2.0-dev.32, owner decision "no limits
+     * for mods"): a value is refused only where its kind or its storage needs it: a FLOAT that is not finite (the
+     * settings' JSON, enshrouded_server.json, and the registry's bounds cannot hold NaN or infinity) or beyond a float32,
+     * a whole number for INT and DURATION (INT: one that fits the field), 0 or 1 for BOOL, an option of the list for
+     * ENUM, F_UNKNOWN settings only with SET_ANY_VALUE. KILN_ERR_INVALID_ARGUMENT when refused: last_error says why
+     * ("enemyDamageFactor: not a finite number ..."). A value outside the game's own range (info's min..max) is written as
+     * any other; kiln.log says so once per setting, info sets F_OUTSIDE, and when `owner` is a Kiln mod's (Kiln.Host's
+     * "mod:<id>") or a SET mod's (kiln-set's "kiln-set/<folder>", since 0.2.0-dev.32) Kiln widens that bound for the mod in
+     * kiln/state/settings-bounds.json, which Kiln.Host (a Kiln mod's) or kiln-set (a SET mod's) submits at the next start as
+     * the mod's layer in the difficulty registry (source "kiln.settings"), so the game keeps the value; the mod's value
+     * back inside the range drops that widening, and a mod not installed at a start has none.
+     * out_before (may be NULL) = the value before. Setting the value it already has is OK and changes nothing. */
     KilnResult(KILN_CALL* set)(KilnOwner owner, uint32_t index, const KilnSettingValue* value, uint32_t flags,
                                KilnSettingValue* out_before);
     /* Back to the world's own value (`initial`); index UINT32_MAX = every setting. */
@@ -127,7 +145,10 @@ typedef struct KilnSettingsApi {
     /* Writes the live values into enshrouded_server.json (status.config_path) with "gameSettingsPreset": "Custom",
      * so they survive a restart; every other key is kept. The previous file is kept as <name>.kiln-backup. A message
      * ("saved 38 settings to ...") goes to `message` (may be NULL). flags: 0 (reserved). The game reads the file only
-     * when it starts. */
+     * when it starts. On a client-hosted world (status.config_path empty): writes them into the world's own settings
+     * (its save slot record) with the Custom preset; the game stores them on its next frame and writes the slot
+     * ("saved 38 settings (2 changed) to the world '<name>' ..."). KILN_ERR_UNAVAILABLE + last_error on a joined game,
+     * a world without a save slot of its own, or a build without sigdb feature settings.world_save. */
     KilnResult(KILN_CALL* save)(uint32_t flags, char* message, size_t capacity, size_t* out_len);
     /* The calling thread's last refusal or error text of set/reset/save ("" if none). */
     KilnResult(KILN_CALL* last_error)(char* buffer, size_t capacity, size_t* out_len);

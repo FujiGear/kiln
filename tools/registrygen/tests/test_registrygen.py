@@ -106,7 +106,7 @@ class SchemaChecks(unittest.TestCase):
                 self.assertEqual(model.errors, [])
                 rg.update_lock(t.root)
                 lock = t.lock()
-                self.assertIn(f", {value}u}},", rg.render_native(model, lock))
+                self.assertIn(f", {value}u, ", rg.render_native(model, lock))
                 self.assertIn(f'["things"] = {value},', rg.render_cs_catalog(model, lock))
                 self.assertIn(f"Edits per call: {value:,}.", rg.render_doc(model, lock, model.registries["things"]))
             finally:
@@ -115,7 +115,7 @@ class SchemaChecks(unittest.TestCase):
         try:
             model = rg.load(t.root)
             rg.update_lock(t.root)
-            self.assertIn(", 4096u},", rg.render_native(model, t.lock()))
+            self.assertIn(", 4096u, ", rg.render_native(model, t.lock()))
             self.assertIn('["things"] = 4096,', rg.render_cs_catalog(model, t.lock()))
             self.assertIn("Edits per call: 4,096. ", rg.render_doc(model, t.lock(), model.registries["things"]))
         finally:
@@ -124,6 +124,37 @@ class SchemaChecks(unittest.TestCase):
             s = copy.deepcopy(MINI)
             s["editsPerCall"] = bad
             self.assertTrue(any("editsPerCall" in e for e in self.errors_of(s)), bad)
+
+    # dev.32 R3c: a registry that takes no entry add or remove says why (entry.addDoc / removeDoc): the native descriptor carries
+    # both into the refusal, the page shows them; Kiln words only, as every doc
+    def test_entry_reasons_are_generated_for_a_registry_without_entry_operations(self):
+        s = copy.deepcopy(MINI)
+        s["entry"] = {"add": False, "addDoc": "Things are the game's own.", "remove": False, "removeDoc": "A saved world needs every thing."}
+        t = Tree(s)
+        try:
+            model = rg.load(t.root)
+            self.assertEqual(model.errors, [])
+            rg.update_lock(t.root)
+            native = rg.render_native(model, t.lock())
+            self.assertIn('"Things are the game\'s own.", "A saved world needs every thing."}', native)
+            doc = rg.render_doc(model, t.lock(), model.registries["things"])
+            self.assertIn("): no. Things are the game's own.", doc)
+            self.assertIn("- Remove: no. A saved world needs every thing.", doc)
+        finally:
+            t.close()
+        t = Tree(MINI)
+        try:
+            model = rg.load(t.root)
+            rg.update_lock(t.root)
+            self.assertIn(', 4096u, "", ""},', rg.render_native(model, t.lock()))
+        finally:
+            t.close()
+        bad = copy.deepcopy(MINI)
+        bad["entry"]["addDoc"] = "The keen::Thing resource."
+        self.assertTrue(any("entry.addDoc" in e for e in self.errors_of(bad)))
+        wrong = copy.deepcopy(MINI)
+        wrong["entry"]["addDoc"] = 3
+        self.assertTrue(any("addDoc" in e for e in self.errors_of(wrong)))
 
     def test_mini_is_valid(self):
         self.assertEqual(self.errors_of(MINI), [])
@@ -232,6 +263,95 @@ class SchemaChecks(unittest.TestCase):
         s = copy.deepcopy(MINI)
         s["fields"]["parts"]["typeName"] = "RegistryId"
         self.assertTrue(any("RegistryId" in e for e in self.errors_of(s)))
+
+    def test_a_generated_type_never_takes_a_kiln_type_name(self):
+        """dev.32 review-beta1: Kiln.Registry's generated CreatureKind and ArsenalAttack had the names of Kiln.Creatures'
+        shipped types, so `CreatureKind` in a registry mod with both usings did not compile (CS0104)."""
+        t = Tree(copy.deepcopy(MINI))
+        try:
+            api = t.root / "managed" / "services" / "Kiln.Other"
+            api.mkdir(parents=True)
+            (api / "PublicAPI.Shipped.txt").write_text("#nullable enable\nKiln.ThingRow\nKiln.Other.ThingParts.get -> int\n")
+            (api / "PublicAPI.Unshipped.txt").write_text("[KILNX031]Kiln.ThingColor\n")
+            errs = rg.load(t.root).errors
+            self.assertTrue(any("ThingRow" in e and "Kiln.ThingRow (Kiln.Other)" in e and "CS0104" in e for e in errs), errs)
+            self.assertTrue(any("ThingColor" in e and "Kiln.ThingColor" in e for e in errs), errs)
+            self.assertFalse(any("ThingParts" in e and "CS0104" in e for e in errs), errs)   # a member line, not a type
+            own = t.root / "managed" / "services" / "Kiln.Registry"
+            own.mkdir(parents=True)
+            (own / "PublicAPI.Unshipped.txt").write_text("Kiln.ThingEntry\n")   # Kiln.Registry's own record is not Kiln's
+            self.assertFalse(any("ThingEntry" in e and "CS0104" in e for e in rg.load(t.root).errors))
+        finally:
+            shutil.rmtree(t.root, ignore_errors=True)
+
+    def test_one_enum_serves_several_registries(self):
+        """dev.32 api-shape: one name for one set of values. A second registry's field names the first's enum (typeName) with
+        the same values, or the same plus the one C# reads as null (nullValue): the enum is declared once, in the first
+        registry's file, and the nullValue field is its nullable. Other values under the name are a second type: refused."""
+        s = copy.deepcopy(MINI)
+        s["fields"]["color"]["typeName"] = "Hue"
+        o = copy.deepcopy(MINI)
+        o["registry"], o["typeName"] = "others", "Other"
+        o["fields"] = {"tint": {"type": "enum", "values": ["none", "red", "blue"], "nullValue": "none", "typeName": "Hue",
+                                "applies": "now", "ops": "set"}}
+        t = Tree(s)
+        try:
+            rg.update_lock(t.root)        # things first in the lock: its file declares the enum
+            t.write(o, "others")
+            model = rg.load(t.root)
+            self.assertEqual(model.errors, [])
+            rg.update_lock(t.root)
+            out = rg.render(model, rg.read_lock(t.root))
+            things, others = out["managed/services/Kiln.Registry/Generated/Things.gen.cs"], out["managed/services/Kiln.Registry/Generated/Others.gen.cs"]
+            self.assertIn("public enum Hue", things)
+            self.assertNotIn("public enum Hue", others)
+            self.assertIn("/// <summary>The values of things.color and others.tint.</summary>", things)
+            self.assertIn('    internal static readonly string[] All = { "red", "blue" };', things)
+            self.assertIn('public Hue? Tint { get => RegistryCells.OptionalEnum(_c, OtherFields.Tint, _i, HueNames.All, "none") is int k ? (Hue)k : null; '
+                          'set => RegistryCells.SetOptionalEnum(_c, OtherFields.Tint, _i, HueNames.All, "none", (int?)value); }', others)
+            # the lock keeps the field's contract (its values, none included): nullValue is C#'s only
+            self.assertEqual(t.lock()["registries"]["others"]["fields"]["tint"]["values"], ["none", "red", "blue"])
+            o["fields"]["tint"]["values"] = ["none", "red", "green"]
+            t.write(o, "others")
+            self.assertTrue(any("Hue" in e and "twice" in e for e in rg.load(t.root).errors))
+            o["fields"]["tint"]["nullValue"] = "grey"
+            t.write(o, "others")
+            self.assertTrue(any("nullValue" in e for e in rg.load(t.root).errors))
+        finally:
+            t.close()
+
+    def test_cs_name_names_the_property_only(self):
+        """review of api-shape (owner 11-27): a field's C# property may have another name than the field (csName, C# only: the
+        data's name, the lock and the field catalog keep the field's), so a property that shipped with another type keeps its
+        name beside the new one (loot.fixedRarity is ItemLootEntry.Rarity; dev.31's FixedRarity stays, hand-written). It is a C#
+        name, of a leaf, and names no other property of the same type."""
+        s = copy.deepcopy(MINI)
+        s["fields"]["color"]["csName"] = "Hue"
+        s["fields"]["rows"]["of"]["fields"]["n"]["csName"] = "Number"
+        t = Tree(s)
+        try:
+            rg.update_lock(t.root)
+            model = rg.load(t.root)
+            self.assertEqual(model.errors, [])
+            cs = rg.render(model, rg.read_lock(t.root))["managed/services/Kiln.Registry/Generated/Things.gen.cs"]
+            self.assertIn('    [RegistryField("things.color", RegistryApplies.Now)]\n    public ThingColor Hue { get => ', cs)
+            self.assertIn('    [RegistryField("things.rows[].n", RegistryApplies.Now)]\n    public int Number { get => ', cs)
+            self.assertNotIn(" Color { get", cs)
+            self.assertIn("internal const int Color = ", cs)  # the field's id keeps the field's name
+            self.assertIn("color", t.lock()["registries"]["things"]["fields"])
+            self.assertNotIn("csName", json.dumps(t.lock()))
+        finally:
+            t.close()
+        for spec, why in ((dict(s["fields"]["color"], csName="hue"), "csName"), ):
+            bad = copy.deepcopy(MINI)
+            bad["fields"]["color"] = spec
+            self.assertTrue(any(why in e for e in self.errors_of(bad)), why)
+        clash = copy.deepcopy(MINI)
+        clash["fields"]["color"]["csName"] = "Size"     # the property of "size"
+        self.assertTrue(any("csName" in e and "Size" in e for e in self.errors_of(clash)))
+        group = copy.deepcopy(MINI)
+        group["fields"]["parts"]["csName"] = "Pieces"   # a struct's type and property follow its name
+        self.assertTrue(any("csName" in e for e in self.errors_of(group)))
 
     def test_game_member_names_are_refused(self):
         t = Tree(MINI)
@@ -508,6 +628,52 @@ class Outputs(unittest.TestCase):
         self.assertIn("are reserved", md)
         self.assertIn("\x60game\x60 and \x60kiln\x60", md)
 
+    def test_value_lists_set_by_index_and_element_identities_are_given(self):
+        """dev.32 api-shape: a list of plain values sets an element by index (a data pack's tags[0]); a read-only leaf of a
+        list's elements (its identity) has a setter, for an element the callback appends (the stage refuses it on others)."""
+        s = copy.deepcopy(MINI)
+        s["fields"]["rows"]["of"]["fields"]["key"] = {"type": "ref", "registry": "things", "readOnly": True}
+        t = Tree(s)
+        try:
+            rg.update_lock(t.root)
+            cs = rg.render(rg.load(t.root), rg.read_lock(t.root))["managed/services/Kiln.Registry/Generated/Things.gen.cs"]
+            self.assertIn("public RegistryValueList<RegistryId> Tags => new(_c, ThingFields.Tags, static (c, i) => RegistryCells.Id(c, ThingFields.Tags, i), "
+                          "static (c, i, v) => RegistryCells.Set(c, ThingFields.Tags, i, v));", cs)
+            self.assertIn("public RegistryId Key { get => RegistryCells.Id(_c, ThingFields.RowsKey, _i); set => RegistryCells.Set(_c, ThingFields.RowsKey, _i, value); }", cs)
+            self.assertIn("public int Fixed => ", cs)  # a read-only field of the entry itself: no setter
+        finally:
+            t.close()
+
+    def test_section_select_takes_both_forms(self):
+        """ir.cpp selector_of reads "select" as a plain string or as {"id": ...} (the IR's schema and the samples use both):
+        the section's schema takes what the parser takes, so lint never refuses a working data pack's selector."""
+        s = json.loads(self.out["schema/registry-section.schema.json"])
+        forms = s["$defs"]["select"]["anyOf"]
+        self.assertIn({"type": "string", "minLength": 1}, forms)
+        obj = next(f for f in forms if f.get("type") == "object")
+        self.assertEqual(obj["required"], ["id"])
+        self.assertEqual(sorted(obj["properties"]), ["has", "hasNot", "id", "where"])
+
+    def test_section_checks_list_elements(self):
+        """A list field's list ops name its elements by its own schema (ir.cpp struct_of): an element's struct as a nested
+        object, as the C# types and the docs show it, or by the older dotted leaves; a name the element lacks is refused."""
+        s = json.loads(self.out["schema/registry-section.schema.json"])
+        things = s["$defs"]["things"]["$defs"]
+        checks = {c["if"]["properties"]["field"]["const"]: c["then"]["properties"]["list"]["$ref"] for c in things["edit"]["allOf"]}
+        self.assertEqual(checks, {"tags": "#/$defs/things/$defs/list.tags", "rows": "#/$defs/things/$defs/list.rows"})
+        ops = next(f for f in things["list.rows"]["anyOf"] if f.get("type") == "object")["properties"]
+        el = ops["append"]["items"]
+        self.assertFalse(el["additionalProperties"])
+        self.assertEqual(sorted(el["properties"]), ["inner", "inner.x", "n"])
+        self.assertEqual(el["properties"]["inner"], {"type": "object", "additionalProperties": False,
+                                                    "properties": {"x": {"type": "number", "minimum": 0, "maximum": 1}}})
+        self.assertEqual(el["properties"]["n"], {"type": "number", "minimum": 0, "maximum": 9})
+        self.assertEqual(ops["remove"]["items"], el)
+        tag = next(f for f in things["list.tags"]["anyOf"] if f.get("type") == "object")["properties"]["append"]["items"]
+        self.assertEqual(tag, {"type": "string", "pattern": ":"})
+        # an added entry's list values are its elements too
+        self.assertEqual(things["edit"]["properties"]["fields"]["properties"]["rows"]["items"], el)
+
     def test_section_add_ids(self):
         s = json.loads(self.out["schema/registry-section.schema.json"])
         pat = re.compile(s["$defs"]["things"]["$defs"]["edit"]["properties"]["id"]["pattern"])
@@ -567,6 +733,54 @@ class Outputs(unittest.TestCase):
         self.assertEqual(rg.stale(self.t.root, self.out), ["docs/kiln/modding/registries/things.md"])
 
 
+class Guides(unittest.TestCase):
+    """A registry page ends with the hand-written sections of schema/registry/<registry>.guide.md, always the same ones."""
+
+    def guide(self, sections=rg.GUIDE_SECTIONS, extra=""):
+        return "\n\n".join(f"## {h}\n\nText of {h}." for h in sections) + extra + "\n"
+
+    def tree(self, text):
+        t = Tree()
+        self.addCleanup(t.close)
+        rg.update_lock(t.root)
+        if text is not None:
+            (t.root / "schema" / "registry" / "things.guide.md").write_text(text, encoding="utf-8")
+        return t
+
+    def test_the_page_ends_with_the_guide(self):
+        t = self.tree(self.guide())
+        model = rg.load(t.root)
+        self.assertEqual(model.errors, [])
+        md = rg.render(model, rg.read_lock(t.root))["docs/kiln/modding/registries/things.md"]
+        self.assertIn("Do not edit", md)
+        self.assertTrue(md.endswith("## Known limits\n\nText of Known limits.\n"), md[-120:])
+        self.assertLess(md.index("## Entries"), md.index("## Edit it from a data pack"))
+
+    def test_a_missing_or_reordered_section_is_an_error(self):
+        for sections in (rg.GUIDE_SECTIONS[:-1], rg.GUIDE_SECTIONS[::-1], rg.GUIDE_SECTIONS + ("Extra",)):
+            t = self.tree(self.guide(sections))
+            self.assertTrue(any("things.guide.md" in e and "exactly" in e for e in rg.load(t.root).errors), sections)
+
+    def test_a_heading_in_a_code_fence_is_no_section(self):
+        t = self.tree(self.guide(extra="\n\n```md\n## Not a section\n```"))
+        self.assertEqual(rg.load(t.root).errors, [])
+
+    def test_a_guide_of_no_registry_is_an_error(self):
+        t = self.tree(self.guide())
+        (t.root / "schema" / "registry" / "other.guide.md").write_text(self.guide(), encoding="utf-8")
+        self.assertTrue(any("other.guide.md" in e for e in rg.load(t.root).errors))
+
+    def test_main_wants_a_guide_for_every_registry(self):
+        t = self.tree(None)
+        self.assertEqual(rg.missing_guides(rg.load(t.root)), [
+            f"schema/registry/things.guide.md is missing: every registry page ends with the sections {', '.join(rg.GUIDE_SECTIONS)}"])
+
+    def test_every_registry_of_this_repository_has_its_guide(self):
+        model = rg.load(REPO)
+        self.assertEqual(rg.missing_guides(model), [])
+        self.assertEqual(model.errors, [])
+
+
 class Repository(unittest.TestCase):
     def test_the_repository_is_current(self):
         """registrygen.py --check on this tree: the schemas are valid, every name is locked, the outputs are fresh."""
@@ -595,19 +809,40 @@ class Repository(unittest.TestCase):
         self.assertEqual(m.errors, [])
         # R1's five and dev.32's; later waves add registries of their own (each pinned by its own test below)
         self.assertLessEqual({"balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
-                              "limits", "lootRules", "randomLoot"}, set(m.registries))
+                              "limits", "lootRules", "randomLoot", "impacts"}, set(m.registries))
         for r in m.registries.values():
             for f in r.rows:
                 self.assertIn(f.applies, ("now", "worldLoad", "restart"), f.qualified)
                 self.assertIn(f.spec.get("joinedClient"), rg.JOINED_CLIENT, f.qualified)
-        # experimental 0.x; items 0.1.1 since 31.x (block and comfort apply now: an earlier applies, additive); balance 0.1.1 since
-        # dev.32 (altarsPerFlameLevel up to 255 with limits.maxAltars: a wider range, additive)
+        # experimental 0.x; items 0.1.1 since 31.x (block and comfort apply now: an earlier applies, additive), 0.1.2 since dev.32
+        # round 2 (launch.speed, launch.lift: added fields) and 0.1.3/0.1.4 since J1c (an item's impact configs); balance 0.1.1
+        # since dev.32 (altarsPerFlameLevel up to 255 with limits.maxAltars: a wider range, additive); buffs and abilities 0.1.1
+        # since dev.32 round 2 (magnitude, tick.interval, length), buffs 0.1.2 since R2d (configs, the raw map: an added field);
+        # skills 0.1.1 since dev.32 R3c (amount, amountPerLevel and links added); difficulty 0.1.1 since OWNER-CALLS (bounds reach
+        # their value type's own limits: a wider range)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.1", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.0",
-                          "stations": "0.1.0", "buffs": "0.1.0", "abilities": "0.1.0", "world": "0.1.0", "difficulty": "0.1.0", "limits": "0.1.0",
+                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.5", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.1",
+                          "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
+
+    def test_dev32_r3c_storage_and_skill_values(self):
+        """dev.32 R3c: storage (crafting stock at the start, area deposits at once, water read-only), experimental 0.1.0, no entry
+        operations and each says why; skills 0.1.1 with amount, amountPerLevel (now) and links (read-only)."""
+        m = rg.load(REPO)
+        st = m.registries["storage"]
+        self.assertEqual(st.version, "0.1.0")
+        rows = {r.path: r for r in st.rows}
+        self.assertEqual({p: (r.applies, r.spec.get("readOnly", False), r.spec.get("joinedClient")) for p, r in rows.items()},
+                         {"craftingStock": ("restart", False, "restart"), "areaDeposit": ("now", False, "now"), "water": ("restart", True, "serverOnly")})
+        e = st.doc["entry"]
+        self.assertFalse(e["add"] or e["remove"])
+        self.assertTrue(e.get("addDoc") and e.get("removeDoc"))
+        sk = {r.path: r for r in m.registries["skills"].rows}
+        self.assertEqual((sk["amount"].applies, sk["amountPerLevel"].applies, sk["links"].spec.get("readOnly")), ("now", "now", True))
+        for name in ("skills", "stations", "storage"):
+            self.assertTrue(m.registries[name].doc["entry"].get("addDoc"), name)
 
     def test_dev32_creatures_arsenals_and_perks(self):
         """dev.32 R2a: creatures (with their arsenals) and perks, experimental 0.1.0; pets and taming read a creature's kind,
@@ -639,17 +874,141 @@ class Repository(unittest.TestCase):
         self.assertEqual(rows["perks.value"].spec.get("min"), -100000)
 
     def test_dev32_buffs_and_abilities(self):
-        """dev.32's gamedata registries: experimental (KILNX031) 0.1.0, no raw paths, no entry add or remove, every field now."""
+        """dev.32's gamedata registries: experimental (KILNX031), 0.1.1 since round 2's added fields (buffs 0.1.2 since R2d's raw
+        map), no raw paths, no entry add or remove, every field now."""
         m = rg.load(REPO)
-        for name in ("buffs", "abilities"):
+        for name, version in (("buffs", "0.1.2"), ("abilities", "0.1.1")):
             r = m.registries[name]
-            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), ("0.1.0", "experimental", "KILNX031", "refused"))
+            # buffs 0.1.2 and abilities 0.1.1 (dev.32 round 2): J1b's sound, visual effect, camera shake and noise moments, R2c's
+            # length, magnitude and tick interval, R2d's raw map
+            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), (version, "experimental", "KILNX031", "refused"))
             self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"]), (False, False))
             self.assertTrue(all(f.applies == "now" for f in r.rows))
         self.assertEqual(sorted(f.path for f in m.registries["abilities"].rows),
-                         ["timing.buff", "timing.cost", "timing.hit", "timing.release"])
+                         ["length", "timing.buff", "timing.cost", "timing.effect", "timing.hit", "timing.noise", "timing.release", "timing.shake", "timing.sound"])
         self.assertEqual({f.path: f.read_only for f in m.registries["buffs"].rows},
-                         {"duration": False, "stacking": False, "kind": True, "saved": True})
+                         {"duration": False, "stacking": False, "kind": True, "saved": True, "magnitude": False, "tick.interval": False, "configs": False})
+        configs = {f.path: f for f in m.registries["buffs"].rows}["configs"]
+        self.assertEqual((configs.kind, configs.spec["keys"], configs.spec["tier"], configs.ops), ("map", "configId", "raw", "number"))
+
+    def test_dev32_impacts_and_launch(self):
+        """dev.32 round 2: impacts (projectiles and areas, over templates), experimental 0.1.0, its kind read-only and its trait;
+        items.launch.* (the launching item's speed) added to items within the 0.1 line."""
+        m = rg.load(REPO)
+        r = m.registries["impacts"]
+        # impacts 0.1.1 (dev.32 J1c): radius and gravity
+        self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), ("0.1.1", "experimental", "KILNX031", "allowed"))
+        self.assertEqual(r.doc["entry"], {"add": False, "remove": False, "removeDoc": r.doc["entry"]["removeDoc"]})
+        self.assertEqual(set(r.doc["traits"]), {"projectile", "area"})
+        rows = {f.path: f for f in r.rows}
+        self.assertEqual(sorted(rows), ["gravity", "kind", "lifetime", "pushBack", "radius"])
+        self.assertTrue(rows["kind"].read_only and not rows["lifetime"].read_only and not rows["pushBack"].read_only)
+        self.assertTrue(all(f.applies == "now" for f in r.rows))
+        items = {f.path: f for f in m.registries["items"].rows}
+        self.assertEqual((items["launch.speed"].kind, items["launch.lift"].kind, items["launch.speed"].applies), ("float", "float", "now"))
+
+    def test_dev32_item_configs(self):
+        """dev.32 J1c: an item's impact configs as items fields (items 0.1.3): a gem's damage (a number: whole on this build, so a
+        float with not_exact) and debuff time, a buff's time, the bonuses and restores; all read when the item's effect starts."""
+        m = rg.load(REPO)
+        items = {f.path: f for f in m.registries["items"].rows}
+        want = {"gem.damage": "float", "gem.debuffDuration": "time", "buff.duration": "time", "bonus.health": "float", "bonus.stamina": "float",
+                "bonus.mana": "float", "bonus.healthRegen": "float", "bonus.staminaRegen": "float", "bonus.manaRegen": "float",
+                "bonus.meleeDamage": "float", "bonus.rangedDamage": "float", "bonus.magicDamage": "float", "restore.health": "float",
+                "restore.mana": "float", "gem.debuffDamageMod": "float", "bonus.movement": "float", "bonus.attribute": "float",
+                "restore.healthShare": "float", "restore.manaGain": "float",
+                "bonus.fellDamage": "float"}  # TM2 (owner): the Fog Elixir's damage against the Fell, items 0.1.5
+        self.assertEqual({k: items[k].kind for k in want}, want)
+        self.assertTrue(all(items[k].applies == "now" and not items[k].read_only for k in want))
+        self.assertEqual(m.registries["items"].version, "0.1.5")
+
+
+# dev.32 R2d (owner 11-27: "Add an open raw map too"): a raw map field, every config of an entry by the game's config id. Its
+# mechanics are Kiln's (proven per build like any field); what a key means differs per program and is not proven: the raw tier.
+RAW_MAP = {"type": "map", "keys": "configId", "tier": "raw", "applies": "now", "ops": "number", "doc": "Every config by its id."}
+
+
+def with_map(**over):
+    s = copy.deepcopy(MINI)
+    s["fields"]["configs"] = {**RAW_MAP, **over}
+    for k in [k for k, v in over.items() if v is None]:
+        del s["fields"]["configs"][k]
+    return s
+
+
+class RawMaps(unittest.TestCase):
+    def errors_of(self, schema):
+        t = Tree(schema)
+        try:
+            return rg.load(t.root).errors
+        finally:
+            t.close()
+
+    def test_a_raw_map_is_valid_and_locked_with_its_keys_and_tier(self):
+        t = Tree(with_map())
+        try:
+            self.assertEqual(rg.load(t.root).errors, [])
+            rg.update_lock(t.root)
+            f = t.lock()["registries"]["things"]["fields"]["configs"]
+            self.assertEqual({k: f[k] for k in ("kind", "keys", "tier", "applies", "ops", "readOnly")},
+                             {"kind": "map", "keys": "configId", "tier": "raw", "applies": "now", "ops": "number", "readOnly": False})
+        finally:
+            t.close()
+
+    def test_a_map_names_its_keys_and_is_the_raw_tier(self):
+        for over, word in (({"keys": None}, "keys"), ({"keys": "name"}, "keys"), ({"tier": None}, "tier"), ({"tier": "stable"}, "tier"),
+                           ({"ops": "list"}, "ops"), ({"min": 0, "max": 1}, "min"), ({"values": ["a"]}, "values")):
+            errs = self.errors_of(with_map(**over))
+            self.assertTrue(any("things.configs" in e and word in e for e in errs), (over, errs))
+        s = copy.deepcopy(MINI)
+        s["fields"]["size"]["tier"] = "raw"  # the raw tier is a map's only (a named field's meaning is always proven)
+        self.assertTrue(any("things.size" in e and "tier" in e for e in self.errors_of(s)))
+        s = copy.deepcopy(MINI)
+        s["fields"]["parts"]["fields"]["m"] = dict(RAW_MAP)  # a top-level field only: never in a struct or a list's elements
+        self.assertTrue(any("things.parts.m" in e and "map" in e for e in self.errors_of(s)))
+
+    def test_a_tier_change_is_breaking(self):
+        t = Tree(with_map())
+        try:
+            rg.update_lock(t.root)
+            old = t.lock()["registries"]["things"]["fields"]["configs"]
+            add, brk = rg.contract_change(old, dict(old, tier="advanced"))
+            self.assertTrue(any("tier" in b for b in brk), (add, brk))
+        finally:
+            t.close()
+
+    def test_outputs_carry_the_map_and_its_tier(self):
+        t = Tree(with_map())
+        try:
+            rg.update_lock(t.root)
+            model, lock = rg.load(t.root), t.lock()
+            out = rg.render(model, lock)
+            h = out["native/services/content/registry/schema.g.h"]
+            self.assertIn("enum class Kind : uint8_t { Int, Float, Bool, Enum, Flags, Ref, Time, List, Struct, Map };", h)
+            row = next(l for l in h.splitlines() if '"configs"' in l and "Kind::Map" in l)
+            self.assertTrue(row.rstrip().endswith(", true},"), row)  # raw: the field's per-key meaning is not proven
+            self.assertTrue(all(l.rstrip().endswith('"unknown"},') for l in h.splitlines() if '"size"' in l and "Kind::" in l))
+            cs = out["managed/services/Kiln.Registry/Generated/Things.gen.cs"]
+            self.assertIn('[RegistryField("things.configs", RegistryApplies.Now, Raw = true)]', cs)
+            self.assertIn("public RegistryRawMap Configs => new(_c, ThingFields.Configs, _i);", cs)
+            cat = out["managed/services/Kiln.Registry/Generated/RegistrySchema.gen.cs"]
+            line = next(l for l in cat.splitlines() if '"things.configs"' in l)
+            self.assertIn("RegistryFieldType.Map", line)
+            self.assertIn("Raw = true", line)
+            sec = json.loads(out["schema/registry-section.schema.json"])["$defs"]["things"]["$defs"]
+            self.assertNotIn("configs", sec["field"]["enum"])  # one key at a time, never the whole map
+            pat = re.compile(sec["fieldKey"]["pattern"])
+            for good in ("configs.0x765574f2", "configs.0x765574F2"):
+                self.assertTrue(pat.match(good), good)
+            for bad in ("configs", "configs.765574f2", "configs.0x", "configs.0x1234567890", "configs.WaitTime", "size.0x765574f2"):
+                self.assertFalse(pat.match(bad), bad)
+            md = out["docs/kiln/modding/registries/things.md"]
+            self.assertIn("| `configs` | map: config id (0x and 8 hex digits) to the config's own kind, raw |", md)
+            self.assertIn("raw tier", md)
+            hints = out["managed/Kiln.Analyzers/src/Kiln.Analyzers/RegistryHints.g.cs"]
+            self.assertNotIn("things.configs", hints)  # KILN124 points at the stable tier: never at a raw map
+        finally:
+            t.close()
 
 
 if __name__ == "__main__":

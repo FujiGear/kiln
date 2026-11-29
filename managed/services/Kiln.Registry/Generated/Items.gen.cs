@@ -38,7 +38,7 @@ public sealed partial class ItemEntry : IRegistryEntry
 
     /// <summary>The perk of each rarity slot, common first. A copy fills rarity + 1 slots. New copies only.</summary>
     [RegistryField("items.perks", RegistryApplies.Now, JoinedClient = "now")]
-    public RegistryValueList<RegistryId> Perks => new(_c, ItemFields.Perks, static (c, i) => RegistryCells.Id(c, ItemFields.Perks, i));
+    public RegistryValueList<RegistryId> Perks => new(_c, ItemFields.Perks, static (c, i) => RegistryCells.Id(c, ItemFields.Perks, i), static (c, i, v) => RegistryCells.Set(c, ItemFields.Perks, i, v));
 
     /// <summary>The damage the tooltip shows at levels.min. Kiln solves the game's damage factor for it with the balance table's constants.</summary>
     [RegistryField("items.power", RegistryApplies.Now, JoinedClient = "now")]
@@ -80,6 +80,21 @@ public sealed partial class ItemEntry : IRegistryEntry
     /// <summary>The comfort the item gives while a player plays it (the game's instruments). The game reads it at every pass, so an edit applies at once.</summary>
     [RegistryField("items.comfort", RegistryApplies.Now, JoinedClient = "now")]
     public int Comfort { get => RegistryCells.Int(_c, ItemFields.Comfort, _i); set => RegistryCells.Set(_c, ItemFields.Comfort, _i, value); }
+
+    /// <summary>What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it. A cast whose spawn sets a speed of its own ignores the item's (the Lightning Ball spells' cast): an edit changes nothing there.</summary>
+    public ItemLaunch Launch => new(_c, _i);
+
+    /// <summary>A gem's own numbers (an item of the gem kind, in a weapon's socket): the values its effect starts from at the gem's first level; the game grows each with the gem's level. Read when the gem's effect starts: when the weapon is equipped or taken into the hand, or the socket's gem changes. A gem already at work keeps its numbers until then.</summary>
+    public ItemGem Gem => new(_c, _i);
+
+    /// <summary>The buff an item gives when it is used, such as the status a food gives when it is eaten.</summary>
+    public ItemBuff Buff => new(_c, _i);
+
+    /// <summary>What an item adds to its user's numbers: a food or a potion with the buff it gives, a ring or a piece of armour while it is worn. These are the item's own amounts: a food's buff takes them from the item that applied it. Read when the item's effect starts: the next use of a food, the next time gear is put on (gear worn keeps its numbers until it is taken off and put on again).</summary>
+    public ItemBonus Bonus => new(_c, _i);
+
+    /// <summary>What a use of the item gives back: a potion's health or mana, a bandage's share of health, a mana-over-time potion's mana per tick.</summary>
+    public ItemRestore Restore => new(_c, _i);
 }
 
 /// <summary>The item's level range. New copies are made inside it; a save load clamps existing copies into it.</summary>
@@ -218,7 +233,140 @@ public sealed partial class ItemFuel
     public global::System.TimeSpan BurnTime { get => RegistryCells.Time(_c, ItemFields.FuelBurnTime, _i); set => RegistryCells.Set(_c, ItemFields.FuelBurnTime, _i, value); }
 }
 
-/// <summary>The rarity a new copy gets when it does not roll one. Copies that exist keep theirs.</summary>
+/// <summary>What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it. A cast whose spawn sets a speed of its own ignores the item's (the Lightning Ball spells' cast): an edit changes nothing there.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public sealed partial class ItemLaunch
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemLaunch(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The forward speed: how fast a projectile or a throw leaves (0: the item launches nothing at a speed of its own).</summary>
+    [RegistryField("items.launch.speed", RegistryApplies.Now, JoinedClient = "now")]
+    public double Speed { get => RegistryCells.Double(_c, ItemFields.LaunchSpeed, _i); set => RegistryCells.Set(_c, ItemFields.LaunchSpeed, _i, value); }
+
+    /// <summary>The upward part of the launch: the arc of a throw (0 for spells and arrows, which fly straight).</summary>
+    [RegistryField("items.launch.lift", RegistryApplies.Now, JoinedClient = "now")]
+    public double Lift { get => RegistryCells.Double(_c, ItemFields.LaunchLift, _i); set => RegistryCells.Set(_c, ItemFields.LaunchLift, _i, value); }
+}
+
+/// <summary>A gem's own numbers (an item of the gem kind, in a weapon's socket): the values its effect starts from at the gem's first level; the game grows each with the gem's level. Read when the gem's effect starts: when the weapon is equipped or taken into the hand, or the socket's gem changes. A gem already at work keeps its numbers until then.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public sealed partial class ItemGem
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemGem(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The damage the gem's effect deals (its cut, fire, shock or other damage, per hit or per tick), at the gem's first level. A whole number on this game build: a fraction is refused. Gems without one read null and refuse an edit.</summary>
+    [RegistryField("items.gem.damage", RegistryApplies.Now, JoinedClient = "now")]
+    public double Damage { get => RegistryCells.Double(_c, ItemFields.GemDamage, _i); set => RegistryCells.Set(_c, ItemFields.GemDamage, _i, value); }
+
+    /// <summary>How long the debuff the gem applies lasts (a bleed, a burn, a slow), in seconds, at the gem's first level. Gems whose debuff has no time of their own read null and refuse an edit.</summary>
+    [RegistryField("items.gem.debuffDuration", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan DebuffDuration { get => RegistryCells.Time(_c, ItemFields.GemDebuffDuration, _i); set => RegistryCells.Set(_c, ItemFields.GemDebuffDuration, _i, value); }
+
+    /// <summary>The damage modifier the gem's debuff hits with (the bleed's, the burn's: a factor of its damage). It replaces the debuff's own amount (buffs.magnitude) whenever the gem applies it. Gems without one read null and refuse an edit.</summary>
+    [RegistryField("items.gem.debuffDamageMod", RegistryApplies.Now, JoinedClient = "now")]
+    public double DebuffDamageMod { get => RegistryCells.Double(_c, ItemFields.GemDebuffDamageMod, _i); set => RegistryCells.Set(_c, ItemFields.GemDebuffDamageMod, _i, value); }
+}
+
+/// <summary>The buff an item gives when it is used, such as the status a food gives when it is eaten.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public sealed partial class ItemBuff
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemBuff(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>How long the buff the item gives lasts, in seconds (a food's status after it is eaten; the world's food duration setting still applies on top). Read at each use: the next one takes it; a buff already running keeps its end. Items without a time of their own read null and refuse an edit.</summary>
+    [RegistryField("items.buff.duration", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Duration { get => RegistryCells.Time(_c, ItemFields.BuffDuration, _i); set => RegistryCells.Set(_c, ItemFields.BuffDuration, _i, value); }
+}
+
+/// <summary>What an item adds to its user's numbers: a food or a potion with the buff it gives, a ring or a piece of armour while it is worn. These are the item's own amounts: a food's buff takes them from the item that applied it. Read when the item's effect starts: the next use of a food, the next time gear is put on (gear worn keeps its numbers until it is taken off and put on again).</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public sealed partial class ItemBonus
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemBonus(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>What the item adds to its user's maximum health, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.health", RegistryApplies.Now, JoinedClient = "now")]
+    public double Health { get => RegistryCells.Double(_c, ItemFields.BonusHealth, _i); set => RegistryCells.Set(_c, ItemFields.BonusHealth, _i, value); }
+
+    /// <summary>What the item adds to its user's maximum stamina, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.stamina", RegistryApplies.Now, JoinedClient = "now")]
+    public double Stamina { get => RegistryCells.Double(_c, ItemFields.BonusStamina, _i); set => RegistryCells.Set(_c, ItemFields.BonusStamina, _i, value); }
+
+    /// <summary>What the item adds to its user's maximum mana, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.mana", RegistryApplies.Now, JoinedClient = "now")]
+    public double Mana { get => RegistryCells.Double(_c, ItemFields.BonusMana, _i); set => RegistryCells.Set(_c, ItemFields.BonusMana, _i, value); }
+
+    /// <summary>What the item adds to its user's health regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.healthRegen", RegistryApplies.Now, JoinedClient = "now")]
+    public double HealthRegen { get => RegistryCells.Double(_c, ItemFields.BonusHealthRegen, _i); set => RegistryCells.Set(_c, ItemFields.BonusHealthRegen, _i, value); }
+
+    /// <summary>What the item adds to its user's stamina regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. Whole numbers on this game build (a fraction is refused there), but for one boot armour that keeps it as a fraction. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.staminaRegen", RegistryApplies.Now, JoinedClient = "now")]
+    public double StaminaRegen { get => RegistryCells.Double(_c, ItemFields.BonusStaminaRegen, _i); set => RegistryCells.Set(_c, ItemFields.BonusStaminaRegen, _i, value); }
+
+    /// <summary>What the item adds to its user's mana regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.manaRegen", RegistryApplies.Now, JoinedClient = "now")]
+    public double ManaRegen { get => RegistryCells.Double(_c, ItemFields.BonusManaRegen, _i); set => RegistryCells.Set(_c, ItemFields.BonusManaRegen, _i, value); }
+
+    /// <summary>What the item adds to its user's melee damage, as a share (0.05 is 5%): a food's buff while it lasts, a ring or a piece of armour while it is worn. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.meleeDamage", RegistryApplies.Now, JoinedClient = "now")]
+    public double MeleeDamage { get => RegistryCells.Double(_c, ItemFields.BonusMeleeDamage, _i); set => RegistryCells.Set(_c, ItemFields.BonusMeleeDamage, _i, value); }
+
+    /// <summary>What the item adds to its user's ranged damage, as a share (0.05 is 5%): a food's buff while it lasts, a ring or a piece of armour while it is worn. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.rangedDamage", RegistryApplies.Now, JoinedClient = "now")]
+    public double RangedDamage { get => RegistryCells.Double(_c, ItemFields.BonusRangedDamage, _i); set => RegistryCells.Set(_c, ItemFields.BonusRangedDamage, _i, value); }
+
+    /// <summary>What the item adds to its user's magic damage, as a share (0.05 is 5%): a food's buff while it lasts, a ring or a piece of armour while it is worn. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.magicDamage", RegistryApplies.Now, JoinedClient = "now")]
+    public double MagicDamage { get => RegistryCells.Double(_c, ItemFields.BonusMagicDamage, _i); set => RegistryCells.Set(_c, ItemFields.BonusMagicDamage, _i, value); }
+
+    /// <summary>What the item adds to its user's movement speed, as a share (below 0: a slow; the bad butter's -0.9, a gem's -0.3). It replaces the amount of the buff the item applies (buffs.magnitude) whenever this item applies it. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.movement", RegistryApplies.Now, JoinedClient = "now")]
+    public double Movement { get => RegistryCells.Double(_c, ItemFields.BonusMovement, _i); set => RegistryCells.Set(_c, ItemFields.BonusMovement, _i, value); }
+
+    /// <summary>What the item adds to the attribute the item names (an attribute flask's amount, some armour's share): the item's own amount, which replaces that of the buff it applies (buffs.magnitude). Its unit is the attribute's (points, a share, seconds). Whole numbers on the items that keep it whole (a fraction is refused there). Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.attribute", RegistryApplies.Now, JoinedClient = "now")]
+    public double Attribute { get => RegistryCells.Double(_c, ItemFields.BonusAttribute, _i); set => RegistryCells.Set(_c, ItemFields.BonusAttribute, _i, value); }
+
+    /// <summary>What the item adds to its user's damage against the Fell (the shroud's fogger enemies), as a share (0.1 is 10%): the Fog Elixir's buff (its 0.1 on this build) while it lasts. A food's or a ring's damage against the Fell is another config, not this field. Read when the buff starts (the next use). Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.fellDamage", RegistryApplies.Now, JoinedClient = "now")]
+    public double FellDamage { get => RegistryCells.Double(_c, ItemFields.BonusFellDamage, _i); set => RegistryCells.Set(_c, ItemFields.BonusFellDamage, _i, value); }
+}
+
+/// <summary>What a use of the item gives back: a potion's health or mana, a bandage's share of health, a mana-over-time potion's mana per tick.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public sealed partial class ItemRestore
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemRestore(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The health a use of the item gives (a health potion's heal). Most potions keep it as whole points (a fraction is refused there). The game's heal-over-time potions hold it twice, a whole number and a fraction: Kiln's field is the first of the two, the fraction on four of them and the whole number on two (T1 and T4), and which of the two their heal reads is not traced. Read at each use. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.restore.health", RegistryApplies.Now, JoinedClient = "now")]
+    public double Health { get => RegistryCells.Double(_c, ItemFields.RestoreHealth, _i); set => RegistryCells.Set(_c, ItemFields.RestoreHealth, _i, value); }
+
+    /// <summary>The mana a use of the item gives (a mana potion's). A whole number on this game build: a fraction is refused. Read at each use. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.restore.mana", RegistryApplies.Now, JoinedClient = "now")]
+    public double Mana { get => RegistryCells.Double(_c, ItemFields.RestoreMana, _i); set => RegistryCells.Set(_c, ItemFields.RestoreMana, _i, value); }
+
+    /// <summary>The share of its user's maximum health a use of the item heals (a bandage's: 0.04 to 0.08). It replaces the amount of the buff the item applies (buffs.magnitude). Read at each use. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.restore.healthShare", RegistryApplies.Now, JoinedClient = "now")]
+    public double HealthShare { get => RegistryCells.Double(_c, ItemFields.RestoreHealthShare, _i); set => RegistryCells.Set(_c, ItemFields.RestoreHealthShare, _i, value); }
+
+    /// <summary>The mana a use gains as it goes: a mana-over-time potion's at each tick, a mana leech beam spell's at each hit. It replaces the amount of the buff the item applies (buffs.magnitude). The spells keep it as whole numbers (a fraction is refused there). Read at each use. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.restore.manaGain", RegistryApplies.Now, JoinedClient = "now")]
+    public double ManaGain { get => RegistryCells.Double(_c, ItemFields.RestoreManaGain, _i); set => RegistryCells.Set(_c, ItemFields.RestoreManaGain, _i, value); }
+}
+
+/// <summary>The values of items.rarity and loot.fixedRarity.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public enum RegistryRarity
 {
@@ -279,4 +427,26 @@ internal static class ItemFields
     internal const int ManaCost = 0x00010024;
     internal const int FuelBurnTime = 0x00010025;
     internal const int Comfort = 0x00010026;
+    internal const int LaunchSpeed = 0x00010027;
+    internal const int LaunchLift = 0x00010028;
+    internal const int GemDamage = 0x00010029;
+    internal const int GemDebuffDuration = 0x0001002a;
+    internal const int GemDebuffDamageMod = 0x00010037;
+    internal const int BuffDuration = 0x0001002b;
+    internal const int BonusHealth = 0x0001002c;
+    internal const int BonusStamina = 0x0001002d;
+    internal const int BonusMana = 0x0001002e;
+    internal const int BonusHealthRegen = 0x0001002f;
+    internal const int BonusStaminaRegen = 0x00010030;
+    internal const int BonusManaRegen = 0x00010031;
+    internal const int BonusMeleeDamage = 0x00010032;
+    internal const int BonusRangedDamage = 0x00010033;
+    internal const int BonusMagicDamage = 0x00010034;
+    internal const int BonusMovement = 0x00010038;
+    internal const int BonusAttribute = 0x00010039;
+    internal const int BonusFellDamage = 0x0001003c;
+    internal const int RestoreHealth = 0x00010035;
+    internal const int RestoreMana = 0x00010036;
+    internal const int RestoreHealthShare = 0x0001003a;
+    internal const int RestoreManaGain = 0x0001003b;
 }

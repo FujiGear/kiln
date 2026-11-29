@@ -14,8 +14,9 @@ public static unsafe partial class Settings
         /// <summary>Kiln.Settings' session row: the live settings were found (<see cref="Settings.Ready"/>).</summary>
         public const string Ready = "settings.ready";
 
-        /// <summary>The sigdb features kiln.settings serves.</summary>
-        public static readonly string[] Features = ["settings.live", "settings.world", "settings.resend", "settings.daytime"];
+        /// <summary>The sigdb features kiln.settings serves (<c>settings.world_save</c>: <see cref="Settings.Save"/> on a
+        /// client-hosted world, game clients only).</summary>
+        public static readonly string[] Features = ["settings.live", "settings.world", "settings.resend", "settings.daytime", "settings.world_save"];
     }
 
     internal static readonly ServiceCapRows Rows = new(Name, ReportCapabilities, everySteps: 25, refreshOnlyWithService: true);

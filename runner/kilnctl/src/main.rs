@@ -20,6 +20,7 @@ mod run;
 mod server;
 mod sigport;
 mod steam;
+mod supervise;
 mod tick_compare;
 mod util;
 mod wine;
@@ -305,6 +306,16 @@ enum Cmd {
     },
     /// Back up the savegame folder to a timestamped tar.gz in the backup dir
     Backup { name: String },
+    /// (Windows) Supervise a plain dedicated server: start it windowless, start it again after a restart Kiln.Admin
+    /// asked for or a crash (the backoff and limit of its kiln/data/kiln-admin/supervisor.json; SteamCMD first when
+    /// asked); Ctrl-C stops it with its save. On Linux the systemd unit kiln@<name> does this
+    Supervise {
+        /// The server folder (enshrouded_server.exe)
+        dir: PathBuf,
+        /// The SteamCMD for updates before a restart: steamcmd.exe or its folder [default: steamcmd on PATH]
+        #[arg(long)]
+        steamcmd: Option<PathBuf>,
+    },
     /// Run a command line on the running server as the console (Kiln's console folder) and print its output
     Cmd {
         /// Instance name, or a path to a server folder (e.g. ~/srv/enshrouded/labs/api)
@@ -650,6 +661,7 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
         Cmd::Backup { name } => {
             ops::backup(&load(&name)?)?;
         }
+        Cmd::Supervise { dir, steamcmd } => return supervise::run(&dir, steamcmd.as_deref()),
         Cmd::List => ops::list()?,
         Cmd::Report { name, dir, out, print, exclude, contents } => return report::run(report::ReportArgs { name, dir, out, print, exclude, contents }),
         Cmd::Bundle { cmd } => {
@@ -728,7 +740,7 @@ fn data_use(cmd: &Cmd) -> lock::Use {
     match cmd {
         Cmd::Init { .. } | Cmd::Install { .. } | Cmd::Prefix { .. } | Cmd::Preflight { .. } | Cmd::Run { .. } => Use::None,
         Cmd::Start { .. } | Cmd::Stop { .. } | Cmd::Status { .. } | Cmd::Logs { .. } | Cmd::Port { .. } | Cmd::Gate { .. } => Use::None,
-        Cmd::List | Cmd::Cmd { .. } | Cmd::TickCompare { .. } | Cmd::Regproof { .. } => Use::None,
+        Cmd::List | Cmd::Cmd { .. } | Cmd::TickCompare { .. } | Cmd::Regproof { .. } | Cmd::Supervise { .. } => Use::None,
         // the game folder's kiln/state and kiln/data only (a server's or a client's), never the launcher's data root
         Cmd::Registry { .. } => Use::None,
         Cmd::Deploy { bundle, .. } => if bundle.is_some() { Use::Whole } else { Use::None },
@@ -803,6 +815,7 @@ mod data_use_tests {
             &["pack", "check", "p.kilnpack"], &["pack", "check", "--index", "i.json", "--files", "f"],
             &["regproof", "s"], &["regproof", "--tree", "k", "--new-exe", "x"],
             &["registry", "status", "s"], &["registry", "rollback", "s"], &["registry", "rollback", "--dir", "/g", "--clear"],
+            &["supervise", "/srv/e"], &["supervise", "/srv/e", "--steamcmd", "/opt/steamcmd"],
         ] {
             assert_eq!(use_of(args), Use::None, "{args:?}");
         }

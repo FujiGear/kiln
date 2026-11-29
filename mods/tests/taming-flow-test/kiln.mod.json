@@ -1,0 +1,9 @@
+{
+  "id": "taming-flow-test",
+  "name": "the game's own taming with a bot player: lab driver",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "entryAssembly": "TamingFlowTest.dll",
+  "side": "server",
+  "clients": "none"
+}

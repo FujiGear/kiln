@@ -39,6 +39,7 @@ json writer_json(const ChainRow& r, size_t list_cap) {
     }
     if (r.front) w["frontEnd"] = true;  // an old path's value the registry's back-end wrote (compose.h OldWrite::front)
     if (!r.raw.empty()) w["raw"] = r.raw;
+    if (!r.raw_map.empty()) w["rawMap"] = r.raw_map;  // dev.32 R2d: this named field written as a raw map key
     if (r.element.on)
         w["element"] = r.element.list + "[" + (r.element.all ? std::string("*") : std::to_string(r.element.index)) + "]" +
                        (r.element.leaf.empty() ? "" : "." + r.element.leaf);
@@ -120,9 +121,10 @@ json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, 
     for (const auto& [ref, fo] : r.fields) {
         if (fields.size() >= caps.fields) break;
         const RegistrySpec* reg = schema.registry(ref.registry);
-        const FieldSpec* spec = is_raw_field(ref.field) ? fo.raw_spec.get() : (reg ? reg->field(ref.field) : nullptr);
+        const FieldSpec* spec = is_raw_field(ref.field) || (is_map_key(ref.field) && fo.raw_spec) ? fo.raw_spec.get() : (reg ? reg->field(ref.field) : nullptr);
         json row = {{"registry", ref.registry}, {"id", ref.id}, {"field", field_name(ref, &fo)}};
         if (is_raw_field(ref.field)) row["raw"] = true;
+        if (is_map_key(ref.field)) row["rawMap"] = true;  // dev.32 R2d: a raw map key's own chain (the raw tier)
         row["applies"] = applies_name(spec ? spec->applies : Applies::Restart);
         const std::string origin = added.count({ref.registry, ref.id}) ? "added" : meta.origin ? meta.origin(ref) : "archive";
         row["base"] = {{"origin", origin}};
@@ -158,6 +160,7 @@ json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, 
         row["certainty"] = certainty_name(l.certainty);
         row["text"] = l.text;
         if (is_raw_field(l.field.field)) row["raw"] = true;
+        if (!l.raw_map.empty()) row["rawMap"] = l.raw_map;  // dev.32 R2d: a raw map key either side named
         conflicts.push_back(std::move(row));
     }
     doc["conflicts"] = std::move(conflicts);
@@ -170,6 +173,7 @@ json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, 
         if (!x.id.empty()) row["id"] = x.id;
         if (!x.field.empty()) row["field"] = x.field;
         if (x.raw) row["raw"] = true;
+        if (is_map_key(x.field)) row["rawMap"] = true;  // dev.32 R2d: an edit of a raw map key
         refused.push_back(std::move(row));
     }
     doc["refused"] = std::move(refused);

@@ -749,7 +749,8 @@ public sealed unsafe partial class GameDataEntry
     [RequiresCapability("kiln.gamedata")]
     public double GetNumber(string path) => Get(path).AsDouble;
 
-    /// <summary>Any node as JSON: <c>{path, type, value, original, writable, address}</c> (an array when the path
+    /// <summary>Any node as JSON: <c>{path, type, value, original, writable, address}</c>, and for a config named by its alias or
+    /// id (<c>impactValues.0x5e34f09b</c>: its value) <c>config</c> and <c>configType</c>, the config's own type (an array when the path
     /// fans out with <c>[*]</c>; <c>{"absent": true}</c> for a config the struct does not have yet).</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.gamedata")]
