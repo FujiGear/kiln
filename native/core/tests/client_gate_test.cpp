@@ -392,6 +392,80 @@ void server_owned() {
     }
 }
 
+// An action's key is its kind's. The core checks a value write's key kind, not an action's, so a call by field handle
+// (kiln.gate write() with field and key) may carry any key; kiln.camera and kiln.markers serve a client-owned and a
+// server-owned kind with one handler each and tell the two apart by the key's kind. An entity key on localCamera.apply
+// would run playerCamera's REMOTE_VISUAL endpoint for that entity from a client-owned kind, a world key on
+// playerMarkers.clear the local store's clear, and a missing key on localCamera.apply the remote endpoint for entity 0.
+struct KeySeen {
+    uint32_t calls = 0;
+    uint32_t kind = 99;
+    uint64_t a = 0;
+};
+KeySeen g_seen;
+void seen_handler(void*, A::Call& c) {
+    ++g_seen.calls;
+    g_seen.kind = c.key.kind;
+    g_seen.a = c.key.a;
+    c.applied();
+}
+KilnGateResult act_by_handle(Side& s, const cg::Kind& k, uint32_t action_field, const KilnGateKey& key, const char* json, uint32_t world) {
+    KilnGateWrite w{};
+    w.size = sizeof w;
+    w.kind = KILN_GATE_ACTION;
+    w.field = k.field(action_field);
+    w.key = key;
+    w.json = ks(json);
+    uint64_t t = 0;
+    KilnGateResult r{};
+    r.size = sizeof r;
+    if (s.g->write(s.mod, &w, &t) != KILN_OK) return std::snprintf(r.reason, sizeof r.reason, "write() failed"), r;
+    s.turn(world);
+    s.g->result(t, &r);
+    return r;
+}
+void action_keys() {
+    g_seen = KeySeen{};
+    const char* lens = R"({"durationMs": 500, "fov": 40})";
+    {
+        Side c(KILN_SIDE_CLIENT);
+        cg::Callbacks cb;
+        cb.read = &no_read;
+        cg::Kind local(gs::kLocalCameraRegistry, gs::kLocalCameraFields, gs::kLocalCameraFieldCount, gs::kLocalCameraActions,
+                       gs::kLocalCameraActionCount, gs::kLocalCameraKey, KILN_WORLD_CLIENT, gs::kLocalCameraSide, cb);
+        local.table().on(gs::kLocalCameraActApply, &seen_handler, nullptr);
+        check(local.attach(&c.t, &kActionsInternal, c.svc), "keys: localCamera registers on a client");
+        KilnGateResult r = act_by_handle(c, local, gs::kLocalCameraFieldApply, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, 7, 0}, lens,
+                                         KILN_WORLD_CLIENT);
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:no_key") && g_seen.calls == 0,
+              std::string("keys: an entity key on the client-owned localCamera.apply is refused gate:no_key, no handler runs (") + r.reason + ")");
+        r = act_by_handle(c, local, gs::kLocalCameraFieldApply, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_NONE, 0, 0}, lens, KILN_WORLD_CLIENT);
+        check(r.outcome == KILN_GATE_APPLIED && g_seen.calls == 1 && g_seen.kind == KILN_GATE_KEY_WORLD,
+              std::string("keys: a world kind's action without a key gets its world key (") + r.reason + ")");
+        r = c.act(c.mod, "localCamera[world].apply", lens, KILN_WORLD_CLIENT);
+        check(r.outcome == KILN_GATE_APPLIED && g_seen.calls == 2 && g_seen.kind == KILN_GATE_KEY_WORLD, "keys: the text ref's world key, as before");
+    }
+    {
+        Side s(KILN_SIDE_SERVER);
+        cg::Callbacks cb;
+        cb.read = &no_read;
+        cg::Kind player(gs::kPlayerCameraRegistry, gs::kPlayerCameraFields, gs::kPlayerCameraFieldCount, gs::kPlayerCameraActions,
+                        gs::kPlayerCameraActionCount, gs::kPlayerCameraKey, KILN_WORLD_SERVER, gs::kPlayerCameraSide, cb);
+        player.table().on(gs::kPlayerCameraActVisual, &seen_handler, nullptr);
+        check(player.attach(&s.t, &kActionsInternal, s.svc), "keys: playerCamera registers on a server");
+        KilnGateResult r = act_by_handle(s, player, gs::kPlayerCameraFieldVisual, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0}, lens,
+                                         KILN_WORLD_SERVER);
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:no_key") && g_seen.calls == 2,
+              std::string("keys: a world key on the per-player playerCamera.visual is refused gate:no_key (") + r.reason + ")");
+        r = act_by_handle(s, player, gs::kPlayerCameraFieldVisual, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, 0, 0}, lens, KILN_WORLD_SERVER);
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:no_key") && g_seen.calls == 2,
+              std::string("keys: entity 0 is no recipient (") + r.reason + ")");
+        r = s.act(s.mod, "playerCamera[e:9].visual", lens, KILN_WORLD_SERVER);
+        check(r.outcome == KILN_GATE_APPLIED && g_seen.calls == 3 && g_seen.kind == KILN_GATE_KEY_ENTITY && g_seen.a == 9,
+              "keys: playerCamera[e:9] reaches its handler with e:9, as before");
+    }
+}
+
 // the generated descriptor of an action, to check a mapper's arguments as the framework does
 bool args_of(const KilnGateActionDesc* acts, uint32_t index, const char* json, A::Args* out, std::string* why) {
     return A::parse(acts[index], json, out, why);
@@ -524,6 +598,7 @@ int main() {
     server_side();
     server_stand_ins();
     server_owned();
+    action_keys();
     screen_mapper();
     camera_mapper();
     audio_mapper();

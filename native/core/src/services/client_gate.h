@@ -263,8 +263,24 @@ private:
         std::snprintf(out->reason, sizeof out->reason, "gate:read_only: %s's values are views (its changes are its actions)", k->registry_);
         return KILN_OK;
     }
+    // An action runs with the kind's own key kind (a world kind's call without a key gets the world key). The core checks a
+    // value write's key kind, not an action's, so a call by field handle may carry any key; kiln.camera and kiln.markers
+    // serve a client-owned and a server-owned kind with one handler each and tell the two apart by the key's kind (an
+    // entity key on localCamera.apply would run playerCamera's remote endpoint for that entity).
     static KilnResult KILN_CALL s_action(void* user, const KilnGateKey* key, const KilnGateBindWrite* w, KilnGateResult* out) {
-        return static_cast<Kind*>(user)->table_.dispatch(key, w, out);
+        auto* k = static_cast<Kind*>(user);
+        if (!key || !w || !out) return KILN_ERR_INVALID_ARGUMENT;
+        KilnGateKey own = *key;
+        if (k->key_kind_ == KILN_GATE_KEY_WORLD && own.kind == KILN_GATE_KEY_NONE) own = world_key();
+        own.size = sizeof own;
+        const bool ok = own.kind == k->key_kind_ && (own.kind != KILN_GATE_KEY_ENTITY || (own.a != 0 && own.a <= 0xffffffffull));
+        if (!ok) {
+            out->outcome = KILN_GATE_REFUSED;
+            std::snprintf(out->reason, sizeof out->reason, "gate:no_key: %s's actions take its own key (%s)", k->registry_,
+                          k->key_kind_ == KILN_GATE_KEY_ENTITY ? "e:<entity>, never e:0" : "world");
+            return KILN_OK;
+        }
+        return k->table_.dispatch(&own, w, out);
     }
 
     const char* registry_;
