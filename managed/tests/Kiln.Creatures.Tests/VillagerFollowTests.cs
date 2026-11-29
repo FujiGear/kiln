@@ -387,6 +387,24 @@ public sealed class VillagerFollowTests
         Assert.Equal(Home, w.Of(v).Home);
     }
 
+    // Review of ll-api3: while the catch-up waits he walks after the player with a GoTo, and the player can be farther
+    // out than his leash (51 m from home for the game's villagers). The leash has to reach there, as it does for the
+    // catch-up, or the game takes him home.
+    [Fact]
+    public void While_the_catch_up_waits_his_leash_reaches_the_player_and_the_game_never_takes_him_home()
+    {
+        var (w, f, v) = Setup();
+        f.Follow(v, Player, 4, 40, owner: null);
+        w.Run(f, 1);
+        w.Airborne.Add(Player);
+        w.Others[Player] = Home with { X = Home.X + 120, Y = Home.Y + 8 };  // a low glide, far out
+        w.Run(f, 3);
+        Assert.DoesNotContain(w.Commands, c => c.StartsWith("teleport"));
+        Assert.True(w.Of(v).Position.DistanceTo(Home) > 51, $"he walked out after the player: {w.Of(v).Position}");
+        Assert.Equal(Home, w.Of(v).Home);
+        Assert.Equal(Bed, w.Of(v).Bed);
+    }
+
     // A target whose state cannot be read (not a player, or kiln.players unavailable) is caught up as before.
     [Fact]
     public void A_target_not_known_to_be_in_the_air_is_caught_up_at_once()
