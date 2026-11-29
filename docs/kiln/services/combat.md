@@ -357,6 +357,10 @@ For a classified action of a player, together:
 - for a bow, the fresh, skill-adjusted charge and fire durations (divided). The ranged state machine latches them at a
   state change, so a draw in progress keeps the durations it started with.
 
+A step longer than 250 ms (a stall: a save, a hitch) keeps the game's time for the clock and the graph, as Combat And
+Attack Tweaks does (since 0.2.0-dev.31.32; before, it was multiplied too, so at 10x a 600 ms stall put 6 s of a swing
+into one step).
+
 **Classification (Kiln's routes):** the running action's trigger and its used item's equipment slot type, from the
 game's reflection and kiln.items' catalog. A melee weapon with Primary, Primary_Tap, Primary_Hold or Heavy is Melee
 (combo follow-ups carry the input's trigger and the weapon). A tool with those, the Tool trigger or SpecialAbility (a

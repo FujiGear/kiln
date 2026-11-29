@@ -125,6 +125,10 @@ static void arithmetic() {
     CHECK(scale_elapsed(0, 4.0f) == 0 && scale_elapsed(-5, 4.0f) == -5);
     CHECK(scale_elapsed(INT64_MAX, 4.0f) == INT64_MAX && scale_elapsed(INT64_MIN, 4.0f) == INT64_MIN);  // sentinels
     CHECK(scale_elapsed(1, 0.5f) == 1);  // never 0 for a running clock
+    // a step longer than 250 ms (a hitch, a save) keeps the game's time, as Combat And Attack Tweaks' ScaleStep (it scales
+    // 0 < ns <= 250,000,000 only): at 10x a 600 ms stall would otherwise put 6 s of a swing into one step
+    CHECK(scale_elapsed(250'000'000, 2.0f) == 500'000'000 && scale_elapsed(250'000'000, 10.0f) == 2'500'000'000);
+    CHECK(scale_elapsed(250'000'001, 2.0f) == 250'000'001 && scale_elapsed(600'000'000, 10.0f) == 600'000'000);
     // bow: divided, at least 1 ns
     const int64_t charge = 1'200'000'000;
     CHECK(divide_duration(charge, 2.0f) == 600'000'000 && divide_duration(charge, 0.5f) == 2'400'000'000);
@@ -133,6 +137,10 @@ static void arithmetic() {
     // graph delta
     CHECK(scale_delta(1.0f / 60, 3.0f) == (1.0f / 60) * 3.0f && scale_delta(0.0f, 3.0f) == 0.0f && scale_delta(0.02f, 1.0f) == 0.02f);
     CHECK(std::isnan(scale_delta(std::numeric_limits<float>::quiet_NaN(), 2.0f)));
+    // the same gate on the graph's prepared delta (CATT's ScalePoseDelta: 0 < s <= 0.25): a normal step at 10x is scaled
+    // in full (a 41 ms server step to 0.41 s), a longer one keeps the game's delta
+    CHECK(scale_delta(0.041f, 10.0f) == 0.041f * 10.0f && scale_delta(0.25f, 2.0f) == 0.5f);
+    CHECK(scale_delta(0.26f, 2.0f) == 0.26f && scale_delta(0.6f, 10.0f) == 0.6f);
 }
 
 // ---- the hooks over a register block ----
@@ -198,6 +206,14 @@ static void sequence_hook() {
         CHECK(w.records.recent(kAuthority, 3, 100) == 2.0f && w.records.recent(kAuthority, 3, 101) == 2.0f);
         CHECK(w.records.recent(kAuthority, 3, 102) == 1.0f);  // two steps later: gone
         CHECK(w.records.recent(kPrediction, 3, 100) == 1.0f);  // runs are kept apart
+    }
+    // a stall (a step longer than 250 ms): the game's time, not counted as scaled
+    {
+        SeqFrame f(3, kPrimary, 0xAA);
+        f.elapsed = 400'000'000;
+        const uint64_t seq = w.counters.seq.load(), melee = w.counters.scaled[KILN_ACTION_MELEE].load();
+        seq_clock(f.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+        CHECK(f.elapsed == 400'000'000 && w.counters.seq == seq && w.counters.scaled[KILN_ACTION_MELEE] == melee);
     }
     {
         SeqFrame f(9, kToolTrigger, 0xCC);  // a tool swing
@@ -379,6 +395,7 @@ static void graph_hooks() {
     w.records.put(kAuthority, 3, 2.5f, 50);
     bind(kAuthority, 3, instance, 50, 0, 1000);
     CHECK(eval(instance, 0, 0.02f, 1010) == 0.02f * 2.5f && w.counters.graph == 1);
+    CHECK(eval(instance, 0, 0.3f, 1012) == 0.3f && w.counters.graph == 1);  // a stall's delta stays the game's, uncounted
     CHECK(eval(instance, 1, 0.02f, 1010) == 0.02f);  // a later pass reuses the game's cached (already scaled) delta
     CHECK(eval(other, 0, 0.02f, 1010) == 0.02f);     // another graph: untouched
     // the previous step's record still counts (the graph update may run first), not an older one

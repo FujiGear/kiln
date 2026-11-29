@@ -98,9 +98,16 @@ inline float clamp_rate(float r) { return std::clamp(r, KILN_ACTION_SPEED_MIN, K
 constexpr int64_t kTimeLimit = INT64_C(1) << 56;  // larger magnitudes are the game's sentinels (±INT64_MAX): untouched
 constexpr float kSamplingAbove = 2.0f;  // Kiln.ActionSpeed.MeleeSamplingAbove: the melee sampler works above this rate
 
-// The step's elapsed sequence time (signed ns) at `rate`. Zero, negative and sentinel values are the game's.
+// A step longer than this keeps the game's time: a stall (a save, a hitch) is not multiplied into seconds of an action in
+// one step. Combat And Attack Tweaks gates the same way (ScaleStep: 0 < ns <= 250 ms; ScalePoseDelta: 0 < s <= 0.25);
+// neither caps the scaled value, so at 10x a 41 ms step becomes 0.41 s.
+constexpr int64_t kStepLimitNs = 250'000'000;
+constexpr float kDeltaLimitS = 0.25f;
+
+// The step's elapsed sequence time (signed ns) at `rate`. Zero, negative, sentinel values and steps over kStepLimitNs are
+// the game's.
 inline int64_t scale_elapsed(int64_t ns, float rate) {
-    if (rate == 1.0f || ns <= 0 || ns >= kTimeLimit) return ns;
+    if (rate == 1.0f || ns <= 0 || ns > kStepLimitNs) return ns;
     const double v = std::round(static_cast<double>(ns) * rate);
     return v >= static_cast<double>(kTimeLimit) ? kTimeLimit - 1 : std::max<int64_t>(1, static_cast<int64_t>(v));
 }
@@ -112,8 +119,8 @@ inline int64_t divide_duration(int64_t ns, float rate) {
     return v < 1.0 ? 1 : v >= static_cast<double>(kTimeLimit) ? kTimeLimit - 1 : static_cast<int64_t>(v);
 }
 
-// The graph evaluator's prepared delta (seconds) at `rate`.
-inline float scale_delta(float s, float rate) { return rate == 1.0f || !(s > 0.0f) || !std::isfinite(s) ? s : s * rate; }
+// The graph evaluator's prepared delta (seconds) at `rate`. Zero, negative, NaN and deltas over kDeltaLimitS are the game's.
+inline float scale_delta(float s, float rate) { return rate == 1.0f || !(s > 0.0f) || !(s <= kDeltaLimitS) ? s : s * rate; }
 
 inline uint32_t bits(float f) {
     uint32_t u;
@@ -525,6 +532,7 @@ inline void seq_clock(KilnRegisters& r, const Layout& L, const Env& env, Counter
     if (rate == 1.0f) return;
     const int64_t before_elapsed = *elapsed;
     *elapsed = scale_elapsed(*elapsed, rate);
+    if (*elapsed == before_elapsed) return;  // a stall (or a 1 ns step at a slow rate): the game's time
     c.seq.fetch_add(1, std::memory_order_relaxed);
     c.scaled[kind].fetch_add(1, std::memory_order_relaxed);
     if (seen && kind == KILN_ACTION_MELEE && L.seq_time >= 0 && L.seq_sub >= 0 && L.seq_id >= 0) {
@@ -560,6 +568,7 @@ inline void graph_eval(KilnRegisters& r, const Env& env, Counters& c) {
     float s;
     std::memcpy(&s, r.xmm3.bytes, 4);
     const float t = scale_delta(s, rate);
+    if (bits(t) == bits(s)) return;  // no delta, or a stall's: the game's
     std::memcpy(r.xmm3.bytes, &t, 4);
     c.graph.fetch_add(1, std::memory_order_relaxed);
 }
