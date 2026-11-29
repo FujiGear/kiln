@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.spawn's part: the spawn and destroy actions; its old members are noted per mod)
 // kiln.spawn: create/destroy server-world entities from templates and track what Kiln spawned per world.
 // Engine evidence: docs/re/spawn.md. Usage: docs/kiln/services/spawn.md. Table: native/core/abi/services/kiln_spawn.h.
 #include <windows.h>
