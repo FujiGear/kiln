@@ -198,9 +198,36 @@ internal sealed class BuffGrants
 
     internal Task<BuffRemoveResult> Remove(BuffGrant g)
     {
+        Sync();
+        var key = (g.Target, g.BuffId);
+        var ok = Task.FromResult(new BuffRemoveResult(g.Target, g.BuffId, true, null));
+        if (g.Ended || g.Session != _session || !_shares.TryGetValue(key, out var s) || !s.Grants.Contains(g))
+        {
+            g.Ended = true;
+            return ok;
+        }
         g.Ended = true;
-        _shares.GetValueOrDefault((g.Target, g.BuffId))?.Grants.Remove(g);
-        return _game.Remove(g.Target, g.BuffId);  // red: the one buff goes for everyone
+        s.Grants.Remove(g);
+        if (!_game.InWorld(g.Target))
+        {
+            Drop(key, s, all: true);
+            return ok;
+        }
+        var now = _game.NowMs;
+        Prune(s, now);
+        var game = Observe(key, s, now);
+        var want = Wanted(s, now);
+        if (want > now)
+        {
+            // another share holds it: never off; shorter when this grant was the latest end (a foreign end above every end
+            // Kiln gave was taken into the shares by Observe, so it is never cut short)
+            if (game is { } end && end != Forever && want != Forever && end > want + ToleranceMs &&
+                Write(s, g.Target, g.BuffId, want - now, now, g.Source) is { IsFaulted: true } t)
+                _game.Warn($"{g}: the buff could not be shortened to the shares left ({t.Exception?.GetBaseException().Message})");
+            return ok;
+        }
+        Drop(key, s);
+        return game is null ? ok : _game.Remove(g.Target, g.BuffId);
     }
 
     // ---- the shares ----
@@ -237,8 +264,14 @@ internal sealed class BuffGrants
     }
 
     // The game's buff gets the latest end of the shares, when it has less
-    private Task<EntityId> Apply((EntityId Target, uint Id) key, Share s, long now, long? game, EntityId source) =>
-        Write(s, key.Target, key.Id, s.Grants[^1].EndMs - now, now, source);  // red: the last grant's time, whoever had more
+    private Task<EntityId> Apply((EntityId Target, uint Id) key, Share s, long now, long? game, EntityId source)
+    {
+        var want = Wanted(s, now);
+        if (want <= now || want == Forever) return Task.FromResult(EntityId.None);
+        if (game is { } end && (end == Forever || Math.Abs(end - want) <= ToleranceMs)) return Task.FromResult(EntityId.None);
+        // a foreign end above every share is in Wanted already: a write never cuts it short
+        return Write(s, key.Target, key.Id, want - now, now, source);
+    }
 
     private Task<EntityId> Write(Share s, EntityId target, uint id, long ms, long now, EntityId source)
     {

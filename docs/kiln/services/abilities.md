@@ -257,6 +257,34 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
   ```csharp
   await Abilities.RenewBuff(player, aura, TimeSpan.FromMinutes(10), player);   // the aura stays on, 10 min from now
   ```
+- `GrantBuff(target, buffId, duration, source)` -> `BuffGrant` (since 0.2.0-dev.31.35, mod API 0.2.32; Living Legends
+  #31): a buff as a share of the calling mod's own. `grant.Remove()` ends this share only; `grant.Renew(duration)` moves
+  only its end (no gap, as `RenewBuff`); `grant.Active`, `grant.Remaining`, `grant.Owner`; `Abilities.GrantsOf(target)`
+  lists every mod's live grants on an entity.
+  - **What the game allows.** An entity has at most one buff entity per buff id (its BuffContainer slot, the lookup
+    above), with one end; applying an id it has renews or replaces that one entity, and `removeBuff` takes it off
+    whoever gave it. The game keeps no record of the source. So Kiln cannot keep two buffs of one id apart; it counts
+    shares instead.
+  - **The shares.** Every grant (any mod's) is a share with its own end. A buff that was on before the first live grant,
+    or whose end moved past every end Kiln gave it (the game, or a plain `ApplyBuffById`/`RenewBuff` of any mod), is a
+    foreign share with the end Kiln read (`Remaining` null: permanent). The game's buff gets the latest end of the shares,
+    so a grant never cuts another share short; ending a grant shortens the buff to the latest share left, and takes it off
+    (the game's `removeBuff`) only when no share is left. `Remove()` is Ok when nothing of this grant is left on the
+    target, also for a grant that had ended already.
+  - **When a grant ends**: `Remove()`, its time running out, its mod's unload, its target leaving the world (a player
+    who disconnects, a creature that despawns; Kiln looks once a second), the world stopping or a new session, and the
+    buff being taken off by someone else (a plain `RemoveBuff` of the id, the game's cleanse): then every grant on it
+    ends, since there is one buff. Grants are never saved. Times are game time (the 60 Hz tick clock), so a paused solo
+    world pauses them as it pauses the buff.
+  - **Limits.** A plain `RemoveBuff` still takes the one buff off for everyone. A foreign application while Kiln's end is
+    the later one is not seen (the game keeps the later end, so nothing is lost while the grant lasts; when it ends the
+    buff ends with it). A buff type the game saves with a character (`isSaved`, 45 of 274) can come back with the player
+    at the next join with the time it had left; Kiln does not take that one off.
+  ```csharp
+  var aura = await Abilities.GrantBuff(player.Entity, AuraId, TimeSpan.FromMinutes(10), player.Entity);
+  await aura.Renew(TimeSpan.FromMinutes(10));   // no gap
+  await aura.Remove();                          // ours ends; another mod's or the game's own share stays
+  ```
 - `BuffsOf(entity)` (dev.27): every buff on a player, creature or NPC (`EntityBuff(Id, Slot, Remaining, Level)`), read
   from the entity's BuffContainer by kiln.players (the same read as `PlayerStates.BuffsOf`, which stays). Server only:
   a joined client has no BuffContainer and gets an empty list. Capability `abilities.buff_list`.
