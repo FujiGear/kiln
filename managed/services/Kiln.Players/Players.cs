@@ -385,6 +385,7 @@ public static unsafe partial class Players
         public readonly Action<Player> Handler = handler;
         public bool Passed;
         public ulong After;  // the newest event when the pass ran: older ones are in it
+        public long Session;  // the server world of Seen: ids and steps start again in the next one (a hosted game)
         public readonly HashSet<(uint Entity, ulong Step)> Seen = [];
     }
 
@@ -411,7 +412,10 @@ public static unsafe partial class Players
     /// starts late, a world its players reached first), at the start of the next step, then each player who logs in, as
     /// <see cref="Joined"/> raises them. One join is raised once, never by both; a player who leaves and comes back is
     /// raised again. Raised on the tick thread in your mod's tick; each handler gets its own pass, so one subscribed later
-    /// still sees everyone. Dropped when your mod unloads. Since 0.2.0-dev.31.33 (Living Legends #28).</summary>
+    /// still sees everyone. Dropped when your mod unloads. Since 0.2.0-dev.31.33 (Living Legends #28).
+    /// <para>The pass is what you opt into by subscribing here: nothing else replays. <see cref="Joined"/>,
+    /// <see cref="Left"/>, <see cref="PlayerJoinedEvent"/> and Kiln's other events (a base visit, for one) never raise
+    /// anything for what happened before you subscribed.</para></summary>
     [RequiresCapability(PlayersCaps.Service)]
     public static event Action<Player> JoinedOrPresent
     {
@@ -471,8 +475,16 @@ public static unsafe partial class Players
         if (t == null) return;
         Arrivals[] present;
         lock (_lock) present = s.Present.Count == 0 ? [] : s.Present.ToArray();
+        var session = Lifecycle.ServerSession;
         foreach (var a in present)
+        {
             if (!a.Passed) Pass(t, s, a);
+            else if (a.Session != session)
+            {
+                a.Seen.Clear();  // another world: its players arrive with their joins
+                a.Session = session;
+            }
+        }
         if (s.Joined == null && s.Left == null && present.Length == 0) return;
         if (t->LastSeq() <= s.Cursor) return;
         var buf = stackalloc NativeEvent[8];
@@ -507,6 +519,7 @@ public static unsafe partial class Players
     {
         a.Passed = true;
         a.After = t->LastSeq();
+        a.Session = Lifecycle.ServerSession;
         foreach (var p in List(0, nameof(JoinedOrPresent)))
             if (p.InGame && a.Seen.Add((p.Entity.Value, p.JoinedStep)) && Live(s, a)) a.Handler(p);
     }
