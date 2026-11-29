@@ -60,7 +60,11 @@ internal static partial class Ops
             var kind = ContentKindOf(req);
             var entry = ContentEntryOf(kind, req["entry"]?.GetValue<string>());
             var fields = new JsonArray();
-            foreach (var f in Content.Registry(kind).Fields.Take(400))
+            var schema = Content.Registry(kind).Fields;
+            var stacks = kind == ContentKind.Drops ? entry.Stacks : null;
+            IEnumerable<ContentField> paths = stacks is null ? schema : Enumerable.Range(0, stacks.Count)
+                .SelectMany(index => schema.Select(f => f with { Path = $"[{index}].{f.Path}" }));
+            foreach (var f in paths.Take(400))
             {
                 var o = FieldJson(f);
                 try
@@ -87,8 +91,8 @@ internal static partial class Ops
                 r["inputs"] = RecipeStacksJson(entry.Inputs);
                 r["outputs"] = RecipeStacksJson(entry.Outputs);
             }
-            else if (kind == ContentKind.Drops)
-                r["stacks"] = new JsonArray([.. entry.Stacks.Select((s, i) => (JsonNode)new JsonObject
+            else if (stacks is not null)
+                r["stacks"] = new JsonArray([.. stacks.Select((s, i) => (JsonNode)new JsonObject
                 {
                     ["index"] = i, ["item"] = s.Item.ToString(), ["name"] = Content.Items.Get(s.Item)?.Name, ["countMin"] = s.CountMin,
                     ["countMax"] = s.CountMax, ["chance"] = Math.Round(s.Chance, 4), ["weight"] = Math.Round(s.Weight, 4), ["group"] = s.Group,

@@ -128,7 +128,7 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
   const f0 = filter.toLowerCase();
   const list = x.fields.filter((f) => (!editable || f.writable) && (!changedOnly || f.changed) && (!f0 || f.path.toLowerCase().includes(f0))).sort((a, b) => Number(!!b.changed) - Number(!!a.changed));
   // the rows above the fields (ingredients, results, a drop table's stacks) show part of the same entry: read it again
-  const inRows = (path: string) => /^(inputs|outputs|stacks)\[/.test(path);
+  const inRows = (path: string) => /^(inputs|outputs)?\[/.test(path);
   // a field's change goes when the admin stops changing it (pick/fields.tsx LiveInput: one call for ten presses of a
   // stepper); its toast can take it back: to the value it had, or to the game's when it had that
   const apply = (f: ContentField, value: Json): Promise<unknown> => {
@@ -179,9 +179,9 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
               <tr key={s.index}>
                 <td>{s.index}</td>
                 <td><span className="ka-item-cell"><ItemIcon name={s.name ?? null} size={26} /><span>{s.name ?? s.item}</span></span></td>
-                <td className="num"><span className="ka-inline" style={{ justifyContent: "flex-end" }}>{cell(`stacks[${s.index}].countMin`, s.countMin)}<span>–</span>{cell(`stacks[${s.index}].countMax`, s.countMax)}</span></td>
-                <td className="num">{cell(`stacks[${s.index}].chance`, s.chance)}</td>
-                <td className="num">{cell(`stacks[${s.index}].weight`, s.weight)}</td>
+                <td className="num"><span className="ka-inline" style={{ justifyContent: "flex-end" }}>{cell(`[${s.index}].countMin`, s.countMin)}<span>–</span>{cell(`[${s.index}].countMax`, s.countMax)}</span></td>
+                <td className="num">{cell(`[${s.index}].spawnProbability`, s.chance)}</td>
+                <td className="num">{cell(`[${s.index}].weight`, s.weight)}</td>
               </tr>
             ))}</tbody></table>
         ) : null}

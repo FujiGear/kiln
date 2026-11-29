@@ -201,6 +201,15 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await expect(page.getByText("Recipe_Test_Weapon_Sword_T1.inputs[0].count = 7")).toBeVisible(LOAD);
   });
 
+  test("a drop stack edit addresses the selected stack's native field", async ({ page }) => {
+    await page.goto("/#/servers/lab/admin/content");
+    await page.getByRole("combobox", { name: "Look up" }).fill("Drop_Test_Creature_A", LOAD);
+    await page.getByRole("listbox").getByRole("option", { name: /Drop_Test_Creature_A/ }).click();
+    const table = page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "Chance" }) });
+    await table.getByRole("button", { name: "More: [1].countMax", exact: true }).click();
+    await expect(page.getByText("Drop_Test_Creature_A.[1].countMax = 2")).toBeVisible(LOAD);
+  });
+
   test("Game data: a section's entries, values as steppers, a reset per field", async ({ page }) => {
     await page.goto("/#/servers/lab/admin/gamedata");
     await page.getByRole("radiogroup", { name: "Section" }).getByRole("radio", { name: "templates" }).click(LOAD);

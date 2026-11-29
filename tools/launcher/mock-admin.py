@@ -1341,9 +1341,11 @@ def synthetic_content(items):
             stacks = [{"index": 0, "item": logs["debug"], "name": logs["debug"], "countMin": 1, "countMax": 3, "chance": 0.75, "weight": 1.0, "group": 0},
                       {"index": 1, "item": ingot["debug"], "name": ingot["debug"], "countMin": 1, "countMax": 1, "chance": 0.2, "weight": 0.5, "group": 0}]
             entries["drops"].append({"kind": "drops", "id": f"0x{_sid(dname):08x}", "name": dname, "guid": _guid(dname), "modified": False,
-                "fields": [_field("stacks[0].chance", "float32", "float", "0.75"), _field("stacks[0].countMin", "uint16", "int", "1"),
-                           _field("stacks[0].countMax", "uint16", "int", "3"), _field("stacks[1].chance", "float32", "float", "0.2")], "stacks": stacks})
+                "fields": [_field(f"[{i}].{path}", typ, kind, str(stack[key])) for i, stack in enumerate(stacks) for path, key, typ, kind in
+                           [("countMin", "countMin", "uint32", "int"), ("countMax", "countMax", "uint32", "int"),
+                            ("spawnProbability", "chance", "float32", "float"), ("weight", "weight", "float32", "float")]], "stacks": stacks})
     fields = {k: [{x: f[x] for x in ("path", "type", "valueType", "writable", "enumKind", "options") if x in f} for f in v[0]["fields"]] for k, v in entries.items()}
+    fields["drops"] = [{**f, "path": f["path"][4:]} for f in fields["drops"] if f["path"].startswith("[0].")]
     return {"names": names, "entries": entries}, fields
 
 

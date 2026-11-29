@@ -1267,28 +1267,28 @@
    ],
    "drops": [
     {
-     "path": "stacks[0].chance",
+     "path": "countMin",
+     "type": "uint32",
+     "valueType": "int",
+     "writable": true,
+     "enumKind": "plain"
+    },
+    {
+     "path": "countMax",
+     "type": "uint32",
+     "valueType": "int",
+     "writable": true,
+     "enumKind": "plain"
+    },
+    {
+     "path": "spawnProbability",
      "type": "float32",
      "valueType": "float",
      "writable": true,
      "enumKind": "plain"
     },
     {
-     "path": "stacks[0].countMin",
-     "type": "uint16",
-     "valueType": "int",
-     "writable": true,
-     "enumKind": "plain"
-    },
-    {
-     "path": "stacks[0].countMax",
-     "type": "uint16",
-     "valueType": "int",
-     "writable": true,
-     "enumKind": "plain"
-    },
-    {
-     "path": "stacks[1].chance",
+     "path": "weight",
      "type": "float32",
      "valueType": "float",
      "writable": true,
@@ -3415,7 +3415,27 @@
      "modified": false,
      "fields": [
       {
-       "path": "stacks[0].chance",
+       "path": "[0].countMin",
+       "type": "uint32",
+       "valueType": "int",
+       "writable": true,
+       "enumKind": "plain",
+       "value": "1",
+       "original": "1",
+       "changed": false
+      },
+      {
+       "path": "[0].countMax",
+       "type": "uint32",
+       "valueType": "int",
+       "writable": true,
+       "enumKind": "plain",
+       "value": "3",
+       "original": "3",
+       "changed": false
+      },
+      {
+       "path": "[0].spawnProbability",
        "type": "float32",
        "valueType": "float",
        "writable": true,
@@ -3425,8 +3445,18 @@
        "changed": false
       },
       {
-       "path": "stacks[0].countMin",
-       "type": "uint16",
+       "path": "[0].weight",
+       "type": "float32",
+       "valueType": "float",
+       "writable": true,
+       "enumKind": "plain",
+       "value": "1.0",
+       "original": "1.0",
+       "changed": false
+      },
+      {
+       "path": "[1].countMin",
+       "type": "uint32",
        "valueType": "int",
        "writable": true,
        "enumKind": "plain",
@@ -3435,23 +3465,33 @@
        "changed": false
       },
       {
-       "path": "stacks[0].countMax",
-       "type": "uint16",
+       "path": "[1].countMax",
+       "type": "uint32",
        "valueType": "int",
        "writable": true,
        "enumKind": "plain",
-       "value": "3",
-       "original": "3",
+       "value": "1",
+       "original": "1",
        "changed": false
       },
       {
-       "path": "stacks[1].chance",
+       "path": "[1].spawnProbability",
        "type": "float32",
        "valueType": "float",
        "writable": true,
        "enumKind": "plain",
        "value": "0.2",
        "original": "0.2",
+       "changed": false
+      },
+      {
+       "path": "[1].weight",
+       "type": "float32",
+       "valueType": "float",
+       "writable": true,
+       "enumKind": "plain",
+       "value": "0.5",
+       "original": "0.5",
        "changed": false
       }
      ],
@@ -3486,7 +3526,27 @@
      "modified": false,
      "fields": [
       {
-       "path": "stacks[0].chance",
+       "path": "[0].countMin",
+       "type": "uint32",
+       "valueType": "int",
+       "writable": true,
+       "enumKind": "plain",
+       "value": "1",
+       "original": "1",
+       "changed": false
+      },
+      {
+       "path": "[0].countMax",
+       "type": "uint32",
+       "valueType": "int",
+       "writable": true,
+       "enumKind": "plain",
+       "value": "3",
+       "original": "3",
+       "changed": false
+      },
+      {
+       "path": "[0].spawnProbability",
        "type": "float32",
        "valueType": "float",
        "writable": true,
@@ -3496,8 +3556,18 @@
        "changed": false
       },
       {
-       "path": "stacks[0].countMin",
-       "type": "uint16",
+       "path": "[0].weight",
+       "type": "float32",
+       "valueType": "float",
+       "writable": true,
+       "enumKind": "plain",
+       "value": "1.0",
+       "original": "1.0",
+       "changed": false
+      },
+      {
+       "path": "[1].countMin",
+       "type": "uint32",
        "valueType": "int",
        "writable": true,
        "enumKind": "plain",
@@ -3506,23 +3576,33 @@
        "changed": false
       },
       {
-       "path": "stacks[0].countMax",
-       "type": "uint16",
+       "path": "[1].countMax",
+       "type": "uint32",
        "valueType": "int",
        "writable": true,
        "enumKind": "plain",
-       "value": "3",
-       "original": "3",
+       "value": "1",
+       "original": "1",
        "changed": false
       },
       {
-       "path": "stacks[1].chance",
+       "path": "[1].spawnProbability",
        "type": "float32",
        "valueType": "float",
        "writable": true,
        "enumKind": "plain",
        "value": "0.2",
        "original": "0.2",
+       "changed": false
+      },
+      {
+       "path": "[1].weight",
+       "type": "float32",
+       "valueType": "float",
+       "writable": true,
+       "enumKind": "plain",
+       "value": "0.5",
+       "original": "0.5",
        "changed": false
       }
      ],
