@@ -16,6 +16,7 @@ import { deleteWaypoint, saveWaypoint, useHistory } from "../history";
 import type { EnemiesResult, Zone } from "../types";
 import { Banner, Button, TextInput, confirm, toastError, toastOk, agoS } from "../ui";
 import { ACTIONS, actionLabel, DEFAULT_DENY, useMapFocus, useZoneDraft, zoneArgs } from "../zones";
+import { Choice } from "../pick/controls";
 import type { PickedSpot } from "../pick/spot";
 import type { Place } from "../api/creatures-admin";
 import type { Base, Team } from "../api/protect-admin";
@@ -716,7 +717,9 @@ function LayersPanel({ D, ui, setUi, assets, noArt, lang, onLang }: {
       })}
       <section className="ka-map-group ka-map-look">
         <h3><span>{t("admin.map.mapLook")}</span></h3>
-        <label>{t("admin.map.contourEvery")} <select value={ui.look.spacing} onChange={(e) => look({ spacing: +e.target.value })}>{[4, 8, 16, 32].map((v) => <option key={v} value={v}>{t("admin.map.metres", { n: v })}</option>)}</select></label>
+        {/* a segmented choice, not in a <label>: a label would click its first segment */}
+        <div className="ka-map-inline">{t("admin.map.contourEvery")} <Choice aria-label={t("admin.map.contourEvery")} value={String(ui.look.spacing)} onChange={(v) => look({ spacing: +v })}
+          options={[4, 8, 16, 32].map((v) => ({ value: String(v), label: t("admin.map.metres", { n: v }) }))} /></div>
         <label><input type="checkbox" checked={ui.look.fog} onChange={(e) => look({ fog: e.target.checked })} /> {t("admin.map.shroudZones")}</label>
         <label><input type="checkbox" checked={ui.look.animate} onChange={(e) => look({ animate: e.target.checked })} /> {t("admin.map.animateShroud")}</label>
         <label title={t("admin.map.flameLevelTip")}>{t("admin.map.flameLevel")} <input type="range" min={1} max={12} step={1} value={ui.look.flame} onChange={(e) => look({ flame: +e.target.value })} /> <b>{ui.look.flame}</b></label>
