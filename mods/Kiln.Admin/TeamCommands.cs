@@ -76,8 +76,8 @@ internal sealed class TeamRules(TeamStore teams, Func<PvpSettings> settings, ITe
         if (t.Members.Count >= TeamStore.MembersMax) throw new TeamRefusal($"Your team has {TeamStore.MembersMax} members already.");
         teams.SeenAs(target.SteamId, target.Name);
         _invites[(t.Id, target.SteamId)] = nowMs() + InviteMs;
-        chat.Tell(target.SteamId, $"{myName} invites you to team {t.Name}. Type /team join {t.Name} within 5 minutes, or /team decline {t.Name}.");
-        log.Info($"kiln-admin: {myName} ({me}) invited {target.Name} ({target.SteamId}) to team '{t.Name}'");
+        var told = chat.Tell(target.SteamId, $"{myName} invites you to team {t.Name}. Type /team join {t.Name} within 5 minutes, or /team decline {t.Name}.");
+        log.Info($"kiln-admin: {myName} ({me}) invited {target.Name} ({target.SteamId}) to team '{t.Name}' ({(told ? "told" : "not told: not reachable now")})");
         return $"You invited {target.Name} to {t.Name}. The invite lasts 5 minutes.";
     }
 

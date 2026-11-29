@@ -442,6 +442,20 @@ docs/re/admin-protect.md 4).
 - **Kinds** are Kiln.Gameplay's (`Gameplay.KindOf`, docs/kiln/services/gameplay.md): a zone's `kinds` limit only its
   interact, loot and transfer denies.
 
+- **Lab switch.** `kiln/data/kiln-admin/config.json` `"teams": {"labAccounts": true}` (off by default): a player with no
+  SteamID64 (a lab bot) is keyed by their account id for teams, PvP and `/team`. Only the file sets it, read at load,
+  logged as a warning. Zones and locks still allow by SteamID64, so such a player is never an allowed owner there.
+- **Lab results** (mods/tests/teams-test, lab 26430253, two lab bots, run 3: 32 of 33 in the first session). `/team`,
+  `create` (refused, then allowed by the switch), `invite`, `join`, `list`, `lead`, `leave` answered as above; leaders'
+  rights refused for non-leaders. PvP everywhere: one team was one group with no pair, its sword hits on the teammate 0;
+  with friendly fire 8 hits; after `/team leave` a group of its own and 6 hits; in a safe zone group 0 and 0 hits; arena
+  mode: inside the arena 6 hits, outside it group 0; off withdrew every group and pair. A spawned
+  `Home_Base_FlameAltar` made a base: `bases_set` put a box zone on it; `zones_add` with `base` made a box zone. A lock
+  (admins refused) refused a bot's move out of a chest; with admins allowed the move went through. Not shown: the
+  invite's private line (the lab's told inbox keeps one line per step; Kiln.Admin now logs "told"); a lock found again
+  after a restart (a mod's spawned props are not in the game's save, so the lock stayed unbound, as it should); a zone
+  following a base that grows (one altar only); a founder (no building input).
+
 ## 9. Remote servers: the SSH tunnel recipe
 The launcher never stores SSH keys or passwords: it uses the user's ssh config and agent, non-interactively.
 ```sh
