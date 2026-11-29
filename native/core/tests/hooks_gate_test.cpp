@@ -11,7 +11,8 @@
 //    answers KILN_ERR_NOT_FOUND;
 //  - write_owned: a generation-0 owner's lands now, recorded and reverted at its removal (compare-before-write); a
 //    generation-1 owner's is the Gate's RAW_WRITE (queued off the world thread, at once on it, refused for game code);
-//  - read and read_owned are Gate raw views (classified, counted, REVOKED for a gone owner);
+//  - the old read is a guarded copy as before, counted per module; read_owned is a Gate raw view (classified, budgeted,
+//    REVOKED for a gone owner);
 //  - patch is the owner's raw patch, closed by unpatch ("unpatched") and revoke_owner ("restored"); a RAW_PATCH through
 //    kiln.gate is restored when its owner retires;
 //  - "sym:" refs through sigdb; KilnApi's advanced members counted per module in hooks.json "nativeTier";
@@ -400,7 +401,7 @@ void test_old_members(const Mod& mod, const Mod& own, const Mod& plug) {
     // results as before
     check(mod.write(H, 0x10, &w, 4) == KILN_ERR_NOT_FOUND, "the old write into unmapped memory: KILN_ERR_NOT_FOUND as before");
     uint32_t r = 0;
-    check(mod.read(H, p + 16, &r, 4) == KILN_OK && r == 0xabcd, "the old read is a Gate raw view that reads");
+    check(mod.read(H, p + 16, &r, 4) == KILN_OK && r == 0xabcd, "the old read reads as before (counted per module)");
     check(mod.read(H, 0x10, &r, 4) == KILN_ERR_NOT_FOUND, "the old read of unmapped memory: KILN_ERR_NOT_FOUND as before");
     check(own.read(H, p + 32, &r, 4) == KILN_OK && r == 0x5555, "Kiln's own module reads as before");
     // the module's write is kept when the module goes (no owner to revert for)
@@ -514,6 +515,8 @@ void test_views_report(const Mod& mod) {
     check(kiln::hooks::native_constant(mod.code(), "test/size", &c) == KILN_OK && c == 42, "constant: the same answer");
     check(kiln::hooks::native_singleton(mod.code(), 0x1000, "ServerPlayers") == 0x2000 && kiln::hooks::native_server_world(mod.code()) == 0x1000,
           "singleton and server_world: the same answers");
+    check(kiln::hooks::native_world(mod.code(), KILN_WORLD_SERVER) == 0x1000 && kiln::hooks::native_world(mod.code(), KILN_WORLD_CLIENT) == 0,
+          "world(kind) and kiln.client's client_world: the same answers");
     kiln::hooks::write_map("test");
     std::string last;
     {
@@ -522,9 +525,45 @@ void test_views_report(const Mod& mod) {
     }
     last.erase(std::remove_if(last.begin(), last.end(), [](char ch) { return ch == ' ' || ch == '\n' || ch == '\r'; }), last.end());
     check(has(last, "\"nativeTier\"") && has(last, "\"who\":\"hooks:gate-native-mod.dll\"") && has(last, "\"symbols\":2") &&
-              has(last, "\"singletons\":2"),
-          "hooks.json nativeTier: the module, its reads, writes, symbol and singleton lookups", last.substr(0, 800));
+              has(last, "\"singletons\":1") && has(last, "\"worlds\":3"),
+          "hooks.json nativeTier: the module, its reads, writes, symbol, singleton and world lookups", last.substr(0, 800));
     check(!has(last, "kiln-gate-own.dll"), "...never Kiln's own modules");
+}
+
+// the Native tier's cost (printed, loosely bounded: Wine on a loaded build machine): an old read and write through the
+// tier against the plain bodies, read_owned, and a Gate turn recording 1,000 noted writes
+void test_cost(const Mod& mod, const Mod& own) {
+    auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096 * 4, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    const auto p = reinterpret_cast<uintptr_t>(page);
+    const KilnOwner o = kiln::reg::owner_create("mod:old");
+    auto ns = [](auto&& f, int n) {
+        LARGE_INTEGER fq, a, b;
+        QueryPerformanceFrequency(&fq);
+        QueryPerformanceCounter(&a);
+        for (int i = 0; i < n; ++i) f(i);
+        QueryPerformanceCounter(&b);
+        return 1e9 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(fq.QuadPart) / n;
+    };
+    uint32_t v = 0;
+    const double plain_read = ns([&](int i) { own.read(H, p + (i % 1000) * 4, &v, 4); }, 20000);
+    const double tier_read = ns([&](int i) { mod.read(H, p + (i % 1000) * 4, &v, 4); }, 20000);
+    const double owned_read = ns([&](int i) { H->read_owned(o, p + (i % 1000) * 4, &v, 4); }, 20000);
+    turn();  // a new step: the frame budget counts per step
+    const double plain_write = ns([&](int i) { const uint32_t x = i; own.write(H, p + (i % 1000) * 4, &x, 4); }, 1000);
+    const double tier_write = ns([&](int i) { const uint32_t x = i; mod.write(H, p + 4096 + (i % 1000) * 4, &x, 4); }, 1000);
+    LARGE_INTEGER fq, a, b;
+    QueryPerformanceFrequency(&fq);
+    QueryPerformanceCounter(&a);
+    turn();  // records the 1,000 noted writes
+    QueryPerformanceCounter(&b);
+    const double turn_us = 1e6 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(fq.QuadPart);
+    char line[400];
+    std::snprintf(line, sizeof line,
+                  "old read: %.0f ns plain, %.0f ns through the tier; read_owned %.0f ns; old write: %.0f ns plain, %.0f ns "
+                  "through the tier; the turn recording 1,000 noted writes: %.0f us",
+                  plain_read, tier_read, owned_read, plain_write, tier_write, turn_us);
+    check(tier_read < 200000 && tier_write < 200000, "the Native tier's cost", line);
+    VirtualFree(page, 0, MEM_RELEASE);
 }
 
 }  // namespace
@@ -560,6 +599,7 @@ int main() {
     test_owned(mod);
     test_patches(mod);
     test_views_report(mod);
+    test_cost(mod, own);
     std::printf("hooks_gate_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -24,9 +24,10 @@
  * The Native tier through the Gate (0.2.0-dev.32 round 3, owner decision D7; docs/kiln/services/gate.md "The raw tier"):
  * read, write, patch and unpatch keep their signatures and what they do, and answer through kiln.gate's raw tier. A write
  * or patch still lands when it is made, on any thread, and becomes a raw entry of kiln.gate (its owner, the bytes before
- * and after, the memory's class, the Kiln field it falls in, Conflicts); a read is a Gate raw view (classified, counted).
- * The old write and read take no owner: their raw entries are filed under the module that called them ("hooks:<dll>",
- * kept when that module goes, as before the Gate). write_owned and read_owned (at the end) take the owner: an owned write
+ * and after, the memory's class, the Kiln field it falls in, Conflicts); read_owned is a Gate raw view (classified,
+ * counted against the owner's frame-read budget).
+ * The old write and read take no owner: the write's raw entries are filed under the module that called it ("hooks:<dll>",
+ * kept when that module goes, as before the Gate), the read stays a plain guarded copy counted per module. write_owned and read_owned (at the end) take the owner: an owned write
  * is reverted when its owner goes (compare-before-write: a value the game or another mod changed since stays, reported
  * "drifted"), and a patch is restored by revoke_owner as before. Hooks stay behaviour: detours and mid hooks are not
  * raw entries; a handler that writes game memory (not its call frame) uses kiln.gate.
@@ -288,8 +289,8 @@ typedef struct KilnHooksApi {
     KilnResult(KILN_CALL* unload_symbols)(KilnStr modid);
 
     /* ---- memory (SEH-guarded; through kiln.gate's raw tier since 0.2.0-dev.32, see the top of this file) ----
-     * read: a Gate raw view of the calling module (unreadable or unmapped memory: KILN_ERR_NOT_FOUND). write: lands now,
-     * recorded as the calling module's raw entry, kept when it goes. Prefer write_owned / read_owned below. */
+     * read: as before (unreadable memory: KILN_ERR_NOT_FOUND), counted per calling module. write: lands now, recorded as
+     * the calling module's raw entry, kept when it goes. Prefer write_owned / read_owned below (owned, a Gate raw view). */
     KilnResult(KILN_CALL* read)(uintptr_t addr, void* dst, size_t n);
     KilnResult(KILN_CALL* write)(uintptr_t addr, const void* src, size_t n);
     /* Overwrites n bytes at addr, remembering the originals; restored on unpatch, revoke or revoke_owner. Recorded as the

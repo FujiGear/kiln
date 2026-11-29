@@ -22,15 +22,17 @@
 //    the module that called it ("hooks:<dll>", kept when that module goes: nothing to revert for an ownerless write);
 //    write_owned: a generation-0 owner's lands now too, recorded as that owner's (reverted when it goes); a generation-1
 //    owner's is kiln.gate's RAW_WRITE (NOW on the raw world's thread, else queued);
-//  - read / read_owned: kiln.gate raw_read under the calling module's owner / the owner (classified, counted);
+//  - read (the old one): a guarded copy as before, counted per calling module (no owner to budget; through raw_read it
+//    cost about 18 times as much); read_owned: kiln.gate raw_read under the owner (classified, budgeted);
 //  - patch: lands now (as before), recorded as the owner's raw patch; unpatch, revoke and revoke_owner close it;
 //  - Kiln's own binder code (kiln-core.dll and the kiln/services DLLs of this build, told by api.cpp's loader) keeps the
 //    plain bodies: its reads and writes are binder access, not mods' raw entries. Plugins, native mods and hosted loaders'
 //    DLLs are callers like any other, whatever their file name;
 //  - without kiln.gate (an early plugin before the services start, safe idle, a build without the Gate) every member
 //    is what it was before the Gate.
-// KilnApi symbol/constant/singleton/server_world are counted per calling module the same way (no game memory is read
-// there: they hand out an address). hooks.json gains a "nativeTier" section with the callers and their counts.
+// KilnApi symbol/constant/singleton/server_world/world and kiln.client's client_world are counted per calling module the
+// same way (no game memory is read there: they hand out an address). hooks.json gains a "nativeTier" section with the
+// callers and their counts.
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -75,14 +77,16 @@ std::shared_mutex g_mods_mu;
 std::vector<Module> g_mods;        // sorted by lo
 std::vector<Range> g_exe;          // the game exe's header and sections, sorted
 std::once_flag g_exe_once;
-HMODULE g_self = nullptr;          // kiln-core.dll (this module)
+std::once_flag g_self_once;
+HMODULE g_self_module = nullptr;   // kiln-core.dll (this module): self() below
 std::mutex g_own_mu;
 std::vector<uintptr_t> g_own;      // kiln/services DLLs of this build (api.cpp load_one: native_own_module)
 
 // Kiln's own binder code: kiln-core.dll and the kiln/services DLLs of this build. Their kiln.hooks reads and writes are
 // binder access, not raw entries. A plugin, a native mod or a hosted loader's DLL is never "own", whatever its name.
+HMODULE self();
 bool own_code(uintptr_t module_base) {
-    if (g_self && module_base == reinterpret_cast<uintptr_t>(g_self)) return true;
+    if (module_base == reinterpret_cast<uintptr_t>(self())) return true;
     std::lock_guard l(g_own_mu);
     return std::find(g_own.begin(), g_own.end(), module_base) != g_own.end();
 }
@@ -100,6 +104,14 @@ std::string file_of(HMODULE h) {
     const size_t slash = w.find_last_of(L"\\/");
     if (slash != std::wstring::npos) w.erase(0, slash + 1);
     return lower(to_utf8(w));
+}
+
+HMODULE self() {
+    std::call_once(g_self_once, [] {
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(&own_code), &g_self_module);
+    });
+    return g_self_module;
 }
 
 // SizeOfImage from a module's PE header (0 when it cannot be read)
@@ -165,7 +177,7 @@ bool module_at(uintptr_t a, Module* out) {
     const HMODULE h = reinterpret_cast<HMODULE>(mbi.AllocationBase);
     m.file = file_of(h);
     m.exe = m.lo == image().base;
-    m.kiln = h == g_self || modules::kiln_own_name(m.file) || own_code(m.lo);
+    m.kiln = h == self() || modules::kiln_own_name(m.file) || own_code(m.lo);
     std::unique_lock l(g_mods_mu);
     auto it = std::lower_bound(g_mods.begin(), g_mods.end(), m.lo, [](const Module& x, uintptr_t v) { return x.lo < v; });
     if (it != g_mods.end() && it->lo == m.lo) *it = m;  // a module loaded again at the same base
@@ -301,9 +313,6 @@ bool gate_ready() {
         return false;
     std::lock_guard l(g_reg_mu);
     if (g_registered.load(std::memory_order_relaxed)) return true;
-    if (!g_self)
-        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           reinterpret_cast<LPCWSTR>(&on_retiring), &g_self);
     if (!g_owner) g_owner = reg::owner_create("kiln.hooks");
     if (!g_owner || in->register_raw(g_owner, &g_backend) != KILN_OK) return false;
     if (!g_retiring && reg::add_owner_retiring(g_owner, &on_retiring, nullptr, &g_retiring) != KILN_OK)
@@ -319,7 +328,7 @@ struct Caller {
     std::string who;               // "hooks:<dll>" (old members), the owner's name (owned members)
     bool own = false;              // Kiln's own module: the plain bodies, nothing counted
     std::atomic<KilnOwner> owner{0};
-    std::atomic<uint64_t> reads{0}, writes{0}, patches{0}, symbols{0}, singletons{0}, unrecorded{0};
+    std::atomic<uint64_t> reads{0}, writes{0}, patches{0}, symbols{0}, singletons{0}, worlds{0}, unrecorded{0};
 };
 std::shared_mutex g_callers_mu;
 std::unordered_map<uintptr_t, std::unique_ptr<Caller>> g_by_module;   // module base (0: code outside any module)
@@ -334,9 +343,6 @@ Caller& module_caller(const void* return_address) {
         auto it = g_by_module.find(key);
         if (it != g_by_module.end()) return *it->second;
     }
-    if (!g_self)
-        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           reinterpret_cast<LPCWSTR>(&own_code), &g_self);
     auto c = std::make_unique<Caller>();
     c->own = known && own_code(m.lo);
     c->who = "hooks:" + (known ? (m.file.empty() ? std::string("module") : m.file) : std::string("unknown-code"));
@@ -393,12 +399,12 @@ constexpr size_t kViewMax = size_t{1} << 20;  // kiln.gate raw_read's bound
 
 KilnResult t_read(const void* ra, KilnOwner owner, uintptr_t a, void* dst, size_t n) {
     if (!owner) {
+        // the old read has no owner to budget: a guarded copy as before, counted per calling module (hooks.json). Through
+        // raw_read it cost about 18 times a plain copy (classification on every call, measured in hooks_gate_test),
+        // which an old native mod reading every step would feel; read_owned is the budgeted Gate raw view
         Caller& c = module_caller(ra);
-        if (c.own || n > kViewMax || !gate_ready()) return copy_bytes(dst, a, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
-        c.reads.fetch_add(1, std::memory_order_relaxed);
-        const KilnOwner o = gate_owner(c);
-        if (!o) return copy_bytes(dst, a, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
-        return gate::table()->raw_read(o, KilnStr{nullptr, 0}, a, dst, n) == KILN_OK ? KILN_OK : KILN_ERR_NOT_FOUND;
+        if (!c.own && g_registered.load(std::memory_order_relaxed)) c.reads.fetch_add(1, std::memory_order_relaxed);
+        return copy_bytes(dst, a, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
     }
     if (n > kViewMax) return KILN_ERR_INVALID_ARGUMENT;
     if (!gate_ready()) return copy_bytes(dst, a, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
@@ -484,7 +490,8 @@ void t_patched(KilnOwner owner, uintptr_t a, const uint8_t* original, const uint
     gate::RawNote note;
     note.address = a;
     note.before.assign(reinterpret_cast<const char*>(original), n);
-    note.after.assign(reinterpret_cast<const char*>(installed), n);
+    note.after.assign(n, '\0');  // the caller's bytes, guarded: patch copied them a moment ago
+    if (!copy_bytes(note.after.data(), reinterpret_cast<uintptr_t>(installed), n)) return;
     note.kind = KILN_GATE_RAW_PATCH, note.patch = h, note.removal = KILN_GATE_REMOVAL_REVERT, note.source = "kiln.hooks patch";
     if (gate::note_raw(owner, note) != KILN_OK) c.unrecorded.fetch_add(1, std::memory_order_relaxed);
 }
@@ -509,6 +516,7 @@ void map_section(void* json, const char* /*phase*/) {
         r["patches"] = c.patches.load();
         r["symbols"] = c.symbols.load();
         r["singletons"] = c.singletons.load();
+        r["worlds"] = c.worlds.load();
         if (c.unrecorded.load()) r["unrecorded"] = c.unrecorded.load();
         rows.push_back(std::move(r));
     };
@@ -546,10 +554,13 @@ uintptr_t native_singleton(const void* caller, uintptr_t world, std::string_view
     if (!c.own) c.singletons.fetch_add(1, std::memory_order_relaxed);
     return worldinfo::singleton(world, name);
 }
-uintptr_t native_server_world(const void* caller) {
+uintptr_t native_server_world(const void* caller) { return native_world(caller, KILN_WORLD_SERVER); }
+// KilnApi.world(kind) and kiln.client's client_world (the client world: the client side's raw tier, whose raw rows the
+// client's Gate keeps): a world pointer handed out, counted per calling module
+uintptr_t native_world(const void* caller, uint32_t kind) {
     Caller& c = module_caller(caller);
-    if (!c.own) c.singletons.fetch_add(1, std::memory_order_relaxed);
-    return worldinfo::server_world();
+    if (!c.own) c.worlds.fetch_add(1, std::memory_order_relaxed);
+    return worldinfo::world(kind);
 }
 
 }  // namespace kiln::hooks

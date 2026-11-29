@@ -315,7 +315,15 @@ KilnResult KILN_CALL c_post(KilnOwner owner, KilnTaskFn fn, void* user) {
 }
 
 bool KILN_CALL c_on_client_thread() { return tick::on_world_thread(KILN_WORLD_CLIENT); }
-uintptr_t KILN_CALL c_client_world() { return worldinfo::world(KILN_WORLD_CLIENT); }
+// the client world through the Native tier (hooks_gate.cpp, G5a): the same pointer, counted per calling module, as
+// KilnApi.world (the caller: this member's return address)
+uintptr_t KILN_CALL c_client_world() {
+#if defined(_MSC_VER) && !defined(__clang__)
+    return hooks::native_world(_ReturnAddress(), KILN_WORLD_CLIENT);
+#else
+    return hooks::native_world(__builtin_return_address(0), KILN_WORLD_CLIENT);
+#endif
+}
 
 const KilnClientApi kTable = {
     {sizeof(KilnClientApi), KILN_CLIENT_VERSION},

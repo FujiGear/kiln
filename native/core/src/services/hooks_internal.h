@@ -93,6 +93,7 @@ KilnResult native_symbol(const void* caller, std::string_view name, uintptr_t* o
 KilnResult native_constant(const void* caller, std::string_view name, int64_t* out);
 uintptr_t native_singleton(const void* caller, uintptr_t world, std::string_view name);
 uintptr_t native_server_world(const void* caller);
+uintptr_t native_world(const void* caller, uint32_t kind);  // KilnApi.world, kiln.client client_world
 // api.cpp's loader: a kiln/services DLL of this build (internal access granted) is Kiln's own binder code: its kiln.hooks
 // reads and writes keep the plain bodies (no raw entry, no view)
 void native_own_module(uintptr_t module_base);

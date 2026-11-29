@@ -358,7 +358,7 @@ back-end (it classifies addresses, resolves `sym:` refs through sigdb and holds 
 | Member | What it does now |
 |---|---|
 | `write` (no owner) | lands when it is made, on any thread, with the results it always had; at the Gate's next turn it is a raw entry of the module that called it (`hooks:<dll>`), kept when that module goes (no owner to revert for) |
-| `read` (no owner) | a Gate raw view of the calling module (classified, counted); unreadable memory is `KILN_ERR_NOT_FOUND` as before |
+| `read` (no owner) | a guarded copy as before (unreadable memory is `KILN_ERR_NOT_FOUND`), counted per calling module; not budgeted (no owner), and as cheap as before: through the Gate's raw view it cost about 18 times a plain copy |
 | `patch` | lands now as before; the owner's raw patch in the Gate's report, closed by `unpatch` / `revoke` ("unpatched") and `revoke_owner` ("restored") |
 | `write_owned(owner, ...)` | a generation-0 owner's (and any owner's while kiln.gate is not running) lands now and is the owner's raw entry, reverted when the owner goes if the memory still holds those bytes (else "drifted", kept); a generation-1 owner's is kiln.gate's `RAW_WRITE`: at once on the raw world's thread, else at the next turn, refused for memory that is not game data (`gate:raw_unsafe`) |
 | `read_owned(owner, ...)` | the owner's Gate raw view (1 MiB at most; `KILN_ERR_REVOKED` for a gone owner) |

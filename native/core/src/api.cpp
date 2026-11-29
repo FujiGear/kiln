@@ -75,6 +75,7 @@ KilnResult native_symbol(const void* caller, std::string_view name, uintptr_t* o
 KilnResult native_constant(const void* caller, std::string_view name, int64_t* out);
 uintptr_t native_singleton(const void* caller, uintptr_t world, std::string_view name);
 uintptr_t native_server_world(const void* caller);
+uintptr_t native_world(const void* caller, uint32_t kind);
 void native_own_module(uintptr_t module_base);  // a kiln/services DLL of this build: Kiln's own binder code
 }  // namespace kiln::hooks
 // The caller of a KilnApi member: the module whose code called it (the advanced members take no owner)
@@ -382,7 +383,7 @@ uintptr_t KILN_CALL api_singleton(uintptr_t world, KilnStr name) {
 
 // ---- sides and worlds ----
 uint32_t KILN_CALL api_side() { return image().side; }
-uintptr_t KILN_CALL api_world(uint32_t kind) { return g_hooks ? worldinfo::world(kind) : 0; }
+uintptr_t KILN_CALL api_world(uint32_t kind) { return g_hooks ? hooks::native_world(KILN_API_CALLER(), kind) : 0; }
 bool KILN_CALL api_on_world_thread(uint32_t kind) { return tick::on_world_thread(kind); }
 
 KilnResult KILN_CALL api_subscribe_world_tick(KilnOwner owner, uint32_t kind, int32_t phase, KilnTickFn fn, void* user,
