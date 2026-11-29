@@ -3,18 +3,23 @@
 // confirmation), progression (level, experience, skill points: kiln.progression), tell, inventory. Plus everyone seen
 // on this server.
 import { useState } from "react";
-import { useAdminCall, useAdminQuery, useAdminState, useHasOp, type AdminPlayer } from "../../api/admin";
+import { adminHost, useAdminCall, useAdminQuery, useAdminState, useHasOp, type AdminPlayer, type AdminPlayerActivity } from "../../api/admin";
 import { rich, useT } from "../../i18n";
 import { CoordInputs, ItemPicker, NeedsOp, coordText, parseCoords, playerName, rarityLabel, useServerId, withAdmin, type CoordText } from "../common";
 import { OfflineNote } from "../ConnectionBar";
+import { hostHasFeature } from "../catalog";
 import { knownPlayers, saveWaypoint, useHistory } from "../history";
+import { activityOf, seenRows } from "../sessions";
 import type { GiveResult, HealthResult, InventoryResult, ItemHit, PermissionsModel } from "../types";
 import {
   Badge, Button, Card, HealthBar, Modal, NameId, NumberInput, Page, PageHeader, Segmented, Select, SplitPage, Table, TextInput, Toggle,
-  agoS, confirm, fmtPos, promptText, toastError, toastOk,
+  agoS, confirm, dur, fmtPos, promptText, toastError, toastOk,
 } from "../ui";
+import SessionPanel from "./players/SessionPanel";
 
 const RARITIES = ["", "Common", "Uncommon", "Rare", "Epic", "Legendary"];
+
+const noActivity = (): AdminPlayerActivity[] | null | undefined => undefined;
 
 function PlayersPage() {
   const t = useT();
@@ -25,6 +30,10 @@ function PlayersPage() {
   const perms = useAdminQuery<PermissionsModel>("permissions_get", {}, { staleTime: 30_000 });
   const known = knownPlayers(hist, perms.data?.players ?? {});
   const online = new Set(players.map((p) => p.steamId));
+  // Kilnwarden only (catalog.ts "playerSessions"): the session view joins the host's own log; the launcher has none of it
+  const sessions = hostHasFeature("playerSessions");
+  const activity = (adminHost().usePlayerActivity ?? noActivity)();
+  const seen = sessions && activity ? seenRows(known, activity, online) : null;
   const [view, setView] = useState<"world" | "seen">("world");
   const [selId, setSel] = useState<number | null>(null);
   const sel = players.find((p) => p.entity === selId) ?? players[0] ?? null;
@@ -34,18 +43,31 @@ function PlayersPage() {
       <OfflineNote />
       {st.session ? (
         <NeedsOp ops="players" what={t("admin.players.needsWhat")}>
-          <SplitPage form aside={sel && view === "world" ? <PlayerForm key={sel.entity} p={sel} players={players} /> : <span className="k-empty-title">{view === "world" ? t("admin.players.nobodyAside") : t("admin.players.pickInWorld")}</span>}>
-            <Segmented aria-label={t("admin.players.title")} value={view} onChange={setView} options={[{ id: "world", label: t("admin.players.tabWorld", { count: players.length }) }, { id: "seen", label: t("admin.players.tabSeen", { count: known.length }) }]} />
+          <SplitPage form aside={sel && view === "world" ? <PlayerForm key={sel.entity} p={sel} players={players} session={sessions ? { perms: perms.data, activity: activityOf(sel, activity) } : undefined} /> : <span className="k-empty-title">{view === "world" ? t("admin.players.nobodyAside") : t("admin.players.pickInWorld")}</span>}>
+            <Segmented aria-label={t("admin.players.title")} value={view} onChange={setView} options={[{ id: "world", label: t("admin.players.tabWorld", { count: players.length }) }, { id: "seen", label: t("admin.players.tabSeen", { count: seen ? seen.length : known.length }) }]} />
             {view === "world" ? (
               <Table aria-label={t("admin.players.worldTable")} fill rows={players} rowKey={(p) => String(p.entity)} selectedKey={sel ? String(sel.entity) : null} onRowClick={(p) => setSel(p.entity)}
                 columns={[
                   { key: "name", header: t("admin.players.colPlayer"), sort: (a, b) => playerName(a).localeCompare(playerName(b)), render: (p) => <NameId name={playerName(p)} id={p.steamId ?? t("admin.players.entityId", { entity: p.entity })} /> },
                   { key: "state", header: t("admin.players.colState"), width: "96px", render: (p) => (p.healthMax && (p.health ?? 0) <= 0 ? <span className="k-badge k-tone-err">{t("admin.players.stateDead")}</span> : p.god ? <span className="k-badge k-tone-ember">{t("admin.players.godMode")}</span> : p.admin ? <span className="k-badge k-tone-warn">{t("admin.players.stateAdmin")}</span> : <span className="k-badge k-tone-ok">{t("admin.players.statePlaying")}</span>) },
+                  ...(sessions && players.some((p) => p.team) ? [{ key: "team", header: t("kwDeck.players.team"), width: "130px", sort: (a: AdminPlayer, b: AdminPlayer) => (a.team?.name ?? "").localeCompare(b.team?.name ?? ""), render: (p: AdminPlayer) => (p.team ? <span className="ka-inline"><span className="ka-team-dot" style={p.team.color ? { background: p.team.color } : undefined} aria-hidden />{p.team.name}</span> : <span className="k-muted">-</span>) }] : []),
+                  ...(sessions && activity ? [{ key: "onfor", header: t("kwDeck.players.onFor"), width: "100px", align: "right" as const, sort: (a: AdminPlayer, b: AdminPlayer) => (activityOf(a, activity)?.sessionSeconds ?? -1) - (activityOf(b, activity)?.sessionSeconds ?? -1), render: (p: AdminPlayer) => { const s = activityOf(p, activity)?.sessionSeconds; return s == null ? <span className="k-muted">-</span> : <span className="k-mono">{dur(s)}</span>; } }] : []),
                   { key: "hp", header: t("admin.players.colHealth"), width: "130px", render: (p) => (p.healthMax ? <HealthBar health={p.health} max={p.healthMax} /> : <span className="k-muted">-</span>) },
                   { key: "pos", header: t("admin.players.colPosition"), width: "140px", align: "right", render: (p) => <span className="k-mono">{fmtPos(p.pos)}</span> },
                 ]}
                 empty={t("admin.players.nobody")} />
             ) : (
+              seen ? (
+                <Table aria-label={t("admin.players.knownTable")} fill rows={seen} rowKey={(r) => r.key}
+                  columns={[
+                    { key: "name", header: t("admin.players.colPlayer"), render: (r) => <NameId name={r.name || t("admin.players.unknown")} id={r.steamId ?? undefined} />, sort: (a, b) => a.name.localeCompare(b.name) },
+                    { key: "seen", header: t("admin.players.colLastSeen"), width: "130px", render: (r) => (r.online ? <span className="k-badge k-tone-ok">{t("admin.players.online")}</span> : <span className="k-muted">{r.lastSeen ? agoS(r.lastSeen) : t("admin.players.inPermissions")}</span>), sort: (a, b) => a.lastSeen - b.lastSeen },
+                    { key: "joins", header: t("kwDeck.players.joins"), width: "80px", align: "right", render: (r) => <span className="k-mono">{r.joins ?? "-"}</span>, sort: (a, b) => (a.joins ?? -1) - (b.joins ?? -1) },
+                    { key: "played", header: t("kwDeck.players.playedShort", { days: seen.find((r) => r.playedDays)?.playedDays ?? 30 }), width: "130px", align: "right", render: (r) => (r.playedSeconds == null ? <span className="k-muted">-</span> : <span className="k-mono">{dur(r.playedSeconds)}</span>), sort: (a, b) => (a.playedSeconds ?? -1) - (b.playedSeconds ?? -1) },
+                    { key: "first", header: t("admin.players.colFirstSeen"), width: "120px", render: (r) => <span className="k-muted">{r.firstSeen ? agoS(r.firstSeen) : "-"}</span>, sort: (a, b) => a.firstSeen - b.firstSeen },
+                  ]}
+                  empty={t("admin.players.knownEmpty")} />
+              ) : (
               <Table aria-label={t("admin.players.knownTable")} fill rows={known} rowKey={(r) => r.steamId}
                 columns={[
                   { key: "name", header: t("admin.players.colPlayer"), render: (r) => <NameId name={r.name || t("admin.players.unknown")} id={r.steamId} />, sort: (a, b) => a.name.localeCompare(b.name) },
@@ -53,6 +75,7 @@ function PlayersPage() {
                   { key: "first", header: t("admin.players.colFirstSeen"), width: "120px", render: (r) => <span className="k-muted">{r.firstSeen ? agoS(r.firstSeen) : "-"}</span> },
                 ]}
                 empty={t("admin.players.knownEmpty")} />
+              )
             )}
           </SplitPage>
         </NeedsOp>
@@ -61,7 +84,7 @@ function PlayersPage() {
   );
 }
 
-function PlayerForm({ p, players }: { p: AdminPlayer; players: AdminPlayer[] }) {
+function PlayerForm({ p, players, session }: { p: AdminPlayer; players: AdminPlayer[]; session?: { perms: PermissionsModel | undefined; activity: AdminPlayerActivity | undefined } }) {
   const t = useT();
   const id = useServerId();
   const name = playerName(p);
@@ -93,6 +116,7 @@ function PlayerForm({ p, players }: { p: AdminPlayer; players: AdminPlayer[] }) 
           ? rich("admin.players.whereHealth", { pos, health: <span className="k-mono">{p.health} / {p.healthMax}</span>, rights })
           : rich("admin.players.where", { pos, rights })}</div>
       </div>
+      {session ? <SessionPanel p={p} perms={session.perms} activity={session.activity} /> : null}
       <TeleportRow p={p} players={players} />
       <GiveRow p={p} />
       <div className="ka-tool">
