@@ -27,7 +27,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gemcraft.h `KilnGemcraftApi.forge_material` @112 `0.2.7` — The forge's own upgrade material (ShroudForge.upgradeMaterial), what payers other than the player pay in.
 
 ## services/kiln_hooks.h — service `kiln.hooks`
-### KilnHooksApi — 344 bytes
+### KilnHooksApi — 352 bytes
 - kiln_hooks.h `KilnHooksApi.image_base` @8
 - kiln_hooks.h `KilnHooksApi.image_size` @16
 - kiln_hooks.h `KilnHooksApi.symbol` @24
@@ -70,6 +70,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_hooks.h `KilnHooksApi.module_scan` @320 `0.2.11`
 - kiln_hooks.h `KilnHooksApi.write_owned` @328 `0.2.29` — ======== the Native tier through the Gate (since 0.2.0-dev.32): check header.size covers each member...
 - kiln_hooks.h `KilnHooksApi.read_owned` @336 `0.2.29`
+- kiln_hooks.h `KilnHooksApi.note_owned` @344 `0.2.29` — note_owned (since 0.2.0-dev.32 round 3, lane G5b): n bytes the caller ALREADY wrote at addr for 'owner'...
 
 ## services/kiln_item_costs.h — service `kiln.item_costs`
 ### KilnItemCostsApi — 40 bytes
@@ -79,7 +80,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_item_costs.h `KilnItemCostsApi.status` @32 `0.2.29` — What can be submitted now, and the counters.
 
 ## services/kiln_items.h — service `kiln.items`
-### KilnItemsApi — 392 bytes
+### KilnItemsApi — 400 bytes
 - kiln_items.h `KilnItemsApi.give` @8 — Queues a give / take. *out_ticket (optional) = the request's ticket (never 0).
 - kiln_items.h `KilnItemsApi.take` @16
 - kiln_items.h `KilnItemsApi.cancel` @24 — Drops a request's callback (the transaction may still run if it already started).
@@ -128,6 +129,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items.h `KilnItemsApi.container_rename` @368 `0.2.13` — Checks the request now and queues the rename for the next Pre, where it runs through the game's own rename.
 - kiln_items.h `KilnItemsApi.rename_status` @376 `0.2.13` — any thread
 - kiln_items.h `KilnItemsApi.give_equip` @384 `0.2.15` — Since 0.2.0-dev.30.6; appended at 384, table end 392.
+- kiln_items.h `KilnItemsApi.gear_scale_by` @392 `0.2.29` — since 0.2.0-dev.32 (check header.size): gear_scale with the caller's owner (the Gate, lane G8): the scales...
 
 ## services/kiln_items_inventory_kinds.h — service `kiln.items.inventory_kinds`
 ### KilnItemsInventoryKindsApi — 16 bytes
@@ -484,7 +486,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_routines.h `KilnRoutinesApi.claim_mod` @80 `0.2.17` — Framework only: 'owner' is the owner mod 'mod_id''s calls come with (see Owners above).
 
 ## services/kiln_rules.h — service `kiln.rules`
-### KilnRulesApi — 72 bytes
+### KilnRulesApi — 80 bytes
 - kiln_rules.h `KilnRulesApi.set` @8 `0.2.0` — Server world: the rules of player entity 'entity' (a player 1..1023, or up to 16 other player characters...
 - kiln_rules.h `KilnRulesApi.clear` @16 `0.2.0` — Clears every player's rules (a server world closing does this too).
 - kiln_rules.h `KilnRulesApi.get` @24 `0.2.0` — The rules last set for 'entity' (defaults when none).
@@ -493,6 +495,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_rules.h `KilnRulesApi.map_reveal` @48 `0.2.0` — since 0.2.0-dev.16 (check header.size): client only.
 - kiln_rules.h `KilnRulesApi.creative` @56 `0.2.0`
 - kiln_rules.h `KilnRulesApi.noclip` @64 `0.2.2` — since 0.2.0-dev.27 (check header.size): what the NoClip hook did for 'entity' (a player or one of the...
+- kiln_rules.h `KilnRulesApi.set_by` @72 `0.2.29` — since 0.2.0-dev.32 (check header.size): 'set' with the caller's owner (the Gate, lane G8): each rule it...
 
 ## services/kiln_saves.h — service `kiln.saves`
 ### KilnSavesApi — 72 bytes

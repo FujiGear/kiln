@@ -431,7 +431,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_window_clock.h `KilnWindowClockApiV1.get` @8 `0.2.4` — Fills *out (out->size is set by the callee).
 
 ## services/kiln_world.h — service `kiln.world`
-### KilnWorldApi — 656 bytes
+### KilnWorldApi — 664 bytes
 - kiln_world.h `KilnWorldApi.register_program` @8 — Accepts a program for the server world. *out = its handle (for program_slot / program_info).
 - kiln_world.h `KilnWorldApi.program_slot` @16 — Qword index into the iterator of 'name' in list 'kind' (KILN_SLOT_*), or -1 when it is not declared there.
 - kiln_world.h `KilnWorldApi.program_info` @24
@@ -513,6 +513,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_world.h `KilnWorldApi.named_service_close` @632 `0.2.13` — Ends a view.
 - kiln_world.h `KilnWorldApi.named_service_compare_exchange` @640 `0.2.13` — Compare 'expected' (the whole service, 'bytes' long) with the service and, when equal, write 'desired'...
 - kiln_world.h `KilnWorldApi.ecs_registration` @648 `0.2.13` — since 0.2.0-dev.30.3 (check header.size): one registration of a world's component catalog, at 648 (the...
+- kiln_world.h `KilnWorldApi.ecs_compare_exchange_by` @656 `0.2.29` — since 0.2.0-dev.32 round 3 (the Gate, lane G5b; check header.size >= offsetof(KilnWorldApi...
 
 ## services/kiln_world_budget.h — service `kiln.world.budget`
 ### KilnWorldBudgetApi — 24 bytes
