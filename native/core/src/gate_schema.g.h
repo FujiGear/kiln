@@ -269,7 +269,7 @@ inline constexpr KilnGateFieldDesc kLocalRenderFields[] = {
      1.0, 0.0, {"", 0}},
     {{"gameUi", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"performed through kiln.ui (its calls are recorded here with their mod); not a Gate action yet", 93}},
+     1.0, 0.0, {"Kiln's own lines (kiln.ui puts them in at start and records them under kiln.ui); not an action a mod asks for", 109}},
 };
 inline constexpr uint32_t kLocalRenderFieldCount = sizeof(kLocalRenderFields) / sizeof(kLocalRenderFields[0]);
 // localRender's actions (kiln::gate::actions::Table; field kLocalRenderField<Name>, table index kLocalRenderAct<Name>)
@@ -290,7 +290,7 @@ inline constexpr KilnGateActionDesc kLocalRenderActions[] = {
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
     {sizeof(KilnGateActionDesc), 3, {"clearOutlines", 13}, {"Removes every outline of the calling mod.", 41}, {"{\"cleared\":\"bool\"}", 18}, nullptr, 0u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 4, {"gameUi", 6}, {"Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups). Old calls are recorded here with their mod.", 133}, {nullptr, 0}, nullptr, 0u,
+    {sizeof(KilnGateActionDesc), 4, {"gameUi", 6}, {"Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. No mod asks for them.", 161}, {nullptr, 0}, nullptr, 0u,
      KILN_GATE_ACTION_F_CLIENT},
 };
 inline constexpr uint32_t kLocalRenderActionCount = sizeof(kLocalRenderActions) / sizeof(kLocalRenderActions[0]);
