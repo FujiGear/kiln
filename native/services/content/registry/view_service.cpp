@@ -483,6 +483,11 @@ KilnResult Service::entry(const std::string& view, const std::string& id, std::s
     return KILN_OK;
 }
 
+void Service::warm() {
+    std::string why;
+    prepare(&why);
+}
+
 KilnResult Service::kind_fields(const std::string& view, const std::string& kind, std::string* out) {
     std::string why;
     if (const KilnResult rc = prepare(&why); rc != KILN_OK) return *out = why, rc;

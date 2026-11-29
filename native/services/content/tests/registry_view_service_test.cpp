@@ -770,6 +770,59 @@ int main() {
         CHECK(has(h.log, "is not used"));
     }
 
+    // ---- review of J1d: the catalog is built on Kiln's worker at the end of a start with a view reader (Service::warm; the stage
+    // asks through Env::warm_views): a first call from another thread afterwards (the tick: an edit through a view runs in
+    // Registries.Change) builds nothing, and a call that races the warm waits for it instead of building the catalog twice
+    {
+        Game h;
+        quests(h);
+        templates(h);
+        auto e = template_env(h);
+        std::mutex mu;
+        std::vector<std::thread::id> describers;
+        std::promise<void> entered, release;
+        std::shared_future<void> go = release.get_future().share();
+        bool first = true;
+        auto described = e.describe;
+        e.describe = [&, described](const std::string& type) {
+            bool wait = false;
+            {
+                std::lock_guard l(mu);
+                describers.push_back(std::this_thread::get_id());
+                if (first) first = false, wait = true;
+            }
+            if (wait) entered.set_value(), go.wait();
+            return described(type);
+        };
+        views::Service p(std::move(e));
+        std::thread::id warmer;
+        std::thread worker([&] { warmer = std::this_thread::get_id(); p.warm(); });
+        auto building = entered.get_future();
+        building.wait_for(std::chrono::seconds(5));  // the warm is building the catalog (a build that never starts: the tick builds it)
+        KilnResult raced = KILN_ERR_UNAVAILABLE;
+        std::string raced_out;
+        std::thread tick([&] { raced = p.fields("template", &raced_out); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        release.set_value();
+        worker.join();
+        tick.join();
+        size_t built = 0;
+        bool on_worker = true;
+        {
+            std::lock_guard l(mu);
+            built = describers.size();
+            for (const auto& id : describers) on_worker = on_worker && id == warmer;
+        }
+        CHECK(raced == KILN_OK && raced_out.find("\"components\"") != std::string::npos);  // the racing call waited and answered
+        CHECK(built > 0 && on_worker);                                                       // built once, on the worker
+        std::string out;
+        CHECK(p.views(&out) == KILN_OK && p.fields("template", &out) == KILN_OK);
+        {
+            std::lock_guard l(mu);
+            CHECK(describers.size() == built);  // later calls build nothing on their thread
+        }
+    }
+
     std::printf("registry-view-service-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

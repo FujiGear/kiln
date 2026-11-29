@@ -617,6 +617,32 @@ void view_readers_decode_at_the_stage(const std::string& dir) {
     auto strip = [](std::string t) { json j = json::parse(t); j.erase("written"), j.erase("base"); return j.dump(); };  // base: where it was read
     check(strip(ja) == strip(jb), "registry.json is the same");
 }
+// review of J1d: the view service's catalog (every view's fields, built at its first call: 98-204 ms in the J1d lab) is built on
+// Kiln's worker at the end of a start whose order names a mod that reads registry views ("views": true, or "advanced"), so a first
+// call from the tick (an edit through a view runs in Registries.Change, on the tick) finds it built; a start without one asks
+// nothing; an order without the flag never asks
+void view_readers_warm_the_view_catalog(const std::string& dir) {
+    for (const char* order : {R"([{"mod":"plain","version":"1.0.0"},{"mod":"reader","version":"1.0.0","views":true}])",
+                              R"([{"mod":"plain","version":"1.0.0"},{"mod":"lister","version":"1.0.0","views":"advanced"}])",
+                              R"([{"mod":"plain","version":"1.0.0"},{"mod":"other","version":"1.0.0"}])"}) {
+        TreeView view = world(); Files files = warm_id_table(dir);
+        auto env = env_of(&view, &files, dir, &no_sections);
+        env.prepare_live = true;
+        int warms = 0;
+        env.warm_views = [&] { ++warms; };
+        std::thread worker;
+        env.post_work = [&](std::function<void()> fn) { worker = std::thread(std::move(fn)); };
+        stage::Runner runner(std::move(env));
+        check(runner.set_order(order) == KILN_OK, "the order");
+        runner.run({});
+        check(warms == 0, "nothing before the start's end");
+        runner.finish({});
+        const bool reads = std::string(order).find("views") != std::string::npos;
+        check(warms == (reads ? 1 : 0), std::string("the end of the start asks for the view catalog ") + (reads ? "once" : "never") + " (" +
+                                            std::to_string(warms) + "): " + order);
+        if (worker.joinable()) worker.join();
+    }
+}
 // J1b: without a flagged reader the stage posts nothing (a start nobody reads costs nothing); warm() (the view service's first
 // call) posts the preparation then, once; without env.post_work it does nothing and a first use prepares as before.
 void warm_on_request(const std::string& dir) {
@@ -1339,6 +1365,7 @@ int main(int argc, char** argv) {
         {"P2 unused_live_base_is_lazy", [&] { unused_live_base_is_lazy(dir); }},
         {"NS1 registry_users_decode_at_the_stage", [&] { registry_users_decode_at_the_stage(dir); }},
         {"J1b view_readers_decode_at_the_stage", [&] { view_readers_decode_at_the_stage(dir); }},
+        {"review-j1d view_readers_warm_the_view_catalog", [&] { view_readers_warm_the_view_catalog(dir); }},
         {"TM2 advanced_view_readers_prepare_nothing", [&] { advanced_view_readers_prepare_nothing(dir); }},
         {"J1b warm_on_request", [&] { warm_on_request(dir); }},
         {"J1b review warm_during_the_live_handoff", [&] { warm_during_the_live_handoff(dir); }},

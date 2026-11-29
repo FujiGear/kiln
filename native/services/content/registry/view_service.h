@@ -77,6 +77,10 @@ class Service {
     KilnResult entry(const std::string& view, const std::string& id, std::string* out);
     // dev.32 J1d: the fields of one kind of a variant field ("components[lifeTime]"), derived when first asked and kept.
     KilnResult kind_fields(const std::string& view, const std::string& kind, std::string* out);
+    // review of J1d: builds the catalog now, on the calling thread (Kiln's worker at the end of a start with a view reader:
+    // warm_catalog), so a first call from the tick finds it built; a call meanwhile waits for it (prepare holds the service lock),
+    // and nothing is built twice. Not ready yet (before the stage): nothing, the first call builds it.
+    void warm();
 
    private:
     // One listing of an advanced view's entries, never changed once published: a call keeps the one it started on (a later
@@ -139,6 +143,9 @@ const KilnRegistryViewApi* view_table(Service* service);
 
 // Registers kiln.registry.view over the game (view_table.cpp; kiln-content.dll only). stage_service.cpp's bind_service calls it.
 void bind_view_service();
+// review of J1d: builds the bound service's catalog now, on the calling thread (stage_service.cpp posts it to Kiln's base worker
+// through the stage's Env::warm_views at the end of a start with a view reader). Nothing before bind_view_service.
+void warm_catalog();
 
 // The game's reflection as views.h's plain types (view_types.cpp, over gamedata's type graph); nullopt: not a struct type.
 std::optional<TypeDesc> describe_type(const std::string& qualified);

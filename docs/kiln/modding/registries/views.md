@@ -58,6 +58,13 @@ lab's server build:
   else of the registry waits meanwhile. A mod that reads **only advanced views** never needs those values: its kiln.mod.json says
   `"views": "advanced"` and the start skips preparing them for it (kiln.log: `... reads advanced registry views only ...`); the
   default, `"prepare"`, is the behaviour above ([manifest.md](../manifest.md));
+- the catalog (every view's fields) is built once per process, about 0.1 to 0.2 s on the lab's server. Since 0.2.0-dev.32 a start
+  whose load order has a mod that reads views (Kiln.Host sees `RegistryViews`, `RegistryView`, `RegistryViewEntry`, an entry's
+  `Template`, or an edit through a view, `RegistryStage.View`) builds it on Kiln's worker at the end of the registry stage, so the
+  first call from a tick finds it built; that matters for an edit through a view, which `Registries.Change` makes on the tick. A
+  call while the worker builds it waits for it. A mod Kiln.Host cannot see (another DLL, native code), or one that calls in the
+  first moments after the stage, can build it itself: call `RegistryViews.Find(...)` from `Task.Run` at load to be sure. Each
+  kind's fields are derived at the first call that needs them (about 1.3 ms each);
 - an advanced view's first `Select`, read or `Snapshot` lists its entries, reading each one's name: about 0.2 s for
   `itemInfo` (4,268 entries) or `template` (12,269); Kiln keeps the listing until the type's resources change;
 - a `Snapshot` decodes every field, every element of every list: up to about 1.2 s for one resource with long lists
