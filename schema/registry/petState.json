@@ -15,7 +15,8 @@
       "type": "bool",
       "readOnly": true,
       "doc": "Its owner wants it out (Pets.Summon sets it, Pets.Dismiss clears it; kept across logout).",
-      "state": "proven"
+      "state": "proven",
+      "joinedClient": "now"
     },
     "order": {
       "type": "enum",
@@ -26,13 +27,15 @@
         "follow",
         "stay",
         "attack"
-      ]
+      ],
+      "joinedClient": "now"
     },
     "downed": {
       "type": "bool",
       "readOnly": true,
       "doc": "It is down (its body was retired at a lethal hit; a revive brings it back).",
-      "state": "proven"
+      "state": "proven",
+      "joinedClient": "now"
     },
     "level": {
       "type": "int",
@@ -40,7 +43,8 @@
       "doc": "Its level, 1 to 255.",
       "state": "proven",
       "min": 1,
-      "max": 255
+      "max": 255,
+      "joinedClient": "now"
     },
     "health": {
       "type": "int",
@@ -48,7 +52,8 @@
       "doc": "Its health (0 while down; with no body, its kept share of healthMax).",
       "state": "proven",
       "min": 0,
-      "max": 1000000000
+      "max": 1000000000,
+      "joinedClient": "now"
     },
     "healthMax": {
       "type": "int",
@@ -56,7 +61,8 @@
       "doc": "Its maximum health (the last body's).",
       "state": "proven",
       "min": 0,
-      "max": 1000000000
+      "max": 1000000000,
+      "joinedClient": "now"
     },
     "taming": {
       "type": "struct",
@@ -68,7 +74,8 @@
           "doc": "The attempt's steps done.",
           "state": "proven",
           "min": 0,
-          "max": 255
+          "max": 255,
+          "joinedClient": "now"
         },
         "steps": {
           "type": "int",
@@ -76,7 +83,8 @@
           "doc": "The steps the attempt needs.",
           "state": "proven",
           "min": 0,
-          "max": 255
+          "max": 255,
+          "joinedClient": "now"
         },
         "heldRefunds": {
           "type": "list",
@@ -90,18 +98,21 @@
                 "type": "ref",
                 "registry": "items",
                 "ops": "set",
-                "doc": "The item paid."
+                "doc": "The item paid.",
+                "joinedClient": "serverOnly"
               },
               "taken": {
                 "type": "int",
                 "min": 0,
                 "max": 1000000000,
                 "ops": "set",
-                "doc": "How many were taken (or the durability applied)."
+                "doc": "How many were taken (or the durability applied).",
+                "joinedClient": "serverOnly"
               }
             }
           },
-          "state": "proven"
+          "state": "proven",
+          "joinedClient": "serverOnly"
         }
       }
     }

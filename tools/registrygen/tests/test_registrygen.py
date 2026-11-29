@@ -823,8 +823,7 @@ class Repository(unittest.TestCase):
         for r in m.registries.values():
             for f in r.rows:
                 self.assertIn(f.applies, ("now", "worldLoad", "restart"), f.qualified)
-                if not r.instance:  # an instance registry's side says what a joined client sees (DESIGN 2.6)
-                    self.assertIn(f.spec.get("joinedClient"), rg.JOINED_CLIENT, f.qualified)
+                self.assertIn(f.spec.get("joinedClient"), rg.JOINED_CLIENT, f.qualified)
         # experimental 0.x; items 0.1.1 since 31.x (block and comfort apply now: an earlier applies, additive), 0.1.2 since dev.32
         # round 2 (launch.speed, launch.lift: added fields) and 0.1.3/0.1.4 since J1c (an item's impact configs); balance 0.1.1
         # since dev.32 (altarsPerFlameLevel up to 255 with limits.maxAltars: a wider range, additive); buffs and abilities 0.1.1
