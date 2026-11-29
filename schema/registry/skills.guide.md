@@ -12,10 +12,15 @@ amount; `grows`: its amount grows with its level).
   skills; six of the 65 attribute nodes) reads `null`: select `"has": ["gives"]` for `amount` and `"has": ["grows"]` for
   `amountPerLevel`, since a relative op over a selection with such a node is refused whole. A whole-number amount refuses a
   fraction (`not_exact`).
-- `links` (read-only) lists the nodes a node is linked with: it can be unlocked once one of them is.
+- `links` lists the nodes a node is linked with: it can be unlocked once one of them is. Read-only for a game node; an added node
+  is given its own.
 - Raw game paths are refused here.
-- Nodes a mod **adds** through kiln.skills (`skills/*.json`, `GameTree.Define`) are not entries of this registry: their
-  definition holds their cost ([skills service](../../services/skills.md)).
+- **Entry add** (0.2.0-dev.32, GameStart only): `{"registry": "skills", "entry": "add", "id": "<mod>:<name>", "like":
+  "game:skill_cfa5985b", "fields": {"links": ["game:skill_cfa5985b"], "cost": 2}}` (C# `Skills.AddLike(id, like, links, ...)`) is a
+  kiln.skills node like the game node (its effect, kind, class and levels), built into the tree when the world loads
+  ([skills service](../../services/skills.md)); its 32-bit node id is FNV-1a of its GUID. Without `links` it is linked as its like
+  node is. A node like a root is refused. Nodes a mod defines through kiln.skills itself (`skills/*.json`, `GameTree.Define`) stay
+  that service's definitions.
 
 ## Edit it from C#
 

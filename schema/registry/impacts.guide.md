@@ -19,8 +19,11 @@ an enemy's shot) or an area (`has: ["area"]`: an explosion, a zone, a slam's hit
 - `kind` is read-only. A projectile's speed is the item that launches it: [items](items.md) `launch.speed` (straight ahead) and
   `launch.lift` (upward, a throw's arc), read at each launch; a cast whose spawn sets a speed of its own (the Lightning Ball spells')
   ignores the item's.
-- No entry add or remove: kiln.gamedata template clones and Kiln.Blocks add impacts. Raw paths are allowed (the template's own
-  members); kiln.gamedata's `templates` section keeps working, and a registry edit is the later layer and wins (reported).
+- No entry remove. **Entry add** (0.2.0-dev.32, GameStart only): `{"registry": "impacts", "entry": "add", "id": "<mod>:<name>", "like":
+  "game:<impact>"}` (C# `Impacts.AddLike`) is a kiln.gamedata template clone of the like impact, running its program; the fields given
+  are its own. A template clone of an impact that a mod makes through kiln.gamedata or Kiln.Blocks (a spell's projectile, its area) is
+  an entry of its mod too. Raw paths are allowed (the template's own members); kiln.gamedata's `templates` section keeps working, and
+  a registry edit is the later layer and wins (reported).
 
 ## Edit it from C#
 

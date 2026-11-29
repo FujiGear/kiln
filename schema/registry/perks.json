@@ -229,7 +229,8 @@
     }
   },
   "entry": {
-    "add": false,
+    "add": true,
+    "addDoc": "GameStart only. A copy of a game perk under the mod's id (kiln.gamedata's perk clones); items name it in their perks. The clones of perks a mod makes through kiln.gamedata or a perk block are entries of their mod too.",
     "remove": false
   },
   "raw": "allowed"

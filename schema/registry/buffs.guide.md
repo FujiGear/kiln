@@ -26,8 +26,11 @@
   without the key refuses the edit; the raw map adds no config ([the raw map](README.md#raw-configs-buffsconfigs-the-raw-tier)).
 - A buff **applied with a time of its own** (an item, an ability or a program that gives one) keeps it: `duration` is the time
   of an application that gives none. A food buff's time is also scaled by the world's food buff duration setting.
-- No raw paths and no entry add or remove: a mod's own buffs are kiln.gamedata clones or blocks. The old `buffs` data-pack
-  section (the game's own paths) keeps working; a registry edit is the later layer and wins (reported).
+- No raw paths and no entry remove. **Entry add** (0.2.0-dev.32, GameStart only): `{"registry": "buffs", "entry": "add", "id":
+  "<mod>:<name>", "like": "game:buff_5f425faf"}` (C# `Buffs.AddLike`) is a kiln.gamedata buff clone of the like buff (one record of
+  the process's buff room); the fields given are its own. A buff clone a mod makes through kiln.gamedata or a status block is an
+  entry of its mod too (`<mod>:<its name without "<mod>.">`): registry.json lists it, other mods' edits reach it. The old `buffs`
+  data-pack section (the game's own paths) keeps working; a registry edit is the later layer and wins (reported).
 
 ## Edit it from C#
 

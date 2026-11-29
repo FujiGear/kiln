@@ -10,7 +10,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 ## Ids
 
-- Game entries: `game:<stable name>`. Mod entries: `(none: a mod adds an ability as a kiln.gamedata sequence clone or an ability block)`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
+- Game entries: `game:<stable name>`. Mod entries: `<mod id>:<name>`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - The stable name starts as the name of the ability's first part in lower case (Attack_Player_Staff_FixedAnim_Fireball_fast is game:attack_player_staff_fixedanim_fireball_fast). When two abilities would get the same name, the one that held it first keeps it and the other is game:<name>~<first 8 hex digits of its GUID>.
 
 ## Fields
@@ -35,8 +35,9 @@ Groups of fields:
 
 ## Entries
 
-- Add (stage add, id `<your mod id>:<name>`): no.
-- Remove: no. Abilities cannot be added or removed through the registry: kiln.gamedata sequence clones and ability blocks add abilities.
+- Add (stage add, id `<your mod id>:<name>`): yes. GameStart only. A copy of a game ability's timed sequence under the mod's id (kiln.gamedata's sequence clones); the fields given are the entry's own. Sequence clones a mod makes through kiln.gamedata or an ability block are entries of their mod too.
+- Add requires GameStart and an explicit present Kiln `like` id; clone chains end at a game entry. Kiln retains the stable identity and pins the structural base install-wide. Use a new id for an incompatible base.
+- Remove: no. Abilities are never removed: items and creatures play them by their sequences.
 - Raw game paths in edits (the Advanced tier): refused.
 
 ## Edit it from a data pack
@@ -64,7 +65,10 @@ its end), and a moment after the new end never comes.
   events).
 - An ability that has no such moment refuses the edit; a time after the ability ends never comes.
 - A spell's costs are its item's (`items.manaCost`, `items.staminaCost`); the game has no cooldown for players beyond this timing.
-- No raw paths and no entry add or remove: a mod's own abilities are kiln.gamedata clones or ability blocks. The old `sequences`
+- No raw paths and no entry remove. **Entry add** (0.2.0-dev.32, GameStart only): `{"registry": "abilities", "entry": "add", "id":
+  "<mod>:<name>", "like": "game:<ability>"}` (C# `Abilities.AddLike`) is a kiln.gamedata sequence clone of the like ability; the
+  fields given are its own. A sequence clone a mod makes through kiln.gamedata or an ability block is an entry of its mod too
+  (`<mod>:<its name without "<mod>.">`), listed in registry.json's `added`, and other mods' edits reach it. The old `sequences`
   data-pack section (the game's own paths) keeps working; a registry edit is the later layer and wins (reported).
 
 ## Edit it from C#

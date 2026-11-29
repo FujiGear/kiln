@@ -8,7 +8,9 @@ shape as every registry ([items](items.md#edit-it-from-a-data-pack)):
   `fixedRarity`: one name, `none` to roll from `rarities`.
 - Take an item out of the random-loot candidates (GameStart only): `{"registry": "loot", "entry": "remove", "select": {"id": "game:material_t1_wood_logs"}}`.
   The item, its recipes and its direct drops stay ([what removal keeps](README.md#entry-add-and-remove-gamestart-only)).
-  A loot entry cannot be added: an item that has none cannot drop as random loot through this registry.
+  **Entry add** (0.2.0-dev.32, GameStart only): `{"registry": "loot", "entry": "add", "id": "<mod>:<item>", "like": "game:<item>",
+  "fields": {"stack.min": 1, "stack.max": 3}}` makes an item the same mod adds (`items` add, the same id) drop as random loot like
+  the like item (its labels and rarities: where it drops), with those stack sizes. It needs random loot of new items on the build.
 
 ## Edit it from C#
 
@@ -58,6 +60,6 @@ keeps what it got.
 
 ## Known limits
 
-- Entries cannot be added, and removal only filters random-loot candidates: direct drops (a drop table's own entries) are the
-  [drops](drops.md) registry's.
+- An entry is added only for an item the same mod adds, and removal only filters random-loot candidates: direct drops (a drop
+  table's own entries) are the [drops](drops.md) registry's.
 - Not yet seen in a real game: a stack or rarity change in a real roll on a joined server.

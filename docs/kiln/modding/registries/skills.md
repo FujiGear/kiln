@@ -10,8 +10,8 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 ## Ids
 
-- Game entries: `game:skill_<node id>`. Mod entries: `(none: a mod adds nodes through kiln.skills)`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
-- A node has no debug name: it is game:skill_<its 32-bit node id as 8 hex digits> (game:skill_4475e8dd), the name Kiln's skills data-pack section and catalogs already give it. Nodes a mod adds through Kiln's skill tree service are not entries: their definition holds their cost.
+- Game entries: `game:skill_<node id>`. Mod entries: `<mod id>:<name>`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
+- A node has no debug name: it is game:skill_<its 32-bit node id as 8 hex digits> (game:skill_4475e8dd), the name Kiln's skills data-pack section and catalogs already give it. A node a mod adds is <mod id>:<name>, its 32-bit node id FNV-1a of its GUID.
 
 ## Fields
 
@@ -26,7 +26,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 | `unlocks` | ref items, optional | now | read-only | 0.1.0 | mapped | serverOnly | The ability item the node unlocks; absent for every node that unlocks none. |
 | `amount` | float -100000..100000 | now | number | 0.1.1 | mapped | now | How much the node gives: the amount its effect adds (an attribute node's +1 to its attribute, a passive's share: 0.2 for 20 %). A node whose amount is a whole number takes whole numbers only (a fraction is refused, never rounded), and an amount kept without a sign takes no negative number. A node with levels whose amount grows with its level gives 0 here and its growth in amountPerLevel. The node's effect reads it when it starts: an unlock, a character's join; an effect already running keeps what it started with. Nodes without an amount (roots, most active skills) read null and an edit of them is refused for that node. |
 | `amountPerLevel` | float -100000..100000 | now | number | 0.1.1 | mapped | now | How much more a node with levels gives at each level (the game scales it by the node's level, over amount). Read as amount is: when the node's effect starts. Null for a node whose amount does not grow with a level (an attribute node, a passive without levels), and an edit of it is refused for that node. |
-| `links` | list of ref skills | now | read-only | 0.1.1 | mapped | serverOnly | The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). Read-only: a link changes both nodes and the tree the world builds once, and a link taken away can cut a character's unlocked nodes off every root, which the game answers with a free reset of the whole tree at the next join. A mod links new nodes into the tree through Kiln's skill tree service. |
+| `links` | list of ref skills | now | read-only | 0.1.1 | mapped | serverOnly | The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). Given when a node is added (its links in the tree the world builds); read-only for every other node: a link changes both nodes and the tree the world builds once, and a link taken away can cut a character's unlocked nodes off every root, which the game answers with a free reset of the whole tree at the next join. |
 
 ## Traits
 
@@ -41,7 +41,8 @@ Selectors ask for these with `has` / `hasNot`.
 
 ## Entries
 
-- Add (stage add, id `<your mod id>:<name>`): no. A mod adds skill nodes through Kiln's skill tree service (kiln.skills: a node like another, its links, cost and levels), which keeps every character's save valid with or without the mod; such a node's definition holds its cost and values, it is no entry here.
+- Add (stage add, id `<your mod id>:<name>`): yes. GameStart only. A node of the game's tree like a game node (its effect, kind, class and levels) under the mod's id, made by Kiln's skill tree service (kiln.skills) and built into the tree when a world loads; links (given at the add, else the like node's) name the nodes it is unlocked from. Every character's save stays valid with or without the mod (a node that is gone is taken off before the game checks the tree). A node like a root is refused: a mod's node is never a new root.
+- Add requires GameStart and an explicit present Kiln `like` id; clone chains end at a game entry. Kiln retains the stable identity and pins the structural base install-wide. Use a new id for an incompatible base.
 - Remove: no. A game node is never removed: a character whose save holds it, or a node it links to, would get the game's free reset of the whole tree at the next join.
 - Raw game paths in edits (the Advanced tier): refused.
 
@@ -59,10 +60,15 @@ amount; `grows`: its amount grows with its level).
   skills; six of the 65 attribute nodes) reads `null`: select `"has": ["gives"]` for `amount` and `"has": ["grows"]` for
   `amountPerLevel`, since a relative op over a selection with such a node is refused whole. A whole-number amount refuses a
   fraction (`not_exact`).
-- `links` (read-only) lists the nodes a node is linked with: it can be unlocked once one of them is.
+- `links` lists the nodes a node is linked with: it can be unlocked once one of them is. Read-only for a game node; an added node
+  is given its own.
 - Raw game paths are refused here.
-- Nodes a mod **adds** through kiln.skills (`skills/*.json`, `GameTree.Define`) are not entries of this registry: their
-  definition holds their cost ([skills service](../../services/skills.md)).
+- **Entry add** (0.2.0-dev.32, GameStart only): `{"registry": "skills", "entry": "add", "id": "<mod>:<name>", "like":
+  "game:skill_cfa5985b", "fields": {"links": ["game:skill_cfa5985b"], "cost": 2}}` (C# `Skills.AddLike(id, like, links, ...)`) is a
+  kiln.skills node like the game node (its effect, kind, class and levels), built into the tree when the world loads
+  ([skills service](../../services/skills.md)); its 32-bit node id is FNV-1a of its GUID. Without `links` it is linked as its like
+  node is. A node like a root is refused. Nodes a mod defines through kiln.skills itself (`skills/*.json`, `GameTree.Define`) stay
+  that service's definitions.
 
 ## Edit it from C#
 

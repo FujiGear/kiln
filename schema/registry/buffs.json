@@ -9,8 +9,8 @@
   "doc": "Every buff and debuff the game defines (food buffs, Well Rested, Poisoned, Burning, the slows and the shields of spells and potions): how long one lasts, what applying it again does, how strong it is and how often it acts, and (raw, for power users) every config it carries by id.",
   "ids": {
     "game": "game:buff_<its 32-bit buff id as 8 hex digits>",
-    "mod": "(none: a mod adds a buff as a kiln.gamedata clone or a status block)",
-    "rule": "A game buff has no debug name: its stable name is buff_ and its 32-bit buff id in lower-case hex (the id kiln.gamedata shows, and the one saves and the network carry), so the buff kiln.gamedata calls buff_cdbe9c80 is game:buff_cdbe9c80."
+    "mod": "<mod id>:<name>",
+    "rule": "A game buff has no debug name: its stable name is buff_ and its 32-bit buff id in lower-case hex (the id kiln.gamedata shows, and the one saves and the network carry), so the buff kiln.gamedata calls buff_cdbe9c80 is game:buff_cdbe9c80. A buff a mod adds is <mod id>:<name>; a kiln.gamedata clone or status block of a mod is <mod id>:<its name without the \"<mod id>.\" in front>."
   },
   "traits": {},
   "fields": {
@@ -97,9 +97,10 @@
     }
   },
   "entry": {
-    "add": false,
+    "add": true,
+    "addDoc": "GameStart only. A copy of a game buff's record (its program, configs and look) under the mod's id, made by kiln.gamedata's buff clones (they take a record of the process's buff room). Buff clones a mod makes through kiln.gamedata or a status block are entries of their mod too.",
     "remove": false,
-    "removeDoc": "Buffs cannot be added or removed through the registry: kiln.gamedata clones and status blocks add buffs."
+    "removeDoc": "Buffs are never removed: a character's save and a running effect name a buff by its id."
   },
   "raw": "refused"
 }

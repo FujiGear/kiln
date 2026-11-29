@@ -87,7 +87,8 @@
     }
   },
   "entry": {
-    "add": false,
+    "add": true,
+    "addDoc": "GameStart only. Makes an item the same mod adds (items add, the same id) drop as random loot like another item: its labels, rarities and where it drops, with the stack sizes given. Loot entries need random loot of new items on the build (content.loot_new).",
     "remove": "disabled",
     "removeDoc": "GameStart only. Excludes the entry from random-loot candidates, retaining its record and item. Recipes, direct drops and already-owned copies are unchanged."
   },

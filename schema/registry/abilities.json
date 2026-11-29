@@ -9,7 +9,7 @@
   "doc": "Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied, and how long the ability lasts. Costs themselves are the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.",
   "ids": {
     "game": "game:<stable name>",
-    "mod": "(none: a mod adds an ability as a kiln.gamedata sequence clone or an ability block)",
+    "mod": "<mod id>:<name>",
     "rule": "The stable name starts as the name of the ability's first part in lower case (Attack_Player_Staff_FixedAnim_Fireball_fast is game:attack_player_staff_fixedanim_fireball_fast). When two abilities would get the same name, the one that held it first keeps it and the other is game:<name>~<first 8 hex digits of its GUID>."
   },
   "traits": {},
@@ -106,9 +106,10 @@
     }
   },
   "entry": {
-    "add": false,
+    "add": true,
+    "addDoc": "GameStart only. A copy of a game ability's timed sequence under the mod's id (kiln.gamedata's sequence clones); the fields given are the entry's own. Sequence clones a mod makes through kiln.gamedata or an ability block are entries of their mod too.",
     "remove": false,
-    "removeDoc": "Abilities cannot be added or removed through the registry: kiln.gamedata sequence clones and ability blocks add abilities."
+    "removeDoc": "Abilities are never removed: items and creatures play them by their sequences."
   },
   "raw": "refused"
 }

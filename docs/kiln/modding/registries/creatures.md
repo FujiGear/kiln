@@ -83,7 +83,8 @@ Selectors ask for these with `has` / `hasNot`.
 
 ## Entries
 
-- Add (stage add, id `<your mod id>:<name>`): no.
+- Add (stage add, id `<your mod id>:<name>`): yes. GameStart only. A copy of a game creature's template (its components, behaviour, loot and values) under the mod's id, made by kiln.gamedata's template clones; the fields given are the entry's own. A copy of another added creature is refused. Template clones a mod makes through kiln.gamedata or a block are entries of their mod too.
+- Add requires GameStart and an explicit present Kiln `like` id; clone chains end at a game entry. Kiln retains the stable identity and pins the structural base install-wide. Use a new id for an incompatible base.
 - Remove: no.
 - Raw game paths in edits (the Advanced tier): allowed.
 
@@ -156,7 +157,11 @@ creatures unchanged. A pack with only creature edits is `clients: none`
 
 ## Known limits
 
-- An edit cannot reach one creature, and cannot add or remove a kind.
+- An edit cannot reach one creature, and cannot remove a kind. **Entry add** (0.2.0-dev.32, GameStart only): `{"registry":
+  "creatures", "entry": "add", "id": "<mod>:<name>", "like": "game:<creature>", "fields": {"level": 12}}` (C# `Creatures.AddLike`)
+  is a kiln.gamedata template clone of the like creature (its components, behaviour, loot and values; spawn it by its GUID); the
+  fields given are its own. A template clone a mod makes through kiln.gamedata or a block (an NPC body, a creature block) is an entry
+  of its mod too.
 - A creature already in the world keeps the values it spawned with (see the field's note).
 - `levelMax` lower than before may load a saved creature at a lower level (a warning in `registry.json`).
 - Not yet seen in a real game: creature, faction and speed edits in play on a joined server, and the taming steps a real

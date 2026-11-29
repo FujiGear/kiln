@@ -11,7 +11,7 @@ namespace DocSnippets.docs_modding_registries_stations_1
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 51 "docs/kiln/modding/registries/stations.md"
+#line 52 "docs/kiln/modding/registries/stations.md"
 registry.Alter(stage =>
 {
     var forge = new RegistryId("game:prop_production_t1_forge");
@@ -29,7 +29,7 @@ namespace DocSnippets.docs_modding_registries_stations_2
     {
         public async Task Run()
         {
-#line 63 "docs/kiln/modding/registries/stations.md"
+#line 64 "docs/kiln/modding/registries/stations.md"
 if (!Kiln.Registry.Registries.Available) return;                 // kiln.registry
 Kiln.Registry.Registries.Read(stage =>
 {
