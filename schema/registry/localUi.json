@@ -18,14 +18,16 @@
       "max": 1000000,
       "doc": "Live providers of mods (values, scales, lines, tints, chest buttons, slot and change observers).",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     },
     "detailsOpen": {
       "type": "bool",
       "readOnly": true,
       "doc": "Kiln's tooltip details window is open.",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     }
   },
   "actions": {

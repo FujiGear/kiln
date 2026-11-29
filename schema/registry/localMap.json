@@ -16,7 +16,8 @@
       "readOnly": true,
       "doc": "The map was drawn in the last completed UI frame.",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     },
     "zoom": {
       "type": "float",
@@ -26,7 +27,8 @@
       "doc": "UI units per metre (the game's zoom).",
       "state": "proven",
       "save": "session",
-      "unit": "unit/m"
+      "unit": "unit/m",
+      "joinedClient": "localOnly"
     },
     "cursor": {
       "type": "struct",
@@ -39,7 +41,8 @@
           "doc": "Where the cursor points on the map: x, world metres (0 when it is off the map).",
           "state": "proven",
           "save": "session",
-          "unit": "m"
+          "unit": "m",
+          "joinedClient": "localOnly"
         },
         "z": {
           "type": "float",
@@ -49,7 +52,8 @@
           "doc": "Where the cursor points on the map: z, world metres.",
           "state": "proven",
           "save": "session",
-          "unit": "m"
+          "unit": "m",
+          "joinedClient": "localOnly"
         }
       }
     },
@@ -60,7 +64,8 @@
       "max": 64,
       "doc": "The HUD screen of that frame (4 the in-game menu's map tab, 5 the M map; 0 closed).",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     }
   }
 }

@@ -18,7 +18,8 @@
       "max": 1000000,
       "doc": "Marker sends to this recipient that kiln.markers accepted in this session (every mod; a count Kiln keeps).",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "serverOnly"
     }
   },
   "actions": {

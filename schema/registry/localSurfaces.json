@@ -18,7 +18,8 @@
       "max": 16,
       "doc": "kiln.surfaces' state.",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     }
   }
 }

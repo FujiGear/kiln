@@ -18,14 +18,16 @@
       "max": 1000000,
       "doc": "Skill nodes in the client's copy.",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     },
     "ready": {
       "type": "bool",
       "readOnly": true,
       "doc": "The tree was read in this client session.",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     }
   }
 }

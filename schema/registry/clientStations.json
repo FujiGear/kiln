@@ -18,14 +18,16 @@
       "max": 1000000,
       "doc": "Stations the client's cache holds.",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     },
     "ready": {
       "type": "bool",
       "readOnly": true,
       "doc": "The cache was read in this client session.",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     }
   }
 }

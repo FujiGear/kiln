@@ -18,14 +18,16 @@
       "max": 65536,
       "doc": "Entity outlines of every mod drawn now.",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     },
     "overlayOpen": {
       "type": "bool",
       "readOnly": true,
       "doc": "Kiln's overlay has the input (its menu or a window takes the mouse).",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     }
   },
   "actions": {

@@ -18,7 +18,8 @@
       "max": 16,
       "doc": "kiln.playeranim's state (KILN_PA_*).",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     },
     "states": {
       "type": "int",
@@ -27,7 +28,8 @@
       "max": 65536,
       "doc": "Mods' animation states merged into the graph.",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     }
   }
 }

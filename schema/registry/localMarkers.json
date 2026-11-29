@@ -18,7 +18,8 @@
       "max": 1000000,
       "doc": "Local marker records of every mod.",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     }
   },
   "actions": {

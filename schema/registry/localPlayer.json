@@ -18,7 +18,8 @@
       "max": 4294967295,
       "doc": "The local player's entity in the client world (0: none).",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     },
     "session": {
       "type": "int",
@@ -27,7 +28,8 @@
       "max": 4294967295,
       "doc": "The client world's session (each joined or hosted game is one).",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     },
     "crosshair": {
       "type": "struct",
@@ -37,7 +39,8 @@
           "readOnly": true,
           "doc": "The game's crosshair trace hit something within its reach (a fresh sample).",
           "state": "proven",
-          "save": "session"
+          "save": "session",
+          "joinedClient": "localOnly"
         },
         "entity": {
           "type": "int",
@@ -46,7 +49,8 @@
           "max": 4294967295,
           "doc": "The hit entity (0: terrain or nothing).",
           "state": "proven",
-          "save": "session"
+          "save": "session",
+          "joinedClient": "localOnly"
         },
         "distance": {
           "type": "float",
@@ -56,7 +60,8 @@
           "doc": "Metres from the trace's start to the hit.",
           "state": "proven",
           "save": "session",
-          "unit": "m"
+          "unit": "m",
+          "joinedClient": "localOnly"
         },
         "x": {
           "type": "float",
@@ -66,7 +71,8 @@
           "doc": "The hit point: x, world metres.",
           "state": "proven",
           "save": "session",
-          "unit": "m"
+          "unit": "m",
+          "joinedClient": "localOnly"
         },
         "y": {
           "type": "float",
@@ -76,7 +82,8 @@
           "doc": "The hit point: y (up), world metres.",
           "state": "proven",
           "save": "session",
-          "unit": "m"
+          "unit": "m",
+          "joinedClient": "localOnly"
         },
         "z": {
           "type": "float",
@@ -86,7 +93,8 @@
           "doc": "The hit point: z, world metres.",
           "state": "proven",
           "save": "session",
-          "unit": "m"
+          "unit": "m",
+          "joinedClient": "localOnly"
         }
       }
     }

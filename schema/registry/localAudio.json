@@ -18,7 +18,8 @@
       "max": 4096,
       "doc": "Kiln's sounds pending or playing.",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     },
     "voiceVolume": {
       "type": "float",
@@ -27,7 +28,8 @@
       "max": 100,
       "doc": "The voice-over volume the game's manager applies.",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     }
   },
   "actions": {

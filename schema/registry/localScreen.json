@@ -18,14 +18,16 @@
       "max": 64,
       "doc": "Effects playing now (fading out counts).",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     },
     "ready": {
       "type": "bool",
       "readOnly": true,
       "doc": "The pass exists: the next frame with an effect draws it.",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "localOnly"
     }
   },
   "actions": {

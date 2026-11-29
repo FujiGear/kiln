@@ -18,7 +18,8 @@
       "max": 65536,
       "doc": "kiln.camera's live leases of this player (stock mode and remote visual).",
       "state": "proven",
-      "save": "session"
+      "save": "session",
+      "joinedClient": "serverOnly"
     }
   },
   "actions": {
