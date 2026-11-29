@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (read-only view: a base's build area geometry for kiln.tools' checks, through the caller's guarded reader; writes nothing)
 #include "build_area.h"
 #include <cmath>
 #include <cstring>

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (marker anchors: Kiln's watch table over entities of both worlds; follow reads of transforms at Post, observers that write nothing)
 // kiln.markers S3, following an entity (chapter 04 §2.6, §4.2, §5): the glue of the anchors. It resolves the explicit-world
 // reader and the structural primitives, checks the reflected transform layouts through kiln.types, installs the
 // observers (one raw link each on the game's immediate create and destroy, both worlds; the read-only network-create mid
