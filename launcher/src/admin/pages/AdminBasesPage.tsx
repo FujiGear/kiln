@@ -13,7 +13,7 @@ import {
   type Base, type BaseProtect, type Kind, type LockedObject, type ObjectDeny, type ObjectProtectArgs, type Problem, type Team,
 } from "../api/protect-admin";
 
-const kindLabel = (k: Kind) => tr(`admin.bases.kind.${k}`);
+const kindLabel = (k: Kind) => tr(`admin.bases.kind.${k === "other" ? "misc" : k}`);
 const denyLabel = (d: ObjectDeny) => tr(`admin.bases.deny.${d}`);
 
 function problemText(p: Problem): string | null {

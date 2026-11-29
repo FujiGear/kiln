@@ -155,7 +155,7 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extend
           <div className="ka-flags">
             {KINDS.map((k) => (
               <label key={k}>
-                <input type="checkbox" checked={!!f.kinds?.includes(k)} onChange={(e) => set({ kinds: e.target.checked ? [...(f.kinds ?? []), k] : (f.kinds ?? []).filter((x) => x !== k) })} /> {t(`admin.bases.kind.${k}`)}
+                <input type="checkbox" checked={!!f.kinds?.includes(k)} onChange={(e) => set({ kinds: e.target.checked ? [...(f.kinds ?? []), k] : (f.kinds ?? []).filter((x) => x !== k) })} /> {t(`admin.bases.kind.${k === "other" ? "misc" : k}`)}
               </label>
             ))}
           </div>
