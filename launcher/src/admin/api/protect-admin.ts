@@ -27,6 +27,11 @@ export const PROTECT_ADMIN_OPS = [
 ] as const;
 export type ProtectAdminOp = (typeof PROTECT_ADMIN_OPS)[number];
 
+/** For Kilnwarden's KapPolicy (lane B6): views (the *_list ops, pvp_get) Moderator, writes Admin, and these writes
+ *  SENSITIVE: they turn PvP on or off, or raise or lower a base's or an object's protection (spec section 5;
+ *  objects_remove too, as it lowers protection: work-cm, 11-29). teams_member's field is `action`, not `op`. */
+export const PROTECT_SENSITIVE_OPS: readonly ProtectAdminOp[] = ["pvp_set", "bases_set", "objects_protect", "objects_remove"];
+
 let featuresShown = false;
 /** Kilnwarden's web entry turns this on (lane B6): the Zones page then shows the kinds, safe/arena and base fields. */
 export function setProtectFeaturesShown(on: boolean) {

@@ -388,7 +388,7 @@ docs/re/admin-protect.md 4).
 | `teams_member` | `{team (id or name), steamId, action: add \| remove \| lead \| unlead}` → the list. The field is `action`, not `op`: `op` is the request's own op name in KAP and the file bridge |
 | `pvp_get` | `{}` → `{mode: off\|everywhere\|arenas, playersMayCreateTeams, available, reason, hostilePairs, players: [{entity, steamId, name, team, group, where: open\|safe\|arena}], status?}` |
 | `pvp_set` | `{mode?, playersMayCreateTeams?}` → as `pvp_get`; a mode other than off is refused where Kiln.PlayerHostility is not available |
-| `zones_add` (extended) | adds `kinds?: [container, door, station, altar, bed, switch, portal, npc, creature, other]` (what the zone's interact, loot and transfer denies cover; none = all), the deny actions `transfer` and `altar`, `pvp?: "safe" \| "arena" \| null`, `base?` (a Flame Altar's id: the zone is that base's box and follows it; x, y, z and radius are then not needed). `zones_list` shows `kinds`, `pvp`, `base`, `baseFound`, `shape` (sphere or box), `min`, `max` |
+| `zones_add` (extended) | adds `kinds?: [container, door, station, altar, bed, switch, portal, npc, creature, other]` (what the zone's interact, loot and transfer denies cover; none = all), the deny actions `transfer` and `altar`, `pvp?: "safe" \| "arena" \| null`, `base?` (a Flame Altar's id: the zone is that base's box and follows it; x, y, z and radius are then not needed). On a zone that is there already, a `kinds`, `pvp` or `base` the request leaves out keeps what the zone had (`null` clears it), so a client that sends only the older fields (the Kiln Launcher's Zones page, the map's radius edit) never turns a safe zone into a plain one or a base's zone into a sphere. `zones_list` shows `kinds`, `pvp`, `base`, `baseFound`, `shape` (sphere or box), `min`, `max` |
 | `bases_list` | `{}` → `[{id, present, key, altars: [{entity, id}], min, max, name, team, players[], founder, protect: {on, build, kinds[], transfer, altar, allowAdmins}, zone: {id, active}, storage, stations}]` (`key`: the altar id the record is kept by; records whose base is not there now are listed with `present: false`) |
 | `bases_set` | `{altar, team? (null clears), players?[], founder? ("" clears), protect?: {on?, build?, kinds?[], transfer?, altar?, allowAdmins?}}` → as `bases_list`; a missing key keeps what the base had |
 | `objects_list` | `{}` → `[{id, template, templateName, pos, entity, protection, deny[], team, players[], slots, label, allowAdmins, missingSince}]` |
@@ -398,12 +398,16 @@ docs/re/admin-protect.md 4).
 
 - **Files.** `kiln/data/kiln-admin/teams.json`, `bases.json`, `objects.json`: `{"format": 1, "<kind>": [...]}`;
   `pvp.json`: `{"format": 1, "pvp": {mode, playersMayCreateTeams}}`; `zones.json` keeps its older array form (new fields
-  are added only when set, so an older Kiln.Admin still reads it). Written atomically at every change; each change logs
+  are added only when set, so an older Kiln.Admin still reads it). An older `zones.json` loads whole: the deny spellings
+  Kiln.Admin took before (any case, `All`, a number, `"Build, Loot"`) are read as the names they meant (`All` and numbers:
+  the seven actions of then, never `transfer` or `altar`), and `zones_add` takes only the names. A zone that cannot be
+  read is skipped after the file as it was is copied aside (`zones.json.unreadable-<UTC time>`; a file that is not JSON is
+  moved aside), so the next change loses nothing. Written atomically at every change; each change logs
   one `kiln-admin:` line; an unreadable file is moved aside as for the creature files. Names are 1 to 48 characters; at
   most 32 teams of 64 members, 256 protected objects, 256 bases with an owner or protection.
 - **Teams.** A player (SteamID64) is in one team at most: `teams_set` refuses a member of another team, `teams_member
-  add` moves them. A team with no leader left gets its longest member as leader. A team a player made with `/team
-  create` goes when its last member leaves; a team made on the page stays. A removed team's bases and locks lose their
+  add` moves them. When a team's last leader leaves, its longest member leads; a team that had no leader (run from the
+  page) gets none. A team a player made with `/team create` goes when its last member leaves; a team made on the page stays. A removed team's bases and locks lose their
   owner (admins only).
 - **PvP.** Off by default: nothing reaches Kiln.PlayerHostility. Every 10 steps (and at once after a change) Kiln.Admin
   gives each player in game a hostility group: their team's (1 to 64), or one of their own (1000 + entity) without a
@@ -414,7 +418,9 @@ docs/re/admin-protect.md 4).
 - **`/team` chat commands** (Kiln level Everyone, nodes `kiln-admin.command.team.*`; answers are private lines):
   `/team`, `/team create <name>` (when `playersMayCreateTeams`), `/team invite <player>`, `/team join <team>`, `/team
   decline <team>`, `/team leave`, `/team remove <player>`, `/team lead <player>`, `/team list`. Invites, remove and lead
-  are for leaders; an invite lasts 5 minutes and is told to the invited player. `/team` only: lines starting with
+  are for leaders; an invite lasts 5 minutes and is told to the invited player. Player names are not unique: a name two
+  online players share (any case) is refused for an invite, and a name two members share for remove and lead, with "ask
+  for their SteamID64" (nobody's SteamID64 is shown to another player). `/team` only: lines starting with
   `!team` are not taken (owner, 2026-11-29; `TeamRules.AcceptBangTeam` is the one switch).
 - **Protected bases.** Off until an admin turns protection on for a base (owner, 2026-11-29). A base's record is kept by
   one of its Flame Altars' own ids (`BaseAltar.Id`, saved with the altar; a base's id changes when an overlapping altar
@@ -426,8 +432,9 @@ docs/re/admin-protect.md 4).
   every 125 steps, since the first rebuild after a start posts nothing), changes with the team, and goes with the base
   or when protection is turned off; the record stays. A locked chest in a base whose stations are open still feeds
   their crafts.
-- **Founders.** When a player places a prop (`BuildEvent`) and a new Flame Altar appears within 4 m of it within a minute,
-  that player is recorded as the altar's founder. Altars there before the server started have none unless an admin sets
+- **Founders.** When a new Flame Altar appears, the prop placement (`BuildEvent`) nearest it, within 4 m and the last
+  minute, names its founder: the altar's own placement (earliest on a tie), not a prop someone sets beside it before the
+  bases are read again. A founder is shown and kept, and grants nothing: owners and protection are what `bases_set` says. Altars there before the server started have none unless an admin sets
   one (`bases_set founder`).
 - **Base zones.** A `zones_add` zone with `base` covers that base's box and moves with it; its `pos` and `radius` (and so
   a raid aimed at it) are the box's centre and half the diagonal of its floor, kept current. A base that is not there
@@ -437,8 +444,15 @@ docs/re/admin-protect.md 4).
   entity of that template within 0.5 m of where it stood is protected again, at load and every 125 steps while unbound
   (the world may load after Kiln.Admin). When its entity leaves the level (destroyed, picked up, the world ending) the
   protection is dropped at once, as the entity id may soon be another's (`missingSince`), and it comes back if that
-  template stands at that spot again. `objects_protect` by template and position takes the nearest such entity within
+  template stands at that spot again. The save does not tell two props of one template apart, so whatever prop of that
+  template stands there then is locked: by design after a restart. For that reason a pick-up (`BuildEvent` PickUpProp,
+  done, by whoever the lock lets) ends the lock: the record goes, logged, so a chest someone else puts on the spot later
+  is not locked for the old owners. A prop destroyed another way leaves the lock waiting at its spot until an admin
+  removes it. `objects_protect` by template and position takes the nearest such entity within
   2 m. A team's lock allows its members as they are now.
+- **Kilnwarden's policy** (lane B6, KapPolicy): views (`teams_list`, `pvp_get`, `bases_list`, `objects_list`) Moderator,
+  writes Admin; `pvp_set`, `bases_set`, `objects_protect` and `objects_remove` sensitive (`objects_remove` lowers a
+  protection). `PROTECT_SENSITIVE_OPS` in `protect-admin.ts` lists them.
 - **Kinds** are Kiln.Gameplay's (`Gameplay.KindOf`, docs/kiln/services/gameplay.md): a zone's `kinds` limit only its
   interact, loot and transfer denies.
 
