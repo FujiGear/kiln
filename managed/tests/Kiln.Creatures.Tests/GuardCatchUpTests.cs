@@ -28,6 +28,19 @@ public sealed class GuardCatchUpTests
         Assert.NotNull(Guarding.CatchUpWhy(Escort, 120, busy: false, stillSinceMs: -1, now: 12_000, "state Guard", () => false));
     }
 
+    // Kiln's own character flight (Rules.CharacterFlight, Unlimited or BuildingArea) holds the flying player in the
+    // locomotion state BuildingFlying (docs/re/rules.md section 7), which kiln.players' Airborne does not count: a
+    // follower caught up to a player flying that way lands in mid-air just as on a glide. Review of ll-api3.
+    [Fact]
+    public void A_catch_up_waits_through_a_glide_a_fall_a_flight_and_Kilns_character_flight()
+    {
+        static Func<PlayerStateId, bool?> Only(PlayerStateId on) => s => s == on ? true : s == PlayerStateId.Airborne ? false : null;
+        Assert.True(CatchUpAir.InAir(Only(PlayerStateId.Airborne)));
+        Assert.True(CatchUpAir.InAir(Only(PlayerStateId.LocomotionBuildingFlying)));
+        Assert.False(CatchUpAir.InAir(Only(PlayerStateId.LocomotionWalking)));
+        Assert.False(CatchUpAir.InAir(_ => null));  // nothing readable: on the ground, as before
+    }
+
     [Fact]
     public void The_air_is_asked_only_when_a_catch_up_is_due()
     {

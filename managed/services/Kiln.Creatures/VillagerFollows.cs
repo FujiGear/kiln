@@ -353,9 +353,9 @@ internal sealed unsafe class GameVillagers : IVillagerGame
     public long NowMs => Clock.ElapsedMilliseconds;
     public long Session => Lifecycle.ServerSession;
     public bool TryGetPosition(EntityId entity, out WorldPosition position) => World.TryGetPosition(entity, out position);
-    // kiln.players' Airborne: DynamicLocomotion's state is Falling, HangGliding or Flying, read in the server world (a
-    // dedicated server or the host); null (not a player, kiln.players unavailable) counts as not in the air.
-    public bool InAir(EntityId entity) => PlayerStates.Check(entity, PlayerStateId.Airborne) == true;
+    // CatchUpAir (Guarding.cs): read in the server world (a dedicated server or the host); an entity Kiln cannot read
+    // (kiln.players unavailable) counts as not in the air.
+    public bool InAir(EntityId entity) => CatchUpAir.InAir(entity);
     public void GoTo(Villager villager, WorldPosition at) => Villagers.Send(1, villager.NpcId, at, 0);
     public void Reset(Villager villager, WorldPosition at) => Villagers.Send(0, villager.NpcId, at, 0);
 

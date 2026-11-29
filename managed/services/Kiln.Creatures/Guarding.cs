@@ -371,10 +371,8 @@ internal static unsafe class Guarding
         }, TaskContinuationOptions.ExecuteSynchronously);
     }
 
-    /// <summary>Whether the guarded target is in the air now (tests replace it).</summary>
-    /// <remarks>kiln.players' Airborne (DynamicLocomotion's state Falling, HangGliding or Flying, server world); a target
-    /// it cannot read (not a player) counts as on the ground, as before.</remarks>
-    internal static Func<EntityId, bool> TargetInAir = static e => PlayerStates.Check(e, PlayerStateId.Airborne) == true;
+    /// <summary>Whether the guarded target is in the air now (tests replace it): <see cref="CatchUpAir.InAir(EntityId)"/>.</summary>
+    internal static Func<EntityId, bool> TargetInAir = static e => CatchUpAir.InAir(e);
 
     /// <summary>Why a catch-up teleport is due now, or null when none is: farther than CatchUpDistance (twice that while
     /// it fights), or stood still StuckSeconds while the target is out of its guard range.</summary>
@@ -423,4 +421,21 @@ internal static unsafe class Guarding
     }
 
     private static bool IsGuardOf(EntityId e, EntityId target) => Orders.TryGetValue(e, out var o) && o.Target.Equals(target);
+}
+
+/// <summary>Since 0.2.0-dev.31.34 (Living Legends #34): whether a catch-up teleport waits for its target to land, for
+/// <c>Villager.Follow</c> and every guard order (<c>Command.Guard</c>, <c>VillagerFightOrder.Escort</c>, pets and
+/// companions). The engine's ground search looks only about 10 m around the spot beside the target, so a catch-up to a
+/// target in the air puts the follower in mid-air: he falls, falls behind and is caught up again.</summary>
+internal static class CatchUpAir
+{
+    /// <summary>In the air by these states: kiln.players' <see cref="PlayerStateId.Airborne"/> (DynamicLocomotion's state
+    /// Falling, HangGliding or Flying, the game's creative flight among them). A state that cannot be read counts as on
+    /// the ground.</summary>
+    internal static bool InAir(Func<PlayerStateId, bool?> check) => check(PlayerStateId.Airborne) == true;
+
+    /// <summary><see cref="InAir(Func{PlayerStateId, bool?})"/> of an entity, read in the server world (a dedicated server
+    /// or the host) on the tick thread: a player, or a creature or NPC with a DynamicLocomotion (one that falls or flies
+    /// is in the air too). An entity Kiln cannot read counts as on the ground, as before 0.2.0-dev.31.34.</summary>
+    internal static bool InAir(EntityId entity) => PlayerStates.Read(entity) is { } s && InAir(s.Check);
 }
