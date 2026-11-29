@@ -67,6 +67,8 @@ std::string_view Hub::service_of(std::string_view field) {
     if (field == "flameLevel") return "kiln.knowledge";
     if (field == "spawn" || field == "destroy") return "kiln.spawn";
     if (field == "build" || field == "terrain") return "kiln.build";
+    if (field == "zone" || field == "spawnRule" || field == "offer" || field == "inject") return "kiln.gameplay";
+    if (field == "craft" || field == "collect" || field == "craftSource") return "kiln.stations";
     return "kiln.time";
 }
 

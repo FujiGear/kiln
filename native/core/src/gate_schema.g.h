@@ -208,6 +208,27 @@ inline constexpr KilnGateFieldDesc kWorldStateFields[] = {
     {{"terrain", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}},
+    {{"zone", 4}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
+     1.0, 0.0, {"the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts", 131}},
+    {{"spawnRule", 9}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
+     1.0, 0.0, {"the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts", 131}},
+    {{"offer", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
+     1.0, 0.0, {"the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts", 131}},
+    {{"inject", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
+     1.0, 0.0, {"the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts", 131}},
+    {{"craft", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
+     1.0, 0.0, {"the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts", 131}},
+    {{"collect", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
+     1.0, 0.0, {"the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts", 131}},
+    {{"craftSource", 11}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
+     1.0, 0.0, {"the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts", 131}},
 };
 inline constexpr uint32_t kWorldStateFieldCount = sizeof(kWorldStateFields) / sizeof(kWorldStateFields[0]);
 // worldState's actions (kiln::gate::actions::Table; field kWorldStateField<Name>, table index kWorldStateAct<Name>)
@@ -246,6 +267,50 @@ inline constexpr KilnGateActionArg kWorldStateTerrainArgs[] = {
     {{"passes", 6}, KILN_GATE_ARG_INT, 0u, 1.0, 8.0, {nullptr, 0}, {"smooth: passes.", 15}},
     {{"transient", 9}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Gone after a restart (not added to the save regions).", 53}},
 };
+inline constexpr uint32_t kWorldStateFieldZone = 64;
+inline constexpr uint32_t kWorldStateActZone = 4;
+inline constexpr KilnGateActionArg kWorldStateZoneArgs[] = {
+    {{"op", 2}, KILN_GATE_ARG_ENUM, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {"add,update,remove", 17}, {"What happens to the zone.", 25}},
+    {{"id", 2}, KILN_GATE_ARG_INT, 0u, 0.0, 4294967295.0, {nullptr, 0}, {"update, remove: the zone's id.", 30}},
+    {{"zone", 4}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"add, update: the zone (Gameplay.Zones' shape).", 46}},
+};
+inline constexpr uint32_t kWorldStateFieldSpawnRule = 65;
+inline constexpr uint32_t kWorldStateActSpawnRule = 5;
+inline constexpr KilnGateActionArg kWorldStateSpawnRuleArgs[] = {
+    {{"from", 4}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The template the spawner makes.", 31}},
+    {{"to", 2}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The template it becomes.", 24}},
+    {{"chance", 6}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 1.0, {nullptr, 0}, {"0..1 (0 removes the rule).", 26}},
+};
+inline constexpr uint32_t kWorldStateFieldOffer = 66;
+inline constexpr uint32_t kWorldStateActOffer = 6;
+inline constexpr KilnGateActionArg kWorldStateOfferArgs[] = {
+    {{"entity", 6}, KILN_GATE_ARG_KEY, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The entity (e:<id>).", 20}},
+    {{"op", 2}, KILN_GATE_ARG_ENUM, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {"add,remove", 10}, {"Add or remove.", 14}},
+    {{"component", 9}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 0.0, 4294967295.0, {nullptr, 0}, {"The offer component's hash.", 27}},
+};
+inline constexpr uint32_t kWorldStateFieldInject = 67;
+inline constexpr uint32_t kWorldStateActInject = 7;
+inline constexpr KilnGateActionArg kWorldStateInjectArgs[] = {
+    {{"request", 7}, KILN_GATE_ARG_JSON, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The request (Gameplay's inject shape).", 38}},
+};
+inline constexpr uint32_t kWorldStateFieldCraft = 68;
+inline constexpr uint32_t kWorldStateActCraft = 8;
+inline constexpr KilnGateActionArg kWorldStateCraftArgs[] = {
+    {{"station", 7}, KILN_GATE_ARG_KEY, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The station (e:<id>).", 21}},
+    {{"recipe", 6}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 0.0, 4294967295.0, {nullptr, 0}, {"The recipe.", 11}},
+    {{"count", 5}, KILN_GATE_ARG_INT, 0u, 1.0, 100000.0, {nullptr, 0}, {"How many.", 9}},
+};
+inline constexpr uint32_t kWorldStateFieldCollect = 69;
+inline constexpr uint32_t kWorldStateActCollect = 9;
+inline constexpr KilnGateActionArg kWorldStateCollectArgs[] = {
+    {{"station", 7}, KILN_GATE_ARG_KEY, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The station (e:<id>).", 21}},
+};
+inline constexpr uint32_t kWorldStateFieldCraftSource = 70;
+inline constexpr uint32_t kWorldStateActCraftSource = 10;
+inline constexpr KilnGateActionArg kWorldStateCraftSourceArgs[] = {
+    {{"op", 2}, KILN_GATE_ARG_ENUM, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {"add,remove", 10}, {"Add or remove.", 14}},
+    {{"handle", 6}, KILN_GATE_ARG_INT, 0u, 0.0, 9007199254740991.0, {nullptr, 0}, {"remove: the source.", 19}},
+};
 inline constexpr KilnGateActionDesc kWorldStateActions[] = {
     {sizeof(KilnGateActionDesc), 60, {"spawn", 5}, {"Spawns one entity of a template where the game creates it (kiln.spawn: the engine's own spawn), tracked with the asking mod as its origin. A template the engine does not know is refused (gate:no_key).", 200}, {"{\"entity\":\"key\"}", 16}, kWorldStateSpawnArgs, 5u,
      KILN_GATE_ACTION_F_RECEIPT},
@@ -254,6 +319,20 @@ inline constexpr KilnGateActionDesc kWorldStateActions[] = {
     {sizeof(KilnGateActionDesc), 62, {"build", 5}, {"Places a prop the way the game's building helper does (kiln.build): a template, or an item that places one, at a position; dismantling it gives the item back.", 158}, {"{\"entity\":\"key\"}", 16}, kWorldStateBuildArgs, 3u,
      KILN_GATE_ACTION_F_RECEIPT},
     {sizeof(KilnGateActionDesc), 63, {"terrain", 7}, {"A voxel shape edit through the engine's own writer (kiln.build shape: dig, add, flatten, smooth, paint, replace in a box, sphere or cylinder). Kiln adds the chunks it touches to the world's save regions unless transient.", 220}, {"{\"cellsChanged\":\"int\",\"blocksWritten\":\"int\"}", 44}, kWorldStateTerrainArgs, 10u,
+     KILN_GATE_ACTION_F_RECEIPT},
+    {sizeof(KilnGateActionDesc), 64, {"zone", 4}, {"A protection zone of kiln.gameplay (Gameplay.Zones: who may build, break, terraform or spawn where), a rule the mod owns: it goes when the mod goes. The zone's own denials count as event:Gameplay zone writes of its owner.", 221}, {"{\"id\":\"int\"}", 12}, kWorldStateZoneArgs, 3u,
+     KILN_GATE_ACTION_F_RECEIPT},
+    {sizeof(KilnGateActionDesc), 65, {"spawnRule", 9}, {"A natural-spawn replacement rule of kiln.gameplay (Gameplay.ReplaceNaturalSpawns: a template the game's random spawner makes becomes another with a chance), owned by the mod; the spawns registry (lane G11) takes these rules over.", 229}, {nullptr, 0}, kWorldStateSpawnRuleArgs, 3u,
+     0u},
+    {sizeof(KilnGateActionDesc), 66, {"offer", 5}, {"An interaction offer component added to or removed from an entity (Gameplay.SpawnWithOffer, Offers).", 100}, {nullptr, 0}, kWorldStateOfferArgs, 3u,
+     0u},
+    {sizeof(KilnGateActionDesc), 67, {"inject", 6}, {"A request event (a loot, an interaction) Kiln's program sends into the next step, seen like the game's own.", 107}, {nullptr, 0}, kWorldStateInjectArgs, 1u,
+     0u},
+    {sizeof(KilnGateActionDesc), 68, {"craft", 5}, {"A crafting order submitted at a station (kiln.stations submit: Stations.Craft), run by the game's own station.", 110}, {"{\"ticket\":\"int\"}", 16}, kWorldStateCraftArgs, 3u,
+     KILN_GATE_ACTION_F_RECEIPT},
+    {sizeof(KilnGateActionDesc), 69, {"collect", 7}, {"A station's output collected into storage (kiln.stations collect).", 66}, {"{\"ticket\":\"int\"}", 16}, kWorldStateCollectArgs, 1u,
+     KILN_GATE_ACTION_F_RECEIPT},
+    {sizeof(KilnGateActionDesc), 70, {"craftSource", 11}, {"A crafting source a mod adds or removes (kiln.stations add_source/remove_source: extra storage the game's crafting reads); its answers count as event:Station source writes of its owner.", 185}, {"{\"handle\":\"int\"}", 16}, kWorldStateCraftSourceArgs, 2u,
      KILN_GATE_ACTION_F_RECEIPT},
 };
 inline constexpr uint32_t kWorldStateActionCount = sizeof(kWorldStateActions) / sizeof(kWorldStateActions[0]);

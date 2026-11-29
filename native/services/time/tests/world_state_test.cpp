@@ -238,7 +238,7 @@ struct Fixture {
 
 void test_kind() {
     Fixture f;
-    check(f.hub->field_count() == 64, "64 fields: 60 values and 4 actions (spawn, destroy, build, terrain)");
+    check(f.hub->field_count() == 71, "71 fields: 60 values and 11 actions (spawn, destroy, build, terrain; zone, spawnRule, offer, inject, craft, collect, craftSource)");
     check(f.handle("timeOfDay") && f.handle("settings.enemyDamageFactor") && f.handle("weather.layer8") && f.handle("flameLevel") &&
               f.handle("spawn") && f.handle("terrain"),
           "every schema field resolves as worldState[world].<field>");

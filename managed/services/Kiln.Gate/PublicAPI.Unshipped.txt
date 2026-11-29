@@ -364,3 +364,10 @@
 [KILNX032]static Kiln.WorldState.Destroy(Kiln.GateKey key, Kiln.GateKey entity) -> Kiln.GateAction!
 [KILNX032]static Kiln.WorldState.Build(Kiln.GateKey key, string! template, System.Numerics.Vector3 position, double? yaw = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.WorldState.Terrain(Kiln.GateKey key, string! op, string! shape, System.Numerics.Vector3 center, System.Numerics.Vector3 half, long? material = null, long? fromMaterial = null, double? levelY = null, double? strength = null, long? passes = null, bool? transient = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Zone(Kiln.GateKey key, string! op, long? id = null, string? zone = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.SpawnRule(Kiln.GateKey key, string! from, string! to, double chance) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Offer(Kiln.GateKey key, Kiln.GateKey entity, string! op, long component) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Inject(Kiln.GateKey key, string! request) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Craft(Kiln.GateKey key, Kiln.GateKey station, long recipe, long? count = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Collect(Kiln.GateKey key, Kiln.GateKey station) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.CraftSource(Kiln.GateKey key, string! op, long? handle = null) -> Kiln.GateAction!

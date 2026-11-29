@@ -1135,6 +1135,160 @@
         "blocksWritten": "int"
       },
       "state": "proven"
+    },
+    "zone": {
+      "doc": "A protection zone of kiln.gameplay (Gameplay.Zones: who may build, break, terraform or spawn where), a rule the mod owns: it goes when the mod goes. The zone's own denials count as event:Gameplay zone writes of its owner.",
+      "arguments": {
+        "op": {
+          "type": "enum",
+          "values": [
+            "add",
+            "update",
+            "remove"
+          ],
+          "doc": "What happens to the zone."
+        },
+        "id": {
+          "type": "int",
+          "min": 0,
+          "max": 4294967295,
+          "required": false,
+          "doc": "update, remove: the zone's id."
+        },
+        "zone": {
+          "type": "json",
+          "required": false,
+          "doc": "add, update: the zone (Gameplay.Zones' shape)."
+        }
+      },
+      "receipt": {
+        "id": "int"
+      },
+      "state": "unproven",
+      "reason": "the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts"
+    },
+    "spawnRule": {
+      "doc": "A natural-spawn replacement rule of kiln.gameplay (Gameplay.ReplaceNaturalSpawns: a template the game's random spawner makes becomes another with a chance), owned by the mod; the spawns registry (lane G11) takes these rules over.",
+      "arguments": {
+        "from": {
+          "type": "string",
+          "doc": "The template the spawner makes."
+        },
+        "to": {
+          "type": "string",
+          "doc": "The template it becomes."
+        },
+        "chance": {
+          "type": "number",
+          "min": 0,
+          "max": 1,
+          "doc": "0..1 (0 removes the rule)."
+        }
+      },
+      "state": "unproven",
+      "reason": "the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts"
+    },
+    "offer": {
+      "doc": "An interaction offer component added to or removed from an entity (Gameplay.SpawnWithOffer, Offers).",
+      "arguments": {
+        "entity": {
+          "type": "key",
+          "doc": "The entity (e:<id>)."
+        },
+        "op": {
+          "type": "enum",
+          "values": [
+            "add",
+            "remove"
+          ],
+          "doc": "Add or remove."
+        },
+        "component": {
+          "type": "int",
+          "min": 0,
+          "max": 4294967295,
+          "doc": "The offer component's hash."
+        }
+      },
+      "state": "unproven",
+      "reason": "the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts"
+    },
+    "inject": {
+      "doc": "A request event (a loot, an interaction) Kiln's program sends into the next step, seen like the game's own.",
+      "arguments": {
+        "request": {
+          "type": "json",
+          "doc": "The request (Gameplay's inject shape)."
+        }
+      },
+      "state": "unproven",
+      "reason": "the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts"
+    },
+    "craft": {
+      "doc": "A crafting order submitted at a station (kiln.stations submit: Stations.Craft), run by the game's own station.",
+      "arguments": {
+        "station": {
+          "type": "key",
+          "doc": "The station (e:<id>)."
+        },
+        "recipe": {
+          "type": "int",
+          "min": 0,
+          "max": 4294967295,
+          "doc": "The recipe."
+        },
+        "count": {
+          "type": "int",
+          "min": 1,
+          "max": 100000,
+          "required": false,
+          "doc": "How many."
+        }
+      },
+      "receipt": {
+        "ticket": "int"
+      },
+      "state": "unproven",
+      "reason": "the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts"
+    },
+    "collect": {
+      "doc": "A station's output collected into storage (kiln.stations collect).",
+      "arguments": {
+        "station": {
+          "type": "key",
+          "doc": "The station (e:<id>)."
+        }
+      },
+      "receipt": {
+        "ticket": "int"
+      },
+      "state": "unproven",
+      "reason": "the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts"
+    },
+    "craftSource": {
+      "doc": "A crafting source a mod adds or removes (kiln.stations add_source/remove_source: extra storage the game's crafting reads); its answers count as event:Station source writes of its owner.",
+      "arguments": {
+        "op": {
+          "type": "enum",
+          "values": [
+            "add",
+            "remove"
+          ],
+          "doc": "Add or remove."
+        },
+        "handle": {
+          "type": "int",
+          "min": 0,
+          "max": 9007199254740991,
+          "required": false,
+          "doc": "remove: the source."
+        }
+      },
+      "receipt": {
+        "handle": "int"
+      },
+      "state": "unproven",
+      "reason": "the Gate form is not run here yet: the old API keeps its call and the Gate counts it per (action, mod) in its records and Conflicts"
     }
   }
 }

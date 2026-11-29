@@ -180,4 +180,62 @@ public static class WorldState
         if (transient != null) a.Set("transient", transient.Value);
         return global::Kiln.GateActions.Of(Name, key, "terrain", a);
     }
+    /// <summary>A protection zone of kiln.gameplay (Gameplay.Zones: who may build, break, terraform or spawn where), a rule the mod owns: it goes when the mod goes. The zone's own denials count as event:Gameplay zone writes of its owner.</summary>
+    public static global::Kiln.GateAction Zone(global::Kiln.GateKey key, string op, long? id = null, string? zone = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("op", op);
+        if (id != null) a.Set("id", id.Value);
+        if (zone != null) a.SetJson("zone", zone);
+        return global::Kiln.GateActions.Of(Name, key, "zone", a);
+    }
+    /// <summary>A natural-spawn replacement rule of kiln.gameplay (Gameplay.ReplaceNaturalSpawns: a template the game's random spawner makes becomes another with a chance), owned by the mod; the spawns registry (lane G11) takes these rules over.</summary>
+    public static global::Kiln.GateAction SpawnRule(global::Kiln.GateKey key, string from, string to, double chance)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("from", from);
+        a.Set("to", to);
+        a.Set("chance", chance);
+        return global::Kiln.GateActions.Of(Name, key, "spawnRule", a);
+    }
+    /// <summary>An interaction offer component added to or removed from an entity (Gameplay.SpawnWithOffer, Offers).</summary>
+    public static global::Kiln.GateAction Offer(global::Kiln.GateKey key, global::Kiln.GateKey entity, string op, long component)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("entity", entity);
+        a.Set("op", op);
+        a.Set("component", component);
+        return global::Kiln.GateActions.Of(Name, key, "offer", a);
+    }
+    /// <summary>A request event (a loot, an interaction) Kiln's program sends into the next step, seen like the game's own.</summary>
+    public static global::Kiln.GateAction Inject(global::Kiln.GateKey key, string request)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.SetJson("request", request);
+        return global::Kiln.GateActions.Of(Name, key, "inject", a);
+    }
+    /// <summary>A crafting order submitted at a station (kiln.stations submit: Stations.Craft), run by the game's own station.</summary>
+    public static global::Kiln.GateAction Craft(global::Kiln.GateKey key, global::Kiln.GateKey station, long recipe, long? count = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("station", station);
+        a.Set("recipe", recipe);
+        if (count != null) a.Set("count", count.Value);
+        return global::Kiln.GateActions.Of(Name, key, "craft", a);
+    }
+    /// <summary>A station's output collected into storage (kiln.stations collect).</summary>
+    public static global::Kiln.GateAction Collect(global::Kiln.GateKey key, global::Kiln.GateKey station)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("station", station);
+        return global::Kiln.GateActions.Of(Name, key, "collect", a);
+    }
+    /// <summary>A crafting source a mod adds or removes (kiln.stations add_source/remove_source: extra storage the game's crafting reads); its answers count as event:Station source writes of its owner.</summary>
+    public static global::Kiln.GateAction CraftSource(global::Kiln.GateKey key, string op, long? handle = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("op", op);
+        if (handle != null) a.Set("handle", handle.Value);
+        return global::Kiln.GateActions.Of(Name, key, "craftSource", a);
+    }
 }
