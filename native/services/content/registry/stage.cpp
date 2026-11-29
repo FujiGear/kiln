@@ -373,6 +373,7 @@ void refuse_unmapped(const map::RegMap& rm, const Schema& schema, Batch* b, std:
     if (!support) return;
     std::erase_if(b->edits, [&](const Edit& edit) {
         if (edit.entry == EntryOp::None) return false;
+        if (declared::is_declared_name(edit.registry)) return false;  // G13: Kiln holds a declared registry's entries (unmapped.h checked them)
         std::string reason;
         if (support(edit.registry, edit.entry == EntryOp::Add, &reason)) return false;
         Refusal row{b->mod, b->source, b->stage, edit.n, reason, "", edit.registry, edit.add_id, ""};

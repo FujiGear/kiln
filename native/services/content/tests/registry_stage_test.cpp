@@ -3322,6 +3322,12 @@ void declared_registries(const std::string& dir) {
         TreeView view = world();
         auto e = env_of(&view, files, dir, nullptr);
         e.declared = &host;
+        // kiln-content's entry backend (nc_registry_supports) takes items and recipes only: a declared registry's adds are Kiln's
+        // (lab: "workshop-sample:workshops add has no complete visibility backend on this build")
+        e.entry_support = [](const std::string& r, bool add, std::string* why) {
+            if (add && (r == "items" || r == "recipes")) return true;
+            return *why = r + (add ? " add" : " remove") + " has no complete visibility backend on this build", false;
+        };
         e.data = [mul](const Schema& schema) {
             auto a = stage::read_sections("busy-hands", "1.0.0", {{"content/own.json", R"({"registry": {"alter": [
                 {"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "speed", "op": {"add": 0.5}}]}})"}}, schema);

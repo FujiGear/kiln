@@ -30,7 +30,9 @@ KilnResult owner_mod(KilnOwner owner, std::string* mod, bool* kiln_own) {
     bool revoked = false;
     *mod = g_env.bound_mod(owner, &revoked);
     if (revoked) return KILN_ERR_REVOKED;
-    if (mod->empty() && g_env.owner_text && kiln_owner(g_env.owner_text(owner))) {
+    // Kiln's own owners first: a Kiln component's id ("kiln.registry.declared") also has a mod id's shape (lab: Kiln.Blocks'
+    // kiln:* entries were refused as another mod's)
+    if (g_env.owner_text && kiln_owner(g_env.owner_text(owner))) {
         *mod = "kiln";
         *kiln_own = true;
     }

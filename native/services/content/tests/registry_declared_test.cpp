@@ -383,7 +383,8 @@ static void kiln_schemas(const char* dir) {
 // kiln.registry.declared's C table over a Host: owners bound to mods, Kiln's own owners, callbacks, copies out.
 static std::string fake_mod(KilnOwner o, bool* revoked) {
     *revoked = o == 99;
-    return o == 1 ? "busy-hands" : o == 2 ? "faster-saws" : std::string();
+    // a Kiln component's id has a mod id's shape too (owner 4: "kiln.blocks"), as kiln.content's bound_mod gives it
+    return o == 1 ? "busy-hands" : o == 2 ? "faster-saws" : o == 4 ? "kiln.blocks" : std::string();
 }
 static std::string fake_text(KilnOwner o) { return o == 3 ? "service:kiln-items" : o == 4 ? "kiln.blocks" : o == 5 ? "native:rogue" : ""; }
 static const Schema* fake_known() {
