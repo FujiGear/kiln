@@ -238,10 +238,10 @@ internal sealed class NoticeEngine
         switch (how)
         {
             case NoticeDelivery.Shown:
-                ToastHere(text, kind, seconds, NoticePlace.BottomRight);  // red first
+                ToastHere(text, kind, seconds, place);
                 break;
             case NoticeDelivery.Sent:
-                if (!Send(player, text, kind, seconds, NoticePlace.BottomRight)) how = Fallback(player, text, chatFallback, out _);
+                if (!Send(player, text, kind, seconds, place)) how = Fallback(player, text, chatFallback, out _);
                 break;
             default:
                 how = Fallback(player, text, chatFallback, out _);
@@ -290,7 +290,7 @@ internal sealed record NoticeMsg(string Text, byte Kind, ushort Tenths, byte Pla
 /// <summary>kiln:notice's one message on the wire: the version 1 fields, then the place (since 0.2.0-dev.31.34).</summary>
 internal static class NoticeWire
 {
-    public static void Encode(NoticeMsg m, NetWriter w) => w.String(m.Text).Byte(m.Kind).UInt16(m.Tenths);
+    public static void Encode(NoticeMsg m, NetWriter w) => w.String(m.Text).Byte(m.Kind).UInt16(m.Tenths).Byte(m.Place);
 
     public static NoticeMsg Decode(ref NetReader r)
     {
