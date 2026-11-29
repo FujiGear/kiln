@@ -229,6 +229,36 @@ class InstanceKind(unittest.TestCase):
         finally:
             t.close()
 
+    def test_a_struct_csName_names_its_nested_class(self):
+        """INT3d: an instance registry's struct is a nested static class of its Gate type, named after the struct (loot ->
+        Loot); a csName names it otherwise. creatureState's loot made Kiln.CreatureState.Loot, a public type whose simple name
+        is also the Loot property of the item, armor, prop and cosmetic blocks, so every `Loot.Tables` and `Loot.Rolled` the
+        docs write for that property read as a member of the Gate's type (drift.py names: 4 findings, tools/check.sh's drift
+        stage failed). A definitions registry's struct still takes no csName (its property and type follow its name)."""
+        s = copy.deepcopy(CREATURE)
+        s["fields"]["attributes"]["csName"] = "Vitals"
+        self.assertEqual(self.errors_of(s), [])
+        t = self.tree(s)
+        try:
+            rg.update_lock(t.root)
+            m = rg.load(t.root)
+            cs = rg.render(m, t.lock())[f"{rg.GATE_CS_DIR}/CreatureState.gen.cs"]
+            self.assertIn("    public static class Vitals\n", cs)
+            self.assertNotIn("public static class Attributes", cs)
+            self.assertIn('public static readonly global::Kiln.GateField<double> Stamina = new("creatureState", "attributes.stamina");', cs)
+        finally:
+            t.close()
+        s["fields"]["attributes"]["csName"] = "not a name"
+        self.assertTrue(any("csName must be a C# member name" in e for e in self.errors_of(s)))
+        d = copy.deepcopy(MINI)
+        d["fields"] = {**d["fields"], "inner": {"type": "struct", "csName": "Inner2", "applies": "restart",
+                                                "fields": {"x": {"type": "int", "min": 0, "max": 9}}}}
+        t = Tree(d)
+        try:
+            self.assertTrue(any("csName is for a field with a value or a list" in e for e in rg.load(t.root).errors))
+        finally:
+            t.close()
+
     def test_no_regmap_rows(self):
         t = self.tree()
         try:

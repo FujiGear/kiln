@@ -774,9 +774,11 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
         if "typeName" in spec and not TYPE_NAME.match(str(spec["typeName"])):
             errors.append(f"{q}: typeName must be a C# type name")
         # C# only (not the field's contract): the C# property's name when it is not the field's (loot.fixedRarity is
-        # ItemLootEntry.Rarity, so that dev.31's FixedRarity, another type, keeps its name beside it); a leaf's or a list's
+        # ItemLootEntry.Rarity, so that dev.31's FixedRarity, another type, keeps its name beside it); a leaf's or a list's,
+        # and an instance registry's struct's: the name of its nested class in Kiln.Gate (INT3d: creatureState's loot is
+        # CreatureState.DeathLoot, not a public type Loot beside the blocks' Loot property)
         if "csName" in spec:
-            if t == "struct":
+            if t == "struct" and not reg.instance:
                 errors.append(f"{q}: csName is for a field with a value or a list (a struct's property and type follow its name)")
             elif not TYPE_NAME.match(str(spec["csName"])):
                 errors.append(f"{q}: csName must be a C# member name")
@@ -2337,23 +2339,26 @@ def render_gate_cs(reg):
     lines.append("{")
     lines.append(f"    /// <summary>The registry's name: <c>{xml(reg.name)}</c>.</summary>")
     lines.append(f"    public const string Name = {json.dumps(reg.name)};")
-    # nested static classes for struct paths ("attributes.stamina" -> Attributes.Stamina)
-    tree = {}
+    # nested static classes for struct paths ("attributes.stamina" -> Attributes.Stamina; a struct's csName names its class)
+    tree, class_name = {}, {}
     for r in gate_fields(reg):
-        node = tree
+        node, fields = tree, reg.doc.get("fields") or {}
         parts = r.path.split(".")
-        for part in parts[:-1]:
+        for i, part in enumerate(parts[:-1]):
+            spec = fields.get(part) or {}
+            class_name[".".join(parts[:i + 1])] = str(spec.get("csName") or pascal(part))
+            fields = spec.get("fields") or {}
             node = node.setdefault(part, {})
         node[parts[-1]] = r
 
-    def emit(node, indent):
+    def emit(node, indent, prefix=""):
         for key, v in node.items():
             pad = " " * indent
             if isinstance(v, dict):
                 lines.append(f"{pad}/// <summary>The <c>{xml(key)}</c> fields.</summary>")
-                lines.append(f"{pad}public static class {pascal(key)}")
+                lines.append(f"{pad}public static class {class_name[prefix + key]}")
                 lines.append(f"{pad}{{")
-                emit(v, indent + 4)
+                emit(v, indent + 4, prefix + key + ".")
                 lines.append(f"{pad}}}")
                 continue
             r = v

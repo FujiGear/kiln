@@ -74,7 +74,7 @@ public static class CreatureState
         public static readonly global::Kiln.GateField<double> Lightning = new("creatureState", "resist.lightning");
     }
     /// <summary>The <c>loot</c> fields.</summary>
-    public static class Loot
+    public static class DeathLoot
     {
         /// <summary>No random loot at its death. (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> Disabled = new("creatureState", "loot.disabled");

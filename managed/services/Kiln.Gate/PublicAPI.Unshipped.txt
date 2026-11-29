@@ -5,7 +5,7 @@
 [KILNX032]Kiln.FrameState.Transform.Scale
 [KILNX032]Kiln.CreatureState
 [KILNX032]Kiln.CreatureState.Attributes
-[KILNX032]Kiln.CreatureState.Loot
+[KILNX032]Kiln.CreatureState.DeathLoot
 [KILNX032]Kiln.CreatureState.Relations
 [KILNX032]Kiln.CreatureState.Resist
 [KILNX032]Kiln.Gate
@@ -345,12 +345,12 @@
 [KILNX032]static readonly Kiln.CreatureState.Attributes.Stamina -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.CreatureState.DamageFactor -> Kiln.GateField<double>!
 [KILNX032]static readonly Kiln.CreatureState.Dead -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CreatureState.DeathLoot.Disabled -> Kiln.GateField<bool>!
 [KILNX032]static readonly Kiln.CreatureState.Faction -> Kiln.GateField<string!>!
 [KILNX032]static readonly Kiln.CreatureState.Health -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.CreatureState.HealthMax -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.CreatureState.Invulnerable -> Kiln.GateField<bool>!
 [KILNX032]static readonly Kiln.CreatureState.Level -> Kiln.GateField<int>!
-[KILNX032]static readonly Kiln.CreatureState.Loot.Disabled -> Kiln.GateField<bool>!
 [KILNX032]static readonly Kiln.CreatureState.Relations.Ancients -> Kiln.GateField<string!>!
 [KILNX032]static readonly Kiln.CreatureState.Relations.AutomatedPlayer -> Kiln.GateField<string!>!
 [KILNX032]static readonly Kiln.CreatureState.Relations.Cyclops -> Kiln.GateField<string!>!

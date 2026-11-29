@@ -456,6 +456,7 @@
     },
     "loot": {
       "type": "struct",
+      "csName": "DeathLoot",
       "doc": "Its random loot.",
       "fields": {
         "disabled": {
