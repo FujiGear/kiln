@@ -59,7 +59,7 @@ enum {
     KILN_GATE_BIND_REVERT = 3, /* a removal: put back value (compare-before-write was done by the Gate just before). A
                                   scalar field's removal names the removed mod in `source` (its Gate mod id: "<manifest
                                   id>", "emf:<package>", "set:<folder>"; G5b), for what the binder keeps per mod (kiln.settings'
-                                  widened bounds); a rollback of a transaction names none.
+                                  widened bounds). A transaction rollback carries BIND_F_TXN.
                                   A KILN_GATE_F_LIST field (D11): put back what owner's list ops changed (value and
                                   json empty; the binder keeps each owner's list ops as its own layers); REFUSED with a
                                   gate: reason when it cannot (reported "kept: <reason>") */
@@ -76,6 +76,8 @@ enum {
 
 /* KilnGateBindWrite.flags: KilnGateWrite.flags as the write asked, and the Gate's own bits */
 enum {
+    KILN_GATE_BIND_F_TXN = 1u << 17, /* transactional ONCE: out->before may return a private rollback value. On
+                                        REVERT, restore that value without removing any owner or hold. */
     KILN_GATE_BIND_F_SAVED = 1u << 16 /* the value is a saved record's (the gate/ bundles, G1b), written at a world's load:
                                          BIND_ONCE of a KILN_GATE_F_RESTORE field puts back a loaded mod's value; BIND_REVERT
                                          of a KILN_GATE_F_LIST field puts back an uninstalled mod's list (the value before

@@ -2505,9 +2505,8 @@ struct Gate::Impl {
     }
 
     // ---- one cell: control entries, then ONCE writes in the normative order, then holds, then one write ----
-    // txn_before (transactions): the cell's value before is stored for a rollback; returns false when the binder refused
-    bool compose_cell(World& W, std::vector<Entry>& es, Value* txn_before, std::string* txn_reason = nullptr,
-                      std::vector<uint64_t>* txn_tickets = nullptr) {
+    // A transaction keeps an undo value only when the binder actually changed the field.
+    bool compose_cell(World& W, std::vector<Entry>& es, Value* txn_undo, std::string* txn_reason = nullptr) {
         const Entry& e0 = es.front();
         uint32_t field = e0.field;
         KilnGateKey key = e0.key;
@@ -2591,7 +2590,6 @@ struct Gate::Impl {
             if (txn_reason) *txn_reason = why;
             return writes.empty();
         }
-        if (txn_before) *txn_before = current;
         if (c.has_left && !same(current, c.left) && !c.holds.empty()) game_change(W, c, current, "game");
         // ONCE writes: generation 0 in submission order, then generation 1 in load order (DESIGN 1.5)
         std::vector<W1>& ws = W.scratch_ws;  // compose_cell is never re-entered (binders only queue): scratch storage
@@ -2642,10 +2640,11 @@ struct Gate::Impl {
             bw.hi = hv;
             if (last_write) {
                 const Entry& e = *last_write->e;
-                bw.ticket = bind_ticket, bw.owner = e.owner, bw.generation = last_write->o().gen, bw.flags = e.flags;
+                bw.ticket = bind_ticket, bw.owner = e.owner, bw.generation = last_write->o().gen, bw.flags = e.flags & ~KILN_GATE_BIND_F_TXN;
                 bw.source = KilnStr{e.source.data(), e.source.size()};
             }
             if (changer) bw.owner = changer->owner, bw.generation = changer->gen;
+            if (txn_undo) bw.flags |= KILN_GATE_BIND_F_TXN;
             W.binding_ticket.store(bind_ticket, std::memory_order_release);
             bwrite(W, b, key, bw, &br, current);
             if (br.outcome != KILN_GATE_PENDING) W.binding_ticket.store(0, std::memory_order_release);
@@ -2657,6 +2656,8 @@ struct Gate::Impl {
                 return false;
             }
             wrote = true;
+            if (txn_undo && (!same(br.after, current) || br.before.type != current.type || !same(br.before, current)))
+                *txn_undo = br.before;
         }
         const bool pending = wrote && br.outcome == KILN_GATE_PENDING;
         // the binder's CLAMPED (the game kept another value: its bounds) is what the field holds now: the results, the journal
@@ -2704,7 +2705,6 @@ struct Gate::Impl {
         const uint32_t multi = std::count_if(ws.begin(), ws.end(), [](const W1& x) { return x.ok; }) > 1 ? KILN_GATE_RESULT_SAME_TURN : 0;
         for (W1& x : ws) {
             if (!x.ok) continue;
-            if (txn_tickets) txn_tickets->push_back(x.e->ticket);
             if (pending) {
                 pend(W, x.e->ticket, current, hv, multi, bind_ticket);
             } else if (changer && !same(hv, v)) {
@@ -3644,7 +3644,12 @@ struct Gate::Impl {
             }
             if (!r.empty()) { why = r; break; }
         }
-        std::vector<std::pair<std::vector<Entry>, Value>> applied;
+        struct Undo {
+            uint32_t field;
+            KilnGateKey key;
+            Value value;
+        };
+        std::vector<Undo> applied;
         if (why.empty()) {
             // apply cell by cell; a binder refusal rolls the applied cells back
             std::vector<std::vector<Entry>> cells;
@@ -3672,25 +3677,24 @@ struct Gate::Impl {
             }
             const size_t fins0 = W.fins.size(), finished0 = W.finished.size(), pubs0 = W.pubs.size();
             const Stats stats0 = W.stats;
-            std::vector<uint64_t> tickets;
             for (auto& ce : cells) {
-                Value before{};
+                Value undo{};
                 std::string r;
-                if (!compose_cell(W, ce, &before, &r, &tickets)) {
+                if (!compose_cell(W, ce, &undo, &r)) {
                     why = r.empty() ? "gate:txn: a write was refused" : r;
                     break;
                 }
-                applied.emplace_back(std::vector<Entry>(), before);
-                applied.back().first.push_back(ce.front());
+                if (undo.type != KILN_CV_NONE) applied.push_back({ce.front().field, ce.front().key, undo});
             }
             if (!why.empty()) {
-                for (auto& [es, before] : applied) {  // roll back
-                    const Bind bi = bind_of(es.front().field);
+                for (auto it = applied.rbegin(); it != applied.rend(); ++it) {
+                    const Bind bi = bind_of(it->field);
                     KilnGateBindWrite bw{};
                     bw.bind = KILN_GATE_BIND_REVERT;
-                    bw.value = before, bw.hi = before;
+                    bw.flags = KILN_GATE_BIND_F_TXN;
+                    bw.value = it->value, bw.hi = it->value;
                     KilnGateResult r{};
-                    bwrite(W, bi, es.front().key, bw, &r, before);
+                    bwrite(W, bi, it->key, bw, &r, it->value);
                 }
                 {
                     std::lock_guard l(W.tmx);

@@ -1092,7 +1092,7 @@ KilnResult KILN_CALL get(KilnTimeState* out) {
 }
 
 // The write itself (the old setters and the Gate's worldState.timeOfDay): no journal here.
-KilnResult apply_time_of_day(double hours, uint32_t mode) {
+KilnResult apply_time_of_day(double hours, uint32_t mode, int64_t* undo_game = nullptr) {
     if (!std::isfinite(hours) || mode > KILN_TIME_SET_GAME) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     uint8_t* d = g_daytime.load();
@@ -1112,6 +1112,7 @@ KilnResult apply_time_of_day(double hours, uint32_t mode) {
     if (forward) {
         int64_t in_cycle = 0;
         if (cycle <= 0 || !g_call_tod_to_game(d, tod, &in_cycle) || in_cycle < 0 || in_cycle >= cycle) {
+            if (undo_game) return KILN_ERR_UNAVAILABLE;  // only the re-anchor path has an exact transaction undo
             logf(KILN_LOG_WARN, "time: forward set impossible (cycle %lld ns, tod->game %lld); using the game's setTimeOfDay",
                  static_cast<long long>(cycle), static_cast<long long>(in_cycle));
             forward = false;
@@ -1123,6 +1124,7 @@ KilnResult apply_time_of_day(double hours, uint32_t mode) {
         }
     }
     if (forward) {
+        if (undo_game) *undo_game = before;
         // What setTimeOfDay does, but keeping the game clock monotonic: re-anchor at (now, target) and bump the change
         // counter so the server re-sends the anchor to clients.
         at<int64_t>(d, D.anchor_ecs) = now;
@@ -1343,8 +1345,24 @@ KilnResult gate_write_tod(const KilnGateBindWrite* w, KilnGateResult* out) {
     if (w->bind == KILN_GATE_BIND_ARM || w->bind == KILN_GATE_BIND_DISARM)
         return gate_refuse(out, "gate:read_only: timeOfDay takes no hold (hold timeScale at 0 to stop the sun)"), KILN_OK;
     if (!g_can_set || !g_daytime.load()) return gate_refuse(out, "gate:unmapped: kiln.time cannot set the time of day now (no server clock, or this game build)"), KILN_OK;
-    const KilnResult rc = apply_time_of_day(tod_hours_of_seconds(value_f(w->value)), KILN_TIME_SET_FORWARD);
+    const bool txn = (w->flags & KILN_GATE_BIND_F_TXN) != 0;
+    if (txn && w->bind == KILN_GATE_BIND_REVERT) {
+        uint8_t* d = g_daytime.load();
+        if (!d || w->value.type != KILN_CV_INT || !g_api->on_tick_thread())
+            return gate_refuse(out, "gate:txn: the original absolute clock cannot be restored"), KILN_OK;
+        at<int64_t>(d, D.anchor_ecs) = ecs_now();
+        at<int64_t>(d, D.anchor_game) = w->value.i;
+        const uint32_t counter = ++at<uint32_t>(d, D.counter);
+        g_pending_since.store(static_cast<int64_t>(GetTickCount64()));
+        g_pending_sync.store(counter);
+        out->outcome = KILN_GATE_APPLIED;
+        return KILN_OK;
+    }
+    int64_t before = 0;
+    const KilnResult rc = apply_time_of_day(tod_hours_of_seconds(value_f(w->value)), KILN_TIME_SET_FORWARD,
+                                            txn ? &before : nullptr);
     if (rc != KILN_OK) return gate_refuse(out, "gate:refused: kiln.time could not set the time of day (%d)", rc), KILN_OK;
+    if (txn) out->before = cv_int(before);
     double after = 0;
     out->outcome = KILN_GATE_APPLIED;
     if (tod_seconds_now(&after)) out->after = cv_float(after);
@@ -1375,7 +1393,8 @@ KilnResult gate_write_scale(const KilnGateBindWrite* w, KilnGateResult* out) {
     float cur = 0;
     read_scale(d, &cur);
     // a removal: the old hold this mod made goes with it while it still holds the mod's value (compare-before-write)
-    if (w->bind == KILN_GATE_BIND_REVERT && g_gate_scale.load() < 0.0f && g_scale_hold.load() >= 0.0f && g_scale_hold.load() == cur)
+    if (w->bind == KILN_GATE_BIND_REVERT && !(w->flags & KILN_GATE_BIND_F_TXN) && g_gate_scale.load() < 0.0f &&
+        g_scale_hold.load() >= 0.0f && g_scale_hold.load() == cur)
         g_scale_hold.store(-1.0f);
     const float held = effective_scale_hold();
     if (held >= 0.0f && held != v) {
