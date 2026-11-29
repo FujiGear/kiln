@@ -500,10 +500,9 @@ struct Runner::Impl {
         Result out;
         for (const auto& [ref, fo] : r.fields)
             if (declared::is_declared_name(ref.registry)) out.fields.emplace(ref, fo);
-        for (const EntryRef& e : r.added)
-            if (declared::is_declared_name(e.registry)) out.added.push_back(e);
-        for (const EntryRef& e : r.removed)
-            if (declared::is_declared_name(e.registry)) out.removed.push_back(e);
+        // Built-in entry ids travel too: a declared registry may refer to an item a mod added.
+        out.added = r.added;
+        out.removed = r.removed;
         for (const auto& [e, def] : r.definitions)
             if (declared::is_declared_name(e.registry)) out.definitions.emplace(e, def);
         for (const Line& l : r.lines)  // review-gate-g13 R8: what registry.json shows of them (declared.h overlay)

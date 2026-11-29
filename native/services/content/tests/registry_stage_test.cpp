@@ -3438,6 +3438,42 @@ void boot_sync_leaves_the_settings_layer_out(const std::string& dir) {
     model::set_hook_values(nullptr);
 }
 
+void declared_live_item_references(const std::string& dir) {
+    declared::Host host;
+    std::vector<std::string> errors;
+    const std::string decl = R"({"registrySchema":1,"registry":"bigmod:bins","declaredBy":"bigmod","version":"1.0.0",
+        "doc":"Storage bins.","applies":"now","fields":{"item":{"type":"ref","registry":"items","ops":"set"}},
+        "entries":{"bigmod:bin":{"item":"game:plank"}}})";
+    check(host.declare_text(decl, "bigmod", "bins.json", 0, false, generated_schema(), &errors), "declare an item reference");
+    TreeView view = world();
+    Files files;
+    auto env = env_of(&view, &files, dir, nullptr);
+    env.declared = &host;
+    env.entry_support = [](const std::string& reg, bool add, std::string*) { return reg == "items" && add; };
+    env.data = [](const Schema& schema) {
+        return stage::read_sections("bigmod", "1.0.0", {{"items.json", R"({"registry":{"add":[
+            {"registry":"items","entry":"add","id":"bigmod:stone","like":"game:plank"}]}})"}}, schema);
+    };
+    stage::Runner runner(std::move(env));
+    runner.run({});
+    runner.finish({});
+    std::string out;
+    auto change = [&](const std::string& item) {
+        json edit = {{"registry", "bigmod:bins"}, {"select", "bigmod:bin"}, {"field", "item"}, {"op", item}};
+        json batch = {{"ir", 1}, {"mod", "bigmod"}, {"stage", "alter"}, {"edits", json::array({edit})}};
+        uint64_t handle = 0;
+        std::string report;
+        check(host.change(7, "bigmod", batch.dump(), &handle, &report) == KILN_OK, "submit the live item edit");
+        return json::parse(report);
+    };
+    check(change("bigmod:stone").at("accepted") == 1, "a live reference can name an item added at the stage");
+    const json refused = change("bigmod:missing");
+    check(refused.at("accepted") == 0 && refused.at("refused").dump().find("bigmod:missing") != std::string::npos,
+          "a live reference refuses a missing mod item");
+    check(runner.read(2, "bigmod:bins", "bigmod:bin", "item", &out) == KILN_OK && out == R"("bigmod:stone")",
+          "a refused live edit preserves the valid item reference");
+}
+
 // G13 (DESIGN 6.2): a mod-declared registry is a registry of the stage. busy-hands declares busy-hands:workshops (a file
 // registries/workshops.json, through the Host); a second mod's data pack edits it, the declaring mod's own pack too; the
 // composition stacks them, registry.json has the field row with both writers and the conflict line, the resolved values are
@@ -3610,6 +3646,7 @@ int main(int argc, char** argv) {
         {"generations_from_the_order", [&] { generations_from_the_order(dir); }},
         {"data_only_start_reads_what_it_changes", [&] { data_only_start_reads_what_it_changes(dir); }},
         {"partial_caches_are_bounded", [&] { partial_caches_are_bounded(dir); }},
+        {"declared_live_item_references", [&] { declared_live_item_references(dir); }},
         {"declared_registries", [&] { declared_registries(dir); }},
         {"review_declared_after_the_stage", [&] { review_declared_after_the_stage(dir); }}};
     // KILN_TEST_ONLY=<group>[,<group>...]: only those groups (a lane's red and green runs); unset: every group

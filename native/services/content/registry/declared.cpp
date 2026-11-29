@@ -849,26 +849,16 @@ std::vector<std::pair<std::string, std::string>> Host::resolve_locked(const Resu
 Schema Host::schema_locked() const {
     Schema s;
     for (const auto& [name, x] : decls_) s.registries[name] = x.d.spec;
-    // the game's registries a declared ref names: their ids as the stage had them (stub entries), so a recompose checks the
-    // reference as the stage did; a registry whose ids this start never read is not checked here (the stage checked it)
-    for (auto& [name, reg] : s.registries)
-        for (auto& [p, f] : reg.fields) {
-            if (f.ref.empty() || decls_.count(f.ref)) continue;
-            if (stub_ids_.count(f.ref)) {
-                if (!s.registries.count(f.ref)) {
-                    RegistrySpec stub;
-                    stub.name = f.ref, stub.add = false, stub.remove = false;
-                    s.registries[f.ref] = stub;
-                }
-            } else {
-                f.ref.clear();
-            }
+    // Even an empty target registry has a type. The reference checker permits game ids in a partial base
+    // and requires a matching entry for every mod id, including refs inside list elements.
+    for (const auto& [name, x] : decls_)
+        for (const auto& [p, f] : x.d.spec.fields) {
+            if (f.ref.empty() || s.registry(f.ref) || !known_.registry(f.ref)) continue;
+            RegistrySpec stub;
+            stub.name = f.ref;
+            stub.add = stub.remove = false;
+            s.registries.emplace(f.ref, std::move(stub));
         }
-    for (auto& [name, reg] : s.registries) {  // an element's leaves carry the list's ref
-        for (auto& [p, f] : reg.fields)
-            for (FieldSpec& leaf : f.element_fields)
-                if (!leaf.ref.empty() && !s.registries.count(leaf.ref)) leaf.ref.clear();
-    }
     return s;
 }
 
@@ -893,17 +883,13 @@ void Host::take(const Result& r, const std::vector<ModInput>& inputs) {
             }
             if (!k.batches.empty()) kept_.push_back(std::move(k));
         }
-        // the stub ids of the game's registries a declared ref names (their entries as this start composed them)
+        // Built-in base ids have the game: prefix. The stage's surviving additions are the mod ids
+        // a live ref can name, including a registry declared after this handoff.
         stub_ids_.clear();
-        for (const auto& [name, x] : decls_)
-            for (const auto& [p, f] : x.d.spec.fields) {
-                const std::string& reg = f.ref;
-                if (reg.empty() || decls_.count(reg)) continue;
-                for (const auto& [ref, fo] : r.fields)
-                    if (ref.registry == reg) stub_ids_[reg].insert(ref.id);
-                for (const EntryRef& a : r.added)
-                    if (a.registry == reg) stub_ids_[reg].insert(a.id);
-            }
+        for (const EntryRef& a : r.added)
+            if (!is_declared_name(a.registry)) stub_ids_[a.registry].insert(a.id);
+        for (const EntryRef& a : r.removed)
+            if (auto ids = stub_ids_.find(a.registry); ids != stub_ids_.end()) ids->second.erase(a.id);
         composed_.clear();
         for (const ModInput& k : kept_)
             for (const Batch& b : k.batches)
