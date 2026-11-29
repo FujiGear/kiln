@@ -310,6 +310,10 @@ constexpr size_t kMaxListValues = 4096;
 // A Kiln mod id ("^[a-z0-9][a-z0-9._-]{0,63}$", kiln.mod.schema.json) that is not reserved ("game", "kiln", ...): a batch of
 // any other "mod" is refused whole, so no mod mints game: or kiln: ids. false + *err: why not.
 bool mod_id_ok(const std::string& id, std::string* err);
+// A read-only field an added entry is given (dev.32 round 3, G6): its definition, never an edit of an existing entry; the back-end
+// that defines the entry takes it (registry_entries.h): recipes.station (an added recipe's station, one a mod adds too),
+// stations.item (the item that places an added station), skills.links (an added node's links in the tree the world builds).
+bool given_at_add(const std::string& registry, const std::string& field);
 
 // An edit's "op" for field f: a plain value (an absolute set), {"set": v}, or relative numbers {mul, add, min, max, raiseOnly,
 // lowerOnly} (number fields only). false + *err: why not.

@@ -86,6 +86,10 @@ bool ops_allow(const FieldSpec& f, const Edit& e, std::string* err) {
     return true;
 }
 
+bool given_at_add(const std::string& registry, const std::string& field) {
+    return (registry == "recipes" && field == "station") || (registry == "stations" && field == "item") || (registry == "skills" && field == "links");
+}
+
 bool mod_id_ok(const std::string& id, std::string* err) {
     const bool shape = !id.empty() && id.size() <= 64 && (std::islower(static_cast<unsigned char>(id[0])) || std::isdigit(static_cast<unsigned char>(id[0]))) &&
                        std::all_of(id.begin(), id.end(), [](char c) {
@@ -520,7 +524,7 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
                 for (const auto& [k, v] : e["fields"].items()) {
                     const FieldSpec* f = reg->field(k);
                     if (!f) return *err = out->registry + " has no field \"" + k + "\"", false;
-                    if (f->read_only) return *err = out->registry + "." + k + " is read-only", false;
+                    if (f->read_only && !given_at_add(out->registry, k)) return *err = out->registry + "." + k + " is read-only", false;
                     Value x;
                     if (!value_of(v, *f, false, &x, err)) return false;
                     out->add_fields[k] = x;

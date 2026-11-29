@@ -24,6 +24,7 @@
 #include <unordered_set>
 
 #include "gamedata.h"
+#include "registry_entries.h"
 
 namespace kc {
 namespace gd {
@@ -1304,7 +1305,8 @@ bool gd_section_entry(uint32_t section, const std::string& guid, uint32_t num, E
         uint8_t g[16];
         if (!st || guid.size() != 36 || !guid_parse(guid, g)) return false;
         const GEntry* e = greg(section).get(fnv1a(g, 16));
-        if (!e || e->clone || e->sub != 0 || std::memcmp(e->guid, g, 16) != 0) return false;
+        // a clone only when the registry added or adopted it (registry_entries.h, G6): else the registry names the game's entries
+        if (!e || (e->clone && !clones_registry_known(g)) || e->sub != 0 || std::memcmp(e->guid, g, 16) != 0) return false;
         const uintptr_t base = res_data(g, st->hash);
         if (!base) return false;
         out->id = e->id, out->name = e->name, out->addr = base;
@@ -1312,7 +1314,8 @@ bool gd_section_entry(uint32_t section, const std::string& guid, uint32_t num, E
         return true;
     }
     const GEntry* e = guid.size() == 36 ? greg(section).lookup(guid) : greg(section).get(num);
-    if (!e || e->sub > 0 || e->clone) return false;  // a clone never: the registry names the game's entries
+    // a clone only when the registry added or adopted it (G6: a mod-made entry); otherwise the registry names the game's entries
+    if (!e || e->sub > 0 || (e->clone && !clones_registry_known(e->guid))) return false;
     out->id = e->id, out->name = e->name, out->addr = e->addr;
     std::memcpy(out->guid, e->guid, 16);
     return true;

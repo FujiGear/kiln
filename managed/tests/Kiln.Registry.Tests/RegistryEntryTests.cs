@@ -23,6 +23,43 @@ public sealed class RegistryEntryTests
         Assert.Equal(500, ir["edits"]![0]!["fields"]!["maxStack"]!.GetValue<int>());
         context.Close(); Assert.Equal(RegistryContextError.Closed, Assert.Throws<RegistryContextException>(() => retained!.MaxStack).Code);
     }
+    // dev.32 round 3 (G6): entry add for every registry with an entry back-end; read-only definition fields given at the add
+    [Fact]
+    public void AddLikeReachesEveryRegistryWithAnEntryBackEnd()
+    {
+        var context = Frame(RegistryPhase.Add); using var scope = context.Enter(); var view = DataRegistry.For(context);
+        view.Add(stage =>
+        {
+            stage.Creatures.AddLike(new("test:wolf"), new("game:wolf"), _ => { });
+            stage.Impacts.AddLike(new("test:bolt"), new("game:bolt"), _ => { });
+            stage.Buffs.AddLike(new("test:chill"), new("game:buff_5f5d2f5c"), _ => { });
+            stage.Perks.AddLike(new("test:venom"), new("game:perk_poison"), _ => { });
+            stage.Abilities.AddLike(new("test:throw"), new("game:attack_throwstone"), _ => { });
+            stage.Skills.AddLike(new("test:node"), new("game:skill_cfa5985b"), _ => { });
+            stage.Loot.AddLike(new("test:logs"), new("game:wood"), _ => { });
+        });
+        var edits = JsonNode.Parse(context.CaptureIr()!)!["edits"]!.AsArray();
+        Assert.Equal(["creatures", "impacts", "buffs", "perks", "abilities", "skills", "loot"], edits.Select(e => e!["registry"]!.GetValue<string>()));
+        Assert.All(edits, e => Assert.Equal("add", e!["entry"]!.GetValue<string>()));
+        context.Close();
+    }
+    [Fact]
+    public void AddLikeGivesReadOnlyDefinitionFieldsAtTheAdd()
+    {
+        var context = Frame(RegistryPhase.Add); using var scope = context.Enter(); var view = DataRegistry.For(context);
+        view.Add(stage =>
+        {
+            stage.Skills.AddLike(new("test:node"), new("game:skill_cfa5985b"), [new("game:skill_cfa5985b"), new("test:other")], _ => { });
+            stage.Stations.AddLike(new("test:bench"), new("game:craftingstation_workbench"), new RegistryId("test:bench_item"), _ => { });
+            stage.Recipes.AddLike(new("test:plank"), new("game:recipe"), new RegistryId("test:bench"), _ => { });
+        });
+        var edits = JsonNode.Parse(context.CaptureIr()!)!["edits"]!.AsArray();
+        Assert.Equal(["game:skill_cfa5985b", "test:other"], edits[0]!["fields"]!["links"]!.AsArray().Select(l => l!.GetValue<string>()));
+        Assert.Equal("test:bench_item", edits[1]!["fields"]!["item"]!.GetValue<string>());
+        Assert.Equal("test:bench", edits[2]!["fields"]!["station"]!.GetValue<string>());
+        Assert.Throws<ArgumentException>(() => view.Add(stage => stage.Skills.AddLike(new("test:lonely"), new("game:skill_cfa5985b"), [], _ => { })));
+        context.Close();
+    }
     [Fact]
     public void AddConfigureListsAreFoldedIntoTheDefinitionAndFaultsPublishNothing()
     {

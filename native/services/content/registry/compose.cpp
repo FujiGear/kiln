@@ -1086,14 +1086,16 @@ void run_edit(Ctx& c, State& s, const Who& w, const Edit& e, bool report, const 
             c.refused_add.try_emplace({e.registry, e.add_id}, why);
             refuse(c, w, e, why);
         };
-        std::vector<std::pair<const FieldSpec*, Value>> given;
+        // given: the entry's own field values (rows its back-ends write); defined: a read-only field its definition takes (G6,
+        // given_at_add: an added recipe's station, an added station's item, an added node's links), the entry's own base value
+        std::vector<std::pair<const FieldSpec*, Value>> given, defined;
         for (const auto& [k, v] : e.add_fields) {
             const FieldSpec* f = reg->field(k);
             std::string why;
             if (!f) return refuse_add(e.registry + " has no field \"" + k + "\"; the entry is not added");
-            if (f->read_only) return refuse_add(e.registry + "." + k + " is read-only; the entry is not added");
+            if (f->read_only && !given_at_add(e.registry, k)) return refuse_add(e.registry + "." + k + " is read-only; the entry is not added");
             if (!value_fits(v, *f, &why)) return refuse_add(why + "; the entry is not added");
-            given.emplace_back(f, v);
+            (f->read_only ? defined : given).emplace_back(f, v);
         }
         EntryState n;
         n.id = e.add_id;
@@ -1107,6 +1109,7 @@ void run_edit(Ctx& c, State& s, const Who& w, const Edit& e, bool report, const 
             for (auto it = s.fields.lower_bound({e.registry, n.like, ""}); it != s.fields.end() && it->first.registry == e.registry && it->first.id == n.like; ++it)
                 n.base[it->first.field] = it->second.result;
         }
+        for (const auto& [f, v] : defined) n.base[f->name] = v;
         s.add_entry(e.registry, std::move(n));
         if (report) c.out.added.push_back({e.registry, e.add_id});
         c.adders[{e.registry, e.add_id}] = {w.mod, w.source, e.n};
