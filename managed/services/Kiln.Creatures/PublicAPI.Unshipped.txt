@@ -1,2 +1,1 @@
 #nullable enable
-static Kiln.Villagers.AppearedOrPresent -> System.Action<Kiln.Villager!>!

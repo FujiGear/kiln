@@ -1,9 +1,1 @@
 #nullable enable
-Kiln.NoticePlace
-Kiln.NoticePlace.BottomLeft = 1 -> Kiln.NoticePlace
-Kiln.NoticePlace.BottomRight = 0 -> Kiln.NoticePlace
-Kiln.NoticePlace.TopCenter = 4 -> Kiln.NoticePlace
-Kiln.NoticePlace.TopLeft = 3 -> Kiln.NoticePlace
-Kiln.NoticePlace.TopRight = 2 -> Kiln.NoticePlace
-static Kiln.Notices.ShowAt(Kiln.EntityId player, string! text, Kiln.NoticePlace place, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> Kiln.NoticeResult!
-static Kiln.Notices.ShowAllAt(string! text, Kiln.NoticePlace place, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> int
