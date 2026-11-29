@@ -234,15 +234,7 @@ public sealed unsafe class ProtectTestMod : Mod
                 var n = a.Count > 1 ? int.Parse(a[1]) : 50;
                 var at = World.Position(me) ?? throw new CommandException("no position");
                 var pos = new WorldPosition(at.X + 2, at.Y, at.Z);
-                Spawn.Entity("Prop_Decoration_T1_Storage_24", pos, 0, new SpawnOptions { Tag = "protect-test", Flags = SpawnFlags.Transient })
-                    .ContinueWith(async t =>
-                    {
-                        var chest = t.Result;
-                        await Context.Scheduler.NextTick();
-                        await Context.Scheduler.NextTick();
-                        var r = await Items.Give(chest, "Ammo_T1_Arrow_Scrap_lvl10", n);
-                        Info($"chest {chest} at {pos}: give {r}; kind {Gameplay.KindOf(chest)}; holds {Stack(chest)}; slots {string.Join(",", Items.Read(chest)?.Slots.Where(s => !s.Item.IsNone).Select(s => $"{s.Slot.Inventory}:{s.Slot.Index}x{s.Count}") ?? [])}");
-                    }, TaskScheduler.FromCurrentSynchronizationContext());
+                _ = SpawnChest(pos, n);
                 c.Reply("chest");
                 return;
             }
@@ -388,6 +380,23 @@ public sealed unsafe class ProtectTestMod : Mod
                 return;
             default:
                 throw new CommandException("pt: unknown subcommand (see usage)");
+        }
+    }
+
+    private async Task SpawnChest(WorldPosition pos, int n)
+    {
+        try
+        {
+            var chest = await Spawn.Entity("Prop_Decoration_T1_Storage_24", pos, 0, new SpawnOptions { Tag = "protect-test", Flags = SpawnFlags.Transient });
+            await Context.Scheduler.NextTick();
+            await Context.Scheduler.NextTick();
+            var r = await Items.Give(chest, "Ammo_T1_Arrow_Scrap_lvl10", n);
+            await Context.Scheduler.NextTick();
+            Info($"chest {chest} at {pos}: give {r}; kind {Gameplay.KindOf(chest)}; holds {Stack(chest)}; slots {string.Join(",", Items.Read(chest)?.Slots.Where(s => !s.Item.IsNone).Select(s => $"{s.Slot.Inventory}:{s.Slot.Index}x{s.Count}") ?? [])}");
+        }
+        catch (Exception e)
+        {
+            Log.Warn($"protect-test: chest failed: {e}");
         }
     }
 
