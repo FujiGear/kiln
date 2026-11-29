@@ -28,6 +28,8 @@ g++ "${flags[@]}" -I"$out" "$here/item_use_test.cpp" -o "$out/item_use_test"
 # since 0.2.0-dev.31.33 fates, the creation ring, makers, the maker table, orphan counts, suspects and the cleanup's pick.
 g++ "${flags[@]}" "$here/impact_watch_test.cpp" -o "$out/impact_watch_test"
 "$out/impact_watch_test"
+# The watch's headers stand alone (review of kiln#116: impact_watch.h used std::memcmp/memcpy without <cstring>).
+for h in impact_watch.h impact_settings.h; do echo "#include \"$h\"" | g++ "${flags[@]}" -fsyntax-only -x c++ -; done
 # kiln.json "impacts" (impact_settings.h, since 0.2.0-dev.31.33): the stamina LifeTime and the orphan cleanup switches.
 g++ "${flags[@]}" "$here/impact_settings_test.cpp" -o "$out/impact_settings_test"
 "$out/impact_settings_test"

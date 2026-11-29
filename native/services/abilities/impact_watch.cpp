@@ -118,7 +118,7 @@ OldestK<20> g_oldest;
 std::atomic<bool> g_dump_busy{false};
 
 void logv(int level, const char* fmt, va_list ap) {
-    char buf[1400];
+    char buf[4096];  // an orphan count's line with five makers runs past 1,400 (review of kiln#116)
     const int n = std::vsnprintf(buf, sizeof buf, fmt, ap);
     if (n < 0) return;
     g_api->log(g_owner, level, KilnStr{buf, static_cast<size_t>(std::min(n, static_cast<int>(sizeof buf) - 1))});
