@@ -148,7 +148,9 @@ function loadBuilds(env: Env, kind: string, now: number): Promise<BuildsDoc | nu
     return d;
   })();
   buildsMemo.set(kind, { at: now, v });
-  v.catch(() => buildsMemo.delete(kind));
+  v.catch(() => {
+    if (buildsMemo.get(kind)?.v === v) buildsMemo.delete(kind);
+  });
   return v;
 }
 
@@ -171,7 +173,11 @@ function loadManifest(env: Env, kind: string, build: string): Promise<{ text: st
     return { text, m, etag: sha && SHA256.test(sha) ? `"${sha}"` : o.httpEtag };
   })();
   manifestMemo.set(key, v);
-  v.catch(() => manifestMemo.delete(key));
+  // a failure or a manifest not there (yet) is never kept: the next request asks the bucket again
+  const forget = () => {
+    if (manifestMemo.get(key) === v) manifestMemo.delete(key);
+  };
+  v.then((m) => m ?? forget(), forget);
   while (manifestMemo.size > MANIFESTS_KEPT) manifestMemo.delete(manifestMemo.keys().next().value!);
   return v;
 }

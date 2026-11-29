@@ -208,6 +208,15 @@ describe("the service", () => {
     expect((await r.json()).error).toBe("bad_store");
   });
 
+  test("a listed manifest that was missing is read again once it is there (an isolate never keeps the miss)", async () => {
+    const key = "v1/items/1287369/manifest.json";
+    const saved = bucket.objects.get(key)!;
+    bucket.objects.delete(key);
+    expect((await get("/v1/items/1287369/Weapon_Sword_T1.webp")).status).toBe(502);
+    bucket.objects.set(key, saved);
+    expect((await get("/v1/items/1287369/Weapon_Sword_T1.webp")).status).toBe(200);
+  });
+
   test("a manifest for another build or kind is refused", async () => {
     bucket.put("v1/items/1287369/manifest.json", JSON.stringify({ format: 1, kind: "items", build: "1", generated: "", entries: {} }));
     expect((await get("/v1/items/1287369/Weapon_Sword_T1.webp")).status).toBe(502);
