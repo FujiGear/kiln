@@ -6,6 +6,8 @@
 #include "../../../core/tests/gate_test_support.h"
 #include "../../../core/src/services/gate_actions_store.h"
 #include "../gate_items.h"
+#include "../gate_items_front.h"
+#include "../instances.h"
 #include "services/kiln_registry.h"
 
 #include <deque>
@@ -15,6 +17,23 @@ using namespace gt;
 using kiln::gate::ActionStore;
 using kiln::gate::Gate;
 namespace gi = kiln::gate_items;
+
+// kiln.items' own members the front-ends call (gate_items_front.cpp; their real ones need the game): never reached here
+namespace kitems {
+KilnResult equip_submit(KilnOwner, const KilnItemsEquipRequest*, KilnItemsEquipDoneFn, void*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult give_equip_submit(KilnOwner, const KilnItemsGiveEquipRequest*, KilnItemsEquipDoneFn, void*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult rename_submit(KilnOwner, const KilnItemsRenameRequest*, KilnItemsRenameDoneFn, void*, uint64_t*, KilnItemsRenameResult*) {
+    return KILN_ERR_UNAVAILABLE;
+}
+KilnResult gear_write(KilnOwner, const KilnItemsGearRequest*, KilnItemsGearDoneFn, void*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult gear_upgrade(KilnOwner, const KilnItemsUpgradeRequest*, KilnItemsUpgradeDoneFn, void*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult scale_set(const KilnItemsGearScale*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult scale_read(KilnEntity, uint32_t, KilnItemsGearScale*) { return KILN_ERR_UNAVAILABLE; }
+StampTable& stamps() {
+    static StampTable t;
+    return t;
+}
+}  // namespace kitems
 
 namespace {
 
@@ -357,6 +376,31 @@ void test_inventory() {
     check(rs.outcome == KILN_GATE_REFUSED, std::string("the slots view is not written: ") + rs.reason);
 }
 
+// review of G8: an old give whose callback the tick thread runs before submit returned to its caller (a submit from another
+// thread, the tick thread's Pre in between; modelled here by a submit that answers at once): the front-end's shim is freed
+// by its callback, so the front-end must not touch it after the submit (it wrote the ticket into it: a use after free) nor
+// track it (a dangling entry that cancel would free again)
+int g_caller_done = 0;
+void KILN_CALL caller_done(const KilnItemsResult*, void*) { ++g_caller_done; }
+KilnResult submit_answers_at_once(bool, KilnOwner, const KilnItemsRequest* r, KilnItemsDoneFn done, void* user, uint64_t* out) {
+    KilnItemsResult res{};
+    res.size = sizeof res, res.ticket = 4242, res.entity = r->entity, res.status = KILN_ITEMS_DONE, res.done = r->count, res.requested = r->count;
+    done(&res, user);  // the tick thread delivered it already
+    if (out) *out = 4242;
+    return KILN_OK;
+}
+void test_front_callback_before_return() {
+    Fixture f;
+    const KilnOwner old = f.mod("old");
+    KilnItemsRequest r{};
+    r.size = sizeof r, r.entity = 1, r.item = 0x2222, r.count = 3;
+    uint64_t t = 0;
+    const KilnResult rc = kiln::gate_items_front::give(false, old, &r, &caller_done, nullptr, &t, &submit_answers_at_once);
+    check(rc == KILN_OK && t == 4242 && g_caller_done == 1, "a give answered before submit returned: the caller's callback ran once");
+    kiln::gate_items_front::cancelled(4242);  // a cancel after the callback: nothing of the shim is freed again
+    check(has(f.records(), "\"action\":\"inventoryState.give\""), "and the give is a noted action");
+}
+
 }  // namespace
 
 int main() {
@@ -364,5 +408,6 @@ int main() {
     test_item_values();
     test_old_api_and_revert();
     test_inventory();
+    test_front_callback_before_return();
     return finish("gate_items_test");
 }

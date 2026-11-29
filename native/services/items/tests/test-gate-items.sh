@@ -11,6 +11,7 @@ mkdir -p "$out"
 cxx=${CXX:-$(command -v clang++ || command -v g++)}
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$native/core/abi" -I"$native/core/src" -I"$native/third_party" -I"$here/.." -o "$out/gate_items_test" \
-    "$here/gate_items_test.cpp" "$here/../gate_items.cpp" "$native/core/src/services/gate_core.cpp" \
+    "$here/gate_items_test.cpp" "$here/../gate_items.cpp" "$here/../gate_items_front.cpp" "$here/../stamps.cpp" \
+    "$native/core/src/services/gate_core.cpp" \
     "$native/core/src/services/gate_actions_store.cpp"
 "$out/gate_items_test"

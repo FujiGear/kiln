@@ -7,6 +7,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "equip.h"
 #include "gate_items.h"
@@ -46,15 +47,20 @@ struct Live {
     void* shim = nullptr;
     void (*free)(void*) = nullptr;
 };
+// The callback may run on the tick thread before the submit returned to the front-end (a submit from another thread, the
+// tick thread's Pre in between): it frees its shim, so the front-end never touches a shim after its submit, and the
+// callback leaves its ticket in g_ran for the front-end's track() to find (nothing to track then)
 std::mutex g_mu;
 std::unordered_map<uint64_t, Live> g_live;
+std::unordered_set<uint64_t> g_ran;  // callbacks that ran before their submit's track()
 void track(uint64_t ticket, KilnOwner owner, void* shim, void (*f)(void*)) {
     std::lock_guard l(g_mu);
+    if (g_ran.erase(ticket)) return;
     g_live[ticket] = Live{owner, shim, f};
 }
 void untrack(uint64_t ticket) {
     std::lock_guard l(g_mu);
-    g_live.erase(ticket);
+    if (!g_live.erase(ticket)) g_ran.insert(ticket);
 }
 
 template <typename Fn>
@@ -63,7 +69,6 @@ struct Shim {
     Fn done = nullptr;
     void* user = nullptr;
     std::string args;
-    uint64_t ticket = 0;
     uint32_t flags = 0;
 };
 template <typename S>
@@ -96,7 +101,7 @@ void KILN_CALL give_done(const KilnItemsResult* r, void* user) {
 
 KilnResult give(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnItemsDoneFn done, void* user, uint64_t* out, SubmitFn submit) {
     if (from_gate() || !gi::started() || !r || owner == 0) return submit(take, owner, r, done, user, out);
-    auto* s = new GiveShim{owner, done, user, {}, 0, take ? 1u : 0u};
+    auto* s = new GiveShim{owner, done, user, {}, take ? 1u : 0u};
     json a = {{"itemId", r->item}, {"count", r->count}};
     if (r->slot) a["slot"] = r->slot;
     if (r->flags & KILN_ITEMS_LEVEL) a["level"] = r->level;
@@ -108,7 +113,6 @@ KilnResult give(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnItems
         delete s;
         return rc;
     }
-    s->ticket = t;
     track(t, owner, s, &free_shim<GiveShim>);
     if (out) *out = t;
     return rc;
@@ -132,7 +136,7 @@ void KILN_CALL move_done(const KilnItemsMoveResult* r, void* user) {
 
 KilnResult move(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void* user, uint64_t* out, MoveFn submit) {
     if (from_gate() || !gi::started() || !r || owner == 0) return submit(owner, r, done, user, out);
-    auto* s = new MoveShim{owner, done, user, {}, 0, 0};
+    auto* s = new MoveShim{owner, done, user, {}, 0};
     s->args = json{{"kind", r->kind}, {"from", r->slot}, {"to", r->to}, {"toSlot", r->to_slot}, {"count", r->count}}.dump();
     uint64_t t = 0;
     const KilnResult rc = submit(owner, r, &move_done, s, &t);
@@ -140,7 +144,6 @@ KilnResult move(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItemsMoveDon
         delete s;
         return rc;
     }
-    s->ticket = t;
     track(t, owner, s, &free_shim<MoveShim>);
     if (out) *out = t;
     return rc;
@@ -166,7 +169,7 @@ void KILN_CALL equip_done(const KilnItemsEquipResult* r, void* user) {
 KilnResult equip(KilnOwner owner, const KilnItemsEquipRequest* r, KilnItemsEquipDoneFn done, void* user, uint64_t* out) {
     if (from_gate() || !gi::started() || !r || owner == 0) return kitems::equip_submit(owner, r, done, user, out);
     const bool off = (r->flags & KILN_ITEMS_EQUIP_UNEQUIP) != 0;
-    auto* s = new EquipShim{owner, done, user, {}, 0, off ? 1u : 0u};
+    auto* s = new EquipShim{owner, done, user, {}, off ? 1u : 0u};
     s->args = off ? json{{"equipmentSlot", r->equipment_slot}}.dump() : json{{"slot", r->slot}, {"equipmentSlot", r->equipment_slot}}.dump();
     uint64_t t = 0;
     const KilnResult rc = kitems::equip_submit(owner, r, &equip_done, s, &t);
@@ -174,7 +177,6 @@ KilnResult equip(KilnOwner owner, const KilnItemsEquipRequest* r, KilnItemsEquip
         delete s;
         return rc;
     }
-    s->ticket = t;
     track(t, owner, s, &free_shim<EquipShim>);
     if (out) *out = t;
     return rc;
@@ -182,7 +184,7 @@ KilnResult equip(KilnOwner owner, const KilnItemsEquipRequest* r, KilnItemsEquip
 
 KilnResult give_equip(KilnOwner owner, const KilnItemsGiveEquipRequest* r, KilnItemsEquipDoneFn done, void* user, uint64_t* out) {
     if (from_gate() || !gi::started() || !r || owner == 0) return kitems::give_equip_submit(owner, r, done, user, out);
-    auto* s = new EquipShim{owner, done, user, {}, 0, 2u};
+    auto* s = new EquipShim{owner, done, user, {}, 2u};
     s->args = json{{"itemId", r->item}, {"count", r->count}, {"equipmentSlot", r->equipment_slot}}.dump();
     uint64_t t = 0;
     const KilnResult rc = kitems::give_equip_submit(owner, r, &equip_done, s, &t);
@@ -190,7 +192,6 @@ KilnResult give_equip(KilnOwner owner, const KilnItemsGiveEquipRequest* r, KilnI
         delete s;
         return rc;
     }
-    s->ticket = t;
     track(t, owner, s, &free_shim<EquipShim>);
     if (out) *out = t;
     return rc;
@@ -213,7 +214,7 @@ void KILN_CALL rename_done(const KilnItemsRenameResult* r, void* user) {
 KilnResult rename(KilnOwner owner, const KilnItemsRenameRequest* r, KilnItemsRenameDoneFn done, void* user, uint64_t* out,
                   KilnItemsRenameResult* refusal) {
     if (from_gate() || !gi::started() || !r || owner == 0) return kitems::rename_submit(owner, r, done, user, out, refusal);
-    auto* s = new RenameShim{owner, done, user, {}, 0, 0};
+    auto* s = new RenameShim{owner, done, user, {}, 0};
     s->args = json{{"text", std::string(r->text, std::min<uint32_t>(r->len, KILN_ITEMS_NAME_CAPACITY))}}.dump(-1, ' ', false, json::error_handler_t::replace);
     uint64_t t = 0;
     const KilnResult rc = kitems::rename_submit(owner, r, &rename_done, s, &t, refusal);
@@ -222,7 +223,6 @@ KilnResult rename(KilnOwner owner, const KilnItemsRenameRequest* r, KilnItemsRen
         if (out) *out = t;
         return rc;
     }
-    s->ticket = t;
     track(t, owner, s, &free_shim<RenameShim>);
     if (out) *out = t;
     return rc;
@@ -250,14 +250,13 @@ void KILN_CALL upgrade_done(const KilnItemsUpgradeResult* r, void* user) {
 
 KilnResult gear_write(KilnOwner owner, const KilnItemsGearRequest* r, KilnItemsGearDoneFn done, void* user, uint64_t* out) {
     if (from_gate() || !gi::started() || !r || owner == 0) return kitems::gear_write(owner, r, done, user, out);
-    auto* s = new GearShim{owner, done, user, {}, 0, 0};
+    auto* s = new GearShim{owner, done, user, {}, 0};
     uint64_t t = 0;
     const KilnResult rc = kitems::gear_write(owner, r, &gear_done, s, &t);
     if (rc != KILN_OK) {
         delete s;
         return rc;
     }
-    s->ticket = t;
     track(t, owner, s, &free_shim<GearShim>);
     if (out) *out = t;
     return rc;
@@ -265,14 +264,13 @@ KilnResult gear_write(KilnOwner owner, const KilnItemsGearRequest* r, KilnItemsG
 
 KilnResult gear_upgrade(KilnOwner owner, const KilnItemsUpgradeRequest* r, KilnItemsUpgradeDoneFn done, void* user, uint64_t* out) {
     if (from_gate() || !gi::started() || !r || owner == 0) return kitems::gear_upgrade(owner, r, done, user, out);
-    auto* s = new UpgradeShim{owner, done, user, {}, 0, 0};
+    auto* s = new UpgradeShim{owner, done, user, {}, 0};
     uint64_t t = 0;
     const KilnResult rc = kitems::gear_upgrade(owner, r, &upgrade_done, s, &t);
     if (rc != KILN_OK) {
         delete s;
         return rc;
     }
-    s->ticket = t;
     track(t, owner, s, &free_shim<UpgradeShim>);
     if (out) *out = t;
     return rc;
@@ -296,14 +294,13 @@ void KILN_CALL fuel_done(const KilnItemsFuelResult* r, void* user) {
 
 KilnResult fuel(KilnOwner owner, const KilnItemsFuelRequest* r, KilnItemsFuelDoneFn done, void* user, uint64_t* out, FuelFn submit) {
     if (from_gate() || !gi::started() || !r || owner == 0) return submit(owner, r, done, user, out);
-    auto* s = new FuelShim{owner, done, user, {}, 0, 0};
+    auto* s = new FuelShim{owner, done, user, {}, 0};
     uint64_t t = 0;
     const KilnResult rc = submit(owner, r, &fuel_done, s, &t);
     if (rc != KILN_OK) {
         delete s;
         return rc;
     }
-    s->ticket = t;
     track(t, owner, s, &free_shim<FuelShim>);
     if (out) *out = t;
     return rc;
