@@ -4363,8 +4363,45 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.32",
+      "version": "0.2.0-dev.31.34",
       "status": "next",
+      "title": "Saved world settings that stick, and Living Legends' next asks",
+      "summary": "A mod's saved settings stay with a hosted or single-player world after it closes; followers wait for you to land instead of appearing in mid-air on a glide; mods learn when a villager appears, renew a buff with no gap and place server notices in other corners; a held pickaxe reads as a tool, and the server guide lists the rented hosts players have tried.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Saved world settings stick in hosted worlds",
+          "text": "A mod's Settings.Save() in a hosted or single-player world now survives the world's own autosaves, leaving and the shutdown save, so the main menu and the next start show the saved values (thanks netjunk).",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Followers wait for you to land",
+          "text": "A villager following or escorting you, and any creature guarding a player through Kiln, no longer teleports next to you in mid-air while you glide, fall or fly; he walks after you and is brought over once you land (thanks Marshall, Living Legends).",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Villagers appearing, renewed buffs and placed notices",
+          "text": "Mods get every villager once as it appears (Villagers.AppearedOrPresent), can renew a buff's time with no gap (Abilities.RenewBuff), and can show a server notice in any corner or the top centre (Notices.ShowAt) (thanks Marshall, Living Legends).",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Pickaxes read as tools, and rented hosts in the guide",
+          "text": "Game input reads a held pickaxe as a tool, the analyzer no longer flags server windows in a mod that lists Stations, and the dedicated server guide lists the rented hosts players tried: GTXGaming and G-Portal work, Nitrado doesn't (thanks AlphaNovaLight and Katzen_Opa).",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.32",
+      "status": "planned",
       "title": "Pets, taming and more registries",
       "summary": "Kiln makes pets and taming possible for mods, and adds registries for creatures, spells, buffs, perks, stations, skills, world rules, limits and loot.",
       "features": [
