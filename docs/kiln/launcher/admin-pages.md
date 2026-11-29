@@ -90,8 +90,10 @@ The map's Live tab has a Flame Altars section (since 0.2.0-dev.31.32, Kiln.Admin
 its switch is on): each altar as a flame with its name and its build zone as a box (abandoned ones grey), a legend, the
 count with the Flame level's limit, and a Show button per altar; hover an altar for its level and zone, click it for its
 menu (teleports to it, New zone here…, a route, a waypoint). Where the server's Kiln.Admin has no `altars_list` the
-section says so in one line: "needs Kiln 0.2.0-dev.31.32 or later" when the server's Kiln is older (the session's
-`kiln`), "your role can't see the Flame Altars" when it is not (a host that lists only the ops a role may use).
+section says so in one line, "needs Kiln 0.2.0-dev.31.32 or later", when the server's Kiln is older (the session's
+`kiln`) or doesn't say which it is. When that Kiln is new enough but the session doesn't list the op, a host that lists
+only the ops a role may use left it out (Kilnwarden 0.1.8: a moderator read, as `build_bases` is, since where players'
+bases stand matters on PvP servers), and the section is left out too: no line, no switch, no request (`altarsHidden`).
 "New zone here…" on a spot, a marker or an altar opens the zone form with that centre and draws the zone with a handle
 on its west edge (clear of the menu): dragging it sets the radius, typing moves it (`tests/admin-map-altars.spec.ts`).
 

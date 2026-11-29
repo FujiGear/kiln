@@ -16,7 +16,7 @@ import { deleteWaypoint, saveWaypoint, useHistory } from "../history";
 import type { EnemiesResult, Zone } from "../types";
 import { Banner, Button, TextInput, confirm, toastError, toastOk, agoS } from "../ui";
 import { ACTIONS, actionLabel, DEFAULT_DENY, useMapFocus, useZoneDraft, zoneArgs } from "../zones";
-import { altarShapes, altarsCount, altarsNote, type AltarShape, type AltarsResult } from "./altars";
+import { altarShapes, altarsCount, altarsHidden, altarsNote, type AltarShape, type AltarsResult } from "./altars";
 import { Height, KIND_COLOR, MapEngine, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
 import "./map.css";
 
@@ -180,13 +180,17 @@ export function MapView({ height }: { height: number }) {
   const zoneDraft = useZoneDraftShape((s) => s.d);
   const setZoneDraft = useZoneDraftShape((s) => s.set);
   const zones = useAdminQuery<Zone[]>("zones_list", {}, { refetchInterval: 6000 });
-  // Flame Altars: a Kiln older than 0.2.0-dev.31.32 has no altars_list (altarsNote says so); bases change seldom
+  // Flame Altars: a Kiln older than 0.2.0-dev.31.32 has no altars_list (altarsNote says so); a host that lists only a
+  // role's ops (Kilnwarden: moderators and up) leaves it out for the others, and the section goes (altarsHidden). Nothing
+  // of an earlier answer stays once the session no longer lists it. Bases change seldom.
   const hasAltars = useHasOp("altars_list");
   const altarsQ = useAdminQuery<AltarsResult>("altars_list", {}, { refetchInterval: 15000, enabled: ui.altars });
-  const altars = useMemo(() => altarShapes(altarsQ.data), [altarsQ.data]);
+  const altars = useMemo(() => (hasAltars ? altarShapes(altarsQ.data) : []), [altarsQ.data, hasAltars]);
   const altarsRef = useRef<AltarShape[]>(altars);
   altarsRef.current = altars;
-  const altarLine = altarsNote({ ready: st.ready, hasOp: hasAltars, kiln: st.session?.kiln, error: altarsQ.error?.message });
+  const altarState = { ready: st.ready, hasOp: hasAltars, kiln: st.session?.kiln, error: altarsQ.error?.message };
+  const altarLine = altarsNote(altarState);
+  const altarsOff = altarsHidden(altarState);
   // the signed-in user's own player, where the host can tell (Kilnwarden: a linked Steam sign-in)
   const selfSid = (adminHost().useSelfSteamId ?? noSelf)();
   const hasZones = useHasOp("zones_add");
@@ -510,7 +514,7 @@ export function MapView({ height }: { height: number }) {
           {ui.tab === "find" ? <FindPanel F={F} missing={findMissing} ui={ui} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
           {ui.tab === "live" ? (
             <LivePanel players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints} graves={hist.graves} zones={zones.data ?? []} ui={ui} setUi={setUi}
-              altars={hasAltars ? altars : []} altarCount={hasAltars && altarsQ.data ? altarsCount(altarsQ.data) : null} altarLine={altarLine}
+              altars={altars} altarCount={hasAltars && altarsQ.data ? altarsCount(altarsQ.data) : null} altarLine={altarLine} hideAltars={altarsOff}
               enemies={enemies.length} enemyErr={enemyErr} hasEnemies={hasEnemies} routeFrom={ra?.name ?? (route?.from.kind === "point" ? route.from.name : undefined)}
               go={(x, z) => eng.current?.flyTo(x, z, 5)} follow={(e) => { const n = ui.follow === e ? null : e; setUi({ follow: n }); const pos = n != null ? players.find((p) => p.entity === n)?.pos : null; if (pos) eng.current?.flyTo(pos.x, pos.z, 5); }} />
           ) : null}
@@ -758,9 +762,9 @@ function FindPanel({ F, missing, ui, findQ, setFindQ, toggle, addAll, dropsBy, c
   );
 }
 
-function LivePanel({ players, connected, reason, waypoints, graves, zones, altars, altarCount, altarLine, ui, setUi, enemies, enemyErr, hasEnemies, routeFrom, go, follow }: {
+function LivePanel({ players, connected, reason, waypoints, graves, zones, altars, altarCount, altarLine, hideAltars, ui, setUi, enemies, enemyErr, hasEnemies, routeFrom, go, follow }: {
   players: AdminPlayer[]; connected: boolean; reason?: string; waypoints: { name: string; pos: AdminPos }[]; graves: { key: string; name: string | null; pos: AdminPos; at: number }[];
-  zones: Zone[]; altars: AltarShape[]; altarCount: string | null; altarLine: string | null; ui: MapUi; setUi: (p: Partial<MapUi>) => void; enemies: number; enemyErr: string; hasEnemies: boolean; routeFrom?: string;
+  zones: Zone[]; altars: AltarShape[]; altarCount: string | null; altarLine: string | null; hideAltars: boolean; ui: MapUi; setUi: (p: Partial<MapUi>) => void; enemies: number; enemyErr: string; hasEnemies: boolean; routeFrom?: string;
   go: (x: number, z: number) => void; follow: (e: number) => void;
 }) {
   const t = useT();
@@ -785,7 +789,7 @@ function LivePanel({ players, connected, reason, waypoints, graves, zones, altar
             <span className="ka-map-btns"><Button size="s" variant="ghost" onClick={() => go(z.pos.x, z.pos.z)}>{t("common.show")}</Button></span></div>
         )) : <p className="ka-map-muted">{t("admin.map.zonesEmpty")}</p>}
       </section>
-      <section className="ka-map-group" data-testid="map-altars">
+      {hideAltars ? null : <section className="ka-map-group" data-testid="map-altars">
         <h3><span>{t("admin.map.altars")}</span><small>{ui.altars ? altars.length : t("admin.map.off")}</small></h3>
         <label className="ka-map-inline"><input type="checkbox" checked={ui.altars} onChange={(e) => setUi({ altars: e.target.checked })} /> {t("admin.map.showAltars")}</label>
         {altarLine ? <p className="ka-map-muted ka-map-warn" data-testid="map-altars-note">{altarLine}</p> : null}
@@ -803,7 +807,7 @@ function LivePanel({ players, connected, reason, waypoints, graves, zones, altar
             )) : <p className="ka-map-muted">{t("admin.map.altarsEmpty")}</p>}
           </>
         ) : null}
-      </section>
+      </section>}
       <section className="ka-map-group">
         <h3><span>{t("admin.map.waypoints")}</span><small>{waypoints.length}</small></h3>
         {waypoints.length ? waypoints.map((w) => (

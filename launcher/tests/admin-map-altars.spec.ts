@@ -49,6 +49,20 @@ test("on a Kiln without altars_list, the layer says so in one line and the rest 
   await expect(page.locator(".ka-player").first()).toBeVisible(LOAD);
 });
 
+test("a role the host doesn't open altars_list to (a Kilnwarden viewer): no Flame Altars section, no markers, no request", async ({ page }) => {
+  // the server's Kiln has the op; the host's ready lists only what this user's role may use (Kilnwarden 0.1.8: moderators)
+  const kap = await kapServer(page, (w) => { w.ops = w.ops.filter((o) => o !== "altars_list"); w.kiln = "0.2.0-dev.31.32"; });
+  await openMap(page);
+  await expect(page.locator(".ka-player").first()).toBeVisible(LOAD);
+  // the Live tab's other sections are there (the zones'), the altars' is not
+  await expect(page.locator(".ka-map-group").first()).toBeVisible();
+  await expect(page.getByTestId("map-altars")).toHaveCount(0);
+  await expect(page.getByTestId("map-altars-note")).toHaveCount(0);
+  await expect(page.locator(".ka-altar")).toHaveCount(0);
+  // and nothing asks for them (no refused request every 15 s)
+  expect(kap.frames.some((f) => f.t === "req" && f.op === "altars_list")).toBe(false);
+});
+
 test("a spot's menu: Teleport me here first, then each other player; an altar's: teleport there and a new zone", async ({ page }) => {
   await selfHost(page);
   await kapServer(page);

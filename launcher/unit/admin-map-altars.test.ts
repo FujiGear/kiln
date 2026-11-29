@@ -1,7 +1,7 @@
 // The admin map's Flame Altar layer (src/admin/map/altars.ts; 0.2.0-dev.31.32, AlphaNovaLight): altars_list as shapes and
 // tooltip lines, the Live tab's one line when the server's Kiln has no altars_list, and a zone radius dragged on the map.
 import { expect, test } from "bun:test";
-import { ALTARS_KILN, altarShapes, altarsCount, altarsNote, compareKiln, draggedRadius, type AltarsResult } from "../src/admin/map/altars";
+import { ALTARS_KILN, altarShapes, altarsCount, altarsHidden, altarsNote, compareKiln, draggedRadius, type AltarsResult } from "../src/admin/map/altars";
 
 const result: AltarsResult = {
   flameLevel: 4, limit: 6,
@@ -33,9 +33,21 @@ test("without altars_list the layer says why in one line", () => {
   expect(altarsNote({ ready: false, hasOp: false, kiln: "0.2.0-dev.31.31" })).toBeNull();
   expect(altarsNote({ ready: true, hasOp: false, kiln: "0.2.0-dev.31.31" })).toBe(`Flame Altars need Kiln ${ALTARS_KILN} or later on the server (it runs 0.2.0-dev.31.31).`);
   expect(altarsNote({ ready: true, hasOp: false, kiln: null })).toBe(`Flame Altars need Kiln ${ALTARS_KILN} or later on the server.`);
-  expect(altarsNote({ ready: true, hasOp: false, kiln: "0.2.0-dev.31.32" })).toBe("Your role can't see the Flame Altars here.");
+  // a Kiln that has it, but this session doesn't list it: no line, the section goes (altarsHidden)
+  expect(altarsNote({ ready: true, hasOp: false, kiln: "0.2.0-dev.31.32" })).toBeNull();
   expect(altarsNote({ ready: true, hasOp: true, kiln: "0.2.0-dev.31.32", error: "kiln.build is unavailable" })).toBe("Flame Altars: kiln.build is unavailable");
   expect(altarsNote({ ready: true, hasOp: true, kiln: "0.2.0-dev.31.32" })).toBeNull();
+});
+
+test("a role the host doesn't open altars_list to (a Kilnwarden viewer) sees no Flame Altars section at all", () => {
+  expect(altarsHidden({ ready: true, hasOp: false, kiln: "0.2.0-dev.31.32" })).toBe(true);
+  expect(altarsHidden({ ready: true, hasOp: false, kiln: "0.2.0-dev.32.1" })).toBe(true);
+  // an older Kiln (or one that doesn't say): the section stays, with its one line
+  expect(altarsHidden({ ready: true, hasOp: false, kiln: "0.2.0-dev.31.31" })).toBe(false);
+  expect(altarsHidden({ ready: true, hasOp: false, kiln: null })).toBe(false);
+  expect(altarsHidden({ ready: true, hasOp: false, kiln: "dev build" })).toBe(false);
+  expect(altarsHidden({ ready: true, hasOp: true, kiln: "0.2.0-dev.31.32" })).toBe(false);
+  expect(altarsHidden({ ready: false, hasOp: false, kiln: "0.2.0-dev.31.32" })).toBe(false);
 });
 
 test("Kiln versions in order, a release above its pre-releases", () => {

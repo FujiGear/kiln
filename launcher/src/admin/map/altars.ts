@@ -97,18 +97,31 @@ export function compareKiln(a: string, b: string): -1 | 0 | 1 | null {
   return sign(p.length - q.length);
 }
 
+/** What altarsNote and altarsHidden read: the session's state, whether it lists altars_list, the server's Kiln. */
+export interface AltarsState { ready: boolean; hasOp: boolean; kiln?: string | null; error?: string | null }
+
 /** The one line the Live tab shows when the altar layer can't: the server's Kiln is older than ALTARS_KILN (its
- *  Kiln.Admin has no altars_list), the op isn't open to this user (a host such as Kilnwarden lists only the ops a role
- *  may use), or the last read failed. null: nothing to say (not connected yet: the tab says that already). */
-export function altarsNote(s: { ready: boolean; hasOp: boolean; kiln?: string | null; error?: string | null }): string | null {
+ *  Kiln.Admin has no altars_list) or doesn't say which it is, or the last read failed. null: nothing to say (not
+ *  connected yet: the tab says that already; or the op isn't open to this user: altarsHidden). */
+export function altarsNote(s: AltarsState): string | null {
   if (!s.ready) return null;
   if (!s.hasOp) {
     const older = s.kiln ? compareKiln(s.kiln, ALTARS_KILN) : null;
     if (older === -1) return t("admin.map.altarsNeedKilnRuns", { version: ALTARS_KILN, kiln: s.kiln! });
     if (older === null) return t("admin.map.altarsNeedKiln", { version: ALTARS_KILN });
-    return t("admin.map.altarsNotOpen");
+    return null;
   }
   return s.error ? t("admin.map.altarsError", { message: s.error }) : null;
+}
+
+/** True when the Live tab leaves the Flame Altars section out: the server's Kiln has altars_list (ALTARS_KILN or later)
+ *  but the session doesn't list it, because the host lists only the ops this user's role may use (Kilnwarden 0.1.8:
+ *  where players' bases stand is a moderator read, as build_bases is). No line, no switch: as for a teleport or a new
+ *  zone the role may not make. */
+export function altarsHidden(s: AltarsState): boolean {
+  if (!s.ready || s.hasOp || !s.kiln) return false;
+  const c = compareKiln(s.kiln, ALTARS_KILN);
+  return c === 0 || c === 1;
 }
 
 /** A zone radius dragged on the map: whole metres from the centre to the handle, 1 to 2000 (zones_add's range). */

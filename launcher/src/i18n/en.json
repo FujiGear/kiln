@@ -654,7 +654,6 @@
       },
       "altarsNeedKilnRuns": "Flame Altars need Kiln {version} or later on the server (it runs {kiln}).",
       "altarsNeedKiln": "Flame Altars need Kiln {version} or later on the server.",
-      "altarsNotOpen": "Your role can't see the Flame Altars here.",
       "altarsError": "Flame Altars: {message}",
       "showAltars": "Show Flame Altars and their build zones",
       "altarsLegendAltar": "Altar",
