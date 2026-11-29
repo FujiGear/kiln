@@ -49,7 +49,7 @@ public static unsafe partial class Creatures
 
     private static IReadOnlyList<CreatureTemplate>? _templates;
     private static Dictionary<Guid, CreatureTemplate>? _byId;
-    private static ulong _rowsGeneration;
+    private static ulong _rowsRevision;  // RegistryRows.Revision the list was read with (0: no rows)
 
     /// <summary>Every creature/NPC template Kiln knows (enemy AI, wildlife, animals, villagers), sorted by name. Any
     /// thread. <see cref="CreatureTemplate.IsLoaded"/> is filled in once the world runs. The values the creatures registry
@@ -62,9 +62,10 @@ public static unsafe partial class Creatures
             var list = _templates;
             var s = Status;
             var rows = RegistryReads.Rows;
-            var generation = rows?.Generation ?? 0;
-            // reload once the LOADED bits are known (the engine check runs at the first steps), and at each registry generation
-            if (list != null && generation == _rowsGeneration &&
+            var revision = rows?.Revision ?? 0;
+            // reload once the LOADED bits are known (the engine check runs at the first steps), and at each new read of the
+            // registry's rows (a generation, or registry.json rebuilt within one)
+            if (list != null && revision == _rowsRevision &&
                 (s is null || (list.Count == s.Catalog && list.Count(t => t.IsLoaded && !t.IsRuntime) == s.CatalogLoaded))) return list;
             var t = CreaturesNative.T;
             if (t == null) return [];
@@ -77,7 +78,7 @@ public static unsafe partial class Creatures
             }
             if (rows is not null && rows.Any("creatures")) res = WithRegistry(res, rows);
             _byId = res.ToDictionary(x => x.Id);
-            _rowsGeneration = generation;
+            _rowsRevision = revision;
             return _templates = res;
         }
     }

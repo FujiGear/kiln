@@ -434,7 +434,7 @@ public static unsafe class Progression
     }
 
     private static IReadOnlyList<SkillNode>? _tree;
-    private static ulong _treeGeneration;
+    private static ulong _treeRevision;  // RegistryRows.Revision the tree was read with (0: no rows)
 
     /// <summary>The game's skill tree (empty before the server world's first step). A node's cost is the skills registry's
     /// result wherever a writer changed it (registry edits, data packs; since 0.2.0-dev.32, the Gate's one reader), and the
@@ -445,8 +445,8 @@ public static unsafe class Progression
         get
         {
             var rows = RegistryReads.Rows;
-            var generation = rows?.Generation ?? 0;
-            if (_tree is { Count: > 0 } && generation == _treeGeneration) return _tree;
+            var revision = rows?.Revision ?? 0;
+            if (_tree is { Count: > 0 } && revision == _treeRevision) return _tree;
             var t = Require(nameof(Tree));
             var buf = new NativeNode[1024];
             uint n = 0;
@@ -461,7 +461,7 @@ public static unsafe class Progression
                 list.Add(WithRegistry(new SkillNode(x.Id, (SkillNodeType)x.Type, x.Cost, x.MaxLevel, x.LevelIndex, x.ClassAlignment,
                     x.ActiveSkillUnlock, x.Incoming, x.Outgoing, (int)x.Index, x.UiX, x.UiY), rows));
             }
-            _treeGeneration = generation;
+            _treeRevision = revision;
             return _tree = list;
         }
     }
