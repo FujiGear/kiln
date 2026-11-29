@@ -189,6 +189,10 @@ void registry_yield_test() {
           std::to_string(w.size()) + " " + why);
     check("yield.a-report-that-does-not-read", registry_material_writes("{not json", &why).empty() && !why.empty(), why);
     check("yield.no-fields-no-writes", registry_material_writes(R"({"format": 1})", &why).empty());
+    why.clear();
+    const auto cut = registry_material_writes(R"({"fields": [{"registry": "materials", "id": "game:building_0000000f", "field": "health",
+        "writers": [{"kind": "registry", "mod": "m"}], "winner": "m"}], "truncated": {"fields": 3, "conflicts": 0, "refused": 0, "added": 0, "removed": 0}})", &why);
+    check("yield.a-cut-report-says-so", cut.size() == 1 && why.find("3 field row(s) out") != std::string::npos, why);
 
     Tweak a;  // a tweak of the same material: hardness is the registry's, health stays the tweak's
     a.mod = "old", a.block = "harder", a.material = "StoneRough", a.cell = 155;
@@ -199,6 +203,12 @@ void registry_yield_test() {
     Tweak c;  // another material: untouched
     c.mod = "old", c.block = "wood", c.material = "WoodRough", c.cell = 143;
     c.strength.hardness = 1;
+    // gen 0: with no registry edit of a material every tweak stays as written (old mods keep their numbers)
+    std::vector<Tweak> same{a, b, c};
+    std::vector<std::string> none_notes;
+    check("yield.no-registry-edit-changes-nothing",
+          yield_to_registry(&same, {}, [](const RegistryWrite& r) { return material_cell(r.registry, r.id); }, &none_notes) == 0 && same.size() == 3 &&
+              same[0].strength.hardness == 5 && same[0].strength.health == 900 && same[1].strength.health == 7 && same[2].strength.hardness == 1 && none_notes.empty());
     std::vector<Tweak> tweaks{a, b, c};
     const auto cell_of = [](const RegistryWrite& r) { return material_cell(r.registry, r.id); };
     std::vector<std::string> notes;

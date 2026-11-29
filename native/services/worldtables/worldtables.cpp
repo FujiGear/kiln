@@ -656,7 +656,7 @@ void yield_tweaks_to_registry() {
     if (report.empty()) return;
     std::string why;
     const std::vector<RegistryWrite> written = registry_material_writes(report, &why);
-    if (!why.empty()) WT_W("worldtables: %s: material tweaks apply as written", why.c_str());
+    if (!why.empty()) WT_W("worldtables: %s", why.c_str());
     if (written.empty()) return;
     std::vector<std::string> notes;
     const size_t n = yield_to_registry(&g_tweaks, written, [](const RegistryWrite& w) { return material_cell(w.registry, w.id); }, &notes);

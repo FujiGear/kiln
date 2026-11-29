@@ -1784,6 +1784,10 @@ std::vector<RegistryWrite> registry_material_writes(const std::string& report, s
     }
     const auto fields = doc.find("fields");
     if (fields == doc.end() || !fields->is_array()) return out;
+    // the report caps its field rows: a cut report may leave a registry edit out, so the caller says so
+    if (doc.contains("truncated") && doc["truncated"].is_object() && doc["truncated"].value("fields", 0) > 0 && why)
+        *why = "the registry's report left " + std::to_string(doc["truncated"].value("fields", 0)) +
+               " field row(s) out: a registry edit among them is not seen here, and a tweak of that field applies over it";
     for (const ojson& f : *fields) {
         if (!f.is_object() || !f.contains("registry") || !f["registry"].is_string() || !f.contains("id") || !f["id"].is_string() ||
             !f.contains("field") || !f["field"].is_string() || f.value("raw", false))

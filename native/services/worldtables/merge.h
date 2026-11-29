@@ -246,7 +246,8 @@ struct RegistryWrite {
 };
 inline const char* const kMaterialRegistries[] = {"materials", "terrainMaterials"};
 // From the body of state/registry.json (kiln.registry report_json): every field of the two materials registries whose writers
-// include a registry edit (kind "registry"), with the mod that decided it (its "winner"). A body that does not read: none, *why.
+// include a registry edit (kind "registry"), with the mod that decided it (its "winner"). A body that does not read: none, *why;
+// a report that left field rows out (its "truncated"): the rows it has, and *why says what may be missing.
 std::vector<RegistryWrite> registry_material_writes(const std::string& report, std::string* why);
 // Leaves out of `tweaks` every strength field a registry edit wrote for that tweak's material (cell_of: a write's Kiln id ->
 // its cell, -1 when it names no game material; a write of the wrong registry for the cell, terrain against building, names no
