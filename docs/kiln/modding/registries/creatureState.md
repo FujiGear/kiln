@@ -54,7 +54,6 @@ One creature's, NPC's or player's live values on the server: health, attributes,
 | `relations.cyclops` | enum (game, hostile, friendly, neutral) | - | - | world | unproven: writes refused (kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before); What it does toward the cyclops faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral. |
 | `relations.drak` | enum (game, hostile, friendly, neutral) | - | - | world | unproven: writes refused (kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before); What it does toward the drak faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral. |
 | `relations.ancients` | enum (game, hostile, friendly, neutral) | - | - | world | unproven: writes refused (kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before); What it does toward the ancients faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral. |
-| `control.leased` | bool | - | - | world | read-only; A mod holds a control lease of its body now (Kiln.CreatureControl, pets). |
 
 | Action | Arguments | What it does |
 |---|---|---|

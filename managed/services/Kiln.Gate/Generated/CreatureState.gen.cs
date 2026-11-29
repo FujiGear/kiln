@@ -115,12 +115,6 @@ public static class CreatureState
         /// <summary>What it does toward the ancients faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral. (read and written as JSON)</summary>
         public static readonly global::Kiln.GateField<string> Ancients = new("creatureState", "relations.ancients");
     }
-    /// <summary>The <c>control</c> fields.</summary>
-    public static class Control
-    {
-        /// <summary>A mod holds a control lease of its body now (Kiln.CreatureControl, pets). (read-only)</summary>
-        public static readonly global::Kiln.GateField<bool> Leased = new("creatureState", "control.leased");
-    }
     /// <summary>Deals damage as a real hit of the game's (health change, killing blow, hit reaction, damage numbers, kill credit to the attacker), as Combat.Damage. The hit applies in the game's next hit conclusion. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Damage(global::Kiln.GateKey key, long amount, global::Kiln.GateKey? attacker = null, string? reaction = null, long? pushBack = null, double? aggro = null, bool? silent = null, bool? noCredit = null, bool? forceInterrupt = null)
     {

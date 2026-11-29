@@ -3592,14 +3592,126 @@
             "friendly",
             "neutral"
           ]
-        },
-        "control.leased": {
-          "id": 46,
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "petState": {
+      "id": 19,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "summoned": {
+          "id": 1,
           "since": "0.1.0",
           "kind": "bool",
           "applies": "now",
           "ops": "none",
           "readOnly": true
+        },
+        "order": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "values": [
+            "follow",
+            "stay",
+            "attack"
+          ]
+        },
+        "downed": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        },
+        "level": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 1,
+          "max": 255
+        },
+        "health": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 1000000000
+        },
+        "healthMax": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 1000000000
+        },
+        "taming.progress": {
+          "id": 7,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 255
+        },
+        "taming.steps": {
+          "id": 8,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 255
+        },
+        "taming.heldRefunds": {
+          "id": 9,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "now",
+          "ops": "list",
+          "readOnly": false,
+          "element": "struct"
+        },
+        "taming.heldRefunds[].item": {
+          "id": 10,
+          "since": "0.1.0",
+          "kind": "ref",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "taming.heldRefunds[].taken": {
+          "id": 11,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000000000
         }
       },
       "retired": {},

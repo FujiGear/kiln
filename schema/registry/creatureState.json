@@ -650,18 +650,6 @@
           "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before"
         }
       }
-    },
-    "control": {
-      "type": "struct",
-      "doc": "Kiln's creature control broker (kiln.creature_control).",
-      "fields": {
-        "leased": {
-          "type": "bool",
-          "readOnly": true,
-          "doc": "A mod holds a control lease of its body now (Kiln.CreatureControl, pets).",
-          "state": "proven"
-        }
-      }
     }
   },
   "actions": {

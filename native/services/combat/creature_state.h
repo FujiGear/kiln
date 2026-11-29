@@ -3,8 +3,7 @@
 //
 // The creatureState binder's portable half: the kind's descriptor and callbacks (kiln.internal.gate, ../../core/src/
 // gate_internal.h) over an Ops table of the game side. kiln.combat (gate_binder.cpp) gives it the real Ops (its own
-// health, attribute and god-mode code, kiln.creatures' per-entity values, kiln.npcai's rows, kiln.creature_control's
-// leases); the host test (tests/creature_state_test.cpp) gives it fakes and runs it under the real Gate core.
+// health, attribute and god-mode code, kiln.creatures' per-entity values, kiln.npcai's rows); the host test (tests/creature_state_test.cpp) gives it fakes and runs it under the real Gate core.
 //
 // Rules (docs/kiln/services/gate.md "Binders"):
 //  - every callback runs on the server world's thread at the Gate turn (Pre), never under a Gate lock but the turn's;
@@ -38,7 +37,7 @@
 namespace kc::cstate {
 
 // What a field of the kind is (its schema name decides, never its index: the schema may add fields).
-enum class F : uint8_t { Unknown, Health, HealthMax, Dead, Attr, Invulnerable, Creature, Relation, ControlLeased };
+enum class F : uint8_t { Unknown, Health, HealthMax, Dead, Attr, Invulnerable, Creature, Relation };
 struct FieldMap {
     F f = F::Unknown;
     uint32_t a = 0, b = 0;  // Attr: KILN_ATTR_*; Creature: KILN_CF_* and its index; Relation: the faction
@@ -75,7 +74,6 @@ inline FieldMap map_field(std::string_view n) {
     else if (n == "speedFactor") m.f = F::Creature, m.a = KILN_CF_SPEED, m.whole = false;
     else if (n == "damageFactor") m.f = F::Creature, m.a = KILN_CF_DAMAGE, m.whole = false;
     else if (n == "loot.disabled") m.f = F::Creature, m.a = KILN_CF_LOOT_DISABLED;
-    else if (n == "control.leased") m.f = F::ControlLeased;
     else if (n.substr(0, 7) == "resist.") {
         for (const Resist& r : kResist)
             if (n.substr(7) == r.name) m.f = F::Creature, m.a = KILN_CF_RESIST, m.b = r.slot, m.whole = false;
@@ -108,8 +106,6 @@ struct Ops {
     // kiln.npcai: the entity's relation toward a faction as its rows answer (KILN_REL_*), and the Gate's own row
     KilnResult (*rel_get)(void* u, uint32_t e, uint32_t faction, uint32_t* out) = nullptr;
     KilnResult (*rel_set)(void* u, uint32_t e, uint32_t faction, uint32_t rel) = nullptr;
-    // kiln.creature_control: a control lease on its body now
-    KilnResult (*leased)(void* u, uint32_t e, bool* out) = nullptr;
     // kiln.combat's hits and heals (the damage / kill / heal actions): a queued hit's id, its state, a silent heal
     KilnResult (*damage)(void* u, KilnOwner owner, const KilnDamageRequest* req, uint64_t* id) = nullptr;
     KilnResult (*hit_status)(void* u, uint64_t id, KilnHitStatus* out) = nullptr;
@@ -297,12 +293,6 @@ public:
                 *out = v_int(r);
                 return KILN_OK;
             }
-            case F::ControlLeased: {
-                bool l = false;
-                if (KilnResult rc = ops_.leased(ops_.user, e, &l); rc != KILN_OK) return rc;
-                *out = v_bool(l);
-                return KILN_OK;
-            }
             case F::Unknown: break;
         }
         return KILN_ERR_UNAVAILABLE;
@@ -479,7 +469,6 @@ private:
             }
             case F::HealthMax:
             case F::Dead:
-            case F::ControlLeased:
             case F::Unknown: break;
         }
         return KILN_ERR_INVALID_ARGUMENT;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Host test of the creatureState binder (../creature_state.h) under the real Gate core (core/src/services/gate_core.cpp),
-// over a fake game (entities with health, attribute pairs, god mode holders, kiln.creatures' layers, kiln.npcai rows and
-// control leases). DESIGN 10.4's instance-lane list: write, read, hold, the game's change journaled, release, revert, stale
+// over a fake game (entities with health, attribute pairs, god mode holders, kiln.creatures' layers, kiln.npcai rows).
+// DESIGN 10.4's instance-lane list: write, read, hold, the game's change journaled, release, revert, stale
 // key; plus the old APIs' notes (journaled under the caller, reverted on its removal), invulnerability's inline hold over the
 // old holders, kiln.creatures' Gate layer above the old owner layers, the game's clamps, refusals and the key forms.
 // Run by test-creature-state.sh (ASan/UBSan). CSTATE_RED=1 runs it without registering the binder (the red run).
@@ -33,7 +33,6 @@ struct Game {
         std::map<uint32_t, double> below;       // kiln.creatures: the value beneath the Gate's layer (old layers, original)
         std::map<uint32_t, double> gate_layer;  // kiln.creatures: the Gate's layer
         std::map<uint32_t, uint32_t> rel;       // kiln.npcai: the Gate's row
-        bool leased = false;
     };
     std::map<uint32_t, Ent> ents;
     int set_health_calls = 0, cr_sets = 0, cr_clears = 0;
@@ -155,12 +154,6 @@ struct Game {
             if (!x) return KILN_ERR_NOT_FOUND;
             if (r == 0) x->rel.erase(faction);
             else x->rel[faction] = r;
-            return KILN_OK;
-        };
-        o.leased = [](void* u, uint32_t e, bool* out) -> KilnResult {
-            Ent* x = g(u)->find(e);
-            if (!x) return KILN_ERR_NOT_FOUND;
-            *out = x->leased;
             return KILN_OK;
         };
         o.damage = [](void* u, KilnOwner owner, const KilnDamageRequest* q, uint64_t* id) -> KilnResult {
@@ -452,7 +445,7 @@ void test_creatures_layer() {
           "loot.disabled, faction (farmAnimal) and resist.fire write through the Gate's layer");
 }
 
-void test_relations_and_control() {
+void test_relations_and_read_only() {
     Fixture f;
     const KilnOwner m = f.mod("m");
     const uint64_t t = f.put(m, "relations.player", 2, vi(KILN_REL_HOSTILE));
@@ -460,10 +453,8 @@ void test_relations_and_control() {
     // relations are unproven in this release: refused, with the schema's reason
     check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:unproven"),
           "relations.* are unproven: REFUSED gate:unproven with the reason");
-    f.game.ents[2].leased = true;
-    check(f.read("control.leased", 2).i == 1, "control.leased reads kiln.creature_control's lease");
-    const uint64_t t2 = f.put(m, "control.leased", 2, vb(false));
-    check(res(*f.g, t2).outcome == KILN_GATE_REFUSED && has(res(*f.g, t2).reason, "gate:read_only"), "control.leased is read only");
+    const uint64_t t2 = f.put(m, "dead", 2, vb(true));
+    check(res(*f.g, t2).outcome == KILN_GATE_REFUSED && has(res(*f.g, t2).reason, "gate:read_only"), "dead is read only");
 }
 
 void test_clamps_and_refusals() {
@@ -577,7 +568,7 @@ int main() {
     test_stale_key();
     test_invulnerable_inline();
     test_creatures_layer();
-    test_relations_and_control();
+    test_relations_and_read_only();
     test_clamps_and_refusals();
     test_old_api_notes();
     test_actions();
