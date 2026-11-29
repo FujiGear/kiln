@@ -397,6 +397,7 @@ bool set(KilnOwner, const std::string&, const std::string&, const std::string&, 
 bool reset(KilnOwner, const std::string&, const std::string&, const std::string&) { return false; }
 void apply(KilnOwner, const std::string&, const ojson& doc, ojson* rest, size_t* n, std::vector<std::string>*) { *rest = doc, *n = 0; }
 void forget(KilnOwner) {}
+void ready(KilnOwner) {}
 }  // namespace codefront
 }  // namespace kc
 

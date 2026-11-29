@@ -1688,7 +1688,7 @@ void content_front_end_prepares_the_base_unlocked() {
     g_generations = {{"change", 1}};
     int prepares = 0;
     bool locked = false;
-    g_stage_extra = [&](RegistryLive& in) {
+    const auto lazy = [&](RegistryLive& in) {
         // the whole base as the first use reads it (this fixture's stage() names what its base holds after this hook)
         const registry::stage::LiveData whole{in.base, in.old, in.result, in.ids, in.nums, {"items.maxStack", "items.rarity"}};
         in.prepare = [whole, &prepares, &locked](registry::stage::LiveData* out, std::string*) {
@@ -1698,6 +1698,7 @@ void content_front_end_prepares_the_base_unlocked() {
             return true;
         };
     };
+    g_stage_extra = lazy;
     stage({});
     registry_live_world_begin();
     apply_registry_files({});
@@ -1713,6 +1714,7 @@ void content_front_end_prepares_the_base_unlocked() {
     // kiln.content's set, apply_json and kiln.gamedata's set_json call ready before they take the store's lock
     world();
     g_generations = {{"change", 1}};
+    g_stage_extra = lazy;  // world() clears it
     prepares = 0, locked = false;
     stage({});
     registry_live_world_begin();
