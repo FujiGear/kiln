@@ -372,7 +372,9 @@ internal static unsafe class Guarding
     }
 
     /// <summary>Whether the guarded target is in the air now (tests replace it).</summary>
-    internal static Func<EntityId, bool> TargetInAir = static _ => false;
+    /// <remarks>kiln.players' Airborne (DynamicLocomotion's state Falling, HangGliding or Flying, server world); a target
+    /// it cannot read (not a player) counts as on the ground, as before.</remarks>
+    internal static Func<EntityId, bool> TargetInAir = static e => PlayerStates.Check(e, PlayerStateId.Airborne) == true;
 
     /// <summary>Why a catch-up teleport is due now, or null when none is: farther than CatchUpDistance (twice that while
     /// it fights), or stood still StuckSeconds while the target is out of its guard range.</summary>
@@ -384,7 +386,10 @@ internal static unsafe class Guarding
             why = $"{dist:0.0} m away (catch-up distance {op.CatchUpDistance:0})";
         else if (op.StuckSeconds > 0 && stillSinceMs >= 0 && now - stillSinceMs >= op.StuckSeconds * 1000)
             why = $"stood still {(now - stillSinceMs) / 1000.0:0.0} s, {dist:0.0} m away ({state})";
-        return why;
+        // since 0.2.0-dev.31.34 (Living Legends #34): not while the target is in the air (a glide, a fall, a flight): the
+        // ground search finds nothing near the spot beside it, and the guard would land in mid-air, fall and be caught
+        // up again. The first check after the landing does it.
+        return why is not null && targetInAir() ? null : why;
     }
 
     // ---- defend / assist ----

@@ -51,7 +51,7 @@ Tick thread, server side (a dedicated server, or a game that hosts its world).
 
 | Order | He | Ends |
 |---|---|---|
-| `Escort(Player, Distance = 4, CatchUp = 40)` | follows the player (the game's own guard order on the player, kept by Kiln), fights who hurts the player and what the player hits; beyond `CatchUp` m (0: never) he is teleported next to the player with Kiln's teleport | the player leaves the world: he stands down (`PlayerLeft`) |
+| `Escort(Player, Distance = 4, CatchUp = 40)` | follows the player (the game's own guard order on the player, kept by Kiln), fights who hurts the player and what the player hits; beyond `CatchUp` m (0: never) he is teleported next to the player with Kiln's teleport (since 0.2.0-dev.31.34 not while the player glides, falls or flies: once they have landed) | the player leaves the world: he stands down (`PlayerLeft`) |
 | `Hold(Post, Radius = 15, Leash = 30)` | holds the post: his enemy brain's home zone is the post, he takes on hostiles within `Radius` m and goes back beyond `Leash` m | `Stand`, another order |
 | `Watch(Post, AlertRadius = 25, CalmAfter = 10 s)` | lives his own life (a civilian) until a hostile comes within `AlertRadius` m of the post; then he fights as a `Hold` of it (`Alarm`), and once no hostile was near for `CalmAfter` he is a civilian again (`Calm`) and keeps watching | `Stand`, another order |
 | `Attack(Target)` | goes for the target (the game's threat, held as his target and held again every 4 s) | the target is gone or dead: he stands down (`TargetGone`) |
