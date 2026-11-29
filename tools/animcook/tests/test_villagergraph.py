@@ -1,0 +1,437 @@
+# SPDX-License-Identifier: MIT
+"""The player's combat machines merged into the villager's graph (anicook/villagergraph.py), without game files: a small villager-like
+graph and a small player-like graph written with kfc.animgraph.Nodes and the bundled reflection, the merge run on their bytes, the result
+decoded and checked rule by rule. With KILN_VILLAGER_GRAPH and KILN_PLAYER_GRAPH (the game's two graphs, read by path) the real-graph
+case runs too. `python3 -m unittest discover -s tools/animcook/tests -p test_villagergraph.py`."""
+import copy
+import os
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path[:0] = [str(ROOT), str(ROOT.parent / "kfc"), str(ROOT.parent / "modelcook")]
+
+from anicook import graphgen as G, playergraph as PG, villagergraph as VG  # noqa: E402
+from kfc import animgraph as A  # noqa: E402
+from kfc.blob import Decoder  # noqa: E402
+from kfc.blobwrite import Encoder  # noqa: E402
+from kfc.refl import TypeDb  # noqa: E402
+
+TYPES = TypeDb.load(ROOT / "types" / "anim-types.json")
+GRAPH = PG.GRAPH_TYPE
+SI, FAMILY, FEMALE, LEAN, AIM = A.STATE_INPUT, 0x6287FE46, 0xD62FDAD5, 0x399D81A5, 0xE8AAD2A8
+SKELETON = G.derive("game", "skeleton", "player")
+ZERO = A.ZERO
+
+
+def sid(name):
+    return A.fnv_guid(G.derive("game", "state", name))
+
+
+def cg(name):
+    return G.derive("game", "clip", name)
+
+
+def blank_unused(value):
+    """The game's unused global transition entries are zero bytes (kfc.animgraph writes another eventMode in them)."""
+    gtt = TYPES.get(PG.GT_TYPE)
+    blank = Decoder(TYPES).decode(gtt, b"\0" * gtt["size"])
+    for x in value["nodeDefinitions"]:
+        v = x["value"]
+        if v["type"] == "StateMachine":
+            v["globalTransitions"][v["numGlobalTransitions"]:] = [dict(blank) for _ in range(A.MAX_GLOBAL - v["numGlobalTransitions"])]
+
+
+def used_of(n):
+    return VG.used_rule([x["value"] for x in n.nodes])
+
+
+def encode(value):
+    return Encoder(TYPES).encode(TYPES.get(GRAPH), value)
+
+
+def decode(raw):
+    return Decoder(TYPES, max_array=1 << 26).decode(TYPES.get(GRAPH), raw)
+
+
+class Villager:
+    """A villager-like graph: Main (no parent) with Idle, Walk and a nested emote machine entered on a BoolOrMultiple, every pose a
+    SelectPoseByBool over a male and a female clip on a negated bool; the root an additive layer of a lean blend space over Main.
+    `fill`: how many more plain states Main has."""
+
+    def __init__(self, fill=0, extra_ids=(), skeleton=SKELETON):
+        n = self.n = A.Nodes("villager")
+        female = n._add("BoolParameter", "b.female", parameterHash={"value": FEMALE})
+        self.male = n._add("BoolNegate", "b.male", input={"value": female})
+        names = ["Idle", "Walk"] + [f"Fill{i:02d}" for i in range(fill)] + list(extra_ids)
+        states = {nm: n.state(f"s.{nm}", nm, n.pose(f"p.{nm}", self.gender(nm)), "main", retrigger=0.3) for nm in names}
+        e1 = n.state("s.e1", "Emote_Greet_01", n.pose("p.e1", self.gender("e1")), "emotes")
+        e2 = n.state("s.e2", "Emote_Greet_02", n.pose("p.e2", self.gender("e2")), "emotes")
+        c1, c2 = n.id_equals("c.e1", SI, sid("Emote_Greet_01")), n.id_equals("c.e2", SI, sid("Emote_Greet_02"))
+        emotes = n.machine("emotes", "Emotes_Greed", [e1, e1, e2], e1, parent_state=n.nid("s.emotes"), global_transitions=[(e1, 0.3, c1), (e2, 0.3, c2)])
+        s_em = n.state("s.emotes", "Emotes_Greed", n.pose("p.emotes", emotes), "main", restart=False)
+        any_emote = n._add("BoolOrMultiple", "c.any.emote", entries=[{"value": n.id_equals("c.any.e1", SI, sid("Emote_Greet_01"))},
+                                                                     {"value": n.id_equals("c.any.e2", SI, sid("Emote_Greet_02"))}])
+        gts = [(states[nm], 0.3, n.id_equals(f"c.{nm}", SI, sid(nm))) for nm in names] + [(s_em, 0.3, any_emote)]
+        self.main = n.machine("main", "Main", [states["Idle"]] + list(states.values()) + [s_em], states["Idle"], global_transitions=gts)
+        lean = n.blend("lean", LEAN, [(-90.0, cg("lean.l"), 0.15, False), (90.0, cg("lean.r"), 0.15, False)])
+        root = n.pose("root", n.layer("layer", self.main, lean))
+        self.value = A.graph_value(n, skeleton, root, floats=(LEAN,), bools=(FEMALE,), ids=(SI,), used=used_of(n))
+        self.value["clothColliderReference"] = G.derive("game", "cloth", "villager")
+        blank_unused(self.value)
+        G.check_fields(TYPES, self.value)
+
+    def gender(self, name):
+        n = self.n
+        return n._add("SelectPoseByBool", f"sel.{name}", inputA={"value": n.clip(f"clip.{name}.m", cg(name + ".m"), 2.0)},
+                      inputB={"value": n.clip(f"clip.{name}.f", cg(name + ".f"), 2.0)}, selectA={"value": self.male}, blendTimeA=0.3,
+                      blendTimeB=0.3, syncInputs=True, keepInputValueFixed=False, blendCurve="Linear", blendProfile=ZERO)
+
+    def raw(self):
+        return encode(self.value)
+
+
+class Player:
+    """A player-like graph with the shapes of the game's: SM_Main holding Hit, Block (an override layer of a select by weapon family over
+    a cached block-legs machine), Stun and Die_Idle (machines), Die and the melee wrapper (an additive aim offset over SM_Melee_Attack_FullBody,
+    one state per style, each a machine; the unarmed one entered by local transitions only), entered on lists and on a BoolOrMultiple;
+    SM_Idle_FullBody with Idle_Combat_FullBody; SM_Overlay (a rest state and a hit flinch on an overlay, an auto transition back) behind a
+    cached layer; a sync pair inside the block legs and one with a node outside every copy; inputs the villager's graph does not declare."""
+
+    STYLE_STATES = [s for _, s in VG.STYLES]
+
+    def __init__(self, skip=(), entry_of_hit=None, sync_outside=True):
+        n = self.n = A.Nodes("player")
+        self.ids = {}
+        # SM_Idle_FullBody
+        s_ib = n.state("s.idle.base", "Idle_Base_FullBody", n.pose("p.idle.base", self.clip("idle.base", loop=True)), "sm.idle")
+        s_ic = n.state("s.idle.combat", "Idle_Combat_FullBody", n.pose("p.idle.combat", self.by_family("idle.combat")), "sm.idle")
+        m_idle = n.machine("sm.idle", "SM_Idle_FullBody", [s_ib, s_ib, s_ic], s_ib, parent_state=n.nid("s.grounded"),
+                           global_transitions=[(s_ib, 0.3, n.id_equals("c.idle", SI, sid("Idle"))),
+                                               (s_ic, 0.3, n.id_equals("c.idle.combat", SI, sid("IdleCombat")))])
+        # the melee machines
+        wrappers, all_ids = [], []
+        for i, name in enumerate(self.STYLE_STATES):
+            if name in skip:
+                continue
+            key = f"st{i}"
+            a = n.state(f"s.{key}.a", f"Attack_{key}_01", n.pose(f"p.{key}.a", self.clip(f"{key}.a")), f"sm.{key}")
+            b = n.state(f"s.{key}.b", f"Attack_{key}_02", n.pose(f"p.{key}.b", self.sel_bool(f"{key}.b")), f"sm.{key}")
+            ida, idb = sid(f"{key}.a"), sid(f"{key}.b")
+            if i == 0:  # unarmed: local transitions only
+                tr = [n.transition(f"t.{key}.ab", a, b, 0.15, n.id_equals(f"c.{key}.ab", SI, idb)),
+                      n.transition(f"t.{key}.ba", b, a, 0.15, n.id_equals(f"c.{key}.ba", SI, ida))]
+                m = n.machine(f"sm.{key}", f"SM_{name}", [a, b], a, parent_state=n.nid(f"w.{key}"), transitions=tr)
+            else:
+                m = n.machine(f"sm.{key}", f"SM_{name}", [a, a, b], a, parent_state=n.nid(f"w.{key}"),
+                              global_transitions=[(a, 0.15, n.id_equals(f"c.{key}.a", SI, ida)), (b, 0.15, n.id_equals(f"c.{key}.b", SI, idb))])
+            w = n.state(f"w.{key}", name, n.pose(f"p.w.{key}", m), "sm.melee", restart=False)
+            wrappers.append((w, n.id_equals_any(f"l.w.{key}", SI, [ida, idb])))
+            all_ids.append([ida, idb])
+        m_melee = n.machine("sm.melee", VG.MELEE_MACHINE, [wrappers[0][0]] + [w for w, _ in wrappers], wrappers[0][0], parent_state=n.nid("s.melee"),
+                            global_transitions=[(w, 0.1, lst) for w, lst in wrappers])
+        aim = n._add("FloatParameter", "f.aim", parameterHash={"value": AIM})
+        aim_blend = n.blend("aim", 0, [(-1.0, cg("aim.d"), 0.1, False), (1.0, cg("aim.u"), 0.1, False)])
+        n.value_of = None
+        save_aim = self.save("save.aim", aim_blend, "Melee_AimOffset_Additive")
+        use_aim = n._add("UseCachedPose", "use.aim", cachedPose={"value": save_aim}, cachedPoseDebugName="Melee_AimOffset_Additive")
+        self.aim = aim
+        p_melee = n.pose("p.melee", n.layer("lb.melee", m_melee, use_aim, weight=0.5))
+        # the block legs, cached, with a sync pair
+        legs_a, legs_b = self.clip("legs.a", loop=True), self.clip("legs.b", loop=True)
+        s_la = n.state("s.legs.a", "Idle_Block", n.pose("p.legs.a", legs_a), "sm.legs")
+        s_lb = n.state("s.legs.b", "Move_Block", n.pose("p.legs.b", legs_b), "sm.legs")
+        m_legs = n.machine("sm.legs", "SM_Block_Locomotion", [s_la, s_la, s_lb], s_la, transitions=[n.transition("t.legs", s_la, s_lb, 0.2, 0, auto=True)])
+        container = n._add("Container", "container.legs", poseResult={"value": n.pose("p.legs", m_legs)}, debugName="BlockLocomotion")
+        save_legs = self.save("save.legs", container, "Block_Locomotion_Fullbody")
+        use_legs = n._add("UseCachedPose", "use.legs", cachedPose={"value": save_legs}, cachedPoseDebugName="Block_Locomotion_Fullbody")
+        p_block = n.pose("p.block", n.layer("lb.block", use_legs, self.by_family("block"), additive=False, bone_mask=G.derive("game", "mask", "upper")))
+        # Stun, Die_Idle: machines
+        st1 = n.state("s.stun.a", "Stun_Start_FullBody", n.pose("p.stun.a", self.by_family("stun.a")), "sm.stun")
+        st2 = n.state("s.stun.b", "Stun_Loop_FullBody", n.pose("p.stun.b", self.by_family("stun.b")), "sm.stun")
+        m_stun = n.machine("sm.stun", "SM_Stun_FullBody", [st1, st1, st2], st1, parent_state=n.nid("s.stun"),
+                           global_transitions=[(st1, 0.1, n.id_equals("c.stun.a", SI, sid("StunStart"))), (st2, 0.1, n.id_equals("c.stun.b", SI, sid("Stun")))])
+        dl = n.state("s.dl", "Death_Loop", n.pose("p.dl", self.by_family("dl")), "sm.dl")
+        m_dl = n.machine("sm.dl", "SM_Die_Idle_Fullbody", [dl, dl], dl, parent_state=n.nid("s.dieidle"), global_transitions=[(dl, 0.3, n.id_equals("c.dl", SI, sid("DeathLoop")))])
+        # SM_Main
+        main = {}
+        main["g"] = n.state("s.grounded", "GroundedLocomotion_FullBody", n.pose("p.grounded", m_idle), "sm.main", restart=False)
+        main["hit"] = n.state("s.hit", "Hit_FullBody", n.pose("p.hit", self.by_family("hit")), "sm.main", retrigger=0.01)
+        main["block"] = n.state("s.block", "Block_FullBody", p_block, "sm.main")
+        main["stun"] = n.state("s.stun", "Stun_FullBody", n.pose("p.stun", m_stun), "sm.main", restart=False)
+        main["die"] = n.state("s.die", "Die_FullBody", n.pose("p.die", self.by_family("die")), "sm.main", retrigger=0.1)
+        main["dieidle"] = n.state("s.dieidle", "Die_Idle_Fullbody", n.pose("p.dieidle", m_dl), "sm.main", retrigger=0.0, restart=False)
+        main["melee"] = n.state("s.melee", "Melee_Attack_FullBody", p_melee, "sm.main", restart=False)
+        melee_any = n._add("BoolOrMultiple", "c.melee", entries=[{"value": n.id_equals_any(f"l.melee.{i}", SI, ids)} for i, ids in enumerate(all_ids)])
+        hit_cond = entry_of_hit(n) if entry_of_hit else n.id_equals("c.hit", SI, sid("Hit"))
+        gts = [(main["g"], 0.3, n.id_equals_any("l.g", SI, [sid("Idle"), sid("IdleCombat")])), (main["hit"], 0.01, hit_cond),
+               (main["block"], 0.1, n.id_equals("c.block", SI, sid("Block"))), (main["stun"], 0.05, n.id_equals_any("l.stun", SI, [sid("StunStart"), sid("Stun")])),
+               (main["dieidle"], 0.3, n.id_equals_any("l.dieidle", SI, [sid("DeathLoop")])), (main["melee"], 0.1, melee_any),
+               (main["die"], 0.1, n.id_equals("c.die", SI, sid("Dead")))]
+        t_out = n.transition("t.melee.out", main["melee"], main["g"], 0.3, n.id_equals("c.melee.out", SI, sid("Jump")))
+        m_main = n.machine("sm.main", "SM_Main", [main["g"]] + list(main.values()), main["g"], global_transitions=gts, transitions=[t_out])
+        # SM_Overlay behind a cached layer
+        rest = n.state("s.ov.rest", "Empty_Overlay", n.pose("p.ov.rest", n.empty_additive("ov.empty")), "sm.ov")
+        flinch = n.state("s.ov.hit", "Player_Hit_Overlay", n.pose("p.ov.hit", self.clip("ov.hit")), "sm.ov")
+        m_ov = n.machine("sm.ov", VG.OVERLAY, [rest, rest, flinch], rest, global_transitions=[(flinch, 0.0, n.overlay_active("c.ov", 0xC6B6F9D4)),
+                                                                                              (rest, 0.02, n.id_equals_any("l.ov.rest", SI, [sid("Jump")]))],
+                         transitions=[n.transition("t.ov.back", flinch, rest, 0.15, 0, auto=True)])
+        ov_save = self.save("save.ov", n.pose("p.ov", m_ov), "Overlay")
+        ov_use = n._add("UseCachedPose", "use.ov", cachedPose={"value": ov_save}, cachedPoseDebugName="Overlay")
+        jump = self.clip("jump")
+        root = n.pose("root", n.layer("lb.root", n.pose("p.main", m_main), ov_use))
+        self.value = A.graph_value(n, SKELETON, root, floats=(0x28BB2FF6, LEAN, AIM), bools=(0x845B986E, FEMALE), ids=(FAMILY, SI), used=used_of(n))
+        self.value["hasGenderMapping"] = True
+        sync = [{"node1": {"value": legs_a}, "node2": {"value": legs_b}}]
+        if sync_outside:
+            sync.append({"node1": {"value": jump}, "node2": {"value": legs_a}})
+        self.value["syncNodes"] = sync
+        blank_unused(self.value)
+        G.check_fields(TYPES, self.value)
+
+    def clip(self, name, loop=False):
+        return self.n.clip(f"clip.{name}", cg(name), 1.5, loop=loop, root_motion=True, has_sequences=True)
+
+    def by_family(self, name):
+        a, b = self.clip(name + ".unarmed"), self.clip(name + ".sword")
+        self.value_of(a)["animationGenderAlternative"] = cg(name + ".female")
+        self.value_of(a)["animationGenderAlternativeHash"] = {"value": A.fnv_guid(cg(name + ".female"))}
+        return self.n._add("SelectPoseByParameterId", f"sel.{name}", parameterHash={"value": FAMILY}, inputPoses=[{"value": a}, {"value": b}],
+                           values=[{"value": 0x72B9B21E}, {"value": 0xF60BA591}], blendTime=0.2, syncInputs=False, keepInputValueFixed=False,
+                           blendCurve="Linear", blendProfile=ZERO)
+
+    def sel_bool(self, name):
+        n = self.n
+        b = n._add("BoolParameter", f"b.{name}", parameterHash={"value": 0x845B986E})
+        return n._add("SelectPoseByBool", f"sel.{name}", inputA={"value": self.clip(name + ".x")}, inputB={"value": self.clip(name + ".y")},
+                      selectA={"value": b}, blendTimeA=0.2, blendTimeB=0.2, syncInputs=True, keepInputValueFixed=False, blendCurve="Linear", blendProfile=ZERO)
+
+    def save(self, name, pose, debug):
+        return self.n._add("SaveCachedPose", name, inputPose={"value": pose}, debugName=debug, freezePoseAfterFirstEvaluation=False,
+                           silentEvaluateWhileFrozen=False, preventFromRest=False)
+
+    def value_of(self, nid):
+        return next(x["value"] for x in self.n.nodes if x["value"]["id"]["value"] == nid)
+
+    def raw(self):
+        return encode(self.value)
+
+
+class Base(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.v, cls.p = Villager(), Player()
+        cls.vraw, cls.praw = cls.v.raw(), cls.p.raw()
+        cls.vpristine, cls.ppristine = decode(cls.vraw), decode(cls.praw)
+
+    def merged(self, vraw=None, praw=None, types=TYPES):
+        out, rep = VG.merge(self.vraw if vraw is None else vraw, self.praw if praw is None else praw, types)
+        self.assertEqual(rep["graph"], "merged", rep)
+        return decode(out), rep, out
+
+    def off(self, vraw=None, praw=None, word="", types=TYPES):
+        out, rep = VG.merge(self.vraw if vraw is None else vraw, self.praw if praw is None else praw, types)
+        self.assertIsNone(out)
+        self.assertEqual(rep["graph"], "off", rep)
+        self.assertIn(word, rep["reason"])
+        self.assertEqual(rep["graphHash"], "0" * 16)
+        self.assertEqual(rep["nodesAdded"], 0)
+        return rep
+
+    @staticmethod
+    def by_id(v):
+        return {n["value"]["id"]["value"]: n["value"] for n in v["nodeDefinitions"]}
+
+    @staticmethod
+    def machine(v, name):
+        return next(n["value"] for n in v["nodeDefinitions"] if n["value"]["type"] == "StateMachine" and n["value"]["debugName"] == name)
+
+
+class Rules(Base):
+    def test_villager_nodes_stay_but_main(self):
+        m, rep, _ = self.merged()
+        added = {VG.node_id(r) for r in VG.ROLES}
+        theirs = self.by_id(self.ppristine)
+        mine = [n for n in m["nodeDefinitions"] if n["value"]["id"]["value"] not in added and n["value"]["id"]["value"] not in theirs]
+        self.assertEqual(len(mine), len(self.vpristine["nodeDefinitions"]))
+        main_id = self.v.main
+        for a, b in zip(self.vpristine["nodeDefinitions"], mine):
+            if a["value"]["id"]["value"] != main_id:
+                self.assertEqual(a, b)
+        main = self.by_id(m)[main_id]
+        before = self.by_id(self.vpristine)[main_id]
+        self.assertEqual(main["states"][:-1], before["states"])
+        self.assertEqual(main["states"][-1], {"value": VG.node_id("wrapper")})
+        self.assertEqual(main["numGlobalTransitions"], before["numGlobalTransitions"] + 1)
+        n = before["numGlobalTransitions"]
+        self.assertEqual(main["globalTransitions"][:n], before["globalTransitions"][:n])
+        gt = main["globalTransitions"][n]
+        self.assertEqual((gt["toState"]["value"], gt["conditionNode"]["value"]), (VG.node_id("wrapper"), VG.node_id("list")))
+        self.assertAlmostEqual(gt["duration"], 0.1, places=6)  # the melee entry's
+        self.assertEqual(rep["machine"], "Main")
+        self.assertEqual(rep["styles"], [k for k, _ in VG.STYLES])
+
+    def test_copies_keep_ids_and_fields_and_come_before_main(self):
+        m, rep, _ = self.merged()
+        theirs = self.by_id(self.ppristine)
+        nodes = [n["value"] for n in m["nodeDefinitions"]]
+        copies = [v for v in nodes if v["id"]["value"] in theirs]
+        self.assertEqual(rep["copies"], len(copies))
+        self.assertEqual(rep["nodesAdded"], len(copies) + len(VG.ROLES) - 1)  # the global transition node id is no node
+        pos = {v["id"]["value"]: i for i, v in enumerate(nodes)}
+        main_at = pos[self.v.main]
+        self.assertTrue(all(pos[v["id"]["value"]] < main_at for v in copies))
+        player_order = [n["value"]["id"]["value"] for n in self.ppristine["nodeDefinitions"]]
+        self.assertEqual([v["id"]["value"] for v in copies], [x for x in player_order if x in {v["id"]["value"] for v in copies}])
+        transplanted = {self.p.n.nid(x) for x in ("s.idle.combat", "s.melee", "s.block", "s.hit", "s.stun", "s.die", "s.dieidle")}
+        for v in copies:
+            p = theirs[v["id"]["value"]]
+            if v["id"]["value"] in transplanted:
+                self.assertEqual(v["parentStateMachineId"], {"value": VG.node_id("machine")})
+                self.assertEqual({k: x for k, x in v.items() if k != "parentStateMachineId"}, {k: x for k, x in p.items() if k != "parentStateMachineId"})
+            elif v["id"]["value"] == self.p.n.nid("sm.ov"):
+                self.assertEqual(v["parentStateMachineStateId"], {"value": VG.node_id("wrapper")})
+            else:
+                self.assertEqual(v, p)
+        names = {v.get("debugName") for v in copies}
+        # what is not reached stays out: the grounded state, SM_Main, the player's idle machine, the root
+        self.assertTrue({"GroundedLocomotion_FullBody", "SM_Main", "SM_Idle_FullBody", "Idle_Base_FullBody"}.isdisjoint(names))
+        self.assertTrue({"Block_Locomotion_Fullbody", "Melee_AimOffset_Additive", VG.OVERLAY, VG.MELEE_MACHINE}.issubset(names))
+        self.assertNotIn(self.p.n.nid("t.melee.out"), {v["id"]["value"] for v in copies})  # SM_Main's local transitions stay
+
+    def test_nested_machine_wrapper_and_list(self):
+        m, rep, _ = self.merged()
+        b = self.by_id(m)
+        inner = b[VG.node_id("machine")]
+        sids = [self.p.n.nid(x) for x in ("s.idle.combat", "s.melee", "s.block", "s.hit", "s.stun", "s.die", "s.dieidle")]
+        self.assertEqual([x["value"] for x in inner["states"]], [sids[0]] + sids)
+        self.assertEqual(inner["entryState"], {"value": sids[0]})
+        self.assertEqual(inner["parentStateMachineStateId"], {"value": VG.node_id("wrapper")})
+        self.assertEqual(inner["debugName"], VG.NAME)
+        self.assertEqual(inner["numGlobalTransitions"], 7)
+        self.assertEqual(inner["transitions"], [])
+        self.assertEqual(inner["globalTransitionNodeId"], {"value": VG.node_id("global")})
+        p_idle = self.machine(self.ppristine, "SM_Idle_FullBody")
+        self.assertEqual(inner["globalTransitions"][0], p_idle["globalTransitions"][1])
+        p_main = self.machine(self.ppristine, "SM_Main")
+        self.assertEqual(inner["globalTransitions"][1], p_main["globalTransitions"][5])  # the melee entry, as the game's
+        layer = b[VG.node_id("layer")]
+        self.assertEqual((layer["base"]["value"], layer["layer"]["value"]), (VG.node_id("machine"), self.p.n.nid("sm.ov")))
+        self.assertEqual(layer["blendOptions"]["blendMode"], "Additive")
+        self.assertEqual(b[VG.node_id("pose")]["input"], {"value": VG.node_id("layer")})
+        w = b[VG.node_id("wrapper")]
+        self.assertEqual((w["debugName"], w["poseResult"]["value"], w["parentStateMachineId"]["value"], w["restartOnRetrigger"]),
+                         (VG.NAME, VG.node_id("pose"), self.v.main, False))
+        lst = b[VG.node_id("list")]
+        want = [sid("IdleCombat")]
+        for i in range(5):
+            want += [sid(f"st{i}.a"), sid(f"st{i}.b")]
+        want += [sid("Block"), sid("Hit"), sid("StunStart"), sid("Stun"), sid("Dead"), sid("DeathLoop")]
+        self.assertEqual([x["value"] for x in lst["values"]], want)
+        self.assertEqual((lst["parameterHash"]["value"], lst["ignoreForAnimationSequences"]), (SI, False))
+        self.assertEqual(rep["entryIds"], len(want))
+
+    def test_inputs_used_ids_and_sync(self):
+        m, rep, _ = self.merged()
+        self.assertEqual([x["value"] for x in m["floatParameters"]["parameterIds"]], [LEAN, 0x28BB2FF6, AIM])
+        self.assertEqual([x["value"] for x in m["boolParameters"]["parameterIds"]], [FEMALE, 0x845B986E])
+        self.assertEqual([x["value"] for x in m["idParameters"]["parameterIds"]], [SI, FAMILY])
+        self.assertEqual(rep["inputs"], {"floatParameters": 2, "uintParameters": 0, "intParameters": 0, "boolParameters": 1, "idParameters": 1})
+        used = [x["value"] for x in m["usedInputIds"]["parameterIds"]]
+        self.assertEqual(used, VG.used_rule([n["value"] for n in m["nodeDefinitions"]]))
+        before = [x["value"] for x in self.vpristine["usedInputIds"]["parameterIds"]]
+        self.assertEqual(used[:len(before)], before)
+        self.assertEqual(rep["usedInputIds"], len(used) - len(before))
+        self.assertEqual(m["syncNodes"], self.ppristine["syncNodes"][:1])
+        self.assertEqual(rep["syncNodes"], {"added": 1, "dropped": 1})
+        self.assertEqual(rep["genderAlternatives"], 7)  # one per select by family: idle combat, block, stun x2, death loop, hit, die
+        for f in ("hierarchy", "hasGenderMapping", "rootNode", "clothColliderReference", "slotBoneIndexMapping"):
+            self.assertEqual(m[f], self.vpristine[f], f)
+
+    def test_deterministic_and_hash(self):
+        _, rep, out = self.merged()
+        _, rep2, out2 = self.merged()
+        self.assertEqual(out, out2)
+        self.assertEqual(rep["graphHash"], PG.graph_hash(out))
+        self.assertEqual(rep["bytes"], {"before": len(self.vraw), "after": len(out)})
+
+    def test_room_left_in_main(self):
+        v = Villager(fill=A.MAX_GLOBAL - 4)  # Idle, Walk, fills, emotes: 33 global transitions, one left
+        self.merged(vraw=v.raw())
+        full = Villager(fill=A.MAX_GLOBAL - 3)
+        self.off(vraw=full.raw(), word="no room for a global transition")
+
+
+class Off(Base):
+    def test_missing_state(self):
+        p = Player()
+        p.value_of(p.n.nid("s.stun"))["debugName"] = "Stun_Gone"
+        self.off(praw=p.raw(), word="SM_Main/Stun_FullBody: not found")
+
+    def test_missing_style(self):
+        self.off(praw=Player(skip=("Attack_Hammer_FullBody",)).raw(), word="has no state Attack_Hammer_FullBody")
+
+    def test_missing_overlay(self):
+        p = Player()
+        p.value_of(p.n.nid("sm.ov"))["debugName"] = "SM_Other"
+        self.off(praw=p.raw(), word=f"{VG.OVERLAY}: not found")
+
+    def test_skeleton(self):
+        self.off(vraw=Villager(skeleton=G.derive("game", "skeleton", "other")).raw(), word="is on skeleton")
+
+    def test_villager_already_enters_on_an_id(self):
+        self.off(vraw=Villager(extra_ids=("Hit",)).raw(), word="already enters a state on")
+
+    def test_id_taken(self):
+        v = Villager()
+        x = next(n for n in v.n.nodes if n["value"]["id"]["value"] == v.n.nid("lean"))
+        x["value"]["id"] = {"value": Player().n.nid("clip.hit.sword")}
+        self.off(vraw=v.raw(), word="has an id the villager's graph or Kiln's nodes use")
+
+    def test_entry_not_on_the_state_input(self):
+        p = Player(entry_of_hit=lambda n: n.id_equals("c.hit", FAMILY, sid("Hit")))
+        self.off(praw=p.raw(), word="not the state input")
+
+    def test_used_ids_not_the_rule(self):
+        v = Villager()
+        v.value["usedInputIds"]["parameterIds"].append({"value": 1})
+        self.off(vraw=v.raw(), word="usedInputIds do not follow")
+
+    def test_missing_field(self):
+        t = copy.deepcopy(TYPES)
+        rec = t.get(GRAPH)
+        rec["fields"] = [f for f in rec["fields"] if f["name"] != "idParameters"]
+        self.off(types=t, word="has no field idParameters")
+
+    def test_dangling_reference(self):
+        p = Player()
+        p.value_of(p.n.nid("p.hit"))["input"] = {"value": 0x12345678}
+        self.off(praw=p.raw(), word="has no node 0x12345678")
+
+    def test_not_there(self):
+        out, rep = VG.merge(None, self.praw, TYPES)
+        self.assertEqual((out, rep["graph"]), (None, "off"))
+        out, rep = VG.merge(self.vraw, None, TYPES)
+        self.assertEqual((out, rep["graph"], rep["bytes"]["before"]), (None, "off", len(self.vraw)))
+
+    def test_not_a_graph(self):
+        self.off(vraw=b"\x01\x02", word="")
+
+
+@unittest.skipUnless(os.environ.get("KILN_VILLAGER_GRAPH") and os.environ.get("KILN_PLAYER_GRAPH") and os.environ.get("KILN_TYPES"),
+                     "KILN_VILLAGER_GRAPH, KILN_PLAYER_GRAPH and KILN_TYPES (the game's two graphs and its type dump) are unset")
+class Game(unittest.TestCase):
+    def test_real_graphs(self):
+        import json
+        types = TypeDb(json.loads(Path(os.environ["KILN_TYPES"]).read_text()))
+        out, rep = VG.merge(Path(os.environ["KILN_VILLAGER_GRAPH"]).read_bytes(), Path(os.environ["KILN_PLAYER_GRAPH"]).read_bytes(), types)
+        self.assertEqual(rep["graph"], "merged", rep)
+        ids = set(VG.entry_ids(out, types))
+        for x in (0x4FC657A1, 0xBBE845A5, 0x97792874, 0x9F7A0B07, 0xCA3C2E97, 0x42756D9D, 0x5D8FED2B, 0x5E840C07, 0x1490BED7):
+            self.assertIn(x, ids, hex(x))
+
+
+if __name__ == "__main__":
+    unittest.main()
