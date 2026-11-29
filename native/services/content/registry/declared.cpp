@@ -867,10 +867,8 @@ void Host::take(const Result& r, const std::vector<ModInput>& inputs) {
     {
         std::lock_guard lk(mu_);
         kept_.clear();
-        generations_.clear();
-    shown_ = Result{}, composed_.clear(), recomposed_ = nullptr, tell_ = false;
+        shown_ = Result{}, composed_.clear(), recomposed_ = nullptr, tell_ = false;
         for (const ModInput& in : inputs) {
-            generations_[in.id] = in.generation;
             ModInput k;
             k.id = in.id;
             k.generation = in.generation;
@@ -881,7 +879,7 @@ void Host::take(const Result& r, const std::vector<ModInput>& inputs) {
                     if (decls_.count(e.registry)) c.edits.push_back(e);
                 if (!c.edits.empty()) k.batches.push_back(std::move(c));
             }
-            if (!k.batches.empty()) kept_.push_back(std::move(k));
+            kept_.push_back(std::move(k));  // its place and generation also apply to future live edits
         }
         // Built-in base ids have the game: prefix. The stage's surviving additions are the mod ids
         // a live ref can name, including a registry declared after this handoff.
@@ -968,8 +966,6 @@ bool Host::recompose_locked(std::string* why, std::vector<std::pair<std::string,
         else {
             ModInput m;
             m.id = l.mod;
-            // review-gate-g13 R7: in its mod's generation (it composed as an older mod's layer, under every Gate mod's stage edit)
-            if (const auto g = generations_.find(l.mod); g != generations_.end()) m.generation = g->second;
             m.batches.push_back(l.batch);
             in.push_back(std::move(m));
         }
@@ -1252,7 +1248,6 @@ void Host::push(const std::vector<std::pair<std::string, std::string>>& pushes) 
 void Host::reset() {
     std::lock_guard lk(mu_);
     decls_.clear(), refused_.clear(), resolved_.clear(), kept_.clear(), stub_ids_.clear(), live_.clear(), subs_.clear(), left_out_.clear();
-    generations_.clear();
     last_refused_.clear();
     staged_ = false;
     known_ = Schema{};

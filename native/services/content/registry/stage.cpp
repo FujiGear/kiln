@@ -517,28 +517,38 @@ struct Runner::Impl {
     std::shared_ptr<int> runner_token = std::make_shared<int>(0);
     std::vector<ModInput> declared_inputs() const {
         std::vector<ModInput> out;
-        std::set<std::string> seen;
-        for (const ModInput& in : inputs) {
-            ModInput k;
-            k.id = in.id, k.generation = in.generation, k.batches = in.batches;
-            if (const auto it = recorded.find(in.id); it != recorded.end()) k.batches.insert(k.batches.end(), it->second.begin(), it->second.end());
-            seen.insert(in.id);
-            out.push_back(std::move(k));
+        // Keep the effective stage order (also on rollback). Insert mods without stage inputs before
+        // their next loaded neighbour; mods outside the load order still follow its last member.
+        std::map<std::string, size_t> positions;
+        for (size_t i = 0; i < inputs.size(); ++i) positions.emplace(inputs[i].id, i);
+        size_t next = 0;
+        for (const auto& [id, version] : order)
+            if (const auto it = positions.find(id); it != positions.end()) next = std::max(next, it->second + 1);
+        std::vector<std::vector<std::string>> before(inputs.size() + 1);
+        for (auto mod = order.rbegin(); mod != order.rend(); ++mod) {
+            if (const auto it = positions.find(mod->first); it != positions.end()) next = it->second;
+            else before[next].push_back(mod->first);
         }
-        // review-gate-g13 R7: every mod built for the Gate, with no edits at the stage too: its live changes of declared
-        // registries compose in its generation
-        for (const auto& [mod, g] : generations)
-            if (g && seen.insert(mod).second) {
-                ModInput k;
-                k.id = mod, k.generation = g;
-                out.push_back(std::move(k));
+        std::set<std::string> seen;
+        for (size_t i = 0; i <= inputs.size(); ++i) {
+            for (auto mod = before[i].rbegin(); mod != before[i].rend(); ++mod) {
+                out.push_back(ModInput{*mod, generation_of(*mod)});
+                seen.insert(*mod);
             }
+            if (i < inputs.size()) {
+                const ModInput& in = inputs[i];  // run() joined the callbacks' recorded turns to its batches
+                out.push_back(ModInput{in.id, in.generation, in.batches});
+                seen.insert(in.id);
+            }
+        }
+        for (const auto& [mod, g] : generations)
+            if (g && !seen.count(mod)) out.push_back(ModInput{mod, g});
         return out;
     }
     map::RegMap rm;
     std::vector<std::string> rm_errs;
     bool rm_loaded = false;
-    std::vector<std::pair<std::string, std::string>> order;  // Kiln.Host's (set_order)
+    std::vector<std::pair<std::string, std::string>> order;  // the active load order (Kiln.Host, or the folders at run)
     // mod -> kiln.mod.json side ("server", "client"; absent or "both": both), from set_order or the mod's data files. The join
     // fingerprint (bootSync) leaves out fields a one-side mod writes: the other side never runs it (kiln.boot skips such mods too).
     std::map<std::string, std::string> sides;
@@ -2620,6 +2630,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     }
     d.recorded.clear();
     d.inputs = std::move(inputs);
+    d.order = std::move(order);
     d.result = std::move(r);
     d.boot = boot;
     d.fronts = std::move(verdicts);
