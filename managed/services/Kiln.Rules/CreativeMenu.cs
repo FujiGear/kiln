@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The creative menu (game client): a Kiln screen on F7 and in the pause menu. Items from the server's catalogue, the
-// time of day, the day and night cycle, creative mode on or off. Every action is a request the server checks
-// (CreativeServer); the menu only shows what the server answers.
+// The creative menu (game client): a Kiln screen on F7 and in the pause menu. Items from the server's catalogue, creative
+// mode's powers one by one, the time of day, the day and night cycle, the map, creative mode on or off. Every action is a
+// request the server checks (CreativeServer); the menu only shows what the server answers, in plain words (CreativeText).
 namespace Kiln;
 
 internal static class CreativeMenu
@@ -43,6 +43,7 @@ internal static class CreativeMenu
     private static int _count = 1, _level = 1, _rarity, _upgrades;
     private static bool _gemSlot;
     private static float _hours = 12;
+    private static readonly Dictionary<string, (bool Want, long At)> PendingEffects = new(StringComparer.Ordinal);  // switches just clicked
     private static List<CreativeItem> _shown = new();
     private static (string, int, bool, int, bool, int) _shownFor = ("", -1, false, -1, false, -1);
 
@@ -275,42 +276,27 @@ internal static class CreativeMenu
         CreativeNet.Ask(new CreativeRequest(CreativeAsk.Catalog, Count: 0));
     }
 
+    // ------------------------------------------------------------------------------------ what each control asks ----
+
+    // One place for what every control sends, so the plain words on the screen can change without changing a rule (tests).
+    internal static CreativeRequest EffectRequest(string effect, bool on) =>
+        new(CreativeAsk.Effect, Item: CreativeEffects.Find(effect)!.Id, Count: on ? 1 : 0);
+    internal static CreativeRequest TimeRequest(double hours) => new(CreativeAsk.Time, Value: hours);
+    internal static CreativeRequest CycleRequest(TimeCycle cycle) => new(CreativeAsk.Cycle, Count: (int)cycle);
+    internal static CreativeRequest FlightRequest(int mode) => new(CreativeAsk.Flight, Count: mode);
+    internal static CreativeRequest CreativeModeRequest(bool on) => new(CreativeAsk.Creative, Count: on ? 1 : 0);
+
+    /// <summary>The category as the player reads it ("Building", not BuildTools).</summary>
+    internal static string CategoryName(ItemCategory category)
+    {
+        foreach (var (key, c) in Categories)
+            if (c == category) return KilnText.T(key);
+        return category.ToString();
+    }
+
     // ---------------------------------------------------------------------------------------- drawing ----------
 
     internal static bool SupportsEffects { get { lock (Lock) return _state?.Effects is { Count: > 0 }; } }
-
-    // One model drives both drawing and unit-test coverage of requested/effective/locked/other-owner states.
-    internal static (bool Enabled, string Button, string Detail) EffectRow(CreativeEffectState e, bool active) =>
-        (active && (e.Requested || e.Locked is null), e.Requested ? "Creative: on" : "Creative: off",
-            $"Effective: {e.Effective}. On restores: {e.Restore}." +
-            (e.OtherOwners ? " Other owners also grant this effect." : "") +
-            (e.Locked is { } reason ? $" Locked for on: {reason}" : ""));
-
-    private static void DrawEffects(UiDraw ui, CreativeStateMsg s)
-    {
-        if (s.Effects is not { Count: > 0 } effects)
-        {
-            ui.TextDisabled("Effect controls locked: this server has not advertised modular Creative effects.");
-            return;
-        }
-        ui.TextWrapped("Each switch changes Creative only. Effective rules may still come from other owners. Safe landing protection is separate.");
-        if (ui.BeginChild("creative.effects", 0, 280 * ui.Scale))
-            foreach (var e in effects)
-            {
-                var row = EffectRow(e, (s.Access & CreativeAccess.On) != 0);
-                ui.Text(e.Label);
-                if (row.Enabled)
-                {
-                    ui.SameLine();
-                    if (ui.SmallButton(row.Button + "###creative.effect." + e.Name))
-                        CreativeNet.Ask(new CreativeRequest(CreativeAsk.Effect, Item: CreativeEffects.Find(e.Name)!.Id, Count: e.Requested ? 0 : 1));
-                }
-                else { ui.SameLine(); ui.TextDisabled(row.Button + " (locked)"); }
-                ui.TextWrapped(row.Detail);
-                ui.Separator();
-            }
-        ui.EndChild();
-    }
 
     private static void Draw(UiDraw ui)
     {
@@ -354,7 +340,7 @@ internal static class CreativeMenu
         if (admin)
         {
             ui.SameLine();
-            if (ui.SmallButton(on ? KilnText.T("creative.turn_off") : KilnText.T("creative.turn_on"))) CreativeNet.Ask(new CreativeRequest(CreativeAsk.Creative, Count: on ? 0 : 1));
+            if (ui.SmallButton(on ? KilnText.T("creative.turn_off") : KilnText.T("creative.turn_on"))) CreativeNet.Ask(CreativeModeRequest(!on));
         }
         else if (!on)
         {
@@ -370,24 +356,91 @@ internal static class CreativeMenu
                 DrawItems(ui, s);
                 ui.EndTab();
             }
+            if (ui.BeginTab(KilnText.T("creative.tab.powers") + "###creative.powers"))
+            {
+                DrawPowers(ui, s);
+                ui.EndTab();
+            }
             if (ui.BeginTab(KilnText.T("creative.tab.world") + "###creative.world"))
             {
                 DrawWorld(ui, s);
                 ui.EndTab();
             }
-            if (ui.BeginTab(KilnText.T("creative.tab.rules") + "###creative.rules"))
-            {
-                ui.TextWrapped(on || s.Rules.Length > 0 ? KilnText.T("creative.rules.yours", ("rules", s.Rules)) : KilnText.T("creative.rules.game"));
-                ui.Spacing();
-                DrawEffects(ui, s);
-                ui.Spacing();
-                ui.TextWrapped(s.Hooks);
-                ui.Spacing();
-                ui.TextDisabled(KilnText.T("creative.rules.key", ("key", KeyBindings.All.FirstOrDefault(b => b.Id == KeyId)?.Key.ToString() ?? DefaultKey)));
-                ui.EndTab();
-            }
             ui.EndTabBar();
         }
+    }
+
+    // A line of help or a note: the page's second, dimmer line under a name.
+    private static void Subtle(UiDraw ui, string text)
+    {
+        using (ui.PushColor(UiColorSlot.Text, Color.Gray)) ui.TextWrapped(text);
+    }
+
+    // The Powers page: what creative mode does, one switch for each, under headings; the hooks line only for those who ask.
+    private static void DrawPowers(UiDraw ui, CreativeStateMsg s)
+    {
+        var on = (s.Access & CreativeAccess.On) != 0;
+        var key = KeyBindings.All.FirstOrDefault(b => b.Id == KeyId)?.Key.ToString() ?? DefaultKey;
+        if (s.Effects is not { Count: > 0 } effects)
+        {
+            // an older server cannot switch them one at a time: only what it says you have
+            ui.TextWrapped(KilnText.T("creative.powers.old"));
+            ui.Spacing();
+            ui.TextWrapped(on || s.Rules.Length > 0 ? KilnText.T("creative.powers.yours", ("rules", s.Rules)) : KilnText.T("creative.powers.none"));
+            ui.Spacing();
+            ui.Separator(KilnText.T("creative.flight.caption"));
+            DrawFlightMode(ui, s);
+            ui.Spacing();
+            ui.TextDisabled(KilnText.T("creative.powers.key", ("key", key)));
+            DrawServerHooks(ui, s);
+            return;
+        }
+        var now = Environment.TickCount64;
+        foreach (var name in PendingEffects.Where(p => now - p.Value.At >= CreativeText.PendingMs).Select(p => p.Key).ToList()) PendingEffects.Remove(name);
+        var powers = CreativeText.Powers(effects, on, PendingEffects, now);
+        ui.Text(on ? KilnText.T("creative.powers.summary", ("on", powers.Count(p => p.On)), ("total", powers.Count))
+                   : KilnText.T("creative.powers.needs_creative"));
+        if (ui.BeginChild("creative.powers", 0, 330 * ui.Scale))
+        {
+            foreach (var group in CreativeText.GroupOrder)
+            {
+                var rows = powers.Where(p => p.Group == group).ToList();
+                if (rows.Count == 0) continue;
+                if (!ui.CollapsingHeader($"{CreativeText.GroupName(group)}  ({rows.Count(r => r.On)}/{rows.Count})###creative.group.{group}", defaultOpen: true)) continue;
+                foreach (var row in rows) DrawPower(ui, row, s);
+            }
+        }
+        ui.EndChild();
+        ui.TextDisabled(KilnText.T("creative.powers.key", ("key", key)));
+        DrawServerHooks(ui, s);
+    }
+
+    // The server's /creative status sentence (English, what works on its build), folded: for those who ask.
+    private static void DrawServerHooks(UiDraw ui, CreativeStateMsg s)
+    {
+        if (s.Hooks.Length > 0 && ui.CollapsingHeader(KilnText.T("creative.powers.server") + "###creative.server")) ui.TextWrapped(s.Hooks);
+    }
+
+    private static void DrawPower(UiDraw ui, CreativePower p, CreativeStateMsg s)
+    {
+        if (p.CanToggle)
+        {
+            var value = p.On;
+            if (ui.Checkbox(p.Label + "###creative.effect." + p.Name, ref value) && CreativeNet.Ask(EffectRequest(p.Name, value)))
+                PendingEffects[p.Name] = (value, Environment.TickCount64);
+        }
+        else ui.TextDisabled(p.Why is null ? p.Label : p.Label + "  (" + KilnText.T("creative.powers.unavailable") + ")");
+        if (p.Value is { } v)
+        {
+            ui.SameLine();
+            if (p.On) ui.Text(new Color(255, 196, 92), v);
+            else ui.TextDisabled(v);
+        }
+        Subtle(ui, p.Help);
+        if (p.Why is { } why) Subtle(ui, KilnText.T("creative.powers.why", ("reason", why)));
+        if (p.Shared) Subtle(ui, KilnText.T("creative.powers.shared"));
+        if (p.Name == "character-flight") DrawFlightMode(ui, s);
+        ui.Spacing();
     }
 
     private static void DrawItems(UiDraw ui, CreativeStateMsg s)
@@ -501,7 +554,7 @@ internal static class CreativeMenu
             {
                 CreativeItem it;
                 lock (Lock) it = Catalog.FirstOrDefault(i => i.Id == sl.Item);
-                name = it.Id != 0 ? it.Label : $"0x{sl.Item:x8}";
+                name = it.Id != 0 ? it.Label : KilnText.T("creative.backpack.unknown");
                 label = (name.Length > 6 ? name[..6] : name.PadRight(6)) + (sl.Count > 1 ? $" {sl.Count}" : "");
             }
             if (ui.Button($"{label}##slot{k}", 74 * Math.Max(ui.Scale, 0.5f), 0) && held != 0 && (sl.Item == 0 || sl.Item == held))
@@ -520,8 +573,8 @@ internal static class CreativeMenu
     private static void DrawItem(UiDraw ui, CreativeItem i, bool canGive)
     {
         ui.Text(i.Label);
-        ui.TextDisabled($"{i.Name}  0x{i.Id:x8}");
-        ui.Text(KilnText.T("creative.item.stacks", ("category", i.Category), ("count", Math.Max(1, i.MaxStack))));
+        ui.Tooltip(KilnText.T("creative.item.technical", ("name", i.Name), ("id", $"0x{i.Id:x8}")));
+        ui.TextDisabled(KilnText.T("creative.item.stacks", ("category", CategoryName(i.Category)), ("count", Math.Max(1, i.MaxStack))));
         var max = i.IsGear ? 1 : Math.Clamp(i.MaxStack, 1, CreativeTools.MaxGive);
         if (i.IsGear)
         {
@@ -577,7 +630,7 @@ internal static class CreativeMenu
         var pick = choice;
         ui.Combo(KilnText.T("creative.map.radius") + "##creative.map", ref pick, _mapNames);
         if (pick != choice) _mapReply = CreativeMap.Set(pick);
-        ui.TextDisabled(KilnText.T("creative.map.help"));
+        Subtle(ui, KilnText.T("creative.map.help"));
         if (_mapReply is { } r) ui.TextWrapped(KilnText.T("creative.refused", ("reason", r)));
     }
 
@@ -594,21 +647,17 @@ internal static class CreativeMenu
         if (st is not { } s || (s.Access & CreativeAccess.On) == 0) return;
         var now = FlightOf(s.Access);
         var next = now != CharacterFlightMode.Off ? CharacterFlightMode.Off : (CharacterFlightMode)Math.Clamp(_flightPick, 1, 2);
-        CreativeNet.Ask(new CreativeRequest(CreativeAsk.Flight, Count: (int)next));
+        CreativeNet.Ask(FlightRequest((int)next));
     }
 
-    private static void DrawFlight(UiDraw ui, CreativeStateMsg s)
+    // Character flight's mode (Off, Unlimited, building areas only): under the Character flight switch, or alone on an older server.
+    private static void DrawFlightMode(UiDraw ui, CreativeStateMsg s)
     {
-        ui.Separator(KilnText.T("creative.flight.caption"));
-        if ((s.Access & CreativeAccess.On) == 0)
-        {
-            ui.TextDisabled(KilnText.T("creative.needs_creative"));
-            return;
-        }
+        if ((s.Access & CreativeAccess.On) == 0) return;
         var now = (int)FlightOf(s.Access);
         if ((s.Access & CreativeAccess.FlightAllowed) == 0 && now == 0)
         {
-            ui.TextDisabled(KilnText.T("creative.flight.unavailable"));
+            Subtle(ui, KilnText.T("creative.flight.unavailable"));
             return;
         }
         Names();
@@ -617,17 +666,16 @@ internal static class CreativeMenu
         if (pick != now)
         {
             if (pick != 0) _flightPick = pick;
-            CreativeNet.Ask(new CreativeRequest(CreativeAsk.Flight, Count: pick));
+            CreativeNet.Ask(FlightRequest(pick));
         }
-        ui.TextDisabled(KilnText.T("creative.flight.help", ("key", KeyBindings.All.FirstOrDefault(b => b.Id == FlightKeyId)?.Key.ToString() ?? "none")));
+        Subtle(ui, KilnText.T("creative.flight.help", ("key", KeyBindings.All.FirstOrDefault(b => b.Id == FlightKeyId)?.Key.ToString() ?? "none")));
     }
 
+    // The World page: the time of day, the day and night cycle, the map.
     private static void DrawWorld(UiDraw ui, CreativeStateMsg s)
     {
         var canTime = (s.Access & CreativeAccess.Time) != 0;
         var canCycle = (s.Access & CreativeAccess.Cycle) != 0;
-        DrawMap(ui, (s.Access & CreativeAccess.On) != 0);
-        DrawFlight(ui, s);
         ui.Separator(KilnText.T("creative.time.caption"));
         ui.Text(s.Hours >= 0 ? KilnText.T("creative.time.now", ("time", Time.Format(s.Hours))) : KilnText.T("creative.time.unknown"));
         if (!canTime)
@@ -636,15 +684,15 @@ internal static class CreativeMenu
         }
         else
         {
-            ui.TextDisabled(KilnText.T("creative.time.help"));
+            Subtle(ui, KilnText.T("creative.time.help"));
             for (var hh = 0; hh < 24; hh += 3)
             {
                 if (hh > 0) ui.SameLine();
-                if (ui.Button($"{hh:D2}:00")) CreativeNet.Ask(new CreativeRequest(CreativeAsk.Time, Value: hh));
+                if (ui.Button($"{hh:D2}:00")) CreativeNet.Ask(TimeRequest(hh));
             }
             ui.Slider(KilnText.T("creative.time.hour") + "##creative.hour", ref _hours, 0, 23.99f);
             ui.SameLine();
-            if (ui.Button(KilnText.T("creative.time.set"))) CreativeNet.Ask(new CreativeRequest(CreativeAsk.Time, Value: _hours));
+            if (ui.Button(KilnText.T("creative.time.set_to", ("time", Time.Format(_hours))) + "###creative.timeset")) CreativeNet.Ask(TimeRequest(_hours));
         }
         ui.Separator(KilnText.T("creative.cycle.caption"));
         ui.Text(s.Cycle switch
@@ -654,15 +702,16 @@ internal static class CreativeMenu
             _ => KilnText.T("creative.cycle.now_normal"),
         });
         if (!canCycle)
-        {
             ui.TextWrapped((s.Access & CreativeAccess.Admin) != 0 ? KilnText.T("creative.cycle.cannot") : KilnText.T("creative.cycle.admin_only"));
-            return;
+        else
+        {
+            if (ui.Button(KilnText.T("creative.cycle.normal"))) CreativeNet.Ask(CycleRequest(TimeCycle.Normal));
+            ui.SameLine();
+            if (ui.Button(KilnText.T("creative.cycle.stopped"))) CreativeNet.Ask(CycleRequest(TimeCycle.Stopped));
+            ui.SameLine();
+            if (ui.Button(KilnText.T("creative.cycle.fast"))) CreativeNet.Ask(CycleRequest(TimeCycle.Fast));
+            Subtle(ui, KilnText.T("creative.cycle.help"));
         }
-        if (ui.Button(KilnText.T("creative.cycle.normal"))) CreativeNet.Ask(new CreativeRequest(CreativeAsk.Cycle, Count: (int)TimeCycle.Normal));
-        ui.SameLine();
-        if (ui.Button(KilnText.T("creative.cycle.stopped"))) CreativeNet.Ask(new CreativeRequest(CreativeAsk.Cycle, Count: (int)TimeCycle.Stopped));
-        ui.SameLine();
-        if (ui.Button(KilnText.T("creative.cycle.fast"))) CreativeNet.Ask(new CreativeRequest(CreativeAsk.Cycle, Count: (int)TimeCycle.Fast));
-        ui.TextDisabled(KilnText.T("creative.cycle.help"));
+        DrawMap(ui, (s.Access & CreativeAccess.On) != 0);
     }
 }

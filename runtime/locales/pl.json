@@ -687,13 +687,142 @@
     "needs_creative": "Wymaga trybu kreatywnego.",
     "tab": {
       "items": "Przedmioty",
-      "world": "Świat",
-      "rules": "Zasady"
+      "powers": "Moce",
+      "world": "Świat"
     },
-    "rules": {
-      "yours": "Twoje zasady: {rules}",
-      "game": "Twoje zasady: zasady gry",
-      "key": "Klawisz: {key} (zmienisz go w menu Kiln > Klawisze)."
+    "group": {
+      "building": "Budowanie i kopanie",
+      "crafting": "Wytwarzanie i przedmioty",
+      "player": "Gracz",
+      "movement": "Latanie i szybowanie"
+    },
+    "powers": {
+      "summary": "Włączone moce: {on} z {total}",
+      "needs_creative": "Włącz tryb kreatywny, aby je zmieniać.",
+      "unavailable": "niedostępne",
+      "why": "Niedostępne: {reason}",
+      "shared": "Inny mod lub zasada też to przyznaje, więc po wyłączeniu może nadal działać.",
+      "turns_on_as": "po włączeniu: {value}",
+      "old": "Kiln tego serwera nie potrafi włączać mocy pojedynczo.",
+      "yours": "To, co masz teraz: {rules}",
+      "none": "Nic: obowiązują zasady gry.",
+      "key": "Klawisz: {key} (menu Kiln > Klawisze, aby zmienić).",
+      "server": "O tym serwerze"
+    },
+    "power": {
+      "building_flight": {
+        "label": "Lot podczas budowania",
+        "help": "Używaj trybu lotu budowniczego wszędzie, nie tylko w bazie. Lądujesz bezpiecznie tam, gdzie lot się kończy."
+      },
+      "build_outside": {
+        "label": "Budowanie poza bazami",
+        "help": "Stawiaj bloki z dala od Flame Altar. To, co zbudujesz poza bazami, zostaje w zapisie."
+      },
+      "no_build_zones": {
+        "label": "Budowanie w strefach zakazu",
+        "help": "Buduj w pobliżu miejsc zainteresowania, lochów i ołtarzy, gdzie gra zwykle na to nie pozwala."
+      },
+      "near_enemies": {
+        "label": "Budowanie blisko wrogów",
+        "help": "Stawiaj bloki nawet wtedy, gdy wrogowie są blisko."
+      },
+      "build_in_shroud": {
+        "label": "Budowanie w Shroud",
+        "help": "Stawiaj bloki wewnątrz Shroud."
+      },
+      "base_permissions": {
+        "label": "Budowanie w bazach innych graczy",
+        "help": "Ignoruj uprawnienia baz. Serwer też musi na to pozwolić."
+      },
+      "building_costs": {
+        "label": "Koszty i zwroty budowy",
+        "help": "Ile kosztuje stawianie bloków i co zwraca ich rozbieranie."
+      },
+      "free_crafting": {
+        "label": "Darmowe wytwarzanie",
+        "help": "Wytwarzanie nie wymaga składników."
+      },
+      "no_consume": {
+        "label": "Zachowanie zużywalnych",
+        "help": "Strzały, przedmioty do rzucania, amunicja do lasek, jedzenie, mikstury i bandaże nie są zużywane."
+      },
+      "mining": {
+        "label": "Obrażenia przy kopaniu",
+        "help": "Twoje narzędzia niszczą teren i bloki znacznie szybciej."
+      },
+      "invulnerability": {
+        "label": "Nieśmiertelność",
+        "help": "Trafienia nie zadają obrażeń, a twoje zdrowie jest utrzymywane."
+      },
+      "no_fall": {
+        "label": "Brak obrażeń od upadku",
+        "help": "Upadek nigdy nie boli, z żadnej wysokości."
+      },
+      "stamina": {
+        "label": "Utrzymanie wytrzymałości",
+        "help": "Twoja wytrzymałość się nie kończy."
+      },
+      "mana": {
+        "label": "Utrzymanie many",
+        "help": "Twoja mana się nie kończy."
+      },
+      "shroud_timer": {
+        "label": "Zamrożenie zegara Shroud",
+        "help": "Zegar przestaje odliczać, więc Shroud nie może cię zabić."
+      },
+      "unlimited_gliding": {
+        "label": "Nieograniczone szybowanie",
+        "help": "Szybowanie nie kosztuje wytrzymałości i nie kończy się, gdy by jej zabrakło."
+      },
+      "glider_sink": {
+        "label": "Prędkość opadania lotni",
+        "help": "Jak szybko lotnia opada. Przy zerze utrzymuje wysokość."
+      },
+      "glider_boost": {
+        "label": "Przyspieszenie lotni",
+        "help": "Przytrzymaj sprint, by przyspieszyć lotnię wzdłuż jej toru."
+      },
+      "glider_steering": {
+        "label": "Sterowanie lotnią",
+        "help": "Dziób lotni podąża za klawiszami ruchu: S go unosi, W opuszcza."
+      },
+      "water": {
+        "label": "Napełnianie wodą",
+        "help": "Konewki i inne pojemniki na wodę napełniają się same."
+      },
+      "character_flight": {
+        "label": "Lot postaci",
+        "help": "Lataj swobodnie: skocz, by wystartować, przytrzymaj skok, by się wznosić, skradaj się, by opadać."
+      },
+      "no_clip": {
+        "label": "Brak kolizji",
+        "help": "Przelatuj przez bloki i teren bez zatrzymywania. Wymaga lotu postaci."
+      }
+    },
+    "why": {
+      "preset": "Kreatywna konfiguracja tego serwera to pomija.",
+      "build": "Ta wersja gry jeszcze tego nie potrafi.",
+      "policy": "Ten serwer na to nie pozwala.",
+      "limits": "Blokuje to limit serwera lub inna zasada.",
+      "numeric": "Limity serwera to znoszą.",
+      "unknown": "Niedostępne tutaj."
+    },
+    "value": {
+      "free": "za darmo",
+      "none": "brak",
+      "cost": "koszt: {value}",
+      "refund": "zwrot: {value}",
+      "percent": "{percent}%",
+      "instant": "natychmiast",
+      "times": "obrażenia x{value}",
+      "health_full": "zdrowie zawsze pełne",
+      "health_least": "zdrowie co najmniej {percent}%",
+      "full": "zawsze pełne",
+      "least": "co najmniej {percent}%",
+      "holds": "utrzymuje wysokość",
+      "sinks": "opada z prędkością {percent}%",
+      "anywhere": "wszędzie",
+      "building_areas": "tylko obszary budowy"
     },
     "items": {
       "cannot_give": "Wersja gry na tym serwerze nie może dawać przedmiotów.",
@@ -737,7 +866,8 @@
       "holding": "Trzymasz {item} x{count}: kliknij puste miejsce (albo takie z tym samym przedmiotem).",
       "put_back": "Odłóż",
       "hint": "Podnieś przedmiot przyciskiem \"Umieść...\", potem kliknij miejsce.",
-      "reading": "Odczytywanie plecaka..."
+      "reading": "Odczytywanie plecaka...",
+      "unknown": "Nieznany przedmiot"
     },
     "item": {
       "stacks": "{category}, stos do {count}",
@@ -751,7 +881,8 @@
       "count": "Liczba",
       "take": "Weź {count}",
       "place": "Umieść...",
-      "place_tip": "Podnieś go, potem kliknij miejsce w siatce plecaka poniżej, aby go tam położyć."
+      "place_tip": "Podnieś go, potem kliknij miejsce w siatce plecaka poniżej, aby go tam położyć.",
+      "technical": "Nazwa wewnętrzna: {name} ({id})"
     },
     "rarity": {
       "common": "Pospolity",
@@ -762,9 +893,9 @@
     },
     "map": {
       "caption": "Odkrywanie mapy",
-      "unavailable": "Ta wersja gry nie ma odkrywania mapy (Kiln nie znalazł tu mgły wojny).",
+      "unavailable": "Odkrywanie mapy nie jest dostępne w tej wersji gry.",
       "radius": "Promień odkrywania",
-      "game": "Jak w grze",
+      "game": "Normalnie",
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Cała mapa",
@@ -772,7 +903,7 @@
     },
     "flight": {
       "caption": "Lot postaci",
-      "unavailable": "Lot postaci wymaga allowCharacterFlight w rules.json i pasujących hooków lotu w obu grach.",
+      "unavailable": "Niedostępne: serwer musi zezwolić na lot postaci (allowCharacterFlight w jego rules.json), a obie gry potrzebują Kilna, który go obsługuje.",
       "flight": "Lot",
       "off": "Wył.",
       "unlimited": "Bez ograniczeń",
@@ -787,7 +918,7 @@
       "admin_only": "Porę dnia zmienia tylko admin.",
       "help": "Przeskakuje do wybranej godziny.",
       "hour": "Godzina",
-      "set": "Ustaw"
+      "set_to": "Ustaw na {time}"
     },
     "cycle": {
       "caption": "Cykl dnia i nocy",

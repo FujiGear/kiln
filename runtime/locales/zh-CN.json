@@ -669,13 +669,142 @@
     "needs_creative": "需要开启创造模式。",
     "tab": {
       "items": "物品",
-      "world": "世界",
-      "rules": "规则"
+      "powers": "能力",
+      "world": "世界"
     },
-    "rules": {
-      "yours": "你的规则：{rules}",
-      "game": "当前使用游戏默认规则",
-      "key": "快捷键：{key}（可在 Kiln 菜单 > 按键中修改）。"
+    "group": {
+      "building": "建造与挖掘",
+      "crafting": "制作与物品",
+      "player": "玩家",
+      "movement": "飞行与滑翔"
+    },
+    "powers": {
+      "summary": "已开启 {on}/{total} 项能力",
+      "needs_creative": "开启创造模式后才能更改。",
+      "unavailable": "不可用",
+      "why": "不可用：{reason}",
+      "shared": "其他模组或规则也提供了这项能力，因此关闭后它可能仍然有效。",
+      "turns_on_as": "开启后：{value}",
+      "old": "此服务器的 Kiln 无法逐项开关能力。",
+      "yours": "你当前拥有：{rules}",
+      "none": "无：使用游戏默认规则。",
+      "key": "快捷键：{key}（可在 Kiln 菜单 > 按键中修改）。",
+      "server": "关于此服务器"
+    },
+    "power": {
+      "building_flight": {
+        "label": "建造时飞行",
+        "help": "在任何地方使用建造飞行模式，不限于基地内。飞行结束时会安全降落。"
+      },
+      "build_outside": {
+        "label": "在基地外建造",
+        "help": "可在远离 Flame Altar 的地方放置方块。在基地外建造的内容会保存在存档中。"
+      },
+      "no_build_zones": {
+        "label": "在禁建区建造",
+        "help": "可在兴趣点、地下城和祭坛附近建造，这些地方游戏通常不允许建造。"
+      },
+      "near_enemies": {
+        "label": "在敌人附近建造",
+        "help": "即使附近有敌人也能放置方块。"
+      },
+      "build_in_shroud": {
+        "label": "在 Shroud 中建造",
+        "help": "可在 Shroud 内放置方块。"
+      },
+      "base_permissions": {
+        "label": "在其他玩家的基地建造",
+        "help": "无视基地权限。服务器也必须允许。"
+      },
+      "building_costs": {
+        "label": "建造花费与返还",
+        "help": "放置方块要花费多少，拆除后又能返还多少。"
+      },
+      "free_crafting": {
+        "label": "免费制作",
+        "help": "制作不消耗材料。"
+      },
+      "no_consume": {
+        "label": "保留消耗品",
+        "help": "箭矢、投掷物、法杖弹药、食物、药水和绷带不会被消耗。"
+      },
+      "mining": {
+        "label": "挖掘伤害",
+        "help": "你的工具破坏地形和方块快得多。"
+      },
+      "invulnerability": {
+        "label": "无敌",
+        "help": "受到攻击不会受伤，生命值也会保持。"
+      },
+      "no_fall": {
+        "label": "无坠落伤害",
+        "help": "无论从多高处落下都不会受伤。"
+      },
+      "stamina": {
+        "label": "保持耐力",
+        "help": "你的耐力不会耗尽。"
+      },
+      "mana": {
+        "label": "保持法力",
+        "help": "你的法力不会耗尽。"
+      },
+      "shroud_timer": {
+        "label": "冻结 Shroud 计时器",
+        "help": "计时器不再减少，因此 Shroud 无法杀死你。"
+      },
+      "unlimited_gliding": {
+        "label": "无限滑翔",
+        "help": "滑翔不消耗耐力，耐力耗尽时也不会中断。"
+      },
+      "glider_sink": {
+        "label": "滑翔翼下降速度",
+        "help": "滑翔翼下降的速度。为零时保持高度。"
+      },
+      "glider_boost": {
+        "label": "滑翔翼加速",
+        "help": "按住冲刺可沿滑翔路径加速。"
+      },
+      "glider_steering": {
+        "label": "滑翔翼操控",
+        "help": "滑翔翼的机头跟随移动键：S 抬升，W 俯冲。"
+      },
+      "water": {
+        "label": "水自动补满",
+        "help": "喷壶等盛水容器会自动补满。"
+      },
+      "character_flight": {
+        "label": "角色飞行",
+        "help": "自由飞行：跳跃起飞，按住跳跃上升，潜行下降。"
+      },
+      "no_clip": {
+        "label": "无碰撞",
+        "help": "无阻碍地穿过方块和地形。需要角色飞行。"
+      }
+    },
+    "why": {
+      "preset": "此服务器的创造模式设置不包含它。",
+      "build": "当前游戏版本暂时无法做到。",
+      "policy": "此服务器不允许。",
+      "limits": "服务器限制或其他规则阻止了它。",
+      "numeric": "服务器的限制抵消了它。",
+      "unknown": "此处不可用。"
+    },
+    "value": {
+      "free": "免费",
+      "none": "无",
+      "cost": "花费：{value}",
+      "refund": "返还：{value}",
+      "percent": "{percent}%",
+      "instant": "瞬间",
+      "times": "伤害 {value} 倍",
+      "health_full": "生命值始终为满",
+      "health_least": "生命值至少 {percent}%",
+      "full": "始终为满",
+      "least": "至少 {percent}%",
+      "holds": "保持高度",
+      "sinks": "以 {percent}% 的速度下降",
+      "anywhere": "任何地方",
+      "building_areas": "仅限建造区域"
     },
     "items": {
       "cannot_give": "此服务器的游戏版本不支持发放物品。",
@@ -719,7 +848,8 @@
       "holding": "已拿起 {item} × {count}，点击空格或已有同种物品的背包格即可放入。",
       "put_back": "放回",
       "hint": "先点物品的「放置……」，再点背包格。",
-      "reading": "正在读取背包……"
+      "reading": "正在读取背包……",
+      "unknown": "未知物品"
     },
     "item": {
       "stacks": "{category}，每组上限 {count}",
@@ -733,7 +863,8 @@
       "count": "数量",
       "take": "领取 {count}",
       "place": "放置……",
-      "place_tip": "拿起物品后，点击下方背包格即可放入。"
+      "place_tip": "拿起物品后，点击下方背包格即可放入。",
+      "technical": "内部名称：{name}（{id}）"
     },
     "rarity": {
       "common": "常见",
@@ -744,9 +875,9 @@
     },
     "map": {
       "caption": "揭开地图迷雾",
-      "unavailable": "当前游戏版本无法揭开地图迷雾（Kiln 未找到迷雾数据）。",
+      "unavailable": "当前游戏版本无法使用揭开地图功能。",
       "radius": "探索半径",
-      "game": "游戏默认",
+      "game": "正常",
       "r200": "200 米",
       "r400": "400 米",
       "whole": "整张地图",
@@ -754,7 +885,7 @@
     },
     "flight": {
       "caption": "角色飞行",
-      "unavailable": "飞行需在 rules.json 中启用 allowCharacterFlight，且客户端与服务端都支持当前版本的飞行功能。",
+      "unavailable": "不可用：服务器需要允许角色飞行（在其 rules.json 中设置 allowCharacterFlight），并且两端游戏都需要支持该功能的 Kiln。",
       "flight": "飞行",
       "off": "关",
       "unlimited": "无限制",
@@ -769,7 +900,7 @@
       "admin_only": "仅管理员可更改世界时间。",
       "help": "将时间快进至所选时刻。",
       "hour": "时刻",
-      "set": "设置"
+      "set_to": "设为 {time}"
     },
     "cycle": {
       "caption": "昼夜循环",
