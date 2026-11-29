@@ -180,8 +180,15 @@ describe("the service", () => {
     expect((await ok.json()).storage).toBe("ok");
     expect(ok.headers.get("Cache-Control")).toBe("no-store");
     bucket.fail = true;
+    // a new isolate (or 10 s later): the bucket is asked again
+    resetMemo();
     const down = await get("/v1/health");
     expect(down.status).toBe(503);
+  });
+
+  test("health asks the bucket at most once per isolate in 10 s (it cannot be used to make R2 reads)", async () => {
+    for (let i = 0; i < 5; i++) expect((await get("/v1/health", { ip: `198.51.100.${i}` })).status).toBe(200);
+    expect(bucket.heads).toBe(1);
   });
 
   test("a bucket that fails: 502, nothing cached", async () => {

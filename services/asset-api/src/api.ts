@@ -111,13 +111,25 @@ export function blobKey(sha256: string, ext: string): string {
 
 const BUILDS_TTL_MS = 60_000;
 const MANIFESTS_KEPT = 4;
+const HEALTH_TTL_MS = 10_000;
 const buildsMemo = new Map<string, { at: number; v: Promise<BuildsDoc | null> }>();
 const manifestMemo = new Map<string, Promise<{ text: string; m: Manifest; etag: string } | null>>();
+let healthMemo: { at: number; v: Promise<boolean> } | null = null;
 
 /** Tests: forget what this isolate has read. */
 export function resetMemo(): void {
   buildsMemo.clear();
   manifestMemo.clear();
+  healthMemo = null;
+}
+
+/** Whether the bucket answers: asked at most once per isolate in HEALTH_TTL_MS, so /v1/health (which the edge never
+ *  caches) cannot be used to make R2 reads. */
+function storageOk(env: Env, now: number): Promise<boolean> {
+  if (healthMemo && now - healthMemo.at < HEALTH_TTL_MS) return healthMemo.v;
+  const v = env.BUCKET.head("v1/items/builds.json").then(() => true, () => false);
+  healthMemo = { at: now, v };
+  return v;
 }
 
 class BadStore extends Error {}
@@ -278,12 +290,7 @@ async function route(req: Request, env: Env, ctx: Ctx, cache: CacheLike | null):
   if (r.t === "none") return plain(fail(404, "not_found", "No such path. See / for what this API serves."));
   if (r.t === "health") {
     if (env.LIMIT_MISS && !(await env.LIMIT_MISS.limit({ key: who })).success) return limited();
-    let storage = "ok";
-    try {
-      await env.BUCKET.head("v1/items/builds.json");
-    } catch {
-      storage = "error";
-    }
+    const storage = (await storageOk(env, Date.now())) ? "ok" : "error";
     return plain(json(storage === "ok" ? 200 : 503, { ok: storage === "ok", service: SERVICE, version: env.VERSION ?? "dev", storage, kinds: Object.keys(KINDS) }, "no-store"));
   }
 
