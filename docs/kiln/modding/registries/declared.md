@@ -84,4 +84,5 @@ kiln:rarityRolls gives ...", "blocks: kiln:lootTables gives ...", "registry: kil
 512 fields and 65,536 entries per declared registry, 256 declared registries per process, 64 files per mod, 1 MiB per
 declaration, 16 MiB per entries document. A changed declaration takes effect at the next start. A binder's entries given
 after the stage recompose the registry with the stage's edits and the live changes; an edit refused at the stage because
-the binder's entry was not there yet applies once the entry comes (registry.json keeps the stage's refusal).
+the binder's entry was not there yet applies once the entry comes, and registry.json then shows it applied (its field
+row and writer; the stage's refusal of it goes).

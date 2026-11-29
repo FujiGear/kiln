@@ -3380,6 +3380,56 @@ void declared_registries(const std::string& dir) {
     check(rep2.dump().find("busy-hands:workshops") != std::string::npos, "a second start reports the declared registry too");
 }
 
+// review-gate-g13 R7, R8 (G13 INT3 "the stale stage refusal row"): after the stage. A binder registry's entries come after
+// the stage: the stage refused the edits of busy-hands:north and busy-hands:south (no such entry yet); the binder gives north,
+// the Host recomposes and applies the waiting edit, and registry.json says so (north's refusal goes, its field row with its
+// writer comes; south's stays). A mod built for the Gate with nothing at the stage changes it live in the Gate's stack: over
+// faster-saws' x3 (Gate) it adds 1: 2 x 3 + 1 = 7 (in the older mods' stack it composed as (2 + 1) x 3 = 9).
+void review_declared_after_the_stage(const std::string& dir) {
+    declared::Host host;
+    std::vector<std::string> errs;
+    const std::string yards = R"({"registrySchema": 1, "registry": "busy-hands:yards", "declaredBy": "busy-hands", "version": "0.1.0",
+        "doc": "Busy Hands' yards.", "applies": "now", "backend": "binder", "entry": {"add": false},
+        "fields": {"size": {"type": "int", "min": 1, "max": 64, "ops": "number", "default": 1}}})";
+    check(host.declare_text(yards, "busy-hands", "registries/yards.json", 0, false, generated_schema(), &errs), "declared");
+    TreeView view = world();
+    Files files;
+    auto e = env_of(&view, &files, dir, nullptr);
+    e.declared = &host;
+    e.data = [](const Schema& schema) {
+        return stage::read_sections("faster-saws", "1.0.0", {{"content/yards.json", R"({"registry": {"alter": [
+            {"registry": "busy-hands:yards", "select": {"id": "busy-hands:north"}, "field": "size", "op": {"mul": 3}},
+            {"registry": "busy-hands:yards", "select": {"id": "busy-hands:south"}, "field": "size", "op": {"mul": 2}}]}})"}}, schema);
+    };
+    stage::Runner r(std::move(e));
+    r.set_order(R"([{"mod":"busy-hands"},{"mod":"faster-saws","gate":1},{"mod":"late-mod","gate":1}])");
+    r.run({});
+    r.finish({});
+    auto refused = [&](const std::string& id) {
+        const json rep = json::parse(files.report);
+        for (const json& x : rep["refused"])
+            if (x.dump().find(id) != std::string::npos) return true;
+        return false;
+    };
+    check(refused("busy-hands:north") && refused("busy-hands:south"), "setup: at the stage the binder gave no entries: both edits refused");
+    std::string why;
+    check(host.provide("busy-hands:yards", "busy-hands", false, json::parse(R"({"busy-hands:north": {"size": 2}})"), &why), "the binder's entries after the stage: " + why);
+    std::string out;
+    check(r.read(2, "busy-hands:yards", "busy-hands:north", "size", &out) == KILN_OK && out == "6", "the waiting edit applies: 2 x 3, got " + out);
+    check(!refused("busy-hands:north"), "registry.json no longer refuses the edit the recompose applied");
+    check(refused("busy-hands:south"), "the edit whose entry is still missing stays refused");
+    bool row = false;
+    for (const json& f : json::parse(files.report)["fields"])
+        if (f.value("registry", "") == "busy-hands:yards" && f.value("id", "") == "busy-hands:north" && f.value("field", "") == "size")
+            row = f["result"] == 6 && f["writers"].size() == 1;
+    check(row, "registry.json has north's field row with its writer");
+    uint64_t hd = 0;
+    std::string rep;
+    check(host.change(77, "late-mod", R"({"ir": 1, "mod": "late-mod", "stage": "alter", "edits": [{"registry": "busy-hands:yards", "select": {"id": "busy-hands:north"}, "field": "size", "op": {"add": 1}}]})", &hd, &rep) == KILN_OK && hd,
+          "late-mod's live change: " + rep);
+    check(r.read(2, "busy-hands:yards", "busy-hands:north", "size", &out) == KILN_OK && out == "7", "in the Gate's stack: 2 x 3 + 1 = 7, got " + out);
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
@@ -3425,7 +3475,8 @@ int main(int argc, char** argv) {
         {"generations_from_the_order", [&] { generations_from_the_order(dir); }},
         {"data_only_start_reads_what_it_changes", [&] { data_only_start_reads_what_it_changes(dir); }},
         {"partial_caches_are_bounded", [&] { partial_caches_are_bounded(dir); }},
-        {"declared_registries", [&] { declared_registries(dir); }}};
+        {"declared_registries", [&] { declared_registries(dir); }},
+        {"review_declared_after_the_stage", [&] { review_declared_after_the_stage(dir); }}};
     // KILN_TEST_ONLY=<group>[,<group>...]: only those groups (a lane's red and green runs); unset: every group
     const char* only = std::getenv("KILN_TEST_ONLY");
     for (const auto& [name, fn] : groups) {

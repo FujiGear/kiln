@@ -422,8 +422,16 @@ struct Runner::Impl {
             if (declared::is_declared_name(e.registry)) out.removed.push_back(e);
         for (const auto& [e, def] : r.definitions)
             if (declared::is_declared_name(e.registry)) out.definitions.emplace(e, def);
+        for (const Line& l : r.lines)  // review-gate-g13 R8: what registry.json shows of them (declared.h overlay)
+            if (declared::is_declared_name(l.field.registry)) out.lines.push_back(l);
+        for (const Refusal& x : r.refused)
+            if (declared::is_declared_name(x.registry)) out.refused.push_back(x);
         return out;
     }
+    // review-gate-g13 R8: a recompose of the declared registries after the stage writes registry.json again (finish sets it:
+    // the live reports' publish without a world event), and the Host's callback outlives no runner (runner_token)
+    std::function<void(Result)> republish;
+    std::shared_ptr<int> runner_token = std::make_shared<int>(0);
     std::vector<ModInput> declared_inputs() const {
         std::vector<ModInput> out;
         std::set<std::string> seen;
@@ -2787,6 +2795,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             refuse_unmapped(d_->rm, d_->schema, b, refused, d_->env.entry_support);
         };
         auto publish = [this](Result r, bool application, bool world_event, bool world) {
+            r = d_->decl().overlay(std::move(r));  // review-gate-g13 R8: the declared registries' rows as the Host composed them last
             std::vector<uint64_t> handles;
             uint64_t g2 = 0;
             std::string index_text;
@@ -2860,6 +2869,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         };
         live.report = [publish](Result r, bool application) { publish(std::move(r), application, application, application); };
         live.changed = [publish](Result r, bool world) { publish(std::move(r), true, false, world); };
+        d.republish = [publish](Result r) { publish(std::move(r), false, false, false); };
         if (d.env.prepare_live && !d.full_live) live.prepare = [this](LiveData* data, std::string* why) { return prepare_live(data, why); };
     }
     const bool plan_written = !plan_rel.empty() && d.env.write_data(plan_rel, plan_text);
@@ -2911,6 +2921,18 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         }
         d.decl().take(part, in);
         for (const std::string& line : d.decl().summary_lines(part)) d.log(line.find("refused") != std::string::npos ? 1 : 0, line);
+        // review-gate-g13 R8: after a recompose (a binder's entries, a live change) registry.json shows what it applied
+        d.decl().on_recomposed([this, token = std::weak_ptr<int>(d.runner_token)] {
+            if (token.expired()) return;
+            std::function<void(Result)> fn;
+            Result r;
+            {
+                std::lock_guard lock(d_->mu);
+                fn = d_->republish;
+                r = d_->result;
+            }
+            if (fn) fn(std::move(r));
+        });
     }
     notify_ready(ready, Phase::Start, gen);
     // the end of a successful start: plans no start needs any more go (never on an error path: a start without a base, an

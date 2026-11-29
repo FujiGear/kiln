@@ -30,6 +30,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "compose.h"
@@ -171,6 +172,16 @@ class Host {
     // few: "<id>.<field> = <value>"), and every refused declaration.
     std::vector<std::string> summary_lines(const Result& r) const;
 
+    // ---- registry.json after the stage (review-gate-g13 R8: an edit applied by a recompose stayed refused there) ----
+    // r with the declared registries' rows as the Host composed them last (the stage's at take, then each recompose's: a
+    // binder's entries, a live change): their field rows and conflict lines are the Host's; of r's refusals of declared
+    // registries, those the composition made of an edit the Host composes again are the Host's now (an edit refused at the
+    // stage because its binder entry was not there yet goes once a recompose applies it); refusals made before composing (the
+    // reader's, the mapping check's) stay. Before the stage: r as it is.
+    Result overlay(Result r) const;
+    // fn (stage.cpp's report writer) after each recompose after the stage, outside the Host's lock; empty: none.
+    void on_recomposed(std::function<void()> fn);
+
     // ---- subscribers ----
     // fn gets the registry's resolved values at the stage's end and after each change (any thread; never under the Host's lock).
     // registry "*": every declared registry. Called once at once when the registry already resolved.
@@ -208,6 +219,8 @@ class Host {
     std::vector<std::string> unresolved_locked(const Decl& x) const;
     bool recompose_locked(std::string* why, std::vector<std::pair<std::string, std::string>>* pushes);
     void push(const std::vector<std::pair<std::string, std::string>>& pushes);
+    void shown_locked(const Result& r);  // the report's part of r (R8): the declared registries' fields, lines, composition refusals
+    void told();                         // after a public member's recompose: on_recomposed's fn, outside the lock
     const Decl* decl_locked(const std::string& registry) const;
 
     mutable std::mutex mu_;
@@ -220,6 +233,10 @@ class Host {
     std::map<std::string, std::set<std::string>> stub_ids_;  // built-in registries a declared ref names: their ids at the stage
     std::map<uint64_t, Live> live_;                   // live changes by handle
     std::vector<Refusal> last_refused_;               // the last recompose's refusals (a live change's own are taken out of it)
+    Result shown_;                                    // R8: the declared registries' rows as last composed (overlay)
+    std::set<std::tuple<std::string, std::string, uint32_t>> composed_;  // R8: (mod, source, n) of every stage edit the Host composes
+    std::function<void()> recomposed_;                // R8: on_recomposed's
+    bool tell_ = false;                               // R8: a recompose since recomposed_ was last called
     std::map<std::string, size_t> left_out_;          // registry -> entries added at the stage left out of its resolved values (kMaxValues)
     std::map<uint64_t, Sub> subs_;
     uint64_t next_handle_ = 1;

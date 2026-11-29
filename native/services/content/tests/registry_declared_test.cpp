@@ -734,6 +734,51 @@ static void review_live_generation() {
 }
 // ==== end R7
 
+// ==== review R8
+// review-gate-g13 R8 (G13 INT3 "the stale stage refusal row"): what registry.json shows of the declared registries after the
+// stage is what the Host composed last. An edit refused at the stage because the binder's entry was not there yet goes once a
+// recompose applies it (its field row with its writer comes); one whose entry is still missing stays; a refusal made before
+// composing stays; the report writer is told after each recompose.
+static void review_overlay_after_recompose() {
+    Host h;
+    std::vector<std::string> errs;
+    const std::string things = R"({"registrySchema": 1, "registry": "kiln:things", "declaredBy": "kiln", "version": "0.1.0", "backend": "binder", "doc": "x",
+      "applies": "now", "entry": {"add": false}, "fields": {"n": {"type": "int", "min": 0, "max": 99, "ops": "number", "default": 1}}})";
+    CHECK(h.declare_text(things, "kiln", "kiln:things", 0, true, builtin(), &errs), "a binder registry");
+    Schema s = builtin();
+    h.merge_into(&s);
+    BaseModel base;
+    h.base_into(&base);
+    Batch b;
+    std::vector<Refusal> refused;
+    std::string err;
+    CHECK(parse_batch(std::string(R"({"ir": 1, "mod": "pack-mod", "stage": "alter", "source": "content/x.json", "edits": [
+        {"registry": "kiln:things", "select": {"id": "kiln:a"}, "field": "n", "op": {"mul": 3}},
+        {"registry": "kiln:things", "select": {"id": "kiln:b"}, "field": "n", "op": {"mul": 2}}]})"), s, &b, &refused, &err), "a pack's edits");
+    ModInput m;
+    m.id = "pack-mod";
+    m.batches.push_back(b);
+    Result r = compose(s, base, {}, {m});
+    CHECK(r.refused.size() == 2, "setup: no entries at the stage: both edits refused");
+    Refusal before;  // one made before composing (the reader's): never the Host's to take back
+    before.mod = "pack-mod", before.source = "content/x.json", before.n = 9, before.registry = "kiln:things", before.reason = "read refused";
+    r.refused.push_back(before);
+    h.take(r, {m});
+    int told = 0;
+    h.on_recomposed([&] { ++told; });
+    CHECK(h.overlay(r).refused.size() == 3, "right after the stage the report is the stage's");
+    std::string why;
+    CHECK(h.provide("kiln:things", "kiln", true, json::parse(R"({"kiln:a": {"n": 2}})"), &why), "the binder's entry after the stage");
+    CHECK(told == 1, "the report writer is told");
+    const Result o = h.overlay(r);
+    bool a = false, bb = false, pre = false;
+    for (const Refusal& x : o.refused) a = a || x.id == "kiln:a" || x.reason.find("kiln:a") != std::string::npos, bb = bb || x.reason.find("kiln:b") != std::string::npos || x.id == "kiln:b", pre = pre || x.n == 9;
+    CHECK(!a && bb && pre, "kiln:a's refusal goes, kiln:b's and the reader's stay");
+    const auto f = o.fields.find({"kiln:things", "kiln:a", "n"});
+    CHECK(f != o.fields.end() && f->second.result.i == 6 && f->second.chain.size() == 1 && f->second.chain[0].mod == "pack-mod", "kiln:a's field row: 2 x 3 by pack-mod");
+}
+// ==== end R8
+
 int main(int argc, char** argv) {
     loader();
     refusals();
@@ -750,6 +795,7 @@ int main(int argc, char** argv) {
     review_refusals_per_mod();  // R5
     review_live_bounds();  // R6
     review_live_generation();  // R7
+    review_overlay_after_recompose();  // R8
     review_deep_nesting();  // R1 (last)
     std::printf("registry-declared-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

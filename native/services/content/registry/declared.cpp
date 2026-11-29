@@ -704,6 +704,7 @@ bool Host::provide(const std::string& registry, const std::string& mod, bool kil
         if (staged_ && !recompose_locked(why, &pushes)) return false;
     }
     push(pushes);
+    told();
     return true;
 }
 
@@ -850,6 +851,7 @@ void Host::take(const Result& r, const std::vector<ModInput>& inputs) {
         std::lock_guard lk(mu_);
         kept_.clear();
         generations_.clear();
+    shown_ = Result{}, composed_.clear(), recomposed_ = nullptr, tell_ = false;
         for (const ModInput& in : inputs) {
             generations_[in.id] = in.generation;
             ModInput k;
@@ -875,12 +877,56 @@ void Host::take(const Result& r, const std::vector<ModInput>& inputs) {
                 for (const EntryRef& a : r.added)
                     if (a.registry == reg) stub_ids_[reg].insert(a.id);
             }
+        composed_.clear();
+        for (const ModInput& k : kept_)
+            for (const Batch& b : k.batches)
+                for (const Edit& e : b.edits) composed_.insert({k.id, b.source, e.n});
+        shown_locked(r);
         std::map<std::string, Resolved> next;
         pushes = resolve_locked(r, &next);
         resolved_ = std::move(next);
         staged_ = true;
     }
     push(pushes);
+}
+
+void Host::shown_locked(const Result& r) {
+    shown_ = Result{};
+    for (const auto& [ref, fo] : r.fields)
+        if (decls_.count(ref.registry)) shown_.fields.emplace(ref, fo);
+    for (const Line& l : r.lines)
+        if (decls_.count(l.field.registry)) shown_.lines.push_back(l);
+    for (const Refusal& x : r.refused)  // a live change's own refusals are its caller's (change's report), not registry.json's
+        if (decls_.count(x.registry) && x.source.rfind("live:", 0) != 0 && composed_.count({x.mod, x.source, x.n})) shown_.refused.push_back(x);
+}
+
+Result Host::overlay(Result r) const {
+    std::lock_guard lk(mu_);
+    if (!staged_) return r;
+    auto ours = [&](const std::string& registry) { return decls_.count(registry) != 0; };
+    for (auto it = r.fields.begin(); it != r.fields.end();) it = ours(it->first.registry) ? r.fields.erase(it) : std::next(it);
+    for (const auto& [ref, fo] : shown_.fields) r.fields[ref] = fo;
+    std::erase_if(r.lines, [&](const Line& l) { return ours(l.field.registry); });
+    r.lines.insert(r.lines.end(), shown_.lines.begin(), shown_.lines.end());
+    std::erase_if(r.refused, [&](const Refusal& x) { return ours(x.registry) && composed_.count({x.mod, x.source, x.n}); });
+    r.refused.insert(r.refused.end(), shown_.refused.begin(), shown_.refused.end());
+    return r;
+}
+
+void Host::on_recomposed(std::function<void()> fn) {
+    std::lock_guard lk(mu_);
+    recomposed_ = std::move(fn);
+}
+
+void Host::told() {
+    std::function<void()> fn;
+    {
+        std::lock_guard lk(mu_);
+        if (!tell_) return;
+        tell_ = false;
+        fn = recomposed_;
+    }
+    if (fn) fn();
 }
 
 bool Host::staged() const {
@@ -925,6 +971,8 @@ bool Host::recompose_locked(std::string* why, std::vector<std::pair<std::string,
     *pushes = resolve_locked(r, &next);
     resolved_ = std::move(next);
     last_refused_ = r.refused;
+    shown_locked(r);  // R8: registry.json's part, written again (told)
+    tell_ = true;
     return true;
 }
 
@@ -935,6 +983,7 @@ bool Host::recompose(std::string* why) {
         if (!recompose_locked(why, &pushes)) return false;
     }
     push(pushes);
+    told();
     return true;
 }
 
@@ -1012,6 +1061,7 @@ int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, 
         for (const Refusal& x : refused) rep["refused"].push_back({{"n", x.n}, {"reason", x.reason}});
     }
     push(pushes);
+    told();
     *report = dump(rep);
     return KILN_OK;
 }
@@ -1027,6 +1077,7 @@ int Host::revert(uint64_t owner, uint64_t handle) {
         if (!recompose_locked(&why, &pushes)) return KILN_ERR_INTERNAL;
     }
     push(pushes);
+    told();
     return KILN_OK;
 }
 
@@ -1048,6 +1099,7 @@ void Host::owner_gone(uint64_t owner) {
         if (any && staged_) recompose_locked(&why, &pushes);
     }
     push(pushes);
+    told();
 }
 
 int Host::read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out) const {
