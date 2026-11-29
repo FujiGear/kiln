@@ -97,6 +97,8 @@ public class RegistryTests
         int n = 0;
         foreach (var (name, reg) in regs)
         {
+            // the Gate's registries (instance, assets) are not the catalog's: their binders and Kiln.Gate's fields have them
+            if (reg!["kind"]?.GetValue<string>() is "instance" or "assets") continue;
             int rid = reg!["id"]!.GetValue<int>();
             Assert.Equal(reg["version"]!.GetValue<string>(), RegistrySchema.Versions[name]);
             foreach (var (path, field) in reg["fields"]!.AsObject())

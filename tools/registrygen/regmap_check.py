@@ -464,6 +464,10 @@ def check(root, db):
             if m is not None:
                 res.errors.append(f"{name}: an instance registry has no regmap rows (regmap/common/{name}.json): its binder is a service's code")
             continue
+        if reg.assets:  # the Gate's asset registry: kiln.assets' binder names and serves its entries (DESIGN 6.1), no rows
+            if m is not None:
+                res.errors.append(f"{name}: the asset registry has no regmap rows (regmap/common/{name}.json): kiln.assets is its binder")
+            continue
         if m is None:
             res.errors.append(f"{name}: no regmap/common/{name}.json")
             continue
