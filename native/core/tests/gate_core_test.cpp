@@ -465,6 +465,25 @@ void test_journal_bounds() {
     check(has(journal(*u.g, "creatureState[e:5.1].health"), R"("journal":null)"), "D10: nothing recorded for an untouched value");
 }
 
+void test_same_turn_removal_policy() {
+    Fixture f;
+    const auto owner = f.mod("policy");
+    f.put(owner, 0, 1, vi(150));
+    f.put(owner, 0, 2, vi(150));
+    f.turn();
+    const auto keep = Creatures::key(1), revert = Creatures::key(2);
+    f.put(owner, 0, 1, vi(200));
+    f.g->set_removal(owner, f.cr.field(0), &keep, KILN_GATE_REMOVAL_KEEP);
+    f.g->set_removal(owner, f.cr.field(0), &revert, KILN_GATE_REMOVAL_KEEP);
+    f.put(owner, 0, 2, vi(200));
+    f.turn();
+    f.core.revoke(owner);
+    f.turn();
+    f.turn();
+    check(f.cr.get(1).health == 200, "same-turn KEEP after an ONCE preserves the new value");
+    check(f.cr.get(2).health == 100, "same-turn ONCE after KEEP selects its own REVERT policy");
+}
+
 void test_removal() {
     Fixture f;
     // revert: the field still holds the mod's value
@@ -2022,6 +2041,7 @@ int main() {
     test_cadences();
     test_budget_round_robin();
     test_journal_bounds();
+    test_same_turn_removal_policy();
     test_removal();
     test_reload_grace();
     test_txn_unexpected_pending_completion();

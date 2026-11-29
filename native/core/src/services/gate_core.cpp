@@ -2534,13 +2534,17 @@ struct Gate::Impl {
         bool holds_changed = false;
         std::vector<Entry*>& writes = W.scratch_writes;
         writes.clear();
+        std::unordered_map<std::string_view, const Entry*> removal_changes;
         for (size_t i = 0; i < es.size(); ++i) {
             Entry& e = es[i];
             switch (e.op) {
             case Op::Write: writes.push_back(&e); break;
             case Op::Hold: holds_changed |= arm_hold(W, c, b, e); break;
             case Op::Release: holds_changed |= release_hold(W, c, b, e, ref()); break;
-            case Op::SetRemoval: set_removal_cell(W, c, e); break;
+            case Op::SetRemoval:
+                set_removal_cell(W, c, e);
+                if (!writes.empty()) removal_changes[tsnap(W, e.owner).mod] = &e;
+                break;
             case Op::Note: note_cell(W, c, e); break;
             case Op::Foreign: foreign_cell(W, c, e); break;
             case Op::RemoveAbsent: {
@@ -2560,6 +2564,13 @@ struct Gate::Impl {
                 restore_value(W, c, b, e, ref());
                 break;
             default: break;
+            }
+        }
+        // ONCE writes are journaled after composition. A policy chosen later in the queue also applies to those writes.
+        if (!removal_changes.empty()) {
+            for (Entry* w : writes) {
+                const auto it = removal_changes.find(tsnap(W, w->owner).mod);
+                if (it != removal_changes.end() && it->second->seq > w->seq) w->removal = it->second->removal;
             }
         }
         if (writes.empty() && !holds_changed && !c.recompose) return true;
