@@ -11,6 +11,12 @@
 // when the world starts) on the game's main thread, where the game itself calls it. Without the function (a later build)
 // kiln.settings writes the same three fields itself.
 //
+// The running world: the save system also holds a copy of the slot's info and settings for the world it loaded (filled
+// only by the world's load), and the world's own saves (the autosave, a player leaving, the shutdown save) write the slot's
+// info and settings from that copy, not from the record; leaving the world then reads every slot back from disk. So the
+// values are also put into that copy (settings, preset Custom), on the main thread while the save thread is not working
+// on the world (the flag the game's own save request checks); 31.31 did not, and every world save undid Save().
+//
 // Pure (no Windows, no game code): memory goes through Memory, the game's function through StoreFn, so the host tests
 // (tests/world_save_test.sh) run it over a fake Save2.
 #pragma once
@@ -42,6 +48,11 @@ struct Layout {
     int64_t slot_loaded_min = -1;     // record states of a loaded slot: loaded_min .. loaded_max
     int64_t slot_loaded_max = -1;
     int64_t preset_custom = -1;       // the preset with which the world starts with the record's own values
+    // the save system's copy of the world it loaded, which the world's own saves write to its slot
+    int64_t s2_loaded_slot = -1;      // Save2: u16 the loaded world's slot id
+    int64_t s2_loaded_preset = -1;    // Save2: u8 its preset (its saves write the settings only with Custom)
+    int64_t s2_loaded_settings = -1;  // Save2: its GameSettings (settings_size bytes)
+    int64_t s2_world_job = -1;        // Save2: u32 1 while the save thread loads or saves that world
 
     bool complete() const;
 };
@@ -99,10 +110,12 @@ std::vector<std::string> changed(const std::vector<uint8_t>& before, const std::
 bool read_settings(const Layout& L, const Memory& m, uintptr_t record, std::vector<uint8_t>& out);
 
 // On the game's main thread: checks that `expect` is still the current world and loaded, stores `image` with the
-// Custom preset through the game's store (fn != 0) or by writing the record's settings, preset and state itself, and
-// reads them back. `direct` says which way it went. false + msg (nothing stored, or the write did not stick).
+// Custom preset through the game's store (fn != 0) or by writing the record's settings, preset and state itself, then,
+// when the save system runs this world, its loaded copy's settings and preset, and reads them back. `direct` says which
+// way the record went. false + msg (nothing stored, or the write did not stick); `retry`: nothing written because the
+// save thread is loading or saving the world right now (call again on a later frame).
 bool store(const Layout& L, const Memory& m, uintptr_t fn, StoreFn call, const Target& expect,
-           const std::vector<uint8_t>& image, bool& direct, std::string& msg);
+           const std::vector<uint8_t>& image, bool& direct, bool& retry, std::string& msg);
 
 // Save()'s result text.
 std::string message(const Target& t, size_t saved, size_t changed, const std::vector<std::string>& refused,

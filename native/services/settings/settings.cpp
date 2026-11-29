@@ -18,7 +18,9 @@
 //  - save(): on a dedicated server into enshrouded_server.json (config.cpp); on a client-hosted world into the world's
 //    own settings, its save slot record (world_save.cpp, docs/re/world-settings.md): the live values are taken on the
 //    tick thread and handed to the game's main thread, where the game's own store (the one its world settings menu
-//    reaches) puts them into the record with the Custom preset and the game's save system writes the slot.
+//    reaches) puts them into the record with the Custom preset and the game's save system writes the slot; and into the
+//    save system's copy of the running world, from which the world's own saves write the slot (while the game is not
+//    saving the world: else on a later frame).
 #include <windows.h>
 
 #include <atomic>
@@ -81,6 +83,8 @@ bool g_world_save = false;        // the feature is on and its layout complete
 uintptr_t g_world_store = 0;      // the game's own store (settings/WorldSettingsStore); 0: Kiln writes the record itself
 std::atomic<bool> g_world_direct_warned{false};
 std::atomic<uint64_t> g_world_epoch{0};  // +1 when the server world closes: a store posted before it is dropped
+std::atomic<uint64_t> g_world_seq{0};    // the latest save() on a client-hosted world: an older store still waiting is dropped
+constexpr unsigned kWorldStoreTries = 600;  // client world steps (10 s or more) a store waits for the game's own world save
 const kset::world::Memory kWorldMem{&kset::read, &kset::write};
 
 // ---- tick-thread state ----
@@ -736,20 +740,33 @@ struct WorldJob {
     std::vector<uint8_t> image;
     size_t count = 0;
     uint64_t epoch = 0;
+    uint64_t seq = 0;
+    unsigned tries = 0;
 };
 
 // On the game's main thread (posted to the client world, which steps there): the game's own store puts the values into
 // the world's save slot record, where its world settings menu and the next start read them, and marks the record for
-// its save system, which writes the slot at its next update.
+// its save system, which writes the slot at its next update; the running world's copy gets them for its own saves.
+// While the game's save thread loads or saves the world, the job waits for a later step.
 void KILN_CALL world_store_task(void* user) {
     WorldJob* job = static_cast<WorldJob*>(user);
-    bool direct = false;
+    if (job->seq != g_world_seq.load(std::memory_order_acquire)) {
+        delete job;  // a later save() holds every value and stores them itself
+        return;
+    }
+    bool direct = false, retry = false;
     std::string msg;
     const bool ok =
         job->epoch == g_world_epoch.load(std::memory_order_acquire)
             ? kset::world::store(WL, kWorldMem, g_world_store, &kset::call_world_store, job->target, job->image, direct,
-                                 msg)
+                                 retry, msg)
             : (msg = "the world closed before the game's main thread took the values; nothing written", false);
+    if (!ok && retry) {
+        if (++job->tries < kWorldStoreTries &&
+            g_api->post_world(g_owner, KILN_WORLD_CLIENT, &world_store_task, job) == KILN_OK)
+            return;
+        msg += " (still after " + std::to_string(job->tries) + " steps); Save() again";
+    }
     if (ok && direct && !g_world_direct_warned.exchange(true))
         logf(KILN_LOG_WARN, "settings: save: the game's own world settings store (settings/WorldSettingsStore) is not "
                             "known on this game build; Kiln wrote the world's save slot record itself (the same three "
@@ -794,7 +811,8 @@ KilnResult save_world(char* out_msg, size_t capacity, size_t* out_len) {
         const double x = s.kind == KILN_SETTING_FLOAT ? v.number : static_cast<double>(v.integer);
         if (x < s.min - 1e-6 || x > s.max + 1e-6) outside.push_back(s.name + " " + show(s, v));
     }
-    WorldJob* job = new WorldJob{t, std::move(image), held.size(), g_world_epoch.load(std::memory_order_acquire)};
+    WorldJob* job = new WorldJob{t, std::move(image), held.size(), g_world_epoch.load(std::memory_order_acquire),
+                                 g_world_seq.fetch_add(1, std::memory_order_acq_rel) + 1};
     if (KilnResult rc = g_api->post_world(g_owner, KILN_WORLD_CLIENT, &world_store_task, job); rc != KILN_OK) {
         delete job;
         return fail(KILN_ERR_UNAVAILABLE, "client-hosted world: the game's main thread cannot be reached (error " +
@@ -896,6 +914,8 @@ void load_world_layout() {
         {"settings/slot.settings_size", &WL.settings_size},   {"settings/slot.dirty", &WL.slot_dirty},
         {"settings/slot.loaded_min", &WL.slot_loaded_min},    {"settings/slot.loaded_max", &WL.slot_loaded_max},
         {"settings/preset.custom", &WL.preset_custom},
+        {"settings/save2.loaded_slot", &WL.s2_loaded_slot},   {"settings/save2.loaded_preset", &WL.s2_loaded_preset},
+        {"settings/save2.loaded_settings", &WL.s2_loaded_settings}, {"settings/save2.world_job", &WL.s2_world_job},
     };
     bool ok = true;
     for (const auto& n : names) ok = constant(n.name, *n.slot) && ok;

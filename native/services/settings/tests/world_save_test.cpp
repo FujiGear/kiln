@@ -54,6 +54,23 @@ T get(uintptr_t a) {
     return v;
 }
 
+// Client 26430625: the save system's running copy of the world it loaded (docs/re/world-settings.md section 3): what its
+// world saves (0xE1B550, on the save thread) write as the slot's info and settings, filled from the file only when the
+// world loads (0xDEAB20).
+constexpr uintptr_t kLoadedSlot = 0xb7297;      // u16: the slot id of the loaded world
+constexpr uintptr_t kLoadedPreset = 0xb7358;    // u8: its preset (the settings entry is written only with Custom)
+constexpr uintptr_t kLoadedSettings = 0xb7370;  // its 144-byte GameSettings
+constexpr uintptr_t kWorldJob = 0xb7290;        // u32: 1 while the save thread loads or saves that world
+
+// The world slot's file as far as these tests need it: the info's preset and the settings entry (written only when the
+// preset is Custom; without it the world starts with its preset's values).
+struct File {
+    uint8_t preset = 0;
+    bool has_settings = false;
+    std::vector<uint8_t> settings;
+};
+File g_file;
+
 // client 26430625's values (docs/re/world-settings.md)
 Layout layout() {
     Layout L;
@@ -74,6 +91,10 @@ Layout layout() {
     L.slot_loaded_min = 2;
     L.slot_loaded_max = 6;
     L.preset_custom = 4;
+    L.s2_loaded_slot = kLoadedSlot;
+    L.s2_loaded_preset = kLoadedPreset;
+    L.s2_loaded_settings = kLoadedSettings;
+    L.s2_world_job = kWorldJob;
     return L;
 }
 
@@ -81,22 +102,6 @@ constexpr uintptr_t kInstance = kBase + 0x100;
 constexpr uintptr_t kSave2 = kBase + 0x10000;
 constexpr uintptr_t kName = kBase + 0x2000;
 
-// Client 26430625: the save system's running copy of the world it loaded (docs/re/world-settings.md section 3): what its
-// world saves (0xE1B550, on the save thread) write as the slot's info and settings, filled from the file only when the
-// world loads (0xDEAB20).
-constexpr uintptr_t kLoadedSlot = 0xb7297;      // u16: the slot id of the loaded world
-constexpr uintptr_t kLoadedPreset = 0xb7358;    // u8: its preset (the settings entry is written only with Custom)
-constexpr uintptr_t kLoadedSettings = 0xb7370;  // its 144-byte GameSettings
-constexpr uintptr_t kWorldJob = 0xb7290;        // u32: 1 while the save thread loads or saves that world
-
-// The world slot's file as far as these tests need it: the info's preset and the settings entry (written only when the
-// preset is Custom; without it the world starts with its preset's values).
-struct File {
-    uint8_t preset = 0;
-    bool has_settings = false;
-    std::vector<uint8_t> settings;
-};
-File g_file;
 
 // A hosted world in slot `slot` (storage 0, index 2 -> id 0x0003) whose record holds `preset` and a block of 0x11 bytes.
 uintptr_t world(const Layout& L, uint16_t slot = 0x0003, uint8_t preset = 0, const char* name = "Embervale") {
@@ -183,6 +188,12 @@ void test_layout_complete() {
     CHECK(L.complete(), "every value set: complete");
     L.slot_dirty = -1;
     CHECK(!L.complete(), "a missing constant: incomplete");
+    L = layout();
+    L.s2_loaded_settings = -1;
+    CHECK(!L.complete(), "the running world's copy unknown: incomplete (its saves would undo Save())");
+    L = layout();
+    L.s2_world_job = -1;
+    CHECK(!L.complete(), "the save thread's world job flag unknown: incomplete");
     L = layout();
     L.settings_size = 0;
     CHECK(!L.complete(), "settings size 0: incomplete");
@@ -286,15 +297,20 @@ void test_store_through_the_game() {
     std::string why;
     CHECK(find(L, kMem, kInstance, t, why), "found");
     std::vector<uint8_t> img(144, 0x5A);
-    bool direct = true;
+    bool direct = true, retry = true;
     std::string msg;
     g_calls = 0;
-    CHECK(store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, msg), "stored: " + msg);
+    CHECK(store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, retry, msg), "stored: " + msg);
     CHECK(g_calls == 1 && g_call_preset == 4, "the game's store was called once with the Custom preset");
     CHECK(!direct, "through the game's store");
     CHECK(std::memcmp(g_mem.data() + (rec + 0xd8 - kBase), img.data(), 144) == 0, "the record holds the image");
     CHECK(get<uint8_t>(rec + 0xc0) == 4, "the record's preset is Custom");
     CHECK(get<uint8_t>(rec) == 4, "the record is marked changed (the save system writes it)");
+    CHECK(!retry, "not asked to wait");
+    CHECK(std::memcmp(g_mem.data() + (kSave2 + kLoadedSettings - kBase), img.data(), 144) == 0,
+          "the running world's copy holds the image");
+    CHECK(get<uint8_t>(kSave2 + kLoadedPreset) == 4, "the running world's copy has the Custom preset");
+    CHECK(msg.find("running world's copy holds them") != std::string::npos, "the message says so: " + msg);
 }
 
 void test_store_direct_fallback() {
@@ -304,19 +320,63 @@ void test_store_direct_fallback() {
     std::string why;
     find(L, kMem, kInstance, t, why);
     std::vector<uint8_t> img(144, 0x6B);
-    bool direct = false;
+    bool direct = false, retry = true;
     std::string msg;
     g_calls = 0;
-    CHECK(store(L, kMem, 0, &fake_store, t, img, direct, msg), "stored without the game's store: " + msg);
+    CHECK(store(L, kMem, 0, &fake_store, t, img, direct, retry, msg), "stored without the game's store: " + msg);
     CHECK(g_calls == 0 && direct, "the fields were written directly");
     CHECK(std::memcmp(g_mem.data() + (rec + 0xd8 - kBase), img.data(), 144) == 0, "record settings");
     CHECK(get<uint8_t>(rec + 0xc0) == 4 && get<uint8_t>(rec) == 4, "preset Custom, state changed");
+    CHECK(std::memcmp(g_mem.data() + (kSave2 + kLoadedSettings - kBase), img.data(), 144) == 0 &&
+              get<uint8_t>(kSave2 + kLoadedPreset) == 4,
+          "the running world's copy too");
+}
+
+// The save thread reads the running copy while it saves the world (the game's save request refuses while its flag is
+// 1): nothing is written then, and the caller tries again on a later frame.
+void test_store_waits_for_the_games_world_save() {
+    const Layout L = layout();
+    const uintptr_t rec = world(L);
+    Target t;
+    std::string why, msg;
+    find(L, kMem, kInstance, t, why);
+    std::vector<uint8_t> img(144, 0x4D);
+    bool direct = false, retry = false;
+    put<uint32_t>(kSave2 + kWorldJob, 1);
+    const auto before = g_mem;
+    g_writes = g_calls = 0;
+    CHECK(!store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, retry, msg) && retry,
+          "the world is being saved: not now, try again: " + msg);
+    CHECK(g_writes == 0 && g_calls == 0 && g_mem == before, "the world is being saved: nothing written, the game not called");
+    put<uint32_t>(kSave2 + kWorldJob, 0);
+    CHECK(store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, retry, msg) && !retry, "the next frame: stored: " + msg);
+    CHECK(get<uint8_t>(rec) == 4 && get<uint8_t>(kSave2 + kLoadedPreset) == 4, "record and running copy");
+}
+
+// The save system runs no copy of this world (none loaded, or another slot): the record alone, the copy untouched.
+void test_store_without_a_running_copy() {
+    const Layout L = layout();
+    for (uint16_t other : {uint16_t{0}, uint16_t{0x0005}}) {
+        const uintptr_t rec = world(L);
+        Target t;
+        std::string why, msg;
+        find(L, kMem, kInstance, t, why);
+        put<uint16_t>(kSave2 + kLoadedSlot, other);
+        put<uint32_t>(kSave2 + kWorldJob, 1);  // that other world's job does not hold this one back
+        std::vector<uint8_t> img(144, 0x3E);
+        bool direct = false, retry = true;
+        CHECK(store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, retry, msg) && !retry, "stored: " + msg);
+        CHECK(get<uint8_t>(rec) == 4 && get<uint8_t>(rec + 0xd8) == 0x3E, "the record holds them");
+        CHECK(get<uint8_t>(kSave2 + kLoadedSettings) == 0x11 && get<uint8_t>(kSave2 + kLoadedPreset) == 0,
+              "the copy of another world is untouched");
+        CHECK(msg.find("no copy of this world") != std::string::npos, "said: " + msg);
+    }
 }
 
 void test_store_refusals_write_nothing() {
     const Layout L = layout();
     std::vector<uint8_t> img(144, 0x7C);
-    bool direct = false;
+    bool direct = false, retry = false;
     std::string msg, why;
     Target t;
 
@@ -327,7 +387,7 @@ void test_store_refusals_write_nothing() {
     off.slot_settings = -1;
     auto before = g_mem;
     g_writes = g_calls = 0;
-    CHECK(!store(off, kMem, 0xE23AC0, &fake_store, t, img, direct, msg), "incomplete layout: refused");
+    CHECK(!store(off, kMem, 0xE23AC0, &fake_store, t, img, direct, retry, msg), "incomplete layout: refused");
     CHECK(g_writes == 0 && g_calls == 0 && g_mem == before, "feature off: nothing written, the game not called");
 
     // the world changed between Save() and the main thread (another current slot)
@@ -336,7 +396,7 @@ void test_store_refusals_write_nothing() {
     put<uint16_t>(kSave2 + L.s2_world_slot, 0x0001);
     before = g_mem;
     g_writes = g_calls = 0;
-    CHECK(!store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, msg) && msg.find("current") != std::string::npos,
+    CHECK(!store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, retry, msg) && msg.find("current") != std::string::npos,
           "another current world: refused: " + msg);
     CHECK(g_writes == 0 && g_calls == 0 && g_mem == before, "another current world: nothing written");
 
@@ -345,28 +405,30 @@ void test_store_refusals_write_nothing() {
     find(L, kMem, kInstance, t, why);
     put<uint8_t>(rec, 0);
     g_writes = g_calls = 0;
-    CHECK(!store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, msg), "record unloaded: refused: " + msg);
+    CHECK(!store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, retry, msg), "record unloaded: refused: " + msg);
     CHECK(g_writes == 0 && g_calls == 0, "record unloaded: nothing written");
 
     // wrong image size
     world(L);
     find(L, kMem, kInstance, t, why);
     g_writes = g_calls = 0;
-    CHECK(!store(L, kMem, 0xE23AC0, &fake_store, t, std::vector<uint8_t>(100), direct, msg), "image of 100 bytes: refused");
+    CHECK(!store(L, kMem, 0xE23AC0, &fake_store, t, std::vector<uint8_t>(100), direct, retry, msg), "image of 100 bytes: refused");
     CHECK(g_writes == 0 && g_calls == 0, "wrong image: nothing written");
 
     // the game's store faults
     world(L);
     find(L, kMem, kInstance, t, why);
-    CHECK(!store(L, kMem, 0xE23AC0, &faulting_store, t, img, direct, msg) && msg.find("fault") != std::string::npos,
+    CHECK(!store(L, kMem, 0xE23AC0, &faulting_store, t, img, direct, retry, msg) && msg.find("fault") != std::string::npos,
           "the game's store faulted: reported: " + msg);
 
     // the game's store returns without storing (its save system not ready): the read-back says so
     const uintptr_t r3 = world(L);
     find(L, kMem, kInstance, t, why);
-    CHECK(!store(L, kMem, 0xE23AC0, &silent_store, t, img, direct, msg) && msg.find("did not take") != std::string::npos,
+    CHECK(!store(L, kMem, 0xE23AC0, &silent_store, t, img, direct, retry, msg) && msg.find("did not take") != std::string::npos,
           "the game's store took nothing: reported: " + msg);
     CHECK(get<uint8_t>(r3) == 2 && get<uint8_t>(r3 + 0xd8) == 0x11, "and the record is as it was");
+    CHECK(get<uint8_t>(kSave2 + kLoadedSettings) == 0x11 && get<uint8_t>(kSave2 + kLoadedPreset) == 0,
+          "and the running world's copy too (only a stored record is followed by the copy)");
 }
 
 // netjunk's report (31.31): Save() said the record holds them and is marked for writing, the world closed, and the
@@ -381,8 +443,8 @@ void test_saved_values_survive_the_worlds_own_saves() {
         std::string why, msg;
         CHECK(find(L, kMem, kInstance, t, why), tag + "found: " + why);
         std::vector<uint8_t> img(144, 0x5A);
-        bool direct = true;
-        CHECK(store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, msg), tag + "stored: " + msg);
+        bool direct = true, retry = true;
+        CHECK(store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, retry, msg), tag + "stored: " + msg);
         game_pump(L, rec);     // the next frame: the slot is written
         game_world_save();     // the player leaves
         game_world_save();     // the shutdown save
@@ -440,6 +502,8 @@ int main() {
     test_store_through_the_game();
     test_store_direct_fallback();
     test_store_refusals_write_nothing();
+    test_store_waits_for_the_games_world_save();
+    test_store_without_a_running_copy();
     test_saved_values_survive_the_worlds_own_saves();
     test_gate();
     test_message();

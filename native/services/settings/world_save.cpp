@@ -42,7 +42,8 @@ bool Layout::complete() const {
     const int64_t all[] = {inst_save2,   inst_slot,     s2_world_slot, s2_world_slot_set, s2_slots,
                            s2_storage_stride, slot_count, storage_count, slot_stride,   slot_name,
                            slot_preset,  slot_settings, settings_size, slot_dirty,        slot_loaded_min,
-                           slot_loaded_max, preset_custom};
+                           slot_loaded_max, preset_custom, s2_loaded_slot, s2_loaded_preset, s2_loaded_settings,
+                           s2_world_job};
     for (int64_t v : all)
         if (v < 0) return false;
     return settings_size > 0 && slot_stride > 0 && slot_count > 0 && storage_count > 0 &&
@@ -159,8 +160,9 @@ bool read_settings(const Layout& L, const Memory& m, uintptr_t record, std::vect
 }
 
 bool store(const Layout& L, const Memory& m, uintptr_t fn, StoreFn call, const Target& expect,
-           const std::vector<uint8_t>& image, bool& direct, std::string& msg) {
+           const std::vector<uint8_t>& image, bool& direct, bool& retry, std::string& msg) {
     direct = false;
+    retry = false;
     msg.clear();
     if (!L.complete() || !m.read || !m.write)
         return msg = "the world's save slot layout is not known on this build (settings.world_save); nothing written", false;
@@ -177,6 +179,19 @@ bool store(const Layout& L, const Memory& m, uintptr_t fn, StoreFn call, const T
                false;
     if (!rd(m, expect.record, state) || !loaded(L, state))
         return msg = "the world's save slot record is no longer loaded; nothing written", false;
+    // The running world's copy: its own saves write the slot from it. The save thread reads it while it saves the world
+    // (the game's own accessors return nothing then): wait for it, before anything is written.
+    uint16_t loaded_slot = 0;
+    uint32_t world_job = 0;
+    if (!rd(m, expect.save2 + L.s2_loaded_slot, loaded_slot))
+        return msg = "the save system's copy of the running world is unreadable; nothing written", false;
+    const bool running = loaded_slot == expect.slot;
+    if (running) {
+        if (!rd(m, expect.save2 + L.s2_world_job, world_job))
+            return msg = "the save system's world job is unreadable; nothing written", false;
+        if ((world_job & 0xFF) == 1)
+            return retry = true, msg = "the game is loading or saving the world right now; nothing written yet", false;
+    }
     const uint8_t custom = static_cast<uint8_t>(L.preset_custom), dirty = static_cast<uint8_t>(L.slot_dirty);
     if (fn && call) {
         if (!call(fn, expect.save2, image.data(), custom))
@@ -200,6 +215,20 @@ bool store(const Layout& L, const Memory& m, uintptr_t fn, StoreFn call, const T
                false;
     msg = std::string("the world's save slot record holds them with the Custom preset and is marked for writing (") +
           (direct ? "written by Kiln: the game's own store is not known on this build" : "the game's own store") + ")";
+    if (!running) {
+        msg += "; the save system runs no copy of this world (nothing else to update)";
+        return true;
+    }
+    // The copy the world's own saves write: the same block and the Custom preset (without it they write no settings).
+    if (!m.write(expect.save2 + static_cast<uintptr_t>(L.s2_loaded_settings), image.data(), image.size()) ||
+        !m.write(expect.save2 + static_cast<uintptr_t>(L.s2_loaded_preset), &custom, 1))
+        return msg += "; writing the running world's copy faulted: its next save writes the old values back", false;
+    std::vector<uint8_t> copy(image.size());
+    preset = 0xFF;
+    if (!m.read(expect.save2 + static_cast<uintptr_t>(L.s2_loaded_settings), copy.data(), copy.size()) ||
+        !rd(m, expect.save2 + L.s2_loaded_preset, preset) || copy != image || preset != custom)
+        return msg += "; the running world's copy did not take them: its next save writes the old values back", false;
+    msg += "; the running world's copy holds them too, so its own saves (autosave, leaving, shutdown) keep them";
     return true;
 }
 
