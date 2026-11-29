@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder declared modValues (the native facade of the mod-values ledger: Kiln data, no game memory; its definitions are the kiln:modValues declared registry, Kiln.ModValues ModValueDeclared.cs)
 // kiln.mod-values v1 (abi/services/kiln_mod_values.h) and the Kiln-internal kiln.internal.mod-values.backend v1
 // (../mod_values_host.h): the native facade over the managed ledger of Kiln.ModValues (dossier chapter 05b section 5).
 // The core owns what is native: owner namespaces, argument checks, the result rules (a refusal is KILN_OK with ok 0;
