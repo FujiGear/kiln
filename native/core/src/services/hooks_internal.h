@@ -2,6 +2,9 @@
 // kiln.hooks as seen from the rest of kiln-core (boot.cpp, other core services). Plugins use the C table instead
 // (abi/services/kiln_hooks.h).
 #pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
 #include <vector>
 
 #include "../hooks_protect_internal.h"
@@ -43,5 +46,51 @@ void add_map_extension(void (*fn)(void* json, const char* phase));
 // kiln.internal.hooks v1 (hooks_protect_internal.h; hooks_protect.cpp): the code ranges Kiln's own services protect for
 // their engine calls. api.cpp serves it through the services' KilnApi only.
 const KilnHooksInternalApi* internal_table();
+
+// ---- the Native tier (dev.32 round 3, the Gate: DESIGN 5.1, owner decision D7) ----
+// kiln.hooks' memory members answer through the Native tier, hooks_gate.cpp in kiln-core: a write or patch lands when it
+// is made (as before the Gate) and becomes its owner's raw entry in kiln.gate, a read is a Gate raw view. hooks_gate.cpp
+// sets it when it starts; a build that links kiln.hooks without it (host tests, a plugin's test exe) keeps the members'
+// behaviour from before the Gate. Every member is set.
+struct NativeTier {
+    // read / write: `caller` is the return address of an old member's caller (it names the module: the old read and
+    // write take no owner), nullptr for read_owned / write_owned (`owner` set)
+    KilnResult (*read)(const void* caller, KilnOwner owner, uintptr_t addr, void* dst, size_t n);
+    KilnResult (*write)(const void* caller, KilnOwner owner, uintptr_t addr, const void* src, size_t n);
+    // a patch landed (the patch member): the owner's raw entry
+    void (*patched)(KilnOwner owner, uintptr_t addr, const uint8_t* original, const uint8_t* installed, size_t n, KilnHandle h);
+    // a patch was restored ("unpatched": unpatch or revoke; "restored": revoke_owner, or its owner retired)
+    void (*restored)(KilnHandle h, const char* outcome);
+    // kiln.hooks' init and boot end: registers the back-end with kiln.gate once it runs (false: not yet)
+    bool (*start)();
+};
+void set_native_tier(const NativeTier* tier);
+
+// The memory members' bodies, before the Gate (the Native tier's back-end calls them):
+//  - copy_bytes: an SEH-guarded copy of game memory;
+//  - write_bytes: write's (the code lock, a protected range refused with KILN_ERR_UNAVAILABLE, the page unprotected for
+//    the copy; KILN_ERR_NOT_FOUND when it faulted). requester: the owner refusals are counted for (0: none);
+//  - patch_bytes: patch's (its handle in *out, the bytes it replaced in *original); via_gate: made by kiln.gate's raw tier,
+//    restored by restore_gate_patches when its owner retires;
+//  - unpatch_bytes: unpatch's; outcome ("unpatched", "restored") is told to the Native tier (nullptr: nothing told);
+//  - restore_gate_patches: restores every via_gate patch of the owner (its retire), tells the Native tier; how many.
+bool copy_bytes(void* dst, uintptr_t src, size_t n);
+KilnResult write_bytes(uintptr_t addr, const void* src, size_t n, KilnOwner requester);
+KilnResult patch_bytes(KilnOwner owner, uintptr_t addr, const void* bytes, size_t n, KilnHandle* out, bool via_gate,
+                       std::vector<uint8_t>* original);
+KilnResult unpatch_bytes(KilnHandle h, const char* outcome);
+size_t restore_gate_patches(KilnOwner owner);
+
+// The Native tier's back-end pieces (hooks_gate.cpp): the class of [a, a + n) (KILN_GATE_RAW_*, the most restrictive class
+// of the regions it spans), and a "sym:<name>[+|-<offset>]:<bytes>" ref's address and length (false: no such symbol or a
+// malformed ref)
+uint32_t raw_classify(uintptr_t a, size_t n);
+bool raw_symbol_ref(std::string_view ref, uintptr_t* address, size_t* n);
+// KilnApi's advanced members (api.cpp) answered by the Native tier: the same answers as before the Gate, counted per
+// calling module (`caller`: the member's return address) in hooks.json "nativeTier"
+KilnResult native_symbol(const void* caller, std::string_view name, uintptr_t* out);
+KilnResult native_constant(const void* caller, std::string_view name, int64_t* out);
+uintptr_t native_singleton(const void* caller, uintptr_t world, std::string_view name);
+uintptr_t native_server_world(const void* caller);
 
 }  // namespace kiln::hooks

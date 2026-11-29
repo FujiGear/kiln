@@ -2626,8 +2626,9 @@ void test_foreign_module() {
               A->mid(6, mid_at, 0, plus100, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT,
           "an address in a module nobody opened is still refused (the game's image only)");
     const bool has = A->header.size >= offsetof(KilnHooksApi, module_scan) + sizeof(void*) && A->open_module && A->module_scan;
-    check(has && offsetof(KilnHooksApi, open_module) == 312 && offsetof(KilnHooksApi, module_scan) == 320 && A->header.size == 328,
-          "the table carries open_module at 312 and module_scan at 320 (328 bytes)", "size " + std::to_string(A->header.size));
+    check(has && offsetof(KilnHooksApi, open_module) == 312 && offsetof(KilnHooksApi, module_scan) == 320 && A->header.size >= 328,
+          "the table carries open_module at 312 and module_scan at 320 (328 bytes and more: write_owned and read_owned follow "
+          "since 0.2.0-dev.32)", "size " + std::to_string(A->header.size));
     if (!has) return;
     KilnHooksModule m{};
     m.size = sizeof m;

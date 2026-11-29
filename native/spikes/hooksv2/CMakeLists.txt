@@ -37,3 +37,29 @@ add_executable(hooks_typed_test
 target_include_directories(hooks_typed_test PRIVATE ../../core/abi ../../core/src ../../third_party "${KILN_GENERATED_DIR}")
 target_link_libraries(hooks_typed_test PRIVATE kiln-safetyhook)
 set_target_properties(hooks_typed_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/hooksv2")
+
+# hooks_gate_test.exe (dev.32 round 3, G5a): kiln.hooks' Native tier through the Gate (core/src/services/hooks_gate.cpp)
+# with the real Gate (gate_core.cpp, gate_service.cpp), the same way: native/core/tests/test-hooks-gate.sh.
+# gate-native-mod.dll plays an old native mod calling kiln.hooks, kiln-gate-own.dll one of Kiln's own modules (the same
+# code under a kiln-*.dll name). Not deployed.
+add_executable(hooks_gate_test
+    ../../core/tests/hooks_gate_test.cpp
+    ../../core/src/services/hooks.cpp
+    ../../core/src/services/hooks_gate.cpp
+    ../../core/src/services/hooks_protect.cpp
+    ../../core/src/services/hooks_chain.cpp
+    ../../core/src/services/hooks_chain_asm.cpp
+    ../../core/src/services/hooks_fingerprint.cpp
+    ../../core/src/services/hooks_seh.cpp
+    ../../core/src/services/gate_core.cpp
+    ../../core/src/services/gate_service.cpp)
+target_include_directories(hooks_gate_test PRIVATE ../../core/abi ../../core/src ../../third_party "${KILN_GENERATED_DIR}")
+target_link_libraries(hooks_gate_test PRIVATE kiln-safetyhook)
+set_target_properties(hooks_gate_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/hooksv2")
+add_library(hooks_gate_mod SHARED ../../core/tests/hooks_gate_mod_dll.cpp)
+target_include_directories(hooks_gate_mod PRIVATE ../../core/abi)
+set_target_properties(hooks_gate_mod PROPERTIES OUTPUT_NAME gate-native-mod RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/hooksv2")
+add_library(hooks_gate_own SHARED ../../core/tests/hooks_gate_mod_dll.cpp)
+target_include_directories(hooks_gate_own PRIVATE ../../core/abi)
+set_target_properties(hooks_gate_own PROPERTIES OUTPUT_NAME kiln-gate-own RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/hooksv2")
+add_dependencies(hooks_gate_test hooks_gate_mod hooks_gate_own)
