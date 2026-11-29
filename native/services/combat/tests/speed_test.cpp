@@ -79,6 +79,10 @@ static void routes() {
     // tools: the attack triggers and the Tool trigger
     for (uint16_t t : {kPrimary, kHeavy, kToolTrigger}) CHECK(classify(t, KILN_ACTION_TOOL, kRangedUnknown) == KILN_ACTION_TOOL);
     CHECK(classify(8, KILN_ACTION_TOOL, kRangedUnknown) == kNone);
+    // a tool's skill swing (SpecialAbility, 15: the axe's 0x1751FA18, the pickaxe's 0xFF31A3F7, both routed as tools by
+    // Combat And Attack Tweaks); a weapon's special stays the game's, as there
+    CHECK(classify(15, KILN_ACTION_TOOL, kRangedUnknown) == KILN_ACTION_TOOL);
+    CHECK(classify(15, KILN_ACTION_MELEE, kRangedUnknown) == kNone && classify(15, KILN_ACTION_BOW, kWeaponBow) == kNone);
     // ranged: a bow only while the actor's ranged weapon is a bow (0); staffs (1) and wands (2) never, unknown never
     CHECK(classify(kPrimary, KILN_ACTION_BOW, kWeaponBow) == KILN_ACTION_BOW);
     CHECK(classify(kPrimary, KILN_ACTION_BOW, 1) == kNone && classify(kPrimary, KILN_ACTION_BOW, 2) == kNone);

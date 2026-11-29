@@ -42,6 +42,7 @@ struct Mark {
 // keen::EquipmentSlotType, keen::ranged_weapon::WeaponType) ----
 enum Trigger : uint16_t {
     kPrimary = 1, kPrimaryTap = 2, kPrimaryHold = 3, kHeavy = 4, kSecondary = 5, kToolTrigger = 6,
+    kSpecialAbility = 15,  // a tool's skill swing (the axe's and the pickaxe's; a weapon's special is not classified)
     // how server_player_ranged_weapon starts the shot and its recovery, with the bow (RangedWeapon.triggerWeaponInstance)
     // as the used item (S 0xD9414 / C 0x2ED474: `mov word [rsp+0x20], 0x18` before the sequence start;
     // docs/re/actionspeed-audit.md). Falls and deaths use it too, without an item (their writer clears the context).
@@ -72,7 +73,7 @@ inline int classify(uint16_t trigger, int item_kind, uint8_t ranged_type) {
     const bool attack = trigger == kPrimary || trigger == kPrimaryTap || trigger == kPrimaryHold || trigger == kHeavy;
     switch (item_kind) {
     case KILN_ACTION_MELEE: return attack ? KILN_ACTION_MELEE : kNone;
-    case KILN_ACTION_TOOL: return attack || trigger == kToolTrigger ? KILN_ACTION_TOOL : kNone;
+    case KILN_ACTION_TOOL: return attack || trigger == kToolTrigger || trigger == kSpecialAbility ? KILN_ACTION_TOOL : kNone;
     case KILN_ACTION_BOW:
         // the draw (a Primary trigger of the bow's own sequences) and the shot (the ranged program's override)
         return (trigger == kPrimary || trigger == kPrimaryTap || trigger == kPrimaryHold || trigger == kExternalOverride) &&
