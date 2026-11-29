@@ -646,7 +646,8 @@ internal static partial class Ops
     }
 
     /// <summary>The lab switch <c>kiln/data/kiln-admin/config.json</c> <c>"creatures": {"labPlayerCharacters": true}</c>:
-    /// spawned player characters wake spawners and raids as players do (lab servers have no players). Off by default.</summary>
+    /// spawned player characters wake spawners and raids as players do (lab servers have no players). Off by default.
+    /// Only the file sets it (no op writes config.json), read once at load; on, it is logged as a warning.</summary>
     private static bool LabPlayerCharacters(Logger log)
     {
         try
@@ -657,7 +658,8 @@ internal static partial class Ops
             {
                 CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true,
             })?["creatures"]?["labPlayerCharacters"] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
-            if (on) log.Info("kiln-admin: lab switch on: spawned player characters count as players for spawners and raids");
+            // a warning, so it stands out in a real server's log: it is for lab servers (no players) only
+            if (on) log.Warn($"kiln-admin: LAB SWITCH ON ({path} creatures.labPlayerCharacters): spawned player characters count as players for spawners and raids; for lab servers only");
             return on;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
