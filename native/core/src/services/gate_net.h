@@ -52,6 +52,7 @@ struct Request {
     std::string mod;          // the client mod that asked
     std::string source;       // its label
 };
+std::string_view utf8_prefix(std::string_view text, size_t limit);
 std::string encode_request(const Request& r);
 // false (why says what) for anything a client may not send; the request is then refused, never applied.
 bool decode_request(std::string_view text, Request& out, std::string& why);

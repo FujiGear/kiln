@@ -197,6 +197,12 @@ std::string entry_id(const std::string& registry, const std::string& field, cons
 }
 
 // ---- requests ----
+std::string_view utf8_prefix(std::string_view text, size_t limit) {
+    if (text.size() <= limit) return text;
+    while (limit > 0 && (static_cast<unsigned char>(text[limit]) & 0xc0) == 0x80) --limit;
+    return text.substr(0, limit);
+}
+
 std::string encode_request(const Request& r) {
     json o{{"v", kVersion}, {"ticket", r.ticket}, {"ref", r.ref}, {"kind", r.kind}, {"op", r.op},
            {"value", value_json(r.value)}, {"removal", r.removal}, {"flags", r.flags}, {"mod", r.mod}};

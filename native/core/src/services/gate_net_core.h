@@ -28,7 +28,7 @@ public:
         if (w.json.ptr) r.json.assign(w.json.ptr, w.json.len);
         r.removal = w.removal;
         r.flags = w.flags & (KILN_GATE_SESSION | KILN_GATE_VERIFY);
-        if (w.source.ptr) r.source.assign(w.source.ptr, std::min<size_t>(w.source.len, kMaxSourceBytes));
+        if (w.source.ptr) r.source = utf8_prefix({w.source.ptr, w.source.len}, kMaxSourceBytes);
         if (const KilnGateInternalApi* t = gate::table_internal()) {
             KilnGateOwnerInfo info{};
             info.size = sizeof info;
