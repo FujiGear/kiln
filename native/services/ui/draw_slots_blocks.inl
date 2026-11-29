@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.ui.blocks v1 drawing slots (kiln_ui_blocks.h): controlled tabs and trees, the last item's edit state and a text
-// field with Kiln's own flags, for the richer UI blocks (dossier 09). Included by draw_slots.h inside its namespace;
+// field with Kiln's own flags, for the richer UI blocks (dossier 09); masked fields (KUI_INPUT_PASSWORD, mod API 0.2.30). Included by draw_slots.h inside its namespace;
 // plain Dear ImGui calls. Kiln's flag values are mapped to ImGui's by name, never passed through.
 
 bool KILN_CALL t_begin_tab_item_ex(KilnStr l, uint32_t flags) {
@@ -42,13 +42,33 @@ size_t active_text_cap(const char* label, size_t cap, bool read_only, bool multi
 bool KILN_CALL t_input_text_ex(KilnStr l, char* buf, size_t cap, uint32_t flags, float w, float h) {
     IN_FRAME(false);
     if (!buf || !cap) return false;
-    kui::note_text(buf, strnlen(buf, cap));
+    const bool masked = (flags & KUI_INPUT_PASSWORD) != 0;
+    if (masked && (flags & KUI_INPUT_MULTILINE)) return false;  // a masked field is one line: refused, nothing drawn
+    if (!masked) kui::note_text(buf, strnlen(buf, cap));  // a masked field draws no glyph of its text
     const char* label = z(l);
     cap = active_text_cap(label, cap, (flags & KUI_INPUT_READ_ONLY) != 0, (flags & KUI_INPUT_MULTILINE) != 0);
     ImGuiInputTextFlags f = ImGuiInputTextFlags_None;
     if (flags & KUI_INPUT_READ_ONLY) f |= ImGuiInputTextFlags_ReadOnly;
+    if (masked) {
+        // ImGui's password mode (a mask, no copy or cut); no undo shortcuts either. password_fields.h wipes ImGui's copies.
+        f |= ImGuiInputTextFlags_Password | ImGuiInputTextFlags_NoUndoRedo;
+        if (flags & KUI_INPUT_ENTER_RETURNS) f |= ImGuiInputTextFlags_EnterReturnsTrue;
+        if (w > 0.0f) ImGui::SetNextItemWidth(w);
+        const ImGuiID id = ImGui::GetID(label);
+        kui::password_drawn(id);
+        ImGuiInputTextDeactivatedState& ds = GImGui->InputTextDeactivatedState;
+        const bool deactivated = ds.ID == id;
+        const bool r = ImGui::InputText(label, buf, cap, f);
+        if (GImGui->InputTextState.ID == id) kui::g_password_ids.owner = id;
+        // a field that lost the keyboard earlier in this frame (to a field drawn above it) gets its last text back here, and
+        // ImGui then forgets whose copy that was (its id goes to 0): the copy goes now, while it is still known to be ours
+        if (deactivated && ds.ID != id) kui::wipe_vector(ds.TextA);
+        return r;
+    }
+    if (kui::password_any()) kui::password_forget(ImGui::GetID(label));  // drawn plain: not a masked field any more
     if (flags & KUI_INPUT_MULTILINE) return ImGui::InputTextMultiline(label, buf, cap, ImVec2(w, h), f);
     if (flags & KUI_INPUT_ENTER_RETURNS) f |= ImGuiInputTextFlags_EnterReturnsTrue;
     if (w > 0.0f) ImGui::SetNextItemWidth(w);
     return ImGui::InputText(label, buf, cap, f);
 }
+uint32_t KILN_CALL t_input_flags() { return KUI_INPUT_ENTER_RETURNS | KUI_INPUT_READ_ONLY | KUI_INPUT_MULTILINE | KUI_INPUT_PASSWORD; }

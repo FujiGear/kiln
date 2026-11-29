@@ -23,10 +23,10 @@ bool image_button(const char*, KilnHandle, float, float) { return false; }
 
 static_assert(offsetof(KilnUiBlocksApi, begin_tab_item_ex) == 8 && offsetof(KilnUiBlocksApi, set_next_item_open) == 16 &&
               offsetof(KilnUiBlocksApi, item_state) == 24 && offsetof(KilnUiBlocksApi, input_text_ex) == 32 &&
-              sizeof(KilnUiBlocksApi) == 40);
+              offsetof(KilnUiBlocksApi, input_flags) == 40 && sizeof(KilnUiBlocksApi) == 48);
 static_assert(KUI_TAB_SELECT == 1 && KUI_COND_ALWAYS == 0 && KUI_ITEM_ACTIVE == 1 && KUI_ITEM_DEACTIVATED == 2 &&
               KUI_ITEM_DEACTIVATED_AFTER_EDIT == 4 && KUI_ITEM_EDITED == 8 && KUI_INPUT_ENTER_RETURNS == 1 &&
-              KUI_INPUT_READ_ONLY == 2 && KUI_INPUT_MULTILINE == 4);
+              KUI_INPUT_READ_ONLY == 2 && KUI_INPUT_MULTILINE == 4 && KUI_INPUT_PASSWORD == 8);
 
 static int g_fail = 0, g_checks = 0;
 #define CHECK(cond)                                                     \
@@ -45,6 +45,7 @@ static void begin_frame() {
     ImGui::GetIO().DeltaTime = g_dt;
     g_dt = 1.0f / 60;
     ImGui::NewFrame();
+    kui::password_sweep();  // as ui.cpp's frame does, right after NewFrame
     kui::drawing = true;
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(ImVec2(500, 400));
@@ -120,6 +121,33 @@ static void click_away(char* buf, size_t cap, uint32_t flags, float h = 0) {
     field_frame(buf, cap, flags, h);
     button(false);
     field_frame(buf, cap, flags, h);
+}
+
+// True when no byte of ImGui's own text copies (the active-field state, its revert copy and undo store, the
+// deactivated copy) holds `secret` (looked for as a substring of each buffer's whole capacity).
+static bool imgui_holds(const char* secret) {
+    const ImGuiContext& g = *GImGui;
+    auto has = [&](const char* data, int cap) {
+        if (!data || cap <= 0) return false;
+        const size_t n = std::strlen(secret);
+        for (int i = 0; i + static_cast<int>(n) <= cap; ++i)
+            if (std::memcmp(data + i, secret, n) == 0) return true;
+        return false;
+    };
+    const ImGuiInputTextState& st = g.InputTextState;
+    if (has(st.TextA.Data, st.TextA.Capacity) || has(st.TextToRevertTo.Data, st.TextToRevertTo.Capacity)) return true;
+    if (st.Stb && has(st.Stb->undostate.undo_char, IMSTB_TEXTEDIT_UNDOCHARCOUNT)) return true;
+    return has(g.InputTextDeactivatedState.TextA.Data, g.InputTextDeactivatedState.TextA.Capacity);
+}
+
+// The masked field of field_frame and, under it at 20..220 x 100.., a plain one: both drawn in the same frame.
+static void both_frame(char* pw, size_t pw_cap, char* buf, size_t cap) {
+    begin_frame();
+    ImGui::SetCursorScreenPos(ImVec2(20, 40));
+    kui_draw::t_input_text_ex(S("##note"), pw, pw_cap, KUI_INPUT_PASSWORD, 200, 0);
+    ImGui::SetCursorScreenPos(ImVec2(20, 100));
+    kui_draw::t_input_text_ex(S("##other"), buf, cap, 0, 200, 0);
+    end_frame();
 }
 
 // A fresh Dear ImGui context (its shared text copy starts empty, so ASan sees a write past it).
@@ -309,6 +337,168 @@ int main() {
     CHECK(GImGui->InputTextState.TextA.Size >= 101);
     CHECK(std::strlen(lines2.data()) == 100);
     click_away(lines2.data(), lines2.size(), KUI_INPUT_MULTILINE, 60);
+
+    // ---- masked fields (KUI_INPUT_PASSWORD, mod API 0.2.30) ----
+    CHECK(kui_draw::t_input_flags() == (KUI_INPUT_ENTER_RETURNS | KUI_INPUT_READ_ONLY | KUI_INPUT_MULTILINE | KUI_INPUT_PASSWORD));
+    new_context();
+    {
+        char pw[64] = {};
+        click_field(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        ImGui::GetIO().AddInputCharactersUTF8("hunter2x");
+        CHECK(field_frame(pw, sizeof pw, KUI_INPUT_PASSWORD).changed);
+        CHECK(std::strcmp(pw, "hunter2x") == 0);  // the caller's buffer has the text
+        // Backspace: the deleted character goes into stb's undo store
+        key(ImGuiKey_Backspace);
+        field_frame(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        key_up(ImGuiKey_Backspace);
+        field_frame(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        CHECK(std::strcmp(pw, "hunter2") == 0);
+        // no copy, no cut: Ctrl+A, Ctrl+C, Ctrl+X leave the clipboard empty and the text in place (ImGui trickles input
+        // events, so each change gets a frame of its own)
+        auto chord = [](ImGuiKey k, auto&& draw) {
+            key(ImGuiMod_Ctrl);
+            draw();
+            key(k);
+            draw();
+            key_up(k);
+            draw();
+            key_up(ImGuiMod_Ctrl);
+            draw();
+        };
+        ImGui::SetClipboardText("");
+        for (ImGuiKey k : {ImGuiKey_A, ImGuiKey_C, ImGuiKey_X}) chord(k, [&] { field_frame(pw, sizeof pw, KUI_INPUT_PASSWORD); });
+        CHECK(std::strcmp(ImGui::GetClipboardText(), "") == 0);
+        CHECK(std::strcmp(pw, "hunter2") == 0);
+        // the active state is ImGui's password mode without undo: ImGui's own copy and cut refuse on that flag
+        // (imgui_widgets.cpp is_copy / is_cut: !is_password), and no undo store keeps deleted characters
+        CHECK((GImGui->InputTextState.Flags & ImGuiInputTextFlags_Password) != 0);
+        CHECK((GImGui->InputTextState.Flags & ImGuiInputTextFlags_NoUndoRedo) != 0);
+        char plain[32] = "visible";
+        click_field(plain, sizeof plain, 0);
+        CHECK((GImGui->InputTextState.Flags & ImGuiInputTextFlags_Password) == 0);  // the same id drawn plain: plain
+        click_away(plain, sizeof plain, 0);
+        // back in the masked field: while it has the keyboard ImGui holds its text; once it lost it, nothing of it is left
+        click_field(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        key(ImGuiKey_End);  // the click put the cursor inside the text
+        field_frame(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        key_up(ImGuiKey_End);
+        field_frame(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        ImGui::GetIO().AddInputCharactersUTF8("9");
+        field_frame(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        CHECK(imgui_holds("hunter29"));
+        click_away(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        begin_frame();
+        end_frame();  // a frame after it let go
+        CHECK(!imgui_holds("hunter2"));
+        CHECK(!imgui_holds("hunter"));
+        CHECK(std::strcmp(pw, "hunter29") == 0);  // the caller's own buffer is the caller's to clear
+
+        // not drawn for a frame while it has the keyboard (its window closed): ImGui lets the field go, and its text with it
+        std::memset(pw, 0, sizeof pw);
+        click_field(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        ImGui::GetIO().AddInputCharactersUTF8("opensesame");
+        field_frame(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        CHECK(imgui_holds("opensesame"));
+        begin_frame();
+        end_frame();
+        begin_frame();
+        end_frame();
+        CHECK(GImGui->ActiveId == 0);
+        CHECK(!imgui_holds("opensesame"));
+
+        // another field takes the keyboard straight from the masked one: what is left past its text is zeros
+        std::memset(pw, 0, sizeof pw);
+        click_field(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        ImGui::GetIO().AddInputCharactersUTF8("longsecretvalue");
+        field_frame(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        key(ImGuiKey_Backspace);
+        field_frame(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        key_up(ImGuiKey_Backspace);
+        field_frame(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        char other[64] = "ab";
+        both_frame(pw, sizeof pw, other, sizeof other);
+        move(60, 108);
+        g_dt = 1.0f;
+        button(true);
+        both_frame(pw, sizeof pw, other, sizeof other);  // the click lands on the plain field: it takes the state over
+        button(false);
+        both_frame(pw, sizeof pw, other, sizeof other);
+        both_frame(pw, sizeof pw, other, sizeof other);
+        CHECK(GImGui->ActiveId != 0 && GImGui->InputTextState.ID == GImGui->ActiveId);
+        CHECK(!imgui_holds("longsecret"));
+        CHECK(!imgui_holds("secretvalu"));
+
+        // the same with the plain field drawn first (a name above the password, the usual form): the plain field takes the
+        // state over before the masked one is drawn in that frame
+        click_away(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        begin_frame();
+        end_frame();
+        std::memset(pw, 0, sizeof pw);
+        char name[64] = "ab";
+        auto plain_first = [&] {
+            begin_frame();
+            ImGui::SetCursorScreenPos(ImVec2(20, 40));
+            kui_draw::t_input_text_ex(S("##other"), name, sizeof name, 0, 200, 0);
+            ImGui::SetCursorScreenPos(ImVec2(20, 100));
+            kui_draw::t_input_text_ex(S("##note"), pw, sizeof pw, KUI_INPUT_PASSWORD, 200, 0);
+            end_frame();
+        };
+        auto click_at = [&](float x, float y, auto&& draw) {
+            move(x, y);
+            g_dt = 1.0f;
+            draw();
+            button(true);
+            draw();
+            button(false);
+            draw();
+        };
+        click_at(60, 108, plain_first);  // into the masked field
+        ImGui::GetIO().AddInputCharactersUTF8("topsecretwordx");
+        plain_first();
+        key(ImGuiKey_Backspace);
+        plain_first();
+        key_up(ImGuiKey_Backspace);
+        plain_first();
+        CHECK(std::strcmp(pw, "topsecretword") == 0);
+        CHECK(imgui_holds("topsecretword"));
+        click_at(60, 48, plain_first);  // onto the name above it
+        plain_first();
+        CHECK(GImGui->ActiveId != 0 && GImGui->InputTextState.ID == GImGui->ActiveId);  // the name field has the state
+        CHECK(!imgui_holds("topsecret"));
+        CHECK(!imgui_holds("secretword"));
+
+        // from one masked field straight into another (password, then password again)
+        click_away(name, sizeof name, 0);
+        begin_frame();
+        end_frame();
+        char pw1[64] = {}, pw2[64] = {};
+        auto two_masked = [&] {
+            begin_frame();
+            ImGui::SetCursorScreenPos(ImVec2(20, 40));
+            kui_draw::t_input_text_ex(S("##pw1"), pw1, sizeof pw1, KUI_INPUT_PASSWORD, 200, 0);
+            ImGui::SetCursorScreenPos(ImVec2(20, 100));
+            kui_draw::t_input_text_ex(S("##pw2"), pw2, sizeof pw2, KUI_INPUT_PASSWORD, 200, 0);
+            end_frame();
+        };
+        click_at(60, 48, two_masked);
+        ImGui::GetIO().AddInputCharactersUTF8("firstfieldsecret");
+        two_masked();
+        CHECK(imgui_holds("firstfieldsecret"));
+        click_at(60, 108, two_masked);
+        ImGui::GetIO().AddInputCharactersUTF8("ab");
+        two_masked();
+        two_masked();
+        CHECK(std::strcmp(pw2, "ab") == 0);
+        CHECK(!imgui_holds("firstfield"));
+        CHECK(!imgui_holds("fieldsecret"));
+
+        // a masked field of several lines is refused: false, nothing drawn
+        begin_frame();
+        char ml[16] = "abc";
+        CHECK(!kui_draw::t_input_text_ex(S("##ml"), ml, sizeof ml, KUI_INPUT_PASSWORD | KUI_INPUT_MULTILINE, 100, 40));
+        CHECK(GImGui->LastItemData.ID != ImGui::GetID("##ml"));
+        end_frame();
+    }
 
     // ---- no buffer: false, nothing drawn into ----
     begin_frame();

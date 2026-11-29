@@ -36,6 +36,7 @@ public sealed class UiRichBlockTests : IDisposable
     private sealed class Game : IUiBackend
     {
         public bool Available { get; set; } = true;
+        public bool CanMaskText { get; set; } = true;
         public string Language => "en-us";
         public bool JoinedServer { get; set; }
         public ulong WorldSession { get; set; } = 1;
@@ -79,6 +80,18 @@ public sealed class UiRichBlockTests : IDisposable
         public bool TextField(string label, ref string text, int maxBytes, bool enterCommits, bool multiline, out UiItemState state)
         {
             Calls.Add($"field:{label}={text}");
+            state = UiItemState.None;
+            if (!Typing.Remove(label, out var t)) return false;
+            text = t.Text;
+            state = t.State;
+            return t.Enter;
+        }
+
+        public ulong Frame { get; set; }
+
+        public bool SecretField(string label, ref string text, int maxBytes, bool enterCommits, out UiItemState state)
+        {
+            Calls.Add($"secret:{label}:{text.Length}");  // never the text itself
             state = UiItemState.None;
             if (!Typing.Remove(label, out var t)) return false;
             text = t.Text;
@@ -693,6 +706,52 @@ public sealed class UiRichBlockTests : IDisposable
         UiRuntime.Pump();
         Assert.Equal(new UiStateValue.String(""), w.State.Snapshot.Values["note"]);
         Assert.DoesNotContain(c.Calls, x => x.StartsWith("field:Note", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_secret_input_compiles_on_a_string_state_entry_only_and_is_refused_where_it_cannot_be_masked()
+    {
+        // mod API 0.2.30 (InputRow.Secret): a masked field, never multiline; a game whose Kiln cannot mask refuses it at load
+        var state = new Dictionary<string, UiStateDefinition> { ["pw"] = new UiStringState(), ["n"] = new UiInt64State(0) };
+        Define("w", W(state, new InputRow { Id = "pw", Label = "PIN", Bind = "state.pw", Secret = true }));
+        var multi = Refused(W(state, new InputRow { Id = "pw", Label = "PIN", Bind = "state.pw", Secret = true, Multiline = true }));
+        Assert.Equal("rows[0].secret", multi.Field);
+        Assert.Contains("string state entry", Refused(W(state, new InputRow { Id = "pw", Label = "PIN", Bind = "state.n", Secret = true })).Problem);
+        _game.CanMaskText = false;
+        var old = Refused(W(state, new InputRow { Id = "pw", Label = "PIN", Bind = "state.pw", Secret = true }));
+        Assert.Contains("cannot mask", old.Problem);
+        _game.Available = false;  // a dedicated server draws nothing: the row is checked and kept
+        Define("w2", W(state, new InputRow { Id = "pw", Label = "PIN", Bind = "state.pw", Secret = true }));
+        // JSON: "secret": true on an input row
+        Assert.True(Json<WindowBlock>("""{ "title": "T", "state": { "pw": { "type": "string" } }, "rows": [ { "type": "input", "id": "pw", "label": "PIN", "bind": "state.pw", "secret": true } ] }""")
+            .Rows[0] is InputRow { Secret: true });
+    }
+
+    [Fact]
+    public void A_secret_input_is_drawn_masked_commits_on_Enter_and_keeps_no_draft_once_it_was_not_drawn()
+    {
+        var state = new Dictionary<string, UiStateDefinition> { ["pw"] = new UiStringState() };
+        Define("w", W(state, new InputRow { Id = "pw", Label = "PIN", Bind = "state.pw", Secret = true }));
+        var w = Open();
+        var c = new Canvas { Frame = 10 };
+        c.Typing["PIN###in"] = ("12", UiItemState.Active | UiItemState.Edited, false);
+        Frame(w, c);
+        Assert.Contains(c.Calls, x => x == "secret:PIN###in:0");
+        Assert.DoesNotContain(c.Calls, x => x.StartsWith("field:", StringComparison.Ordinal));
+        // a frame later it is drawn with the draft (two characters)
+        var next = new Canvas { Frame = 11 };
+        Frame(w, next, refresh: false);
+        Assert.Contains(next.Calls, x => x == "secret:PIN###in:2");
+        // not drawn for a frame (frame 13 after 11): the draft is gone
+        var later = new Canvas { Frame = 13 };
+        Frame(w, later, refresh: false);
+        Assert.Contains(later.Calls, x => x == "secret:PIN###in:0");
+        // Enter commits into the window's state (never saved)
+        var enter = new Canvas { Frame = 14 };
+        enter.Typing["PIN###in"] = ("4321", UiItemState.Active | UiItemState.Edited, true);
+        Frame(w, enter, refresh: false);
+        UiRuntime.Pump();
+        Assert.Equal(new UiStateValue.String("4321"), w.State.Snapshot.Values["pw"]);
     }
 
     [Fact]

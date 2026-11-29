@@ -560,6 +560,9 @@ Richer UI blocks ([../modding/ui-blocks.md](../modding/ui-blocks.md#richer-windo
 | `world.vitals`, `world.inventory` | managed | Kiln.Blocks (kiln.ui.snapshot) | the local player's vitals / own inventory: also needs `ui.values.hud` (05a's player-UI update) |
 | `world.position` | managed | Kiln.Blocks (kiln.ui.snapshot) | the local player's position: the core's GetEntityTransform on the client world |
 | `world.host_time` | managed | Kiln.Blocks (kiln.ui.snapshot) | the hosted world's hour: kiln.time; on a joined world the value is deferred, never read remotely |
+| `ui.server_windows` | managed, session | Kiln.Blocks | `ServerUi` ([server-ui.md](server-ui.md)): kiln.net, `kiln:server-ui` and the server key (`kiln/data/kiln-network/server-ui-key`); `pending` until the first window or connection reads or makes the key, `faulted` when the key file cannot be read or written, `service-missing` without kiln.net |
+| `ui.server_windows.client` | managed, static | Kiln.Blocks | the Kiln menu's Server section draws server windows: an overlay and kiln.ui.blocks' masked text fields (`service-older` on a kiln-ui.dll without them: nothing is drawn, never a secret in clear; `wrong-side` on a dedicated server) |
+| `client.open_url` | managed, static | Kiln.Blocks (for Kiln.Client) | `Client.OpenUrl` ([../client.md](../client.md#opening-a-link-clientopenurl-since-mod-api-0230)): a game client whose overlay can ask the player (`wrong-side` on a dedicated server) |
 | `ui.command.server` | managed, session | Kiln.Blocks | `commandTarget: "server"` and `BlockUi.ExecuteOnServer`: available while the joined (or hosted) server's `kiln:ui-command` said hello; a vanilla or older server leaves it off |
 | `kiln.ui.blocks` | core (kiln-ui.dll) | core | the table of tab selection, tree open state, item edit state and text fields with Kiln's flags |
 | `kiln.ui.snapshot` | core (in-core service, client) | core | the live-values collector's table |

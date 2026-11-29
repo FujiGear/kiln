@@ -290,6 +290,7 @@ bool build_frame(float width, float height, float dpi) {
     io.DeltaTime = dt;
     style_frame_begin();  // the game's font and new images join the atlas / texture list before the frame
     ImGui::NewFrame();
+    kui::password_sweep();  // no copy of a masked field's text stays in ImGui's state once it lost the keyboard (password_fields.h)
     if (io.WantSaveIniSettings) {  // a window moved or resized a few seconds ago: imgui.ini is written on g_ini's thread
         size_t ini_size = 0;
         if (const char* ini = ImGui::SaveIniSettingsToMemory(&ini_size)) g_ini.save(std::string(ini, ini_size));
@@ -803,11 +804,12 @@ const KilnUiApi kTable = {
 // kiln.ui.blocks (kiln_ui_blocks.h, 0.2.0-dev.31): the richer UI blocks' slots, a table of its own while kiln.ui is frozen.
 static_assert(offsetof(KilnUiBlocksApi, begin_tab_item_ex) == 8 && offsetof(KilnUiBlocksApi, set_next_item_open) == 16 &&
                   offsetof(KilnUiBlocksApi, item_state) == 24 && offsetof(KilnUiBlocksApi, input_text_ex) == 32 &&
-                  sizeof(KilnUiBlocksApi) == 40,
+                  offsetof(KilnUiBlocksApi, input_flags) == 40 && sizeof(KilnUiBlocksApi) == 48,
               "KilnUiBlocksApi layout (UiNative.BlocksTable)");
 const KilnUiBlocksApi kBlocksTable = {
     {sizeof(KilnUiBlocksApi), KILN_UI_BLOCKS_VERSION},
     &t_begin_tab_item_ex, &t_set_next_item_open, &t_item_state, &t_input_text_ex,
+    &t_input_flags,  // appended (0.2.0-dev.31.33): the flags this table understands, KUI_INPUT_PASSWORD among them
 };
 
 std::string api_path(int kind) {

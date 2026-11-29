@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: MIT
+// The Kiln menu's Server section (docs/kiln/ui.md "The Kiln menu"; docs/kiln/services/server-ui.md "On the player's game"):
+// the player's switches, the windows the server this game is on offers, and the page of the one the player picked. Render
+// thread. A window opens only when the player picks it here (a server cannot pop one up). A Secret field is a masked field
+// over a pinned buffer of this view (never a string), cleared after a submit, when the window closes or another is picked,
+// when its row goes away, and when the section was not drawn for a frame. A page with a Secret field always shows Kiln's own
+// warning line. A link opens only through Client.OpenUrl (the player confirms the host); a Sensitive link shows its host and
+// "…" until the player presses Show.
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Kiln;
+
+internal static class ServerUiView
+{
+    private static string? _selected;
+    private static ulong _lastFrame;
+    private static bool _typing;
+    private static ulong _typingFrame;
+
+    private sealed class Draft
+    {
+        public string? ServerValue;
+        public string Text = "";
+        public bool On;
+        public int Choice;
+    }
+
+    private static readonly Dictionary<string, Draft> Drafts = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, byte[]> Secrets = new(StringComparer.Ordinal);  // row id → pinned, NUL-terminated
+    private static readonly HashSet<string> ShownLinks = new(StringComparer.Ordinal);
+    private static string? _confirming;  // a button waiting for its Confirm
+    private static int _pageVersion = -1;
+    private static ulong _pageRevision;
+
+    /// <summary>Kiln.Ui's Server section draws through this (set once at Kiln.Blocks' start on a client).</summary>
+    internal static void Install()
+    {
+        ServerSection.Draw = Draw;
+        ServerSection.Typing = frame => _typing && frame - _typingFrame <= 1;
+    }
+
+    internal static void Draw(UiDraw ui)
+    {
+        if (ui.FrameNumber != _lastFrame + 1) Close();  // the section was not drawn for a frame (the menu closed, another section): the window closes, nothing typed or shown stays
+        _lastFrame = ui.FrameNumber;
+        _typing = false;
+        var client = ServerUiClient.Shared;
+        var on = ServerUiSettings.Enabled;
+        if (ui.Checkbox(KilnText.T("server_windows.switch_all") + "###kiln.sui.all", ref on)) ServerUiSettings.Enabled = on;
+        if (ServerUiSettings.CurrentServer() is { } serverId)
+        {
+            ui.SameLine();
+            var here = !ServerUiSettings.OffFor(serverId);
+            if (ui.Checkbox(KilnText.T("server_windows.switch_here") + "###kiln.sui.here", ref here)) ServerUiSettings.SetOffFor(serverId, !here);
+        }
+        ui.Separator();
+        if (!ServerUiSettings.Enabled) { Close(); ui.TextWrapped(KilnText.T("server_windows.off_all")); return; }
+        if (!client.ServerOffers) { Close(); ui.TextWrapped(KilnText.T("server_windows.none_server")); return; }
+        if (!ServerUiSettings.AllowedHere()) { Close(); ui.TextWrapped(KilnText.T("server_windows.off_here")); return; }
+        if (!UiDraw.PasswordFieldsSupported) { Close(); ui.TextWrapped(KilnText.T("server_windows.no_masked")); return; }
+        var windows = client.Windows;
+        if (windows.Count == 0) { Close(); ui.TextWrapped(KilnText.T("server_windows.none_offered")); return; }
+        if (_selected is not null && windows.All(w => w.Key != _selected)) Close();
+        foreach (var w in windows)
+        {
+            if (ui.Selectable(w.Title + "###kiln.sui.w." + w.Key, w.Key == _selected) && w.Key != _selected)
+            {
+                Close();
+                _selected = w.Key;
+                client.Open(w.Key);
+            }
+        }
+        ui.Separator();
+        if (_selected is null) { ui.TextDisabled(KilnText.T("server_windows.pick")); return; }
+        if (client.Get(_selected) is not { } shown) { ui.TextDisabled(KilnText.T("server_windows.opening")); return; }
+        Page(ui, client, shown);
+    }
+
+    private static void Page(UiDraw ui, ServerUiClient client, ServerUiClient.Shown shown)
+    {
+        ui.Text(shown.Title);
+        if (shown.Closed is { } why)
+        {
+            ui.TextWrapped(why);
+            if (ui.Button(KilnText.T("server_windows.open_again") + "###kiln.sui.again"))
+            {
+                var key = shown.Key;
+                Close();
+                _selected = key;
+                client.Open(key);
+            }
+            return;
+        }
+        if (shown.Version != _pageVersion)
+        {
+            if (shown.Revision != _pageRevision) Reconcile(shown);
+            _pageVersion = shown.Version;
+            _pageRevision = shown.Revision;
+        }
+        if (shown.Notice is { } notice) ui.TextWrapped(notice);
+        if (shown.Rows.Any(r => r is { Type: "field", Kind: "secret" })) ui.Text(Color.Orange, KilnText.T("server_windows.never_password"));
+        if (shown.Waiting) ui.TextDisabled(KilnText.T("server_windows.sending"));
+        else if (shown.LastReply is { } reply) ui.Text(shown.LastOk ? Color.Green : Color.Red, reply);
+        foreach (var r in shown.Rows) Row(ui, client, shown, r);
+    }
+
+    private static void Row(UiDraw ui, ServerUiClient client, ServerUiClient.Shown shown, ServerUiWire.Row r)
+    {
+        var id = "###kiln.sui.r." + r.Id;
+        switch (r.Type)
+        {
+            case "text":
+                var text = r.Text ?? "";
+                switch (ServerUiWire.StyleOf(r.Style))
+                {
+                    case ServerTextStyle.Heading: ui.Separator(text); break;
+                    case ServerTextStyle.Muted: ui.TextDisabled(text); break;
+                    case ServerTextStyle.Success: ui.Text(Color.Green, text); break;
+                    case ServerTextStyle.Warning: ui.Text(Color.Orange, text); break;
+                    case ServerTextStyle.Error: ui.Text(Color.Red, text); break;
+                    default: ui.TextWrapped(text); break;
+                }
+                break;
+            case "checklist":
+                foreach (var c in r.Items ?? [])
+                {
+                    var (mark, color) = ServerUiWire.CheckOf(c.State) switch
+                    {
+                        ServerCheckState.Done => ("[ok]", Color.Green),
+                        ServerCheckState.Working => ("[..]", Color.Yellow),
+                        ServerCheckState.Failed => ("[x]", Color.Red),
+                        _ => ("[ ]", Color.Gray),
+                    };
+                    ui.Text(color, mark + " " + c.Label);
+                    if (c.Detail is { Length: > 0 } d) ui.TextDisabled("     " + d);
+                }
+                break;
+            case "field":
+                var max = Math.Clamp(r.MaxBytes ?? 128, ServerUiWire.MinFieldBytes, ServerUiWire.MaxFieldBytes);
+                if (r.Kind == "secret")
+                {
+                    var buf = SecretOf(r.Id, max);
+                    ui.SecretField((r.Label ?? r.Id) + id, buf, 0, out var st);
+                    if ((st & UiItemState.Active) != 0) Typing(ui);
+                    break;
+                }
+                var dr = DraftOf(r);
+                var value = dr.Text;
+                ui.TextField((r.Label ?? r.Id) + id, ref value, max);
+                if ((ui.LastItemState & UiItemState.Active) != 0) Typing(ui);
+                if (r.Kind == "number") value = new string(value.Where(ch => ch is '-' or (>= '0' and <= '9')).ToArray());
+                dr.Text = value;
+                if (r.Hint is { Length: > 0 } hint && value.Length == 0) ui.TextDisabled("  " + hint);
+                break;
+            case "choice":
+                var opts = r.Options ?? [];
+                if (opts.Length == 0) break;
+                var dc = DraftOf(r);
+                var index = Math.Clamp(dc.Choice, 0, opts.Length - 1);
+                ui.Combo((r.Label ?? r.Id) + id, ref index, opts.Select(o => o.Label).ToList());
+                dc.Choice = index;
+                break;
+            case "toggle":
+                var dt = DraftOf(r);
+                ui.Checkbox((r.Label ?? r.Id) + id, ref dt.On);
+                break;
+            case "button":
+                Button(ui, client, shown, r, id);
+                break;
+            case "link":
+                Link(ui, shown, r, id);
+                break;
+            case "table":
+                var cols = r.Columns ?? [];
+                if (cols.Length == 0) break;
+                if (ui.BeginTable("kiln.sui.t." + r.Id, cols))
+                {
+                    foreach (var line in r.Cells ?? []) ui.Row(line.Take(cols.Length).ToArray());
+                    ui.EndTable();
+                }
+                break;
+        }
+    }
+
+    private static void Button(UiDraw ui, ServerUiClient client, ServerUiClient.Shown shown, ServerUiWire.Row r, string id)
+    {
+        if (_confirming == r.Id)
+        {
+            ui.TextWrapped(r.Confirm ?? "");
+            if (ui.Button(KilnText.T("server_windows.confirm_yes") + id + ".yes")) { _confirming = null; Send(client, shown, r); }
+            ui.SameLine();
+            if (ui.Button(KilnText.T("server_windows.confirm_no") + id + ".no")) _confirming = null;
+            return;
+        }
+        bool pressed;
+        if (r.Danger == true)
+            using (ui.PushColor(UiColorSlot.Button, Color.Red.WithAlpha(170)))
+                pressed = ui.Button((r.Label ?? r.Id) + id);
+        else pressed = ui.Button((r.Label ?? r.Id) + id);
+        if (!pressed || shown.Waiting) return;
+        if (r.Confirm is { Length: > 0 }) _confirming = r.Id;
+        else Send(client, shown, r);
+    }
+
+    private static void Send(ServerUiClient client, ServerUiClient.Shown shown, ServerUiWire.Row button)
+    {
+        var texts = new Dictionary<string, string>(StringComparer.Ordinal);
+        var toggles = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var secrets = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal);
+        foreach (var rowId in button.Sends ?? [])
+        {
+            if (shown.Rows.FirstOrDefault(x => x.Id == rowId) is not { } row) continue;
+            switch (row.Type)
+            {
+                case "field" when row.Kind == "secret":
+                    var buf = SecretOf(row.Id, Math.Clamp(row.MaxBytes ?? 128, ServerUiWire.MinFieldBytes, ServerUiWire.MaxFieldBytes));
+                    var len = Array.IndexOf(buf, (byte)0);
+                    secrets[rowId] = buf.AsMemory(0, len < 0 ? buf.Length - 1 : len);
+                    break;
+                case "field":
+                    texts[rowId] = DraftOf(row).Text;
+                    break;
+                case "choice" when row.Options is { Length: > 0 } o:
+                    texts[rowId] = o[Math.Clamp(DraftOf(row).Choice, 0, o.Length - 1)].Value;
+                    break;
+                case "toggle":
+                    toggles[rowId] = DraftOf(row).On;
+                    break;
+            }
+        }
+        client.Submit(shown.Key, button.Id, texts, toggles, secrets, out var problem);
+        ClearSecrets();  // sealed (or refused): the plaintext goes now
+        if (problem is not null) Hud.Toast(KilnText.T("server_windows.not_sent", ("why", problem)), ToastKind.Warning, 6);
+    }
+
+    private static void Link(UiDraw ui, ServerUiClient.Shown shown, ServerUiWire.Row r, string id)
+    {
+        var label = r.Label ?? r.Id;
+        string? url = r.Url;
+        if (url is null)
+        {
+            // a Sensitive link: its host (read from the scheme and authority alone when the page came) and "…" until Show;
+            // the URL becomes a string only for Show, Open and Copy
+            if (ServerUiClient.Shared.LinkHost(shown.Key, r.Id) is not { } host) return;
+            var show = ShownLinks.Contains(r.Id);
+            ui.Text($"{label}: {(show ? Plain(shown, r.Id) : host + " …")}");
+            ui.SameLine();
+            if (ui.SmallButton((show ? KilnText.T("server_windows.hide") : KilnText.T("server_windows.show")) + id + ".show"))
+                if (!ShownLinks.Add(r.Id)) ShownLinks.Remove(r.Id);
+        }
+        else ui.Text($"{label}: {url}");
+        ui.SameLine();
+        if (ui.SmallButton(KilnText.T("server_windows.open_browser") + id + ".open") && (url ?? Plain(shown, r.Id)) is { } open) _ = Client.OpenUrl(open);
+        ui.SameLine();
+        // the clipboard gets the link's ASCII form, as Client.OpenUrl's Copy does
+        if (ui.SmallButton(KilnText.T("server_windows.copy") + id + ".copy") && (url ?? Plain(shown, r.Id)) is { } copy)
+            Hud.Toast(ClipboardText.Set(UrlRules.Canonical(copy) ?? copy) ? KilnText.T("server_windows.copied") : KilnText.T("server_windows.copy_failed"), ToastKind.Info, 3);
+    }
+
+    private static string? Plain(ServerUiClient.Shown shown, string row)
+    {
+        string? s = null;
+        ServerUiClient.Shared.WithLink(shown.Key, row, b => s = Encoding.UTF8.GetString(b));
+        return s;
+    }
+
+    private static void Typing(UiDraw ui)
+    {
+        _typing = true;
+        _typingFrame = ui.FrameNumber;
+    }
+
+    // ---- drafts and secret buffers -----------------------------------------------------------------------------------
+
+    private static Draft DraftOf(ServerUiWire.Row r)
+    {
+        if (!Drafts.TryGetValue(r.Id, out var d)) Drafts[r.Id] = d = Fresh(r);
+        return d;
+    }
+
+    private static Draft Fresh(ServerUiWire.Row r) => r.Type switch
+    {
+        "toggle" => new Draft { On = r.On ?? false, ServerValue = (r.On ?? false) ? "1" : "0" },
+        "choice" => new Draft { Choice = Math.Max(0, Array.FindIndex(r.Options ?? [], o => o.Value == r.Value)), ServerValue = r.Value },
+        _ => new Draft { Text = r.Value ?? "", ServerValue = r.Value },
+    };
+
+    /// <summary>A new revision: drafts of rows that are gone, or whose value the server changed, start again; secret
+    /// buffers of rows that are gone are cleared.</summary>
+    private static void Reconcile(ServerUiClient.Shown shown)
+    {
+        var rows = shown.Rows.ToDictionary(r => r.Id, StringComparer.Ordinal);
+        foreach (var key in Drafts.Keys.ToList())
+        {
+            if (!rows.TryGetValue(key, out var r)) { Drafts.Remove(key); continue; }
+            var serverValue = r.Type == "toggle" ? ((r.On ?? false) ? "1" : "0") : r.Value;
+            if (serverValue != Drafts[key].ServerValue) Drafts[key] = Fresh(r);
+        }
+        foreach (var key in Secrets.Keys.ToList())
+            if (!rows.TryGetValue(key, out var r) || r is not { Type: "field", Kind: "secret" })
+            {
+                CryptographicOperations.ZeroMemory(Secrets[key]);
+                Secrets.Remove(key);
+            }
+        ShownLinks.Clear();
+        _confirming = null;
+    }
+
+    private static byte[] SecretOf(string row, int maxBytes)
+    {
+        if (Secrets.TryGetValue(row, out var b) && b.Length == maxBytes + 1) return b;
+        if (b is not null) CryptographicOperations.ZeroMemory(b);
+        return Secrets[row] = GC.AllocateArray<byte>(maxBytes + 1, pinned: true);
+    }
+
+    private static void ClearSecrets()
+    {
+        foreach (var b in Secrets.Values) CryptographicOperations.ZeroMemory(b);
+    }
+
+    private static void ClearAll()
+    {
+        ClearSecrets();
+        Secrets.Clear();
+        ShownLinks.Clear();
+        _confirming = null;
+    }
+
+    /// <summary>Closes the window the player had picked: it goes on the server too, with its links and secrets here.</summary>
+    private static void Close()
+    {
+        if (_selected is { } key) ServerUiClient.Shared.Close(key);
+        _selected = null;
+        Drafts.Clear();
+        ClearAll();
+        _pageVersion = -1;
+        _pageRevision = 0;
+    }
+}

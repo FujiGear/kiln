@@ -4391,6 +4391,10 @@
         "multiline": {
           "type": "boolean",
           "description": "Several lines; Enter is a new line (commit blur)."
+        },
+        "secret": {
+          "type": "boolean",
+          "description": "A masked field (mod API 0.2.30): only on a string state entry (state is never saved), never with multiline. A Kiln that cannot mask refuses the row at load."
         }
       },
       "additionalProperties": false

@@ -36,7 +36,7 @@ public enum ClientState
 /// <para>Each hosted or joined game is a new world: <see cref="ClientWorldSession"/> counts them. Do not keep world
 /// state across sessions.</para>
 /// </remarks>
-public static unsafe class Client
+public static unsafe partial class Client
 {
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeState

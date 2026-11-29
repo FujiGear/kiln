@@ -233,6 +233,9 @@ public sealed record InputRow : UiRow
     public UiInputCommit Commit { get; init; } = UiInputCommit.Blur;
     /// <summary>Several lines (Enter is a new line; the text is committed when the field loses the keyboard).</summary>
     public bool Multiline { get; init; }
+    /// <summary>A masked field (<see cref="UiTextFieldFlags.Password"/>). Only on a string <c>state.</c> entry, never on a
+    /// config entry (a compile error names the row): state is never saved. Since mod API 0.2.30.</summary>
+    public bool Secret { get; init; }
 }
 
 /// <summary>A column of a <see cref="TableRow"/>: its id, heading and cell, a template that reads the row's fields as

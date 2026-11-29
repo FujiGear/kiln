@@ -122,6 +122,7 @@ internal static unsafe class UiEngine
         var page = _pageHost ? GamePageHost.Read() : null;
         Ui.Screens.Start();
         RefusalNotice.Start();
+        UrlPromptDialog.Start();  // Client.OpenUrl asks the player through Kiln's dialog from now on
         // the do-not-save notice of a kiln-sfi start (SfiNotice.cs)
         SfiSafetyNotice.Start();
         ShroudForgeMenu.Start();

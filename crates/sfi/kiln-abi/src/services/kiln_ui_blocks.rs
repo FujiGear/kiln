@@ -7,6 +7,7 @@ pub const KILN_UI_BLOCKS_VERSION: u32 = 1;
 pub const KUI_COND_ALWAYS: i32 = 0;
 pub const KUI_INPUT_ENTER_RETURNS: i32 = 1;
 pub const KUI_INPUT_MULTILINE: i32 = 4;
+pub const KUI_INPUT_PASSWORD: i32 = 8;
 pub const KUI_INPUT_READ_ONLY: i32 = 2;
 pub const KUI_ITEM_ACTIVE: i32 = 1;
 pub const KUI_ITEM_DEACTIVATED: i32 = 2;
@@ -22,4 +23,5 @@ pub struct KilnUiBlocksApi {
     pub set_next_item_open: Option<unsafe extern "C" fn(bool, u32)>,
     pub item_state: Option<unsafe extern "C" fn() -> u32>,
     pub input_text_ex: Option<unsafe extern "C" fn(KilnStr, *mut core::ffi::c_char, usize, u32, f32, f32) -> bool>,
+    pub input_flags: Option<unsafe extern "C" fn() -> u32>,
 }

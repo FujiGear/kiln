@@ -188,6 +188,22 @@ Context.Scheduler.Post(() => { /* server tick thread: call services here */ });
 - `Client.Tick` handlers belong to the subscribing mod and end when it unloads. A handler that throws five times in a
   row is removed.
 
+### Opening a link (`Client.OpenUrl`, since mod API 0.2.30)
+`await Client.OpenUrl(url)` (any thread, game client only) asks the player in a Kiln dialog that shows the full host (its
+ASCII form, so a look-alike name shows as what it is) with **Open**, **Copy** and **Cancel** (Escape), then opens the link in
+the system browser (Windows: `ShellExecuteW` "open"; under Proton that is the host's browser through winebrowser).
+- Only an absolute `https` URL (`http` only for 127.0.0.1, ::1 or localhost), at most 2048 characters, with no user name or
+  password, no spaces, backslashes or control characters.
+- The dialog, the browser and Copy all get the link's ASCII form: the scheme, the ASCII (punycode) host the dialog shows,
+  a port that is not the scheme's own, and the path, query and fragment percent-escaped. No quote, space, angle bracket
+  or other non-ASCII or splitting character ever reaches `ShellExecuteW`, which puts the link into the browser's
+  registered command line.
+- `UrlOpenResult`: `Opened`; `Declined` (Cancel, or Copy: the link went to the clipboard and was not opened); `Refused` (a
+  URL that breaks the rules, or the game window does not have the focus: a warn-once log line says why, never the URL,
+  which may be a one-time link); `Unavailable` (no overlay to ask: a dedicated server, or a game without Kiln's overlay).
+- One dialog at a time, at most 4 waiting. Capability `client.open_url`. Server windows' links use the same path
+  ([services/server-ui.md](services/server-ui.md)).
+
 ### Game input (`GameInput`, since 0.2.0-dev.31.30, mod API 0.2.28)
 The local player's game actions after the game resolved its own input (bindings, controllers, menus), read from any thread, pressed or released for one input step in an `OnSample` handler, or repeated with `Repeat`. In-core service `kiln.client.game_input` v1 (`abi/services/kiln_client_game_input.h`); it shares kiln.client's observation of the local input writer with building input. Reference: [services/client-game-input.md](services/client-game-input.md); guide: [modding/game-input.md](modding/game-input.md).
 

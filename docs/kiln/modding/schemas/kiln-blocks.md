@@ -2057,6 +2057,7 @@ A text field (since 0.2.0-dev.31) on a text config entry or a string state entry
 | `maxBytes` | integer |  | At most this many UTF-8 bytes. Default 256. min 2 max 4096 |
 | `multiline` | boolean |  | Several lines; Enter is a new line (commit blur). |
 | `sameLine` | boolean |  | On the same line as the row before it. |
+| `secret` | boolean |  | A masked field (mod API 0.2.30): only on a string state entry (state is never saved), never with multiline. A Kiln that cannot mask refuses the row at load. |
 | `tooltip` | [uiText](#uitext) |  | Shown while the pointer rests on the row's widget. May show values like a text row does. |
 | `type` | `"input"` | yes |  |
 | `when` | [uiWhen](#uiwhen) |  |  |
