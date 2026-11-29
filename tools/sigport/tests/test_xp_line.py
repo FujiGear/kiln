@@ -11,6 +11,7 @@ that rests on in client 26430625: each site and function matches exactly once, t
 recipe's calls, the centre ring's layout and that type 9 is drawn by the celebratory drawer.
 
     KILN_XP_LINE_CLIENT_EXE=<read-only copy of enshrouded.exe 26430625> \\
+    KILN_XP_LINE_SERVER_EXE=<read-only copy of enshrouded_server.exe 26430253> \\
         python3 -I -m unittest discover -s tools/sigport/tests -p test_xp_line.py
 """
 import hashlib
@@ -28,6 +29,7 @@ from sigdb_check import Resolver, parse
 
 ROOT = Path(__file__).resolve().parents[3]
 ENV = "KILN_XP_LINE_CLIENT_EXE"
+SERVER_ENV = "KILN_XP_LINE_SERVER_EXE"
 SHA = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"  # client 26430625
 FRAGMENT = ROOT / "sigdb/symbols/client.d/dev31-xp-line.json"
 LINES, BANNER = "ui.hud.lines", "ui.hud.banner"
@@ -216,6 +218,22 @@ class XpLineSignatures(unittest.TestCase):
         # the door message the banner copies: its push passes pauseLoot 0
         self.assertEqual(bytes.fromhex("33 d2"), self.at(0xB357A9, 2))
         self.assertEqual(CENTER_PUSH, self.target(0xB35807))
+
+
+class XpLineServer(unittest.TestCase):
+    """The dedicated server has no HUD: none of the fragment's patterns is in its code."""
+
+    def test_no_pattern_matches_the_server(self):
+        exe = os.environ.get(SERVER_ENV)
+        if not exe:
+            self.skipTest(f"set {SERVER_ENV} to a read-only copy of enshrouded_server.exe 26430253")
+        image = Image(Path(exe))
+        resolver = Resolver(image, merged(ROOT / "sigdb/symbols/server.json"))
+        doc = json.loads(FRAGMENT.read_text())
+        for name, d in doc["symbols"].items():
+            for i, f in enumerate(d["find"]):
+                hits = resolver.scan(parse(f["pattern"])[0], resolver.text_lo, resolver.text_hi, limit=1)
+                self.assertEqual([], hits, f"{name}.find[{i}] on the server")
 
 
 if __name__ == "__main__":
