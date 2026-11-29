@@ -374,8 +374,11 @@ function gateSection(r: ObjectRow): RegistryGate {
   });
   const outcomes = ["reverted", "kept", "drifted", "parked", "dropped", "released", "pending", "uncertain", "restored", "unpatched", "other"];
   const removals = (g.removals === undefined ? [] : array(g.removals)).slice(0, REPORT_LIMITS.rows).map(x => {
-    const m = object(x);
-    return { text: t("registry.gate.removalRow", { mod: text(m.mod), ref: redactRaw(text(m.ref)), outcome: t(`registry.gate.outcome.${pick(m.outcome, outcomes.filter(o => o !== "other"), "unrecognized")}`) }),
+    const m = object(x), ref = text(m.ref);
+    // a raw entry's removal ("raw[<symbol, game path or address>]", gate_core.cpp removed_row): what became of it, never where
+    // it was (as the raw section)
+    return { text: t("registry.gate.removalRow", { mod: text(m.mod), ref: ref.startsWith("raw[") ? t("registry.gate.rawTitle") : redactRaw(ref),
+      outcome: t(`registry.gate.outcome.${pick(m.outcome, outcomes.filter(o => o !== "other"), "unrecognized")}`) }),
       who: m.who === undefined ? "" : t("registry.gate.changedBy", { who: text(m.who) }), detail: m.detail === undefined ? "" : redactRaw(text(m.detail)) };
   });
   const events = [

@@ -231,6 +231,20 @@ describe("untrusted registry report", () => {
     expect(r.assets[0].layers).toEqual(["oldtex · old SDK", "retexture · new SDK · served"]);
     expect(r.assetConflicts).toEqual(["game:fixture_texture: retexture's texture is served over oldtex's"]);
   });
+  // review-gate-g14: a raw entry's removal (gate_core.cpp removed_row "raw[<ref>]": a symbol, a game path or an address) shows
+  // what became of it under its owner, never where it was: the raw section hides the place, the removed-mods list must too
+  test("a raw entry's removal says what became of it without its place", () => {
+    const f = gateRegistryFixture();
+    f.gate.removals.push({ mod: "nativetick", ref: "raw[sym:game.server.secretTickRate+0x10:4]", outcome: "restored", step: 81 },
+      { mod: "nativetick", ref: "raw[game:ItemDesc/secret_wood/m_stackSize]", outcome: "reverted", step: 81 },
+      { mod: "nativetick", ref: "raw[addr:0x1f2e3c:8]", outcome: "drifted", step: 81 });
+    const g = parse(f).gate!;
+    const raw = g.removals.slice(3);
+    expect(raw.map(x => x.text)).toEqual(["nativetick · Raw memory: restored", "nativetick · Raw memory: put back",
+      "nativetick · Raw memory: left as it is: the game or another writer changed it"]);
+    expect(JSON.stringify(g.removals)).not.toMatch(/secretTickRate|secret_wood|m_stackSize|0x1f2e3c|sym:|addr:/);
+    expect(g.removals[0].text).toBe("gone · creatureState[e:3.1].health: put back");  // a Kiln field keeps its name
+  });
   test("a definitions writer says its generation and a game-based op both values; the field says old-SDK layers lie below new ones", () => {
     const r = parse(gateRegistryFixture());
     const logs = r.fields.find(f => f.id === "game:fixture_logs")!;
