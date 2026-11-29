@@ -75,6 +75,9 @@ enum {
                                          then the whole list, as read_json gives it, not list ops */
 };
 
+/* KilnGateKindDesc.key_alive answers */
+enum { KILN_GATE_KEY_GONE = 0, KILN_GATE_KEY_ALIVE = 1, KILN_GATE_KEY_AWAY = 2 };
+
 /* KilnGateKindDesc.flags */
 enum {
     KILN_GATE_KIND_LAYERED = 1u << 0,         /* the binder keeps its own owner layers (kiln.content): the Gate forwards
@@ -161,7 +164,10 @@ typedef struct KilnGateKindDesc {
     /* key -> its text form (reports, notices); optional (NULL: "<kind>:<a>.<b>"). Any thread, maybe under the Gate's turn
      * lock (report_json): format a and b only */
     KilnResult(KILN_CALL* format_key)(void* user, const KilnGateKey* key, char* buf, size_t cap, size_t* out_len);
-    /* 1: the key names a live thing; 0: it is gone or names another one now (gate:stale_key); optional */
+    /* KILN_GATE_KEY_ALIVE (1): the key names a live thing; KILN_GATE_KEY_GONE (0): it is gone or names another one now
+     * (gate:stale_key); KILN_GATE_KEY_AWAY (2): it names a thing that is not here now and comes back under this key (a
+     * character not in game): its holds stay armed, unchecked, and apply when it is back; its records are saved as live;
+     * writes and reads now are refused, a removal at load waits for it. Optional (none: always alive) */
     int32_t(KILN_CALL* key_alive)(void* user, const KilnGateKey* key);
     KilnResult(KILN_CALL* read)(void* user, const KilnGateKey* key, uint32_t field, KilnContentValue* out);
     /* lists (and anything read_json asks of the kind); optional. A KILN_GATE_F_LIST field's value is a JSON array: the

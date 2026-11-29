@@ -77,7 +77,7 @@ internal sealed unsafe class GateNetNative : IGateNetNative
         fixed (byte* p = name) t = (Api*)saves->GateTable(new NativeStr { Ptr = p, Len = (nuint)name.Length }, Version);
         if (t == null)
         {
-            why = "the core has no kiln.internal.gate.net";
+            why = GateTables.NoInternalTables() ?? "the core has no kiln.internal.gate.net";
             return null;
         }
         if (t->LayoutSize < (uint)sizeof(Api))
@@ -202,6 +202,36 @@ internal sealed unsafe class GateNetNative : IGateNetNative
         if (rc == Ok) return null;
         var why = Why(w);
         return why.Length > 0 ? why : null;
+    }
+}
+
+/// <summary>Why kiln.saves hands over no Gate table (kiln_saves.h gate_table), when the core says.</summary>
+internal static class GateTables
+{
+    /// <summary>The core's row of a kiln/services DLL it refused Kiln-internal tables (kiln.caps, api.cpp load_one).</summary>
+    internal const string SavesInternalRow = "kiln.saves.internal";
+
+    /// <summary>The reason to log when kiln-saves.dll got no Kiln-internal tables (its build stamp is not the core's: a core
+    /// rebuilt over stale services), from the core's row; null when the core refused it nothing (another cause).</summary>
+    internal static string? NoInternalTables(Capability row)
+    {
+        if (row.State != CapabilityState.Unavailable || row.Reason != CapabilityReason.ServiceOlder || row.ReasonText.Length == 0) return null;
+        var m = System.Text.RegularExpressions.Regex.Match(row.ReasonText, "build stamp '([^']*)' is not this core's '([^']*)'");
+        var what = m.Success ? $"its build stamp {m.Groups[1].Value} is not this core's {m.Groups[2].Value}" : row.ReasonText;
+        return $"kiln-saves.dll has no Kiln-internal tables: {what}; stage the core and services from one build";
+    }
+
+    /// <summary><see cref="NoInternalTables(Capability)"/> of this process (null when the row cannot be read).</summary>
+    internal static string? NoInternalTables()
+    {
+        try
+        {
+            return NoInternalTables(Capabilities.Get(SavesInternalRow));
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 }
 

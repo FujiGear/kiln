@@ -2112,9 +2112,14 @@ struct Gate::Impl {
         }
         if (writes.empty() && !holds_changed && !c.recompose) return true;
         c.recompose = false;
-        if (alive(b, key) != 1) {
-            for (Entry* w : writes) finish(W.kind, w->ticket, KILN_GATE_DROPPED, nullptr, nullptr, "gate:stale_key: " + ref() + " names nothing now");
-            for (HoldRec* h : c.holds) if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_DROPPED, nullptr, nullptr, "gate:stale_key: " + ref() + " names nothing now");
+        if (const int32_t a = alive(b, key); a != KILN_GATE_KEY_ALIVE) {
+            const bool away = a == KILN_GATE_KEY_AWAY;  // not here now, back later under this key: its holds stay
+            const std::string why = away ? "gate:stale_key: " + ref() + " is not here now" : "gate:stale_key: " + ref() + " names nothing now";
+            for (Entry* w : writes) finish(W.kind, w->ticket, KILN_GATE_DROPPED, nullptr, nullptr, why);
+            for (HoldRec* h : c.holds)
+                if (h->ticket)
+                    finish(W.kind, std::exchange(h->ticket, 0), away ? KILN_GATE_PENDING : KILN_GATE_DROPPED, nullptr, nullptr,
+                           away ? "gate:away: " + ref() + " is not here now; the hold applies when it is back" : why);
             if (txn_reason) *txn_reason = "gate:stale_key: " + ref() + " names nothing now";
             return writes.empty();
         }
@@ -2500,7 +2505,9 @@ struct Gate::Impl {
         ++W.stats.hold_checks;
         c.checked_step = step;
         c.dirty = false;
-        if (alive(b, c.gkey) != 1) {
+        const int32_t a = alive(b, c.gkey);
+        if (a == KILN_GATE_KEY_AWAY) return;  // not here now (a character not in game): its holds stay armed, checked when back
+        if (a != KILN_GATE_KEY_ALIVE) {
             // the thing is gone: its holds go (dropped, reported), nothing to revert
             std::vector<HoldRec*> hs = c.holds;
             for (HoldRec* h : hs) {
@@ -3466,7 +3473,8 @@ struct Gate::Impl {
         auto refused = [&](const std::string& why) {
             log(KILN_LOG_WARN, "gate: " + ref + ": " + r.mod + "'s saved value was not written back at the load (" + why + ")");
         };
-        if (alive(b, c.gkey) != 1) return refused("gate:stale_key: it names nothing now");
+        // a value its binder keeps needs no game memory: an away key (a character not in game) takes it too
+        if (alive(b, c.gkey) == KILN_GATE_KEY_GONE) return refused("gate:stale_key: it names nothing now");
         KilnGateBindWrite bw{};
         bw.bind = KILN_GATE_BIND_ONCE;
         bw.owner = live_owner_of(r.mod);  // 0 while the mod's instance has not appeared (source names it)
@@ -4591,7 +4599,7 @@ int32_t Gate::key_alive(uint32_t field, const KilnGateKey& key) {
     if (!b.ok || b.failed) return 0;
     KilnGateKey k = key;
     k.size = sizeof(KilnGateKey);
-    return impl_->alive(b, k) == 1 ? 1 : 0;
+    return impl_->alive(b, k);  // KILN_GATE_KEY_GONE / ALIVE / AWAY
 }
 uint32_t Gate::field_by_name(std::string_view registry, std::string_view field) {
     std::shared_lock l(impl_->kmu);

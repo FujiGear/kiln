@@ -57,7 +57,7 @@ internal sealed unsafe class GateSaveNative : GateRecords.ICore
         var t = (Api*)SavesNative.GateTable(SavesNative.GateRecords, Version);
         if (t == null)
         {
-            why = "kiln.saves or the core has no kiln.internal.gate.records";
+            why = GateTables.NoInternalTables() ?? "kiln.saves or the core has no kiln.internal.gate.records";
             return null;
         }
         if (t->LayoutSize < (uint)sizeof(Api) || t->Header.Size < (uint)sizeof(Api))

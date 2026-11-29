@@ -401,6 +401,70 @@ int main() {
         }
     }
 
+    // ---- a hold on a character who leaves (key_alive 2, away): kept armed and unchecked, saved by the stop's final save,
+    // re-armed after the restart while the character is still away, and holding again when the character joins (G8's
+    // lab r2: the hold check dropped it as "the key names nothing now") ----
+    {
+        std::vector<std::pair<std::string, std::string>> final_save;
+        {
+            World w;
+            w.g->set_mod_order(ks(R"([{"mod":"keep","gate":1,"state":"loaded"}])"));
+            const KilnOwner keep = w.core.make("mod:keep");
+            KilnGateHold h = hd(w.cr.field(1), Creatures::key(3), KILN_GATE_PIN, vf(1.7));
+            KilnHandle hh = 0;
+            check(w.g->hold(keep, &h, &hh, nullptr) == KILN_OK, "away: keep pins stamina 1.7 on character 3");
+            w.turn();
+            check(w.cr.get(3).stamina == 1.7, "away: ... applied while the character is here");
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.away.insert(3);  // the character leaves
+            }
+            for (int i = 0; i < 40; ++i) w.turn();
+            size_t holds = 0;
+            w.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& r) { holds += r.hold && r.key.a == 3; });
+            check(holds == 1 && !has(report(*w.g), R"("outcome":"dropped)"), "away: the character left: its hold is kept, not dropped");
+            w.g->session_ending(KILN_WORLD_SERVER);
+            w.core.revoke(keep);
+            for (int i = 0; i < 5; ++i) w.turn();
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.set_kiln("test");
+            final_save = e.stage(7000, 0);
+            bool staged = false;
+            for (const auto& [scope, text] : final_save)
+                for (const gs::Record& r : gs::decode(text).bundle.records) staged |= r.owner == "keep" && r.kind == gs::Kind::Hold && r.key == "t:wolf@3";
+            check(staged, "away: the stop's final save has the away character's hold");
+        }
+        {
+            World w;  // the restart: the character is not in game yet
+            w.g->set_mod_order(ks(R"([{"mod":"keep","gate":1,"state":"loaded"}])"));
+            const KilnOwner keep = w.core.make("mod:keep");
+            KilnGateWrite st = wr(w.cr.field(1), Creatures::key(8), vf(60));
+            uint64_t t0 = 0;
+            w.g->write(keep, &st, &t0);  // keep is running
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.away.insert(3);
+            }
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.load(final_save, 7000, 0);
+            for (int i = 0; i < 40; ++i) w.turn();
+            size_t holds = 0;
+            w.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& r) { holds += r.hold && r.key.a == 3; });
+            check(holds == 1 && !has(report(*w.g), R"("outcome":"dropped)"), "away: after the restart the hold is re-armed while the character is away");
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.away.erase(3);  // the character joins
+                w.cr.ents[3].stamina = 9;
+            }
+            w.turn();
+            check(w.cr.get(3).stamina == 1.7, "away: the character joins: the hold is back");
+        }
+    }
+
     // ---- an uninstalled mod's record whose key names nothing at the load (a character not in game) waits for it ----
     {
         World w;

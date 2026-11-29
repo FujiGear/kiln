@@ -274,6 +274,9 @@ point and callbacks (`resolve_key`, `format_key`, `key_alive`, `read`, `read_jso
 `match_key`, `journal_json`). Field `i` gets handle `first_field + i`. The Gate calls `write` with one `KilnGateBindWrite`
 whose `bind` says why: ONCE (the turn's composed absolute value), HOLD, REVERT (for a list field: put back that owner's list
 ops), ARM/DISARM (inline), LAYER (definitions: op, value and the owner's generation as asked), EVENT, RAW, ACTION. Rules:
+- `key_alive` answers `KILN_GATE_KEY_ALIVE` (1), `GONE` (0: the thing is gone, its holds are dropped) or `AWAY` (2: not
+  here now, back later under the same key, e.g. a character not in game). An away key's holds stay armed and unchecked,
+  are saved as live, and apply again when it is back; writes to it are dropped meanwhile, and a removal at a load waits;
 - a list field's `read_json` gives the list as a JSON array. For a field saved with the world, the Gate reads it before an
   owner's first list op and after each, and the gate/ bundles save both (kiln.saves, "The Gate's records");
 - a field whose value the binder keeps itself (no game memory behind it, nothing the game saves: a taming refund, a pet's
