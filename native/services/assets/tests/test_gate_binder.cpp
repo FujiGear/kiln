@@ -193,6 +193,9 @@ int main() {
     const uint64_t t2 = gate_write(b, ref, json(other_id).dump());
     turn();
     gt::check(gt::res(*g_gate, t2).outcome == KILN_GATE_APPLIED && read(item) == "GAME-OTHER", "B serves the other asset's bytes");
+    // review-gate-g12: read through the Gate right after the change (no kept build: that entry's registrations alone)
+    const std::string used_now = gate_json("assets[" + other_id + "].usedBy");
+    gt::check(used_now == json::array({item_id}).dump(), "the other asset's usedBy names the asset served with its bytes: " + used_now);
     e = entry_of(item_id);
     gt::check(e["layers"].size() == 2 && e["winner"] == "retex-b" && e["layers"][1]["source"] == other_id, "two layers, retex-b served: " + e.dump());
     const json rep = json::parse(store_registry_json());
@@ -202,6 +205,8 @@ int main() {
     const json other_e = entry_of(other_id);
     gt::check(other_e.is_null() || (other_e.contains("usedBy") && other_e["usedBy"][0] == item_id),
               "an asset another layer serves lists it in usedBy when it has an entry");
+    const std::string used_kept = gate_json("assets[" + other_id + "].usedBy");
+    gt::check(used_kept == json::array({item_id}).dump(), "and from the kept build alike: " + used_kept);
     std::string jbuf(1 << 16, '\0');
     size_t jn = 0;
     gt::check(g_gate->journal_json(ks(ref), jbuf.data(), jbuf.size(), &jn) == KILN_OK && jbuf.find("retex-b") != std::string::npos,
