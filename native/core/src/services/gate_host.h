@@ -49,6 +49,9 @@ struct Record {
     KilnContentValue base{};            // what removing this row puts back: a ONCE row's value beneath the mod's first
                                         // write; a hold row's value beneath the holds (= last when they changed nothing)
     KilnContentValue last{};            // the value Kiln last wrote for this mod
+    std::string base_json, last_json;   // a KILN_GATE_F_LIST field's row (base, last unused): the list before the mod's
+                                        // first op and after its last, as the binder's read_json gave them (a JSON array);
+                                        // "" when the binder has no read_json (the row is then not saved)
     uint64_t since = 0;                 // the step of the first touch
     uint64_t game_count = 0, game_step = 0;  // the game's coalesced changes since
     KilnContentValue game_last{};
@@ -66,11 +69,13 @@ enum class ModState { Loaded, Failed, Absent };
 ModState mod_state(std::string_view mod);
 // At world load, per saved record whose key matched (G1b decides by mod_state):
 //  - restore: the mod loaded: a hold is re-armed under the mod's live owner (or kept armed until it appears), a ONCE row
-//    is kept as a journal row (revertible later);
+//    (or a list row: last_json) is kept as a journal row (revertible later); on a KILN_GATE_F_RESTORE field (a value its
+//    binder keeps, nothing the game saved) the row's last value is also written back (BIND_ONCE with
+//    KILN_GATE_BIND_F_SAVED; a list: last_json) at the turn that takes the restore, before that turn's writes of the cell;
 //  - park: the mod is in the order but failed to load: kept aside for the session (holds inactive), reported "parked",
 //    listed by parked() for the next save;
-//  - remove_absent: the mod is not in the order: revert (compare-before-write against `last`) or keep, at the next
-//    turn, reported in removed[].
+//  - remove_absent: the mod is not in the order: revert (compare-before-write against `last`; a list: last_json, by
+//    value, then BIND_REVERT of base_json with KILN_GATE_BIND_F_SAVED) or keep, at the next turn, reported in removed[].
 KilnResult restore(const Record& r, std::string* why);
 KilnResult park(const Record& r);
 KilnResult remove_absent(const Record& r);

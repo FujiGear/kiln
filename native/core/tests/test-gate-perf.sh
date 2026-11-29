@@ -9,5 +9,5 @@ out=${KILN_OUT:-$here/../../build}/core-tests
 mkdir -p "$out"
 cxx=${CXX:-$(command -v clang++ || command -v g++)}
 "$cxx" -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -pthread \
-    -I"$here/../abi" -I"$here/../src" -o "$out/gate_perf_test" "$here/gate_perf_test.cpp" "$here/../src/services/gate_core.cpp"
+    -I"$here/../abi" -I"$here/../src" -I"$here/../../third_party" -o "$out/gate_perf_test" "$here/gate_perf_test.cpp" "$here/../src/services/gate_core.cpp"
 "$out/gate_perf_test"
