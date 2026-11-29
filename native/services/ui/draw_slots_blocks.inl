@@ -56,8 +56,13 @@ bool KILN_CALL t_input_text_ex(KilnStr l, char* buf, size_t cap, uint32_t flags,
         if (w > 0.0f) ImGui::SetNextItemWidth(w);
         const ImGuiID id = ImGui::GetID(label);
         kui::password_drawn(id);
+        ImGuiInputTextDeactivatedState& ds = GImGui->InputTextDeactivatedState;
+        const bool deactivated = ds.ID == id;
         const bool r = ImGui::InputText(label, buf, cap, f);
         if (GImGui->InputTextState.ID == id) kui::g_password_ids.owner = id;
+        // a field that lost the keyboard earlier in this frame (to a field drawn above it) gets its last text back here, and
+        // ImGui then forgets whose copy that was (its id goes to 0): the copy goes now, while it is still known to be ours
+        if (deactivated && ds.ID != id) kui::wipe_vector(ds.TextA);
         return r;
     }
     if (kui::password_any()) kui::password_forget(ImGui::GetID(label));  // drawn plain: not a masked field any more

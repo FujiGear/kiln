@@ -428,6 +428,70 @@ int main() {
         CHECK(!imgui_holds("longsecret"));
         CHECK(!imgui_holds("secretvalu"));
 
+        // the same with the plain field drawn first (a name above the password, the usual form): the plain field takes the
+        // state over before the masked one is drawn in that frame
+        click_away(pw, sizeof pw, KUI_INPUT_PASSWORD);
+        begin_frame();
+        end_frame();
+        std::memset(pw, 0, sizeof pw);
+        char name[64] = "ab";
+        auto plain_first = [&] {
+            begin_frame();
+            ImGui::SetCursorScreenPos(ImVec2(20, 40));
+            kui_draw::t_input_text_ex(S("##other"), name, sizeof name, 0, 200, 0);
+            ImGui::SetCursorScreenPos(ImVec2(20, 100));
+            kui_draw::t_input_text_ex(S("##note"), pw, sizeof pw, KUI_INPUT_PASSWORD, 200, 0);
+            end_frame();
+        };
+        auto click_at = [&](float x, float y, auto&& draw) {
+            move(x, y);
+            g_dt = 1.0f;
+            draw();
+            button(true);
+            draw();
+            button(false);
+            draw();
+        };
+        click_at(60, 108, plain_first);  // into the masked field
+        ImGui::GetIO().AddInputCharactersUTF8("topsecretwordx");
+        plain_first();
+        key(ImGuiKey_Backspace);
+        plain_first();
+        key_up(ImGuiKey_Backspace);
+        plain_first();
+        CHECK(std::strcmp(pw, "topsecretword") == 0);
+        CHECK(imgui_holds("topsecretword"));
+        click_at(60, 48, plain_first);  // onto the name above it
+        plain_first();
+        CHECK(GImGui->ActiveId != 0 && GImGui->InputTextState.ID == GImGui->ActiveId);  // the name field has the state
+        CHECK(!imgui_holds("topsecret"));
+        CHECK(!imgui_holds("secretword"));
+
+        // from one masked field straight into another (password, then password again)
+        click_away(name, sizeof name, 0);
+        begin_frame();
+        end_frame();
+        char pw1[64] = {}, pw2[64] = {};
+        auto two_masked = [&] {
+            begin_frame();
+            ImGui::SetCursorScreenPos(ImVec2(20, 40));
+            kui_draw::t_input_text_ex(S("##pw1"), pw1, sizeof pw1, KUI_INPUT_PASSWORD, 200, 0);
+            ImGui::SetCursorScreenPos(ImVec2(20, 100));
+            kui_draw::t_input_text_ex(S("##pw2"), pw2, sizeof pw2, KUI_INPUT_PASSWORD, 200, 0);
+            end_frame();
+        };
+        click_at(60, 48, two_masked);
+        ImGui::GetIO().AddInputCharactersUTF8("firstfieldsecret");
+        two_masked();
+        CHECK(imgui_holds("firstfieldsecret"));
+        click_at(60, 108, two_masked);
+        ImGui::GetIO().AddInputCharactersUTF8("ab");
+        two_masked();
+        two_masked();
+        CHECK(std::strcmp(pw2, "ab") == 0);
+        CHECK(!imgui_holds("firstfield"));
+        CHECK(!imgui_holds("fieldsecret"));
+
         // a masked field of several lines is refused: false, nothing drawn
         begin_frame();
         char ml[16] = "abc";

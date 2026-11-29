@@ -5,7 +5,8 @@
 // character) and, for a frame after it lost the keyboard, a copy in InputTextDeactivatedState. A masked field leaves none
 // of them behind: right after each frame starts (ImGui::NewFrame has dropped an active id whose widget was not drawn),
 // every copy that belongs to a masked field that does not have the keyboard is overwritten with zeros and let go, and so
-// is a masked field's state once it was not drawn for a frame. The caller's own buffer is the caller's (Kiln's managed side
+// is a masked field's state once it was not drawn for a frame. The deactivated copy that ImGui hands back to the field in
+// its own draw (and then no longer names) is wiped by the drawing slot right after that draw. The caller's own buffer is the caller's (Kiln's managed side
 // clears it after a submit, when the window closes and when the field is not drawn for a frame).
 #pragma once
 #include <cstring>
@@ -26,6 +27,7 @@ struct PasswordIds {
     ImGuiID last[Max] = {};  // ... and in the frame before
     int last_count = 0;
     ImGuiID owner = 0;  // the masked field that held the active-field state at the end of its draw this frame
+    ImGuiID held = 0;   // the masked field that held it as this frame started (another field drawn before it may take it)
 };
 
 inline PasswordIds g_password_ids;
@@ -58,6 +60,7 @@ inline void password_forget(ImGuiID id) {
             else ++i;
     }
     if (p.owner == id) p.owner = 0;
+    if (p.held == id) p.held = 0;
 }
 
 /// Whether any masked field was drawn lately (the plain path asks nothing else while none was: no cost then).
@@ -97,13 +100,17 @@ inline void wipe_tail(ImGuiInputTextState& st) {
 
 /// Right after ImGui::NewFrame: no copy of a masked field's text stays in ImGui's state unless that field has the
 /// keyboard now and was drawn last frame. Then this frame's list starts.
+/// A takeover (another field, plain or masked, now holds the state a masked field held) is seen whichever was drawn
+/// first: by the field's own draw (it took the state this frame) and by the state's owner as the last frame started
+/// (a field drawn above it, such as a name above a password, took it before the masked one was drawn).
 inline void password_sweep() {
     if (!GImGui) return;
     ImGuiContext& g = *GImGui;
     auto& p = g_password_ids;
     ImGuiInputTextState& st = g.InputTextState;
-    if (p.owner != 0 && st.ID != p.owner) wipe_tail(st);
+    if ((p.owner != 0 && st.ID != p.owner) || (p.held != 0 && st.ID != p.held)) wipe_tail(st);
     p.owner = 0;
+    p.held = 0;
     if (password_known(st.ID)) {
         bool drawn_last = false;
         for (int i = 0; i < p.now_count; ++i) drawn_last |= p.now[i] == st.ID;
@@ -118,6 +125,8 @@ inline void password_sweep() {
     std::memcpy(p.last, p.now, sizeof(p.now));
     p.last_count = p.now_count;
     p.now_count = 0;
+    // the state a masked field still holds as this frame starts: the next sweep sees whoever takes it over in this frame
+    if (password_known(st.ID)) p.held = st.ID;
 }
 
 }  // namespace kui
