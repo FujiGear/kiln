@@ -148,8 +148,10 @@ std::atomic<bool> g_cost_any{false};      // a factor or a record exists (one lo
 std::atomic<bool> g_cost_wait{false};
 std::mutex g_wait_mu;
 std::unordered_set<uint64_t> g_given;
+std::unordered_set<uint64_t> g_recorded;            // the players' records' entities (pre_server): joined players
 std::unordered_map<uintptr_t, uint64_t> g_waiting;  // UnlockedSkillNodes address -> since (GetTickCount64)
-constexpr uint64_t kWaitMs = 10000;
+constexpr uint64_t kWaitMs = 10000;                 // a joined player's record (Kiln.Rules gives it a step or two after)
+constexpr uint64_t kUnmappedMs = 1000;              // a list no player is mapped to yet (the next Pre maps it)
 std::atomic<uint64_t> g_cost_seq{0};      // every change of a record
 std::atomic<float> g_client_factor{1.0f}; // a game client's own player, as the server said (rules channel)
 std::atomic<int32_t> g_client_fixed{0};   // the server's count of that player's record
@@ -754,10 +756,16 @@ struct WorldOps {
 void pre_server() {
     if (!g_level || !W) return;
     WorldOps ops;
-    std::vector<KilnEntity> players;
+    std::vector<KilnEntity> players, recorded;
     {
         std::lock_guard scan(g_scan_mu);
         players = g_scan.step(ops);
+        if (g_cost_wait.load(std::memory_order_relaxed)) recorded = g_scan.recorded();
+    }
+    if (g_cost_wait.load(std::memory_order_relaxed)) {
+        std::lock_guard wait(g_wait_mu);
+        g_recorded.clear();
+        for (KilnEntity e : recorded) g_recorded.insert(key_of(KILN_WORLD_SERVER, e));
     }
     std::vector<std::pair<uintptr_t, uint64_t>> addrs;
     for (KilnEntity e : players) {
@@ -784,6 +792,7 @@ void server_world_stopping() {
     // the next world's players are other entities: each join check waits for its own record again
     std::lock_guard wait(g_wait_mu);
     g_given.clear();
+    g_recorded.clear();
     g_waiting.clear();
 }
 
@@ -806,11 +815,17 @@ bool login_waits(const void* unlocked) {
         return false;
     }
     if (it != g_waiting.end() && it->second == kGaveUp) return false;  // waited once already: the game's own way from now on
+    // only a joined player gets a record: a player-template entity (a lab's or a mod's 1_Player, no player record) is
+    // judged at once, as before; a list not mapped to anyone yet waits for the next Pre to say whose it is
+    if (key && !g_recorded.count(key)) {
+        if (it != g_waiting.end()) g_waiting.erase(it);
+        return false;
+    }
     if (it == g_waiting.end()) {
         if (g_waiting.size() >= 64) g_waiting.clear();  // lists that never came back (a player who left while waiting)
         it = g_waiting.emplace(a, now).first;
     }
-    if (now - it->second < kWaitMs) return true;
+    if (now - it->second < (key ? kWaitMs : kUnmappedMs)) return true;
     it->second = kGaveUp;  // a check that keeps saying "not ready" by itself (its knowledge) is not held again
     logf(KILN_LOG_WARN, "skill cost: the game's join check of %s waited %llu s for the player's paid record (Kiln.Rules) and now "
          "judges the tree without it: levels taken under a skill cost rule count at the game's price there",
