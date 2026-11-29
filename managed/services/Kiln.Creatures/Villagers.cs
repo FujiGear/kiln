@@ -4,7 +4,8 @@
 //   GoToPosition: state Roam, decision WantsToRoam, NpcCommon.currentTargetPosition = the point.
 //   Reset: teleports it, ActiveNpcStateSaved.spawnPosition = the point, state Start (what the game does when a player
 //   moves a placed NPC with its summon tool).
-// Docs: docs/kiln/services/npcs.md.
+// Follow and Stay never send Reset (VillagerFollows.cs): the home must stay, or the game drops the villager's bed.
+// Docs: docs/kiln/services/npcs.md ("Villagers: follow, stay, home and bed").
 
 namespace Kiln;
 
@@ -92,12 +93,14 @@ public sealed class Villager
     public VillagerState State => World.TryRead<byte>(Entity, "DynamicActiveNpcState", out var s) ? (VillagerState)s : VillagerState.Invalid;
     /// <summary>Where it stands, null when it is gone.</summary>
     public WorldPosition? Position => World.Position(Entity);
-    /// <summary>A <see cref="Follow"/> is running for it.</summary>
+    /// <summary>A <see cref="Follow"/> is running for it (false for a <see cref="Stay"/>).</summary>
     public bool IsFollowing => Villagers.IsFollowing(Entity);
 
     /// <summary>Walks to <paramref name="target"/> (the game's GoToPosition). It finds its way with the path grid, which
     /// exists near players; then its normal behaviour goes on, and its home stays where it was. The game ignores this while the
-    /// NPC is in state <see cref="VillagerState.Start"/>, where NPCs stay without a player. Ends a <see cref="Follow"/>.</summary>
+    /// NPC is in state <see cref="VillagerState.Start"/>, where NPCs stay without a player. A target farther from home than the
+    /// villager's leash (bed radius + 1 m, 51 m for the game's villagers): the game takes him home on the way. Ends a
+    /// <see cref="Follow"/> or a <see cref="Stay"/>.</summary>
     [RequiresCapability("kiln.creatures")]
     public void GoTo(WorldPosition target)
     {
@@ -105,7 +108,9 @@ public sealed class Villager
         Villagers.Send(1, NpcId, target, 0);
     }
 
-    /// <summary>Teleports it to <paramref name="at"/> and makes that its home (the game's Reset). Ends a <see cref="Follow"/>.</summary>
+    /// <summary>Teleports it to <paramref name="at"/> and makes that its home (the game's Reset, what its summon tool does).
+    /// The game then drops a bed farther than the villager's bed radius (50 m) from the new home. Ends a
+    /// <see cref="Follow"/> or a <see cref="Stay"/>.</summary>
     [RequiresCapability("kiln.creatures")]
     public void Teleport(WorldPosition at, float yawDegrees = 0)
     {
@@ -113,19 +118,30 @@ public sealed class Villager
         Villagers.Send(0, NpcId, at, yawDegrees);
     }
 
-    /// <summary>Stays where it stands: that becomes its home. Ends a <see cref="Follow"/>.</summary>
+    /// <summary>Stays where it stands; its home and its bed stay as they are (since 0.2.0-dev.31.32: before, the spot
+    /// became its home). Kiln holds it there: a GoTo back when it is more than 4 m off, the engine's teleport from beyond
+    /// 40 m, and its leash widened for it alone when the spot is far from home. Its own routine still runs in between.
+    /// Calling it again within 4 m of the spot changes nothing. Ends with <see cref="StopFollowing"/>, <see cref="GoTo"/>,
+    /// <see cref="Teleport"/>, <see cref="Follow"/>, its despawn or the calling mod's unload; nothing of it is saved.
+    /// Ends a <see cref="Follow"/>.</summary>
     [RequiresCapability("kiln.creatures")]
     public void Stay()
     {
-        Villagers.Follows.Stay(this);
+        Villagers.Follows.Stay(this, ModContext.CurrentMod);
     }
 
-    /// <summary>Keeps walking after <paramref name="target"/> (a GoTo when it is farther than <paramref name="distance"/>),
-    /// and is teleported to it beyond <paramref name="catchUp"/> metres. Ends with <see cref="Stay"/>, <see cref="GoTo"/>,
-    /// the target's or the villager's despawn or the calling mod's unload.</summary>
+    /// <summary>Keeps walking after <paramref name="target"/> (a GoTo when it is farther than <paramref name="distance"/>
+    /// + 2 m), and is teleported next to it beyond <paramref name="catchUp"/> metres with the engine's teleport (fast
+    /// travel's), which leaves its home alone. Its home and its bed stay as they are (since 0.2.0-dev.31.32: before, each
+    /// catch-up moved the home and the game dropped a bed 50 m away). While it has to go farther than its leash (bed
+    /// radius + 1 m from home), Kiln widens the leash for it alone, in a private template copy that is never saved. Ends
+    /// with <see cref="StopFollowing"/>, <see cref="Stay"/>, <see cref="GoTo"/>, <see cref="Teleport"/>, the target's or
+    /// the villager's despawn or the calling mod's unload; the game then takes a villager beyond its leash home.</summary>
     public void Follow(EntityId target, double distance = 4, double catchUp = 40) => Villagers.StartFollow(this, target, distance, catchUp);
 
-    /// <summary>Ends a <see cref="Follow"/>. The villager stays where it is.</summary>
+    /// <summary>Ends a <see cref="Follow"/> or a <see cref="Stay"/>. Its home and bed are as they were; a villager farther
+    /// from home than its leash is taken home by the game (its own teleport), otherwise its routine goes on where it
+    /// is.</summary>
     public void StopFollowing() => Villagers.StopFollow(Entity);
 
     /// <summary>The villager, its roster id and its state now, for a log line.</summary>

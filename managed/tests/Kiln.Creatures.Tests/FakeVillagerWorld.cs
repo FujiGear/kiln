@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: MIT
+// A villager world that plays the game's rules for home, leash and bed (server 26430253, docs/re/creatures.md 7.6
+// "Home, leash and bed"), so Follow and Stay are tested against what the game would do with their commands:
+//   - Reset (NpcCommandEvent 0) teleports the villager and makes the point its home (ActiveNpcStateSaved.spawnPosition);
+//   - GoToPosition (1) walks it there (here: it arrives in the next step, 3 m short, as villagers do);
+//   - the engine's Teleport component moves it and leaves the home alone;
+//   - npc_active_behavior's leash: while its routine runs (a player near), a villager farther than
+//     max(targetRadius, bedRadius) + 1 m from home is teleported home;
+//   - npc_bed's upkeep: a bed farther from the home than bedRadius is unassigned, on both ends, for good.
+// bedRadius is the one the villager reads now: Kiln's private template copy when it has one.
+
+namespace Kiln.CreaturesTests;
+
+internal sealed class FakeVillagerWorld : IVillagerGame
+{
+    internal sealed class Npc
+    {
+        public WorldPosition Position, Home;
+        public WorldPosition? Bed;           // its bed, while assigned
+        public WorldPosition? Walking;       // a GoTo it is following
+        public double TargetRadius = 8, BedRadius = 50;
+        public double? CopyBedRadius;        // Kiln's private ActiveNpcState copy
+        public int Copies;                   // how many times a copy was made
+    }
+
+    public long NowMs { get; set; }
+    public long Session { get; set; } = 1;
+
+    /// <summary>Whether the villager's routine runs (a player near): the leash only acts then.</summary>
+    public bool RoutineRuns { get; set; } = true;
+
+    /// <summary>False: the game refuses Kiln's template copy (reflection or the slot unreadable).</summary>
+    public bool CopiesWork { get; set; } = true;
+
+    /// <summary>False: the engine teleport is unavailable on this build.</summary>
+    public bool TeleportWorks { get; set; } = true;
+
+    /// <summary>A teleport takes this many steps (the engine's takes 2-3).</summary>
+    public int TeleportSteps { get; set; }
+
+    public readonly Dictionary<EntityId, WorldPosition> Others = [];
+    public readonly Dictionary<EntityId, Npc> Npcs = [];
+    public readonly List<string> Commands = [];
+    public readonly List<string> Warnings = [];
+    private readonly List<(EntityId E, WorldPosition At, int Steps, TaskCompletionSource<bool> Done)> _teleports = [];
+
+    public Villager Add(uint entity, WorldPosition at, WorldPosition? bed = null)
+    {
+        Npcs[new EntityId(entity)] = new Npc { Position = at, Home = at, Bed = bed ?? at };
+        return new Villager(new EntityId(entity), 0xabc00000u + entity);
+    }
+
+    public Npc Of(Villager v) => Npcs[v.Entity];
+
+    public double Leash(Npc n) => Math.Max(n.TargetRadius, n.CopyBedRadius ?? n.BedRadius) + 1;
+
+    // ---- IVillagerGame ----
+
+    public bool TryGetPosition(EntityId entity, out WorldPosition position)
+    {
+        if (Npcs.TryGetValue(entity, out var n))
+        {
+            position = n.Position;
+            return true;
+        }
+        return Others.TryGetValue(entity, out position);
+    }
+
+    public bool TryGetHome(EntityId entity, out WorldPosition home)
+    {
+        home = default;
+        if (!Npcs.TryGetValue(entity, out var n)) return false;
+        home = n.Home;
+        return true;
+    }
+
+    public void GoTo(Villager v, WorldPosition at)
+    {
+        Commands.Add($"goto {v.Entity.Value} {at}");
+        if (Npcs.TryGetValue(v.Entity, out var n)) n.Walking = at;
+    }
+
+    public void Reset(Villager v, WorldPosition at)
+    {
+        Commands.Add($"reset {v.Entity.Value} {at}");
+        if (!Npcs.TryGetValue(v.Entity, out var n)) return;
+        n.Position = at;
+        n.Home = at;
+        n.Walking = null;
+    }
+
+    public Task? Move(Villager v, WorldPosition at, EntityId nextTo)
+    {
+        Commands.Add($"teleport {v.Entity.Value} {at}");
+        if (!TeleportWorks || !Npcs.ContainsKey(v.Entity)) return null;
+        if (_teleports.Any(t => t.E == v.Entity)) return Task.FromResult(false);  // one in flight: refused
+        var dest = nextTo.IsNone ? at : at with { X = at.X + 1.5 };
+        var done = new TaskCompletionSource<bool>();
+        _teleports.Add((v.Entity, dest, TeleportSteps, done));
+        if (TeleportSteps == 0) Land();
+        return done.Task;
+    }
+
+    public double LeashOf(Villager v) => Npcs.TryGetValue(v.Entity, out var n) ? Leash(n) : double.NaN;
+
+    public bool Widen(Villager v, double bedRadius)
+    {
+        Commands.Add($"widen {v.Entity.Value} {bedRadius}");
+        if (!CopiesWork || !Npcs.TryGetValue(v.Entity, out var n)) return false;
+        if (n.CopyBedRadius is null) n.Copies++;
+        n.CopyBedRadius = bedRadius;
+        return true;
+    }
+
+    public void Narrow(Villager v)
+    {
+        Commands.Add($"narrow {v.Entity.Value}");
+        if (Npcs.TryGetValue(v.Entity, out var n)) n.CopyBedRadius = null;
+    }
+
+    public void Warn(string text) => Warnings.Add(text);
+
+    // ---- the game's step ----
+
+    private void Land()
+    {
+        foreach (var t in _teleports.Where(t => t.Steps <= 0).ToList())
+        {
+            _teleports.Remove(t);
+            if (Npcs.TryGetValue(t.E, out var n))
+            {
+                n.Position = t.At;
+                n.Walking = null;
+            }
+            t.Done.SetResult(true);
+        }
+    }
+
+    /// <summary>One game update: teleports land, walks arrive, the leash and the bed upkeep run.</summary>
+    public void Step()
+    {
+        for (var i = 0; i < _teleports.Count; i++) _teleports[i] = _teleports[i] with { Steps = _teleports[i].Steps - 1 };
+        Land();
+        foreach (var n in Npcs.Values)
+        {
+            if (n.Walking is { } w && RoutineRuns)
+            {
+                // arrives 3 m short of the target, on the side it came from
+                var d = n.Position.DistanceTo(w);
+                n.Position = d <= 3 ? n.Position : new WorldPosition(w.X + (n.Position.X - w.X) * 3 / d, w.Y, w.Z + (n.Position.Z - w.Z) * 3 / d);
+                n.Walking = null;
+            }
+            if (RoutineRuns && n.Position.DistanceTo(n.Home) > Leash(n)) n.Position = n.Home;  // the leash: home
+            if (n.Bed is { } b && b.DistanceTo(n.Home) > (n.CopyBedRadius ?? n.BedRadius)) n.Bed = null;  // bed upkeep
+        }
+    }
+
+    /// <summary>Kiln's pump once a second and the game's updates in between.</summary>
+    public void Run(VillagerFollows follows, int seconds)
+    {
+        for (var s = 0; s < seconds; s++)
+        {
+            follows.Pump();
+            Step();
+            Step();
+            NowMs += 1000;
+        }
+    }
+}
