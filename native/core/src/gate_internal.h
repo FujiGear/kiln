@@ -274,6 +274,17 @@ typedef struct KilnGateInternalApi {
      * revoke) */
     KilnResult(KILN_CALL* register_alias)(KilnOwner service, uint32_t field, KilnStr target, KilnGateAliasKeyFn map,
                                           void* user);
+    /* appended (lane G8; check header.size): the caller's own field `field` claims the keys of another kind's field
+     * `claimed` ("creatureState.attributes.stamina") that `map` places: a call on the claimed field with such a key
+     * (write, hold, read, read_json, journal_json, set_removal, request, note, foreign) goes to the caller's field under
+     * the key `map` gives (as text, read by the caller's own resolve_key), so the caller's cell is the one stack and the
+     * one persistent identity (playerState[c:<character>].attributes.stamina is creatureState[<the character's entity>]'s,
+     * whatever entity the character plays: the binder applies it to the current one). `map` answers KILN_OK (the key is
+     * claimed), or anything else: not claimed (the claimed field's own cell). A note() of the claiming service's own
+     * owner on a claimed cell is its binder's write and is not journaled again. The claimed kind may register later.
+     * One claim per claimed field; a later call replaces it; it goes with the caller's kind */
+    KilnResult(KILN_CALL* register_claim)(KilnOwner service, KilnStr claimed, uint32_t field, KilnGateAliasKeyFn map,
+                                          void* user);
 } KilnGateInternalApi;
 
 }  // extern "C"
@@ -320,7 +331,8 @@ static_assert(sizeof(KilnGateRawBackend) == 72 && offsetof(KilnGateRawBackend, u
 static_assert(sizeof(KilnGateFrameBackend) == 24 && offsetof(KilnGateFrameBackend, user) == 8 &&
                   offsetof(KilnGateFrameBackend, component) == 16,
               "KilnGateFrameBackend v1 (Kiln-internal)");
-static_assert(sizeof(KilnGateInternalApi) == 120 && offsetof(KilnGateInternalApi, register_alias) == 112 && offsetof(KilnGateInternalApi, kind_desc_size) == 8 &&
+static_assert(sizeof(KilnGateInternalApi) == 128 && offsetof(KilnGateInternalApi, register_alias) == 112 &&
+                  offsetof(KilnGateInternalApi, register_claim) == 120 && offsetof(KilnGateInternalApi, kind_desc_size) == 8 &&
                   offsetof(KilnGateInternalApi, bind_write_size) == 12 &&
                   offsetof(KilnGateInternalApi, register_kind) == 16 && offsetof(KilnGateInternalApi, unregister_kind) == 24 &&
                   offsetof(KilnGateInternalApi, note) == 32 && offsetof(KilnGateInternalApi, foreign) == 40 &&

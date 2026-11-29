@@ -211,11 +211,139 @@ void test_away_and_missing() {
           "without register_alias the field is playerState's own (no redirect)");
 }
 
+// claims (lane G8): playerState's own field claims creatureState.stamina's keys that are a character's entity; the
+// character cell is the one stack and the persistent identity, applied to whatever entity the character plays now
+struct ClaimPlayers {
+    std::vector<KilnGateFieldDesc> descs;
+    KilnGateKindDesc kind{};
+    uint32_t kind_id = 0, first = 0;
+    std::map<uint64_t, uint64_t> in_game;  // character -> its entity now
+    Creatures* cr = nullptr;
+    void build() {
+        descs = {Creatures::fd("attributes.stamina", 2, Creatures::ALL, KILN_GATE_CADENCE_STEP, 0)};
+        kind = KilnGateKindDesc{};
+        kind.size = sizeof kind;
+        kind.space = KILN_GATE_SPACE_INST;
+        kind.registry = ks("playerState");
+        kind.fields = descs.data();
+        kind.field_count = 1;
+        kind.key_kind = KILN_GATE_KEY_CHARACTER;
+        kind.world_kind = KILN_WORLD_SERVER;
+        kind.side = KILN_SIDE_SERVER;
+        kind.user = this;
+        kind.resolve_key = [](void*, KilnStr t, KilnGateKey* out) -> KilnResult {
+            unsigned long long a = 0;
+            if (std::sscanf(std::string(t.ptr, t.len).c_str(), "c:%llu", &a) != 1) return KILN_ERR_NOT_FOUND;
+            *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_CHARACTER, a, 0};
+            return KILN_OK;
+        };
+        kind.format_key = [](void*, const KilnGateKey* k, char* buf, size_t cap, size_t* len) -> KilnResult {
+            *len = static_cast<size_t>(std::snprintf(buf, cap, "c:%llu", static_cast<unsigned long long>(k->a)));
+            return KILN_OK;
+        };
+        kind.key_alive = [](void* u, const KilnGateKey* k) -> int32_t { return static_cast<ClaimPlayers*>(u)->in_game.count(k->a) ? 1 : 0; };
+        // the binder applies the character's value to its entity now (kiln.combat's own write in production)
+        kind.read = [](void* u, const KilnGateKey* k, uint32_t, KilnContentValue* out) -> KilnResult {
+            auto* p = static_cast<ClaimPlayers*>(u);
+            auto it = p->in_game.find(k->a);
+            if (it == p->in_game.end()) return KILN_ERR_NOT_FOUND;
+            *out = vf(p->cr->get(it->second).stamina);
+            return KILN_OK;
+        };
+        kind.write = [](void* u, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult*) -> KilnResult {
+            auto* p = static_cast<ClaimPlayers*>(u);
+            auto it = p->in_game.find(k->a);
+            if (it == p->in_game.end()) return KILN_ERR_NOT_FOUND;
+            std::lock_guard l(p->cr->mu);
+            p->cr->ents[it->second].stamina = w->value.f;
+            return KILN_OK;
+        };
+    }
+    // creatureState's key (an entity) -> the character it is, as playerState's text; not a player: not claimed
+    static KilnResult KILN_CALL map(void* u, const KilnGateKey* k, char* buf, size_t cap, size_t* len) {
+        auto* p = static_cast<ClaimPlayers*>(u);
+        for (auto& [c, e] : p->in_game)
+            if (k->kind == KILN_GATE_KEY_ENTITY && e == k->a) {
+                *len = static_cast<size_t>(std::snprintf(buf, cap, "c:%llu", static_cast<unsigned long long>(c)));
+                return KILN_OK;
+            }
+        return KILN_ERR_NOT_FOUND;
+    }
+};
+
+void test_claim() {
+    Core core;
+    core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
+    Gate g(core.env());
+    core.gate = &g;
+    const KilnOwner combat = core.make("service:kiln-combat"), players = core.make("service:kiln-players");
+    ClaimPlayers pl;
+    Creatures cr;
+    pl.cr = &cr;
+    pl.build();
+    g.register_kind(players, &pl.kind, &pl.kind_id, &pl.first);  // playerState first: the claimed kind registers later
+    check(g.register_claim(players, ks("creatureState.stamina"), pl.first, &ClaimPlayers::map, &pl) == KILN_OK,
+          "claim: playerState.attributes.stamina claims creatureState.stamina before creatureState registers");
+    check(g.register_claim(combat, ks("creatureState.stamina"), pl.first, &ClaimPlayers::map, &pl) == KILN_ERR_NOT_FOUND,
+          "claim: only the claiming field's own service may claim for it");
+    cr.add(g, combat);
+    for (uint64_t i = 1; i <= 4; ++i) cr.spawn(i);
+    pl.in_game[7] = 1;  // character 7 plays entity 1
+    g.set_mod_order(ks(R"([{"mod":"a","gate":1},{"mod":"b","gate":1}])"));
+    const KilnOwner a = core.make("mod:a"), b = core.make("mod:b");
+    uint64_t step = 0;
+    auto turn = [&] { g.turn(KILN_WORLD_SERVER, ++step); };
+    auto hold = [&](KilnOwner o, const char* ref, uint32_t kind, double v) {
+        KilnGateHold h = hd(0, KilnGateKey{}, kind, vf(v));
+        h.ref = ks(ref);
+        KilnHandle out = 0;
+        g.hold(o, &h, &out, nullptr);
+        return out;
+    };
+    const KilnHandle ha = hold(a, "creatureState[e:1.1].stamina", KILN_GATE_PIN, 80);
+    const KilnHandle hb = hold(b, "playerState[c:7].attributes.stamina", KILN_GATE_MIN, 90);
+    turn();
+    check(ha && hb && cr.get(1).stamina == 90, "claim: a creatureState hold of a player's entity and a playerState hold are one stack (pin 80, min 90)");
+    const std::string jc = journal(g, "creatureState[e:1.1].stamina"), jp = journal(g, "playerState[c:7].attributes.stamina");
+    check(jc == jp && has(jp, "\"who\":\"a\"") && has(jp, "\"who\":\"b\"") && has(jp, "playerState[c:7]"),
+          "claim: either ref's journal is the character cell's, with both owners");
+    // a creature that is no player keeps its own cell
+    KilnGateWrite w = wr(0, KilnGateKey{}, vf(12));
+    w.ref = ks("creatureState[e:2.1].stamina");
+    uint64_t t = 0;
+    g.write(a, &w, &t);
+    turn();
+    check(res(g, t).outcome == KILN_GATE_APPLIED && cr.get(2).stamina == 12 && has(journal(g, "creatureState[e:2.1].stamina"), "creatureState[e:2.1]"),
+          "claim: a creature that is no player's entity keeps creatureState's own cell");
+    // the character plays another entity now (a rejoin): the character cell's holds apply to it
+    pl.in_game[7] = 3;
+    turn();
+    check(cr.get(3).stamina == 90, "claim: the character on a new entity (3): its holds apply there (90)");
+    // an old API's note of the player's entity lands in the character's journal; the claimer's own note is not doubled
+    const KilnOwner old = core.make("mod:old");
+    const KilnContentValue before = vf(90), after = vf(95);
+    const KilnGateKey e3 = Creatures::key(3);
+    g.note(old, cr.field(1), &e3, &before, &after, KILN_GATE_ONCE, ks("Attributes.Set"));
+    g.note(players, cr.field(1), &e3, &before, &after, KILN_GATE_ONCE, ks("binder"));
+    turn();
+    const std::string jn = journal(g, "playerState[c:7].attributes.stamina");
+    check(has(jn, "\"who\":\"old\"") && !has(jn, "kiln.players"), "claim: an old API's note of the player's entity is the character's; the claimer's own is not");
+    bool ply = false, cre1 = false;
+    g.for_each_record(KILN_WORLD_SERVER, false, [&](const kiln::gate::Record& r) {
+        ply |= r.registry == "playerState";
+        cre1 |= r.registry == "creatureState" && r.key.a != 2;
+    });
+    check(ply && !cre1, "claim: the records are the character's (saved by character), the player's entity has none");
+    g.release(b, hb, 0);
+    g.release(a, ha, 0);
+}
+
 }  // namespace
 
 int main() {
     test_register();
     test_one_stack();
     test_away_and_missing();
+    test_claim();
     return finish("gate_alias_test");
 }

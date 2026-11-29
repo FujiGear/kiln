@@ -736,10 +736,58 @@ struct Gate::Impl {
         void* user = nullptr;
     };
     std::unordered_map<uint32_t, Alias> aliases;  // the alias field's handle -> its target (kmu)
+    // claims (lane G8, appended): "<registry>.<field>" of another kind -> the claiming field (its keys that map are its)
+    struct Claim {
+        uint32_t field = 0;   // the claiming field's handle
+        KilnOwner service = 0;
+        KilnGateAliasKeyFn map = nullptr;
+        void* user = nullptr;
+    };
+    std::unordered_map<std::string, Claim> claims;  // (kmu)
+
+    // a claimed key: *field / *key become the claiming field's; true when redirected (claim_service: the claiming owner)
+    bool claim_redirect(uint32_t* field, KilnGateKey* key, KilnOwner* claim_service = nullptr) {
+        Claim cl;
+        Kind ck;  // the claiming kind (its resolve_key reads the mapped text)
+        {
+            std::shared_lock l(kmu);
+            if (claims.empty() || !key || key->kind == KILN_GATE_KEY_NONE) return false;
+            Kind* k;
+            FieldInfo* f;
+            if (!field_of(*field, &k, &f) || !k->alive) return false;
+            auto it = claims.find(k->registry + "." + f->name);
+            if (it == claims.end()) return false;
+            cl = it->second;
+            Kind* tk;
+            FieldInfo* tf;
+            if (!field_of(cl.field, &tk, &tf) || !tk->alive) return false;
+            ck.desc = tk->desc, ck.registry = tk->registry, ck.builtin_raw = tk->builtin_raw, ck.failed = tk->failed;
+        }
+        char text[160] = {};
+        size_t len = 0;
+        KilnResult rc = KILN_ERR_INTERNAL;
+        uint32_t ki = 0;
+        {
+            std::shared_lock l(kmu);
+            Kind* tk;
+            FieldInfo* tf;
+            if (field_of(cl.field, &tk, &tf)) ki = tf->kind;
+        }
+        if (!guarded(ki, [&] { rc = cl.map(cl.user, key, text, sizeof text, &len); }) || rc != KILN_OK || len >= sizeof text) return false;
+        KilnGateKey out{sizeof(KilnGateKey), 0, 0, 0};
+        std::string why;
+        if (key_of(ck, std::string_view(text, len), &out, &why) != KILN_OK) return false;
+        out.size = sizeof(KilnGateKey);
+        *field = cl.field;
+        *key = out;
+        if (claim_service) *claim_service = cl.service;
+        return true;
+    }
 
     // true: `field` is no alias, or it was redirected to the target's handle and key; false: an alias that has no cell
     // now (why: gate:unmapped, the target kind is not here; gate:no_key, the key names nothing of the target now)
     bool alias_redirect(uint32_t* field, KilnGateKey* key, std::string* why) {
+        claim_redirect(field, key);
         Alias a;
         std::string name;
         uint32_t kind_index = 0, target = 0;
@@ -4256,6 +4304,21 @@ KilnResult Gate::register_alias(KilnOwner service, uint32_t field, KilnStr targe
     return KILN_OK;
 }
 
+KilnResult Gate::register_claim(KilnOwner service, KilnStr claimed, uint32_t field, KilnGateAliasKeyFn map, void* user) {
+    if (!service || !field || !map || !readable(claimed) || claimed.len == 0 || claimed.len > 256) return KILN_ERR_INVALID_ARGUMENT;
+    const std::string c(sv(claimed));
+    const size_t dot = c.find('.');
+    if (dot == std::string::npos || dot == 0 || dot + 1 >= c.size() || c.find('[') != std::string::npos) return KILN_ERR_INVALID_ARGUMENT;
+    std::unique_lock l(impl_->kmu);
+    Impl::Kind* k;
+    Impl::FieldInfo* f;
+    if (!impl_->field_of(field, &k, &f) || !k->alive || k->builtin_raw || k->service != service) return KILN_ERR_NOT_FOUND;
+    if (c.substr(0, dot) == k->registry) return KILN_ERR_INVALID_ARGUMENT;  // a claim names another kind's field
+    if ((k->desc.flags & KILN_GATE_KIND_LAYERED) || k->desc.space != KILN_GATE_SPACE_INST) return KILN_ERR_INVALID_ARGUMENT;
+    impl_->claims[c] = Impl::Claim{field, service, map, user};
+    return KILN_OK;
+}
+
 KilnResult Gate::note(KilnOwner owner, uint32_t field, const KilnGateKey* key, const Value* before, const Value* after,
                       uint32_t kind, KilnStr source) {
     if (!owner || !key || !before || !after || !readable(source) || (kind != KILN_GATE_ONCE && kind != KILN_GATE_ACTION && kind != KILN_GATE_RAW_WRITE))
@@ -4266,11 +4329,14 @@ KilnResult Gate::note(KilnOwner owner, uint32_t field, const KilnGateKey* key, c
         Impl::FieldInfo* f;
         if (!impl_->field_of(field, &k, &f)) return KILN_ERR_NOT_FOUND;
     }
+    KilnGateKey cell = *key;  // a claimed key's note is the claiming cell's (lane G8); the claimer's own: its binder's write
+    KilnOwner claimer = 0;
+    if (impl_->claim_redirect(&field, &cell, &claimer) && claimer == owner) return KILN_OK;
     Impl::Entry e;
     e.op = Impl::Op::Note;
     e.owner = owner;
     e.field = field;
-    e.key = *key;
+    e.key = cell;
     e.key.size = sizeof(KilnGateKey);
     e.kind = kind;
     e.value = *before;
@@ -4286,10 +4352,12 @@ KilnResult Gate::foreign(uint32_t field, const KilnGateKey* key, const Value* no
         Impl::FieldInfo* f;
         if (!impl_->field_of(field, &k, &f)) return KILN_ERR_NOT_FOUND;
     }
+    KilnGateKey cell = *key;  // a claimed key's change is the claiming cell's (lane G8)
+    impl_->claim_redirect(&field, &cell);
     Impl::Entry e;
     e.op = Impl::Op::Foreign;
     e.field = field;
-    e.key = *key;
+    e.key = cell;
     e.key.size = sizeof(KilnGateKey);
     e.value = *now;
     e.source.assign(sv(who));

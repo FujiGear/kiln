@@ -216,6 +216,16 @@ lists every owner, and the turn, the save and the report see only the target. A 
 in game) is `gate:no_key`; a target whose kind is not registered is `gate:unmapped`. The key map runs on any thread and
 takes no Gate lock. An alias goes with its kind.
 
+**Claims** (`register_claim`, appended by lane G8): the other direction, for a value whose identity is not the key it is
+written under. A binder's own field claims the keys of another kind's field that its map places:
+`playerState[c:<character>].attributes.stamina` claims `creatureState[e:<a player's entity>].attributes.stamina`, so every
+call on the creature ref of a player (write, hold, read, journal, set_removal, request, an old API's `note`, `foreign`)
+goes to the character's cell. That cell is the one stack and the persistent identity (saved by character), and the
+playerState binder applies it to whatever entity the character plays now (a rejoin re-targets it). Keys the map does not
+place (a creature that is no player) keep the claimed field's own cell. A `note` of the claiming service's own owner on a
+claimed cell is its binder's write and is not journaled twice. playerState uses claims, not aliases, for its creature
+values.
+
 Lock order: the queue lock is a leaf; the turn lock is held by the world thread running a turn and by readers of the
 journal and report (they wait for a turn to end); no Gate lock other than the turn lock is held across a binder call. Each
 world keeps its own turn state, CHANGE-cadence and AFTER_PROGRAMS work: a hosting client turns its server world on the
