@@ -1335,6 +1335,45 @@ void test_review_txn_rollback() {
     check(!has(report(*f.g), R"("ref":"creatureState[e:3.1].health","outcome":"drifted")"), "no drifted row for a rolled-back cell");
 }
 
+void test_txn_world_stop() {
+    Fixture f;
+    f.core.side = KILN_SIDE_CLIENT;
+    f.core.worlds[KILN_WORLD_CLIENT] = true;
+    WorldState world;
+    Camera camera;
+    check(world.add(*f.g, f.svc) && camera.add(*f.g, f.svc), "txn stop: server and client fields registered");
+    f.g->world_started(KILN_WORLD_SERVER, 1);
+    f.g->world_started(KILN_WORLD_CLIENT, 1);
+    const KilnOwner mod = f.mod("survives-world-stop");
+    const KilnGateKey world_key{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+    KilnGateWrite server_write = wr(world.first, world_key, vf(120));
+    KilnGateWrite client_write = wr(camera.first, world_key, vf(90));
+    uint64_t server_ticket = 0, client_ticket = 0;
+    check(f.g->txn_begin(mod, &server_write.txn) == KILN_OK &&
+              f.g->write(mod, &server_write, &server_ticket) == KILN_OK &&
+              res(*f.g, server_ticket).outcome == KILN_GATE_QUEUED,
+          "txn stop: server write staged");
+    check(f.g->txn_begin(mod, &client_write.txn) == KILN_OK &&
+              f.g->write(mod, &client_write, &client_ticket) == KILN_OK &&
+              res(*f.g, client_ticket).outcome == KILN_GATE_QUEUED,
+          "txn stop: client write staged");
+
+    f.g->world_stopping(KILN_WORLD_SERVER);
+    world.time_of_day = 60;
+    f.g->world_started(KILN_WORLD_SERVER, 2);
+    uint64_t parent = 0;
+    check(f.g->txn_commit(mod, server_write.txn, &parent) == KILN_ERR_NOT_FOUND,
+          "txn stop: an open transaction from the previous world cannot commit");
+    check(f.g->txn_commit(mod, client_write.txn, &parent) == KILN_OK,
+          "txn stop: the other world's open transaction can still commit");
+    f.turn(KILN_WORLD_SERVER);
+    f.turn(KILN_WORLD_CLIENT);
+    check(res(*f.g, server_ticket).outcome == KILN_GATE_DROPPED && world.time_of_day == 60,
+          "txn stop: the prior world's member is dropped and the new world stays at 60");
+    check(res(*f.g, client_ticket).outcome == KILN_GATE_APPLIED && camera.fov == 90,
+          "txn stop: the other world's member applies normally");
+}
+
 // World-thread state is per world: a hosting client's client world stopping leaves the server world's after-programs holds.
 void test_review_world_state_per_world() {
     Fixture p;
@@ -1789,6 +1828,7 @@ int main() {
     test_review_release_fifo();
     test_review_same_turn_revert();
     test_review_txn_rollback();
+    test_txn_world_stop();
     test_review_world_state_per_world();
     test_review_cells_published_bounded();
     test_review_txn_bounded();

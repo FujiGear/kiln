@@ -514,6 +514,7 @@ struct Gate::Impl {
         uint32_t field = 0;
         uint32_t flags = 0;
         uint32_t cadence = 0;
+        uint32_t txn_epoch = 0;  // the session in which a transaction member was staged
         KilnOwner owner = 0;
         uint64_t ticket = 0;
         uint64_t seq = 0;
@@ -701,6 +702,8 @@ struct Gate::Impl {
         std::vector<std::string> unmatched;
         std::atomic<uint64_t> step{0}, turn_no{0};  // written by the turn, read anywhere
         uint64_t session = 0;
+        uint32_t txn_epoch = 0;  // changed with tmx and xmu held, read under either
+        bool txn_stopped = false;  // under xmu
         uint64_t turn_wall = 0;  // the clock at the turn's start (journal wall times)
         std::atomic<uint64_t> frame_reads{0}, frame_over{0};  // the world thread's lease counters (status reads them)
         std::atomic<uint64_t> serial{0};
@@ -770,9 +773,11 @@ struct Gate::Impl {
         std::vector<Entry> writes;
         std::string refusal;  // first member already refused at the call
         uint32_t refusal_world = KILN_WORLD_SERVER;
+        uint32_t staged_worlds = 0;
     };
     std::mutex xmu;
     std::unordered_map<uint64_t, Txn> txns;
+    std::atomic<uint32_t> txn_epoch{0};  // advances under xmu, sampled before resolving a member's target
 
     // ---- subscriptions ----
     struct Sub {
@@ -1086,6 +1091,20 @@ struct Gate::Impl {
             auto& notices = txn_drop_notices[slot.world];
             notices.push_back(slot);
             if (notices.size() > cfg.per_world_queue && !env.has_world(env.user, slot.world)) notices.pop_front();
+        }
+    }
+
+    // Both the world turn lock and the transaction lock are held across the session boundary.
+    void end_transaction_session(World& W) {
+        W.txn_epoch = txn_epoch.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint32_t world = 1u << W.kind;
+        for (auto it = txns.begin(); it != txns.end();) {
+            if (it->second.staged_worlds & world) {
+                drop_transaction_writes(it->second, "gate:stale_key: the world stopped");
+                it = txns.erase(it);
+            } else {
+                ++it;
+            }
         }
     }
 
@@ -1506,6 +1525,7 @@ struct Gate::Impl {
         if (w->kind < KILN_GATE_ONCE || w->kind > KILN_GATE_RAW_PATCH || w->op > KILN_GATE_OP_MUL ||
             w->removal > KILN_GATE_REMOVAL_KEEP || w->json.len > cfg.max_json)
             return KILN_ERR_INVALID_ARGUMENT;
+        const uint32_t submission_epoch = w->txn ? txn_epoch.load(std::memory_order_relaxed) : 0;
         if (const KilnResult rc = owner_ok(owner)) return rc;
         *ticket = 0;
         uint32_t field = 0;
@@ -1538,10 +1558,18 @@ struct Gate::Impl {
             auto it = txns.find(w->txn);
             if (it == txns.end() || it->second.owner != owner) return KILN_ERR_NOT_FOUND;
             Txn& txn = it->second;
+            const World& W = worlds[wk];
+            if (field && (W.txn_stopped || submission_epoch < W.txn_epoch)) {
+                drop_transaction_writes(txn, "gate:stale_key: the world stopped");
+                txns.erase(it);
+                return KILN_ERR_NOT_FOUND;
+            }
             if (why.empty()) {
                 if (txn.writes.size() >= cfg.per_owner_turn) return KILN_ERR_BUFFER_TOO_SMALL;
                 e.ticket = new_ticket(owner, field, wk, 0, &key);
                 *ticket = e.ticket;
+                e.txn_epoch = W.txn_epoch;
+                txn.staged_worlds |= 1u << wk;
                 txn.writes.push_back(std::move(e));
                 return KILN_OK;
             }
@@ -3564,6 +3592,12 @@ struct Gate::Impl {
     // ---- transactions: one turn, all or nothing ----
     void run_txn(World& W, Entry& t) {
         std::vector<Entry>& b = *t.batch;
+        if (!b.empty() && b.front().txn_epoch != W.txn_epoch) {
+            constexpr std::string_view why = "gate:stale_key: the world stopped";
+            for (const Entry& e : b) finish(W.kind, e.ticket, KILN_GATE_DROPPED, nullptr, nullptr, why);
+            finish(W.kind, t.ticket, KILN_GATE_DROPPED, nullptr, nullptr, why);
+            return;
+        }
         // checks first: a refusal of one refuses all
         std::string why;
         for (Entry& e : b) {
@@ -5297,6 +5331,12 @@ void Gate::world_started(uint32_t world_kind, uint64_t session) {
     Impl::World& W = impl_->worlds[world_kind];
     W.ending.store(false);
     std::lock_guard tl(W.tmx);
+    {
+        std::lock_guard xl(impl_->xmu);
+        if (W.session && W.session != session && !W.txn_stopped)
+            impl_->end_transaction_session(W);
+        W.txn_stopped = false;
+    }
     W.session = session;
 }
 void Gate::world_stopping(uint32_t world_kind) {
@@ -5305,6 +5345,11 @@ void Gate::world_stopping(uint32_t world_kind) {
     std::lock_guard tl(W.tmx);
     std::vector<Impl::Entry> in;
     {
+        std::lock_guard xl(impl_->xmu);
+        if (!W.txn_stopped) {
+            W.txn_stopped = true;
+            impl_->end_transaction_session(W);
+        }
         std::lock_guard l(W.qmu);
         in.swap(W.incoming);
     }
