@@ -86,9 +86,11 @@ export function zoneArgs(f: ZoneForm, extended = false): { args?: Record<string,
   const deny = [...new Set(f.deny)].sort((a, b) => actions.indexOf(a) - actions.indexOf(b));
   const extra: Record<string, Json> = {};
   if (extended) {
-    if (f.kinds?.length) extra.kinds = [...new Set(f.kinds)];
-    if (pvp) extra.pvp = pvp;
-    if (base) extra.base = base;
+    // always sent, null to clear: on a zone that is there already, Kiln.Admin keeps a key the request leaves out (so the
+    // launcher's page and the map's radius edit, which never send these, keep them)
+    extra.kinds = f.kinds?.length ? [...new Set(f.kinds)] : null;
+    extra.pvp = pvp;
+    extra.base = base;
   }
   return { args: { name, ...where, deny, owners: [...new Set(f.owners)].sort(), allowAdmins: f.allowAdmins, ...extra } };
 }

@@ -116,4 +116,71 @@ public sealed class ZoneTests : AdminTest
         Assert.Equal(InteractionKinds.All, _made.Made[^1].Zone.Kinds);
         Assert.Equal(new WorldPosition(1, 2, 3), Ops.RaidTargetOf("legacy", null)!.Value.Center);
     }
+
+    private ProtectionZone Live(string name) => _made.Live.Single(z => z.Zone.Name == name).Zone;
+
+    [Fact]
+    public void Older_zones_files_load_whole_with_all_numbers_and_comma_lists_and_nothing_is_lost()
+    {
+        // 31.31 took every spelling its enum parser did: "All", a number, "Build, Loot"
+        var file = Path.Combine(Dir, "zones.json");
+        File.WriteAllText(file, """
+            [{"Name":"Everything","X":0,"Y":0,"Z":0,"Radius":10,"Deny":["All"],"Owners":[],"AllowAdmins":true},
+             {"Name":"Numbered","X":50,"Y":0,"Z":0,"Radius":10,"Deny":["17"],"Owners":[],"AllowAdmins":false},
+             {"Name":"Listed","X":100,"Y":0,"Z":0,"Radius":10,"Deny":["Build, Loot"],"Owners":[76561198000000001],"AllowAdmins":true},
+             {"Name":"Broken","X":150,"Y":0,"Z":0,"Radius":10,"Deny":["bogus"],"Owners":[],"AllowAdmins":true},
+             {"Name":"Last","X":200,"Y":0,"Z":0,"Radius":10,"Deny":["craft"],"Owners":[],"AllowAdmins":true}]
+            """);
+        Ops.ReloadZonesForTests(Log);
+        Assert.Equal(["Everything", "Numbered", "Listed", "Last"], Ops.ZonesJson().Select(z => z!["name"]!.GetValue<string>()));
+        Assert.Equal(GameplayActions.All, Live("Everything").Deny);  // 0x7F: 31.31's seven actions (not transfer or altar)
+        Assert.Equal(GameplayActions.Build | GameplayActions.Loot, Live("Numbered").Deny);  // 17 = 0x11
+        Assert.False(Live("Numbered").AllowAdmins);
+        Assert.Equal(GameplayActions.Build | GameplayActions.Loot, Live("Listed").Deny);
+        Assert.Equal(GameplayActions.Craft, Live("Last").Deny);
+        // the page gets names it knows
+        Assert.Equal(["build", "break", "terraform", "interact", "loot", "craft", "spawn"],
+            Ops.ZonesJson()[0]!["deny"]!.AsArray().Select(n => n!.GetValue<string>()));
+        // the zone this Kiln.Admin cannot read: the file as it was is kept beside it, and stays when the next change
+        // rewrites zones.json
+        var aside = Assert.Single(Directory.GetFiles(Dir, "zones.json.unreadable-*"));
+        Assert.Contains("bogus", File.ReadAllText(aside));
+        Ops.ZonesAdd(J.O("""{"name":"New","x":1,"y":2,"z":3,"radius":5}"""), Log);
+        Assert.Contains("bogus", File.ReadAllText(aside));
+        Assert.Contains("\"terraform\"", File.ReadAllText(file));
+        // a file that is not JSON at all is moved aside, not overwritten by the next change
+        foreach (var f in Directory.GetFiles(Dir, "zones.json.unreadable-*")) File.Delete(f);
+        File.WriteAllText(file, "[{\"Name\":\"Half");
+        Ops.ReloadZonesForTests(Log);
+        Assert.Empty(Ops.ZonesJson());
+        Assert.Contains("Half", File.ReadAllText(Assert.Single(Directory.GetFiles(Dir, "zones.json.unreadable-*"))));
+    }
+
+    [Fact]
+    public void A_client_that_sends_only_the_older_fields_keeps_a_zone_s_kinds_pvp_and_base()
+    {
+        _boxes[Altar] = (new WorldPosition(0, 0, 0), new WorldPosition(40, 20, 40));
+        Ops.ZonesAdd(J.O($$"""{"name":"Home","base":"{{Altar}}","deny":["interact"],"kinds":["door"],"pvp":"safe"}"""), Log);
+        // the Kiln Launcher's Zones page and the map's radius edit send name, x, y, z, radius, deny, owners, allowAdmins
+        Ops.ZonesAdd(J.O("""{"name":"Home","x":20,"y":10,"z":20,"radius":30,"deny":["interact","build"],"owners":[],"allowAdmins":true}"""), Log);
+        var home = Assert.Single(Ops.ZonesJson())!;
+        Assert.Equal(("safe", Altar, "box"), (home["pvp"]?.GetValue<string>(), home["base"]?.GetValue<string>(), home["shape"]!.GetValue<string>()));
+        Assert.Equal("door", home["kinds"]?[0]?.GetValue<string>());
+        Assert.Equal((true, false), Ops.PvpZonesAt(new WorldPosition(39, 5, 39)));
+        var z = Live("Home");
+        Assert.Equal((GameplayActions.Interact | GameplayActions.Build, InteractionKinds.Door, ZoneShape.Box), (z.Deny, z.Kinds, z.Shape));
+        // the base is not there for a while: an edit still keeps the zone on its last box
+        _boxes.Clear();
+        Ops.ZonesAdd(J.O("""{"name":"Home","x":20,"y":10,"z":20,"radius":30,"deny":["build"]}"""), Log);
+        Assert.Equal((ZoneShape.Box, new WorldPosition(40, 20, 40)), (Live("Home").Shape, Live("Home").Max));
+        // null clears each of them
+        Ops.ZonesAdd(J.O("""{"name":"Home","x":20,"y":10,"z":20,"radius":30,"deny":["build"],"kinds":null,"pvp":null,"base":null}"""), Log);
+        home = Assert.Single(Ops.ZonesJson())!;
+        Assert.Null(home["pvp"]);
+        Assert.Null(home["base"]);
+        Assert.Null(home["kinds"]);
+        Assert.Equal("sphere", home["shape"]!.GetValue<string>());
+        Assert.Equal((false, false), Ops.PvpZonesAt(new WorldPosition(20, 10, 20)));
+        Assert.Equal(InteractionKinds.All, Live("Home").Kinds);
+    }
 }

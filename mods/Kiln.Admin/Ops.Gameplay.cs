@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -79,20 +80,25 @@ internal static partial class Ops
             : ["build", "break", "terraform", "interact", "loot"];
         var owners = req["owners"] is JsonArray o ? o.Select(n => ParseSteamId(n)).ToArray() : [];
         if (owners.Length > 64) throw new AdminError("at most 64 owners");
-        string[]? kinds = req["kinds"] switch
+        // On a zone that is there already, a key the request leaves out keeps what the zone had (null clears): the Kiln
+        // Launcher's Zones page and the map's radius edit send only the older fields, and must not turn a safe zone into
+        // a plain one, or a base's zone into a sphere.
+        var had = AdminZones.TryGetValue(name, out var existing) ? existing.Saved : null;
+        string[]? kinds = !req.ContainsKey("kinds") && had is not null ? had.Kinds : req["kinds"] switch
         {
             null => null,
             JsonArray k => [.. k.Select(n => n is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim().ToLowerInvariant() : "")],
             _ => throw new AdminError("kinds must be a list"),
         };
-        var pvp = req["pvp"] switch
+        var pvp = !req.ContainsKey("pvp") && had is not null ? had.Pvp : req["pvp"] switch
         {
             null => null,
             JsonValue v when v.TryGetValue<string>(out var s) && s is "safe" or "arena" => s,
             JsonValue v when v.TryGetValue<string>(out var s) && s.Length == 0 => null,
             _ => throw new AdminError("pvp must be \"safe\", \"arena\" or null"),
         };
-        var altar = req["base"] switch
+        var keptBase = !req.ContainsKey("base") && had?.Base is not null;
+        var altar = keptBase ? had!.Base : req["base"] switch
         {
             null => null,
             JsonValue v when v.TryGetValue<string>(out var s) && s.Length == 0 => null,
@@ -102,7 +108,10 @@ internal static partial class Ops
         SavedZone saved;
         if (altar is not null)
         {
-            var box = BaseBoxOfAltar(altar) ?? throw new AdminError($"no base has the Flame Altar {altar} now");
+            // a kept base that is not there now (not read yet, or its altar gone): the zone stays on its last box
+            var box = BaseBoxOfAltar(altar) ?? (keptBase && had!.Min is { Length: 3 } mn && had.Max is { Length: 3 } mx
+                ? (new WorldPosition(mn[0], mn[1], mn[2]), new WorldPosition(mx[0], mx[1], mx[2]))
+                : throw new AdminError($"no base has the Flame Altar {altar} now"));
             saved = WithBox(new SavedZone(name, 0, 0, 0, 1, deny, owners, req["allowAdmins"]?.GetValue<bool>() ?? true), box.Min, box.Max)
                 with { Kinds = kinds, Pvp = pvp, Base = altar };
         }
@@ -258,18 +267,99 @@ internal static partial class Ops
         throw new AdminError("owners must be SteamID64s");
     }
 
+    /// <summary>The actions of mod API 0.2.29 and before, in GameplayActions' bit order: what an older zones.json's "All"
+    /// and numbers meant.</summary>
+    private static readonly (string Name, GameplayActions Bit)[] ActionsBefore3133 =
+    [
+        ("build", GameplayActions.Build), ("break", GameplayActions.Break), ("terraform", GameplayActions.Terraform),
+        ("interact", GameplayActions.Interact), ("loot", GameplayActions.Loot), ("craft", GameplayActions.Craft),
+        ("spawn", GameplayActions.Spawn),
+    ];
+
+    /// <summary>Restores zones.json. Each zone on its own: one this Kiln.Admin cannot read is skipped, and the file as it
+    /// was is copied aside first (a file that is not JSON is moved aside), so the next change, which rewrites zones.json,
+    /// loses nothing an admin may still want.</summary>
     private static void LoadZones(Logger log)
     {
         if (!File.Exists(ZonesFile)) return;
+        SavedZone?[] list;
         try
         {
-            foreach (var s in JsonSerializer.Deserialize<SavedZone[]>(File.ReadAllText(ZonesFile)) ?? [])
-                Put(s);
-            log.Info($"{AdminZones.Count} protection zone(s) restored from {ZonesFile}");
+            list = JsonSerializer.Deserialize<SavedZone?[]>(File.ReadAllText(ZonesFile)) ?? [];
         }
-        catch (Exception e)
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            log.Error(e, $"could not restore zones from {ZonesFile}");
+            KeepZonesAside(log, $"{e.Message}; starting without its zones", move: true);
+            return;
+        }
+        var skipped = 0;
+        foreach (var s in list)
+        {
+            try
+            {
+                if (s is null || string.IsNullOrWhiteSpace(s.Name)) throw new AdminError("a zone without a name");
+                Put(OlderDeny(s, log));
+            }
+            catch (Exception e)
+            {
+                skipped++;
+                log.Warn($"{ZonesFile}: zone '{s?.Name}' skipped ({e.Message})");
+            }
+        }
+        if (skipped > 0) KeepZonesAside(log, $"{skipped} zone(s) could not be read", move: false);
+        log.Info($"{AdminZones.Count} protection zone(s) restored from {ZonesFile}");
+    }
+
+    /// <summary>A zone's deny list as zones.json may hold it from Kiln.Admin before 0.2.0-dev.31.33, which took any
+    /// spelling its enum parser did: any case, "All", a number, "Build, Loot". Read as the action names they meant ("All"
+    /// and numbers: the seven actions of then, never transfer or altar), so an older file loads whole; the next save writes
+    /// the names.</summary>
+    private static SavedZone OlderDeny(SavedZone s, Logger log)
+    {
+        var bits = GameplayActions.None;
+        var names = new List<string>();
+        var older = false;
+        foreach (var raw in s.Deny ?? [])
+            foreach (var part in (raw ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                var a = part.ToLowerInvariant();
+                if (ZoneActionNames.Contains(a))
+                {
+                    bits |= ZoneAction(a);
+                    older |= a != raw;
+                    continue;
+                }
+                older = true;
+                var n = a == "all" ? (uint)GameplayActions.All
+                    : uint.TryParse(a, NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v
+                    : throw new AdminError($"unknown action '{part}' ({string.Join(", ", ZoneActionNames)})");
+                var known = (GameplayActions)n & GameplayActions.All;
+                if (known == GameplayActions.None) throw new AdminError($"action '{part}' names none of {string.Join(", ", ActionsBefore3133.Select(x => x.Name))}");
+                bits |= known;
+            }
+        if (!older) return s;
+        foreach (var name in ZoneActionNames)
+            if ((bits & ZoneAction(name)) != 0) names.Add(name);
+        log.Info($"zone '{s.Name}': deny {string.Join(",", s.Deny ?? [])} (an older zones.json) read as {string.Join(",", names)}");
+        return s with { Deny = [.. names] };
+    }
+
+    /// <summary>Keeps zones.json as it is now beside it (<c>zones.json.unreadable-&lt;UTC time&gt;</c>, as the creature
+    /// files do): moved when nothing in it could be read, copied when only some zones could not.</summary>
+    private static void KeepZonesAside(Logger log, string why, bool move)
+    {
+        var stamp = ZonesFile + ".unreadable-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss.fff'Z'", CultureInfo.InvariantCulture);
+        var aside = stamp;
+        for (var i = 2; File.Exists(aside); i++) aside = $"{stamp}-{i}";
+        try
+        {
+            if (move) File.Move(ZonesFile, aside);
+            else File.Copy(ZonesFile, aside);
+            log.Warn($"{ZonesFile}: {why} (the file as it was is kept as {Path.GetFileName(aside)})");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            log.Warn($"{ZonesFile}: {why}, and it could not be kept aside ({e.Message}): the next change overwrites it");
         }
     }
 
