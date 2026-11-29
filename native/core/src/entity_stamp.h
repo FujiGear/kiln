@@ -21,6 +21,7 @@
 //       then carries serial 0, which is "now").
 // Both sides are pinned to the same values: Kiln.Players.Tests / Kiln.Spawn's stamp tests and the native binder tests.
 #pragma once
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -68,7 +69,7 @@ inline uint64_t spawn(bool has_spawn_time, int64_t spawn_time, uint64_t tracker_
 // kiln.spawn (entity_info: the tick thread only), looked up lazily through the DLL's KilnApi (either may load later).
 class Source {
 public:
-    void init(const KilnApi* api) { api_ = api; }
+    void init(const KilnApi* api) { api_.store(api, std::memory_order_release); }
 
     // the stamp entity e carries now in `place` (kPlayers or kSpawn); false: none (no player in game there, no such entity,
     // it has no stamp, the service is not here, kiln.spawn asked off the tick thread)
@@ -98,20 +99,26 @@ public:
 private:
     template <class T>
     const T* table(const char* name, uint32_t version, size_t need) {
-        const auto* t = api_ ? static_cast<const T*>(api_->service(KilnStr{name, std::strlen(name)}, version)) : nullptr;
+        const KilnApi* api = api_.load(std::memory_order_acquire);
+        const auto* t = api ? static_cast<const T*>(api->service(KilnStr{name, std::strlen(name)}, version)) : nullptr;
         return t && t->header.size >= need ? t : nullptr;
     }
+    // looked up until found (the service may load after this DLL), then kept; any thread
     const KilnPlayersApi* players() {
-        if (!players_) players_ = table<KilnPlayersApi>(KILN_PLAYERS_SERVICE, KILN_PLAYERS_VERSION, offsetof(KilnPlayersApi, get) + sizeof(void*));
-        return players_;
+        const KilnPlayersApi* t = players_.load(std::memory_order_acquire);
+        if (!t && (t = table<KilnPlayersApi>(KILN_PLAYERS_SERVICE, KILN_PLAYERS_VERSION, offsetof(KilnPlayersApi, get) + sizeof(void*))))
+            players_.store(t, std::memory_order_release);
+        return t;
     }
     const KilnSpawnApi* spawn_table() {
-        if (!spawn_) spawn_ = table<KilnSpawnApi>(KILN_SPAWN_SERVICE, KILN_SPAWN_VERSION, offsetof(KilnSpawnApi, entity_info) + sizeof(void*));
-        return spawn_;
+        const KilnSpawnApi* t = spawn_.load(std::memory_order_acquire);
+        if (!t && (t = table<KilnSpawnApi>(KILN_SPAWN_SERVICE, KILN_SPAWN_VERSION, offsetof(KilnSpawnApi, entity_info) + sizeof(void*))))
+            spawn_.store(t, std::memory_order_release);
+        return t;
     }
-    const KilnApi* api_ = nullptr;
-    const KilnPlayersApi* players_ = nullptr;
-    const KilnSpawnApi* spawn_ = nullptr;
+    std::atomic<const KilnApi*> api_{nullptr};
+    std::atomic<const KilnPlayersApi*> players_{nullptr};
+    std::atomic<const KilnSpawnApi*> spawn_{nullptr};
 };
 
 // A binder's check of a key's stamp. A Players stamp is asked every time: a slot's next session keeps the entity id (and
