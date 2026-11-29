@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified in labs on this exe, 2026-11-11, Kiln 0.2.0-dev+20261112.68988ae, policy any, standard lab save copied fresh for each group, one group per boot (or per run of boots): the running core resolved sigdb 447/447 symbols (355 defined, 92 captured), 542/542 constants (493 defined, 49 captured) and 146/146 features, each to the same value as the offline resolve (compared per name from sigdb-report.json); base world 24/0, players 30/0, chat+time 50/0, hooks 17/0, content 33/0, newcontent 24/0; api 74/0; settings 70/0; items 95/0 (kiln.items self-test on); combat 203/0 (watch-all); spawn 57/0 over 3 boots; gameplay 48/0; creatures 63/0; assets 17/0; rules 53/0; pacing 21/0; types 32/0 + types-peer 8/0; progression 45/0 (no player); net 168/0 with nettest 95 PASS, 0 FAIL; quests 188/0 over 3 boots; skills 124/0 over 2 boots; characters 53/0 over 3 boots; gamedata 71/0 over 2 boots (reload, restart); saves 54/0 over 8 boots (SIGINT, kill -9 x3, restore, game backup); build 79/0 over 4 boots; placeholder 34/0 over 4 boots (kill -9). Failing, so their names stay static: abilities 70/3, 70/3, 71/2 over three runs (the bow shot is refused by the core's PlaySequence guard every time, the Greet emote ran 73/66/79 steps of the 80 the test wants, the staff cast 38/35 then passed, the PC under heavy load); npcai 25/6 twice (force ready unavailable on four spawned creatures, the peacekeeper's relations not applied). Not run: emf (its probe needs third-party EMF mods). Levels: lab 1093 names in 24 services, static 42 (abilities, npcai, emf). With this record under verified-only: build verified, SimStep hooked, every server service loaded (27; audio, screen, ui and vfx skipped as client-only), 0 error lines.",
   "declared": {
-    "symbols": 789,
-    "constants": 821,
-    "features": 218
+    "symbols": 792,
+    "constants": 824,
+    "features": 219
   },
   "features": {
     "abilities.attributes": true,
@@ -94,6 +94,7 @@
     "hooks.foreign_modules": true,
     "hooks.owner_cleanup": true,
     "hooks.typed": true,
+    "impact.end": true,
     "impact.pool": true,
     "items.catalog": true,
     "items.equip": true,
@@ -402,8 +403,11 @@
     "gems/UnslotMove": "0x1b4bb0",
     "gems/UnslotMoveCall": "0x145392",
     "impact/AllocStats": "0x599c60",
+    "impact/DrainEnds": "0x9907d0",
+    "impact/ImpactDestroyed": "0x985c0",
     "impact/PoolAlloc": "0x9952f0",
     "impact/ReportUsage": "0x99c680",
+    "impact/ScheduleEnd": "0x98ee20",
     "items/ActorSpawnUpdate": "0x454f0",
     "items/AddComponent": "0x5fc570",
     "items/AreaDeposit": "0x1b2a70",
@@ -1011,12 +1015,15 @@
     "impact/block.capacity": "0x10",
     "impact/block.live": "0x18",
     "impact/block.slots": "0x8",
+    "impact/comp.instance": "0x14",
     "impact/pool.blocks": "0x10",
     "impact/pool.live": "0x58",
     "impact/pool.peak": "0x60",
     "impact/slot.program": "0xc",
     "impact/sys.block_count": "0x90",
     "impact/sys.blocks": "0x88",
+    "impact/sys.pending": "0xe8",
+    "impact/sys.pending_count": "0xf0",
     "impact/sys.pool": "0x78",
     "items/ArmorSlot.pide": "0x6c",
     "items/ItemPower.power": "0x24",
@@ -2834,8 +2841,11 @@
         "@impact/PoolAlloc.counts": "static",
         "@impact/ReportUsage.walk": "static",
         "impact/AllocStats": "static",
+        "impact/DrainEnds": "static",
+        "impact/ImpactDestroyed": "static",
         "impact/PoolAlloc": "static",
-        "impact/ReportUsage": "static"
+        "impact/ReportUsage": "static",
+        "impact/ScheduleEnd": "static"
       },
       "constants": {
         "impact/alloc.capacity": "static",
@@ -2843,15 +2853,19 @@
         "impact/block.capacity": "static",
         "impact/block.live": "static",
         "impact/block.slots": "static",
+        "impact/comp.instance": "static",
         "impact/pool.blocks": "static",
         "impact/pool.live": "static",
         "impact/pool.peak": "static",
         "impact/slot.program": "static",
         "impact/sys.block_count": "static",
         "impact/sys.blocks": "static",
+        "impact/sys.pending": "static",
+        "impact/sys.pending_count": "static",
         "impact/sys.pool": "static"
       },
       "features": {
+        "impact.end": "static",
         "impact.pool": "static"
       }
     },

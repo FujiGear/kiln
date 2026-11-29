@@ -397,3 +397,28 @@ An impact entity's `LifeTime` (`0xf22c253c`, 24 B: `lifeTime` +0, `endOfLife` +8
 the watch prints those fields for the oldest instances of the top program, with the ImpactHierarchy root (+4) as the
 attacker. Why 1,144 instances of `0c3a7176-…` outlived their 150 ms in inbox 116 is still open: the next occurrence's
 kiln.log names the hit entities, whether they still exist and their LifeTime state.
+
+### How an instance ends (kiln#116; server 26430253 / client 26430625) [static]
+
+Read with capstone on the read-only exe copies (S `f0d824be…`, C `5d9ef2f1…`); `tools/sigport/tests/test_impact_end.py`
+pins every claim below that names an address. sigdb: `impact/ScheduleEnd`, `impact/ImpactDestroyed`, `impact/DrainEnds`,
+constants `impact/sys.pending`, `impact/sys.pending_count`, `impact/comp.instance`, feature `impact.end`.
+
+| Role | Server | Client | What it does |
+|---|---|---|---|
+| createImpactInstance | `0x993ea0` | `0x123cfc0` | its **one** direct caller is impact_initialize's update (S `0x1975eb`), which writes the new id to the entity's `Impact.impactId` (+0x14; `keen::ecs::Impact` is {program +0 (16 B), programId +0x10, impactId +0x14}, 24 B) and adds `ImpactInitialized` through the command buffer. The instance gets `Initialized` (0x01) at the end of a successful create |
+| `impact/ImpactDestroyed` | `0x985c0` | `0x287e70` | `keen::ecs::Impact`'s destroy callback. World setup registers it (S `0x234a7a`, the component registrar `0x67db10` stores it in the component type's record +0x80, user data = the world's ImpactSystem). It reads the component's impactId and, when that instance is Initialized, calls ScheduleEnd |
+| `impact/ScheduleEnd` | `0x98ee20` | `0x1237f40` | `(ImpactSystem*, impact id)`: checks the id's generation against its slot; unless the instance has `ShutdownSheduled` (0x80 at +0x1F2) puts the id on the ImpactSystem's pending list (a growable u32 array: data +0xE8, count +0xF0, capacity +0xF8, grow function +0x100) and sets 0x80. Its only direct caller is ImpactDestroyed |
+| impact_cleanup's worker | `0x98d400` | | walks every live slot; an instance with `Result_DestroyEntity` (0x40, DSELF) gets a destroy command for its entity (`items/CmdDestroyEntity` `0x5fbe20`) and goes on the same pending list with 0x80 (the list's push is inlined) |
+| `impact/DrainEnds` | `0x9907d0` | `0x12398f0` | called once, first thing in impact_simulation's update (S `0x197cdd`, with that update's iterator): for each listed id whose slot still matches, `EndInstance` (`0x998fc0`): when Initialized and not CleanupDone, `codeShutdown` runs through the interpreter with the iterator, then FreeInstance (`0x98fb20`: the per-site queries released, stack, streams and data freed, flags cleared, the slot freed by `0x98f0d0`: generation + 1, bit 31, live count − 1). An id whose program the registry no longer has stays on the list (EndInstance returns false) |
+| entity destroy | `0x63e8a0` (`spawn/DestroyEntity`) | | `(ecs, entity, mode, …)` calls the component callbacks of the entity's components (`0x657090`) in every mode but 4. Mode 4 is used only by `0x613c90`, which destroys every entity of a storage outside a kept set (reached from the world step through the storage at world `+0x15f56c0`, a snapshot ring of 32 × 0xB8 bytes) |
+
+So an instance ends only through its entity's Impact component (destroyed, or DSELF), or when the whole ImpactSystem
+goes at the world's end (`0x98fdb0` frees every slot). Nothing else in the exe puts an id on the pending list. An
+instance becomes **orphaned**, alive until the world ends, when no live `Impact.impactId` names it any more:
+- its entity is gone without the callback having run for it (a destroy in mode 4, or an id the callback never saw);
+- or its entity's Impact component now holds another instance (impact_initialize ran again on an entity whose
+  `ImpactInitialized` was never added: the command buffer allocation `0x5f9f60` can fail, and then nothing marks the
+  entity initialized; the next run overwrites `impactId` and the earlier instance is orphaned).
+
+Which of the two produced the leaks of kiln#116 is not known from the exe alone.
