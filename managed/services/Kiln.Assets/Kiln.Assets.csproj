@@ -11,6 +11,8 @@
     <InternalsVisibleTo Include="Kiln.Blocks" />
     <!-- Gems.Register serves the gem trigger programs under the registering mod's owner (RegisterAs) -->
     <InternalsVisibleTo Include="Kiln.Abilities" />
+    <!-- Sound.Replace names the replacement in the asset registry (DeclareReference, INT3) -->
+    <InternalsVisibleTo Include="Kiln.Audio" />
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
   </ItemGroup>

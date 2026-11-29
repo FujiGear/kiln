@@ -350,14 +350,38 @@ public static unsafe class Sound
         var bytes = Assets.ReadResource(new AssetKey(replacement.Cue, AudioCore.ContainerType));
         if (bytes is null) return false;
         Assets.Override(new AssetKey(cue.Cue, AudioCore.ContainerType), bytes);
+        // INT3 (G12's seam): the asset registry names the replacement: the cue's entry lists this reference in usedBy (the
+        // layer itself stays the immediate one above, as before the Gate; a Gate write would wait for a world's turn)
+        Assets.DeclareReference(ReplaceReference(cue, replacement, ModContext.CurrentMod?.Info.Id));
         AudioLog.Info($"cue {cue} now plays {replacement}'s takes ({bytes.Length} B container)");
         return true;
     }
 
+    /// <summary>The asset registry reference of a <see cref="Replace"/> (kiln_assets.h ref_declare), or "" without a mod.</summary>
+    internal static string ReplaceReference(SoundId cue, SoundId replacement, string? mod)
+    {
+        if (string.IsNullOrEmpty(mod)) return "";
+        var doc = new System.Text.Json.Nodes.JsonObject
+        {
+            ["id"] = ReplaceReferenceId(cue, mod),
+            ["kind"] = "sound",
+            ["asset"] = "game:sound/" + cue.Cue.ToString("D"),
+            ["mod"] = mod,
+            ["label"] = $"{mod}: cue {cue.Cue:D} plays game:sound/{replacement.Cue:D}'s takes (Sound.Replace)",
+            ["source"] = "code",
+            ["state"] = "replaced by game:sound/" + replacement.Cue.ToString("D"),
+        };
+        return doc.ToJsonString();
+    }
+
+    internal static string ReplaceReferenceId(SoundId cue, string mod) => mod + ":sound/replace." + cue.Cue.ToString("N");
+
     /// <summary>Undoes <see cref="Replace"/> for <paramref name="cue"/> (the calling mod's override).</summary>
     public static void Restore(SoundId cue)
     {
-        if (Assets.Available && !cue.IsNone) Assets.RemoveResource(new AssetKey(cue.Cue, AudioCore.ContainerType));
+        if (!Assets.Available || cue.IsNone) return;
+        Assets.RemoveResource(new AssetKey(cue.Cue, AudioCore.ContainerType));
+        if (ModContext.CurrentMod?.Info.Id is { Length: > 0 } mod) Assets.RemoveReference(ReplaceReferenceId(cue, mod));
     }
 
     /// <summary>What a mod's cook says about a cue (null: not a cooked cue of a loaded mod, e.g. vanilla).</summary>

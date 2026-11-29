@@ -20,6 +20,20 @@ public sealed class AudioAndVfxContractTests : ContractTest
         Assert.False(Capabilities.Get(row).SessionDependent);
     }
 
+    // INT3 (G12's seam): Sound.Replace names the replacement in the asset registry: a reference of the mod over the cue's asset
+    [Fact]
+    public void Replace_names_its_replacement_in_the_asset_registry()
+    {
+        var cue = SoundId.Of("11111111-2222-3333-4444-555555555555");
+        var replacement = SoundId.Of("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(Sound.ReplaceReference(cue, replacement, "my-mod"))!;
+        Assert.Equal("my-mod:sound/replace.11111111222233334444555555555555", (string?)doc["id"]);
+        Assert.Equal("sound", (string?)doc["kind"]);
+        Assert.Equal("game:sound/11111111-2222-3333-4444-555555555555", (string?)doc["asset"]);
+        Assert.Equal("replaced by game:sound/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", (string?)doc["state"]);
+        Assert.Equal("", Sound.ReplaceReference(cue, replacement, null));
+    }
+
     [Fact]
     public void Available_says_what_the_rows_say()
     {

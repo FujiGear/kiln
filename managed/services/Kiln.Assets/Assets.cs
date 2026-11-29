@@ -578,6 +578,28 @@ public static unsafe partial class Assets
         return "{\"available\":false}";
     }
 
+    /// <summary>INT3: declares a reference of the calling mod in the asset registry (kiln_assets.h ref_declare: <c>{"id":
+    /// "&lt;mod&gt;:&lt;kind&gt;/&lt;name&gt;", "kind", "asset", "mod", "label", "source", "state"}</c>), listed in the named asset's
+    /// usedBy; the mod's removal takes it off. False on a kiln.assets without the registry, or when it refused the document.</summary>
+    internal static bool DeclareReference(string json)
+    {
+        var t = TReg;
+        if (t == null || t->RefDeclare == null) return false;
+        var owner = Owner();
+        int rc = AssetsNative.Unavailable;
+        new AssetsNative.Utf8(json).With(s => rc = t->RefDeclare(owner, s));
+        return rc == AssetsNative.Ok;
+    }
+
+    /// <summary>Takes the calling mod's reference <paramref name="id"/> off (<see cref="DeclareReference"/>).</summary>
+    internal static void RemoveReference(string id)
+    {
+        var t = TReg;
+        if (t == null || t->RefRemove == null) return;
+        var owner = Owner();
+        new AssetsNative.Utf8(id).With(s => t->RefRemove(owner, s));
+    }
+
     /// <summary>The asset registry's entries (<see cref="RegistryJson"/>, typed): every asset some mod or Kiln service layers,
     /// in id order. Empty on a kiln.assets without the registry. Any thread.</summary>
     [Experimental("KILNX032")]
