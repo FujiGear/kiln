@@ -2,6 +2,7 @@
 // Kiln.Assets: the public managed API over kiln.assets. Mods supply their own resources and override vanilla ones at
 // run time; no game file is changed. Icons and textures are client-only; resources and blobs work on both sides.
 // Guide: docs/kiln/services/assets.md.
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -77,6 +78,62 @@ public enum IconState
     Served = 2,
     /// <summary>Registered but unusable (a bad PNG, or the client parts are off).</summary>
     Failed = 3,
+}
+
+/// <summary>One layer of an asset in the asset registry: who serves bytes for it and how (<see cref="Assets.Registry"/>).</summary>
+/// <param name="Who">The owner's label: a mod, a Kiln service (<c>kiln.vfx</c>), a hosted package (<c>emf:&lt;mod&gt;</c>).</param>
+/// <param name="Mod">The mod the layer is for (a VFX block's, a manifest's), or null.</param>
+/// <param name="Generation">The owner's generation (0: a mod built before the Gate).</param>
+/// <param name="Via">How it was registered: resource, blob, icon, texture, pin, gate, ref, or the assets.json kind.</param>
+/// <param name="Origin">Where from: manifest, managed, native, gate, kiln.</param>
+/// <param name="Source">What gave the bytes: <c>file:&lt;path&gt;</c>, code, kiln, or the asset a Gate override names.</param>
+/// <param name="Served">True for the layer whose bytes the game gets (the last registration).</param>
+/// <param name="State">Null when served; beneath, pending (until the game's resources are up), skipped: ..., refused: ...</param>
+[Experimental("KILNX032")]
+public sealed record AssetLayer(string Who, string? Mod, int Generation, string Via, string Origin, string Source, bool Served, string? State);
+
+/// <summary>One asset of the asset registry: a reference to a game's or a mod's asset with every layer on it (DESIGN 6.1).</summary>
+/// <param name="Id">The asset id (<c>game:texture/&lt;id&gt;</c>, <c>game:resource.&lt;type&gt;/&lt;id&gt;</c>, <c>&lt;mod&gt;:vfx/&lt;block&gt;</c>, <c>game:blob/&lt;hash&gt;</c>).</param>
+/// <param name="Kind">model, texture, material, sound, vfx, animation, impactProgram, icon, uiImage, resource or blob.</param>
+/// <param name="Game">True when the game has the asset (the layers override it).</param>
+/// <param name="Source">Where the served bytes come from: game, file, code or kiln.</param>
+/// <param name="Winner">The served layer's mod (or owner), or null when none is served yet.</param>
+/// <param name="Layers">Every layer, in the order kiln.assets keeps them (the last served one wins).</param>
+/// <param name="UsedBy">What Kiln knows references the asset (declared references, other assets' overrides).</param>
+[Experimental("KILNX032")]
+public sealed record AssetRegistryEntry(string Id, string Kind, bool Game, string Source, string? Winner, IReadOnlyList<AssetLayer> Layers,
+    IReadOnlyList<string> UsedBy)
+{
+    internal static IReadOnlyList<AssetRegistryEntry> Parse(string json)
+    {
+        var list = new List<AssetRegistryEntry>();
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("entries", out var entries) || entries.ValueKind != System.Text.Json.JsonValueKind.Array) return list;
+            static string? Str(System.Text.Json.JsonElement e, string name) =>
+                e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+            foreach (var e in entries.EnumerateArray())
+            {
+                var layers = new List<AssetLayer>();
+                if (e.TryGetProperty("layers", out var ls))
+                    foreach (var l in ls.EnumerateArray())
+                        layers.Add(new AssetLayer(Str(l, "who") ?? "", Str(l, "mod"),
+                            l.TryGetProperty("generation", out var g) && g.TryGetInt32(out var gi) ? gi : 0, Str(l, "via") ?? "",
+                            Str(l, "origin") ?? "", Str(l, "source") ?? "", l.TryGetProperty("served", out var s) && s.ValueKind == System.Text.Json.JsonValueKind.True,
+                            Str(l, "state")));
+                var used = new List<string>();
+                if (e.TryGetProperty("usedBy", out var u))
+                    foreach (var x in u.EnumerateArray()) if (x.GetString() is { } t) used.Add(t);
+                list.Add(new AssetRegistryEntry(Str(e, "id") ?? "", Str(e, "kind") ?? "", e.TryGetProperty("game", out var gm) && gm.ValueKind == System.Text.Json.JsonValueKind.True,
+                    Str(e, "source") ?? "game", Str(e, "winner"), layers, used));
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+        return list;
+    }
 }
 
 /// <summary>Mod resources, overrides, icons and retextures (<c>kiln.assets</c>). Every member may be called from any
@@ -487,6 +544,55 @@ public static unsafe partial class Assets
         t->Status(null, 0, &n);
         var buf = new byte[n + 1];
         fixed (byte* p = buf) { t->Status(p, (nuint)buf.Length, &n); return System.Text.Encoding.UTF8.GetString(p, (int)n); }
+    }
+
+    // The table with the asset registry (0.2.0-dev.32 round 3), or null on an older kiln.assets; as TEx, no lookup of its own.
+    internal static AssetsNative.TableRegistry* TReg
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(AssetsNative.TableRegistry) ? (AssetsNative.TableRegistry*)t : null;
+        }
+    }
+
+    /// <summary>The asset registry as registry.json's <c>assets</c> member has it (docs/kiln/modding/registries/assets.md):
+    /// every asset with a layer, each layer's owner, the served one, the conflicts. <c>{"available":false}</c> on a kiln.assets
+    /// without it. Any thread.</summary>
+    [Experimental("KILNX032")]
+    public static string RegistryJson()
+    {
+        var t = TReg;
+        if (t == null || t->RegistryJson == null) return "{\"available\":false}";
+        nuint n = 0;
+        for (int attempt = 0; attempt < 3; ++attempt)
+        {
+            var buf = new byte[n + 1];
+            fixed (byte* p = buf)
+            {
+                int rc = t->RegistryJson(p, (nuint)buf.Length, &n);
+                if (rc == AssetsNative.Ok) return System.Text.Encoding.UTF8.GetString(p, (int)n);
+                if (rc != AssetsNative.BufferTooSmall) break;
+            }
+        }
+        return "{\"available\":false}";
+    }
+
+    /// <summary>The asset registry's entries (<see cref="RegistryJson"/>, typed): every asset some mod or Kiln service layers,
+    /// in id order. Empty on a kiln.assets without the registry. Any thread.</summary>
+    [Experimental("KILNX032")]
+    public static IReadOnlyList<AssetRegistryEntry> Registry() => AssetRegistryEntry.Parse(RegistryJson());
+
+    /// <summary>One asset of the registry by its id (<c>game:texture/&lt;id&gt;</c>, <c>&lt;mod&gt;:vfx/&lt;block&gt;</c>), or null when
+    /// nothing layers it. Any thread.</summary>
+    [Experimental("KILNX032")]
+    public static AssetRegistryEntry? RegistryEntry(string assetId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(assetId);
+        var want = assetId.Trim().ToLowerInvariant();
+        foreach (var e in Registry())
+            if (e.Id == want) return e;
+        return null;
     }
 
     private static AssetsNative.Key MakeKey(AssetKey key)
