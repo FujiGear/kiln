@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerAnimation (the player's animation graph and the game's type layouts as kiln.playeranim reads
+// them: the view kind playerAnimation, schema/registry/playerAnimation.json; the merged graph is an asset layer, G12;
+// DESIGN 8.1 G15)
 // See states.h. The reference is tools/animcook/anicook/playerstates.py; the JSON reader is CPython's json scanner
 // (Modules/_json.c, the C scanner json.loads uses) rule for rule, so a file is refused for the same reason at the same
 // place.

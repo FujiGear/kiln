@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerAnimation (the player's animation graph and the game's type layouts as kiln.playeranim reads
+// them: the view kind playerAnimation, schema/registry/playerAnimation.json; the merged graph is an asset layer, G12;
+// DESIGN 8.1 G15)
 // kiln.playeranim (native/core/abi/services/kiln_playeranim.h): every enabled mod's player states merged into the player's
 // animation graph once, when the game's resource service comes up, and served through kiln.assets as an override for the
 // life of the process. The merge is merge.cpp (portable, compared with the Python reference by tests/run.sh); this file
 // reads the mods, the game's type layouts (the table kiln.types found, records read from the image) and resources (kiln.assets),
 // puts the result, logs it, and answers the lookup.
+//
+// The Gate (lane G15): kiln.playeranim is the binder of the view kind playerAnimation (schema/registry/playerAnimation.json:
+// its state and how many mods' states the graph took, read on any thread); the merged graph itself is an asset (lane G12).
 //
 // The graph is put once and never again: an override of the player's graph put while a player's graph instance is live
 // kills the game. What it names stays too: a merged state's clip is a game clip or one a mod's assets.json serves, which
@@ -26,6 +32,8 @@
 #include <string>
 #include <vector>
 
+#include "../../core/src/gate_schema.g.h"
+#include "../../core/src/services/client_gate.h"
 #include "../types/scan.h"
 #include "kiln_api.h"
 #include "merge.h"
@@ -708,6 +716,26 @@ uint32_t KILN_CALL t_state_count() {
     return static_cast<uint32_t>(g_kept.size());
 }
 
+// ---- the Gate's playerAnimation view kind ----
+KilnResult KILN_CALL gate_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
+    switch (field) {
+    case 0: *out = kiln::clientgate::vint(t_state()); return KILN_OK;        // state
+    case 1: *out = kiln::clientgate::vint(t_state_count()); return KILN_OK;  // states
+    default: return KILN_ERR_INVALID_ARGUMENT;
+    }
+}
+kiln::clientgate::Kind& gate_kind() {
+    namespace gs = kiln::gate::schema;
+    static kiln::clientgate::Kind k = [] {
+        kiln::clientgate::Callbacks cb;
+        cb.read = &gate_read;
+        return kiln::clientgate::Kind(gs::kPlayerAnimationRegistry, gs::kPlayerAnimationFields, gs::kPlayerAnimationFieldCount, nullptr, 0,
+                                      gs::kPlayerAnimationKey, KILN_WORLD_CLIENT, gs::kPlayerAnimationSide, cb,
+                                      KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
+    }();
+    return k;
+}
+
 KilnResult KILN_CALL t_state_at(uint32_t index, KilnPaState* out) {
     if (!out || out->size < sizeof(KilnPaState)) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
@@ -870,6 +898,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->version = KilnStr{"1", 1};
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_PLAYERANIM_SERVICE, sizeof(KILN_PLAYERANIM_SERVICE) - 1}, &kTable);
     if (rc != KILN_OK) return rc;
+    std::string why;
+    if (!gate_kind().attach(static_cast<const KilnGateInternalApi*>(api->service(kiln::clientgate::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION)),
+                            nullptr, owner, &why))
+        PA_I("playeranim: not on the Gate (%s)", why.c_str());
     // kiln.caps is in the core and set up before any service DLL loads: here already, so the policy cases report at once
     g_caps = static_cast<const KilnCapsApi*>(api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, KILN_CAPS_VERSION));
     if (g_caps && g_caps->header.size < offsetof(KilnCapsApi, report) + sizeof(void*)) g_caps = nullptr;
