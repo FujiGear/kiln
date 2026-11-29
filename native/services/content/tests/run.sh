@@ -21,6 +21,7 @@ out=$KILN_OUT/content-tests
 mkdir -p "$out"
 bash "$here/bootpatch_test.sh"
 bash "$here/baserules_test.sh"
+bash "$here/villagercombat_test.sh"
 bash "$here/bootpatch_equiv_test.sh"
 bash "$here/bootstruct_test.sh"
 bash "$here/bootview_test.sh"
