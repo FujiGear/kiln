@@ -263,7 +263,8 @@ KilnResult KILN_CALL write(void*, const KilnGateKey* key, const KilnGateBindWrit
             if (!loaded_scalar_now(asset_key(*id), id->offset, id->width, &now)) return refuse(out, "gate:stale_key: the resource is not loaded"), KILN_OK;
             std::string text;
             key_text(key->a, &text);
-            loaded_revert_async(asset_key(*id), id->offset, id->width, now, static_cast<uint64_t>(w->value.i), text);
+            // PENDING with the revert's ticket: the Gate's removal row says "pending" until the thread's answer (gate_revert_done)
+            loaded_revert_async(asset_key(*id), id->offset, id->width, now, static_cast<uint64_t>(w->value.i), text, w->ticket);
             out->outcome = KILN_GATE_PENDING;
             std::snprintf(out->reason, sizeof out->reason, "put back by a compare-exchange off the world thread (kiln.log says when)");
             return KILN_OK;
@@ -326,6 +327,16 @@ void gate_register_assets_kind() {
     }
     LOGI("assets: the asset registry is a kind of the Gate (%u fields; layers of %s)", kAssetRegistryFieldCount,
          g_client ? "this game" : "this server");
+}
+
+void gate_revert_done(uint64_t ticket, uint32_t outcome, const std::string& reason) {
+    if (!ticket || !g_gate || !g_gate->complete) return;
+    KilnGateResult r{};
+    r.size = sizeof r;
+    r.ticket = ticket;
+    r.outcome = outcome;
+    std::snprintf(r.reason, sizeof r.reason, "%s", reason.c_str());
+    g_gate->complete(ticket, &r);
 }
 
 void gate_note_loaded(KilnOwner owner, const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t before, uint64_t after,

@@ -47,9 +47,6 @@ std::vector<Revert> g_reverts;
 void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t, uint64_t expect, uint64_t bits, std::string, uint64_t ticket) {
     g_reverts.push_back({scalar_key(key, offset), expect, bits, ticket});
 }
-void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t expect, uint64_t bits, std::string label) {
-    loaded_revert_async(key, offset, width, expect, bits, std::move(label), 0);  // a binder that hands no ticket on
-}
 size_t g_reverts_run = 0;
 }  // namespace ka
 

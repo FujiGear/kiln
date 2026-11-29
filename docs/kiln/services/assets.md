@@ -171,8 +171,10 @@ assets, never their bytes (they stay in the mods' files and in the blob catalog)
   committed write is noted to the Gate as the caller's one-time write of `assets[<asset id>@<offset>:<width>].loaded`
   (journaled with its owner and writer, in the Gate's report). When the writer is removed the Gate puts the scalar back if it
   still holds the writer's value: kiln.assets does the compare-exchange on a thread of its own (the engine's write gate
-  refuses a world's own thread), retried while a frame runs, and kiln.log says what became of it. The write itself stays
-  immediate, as before.
+  refuses a world's own thread), retried while a frame runs. The Gate's report says `pending` for that removal until the
+  thread answers, then `reverted` (put back), `drifted` (another writer changed it before the compare-exchange), `dropped`
+  (the resource is not loaded any more) or `kept: <reason>` (the engine never took it); kiln.log says the same. The write
+  itself stays immediate, as before.
 - **References** other services serve (`ref_declare` / `ref_remove`, kiln_assets.h): kiln.vfx declares each mod's VFX block at
   boot and at `define_vfx_result` (registered or pending for the next start).
 

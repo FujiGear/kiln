@@ -15,6 +15,7 @@
 #include "kiln_engine_native.h"
 #include "loaded.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_gate.h"  // KILN_GATE_* outcomes of a revert (gate_revert_done)
 #include "services/kiln_engine.h"
 #include "services/kiln_world.h"
 
@@ -296,11 +297,14 @@ bool loaded_scalar_now(const KilnAssetKey& key, size_t offset, uint32_t width, u
 
 // A removed writer's scalar back: the compare-exchange needs the whole resource as it is now and a thread that is no world's,
 // so it runs on a thread of its own, a few times while the engine's write gate is busy (a frame runs).
-void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t expect_bits, uint64_t bits, std::string label) {
+void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t expect_bits, uint64_t bits, std::string label,
+                         uint64_t ticket) {
     try {
-        std::thread([key, offset, width, expect_bits, bits, label] {
+        std::thread([key, offset, width, expect_bits, bits, label, ticket] {
             t_reverting = true;
-            std::string outcome = "not put back: the scalar or the resource changed";
+            std::string outcome = "not put back: the engine stayed busy";
+            uint32_t answer = KILN_GATE_REFUSED;  // the Gate's removal row: reverted, drifted, dropped or kept (gate_revert_done)
+            std::string reason = "gate:refused: the engine's write gate stayed busy; the value stays";
             for (int attempt = 0; attempt < 40; ++attempt) {
                 std::vector<uint8_t> bytes(4096);
                 size_t required = 0;
@@ -311,22 +315,40 @@ void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t width,
                     bytes.resize(required);
                     rc = loaded::snapshot(source(), g_self, &key, bytes.data(), bytes.size(), &required, &info);
                 }
-                if (rc != KILN_OK || offset + width > required) { outcome = "not put back: the resource is not loaded"; break; }
+                if (rc != KILN_OK || offset + width > required) {
+                    outcome = "not put back: the resource is not loaded";
+                    answer = KILN_GATE_DROPPED, reason = "gate:stale_key: the resource is not loaded";
+                    break;
+                }
                 uint64_t now = 0;
                 std::memcpy(&now, bytes.data() + offset, width);
-                if (now != expect_bits) { outcome = "not put back: another writer changed it since (drifted, kept)"; break; }
+                if (now != expect_bits) {
+                    outcome = "not put back: another writer changed it since (drifted, kept)";
+                    answer = KILN_GATE_REFUSED, reason = "gate:drifted: another writer changed it since";
+                    break;
+                }
                 KilnMutationReply reply{};
                 reply.size = sizeof reply;
                 const uint64_t session = server_session(nullptr);
                 rc = loaded::compare_exchange(source(), g_self, &key, session, bytes.data(), required, offset, &bits, width, &reply);
-                if (rc == KILN_OK) { outcome = "put back"; break; }
-                if (reply.status != KILN_ECS_BUSY && rc != KILN_ECS_ERR_CONFLICT) { outcome = "not put back (" + std::to_string(rc) + ")"; break; }
+                if (rc == KILN_OK) {
+                    outcome = "put back";
+                    answer = KILN_GATE_APPLIED, reason.clear();
+                    break;
+                }
+                if (reply.status != KILN_ECS_BUSY && rc != KILN_ECS_ERR_CONFLICT) {
+                    outcome = "not put back (" + std::to_string(rc) + ")";
+                    reason = "gate:refused: the engine did not take the compare-exchange (" + std::to_string(rc) + "); the value stays";
+                    break;
+                }
                 Sleep(50);
             }
             LOGI("assets: the Gate's revert of %s's loaded write at offset %zu: %s", label.c_str(), offset, outcome.c_str());
+            gate_revert_done(ticket, answer, reason);
         }).detach();
     } catch (...) {
         LOGW("assets: no thread for the Gate's revert of %s's loaded write: it stays", label.c_str());
+        gate_revert_done(ticket, KILN_GATE_REFUSED, "gate:refused: no thread for the compare-exchange; the value stays");
     }
 }
 

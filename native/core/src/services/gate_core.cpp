@@ -552,6 +552,7 @@ struct Gate::Impl {
     struct Removed {
         std::string mod, ref, outcome, who;
         uint64_t step = 0;
+        uint64_t ticket = 0;  // a revert its binder answers later (PENDING): complete(ticket) gives the outcome (review-gate-g12)
     };
     struct SameTurn {
         std::string ref, winner, loser;
@@ -3129,8 +3130,24 @@ struct Gate::Impl {
                     KilnGateBindWrite bw{};
                     bw.bind = KILN_GATE_BIND_REVERT;
                     bw.value = target, bw.hi = target;
+                    // review-gate-g12: the revert's own ticket, so a binder that puts the value back later (PENDING: kiln.assets'
+                    // loaded scalars, off the world thread) can say what became of it (complete). PENDING before the call: the
+                    // binder's thread may answer before it returns (its complete() then waits for this turn, so the row is
+                    // there); an answer now drops the ticket.
+                    bw.ticket = new_ticket(r.owner, c.key.field, W.kind, 0, &c.gkey);
+                    pend(W, bw.ticket, cur, target, 0);
                     KilnGateResult res{};
                     bwrite(W, b, c.gkey, bw, &res, cur);
+                    if (res.outcome == KILN_GATE_PENDING) {
+                        // not put back yet: the row says so, and the cell keeps the mod's value until the binder's complete()
+                        r.kind = kRowClosed;
+                        removed_row(W, r.mod, ref, "pending", {}, bw.ticket);
+                        return;
+                    }
+                    {
+                        std::lock_guard l(rmu);
+                        results.erase(bw.ticket);
+                    }
                     outcome = res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
                     if (res.outcome != KILN_GATE_REFUSED) {
                         std::lock_guard l(W.tmx);
@@ -3172,9 +3189,10 @@ struct Gate::Impl {
         removed_row(W, r.mod, ref, r.outcome, {});
     }
 
-    void removed_row(World& W, const std::string& mod, const std::string& ref, const std::string& outcome, const std::string& who) {
+    void removed_row(World& W, const std::string& mod, const std::string& ref, const std::string& outcome, const std::string& who,
+                     uint64_t ticket = 0) {
         std::lock_guard l(W.tmx);
-        W.removed.push_back(Removed{mod, ref, outcome, who, W.step.load()});
+        W.removed.push_back(Removed{mod, ref, outcome, who, W.step.load(), ticket});
         if (W.removed.size() > 1024) W.removed.pop_front();
         W.serial.fetch_add(1, std::memory_order_relaxed);
     }
@@ -3824,7 +3842,13 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
             for (const auto& r : W.removed) {
                 if (!first) j += ',';
                 first = false;
-                j += "{\"mod\":" + jesc(r.mod) + ",\"ref\":" + jesc(r.ref) + ",\"outcome\":" + jesc(r.outcome) +
+                std::string outcome = r.outcome;
+                if (r.ticket && outcome == "pending") {  // its binder never answered within the results' keep time: uncertain
+                    std::lock_guard rl(impl_->rmu);
+                    const auto it = impl_->results.find(r.ticket);
+                    if (it == impl_->results.end() || it->second.r.outcome == KILN_GATE_UNCERTAIN) outcome = "uncertain";
+                }
+                j += "{\"mod\":" + jesc(r.mod) + ",\"ref\":" + jesc(r.ref) + ",\"outcome\":" + jesc(outcome) +
                      (r.who.empty() ? "" : ",\"who\":" + jesc(r.who)) + ",\"step\":" + std::to_string(r.step) + "}";
             }
             for (const auto& r : W.parked_records) {
@@ -4072,6 +4096,19 @@ KilnResult Gate::complete(uint64_t ticket, const KilnGateResult* r) {
     }
     Impl::World& W = impl_->worlds[world];
     std::lock_guard tl(W.tmx);
+    // review-gate-g12: a removal's revert its binder answered PENDING: its row says now what became of it. APPLIED: reverted;
+    // DROPPED: the thing is gone; REFUSED with a reason starting gate:drifted: another writer changed it since (drifted, kept);
+    // any other REFUSED: the value stays, "kept: <reason>"
+    for (auto& row : W.removed)
+        if (row.ticket == ticket && row.outcome == "pending") {
+            const std::string why = r->reason;
+            if (r->outcome == KILN_GATE_APPLIED || r->outcome == KILN_GATE_CLAMPED) row.outcome = "reverted";
+            else if (r->outcome == KILN_GATE_DROPPED) row.outcome = "dropped";
+            else if (r->outcome == KILN_GATE_UNCERTAIN) row.outcome = "uncertain";
+            else if (why.rfind("gate:drifted", 0) == 0) row.outcome = "drifted", row.who = "unknown";
+            else row.outcome = "kept: " + (why.empty() ? std::string("the binder could not put it back") : why);
+            W.serial.fetch_add(1, std::memory_order_relaxed);
+        }
     impl_->notice_later(W, ticket);
     return KILN_OK;
 }

@@ -141,7 +141,10 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   and never reverted (owner answer Q2; lane G1b, `gate_host.h` `park`).
 
 Every outcome is a row of the report's `removed[]`: `reverted`, `kept`, `drifted`, `parked`, `dropped` (the thing is gone),
-`restored` (a patch).
+`restored` (a patch). A revert its binder answers `PENDING` (kiln.assets puts a loaded scalar back off the world thread) gets a
+ticket of its own and reads `pending` until the binder's `complete(ticket)`: then `reverted` (APPLIED), `dropped` (DROPPED),
+`drifted` (REFUSED with a reason starting `gate:drifted`) or `kept: <reason>` (another REFUSED); `uncertain` when the binder
+never answered within the results' keep time. Until then the field keeps the mod's value in the Gate's records.
 
 ## Reads, frames, events
 

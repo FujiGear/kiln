@@ -353,9 +353,15 @@ void gate_note_loaded(KilnOwner owner, const KilnAssetKey& key, size_t offset, u
 KilnResult gate_read_mod_file(const std::string& mod, const std::string& rel, std::vector<uint8_t>* out, std::string* why);
 KilnResult gate_texture_png(KilnOwner owner, const KilnAssetKey* key, const void* png, size_t len, std::string* why);
 // loaded_prod.cpp: one scalar of a loaded resource now (a full checked copy), and its compare-exchange back to `bits` off the
-// world thread (the engine's write gate refuses a world's own thread): retried a few times while busy; the outcome logged.
+// world thread (the engine's write gate refuses a world's own thread): retried a few times while busy; the outcome logged and
+// handed to the Gate (gate_revert_done with the revert's ticket: its removal row says reverted, drifted, dropped or kept then).
 bool loaded_scalar_now(const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t* bits);
-void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t expect_bits, uint64_t bits, std::string label);
+void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t expect_bits, uint64_t bits, std::string label,
+                         uint64_t ticket);
+// gate_binder.cpp: what became of a revert the binder answered PENDING (kiln.internal.gate complete). outcome: KILN_GATE_APPLIED
+// (put back), KILN_GATE_DROPPED (the resource is not loaded), KILN_GATE_REFUSED with a gate: reason (gate:drifted: another writer
+// changed it since). Any thread; nothing without a ticket or a Gate.
+void gate_revert_done(uint64_t ticket, uint32_t outcome, const std::string& reason);
 // One live blob registration, as the catalog copies it (the store's own record, without the bytes).
 struct LedgerEntry {
     HashK hash;
