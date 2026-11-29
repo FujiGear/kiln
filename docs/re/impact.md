@@ -397,3 +397,70 @@ An impact entity's `LifeTime` (`0xf22c253c`, 24 B: `lifeTime` +0, `endOfLife` +8
 the watch prints those fields for the oldest instances of the top program, with the ImpactHierarchy root (+4) as the
 attacker. Why 1,144 instances of `0c3a7176-…` outlived their 150 ms in inbox 116 is still open: the next occurrence's
 kiln.log names the hit entities, whether they still exist and their LifeTime state.
+
+### How an instance ends (kiln#116; server 26430253 / client 26430625) [static]
+
+Read with capstone on the read-only exe copies (S `f0d824be…`, C `5d9ef2f1…`); `tools/sigport/tests/test_impact_end.py`
+pins every claim below that names an address. sigdb: `impact/ScheduleEnd`, `impact/ImpactDestroyed`, `impact/DrainEnds`,
+constants `impact/sys.pending`, `impact/sys.pending_count`, `impact/comp.instance`, feature `impact.end`.
+
+| Role | Server | Client | What it does |
+|---|---|---|---|
+| createImpactInstance | `0x993ea0` | `0x123cfc0` | its **one** direct caller is impact_initialize's update (S `0x1975eb`), which writes the new id to the entity's `Impact.impactId` (+0x14; `keen::ecs::Impact` is {program +0 (16 B), programId +0x10, impactId +0x14}, 24 B) and adds `ImpactInitialized` through the command buffer. The instance gets `Initialized` (0x01) at the end of a successful create |
+| `impact/ImpactDestroyed` | `0x985c0` | `0x287e70` | `keen::ecs::Impact`'s destroy callback. World setup registers it (S `0x234a7a`, the component registrar `0x67db10` stores it in the component type's record +0x80, user data = the world's ImpactSystem). It reads the component's impactId and, when that instance is Initialized, calls ScheduleEnd |
+| `impact/ScheduleEnd` | `0x98ee20` | `0x1237f40` | `(ImpactSystem*, impact id)`: checks the id's generation against its slot; unless the instance has `ShutdownSheduled` (0x80 at +0x1F2) puts the id on the ImpactSystem's pending list (a growable u32 array: data +0xE8, count +0xF0, capacity +0xF8, grow function +0x100) and sets 0x80. Its only direct caller is ImpactDestroyed |
+| impact_cleanup's worker | `0x98d400` | | walks every live slot; an instance with `Result_DestroyEntity` (0x40, DSELF) gets a destroy command for its entity (`items/CmdDestroyEntity` `0x5fbe20`) and goes on the same pending list with 0x80 (the list's push is inlined) |
+| `impact/DrainEnds` | `0x9907d0` | `0x12398f0` | called once, first thing in impact_simulation's update (S `0x197cdd`, with that update's iterator): for each listed id whose slot still matches, `EndInstance` (`0x998fc0`): when Initialized and not CleanupDone, `codeShutdown` runs through the interpreter with the iterator, then FreeInstance (`0x98fb20`: the per-site queries released, stack, streams and data freed, flags cleared, the slot freed by `0x98f0d0`: generation + 1, bit 31, live count − 1). An id whose program the registry no longer has stays on the list (EndInstance returns false) |
+| entity destroy | `0x63e8a0` (`spawn/DestroyEntity`) | | `(ecs, entity, mode, …)` calls the component callbacks of the entity's components (`0x657090`) in every mode but 4. Mode 4 is used only by `0x613c90`, which destroys every entity of a storage outside a kept set (reached from the world step through the storage at world `+0x15f56c0`, a snapshot ring of 32 × 0xB8 bytes) |
+
+So an instance ends only through its entity's Impact component (destroyed, or DSELF), or when the whole ImpactSystem
+goes at the world's end (`0x98fdb0` frees every slot). Nothing else in the exe puts an id on the pending list. An
+instance becomes **orphaned**, alive until the world ends, when no live `Impact.impactId` names it any more:
+- its entity is gone without the callback having run for it (a destroy in mode 4, or an id the callback never saw);
+- or its entity's Impact component now holds another instance (impact_initialize ran again on an entity whose
+  `ImpactInitialized` was never added: the command buffer allocation `0x5f9f60` can fail, and then nothing marks the
+  entity initialized; the next run overwrites `impactId` and the earlier instance is orphaned).
+
+**The command buffer refuses when full** [static]. `0x5f9f60(ctx, buffer, op, size, entity)` is how every program
+queues a structural change (add a component: op 3, remove: 4, destroy the entity: 1 through `items/CmdDestroyEntity`):
+the buffer is `{data +0, capacity +8, used +0x10, count +0x14}`; when `used` (16-aligned) plus the command's size is over
+`capacity` it returns 0, logs nothing and the caller goes on. impact_initialize (S `0x19768d`) adds `ImpactInitialized`
+this way right after `createImpactInstance` and its `impactId` store, and skips the add when the call returns 0: the
+entity then matches impact_initialize's query (`without ImpactHalted, ImpactInitialized`) in the next step, gets a second
+instance, and the first is orphaned while its entity lives, then with its entity gone. The other two users here fail
+soft: `lifetime` and impact_cleanup try their destroy again in the next step (nothing changed for them). A step that
+queues very many commands (a world load or a teleport streams a whole area in) is where a full buffer is likeliest;
+that it is what fills kiln#116's pool is the lead the second look (below) tests, not a finding.
+
+Which of the two produced the leaks of kiln#116 is not known from the exe alone. Since 0.2.0-dev.31.33 kiln.abilities
+records, for each new instance, what its entity was in the next Pre (owned, its Impact already holding another instance,
+or gone; for an owned one, whether `ImpactInitialized` is there yet) and looks at the owned ones once more one step
+later (its entity now running another instance is the double initialization above), and counts the orphans by program
+and maker each minute; the opt-in cleanup (`kiln.json` `impacts.orphanCleanup`)
+ends orphans whose entity is gone through `impact/ScheduleEnd`, the call the destroy callback makes
+(docs/kiln/services/abilities.md "Makers and orphaned instances").
+
+**A LifeTime ends an impact entity the normal way** [static]. `lifetime_init` (S `0x217bf0`, an init program: new
+entities) sets `endOfLife` = now + `lifeTime` when `endOfLife` is 0 (saturating for the ±infinite values). `lifetime`
+(S `0x217830`) compares the ECS time with `endOfLife`; past it, unless a Health/Aging rule takes the entity (`0x217590`,
+for entities with those components) or `preventDestroy` (+0x11) is set, it issues the destroy command
+(`items/CmdDestroyEntity` `0x5fbe20`); the command flush destroys the entity in mode 1 (`0x63cdc0` → `0x63e8a0`), so the
+Impact destroy callback runs and the instance ends through DrainEnds, shutdown code first. This is what ends a melee
+hit (`0c3a7176`, LifeTime about 0.15 s) and what kiln.content gives the four stamina templates of `1704a6f1`
+(`gamedata_impactlife.cpp`, 2 s): an entity that halted stays halted (ImpactHalted keeps impact_simulation away), and the
+LifeTime is what removes it.
+
+**Program `1704a6f1` (id `0x565222b9`)** [data] (`tools/impact dis` of the dedicated server's data, 26430253, read from
+a lab's copy): its `code` is straight-line with no RVM and no wait: getRoot, getSelf, getLockedTarget, getHitTarget,
+getTransform, fetchAttribute of the target's stamina; 0 already: HALT; else changeAttributeValue (the caster's attribute
+× `StamDamageMul` 1.5 + `BaseStamDamage` off the target's stamina), fetch again; still above 0: HALT; at 0:
+createDamageSetup (all zero), applyDamage with `hitReactionType` LongStun (the stun), DSELF. Its `codeShutdown` is a
+single HALT. So the stamina hit is done in the instance's first run, a 2 s LifeTime ends a halted one with nothing left
+to do, and ending it runs no code. The melee hit `0c3a7176` by contrast loops (onEvent, forEachCollisionInStream,
+applyDamage, RVM, back to the start) until its entity is destroyed; its shutdown is also a single HALT.
+
+**On a game update** [static]. kiln.content checks each of the four templates before it adds the LifeTime: its GUID,
+that its `Impact` runs `1704a6f1` and that it has no `LifeTime` yet (`impactlife.h`); anything else leaves it as the
+game ships it, with a line in kiln.log. It does not check the program's code: a game update that changes
+`1704a6f1` in place (same GUID, for instance a wait before the hit) would be cut off at 2 s. Run
+`tools/impact dis 1704a6f1-a0a9-4c84-b31c-a95365b4d742` on the new data and compare it with the code above.

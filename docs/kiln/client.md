@@ -107,6 +107,16 @@ highlight wins. `"mods-first"`: mods' outlines win over the game's highlight (ne
 Deposit's or Find's). `"off"`: mods' outlines are accepted and wait (state `Waiting`,
 reason `SwitchedOff`). Read by kiln-ui.dll at the first outline request of the game's run (top level only), so a change
 applies at the next start ([render.md](render.md#outlines-since-020-dev303)).
+`"impacts"` (0.2.0-dev.31.33, kiln#116): the game's impact memory, on the side that simulates hits (a dedicated server,
+or the PC that hosts). Read at start (top level only: a `"server"` or `"client"` section doesn't change it), so a change
+applies at the next start; a value of the wrong type keeps the default, with a warning in kiln.log.
+`"staminaLifeTime"`: `true` by default: kiln.content gives the four stamina-damage hit templates of Chain Lightning and
+Lightning Channel a 2 s `LifeTime`, so each hit ends after it lands; `false` keeps the game's data, where every such hit
+that doesn't empty the target's stamina stays for the session.
+`"orphanCleanup"`: `false` by default; `true`: kiln.abilities ends, every 10 s, hits the game can no longer end whose
+hit entity has been gone for `"orphanCleanupAfter"` seconds (default `60`, 10 to 3600; outside that, the nearer bound),
+through the game's own end of a hit.
+Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-instances-since-020-dev3133-kiln116).
 
 ## Symbol database per side
 - `sigdb/symbols/client.json` is the core set. It is the server's core set unchanged (all of its patterns match the

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Host tests of kiln.abilities' impact pool watch (impact_watch.h, since 0.2.0-dev.29.19; inbox 116): the layout check,
 // the threshold crossings with their hysteresis, the per-program counts and their top five, the oldest-K pick and the
-// lock-free age table (insert, overwrite, clear, full, wrap), and the control file's words.
+// lock-free age table (insert, overwrite, clear, full, wrap), and the control file's words. Since 0.2.0-dev.31.33
+// (kiln#116): an instance's fate (owned, ending, replaced, gone), the creation ring (order, lapping, four writers), the
+// sampling stride, the makers, the per-instance maker table and the counts by program and maker.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -188,6 +190,258 @@ static void test_control() {
           "anything else: nothing");
 }
 
+static void test_fate() {
+    check(fate_of(0x01, true, 0x0700000a, 0x0700000a) == Fate::Owned, "its entity's Impact runs it: owned");
+    check(fate_of(0x01, false, 0, 0x0700000a) == Fate::Gone, "no Impact on its entity: gone");
+    check(fate_of(0x01, true, 0x0800000a, 0x0700000a) == Fate::Replaced, "its entity's Impact runs another instance: replaced");
+    check(fate_of(0x01, true, 0, 0x0700000a) == Fate::Replaced, "an Impact whose instance is 0 does not run it either");
+    check(fate_of(0x81, false, 0, 0x0700000a) == Fate::Ending && fate_of(0x80, true, 0x0800000a, 0x0700000a) == Fate::Ending,
+          "ShutdownScheduled: the game ends it at its next simulation step, whatever its entity");
+    check(orphaned(Fate::Gone) && orphaned(Fate::Replaced) && !orphaned(Fate::Owned) && !orphaned(Fate::Ending),
+          "orphaned: gone or replaced, the two the game never ends");
+    check(std::strcmp(fate_text(Fate::Gone), "impact entity gone") == 0 && std::strlen(fate_text(Fate::Replaced)) > 0 &&
+              std::strlen(fate_text(Fate::Owned)) > 0 && std::strlen(fate_text(Fate::Ending)) > 0,
+          "fate texts");
+}
+
+static void test_made_ring() {
+    static MadeRing<8> r;
+    MadeReader<8> rd;
+    Made m{};
+    check(!rd.pop(r, &m), "empty: nothing");
+    for (uint32_t i = 1; i <= 5; ++i) r.push(0x01000000u | i, 175368754u, 109050 + i, 1000 + i);
+    uint32_t got = 0, ok = 0;
+    while (rd.pop(r, &m)) ok += m.id == (0x01000000u | (got + 1)) && m.entity == 109051 + got && m.ms == 1001 + got, ++got;
+    check(got == 5 && ok == 5 && rd.lost == 0, "five pushes, five pops in creation order, every field");
+    // lapped: 20 pushes into 8 slots before the reader comes back: the 8 newest, 12 lost
+    for (uint32_t i = 0; i < 20; ++i) r.push(i + 1, 7, 500 + i, i);
+    got = 0;
+    uint32_t first = 0;
+    while (rd.pop(r, &m)) {
+        if (!got) first = m.entity;
+        ++got;
+    }
+    check(got == 8 && first == 500 + 12 && rd.lost == 12, "a reader 20 behind an 8-slot ring: the newest 8, the 12 oldest lost");
+    // a slot that is being written stops the reader until it is done
+    r.push(1, 2, 3, 4);
+    const uint64_t t = r.head.load() - 1;
+    r.s[t & 7].seq.store(2 * t + 1);  // as if its writer were between its two stores
+    check(!rd.pop(r, &m), "a slot being written: not yet");
+    r.s[t & 7].seq.store(2 * t + 2);
+    check(rd.pop(r, &m) && m.entity == 3 && !rd.pop(r, &m), "then it pops");
+}
+
+static void test_made_ring_threads() {
+    static MadeRing<1 << 14> r;
+    MadeReader<1 << 14> rd;
+    std::vector<std::thread> th;
+    for (uint32_t w = 0; w < 4; ++w)
+        th.emplace_back([w] {
+            for (uint32_t i = 0; i < 2000; ++i) r.push((w << 24) | i, w, w * 100000 + i, i);
+        });
+    uint32_t popped = 0, bad = 0, last[4] = {0, 0, 0, 0};
+    bool seen[4] = {false, false, false, false};
+    Made m{};
+    auto drain = [&] {
+        while (rd.pop(r, &m)) {
+            const uint32_t w = m.program;
+            if (w > 3 || m.entity != w * 100000 + (m.id & 0xffffff) || m.ms != (m.id & 0xffffff) || (seen[w] && m.ms <= last[w])) ++bad;
+            else seen[w] = true, last[w] = m.ms;
+            ++popped;
+        }
+    };
+    for (int k = 0; k < 200; ++k) drain();  // reading while they write
+    for (auto& x : th) x.join();
+    drain();
+    check(popped == 8000 && bad == 0 && rd.lost == 0, "four writers, one reader: 8000 whole entries, each writer's in its order");
+}
+
+// Review of kiln#116: one writer at a time per slot, so a lap in flight never leaves an entry made of two creations.
+static void test_made_ring_laps() {
+    static MadeRing<2> r;
+    r.head.store(2);       // tickets 0 and 1 taken
+    r.s[0].seq.store(1);   // ticket 0's writer is between its stores
+    r.s[0].id.store(0xA), r.s[0].program.store(0xA);
+    r.push(0xB, 0xB, 0xB, 0xB);  // ticket 2: the same slot
+    check(r.s[0].seq.load() == 1 && r.s[0].id.load() == 0xA && r.s[0].program.load() == 0xA && r.s[0].entity.load() == 0 &&
+              r.s[0].ms.load() == 0,
+          "a writer whose slot another lap's writer holds leaves it to that one (ticket 2 lost, ticket 0 whole)");
+    static MadeRing<2> late;
+    late.s[0].seq.store(2 * 2 + 2);  // ticket 2 is done in slot 0 ...
+    late.s[0].id.store(0xC);
+    late.push(0xD, 0xD, 0xD, 0xD);   // ... when ticket 0's writer comes: a straggler
+    check(late.s[0].seq.load() == 6 && late.s[0].id.load() == 0xC, "a straggler leaves a later ticket's entry as it is");
+    late.push(0xE, 0xE, 0xE, 0xE);   // ticket 1, slot 1: free, written as usual
+    MadeReader<2> lr;
+    lr.tail = 1;
+    Made m{};
+    check(lr.pop(late, &m) && m.id == 0xE && m.ms == 0xE, "a free slot is written as before");
+    // many writers lapping a two-slot ring while one reader reads: every entry it takes is one push's, whole
+    static MadeRing<2> tiny;
+    MadeReader<2> rd;
+    std::atomic<uint32_t> running{8};
+    std::vector<std::thread> th;
+    for (uint32_t w = 0; w < 8; ++w)
+        th.emplace_back([w, &running] {
+            for (uint32_t i = 1; i <= 300000; ++i) {
+                const uint32_t v = (w << 24) | i;
+                tiny.push(v, v, v, v);
+            }
+            running.fetch_sub(1);
+        });
+    uint64_t popped = 0, torn = 0;
+    auto drain = [&] {
+        while (rd.pop(tiny, &m)) {
+            ++popped;
+            torn += m.id != m.program || m.id != m.entity || m.id != m.ms;
+        }
+    };
+    while (running.load()) drain();
+    for (auto& x : th) x.join();
+    drain();
+    check(popped > 0 && torn == 0, "eight writers lapping a two-slot ring: no entry made of two pushes");
+    if (torn) std::printf("  (%llu of %llu entries torn)\n", static_cast<unsigned long long>(torn), static_cast<unsigned long long>(popped));
+}
+
+static void test_sampling() {
+    uint32_t picked = 0;
+    for (uint64_t i = 0; i < 20; ++i) picked += sample(i, 20, 32);
+    check(picked == 20, "under the budget: every creation is resolved");
+    picked = 0;
+    for (uint64_t i = 0; i < 1000; ++i) picked += sample(i, 1000, 32);
+    check(picked >= 32 && picked <= 33, "1000 queued, budget 32: about 32, evenly spread");
+    check(sample(0, 1000, 32) && !sample(1, 1000, 32), "the stride starts at the first");
+    check(!sample(0, 10, 0), "no budget: nothing");
+    check(since(5000, 2000) == 3000 && since(5000, kNever) == kNever && since(0x10, 0xFFFFFFF0u) == 0x20, "since: wraps, never stays never");
+    check(since(2000, 2500) == kNever, "since: a time after now (a teleport reported later in the step) is never, not 4294966.8 s");
+}
+
+static void test_makers() {
+    MakerSet<4> s;
+    const uint8_t a[16] = {1}, b[16] = {2}, none[16] = {};
+    check(s.size() == 1 && s.intern(a, b) == 1 && s.intern(a, b) == 1, "index 0 is 'not sampled'; one maker once");
+    check(s.intern(b, a) == 2 && s.intern(a, none) == 3, "the order of hit and root templates matters; no root is a maker too");
+    check(s.intern(none, none) == 0 && s.over == 1, "a full set (index 0 reserved, 3 makers): the next is counted, index 0");
+    check(std::memcmp(s.hit(2), b, 16) == 0 && std::memcmp(s.root(2), a, 16) == 0, "a maker's templates");
+    s.clear();
+    check(s.size() == 1 && s.over == 0 && s.intern(b, b) == 1, "clear");
+}
+
+static void test_info_table() {
+    InfoTable<16, 4> t;
+    MadeInfo v{};
+    v.maker = 3;
+    v.first = static_cast<uint8_t>(Fate::Owned);
+    v.root = 4242;
+    check(t.get(key_of(1, 0x01000005), 0x01000005) == nullptr, "empty: nothing");
+    t.put(key_of(1, 0x01000005), 0x01000005, v);
+    const MadeInfo* g = t.get(key_of(1, 0x01000005), 0x01000005);
+    check(g && g->maker == 3 && g->root == 4242, "put, get");
+    check(t.get(key_of(1, 0x02000005), 0x02000005) == nullptr, "another generation of the slot: not this instance's record");
+    v.maker = 4;
+    t.put(key_of(1, 0x02000005), 0x02000005, v);
+    check(t.get(key_of(1, 0x01000005), 0x01000005) == nullptr && t.get(key_of(1, 0x02000005), 0x02000005)->maker == 4 && t.used() == 1,
+          "a reused slot's new instance takes the entry");
+    // a full probe window evicts its oldest entry, counted
+    std::vector<uint32_t> same;
+    for (uint32_t id = 1; same.size() < 5 && id < 100000; ++id)
+        if (InfoTable<16, 4>::home(key_of(1, id)) == 6) same.push_back(id);
+    InfoTable<16, 4> f;
+    for (int i = 0; i < 5; ++i) v.maker = static_cast<uint16_t>(10 + i), f.put(key_of(1, same[i]), same[i], v);
+    check(f.evicted == 1 && f.get(key_of(1, same[4]), same[4]) && f.get(key_of(1, same[4]), same[4])->maker == 14,
+          "a fifth key with one home: put, one entry evicted");
+    f.clear();
+    check(f.used() == 0 && f.get(key_of(1, same[4]), same[4]) == nullptr, "clear");
+}
+
+static void test_pair_counts() {
+    PairCounts<8> c;
+    for (int i = 0; i < 4; ++i) c.add(175368754u, 2);
+    for (int i = 0; i < 2; ++i) c.add(0x565222b9u, 0);
+    c.add(0x565222b9u, 1);
+    c.add(175368754u, 0);
+    PairTop top[3];
+    const size_t n = c.top(top, 3);
+    check(n == 3 && top[0].program == (175368754u) && top[0].maker == 2 && top[0].count == 4, "the largest pair first");
+    check(top[1].program == 0x565222b9u && top[1].maker == 0 && top[1].count == 2, "then the next");
+    check(c.total() == 8 && c.distinct() == 4, "totals");
+    PairCounts<2> small;
+    small.add(1, 1), small.add(2, 2), small.add(3, 3);
+    check(small.overflow() == 1 && small.distinct() == 2, "a full table counts the overflow");
+    c.clear();
+    check(c.total() == 0 && c.top(top, 3) == 0, "clear");
+}
+
+static void test_suspects() {
+    Suspects<16, 4> t;
+    const uint64_t k1 = key_of(1, 0x0700000a), k2 = key_of(1, 0x0700000b);
+    check(t.seen(k1, 0x0700000a, 1000, 1) == 0, "first seen orphaned: 0 ms");
+    check(t.seen(k2, 0x0700000b, 1000, 1) == 0, "another one");
+    check(t.seen(k1, 0x0700000a, 11000, 2) == 10000, "seen again 10 s later: orphaned 10 s");
+    t.prune(2);
+    check(t.used() == 1, "prune: the one not seen in the last count goes (it ended, or is owned again)");
+    check(t.seen(k2, 0x0700000b, 12000, 3) == 0, "seen again after a gap: counted from 0 again");
+    check(t.seen(k1, 0x0800000a, 12000, 3) == 0, "the slot's next instance (another generation): from 0, not the old one's time");
+    check(t.seen(k1, 0x0800000a, 0x10, 4) == 0x10 - 12000u, "the clock wraps");
+    t.forget(k1);
+    check(t.seen(k1, 0x0800000a, 20000, 5) == 0, "forget: ended through Kiln, a later orphan of the slot starts again");
+    // a full probe window refuses (counted), never evicts a suspect's time
+    std::vector<uint32_t> same;
+    for (uint32_t id = 1; same.size() < 5 && id < 100000; ++id)
+        if (Suspects<16, 4>::home(key_of(1, id)) == 9) same.push_back(id);
+    Suspects<16, 4> f;
+    for (int i = 0; i < 4; ++i) f.seen(key_of(1, same[i]), same[i], 100, 1);
+    check(f.seen(key_of(1, same[4]), same[4], 100, 1) == kNever && f.full == 1, "a full window: not tracked (kNever), counted");
+    check(f.seen(key_of(1, same[0]), same[0], 5100, 2) == 5000, "the tracked ones keep their time");
+}
+
+static void test_cleanup_pick() {
+    // gone for long enough: ended; gone too briefly, replaced (its entity lives), ending, owned: left alone
+    int asked = 0;
+    auto none = [&] { return ++asked, true; };   // kiln.spawn: no entity of that id
+    auto other = [&] { return ++asked, false; }; // kiln.spawn: the id names another entity now
+    check(cleanup_ends(Fate::Gone, kInitialized, 60000, 60000, none), "gone, no such entity, orphaned 60 s of 60: end it");
+    check(!cleanup_ends(Fate::Gone, kInitialized, 59999, 60000, none), "gone for less: not yet");
+    check(!cleanup_ends(Fate::Gone, kInitialized, 600000, 60000, other), "no Impact but the entity id names another entity (reused): left alone");
+    check(!cleanup_ends(Fate::Replaced, kInitialized, 600000, 60000, none), "replaced: its entity lives, its shutdown code would run on it: left alone");
+    check(!cleanup_ends(Fate::Ending, kInitialized | kShutdownScheduled, 600000, 60000, none) &&
+              !cleanup_ends(Fate::Owned, kInitialized, 600000, 60000, none),
+          "owned or ending: the game's");
+    check(!cleanup_ends(Fate::Gone, kInitialized, kNever, 60000, none), "not tracked: left alone");
+    // review of kiln#116: the game's Impact destroy callback ends only an Initialized instance (S 0x994bd0); so does Kiln
+    check(!cleanup_ends(Fate::Gone, 0, 600000, 60000, none), "not Initialized (a create that did not finish): left alone, as the game's callback does");
+    asked = 0;
+    cleanup_ends(Fate::Gone, kInitialized, 1000, 60000, none);
+    cleanup_ends(Fate::Replaced, kInitialized, 600000, 60000, none);
+    cleanup_ends(Fate::Gone, 0, 600000, 60000, none);
+    check(asked == 0, "kiln.spawn is asked only for an orphan that is otherwise due (not for every orphan every 10 s)");
+    cleanup_ends(Fate::Gone, kInitialized, 60000, 60000, none);
+    check(asked == 1 && kInitialized == 0x01, "and asked once for one that is due");
+}
+
+static void test_again_list() {
+    AgainList<3> a;
+    uint32_t n = 99;
+    check(a.swap(&n) && n == 0, "first Pre: nothing from before");
+    a.push({1, 10, 7, 2, 1});
+    a.push({2, 11, 7, 2, 0});
+    const Again* last = a.swap(&n);
+    check(n == 2 && last[0].id == 1 && last[1].entity == 11 && last[1].marked == 0, "the next Pre reads what the last one pushed");
+    a.push({3, 12, 7, 2, 1});
+    check(last[0].id == 1 && last[1].id == 2, "pushing this Pre's leaves the last Pre's list as it was");
+    for (uint32_t i = 4; i < 8; ++i) a.push({i, 0, 0, 0, 0});
+    check(a.over == 2, "a full half counts what it could not take");
+    last = a.swap(&n);
+    check(n == 3 && last[0].id == 3 && last[2].id == 5, "three of this Pre's, in order");
+    last = a.swap(&n);
+    check(n == 0, "a Pre that pushed nothing: nothing next time");
+    a.push({9, 0, 0, 0, 0});
+    a.clear();
+    last = a.swap(&n);
+    check(n == 0 && a.over == 0, "clear (a new world)");
+    check(kImpactInitialized == 0xadf19f25u, "ImpactInitialized's hash");
+}
+
 int main() {
     test_layout();
     test_thresholds();
@@ -196,10 +450,22 @@ int main() {
     test_age_table();
     test_age_table_threads();
     test_control();
+    test_fate();
+    test_made_ring();
+    test_made_ring_threads();
+    test_made_ring_laps();
+    test_sampling();
+    test_makers();
+    test_info_table();
+    test_pair_counts();
+    test_suspects();
+    test_cleanup_pick();
+    test_again_list();
     if (g_fail) {
         std::printf("impact_watch_test: %d failure(s)\n", g_fail);
         return 1;
     }
-    std::puts("impact_watch_test: layout check, thresholds, top programs, oldest pick, age table, control words");
+    std::puts("impact_watch_test: layout check, thresholds, top programs, oldest pick, age table, control words, fates, creation "
+              "ring, sampling, makers, maker table, counts by program and maker, orphan suspects, the cleanup's pick, the second look");
     return 0;
 }

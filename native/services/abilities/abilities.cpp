@@ -785,7 +785,7 @@ uint32_t __fastcall hk_create(uintptr_t system, uint32_t program_id, uint32_t en
     if (!id) return id;
     if (lab_lockhold_armed()) lab_hold_lock_now();
     g_system.store(system, std::memory_order_relaxed);
-    iw::on_created(system, id);  // the impact pool watch's creation time (lock-free, no allocation)
+    iw::on_created(system, id, program_id, entity);  // the impact pool watch: creation time and maker (lock-free, no allocation)
     if (c_created.fetch_add(1, std::memory_order_relaxed) == 0 || g_first_instance.load(std::memory_order_relaxed) == 0)
         g_first_instance.store(id, std::memory_order_relaxed);
     const uint32_t interest = g_interest.load(std::memory_order_relaxed);

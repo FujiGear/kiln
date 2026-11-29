@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "kiln.abilities' impact pool watch (inbox 116; docs/re/impact.md 'The impact memory pool'). Read-only: no hook. ImpactSystem+0 is the one allocator every impact's stack, hit memory and collision arrays come from (16 MiB); the game's own report (impact/ReportUsage, client 0x12454b0, server 0x99c680) copies its stats (impact/AllocStats: used at +alloc.used, peak 8 bytes after it, capacity at +alloc.capacity) and walks the instance slot pool at ImpactSystem+sys.pool (blocks of 0x40 bytes, slots of 0x200 bytes, bit 31 of a slot's first dword = free, the instance 8 bytes into the slot, its program id at slot+slot.program). impact/PoolAlloc (client 0x123e410, server 0x9952f0) takes a slot and counts live and peak instances at pool+pool.live / pool.peak.",
+  "comment": "kiln.abilities' impact pool watch (inbox 116; docs/re/impact.md 'The impact memory pool'). Read-only: no hook. ImpactSystem+0 is the one allocator every impact's stack, hit memory and collision arrays come from (16 MiB); the game's own report (impact/ReportUsage, client 0x12454b0, server 0x99c680) copies its stats (impact/AllocStats: used at +alloc.used, peak 8 bytes after it, capacity at +alloc.capacity) and walks the instance slot pool at ImpactSystem+sys.pool (blocks of 0x40 bytes, slots of 0x200 bytes, bit 31 of a slot's first dword = free, the instance 8 bytes into the slot, its program id at slot+slot.program). impact/PoolAlloc (client 0x123e410, server 0x9952f0) takes a slot and counts live and peak instances at pool+pool.live / pool.peak. Since 0.2.0-dev.31.33 (kiln#116, feature impact.end): the game's end path of an instance. impact/ScheduleEnd (client 0x1237f40, server 0x98ee20; ImpactSystem*, impact id) checks the id against its slot and, unless the instance is ShutdownScheduled (flag 0x80 at +0x1F2), puts it on the ImpactSystem's pending list (data at +sys.pending, count at +sys.pending_count) and sets the flag; impact/ImpactDestroyed (client 0x287e70, server 0x985c0) is keen::ecs::Impact's destroy callback, registered at world setup, and calls it with the component's impactId (+comp.instance); impact/DrainEnds (client 0x12398f0, server 0x9907d0), called at the start of impact_simulation's update, ends every listed instance: its shutdown code, its memory, its slot. Kiln calls only impact/ScheduleEnd (the orphan cleanup, off by default).",
   "symbols": {
     "impact/ReportUsage": {
       "find": [
@@ -60,6 +60,27 @@
           "pattern": "49 8D 45 {impact/sys.pool:d8} 4C 89 74 24 48 48 8B C8 48 89 45 ?? 48 8D 55 ?? E8 {impact/PoolAlloc:rel32}"
         }
       ]
+    },
+    "impact/ScheduleEnd": {
+      "find": [
+        {
+          "pattern": "85 D2 0F 84 ?? ?? ?? ?? 89 54 24 10 48 83 EC 28 4C 8B C9 8B C2 48 8B 89 B0 00 00 00 25 FF FF FF 00 44 8B C0 49 D3 E8 49 8B 89 C0 00 00 00 48 23 C8 4D 3B 81 90 00 00 00 73 ?? 49 8B 81 88 00 00 00 49 C1 E0 06 49 3B 4C 00 10 73 ?? 4D 8B 44 00 08 48 C1 E1 09 4C 03 C1 C1 EA 18 41 8B 00 0F BA F0 1F 3B C2 75 ?? 48 89 5C 24 20 49 8D 40 08 33 DB 4D 85 C0 48 0F 45 D8 48 85 DB 74 ?? F6 83 F2 01 00 00 80 75 ?? 49 8D 89 {impact/sys.pending:d32} 48 8D 54 24 38 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 80 8B F2 01 00 00 80"
+        }
+      ]
+    },
+    "impact/ImpactDestroyed": {
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 48 8B 59 08 48 85 DB 74 ?? 48 89 7C 24 30 48 8B 79 18 48 8B CB 8B 57 {impact/comp.instance:d8} E8 ?? ?? ?? ?? 84 C0 74 ?? 8B 57 ?? 48 8B CB E8 {impact/ScheduleEnd:rel32}"
+        }
+      ]
+    },
+    "impact/DrainEnds": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 99 10 01 00 00 33 FF 48 8B F1 48 39 BB {impact/sys.pending_count:d32} 0F 86 ?? ?? ?? ?? 0F 1F 84 00 00 00 00 00 48 8B 83 {impact/sys.pending:d32} 8B 0C B8"
+        }
+      ]
     }
   },
   "constants": {
@@ -78,7 +99,12 @@
     },
     "impact/block.capacity": {},
     "impact/block.live": {},
-    "impact/slot.program": {}
+    "impact/slot.program": {},
+    "impact/sys.pending": {
+      "min_votes": 2
+    },
+    "impact/sys.pending_count": {},
+    "impact/comp.instance": {}
   },
   "features": {
     "impact.pool": {
@@ -101,6 +127,18 @@
         "impact/block.capacity",
         "impact/block.live",
         "impact/slot.program"
+      ]
+    },
+    "impact.end": {
+      "symbols": [
+        "impact/ScheduleEnd",
+        "impact/ImpactDestroyed",
+        "impact/DrainEnds"
+      ],
+      "constants": [
+        "impact/sys.pending",
+        "impact/sys.pending_count",
+        "impact/comp.instance"
       ]
     }
   }
