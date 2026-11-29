@@ -827,7 +827,11 @@ public static unsafe class GameEvents
         if (world == 0) throw new InvalidOperationException("no server world");
         var bytes = v.Bytes;
         int r;
-        fixed (byte* p = bytes) r = tbl->EventPost((nuint)world, t.Hash, p, (uint)bytes.Length);
+        var tail = (TypesNative.TableTail*)tbl;
+        fixed (byte* p = bytes)
+            r = tbl->Header.Size >= (uint)sizeof(TypesNative.TableTail) && tail->EventPostBy != null
+                ? tail->EventPostBy(Services.CallerOwner, (nuint)world, t.Hash, p, (uint)bytes.Length)  // the Gate records it for the mod
+                : tbl->EventPost((nuint)world, t.Hash, p, (uint)bytes.Length);
         return r switch
         {
             0 => true,
@@ -1112,6 +1116,20 @@ internal static unsafe class TypesNative
         public delegate* unmanaged[Cdecl]<ulong, uint, delegate* unmanaged[Cdecl]<void*, void*, void>,
             delegate* unmanaged[Cdecl]<void*, void*, void>, void*, ulong*, int> SystemHook;
         public delegate* unmanaged[Cdecl]<ulong, int> SystemUnhook;
+    }
+
+    // The members appended after Table (kiln_types.h), read only when the header covers them: external_runner,
+    // type_impact_name, in_system_callback, ecs_registry (not used here), and since 0.2.0-dev.32 (the Gate, lane G10)
+    // event_post_by: event_post owned by the calling mod (ecs[world].postEvent recorded for it)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableTail
+    {
+        public Table Base;
+        public void* ExternalRunner;
+        public void* TypeImpactName;
+        public void* InSystemCallback;
+        public void* EcsRegistry;
+        public delegate* unmanaged[Cdecl]<ulong, nuint, uint, void*, uint, int> EventPostBy;
     }
 
     /// <summary>The table since 0.2.0-dev.28: v1 plus external_runner (06a) and type_impact_name, in the header's
