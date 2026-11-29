@@ -249,7 +249,6 @@
       "namePlaceholder": "Главная база",
       "radiusLabel": "Радиус в метрах, от 1 до 2000",
       "centre": "Центр",
-      "yHeight": "y, высота",
       "player": "Игрок",
       "whereStands": "Где стоит {name}",
       "noPlayerPos": "Нет позиции для этого игрока.",
@@ -294,7 +293,6 @@
       "nobodyOnline": "никого в сети",
       "searchItems": "Поиск по предметам сервера…",
       "noItemSearch": "item_search недоступен",
-      "gearTag": " · снаряжение",
       "enterXyz": "Введите x, y и z.",
       "coordsRange": "Координаты вне допустимых пределов.",
       "yHeight": "y (высота)",
@@ -637,6 +635,101 @@
       "clearRoute": "Убрать маршрут",
       "routeEmpty": "Щёлкните по маркеру или карте и выберите «Маршрут …», чтобы измерить расстояние от игрока или точки."
     },
+    "pick": {
+      "rawToggle": "Дополнительно: вставить исходный id",
+      "listToggle": "Назад к списку",
+      "useTyped": "Взять «{text}» как введено (исходный id)",
+      "loading": "Загрузка списка…",
+      "searching": "Поиск…",
+      "none": "Ничего не найдено. Попробуйте другое слово или вставьте id.",
+      "typeMore": "Введите не меньше {n} букв для поиска.",
+      "more": "Ещё {n}. Введите текст, чтобы сузить список.",
+      "notListed": "нет в списке этого сервера",
+      "noCatalog": "Этот сервер не даёт здесь списка (более старый Kiln.Admin, или вашей роли нельзя его читать): введите id.",
+      "results": "Совпадения",
+      "stepLess": "Меньше: {label}",
+      "stepMore": "Больше: {label}",
+      "stepClear": "Вернуть значение игры: {label}",
+      "swatchCustom": "Другой цвет",
+      "choose": "Выбрать…",
+      "removeRow": "Убрать {value}",
+      "addRow": "Добавить значение",
+      "advancedJson": "Дополнительно: исходный JSON",
+      "advancedPath": "Дополнительно: задать путь вручную",
+      "badJson": "Это не JSON.",
+      "on": "Вкл.",
+      "off": "Выкл.",
+      "unit": {
+        "seconds": "с",
+        "minutes": "мин",
+        "metres": "м",
+        "times": "×"
+      },
+      "creature": {
+        "placeholder": "Поиск существ по имени",
+        "noCatalog": "Этот сервер не выдаёт список своих существ (более старый Kiln.Admin, или вашей роли нельзя читать каталог): введите имя шаблона или id варианта.",
+        "level": "уровень {level}",
+        "levels": "уровень {min}–{max}",
+        "boss": "босс",
+        "modded": "добавлено модом",
+        "kind": {
+          "enemy": "Враги",
+          "wildlife": "Дикие звери",
+          "animal": "Животные",
+          "villager": "Жители",
+          "misc": "Другие существа"
+        }
+      },
+      "spot": {
+        "button": "Выбрать на карте",
+        "title": "Выберите место на карте",
+        "titleFor": "Выберите место на карте: {what}",
+        "hint": "Щёлкните на карте по месту, маркеру, игроку, путевой точке или алтарю, затем выберите «Взять это место».",
+        "use": "Взять это место",
+        "noHeight": "У карты нет высоты для этого места: введите y (высоту) сами."
+      },
+      "player": {
+        "placeholder": "Поиск игроков по имени",
+        "raw": "SteamID64 (17 цифр)",
+        "online": "в сети",
+        "inWorld": "В мире",
+        "seen": "Заходили раньше",
+        "add": "Добавить игрока: найдите по имени или вставьте SteamID64",
+        "open": "Открыть игрока: найдите по имени или вставьте SteamID64"
+      },
+      "node": {
+        "placeholder": "Поиск узлов прав",
+        "raw": "Узел, например claims.command.claim или claims.*"
+      },
+      "entry": {
+        "raw": "Имя записи или id 0x",
+        "all": "Все"
+      },
+      "item": {
+        "raw": "Номер предмета, например #471823515",
+        "rawName": "Отладочное имя или id Kiln (mod:name)",
+        "stack": "стак до {n}",
+        "blueprint": "чертёж",
+        "category": {
+          "Customization": "Внешний вид",
+          "Equipment": "Броня",
+          "Weapons": "Оружие",
+          "Tools": "Инструменты",
+          "Instrument": "Музыкальные инструменты",
+          "FishingRod": "Удочки",
+          "BuildTools": "Строительные инструменты",
+          "Consumables": "Расходники",
+          "Ammunition": "Боеприпасы",
+          "Materials": "Материалы",
+          "Blueprints": "Чертежи",
+          "Currency": "Валюта",
+          "Collectibles": "Коллекционные предметы",
+          "AnimalFood": "Корм для животных",
+          "WeaponGem": "Камни для оружия",
+          "ColorPalette": "Красители"
+        }
+      }
+    },
     "crashes": {
       "title": "Отчёты о сбоях",
       "sub": "Kiln пишет отчёт, когда сбой даёт мод или сам Kiln: мод, исключение, список модов и журнал вокруг.",
@@ -766,7 +859,10 @@
       "search": "Поиск",
       "searchSub": "По имени, id 0x или GUID",
       "sectionLabel": "Раздел",
-      "searchPlaceholder": "имя содержит…",
+      "pickPlaceholder": "Поиск записей по имени, id 0x или GUID",
+      "browseHint": "Ищите выше по всем разделам или выберите раздел, чтобы показать его записи.",
+      "resetAll": "Сбросить запись",
+      "resetAllTip": "Снять все изменения Kiln.Admin в этой записи",
       "entries": "Записи",
       "nothingFound": "Ничего не найдено",
       "nothingFoundHint": "Попробуйте имя покороче.",
@@ -786,9 +882,7 @@
       "fieldInfo": "{type}: {value} (в игре: {original})",
       "fieldInfoRo": "{type}: {value} (в игре: {original}) · только чтение",
       "filterFields": "Фильтр полей",
-      "filterFieldsPlaceholder": "фильтр полей…",
-      "fields": "Поля",
-      "type": "Тип"
+      "filterFieldsPlaceholder": "фильтр полей…"
     },
     "spawn": {
       "removed": "Убрано: {n}",
@@ -881,6 +975,9 @@
       "noDeathsHint": "Kiln сообщает о каждой смерти игрока и о том, кто или что нанёс смертельный удар."
     },
     "creatures": {
+      "lootMin": "Слоты добычи, не меньше",
+      "lootMax": "Слоты добычи, не больше",
+      "targetPick": "Игрок или id сущности",
       "anyKind": "Любой тип",
       "title": "Существа",
       "sub": "Шаблонов: {templates}, изменено: {creatures}, изменений от модов: {changes}.",
@@ -991,7 +1088,9 @@
       "lookUp": "Найти",
       "newContent": "Новый контент",
       "registry": "Реестр",
-      "searchPlaceholder": "Поиск по имени или id (Material_T1_Wood_Logs, 0x2b0cf1d5)…",
+      "pickPlaceholder": "Поиск записей по имени",
+      "anyOfCategory": "любой предмет категории {category}",
+      "languages": "Языки",
       "debugHint": "Отладочные имена игры; id тоже подходят.",
       "lookEmpty": "Найдите что-нибудь",
       "lookEmptyHint": "Найдите выше, затем читайте и меняйте поля.",
@@ -1017,7 +1116,6 @@
       "needNumber": "Нужно число",
       "needWhole": "Нужно целое число",
       "textMax": "Текст до 2000 символов",
-      "seconds": "секунды",
       "setTemporary": "{entry}.{field} = {value} (временно)",
       "fieldRule": "Поле: путь вида maxStackSize или equipment.slot",
       "singleSub": "Kiln.Admin этого сервера пока не умеет показывать список полей: по одному полю за раз",
@@ -1141,7 +1239,6 @@
       "checkTitle": "Проверить разрешение",
       "checkSub": "Как Kiln решает это прямо сейчас",
       "playerOption": "Игрок…",
-      "or": "или",
       "nodeCheckPlaceholder": "узел, например mymod.command.home",
       "allowedCap": "Разрешено",
       "deniedCap": "Запрещено",

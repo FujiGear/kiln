@@ -83,7 +83,7 @@ export function NumberInput({ value, onCommit, integer, min, max, step, invalid,
   return (
     <input className={["k-input k-num", (invalid || (bad && text !== "")) && "invalid", className].filter(Boolean).join(" ")} inputMode={integer ? "numeric" : "decimal"}
       value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") setText(String(value ?? "")); }}
-      step={step} min={min} max={max} aria-invalid={invalid || bad || undefined} {...rest} />
+      step={step} min={min} max={max} aria-invalid={invalid || (bad && text !== "") || undefined} {...rest} />
   );
 }
 

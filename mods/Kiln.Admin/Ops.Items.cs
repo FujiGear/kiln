@@ -56,8 +56,9 @@ internal static partial class Ops
                 ["status"] = result.Status.ToString(),
             };
         });
-        // {q} -> [{id, name, debug, gear}]: name is what players see (a mod item's own display name too), debug the
-        // game's debug name; a mod item is also found by its display name.
+        // {q} -> [{id, name, debug, gear, category, rarity, maxStack, levelMin, levelMax, blueprint}]: name is what
+        // players see (a mod item's own display name too), debug the game's debug name; a mod item is also found by its
+        // display name. The fields after gear are since 0.2.0-dev.31.34 (the admin pages' item picker shows them).
         bridge.Register("item_search", req =>
         {
             var q = req["q"]?.GetValue<string>() ?? throw new AdminError("q required");
@@ -67,12 +68,21 @@ internal static partial class Ops
                 if (hits.Count < 50 && shown.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) && Items.Lookup(debug) is { } extra &&
                     !hits.Any(h => h.Id == extra.Id))
                     hits.Add(extra);
-            return new JsonArray([.. hits.Select(i => (JsonNode)new JsonObject
-            {
-                ["id"] = i.Id.Value, ["name"] = i.DisplayName ?? mod.GetValueOrDefault(i.Name) ?? i.Name, ["debug"] = i.Name, ["gear"] = i.IsGear,
-            })]);
+            return new JsonArray([.. hits.Select(i => (JsonNode)ItemHitJson(i, mod))]);
         });
     }
+
+    /// <summary>One item_search hit. <c>category</c> and <c>rarity</c> are the enums' names (ItemCategory, ItemRarity); a
+    /// value a game update added that they do not name yet is its number as text.</summary>
+    internal static JsonObject ItemHitJson(ItemInfo i, IReadOnlyDictionary<string, string> modNames) => new()
+    {
+        ["id"] = i.Id.Value, ["name"] = i.DisplayName ?? modNames.GetValueOrDefault(i.Name) ?? i.Name, ["debug"] = i.Name, ["gear"] = i.IsGear,
+        ["category"] = EnumName(i.Category), ["rarity"] = EnumName(i.Rarity), ["maxStack"] = i.MaxStack,
+        ["levelMin"] = i.LevelMin, ["levelMax"] = i.LevelMax, ["blueprint"] = i.IsBlueprint,
+    };
+
+    private static string EnumName<T>(T value) where T : struct, Enum =>
+        Enum.IsDefined(value) ? value.ToString() : Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Display names of the items mods define (kiln.content definitions: displayName, else the English or
     /// every-language name in texts), by debug name. Empty without kiln.content.</summary>

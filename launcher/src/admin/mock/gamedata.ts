@@ -32,7 +32,8 @@ export function installGameData(w: MockWorld) {
   };
   const head = (e: Any) => ({ section: e.section, name: e.name, id: e.id, guid: e.guid, modified: e.modified, clone: e.clone });
   const field = (e: Any, path: string) => {
-    if (!path) return Object.fromEntries(Object.entries(e.fields).map(([k, v]: [string, Any]) => [k, v.value]));
+    // the whole entry: its node, as kiln.gamedata answers it (GameDataEntry.GetJson: {path, type, value, address})
+    if (!path) return { path: "", type: `keen::${e.section}`, value: Object.fromEntries(Object.entries(e.fields).map(([k, v]: [string, Any]) => [k, v.value])), address: 0x7ff6_0000 };
     const f = e.fields[path];
     if (!f) throw new OpError(`${e.name}.${path}: no such path`);
     return { path, type: f.type, value: f.value, original: f.original, writable: f.writable };

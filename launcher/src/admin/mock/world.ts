@@ -195,7 +195,21 @@ export class MockWorld {
     const q = req.q;
     if (typeof q !== "string") throw new OpError("q required");
     const ql = q.toLowerCase();
-    return this.fx.items.filter((i) => i.name.toLowerCase().includes(ql)).sort((a, b) => Number(!a.name.toLowerCase().startsWith(ql)) - Number(!b.name.toLowerCase().startsWith(ql)) || a.name.length - b.name.length).slice(0, 50);
+    return this.fx.items.filter((i) => i.name.toLowerCase().includes(ql)).sort((a, b) => Number(!a.name.toLowerCase().startsWith(ql)) - Number(!b.name.toLowerCase().startsWith(ql)) || a.name.length - b.name.length).slice(0, 50)
+      .map((i) => this.itemHit(i));
+  }
+  /** A hit as Kiln.Admin 0.2.0-dev.31.34 answers it: the fixture's row (a capture's own fields win) with a debug name,
+   *  a category, a rarity, a stack size and a level range made up from the synthetic name. */
+  itemHit(i: Any) {
+    const n = this.fx.items.indexOf(i);
+    const rarity = ["Common", "Uncommon", "Rare", "Epic", "Legendary"][i.gear ? n % 5 : 0];
+    const category = i.gear ? (/armor|helmet|chest|boots|gloves|shield/i.test(i.name) ? "Equipment" : /tool|pickaxe|axe/i.test(i.name) ? "Tools" : "Weapons")
+      : /potion|food|soup|bandage/i.test(i.name) ? "Consumables" : /arrow|ammo/i.test(i.name) ? "Ammunition" : "Materials";
+    const tier = Number(/T(\d+)/.exec(i.name)?.[1] ?? 1);
+    return {
+      debug: String(i.name).replace(/[^A-Za-z0-9]+/g, "_"), category, rarity, maxStack: i.gear ? 1 : 500,
+      levelMin: i.gear ? tier * 5 : 0, levelMax: i.gear ? tier * 5 + 4 : 0, blueprint: false, ...i,
+    };
   }
   op_inventory(req: Obj) {
     const p = this.player(req);

@@ -4,7 +4,8 @@
 import { useAdminCall, useAdminQuery } from "../../../api/admin";
 import { useHostOp } from "../../catalog";
 import { useT } from "../../../i18n";
-import { Field, NumberInput, Segmented, toastError } from "../../ui";
+import { Choice, Stepper } from "../../pick/controls";
+import { Field, toastError } from "../../ui";
 import { AppliesBadge } from "./ItemEditsPanel";
 
 /** progression_rules_get / progression_rules_set's answer. */
@@ -32,17 +33,16 @@ export function ProgressionRulesPanel() {
     <div className="ka-progression-rules">
       <Field label={t("admin.progressionRules.levelCap")} badges={<AppliesBadge applies="restart" />}
         hint={r?.running ? t("admin.progressionRules.running", { n: r.running.levelCap }) : undefined}>
-        <NumberInput value={r?.levelCap ?? null} integer min={1} max={1000} placeholder={t("admin.progressionRules.games")} disabled={!canSet} onCommit={(n) => send({ levelCap: n })} />
+        <Stepper label={t("admin.progressionRules.levelCap")} value={r?.levelCap ?? null} nullable integer min={1} max={1000} start={r?.running?.levelCap} placeholder={t("admin.progressionRules.games")} disabled={!canSet} onCommit={(n) => send({ levelCap: n })} />
       </Field>
       <Field label={t("admin.progressionRules.points")} badges={<AppliesBadge applies="restart" />}
         hint={r?.running ? t("admin.progressionRules.running", { n: r.running.skillPointsPerLevel }) : undefined}>
-        <NumberInput value={r?.skillPointsPerLevel ?? null} integer min={0} max={100} placeholder={t("admin.progressionRules.games")} disabled={!canSet} onCommit={(n) => send({ skillPointsPerLevel: n })} />
+        <Stepper label={t("admin.progressionRules.points")} value={r?.skillPointsPerLevel ?? null} nullable integer min={0} max={100} start={r?.running?.skillPointsPerLevel} placeholder={t("admin.progressionRules.games")} disabled={!canSet} onCommit={(n) => send({ skillPointsPerLevel: n })} />
       </Field>
       <Field label={t("admin.progressionRules.skillCost")} badges={<AppliesBadge applies="now" />} hint={t("admin.progressionRules.skillCostHint")}>
-        {canSet ? <Segmented<"1" | "0.5" | "0"> aria-label={t("admin.progressionRules.skillCost")} value={String(r?.skillCost ?? 1) as "1" | "0.5" | "0"}
+        <Choice aria-label={t("admin.progressionRules.skillCost")} value={String(r?.skillCost ?? 1)} disabled={!canSet}
           onChange={(v) => send({ skillCost: Number(v) as 1 | 0.5 | 0 })}
-          options={[{ id: "1", label: t("admin.progressionRules.normal") }, { id: "0.5", label: t("admin.progressionRules.half") }, { id: "0", label: t("admin.progressionRules.free") }]} />
-          : <b>{r?.skillCost === 0 ? t("admin.progressionRules.free") : r?.skillCost === 0.5 ? t("admin.progressionRules.half") : t("admin.progressionRules.normal")}</b>}
+          options={[{ value: "1", label: t("admin.progressionRules.normal") }, { value: "0.5", label: t("admin.progressionRules.half") }, { value: "0", label: t("admin.progressionRules.free") }]} />
       </Field>
     </div>
   );

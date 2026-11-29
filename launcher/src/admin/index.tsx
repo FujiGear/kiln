@@ -9,6 +9,7 @@ import { t } from "../i18n";
 import { startHistory } from "./history";
 import { ADMIN_MERGED } from "../shell/serverNav";
 import { pageListed } from "./catalog";
+import { MapPickHost } from "./pick/MapPick";
 import AdminPlayersPage from "./pages/AdminPlayersPage";
 import AdminMapPage from "./pages/AdminMapPage";
 import AdminZonesPage from "./pages/AdminZonesPage";
@@ -30,6 +31,7 @@ import "./admin.css";
 
 export { AdminProvider } from "../api/admin";
 export { ConfirmHost } from "./ui";
+export { MapPickHost } from "./pick/MapPick";
 
 /** The admin pages (route segment, label (call it: the current language), page). Every page of the package is here; the
  *  ones only Kilnwarden has (catalog.ts KILNWARDEN_ONLY_PAGES) are routed only where the host says it is Kilnwarden. */
@@ -61,9 +63,15 @@ export function adminBase(serverId: string) {
   return `/servers/${encodeURIComponent(serverId)}/admin`;
 }
 
-/** The admin pages render inside the server's layout, which also hosts their confirm() dialogs (ConfirmHost). */
+/** The admin pages render inside the server's layout, which also hosts their confirm() dialogs (ConfirmHost). The map
+ *  dialog behind the forms' "Pick on the map" is theirs alone, so it is mounted here. */
 function AdminLayout() {
-  return <Outlet />;
+  return (
+    <>
+      <Outlet />
+      <MapPickHost />
+    </>
+  );
 }
 
 /** Old admin routes that are merged into the server's own pages (App.tsx redirects them before this bundle loads;

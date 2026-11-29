@@ -246,7 +246,6 @@
       "namePlaceholder": "主基地",
       "radiusLabel": "半径（1～2000 米）",
       "centre": "中心点",
-      "yHeight": "y（高度）",
       "player": "玩家",
       "whereStands": "{name} 所在位置",
       "noPlayerPos": "无法获取该玩家的位置。",
@@ -291,7 +290,6 @@
       "nobodyOnline": "无人在线",
       "searchItems": "搜索服务器上的物品…",
       "noItemSearch": "item_search 不可用",
-      "gearTag": " · 装备",
       "enterXyz": "输入 x、y、z 坐标。",
       "coordsRange": "坐标超出范围。",
       "yHeight": "y（高度）",
@@ -631,6 +629,101 @@
       "clearRoute": "清除路线",
       "routeEmpty": "点击标记或地图上的点，通过路线选项测量玩家或指定地点到目标的距离。"
     },
+    "pick": {
+      "rawToggle": "高级：粘贴原始 ID",
+      "listToggle": "返回列表",
+      "useTyped": "按输入使用“{text}”（原始 ID）",
+      "loading": "正在加载列表…",
+      "searching": "正在搜索…",
+      "none": "没有匹配项。换个词试试，或粘贴 ID。",
+      "typeMore": "至少输入 {n} 个字符才能搜索。",
+      "more": "还有 {n} 项。继续输入可缩小列表。",
+      "notListed": "不在此服务器的列表中",
+      "noCatalog": "此服务器在这里不提供列表（Kiln.Admin 版本较旧，或你的角色无权读取）：请输入 ID。",
+      "results": "匹配项",
+      "stepLess": "减少：{label}",
+      "stepMore": "增加：{label}",
+      "stepClear": "恢复游戏原值：{label}",
+      "swatchCustom": "其他颜色",
+      "choose": "请选择…",
+      "removeRow": "移除 {value}",
+      "addRow": "添加一个值",
+      "advancedJson": "高级：原始 JSON",
+      "advancedPath": "高级：手动设置路径",
+      "badJson": "这不是 JSON。",
+      "on": "开",
+      "off": "关",
+      "unit": {
+        "seconds": "秒",
+        "minutes": "分钟",
+        "metres": "米",
+        "times": "×"
+      },
+      "creature": {
+        "placeholder": "按名称搜索生物",
+        "noCatalog": "此服务器不提供生物列表（Kiln.Admin 版本较旧，或你的角色无权读取目录）：请输入模板名称或变体 ID。",
+        "level": "等级 {level}",
+        "levels": "等级 {min}–{max}",
+        "boss": "首领",
+        "modded": "由模组添加",
+        "kind": {
+          "enemy": "敌人",
+          "wildlife": "野生动物",
+          "animal": "动物",
+          "villager": "村民",
+          "misc": "其他生物"
+        }
+      },
+      "spot": {
+        "button": "在地图上选择",
+        "title": "在地图上选择位置",
+        "titleFor": "在地图上选择位置：{what}",
+        "hint": "在地图上点击一个位置、标记、玩家、路标或祭坛，然后选择“使用此位置”。",
+        "use": "使用此位置",
+        "noHeight": "地图没有此位置的高度：请自行输入 y（高度）。"
+      },
+      "player": {
+        "placeholder": "按名称搜索玩家",
+        "raw": "SteamID64（17 位数字）",
+        "online": "在线",
+        "inWorld": "在世界中",
+        "seen": "曾经来过",
+        "add": "添加玩家：按名称搜索，或粘贴 SteamID64",
+        "open": "打开玩家：按名称搜索，或粘贴 SteamID64"
+      },
+      "node": {
+        "placeholder": "搜索权限节点",
+        "raw": "节点，例如 claims.command.claim 或 claims.*"
+      },
+      "entry": {
+        "raw": "条目名称或 0x ID",
+        "all": "全部"
+      },
+      "item": {
+        "raw": "物品编号，例如 #471823515",
+        "rawName": "调试名称，或 Kiln ID（mod:name）",
+        "stack": "最多堆叠 {n}",
+        "blueprint": "蓝图",
+        "category": {
+          "Customization": "外观",
+          "Equipment": "护甲",
+          "Weapons": "武器",
+          "Tools": "工具",
+          "Instrument": "乐器",
+          "FishingRod": "钓鱼竿",
+          "BuildTools": "建造工具",
+          "Consumables": "消耗品",
+          "Ammunition": "弹药",
+          "Materials": "材料",
+          "Blueprints": "蓝图",
+          "Currency": "货币",
+          "Collectibles": "收藏品",
+          "AnimalFood": "动物饲料",
+          "WeaponGem": "武器宝石",
+          "ColorPalette": "染料"
+        }
+      }
+    },
     "crashes": {
       "title": "崩溃报告",
       "sub": "Kiln 会记录模组或 Kiln 本身的崩溃，包括异常信息、相关模组、模组列表和最近日志。",
@@ -754,7 +847,10 @@
       "search": "搜索",
       "searchSub": "按名称、0x ID 或 GUID 搜索",
       "sectionLabel": "类别",
-      "searchPlaceholder": "名称包含…",
+      "pickPlaceholder": "按名称、0x ID 或 GUID 搜索条目",
+      "browseHint": "在上方搜索所有类别，或选择一个类别来列出其条目。",
+      "resetAll": "重置此条目",
+      "resetAllTip": "撤销 Kiln.Admin 对此条目的所有修改",
       "entries": "条目",
       "nothingFound": "未找到结果",
       "nothingFoundHint": "可尝试缩短搜索词。",
@@ -774,9 +870,7 @@
       "fieldInfo": "{type}：{value}（游戏原值：{original}）",
       "fieldInfoRo": "{type}：{value}（游戏原值：{original}）· 只读",
       "filterFields": "筛选字段",
-      "filterFieldsPlaceholder": "筛选字段…",
-      "fields": "字段",
-      "type": "类型"
+      "filterFieldsPlaceholder": "筛选字段…"
     },
     "spawn": {
       "removed": "已移除 {n} 个",
@@ -866,6 +960,9 @@
       "noDeathsHint": "Kiln 会记录每次玩家死亡，以及造成致命一击的角色或原因。"
     },
     "creatures": {
+      "lootMin": "战利品格子，最少",
+      "lootMax": "战利品格子，最多",
+      "targetPick": "玩家，或实体 ID",
       "anyKind": "所有类型",
       "title": "生物",
       "sub": "共 {templates} 个模板，已修改 {creatures}，模组共作出 {changes}。",
@@ -970,7 +1067,9 @@
       "lookUp": "查询",
       "newContent": "新增内容",
       "registry": "注册表",
-      "searchPlaceholder": "按名称或 ID 搜索（如 Material_T1_Wood_Logs、0x2b0cf1d5）…",
+      "pickPlaceholder": "按名称搜索条目",
+      "anyOfCategory": "{category} 类别的任意物品",
+      "languages": "语言",
       "debugHint": "可输入游戏内部调试名或 ID。",
       "lookEmpty": "查询条目",
       "lookEmptyHint": "在上方搜索，然后查看或修改字段。",
@@ -996,7 +1095,6 @@
       "needNumber": "请输入数字",
       "needWhole": "请输入整数",
       "textMax": "文本最多 2000 个字符",
-      "seconds": "秒",
       "setTemporary": "{entry}.{field} = {value}（临时）",
       "fieldRule": "字段路径，例如 maxStackSize 或 equipment.slot",
       "singleSub": "当前 Kiln.Admin 无法列出所有字段，请输入具体字段路径。",
@@ -1120,7 +1218,6 @@
       "checkTitle": "检查权限",
       "checkSub": "查看 Kiln 当前的判定结果",
       "playerOption": "玩家…",
-      "or": "或",
       "nodeCheckPlaceholder": "节点，例如 mymod.command.home",
       "allowedCap": "允许",
       "deniedCap": "拒绝",

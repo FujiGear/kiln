@@ -1,12 +1,13 @@
-// Shared admin pieces: op gating, player picker, item picker, coordinate inputs,
-// validation helpers (so bad input never reaches the game).
-import { useMemo, useState, type ReactNode } from "react";
+// Shared admin pieces: op gating, player picker, item names, coordinate inputs,
+// validation helpers (so bad input never reaches the game). The pickers (creatures, items, entries) are ./pick.
+import { useMemo, type ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import { AdminProvider, useAdminQuery, useAdminServerId, useAdminState, useHasOp, useInAdminProvider, type AdminPlayer, type AdminPos, type KnownOp } from "../api/admin";
 import type { ServerId } from "../api/shared";
 import { t as tr, useT } from "../i18n";
 import type { ItemHit } from "./types";
-import { Banner, Select, SuggestInput, TextInput, useDebounced, type Suggestion } from "./ui";
+import { pickSpot, useSpotPick } from "./pick/spot";
+import { Banner, Button, Select, TextInput, toastError } from "./ui";
 
 // ---------------------------------------------------------------- provider for pages mounted on their own
 
@@ -112,41 +113,6 @@ export function itemNames(i: ItemHit, mod: ReadonlyMap<string, string>): { name:
   return { name, debug: debug && debug !== name ? debug : null };
 }
 
-// ---------------------------------------------------------------- item picker (item_search over the server's items)
-
-export function ItemPicker({ value, onPick, placeholder, id }: { value: ItemHit | null; onPick: (i: ItemHit | null) => void; placeholder?: string; id?: string }) {
-  const t = useT();
-  const [text, setText] = useState(value?.name ?? "");
-  const q = useDebounced(text.trim(), 180);
-  const has = useHasOp("item_search");
-  const search = useAdminQuery<ItemHit[]>("item_search", { q }, { enabled: has && q.length >= 2 && q !== value?.name, staleTime: 60_000 });
-  const mod = useModItemNames();
-  const sugg = useMemo<Suggestion<ItemHit>[]>(
-    () => (search.data ?? []).map((i) => {
-      const n = itemNames(i, mod);
-      return { key: String(i.id), label: n.name, sub: <span className="k-mono">{n.debug ? `${n.debug} · ` : ""}#{i.id}{i.gear ? t("admin.common.gearTag") : ""}</span>, value: { ...i, name: n.name } };
-    }),
-    [search.data, mod, t],
-  );
-  return (
-    <SuggestInput
-      id={id}
-      value={text}
-      placeholder={has ? placeholder ?? t("admin.common.searchItems") : t("admin.common.noItemSearch")}
-      onChange={(v) => {
-        setText(v);
-        const m = /^#?(\d{3,})$/.exec(v.trim());
-        onPick(m ? { id: Number(m[1]), name: `#${m[1]}`, gear: false } : null);
-      }}
-      suggestions={q === value?.name ? [] : sugg}
-      onPick={(s) => {
-        setText(s.value.name);
-        onPick(s.value);
-      }}
-    />
-  );
-}
-
 // ---------------------------------------------------------------- coordinates
 
 export interface CoordText {
@@ -165,14 +131,29 @@ export function parseCoords(c: CoordText): { pos: AdminPos | null; error: string
   return { pos: v, error: null };
 }
 
-export function CoordInputs({ value, onChange, idPrefix }: { value: CoordText; onChange: (c: CoordText) => void; idPrefix?: string }) {
+/** A position: "Pick on the map" (the map dialog, where the admin routes mount one: pick/MapPick.tsx) and the three
+ *  number boxes, which stay as the raw way in. `what`: what the spot is for (the dialog's title). */
+export function CoordInputs({ value, onChange, idPrefix, what }: { value: CoordText; onChange: (c: CoordText) => void; idPrefix?: string; what?: string }) {
   const t = useT();
+  const canPick = useSpotPick((s) => s.hosted > 0);
+  const fromMap = async () => {
+    const p = await pickSpot(what ? t("admin.pick.spot.titleFor", { what }) : t("admin.pick.spot.title"));
+    if (!p) return;
+    // a spot the map knows no height for keeps the form's own y, and says that it needs one
+    if (p.y === null) {
+      onChange({ x: String(round1(p.x)), y: value.y, z: String(round1(p.z)) });
+      if (value.y.trim() === "") toastError({ message: tr("admin.pick.spot.noHeight") });
+    } else onChange(coordText({ x: p.x, y: p.y, z: p.z }));
+  };
   return (
-    <div className="ka-coords">
-      {(["x", "y", "z"] as const).map((k) => (
-        <TextInput key={k} id={idPrefix ? `${idPrefix}-${k}` : undefined} inputMode="decimal" placeholder={k === "y" ? t("admin.common.yHeight") : k} aria-label={k} value={value[k]}
-          onChange={(e) => onChange({ ...value, [k]: e.target.value })} className="ka-coord" />
-      ))}
+    <div className="ka-coords-box">
+      <div className="ka-coords">
+        {(["x", "y", "z"] as const).map((k) => (
+          <TextInput key={k} id={idPrefix ? `${idPrefix}-${k}` : undefined} inputMode="decimal" placeholder={k === "y" ? t("admin.common.yHeight") : k} aria-label={k} value={value[k]}
+            onChange={(e) => onChange({ ...value, [k]: e.target.value })} className="ka-coord" />
+        ))}
+      </div>
+      {canPick ? <Button size="s" variant="ghost" onClick={fromMap}>{t("admin.pick.spot.button")}</Button> : null}
     </div>
   );
 }

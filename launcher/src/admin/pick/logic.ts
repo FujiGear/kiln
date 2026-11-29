@@ -1,0 +1,229 @@
+// The admin pickers' pure parts: what a picker lists (PickOption), how typing narrows it, the list's keys, what counts
+// as a pasted raw id, and the steppers' arithmetic. No React, no hub: unit/admin-pick-logic.test.ts runs it as it is.
+// The pieces on top: ./EntityPicker.tsx (the combobox), ./controls.tsx (steppers, choices, chips, swatches).
+
+/** A short fact after an entry's name: its kind, its level, "boss", its category. */
+export interface PickTag {
+  label: string;
+  /** a k-tone-* word (ok, warn, err, info, idle, ember, gold) */
+  tone?: string;
+  title?: string;
+}
+
+/** One entry of a picker's list. */
+export interface PickOption<T = unknown> {
+  /** what is stored and sent: a template name, a GUID, an item id as text, a SteamID64 */
+  id: string;
+  /** what players see */
+  name: string;
+  /** the small second text; default the id */
+  sub?: string;
+  tags?: PickTag[];
+  /** entries of one group are listed together under this heading */
+  group?: string;
+  /** more words to find it by (never shown): a GUID, a faction, a debug name */
+  keywords?: string;
+  /** a class for the name (a rarity's colour: ka-rarity-rare) */
+  tone?: string;
+  /** what its picture is looked up by (an item's debug name); none: the neutral tile */
+  icon?: string | null;
+  /** the row it was made from */
+  data?: T;
+}
+
+/** Lower case, without accents: "Élan" is found by "elan". */
+export function fold(text: string): string {
+  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+const words = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** 0: the name starts with what was typed; 1: a word of the name starts with its first word; 2: the id or a keyword
+ *  does; 3: the name has it; 4: it is somewhere else; -1: no match. Every typed word must be in the name, the id or
+ *  the small text; the keywords (a GUID, a faction) count only from three letters on, so that one letter does not
+ *  find every entry whose GUID happens to hold it. */
+function score(o: PickOption, query: string, parts: string[]): number {
+  const name = fold(o.name);
+  const id = fold(o.id);
+  const shown = `${name} ${id} ${fold(o.sub ?? "")}`;
+  const keys = fold(o.keywords ?? "");
+  if (!parts.every((p) => shown.includes(p) || (p.length >= 3 && keys.includes(p)))) return -1;
+  if (name.startsWith(query)) return 0;
+  if (words(name).some((w) => w.startsWith(parts[0]))) return 1;
+  if (id.startsWith(query) || words(`${id} ${keys} ${fold(o.sub ?? "")}`).some((w) => w.startsWith(parts[0]))) return 2;
+  if (name.includes(parts[0])) return 3;
+  return 4;
+}
+
+/** The options that match `query`, best first; all of them in their own order for an empty query. */
+export function rankOptions<O extends PickOption>(options: readonly O[], query: string): O[] {
+  const q = fold(query).trim().replace(/\s+/g, " ");
+  if (!q) return [...options];
+  const parts = q.split(" ");
+  return options
+    .map((o, i) => ({ o, i, s: score(o, q, parts) }))
+    .filter((x) => x.s >= 0)
+    .sort((a, b) => a.s - b.s || a.i - b.i)
+    .map((x) => x.o);
+}
+
+/** The ranked options in groups, each group where its first option stands (ungrouped ones as ""). At most `limit`
+ *  options are kept; `more` says how many were left out. */
+export function groupOptions<O extends PickOption>(ranked: readonly O[], limit = 80): { groups: { name: string; options: O[] }[]; more: number } {
+  const shown = ranked.slice(0, limit);
+  const groups: { name: string; options: O[] }[] = [];
+  for (const o of shown) {
+    const name = o.group ?? "";
+    let g = groups.find((x) => x.name === name);
+    if (!g) groups.push((g = { name, options: [] }));
+    g.options.push(o);
+  }
+  return { groups, more: ranked.length - shown.length };
+}
+
+/** The option a stored id belongs to (ids compare without case: GUIDs and hex ids are written both ways); null: none. */
+export function optionFor<O extends PickOption>(options: readonly O[], id: string | null | undefined): O | null {
+  const want = (id ?? "").trim().toLowerCase();
+  if (!want) return null;
+  return options.find((o) => o.id.toLowerCase() === want) ?? null;
+}
+
+// ---------------------------------------------------------------- the list's keys (the ARIA combobox pattern)
+
+export interface ListState {
+  open: boolean;
+  /** the highlighted row; -1: none */
+  at: number;
+}
+
+/** What a key does besides moving the highlight: "pick" the highlighted row, take the text as "typed" (a raw id), or
+ *  "revert" the text to the stored entry's name. */
+export type KeyAction = "none" | "pick" | "typed" | "revert";
+
+/** One key in the picker's text box. `count`: the rows listed. `handled`: the key is the picker's (the caller stops it
+ *  there); Esc with the list closed and Tab are not, so a dialog still closes and the focus still moves on. */
+export function keyStep(s: ListState, key: string, count: number): { state: ListState; action: KeyAction; handled: boolean } {
+  const closed: ListState = { open: false, at: -1 };
+  switch (key) {
+    case "ArrowDown":
+      return { state: { open: true, at: count ? (s.open ? (s.at + 1) % count : 0) : -1 }, action: "none", handled: true };
+    case "ArrowUp":
+      return { state: { open: true, at: count ? (s.open && s.at > 0 ? s.at - 1 : count - 1) : -1 }, action: "none", handled: true };
+    case "Home":
+    case "End":
+      if (!s.open || !count) return { state: s, action: "none", handled: false };
+      return { state: { open: true, at: key === "Home" ? 0 : count - 1 }, action: "none", handled: true };
+    case "Enter":
+      return { state: closed, action: s.open && s.at >= 0 && s.at < count ? "pick" : "typed", handled: true };
+    case "Escape":
+      return s.open ? { state: closed, action: "revert", handled: true } : { state: s, action: "none", handled: false };
+    case "Tab":
+      return { state: closed, action: "none", handled: false };
+    default:
+      return { state: s, action: "none", handled: false };
+  }
+}
+
+// ---------------------------------------------------------------- raw ids
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** True when a text reads as an id somebody pasted (a GUID, a number, a hex id, a debug name with `_`, a Kiln id with
+ *  `:`, a dotted node), not as a name somebody is half way through typing. */
+export function looksLikeId(text: string): boolean {
+  const s = text.trim();
+  if (s.length < 3 || /\s/.test(s)) return false;
+  if (GUID.test(s) || /^#?\d{3,}$/.test(s) || /^0x[0-9a-f]+$/i.test(s)) return true;
+  if (/[_:]/.test(s)) return true;
+  return /^[a-z0-9_:-]+(\.[a-z0-9_:*-]+)+$/.test(s);
+}
+
+/** What leaving the text box does with its text: "pick" the entry whose name or id it is exactly, keep a pasted "raw"
+ *  id as typed, "clear" the choice when the box was emptied, or "revert" (nothing changes: the text is the stored
+ *  entry's own, a half-typed name, or a name several entries share). */
+export function pickOnBlur<O extends PickOption>(options: readonly O[], text: string, value: string):
+  { kind: "pick"; option: O } | { kind: "raw"; id: string } | { kind: "clear" } | { kind: "revert" } {
+  const s = text.trim();
+  if (!s) return value ? { kind: "clear" } : { kind: "revert" };
+  const same = (o: O) => o.id.toLowerCase() === value.trim().toLowerCase();
+  const byId = optionFor(options, s);
+  if (byId) return same(byId) ? { kind: "revert" } : { kind: "pick", option: byId };
+  const named = options.filter((o) => fold(o.name) === fold(s));
+  if (named.some(same)) return { kind: "revert" };
+  if (named.length === 1) return { kind: "pick", option: named[0] };
+  if (named.length > 1) return { kind: "revert" };
+  if (looksLikeId(s)) return s === value ? { kind: "revert" } : { kind: "raw", id: s };
+  return { kind: "revert" };
+}
+
+// ---------------------------------------------------------------- steppers
+
+export interface StepRule {
+  min?: number;
+  max?: number;
+  /** default 1 */
+  step?: number;
+  integer?: boolean;
+  /** where a step from "nothing set" lands; default the lower end, else 0 */
+  start?: number;
+}
+
+const decimals = (n: number) => { const s = String(n); const i = s.indexOf("."); return s.includes("e") ? 6 : i < 0 ? 0 : s.length - i - 1; };
+
+/** A stepper's value after one press of its minus (-1) or plus (1) button: one step on the grid of the step's
+ *  multiples (300 s by 30 goes to 330 even where the range starts at 10), inside the range (a step past an end stops
+ *  at it), without float dust. A value between two steps goes to the next one that way. */
+export function stepValue(value: number | null | undefined, dir: -1 | 1, r: StepRule): number {
+  const clamp = (v: number) => Math.min(r.max ?? Infinity, Math.max(r.min ?? -Infinity, v));
+  if (value === null || value === undefined || !Number.isFinite(value)) return clamp(r.start ?? r.min ?? 0);
+  const step = r.step && r.step > 0 ? r.step : 1;
+  const k = value / step;
+  const near = Math.round(k);
+  const onGrid = Math.abs(k - near) < 1e-6;
+  const next = (onGrid ? near + dir : dir > 0 ? Math.ceil(k) : Math.floor(k)) * step;
+  const places = Math.max(decimals(step), decimals(r.min ?? 0));
+  const rounded = r.integer ? Math.round(next) : Number(next.toFixed(places));
+  return clamp(rounded);
+}
+
+// ---------------------------------------------------------------- values applied as they are changed
+
+/** How long a value applied to the server as it is changed (a Content or Game data field) waits for the next change. */
+export const SETTLE_MS = 450;
+
+/** A value that goes to the server as an admin changes it (Content, Game data: no Set button), but not one call per
+ *  click: a change is sent once the changes stop for `ms` (ten presses of a stepper's plus are one call, with the last
+ *  value; there and back again is none), or at once with `flush` (the focus left the control, the page goes). One call
+ *  at a time: a change made while one is on its way goes after it, and only the newest. `idle` runs when nothing waits
+ *  or is on its way any more (the control then shows the server's value again). */
+export class Settle<V> {
+  private want: { v: V } | null = null;
+  private busy = false;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private readonly o: { ms: number; send: (v: V) => Promise<unknown>; current: () => V; same: (a: V, b: V) => boolean; idle?: () => void }) {}
+
+  change(v: V): void {
+    this.want = { v };
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => { this.timer = null; this.go(); }, this.o.ms);
+  }
+
+  flush(): void {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    this.go();
+  }
+
+  private go(): void {
+    if (this.busy || !this.want) return;
+    const { v } = this.want;
+    this.want = null;
+    if (this.o.same(v, this.o.current())) { this.o.idle?.(); return; }
+    this.busy = true;
+    this.o.send(v).catch(() => undefined).finally(() => {
+      this.busy = false;
+      if (this.want && !this.timer) this.go();
+      else if (!this.want) this.o.idle?.();
+    });
+  }
+}
