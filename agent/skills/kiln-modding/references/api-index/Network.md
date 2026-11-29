@@ -26,6 +26,31 @@
 ## DirHashException — A folder cannot be hashed (symlink inside, bad name, two names equal after NFC, not a folder).
 - `DirHashException(string message)`
 
+## GateRequestEvent `0.2.26` — Server: a client asked the server's Gate to write a server-owned field (channel `kiln:gate`).
+- `Accept() -> void` — Accepts the request: the server's Gate writes it under the calling mod's owner.
+- `AcceptedBy { get; } -> string?` — The mod that accepted the request (null: none yet).
+- `Arguments { get; } -> string?` — An action's arguments or a list op, as JSON; null when there are none.
+- `Field { get; } -> string` — The field of `GateRequestEvent.Ref` (`attributes.stamina`); "" for a registry-level action.
+- `Key { get; } -> string` — The key of `GateRequestEvent.Ref` (`e:4711.3`); "" when the ref has no brackets.
+- `Kind { get; } -> GateRequestKind` — A once write or an action.
+- `Mod { get; } -> string` — The id of the client mod that asked, as the client sent it.
+- `Op { get; } -> GateRequestOp` — How a once write combines with the field's value.
+- `Player { get; } -> EntityId` — The sender's player entity (`EntityId.None` before the game created it).
+- `Ref { get; } -> string` — The field, in the Gate's text form: `creatureState[e:4711.3].attributes.stamina`.
+- `Refusal { get; } -> string?` — Why a mod refused it (null: no refusal).
+- `Refuse(string reason) -> void` — Refuses the request (a veto: it is not applied, whoever accepted it).
+- `Registry { get; } -> string` — The instance registry of `GateRequestEvent.Ref` (`creatureState`); "" when the ref has no brackets.
+- `Sender { get; } -> NetPeer` — The client that asked.
+- `Source { get; } -> string` — The client mod's own label for the write ("stamina potion").
+- `TargetsSender { get; } -> bool` — The key is the sender's own player entity, or its character.
+- `Value { get; } -> object?` — The value: a `Boolean`, a `Int64`, a `Double` (time values: seconds), or null (an action, or a list op in...
+
+## GateRequestKind `0.2.26` — What a client asked for.
+enum: Once, Action
+
+## GateRequestOp `0.2.26` — How a once write combines with the field's value.
+enum: Set, Add, Mul
+
 ## `INetMessage<TSelf>` — A message body type with its own codec (Forge: a message class with encode/decode).
 - `Decode(ref NetReader r) -> TSelf` — Reads a message body and builds the message from it.
 - `Encode(NetWriter w) -> void` — Writes this message's body.
