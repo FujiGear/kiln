@@ -99,12 +99,11 @@ enum: None, NoTrack, Transient, AllowUnknown
 
 ## TemplateInfo — A spawnable template: GUID (game byte order = `Guid.ToByteArray`), name and kind.
 - `TemplateInfo(Guid Id, string Name, string DisplayName, TemplateKind Kind, bool Shipped, bool LoadedByGame, bool? NeverSaved = null, bool Expires = false)`
-- `DisplayName { get; init; } -> string` — In-game name from Kiln's catalog ("Vukah"), or "".
+- `DisplayName { get; init; } -> string` — The name players see, never null or empty (since 0.2.0-dev.31.35; before, Kiln's catalog name or ""): Kiln's catalog...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `TemplateInfo.DisplayName` comes from: `DisplayNameSource.Catalog` or `DisplayNameSource.Derived`.
 - `Expires { get; init; } -> bool` — The template has a LifeTime: the game removes its entities after a while.
 - `Id { get; init; } -> Guid` — The template GUID.
 - `Kind { get; init; } -> TemplateKind` — What it is, judged from the name.
-- `Label { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): `TemplateInfo.DisplayName` (Kiln's catalog) when...
-- `LabelSource { get; } -> DisplayNameSource` `0.2.31` — Where `TemplateInfo.Label` comes from: `DisplayNameSource.Catalog` or `DisplayNameSource.Derived`.
 - `LoadedByGame { get; init; } -> bool` — Loaded by the running server (spawnable).
 - `Name { get; init; } -> string` — The engine's template name ("Enemy_Vukah_Melee").
 - `NeverSaved { get; init; } -> bool?` — The template carries the game's DoNotSave tag: its entities never reach the save (null: unknown on this build).

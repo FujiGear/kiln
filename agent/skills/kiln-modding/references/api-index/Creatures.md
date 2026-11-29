@@ -332,7 +332,8 @@ enum: None, Enemy, Wildlife, Animal, Villager
 - `AnimationGraph { get; init; } -> Guid` — The animation graph's GUID.
 - `Arsenal { get; init; } -> Guid` — The GUID of the arsenal (attacks and rules) its enemy AI uses; all zero when it has none.
 - `ClassName { get; } -> string` — "Melee", "Ranger", "Mage" or "".
-- `DisplayName { get; init; } -> string` — The in-game name when the shipped catalog has it, else "".
+- `DisplayName { get; init; } -> string` — The name players see, never null or empty (since 0.2.0-dev.31.35; before, the shipped catalog's name or ""): Kiln's...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `CreatureTemplate.DisplayName` comes from: `DisplayNameSource.Catalog` or `DisplayNameSource.Derived`.
 - `EnemyClass { get; init; } -> int` — 0 Melee, 1 Ranger, 2 Mage; -1 when the template is not an enemy.
 - `Faction { get; init; } -> Faction` — The template's faction (`Faction.None` when it has none).
 - `Flags { get; init; } -> CreatureFlags` — What the catalog knows about the template (boss, phases, saved, loaded, ...).
@@ -343,8 +344,6 @@ enum: None, Enemy, Wildlife, Animal, Villager
 - `IsSaved { get; } -> bool` — Entities of the template can reach the save (`CreatureFlags.Saved`).
 - `IsVillager { get; } -> bool` — The template is a villager or workshop NPC (`CreatureKind.Villager`).
 - `Kind { get; init; } -> CreatureKind` — What AI program the template's entities run.
-- `Label { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): `CreatureTemplate.DisplayName` (Kiln's catalog)...
-- `LabelSource { get; } -> DisplayNameSource` `0.2.31` — Where `CreatureTemplate.Label` comes from: `DisplayNameSource.Catalog` or `DisplayNameSource.Derived`.
 - `Level { get; init; } -> int` — The template's own level: its `Level` attribute.
 - `LevelMax { get; init; } -> int` — The template's maximum level.
 - `LootLabels { get; init; } -> Guid` — The GUID of the loot label collection its drops are rolled from (`RandomLoot.defaultLabels`).

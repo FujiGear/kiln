@@ -60,12 +60,11 @@ enum: Done, Partial, NotEnough, NoRoom, NotAStation, NoBase, NoRecipe, WrongWork
 - `Base { get; init; } -> BaseId` — The base it stands in; `BaseId.None` when none.
 - `BaseIndex { get; init; } -> int` — That base's record index this session; -1 when none.
 - `CraftsLoaded { get; init; } -> int` — Complete crafts of the selected recipe its inputs hold now (as the game counts them).
-- `DisplayName { get; init; } -> string?` `0.2.7` — A name for players (since 0.2.0-dev.29.15): the name of the item that places it ("Charcoal Kiln"), else its...
+- `DisplayName { get; init; } -> string?` `0.2.7` — A name for players (since 0.2.0-dev.29.15), never null or empty since 0.2.0-dev.31.35: the name of the item that...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `StationInfo.DisplayName` comes from.
 - `Duration { get; init; } -> TimeSpan` — The cycle in progress' duration (its own recipe), else one cycle of the selected recipe; scaled by the server's...
 - `Entity { get; init; } -> EntityId` — The station.
 - `IsRunning { get; } -> bool` — A cycle runs.
-- `Label { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): `StationInfo.DisplayName` when it is known, else...
-- `LabelSource { get; } -> DisplayNameSource` `0.2.31` — Where `StationInfo.Label` comes from.
 - `Leftovers { get; init; } -> IReadOnlyList<InventorySlot>` — The slots holding something that is neither an input nor an output of the selected or running recipe (an old...
 - `Needs { get; init; } -> StationNeeds` — What it lacks.
 - `Outputs { get; init; } -> IReadOnlyList<InventorySlot>` — The slots holding an output of the selected or running recipe that is not also one of its inputs (category options...
@@ -166,12 +165,11 @@ enum: Craft, Fill, Select, UseAllOptions, Stop, Water
 ## StationRecipe `0.2.6` — A recipe as a station runs it.
 - `StationRecipe(uint Id, uint Workshop, IReadOnlyList<StationInput> Inputs, IReadOnlyList<StationStack> Outputs, TimeSpan Duration, int WaterCharges, bool AlwaysUnlocked)`
 - `AlwaysUnlocked { get; init; } -> bool` — True when the recipe needs no knowledge (no unlock).
-- `DisplayName { get; init; } -> string?` `0.2.7` — A name for players (since 0.2.0-dev.29.15): its first output's (`Items.DisplayName`), else the recipe's own name...
+- `DisplayName { get; init; } -> string?` `0.2.7` — A name for players (since 0.2.0-dev.29.15), never null or empty since 0.2.0-dev.31.35: its first output's...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `StationRecipe.DisplayName` comes from.
 - `Duration { get; init; } -> TimeSpan` — One cycle, not scaled by the server's factory speed.
 - `Id { get; init; } -> uint` — The recipe id.
 - `Inputs { get; init; } -> IReadOnlyList<StationInput>` — Its inputs as the data has them (per craft).
-- `Label { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): `StationRecipe.DisplayName` when it is known...
-- `LabelSource { get; } -> DisplayNameSource` `0.2.31` — Where `StationRecipe.Label` comes from.
 - `Name { get; init; } -> string?` — The game's debug name of the recipe (Kiln.Content); null when the content registry does not list it.
 - `Outputs { get; init; } -> IReadOnlyList<StationStack>` — What one craft makes.
 - `WaterCharges { get; init; } -> int` — Water one craft uses (charges; 0: none).
@@ -221,7 +219,7 @@ enum: Craft, Fill, Select, UseAllOptions, Stop, Water
 - `StationStack()`
 - `StationStack(ItemId Item, int Count)`
 - `Count { get; init; } -> int` — How many of it.
-- `DisplayName { get; } -> string` `0.2.31` — The item's name for players, as `ItemInfo.Label` gives it; "" for no item.
+- `DisplayName { get; } -> string` `0.2.31` — The item's name for players, as `ItemInfo.DisplayName` gives it; "" for no item.
 - `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `StationStack.DisplayName` comes from.
 - `Item { get; init; } -> ItemId` — The item.
 

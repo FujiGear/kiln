@@ -282,12 +282,11 @@ enum: Console, Player, Remote
 ## SelectedEntity — An entity a selector looked at: its template (null for unknown ones), where it is, and the player record for players.
 - `SelectedEntity()`
 - `SelectedEntity(EntityId Entity, WorldPosition? Position, string? TemplateName, string? DisplayName, TemplateKind Kind, Player? Player)`
-- `DisplayName { get; init; } -> string?` — The template's catalog display name; null when there is none.
+- `DisplayName { get; init; } -> string?` — The name players see, never null or empty (since 0.2.0-dev.31.35; before, the template's catalog name or null): a...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `SelectedEntity.DisplayName` comes from (`DisplayNameSource.Game` for a player's own name).
 - `Entity { get; init; } -> EntityId` — The entity's id.
 - `IsPlayer { get; } -> bool` — True for a player (`SelectedEntity.Player` is not null).
 - `Kind { get; init; } -> TemplateKind` — The kind of template the entity has.
-- `Label { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): a player's name, else...
-- `LabelSource { get; } -> DisplayNameSource` `0.2.31` — Where `SelectedEntity.Label` comes from (`DisplayNameSource.Game` for a player's own name).
 - `Player { get; init; } -> Player?` — The player record for a player; null for any other entity.
 - `Position { get; init; } -> WorldPosition?` — Where the entity is; null when it is not known.
 - `TemplateName { get; init; } -> string?` — The entity's template name; null for an unknown one.
