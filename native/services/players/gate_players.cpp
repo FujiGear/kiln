@@ -346,6 +346,10 @@ void KILN_CALL on_prog(const KilnProgressionResult* r, void* user) {
     std::unique_ptr<Pend> p(static_cast<Pend*>(user));
     if (!S || !p || !p->group) return;
     Group& g = *p->group;
+    if (g.action < 0 && (g.field == S->level || g.field == S->experience)) {  // it arrived: a hold may send it again
+        std::lock_guard l(S->mu);
+        S->sent.erase({g.entity, g.field});
+    }
     if (r->status == KILN_OK) ++g.done;
     else if (g.refused.empty()) g.refused = std::string("gate:refused: ") + (r->reason[0] ? r->reason : "the game did not take the change");
     if (--g.remaining > 0 || !g.ticket) return;
