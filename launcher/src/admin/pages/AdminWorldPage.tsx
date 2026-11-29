@@ -9,7 +9,8 @@ import { NeedsOp, useServerId, withAdmin } from "../common";
 import { OfflineNote } from "../ConnectionBar";
 import { GAME_SETTINGS, NS_PER_MIN, checkSetting, groupLabel, optionLabel, shownSetting, type SettingSpec } from "../gameSettings";
 import type { SettingsGet, SettingsSet, TimeState } from "../types";
-import { Badge, Banner, Button, Card, Page, PageHeader, Select, Slider, TextInput, Toggle, confirm, toastError, toastOk } from "../ui";
+import { Choice } from "../pick/controls";
+import { Badge, Banner, Button, Card, Page, PageHeader, Slider, TextInput, Toggle, confirm, toastError, toastOk } from "../ui";
 
 function WorldPage() {
   const t = useT();
@@ -76,7 +77,7 @@ function TimeCard() {
         </div>
         {s ? <Slider aria-label={t("admin.world.hour")} value={Math.round(s.hours * 4) / 4} min={0} max={23.75} step={0.25} onCommit={(h) => set.mutate({ hours: h, ...mode })} /> : null}
         <div className="ka-inline">
-          <TextInput aria-label={t("admin.world.clock")} placeholder="19:45" value={clock} onChange={(e) => setClock(e.target.value)} onKeyDown={(e) => e.key === "Enter" && setClockText()} style={{ width: 100 }} mono />
+          <TextInput type="time" aria-label={t("admin.world.clock")} value={clock} onChange={(e) => setClock(e.target.value)} onKeyDown={(e) => e.key === "Enter" && setClockText()} style={{ width: 130 }} mono />
           <Button size="s" loading={set.isPending} onClick={setClockText}>{t("admin.world.setTime")}</Button>
           <Toggle checked={game} onChange={setGame} label={t("admin.world.resetClock")} hint={t("admin.world.resetClockHint")} />
         </div>
@@ -184,7 +185,7 @@ function SettingRow({ spec, value, busy, error, onChange }: { spec: SettingSpec;
   if (spec.kind === "bool") ctl = <Toggle checked={value === true} onChange={onChange} disabled={busy} label={value ? t("admin.world.on") : t("admin.world.off")} />;
   else if (spec.kind === "enum") {
     const opts = (spec.options ?? []).includes(String(value)) ? spec.options! : [String(value), ...(spec.options ?? [])];
-    ctl = <Select aria-label={label} value={String(value)} onChange={onChange} disabled={busy} options={opts.map((o) => ({ value: o, label: optionLabel(o) }))} />;
+    ctl = <Choice aria-label={label} value={String(value)} onChange={onChange} disabled={busy} options={opts.map((o) => ({ value: o, label: optionLabel(o) }))} />;
   } else {
     const shown = Number(shownSetting(spec, value));
     const step = spec.kind === "factor" ? 0.05 : 1;

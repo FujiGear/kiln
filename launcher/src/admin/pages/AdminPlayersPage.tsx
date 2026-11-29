@@ -14,7 +14,7 @@ import { knownPlayers, saveWaypoint, useHistory } from "../history";
 import { activityOf, seenRows } from "../sessions";
 import type { GiveResult, HealthResult, InventoryResult, ItemHit, PermissionsModel } from "../types";
 import {
-  Badge, Button, Card, HealthBar, Modal, NameId, NumberInput, Page, PageHeader, Segmented, Select, SplitPage, Table, TextInput, Toggle,
+  Badge, Button, Card, HealthBar, Modal, NameId, Page, PageHeader, Segmented, Select, SplitPage, Table, TextInput, Toggle,
   agoS, confirm, dur, fmtPos, promptText, toastError, toastOk,
 } from "../ui";
 import SessionPanel from "./players/SessionPanel";
@@ -283,11 +283,11 @@ function ProgressionRow({ p }: { p: AdminPlayer }) {
         </span>
       ) : <span className="k-hint">{q.error ? q.error.message : q.data ? t("admin.players.noProgression") : t("admin.players.reading")}</span>}
       <div className="ka-grid3">
-        <NumberInput aria-label={t("admin.players.level")} placeholder={t("admin.players.levelPlaceholder")} value={level} integer min={1} max={s?.levelCap || 1000} onCommit={setLevelText} />
+        <Stepper label={t("admin.players.level")} placeholder={t("admin.players.levelPlaceholder")} value={level} integer min={1} max={s?.levelCap || 1000} start={s?.level || 1} onCommit={setLevelText} />
         <Button size="s" disabled={busy || !s?.hasLevel} loading={setLevel.isPending} onClick={doLevel}>{t("admin.players.setLevel")}</Button>
-        <NumberInput aria-label={t("admin.players.experience")} value={xp} integer min={1} max={100000000} onCommit={setXp} />
+        <Stepper label={t("admin.players.experience")} value={xp} integer min={1} max={100000000} step={500} onCommit={(v) => setXp(v ?? 1000)} />
         <Button size="s" disabled={busy || !s?.hasLevel || s.atLevelCap} loading={giveXp.isPending} onClick={() => giveXp.mutate({ entity: p.entity, amount: xp }, told(t("admin.players.gaveXp", { xp, name })))}>{t("admin.players.giveXp")}</Button>
-        <NumberInput aria-label={t("admin.players.skillPoints")} value={pts} integer min={1} max={1000} onCommit={setPts} />
+        <Stepper label={t("admin.players.skillPoints")} value={pts} integer min={1} max={1000} onCommit={(v) => setPts(v ?? 1)} />
         <Button size="s" disabled={busy || !s?.hasPoints || !s.givableSkillPoints} loading={givePts.isPending}
           title={s ? t("admin.players.givePointsTip", { count: s.givableSkillPoints }) : undefined}
           onClick={() => givePts.mutate({ entity: p.entity, amount: pts }, told(t("admin.players.gavePoints", { points: pts, name })))}>{t("admin.players.givePoints")}</Button>

@@ -10,7 +10,8 @@ import { OfflineNote } from "../ConnectionBar";
 import { labelEnemy, useHistory } from "../history";
 import type { EnemiesResult, SpawnResult } from "../types";
 import { CreaturePickerView, useCreatureRows, type CreatureRow } from "../pick/CreaturePicker";
-import { Button, Field, NumberInput, Page, PageHeader, Select, SplitPage, Table, TextInput, confirm, toastError, toastOk } from "../ui";
+import { Stepper } from "../pick/controls";
+import { Button, Field, Page, PageHeader, Select, SplitPage, Table, TextInput, confirm, toastError, toastOk } from "../ui";
 
 const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 interface Pick {
@@ -96,8 +97,8 @@ function SpawnPage() {
               {where === "coords" ? <CoordInputs value={coords} onChange={setCoords} /> : null}
             </Field>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <Field label={t("admin.spawn.howMany")} htmlFor="spawn-n"><NumberInput id="spawn-n" value={count} integer min={1} max={20} onCommit={setCount} /></Field>
-              <Field label={t("admin.spawn.spread")} htmlFor="spawn-s"><NumberInput id="spawn-s" value={spread} min={0} max={50} onCommit={setSpread} /></Field>
+              <Field label={t("admin.spawn.howMany")} htmlFor="spawn-n"><Stepper id="spawn-n" label={t("admin.spawn.howMany")} value={count} integer min={1} max={20} onCommit={(v) => setCount(v ?? 1)} /></Field>
+              <Field label={t("admin.spawn.spread")} htmlFor="spawn-s"><Stepper id="spawn-s" label={t("admin.spawn.spread")} value={spread} min={0} max={50} unit={t("admin.pick.unit.metres")} onCommit={(v) => setSpread(v ?? 0)} /></Field>
             </div>
             <div className="k-row" style={{ justifyContent: "flex-end" }}>
               <Button type="submit" variant="primary" loading={spawn.isPending}>{t("admin.spawn.title")}</Button>

@@ -1100,6 +1100,9 @@
       "noDeathsHint": "Kiln reports each player death with who or what dealt the killing blow."
     },
     "creatures": {
+      "lootMin": "Loot slots, at least",
+      "lootMax": "Loot slots, at most",
+      "targetPick": "A player, or an entity id",
       "anyKind": "Any kind",
       "title": "Creatures",
       "sub": "{templates} templates, {creatures} changed, {changes} by mods.",

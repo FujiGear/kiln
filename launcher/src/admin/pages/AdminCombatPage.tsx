@@ -10,6 +10,7 @@ import { useHostOp } from "../catalog";
 import { useHistory, type DeathRecord } from "../history";
 import CombatTally from "./CombatTally";
 import type { EnemiesResult, HealthResult } from "../types";
+import { Stepper } from "../pick/controls";
 import { Avatar, Badge, Button, Card, EmptyState, HealthBar, NumberInput, Page, PageHeader, Select, Table, Tabs, Toggle, agoS, confirm, fmtPos, toastError, toastOk, whenS } from "../ui";
 
 /** A death's origin as shown (unknown origins as they are). */
@@ -110,7 +111,7 @@ function EntityCard() {
             <div className="ka-inline">
               {hasDamage ? (
                 <>
-                  <NumberInput aria-label={t("admin.combat.damage")} value={amount} integer min={1} max={1000000} onCommit={setAmount} style={{ width: 100 }} />
+                  <Stepper label={t("admin.combat.damage")} value={amount} integer min={1} max={1000000} step={10} onCommit={(v) => setAmount(v ?? 50)} />
                   <Button size="s" loading={damage.isPending} onClick={() => damage.mutate({ entity: h.entity, amount })}>{t("admin.combat.damage")}</Button>
                 </>
               ) : null}
@@ -153,7 +154,7 @@ function NearCard({ players }: { players: AdminPlayer[] }) {
         <div className="ka-inline">
           <Select aria-label={t("admin.combat.around")} value={at} onChange={setAt} options={[...players.map((p) => ({ value: `p:${p.entity}`, label: t("admin.combat.aroundPlayer", { name: playerName(p) }) })), { value: "coords", label: t("admin.combat.aroundCoords") }]} />
           {at === "coords" ? <CoordInputs value={coords} onChange={setCoords} /> : null}
-          <NumberInput aria-label={t("admin.zones.colRadius")} value={radius} integer min={1} max={500} onCommit={setRadius} style={{ width: 80 }} />
+          <Stepper label={t("admin.zones.colRadius")} value={radius} integer min={1} max={500} step={10} unit={t("admin.pick.unit.metres")} onCommit={(v) => setRadius(v ?? 80)} />
           <Button size="s" loading={q.isFetching && !q.data} onClick={go}>{t("admin.combat.scan")}</Button>
         </div>
         {q.error ? <div className="k-error-text">{q.error.message}</div> : null}
