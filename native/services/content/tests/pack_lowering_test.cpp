@@ -243,7 +243,56 @@ static void composed() {
     }
 }
 
+// Review of G4: the buffs and skills sections of a Gate mod's pack are their registries' edits too. Those registries take no raw path,
+// so a member is the Kiln field it is one to one (FieldOf: registry_one_to_one over the stage's regmap; a fake here), a buff or
+// skill node by its 0x id (or a decimal one) is its Kiln id game:buff_<8 hex> / game:skill_<8 hex>, and what has no such form
+// stays a rule with its reason (an "item:<ability>" node, a member no Kiln field is, a new entry).
+static void buffs_and_skills() {
+    const packlow::FieldOf fake = [](const std::string& reg, const std::string& path, const json& v, std::string* field, json* kiln, std::string* why) {
+        if (reg == "buffs" && path == "defaultLifeTime") return *field = "duration", *kiln = v, true;
+        if (reg == "buffs" && path == "applyType") {
+            if (!v.is_string()) return *why = "buffs.stacking takes a name", false;
+            if (v == "Replace") return *field = "stacking", *kiln = "replace", true;
+            return *why = "no such name", false;
+        }
+        if (reg == "skills" && path == "costs") return *field = "cost", *kiln = v, true;
+        return *why = "no Kiln field of " + reg + " is the member " + path + " one to one on this game build", false;
+    };
+    const char* text = R"({"buffs": {"0xCDBE9C80": {"defaultLifeTime": {"mul": 2}, "applyType": "Replace", "slot": "Debuff"},
+                                      "buff_00000001": {"defaultLifeTime": 5},
+                                      "add": [{"guid": "c7a1e5d2-49b6-4f80-a3d1-2e6b9f0c4a58", "name": "Kiln_Sample", "base": "0x5f425faf"}]},
+                           "skills": {"0x4475e8dd": {"costs": 0}, "item:Ability_DoubleJump": {"costs": 1}, "17": {"costs": 3}}})";
+    const auto L = packlow::lower(ojson::parse(text), "gatemod", "1.0.0", "content/gatemod.json", fake);
+    CHECK(L.edits == 5, ("five values become edits: " + L.ir.dump()).c_str());
+    bool dur = false, stack = false, named = false, cost = false, dec = false;
+    for (size_t i = 0; i < L.edits; ++i) {
+        const json& e = edit(L, i);
+        dur = dur || (e["registry"] == "buffs" && e["select"]["id"] == "game:buff_cdbe9c80" && e["field"] == "duration" && e["op"] == json({{"mul", 2.0}}));
+        stack = stack || (e["select"]["id"] == "game:buff_cdbe9c80" && e["field"] == "stacking" && e["op"] == "replace");
+        named = named || (e["select"]["id"] == "buff_00000001" && e["field"] == "duration" && e["op"] == 5);
+        cost = cost || (e["registry"] == "skills" && e["select"]["id"] == "game:skill_4475e8dd" && e["field"] == "cost" && e["op"] == 0);
+        dec = dec || (e["select"]["id"] == "game:skill_00000011" && e["op"] == 3);
+    }
+    CHECK(dur && stack && named && cost && dec, "a buff by its 0x id (its Kiln id), its name, a skill node by 0x and decimal ids: each member its field");
+    CHECK(kept_has(L, "buffs 0xCDBE9C80.slot: stays") && kept_has(L, "skills item:Ability_DoubleJump: stays") && kept_has(L, "buffs add: stays"),
+          "a member no Kiln field is one to one, a node named by its ability item, a new buff: each stays, named");
+    CHECK(L.rest["buffs"] == ojson::parse(R"({"0xCDBE9C80": {"slot": "Debuff"}, "add": [{"guid": "c7a1e5d2-49b6-4f80-a3d1-2e6b9f0c4a58", "name": "Kiln_Sample", "base": "0x5f425faf"}]})") &&
+              L.rest["skills"] == ojson::parse(R"({"item:Ability_DoubleJump": {"costs": 1}})"),
+          ("the old path applies only what stays: " + L.rest.dump()).c_str());
+    std::string why;
+    CHECK(accepted(L, &why) == 5, ("the registry's reader takes every edit: " + why).c_str());
+    // without the stage's regmap (no registry this start): the sections stay whole, said
+    const auto none = packlow::lower(ojson::parse(text), "gatemod", "1.0.0", "content/gatemod.json");
+    CHECK(none.edits == 0 && kept_has(none, "buffs: stays") && kept_has(none, "skills: stays") && none.rest == ojson::parse(text),
+          "no FieldOf: buffs and skills stay rules, named");
+    // templates and sequences name the registry form to use
+    const auto t = low(R"({"templates": {"T": {"a.b": 1}}, "sequences": {"S": {"length": 2}}})");
+    CHECK(kept_has(t, "templates: stays") && kept_has(t, "add with \"like\"") && kept_has(t, "Advanced tier's raw entry") && kept_has(t, "sequences: stays"),
+          "templates and sequences: the registry's add with like (new ones), the Advanced tier's raw entry (members)");
+}
+
 int main() {
+    buffs_and_skills();
     items_and_kept();
     gear_recipes_others();
     composed();

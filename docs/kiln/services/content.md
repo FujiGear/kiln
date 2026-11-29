@@ -349,7 +349,14 @@ load order above every older mod, each relative op on the value beneath.
   registry's typed field, a recipe list a list edit. What has no registry form stays a data pack rule of the old path, named in
   the pack's report and kiln.log (`items 0x1234: stays a data pack rule of the old path (...): it names the entry by the game's
   number`): a selector by number, `@where`, `add`, references (icons, models, `item:<name>`, GUIDs), flag lists, `reset`, a
-  recipe input by category, and the `drops`, `templates`, `sequences`, `buffs` and `skills` sections.
+  recipe input by category, and the `drops`, `templates` and `sequences` sections (the reason names the registry form to use:
+  `drops` in the pack's `"registry"` section by the table's Kiln id; a new template or sequence is the registry's `add` with
+  `"like"`, an existing one's member the Advanced tier's raw entry).
+- **Buffs and skills.** Their registries take no raw path, so a `buffs` or `skills` rule's member is the Kiln field it is one to
+  one on this build (a buff's `defaultLifeTime` is `buffs.duration`, its `applyType` `buffs.stacking`, a skill node's `costs`
+  `skills.cost`), and an entry named by its `0x` id is its Kiln id (`0xcdbe9c80` is `game:buff_cdbe9c80`, a node's
+  `game:skill_<id>`). A member no Kiln field is one to one (`impactValues`, `slot`, `maxLevel`), a node named by its ability item
+  (`item:Ability_DoubleJump`) and a new entry stay data pack rules, named.
 - **Boot documents** (`OnBoot` resource patches, blocks `resourcePatches`, base rules, `gearRules`) are its registry edits too
   (source `boot:<key>`): never a resource patch, never a front-end. A document with a value no registry edit says (a
   template's components, a resource no registry holds) stays a resource patch, named in `frontEnds`.

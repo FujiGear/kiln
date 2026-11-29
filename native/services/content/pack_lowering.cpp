@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 
 #include "gear.h"
@@ -137,12 +138,40 @@ struct Kept {
 };
 constexpr Kept kKeptSections[] = {
     {"drops", "the drops registry names its tables by Kiln ids made from the templates that use them, not by a table's GUID or "
-              "name: edit drops in the pack's \"registry\" section"},
-    {"templates", "no registry holds templates yet"},
-    {"sequences", "no registry holds sequences yet"},
-    {"buffs", "the buffs registry has no raw tier (its schema refuses game paths): edit its Kiln fields in the \"registry\" section"},
-    {"skills", "the skills registry has no raw tier (its schema refuses game paths): edit its Kiln fields in the \"registry\" section"},
+              "name: edit drops in the pack's \"registry\" section (entries[*].count.min, entries[*].chance, ...)"},
+    {"templates", "no registry holds templates: a new template is the registry's add with \"like\" (Registry add), an existing "
+                  "template's member the Advanced tier's raw entry"},
+    {"sequences", "no registry holds sequences: a new one is the registry's add with \"like\" (Registry add), an existing one's "
+                  "member the Advanced tier's raw entry"},
 };
+// review of G4: sections whose registry takes no raw path; a member a Kiln field maps one to one (FieldOf) is that field's edit,
+// an entry named by its 0x id is game:<prefix><8 hex digits> (the regmap's "unnamed": buffs and skill nodes have no names)
+struct FieldSection {
+    const char* name;
+    const char* registry;
+    const char* prefix;
+};
+constexpr FieldSection kFieldSections[] = {{"buffs", "buffs", "buff_"}, {"skills", "skills", "skill_"}};
+
+// A buff's or skill node's selector as a registry edit's select.id: "0x<hex>" or a decimal id is game:<prefix><8 hex digits>; a
+// name or a glob of them ("buff_cdbe9c80", "*") as written (the stage reads it as game:<lower case>). false + *why: it stays
+// ("item:<ability>", the node that unlocks an ability item: a registry edit selects the node by its Kiln id).
+bool field_selector(const FieldSection& sec, const std::string& sel, std::string* id, std::string* why) {
+    uint64_t n = 0;
+    bool number = false;
+    if (hex_text(sel) && sel.size() <= 10) n = std::strtoull(sel.c_str() + 2, nullptr, 16), number = true;
+    else if (!sel.empty() && sel.size() <= 10 && std::all_of(sel.begin(), sel.end(), [](char c) { return c >= '0' && c <= '9'; }))
+        n = std::strtoull(sel.c_str(), nullptr, 10), number = n <= 0xffffffffull;
+    if (number) {
+        char buf[16];
+        std::snprintf(buf, sizeof buf, "%08llx", static_cast<unsigned long long>(n));
+        return *id = std::string("game:") + sec.prefix + buf, true;
+    }
+    if (sel.find(':') != std::string::npos)
+        return *why = "it names the entry by another entry (\"" + sel + "\"); a registry edit names it by its Kiln id (game:" + sec.prefix + "<id>)", false;
+    if (!selector_ok(sel, why)) return false;
+    return *id = sel, true;
+}
 
 // gear's kinds as the items registry names them (gear.cpp kDamage, kArmor: "fog" is "shroud")
 const char* gear_kind(const std::string& k, bool armor) {
@@ -251,16 +280,65 @@ std::string kiln_id_of(const std::string& name) {
 }
 
 bool reads_section(const std::string& s) {
-    return std::any_of(std::begin(kSections), std::end(kSections), [&](const Section& x) { return s == x.name; });
+    return std::any_of(std::begin(kSections), std::end(kSections), [&](const Section& x) { return s == x.name; }) ||
+           std::any_of(std::begin(kFieldSections), std::end(kFieldSections), [&](const FieldSection& x) { return s == x.name; });
 }
 
-Lowered lower(const ojson& doc, const std::string& mod, const std::string& version, const std::string& source) {
+Lowered lower(const ojson& doc, const std::string& mod, const std::string& version, const std::string& source, const FieldOf& field_of) {
     Lowered L;
     L.rest = doc;
     if (!doc.is_object()) return L;
     Out o;
     for (const Kept& k : kKeptSections)
         if (doc.contains(k.name) && doc[k.name].is_object() && !doc[k.name].empty()) o.kept.push_back(std::string(k.name) + kStays + k.why);
+    // review of G4: buffs and skills, field by field (their registries take no raw path)
+    for (const FieldSection& sec : kFieldSections) {
+        if (!doc.contains(sec.name) || !doc[sec.name].is_object() || doc[sec.name].empty()) continue;
+        if (!field_of) {
+            o.kept.push_back(std::string(sec.name) + kStays + "the registry is not ready this start (no regmap to name its fields)");
+            continue;
+        }
+        ojson left = ojson::object();
+        for (const auto& [sel, body] : doc[sec.name].items()) {
+            const std::string label = std::string(sec.name) + " " + sel;
+            std::string id, why;
+            if (sel == "add" || !body.is_object() || (!sel.empty() && sel[0] == '@')) {
+                if (sel == "add" && body.is_array()) o.kept.push_back(label + kStays + "a new entry is a definition (the registry's add, \"like\")");
+                left[sel] = body;
+                continue;
+            }
+            if (!field_selector(sec, sel, &id, &why)) {
+                o.kept.push_back(label + kStays + why);
+                left[sel] = body;
+                continue;
+            }
+            if (body.contains("@where")) {
+                o.kept.push_back(label + kStays + "@where names the game's members; a registry edit's select.where takes Kiln fields");
+                left[sel] = body;
+                continue;
+            }
+            ojson rule_left = ojson::object();
+            bool any_left = false;
+            for (const auto& [k, v] : body.items()) {
+                if (k.empty() || k[0] == '@') {
+                    rule_left[k] = v;
+                    continue;
+                }
+                std::string kwhy, field;
+                json op, kiln;
+                if (pack_op(v, &op, &kwhy) && field_of(sec.registry, k, op, &field, &kiln, &kwhy)) {
+                    field_edit(&o, sec.registry, id, field, kiln);
+                    continue;
+                }
+                o.kept.push_back(label + "." + k + kStays + kwhy);
+                rule_left[k] = v;
+                any_left = true;
+            }
+            if (any_left) left[sel] = std::move(rule_left);
+        }
+        if (left.empty()) L.rest.erase(sec.name);
+        else L.rest[sec.name] = std::move(left);
+    }
     for (const Section& sec : kSections) {
         if (!doc.contains(sec.name) || !doc[sec.name].is_object()) continue;  // not an object: the old path says why
         ojson left = ojson::object();

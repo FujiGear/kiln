@@ -20,6 +20,7 @@
 
 #include "../../../core/src/services/boot_archive_view.h"
 #include "../content.h"
+#include "../pack_lowering.h"
 #include "../refs.h"
 #include "../registry_live.h"
 #include "../include/kiln_registry_host.h"
@@ -387,7 +388,16 @@ Env make_env() {
     };
     const std::string side = e.side, exe = e.exe_sha256;
     e.regmap = [side, exe](map::RegMap* out, std::vector<std::string>* errs) {
-        return map::load_dir(api_path(KILN_PATH_KILN) + "\\regmap", side, exe, out, errs);
+        const bool ok = map::load_dir(api_path(KILN_PATH_KILN) + "\\regmap", side, exe, out, errs);
+        // review of G4: a Gate mod's data pack buffs and skills sections are lowered to the Kiln fields their members are one to
+        // one on this map (the stage's registry_sections and each world's packs read the same); before it, they stay rules
+        if (ok) {
+            auto rm = std::make_shared<const map::RegMap>(*out);
+            packs_set_field_of([rm](const std::string& reg, const std::string& path, const json& v, std::string* field, json* kiln, std::string* why) {
+                return registry_one_to_one(*rm, registry_schema(), reg, path, v, field, kiln, why);
+            });
+        }
+        return ok;
     };
     const auto* caps = g_api && g_api->service ? static_cast<const KilnCapsApi*>(
         g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, KILN_CAPS_VERSION)) : nullptr;

@@ -425,6 +425,7 @@ std::unordered_map<std::string, KilnOwner> g_pack_owners;  // mod id -> owner
 // GateGeneration and the stage's folder order), as discover_packs last read it. A mod not here is generation 0.
 std::mutex g_gen_mu;
 std::map<std::string, int> g_pack_gen;
+packlow::FieldOf g_pack_field_of;  // review of G4: under g_gen_mu (packs_set_field_of)
 uint64_t g_generation = 0;
 
 std::string section_source(const std::string& rel) {
@@ -940,6 +941,10 @@ void packs_set_generation(const std::string& mod, int generation) {
     if (generation) g_pack_gen[mod] = 1;
     else g_pack_gen.erase(mod);
 }
+void packs_set_field_of(packlow::FieldOf field_of) {
+    std::lock_guard lock(g_gen_mu);
+    g_pack_field_of = std::move(field_of);
+}
 
 namespace {
 RegistrySection lower_registry_section(const PackFile& file, const registry::json& doc, const registry::Schema& schema) {
@@ -956,7 +961,12 @@ RegistrySection lower_registry_section(const PackFile& file, const registry::jso
 // file gives the registry nothing. Both readers call it, the stage at the start (registry_sections) and each world's packs
 // (stage_pack), on the same text: the same batches and the same hash, so a world's load recomposes only when the file changed.
 std::optional<RegistrySection> gate_section(const PackFile& file, json* doc, const registry::Schema& schema, std::vector<std::string>* kept) {
-    const packlow::Lowered L = packlow::lower(*doc, file.mod, file.version, section_source(file.rel));
+    packlow::FieldOf field_of;
+    {
+        std::lock_guard lock(g_gen_mu);
+        field_of = g_pack_field_of;
+    }
+    const packlow::Lowered L = packlow::lower(*doc, file.mod, file.version, section_source(file.rel), field_of);
     if (kept) *kept = L.kept;
     const bool has_registry = doc->contains("registry");
     if (L.ir.is_null() && !has_registry) return std::nullopt;

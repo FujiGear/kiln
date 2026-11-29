@@ -1691,6 +1691,27 @@ void content_front_end_prepares_the_base_unlocked() {
     g_stage_extra = {};
 }
 
+// Review of G4: the one-to-one rule over the committed regmap for the registries without a raw tier (a Gate mod's pack buffs and
+// skills sections are lowered through it, pack_lowering.h FieldOf): a buff's defaultLifeTime is buffs.duration, its applyType
+// buffs.stacking (the game's name as Kiln's), a skill node's costs skills.cost; a member Kiln reads only (slot, maxLevel) or
+// converts (impactValues) is not.
+void one_to_one_buffs_and_skills() {
+    const registry::Schema& sc = registry_schema();
+    std::string field, why;
+    registry::json kv;
+    check(registry_one_to_one(*g_regmap, sc, "buffs", "defaultLifeTime", registry::json{{"mul", 2}}, &field, &kv, &why) && field == "duration" &&
+              kv == registry::json{{"mul", 2}},
+          "buffs: defaultLifeTime is duration, its op as written: " + why);
+    check(registry_one_to_one(*g_regmap, sc, "buffs", "applyType", "Replace", &field, &kv, &why) && field == "stacking" && kv == "replace",
+          "applyType is stacking, the game's Replace as Kiln's replace: " + why);
+    check(!registry_one_to_one(*g_regmap, sc, "buffs", "applyType", registry::json{{"mul", 2}}, &field, &kv, &why), "an enum takes a name, not an op");
+    check(registry_one_to_one(*g_regmap, sc, "skills", "costs", 0, &field, &kv, &why) && field == "cost" && kv == 0, "skills: costs is cost: " + why);
+    const bool level = registry_one_to_one(*g_regmap, sc, "skills", "maxLevel", 3, &field, &kv, &why);
+    check(!level, "maxLevel is read only (no write back-end): not a field edit");
+    const bool configs = registry_one_to_one(*g_regmap, sc, "buffs", "impactValues", 3, &field, &kv, &why);
+    check(!configs, "impactValues is Kiln's conversion, not one to one: " + why);
+}
+
 // P2: an explicit retained live change, reverted by handle, must compose over packs and never overtake code.
 void live_transactions() {
     world();
@@ -2356,6 +2377,7 @@ int main() {
         {"gate_definitions_binder", gate_definitions_binder},
         {"content_front_end_for_a_gate_mod", content_front_end_for_a_gate_mod},
         {"content_front_end_prepares_the_base_unlocked", content_front_end_prepares_the_base_unlocked},
+        {"one_to_one_buffs_and_skills", one_to_one_buffs_and_skills},
         {"callback_order_survives_reloads", callback_order_survives_reloads},
         {"live_recipe_report", live_recipe_report},
         {"live_formula_report", live_formula_report},

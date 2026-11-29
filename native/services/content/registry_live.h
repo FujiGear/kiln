@@ -225,6 +225,10 @@ KilnOwner registry_owner();
 // read-only, not proven). Read only; any thread (it takes the store's lock).
 bool registry_live_content_field(const std::string& registry, const std::string& path, const registry::json& value, std::string* field,
                                  registry::json* kiln_value, std::string* why);
+// The same over a regmap and schema given (review of G4: the data packs' buffs and skills sections, lowered at the stage and at each
+// world's packs over the stage's regmap). Pure: no lock, no state.
+bool registry_one_to_one(const registry::map::RegMap& rm, const registry::Schema& schema, const std::string& registry, const std::string& path,
+                         const registry::json& value, std::string* field, registry::json* kiln_value, std::string* why);
 // G4: a mod's generation as this start composes it (RegistryLive::generations; 0 before the stage handed over).
 uint8_t registry_live_generation(const std::string& mod);
 // Review of G4: the live back-end's base, prepared now when it waits for a first use (a start no registry user made eager). Call it

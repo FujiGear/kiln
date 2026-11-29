@@ -7,14 +7,18 @@
 // build and refused per entry where it does not resolve (the raw fallback). Gear keys are the items registry's typed fields.
 //
 // What has no registry form stays a data pack rule of the old path (below every registry edit, its op on the game's value, as
-// for a mod built before the Gate), named in `kept` with the reason: a selector by the game's number, "@where" (it names the
-// game's members; a registry edit's where takes Kiln fields), a new entry ("add"), a reference (kitbash: icon, perks, refs,
-// models, "item:<name>", a GUID), a list of flags, "reset", a recipe list with a category, the "drops" section (its tables are
-// Kiln ids the registry names from templates), and the gamedata sections without a registry or without its raw tier.
+// for a mod built before the Gate), named in `kept` with the reason and the registry form to use instead: a selector by the
+// game's number, "@where" (it names the game's members; a registry edit's where takes Kiln fields), a new entry ("add": the
+// registry's add with "like"), a reference (kitbash: icon, perks, refs, models, "item:<name>", a GUID), a list of flags, "reset",
+// a recipe list with a category, the "drops" section (its tables are Kiln ids the registry names from templates), "templates"
+// and "sequences" (no registry holds them: a new one is the registry's add with "like", G6; an existing one's member is the
+// Advanced tier's raw entry, G5a). Review of G4: "buffs" and "skills" are their registries' edits too (a buff or skill node by
+// its 0x id is its Kiln id, game:buff_<id> / game:skill_<id>; a member a Kiln field maps one to one is that field, FieldOf).
 //
 // A generation-0 pack never comes here (packs.cpp asks the mod's generation first): its document applies as it always did.
 // Pure JSON in and out: no game, no store, no lock (host-tested: tests/pack_lowering_test.cpp).
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -34,8 +38,15 @@ struct Lowered {
 // The sections lower() reads (the others pass through to the old path untouched).
 bool reads_section(const std::string& section);
 
+// The Kiln field a member path of an entry of registry is one to one on this build (registry_live.h registry_one_to_one over the
+// stage's regmap): *field, and the value in Kiln's words (an enum's game name as Kiln's). false + *why: none. Review of G4: the
+// "buffs" and "skills" sections' registries take no raw path (their schemas refuse game paths), so their members are lowered
+// through it; without one (no registry this start) those sections stay data pack rules, named.
+using FieldOf = std::function<bool(const std::string& registry, const std::string& path, const nlohmann::json& value, std::string* field,
+                                   nlohmann::json* kiln, std::string* why)>;
+
 // One pack document of mod (version) from source ("content/<file>.json").
-Lowered lower(const ojson& doc, const std::string& mod, const std::string& version, const std::string& source);
+Lowered lower(const ojson& doc, const std::string& mod, const std::string& version, const std::string& source, const FieldOf& field_of = {});
 
 // "Material_T1_Wood_Logs" / "game:x" / "Mod:Thing": the Kiln id a pack's item name stands for ("game:" + lower case, D3).
 std::string kiln_id_of(const std::string& name);
@@ -47,4 +58,8 @@ namespace kc {
 // or not seen). packs_set_generation: discover_packs, and host tests that build PackFiles by hand.
 int packs_generation(const std::string& mod);
 void packs_set_generation(const std::string& mod, int generation);
+// Review of G4: the one-to-one fields the buffs and skills sections are lowered to (registry_one_to_one over the stage's regmap),
+// set by the registry stage when it reads its regmap; empty before (those sections stay data pack rules, named). Both readers of
+// a pack (the stage's registry_sections, each world's stage_pack) take the same, so their batches and hashes agree.
+void packs_set_field_of(packlow::FieldOf field_of);
 }  // namespace kc

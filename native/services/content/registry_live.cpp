@@ -4852,13 +4852,23 @@ size_t registry_live_gate_register(const KilnGateInternalApi* t, KilnOwner servi
 // convert (int, float, bool, time) or an enum (its game names as Kiln's). Read only: the caller makes the live change.
 bool registry_live_content_field(const std::string& registry, const std::string& path, const registry::json& value, std::string* field,
                                  registry::json* kiln_value, std::string* why) {
-    std::lock_guard lock(store_mutex());
-    if (!g.in || !g.in->regmap || !g.in->schema) return *why = "the registry is not ready", false;
+    std::shared_ptr<const rmap::RegMap> rm;
+    std::shared_ptr<const registry::Schema> schema;
+    {
+        std::lock_guard lock(store_mutex());
+        if (!g.in || !g.in->regmap || !g.in->schema) return *why = "the registry is not ready", false;
+        rm = g.in->regmap, schema = g.in->schema;
+    }
+    return registry_one_to_one(*rm, *schema, registry, path, value, field, kiln_value, why);
+}
+
+bool registry_one_to_one(const rmap::RegMap& rm, const registry::Schema& schema, const std::string& registry, const std::string& path,
+                         const registry::json& value, std::string* field, registry::json* kiln_value, std::string* why) {
     std::string key, err;
     if (!registry::raw_key(path, &key, &err)) return *why = err, false;
-    const auto reg = g.in->regmap->registries.find(registry);
-    const registry::RegistrySpec* rs = g.in->schema->registry(registry);
-    if (reg == g.in->regmap->registries.end() || !rs) return *why = "no registry " + registry + " on this game build", false;
+    const auto reg = rm.registries.find(registry);
+    const registry::RegistrySpec* rs = schema.registry(registry);
+    if (reg == rm.registries.end() || !rs) return *why = "no registry " + registry + " on this game build", false;
     for (const auto& [fn, row] : reg->second.rows) {
         if (row.paths.size() != 1 || fn.find("[]") != std::string::npos || row.backend == rmap::Backend::None) continue;
         std::string k;
@@ -4866,7 +4876,7 @@ bool registry_live_content_field(const std::string& registry, const std::string&
         const registry::FieldSpec* f = rs->field(fn);
         std::string reason;
         if (!f || f->read_only || f->ops == registry::FieldOps::None) return *why = registry + "." + fn + " is read-only", false;
-        if (g.in->regmap->mapping(registry, fn, &reason) != rmap::Mapping::Mapped)
+        if (rm.mapping(registry, fn, &reason) != rmap::Mapping::Mapped)
             return *why = registry + "." + fn + " is not proven on this game build" + (reason.empty() ? "" : " (" + reason + ")"), false;
         if (row.conv == "int" || row.conv == "float" || row.conv == "bool" || row.conv == "time" || (row.conv == "enum" && value.is_null())) {
             *field = fn, *kiln_value = value;  // (a null value: the field alone, as a reset asks it)
