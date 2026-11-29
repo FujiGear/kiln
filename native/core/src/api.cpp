@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The KilnApi table and native plugin loading.
+// gate: binder raw (the advanced members symbol/constant/singleton/server_world answer through the Native tier, hooks_gate.cpp; the rest is plugin loading)
 #include "api.h"
 
 #include <intrin.h>
@@ -10,6 +11,7 @@
 #include <cstring>
 #include <cwchar>
 #include <mutex>
+#include <string_view>
 #include <vector>
 
 #include "crash.h"
@@ -35,6 +37,7 @@
 #include "hooks_protect_internal.h"
 #include "owners_internal.h"
 #include "mod_values_host.h"
+#include "gate_internal.h"  // KILN_GATE_INTERNAL_SERVICE: the core's own in-core table (services/gate_service.cpp)
 
 // kiln.caps, the capability registry (services/caps.cpp)
 namespace kiln::caps {
@@ -66,7 +69,19 @@ const void* host_table();  // kiln.internal.tasks.host v1 (tasks_host.h); nullpt
 
 namespace kiln::hooks {
 const KilnHooksInternalApi* internal_table();  // kiln.internal.hooks v1 (hooks_protect_internal.h; services/hooks_protect.cpp)
+// The Native tier (services/hooks_gate.cpp, dev.32 round 3, the Gate): KilnApi's advanced members answered by the raw
+// tier's back-end, counted per calling module (`caller`: the member's return address)
+KilnResult native_symbol(const void* caller, std::string_view name, uintptr_t* out);
+KilnResult native_constant(const void* caller, std::string_view name, int64_t* out);
+uintptr_t native_singleton(const void* caller, uintptr_t world, std::string_view name);
+uintptr_t native_server_world(const void* caller);
 }  // namespace kiln::hooks
+// The caller of a KilnApi member: the module whose code called it (the advanced members take no owner)
+#if defined(_MSC_VER) && !defined(__clang__)
+#define KILN_API_CALLER() _ReturnAddress()
+#else
+#define KILN_API_CALLER() __builtin_return_address(0)
+#endif
 namespace kiln::mod_values {
 // kiln.internal.mod-values.backend v1 (mod_values_host.h, services/mod_values.cpp); nullptr while kiln.mod-values is not
 // running
@@ -153,12 +168,15 @@ KilnResult KILN_CALL api_subscribe_log(KilnOwner owner, KilnLogLineFn fn, void* 
     return reg::add_log(owner, fn, user, out);
 }
 
+// The advanced members answer through the Gate's raw tier (DESIGN 5.1, D7): the Native tier's back-end looks them up
+// (the same answers as before the Gate) and counts them per calling module; game memory read through the address is the
+// caller's own (kiln.hooks read_owned / kiln.gate raw_read make it a Gate raw view)
 KilnResult KILN_CALL api_symbol(KilnStr name, uintptr_t* out) {
-    return sigdb::symbol(sv(name), out) ? KILN_OK : KILN_ERR_NOT_FOUND;
+    return hooks::native_symbol(KILN_API_CALLER(), sv(name), out);
 }
 
 KilnResult KILN_CALL api_constant(KilnStr name, int64_t* out) {
-    return sigdb::constant(sv(name), out) ? KILN_OK : KILN_ERR_NOT_FOUND;
+    return hooks::native_constant(KILN_API_CALLER(), sv(name), out);
 }
 
 // ---- service lookup (begin)
@@ -277,9 +295,11 @@ bool managed_host_name(std::string_view name) {
 KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, bool services) {
     if (!table || !name.ptr || name.len == 0) return KILN_ERR_INVALID_ARGUMENT;
     // The managed host's tables (the task lease table, the mod-values backend), kiln.launch, kiln.internal.launch,
-    // kiln.internal.hooks and kiln.internal.owners are the core's own: nobody publishes those names, not even a Kiln service.
+    // kiln.internal.hooks, kiln.internal.owners and kiln.internal.gate (the Gate's binder table, an in-core service:
+    // services/gate_service.cpp) are the core's own: nobody publishes those names, not even a Kiln service.
     if (managed_host_name(sv(name)) || sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE ||
-        sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE) {
+        sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
+        sv(name) == KILN_GATE_INTERNAL_SERVICE) {
         KLOG_W("service %.*s: reserved for the core, refused for %s", static_cast<int>(name.len), name.ptr,
                reg::owner_name(owner).c_str());
         return KILN_ERR_INVALID_ARGUMENT;
@@ -314,9 +334,9 @@ KilnResult KILN_CALL api_register_service_services(KilnOwner owner, KilnStr name
 }
 
 // The managed host's KilnApi (api_for_managed_host, tasks_host.h): the plugins' lookup, plus exactly the core's own
-// kiln.internal.tasks.host, kiln.internal.mod-values.backend and kiln.internal.owners tables (never published ones: nobody
-// may publish those names) and the published kiln.internal.registry of kiln-content.dll; every other internal name stays
-// unresolved, and registration is the plugins' (the host publishes no internal table either).
+// kiln.internal.tasks.host, kiln.internal.mod-values.backend, kiln.internal.owners and kiln.internal.gate tables (never
+// published ones: nobody may publish those names) and the published kiln.internal.registry of kiln-content.dll; every other
+// internal name stays unresolved, and registration is the plugins' (the host publishes no internal table either).
 // kiln.internal.registry (native/services/content/include/kiln_registry_host.h): kiln-content.dll publishes it as a Kiln
 // service of this build; Kiln.Host hands the registry stage its load order through it. The managed host is its one consumer.
 constexpr std::string_view kRegistryHostService = "kiln.internal.registry";
@@ -328,6 +348,11 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         return min_version <= KILN_MOD_VALUES_BACKEND_VERSION ? mod_values::backend_table() : nullptr;
     if (sv(name) == KILN_OWNERS_INTERNAL_SERVICE)  // the managed host grants a mod's owner what its manifest opts into
         return min_version <= KILN_OWNERS_INTERNAL_VERSION ? reg::owners_internal_table() : nullptr;
+    // kiln.internal.gate (gate_internal.h): the core's own in-core table, so Kiln.Host can hand the Gate its load order with
+    // each mod's state (set_mod_order: a mod that failed to load is "failed", Q2) and a hot reload's begin and end
+    // (mod_reload) itself; kiln-content's relay (kiln.internal.registry v4 gate_reload, the stage's set_order) stays the
+    // path Kiln.Host uses today. Only the in-core service answers (nobody may publish the name)
+    if (sv(name) == KILN_GATE_INTERNAL_SERVICE) return lookup_service(name, min_version, true);
     return lookup_service(name, min_version, false);
 }
 // Its owner_create marks the owner as the managed host's (reg::owner_managed_host): kiln.mod-values gives an owner named
@@ -349,9 +374,9 @@ KilnApi services_api_from(const KilnApi& plugins) {
 }
 // ---- service lookup (end)
 
-uintptr_t KILN_CALL api_server_world() { return g_hooks ? worldinfo::server_world() : 0; }
+uintptr_t KILN_CALL api_server_world() { return g_hooks ? hooks::native_server_world(KILN_API_CALLER()) : 0; }
 uintptr_t KILN_CALL api_singleton(uintptr_t world, KilnStr name) {
-    return g_hooks ? worldinfo::singleton(world, sv(name)) : 0;
+    return g_hooks ? hooks::native_singleton(KILN_API_CALLER(), world, sv(name)) : 0;
 }
 
 // ---- sides and worlds ----
