@@ -35,6 +35,7 @@
 #include "kiln_hook.hpp"
 #include "natives_core.h"
 #include "natives_json.h"
+#include "program_ref.h"
 #include "services/kiln_abilities.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_items.h"
@@ -2250,6 +2251,25 @@ void put_error(char* buf, size_t cap, const std::string& s) {
     buf[n] = 0;
 }
 
+// INT3 (G12's seam): a program a mod registered is an asset registry reference of its own, <mod>:impactProgram/code/<guid>
+// (kiln_assets.h ref_declare; the owner's revoke takes it off). An older kiln.assets, an owner the Gate binds to no mod: nothing.
+const KilnGateInternalApi* g_gate_internal = nullptr;
+void declare_program_ref(KilnOwner owner, const void* blob, size_t len, const std::string& state) {
+    if (!g_assets || g_assets->header.size < offsetof(KilnAssetsApi, ref_remove) + sizeof(void*) || !g_assets->ref_declare) return;
+    if (!g_gate_internal || !g_gate_internal->owner_info || len < sizeof(ProgramHeader)) return;
+    KilnGateOwnerInfo oi{};
+    oi.size = sizeof oi;
+    const KilnResult rc = g_gate_internal->owner_info(owner, &oi);
+    if (rc != KILN_OK && rc != KILN_ERR_REVOKED) return;
+    oi.mod[sizeof oi.mod - 1] = 0;
+    ProgramHeader h{};  // the verifier read the same bytes (its GUID: ProgramHeader.guid)
+    std::memcpy(&h, blob, sizeof h);
+    const std::string text = kab::program_ref_json(oi.mod, h.guid, state);
+    if (text.empty()) return;
+    if (g_assets->ref_declare(owner, KilnStr{text.data(), text.size()}) != KILN_OK)
+        logw("kiln.abilities: the asset registry did not take %s's program reference", oi.mod);
+}
+
 KilnResult KILN_CALL t_program_register(KilnOwner owner, const void* blob, size_t len, uint32_t* out_id, char* error,
                                         size_t error_cap) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
@@ -2262,6 +2282,7 @@ KilnResult KILN_CALL t_program_register(KilnOwner owner, const void* blob, size_
     if (rc == KILN_OK && waiting)
         err = g_programs_ready.load() ? "waiting for natives that are not registered or declared yet"
                                       : "waiting for the game to load its ImpactRegistry";
+    if (rc == KILN_OK) declare_program_ref(owner, blob, len, waiting ? "pending: " + err : std::string("registered"));
     put_error(error, error_cap, err);
     return rc;
 }
@@ -3281,6 +3302,7 @@ void KILN_CALL on_ready(void*) {
     load_mod_natives();
     const auto* gi = static_cast<const KilnGateInternalApi*>(
         g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof KILN_GATE_INTERNAL_SERVICE - 1}, KILN_GATE_INTERNAL_VERSION));
+    if (gi && gi->header.size >= offsetof(KilnGateInternalApi, owner_info) + sizeof(void*)) g_gate_internal = gi;
     const auto* gate = static_cast<const KilnGateApi*>(g_api->service(KilnStr{KILN_GATE_SERVICE, sizeof KILN_GATE_SERVICE - 1}, KILN_GATE_VERSION));
     if (gi && gate && g_gate_starting.attach(gi, gate, g_owner))
         logi("kiln.abilities: ImpactStarting is an event kind of the Gate (event:ImpactStarting: cancel, variable)");

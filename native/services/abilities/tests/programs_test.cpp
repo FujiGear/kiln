@@ -15,6 +15,8 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+
+#include "../program_ref.h"
 #include <unordered_set>
 #include <vector>
 
@@ -422,6 +424,17 @@ int main() {
         CHECK(calls > 0);
         start_world(first, 0x12000);
         after_change("after a stop raced the tick thread");
+    }
+
+    // INT3 (G12's seam): a mod's registered program is an asset reference of its own, <mod>:impactProgram/code/<guid>
+    {
+        const uint8_t g[16] = {0x44, 0x33, 0x22, 0x11, 0x66, 0x55, 0x88, 0x77, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00};
+        const std::string j = kab::program_ref_json("my-mod", g, "registered");
+        CHECK(j == "{\"id\":\"my-mod:impactProgram/code/11223344-5566-7788-99aa-bbccddeeff00\",\"kind\":\"impactProgram\","
+                   "\"mod\":\"my-mod\",\"label\":\"my-mod: Impact program 11223344-5566-7788-99aa-bbccddeeff00\","
+                   "\"source\":\"code\",\"state\":\"registered\"}");
+        CHECK(kab::program_ref_json("my-mod", g, "pending: waiting \"x\"").find("\"state\":\"pending: waiting \\\"x\\\"\"") != std::string::npos);
+        CHECK(kab::program_ref_json("", g, "registered").empty() && kab::program_ref_json("Not A Mod", g, "registered").empty());
     }
 
     std::printf("programs_test: %d passed, %d failed\n", g_passed, g_failed);
