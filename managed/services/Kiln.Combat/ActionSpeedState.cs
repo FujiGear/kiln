@@ -128,6 +128,9 @@ internal static unsafe class ActionSpeedState
         var reasons = new List<string>();
         var detail = SpeedNative.Detail(v);
         if (detail.Length > 0) reasons.Add(detail);
+        if (seq && (v.Parts & SpeedNative.Items) == 0)
+            reasons.Add("no items are classified yet (kiln.items' catalog is read when a world loads; a joined client gets the " +
+                        "server's list): until then every action keeps the game's timing");
         if (!client) reasons.Add("a dedicated server has no prediction: its rates go to joined clients, which apply them there");
         return new ActionSpeedStatus(seq, graph, bow, sampling, prediction, reasons.Count == 0 ? null : string.Join("; ", reasons));
     }

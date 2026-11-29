@@ -326,6 +326,17 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
     }
 
     [Fact]
+    public void Status_says_when_no_item_is_classified_yet()
+    {
+        // every part resolved, but no item list: kiln.items' catalog is read when a world loads, a joined client gets the
+        // server's; until then nothing is classified and nothing scales, and the reason says so
+        Assert.Contains("no items are classified yet", ActionSpeed.Status.Reason ?? "");
+        Assert.True(ActionSpeed.Available);  // the sites work; the routes wait for the list
+        _parts |= SpeedNative.Items;
+        Assert.DoesNotContain("no items are classified", ActionSpeed.Status.Reason ?? "");
+    }
+
+    [Fact]
     public void The_payload_carries_the_whole_view_byte_for_byte()
     {
         ActionSpeed.SetDefault(ActionKind.Melee, 2.0);
