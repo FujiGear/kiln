@@ -1389,7 +1389,8 @@ struct Gate::Impl {
         out->applies = f.desc.applies ? f.desc.applies : 1;
         out->holds = (k.desc.flags & KILN_GATE_KIND_LAYERED) ? 0 : f.desc.holds;
         out->cadence = f.desc.cadence ? f.desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
-        out->flags = (f.desc.flags & ~KILN_GATE_FIELD_TRANSACTIONAL) | ((k.desc.flags & KILN_GATE_KIND_LAYERED) ? KILN_GATE_F_LAYERED : 0) |
+        out->flags = (f.desc.flags & ~(KILN_GATE_FIELD_TRANSACTIONAL | KILN_GATE_FIELD_READ_REPLICA)) |
+                     ((k.desc.flags & KILN_GATE_KIND_LAYERED) ? KILN_GATE_F_LAYERED : 0) |
                      (k.desc.side == KILN_SIDE_CLIENT ? KILN_GATE_F_CLIENT_OWNED : 0) |
                      (f.desc.save == KILN_GATE_SAVE_WORLD && !(k.desc.flags & KILN_GATE_KIND_NO_SAVE) &&
                               k.desc.space == KILN_GATE_SPACE_INST
@@ -2330,11 +2331,12 @@ struct Gate::Impl {
                 r = KILN_GATE_KEY_AWAY;
         return r;
     }
-    KilnResult bread(const Bind& b, const KilnGateKey& key, Value* out) {
-        if (!b.desc.read) return KILN_ERR_UNAVAILABLE;
+    KilnResult bread(const Bind& b, const KilnGateKey& key, Value* out, bool replica = false) {
+        const auto read = replica ? b.desc.read_replica : b.desc.read;
+        if (!read) return KILN_ERR_UNAVAILABLE;
         KilnResult rc = KILN_ERR_INTERNAL;
         *out = Value{};
-        if (!guarded(*b.kind, [&] { rc = b.desc.read(b.desc.user, &key, b.local, out); })) return KILN_ERR_INTERNAL;
+        if (!guarded(*b.kind, [&] { rc = read(b.desc.user, &key, b.local, out); })) return KILN_ERR_INTERNAL;
         return rc;
     }
     // a list field's value through the binder's read_json (a JSON array, at most 64 KiB); false: none (no read_json, a refusal,
@@ -4307,8 +4309,13 @@ KilnResult Gate::read(KilnOwner owner, uint32_t field, const KilnGateKey* key_in
     if (!b.ok) return KILN_ERR_NOT_FOUND;
     if (b.failed) return KILN_ERR_UNAVAILABLE;
     if (b.flags & KILN_GATE_F_LIST) return KILN_ERR_INVALID_ARGUMENT;
-    const uint32_t wk = b.raw ? impl_->raw_world() : std::min<uint32_t>(b.desc.world_kind, 2);
     if (b.raw) return KILN_ERR_INVALID_ARGUMENT;  // raw_read
+    const uint32_t wk = b.desc.world_kind;
+    if ((b.flags & KILN_GATE_FIELD_READ_REPLICA) && env_.side(env_.user) == KILN_SIDE_CLIENT &&
+        !env_.has_world(env_.user, KILN_WORLD_SERVER)) {
+        if (!env_.on_world_thread(env_.user, KILN_WORLD_CLIENT)) return KILN_ERR_WRONG_THREAD;
+        return impl_->bread(b, *key, out, true);
+    }
     if (env_.on_world_thread(env_.user, wk) || (b.desc.flags & KILN_GATE_KIND_READ_ANY_THREAD)) {
         if (impl_->alive(b, *key) != 1) return KILN_ERR_NOT_FOUND;
         return impl_->bread(b, *key, out);
