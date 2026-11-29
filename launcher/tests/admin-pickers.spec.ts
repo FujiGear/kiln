@@ -510,6 +510,15 @@ test.describe("a phone (390 px), as a web host shows the pages", () => {
     expect(await list.getByRole("option").count()).toBeGreaterThan(5);
     await list.getByRole("button", { name: "Close" }).click();
     await expect(list).toBeHidden();
+    // Close is the phone's Escape: what was typed goes, even a whole name or an id (leaving the box would take those)
+    for (const typed of ["Creature A", "Enemy_Test_A_Melee"]) {
+      await box.click();
+      await box.fill(typed);
+      await expect(list.getByRole("option").first()).toBeVisible(LOAD);
+      await list.getByRole("button", { name: "Close" }).click();
+      await expect(list).toBeHidden();
+      await expect(box).toHaveValue("");
+    }
   });
 
   test("the map dialog shows the map, its side panel under it", async ({ page }) => {

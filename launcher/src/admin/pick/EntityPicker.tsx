@@ -120,6 +120,8 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   // a closed list stays for its fade: what it showed last, and whether it is still fading
   const [leaving, setLeaving] = useState(false);
   const lastList = useRef<ReactElement | null>(null);
+  // the sheet's Close is the phone's Escape: the box's blur it causes drops the typed text instead of taking it
+  const dropTyped = useRef(false);
   const box = useRef<HTMLInputElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -195,7 +197,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
     done();
   };
   const leave = () => {
-    if (text !== null) {
+    if (text !== null && !dropTyped.current) {
       const r = pickOnBlur(p.ranked ? flat : p.options, text, p.value);
       if (r.kind === "pick") p.onChange(r.option.id, r.option);
       else if (r.kind === "raw") { const v = normalizeRaw ? normalizeRaw(r.id) : r.id; if (v !== null && v !== p.value) p.onChange(v); }
@@ -259,7 +261,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
       {place?.sheet ? (
         <div className="ka-pick-sheethead">
           <span>{p["aria-label"] ?? p.placeholder ?? t("admin.pick.results")}</span>
-          <button type="button" className="ka-pick-sheetclose" tabIndex={-1} aria-label={t("common.close")} onClick={() => { done(); box.current?.blur(); }}><X aria-hidden /></button>
+          <button type="button" className="ka-pick-sheetclose" tabIndex={-1} aria-label={t("common.close")} onClick={() => { dropTyped.current = true; box.current?.blur(); dropTyped.current = false; done(); }}><X aria-hidden /></button>
         </div>
       ) : null}
       {rows.map((g) => {
