@@ -1478,6 +1478,32 @@ void test_review_restore_handles() {
     check(f.hold(k, 1, 2, KILN_GATE_MIN, vf(1)) != 0, "a dropped Restore entry does not count against the mod's hold limit");
 }
 
+void test_late_saved_pin() {
+    kiln::gate::Config cfg;
+    cfg.holds_per_owner = 1;
+    Fixture f(cfg);
+    const auto a = f.mod("pin");
+    f.hold(a, 0, 1, KILN_GATE_PIN, vi(50));
+    f.turn();
+    kiln::gate::Record saved;
+    f.g->for_each_record(0, true, [&](const auto& r) { saved = r; });
+    f.g->world_stopping(0);
+    f.g->world_started(0, 2);
+    const auto current = f.hold(a, 0, 1, KILN_GATE_PIN, vi(80));
+    f.turn();
+    std::string why;
+    f.g->restore(saved, &why);
+    std::vector<kiln::gate::Record> staging;
+    f.g->for_each_record(0, true, [&](const auto& r) { staging.push_back(r); });
+    check(staging.size() == 1 && staging.front().lo.i == 80, "staging a late match keeps only the current PIN");
+    f.turn();
+    check(f.g->stats(0).holds == 1 && f.cr.get(1).health == 80, "a late saved PIN yields to the current hold");
+    f.g->release(a, current, KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    check(f.g->stats(0).holds == 0, "releasing the current handle leaves no saved PIN behind");
+    check(f.hold(a, 0, 2, KILN_GATE_PIN, vi(80)) != 0, "a superseded restore frees its hold slot");
+}
+
 // The notice list of a world that never turns in this process is bounded (a joined client's refused server holds).
 void test_review_notices_bounded() {
     kiln::gate::Config c;
@@ -1834,6 +1860,7 @@ int main() {
     test_review_txn_bounded();
     test_review_pending_timeout();
     test_review_restore_handles();
+    test_late_saved_pin();
     test_review_notices_bounded();
     test_review_list_removal();
     test_review_saved_hold_base();

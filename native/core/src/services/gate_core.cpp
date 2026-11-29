@@ -2833,6 +2833,12 @@ struct Gate::Impl {
     }
 
     // ---- holds: arm, release, inline sync, the hold phase ----
+    static HoldRec* hold_for_mod(const Cell& c, const std::string& mod) {
+        for (HoldRec* h : c.holds)
+            if (h->mod == mod) return h;
+        return nullptr;
+    }
+
     bool arm_hold(World& W, Cell& c, const Bind& b, Entry& e) {
         const OwnerSnap& o = tsnap(W, e.owner);
         if (o.revoked) {
@@ -2841,9 +2847,7 @@ struct Gate::Impl {
             return false;
         }
         // one hold per mod per (field, key): a second one replaces it (also an orphan of the same mod: a reload)
-        HoldRec* old = nullptr;
-        for (HoldRec* h : c.holds)
-            if (h->mod == o.mod) old = h;
+        HoldRec* old = hold_for_mod(c, o.mod);
         auto rec = std::make_unique<HoldRec>();
         HoldRec& h = *rec;
         h.handle = e.handle, h.owner = e.owner, h.mod = o.mod, h.label = o.label, h.source = e.source, h.gen = o.gen;
@@ -4073,6 +4077,10 @@ struct Gate::Impl {
 
     bool restore_cell(World& W, Cell& c, const Bind& b, Entry& e) {
         const Record& r = *e.rec;
+        if (r.hold && hold_for_mod(c, r.mod)) {
+            forget_handle(e.handle);
+            return false;  // the mod already armed its current-session hold on this key
+        }
         journal_touch(W, c, r.base);
         std::lock_guard l(W.tmx);
         if (!r.hold) {
@@ -5489,8 +5497,14 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
             // Both queue stages belong to this snapshot. The turn moves entries to groups and then into
             // the journal under tmx, so an entry cannot disappear or be counted twice across that handoff.
             auto append_queued = [&](const std::vector<Impl::Entry>& entries) {
-                for (const auto& e : entries)
-                    if (e.rec && !(e.rec->flags & KILN_GATE_SESSION)) out.push_back(*e.rec);
+                for (const auto& e : entries) {
+                    if (!e.rec || (e.rec->flags & KILN_GATE_SESSION)) continue;
+                    if (e.op == Impl::Op::Restore && e.rec->hold) {
+                        const auto cell = W.cells.find(impl_->cell_of(e.field, e.key));
+                        if (cell != W.cells.end() && Impl::hold_for_mod(cell->second, e.rec->mod)) continue;
+                    }
+                    out.push_back(*e.rec);
+                }
             };
             for (const auto& group : W.groups) append_queued(group.entries);
             std::lock_guard q(W.qmu);
