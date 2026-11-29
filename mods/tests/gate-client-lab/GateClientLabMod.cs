@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 // G15's lab probe (a server mod): what a server can and cannot do with the Gate's client-owned kinds.
 //  - localCamera (registered here by kiln.camera, client-owned): a server mod's apply is refused gate:client_owned;
-//  - localScreen / localAudio (kiln.screen and kiln.audio do not run on a dedicated server): refused, the kind is absent;
+//  - localScreen / localAudio / localRender / localUi / localPlayer (their services do not run on a dedicated server;
+//    kiln.client names them there, review of G15): refused gate:client_owned like localCamera;
 //  - a view of a client-owned kind reads here (the server process's own camera core: no lease of any client);
 //  - playerCamera (server-owned, keyed by the player): Kiln.Gate's mode for the command's player, and the old
 //    Kiln.Camera.SetMode, both recorded per (action, mod) in kiln.gate.actions' records;
+//  - playerMarkers (server-owned, keyed by the player): a compass marker sent to the command's player with Kiln.Markers,
+//    then suppressed and taken back through Kiln.Gate (suppress and unsend);
 // 'g15 probe' logs one line per check ("gate-client-lab: PASS ..." / "FAIL ...") and the records (the lab reads kiln.log).
 using System.Text;
 using Kiln;
@@ -26,6 +29,7 @@ public sealed class GateClientLabMod : Mod
             Log.Info("gate-client-lab: " + l);
         }
         async Task<GateResult> Of(GateTicket t) => await t.Result.WaitAsync(TimeSpan.FromSeconds(10));
+        static bool ClientOwned(GateResult r) => r.Outcome == GateOutcome.Refused && r.Reason.StartsWith("gate:client_owned", StringComparison.Ordinal);
 
         // the old API first, on the tick thread the command runs on (Kiln.Camera.SetMode is tick-thread only)
         if (c.Source.IsPlayer)
@@ -41,13 +45,26 @@ public sealed class GateClientLabMod : Mod
             }
         }
 
+        // a marker for the Gate's suppress below, sent on the tick thread too (Kiln.Markers' Send is tick-thread only)
+        MarkerResult? sent = null;
+        if (c.Source.IsPlayer)
+        {
+            try { sent = Markers.Send(c.Source.Player, new MarkerSpec("g15-camp", new WorldPosition(100, 60, 100), "camp", MarkerIcon.None, MarkerSurface.Compass)); }
+            catch (Exception e) { Line(false, $"server: Kiln.Markers.Send threw {e.GetType().Name}: {e.Message}"); }
+        }
+
         var cam = await Of(Gate.Act(LocalCamera.Apply(GateKey.World, durationMs: 1000, fov: 40)));
         Line(cam.Outcome == GateOutcome.Refused && cam.Reason.StartsWith("gate:client_owned", StringComparison.Ordinal),
              $"server: localCamera.apply refused as client-owned ({cam.Outcome}: {cam.Reason})");
         var screen = await Of(Gate.Act(LocalScreen.Play(GateKey.World, exposure: -1)));
-        Line(screen.Outcome == GateOutcome.Refused, $"server: localScreen.play refused ({screen.Outcome}: {screen.Reason})");
+        Line(ClientOwned(screen), $"server: localScreen.play refused as client-owned ({screen.Outcome}: {screen.Reason})");
         var audio = await Of(Gate.Act(LocalAudio.Play(GateKey.World, "00112233-4455-6677-8899-aabbccddeeff")));
-        Line(audio.Outcome == GateOutcome.Refused, $"server: localAudio.play refused ({audio.Outcome}: {audio.Reason})");
+        Line(ClientOwned(audio), $"server: localAudio.play refused as client-owned ({audio.Outcome}: {audio.Reason})");
+        foreach (var (reg, act) in new[] { ("localRender", "clearOutlines"), ("localUi", "closeDetails"), ("localPlayer", "build") })
+        {
+            var r = await Of(Gate.Act(GateActions.Of(reg, GateKey.World, act)));
+            Line(ClientOwned(r), $"server: {reg}.{act} refused as client-owned ({r.Outcome}: {r.Reason})");
+        }
         string leases;
         try { leases = Gate.Read(LocalCamera.Leases, GateKey.World).ToString(); }
         catch (Exception e) { leases = e.GetType().Name + ": " + e.Message; }
@@ -59,6 +76,11 @@ public sealed class GateClientLabMod : Mod
             var mode = await Of(Gate.Act(PlayerCamera.Mode(key, camera: 2, durationMs: 1500)));
             Line(mode.Outcome is GateOutcome.Applied or GateOutcome.Refused,
                  $"server: playerCamera[{key}].mode through the Gate: {mode.Outcome} {mode.Reason}");
+            Line(sent is { Committed: true }, $"server: a compass marker for {key} stored by Kiln.Markers ({sent})");
+            var sup = await Of(Gate.Act(PlayerMarkers.Suppress(key, "g15-camp")));
+            Line(sup.Outcome == GateOutcome.Applied, $"server: playerMarkers[{key}].suppress through the Gate: {sup.Outcome} {sup.Reason}");
+            var uns = await Of(Gate.Act(PlayerMarkers.Unsend(key, "g15-camp")));
+            Line(uns.Outcome == GateOutcome.Applied, $"server: playerMarkers[{key}].unsend through the Gate: {uns.Outcome} {uns.Reason}");
         }
         await Task.Delay(500);
         var rec = GateActions.Records();
