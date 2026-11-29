@@ -559,6 +559,7 @@ struct Gate::Impl {
         uint32_t op = 0;
         Value value{}, before{}, after{};
         uint64_t step = 0, wall_us = 0, writes = 0;
+        uint64_t last_order = 0;  // application order, including writes that share a step
         uint32_t removal = KILN_GATE_REMOVAL_REVERT;
         uint32_t flags = 0;
         bool orphan = false;
@@ -722,6 +723,7 @@ struct Gate::Impl {
         bool batching = false;           // inside a turn: results and published values wait for its end
         std::vector<std::pair<CellKey, Value>> pubs;  // published values to store (flush_published)
         size_t journal_cells = 0, journal_bytes = 0, orphans = 0;
+        uint64_t row_order = 0;
         size_t waiting = 0;  // of the orphans: restored rows waiting for their mod's live owner (kInfTurn)
         Stats stats;
         // the world thread's own hold work (each world's turn runs on its own thread: a hosting client's server world
@@ -2527,7 +2529,8 @@ struct Gate::Impl {
         bool holds_changed = false;
         std::vector<Entry*>& writes = W.scratch_writes;
         writes.clear();
-        for (Entry& e : es) {
+        for (size_t i = 0; i < es.size(); ++i) {
+            Entry& e = es[i];
             switch (e.op) {
             case Op::Write: writes.push_back(&e); break;
             case Op::Hold: holds_changed |= arm_hold(W, c, b, e); break;
@@ -2535,7 +2538,18 @@ struct Gate::Impl {
             case Op::SetRemoval: set_removal_cell(W, c, e); break;
             case Op::Note: note_cell(W, c, e); break;
             case Op::Foreign: foreign_cell(W, c, e); break;
-            case Op::RemoveAbsent: remove_absent_cell(W, c, b, e, ref()); break;
+            case Op::RemoveAbsent: {
+                // Saved scalar writes arrive oldest first. Unwind adjacent absent owners newest first
+                // while each saved base leads to the preceding write. The binder still checks each value.
+                size_t end = i + 1;
+                if (!e.rec->hold && !(b.flags & KILN_GATE_F_LIST)) {
+                    while (end < es.size() && es[end].op == Op::RemoveAbsent && !es[end].rec->hold &&
+                           same(es[end].rec->base, es[end - 1].rec->last)) ++end;
+                }
+                for (size_t j = end; j > i; --j) remove_absent_cell(W, c, b, es[j - 1], ref());
+                i = end - 1;
+                break;
+            }
             case Op::Restore:
                 holds_changed |= restore_cell(W, c, b, e);
                 restore_value(W, c, b, e, ref());
@@ -2730,9 +2744,14 @@ struct Gate::Impl {
     }
 
     OwnerRow& row_of_locked(World& W, Cell& c, const OwnerSnap& o, uint32_t kind) {
-        for (OwnerRow& r : c.rows)
-            if (r.mod == o.mod && r.kind == kind) return r;
+        const uint64_t order = ++W.row_order;
+        for (OwnerRow& r : c.rows) {
+            if (r.mod != o.mod || r.kind != kind) continue;
+            r.last_order = order;
+            return r;
+        }
         OwnerRow r;
+        r.last_order = order;
         r.owner = o.id, r.mod = o.mod, r.label = o.label, r.gen = o.gen, r.kind = kind;
         c.rows.push_back(std::move(r));
         W.journal_bytes += sizeof(OwnerRow) + o.mod.size() + o.label.size();
@@ -2943,6 +2962,7 @@ struct Gate::Impl {
                 OwnerRow row;
                 row.owner = owner, row.mod = mod, row.label = label, row.gen = gen, row.kind = KILN_GATE_ONCE;
                 row.before = c.unheld, row.after = c.left, row.step = W.step, row.wall_us = W.turn_wall, row.source = mod;
+                row.last_order = ++W.row_order;
                 c.rows.push_back(std::move(row));
                 W.journal_bytes += sizeof(OwnerRow) + mod.size() + label.size();
                 c.held_made = false;
@@ -5445,6 +5465,7 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
     if (world_kind >= KILN_WORLD_KINDS) return;
     Impl::World& W = impl_->worlds[world_kind];
     std::vector<Record> out;
+    std::vector<const Impl::OwnerRow*> once;
     {
         std::lock_guard l(W.tmx);
         for (auto& [ck, c] : W.cells) {
@@ -5458,6 +5479,7 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 lock_id = impl_->fields[ck.field - 1].desc.lock_id;
             }
             if (saved_only && (save == KILN_GATE_SAVE_SESSION || (b.desc.flags & KILN_GATE_KIND_NO_SAVE) || b.space != KILN_GATE_SPACE_INST)) continue;
+            const size_t first_hold = out.size();
             for (const Impl::HoldRec* h : c.holds) {
                 if (saved_only && (h->flags & KILN_GATE_SESSION)) continue;
                 Record r;
@@ -5471,6 +5493,8 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 r.game_count = c.game_count, r.game_step = c.game_step, r.game_last = c.game_last;
                 out.push_back(std::move(r));
             }
+            const bool saved_hold = out.size() != first_hold && c.held_made && c.has_unheld;
+            once.clear();
             for (const Impl::OwnerRow& row : c.rows) {
                 if (saved_only && (row.flags & KILN_GATE_SESSION)) continue;
                 if (row.kind == kRowList) {  // a list row: its lists (a binder without read_json has none: not saved)
@@ -5483,8 +5507,27 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                     out.push_back(std::move(r));
                     continue;
                 }
-                if (row.kind != KILN_GATE_ONCE) continue;  // a ONCE whose revert is still possible
-                if (saved_only && !same(c.has_left ? c.left : c.last, row.after)) continue;  // no longer the mod's
+                if (row.kind == KILN_GATE_ONCE) once.push_back(&row);
+            }
+            if (saved_only) {
+                std::sort(once.begin(), once.end(), [](const auto* a, const auto* b) { return a->last_order > b->last_order; });
+            }
+            Value visible = c.has_left ? c.left : c.last;
+            Value below_hold = c.unheld;
+            const size_t first_once = out.size();
+            for (const auto* p : once) {
+                const Impl::OwnerRow& row = *p;
+                if (saved_only) {
+                    // An owner can go before or after the saved holds are released. Follow both values
+                    // backward through matching writes. KEEP leaves its value in place on either path.
+                    const bool on_visible = same(visible, row.after);
+                    const bool on_release = saved_hold && same(below_hold, row.after);
+                    if (!on_visible && !on_release) continue;
+                    if (row.removal != KILN_GATE_REMOVAL_KEEP) {
+                        if (on_visible) visible = row.before;
+                        if (on_release) below_hold = row.before;
+                    }
+                }
                 Record r;
                 r.world_kind = world_kind, r.field = ck.field, r.key = c.gkey, r.registry = b.reg(), r.field_name = b.nm();
                 r.lock_id = lock_id, r.mod = row.mod, r.label = row.label, r.generation = row.gen, r.hold = false;
@@ -5492,6 +5535,8 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 r.game_count = c.game_count, r.game_step = c.game_step, r.game_last = c.game_last;
                 out.push_back(std::move(r));
             }
+            // Format 1 preserves array order. Replay binder-owned values oldest first, leaving the top write last.
+            if (saved_only) std::reverse(out.begin() + first_once, out.end());
         }
         if (saved_only) {
             // Both queue stages belong to this snapshot. The turn moves entries to groups and then into

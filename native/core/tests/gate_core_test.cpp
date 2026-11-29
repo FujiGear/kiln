@@ -1292,6 +1292,94 @@ void test_review_same_turn_revert() {
     check(f.cr.get(1).health == 100, "then the earlier mod removed: the game's value (100)");
 }
 
+void test_saved_once_chain() {
+    for (const bool restart : {false, true}) {
+        Fixture f;
+        const auto a = f.mod("older"), b = f.mod("newer");
+        f.put(a, 0, 1, vi(150));
+        f.turn();
+        f.put(b, 0, 1, vi(200));
+        f.turn();
+        if (restart) {
+            std::vector<kiln::gate::Record> saved;
+            f.g->for_each_record(0, true, [&](const auto& r) { saved.push_back(r); });
+            check(saved.size() == 2 && saved.front().mod == "older" && saved.back().mod == "newer",
+                  "the save contains both ONCE rows in application order");
+            f.g->world_stopping(0);
+            f.g->world_started(0, 2);
+            std::string why;
+            for (const auto& r : saved) f.g->restore(r, &why);
+            f.turn();
+        }
+        f.core.revoke(b);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).health == 150, "removing the newer ONCE owner reveals the older write");
+        f.core.revoke(a);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).health == 100, "removing both ONCE owners restores the game value");
+    }
+
+    Fixture kept;
+    const auto keep = kept.mod("keep"), revert = kept.mod("revert");
+    kept.put(keep, 0, 1, vi(150), KILN_GATE_OP_SET, KILN_GATE_REMOVAL_KEEP);
+    kept.turn();
+    kept.put(revert, 0, 1, vi(200));
+    kept.turn();
+    std::vector<kiln::gate::Record> policy;
+    kept.g->for_each_record(0, true, [&](const auto& r) { policy.push_back(r); });
+    check(policy.size() == 2 && policy.front().removal == KILN_GATE_REMOVAL_KEEP,
+          "the earlier ONCE row retains its KEEP policy");
+
+    Fixture mixed;
+    const auto first = mixed.mod("first"), temporary = mixed.mod("temporary"), last = mixed.mod("last");
+    mixed.put(first, 0, 1, vi(150));
+    mixed.turn();
+    auto session = wr(mixed.cr.field(0), Creatures::key(1), vi(175));
+    session.flags = KILN_GATE_SESSION;
+    uint64_t ticket = 0;
+    mixed.g->write(temporary, &session, &ticket);
+    mixed.turn();
+    mixed.put(last, 0, 1, vi(200));
+    mixed.turn();
+    std::vector<kiln::gate::Record> mixed_save;
+    mixed.g->for_each_record(0, true, [&](const auto& r) { mixed_save.push_back(r); });
+    check(mixed_save.size() == 1 && mixed_save.front().mod == "last" && mixed_save.front().base.i == 175,
+          "a session-only write cannot bridge a saved undo chain");
+
+    // A hold can cover both writes at save time. Its release exposes the top of the same undo chain.
+    kept.hold(kept.mod("cover"), 0, 1, KILN_GATE_PIN, vi(250));
+    kept.turn();
+    policy.clear();
+    kept.g->for_each_record(0, true, [&](const auto& r) { policy.push_back(r); });
+    check(policy.size() == 3, "a covering PIN keeps the ONCE chain that its release will expose");
+
+    Fixture removed;
+    const auto older = removed.mod("older"), newer = removed.mod("newer");
+    removed.put(older, 0, 1, vi(150));
+    removed.turn();
+    removed.put(newer, 0, 1, vi(200));
+    removed.turn();
+    std::vector<kiln::gate::Record> absent;
+    removed.g->for_each_record(0, true, [&](const auto& r) { absent.push_back(r); });
+    removed.g->world_stopping(0);
+    removed.g->world_started(0, 2);
+    for (const auto& r : absent) removed.g->remove_absent(r);
+    removed.turn();
+    check(removed.cr.get(1).health == 100, "two owners absent at load unwind their saved writes newest first");
+
+    Fixture f;
+    const auto a = f.mod("first"), b = f.mod("second");
+    f.put(a, 0, 1, vi(150));
+    f.turn();
+    f.cr.set_health(1, 75);
+    f.put(b, 0, 1, vi(200));
+    f.turn();
+    std::vector<kiln::gate::Record> saved;
+    f.g->for_each_record(0, true, [&](const auto& r) { saved.push_back(r); });
+    check(saved.size() == 1 && saved.front().mod == "second" && saved.front().base.i == 75,
+          "a game change between ONCE writes breaks the saved undo chain");
+}
+
 // A rolled-back transaction leaves no trace: the published value, the journal, the notices and the counters are as before.
 void test_review_txn_rollback() {
     Fixture f;
@@ -1853,6 +1941,7 @@ int main() {
     test_review_hold_value_beneath();
     test_review_release_fifo();
     test_review_same_turn_revert();
+    test_saved_once_chain();
     test_review_txn_rollback();
     test_txn_world_stop();
     test_review_world_state_per_world();
