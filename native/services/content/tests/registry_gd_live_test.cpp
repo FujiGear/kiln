@@ -347,8 +347,9 @@ void perk_armor() {
 // the perk damage bonus is unproven (its read time is not traced): refused with the reason, nothing written
 void perk_damage_unproven() {
     gd_world();
-    apply_gd(R"([{"registry": "perks", "select": "game:perk_armor_fog", "field": "damage.ice", "op": 0.5}])");
-    check(reported("Unproven: perks.damage.ice") && reported("when the game reads a perk's damage bonus is not traced yet"), "refused, with its reason");
+    // round 3 (G11): the eight kinds a hit adds are traced; healing (and the whole-number kinds) the game never reads from a perk
+    apply_gd(R"([{"registry": "perks", "select": "game:perk_armor_fog", "field": "damage.healing", "op": 0.5}])");
+    check(reported("Unproven: perks.damage.healing") && reported("never reads this one from a perk"), "refused, with its reason" + refusals());
 }
 
 // arsenals.attacks: an element's leaf by its index; the list keeps its attacks
@@ -559,7 +560,7 @@ void spawner_fields_write_read_revert() {
     check(at<uint8_t>(DEN_AT) == 0, "the den keeps no wolf alive: " + std::to_string(at<uint8_t>(DEN_AT)) + refusals());
     check(at<int64_t>(DEN_AT + 8) == 120'000'000'000ll, "its shortest wait doubles to 120 s (the game's nanoseconds)");
     check(at<uint8_t>(DEN_AT + 16) == 0, "and it does not respawn");
-    check(read("spawns", "game:spawnpoints_wildbeast_wolf_den", "maxAlive") == "0" && read("spawns", "game:spawnpoints_wildbeast_wolf_den", "timeout.min") == "120",
+    check(read("spawns", "game:spawnpoints_wildbeast_wolf_den", "maxAlive") == "0" && read("spawns", "game:spawnpoints_wildbeast_wolf_den", "timeout.min") == "120.0",
           "read back: " + read("spawns", "game:spawnpoints_wildbeast_wolf_den", "maxAlive") + " " + read("spawns", "game:spawnpoints_wildbeast_wolf_den", "timeout.min"));
     check(no_game_names(), "no game name in a refusal" + refusals());
     apply_registry_files(pack("[]"));
