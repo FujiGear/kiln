@@ -34,6 +34,17 @@ default export also works on its own route (`withAdmin` adds a provider from `us
 | `saves` | save status, save now, Kiln backups (name rules), restore staged for the next start (typed `restore`), cancel, restart | save_status, save_now, backup_list, backup_create, backup_restore, backup_cancel_restore |
 | `crashes` | Kiln's crash reports, newest first, the text with a filter; from the folder (`logs_crash_reports`) while the server is stopped | crash_reports |
 
+**Kilnwarden-only pages (0.2.0-dev.31.33).** These are in `@kiln/admin-ui` for Kilnwarden's panel and are listed
+nowhere in the Kiln Launcher (owner, 2026-11-29; the host decides which pages it lists):
+
+| Page (route) | What | Ops |
+|---|---|---|
+| `spawners` (`AdminSpawnersPage`) | persistent spawners (what, where: a place or a position, count, level/health/damage, respawn delay, activation radius, spread, on/off) with live status (alive, player near, next respawn, refusals); places (save at a player or coordinates, note, teleport a player there, remove); Summon now with level, health and damage; `PlacesCard` and `SummonCard` are exported for other pages | spawners_list, spawners_set, spawners_remove, spawners_reset, places_list, places_set, places_remove, creature_spawn, creature_catalog, teleport; topic `spawners` |
+| `raids` (`AdminRaidsPage`) | running raids (phase, alive/total, time left, stop), raids (group, target zone or place, schedule, only while a player is there, warning, launch now), group templates (lines: what, count, level/health/damage, loot) with launch now at a target | groups_list, groups_set, groups_remove, raids_list, raids_set, raids_remove, raid_launch, raid_stop, zones_list, places_list; topic `raids` |
+
+Their typed calls, limits and the topic hook (`useAdminTopic`) are in `src/admin/api/creatures-admin.ts`
+(`CREATURES_ADMIN_PAGES`, `CREATURES_ADMIN_OPS`, `CREATURES_ADMIN_TOPICS`, for `catalog.ts`'s host gate).
+
 Input is validated before anything reaches the game (SteamID64s, nodes, group names,
 backup names, field paths, amounts 1..10000, spawn counts 1..20, radius 1..2000 m, coordinates ±1e6, waypoint names
 1..40, config paths and list sizes); Kiln.Admin validates again and its message is shown as is.
