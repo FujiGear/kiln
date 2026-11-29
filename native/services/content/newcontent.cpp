@@ -52,6 +52,7 @@
 #include "nlohmann/json.hpp"
 #include "recipe_water.h"
 #include "registry_entries.h"
+#include "services/kiln_gamedata.h"  // KILN_GD_TEMPLATES: an added station's placed form is a template clone
 #include "registry_live.h"
 #include "registry/visibility.h"
 #include "refs.h"
