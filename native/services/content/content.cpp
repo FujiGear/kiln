@@ -24,6 +24,7 @@
 
 #include "code_frontend.h"
 #include "content.h"
+#include "drop_walk.h"
 #include "localtexts.h"
 #include "menulayout.h"  // kiln.stationmenus (registered next to kiln.content)
 #include "registry/stage.h"
@@ -730,7 +731,7 @@ KilnResult locate(uint32_t kind, uint32_t id, const std::string& path, Entry* e,
         int used = 0;
         if (std::sscanf(p.c_str(), "[%u].%n", &idx, &used) != 1 || used == 0) return KILN_ERR_INVALID_ARGUMENT;
         std::vector<DropStackRef> refs;
-        walk_drop_table(en->addr, &refs);
+        drop_walk_legacy(en->addr, &refs);
         if (idx >= refs.size()) return KILN_ERR_NOT_FOUND;
         e->addr = refs[idx].addr;
         *sub = static_cast<int32_t>(idx);
@@ -877,7 +878,7 @@ KilnResult KILN_CALL t_stacks(uint32_t kind, uint32_t id, uint32_t which, KilnCo
         if (!read_recipe_stacks(*e, which, &st)) return KILN_ERR_INTERNAL;
     } else if (kind == KILN_CONTENT_DROPS && which == KILN_CONTENT_DROP_STACKS) {
         std::vector<DropStackRef> refs;
-        walk_drop_table(e->addr, &refs);
+        drop_walk_legacy(e->addr, &refs);
         st.resize(refs.size());
         for (size_t i = 0; i < refs.size(); ++i) read_drop_stack(refs[i].addr, refs[i].group, &st[i]);
     } else {
