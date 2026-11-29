@@ -466,7 +466,24 @@ void stations_placed() {
        "a recipe at the added station is listed in its like station's menu (a player's game gives the workshop a menu of its own like it): " + r.dump() + why);
     g6(lower("stations", "a:bench2").is_null() && why.find("places a:bench") != std::string::npos, "one item places one station: " + why);
     g6(lower("stations", "a:stall").is_null() && why.find("villager") != std::string::npos, "a villager's station is no like of a station a player places: " + why);
-    g6(!at(lower("items", "a:stall_item"), "refs").is_object(), "an item no station takes places what its like places");
+    {
+        // a station refused at its lowering takes nothing of its item: prepare refuses it, composes again and defines the item anew
+        RegistryLive p = g6_live();
+        p.base.registries["stations"] = in.base.registries["stations"];
+        p.nums["stations|game:npc_crafter_smith"] = 0xbeef0003u;
+        p.mods = {g6_mod(p, "a", {
+            {{"registry", "items"}, {"entry", "add"}, {"id", "a:stall_item"}, {"like", "game:bench_item"}},
+            {{"registry", "stations"}, {"entry", "add"}, {"id", "a:stall"}, {"like", "game:npc_crafter_smith"}, {"fields", {{"item", "a:stall_item"}}}},
+        })};
+        compose_into(p);
+        std::map<registry::EntryRef, json> defined;
+        p.define_entry = [&](const auto& ref, const auto& body, auto*) { defined[ref] = body; return true; };
+        p.forget_entry = [&](const auto& ref) { defined.erase(ref); };
+        registry_entries_prepare(&p);
+        g6(!p.result.definitions.count({"stations", "a:stall"}) && defined.count({"items", "a:stall_item"}) &&
+               !at(defined[{"items", "a:stall_item"}], "refs").is_object(),
+           "an item whose station is refused places what its like places: " + defined[{"items", "a:stall_item"}].dump());
+    }
     auto adopted = in.result.definitions.at({"items", "a:bench_item"});
     adopted.source = "front-end:NewContent.Register";
     in.result.definitions[{"items", "a:bench_item"}] = adopted;
