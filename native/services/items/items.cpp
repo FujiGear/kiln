@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder itemState inventoryState (kiln.items: give / take / move / fuel and the reads; its members are front-ends that tell the Gate)
 // kiln.items: give / take items through the game's inventory transaction, read inventories, the item catalog.
 //
 // The transaction needs a ProgramContext and other-entity accessors, so the service runs it inside its own ECS system
@@ -30,6 +31,8 @@
 #include "equip.h"
 #include "costs.h"
 #include "gear.h"
+#include "gate_items_front.h"  // the Gate: the old API front-ends tell it what they did (lane G8)
+#include "gate_items_live.h"   // the Gate: itemState and inventoryState (lane G8)
 #include "scale.h"
 #include "gems.h"
 #include "stations.h"
@@ -105,7 +108,9 @@ static_assert(offsetof(KilnItemsApi, gear_scale) == 344 && offsetof(KilnItemsApi
               offsetof(KilnItemsApi, scale_status) == 360);
 // v9 (0.2.0-dev.30.3): renaming a container, appended after the scales (a v8 table ends at 368)
 static_assert(offsetof(KilnItemsApi, container_rename) == 368 && offsetof(KilnItemsApi, rename_status) == 376 &&
-              offsetof(KilnItemsApi, give_equip) == 384 && sizeof(KilnItemsApi) == 392);
+              offsetof(KilnItemsApi, give_equip) == 384);
+// 0.2.0-dev.32 (the Gate, lane G8): gear_scale_by appended (a table before it ends at 392)
+static_assert(offsetof(KilnItemsApi, gear_scale_by) == 392 && sizeof(KilnItemsApi) == 400);
 static_assert(sizeof(KilnItemsGiveEquipRequest) == 24 && offsetof(KilnItemsEquipResult, reserved) == 80);
 static_assert(sizeof(KilnItemsRenameRequest) == 272 && offsetof(KilnItemsRenameRequest, text) == 16);
 static_assert(sizeof(KilnItemsRenameResult) == 192 && offsetof(KilnItemsRenameResult, game_error) == 20 &&
@@ -115,7 +120,8 @@ static_assert(sizeof(KilnItemsRenameStatus) == 184 && offsetof(KilnItemsRenameSt
 static_assert(sizeof(KilnItemsGearScale) == 32 && offsetof(KilnItemsGearScale, power) == 16 &&
               sizeof(KilnItemsScaleStatus) == 208 && offsetof(KilnItemsScaleStatus, powered) == 24 &&
               offsetof(KilnItemsScaleStatus, detail) == 48);
-static_assert(offsetof(KilnItemsGearRequest, durability_max) == 28 && offsetof(KilnItemsGearRequest, reserved) == 32);
+static_assert(offsetof(KilnItemsGearRequest, durability_max) == 28 && offsetof(KilnItemsGearRequest, durability) == 32 &&
+              offsetof(KilnItemsGearRequest, reserved) == 36 && sizeof(KilnItemsGearRequest) == 40);
 static_assert(sizeof(KilnItemsUpgradeCost) == 8 && sizeof(KilnItemsUpgradeRequest) == 160 && offsetof(KilnItemsUpgradeRequest, gear) == 24 &&
               offsetof(KilnItemsUpgradeRequest, costs) == 64 && offsetof(KilnItemsUpgradeRequest, payers) == 128 &&
               sizeof(KilnItemsUpgradeResult) == 392 && offsetof(KilnItemsUpgradeResult, paid) == 32 &&
@@ -1153,6 +1159,7 @@ void drop_world(const char* why) {
     gems_world_closed();      // gem wave G3: waiting forge actions end as dropped
     stations_world_closed();  // kiln.stations: waiting station actions end as dropped, watches restart
     gear_world_closed();      // v8: waiting gear writes end as dropped
+    kiln::gate_items_live::world_closed();  // the Gate's item binders (lane G8)
     rename_world_closed();    // v9: waiting renames end as dropped
     scale_world_reset();      // v8 (P7): power and armour scales named entities of the world that went
     sets_world_closed();      // v6: every set snapshot named this world
@@ -1266,13 +1273,14 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
     return KILN_OK;
 }
 
+// The old API front-ends tell the Gate what a call did once it finished (gate_items_front.h; lane G8)
 KilnResult KILN_CALL t_give(KilnOwner owner, const KilnItemsRequest* r, KilnItemsDoneFn done, void* user,
                             uint64_t* out) {
-    return submit(false, owner, r, done, user, out);
+    return kiln::gate_items_front::give(false, owner, r, done, user, out, &submit);
 }
 KilnResult KILN_CALL t_take(KilnOwner owner, const KilnItemsRequest* r, KilnItemsDoneFn done, void* user,
                             uint64_t* out) {
-    return submit(true, owner, r, done, user, out);
+    return kiln::gate_items_front::give(true, owner, r, done, user, out, &submit);
 }
 
 bool fuel_flags_ok(uint32_t f, bool keep) {
@@ -1289,8 +1297,8 @@ bool fuel_usable() {
     return E.fuel_ok && state != KILN_ITEMS_PROGRAM_NONE && state != KILN_ITEMS_PROGRAM_BROKEN;
 }
 
-KilnResult KILN_CALL t_fuel(KilnOwner owner, const KilnItemsFuelRequest* r, KilnItemsFuelDoneFn done, void* user,
-                            uint64_t* out_ticket) {
+KilnResult fuel_submit(KilnOwner owner, const KilnItemsFuelRequest* r, KilnItemsFuelDoneFn done, void* user,
+                       uint64_t* out_ticket) {
     if (!r || r->size < sizeof(KilnItemsFuelRequest) || r->entity == 0 || r->limit < 0 ||
         !fuel_flags_ok(r->flags, false))
         return KILN_ERR_INVALID_ARGUMENT;
@@ -1315,6 +1323,11 @@ KilnResult KILN_CALL t_fuel(KilnOwner owner, const KilnItemsFuelRequest* r, Kiln
     }
     if (out_ticket) *out_ticket = q.ticket;
     return KILN_OK;
+}
+
+KilnResult KILN_CALL t_fuel(KilnOwner owner, const KilnItemsFuelRequest* r, KilnItemsFuelDoneFn done, void* user,
+                            uint64_t* out_ticket) {
+    return kiln::gate_items_front::fuel(owner, r, done, user, out_ticket, &fuel_submit);
 }
 
 KilnResult KILN_CALL t_fuel_read(KilnEntity entity, int32_t* current, int32_t* max) {
@@ -1379,8 +1392,8 @@ KilnResult KILN_CALL t_fuel_keep_end(uint64_t handle) {
     return KILN_ERR_NOT_FOUND;
 }
 
-KilnResult KILN_CALL t_move(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void* user,
-                            uint64_t* out_ticket) {
+KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void* user,
+                       uint64_t* out_ticket) {
     constexpr uint32_t kAllowed = KILN_ITEMS_MOVE_DRY_RUN | KILN_ITEMS_MOVE_EQUIPPED | KILN_ITEMS_MOVE_ACTIONBAR |
                                   KILN_ITEMS_MOVE_SILENT | KILN_ITEMS_MOVE_CHECKED;
     if (!r || r->size < sizeof(KilnItemsMoveRequest) || r->from == 0 || r->to == 0 || r->from == r->to ||
@@ -1436,6 +1449,11 @@ KilnResult KILN_CALL t_move(KilnOwner owner, const KilnItemsMoveRequest* r, Kiln
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_move(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void* user,
+                            uint64_t* out_ticket) {
+    return kiln::gate_items_front::move(owner, r, done, user, out_ticket, &move_submit);
+}
+
 KilnResult KILN_CALL t_container_name(KilnEntity entity, char* buf, uint32_t capacity, uint32_t* out_len) {
     if (out_len) *out_len = 0;
     if (entity == 0 || (capacity && !buf)) return KILN_ERR_INVALID_ARGUMENT;
@@ -1475,15 +1493,21 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
     return KILN_OK;
 }
 
-KilnResult KILN_CALL t_cancel(uint64_t ticket) {
+KilnResult cancel_ticket(uint64_t ticket) {
     if (equip_cancel(ticket)) return KILN_OK;
     if (gear_cancel(ticket)) return KILN_OK;  // v8
     if (rename_cancel(ticket)) return KILN_OK;  // v9
     std::lock_guard lock(g_mu);
     return g_callbacks.erase(ticket) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
+KilnResult KILN_CALL t_cancel(uint64_t ticket) {
+    const KilnResult rc = cancel_ticket(ticket);
+    if (rc == KILN_OK) kiln::gate_items_front::cancelled(ticket);  // its callback never runs: the front-end's shim goes
+    return rc;
+}
 
 void KILN_CALL t_cancel_owner(KilnOwner owner) {
+    kiln::gate_items_front::cancelled_owner(owner);
     {
         std::lock_guard lock(g_mu);
         for (auto it = g_callbacks.begin(); it != g_callbacks.end();)
@@ -1732,7 +1756,7 @@ KilnResult KILN_CALL t_instances_status(KilnItemsInstancesStatus* out) {
 // ---- v5: equipment (equip.cpp) ----
 KilnResult KILN_CALL t_equip(KilnOwner owner, const KilnItemsEquipRequest* r, KilnItemsEquipDoneFn done, void* user,
                              uint64_t* out_ticket) {
-    return equip_submit(owner, r, done, user, out_ticket);
+    return kiln::gate_items_front::equip(owner, r, done, user, out_ticket);
 }
 KilnResult KILN_CALL t_equip_status(KilnItemsEquipStatus* out) { return equip_status(out); }
 
@@ -1756,7 +1780,7 @@ KilnResult KILN_CALL t_socket_roll(KilnOwner owner, const KilnItemsSocketRoll* r
 // ---- v8: gear (gear.cpp) ----
 KilnResult KILN_CALL t_gear_write(KilnOwner owner, const KilnItemsGearRequest* r, KilnItemsGearDoneFn done, void* user,
                                   uint64_t* out_ticket) {
-    return gear_write(owner, r, done, user, out_ticket);
+    return kiln::gate_items_front::gear_write(owner, r, done, user, out_ticket);
 }
 KilnResult KILN_CALL t_gear_read(KilnEntity entity, uint32_t stamp, KilnItemsGearState* out) { return gear_read(entity, stamp, out); }
 KilnResult KILN_CALL t_gear_status(KilnItemsGearStatus* out) { return gear_status(out); }
@@ -1770,13 +1794,18 @@ KilnResult KILN_CALL t_roll_status(KilnItemsRollStatus* out) { return pide_roll_
 // ---- v8 (P3): upgrades, a gear write paid for (gear.cpp) ----
 KilnResult KILN_CALL t_gear_upgrade(KilnOwner owner, const KilnItemsUpgradeRequest* r, KilnItemsUpgradeDoneFn done, void* user,
                                     uint64_t* out_ticket) {
-    return gear_upgrade(owner, r, done, user, out_ticket);
+    return kiln::gate_items_front::gear_upgrade(owner, r, done, user, out_ticket);
 }
 
 // ---- v8 (P7): per-instance power and armour scales (scale.cpp) ----
 KilnResult KILN_CALL t_gear_scale(const KilnItemsGearScale* s) {
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
-    return scale_set(s);
+    return kiln::gate_items_front::gear_scale(g_owner, s);  // unowned (v8): told under kiln-items' own owner
+}
+KilnResult KILN_CALL t_gear_scale_by(KilnOwner owner, const KilnItemsGearScale* s) {
+    if (owner == 0) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    return kiln::gate_items_front::gear_scale(owner, s);
 }
 KilnResult KILN_CALL t_gear_scale_read(KilnEntity entity, uint32_t stamp, KilnItemsGearScale* out) {
     return scale_read(entity, stamp, out);
@@ -1786,12 +1815,14 @@ KilnResult KILN_CALL t_scale_status(KilnItemsScaleStatus* out) { return scale_st
 // ---- v9 (0.2.0-dev.30.3): renaming a container (rename.cpp) ----
 KilnResult KILN_CALL t_container_rename(KilnOwner owner, const KilnItemsRenameRequest* r, KilnItemsRenameDoneFn done, void* user,
                                         uint64_t* out_ticket, KilnItemsRenameResult* out_refusal) {
-    return rename_submit(owner, r, done, user, out_ticket, out_refusal);
+    return kiln::gate_items_front::rename(owner, r, done, user, out_ticket, out_refusal);
 }
 KilnResult KILN_CALL t_rename_status(KilnItemsRenameStatus* out) { return rename_status(out); }
 
 KilnResult KILN_CALL t_give_equip(KilnOwner owner, const KilnItemsGiveEquipRequest* r, KilnItemsEquipDoneFn done,
-                                void* user, uint64_t* ticket) { return give_equip_submit(owner,r,done,user,ticket); }
+                                void* user, uint64_t* ticket) {
+    return kiln::gate_items_front::give_equip(owner, r, done, user, ticket);
+}
 
 const KilnItemsInventoryKindsApi kKindsTable = {
     {sizeof(KilnItemsInventoryKindsApi), KILN_ITEMS_INVENTORY_KINDS_VERSION},
@@ -1815,6 +1846,7 @@ const KilnItemsApi kTable = {
     &t_gear_scale, &t_gear_scale_read, &t_scale_status,
     &t_container_rename, &t_rename_status,
     &t_give_equip,
+    &t_gear_scale_by,
 };
 
 // ============================================================================================= self-test =======
@@ -2302,6 +2334,7 @@ void KILN_CALL on_ready(void*) {
     client_stations_register();  // kiln.stations.client: its copy after each client-world step
     dyes_register();
     gear_register(w && w->header.size >= sizeof(KilnWorldApi) ? w : nullptr);      // v8: kiln_items_gear
+    kiln::gate_items_live::ready(g_api, g_owner, &kTable);  // itemState and inventoryState, kinds of the Gate (lane G8)
 }
 
 void register_main() {
