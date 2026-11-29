@@ -207,8 +207,11 @@ kiln.skills' table gains six members, appended (check `header.size`): `cost_set`
   screen's PointsSpent subtracts the sum, its own prediction of an unlock the pending discount.
 - Keys are per world and entity, as the shadow table's: Kiln.Rules sets a player's record at the join from the saved
   one and clears it at the leave (entity ids are reused).
-- **Unverified in a real game:** the unlock through a real client (the cost check's thread order is static RE), a Kiln
-  client's screen, and what a vanilla client's screen does under a factor.
+- **Lab** (`mods/tests/powers-test`, a spawned player character with 0 points asking through the game's own unlock input):
+  a 2-point node refused at the game's price and at half, taken when free, still free after the rule ended and after an
+  unlearn the game undid, cleared by a respec; a query between them changes no sum (20 PASS, 0 FAIL).
+- **Unverified in a real game:** a real player's unlock, a Kiln client's screen, and what a vanilla client's screen does
+  under a factor.
 
 ### Saved unlocks of nodes that are gone (login guard)
 - The game's character save stores unlocked nodes by id and level (the `player_character` block: count, then
