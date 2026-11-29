@@ -345,11 +345,8 @@ internal static unsafe class Guarding
             o.StillSinceMs = now;
         }
         if (o.TeleportInFlight || (o.LastCatchUpMs >= 0 && now - o.LastCatchUpMs < 2000)) return;
-        string? why = null;
-        if (op.CatchUpDistance > 0 && dist > op.CatchUpDistance && (!busy || dist > 2 * op.CatchUpDistance))
-            why = $"{dist:0.0} m away (catch-up distance {op.CatchUpDistance:0})";
-        else if (op.StuckSeconds > 0 && o.StillSinceMs >= 0 && now - o.StillSinceMs >= op.StuckSeconds * 1000)
-            why = $"stood still {(now - o.StillSinceMs) / 1000.0:0.0} s, {dist:0.0} m away (state {state})";
+        var target = o.Target;
+        var why = CatchUpWhy(op, dist, busy, o.StillSinceMs, now, $"state {state}", () => TargetInAir(target));
         if (why is null || !Teleport.Available) return;
         // 2.5 m from the target on the guard's side
         double dx = gp.X - tp.X, dz = gp.Z - tp.Z, len = Math.Sqrt(dx * dx + dz * dz);
@@ -372,6 +369,22 @@ internal static unsafe class Guarding
             if (n <= 5 || n % 20 == 0)
                 Log($"guard {o.Guard} -> {o.Target}: catch-up #{n} ({why}): {(r.IsCompletedSuccessfully ? r.Result.ToString() : r.Exception?.InnerException?.Message)}");
         }, TaskContinuationOptions.ExecuteSynchronously);
+    }
+
+    /// <summary>Whether the guarded target is in the air now (tests replace it).</summary>
+    internal static Func<EntityId, bool> TargetInAir = static _ => false;
+
+    /// <summary>Why a catch-up teleport is due now, or null when none is: farther than CatchUpDistance (twice that while
+    /// it fights), or stood still StuckSeconds while the target is out of its guard range.</summary>
+    internal static string? CatchUpWhy(GuardOptions op, double dist, bool busy, long stillSinceMs, long now, string state,
+        Func<bool> targetInAir)
+    {
+        string? why = null;
+        if (op.CatchUpDistance > 0 && dist > op.CatchUpDistance && (!busy || dist > 2 * op.CatchUpDistance))
+            why = $"{dist:0.0} m away (catch-up distance {op.CatchUpDistance:0})";
+        else if (op.StuckSeconds > 0 && stillSinceMs >= 0 && now - stillSinceMs >= op.StuckSeconds * 1000)
+            why = $"stood still {(now - stillSinceMs) / 1000.0:0.0} s, {dist:0.0} m away ({state})";
+        return why;
     }
 
     // ---- defend / assist ----
