@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.npcai's shield of villagers with a combat body (since 0.2.0-dev.31.34): in a start with combat bodies, a villager
+// kiln.npcai's shield of villagers with a combat body (since 0.2.0-dev.31.33): in a start with combat bodies, a villager
 // with Health is no one's hostile target until his mod's order (kiln.combat.villagers) says he fights and may be attacked;
 // a villager without Health, and every start without bodies, is the game's. Real service, fake game leaves.
 #include <cassert>

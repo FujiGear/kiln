@@ -581,7 +581,7 @@
           "size": 24
         }
       },
-      "sha256": "9124ba9803580cb48aef78bb7384e5ed2ef5135e4c9f41c7a7a4e4a49d4604be"
+      "sha256": "74dbe04bfc7ec03d576cceb2d0a078aa1be1631b5cd32e7714b0f8df6c1ef38e"
     },
     "native/core/abi/services/kiln_assets_vfx.h": {
       "function_macros": [],
@@ -799,7 +799,7 @@
           "size": 264
         }
       },
-      "sha256": "1568680f387a6860cb6dc5882c2e35b4df61102e353fc2d21ce9eef044dac8a3"
+      "sha256": "d00b7abb9661f11645337f051bae41f19af6bbba358a2c1ae9ce1aa0bfb44598"
     },
     "native/core/abi/services/kiln_build.h": {
       "function_macros": [
@@ -2333,7 +2333,7 @@
           "size": 216
         }
       },
-      "sha256": "081845317bce13a2872d2a7144a9231538d007e62d8d54ab1dddad2954d4a897"
+      "sha256": "0e3929ad20b4ec305a257ecf28a5ab718692b4487c3dc83d0581b24dae154c64"
     },
     "native/core/abi/services/kiln_decisions.h": {
       "function_macros": [],
@@ -5396,7 +5396,7 @@
           "size": 128
         }
       },
-      "sha256": "c120b1acd7cbd050f724336596a29b72002934709cf7c170890d972b9167e049"
+      "sha256": "0c365ff62c83b89429b4bd3a7b7b2f62adbc46ae4b65dae8fce1fef197a285cc"
     },
     "native/core/abi/services/kiln_players.h": {
       "function_macros": [],
@@ -6475,7 +6475,7 @@
           "size": 112
         }
       },
-      "sha256": "43204d4581c4ccd064e78bd712c76e48816d73fe16c39787361603e840f0d9e4"
+      "sha256": "cdf695e03e6dba5fc03051e89977f98b163a98f7eb1b932877fc7d11839171bb"
     },
     "native/core/abi/services/kiln_rules.h": {
       "function_macros": [],
@@ -9743,7 +9743,7 @@
           "size": 264
         }
       },
-      "sha256": "21e8c3e6dfbfc43850cd8446410549c8e207d654769ef15fb623a560d4b6c77b"
+      "sha256": "3026a0e18e8cf351697a8d795ea0e5296d54bf85f8f3dedfb4670f3bfe33aa90"
     },
     "native/core/abi/services/kiln_window_clock.h": {
       "function_macros": [],

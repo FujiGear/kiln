@@ -282,7 +282,7 @@ typedef struct KilnRulesStatus {
     uint64_t job_ticks, job_calls, job_tick_hz; /* job-thread cost so far (rdtsc, while timing is on) */
 } KilnRulesStatus;
 
-/* ---- villager brains (since 0.2.0-dev.31.34; Kiln.Creatures' VillagerCombat, docs/kiln/services/villager-combat.md) ----
+/* ---- villager brains (since 0.2.0-dev.31.33; Kiln.Creatures' VillagerCombat, docs/kiln/services/villager-combat.md) ----
  * A villager with a combat body (kiln.content's villagerCombat blocks: an entity with the villager worker's
  * DynamicActiveNpcState and the enemy brain's DynamicEnemy01BehaviorState) has two brains. One moves him at a time: his
  * villager worker is kiln.routines' (a hold with KILN_ROUTINES_HOLD_SKIP_WORKER skips it), his enemy brain is gated here.
@@ -441,7 +441,7 @@ typedef struct KilnCreaturesApi {
      * stays in Combat. Released with `owner`. Tick. */
     KilnResult(KILN_CALL* target_prefer)(KilnOwner owner, KilnEntity entity, KilnEntity target, float seconds);
 
-    /* ---- since 0.2.0-dev.31.34: villager brains (see above). A reader checks header.size before these. ---- */
+    /* ---- since 0.2.0-dev.31.33: villager brains (see above). A reader checks header.size before these. ---- */
 
     /* A villager's enemy brain on (on 1) or off (0) as a layer of `owner`: on while any owner wants it on and no AI
      * switch layer is off. An on counts from the next Pre, so it starts on the same step as a kiln.routines hold asked

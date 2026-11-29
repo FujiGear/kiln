@@ -135,7 +135,7 @@ internal static class BlockJson
                 {
                     if (p.Name is "format" or "comment" or "$schema") continue;
                     // resource patches are not blocks: kiln.content reads this section itself, in a boot generation (docs/kiln/modding/resource-patches.md)
-                    if (p.Name is "resourcePatches" or "baseRules" or "villagerCombat") continue;  // baseRules (0.2.0-dev.31), villagerCombat (0.2.0-dev.31.34): kiln.content's too
+                    if (p.Name is "resourcePatches" or "baseRules" or "villagerCombat") continue;  // baseRules (0.2.0-dev.31), villagerCombat (0.2.0-dev.31.33): kiln.content's too
                     // other mods' stats this mod's UI blocks show (dossier 09 §4.3): a declared type, not a permission
                     if (p.Name == "statImports")
                     {

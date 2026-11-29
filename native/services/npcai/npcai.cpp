@@ -8,7 +8,7 @@
 // of the entities that have any are mapped back to them in a table the hooks read. The hooks run on the game's job
 // threads: they only read that table and the faction table, published as immutable snapshots or atomic bytes. No managed callback runs in a hook.
 //
-// Villager combat bodies (since 0.2.0-dev.31.34, docs/kiln/services/villager-bodies.md): in a start where kiln.content gave
+// Villager combat bodies (since 0.2.0-dev.31.33, docs/kiln/services/villager-bodies.md): in a start where kiln.content gave
 // villagers a combat body (row villagers.combat.body), a villager with one (he has Health, which no vanilla villager has) is
 // no one's hostile target unless his mod's order says he fights and may be attacked (kiln.combat.villagers: FIGHTING with
 // TARGETABLE). That is the civilian default from the first scan after he appears (once a second); kiln.combat drops every

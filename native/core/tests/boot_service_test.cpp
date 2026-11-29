@@ -587,7 +587,7 @@ void staging_cases() {
     CHECK(B.stage(a, 1, ks("items"), ks(std::string(97, 'a')), ks(doc), &r) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(B.stage(a, 1, ks("items"), ks(std::string(96, 'a')), ks(doc), &r) == KILN_OK && r.ok == 1);
     CHECK(B.stage(a, 1, ks("weapons"), ks("w"), ks(doc), &r) == KILN_ERR_INVALID_ARGUMENT);  // not a boot kind
-    // villager combat bodies (since 0.2.0-dev.31.34): a boot kind, lowered to kiln.content's patches collector
+    // villager combat bodies (since 0.2.0-dev.31.33): a boot kind, lowered to kiln.content's patches collector
     CHECK(B.stage(a, 1, ks("villagerCombat"), ks("sidekicks"), ks(doc), &r) == KILN_OK && r.ok == 1);
     CHECK(B.stage(a, 1, ks("items"), ks("k"), ks("[1]"), &r) == KILN_ERR_INVALID_ARGUMENT);   // not an object
     CHECK(B.stage(a, 1, ks("items"), ks("k"), ks("{"), &r) == KILN_ERR_INVALID_ARGUMENT);

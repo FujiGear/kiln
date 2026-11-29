@@ -122,7 +122,7 @@ Since 0.2.0-dev.30.2 the list holds the release policy's `kiln-sfi.sf18`. `clien
 | `saves.instance_data` | managed, session | Kiln.Saves at its start and about once a second | `InstanceData` works: kiln.saves and an item source (`items.instances`, or kiln.spawn's) are here and the world's data is open; pending while it is not open (a hosted world before the game loads it) |
 | `saves.instance_data.carried` | managed, static | Kiln.Saves | always unavailable (`policy`): `Persist.Carried` is not in this release |
 | `anim.player_states` | native, static | kiln.playeranim, decided before the mods load and never pending | mods' states in the player's animation graph ([playeranim.md](playeranim.md)) |
-| `anim.villager_states` | native, static (since 0.2.0-dev.31.34) | kiln.playeranim, decided when the resource service comes up, before the mods load | the villager graph holds the player's combat machines (villager combat; available and untouched in a start without villager combat bodies, unavailable with the reason when the merge cannot be proven) ([villager-moves.md](villager-moves.md)) |
+| `anim.villager_states` | native, static (since 0.2.0-dev.31.33) | kiln.playeranim, decided when the resource service comes up, before the mods load | the villager graph holds the player's combat machines (villager combat; available and untouched in a start without villager combat bodies, unavailable with the reason when the merge cannot be proven) ([villager-moves.md](villager-moves.md)) |
 | `blocks.weapon_moves` | managed, static | Kiln.Blocks, once, when the first item block compiles | a weapon's moves, a wand's and a staff cast's animation and `hitAt`: needs kiln.gamedata |
 | `blocks.animated_held` | managed, static | Kiln.Blocks, with the row above | a look's animated held model: needs kiln.gamedata and kiln.assets |
 
@@ -668,7 +668,7 @@ window does not move its target ([ui.md](../ui.md#docking-windows-since-020-dev3
 | `gameplay.objects` | managed, static | Kiln.Gameplay, at its start (`service-older` without kiln.gameplay.protect) | lab | `Gameplay.ProtectObject`: protected objects refuse the denied actions natively |
 | `gameplay.objects.client` | managed, static | Kiln.Gameplay: unavailable (`service-older`) in 0.2.30 | - | a Kiln client would show a protected object's prompt as locked (a follow-up; the server's refusal is the authority) |
 
-## Rows added in 0.2.0-dev.31.34 (villager combat bodies and the villager death guard)
+## Rows added in 0.2.0-dev.31.33 (villager combat bodies and the villager death guard)
 
 | Row | Kind | Reported by | Unconfirmed | What it says |
 |---|---|---|---|---|
@@ -676,8 +676,8 @@ window does not move its target ([ui.md](../ui.md#docking-windows-since-020-dev3
 | `combat.villager_guard` | service | kiln-combat.dll at its load (`symbol-missing` when `combat.hits` or `combat.health` did not resolve) | not yet observed in a running game | the villager death guard can run: a lethal hit on a villager with a combat body leaves 1 health ([villager-bodies.md](villager-bodies.md#the-villager-death-guard)); without it kiln.content makes no combat body |
 | `villagers.combat.body` | boot | kiln.content's patches collector, in the boot generation's prepare (only in a start with villager combat blocks) | not yet observed in a running game | villagers got a combat body in this start (the text names them); unavailable, with the reason, when the death guard is off ([villager-bodies.md](villager-bodies.md#fail-closed)) |
 
-## Rows added in 0.2.0-dev.31.34 (villager combat: orders and the two brains)
+## Rows added in 0.2.0-dev.31.33 (villager combat: orders and the two brains)
 
 | Row | Kind | Reported by | Unconfirmed | What it says |
 |---|---|---|---|---|
-| `villagers.combat` | managed, with kiln.creatures' rows and at each order | Kiln.Creatures | not yet observed in a running game | a mod can order a villager with a combat body to fight (`VillagerCombat`, [villager-combat.md](villager-combat.md#capability-villagerscombat)): the villager death guard is on and armed (`combat.villager_guard`, bodies in this start), kiln.routines skips a villager's worker (`hold_flags`, 0.2.0-dev.31.34), and kiln.creatures gates his enemy brain (`villager_brains_status`; `faulted` when kiln.world refused its stage on enemy01). Off: `Fight` and `Order` answer `Unavailable`, and every body keeps its enemy brain off |
+| `villagers.combat` | managed, with kiln.creatures' rows and at each order | Kiln.Creatures | not yet observed in a running game | a mod can order a villager with a combat body to fight (`VillagerCombat`, [villager-combat.md](villager-combat.md#capability-villagerscombat)): the villager death guard is on and armed (`combat.villager_guard`, bodies in this start), kiln.routines skips a villager's worker (`hold_flags`, 0.2.0-dev.31.33), and kiln.creatures gates his enemy brain (`villager_brains_status`; `faulted` when kiln.world refused its stage on enemy01). Off: `Fight` and `Order` answer `Unavailable`, and every body keeps its enemy brain off |

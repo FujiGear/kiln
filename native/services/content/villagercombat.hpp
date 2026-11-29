@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.content: villager combat bodies (since 0.2.0-dev.31.34; evidence and plan docs/re/villager-combat.md §4-§6, guide
+// kiln.content: villager combat bodies (since 0.2.0-dev.31.33; evidence and plan docs/re/villager-combat.md §4-§6, guide
 // docs/kiln/services/villager-bodies.md). A mod names game villagers that can fight in this start; this header turns that
 // into the resource patches of their templates, in the game's names, which stay here. Included by gamedata_bootpatch.cpp.
 //

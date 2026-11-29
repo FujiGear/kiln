@@ -55,7 +55,7 @@ playeranim: mod <id> was reloaded: its player states stay as they were at this s
 ```
 One warning line per refused state.
 
-## The villager graph (since 0.2.0-dev.31.34)
+## The villager graph (since 0.2.0-dev.31.33)
 In a start with villager combat bodies (`villagers.combat.body`) the service also merges the player's combat machines into the
 villager graph `402df515` (villager combat), before the player merge and from the game's own two graphs, and serves it pinned.
 Capability `anim.villager_states`; the table's appended `villager_state`, `villager_graph_hash`, `villager_enters`. The whole

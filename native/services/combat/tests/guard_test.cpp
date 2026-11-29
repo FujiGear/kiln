@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.combat's villager guard (villager_guard.h, since 0.2.0-dev.31.34), on the host: which hits on and by a villager with
+// kiln.combat's villager guard (villager_guard.h, since 0.2.0-dev.31.33), on the host: which hits on and by a villager with
 // a combat body land, the lethal hit's clamp at 1 health, the records and downings, the floors. Then the same table under
 // threads (a worker records downings while the tick sets modes).
 #include <cstdio>

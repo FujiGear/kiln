@@ -85,7 +85,7 @@ public sealed class BootDefinitions
         [typeof(ResourcePatchBlock)] = ResourcePatches,
         // not compiled either: kiln.content composes every mod's base rules into one change of the balancing table (since 0.2.0-dev.31)
         [typeof(BaseRulesBlock)] = BaseRules,
-        // not compiled either: kiln.content gives the villagers it names a combat body (since 0.2.0-dev.31.34)
+        // not compiled either: kiln.content gives the villagers it names a combat body (since 0.2.0-dev.31.33)
         [typeof(VillagerCombatBlock)] = VillagerCombat,
     };
 
@@ -95,7 +95,7 @@ public sealed class BootDefinitions
     /// <summary>The kind of <see cref="BaseRulesBlock"/>: Kiln's base rules, composed by kiln.content (since 0.2.0-dev.31).</summary>
     internal const string BaseRules = "baseRules";
 
-    /// <summary>The kind of <see cref="VillagerCombatBlock"/>: villagers with a combat body, made by kiln.content (since 0.2.0-dev.31.34).</summary>
+    /// <summary>The kind of <see cref="VillagerCombatBlock"/>: villagers with a combat body, made by kiln.content (since 0.2.0-dev.31.33).</summary>
     internal const string VillagerCombat = "villagerCombat";
 
     /// <summary>A staged villager combat block's document key in the patches collector: <c>villagerCombat@&lt;name&gt;</c> (a blocks

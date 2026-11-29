@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Villager combat's events (since 0.2.0-dev.31.34, mod API 0.2.31). Posted on the tick thread after the change. Hits and
+// Villager combat's events (since 0.2.0-dev.31.33, mod API 0.2.30). Posted on the tick thread after the change. Hits and
 // kills by and on a fighting villager are kiln.combat's damage and death events, with him as the attacker or the victim.
 namespace Kiln;
 

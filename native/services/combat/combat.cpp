@@ -15,7 +15,7 @@
 //  - applyHitToEntity: drops damage hits on invulnerable entities, and records health before/after (DAMAGED events,
 //    the killing blow's attacker for the death event, damage() results).
 // EntityDiedEvents are read by an own SYSTEM program registered through kiln.world (events_in EntityDiedEvent).
-// The villager guard (villager_guard.h, kiln.combat.villagers, since 0.2.0-dev.31.34): in a start with villager combat
+// The villager guard (villager_guard.h, kiln.combat.villagers, since 0.2.0-dev.31.33): in a start with villager combat
 // bodies, applyHitToEntity's hook also drops hits on civilian, downed or untargetable villagers and hits of villagers on
 // the players' side (and every hit of a downed one), and turns a lethal hit on a fighting villager into a downing at 1 health;
 // Pre puts every villager with a body below 1 back to 1, set_health never takes one below 1, and kiln.decisions' native

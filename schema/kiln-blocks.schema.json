@@ -247,7 +247,7 @@
     },
     "villagerCombat": {
       "type": "object",
-      "description": "Villager combat bodies (since 0.2.0-dev.31.34): which of the game's villagers can fight in this start (a mod with \"boot\": true, \"side\": \"both\", \"clients\": \"mod\"; docs/kiln/services/villager-bodies.md). Their templates get a combat body before the game starts; a mod's VillagerCombat order makes one fight. Kiln never lets him die (a lethal hit downs him at 1 health) and he never hits players. Without kiln.combat's villager death guard no villager gets a body. Not blocks: kiln.content applies them.",
+      "description": "Villager combat bodies (since 0.2.0-dev.31.33): which of the game's villagers can fight in this start (a mod with \"boot\": true, \"side\": \"both\", \"clients\": \"mod\"; docs/kiln/services/villager-bodies.md). Their templates get a combat body before the game starts; a mod's VillagerCombat order makes one fight. Kiln never lets him die (a lethal hit downs him at 1 health) and he never hits players. Without kiln.combat's villager death guard no villager gets a body. Not blocks: kiln.content applies them.",
       "propertyNames": { "pattern": "^[a-z][a-z0-9_.-]{0,95}$" },
       "additionalProperties": { "$ref": "#/$defs/villagerCombat" }
     }

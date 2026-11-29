@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Client and server have to serve the same villager animation graph (since 0.2.0-dev.31.34, villager combat): a fighting villager's
+// Client and server have to serve the same villager animation graph (since 0.2.0-dev.31.33, villager combat): a fighting villager's
 // sequences, run on the server, send state ids every client's copy of the villager graph must enter the same way. Each side's
 // kiln.playeranim merges the player's combat machines into the villager graph in a start with villager combat bodies, and hashes
 // what it serves (kiln_playeranim.h, villager_graph_hash). HELLO and WELCOME carry that hash; a server with the merge refuses a client

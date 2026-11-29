@@ -324,7 +324,7 @@ another machine or over the internet.
   other states than the server evaluates, and the server's poses decide hits. `modSync: off` lets it in and logs one
   warning. Code: `managed/services/Kiln.Network/PlayerGraphGate.cs`. Works on a test server with a fake client; not
   run with a real client.
-- **Villager animation graph** (since 0.2.0-dev.31.34, villager combat). Compared the same way: in a start with villager
+- **Villager animation graph** (since 0.2.0-dev.31.33, villager combat). Compared the same way: in a start with villager
   combat bodies every side merges the player's combat machines into the villager graph ([services/villager-moves.md](services/villager-moves.md)),
   and the join compares the hashes (`kiln.playeranim.villager` in HELLO and WELCOME, zeros for the game's own villager graph or
   a side without it). A server with the merge refuses a different one under `modSync: warn` too (`off` lets it in and logs a

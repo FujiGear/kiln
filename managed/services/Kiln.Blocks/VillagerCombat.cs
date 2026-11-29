@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Villager combat bodies (since 0.2.0-dev.31.34; docs/kiln/services/villager-bodies.md, evidence docs/re/villager-combat.md): which
+// Villager combat bodies (since 0.2.0-dev.31.33; docs/kiln/services/villager-bodies.md, evidence docs/re/villager-combat.md): which
 // of the game's villagers can fight in this start. Staged in Mod.OnBoot like a block, or written in blocks/*.json
 // ("villagerCombat"); kiln.content checks it in the boot generation's prepare and gives each named villager's template a combat
 // body there (native/services/content/villagercombat.hpp), only while kiln.combat's villager death guard is on. Not compiled

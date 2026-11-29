@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The fight styles of villager combat (since 0.2.0-dev.31.34; docs/kiln/services/villager-bodies.md): the player's own melee
+// The fight styles of villager combat (since 0.2.0-dev.31.33; docs/kiln/services/villager-bodies.md): the player's own melee
 // moves a villager can fight with. A villager combat block names the ones his graph gets; a fight order picks one of them.
 namespace Kiln;
 

@@ -81,7 +81,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `toolMaterialPools` | object |  |  |
 | `triggers` | object |  | What a player does or is, any of the game's states and actions, driving effects. |
 | `vfx` | `kiln-vfx.schema.json section` |  | Effects written from nothing: particles and a light. No compiler, no game data. Built by the game client at start. |
-| `villagerCombat` | object |  | Villager combat bodies (since 0.2.0-dev.31.34): which of the game's villagers can fight in this start (a mod with "boot": true, "side": "both", "clients": "mod"; docs/kiln/services/villager-bodies.md). Their templates get a combat body before the game starts; a mod's VillagerCombat order makes one fight. Kiln never lets him die (a lethal hit downs him at 1 health) and he never hits players. Without kiln.combat's villager death guard no villager gets a body. Not blocks: kiln.content applies them. |
+| `villagerCombat` | object |  | Villager combat bodies (since 0.2.0-dev.31.33): which of the game's villagers can fight in this start (a mod with "boot": true, "side": "both", "clients": "mod"; docs/kiln/services/villager-bodies.md). Their templates get a combat body before the game starts; a mod's VillagerCombat order makes one fight. Kiln never lets him die (a lethal hit downs him at 1 health) and he never hits players. Without kiln.combat's villager death guard no villager gets a body. Not blocks: kiln.content applies them. |
 | `wands` | object |  | One-handed casters whose attacks are spells of their own: no spell item, no charges. |
 | `weaponClasses` | object |  | Parts: your own class of weapon, starting from a premade. |
 | `weaponStats` | object |  | Parts: a weapon's numbers. |

@@ -78,7 +78,7 @@ uintptr_t g_mark_written = 0;
 // Why the service cannot serve, in words; empty: it can. Decided once at start, and again when a link or the layout
 // fails later.
 std::string g_off = "kiln.routines has not started";
-// g_off is empty, for readers on any thread (hold_flags, since 0.2.0-dev.31.34)
+// g_off is empty, for readers on any thread (hold_flags, since 0.2.0-dev.31.33)
 std::atomic<bool> g_serving{false};
 bool g_linked = false;
 
@@ -493,7 +493,7 @@ KilnResult KILN_CALL release(KilnOwner owner, uint32_t npc_id) {
     return g_book.release(owner, npc_id);
 }
 
-// since 0.2.0-dev.31.34: the flags hold takes, none while the service cannot serve
+// since 0.2.0-dev.31.33: the flags hold takes, none while the service cannot serve
 uint32_t KILN_CALL hold_flags() { return g_serving.load() ? kHoldFlags : 0u; }
 
 KilnResult KILN_CALL subscribe_events(KilnOwner owner, KilnRoutineEventFn fn, void* user, KilnHandle* out) {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.combat's villager guard (since 0.2.0-dev.31.34; docs/re/villager-combat.md §4.3-§4.4, docs/kiln/services/
+// kiln.combat's villager guard (since 0.2.0-dev.31.33; docs/re/villager-combat.md §4.3-§4.4, docs/kiln/services/
 // villager-combat.md): the rules applyHitToEntity's hook applies to the hits of villagers with a combat body, and their
 // records. Pure: host-tested by tests/guard_test.cpp, no game.
 //

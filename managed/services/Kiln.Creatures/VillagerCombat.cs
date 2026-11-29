@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Villager combat (since 0.2.0-dev.31.34, mod API 0.2.31; Living Legends' Sidekicks and Vanguards, Marshall): a mod's orders
+// Villager combat (since 0.2.0-dev.31.33, mod API 0.2.30; Living Legends' Sidekicks and Vanguards, Marshall): a mod's orders
 // to a villager whose template got a combat body in this start (VillagerCombatBlock, kiln.content). Kiln switches his two
 // brains, one at a time: a civilian's is the game's villager worker (his enemy brain off: kiln.creatures' villager brain
 // gate), a fighter's is the enemy brain of his body (his worker skipped: kiln.routines' hold with SKIP_WORKER). Nothing of
@@ -133,7 +133,7 @@ public sealed record VillagerCombatResult(bool Ok, VillagerCombatRefusal Refusal
 /// orders him again. Kiln never makes a villager fight by itself, he never hits players or their allies, and a lethal hit
 /// downs him instead of killing him (the game would delete him). One mod owns a villager at a time; its unload stands its
 /// fighters down. Server side (a dedicated server, or a game that hosts its world); every client needs the same bodies, which
-/// the block's <c>"clients": "mod"</c> asks for. Since mod API 0.2.31.</summary>
+/// the block's <c>"clients": "mod"</c> asks for. Since mod API 0.2.30.</summary>
 /// <example>
 /// <code>
 /// var r = VillagerCombat.Fight(gunther, new VillagerFightOrder.Escort(player.Entity));   // a Sidekick joins

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Villager brains (brains.cpp, since 0.2.0-dev.31.34): a villager with a combat body has his enemy brain off from his
+// Villager brains (brains.cpp, since 0.2.0-dev.31.33): a villager with a combat body has his enemy brain off from his
 // first enemy01 update unless an owner turned it on, and the game's enemies are never touched. Over a fake kiln.world (an
 // enemy01 program whose slices the test runs, archetypes, the wrap lifecycle) and a fake kiln.caps; no game.
 #include <cstdarg>

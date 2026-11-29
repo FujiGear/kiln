@@ -40,7 +40,7 @@
 // documents are checked in prepare and composed into one raise-only pass over keen::BalancingTable, made in apply after
 // every document's sets (a table no document patches gets a copy of its own). They claim no field, so no mod's patch
 // conflicts with them. kiln.base_rules (kiln_base_rules.h) reads the game's own and the served table back.
-// Villager combat bodies (villagercombat.hpp, since 0.2.0-dev.31.34): the "villagerCombat" of blocks files and the staged
+// Villager combat bodies (villagercombat.hpp, since 0.2.0-dev.31.33): the "villagerCombat" of blocks files and the staged
 // "villagerCombat@<name>" documents are checked in prepare and expanded into one resource patch per villager template
 // they name, owned by the first mod that names him; those patches are checked and applied as every other, with one edit
 // of their own after the copies ("$mergeColliders": kPhases 'm', gamedata_bootstruct.cpp boot_merge_colliders). They are
@@ -151,7 +151,7 @@ bool villager_guard_on(std::string* why) {
     KilnCapRow r{};
     r.size = sizeof r;
     if (caps->find(KilnStr{villagercombat::kGuardRow, sizeof(villagercombat::kGuardRow) - 1}, &r) != KILN_OK)
-        return *why = std::string("no row ") + villagercombat::kGuardRow + " (kiln-combat.dll is not loaded, or older than 0.2.0-dev.31.34)", false;
+        return *why = std::string("no row ") + villagercombat::kGuardRow + " (kiln-combat.dll is not loaded, or older than 0.2.0-dev.31.33)", false;
     if (r.state != KILN_CAP_AVAILABLE)
         return *why = std::string(villagercombat::kGuardRow) + " is not available" + (r.text.ptr && r.text.len ? ": " + std::string(r.text.ptr, r.text.len) : std::string()),
                false;

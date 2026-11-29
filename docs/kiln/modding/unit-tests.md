@@ -607,7 +607,7 @@ public void TheHealthLineShowsTheGamesHealth()
   offline: the game's journal and knowledge (`kiln.knowledge`), quest markers (`kiln.questmark`), the game's own skill
   tree (`kiln.skills`, `GameTree`) and the game's levels and points (`kiln.progression`).
 
-- **Villager combat** (since 0.2.0-dev.31.34): `kiln.VillagerCombat` is the game side of `VillagerCombat`, which runs
+- **Villager combat** (since 0.2.0-dev.31.33): `kiln.VillagerCombat` is the game side of `VillagerCombat`, which runs
   Kiln.Creatures' own rules on it. Add the villagers, players and hostiles the test needs, then read what Kiln did:
 
   ```csharp

@@ -218,7 +218,7 @@ error (`behaviour.perception`) on a behaviour without a brain: the game's own AI
 by path (`["combatSetup.preferedDistance"] = "3"`). Night sight, hearing, roaming, fleeing, feature switches and **who it fights** (`Relations`, `SenseFilter`, `Factions.Relate`): [npc-ai.md](npc-ai.md). It starts from a game creature's tuning (`Template`, the Vukah's by default), because hundreds of fields
 have no neutral value. A body of your own runs that creature's AI program; a friendly fighter is a creature with `Faction = Faction.PlayerAlly`.
 An `NpcBlock` villager takes no `ai` or `behaviour` (he moves, decides and talks as the game's villagers do), and in this
-build no `combat` key either: the villagers that fight (since 0.2.0-dev.31.34) are the game's own, named by a
+build no `combat` key either: the villagers that fight (since 0.2.0-dev.31.33) are the game's own, named by a
 `VillagerCombatBlock` ([villager-bodies.md](../services/villager-bodies.md)) and ordered by `VillagerCombat`
 ([villager-combat.md](../services/villager-combat.md)). A villager block's `combat` (its clone's template given the same
 body) comes with a later build.

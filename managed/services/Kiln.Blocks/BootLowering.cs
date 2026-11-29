@@ -84,7 +84,7 @@ internal static class BootLowering
                     continue;
                 }
                 // nor is a villager combat block: kiln.content gives the villagers it names a combat body (the patches collector, key
-                // "villagerCombat@<name>"; since 0.2.0-dev.31.34)
+                // "villagerCombat@<name>"; since 0.2.0-dev.31.33)
                 if (kind == BootDefinitions.VillagerCombat)
                 {
                     try

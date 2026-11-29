@@ -110,7 +110,7 @@ bool boot_remove_components(const TType*, const std::vector<std::string>&, std::
 bool boot_add_components(const TType*, const std::vector<std::string>& names, std::vector<uint8_t>*, size_t* n, std::string*) {
     return *n = names.size(), true;
 }
-// villager combat bodies' collider merge (since 0.2.0-dev.31.34): not exercised here (mergecolliders_test.cpp is its test)
+// villager combat bodies' collider merge (since 0.2.0-dev.31.33): not exercised here (mergecolliders_test.cpp is its test)
 bool boot_merge_colliders(const TType*, const MergeSource&, std::vector<uint8_t>*, size_t* n, std::string*, size_t, size_t*) { return *n = 0, true; }
 bool boot_copy_components(const TType*, const std::vector<CopySource>& copies, std::vector<uint8_t>*, size_t* n, std::string* err, size_t) {
     for (const auto& c : copies)

@@ -6,14 +6,14 @@ public sealed partial class KilnHarness
     private HarnessVillagerCombat? _villagerCombat;
 
     /// <summary>The kit's fake game side of villager combat in this harness: the villagers, players and hostiles a test adds
-    /// for a mod's <c>VillagerCombat</c> calls, and what Kiln did with each villager's brains. Since 0.2.0-dev.31.34.</summary>
+    /// for a mod's <c>VillagerCombat</c> calls, and what Kiln did with each villager's brains. Since 0.2.0-dev.31.33.</summary>
     public HarnessVillagerCombat VillagerCombat => _villagerCombat ??= new HarnessVillagerCombat(this);
 }
 
 /// <summary>
 /// The fake game side of villager combat in a harness (<see cref="KilnHarness.VillagerCombat"/>): Kiln.Creatures' own rules
 /// (<c>VillagerCombat.Fight</c>, <c>Order</c>, <c>Stand</c>, <c>Get</c>, <c>Fighting</c>, the three events) run on it. Since
-/// 0.2.0-dev.31.34.
+/// 0.2.0-dev.31.33.
 /// </summary>
 /// <remarks>
 /// <para><b>Modelled.</b> Each villager's two brains as Kiln switches them (<see cref="WorkerSkipped"/>, <see cref="BrainOn"/>)

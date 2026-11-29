@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.creatures: villager brains (since 0.2.0-dev.31.34; Kiln.Creatures' VillagerCombat; contract in kiln_creatures.h,
+// kiln.creatures: villager brains (since 0.2.0-dev.31.33; Kiln.Creatures' VillagerCombat; contract in kiln_creatures.h,
 // "villager brains"; evidence docs/re/villager-combat.md §1.2, §4.3).
 //
 // A villager with a combat body (kiln.content's villagerCombat blocks) carries two brains: the game's villager worker

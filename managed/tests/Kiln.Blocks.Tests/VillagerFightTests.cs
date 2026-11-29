@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Kiln.Blocks.Tests;
 
-/// <summary>Villager combat's rules (Kiln.Creatures' VillagerFights, since 0.2.0-dev.31.34) without a game: one brain at a
+/// <summary>Villager combat's rules (Kiln.Creatures' VillagerFights, since 0.2.0-dev.31.33) without a game: one brain at a
 /// time, orders, refusals, Watch's alarm and calm, the downing's outcomes, a mod's unload, a new world; and the fight's hold
 /// in VillagerHolds (kiln.routines' worker skip). What the brains do natively is kiln.routines' and kiln.creatures' host
 /// tests (native/services/routines/tests, native/services/creatures/tests/brains_test.cpp).</summary>

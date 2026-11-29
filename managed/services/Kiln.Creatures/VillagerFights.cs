@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Villager combat's rules (since 0.2.0-dev.31.34): VillagerCombat's orders over the game side (IVillagerCombatGame), so they
+// Villager combat's rules (since 0.2.0-dev.31.33): VillagerCombat's orders over the game side (IVillagerCombatGame), so they
 // are tested over a fake (managed/tests/Kiln.Creatures.Tests/VillagerCombatTests.cs). Pumped from the creature pump.
 //
 // One brain at a time (docs/re/villager-combat.md §4.3):

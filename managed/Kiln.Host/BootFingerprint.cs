@@ -76,7 +76,7 @@ internal static class BootFingerprint
     internal static string Of(string modId, string directory, JsonObject collectors, string? bodies = null)
     {
         var entries = Entries(modId, directory, collectors);
-        // villager combat bodies (since 0.2.0-dev.31.34): what kiln.content made of them in this process counts too, for a mod with a
+        // villager combat bodies (since 0.2.0-dev.31.33): what kiln.content made of them in this process counts too, for a mod with a
         // villagerCombat block: a process whose villager death guard was off made none (fail closed) from the same block, and its
         // villagers' templates differ from those of a process that made them
         if (bodies != null && entries.Any(e => e.Collector == "patches" && e.Key.StartsWith(VillagerCombatPrefix, StringComparison.Ordinal)))
@@ -223,7 +223,7 @@ internal static class BootFingerprint
                 // base rules (since 0.2.0-dev.31): keyed "baseRules@<name>", as kiln.content keys them and a staged rule
                 if (root["baseRules"] is JsonObject rules)
                     foreach (var (key, doc) in rules.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add(("baseRules@" + key, doc));
-                // villager combat bodies (since 0.2.0-dev.31.34): keyed "villagerCombat@<name>"; a client without the same bodies is told apart
+                // villager combat bodies (since 0.2.0-dev.31.33): keyed "villagerCombat@<name>"; a client without the same bodies is told apart
                 if (root["villagerCombat"] is JsonObject bodies)
                     foreach (var (key, doc) in bodies.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add(("villagerCombat@" + key, doc));
                 if (root["resourcePatches"] is not JsonObject section) continue;

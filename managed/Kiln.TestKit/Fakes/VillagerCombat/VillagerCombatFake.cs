@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The kit's fake of villager combat's game side (since 0.2.0-dev.31.34): Kiln.Creatures' own rules (VillagerFights) run on
+// The kit's fake of villager combat's game side (since 0.2.0-dev.31.33): Kiln.Creatures' own rules (VillagerFights) run on
 // it, so a mod's VillagerCombat calls (Fight, Order, Stand, the events) run offline. Not a native table: villager combat's
 // game side is three services (kiln.routines' worker skip, kiln.creatures' brain gate and enemy brain layers, kiln.combat's
 // villager guard and downing driver), faked here in one, over the seam the rules already have (IVillagerCombatGame).

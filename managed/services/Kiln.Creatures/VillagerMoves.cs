@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Villager combat's move sets (since 0.2.0-dev.31.34; docs/kiln/services/villager-moves.md, evidence docs/re/villager-combat.md §4.5): one
+// Villager combat's move sets (since 0.2.0-dev.31.33; docs/kiln/services/villager-moves.md, evidence docs/re/villager-combat.md §4.5): one
 // arsenal per fight style, made of the player's own attack sequences, for a villager whose animation graph got the player's combat
 // machines (kiln.playeranim's villager merge, capability anim.villager_states). Internal: the contract VillagerCombat (Fight, Order)
 // uses to give a fighting villager the arsenal of his style (per entity, CreatureRef.Arsenal). Kiln owns the arsenals (owner

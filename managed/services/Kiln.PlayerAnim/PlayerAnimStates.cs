@@ -170,7 +170,7 @@ public static unsafe class PlayerAnimStates
 
     internal static bool IsHash(string h) => h.Length == 16 && h.All(Uri.IsHexDigit);
 
-    // ---- the villager graph (since 0.2.0-dev.31.34; internal: villager combat's contract, docs/kiln/services/villager-moves.md) ----
+    // ---- the villager graph (since 0.2.0-dev.31.33; internal: villager combat's contract, docs/kiln/services/villager-moves.md) ----
 
     /// <summary>The capability of the villager graph's merge.</summary>
     internal const string VillagerCapability = "anim.villager_states";

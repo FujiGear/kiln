@@ -1,4 +1,4 @@
-# Villager combat bodies and the villager death guard (since 0.2.0-dev.31.34)
+# Villager combat bodies and the villager death guard (since 0.2.0-dev.31.33)
 
 Kiln provides the framework for villager companions that fight: the game's own survivors (Gunther Galeforth, Hannah
 Reed, the crafters' assistants) can carry a combat body and fight with the player's moves, as Living Legends'
@@ -171,7 +171,7 @@ with the server world.
 
 ## Lab results
 
-Dedicated lab server, no player (Kiln 0.2.0-dev.31.next of this lane, server 26430253, 2026-11-29; `mods/tests/villager-guard-test`,
+Dedicated lab server, no player (Kiln 0.2.0-dev.31.33 (this lane's build), server 26430253, 2026-11-29; `mods/tests/villager-guard-test`,
 evidence in `/mnt/Dongus/kiln-wave/dev31/out/vc-body/lab/`), 24 PASS, 0 FAIL:
 
 ```

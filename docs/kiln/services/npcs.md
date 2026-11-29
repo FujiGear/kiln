@@ -410,7 +410,7 @@ Related pages:
 - **Stations:** [Stations](stations.md#a-villager-at-a-station): `StationStateChangedEvent` (`After == StationState.Running`
   a cycle starting, `Before == Running` it stopping) instead of inferring it from interactions.
 - **Quests:** a quest action `{ "call": "name" }` runs your C# (`Quests.RegisterAction`), [modding/quests.md](../modding/quests.md#actions).
-- **Fighting** (since 0.2.0-dev.31.34): a villager whose template got a combat body ([villager-bodies.md](villager-bodies.md))
+- **Fighting** (since 0.2.0-dev.31.33): a villager whose template got a combat body ([villager-bodies.md](villager-bodies.md))
   fights on his mod's order, `VillagerCombat.Fight(v, new VillagerFightOrder.Escort(player))` instead of `Follow` for a
   Sidekick, `Watch(post)` or `Hold(post)` for a Vanguard, `Stand(v)` to send him home: [villager-combat.md](villager-combat.md).
   A Fight ends his `Follow`, `Stay` or `HoldAt`; while he fights his worker does not run, so `GoTo` and `Teleport` are not

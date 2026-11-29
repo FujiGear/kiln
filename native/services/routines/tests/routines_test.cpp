@@ -424,7 +424,7 @@ struct World {
         return *runtimes.back();
     }
     // Kiln's hold on the villager (since 0.2.0-dev.31.33): the hold's own plan, always active; skip_worker (since
-    // 0.2.0-dev.31.34): a hold with KILN_ROUTINES_HOLD_SKIP_WORKER (a fighting villager)
+    // 0.2.0-dev.31.33): a hold with KILN_ROUTINES_HOLD_SKIP_WORKER (a fighting villager)
     Runtime& hold(Villager& v, bool skip_worker = false, uintptr_t dynamic = 1) {
         uint32_t npc;
         std::memcpy(&npc, v.tmpl, 4);
@@ -1232,7 +1232,7 @@ void test_hold_takes_commands_without_suspending() {
     CHECK(v.state() == native::Idle && v.vanilla == 0);
 }
 
-// ------------------------------------------------------- since 0.2.0-dev.31.34: a hold that skips the worker ----
+// ------------------------------------------------------- since 0.2.0-dev.31.33: a hold that skips the worker ----
 
 void test_skip_worker_hold_runs_no_worker() {
     // Kiln.Creatures' villager combat: while his combat body's enemy brain moves him, the game's villager worker does
@@ -1826,7 +1826,7 @@ void test_hold_limit() {
 }
 
 void test_skip_worker_holds_in_the_book() {
-    // since 0.2.0-dev.31.34: KILN_ROUTINES_HOLD_SKIP_WORKER, and holding a held villager again sets its flags (a fight
+    // since 0.2.0-dev.31.33: KILN_ROUTINES_HOLD_SKIP_WORKER, and holding a held villager again sets its flags (a fight
     // ends while a Follow's hold stays: the worker runs again, the villager still stands at his decisions)
     Service s;
     Villager v(7);

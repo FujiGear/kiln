@@ -18,7 +18,7 @@
 
 namespace kroutines {
 
-// The hold flags this kiln.routines takes (since 0.2.0-dev.31.34; the table's hold_flags).
+// The hold flags this kiln.routines takes (since 0.2.0-dev.31.33; the table's hold_flags).
 constexpr uint32_t kHoldFlags = KILN_ROUTINES_HOLD_SKIP_WORKER;
 
 struct Completion {
@@ -61,7 +61,7 @@ public:
     KilnResult hold(KilnOwner owner, uint32_t npc_id, uint32_t flags);
     KilnResult release(KilnOwner owner, uint32_t npc_id);
     bool held(uint32_t npc_id) const { return holds_.count(npc_id) != 0; }
-    // since 0.2.0-dev.31.34: the hold's flags (0 when not held)
+    // since 0.2.0-dev.31.33: the hold's flags (0 when not held)
     uint32_t hold_flags(uint32_t npc_id) const {
         auto it = holds_.find(npc_id);
         return it == holds_.end() ? 0u : it->second.flags;
@@ -127,7 +127,7 @@ private:
 
     struct Hold {
         KilnOwner owner = 0;
-        uint32_t flags = 0;  // KILN_ROUTINES_HOLD_* (since 0.2.0-dev.31.34)
+        uint32_t flags = 0;  // KILN_ROUTINES_HOLD_* (since 0.2.0-dev.31.33)
         std::unique_ptr<Runtime> runtime = std::make_unique<Runtime>();  // the hooks' bookkeeping; never an event
     };
     std::map<uint32_t, Hold> holds_;

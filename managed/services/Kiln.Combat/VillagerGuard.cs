@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The native kiln.combat.villagers table (native/core/abi/services/kiln_villager_guard.h, since 0.2.0-dev.31.34): the death guard
+// The native kiln.combat.villagers table (native/core/abi/services/kiln_villager_guard.h, since 0.2.0-dev.31.33): the death guard
 // of villagers with a combat body. Kiln's own: villager combat (Kiln.Creatures) sets the owning mods' orders through it and reads
 // the downings; mods use VillagerCombat. Field order and types must match the header.
 using System.Runtime.InteropServices;

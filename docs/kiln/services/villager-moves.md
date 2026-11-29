@@ -1,4 +1,4 @@
-# Villager combat: the villager graph and the move sets (since 0.2.0-dev.31.34)
+# Villager combat: the villager graph and the move sets (since 0.2.0-dev.31.33)
 
 Kiln provides the framework for villager companions that fight: a villager on the player's skeleton plays the player's own
 combat moves. This page is the animation side: kiln.playeranim's merge of the player's combat machines into the villager

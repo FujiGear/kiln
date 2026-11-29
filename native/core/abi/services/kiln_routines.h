@@ -82,7 +82,7 @@
  * roams: S 0x1fe7c3). A hold makes no event and no completion; a revoked owner's holds go at the next Pre, and a world
  * that stops forgets every hold. At most KILN_ROUTINES_MAX_HOLDS villagers are held at a time.
  *
- * A hold that skips the worker (since 0.2.0-dev.31.34; Kiln.Creatures' villager combat: a villager with a combat body
+ * A hold that skips the worker (since 0.2.0-dev.31.33; Kiln.Creatures' villager combat: a villager with a combat body
  * who fights). With KILN_ROUTINES_HOLD_SKIP_WORKER the game's villager worker does not run for the held villager at
  * all, from the next Pre: no command is taken (a Reset or GoTo sent meanwhile is never his; his home stays), no interrupt
  * pass, no state machine, no way home. His DynamicActiveNpcState, NpcCommon and saved home stay as they were; another
@@ -111,7 +111,7 @@ extern "C" {
 #define KILN_ROUTINES_MAX_PLAN_BYTES 16384u
 #define KILN_ROUTINES_MAX_HOLDS 4096u /* since 0.2.0-dev.31.33 */
 
-/* hold flags (since 0.2.0-dev.31.34; hold_flags says which this kiln.routines takes) */
+/* hold flags (since 0.2.0-dev.31.33; hold_flags says which this kiln.routines takes) */
 #define KILN_ROUTINES_HOLD_SKIP_WORKER 1u /* the game's villager worker does not run for him (see "A hold that skips") */
 
 /* KilnRoutineResult.reason_code */
@@ -185,7 +185,7 @@ typedef struct KilnRoutinesApi {
     /* ---- since 0.2.0-dev.31.33: holds (see Holds above). A reader checks header.size before these. ---- */
 
     /* Holds the villager from the next Pre; holding one that is held already keeps the one hold (the owner becomes
-     * `owner`, the flags become `flags`). flags: 0, or KILN_ROUTINES_HOLD_SKIP_WORKER (since 0.2.0-dev.31.34; an older
+     * `owner`, the flags become `flags`). flags: 0, or KILN_ROUTINES_HOLD_SKIP_WORKER (since 0.2.0-dev.31.33; an older
      * kiln.routines refuses it). KILN_ERR_INVALID_ARGUMENT: owner or npc_id 0, a flag this one does not take;
      * KILN_ERR_BUFFER_TOO_SMALL: KILN_ROUTINES_MAX_HOLDS villagers are held; KILN_ERR_UNAVAILABLE: routines.decisions
      * is off or held, or no server world runs. */
@@ -194,7 +194,7 @@ typedef struct KilnRoutinesApi {
      * suspended). KILN_ERR_NOT_FOUND: not held. Any owner may release. */
     KilnResult(KILN_CALL* release)(KilnOwner owner, uint32_t npc_id);
 
-    /* ---- since 0.2.0-dev.31.34. A reader checks header.size before this. ---- */
+    /* ---- since 0.2.0-dev.31.33. A reader checks header.size before this. ---- */
 
     /* The hold flags this kiln.routines takes (KILN_ROUTINES_HOLD_SKIP_WORKER); 0 while routines.decisions is off. Any
      * thread. */
@@ -208,7 +208,7 @@ static_assert(offsetof(KilnRoutinesApi, unsubscribe_events) == sizeof(KilnServic
 static_assert(offsetof(KilnRoutinesApi, restore) == sizeof(KilnServiceHeader) + 7 * sizeof(void*), "kiln.routines framework members");
 static_assert(offsetof(KilnRoutinesApi, claim_mod) == sizeof(KilnServiceHeader) + 9 * sizeof(void*), "kiln.routines framework members");
 static_assert(offsetof(KilnRoutinesApi, hold) == sizeof(KilnServiceHeader) + 10 * sizeof(void*), "kiln.routines holds (0.2.0-dev.31.33)");
-static_assert(offsetof(KilnRoutinesApi, hold_flags) == sizeof(KilnServiceHeader) + 12 * sizeof(void*), "kiln.routines (0.2.0-dev.31.34)");
+static_assert(offsetof(KilnRoutinesApi, hold_flags) == sizeof(KilnServiceHeader) + 12 * sizeof(void*), "kiln.routines (0.2.0-dev.31.33)");
 static_assert(sizeof(KilnRoutinesApi) == sizeof(KilnServiceHeader) + 13 * sizeof(void*), "kiln.routines");
 #endif
 

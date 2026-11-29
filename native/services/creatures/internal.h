@@ -326,13 +326,13 @@ KilnResult KILN_CALL ai_switch_api(KilnOwner owner, KilnEntity e, uint32_t enabl
 KilnResult KILN_CALL ai_switch_get_api(KilnEntity e, uint32_t* out);
 KilnResult KILN_CALL target_prefer_api(KilnOwner owner, KilnEntity e, KilnEntity target, float seconds);
 void ai_behavior_guard_arm();  // ai.cpp: the BehaviorUpdate hook, for rules_behavior_guard
-// since 0.2.0-dev.31.34: the AI switch's offset in DynamicEnemy01BehaviorState (-1 unknown), and whether an owner's AI
+// since 0.2.0-dev.31.33: the AI switch's offset in DynamicEnemy01BehaviorState (-1 unknown), and whether an owner's AI
 // switch layer holds a creature off (tick)
 int64_t rules_ai_switch_offset();
 bool rules_ai_off(KilnEntity e);
 
 // ---------------------------------------------------------------------------------------------- brains.cpp ----
-// Villager brains (since 0.2.0-dev.31.34; kiln_creatures.h "villager brains"): a villager with a combat body has his
+// Villager brains (since 0.2.0-dev.31.33; kiln_creatures.h "villager brains"): a villager with a combat body has his
 // enemy brain off from his first step unless an owner turned it on.
 void brains_init(const KilnApi* api);  // on_ready
 void brains_pre();                     // Pre, after the rules' work (an AI switch layer of this Pre is seen)

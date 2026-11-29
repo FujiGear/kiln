@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Villager combat over the real game (since 0.2.0-dev.31.34): kiln.routines' hold that skips the worker (VillagerHolds),
+// Villager combat over the real game (since 0.2.0-dev.31.33): kiln.routines' hold that skips the worker (VillagerHolds),
 // kiln.creatures' villager brain gate and the enemy brain's layers (Kiln's own owner, kiln.villagers:combat), kiln.combat's
 // villager guard and downing driver (vc-body: VillagerGuard, VillagerDowning), and the capability villagers.combat.
 using System.Runtime.InteropServices;
@@ -211,7 +211,7 @@ internal sealed unsafe class GameVillagerCombat : IVillagerCombatGame
     public void Warn(string text) => Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: villager combat: " + text);
 }
 
-/// <summary>kiln.creatures' villager brain members (kiln_creatures.h, since 0.2.0-dev.31.34).</summary>
+/// <summary>kiln.creatures' villager brain members (kiln_creatures.h, since 0.2.0-dev.31.33).</summary>
 internal static unsafe class VillagerBrainsNative
 {
     public const uint Off = 0, Waiting = 1, Pending = 2, Active = 3, Failed = 4;  // KILN_VILLAGER_BRAINS_*
@@ -285,10 +285,10 @@ internal static unsafe class VillagerCombatCaps
             return (CapabilityState.Unavailable, VillagerGuard.T == null ? CapabilityReason.ServiceMissing : CapabilityReason.Policy, guard);
         if ((HoldsNative.Flags() & VillagerHolds.SkipWorker) == 0)
             return (CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
-                "kiln.routines cannot skip a villager's worker (0.2.0-dev.31.34 or later, with routines.decisions on)");
+                "kiln.routines cannot skip a villager's worker (0.2.0-dev.31.33 or later, with routines.decisions on)");
         if (VillagerBrainsNative.Read() is not { } b)
             return (CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
-                "kiln.creatures has no villager brain gate (0.2.0-dev.31.34 or later)");
+                "kiln.creatures has no villager brain gate (0.2.0-dev.31.33 or later)");
         if (b.State is VillagerBrainsNative.Failed or VillagerBrainsNative.Off && Lifecycle.ServerSession != 0)
             return (CapabilityState.Unavailable, CapabilityReason.Faulted, "the villager brain gate is off: " + b.Detail);
         return (CapabilityState.Available, CapabilityReason.None,

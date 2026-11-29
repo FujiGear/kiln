@@ -359,9 +359,9 @@ public static unsafe partial class Creatures
         catch (Exception ex) { Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: villagers: " + ex.Message); }
         try { Guarding.Pump(); }
         catch (Exception ex) { Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: guard orders: " + ex.Message); }
-        try { VillagerDowning.Pump(); }  // villager combat (since 0.2.0-dev.31.34): downed villagers' policies
+        try { VillagerDowning.Pump(); }  // villager combat (since 0.2.0-dev.31.33): downed villagers' policies
         catch (Exception ex) { Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: downed villagers: " + ex.Message); }
-        try { VillagerCombat.Fights.Pump(); }  // villager combat (since 0.2.0-dev.31.34): escorts, posts, watches, downings
+        try { VillagerCombat.Fights.Pump(); }  // villager combat (since 0.2.0-dev.31.33): escorts, posts, watches, downings
         catch (Exception ex) { Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: villager combat: " + ex.Message); }
         try { RulePump.Pump(); }
         catch (Exception ex) { Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: rules: " + ex.Message); }

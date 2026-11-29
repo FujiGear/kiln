@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Downed villagers (since 0.2.0-dev.31.34; docs/kiln/services/villager-bodies.md "Never deleted"): kiln.combat's villager guard
+// Downed villagers (since 0.2.0-dev.31.33; docs/kiln/services/villager-bodies.md "Never deleted"): kiln.combat's villager guard
 // turns a lethal hit on a villager with a combat body into a downing at 1 health (the game would delete him at his death). What
 // happens next is the owning mod's choice, VillagerDownedPolicy: Kiln's default is down for 20 seconds at 1 health, then up at a
 // quarter of his health as a civilian, his routine walking him home. This file holds the policy and the driver that carries it out

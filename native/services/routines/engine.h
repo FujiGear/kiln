@@ -94,7 +94,7 @@ struct Bind {
     // it stands at every decision and stays awake from the first update on, also before its first decision; commands
     // are the game's to take and suspend nothing (a hold has no routine; the book suspended the villager's routine)
     bool hold = false;
-    // since 0.2.0-dev.31.34: a hold with KILN_ROUTINES_HOLD_SKIP_WORKER (a fighting villager): the game's worker does not
+    // since 0.2.0-dev.31.33: a hold with KILN_ROUTINES_HOLD_SKIP_WORKER (a fighting villager): the game's worker does not
     // run for him at all; another brain moves him
     bool skip_worker = false;
 };
@@ -142,7 +142,7 @@ struct Stats {
     std::atomic<uint64_t> resumes{0}, dropped_intents{0};  // phase-4 resumes of owned villagers; commands a Resume dropped
     // since 0.2.0-dev.31.33: decisions a hold took (it stood), and sleep checks a hold answered no outside a decision
     std::atomic<uint64_t> held_decisions{0}, held_awake{0};
-    // since 0.2.0-dev.31.34: worker updates a hold skipped (KILN_ROUTINES_HOLD_SKIP_WORKER)
+    // since 0.2.0-dev.31.33: worker updates a hold skipped (KILN_ROUTINES_HOLD_SKIP_WORKER)
     std::atomic<uint64_t> skipped_workers{0};
 };
 

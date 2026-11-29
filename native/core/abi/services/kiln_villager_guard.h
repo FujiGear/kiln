@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * kiln.combat.villagers v1 (since Kiln 0.2.0-dev.31.34): the death guard of villagers with a combat body. Published by
+ * kiln.combat.villagers v1 (since Kiln 0.2.0-dev.31.33): the death guard of villagers with a combat body. Published by
  * kiln-combat.dll. Managed face: Kiln.Creatures' villager combat (VillagerCombat) through Kiln.Combat's internal
  * VillagerGuard. docs/kiln/services/villager-bodies.md; evidence docs/re/villager-combat.md.
  *

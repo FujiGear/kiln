@@ -1,4 +1,4 @@
-# Villager combat: orders and the two brains (since 0.2.0-dev.31.34, mod API 0.2.31)
+# Villager combat: orders and the two brains (since 0.2.0-dev.31.33, mod API 0.2.30)
 
 Kiln provides the framework for villager companions that fight: a mod orders one of the game's survivors (Gunther
 Galeforth, Hannah Reed, a crafter's assistant) to escort a player, hold a post or watch a base, and Kiln switches him
@@ -194,17 +194,17 @@ Reported by Kiln.Creatures with its rows and again at each order; off with the f
 | Part | Off when |
 |---|---|
 | the villager death guard | kiln.combat's `combat.villager_guard` is off, or no villager combat bodies in this start ([villager-bodies.md](villager-bodies.md#capabilities)) |
-| the worker skip | kiln.routines older than 0.2.0-dev.31.34 (no `hold_flags`), or `routines.decisions` off |
-| the brain gate | kiln.creatures older than 0.2.0-dev.31.34, or kiln.world refused its stage on enemy01 (`faulted`; Pre still writes the switch) |
+| the worker skip | kiln.routines older than 0.2.0-dev.31.33 (no `hold_flags`), or `routines.decisions` off |
+| the brain gate | kiln.creatures older than 0.2.0-dev.31.33, or kiln.world refused its stage on enemy01 (`faulted`; Pre still writes the switch) |
 
 While it is off, `Fight` and `Order` answer `Unavailable` and every villager with a body keeps his enemy brain off.
 
 ## Native
 
-- **kiln.routines** (since 0.2.0-dev.31.34): `hold(owner, npc_id, KILN_ROUTINES_HOLD_SKIP_WORKER)`; holding a held
+- **kiln.routines** (since 0.2.0-dev.31.33): `hold(owner, npc_id, KILN_ROUTINES_HOLD_SKIP_WORKER)`; holding a held
   villager again sets the hold's flags; `hold_flags()` (any thread) says which flags this kiln.routines takes. Counter
   `skipped workers` in its `counters` log line.
-- **kiln.creatures** (since 0.2.0-dev.31.34): `villager_brain(owner, entity, on)` (tick; a layer of `owner`, released with
+- **kiln.creatures** (since 0.2.0-dev.31.33): `villager_brain(owner, entity, on)` (tick; a layer of `owner`, released with
   it; an on counts from the next Pre, an off at once; `UNAVAILABLE` for an entity without `DynamicActiveNpcState` and `DynamicEnemy01BehaviorState`, or a start without
   bodies), `villager_brains_status(&status)` (any thread; `KilnVillagerBrainsStatus`, 216 bytes: `state` `OFF`, `WAITING`,
   `PENDING`, `ACTIVE`, `FAILED`, the villagers found, the brains on, the slices seen and the switches written).
