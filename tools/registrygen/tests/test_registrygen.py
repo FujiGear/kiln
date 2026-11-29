@@ -929,6 +929,36 @@ class Repository(unittest.TestCase):
         self.assertTrue(all(items[k].applies == "now" and not items[k].read_only for k in want))
         self.assertEqual(m.registries["items"].version, "0.1.6")
 
+    def test_round3_g11_registries_and_fields(self):
+        """Round 3 (the Gate, G11): the materials registries (building and terrain materials: hardness, health, breaks and
+        blocksPerLoot at restart through the boot back-end, the loot item read-only, every field server-only, experimental
+        0.1.0, no entry add or remove), balance's salvage and unlockCost.item, items' read-only category, equipSlot, placed and
+        visual templates, and creatures' sight members."""
+        m = rg.load(REPO)
+        self.assertEqual(m.errors, [])
+        rows = {f.qualified: f for r in m.registries.values() for f in r.rows}
+        for reg in ("materials", "terrainMaterials"):
+            r = m.registries[reg]
+            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["entry"]["add"], r.doc["entry"]["remove"], r.doc["raw"]),
+                             ("0.1.0", "experimental", "KILNX031", False, False, "refused"))
+            self.assertEqual(sorted(f.path for f in r.rows), ["blocksPerLoot", "breaks", "hardness", "health", "loot"])
+            for f in ("hardness", "health", "breaks", "blocksPerLoot"):
+                self.assertEqual((rows[f"{reg}.{f}"].applies, rows[f"{reg}.{f}"].read_only, rows[f"{reg}.{f}"].spec["joinedClient"]),
+                                 ("restart", False, "serverOnly"))
+            self.assertTrue(rows[f"{reg}.loot"].read_only)
+            self.assertEqual(rows[f"{reg}.loot"].spec["registry"], "items")
+            self.assertEqual(rows[f"{reg}.hardness"].spec["values"], ["soft", "slightlyHard", "moderatelyHard", "hard", "veryHard", "unbreakable"])
+            self.assertEqual(rows[f"{reg}.breaks"].spec["values"], ["none", "wood", "stone", "metal"])
+            self.assertEqual((rows[f"{reg}.health"].spec["min"], rows[f"{reg}.health"].spec["max"]), (1, 1000000))
+        self.assertEqual((rows["balance.salvage.start"].applies, rows["balance.salvage.end"].kind), ("restart", "int"))
+        self.assertTrue(rows["balance.unlockCost.item"].read_only)
+        for f in ("category", "equipSlot", "placedTemplate", "visualTemplate"):
+            self.assertTrue(rows["items." + f].read_only, f)
+        self.assertEqual(len(rows["items.category"].spec["values"]), 17)
+        self.assertEqual(len(rows["items.equipSlot"].spec["values"]), 39)
+        self.assertEqual(rows["items.placedTemplate"].spec["registry"], "templates")
+        for f in ("coneAngle", "nightFactor", "waterFactor", "knownTargetFactor", "engageRangeMoving"):
+            self.assertEqual((rows["creatures.sight." + f].applies, rows["creatures.sight." + f].read_only), ("now", False), f)
 
 
 # dev.32 R2d (owner 11-27: "Add an open raw map too"): a raw map field, every config of an entry by the game's config id. Its

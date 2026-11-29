@@ -1,0 +1,72 @@
+{
+  "regmap": 1,
+  "registry": "terrainMaterials",
+  "entries": {
+    "kind": "array",
+    "resourceType": "keen::TerraformingEfficiencyRegistryResource",
+    "array": "terrainConfigs",
+    "id": "terrainMaterial",
+    "unnamed": "terrain_%08x"
+  },
+  "rows": {
+    "hardness": {
+      "paths": [
+        "hardness"
+      ],
+      "conv": "enum",
+      "values": {
+        "soft": "Soft",
+        "slightlyHard": "SlightlyHard",
+        "moderatelyHard": "ModeratelyHard",
+        "hard": "Hard",
+        "veryHard": "VeryHard",
+        "unbreakable": "Unbreakable"
+      },
+      "read": "now",
+      "backend": "boot",
+      "evidence": "docs/re/building.md 1.3 and section 8 (G11): the dig kernels find a material's config by its id with a linear scan over the resident resource on every dig (server BuildingConfigFind 0x933af0 from 0x227c45, 0x229362, 0x22d720; the terrain finder 0x9464b0 from 0x2285cb, 0x22946a, 0x22d6ab) and read hardness, health points and the damage class there; nothing is cached across digs"
+    },
+    "health": {
+      "paths": [
+        "healthPoints"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "boot",
+      "evidence": "docs/re/building.md 1.3 and section 8 (G11): the dig kernels find a material's config by its id with a linear scan over the resident resource on every dig (server BuildingConfigFind 0x933af0 from 0x227c45, 0x229362, 0x22d720; the terrain finder 0x9464b0 from 0x2285cb, 0x22946a, 0x22d6ab) and read hardness, health points and the damage class there; nothing is cached across digs"
+    },
+    "breaks": {
+      "paths": [
+        "damageSusceptibility"
+      ],
+      "conv": "enum",
+      "values": {
+        "none": "None",
+        "wood": "Wood",
+        "stone": "Stone",
+        "metal": "Metal"
+      },
+      "read": "now",
+      "backend": "boot",
+      "evidence": "docs/re/building.md 1.3 and section 8 (G11): the dig kernels find a material's config by its id with a linear scan over the resident resource on every dig (server BuildingConfigFind 0x933af0 from 0x227c45, 0x229362, 0x22d720; the terrain finder 0x9464b0 from 0x2285cb, 0x22946a, 0x22d6ab) and read hardness, health points and the damage class there; nothing is cached across digs"
+    },
+    "blocksPerLoot": {
+      "paths": [
+        "terrainPerLootItemExchangeRate"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "boot",
+      "evidence": "docs/re/building.md section 8 (G11): each dig's result reads the config's loot item and blocks per loot item by the material's id (building 0x2298c6 -> 0x933a90 item, 0x2298e2 -> 0x933300 rate, 0x229900 -> 0x23f830 the per-material counter; terrain 0x228eb1 -> 0x946450 rate, 0x228ee0 -> 0x9463f0 item), from the resident resource"
+    },
+    "loot": {
+      "paths": [
+        "terrainItem"
+      ],
+      "conv": "ref",
+      "read": "now",
+      "backend": "none",
+      "evidence": "docs/re/building.md section 8 (G11): each dig's result reads the config's loot item and blocks per loot item by the material's id (building 0x2298c6 -> 0x933a90 item, 0x2298e2 -> 0x933300 rate, 0x229900 -> 0x23f830 the per-material counter; terrain 0x228eb1 -> 0x946450 rate, 0x228ee0 -> 0x9463f0 item), from the resident resource"
+    }
+  }
+}

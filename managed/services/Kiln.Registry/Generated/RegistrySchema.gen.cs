@@ -340,6 +340,16 @@ public static partial class RegistrySchema
         new(0x00130001, "storage.craftingStock", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
         new(0x00130002, "storage.areaDeposit", RegistryFieldType.Bool, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
         new(0x00130003, "storage.water", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.None, null, null, 0, null, null, null, null, true, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00140001, "materials.hardness", RegistryFieldType.Enum, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, new[] { "soft", "slightlyHard", "moderatelyHard", "hard", "veryHard", "unbreakable" }, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00140002, "materials.health", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 1.0, 1000000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00140003, "materials.breaks", RegistryFieldType.Enum, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, new[] { "none", "wood", "stone", "metal" }, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00140004, "materials.blocksPerLoot", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 1.0, 100000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00140005, "materials.loot", RegistryFieldType.Ref, null, RegistryApplies.Restart, RegistryOps.None, null, null, 0, null, "items", null, null, true, true, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00150001, "terrainMaterials.hardness", RegistryFieldType.Enum, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, new[] { "soft", "slightlyHard", "moderatelyHard", "hard", "veryHard", "unbreakable" }, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00150002, "terrainMaterials.health", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 1.0, 1000000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00150003, "terrainMaterials.breaks", RegistryFieldType.Enum, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, new[] { "none", "wood", "stone", "metal" }, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00150004, "terrainMaterials.blocksPerLoot", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 1.0, 100000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00150005, "terrainMaterials.loot", RegistryFieldType.Ref, null, RegistryApplies.Restart, RegistryOps.None, null, null, 0, null, "items", null, null, true, true, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()
@@ -363,6 +373,8 @@ public static partial class RegistrySchema
         ["randomLoot"] = "0.1.0",
         ["impacts"] = "0.1.1",
         ["storage"] = "0.1.0",
+        ["materials"] = "0.1.0",
+        ["terrainMaterials"] = "0.1.0",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -386,5 +398,7 @@ public static partial class RegistrySchema
         ["randomLoot"] = 16384,
         ["impacts"] = 4096,
         ["storage"] = 4096,
+        ["materials"] = 4096,
+        ["terrainMaterials"] = 4096,
     };
 }

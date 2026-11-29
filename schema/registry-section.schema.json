@@ -2792,6 +2792,92 @@
         }
       }
     },
+    "materials": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "hardness",
+            "health",
+            "breaks",
+            "blocksPerLoot"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the materials registry (docs/kiln/modding/registries/materials.md).",
+          "properties": {
+            "registry": {
+              "const": "materials"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/materials/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "terrainMaterials": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "hardness",
+            "health",
+            "breaks",
+            "blocksPerLoot"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the terrainMaterials registry (docs/kiln/modding/registries/terrainMaterials.md).",
+          "properties": {
+            "registry": {
+              "const": "terrainMaterials"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/terrainMaterials/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
     "edit": {
       "oneOf": [
         {
@@ -2850,6 +2936,12 @@
         },
         {
           "$ref": "#/$defs/storage/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/materials/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/terrainMaterials/$defs/edit"
         }
       ]
     }

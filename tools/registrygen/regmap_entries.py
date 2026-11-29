@@ -135,7 +135,7 @@ def main(argv=None):
         items = [{"guid": r.key.guid, "name": r.name, "id": live.Blob(src.kfc.read(r.key)).u32(0) or 0} for r in src.items()]
         out["registries"]["items"] = items
 
-        def array(type_name, member, name_field, guid_field, id_field, key_field=None):
+        def array(type_name, member, name_field, guid_field, id_field, key_field=None, id_bytes=4):
             key, blob, el, at, n = src._collection(type_name, member)
             b = live.Blob(blob)
             nf = g.field(el, name_field)[2] if name_field else None
@@ -146,7 +146,9 @@ def main(argv=None):
             for i in range(n):
                 o = at + i * el.size
                 guid = live.guid_text(b.bytes(o + gf, 16)) if gf is not None else ""
-                row = {"guid": guid, "name": b.blob_string(o + nf) if nf is not None else "", "id": b.u32(o + idf)}
+                # an id of fewer than 4 bytes (a material's u8 id): only its own bytes
+                rid = b.u32(o + idf) if id_bytes == 4 else int.from_bytes(b.bytes(o + idf, id_bytes) or b"\0", "little")
+                row = {"guid": guid, "name": b.blob_string(o + nf) if nf is not None else "", "id": rid}
                 if kf is not None:
                     row["keyId"] = b.u32(o + kf)  # stations: the item that builds it names it (regmap entries keyMember)
                 rows.append(row)
@@ -156,6 +158,9 @@ def main(argv=None):
         out["registries"]["loot"] = array("keen::LootableItemsResource", "items", None, None, "itemId")
         out["registries"]["stations"] = array("keen::WorkshopRegistryResource", "workshops", None, "workshopGuid", "workshopId", "item")
         out["registries"]["skills"] = array("keen::SkillTreeResource", "nodes", None, None, "id")
+        # dev.32 round 3 (G11): the terraforming registry's configs, named by their one-byte material ids
+        out["registries"]["materials"] = array("keen::TerraformingEfficiencyRegistryResource", "buildingConfigs", None, None, "buildingMaterial", id_bytes=1)
+        out["registries"]["terrainMaterials"] = array("keen::TerraformingEfficiencyRegistryResource", "terrainConfigs", None, None, "terrainMaterial", id_bytes=1)
         # templates' stable names (the same rules), then the drop tables they use
         trows = list(src.templates())
         tids, _ = regmap_ids.derive("templates", {"unnamed": "template_%.8s"}, {}, [{"guid": r.key.guid, "name": r.name, "id": 0} for r in trows])

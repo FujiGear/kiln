@@ -1,0 +1,82 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "terrainMaterials",
+  "typeName": "TerrainMaterial",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "doc": "The game's terrain materials (soil, stone, ores, sand): what digging each one takes and gives back. The server reads them at each dig; Kiln writes them before the game reads its tables, so an edit takes effect at the next start. A MaterialTweakBlock of the same field lies below a registry edit.",
+  "ids": {
+    "game": "game:terrain_<n>",
+    "mod": "(none: a mod adds terrain materials with blocks)",
+    "rule": "A terrain material has no name of its own: it is game:terrain_<its cell id as 8 hex digits> (cell 2 is game:terrain_00000002). kiln.worldtables' names (TerrainStone, Cell2) name the same materials."
+  },
+  "traits": {},
+  "fields": {
+    "hardness": {
+      "type": "enum",
+      "values": [
+        "soft",
+        "slightlyHard",
+        "moderatelyHard",
+        "hard",
+        "veryHard",
+        "unbreakable"
+      ],
+      "applies": "restart",
+      "ops": "set",
+      "typeName": "RegistryHardness",
+      "doc": "How hard the material is to dig: a tool's damage per hardness decides how fast it goes; unbreakable cannot be dug by anything.",
+      "joinedClient": "serverOnly"
+    },
+    "health": {
+      "type": "int",
+      "min": 1,
+      "max": 1000000,
+      "applies": "restart",
+      "ops": "number",
+      "doc": "The material's health points: what a dig has to deal to remove one terrain cell (cost = health / the tool's damage for its hardness).",
+      "joinedClient": "serverOnly"
+    },
+    "breaks": {
+      "type": "enum",
+      "values": [
+        "none",
+        "wood",
+        "stone",
+        "metal"
+      ],
+      "applies": "restart",
+      "ops": "set",
+      "typeName": "RegistryMaterialClass",
+      "doc": "The material's class for a tool's class modifiers (an axe against wood, a pickaxe against stone and metal); none takes no modifier.",
+      "joinedClient": "serverOnly"
+    },
+    "blocksPerLoot": {
+      "type": "int",
+      "min": 1,
+      "max": 100000,
+      "applies": "restart",
+      "ops": "number",
+      "doc": "How many terrain cells a player digs for one loot item.",
+      "joinedClient": "serverOnly"
+    },
+    "loot": {
+      "type": "ref",
+      "registry": "items",
+      "readOnly": true,
+      "optional": true,
+      "applies": "restart",
+      "doc": "The item digging gives back (the ore, soil or stone); absent for the few ids without one.",
+      "joinedClient": "serverOnly"
+    }
+  },
+  "entry": {
+    "add": false,
+    "addDoc": "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.",
+    "remove": false,
+    "removeDoc": "A game material is never removed: every saved world's cells name it."
+  },
+  "raw": "refused"
+}

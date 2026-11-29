@@ -76,6 +76,8 @@ inline constexpr Registry kRegistries[] = {
     {17, "randomLoot", "0.1.0", true, false, "", true, 306, 16, 16384u, "", ""},
     {18, "impacts", "0.1.1", true, false, "", true, 322, 5, 4096u, "", "Impacts cannot be added or removed through the registry: kiln.gamedata template clones and Kiln.Blocks add impacts."},
     {19, "storage", "0.1.0", true, false, "", false, 327, 3, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
+    {20, "materials", "0.1.0", true, false, "", false, 330, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {21, "terrainMaterials", "0.1.0", true, false, "", false, 335, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
 };
 
 inline constexpr Field kFields[] = {
@@ -409,6 +411,16 @@ inline constexpr Field kFields[] = {
     {0x00130001u, "storage", "craftingStock", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x00130002u, "storage", "areaDeposit", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00130003u, "storage", "water", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", true, Applies::Restart, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00140001u, "materials", "hardness", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "soft|slightlyHard|moderatelyHard|hard|veryHard|unbreakable", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00140002u, "materials", "health", Kind::Int, Kind::Int, true, true, 1.0, 1000000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00140003u, "materials", "breaks", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "none|wood|stone|metal", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00140004u, "materials", "blocksPerLoot", Kind::Int, Kind::Int, true, true, 1.0, 100000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00140005u, "materials", "loot", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "", true, Applies::Restart, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00150001u, "terrainMaterials", "hardness", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "soft|slightlyHard|moderatelyHard|hard|veryHard|unbreakable", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00150002u, "terrainMaterials", "health", Kind::Int, Kind::Int, true, true, 1.0, 1000000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00150003u, "terrainMaterials", "breaks", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "none|wood|stone|metal", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00150004u, "terrainMaterials", "blocksPerLoot", Kind::Int, Kind::Int, true, true, 1.0, 100000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00150005u, "terrainMaterials", "loot", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "", true, Applies::Restart, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
 };
 
 // The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest
@@ -759,6 +771,16 @@ inline constexpr uint32_t impacts_gravity = 0x00120005u;
 inline constexpr uint32_t storage_craftingStock = 0x00130001u;
 inline constexpr uint32_t storage_areaDeposit = 0x00130002u;
 inline constexpr uint32_t storage_water = 0x00130003u;
+inline constexpr uint32_t materials_hardness = 0x00140001u;
+inline constexpr uint32_t materials_health = 0x00140002u;
+inline constexpr uint32_t materials_breaks = 0x00140003u;
+inline constexpr uint32_t materials_blocksPerLoot = 0x00140004u;
+inline constexpr uint32_t materials_loot = 0x00140005u;
+inline constexpr uint32_t terrainMaterials_hardness = 0x00150001u;
+inline constexpr uint32_t terrainMaterials_health = 0x00150002u;
+inline constexpr uint32_t terrainMaterials_breaks = 0x00150003u;
+inline constexpr uint32_t terrainMaterials_blocksPerLoot = 0x00150004u;
+inline constexpr uint32_t terrainMaterials_loot = 0x00150005u;
 }  // namespace field
 
 }  // namespace kc::registry::gen

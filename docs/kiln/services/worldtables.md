@@ -60,6 +60,23 @@ reads the game's own bytes once, applies every enabled mod's entries, and serves
   `kiln/data/worldtables/pending/<mod>/` and is there from the next start: `TableBlockHandle.Status` says `Pending`, then `Registered`. Once the world
   runs, a kept block the code no longer defines is removed, so it's gone from the next start.
 
+## The materials registries (0.2.0-dev.32, the Gate)
+The game's materials are also two Kiln registries, `materials` (building materials) and `terrainMaterials` (terrain ones):
+hardness, health, breaks and blocksPerLoot per material, and the loot item read-only ([../modding/registries/materials.md](../modding/registries/materials.md),
+[../modding/registries/terrainMaterials.md](../modding/registries/terrainMaterials.md)). Their ids are `game:building_<cell − 128 as 8 hex digits>`
+(Rough Wood, cell 143, is `game:building_0000000f`) and `game:terrain_<cell as 8 hex digits>`. Read times: [docs/re/building.md](../../re/building.md) 8.
+- kiln.content's boot back-end writes a registry edit into the terraforming registry's bytes at resources-ready, before this
+  service's merge reads them (kiln-content.dll loads and registers first). A registry edit is a layer above the older writers,
+  so a `MaterialTweakBlock` leaves out each field a registry edit wrote for that material, and kiln.log says so:
+  `worldtables: tweak harder (mod old): StoneRough hardness is left as the registry has it: materials[game:building_0000001b].hardness (mod rocks) sits above this block`.
+  The tweak's other fields apply; a tweak with nothing left is dropped. With no registry edit of a material nothing here changes.
+- The service reads which fields a registry edit wrote from kiln.registry's report (`report_json`); without kiln.registry (or before
+  its stage ends) every tweak applies as written.
+- A relative registry edit (`mul`, `add`) computes on the game's value (or a resource patch's), not on a tweak's: the tweak lies
+  below and is replaced, never stacked on.
+- Materials mods add (`BuildingMaterialBlock`, `TerrainMaterialBlock`) are not registry entries: the registries name the game's.
+- Gate: the four files of this service are the materials kinds' binder (`// gate: binder materials`, tools/gate).
+
 ## Ids
 A building material is a byte in a cell, 128..255. The game uses 128..212, so 213..255 are free (43). Six of the game's ids have no item and only deprecated
 surfaces (129, 131, 134, 137, 139, 156); they come after the free ones and take their config over, with a warning in kiln.log. 49 in all, for every mod

@@ -29,6 +29,18 @@
 [KILNX031]Kiln.Registry.BalanceSalvage.Start.get -> int
 [KILNX031]Kiln.Registry.BalanceSalvage.Start.set -> void
 [KILNX031]Kiln.Registry.BalanceUnlockCost.Item.get -> Kiln.Registry.RegistryId?
+[KILNX031]Kiln.Registry.BuildingMaterialEntry
+[KILNX031]Kiln.Registry.BuildingMaterialEntry.BlocksPerLoot.get -> int
+[KILNX031]Kiln.Registry.BuildingMaterialEntry.BlocksPerLoot.set -> void
+[KILNX031]Kiln.Registry.BuildingMaterialEntry.Breaks.get -> Kiln.Registry.RegistryMaterialClass
+[KILNX031]Kiln.Registry.BuildingMaterialEntry.Breaks.set -> void
+[KILNX031]Kiln.Registry.BuildingMaterialEntry.Hardness.get -> Kiln.Registry.RegistryHardness
+[KILNX031]Kiln.Registry.BuildingMaterialEntry.Hardness.set -> void
+[KILNX031]Kiln.Registry.BuildingMaterialEntry.Health.get -> int
+[KILNX031]Kiln.Registry.BuildingMaterialEntry.Health.set -> void
+[KILNX031]Kiln.Registry.BuildingMaterialEntry.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.BuildingMaterialEntry.Loot.get -> Kiln.Registry.RegistryId?
+[KILNX031]Kiln.Registry.BuildingMaterialEntry.Registry.get -> string!
 [KILNX031]Kiln.Registry.CreatureSight.ConeAngle.get -> double
 [KILNX031]Kiln.Registry.CreatureSight.ConeAngle.set -> void
 [KILNX031]Kiln.Registry.CreatureSight.EngageRangeMoving.get -> double
@@ -633,6 +645,13 @@
 [KILNX031]Kiln.Registry.RegistryFieldAttribute.Raw.set -> void
 [KILNX031]Kiln.Registry.RegistryFieldSpec.Raw.get -> bool
 [KILNX031]Kiln.Registry.RegistryFieldType.Map = 9 -> Kiln.Registry.RegistryFieldType
+[KILNX031]Kiln.Registry.RegistryHardness
+[KILNX031]Kiln.Registry.RegistryHardness.Hard = 3 -> Kiln.Registry.RegistryHardness
+[KILNX031]Kiln.Registry.RegistryHardness.ModeratelyHard = 2 -> Kiln.Registry.RegistryHardness
+[KILNX031]Kiln.Registry.RegistryHardness.SlightlyHard = 1 -> Kiln.Registry.RegistryHardness
+[KILNX031]Kiln.Registry.RegistryHardness.Soft = 0 -> Kiln.Registry.RegistryHardness
+[KILNX031]Kiln.Registry.RegistryHardness.Unbreakable = 5 -> Kiln.Registry.RegistryHardness
+[KILNX031]Kiln.Registry.RegistryHardness.VeryHard = 4 -> Kiln.Registry.RegistryHardness
 [KILNX031]Kiln.Registry.RegistryItemCategory
 [KILNX031]Kiln.Registry.RegistryItemCategory.Ammunition = 8 -> Kiln.Registry.RegistryItemCategory
 [KILNX031]Kiln.Registry.RegistryItemCategory.AnimalFood = 13 -> Kiln.Registry.RegistryItemCategory
@@ -651,6 +670,11 @@
 [KILNX031]Kiln.Registry.RegistryItemCategory.Tools = 3 -> Kiln.Registry.RegistryItemCategory
 [KILNX031]Kiln.Registry.RegistryItemCategory.WeaponGem = 15 -> Kiln.Registry.RegistryItemCategory
 [KILNX031]Kiln.Registry.RegistryItemCategory.Weapons = 2 -> Kiln.Registry.RegistryItemCategory
+[KILNX031]Kiln.Registry.RegistryMaterialClass
+[KILNX031]Kiln.Registry.RegistryMaterialClass.Metal = 3 -> Kiln.Registry.RegistryMaterialClass
+[KILNX031]Kiln.Registry.RegistryMaterialClass.None = 0 -> Kiln.Registry.RegistryMaterialClass
+[KILNX031]Kiln.Registry.RegistryMaterialClass.Stone = 2 -> Kiln.Registry.RegistryMaterialClass
+[KILNX031]Kiln.Registry.RegistryMaterialClass.Wood = 1 -> Kiln.Registry.RegistryMaterialClass
 [KILNX031]Kiln.Registry.RegistryRawKind
 [KILNX031]Kiln.Registry.RegistryRawKind.Bool = 4 -> Kiln.Registry.RegistryRawKind
 [KILNX031]Kiln.Registry.RegistryRawKind.Enum = 5 -> Kiln.Registry.RegistryRawKind
@@ -689,11 +713,13 @@
 [KILNX031]Kiln.Registry.RegistryStage.Impacts.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ImpactEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Limits.get -> Kiln.Registry.LimitsEntry!
 [KILNX031]Kiln.Registry.RegistryStage.LootRules.get -> Kiln.Registry.LootRulesEntry!
+[KILNX031]Kiln.Registry.RegistryStage.Materials.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.BuildingMaterialEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Perks.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.PerkEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.RandomLoot.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.RandomLootEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Skills.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.SkillNodeEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Stations.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.StationEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Storage.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.StorageEntry!>!
+[KILNX031]Kiln.Registry.RegistryStage.TerrainMaterials.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.TerrainMaterialEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.World.get -> Kiln.Registry.WorldEntry!
 [KILNX031]Kiln.Registry.RegistryView
 [KILNX031]Kiln.Registry.RegistryView.Field(string! path) -> Kiln.Registry.RegistryViewField?
@@ -809,6 +835,18 @@
 [KILNX031]Kiln.Registry.StorageEntry.Id.get -> Kiln.Registry.RegistryId
 [KILNX031]Kiln.Registry.StorageEntry.Registry.get -> string!
 [KILNX031]Kiln.Registry.StorageEntry.Water.get -> bool
+[KILNX031]Kiln.Registry.TerrainMaterialEntry
+[KILNX031]Kiln.Registry.TerrainMaterialEntry.BlocksPerLoot.get -> int
+[KILNX031]Kiln.Registry.TerrainMaterialEntry.BlocksPerLoot.set -> void
+[KILNX031]Kiln.Registry.TerrainMaterialEntry.Breaks.get -> Kiln.Registry.RegistryMaterialClass
+[KILNX031]Kiln.Registry.TerrainMaterialEntry.Breaks.set -> void
+[KILNX031]Kiln.Registry.TerrainMaterialEntry.Hardness.get -> Kiln.Registry.RegistryHardness
+[KILNX031]Kiln.Registry.TerrainMaterialEntry.Hardness.set -> void
+[KILNX031]Kiln.Registry.TerrainMaterialEntry.Health.get -> int
+[KILNX031]Kiln.Registry.TerrainMaterialEntry.Health.set -> void
+[KILNX031]Kiln.Registry.TerrainMaterialEntry.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.TerrainMaterialEntry.Loot.get -> Kiln.Registry.RegistryId?
+[KILNX031]Kiln.Registry.TerrainMaterialEntry.Registry.get -> string!
 [KILNX031]Kiln.Registry.WorldEntry
 [KILNX031]Kiln.Registry.WorldEntry.Id.get -> Kiln.Registry.RegistryId
 [KILNX031]Kiln.Registry.WorldEntry.NoBuildZones.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.WorldNoBuildZone!>!

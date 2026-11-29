@@ -3712,6 +3712,150 @@
         }
       },
       "retired": {}
+    },
+    "materials": {
+      "id": 20,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "hardness": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "soft",
+            "slightlyHard",
+            "moderatelyHard",
+            "hard",
+            "veryHard",
+            "unbreakable"
+          ]
+        },
+        "health": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 1,
+          "max": 1000000
+        },
+        "breaks": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "none",
+            "wood",
+            "stone",
+            "metal"
+          ]
+        },
+        "blocksPerLoot": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 1,
+          "max": 100000
+        },
+        "loot": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "ref",
+          "applies": "restart",
+          "ops": "none",
+          "readOnly": true,
+          "optional": true
+        }
+      },
+      "retired": {}
+    },
+    "terrainMaterials": {
+      "id": 21,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "hardness": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "soft",
+            "slightlyHard",
+            "moderatelyHard",
+            "hard",
+            "veryHard",
+            "unbreakable"
+          ]
+        },
+        "health": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 1,
+          "max": 1000000
+        },
+        "breaks": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "none",
+            "wood",
+            "stone",
+            "metal"
+          ]
+        },
+        "blocksPerLoot": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 1,
+          "max": 100000
+        },
+        "loot": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "ref",
+          "applies": "restart",
+          "ops": "none",
+          "readOnly": true,
+          "optional": true
+        }
+      },
+      "retired": {}
     }
   },
   "retiredRegistries": {}
