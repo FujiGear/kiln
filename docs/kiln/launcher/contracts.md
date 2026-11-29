@@ -1505,6 +1505,19 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | server | `server_mods_plan` | serverId, paths: string[] | `TaskId` -> `ServerAddPlan` {items: `ServerAddItem` {entry: LibraryRef, name, action: 'new'\|'update'\|'same'\|'refused', to: string \| null (relative to the server folder), replaces?, reason?, clientOnly?, side, clients, staysOff?, live?: 'hot'\|'restart'\|'stop', profileEntry?: LibraryRef}[], skipped: {path, reason}[], notes: string[], running} (imports the drop into the Library; the server folder does not change; remote: unsupported; [servers.md](servers.md) "mods") |
 | server | `server_mods_add` | serverId, entries: LibraryRef[] | `TaskId` -> `ServerAddResult` {items: ServerAddItem[], mods: ServerMod[], live: boolean} (refused as a whole: `refused` when an entry can't go on the server, `game_running` when one must not change while it runs, `invalid_argument` for an empty list or a mod twice) |
 | server | `server_mod_enable` | serverId, folder: string, enabled: boolean | null |
+| server | `rented_test` | spec: RentedSpec, secret?: string, serverId?: string | `RentedTest` {gameFolder, kiln, connection} (a connection before it is linked or after an edit; `consent_required` with `detail.trust` {kind: 'ssh-host-key'\|'tls-cert', fingerprint, what?, reason?, was?} for a key or certificate to trust; [servers.md](servers.md) "Rented servers") |
+| server | `rented_add` | name, spec: RentedSpec, secret: string, remember: boolean | {server: ServerInstance (runner `rented`), secret: 'keyring'\|'memory'} |
+| server | `rented_update` | serverId, name?, spec, secret?: string (none: the kept one), remember | as `rented_add` (a changed host, port or protocol drops the pin) |
+| server | `rented_get` | serverId | {spec, hasSecret, keyring, pending: RentedPlan \| null} |
+| server | `rented_secret` | serverId, secret, remember | 'keyring'\|'memory' |
+| server | `rented_trust` | serverId, trust: TrustRequest | RentedSpec (pinned) |
+| server | `rented_status` | serverId | `TaskId` -> `RentedStatus` {id, connection, kiln: {version, components, installer?, updated?} \| null, loader, loaderVersion?, mods: ServerMod[], lastBoot?, kilnwarden?, kilnwardenUrl?, pulled, leftovers} (`auth_failed` with `detail.needSecret` without a password) |
+| server | `rented_plan` | serverId, request: {kind: 'add', entries: LibraryRef[]} \| {kind: 'remove', folder} \| {kind: 'enable', folder, enabled} \| {kind: 'restore', backup} | `TaskId` -> `RentedPlan` {id, what, title, changes: {op: 'add'\|'replace'\|'remove'\|'move'\|'switchOff'\|'switchOn', path \| from+to, files?, bytes?}[], uploadBytes, uploadFiles, notes} (nothing on the server changes) |
+| server | `rented_kiln_plan` | serverId, version | `TaskId` -> `RentedPlan` (what 'kiln') |
+| server | `rented_drop_plan` | serverId, paths: string[] | `TaskId` -> `ServerAddPlan` (kinds outside kiln/ and mods/ refused) |
+| server | `rented_apply` | serverId, planId | `TaskId` -> {plan, backup?, status: RentedStatus} (Kiln: RentedStatus); `conflict` when the plan is no longer waiting or the host changed since |
+| server | `rented_discard` | serverId | null |
+| server | `rented_backups` | serverId | {name, created, title, units: {path, present}[]}[] |
 | server | `server_backups` | serverId | `ServerBackup[]` |
 | server | `server_backup_create` | serverId | `TaskId` -> `ServerBackup` |
 | server | `server_backup_restore` | serverId, name: string | `TaskId` -> null |
