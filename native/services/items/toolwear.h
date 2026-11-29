@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder toolwear (kiln.toolwear: per-use debits counted per rule owner as the Gate's event:ToolWear, lock-free; the registry band is G11's items.toolWear back-end; rules stay gen-0 owned layers)
 // kiln.toolwear: what one of the game's wear debits costs a tool (chapter 16b; wear.h has the game's side). Two places
 // are acted on, and only they:
 //   - WearItem, when it returns to the weapon site of durability_loss (the attacker's weapon of a HitEvent that the
@@ -23,6 +24,7 @@
 #include <cstring>
 #include <mutex>
 
+#include "../../core/src/gate_counter.h"
 #include "wear.h"
 
 namespace kitems::toolwear {
@@ -78,15 +80,28 @@ struct Change {
 // so a reader that probes past it still finds what lies behind.
 class Rules {
 public:
-    // The cost of a debit for `item`, or -1: no rule.
-    int32_t find(uint32_t item) const {
+    // The cost of a debit for `item`, or -1: no rule. owner (may be NULL): whose rule it is (0: not told).
+    int32_t find(uint32_t item, uint64_t* owner = nullptr) const {
+        if (owner) *owner = 0;
         if (!item) return -1;
         for (size_t n = 0, i = item % kMaxRules; n < kMaxRules; ++n, i = (i + 1) % kMaxRules) {
             const uint64_t v = slots_[i].load(std::memory_order_acquire);
             if (!v) return -1;
-            if (static_cast<uint32_t>(v >> 32) == item) return static_cast<int32_t>(static_cast<uint32_t>(v)) - 1;
+            if (static_cast<uint32_t>(v >> 32) == item) {
+                if (owner) *owner = owners_[i].load(std::memory_order_relaxed);
+                return static_cast<int32_t>(static_cast<uint32_t>(v)) - 1;
+            }
         }
         return -1;
+    }
+    // Tick thread, after set(): whose rule the item's slot holds (the Gate counts its uses under that owner).
+    void set_owner(uint32_t item, uint64_t owner) {
+        if (!item) return;
+        for (size_t n = 0, i = item % kMaxRules; n < kMaxRules; ++n, i = (i + 1) % kMaxRules) {
+            const uint64_t v = slots_[i].load(std::memory_order_acquire);
+            if (!v) return;
+            if (static_cast<uint32_t>(v >> 32) == item) return owners_[i].store(owner, std::memory_order_relaxed);
+        }
     }
     // Tick thread. cost -1 takes the rule away. false: the table is full (256 tools have had a rule in this process).
     bool set(uint32_t item, int32_t cost) {
@@ -105,6 +120,7 @@ public:
 
 private:
     std::atomic<uint64_t> slots_[kMaxRules] = {};
+    std::atomic<uint64_t> owners_[kMaxRules] = {};
 };
 
 // ---- the change queue: producers on any thread, one drain on the tick thread --------------------------------------
@@ -156,10 +172,22 @@ private:
 struct State {
     Ops ops;
     Rules rules;
+    // The per-use point's registry band (lane G10's back-end for G11's items.toolWear): the item's resolved value from
+    // the registry when it has one, above the old rules (gen-0 owned layers, kiln_toolwear.h), which stay below it.
+    Rules registry;
+    // the uses each owner's rule (or registry value) was applied in, lock-free; flushed into the Gate at the turn
+    kiln::gate::UseCounter uses;
     Queue queue;
     std::atomic<bool> on{false};          // hooks act; false: every call is forwarded
     std::atomic<uint64_t> hit_seen{0}, hit_applied{0}, spawn_seen{0}, spawn_applied{0}, forwarded{0};
 };
+
+// The cost the per-use point applies for `item` (-1: the game's own debit) and whose it is: the registry band's when it
+// has the item, else the rules'. Any thread, lock-free (two probes at most).
+inline int32_t effective_cost(const State& s, uint32_t item, uint64_t* owner) {
+    const int32_t r = s.registry.find(item, owner);
+    return r >= 0 ? r : s.rules.find(item, owner);
+}
 
 // What the spawn site decided, for the WearDelta call that follows it on this thread.
 struct Frame {
@@ -230,7 +258,8 @@ inline int32_t hit_before(State& s, uintptr_t caller, uint64_t durability_write,
     if (!read(o, storage, it[5], item_entity, wear::kItemStateSize, &state)) return delta;
     uint32_t item = 0;
     std::memcpy(&item, static_cast<uint8_t*>(state.ptr) + wear::kItemStateItemId, 4);
-    const int32_t cost = s.rules.find(item);
+    uint64_t rule_owner = 0;
+    const int32_t cost = effective_cost(s, item, &rule_owner);
     if (cost < 0) return delta;
     int32_t before = 0, max = 0;
     const int max_index = o.max_index(env->attributes);
@@ -254,6 +283,7 @@ inline int32_t hit_before(State& s, uintptr_t caller, uint64_t durability_write,
     p->index = env->durability_index;
     p->max_index = max_index;
     s.hit_applied.fetch_add(1, std::memory_order_relaxed);
+    s.uses.bump(rule_owner);  // the Gate: one use of the owner's rule (event:ToolWear, flushed at the turn)
     return c.requested_delta;
 }
 
@@ -300,7 +330,8 @@ inline void spawn_before(State& s, SpawnRegs& r, Frame* f) {
     std::memcpy(&seq_actor, action + 0x10, 4);                   // triggerContext.actorEntityId
     const uint32_t actor = static_cast<uint32_t>(r.r9);
     if (!item || !entity || !actor || seq_actor != actor) return;
-    const int32_t cost = s.rules.find(item);
+    uint64_t rule_owner = 0;
+    const int32_t cost = effective_cost(s, item, &rule_owner);
     if (cost < 0) return;
     const uint64_t dur_acc = *reinterpret_cast<const uint64_t*>(r.rbp + o.spawn_durability_local);
     const uint64_t state_acc = *reinterpret_cast<const uint64_t*>(r.rbp + o.spawn_iter_base + o.spawn_itemstate_slot);
@@ -338,6 +369,7 @@ inline void spawn_before(State& s, SpawnRegs& r, Frame* f) {
     f->ctx = env->ctx;
     r.r8 = static_cast<uint32_t>(c.requested_delta);
     s.spawn_applied.fetch_add(1, std::memory_order_relaxed);
+    s.uses.bump(rule_owner);  // the Gate: one use of the owner's rule
 }
 
 // The detour of WearDelta, before it calls on. True: this is the call the spawn site armed on this thread (then call
@@ -398,6 +430,25 @@ void tick();
 // Tick thread: the rule of an item (cost 0..32767, -1 none). false: the rule table is full.
 bool set_rule(uint32_t item, int32_t cost);
 int32_t rule(uint32_t item);
+// Tick thread, after set_rule: whose rule it is (its uses are counted under that owner by the Gate).
+void set_rule_owner(uint32_t item, uint64_t owner);
+
+// ---- the per-use back-end of a registry row (lane G10 for G11's items.toolWear) ----------------------------------------
+// The per-use point (the weapon hit and the projectile spawn) applies, per item, the registry band's value when the item has
+// one, else the old rules' (kiln_toolwear.h: gen-0 owned layers, unchanged). A registry binder composes the row and gives
+// the resolved value here; the old rules are its base (rules_cost).
+// Tick thread: the item's resolved registry value (cost 0..32767 per debit; -1: none, the rules apply again) and whose
+// write it is (the Gate counts the uses under that owner). False: the table is full (256 items) or the cost is out of range.
+bool set_registry_cost(uint32_t item, int32_t cost, uint64_t owner);
+// Any thread: what the old rules give for the item (-1: none), and whose rule it is.
+int32_t rules_cost(uint32_t item, uint64_t* owner);
+// Any thread: what the per-use point applies now (-1: the game's own debit), and whose value it is.
+int32_t effective_cost(uint32_t item, uint64_t* owner);
+// Tick thread (kiln.items' Pre through tick()): the uses since the last flush, as the Gate's event:ToolWear[event].debit
+// writes under each owner. Returns the writes made.
+size_t flush_uses();
+// The per-use counts waiting for the next flush (tests, status).
+uint64_t pending_uses();
 // Tick thread, every Pre: says a hook's fault once (kiln.log and the capability row).
 void tick();
 // Tick thread: up to `max` records whose item entity is still the one the hook saw (same epoch, same stamp); stale ones are dropped.

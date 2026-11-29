@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder toolwear (kiln.toolwear: per-use debits counted per rule owner as the Gate's event:ToolWear, lock-free; the registry band is G11's items.toolWear back-end; rules stay gen-0 owned layers)
 // wear.h's facts, resolved from sigdb at start. Fail closed: a missing symbol or constant, a build whose hash has no
 // approved frame description (also under policy "any"), or a constant that is not what the approved frames have turns
 // items.tool_wear_debit off with the reason, in the capability table and in kiln.log. Nothing is hooked here.

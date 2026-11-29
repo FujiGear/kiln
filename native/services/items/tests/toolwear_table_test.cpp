@@ -21,6 +21,7 @@ static int g_fail = 0;
 // ---- the made-up other side ------------------------------------------------------------------------------------------
 namespace fake {
 std::map<uint32_t, int32_t> rules;      // what the hooks would read
+std::map<uint32_t, uint64_t> owners;    // whose rule each is (the Gate counts its uses)
 bool hooks_on = true, tick = true, catalog = true, full = false;
 bool activation_ok = true;
 int activations = 0;
@@ -66,6 +67,7 @@ bool set_rule(uint32_t item, int32_t cost) {
     return true;
 }
 int32_t rule(uint32_t item) { return fake::rules.count(item) ? fake::rules[item] : -1; }
+void set_rule_owner(uint32_t item, uint64_t owner) { fake::owners[item] = owner; }
 size_t drain(Change* out, size_t max) {
     size_t n = 0;
     while (n < max && !fake::queue.empty()) {

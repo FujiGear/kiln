@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder toolwear (kiln.toolwear: per-use debits counted per rule owner as the Gate's event:ToolWear, lock-free; the registry band is G11's items.toolWear back-end; rules stay gen-0 owned layers)
 // kiln.toolwear's table (kiln_toolwear.h): the owners' rules, the change records and the status. The hooks
 // (toolwear.cpp) read one number per item, lock-free; everything here is above that, on the tick thread:
 //   - a rule is a layer of one owner for one item. The latest defined live layer is in effect; removing it (or its
@@ -84,6 +85,7 @@ Effective effective_locked(uint32_t item) {
 bool publish_locked(uint32_t item, const Effective& before, uint32_t cause) {
     Effective now = effective_locked(item);
     if (!set_rule(item, now.cost)) return false;
+    set_rule_owner(item, now.cost >= 0 ? now.owner : 0);  // the Gate counts its uses under that owner (lane G10)
     if (now.cost == before.cost && now.handle == before.handle) return true;
     KilnToolWearRuleChange& r = g_history[g_generation % kRuleHistory];
     r = KilnToolWearRuleChange{};
