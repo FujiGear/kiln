@@ -92,4 +92,5 @@ pub struct KilnSavesApi {
     pub path: Option<unsafe extern "C" fn(i32, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub set_pump_interval: Option<unsafe extern "C" fn(u32) -> KilnResult>,
     pub stage_progress: Option<unsafe extern "C" fn(u64, u64) -> KilnResult>,
+    pub gate_table: Option<unsafe extern "C" fn(KilnStr, u32) -> *const core::ffi::c_void>,
 }

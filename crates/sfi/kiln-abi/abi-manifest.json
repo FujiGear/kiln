@@ -3261,7 +3261,7 @@
           "size": 144
         }
       },
-      "sha256": "eb4222af3cdfdcc36133999a4aea76c063af3dd0b92123414681c5e669d88655"
+      "sha256": "a81ce0c85827abc28a8fcec71436b865d94a9bb33ce7c71da8bada62761cb7e7"
     },
     "native/core/abi/services/kiln_gate_actions.h": {
       "function_macros": [],
@@ -7082,6 +7082,7 @@
         "KilnSavesApi": {
           "align": 8,
           "fields": {
+            "gate_table": 64,
             "header": 0,
             "next_event": 24,
             "path": 40,
@@ -7091,7 +7092,7 @@
             "stage_progress": 56,
             "status": 8
           },
-          "size": 64
+          "size": 72
         },
         "KilnSavesStatus": {
           "align": 8,
@@ -7120,7 +7121,7 @@
           "size": 128
         }
       },
-      "sha256": "7353f4f8c8c7a372d12197fd9318d205b7595bb7793e487961eff1691d883953"
+      "sha256": "baedb12f4c74a732c2c7943d290ed86b3ee3b78e8a826de0bc9fed98a54b1572"
     },
     "native/core/abi/services/kiln_screen.h": {
       "function_macros": [],
@@ -11105,7 +11106,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "45c498dd68125028fec8d9d75bf51391d3337b382366c68ff93f5ae085746dbd",
+    "src/layout.rs": "30c15abc3088862605f75304554e647e565459b601ceb03cf7bfbe0857efdd08",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
@@ -11135,7 +11136,7 @@
     "src/services/kiln_example.rs": "952bfa78b3790d7dd2f5bd0c8f5eca58cb98e3678bdfc97c8e28b15bfdca0a05",
     "src/services/kiln_gamedata.rs": "360ad2a9d3415920e8811049fda81af8e695648887067c22ea4752b9f57df95c",
     "src/services/kiln_gameplay.rs": "697b6e9a231122dd29e33b1b96bc050afd822950077bc1ca2d5d1caabf70fe43",
-    "src/services/kiln_gate.rs": "b997a2ccb959e047f14473e2d221d40b942584e1a26831167e4b4ca0b175795a",
+    "src/services/kiln_gate.rs": "1d9360b674cad67f27f6866a2ffeea18ed79e2fa4f48cf52018061991b97e7ad",
     "src/services/kiln_gate_actions.rs": "84d9d285174c4a4f5ca8c18636c1472e7057c882adad72d42422b3005b2b1ce5",
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
     "src/services/kiln_hooks.rs": "d3ff34a15e0da4580df5ffcdd09dafd5d31d949e3cafcfc3924bf9d2c729c1b6",
@@ -11169,7 +11170,7 @@
     "src/services/kiln_repl.rs": "49a43d82f7481a93068e9f63735be39c0420ad3b8945338ed84369debc2689e1",
     "src/services/kiln_routines.rs": "c8465a921ab6157d0e176802cfb3e6fa09c2ea2ecd23220ef2643309561b148b",
     "src/services/kiln_rules.rs": "074b85bf024b8c53bfa21e7744ff4005fe6ebfa78c7aa5ccb3bc077cff3bc37b",
-    "src/services/kiln_saves.rs": "0922e2870dc677c62608ab13147e609e5ea9d5109c34ea271e2e569874a1576b",
+    "src/services/kiln_saves.rs": "5fd5115e53d4752eb34066f5ffde817ecaa7d3d252643a8baa0c1b8e7ecbfdbd",
     "src/services/kiln_screen.rs": "16e368975e8826d818a3647791e26b2d35443263f8044e3e482f3eb97a49299e",
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",
     "src/services/kiln_skills_client.rs": "77c319c395ef94591f37bfb76a007a25a5b8a3f8f971a9613fb01bf133de21ed",
