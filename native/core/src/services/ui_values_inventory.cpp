@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // kiln.ui.inventory v2 (abi/services/kiln_ui_inventory.h): slot clicks, slot_at and the units-to-pixels mapping (v1), and
 // the backpack/chest screen view (v2, screen_view), on the slot frames of ui_values_slots.cpp and kiln.ui's presses
 // (subscribe_pointer_press) and screen_target. Plain C++ over Env.

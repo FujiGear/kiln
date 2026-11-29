@@ -1,0 +1,155 @@
+{
+  "registrySchema": 1,
+  "registry": "localCamera",
+  "typeName": "LocalCamera",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "The local player's camera as this client drew it (kiln.camera's rendered snapshot) and its render-only leases (kiln.camera's LOCAL_VISUAL endpoint: a lens, a shake; the player's input camera and aim never move). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).",
+  "kind": "instance",
+  "key": "world",
+  "side": "client",
+  "worldKind": "client",
+  "fields": {
+    "position": {
+      "type": "struct",
+      "fields": {
+        "x": {
+          "type": "float",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0,
+          "doc": "Where the newest frame was drawn from: x, world metres.",
+          "state": "proven",
+          "save": "session",
+          "unit": "m",
+          "joinedClient": "localOnly"
+        },
+        "y": {
+          "type": "float",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0,
+          "doc": "Where the newest frame was drawn from: y (up), world metres.",
+          "state": "proven",
+          "save": "session",
+          "unit": "m",
+          "joinedClient": "localOnly"
+        },
+        "z": {
+          "type": "float",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0,
+          "doc": "Where the newest frame was drawn from: z, world metres.",
+          "state": "proven",
+          "save": "session",
+          "unit": "m",
+          "joinedClient": "localOnly"
+        }
+      }
+    },
+    "fov": {
+      "type": "float",
+      "readOnly": true,
+      "min": 0,
+      "max": 180,
+      "doc": "The vertical field of view the newest frame was drawn with, degrees.",
+      "state": "proven",
+      "save": "session",
+      "unit": "deg",
+      "joinedClient": "localOnly"
+    },
+    "leases": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 65536,
+      "doc": "kiln.camera's live leases of every endpoint in this process.",
+      "state": "proven",
+      "save": "session",
+      "joinedClient": "localOnly"
+    }
+  },
+  "actions": {
+    "apply": {
+      "doc": "A render-only camera lease of the calling mod for the local player (a lens, a shake or both), as Kiln.Camera's SetLocal: accepted now, decided at the client's next Pre (Kiln.Camera's events say APPLIED or why not).",
+      "arguments": {
+        "fov": {
+          "type": "number",
+          "doc": "Vertical field of view, degrees (a lens); absent: the game's.",
+          "min": 1,
+          "max": 179,
+          "required": false
+        },
+        "shakeAmplitude": {
+          "type": "number",
+          "doc": "A shake: metres of translation in the camera's axes (absent: no shake).",
+          "min": 0.0001,
+          "max": 10,
+          "required": false
+        },
+        "shakeFrequency": {
+          "type": "number",
+          "doc": "The shake's frequency, Hz.",
+          "min": 0.01,
+          "max": 100,
+          "required": false
+        },
+        "shakeFalloffMs": {
+          "type": "int",
+          "doc": "The shake fades over its last milliseconds.",
+          "min": 0,
+          "max": 120000,
+          "required": false
+        },
+        "durationMs": {
+          "type": "int",
+          "doc": "How long the lease lasts, milliseconds.",
+          "min": 1,
+          "max": 120000
+        },
+        "priority": {
+          "type": "int",
+          "doc": "-1000..1000; another mod's lease wins only with a higher one.",
+          "min": -1000,
+          "max": 1000,
+          "required": false
+        },
+        "blendInMs": {
+          "type": "int",
+          "doc": "Milliseconds to blend in.",
+          "min": 0,
+          "max": 120000,
+          "required": false
+        },
+        "blendOutMs": {
+          "type": "int",
+          "doc": "Milliseconds to blend out.",
+          "min": 0,
+          "max": 120000,
+          "required": false
+        }
+      },
+      "receipt": {
+        "lease": "int"
+      },
+      "state": "proven"
+    },
+    "end": {
+      "doc": "Ends a camera lease of the calling mod.",
+      "arguments": {
+        "lease": {
+          "type": "int",
+          "doc": "The lease id apply (or Kiln.Camera) gave.",
+          "min": 1,
+          "max": 9007199254740991
+        }
+      },
+      "receipt": {
+        "ended": "bool"
+      },
+      "state": "proven"
+    }
+  }
+}

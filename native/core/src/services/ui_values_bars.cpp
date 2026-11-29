@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // kiln.ui.values: the item detail bar and the inventory slot bar (chapter 05a §2 DetailBarDraw / SlotBarDraw, §4.2,
 // §5.1). Two mid hooks right before the game draws a temporary Bar descriptor (rcx):
 //   detail  rdi = the thumbnail descriptor; *(rdi + detail.view) = ItemDetail's own copied record, whose first 0x48

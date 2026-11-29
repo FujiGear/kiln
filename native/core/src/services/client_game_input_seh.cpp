@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localPlayer (the game client's world session, local player, input writer and game input kiln.client
+// reads and emits through the local player's own input path: the client-owned kind localPlayer,
+// schema/registry/localPlayer.json; DESIGN 8.1 G15)
 // SEH-guarded calls for kiln.client.game_input (client_game_input_service.cpp). Kept in their own translation unit, as
 // kiln.hooks' are (hooks_seh.cpp): a function using __try/__except holds no C++ object with a destructor. A fault in a
 // subscriber, a repeat condition or the game's GetComponent returns false instead of taking the game down.

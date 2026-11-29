@@ -81,6 +81,39 @@ sends them across. `loaded` is `serverOnly`: the run-time writers' loaded scalar
 older `buffs` and `sequences` sections (the game's paths) keep working, and a registry edit is the later layer and wins (reported).
 They take no raw paths (a buff's configs are its raw map instead, `buffs.configs` below).
 
+### Client-owned kinds of the Gate (since 0.2.0-dev.32, experimental KILNX032)
+
+Instance registries of the Gate (`Kiln.Gate`, not the registry stage) for what only a game client has: one value per
+`world` key (`local` names it too), views to read and actions to ask through `Gate.Read` / `Gate.Act`. They live only in
+the client's own Gate: an action applies at the client world's turn under your mod, is never sent, and a server refuses it
+(`gate:client_owned`); Kiln's older APIs for them (Kiln.Camera, Kiln.Vfx's screen effects, Kiln.Audio, Kiln.Markers,
+Kiln.Ui, Kiln.Client) work as before and their calls are recorded with your mod for Conflicts. Server sends to one player
+(`playerCamera`, `playerMarkers`) are server-owned, keyed by the player (`e:<entity>`). A dedicated server knows every
+client-owned registry, also those whose service runs only in a game client (`localScreen`, `localAudio`, `localRender`,
+`localUi`, `localMap`, `localPlayer`): a server mod's write and a client's request of one are refused `gate:client_owned`
+alike, before any server mod sees the request.
+
+Their fields' `joinedClient` (the generated pages' **Joined client** column) says how the Gate's views treat them:
+`localOnly` on every client-owned kind (the value is this client's own, read through its own binder; nothing of it is sent
+to the server or to another player, and the server has no view of it), `serverOnly` on `playerCamera` and `playerMarkers`
+(counts the server keeps; a joined client gets no view of them, its requests for their actions go to the server as
+`GateRequestEvent`s).
+
+| Registry | What | Page |
+|---|---|---|
+| `localCamera` | the camera the client drew; render-only leases (a lens, a shake) | [localCamera.md](localCamera.md) |
+| `playerCamera` | a player's stock camera mode and remote visual, from the server | [playerCamera.md](playerCamera.md) |
+| `localScreen` | full-screen effects | [localScreen.md](localScreen.md) |
+| `localAudio` | sounds, voice-over, narration | [localAudio.md](localAudio.md) |
+| `localMarkers` | local markers | [localMarkers.md](localMarkers.md) |
+| `playerMarkers` | markers the server sends to a player | [playerMarkers.md](playerMarkers.md) |
+| `localUi` | the game's UI as mods change it (providers, the Gem Forge's grid, the details window) | [localUi.md](localUi.md) |
+| `localMap` | the world map as the client draws it | [localMap.md](localMap.md) |
+| `localRender` | outlines, the overlay, Kiln's menu lines | [localRender.md](localRender.md) |
+| `localPlayer` | the local player, its crosshair; building input | [localPlayer.md](localPlayer.md) |
+| `playerAnimation`, `localSurfaces` | what kiln.playeranim and kiln.surfaces merged and cooked (views) | [playerAnimation.md](playerAnimation.md), [localSurfaces.md](localSurfaces.md) |
+| `clientStations`, `clientSkills` | a joined client's copies of its station cache and skill tree (views of server data) | [clientStations.md](clientStations.md), [clientSkills.md](clientSkills.md) |
+
 The per-registry pages are generated: the reference from `schema/registry/<registry>.json` and the sections after "Entries" from
 `schema/registry/<registry>.guide.md`, by `tools/registrygen/registrygen.py`. Edit those two, never the page. Kiln maintainers
 adding a registry: [adding-a-registry.md](../../adding-a-registry.md).

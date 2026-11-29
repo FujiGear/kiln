@@ -336,6 +336,14 @@ KilnResult KILN_CALL outline_remove(KilnHandle handle);
 KilnResult KILN_CALL outline_clear(KilnOwner owner);
 KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus* out);
 
+// ---- gate_kind.cpp (the Gate's client-owned kind localRender, lane G15) ----
+void gate_attach(const KilnApi* api, KilnOwner owner);  // plugin main, before the game's UI goes in
+void gate_game_ui(const char* what);                    // Kiln's own line in the game's menus went in: recorded under kiln.ui
+// kiln.render's outline members as the table serves them: outline.cpp's, recorded with the Gate under their caller
+KilnResult KILN_CALL gate_outline_add(KilnOwner owner, KilnEntity entity, const KilnRenderOutline* opts, KilnHandle* out);
+KilnResult KILN_CALL gate_outline_remove(KilnHandle handle);
+KilnResult KILN_CALL gate_outline_clear(KilnOwner owner);
+
 // ---- graphics.cpp (Kiln's own graphics tools: the frame cap, DLSS settings, the readout; docs/kiln/graphics.md) ----
 void graphics_start(bool optiscaler, bool streamline);  // plugin main, after overlay_guard_start: kiln.json, what steps aside
 bool graphics_wants_load_hook();  // DLSS is to be hooked when NVIDIA's DLSS core loads (the LoadLibraryExW hook must be in)

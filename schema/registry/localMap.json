@@ -1,0 +1,71 @@
+{
+  "registrySchema": 1,
+  "registry": "localMap",
+  "typeName": "LocalMap",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "The game's world map as this client draws it (kiln.map: read in each UI frame; mods' right-click entries are Kiln.Map's). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).",
+  "kind": "instance",
+  "key": "world",
+  "side": "client",
+  "worldKind": "client",
+  "fields": {
+    "open": {
+      "type": "bool",
+      "readOnly": true,
+      "doc": "The map was drawn in the last completed UI frame.",
+      "state": "proven",
+      "save": "session",
+      "joinedClient": "localOnly"
+    },
+    "zoom": {
+      "type": "float",
+      "readOnly": true,
+      "min": 0,
+      "max": 1000000,
+      "doc": "UI units per metre (the game's zoom).",
+      "state": "proven",
+      "save": "session",
+      "unit": "unit/m",
+      "joinedClient": "localOnly"
+    },
+    "cursor": {
+      "type": "struct",
+      "fields": {
+        "x": {
+          "type": "float",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0,
+          "doc": "Where the cursor points on the map: x, world metres (0 when it is off the map).",
+          "state": "proven",
+          "save": "session",
+          "unit": "m",
+          "joinedClient": "localOnly"
+        },
+        "z": {
+          "type": "float",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0,
+          "doc": "Where the cursor points on the map: z, world metres.",
+          "state": "proven",
+          "save": "session",
+          "unit": "m",
+          "joinedClient": "localOnly"
+        }
+      }
+    },
+    "screen": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 64,
+      "doc": "The HUD screen of that frame (4 the in-game menu's map tab, 5 the M map; 0 closed).",
+      "state": "proven",
+      "save": "session",
+      "joinedClient": "localOnly"
+    }
+  }
+}

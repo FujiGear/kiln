@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localMarkers (the client world's markers and the game's map and compass icon catalog kiln.markers reads
+// on this client: the client-owned kind localMarkers, schema/registry/localMarkers.json; a server's sends are
+// playerMarkers' actions; DESIGN 8.1 G15)
 #include "wire.h"
 
 #include <algorithm>

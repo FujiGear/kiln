@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
+// menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // kiln.render v2's outlines (native/core/abi/services/kiln_render.h "Outlines"): an entity's model drawn with the game's
 // own highlight. The logic is outline_core.h (host-tested); this file is the glue to the game:
 //  - sigdb client.d/outline.json (feature ui.world_outline): the renderer's SetGroups and Instance, the RenderScene ->

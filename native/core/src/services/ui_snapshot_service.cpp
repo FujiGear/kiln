@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // kiln.ui.snapshot in kiln-core: the production environment of ui_snapshot.cpp (kiln.client's session and local player,
 // the core symbol GetEntityTransform called under an SEH guard on the client world, kiln.time's get on the hosted
 // server world, kiln.ui.values' pre-provider stage, kiln.caps, the owner registry, the log), its tick and world

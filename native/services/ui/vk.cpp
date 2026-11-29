@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
+// menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 #include "overlay_guard_runtime.h"
 // kiln.ui: the game's Vulkan presents (docs/re/client-render.md).
 //

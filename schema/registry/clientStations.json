@@ -1,0 +1,33 @@
+{
+  "registrySchema": 1,
+  "registry": "clientStations",
+  "typeName": "ClientStations",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "A joined client's read-only copy of the game client's own station cache (kiln.stations.client): a view of server-owned data.",
+  "kind": "instance",
+  "key": "world",
+  "side": "client",
+  "worldKind": "client",
+  "fields": {
+    "count": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 1000000,
+      "doc": "Stations the client's cache holds.",
+      "state": "proven",
+      "save": "session",
+      "joinedClient": "localOnly"
+    },
+    "ready": {
+      "type": "bool",
+      "readOnly": true,
+      "doc": "The cache was read in this client session.",
+      "state": "proven",
+      "save": "session",
+      "joinedClient": "localOnly"
+    }
+  }
+}

@@ -548,3 +548,96 @@
 [KILNX032]static Kiln.WorldState.Craft(Kiln.GateKey key, Kiln.GateKey station, long recipe, long? count = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.WorldState.Collect(Kiln.GateKey key, Kiln.GateKey station) -> Kiln.GateAction!
 [KILNX032]static Kiln.WorldState.CraftSource(Kiln.GateKey key, string! op, long? handle = null) -> Kiln.GateAction!
+[KILNX032]Kiln.ClientSkills
+[KILNX032]const Kiln.ClientSkills.Name = "clientSkills" -> string!
+[KILNX032]static readonly Kiln.ClientSkills.Nodes -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ClientSkills.Ready -> Kiln.GateField<bool>!
+[KILNX032]Kiln.ClientStations
+[KILNX032]const Kiln.ClientStations.Name = "clientStations" -> string!
+[KILNX032]static readonly Kiln.ClientStations.Count -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ClientStations.Ready -> Kiln.GateField<bool>!
+[KILNX032]Kiln.LocalAudio
+[KILNX032]const Kiln.LocalAudio.Name = "localAudio" -> string!
+[KILNX032]static readonly Kiln.LocalAudio.Live -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.LocalAudio.VoiceVolume -> Kiln.GateField<double>!
+[KILNX032]static Kiln.LocalAudio.Play(Kiln.GateKey key, string! cue, long? scene = null, System.Numerics.Vector3? at = null, long? follow = null, double? volume = null, long? fadeInMs = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalAudio.Stop(Kiln.GateKey key, long? sound = null, long? fadeMs = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalAudio.Voiceover(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalAudio.Narrate(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]Kiln.LocalCamera
+[KILNX032]const Kiln.LocalCamera.Name = "localCamera" -> string!
+[KILNX032]Kiln.LocalCamera.Position
+[KILNX032]static readonly Kiln.LocalCamera.Position.X -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.LocalCamera.Position.Y -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.LocalCamera.Position.Z -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.LocalCamera.Fov -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.LocalCamera.Leases -> Kiln.GateField<int>!
+[KILNX032]static Kiln.LocalCamera.Apply(Kiln.GateKey key, long durationMs, double? fov = null, double? shakeAmplitude = null, double? shakeFrequency = null, long? shakeFalloffMs = null, long? priority = null, long? blendInMs = null, long? blendOutMs = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalCamera.End(Kiln.GateKey key, long lease) -> Kiln.GateAction!
+[KILNX032]Kiln.LocalMap
+[KILNX032]const Kiln.LocalMap.Name = "localMap" -> string!
+[KILNX032]static readonly Kiln.LocalMap.Open -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.LocalMap.Zoom -> Kiln.GateField<double>!
+[KILNX032]Kiln.LocalMap.Cursor
+[KILNX032]static readonly Kiln.LocalMap.Cursor.X -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.LocalMap.Cursor.Z -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.LocalMap.Screen -> Kiln.GateField<int>!
+[KILNX032]Kiln.LocalMarkers
+[KILNX032]const Kiln.LocalMarkers.Name = "localMarkers" -> string!
+[KILNX032]static readonly Kiln.LocalMarkers.Count -> Kiln.GateField<int>!
+[KILNX032]static Kiln.LocalMarkers.Set(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalMarkers.Remove(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalMarkers.Clear(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]Kiln.LocalPlayer
+[KILNX032]const Kiln.LocalPlayer.Name = "localPlayer" -> string!
+[KILNX032]static readonly Kiln.LocalPlayer.Entity -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.LocalPlayer.Session -> Kiln.GateField<int>!
+[KILNX032]Kiln.LocalPlayer.Crosshair
+[KILNX032]static readonly Kiln.LocalPlayer.Crosshair.Hit -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.LocalPlayer.Crosshair.Entity -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.LocalPlayer.Crosshair.Distance -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.LocalPlayer.Crosshair.X -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.LocalPlayer.Crosshair.Y -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.LocalPlayer.Crosshair.Z -> Kiln.GateField<double>!
+[KILNX032]static Kiln.LocalPlayer.Build(Kiln.GateKey key, string! action, long? item = null, long? material = null, long? slot = null, System.Numerics.Vector3? position = null, string? rotation = null, System.Numerics.Vector3? scale = null, long? target = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalPlayer.Input(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]Kiln.LocalRender
+[KILNX032]const Kiln.LocalRender.Name = "localRender" -> string!
+[KILNX032]static readonly Kiln.LocalRender.Outlines -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.LocalRender.OverlayOpen -> Kiln.GateField<bool>!
+[KILNX032]static Kiln.LocalRender.Outline(Kiln.GateKey key, long entity, long rgba, long? priority = null, long? durationMs = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalRender.ClearOutlines(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalRender.GameUi(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]Kiln.LocalScreen
+[KILNX032]const Kiln.LocalScreen.Name = "localScreen" -> string!
+[KILNX032]static readonly Kiln.LocalScreen.Playing -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.LocalScreen.Ready -> Kiln.GateField<bool>!
+[KILNX032]static Kiln.LocalScreen.Play(Kiln.GateKey key, double? strength = null, double? fadeIn = null, double? seconds = null, double? fadeOut = null, double? exposure = null, double? contrast = null, double? saturation = null, double? gamma = null, double? temperature = null, string? tint = null, string? vignette = null, double? vignetteRadius = null, double? vignetteSoftness = null, string? fill = null, long? order = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalScreen.Stop(Kiln.GateKey key, long? handle = null, bool? immediate = null) -> Kiln.GateAction!
+[KILNX032]Kiln.LocalSurfaces
+[KILNX032]const Kiln.LocalSurfaces.Name = "localSurfaces" -> string!
+[KILNX032]static readonly Kiln.LocalSurfaces.State -> Kiln.GateField<int>!
+[KILNX032]Kiln.LocalUi
+[KILNX032]const Kiln.LocalUi.Name = "localUi" -> string!
+[KILNX032]static readonly Kiln.LocalUi.Providers -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.LocalUi.DetailsOpen -> Kiln.GateField<bool>!
+[KILNX032]static Kiln.LocalUi.Provider(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalUi.GemForge(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalUi.CloseDetails(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]Kiln.PlayerAnimation
+[KILNX032]const Kiln.PlayerAnimation.Name = "playerAnimation" -> string!
+[KILNX032]static readonly Kiln.PlayerAnimation.State -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.PlayerAnimation.States -> Kiln.GateField<int>!
+[KILNX032]Kiln.PlayerCamera
+[KILNX032]const Kiln.PlayerCamera.Name = "playerCamera" -> string!
+[KILNX032]static readonly Kiln.PlayerCamera.Leases -> Kiln.GateField<int>!
+[KILNX032]static Kiln.PlayerCamera.Mode(Kiln.GateKey key, long camera, long durationMs, long? priority = null, string? transition = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.PlayerCamera.Visual(Kiln.GateKey key, long durationMs, double? fov = null, double? shakeAmplitude = null, double? shakeFrequency = null, long? shakeFalloffMs = null, long? priority = null, long? blendInMs = null, long? blendOutMs = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.PlayerCamera.End(Kiln.GateKey key, long lease) -> Kiln.GateAction!
+[KILNX032]Kiln.PlayerMarkers
+[KILNX032]const Kiln.PlayerMarkers.Name = "playerMarkers" -> string!
+[KILNX032]static readonly Kiln.PlayerMarkers.Sent -> Kiln.GateField<int>!
+[KILNX032]static Kiln.PlayerMarkers.Send(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.PlayerMarkers.Unsend(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!
+[KILNX032]static Kiln.PlayerMarkers.Clear(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.PlayerMarkers.Suppress(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!

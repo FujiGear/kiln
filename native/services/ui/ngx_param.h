@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
+// menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // kiln.ui: NVIDIA NGX's parameter object (NVSDK_NGX_Parameter), called through its table of virtual functions by slot.
 // The object lives in NVIDIA's NGX core (_nvngx.dll); Kiln only calls its Set and Get functions with the documented
 // parameter names (graphics.cpp). No windows.h: host test tests/graphics_test.cpp (a fake object).

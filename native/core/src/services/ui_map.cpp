@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localMap (the game's world map as this client draws it, read in each UI frame: the client-owned kind
+// localMap, schema/registry/localMap.json; DESIGN 8.1 G15)
 // kiln.map v1 (abi/services/kiln_map.h; GitHub issue 154): the game's world map as this client draws it, read in each UI
 // frame. Plain C++ over Env (ui_values_internal.h), so native/core/tests/ui_map_test.cpp builds it against fakes.
 // Evidence: docs/re/map.md "The map screen"; definitions: sigdb/symbols/client.d/map-view.json (client 26430625).

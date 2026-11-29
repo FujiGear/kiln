@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // The game's SlotAppearance copies descriptor+0x48's {ABGR, strength} to generated options+0x30.
 // Change only a private descriptor copy before calling on: no borrowed memory, persistent game writes or overlay.
 // Static contract: docs/re/game-ui.md, client 5d9ef2f1; ensure_installed refuses every unmeasured layout.

@@ -98,6 +98,9 @@ struct Env {
     // fn(frame) on the UI thread after every completed game UI frame (kiln.ui's subscribe_ui_tick); false = none
     bool (*subscribe_frames)(void (*fn)(uint64_t frame, void* user), void* user) = nullptr;
     void (*log)(int level, const char* text) = nullptr;
+    // the Gate (lane G15, ui_gate.cpp): a call this service performed for `owner` (its kind localUi's actions: 0 provider,
+    // 1 gemForge, 2 closeDetails), recorded per (action, mod); null in hosts without the Gate (the tests)
+    void (*gate_noted)(KilnOwner owner, uint32_t action, const char* source) = nullptr;
     bool (*gemforge_abi)() = nullptr;  // sigdb's measured Win64 fingerprint
     // Kiln's immutable item catalog: 1 known (category set), 0 not in it (a mod's item while its mod is not loaded,
     // a placeholder), -1 no catalog.
@@ -197,6 +200,12 @@ bool apply_edit(uint32_t kind, const KilnUiBarEdit& e, const std::string& mod, K
 // ---- tooltip lines and the details window's snapshots (ui_values_lines.cpp) ----
 KilnResult tooltip_open(KilnOwner owner, KilnUiTooltipOpen* out);
 KilnResult tooltip_close(KilnOwner owner);
+// the Gate's views of localUi (ui_gate.cpp): live providers of every list, and whether Kiln's details window is open
+uint32_t live_providers();
+bool details_open();
+// ui_gate.cpp: the kinds localUi and localMap (production only: the tests have no Gate)
+void gate_start(KilnOwner service);                                  // init: register them (or when the Gate is up)
+void gate_noted(KilnOwner owner, uint32_t action, const char* source);  // Env::gate_noted in production
 KilnResult tooltip_refresh(KilnOwner owner, KilnUiTooltipOpen* out);
 KilnResult tooltip_details(KilnOwner owner, uint32_t which, KilnUiTooltipDetails* out);
 void lines_reset_for_tests();

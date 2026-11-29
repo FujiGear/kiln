@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
+// menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // kiln.render (native/core/abi/services/kiln_render.h): drawing for mods on the overlay's background list (under Kiln's
 // own windows), and the camera the game renders with, read where the client writes the local player's
 // ClientPlayerInput.camera (sigdb client.d/render.json, docs/re/client-render.md "The camera").
@@ -309,7 +312,8 @@ const KilnRenderApi kTable = {
     &t_status, &t_acquire, &t_release, &t_camera, &t_world_to_screen,
     &t_line, &t_rect, &t_circle, &t_triangle, &t_polyline, &t_text, &t_text_size, &t_image,
     // v2 (0.2.0-dev.30.3): outlines, outline.cpp
-    &kui::outline_add, &kui::outline_info, &kui::outline_remove, &kui::outline_clear, &kui::outline_status,
+    // (recorded with the Gate under their caller: gate_kind.cpp, the client-owned kind localRender)
+    &kui::gate_outline_add, &kui::outline_info, &kui::gate_outline_remove, &kui::gate_outline_clear, &kui::outline_status,
 };
 static_assert(sizeof(kTable) == 152 && offsetof(KilnRenderApi, outline_status) == 144, "kiln.render v2: 152 bytes");
 

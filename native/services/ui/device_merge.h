@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
+// menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // kiln.ui: folds an upscaler backend's Vulkan needs (upscale_backend.h InstanceNeeds / DeviceNeeds) into the game's
 // vkCreateInstance / vkCreateDevice create infos, without writing the game's memory (0.2.0-dev.29.18 phase B).
 //

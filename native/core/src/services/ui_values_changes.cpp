@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // kiln.ui.values: change publication (chapter 05a §5.4). subscribe_changes observers get what the game's UI showed for
 // each presentation identity, as Added / Updated / Removed / Evicted records, and one Reset when the cache is cleared.
 //

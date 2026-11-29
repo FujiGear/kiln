@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // kiln.ui.values in kiln-core: the production environment of ui_values*.cpp (owners, kiln.caps rows, sigdb, kiln.hooks
 // links, kiln.client's local player and session, kiln.ui's last screen, guarded game-memory access, the log), the SEH
 // guard around providers, and the service's registration.
+//
+// The Gate (lane G15): kiln.ui.values is the binder of the client-owned kinds localUi and localMap (ui_gate.cpp); a
+// provider's registration and a Gem Forge change are recorded with the Gate under the calling mod (Env::gate_noted).
 //
 // Client only: on a dedicated server init() says no (there is no game UI to hook). On the client nothing is hooked at
 // boot: each kind installs its links when the first provider of that kind registers and kiln.caps shows the kind's row
@@ -463,6 +469,7 @@ void wire() {
     e.cursor_client = &cursor_client;
     e.screen_target = &screen_target;
     e.log = [](int level, const char* text) { kiln::log::write(level, "kiln", text); };
+    e.gate_noted = &gate_noted;  // the Gate (G15, ui_gate.cpp): each provider and Gem Forge change recorded under its mod
 }
 
 bool init() {
@@ -474,6 +481,7 @@ bool init() {
     g_owner = reg::owner_create("kiln.ui.values");
     if (reg::add_owner_retiring(g_owner, [](KilnOwner owner, void*) { owner_retired(owner); }, nullptr, nullptr) != KILN_OK)
         return false;
+    gate_start(g_owner);  // the client-owned kinds localUi and localMap (ui_gate.cpp)
     // Each feature resolves on its own; the rows (and the client gate) decide at registration time.
     static const char* const kFeatures[] = {"ui.values.detail", "ui.values.slot",          "ui.values.held",
                                             "ui.values.hud",    "ui.values.tooltip_lines", "ui.slots.inspect",

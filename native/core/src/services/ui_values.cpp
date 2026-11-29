@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // kiln.ui.values v1 (abi/services/kiln_ui_values.h): the table, the owner registry and the value chain. Plain C++ over
 // Env (ui_values_internal.h); ui_values_service.cpp wires it to the core.
 //
@@ -203,7 +206,9 @@ KilnResult KILN_CALL t_open_tooltip_details(KilnOwner owner, KilnUiTooltipOpen* 
 
 KilnResult KILN_CALL t_close_tooltip_details(KilnOwner owner) {
     if (owner == 0) return KILN_ERR_INVALID_ARGUMENT;
-    return guarded("close_tooltip_details", [&] { return tooltip_close(owner); });
+    const KilnResult rc = guarded("close_tooltip_details", [&] { return tooltip_close(owner); });
+    if (rc == KILN_OK && env().gate_noted) env().gate_noted(owner, 2, "kiln.ui.values close_tooltip_details");
+    return rc;
 }
 
 KilnResult KILN_CALL t_tooltip_details(KilnOwner owner, uint32_t which, KilnUiTooltipDetails* out) {
@@ -233,12 +238,16 @@ KilnResult KILN_CALL t_subscribe_gemforge(KilnOwner owner, KilnUiGemForgeFn fn, 
 }
 
 KilnResult KILN_CALL t_gemforge_sockets(KilnOwner owner, uint32_t category_mask) {
-    return guarded("gemforge_sockets", [&] { return sockets_set(owner, category_mask); });
+    const KilnResult rc = guarded("gemforge_sockets", [&] { return sockets_set(owner, category_mask); });
+    if (rc == KILN_OK && env().gate_noted) env().gate_noted(owner, 1, "kiln.ui.values gemforge_sockets");
+    return rc;
 }
 
 KilnResult KILN_CALL t_gemforge_sources(KilnOwner owner, const KilnUiGemForgeSource* rows, uint32_t count,
                                         const KilnUiGemForgePayer* payers, uint32_t payer_count) {
-    return guarded("gemforge_sources", [&] { return sources_set(owner, rows, count, payers, payer_count); });
+    const KilnResult rc = guarded("gemforge_sources", [&] { return sources_set(owner, rows, count, payers, payer_count); });
+    if (rc == KILN_OK && env().gate_noted) env().gate_noted(owner, 1, "kiln.ui.values gemforge_sources");
+    return rc;
 }
 
 KilnResult KILN_CALL t_gemforge_sources_state(KilnUiGemForgeSourcesState* out) {
@@ -407,7 +416,17 @@ KilnResult add(KilnOwner owner, uint32_t list, uint32_t item, void* fn, void* us
     out->ok = 1;
     out->reason = KUI_REASON_NONE;
     out->handle = p->handle;
+    // the Gate (G15): a mod's provider of the game's UI, recorded under its owner (no lock of the Gate's calls back here)
+    if (env().gate_noted) env().gate_noted(owner, 0, row_of(list) ? row_of(list) : "kiln.ui.values provider");
     return KILN_OK;
+}
+
+uint32_t live_providers() {
+    if (!g_reg) return 0;
+    std::lock_guard lk(g_reg->mu);
+    size_t n = 0;
+    for (const auto& list : g_reg->all) n += list.size();
+    return static_cast<uint32_t>(n);
 }
 
 KilnResult remove(KilnHandle h) {
