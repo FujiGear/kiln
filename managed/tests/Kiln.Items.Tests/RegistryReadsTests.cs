@@ -106,9 +106,11 @@ public sealed class RegistryReadsTests : IDisposable
     {
         _registry.Value("balance", "game:balance", "levelCap", 30);
         RegistryReads.NativeRulesInTests = true;
+        var tick = RegistryReads.OnTickThread;
+        var testThread = Environment.CurrentManagedThreadId;
+        RegistryReads.OnTickThread = () => Environment.CurrentManagedThreadId == testThread;  // this test's thread plays the tick
         try
         {
-            Assert.True(Kiln.Backend.Current.IsTickThread);  // the offline backend's thread is the tick thread
             Assert.Equal(RegistryReads.Unavailable, RegistryReads.Stable("balance", "game:balance", "levelCap", out _, out var why));
             Assert.Equal("preparing", why);
             for (var i = 0; i < 500 && !RegistryReads.Prepared; i++) Thread.Sleep(10);  // the preparation runs on a worker
@@ -119,6 +121,7 @@ public sealed class RegistryReadsTests : IDisposable
         finally
         {
             RegistryReads.NativeRulesInTests = false;
+            RegistryReads.OnTickThread = tick;
         }
     }
 

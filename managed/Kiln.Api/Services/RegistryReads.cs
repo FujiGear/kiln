@@ -157,6 +157,9 @@ internal static unsafe class RegistryReads
     /// stable read on the tick thread before the registry's values are prepared, which is then done on a worker).</summary>
     internal static bool NativeRulesInTests;
 
+    /// <summary>Whether the caller is on the tick thread (tests replace it).</summary>
+    internal static Func<bool> OnTickThread = () => Kiln.Backend.Current.IsTickThread;
+
     internal static IBackend? Backend() => _override ?? NativeBackend.Instance;
 
     /// <summary>Forgets every cached read (tests; a test kit's harness between scenarios).</summary>
@@ -208,7 +211,7 @@ internal static unsafe class RegistryReads
             reason = "no registry here";
             return Unavailable;
         }
-        if ((_override is null || NativeRulesInTests) && !_prepared && Kiln.Backend.Current.IsTickThread)
+        if ((_override is null || NativeRulesInTests) && !_prepared && OnTickThread())
         {
             Prepare();
             reason = "preparing";
