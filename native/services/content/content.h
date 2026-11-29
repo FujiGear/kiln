@@ -190,7 +190,9 @@ bool read_recipe_stacks(const Entry& e, uint32_t which, std::vector<KilnContentS
 struct DropStackRef {
     uintptr_t addr;   // the ItemStackInfoResource
     uint32_t group;
+    uint8_t added = 0;  // G6b (drop_walk.h): 0 a game stack; else one Kiln added (new content's, the drops registry's appended one)
 };
+// The game's stacks in walk order, then the ones Kiln added (drop_walk.h): a game stack keeps its index whatever Kiln adds.
 bool walk_drop_table(uintptr_t resource, std::vector<DropStackRef>* out);
 void read_drop_stack(uintptr_t addr, uint32_t group, KilnContentStack* out);
 

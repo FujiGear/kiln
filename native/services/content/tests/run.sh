@@ -42,6 +42,7 @@ bash "$here/lateref_test.sh"
 bash "$here/droptable_test.sh"
 bash "$here/packreload_test.sh"
 bash "$here/packundo_test.sh"
+bash "$here/drop_appends_test.sh"  # G6b: the drops registry's appended stacks (newcontent.cpp, drop_walk.h)
 bash "$here/gdundo_test.sh"
 bash "$here/menugroup_test.sh"
 bash "$here/text_test.sh"
