@@ -41,106 +41,195 @@
   },
   "actions": {
     "give": {
-      "doc": "Puts items into the holder's inventories through the game's own inventory transaction (stacks topped up first, gear created with its own item entity).",
+      "doc": "Puts items into the holder's inventories through the game's own inventory transaction (stacks topped up first, gear created with its own item entity, as the game's admin create item does).",
       "arguments": {
         "item": {
-          "type": "integer"
+          "type": "id",
+          "doc": "The item (an items registry id, game:<name>)."
         },
         "count": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100000
+          "type": "int",
+          "min": 1,
+          "max": 100000,
+          "doc": "How many (default 1).",
+          "required": false
         },
         "level": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 255
+          "type": "int",
+          "min": 1,
+          "max": 255,
+          "doc": "Gear: the level (the game clamps it to the item's range).",
+          "required": false
         },
         "rarity": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4
+          "type": "int",
+          "min": 0,
+          "max": 4,
+          "doc": "Gear: 0 Common .. 4 Legendary.",
+          "required": false
         },
         "slot": {
-          "type": "integer"
+          "type": "int",
+          "min": 0,
+          "max": 1099511627775,
+          "doc": "The slot to fill first: the game's slot id (KilnSlotId: the 8-slot inventory entity in bits 0-31, the index in bits 32-39), as the slots view gives it.",
+          "required": false
         },
         "allOrNothing": {
-          "type": "boolean"
+          "type": "bool",
+          "doc": "Commit only when every item fits.",
+          "required": false
         },
         "notify": {
-          "type": "boolean"
+          "type": "bool",
+          "doc": "A player's '+N item' popup.",
+          "required": false
         }
-      }
+      },
+      "receipt": {
+        "status": "string",
+        "given": "int",
+        "requested": "int"
+      },
+      "pending": true,
+      "state": "unproven",
+      "reason": "no lab proof of this action on this game build yet"
     },
     "take": {
-      "doc": "Takes items out of the holder's inventories (all or nothing).",
+      "doc": "Takes items out of the holder's inventories through the game's own transaction (all or nothing).",
       "arguments": {
         "item": {
-          "type": "integer"
+          "type": "id",
+          "doc": "The item (an items registry id)."
         },
         "count": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100000
+          "type": "int",
+          "min": 1,
+          "max": 100000,
+          "doc": "How many (default 1).",
+          "required": false
         },
         "slot": {
-          "type": "integer"
+          "type": "int",
+          "min": 0,
+          "max": 1099511627775,
+          "doc": "Take from this slot first: the game's slot id (KilnSlotId: the 8-slot inventory entity in bits 0-31, the index in bits 32-39), as the slots view gives it.",
+          "required": false
         }
-      }
+      },
+      "receipt": {
+        "status": "string",
+        "taken": "int",
+        "requested": "int"
+      },
+      "pending": true,
+      "state": "unproven",
+      "reason": "no lab proof of this action on this game build yet"
     },
     "move": {
-      "doc": "Moves a stack from one of the holder's slots to another holder or slot, keeping the item's state (checked: the slot must still hold what the mod saw).",
+      "doc": "Moves a stack from one of the holder's slots into another holder (or one of its slots), keeping the item's own state, checked: the slot must still hold the item.",
       "arguments": {
         "from": {
-          "type": "integer"
+          "type": "int",
+          "min": 0,
+          "max": 1099511627775,
+          "doc": "The holder's slot: the game's slot id (KilnSlotId: the 8-slot inventory entity in bits 0-31, the index in bits 32-39), as the slots view gives it.",
+          "required": true
         },
         "to": {
-          "type": "integer"
+          "type": "int",
+          "min": 1,
+          "max": 4294967295,
+          "doc": "The holder that receives it (an entity; default: this holder).",
+          "required": false
         },
         "toSlot": {
-          "type": "integer"
+          "type": "int",
+          "min": 0,
+          "max": 1099511627775,
+          "doc": "The slot to put it in (the game's slot id (KilnSlotId: the 8-slot inventory entity in bits 0-31, the index in bits 32-39), as the slots view gives it; default: the game's choice).",
+          "required": false
         },
         "count": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100000
+          "type": "int",
+          "min": 1,
+          "max": 100000,
+          "doc": "How many (default: the whole stack).",
+          "required": false
         },
         "item": {
-          "type": "integer"
+          "type": "id",
+          "doc": "The item the slot must still hold (default: whatever it holds).",
+          "required": false
         }
-      }
+      },
+      "receipt": {
+        "status": "string",
+        "moved": "int"
+      },
+      "pending": true,
+      "state": "unproven",
+      "reason": "no lab proof of this action on this game build yet"
     },
     "equip": {
-      "doc": "Puts an item a player has on, through the game's own equip (the holder is the player).",
+      "doc": "Puts on an item a player has, through the game's own equip (the holder is the player).",
       "arguments": {
         "slot": {
-          "type": "integer"
+          "type": "int",
+          "min": 0,
+          "max": 1099511627775,
+          "doc": "The slot that holds the item: the game's slot id (KilnSlotId: the 8-slot inventory entity in bits 0-31, the index in bits 32-39), as the slots view gives it.",
+          "required": true
         },
         "equipmentSlot": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 255
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "doc": "The equipment slot (keen::EquipmentSlot; 255 or left out: the slot the item names).",
+          "required": false
         }
-      }
+      },
+      "receipt": {
+        "status": "string"
+      },
+      "pending": true,
+      "state": "unproven",
+      "reason": "no lab proof of this action on this game build yet"
     },
     "unequip": {
-      "doc": "Takes off what an equipment slot holds (needs a free slot).",
+      "doc": "Takes off what an equipment slot of the player holds (it needs a free slot).",
       "arguments": {
         "equipmentSlot": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 23
+          "type": "int",
+          "min": 0,
+          "max": 23,
+          "doc": "The equipment slot (keen::EquipmentSlot).",
+          "required": true
         }
-      }
+      },
+      "receipt": {
+        "status": "string"
+      },
+      "pending": true,
+      "state": "unproven",
+      "reason": "no lab proof of this action on this game build yet"
     },
     "rename": {
-      "doc": "Names a container the way a player's Rename button does (an empty text clears it).",
+      "doc": "Names a container the way a player's Rename button does (an empty text clears the name).",
       "arguments": {
         "text": {
           "type": "string",
-          "maxLength": 64
+          "doc": "At most 48 characters, 64 bytes of UTF-8.",
+          "required": true
         }
-      }
+      },
+      "receipt": {
+        "status": "string",
+        "changed": "bool"
+      },
+      "pending": true,
+      "state": "unproven",
+      "reason": "no lab proof of this action on this game build yet"
     }
   }
 }

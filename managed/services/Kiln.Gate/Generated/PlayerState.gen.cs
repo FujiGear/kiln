@@ -26,39 +26,39 @@ public static class PlayerState
     /// <summary>The <c>rules</c> fields.</summary>
     public static class Rules
     {
-        /// <summary>Building fly mode outside bases (kiln.rules FLY_ANYWHERE). (holds pin (change))</summary>
+        /// <summary>Building fly mode outside bases (kiln.rules FLY_ANYWHERE). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> FlyAnywhere = new("playerState", "rules.flyAnywhere");
-        /// <summary>Build outside a base's zone (BUILD_OUTSIDE_BASES). (holds pin (change))</summary>
+        /// <summary>Build outside a base's zone (BUILD_OUTSIDE_BASES). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> BuildOutsideBases = new("playerState", "rules.buildOutsideBases");
-        /// <summary>Build in no-build zones (IGNORE_NO_BUILD_ZONES). (holds pin (change))</summary>
+        /// <summary>Build in no-build zones (IGNORE_NO_BUILD_ZONES). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> IgnoreNoBuildZones = new("playerState", "rules.ignoreNoBuildZones");
-        /// <summary>Build with enemies nearby (IGNORE_ENEMIES). (holds pin (change))</summary>
+        /// <summary>Build with enemies nearby (IGNORE_ENEMIES). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> IgnoreEnemies = new("playerState", "rules.ignoreEnemies");
-        /// <summary>Build inside the Shroud (IGNORE_SHROUD). (holds pin (change))</summary>
+        /// <summary>Build inside the Shroud (IGNORE_SHROUD). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> IgnoreShroud = new("playerState", "rules.ignoreShroud");
-        /// <summary>Build in other players' bases (IGNORE_BASE_PERMISSIONS). (holds pin (change))</summary>
+        /// <summary>Build in other players' bases (IGNORE_BASE_PERMISSIONS). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> IgnoreBasePermissions = new("playerState", "rules.ignoreBasePermissions");
-        /// <summary>The Shroud timer does not drain and the Shroud cannot kill (SHROUD_FREEZE). (holds pin (change))</summary>
+        /// <summary>The Shroud timer does not drain and the Shroud cannot kill (SHROUD_FREEZE). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> ShroudFreeze = new("playerState", "rules.shroudFreeze");
-        /// <summary>Gliding costs no stamina (GLIDE_UNLIMITED). (holds pin (change))</summary>
+        /// <summary>Gliding costs no stamina (GLIDE_UNLIMITED). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> GlideUnlimited = new("playerState", "rules.glideUnlimited");
-        /// <summary>Gliding like a plane (GLIDE_BOOST). (holds pin (change))</summary>
+        /// <summary>Gliding like a plane (GLIDE_BOOST). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> GlideBoost = new("playerState", "rules.glideBoost");
-        /// <summary>The glider's pitch is steered (GLIDE_STEER). (holds pin (change))</summary>
+        /// <summary>The glider's pitch is steered (GLIDE_STEER). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> GlideSteer = new("playerState", "rules.glideSteer");
-        /// <summary>Crafting pays nothing (FREE_CRAFTING). (holds pin (change))</summary>
+        /// <summary>Crafting pays nothing (FREE_CRAFTING). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> FreeCrafting = new("playerState", "rules.freeCrafting");
-        /// <summary>Arrows, thrown items, food and potions are not used up (KEEP_CONSUMABLES). (holds pin (change))</summary>
+        /// <summary>Arrows, thrown items, food and potions are not used up (KEEP_CONSUMABLES). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> KeepConsumables = new("playerState", "rules.keepConsumables");
-        /// <summary>The character flies (CHARACTER_FLIGHT). (holds pin (change))</summary>
+        /// <summary>The character flies (CHARACTER_FLIGHT). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> Flight = new("playerState", "rules.flight");
-        /// <summary>The character moves through terrain, blocks and props (NOCLIP). (holds pin (change))</summary>
+        /// <summary>The character moves through terrain, blocks and props (NOCLIP). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> Noclip = new("playerState", "rules.noclip");
-        /// <summary>x what placing takes (1 = the game's; 0 = free). (holds pin, min, max (change))</summary>
+        /// <summary>x what placing takes (1 = the game's; 0 = free). (holds pin, min, max (step))</summary>
         public static readonly global::Kiln.GateField<double> BuildCost = new("playerState", "rules.buildCost");
-        /// <summary>x what dismantling gives back (1 = the game's). (holds pin, min, max (change))</summary>
+        /// <summary>x what dismantling gives back (1 = the game's). (holds pin, min, max (step))</summary>
         public static readonly global::Kiln.GateField<double> BuildRefund = new("playerState", "rules.buildRefund");
-        /// <summary>x the damage a player's tools deal to terrain and blocks (1 = the game's). (holds pin, min, max (change))</summary>
+        /// <summary>x the damage a player's tools deal to terrain and blocks (1 = the game's). (holds pin, min, max (step))</summary>
         public static readonly global::Kiln.GateField<double> DigDamage = new("playerState", "rules.digDamage");
     }
     /// <summary>Alias of creatureState.health of the character's entity while it is in game (one value, one stack; refused gate:no_key while the character is away). (holds pin, min, max (step); the game acts on it inside one step: a hold restores it after the step)</summary>
@@ -75,13 +75,25 @@ public static class PlayerState
         /// <summary>Alias of creatureState.attributes.oxygen of the character's entity. (holds pin, min, max, range (step))</summary>
         public static readonly global::Kiln.GateField<double> Oxygen = new("playerState", "attributes.oxygen");
     }
-    /// <summary>Grants experience the way the game's quest rewards do (the game's player_level counts it in its next step and levels up). Arguments: a JSON object (the registry's docs).</summary>
-    public static global::Kiln.GateAction AddExperience(global::Kiln.GateKey key, string arguments) =>
-        new("playerState[" + key + "].addExperience", arguments);
-    /// <summary>Gives skill points as the game's own skill-point knowledge (+1 each, as many as there are). Arguments: a JSON object (the registry's docs).</summary>
-    public static global::Kiln.GateAction GiveSkillPoints(global::Kiln.GateKey key, string arguments) =>
-        new("playerState[" + key + "].giveSkillPoints", arguments);
-    /// <summary>Every skill node back, free (as the game's own reset at login). Arguments: a JSON object (the registry's docs).</summary>
-    public static global::Kiln.GateAction Respec(global::Kiln.GateKey key, string arguments) =>
-        new("playerState[" + key + "].respec", arguments);
+    /// <summary>Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction AddExperience(global::Kiln.GateKey key, long amount, long? source = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("amount", amount);
+        if (source != null) a.Set("source", source.Value);
+        return global::Kiln.GateActions.Of(Name, key, "addExperience", a);
+    }
+    /// <summary>Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has). The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction GiveSkillPoints(global::Kiln.GateKey key, long points)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("points", points);
+        return global::Kiln.GateActions.Of(Name, key, "giveSkillPoints", a);
+    }
+    /// <summary>Every skill node back, free, as the game's own reset at login. The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction Respec(global::Kiln.GateKey key)
+    {
+        var a = new global::Kiln.GateArgs();
+        return global::Kiln.GateActions.Of(Name, key, "respec", a);
+    }
 }

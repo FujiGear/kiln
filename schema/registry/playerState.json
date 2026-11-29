@@ -92,7 +92,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "Building fly mode outside bases (kiln.rules FLY_ANYWHERE)."
         },
@@ -102,7 +102,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "Build outside a base's zone (BUILD_OUTSIDE_BASES)."
         },
@@ -112,7 +112,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "Build in no-build zones (IGNORE_NO_BUILD_ZONES)."
         },
@@ -122,7 +122,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "Build with enemies nearby (IGNORE_ENEMIES)."
         },
@@ -132,7 +132,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "Build inside the Shroud (IGNORE_SHROUD)."
         },
@@ -142,7 +142,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "Build in other players' bases (IGNORE_BASE_PERMISSIONS)."
         },
@@ -152,7 +152,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "The Shroud timer does not drain and the Shroud cannot kill (SHROUD_FREEZE)."
         },
@@ -162,7 +162,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "Gliding costs no stamina (GLIDE_UNLIMITED)."
         },
@@ -172,7 +172,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "Gliding like a plane (GLIDE_BOOST)."
         },
@@ -182,7 +182,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "The glider's pitch is steered (GLIDE_STEER)."
         },
@@ -192,7 +192,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "Crafting pays nothing (FREE_CRAFTING)."
         },
@@ -202,7 +202,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "Arrows, thrown items, food and potions are not used up (KEEP_CONSUMABLES)."
         },
@@ -212,7 +212,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "The character flies (CHARACTER_FLIGHT)."
         },
@@ -222,7 +222,7 @@
           "holds": [
             "pin"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "The character moves through terrain, blocks and props (NOCLIP)."
         },
@@ -236,7 +236,7 @@
             "min",
             "max"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "x what placing takes (1 = the game's; 0 = free)."
         },
@@ -250,7 +250,7 @@
             "min",
             "max"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "x what dismantling gives back (1 = the game's)."
         },
@@ -264,7 +264,7 @@
             "min",
             "max"
           ],
-          "cadence": "change",
+          "cadence": "step",
           "save": "session",
           "doc": "x the damage a player's tools deal to terrain and blocks (1 = the game's)."
         }
@@ -358,33 +358,58 @@
   },
   "actions": {
     "addExperience": {
-      "doc": "Grants experience the way the game's quest rewards do (the game's player_level counts it in its next step and levels up).",
+      "doc": "Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up.",
       "arguments": {
         "amount": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100000000
+          "type": "int",
+          "min": 1,
+          "max": 100000000,
+          "doc": "Experience to grant.",
+          "required": true
         },
         "source": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 6
+          "type": "int",
+          "min": 0,
+          "max": 6,
+          "doc": "ExperienceSourceType for the game's XP event (0 None .. 6 ItemSetCompleted).",
+          "required": false
         }
-      }
+      },
+      "receipt": {
+        "level": "int",
+        "experience": "int"
+      },
+      "pending": true,
+      "state": "unproven",
+      "reason": "no lab proof of this action on this game build yet"
     },
     "giveSkillPoints": {
-      "doc": "Gives skill points as the game's own skill-point knowledge (+1 each, as many as there are).",
+      "doc": "Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has).",
       "arguments": {
         "points": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 1000
+          "type": "int",
+          "min": 1,
+          "max": 1000,
+          "doc": "Points to give.",
+          "required": true
         }
-      }
+      },
+      "receipt": {
+        "given": "int"
+      },
+      "pending": true,
+      "state": "unproven",
+      "reason": "no lab proof of this action on this game build yet"
     },
     "respec": {
-      "doc": "Every skill node back, free (as the game's own reset at login).",
-      "arguments": {}
+      "doc": "Every skill node back, free, as the game's own reset at login.",
+      "arguments": {},
+      "receipt": {
+        "nodes": "int"
+      },
+      "pending": true,
+      "state": "unproven",
+      "reason": "no lab proof of this action on this game build yet"
     }
   }
 }

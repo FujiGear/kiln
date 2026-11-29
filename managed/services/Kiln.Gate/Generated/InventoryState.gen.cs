@@ -11,22 +11,59 @@ public static class InventoryState
     public const string Name = "inventoryState";
     /// <summary>Every stack: {slot (flat, as the save numbers it), item (the item id), count, itemState (ie:&lt;entity&gt;.&lt;stamp&gt; of gear, else absent), equipped}. (read-only; read and written as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Slots = new("inventoryState", "slots");
-    /// <summary>Puts items into the holder's inventories through the game's own inventory transaction (stacks topped up first, gear created with its own item entity). Arguments: a JSON object (the registry's docs).</summary>
-    public static global::Kiln.GateAction Give(global::Kiln.GateKey key, string arguments) =>
-        new("inventoryState[" + key + "].give", arguments);
-    /// <summary>Takes items out of the holder's inventories (all or nothing). Arguments: a JSON object (the registry's docs).</summary>
-    public static global::Kiln.GateAction Take(global::Kiln.GateKey key, string arguments) =>
-        new("inventoryState[" + key + "].take", arguments);
-    /// <summary>Moves a stack from one of the holder's slots to another holder or slot, keeping the item's state (checked: the slot must still hold what the mod saw). Arguments: a JSON object (the registry's docs).</summary>
-    public static global::Kiln.GateAction Move(global::Kiln.GateKey key, string arguments) =>
-        new("inventoryState[" + key + "].move", arguments);
-    /// <summary>Puts an item a player has on, through the game's own equip (the holder is the player). Arguments: a JSON object (the registry's docs).</summary>
-    public static global::Kiln.GateAction Equip(global::Kiln.GateKey key, string arguments) =>
-        new("inventoryState[" + key + "].equip", arguments);
-    /// <summary>Takes off what an equipment slot holds (needs a free slot). Arguments: a JSON object (the registry's docs).</summary>
-    public static global::Kiln.GateAction Unequip(global::Kiln.GateKey key, string arguments) =>
-        new("inventoryState[" + key + "].unequip", arguments);
-    /// <summary>Names a container the way a player's Rename button does (an empty text clears it). Arguments: a JSON object (the registry's docs).</summary>
-    public static global::Kiln.GateAction Rename(global::Kiln.GateKey key, string arguments) =>
-        new("inventoryState[" + key + "].rename", arguments);
+    /// <summary>Puts items into the holder's inventories through the game's own inventory transaction (stacks topped up first, gear created with its own item entity, as the game's admin create item does). The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction Give(global::Kiln.GateKey key, string item, long? count = null, long? level = null, long? rarity = null, long? slot = null, bool? allOrNothing = null, bool? notify = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("item", item);
+        if (count != null) a.Set("count", count.Value);
+        if (level != null) a.Set("level", level.Value);
+        if (rarity != null) a.Set("rarity", rarity.Value);
+        if (slot != null) a.Set("slot", slot.Value);
+        if (allOrNothing != null) a.Set("allOrNothing", allOrNothing.Value);
+        if (notify != null) a.Set("notify", notify.Value);
+        return global::Kiln.GateActions.Of(Name, key, "give", a);
+    }
+    /// <summary>Takes items out of the holder's inventories through the game's own transaction (all or nothing). The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction Take(global::Kiln.GateKey key, string item, long? count = null, long? slot = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("item", item);
+        if (count != null) a.Set("count", count.Value);
+        if (slot != null) a.Set("slot", slot.Value);
+        return global::Kiln.GateActions.Of(Name, key, "take", a);
+    }
+    /// <summary>Moves a stack from one of the holder's slots into another holder (or one of its slots), keeping the item's own state, checked: the slot must still hold the item. The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction Move(global::Kiln.GateKey key, long from, long? to = null, long? toSlot = null, long? count = null, string? item = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("from", from);
+        if (to != null) a.Set("to", to.Value);
+        if (toSlot != null) a.Set("toSlot", toSlot.Value);
+        if (count != null) a.Set("count", count.Value);
+        if (item != null) a.Set("item", item);
+        return global::Kiln.GateActions.Of(Name, key, "move", a);
+    }
+    /// <summary>Puts on an item a player has, through the game's own equip (the holder is the player). The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction Equip(global::Kiln.GateKey key, long slot, long? equipmentSlot = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("slot", slot);
+        if (equipmentSlot != null) a.Set("equipmentSlot", equipmentSlot.Value);
+        return global::Kiln.GateActions.Of(Name, key, "equip", a);
+    }
+    /// <summary>Takes off what an equipment slot of the player holds (it needs a free slot). The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction Unequip(global::Kiln.GateKey key, long equipmentSlot)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("equipmentSlot", equipmentSlot);
+        return global::Kiln.GateActions.Of(Name, key, "unequip", a);
+    }
+    /// <summary>Names a container the way a player's Rename button does (an empty text clears the name). The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction Rename(global::Kiln.GateKey key, string text)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("text", text);
+        return global::Kiln.GateActions.Of(Name, key, "rename", a);
+    }
 }
