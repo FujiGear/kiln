@@ -83,6 +83,33 @@ internal static unsafe class SavesNative
         }
     }
 
+    /// <summary>The table with what 0.2.0-dev.32 appended (kiln_saves.h gate_table, the Gate G1b); read only when
+    /// <c>Header.Size</c> covers it.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV3
+    {
+        public TableV2 V2;
+        public delegate* unmanaged[Cdecl]<NativeStr, uint, void*> GateTable;
+    }
+
+    /// <summary>The Gate's records table (kiln.internal.gate.records, gate_save_abi.h) for Kiln.Saves.</summary>
+    public const string GateRecords = "kiln.internal.gate.records";
+
+    /// <summary>The Gate's multiplayer table (kiln.internal.gate.net, gate_net_abi.h) for Kiln.Network.</summary>
+    public const string GateNet = "kiln.internal.gate.net";
+
+    /// <summary>One of the core's two Kiln-internal Gate tables that kiln.saves hands Kiln's managed services
+    /// (kiln_saves.h gate_table), or null: an older kiln.saves, or a core without it.</summary>
+    public static void* GateTable(string name, uint minVersion)
+    {
+        var t = T;
+        if (t == null || t->Header.Size < (uint)sizeof(TableV3)) return null;
+        var fn = ((TableV3*)t)->GateTable;
+        if (fn == null) return null;
+        var bytes = System.Text.Encoding.UTF8.GetBytes(name);
+        fixed (byte* p = bytes) return fn(new NativeStr { Ptr = p, Len = (nuint)bytes.Length }, minVersion);
+    }
+
     private static Table* _table;
     private static bool _looked;
 

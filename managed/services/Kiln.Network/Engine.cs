@@ -1326,5 +1326,6 @@ internal static class NetworkStartup
         PlayerGate.Start();  // Players.Kick, the ban list, PlayerLoginEvent (docs/kiln/services/players.md)
         ConfigSync.Start();  // docs/kiln/sync.md
         SteamGuardRelay.Start();  // both sides, before any hello: a client's hello lists its channels
+        GateNet.Start();  // kiln:gate (the Gate in multiplayer), both sides, before any hello as well
     }
 }

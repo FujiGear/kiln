@@ -1,0 +1,10 @@
+{
+  "id": "gate-lab",
+  "name": "the Gate in multiplayer: lab probe",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "GateLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab servers only (G1b): decides kiln:gate requests for out/gate-g1b's lab peers. A request whose field is probe.accept is accepted, probe.refuse refused, anything else left alone (then Kiln refuses it gate:server_owned). Logs 'gate-lab: ...' lines."
+}

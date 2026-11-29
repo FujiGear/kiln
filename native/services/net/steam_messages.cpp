@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder net (Steam peer messages: Steam's own API, no game data; DESIGN 8.1 G1b)
 // kiln.net's Steam peer-to-peer messages (steam_messages.h, kiln_net.h's Steam members,
 // docs/kiln/services/net-steam-messages.md).
 //

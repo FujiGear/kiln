@@ -79,6 +79,7 @@ internal sealed unsafe class WorldStore
         {
             Entities.StartMatching();
             Instances.StartMatching();
+            GateRecords.StartMatching();
         }
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: world {WorldId}: mod data read now that the writer is done: generation {Generation} ({Match})");
         return true;
@@ -167,8 +168,10 @@ internal sealed unsafe class WorldStore
             SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: new world (no file yet); mod data is kept in memory until the first save");
             _deferred = null;
             if (WorldId == null && ProvisionalWorld == Guid.Empty) ProvisionalWorld = Guid.NewGuid();
+            GateRecords.Read(0);
             Entities.StartMatching();
             Instances.StartMatching();
+            GateRecords.StartMatching();
             return;
         }
         if (WorldId == null)
@@ -187,6 +190,7 @@ internal sealed unsafe class WorldStore
         if (_deferred != null && RetryLoad()) return;  // the writer may have finished since: read it now (it starts the matching)
         Entities.StartMatching();
         Instances.StartMatching();
+        GateRecords.StartMatching();
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: world {WorldId} revision {revision} loaded by the game; mod data " +
                                         (_deferred != null
                                             ? "not read yet (Kiln.Saves' writer is still busy with this folder): unavailable until it is"
@@ -240,6 +244,7 @@ internal sealed unsafe class WorldStore
         Entities.Clear();
         Instances.Clear();
         Storage.Clear();
+        GateRecords.Clear();
         ServiceEntityData.RaiseWorldChanged();  // services drop what they keep per entity id (Kiln.World's waiting scales)
     }
 
@@ -309,6 +314,7 @@ internal sealed unsafe class WorldStore
         if (found.Manifest is { } chosen)
         {
             foreach (var (scope, doc) in found.Bundles) Absorb(scope, doc);
+            GateRecords.Read(chosen.Revision);
             Generation = chosen.Revision;
             Match = found.Match;
             Instances.OnLoaded(chosen.Revision, found.Match, found.Newer);
@@ -320,6 +326,7 @@ internal sealed unsafe class WorldStore
         }
         Generation = 0;
         Match = DataMatch.None;
+        GateRecords.Read(0);
         Instances.OnLoaded(0, DataMatch.None, found.Newer);
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: world {WorldId} file revision {revision}: no mod data yet ({found.Count} manifests, none usable)");
     }
@@ -375,6 +382,11 @@ internal sealed unsafe class WorldStore
 
     private void Absorb(string scope, JsonObject doc)
     {
+        if (scope.StartsWith(GateRecords.Prefix, StringComparison.Ordinal))
+        {
+            GateRecords.Absorb(scope[GateRecords.Prefix.Length..], doc.ToJsonString());  // the Gate's records (GateRecords.cs)
+            return;
+        }
         if (scope.StartsWith("entity/", StringComparison.Ordinal))
         {
             Entities.Absorb(scope["entity/".Length..], doc);
@@ -561,8 +573,12 @@ internal sealed unsafe class WorldStore
             // the exact bytes this staging serialized: what a service acknowledges once the generation is committed
             if (b.Scope.StartsWith(ServiceCharacters.Prefix, StringComparison.Ordinal)) ServiceCharacters.RaiseStaged(b.Scope, data, gen, snapshot, _epoch);
         }
+        // the Gate's records (GateRecords.cs): before the entity attachments are serialized, since creatures' keys are
+        // attachments of the scope kiln:gate
+        var gate = GateRecords.Stage(gen);
         ServiceEntityData.RaiseStaging();  // Kiln services refresh their values on entities (Kiln.World's transform scale)
         foreach (var (mod, data) in Entities.Stage(_json)) bundles.Add(("entity/" + mod, data));
+        bundles.AddRange(gate);
         // Settled: nothing simulates between this read and the game's snapshot (the snapshot staging, a shutdown save).
         bundles.AddRange(Instances.Stage(gen, _json, settled: !late && (snapshot || reason == SaveReason.Shutdown)));
         var job = new SaveWriter.StageJob

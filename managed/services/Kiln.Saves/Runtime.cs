@@ -44,6 +44,9 @@ internal static unsafe class SavesRuntime
             WorldConfigs.DirectoryProvider = OpenWorldDirectory;
             // Kiln services' own values on saved entities (Kiln.World's transform scale) live in the entity attachments
             ServiceEntityData.Store ??= new ServiceEntities();
+            // the Gate's saved records keep creatures' keys there, matched strictly (one candidate or none: never a guess)
+            ServiceEntityData.UseStrict(GateKeys.Scope);
+            GateNet.Identity = new GateIdentity();  // kiln:gate's interest sets see every saved entity and players' characters
             Ensure();
             SavesCaps.Rows.Ensure();
         }
@@ -361,6 +364,7 @@ internal static unsafe class SavesRuntime
             if (Store.LoadDeferred && Store.RetryLoad()) LoadedAfterAll();
             Store.Entities.Tick();
             Store.Entities.HandOverServiceValues();
+            GateRecords.Pump();
             PlayerStorageNative.Attach();
             Store.Storage.PollWrites();
             Store.Instances.Tick();
