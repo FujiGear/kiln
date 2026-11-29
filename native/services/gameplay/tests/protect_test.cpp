@@ -218,6 +218,29 @@ void test_transfer_paths() {
     CHECK(transfer_how(KILN_GAMEPLAY_TRANSFER_HALF) == KILN_GAMEPLAY_TRANSFER_HALF);
 }
 
+// The containers an action can touch: a client may put its own entity in the owner field the game does not use for a
+// path (the action bar / backpack move and a Destroy take the source slot, a quick stack and move all the owners), so
+// every named side is checked; players are no containers.
+void test_transfer_sides() {
+    Side out[4];
+    // ToBackpack with the player as the named source and a chest's slot: the chest is checked
+    uint32_t n = transfer_sides(TransferPath::Move, 2, 4000, 2, 2, out);
+    CHECK(n == 1 && out[0].entity == 4000 && out[0].source);
+    // a quick stack from the player into a chest, the chest named as the target owner
+    n = transfer_sides(TransferPath::Move, 2, 0, 4001, 0, out);
+    CHECK(n == 1 && out[0].entity == 4001 && !out[0].source);
+    // chest to chest: both, sources first, no duplicates
+    n = transfer_sides(TransferPath::Move, 4000, 4000, 4001, 4001, out);
+    CHECK(n == 2 && out[0].entity == 4000 && out[0].source && out[1].entity == 4001 && !out[1].source);
+    // the player's own inventories, or another player's: nothing to check
+    CHECK(transfer_sides(TransferPath::Move, 2, 2, 3, 0, out) == 0);
+    // a Destroy uses the source slot only: a named source owner is not what the game destroys from
+    n = transfer_sides(TransferPath::Destroy, 2, 4000, 0, 0, out);
+    CHECK(n == 1 && out[0].entity == 4000);
+    CHECK(transfer_sides(TransferPath::Destroy, 4000, 2, 0, 0, out) == 0);  // the player's own stack: a discard
+    CHECK(transfer_sides(TransferPath::None, 4000, 4000, 4001, 4001, out) == 0);
+}
+
 void test_area_deposit() {
     // chest 4000 is protected (objects say so), chest 4001 stands in a zone that denies Transfer
     auto object = [](uint32_t player, uint32_t e) { return e == 4000 && player != 1; };  // player 1 owns it
@@ -251,6 +274,7 @@ int main() {
     test_objects();
     test_actions();
     test_transfer_paths();
+    test_transfer_sides();
     test_area_deposit();
     test_slots();
     std::printf("protect: %d checks, %d failed\n", checks, failed);

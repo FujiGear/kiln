@@ -295,28 +295,44 @@ void transfer_pre(KilnEntity player, uint8_t* pi, uint32_t npi, uint8_t* sc, uin
     // the game's own order: the flags first (quick stack, to the action bar / backpack run whatever the type is)
     const TransferPath path = transfer_path(t.type, t.flags);
     if (path == TransferPath::None) return;  // the game moves nothing
-    const KilnEntity from = t.source ? t.source : owner_of(t.from.entity);
+    const KilnEntity slot_from = owner_of(t.from.entity), slot_to = owner_of(t.to.entity);
+    Side sides[4];
+    const uint32_t nsides = transfer_sides(path, t.source, slot_from, t.target, slot_to, sides);
+    // Objects, then zones, side by side (sources first); the first refusal wins.
+    auto deny_sides = [&](KilnGameplayEvent* ev) {
+        for (uint32_t i = 0; i < nsides && !(ev->flags & KILN_GAMEPLAY_F_DENIED); ++i) {
+            const KilnEntity c = sides[i].entity;
+            KilnGameplayEvent probe = *ev;
+            entity_position(c, &probe.position);
+            deny_checks(&probe, player, c, KILN_GAMEPLAY_DENY_TRANSFER, slot_of(c, sides[i].source ? t.from : t.to),
+                        g_kinds ? classify(facts(c)) : 0);
+            ev->flags = probe.flags;
+            ev->zone = probe.zone;
+            ev->object = probe.object;
+        }
+    };
     if (path == TransferPath::Destroy) {
         // A Destroy of the player's own stack is a discard (ItemTossEvent, discard_pre). A Destroy of another
         // inventory's stack takes its items out for good: refused like a move out of it (objects, then zones), with no
         // event of its own; the consume write also keeps discard_pre from posting it.
-        if (!from || from == player) return;
+        if (!nsides) return;
         KilnGameplayEvent ev;
         fill(&ev, KILN_GAMEPLAY_TRANSFER);
-        entity_position(from, &ev.position);
-        deny_checks(&ev, player, from, KILN_GAMEPLAY_DENY_TRANSFER, slot_of(from, t.from), g_kinds ? classify(facts(from)) : 0);
+        deny_sides(&ev);
         if (!(ev.flags & KILN_GAMEPLAY_F_DENIED)) return;
         consume(sc, g_l.tr_consumed, v);
         if (ev.object) N.object_denied.fetch_add(1, std::memory_order_relaxed);
         ++N.transfers_canceled;
         ++S.canceled;
-        KG_I("destroying a stack of %u by player %u refused%s%s", from, player, ev.object ? " (object)" : "", ev.zone ? " (zone)" : "");
+        KG_I("destroying a stack of %u by player %u refused%s%s", sides[0].entity, player, ev.object ? " (object)" : "",
+             ev.zone ? " (zone)" : "");
         return;
     }
     KilnGameplayEvent ev;
     fill(&ev, KILN_GAMEPLAY_TRANSFER);
     ev.actor = player;
-    const KilnEntity to = t.target ? t.target : owner_of(t.to.entity);
+    const KilnEntity from = t.source ? t.source : slot_from;  // as the event reports them
+    const KilnEntity to = t.target ? t.target : slot_to;
     ev.target = from;
     ev.extra = to;
     uint32_t item = 0, count = 0;
@@ -331,18 +347,7 @@ void transfer_pre(KilnEntity player, uint8_t* pi, uint32_t npi, uint8_t* sc, uin
     entity_position(side, &ev.position);
     ev.host_kind = g_kinds ? classify(facts(side)) : 0;
     ++N.transfers;
-    // a move between the player's own inventories is never refused by zones or objects
-    if (from != player || to != player) {
-        if (from != player) deny_checks(&ev, player, from, KILN_GAMEPLAY_DENY_TRANSFER, ev.id2, ev.host_kind);
-        if (!(ev.flags & KILN_GAMEPLAY_F_DENIED) && to != player && to != from) {
-            KilnGameplayEvent probe = ev;
-            entity_position(to, &probe.position);
-            deny_checks(&probe, player, to, KILN_GAMEPLAY_DENY_TRANSFER, to_slot, g_kinds ? classify(facts(to)) : 0);
-            ev.flags = probe.flags;
-            ev.zone = probe.zone;
-            ev.object = probe.object;
-        }
-    }
+    deny_sides(&ev);  // nothing for a move between the player's own inventories (it is still posted)
     const bool denied = (ev.flags & KILN_GAMEPLAY_F_DENIED) != 0;
     if (ev.object) N.object_denied.fetch_add(1, std::memory_order_relaxed);
     if (dispatch(&ev)) {

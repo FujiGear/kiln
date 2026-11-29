@@ -211,6 +211,36 @@ inline TransferPath transfer_path(uint8_t type, uint8_t flags) {
     return TransferPath::None;
 }
 
+// The containers an action can touch, for the deny checks (up to 4, unique, sources first). The game takes its source
+// from the named owner (quick stack, move all), from the source slot (the action bar / backpack move S 0x19f2c6, a
+// Destroy S 0x19ecfb) or from either (a slot transfer refuses both at once), and its target from the named owner or
+// the target slot. A client may fill the field the game does not use for a path with its own entity, so every named
+// side is checked. Players are left out: a player is no container, and a move between the player's own inventories is
+// never refused. A Destroy takes the source slot only.
+struct Side {
+    uint32_t entity;
+    bool source;
+};
+inline uint32_t transfer_sides(TransferPath path, uint32_t source, uint32_t slot_source, uint32_t target, uint32_t slot_target,
+                               Side (&out)[4]) {
+    uint32_t n = 0;
+    auto add = [&](uint32_t e, bool src) {
+        if (!e || (e >= 1 && e <= 1023)) return;
+        for (uint32_t i = 0; i < n; ++i)
+            if (out[i].entity == e) return;
+        out[n++] = Side{e, src};
+    };
+    if (path == TransferPath::Destroy) {
+        add(slot_source, true);
+    } else if (path == TransferPath::Move) {
+        add(source, true);
+        add(slot_source, true);
+        add(target, false);
+        add(slot_target, false);
+    }
+    return n;
+}
+
 // kiln.items' quick stack / move all handler (the game's area deposit has no input action of its own): refuse it? A
 // kiln.items move by a mod is the mod's decision; a call with no player on either side has nobody to judge; a player
 // whose own refused move a TRANSFER handler allowed in this step keeps that answer. `object(player, side)` and
