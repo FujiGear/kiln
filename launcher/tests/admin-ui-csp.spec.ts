@@ -1,7 +1,8 @@
 // The admin pages (@kiln/admin-ui) under Kiln Web Admin's Content-Security-Policy: the harness (src/admin/harness, the
 // package's entry from source) built for production as a host would build it, served from a fake origin with the mod's
 // exact header on every response, over a fake KAP socket (./fixtures/kapServer). Every page the mod vendors is opened
-// (the 13 admin pages and Configs); the guard fails on any CSP violation (an inline style attribute in HTML a page
+// (the 13 admin pages, the 4 Kilnwarden-only ones of 0.2.0-dev.31.33 and Configs: the host says it is Kilnwarden, as Kilnwarden's
+// does, so the deck-out's pages, tabs and panels are all drawn); the guard fails on any CSP violation (an inline style attribute in HTML a page
 // writes, a <style> element, an inline script, eval, a font or a socket from elsewhere) and on a page without exactly
 // one h1. React's style={{...}} is not a violation: React writes it through the CSSOM (element.style), which CSP
 // leaves alone; a style="..." in HTML (innerHTML, a Leaflet divIcon's html, setAttribute) is one.
@@ -27,7 +28,10 @@ const LOAD = { timeout: 30_000 };
 
 /** The pages Kiln Web Admin mounts, with something each shows once it has its data. */
 const PAGES: [string, (page: Page) => Promise<void>][] = [
-  ["admin/players", async (p) => { await expect(p.getByText("Brannoc").first()).toBeVisible(LOAD); }],
+  ["admin/players", async (p) => {
+    await expect(p.getByText("Brannoc").first()).toBeVisible(LOAD);
+    await expect(p.getByTestId("player-session")).toBeVisible(LOAD);  // the session view and the powers panel (Kilnwarden's)
+  }],
   ["admin/map", async (p) => {
     await expect(p.getByRole("searchbox", { name: "Search the map" })).toBeVisible(LOAD);
     // the players' name labels with their health bars (the bar's width is the custom property --hp)
@@ -43,13 +47,22 @@ const PAGES: [string, (page: Page) => Promise<void>][] = [
   }],
   ["admin/spawn", async () => undefined],
   ["admin/world", async (p) => { await expect(p.getByRole("textbox", { name: "Broadcast text" })).toBeVisible(LOAD); }],
-  ["admin/combat", async (p) => { await expect(p.getByText("Brannoc").first()).toBeVisible(LOAD); }],
+  ["admin/combat", async (p) => {
+    await expect(p.getByText("Brannoc").first()).toBeVisible(LOAD);
+    await p.getByRole("tab", { name: "Tally" }).click();
+    await expect(p.getByRole("table", { name: "Combat tally" }).getByText("Brannoc")).toBeVisible(LOAD);
+  }],
   ["admin/creatures", async () => undefined],
   ["admin/gamedata", async () => undefined],
   ["admin/permissions", async () => undefined],
   ["admin/content", async () => undefined],
   ["admin/saves", async () => undefined],
   ["admin/crashes", async () => undefined],
+  // Kilnwarden only (catalog.ts): routed because the host says it is Kilnwarden
+  ["admin/spawners", async () => undefined],
+  ["admin/raids", async () => undefined],
+  ["admin/teams", async () => undefined],
+  ["admin/bases", async () => undefined],
   ["configs", async () => undefined],
 ];
 
@@ -97,6 +110,7 @@ async function serve(page: Page) {
 test("every admin page Kiln Web Admin vendors runs under its CSP with no violation and one h1", async ({ page }) => {
   test.setTimeout(180_000);
   const { violations } = await serve(page);
+  await page.addInitScript(() => { (window as unknown as { __kilnHarnessHost: unknown }).__kilnHarnessHost = { kind: "kilnwarden" }; });
   await kapServer(page);
   await page.goto(`${ORIGIN}/index.html?kap=ws://admin-csp.test/kap#/servers/lab/admin/players`);
   const found: string[] = [];
