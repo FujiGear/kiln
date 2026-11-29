@@ -3,12 +3,25 @@
 // counts them from kiln.combat's damage and death events (Ops.Tally.cs, observe only); the page reads combat_tally once
 // and then follows the "tally" topic (pushed when something changed). Sort by a column's head; Reset starts counting again.
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAdminCall, useAdminQuery } from "../../api/admin";
 import { formatLocale, useT } from "../../i18n";
 import { dealt, killsPerDeath, tallyRows, tallyTotals, useTallyTopic } from "../api/stats-admin";
 import type { TallyRow } from "../types";
 import { Button, Card, EmptyState, NameId, Stat, Stats, Table, confirm, toastError, toastOk, whenS } from "../ui";
+
+/** True in a window as narrow as a phone's: the table keeps the columns that fit (the rest are in the totals above it). */
+function useNarrow(px = 640) {
+  const [narrow, setNarrow] = useState(() => typeof matchMedia === "function" && matchMedia(`(max-width: ${px}px)`).matches);
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const m = matchMedia(`(max-width: ${px}px)`);
+    const on = () => setNarrow(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, [px]);
+  return narrow;
+}
 
 const fmtN = (n: number) => Number(n).toLocaleString(formatLocale() ?? "en-US");
 const fmtKd = (r: TallyRow) => killsPerDeath(r).toLocaleString(formatLocale() ?? "en-US", { maximumFractionDigits: 1 });
@@ -16,6 +29,7 @@ const fmtKd = (r: TallyRow) => killsPerDeath(r).toLocaleString(formatLocale() ??
 export default function CombatTally() {
   const t = useT();
   const qc = useQueryClient();
+  const narrow = useNarrow();
   const fetched = useAdminQuery<TallyRow[]>("combat_tally", {}, { staleTime: 10_000 });
   const topic = useTallyTopic();
   // after a reset the push that was there is the old table: it is dropped until the next push (the server sends one within 2 s)
@@ -57,7 +71,12 @@ export default function CombatTally() {
           rows={rows}
           rowKey={(r) => r.steamId}
           maxHeight={560}
-          columns={[
+          columns={narrow ? [
+            { key: "name", header: t("kwDeck.tally.colPlayer"), width: "minmax(96px, 1fr)", sort: (a, b) => a.name.localeCompare(b.name), render: (r) => <span className="k-ellipsis">{r.name || t("admin.players.unknown")}</span> },
+            num("dealt", t("kwDeck.tally.colDealt"), dealt, "72px"),
+            num("kills", t("kwDeck.tally.colKills"), (r) => r.kills + r.playerKills, "58px"),
+            num("deaths", t("kwDeck.tally.colDeaths"), (r) => r.deaths, "64px"),
+          ] : [
             { key: "name", header: t("kwDeck.tally.colPlayer"), width: "minmax(170px, 1fr)", sort: (a, b) => a.name.localeCompare(b.name), render: (r) => <NameId name={r.name || t("admin.players.unknown")} id={r.steamId} /> },
             num("dealt", t("kwDeck.tally.colDealt"), dealt, "84px"),
             num("dealtCreatures", t("kwDeck.tally.colDealtCreatures"), (r) => r.dealtCreatures, "104px"),
