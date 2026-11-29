@@ -83,16 +83,39 @@ public sealed class PlaceTests : AdminTest
     }
 
     [Fact]
-    public void A_file_of_another_format_is_left_alone_with_a_warning()
+    public void A_file_of_another_format_or_broken_is_kept_aside_so_the_next_change_does_not_overwrite_it()
     {
-        System.IO.File.WriteAllText(File, """{"format":2,"places":[{"name":"x","x":1,"y":2,"z":3}]}""");
+        var newer = """{"format":2,"places":[{"name":"x","x":1,"y":2,"z":3}]}""";
+        System.IO.File.WriteAllText(File, newer);
         var s = new PlaceStore(File);
         s.Load(Log);
         Assert.Equal(0, s.Count);
         Assert.True(Backend.Logged("format 2"));
+        var aside = Assert.Single(Directory.GetFiles(Dir, "places.json.unreadable-*"));
+        Assert.Equal(newer, System.IO.File.ReadAllText(aside));
+        Assert.True(Backend.Logged(Path.GetFileName(aside)));
+        s.Set(Req("""{"name":"Camp","x":1,"y":2,"z":3}"""));  // a fresh file; the other one is still there
+        Assert.Equal(newer, System.IO.File.ReadAllText(aside));
+
         System.IO.File.WriteAllText(File, "{not json");
+        var t = new PlaceStore(File);
+        t.Load(Log);
+        Assert.Equal(0, t.Count);
+        Assert.Equal(2, Directory.GetFiles(Dir, "places.json.unreadable-*").Length);
+        Assert.False(System.IO.File.Exists(File));
+    }
+
+    [Fact]
+    public void A_file_with_more_than_128_places_loads_the_first_128()
+    {
+        var items = new JsonArray([.. Enumerable.Range(0, PlaceStore.Max + 5).Select(i => (JsonNode)new JsonObject { ["name"] = $"p{i}", ["x"] = i, ["y"] = 0, ["z"] = 0 })]);
+        System.IO.File.WriteAllText(File, new JsonObject { ["format"] = 1, ["places"] = items }.ToJsonString());
+        var s = new PlaceStore(File);
         s.Load(Log);
-        Assert.Equal(0, s.Count);
+        Assert.Equal(PlaceStore.Max, s.Count);
+        Assert.NotNull(s.Get("p127"));
+        Assert.Null(s.Get("p128"));
+        Assert.True(Backend.Logged("128"));
     }
 
     [Fact]

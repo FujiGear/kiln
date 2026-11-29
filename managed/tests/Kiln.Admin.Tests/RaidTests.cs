@@ -247,6 +247,20 @@ public sealed class RaidTests : AdminTest
     }
 
     [Fact]
+    public void A_file_with_more_than_32_groups_loads_the_first_32()
+    {
+        var items = new JsonArray([.. Enumerable.Range(0, GroupSpec.Max + 3).Select(i => (JsonNode)new JsonObject
+        {
+            ["name"] = $"g{i}", ["lines"] = new JsonArray(new JsonObject { ["what"] = "Enemy_Wolf", ["count"] = 2 }),
+        })]);
+        File.WriteAllText(Path.Combine(Dir, "groups.json"), new JsonObject { ["format"] = 1, ["groups"] = items }.ToJsonString());
+        var store = new RaidStore(Dir, _engine);
+        store.Load(Log);
+        Assert.Equal(GroupSpec.Max, store.Groups.Count());
+        Assert.Null(store.Group($"g{GroupSpec.Max}"));
+    }
+
+    [Fact]
     public void Unload_ends_every_raid()
     {
         _engine.Launch(null, "a", "Pack", "Base", null, 0);

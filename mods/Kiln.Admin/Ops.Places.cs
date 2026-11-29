@@ -36,7 +36,13 @@ internal sealed class PlaceStore(string file)
         {
             try
             {
-                Put(Parse(o));
+                var p = Parse(o);
+                if (!_byName.ContainsKey(p.Name) && _byName.Count >= Max)
+                {
+                    log.Warn($"{file}: more than {Max} places; '{p.Name}' and the rest skipped");
+                    break;
+                }
+                Put(p);
             }
             catch (AdminError e)
             {
@@ -111,6 +117,9 @@ internal static class CreatureDataFile
         File.Move(tmp, path, overwrite: true);
     }
 
+    /// <summary>The file's items. A file this Kiln.Admin cannot read (broken JSON, another format, e.g. a newer
+    /// Kiln.Admin's) is moved aside to <c>&lt;file&gt;.unreadable-&lt;UTC time&gt;</c> and logged, so the next change
+    /// writes a new file instead of overwriting what an admin may still want.</summary>
     public static IEnumerable<JsonObject> Read(string path, string kind, Logger log)
     {
         if (!File.Exists(path)) return [];
@@ -123,7 +132,18 @@ internal static class CreatureDataFile
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {
-            log.Warn($"{path}: {e.Message}; starting without it (the file is left as it is until the next change)");
+            var stamp = path + ".unreadable-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss.fff'Z'", CultureInfo.InvariantCulture);
+            var aside = stamp;
+            for (var i = 2; File.Exists(aside); i++) aside = $"{stamp}-{i}";
+            try
+            {
+                File.Move(path, aside);
+                log.Warn($"{path}: {e.Message}; starting without it (kept as {Path.GetFileName(aside)})");
+            }
+            catch (Exception m) when (m is IOException or UnauthorizedAccessException)
+            {
+                log.Warn($"{path}: {e.Message}; starting without it, and it could not be moved aside ({m.Message}): the next change overwrites it");
+            }
             return [];
         }
     }

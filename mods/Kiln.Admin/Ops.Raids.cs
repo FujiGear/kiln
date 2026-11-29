@@ -463,7 +463,13 @@ internal sealed class RaidStore(string dir, RaidEngine engine)
         {
             try
             {
-                PutGroup(GroupSpec.Parse(o));
+                var g = GroupSpec.Parse(o);
+                if (!_groups.ContainsKey(g.Name) && _groups.Count >= GroupSpec.Max)
+                {
+                    log.Warn($"{GroupsFile}: more than {GroupSpec.Max} groups; '{g.Name}' and the rest skipped");
+                    break;
+                }
+                PutGroup(g);
             }
             catch (AdminError e)
             {
