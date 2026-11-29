@@ -452,6 +452,34 @@ void take_back(const std::string& why) {
     g_report["states"] = std::move(states);
 }
 
+// INT3 (G12's seam): every mod's player state is an asset registry reference of its own, <mod>:animation/<state>, served in the
+// player's merged graph (game:animation/<graph>, which lists them in usedBy): kiln_assets.h ref_declare under kiln.playeranim's
+// owner. An older kiln.assets: nothing to tell.
+void declare_state_refs() {
+    if (!g_assets || g_assets->header.size < offsetof(KilnAssetsApi, ref_remove) + sizeof(void*) || !g_assets->ref_declare) return;
+    size_t refused = 0;
+    for (const State& st : g_states) {
+        if (st.mod.empty() || st.name.empty()) continue;
+        std::string name;
+        for (const char c : st.name) {  // a reference's name: lower case letters, digits, _ . -
+            const char l = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+            name += (l >= 'a' && l <= 'z') || (l >= '0' && l <= '9') || l == '_' || l == '.' || l == '-' ? l : '_';
+        }
+        const bool live = st.status && *st.status == "live";
+        ojson j = ojson::object();
+        j["id"] = st.mod + ":animation/" + name;
+        j["kind"] = "animation";
+        j["asset"] = std::string("game:animation/") + kPlayerGraph;
+        j["mod"] = st.mod;
+        j["label"] = st.mod + ": player state " + st.name;
+        j["source"] = std::string("file:assets/") + kFileName;
+        j["state"] = live ? std::string("registered") : "refused: " + (st.reason ? *st.reason : std::string("not merged"));
+        const std::string text = j.dump(-1, ' ', false, ojson::error_handler_t::replace);
+        if (g_assets->ref_declare(g_self, KilnStr{text.data(), text.size()}) != KILN_OK) ++refused;
+    }
+    if (refused) PA_W("playeranim: the asset registry did not take %zu player state reference(s)", refused);
+}
+
 // Sets the state from the report, logs one line (and one per refused state), writes the status.
 void publish() {
     const std::string graph = g_report.value("graph", "off");
@@ -490,6 +518,7 @@ void publish() {
     } else {
         PA_E("playeranim: off: %s: the game's graph is untouched, %zu state(s) unavailable", g_off_reason.c_str(), g_states.size());
     }
+    declare_state_refs();
     write_status();
 }
 

@@ -44,6 +44,12 @@ KilnResult caps_report(KilnOwner, KilnStr name, uint32_t state, uint32_t, KilnSt
     return KILN_OK;
 }
 KilnCapsApi caps{};
+// INT3: the asset registry's references kiln.playeranim declares (kiln.assets ref_declare)
+std::vector<std::string> refs;
+KilnResult ref_declare(KilnOwner, KilnStr json) {
+    refs.emplace_back(json.ptr, json.len);
+    return KILN_OK;
+}
 Bytes villager_bin, player_bin, merged_bin, put_bytes;
 int reads = 0, puts = 0;
 uint32_t put_flags = 0;
@@ -159,6 +165,7 @@ int main(int argc, char** argv) {
     std::ofstream(root + "/mods/a/assets/player-states.json") << R"({"format":1,"states":{"slash":{"clip":"slash","like":"Parry_FullBody"}}})";
     assets.header.size = sizeof assets;
     assets.when_resources_ready = ready;
+    assets.ref_declare = ref_declare;
     api.path = path;
     api.service = service;
     api.log = log;
@@ -168,6 +175,15 @@ int main(int argc, char** argv) {
     on_ready(nullptr);
     const bool ok = callbacks == 1 && g_started && g_state == KILN_PA_OFF && g_off_reason.find("kiln.types") != std::string::npos;
     std::cout << (ok ? "PASS" : "FAIL") << " synchronous assets-ready callback completes and publishes status" << std::endl;
+    // INT3 (G12's seam): mod a's state is an asset reference of its own, a:animation/slash, in the player's graph
+    bool ref = false;
+    for (const std::string& r : refs) {
+        const auto j = nlohmann::json::parse(r, nullptr, false);
+        ref = ref || (j.is_object() && j.value("id", "") == "a:animation/slash" && j.value("kind", "") == "animation" &&
+                      j.value("asset", "") == std::string("game:animation/") + kPlayerGraph && j.value("mod", "") == "a" &&
+                      j.value("state", "").rfind("refused: ", 0) == 0);
+    }
+    std::cout << (ref ? "PASS" : "FAIL") << " a mod's player state is declared as the asset reference a:animation/slash" << std::endl;
     // A malformed definitions file must retain its named states as Refused in the public lookup.
     g_mods.clear(); g_states.clear(); g_kept.clear(); g_errors.clear(); g_folders.clear(); g_dir_of.clear();
     g_started = false; callbacks = 0;
@@ -190,5 +206,5 @@ int main(int argc, char** argv) {
     std::cout << (manifest ? "PASS" : "FAIL") << " unreadable manifest uses folder identity and preserves the refusal" << std::endl;
     const bool villager = argc == 4 ? villager_tests(argv[2], argv[3]) : true;
     fs::remove_all(root);
-    return ok && malformed && sentinel && manifest && villager ? 0 : 1;
+    return ok && ref && malformed && sentinel && manifest && villager ? 0 : 1;
 }
