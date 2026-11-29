@@ -1,0 +1,9 @@
+{
+  "id": "emf_gate_probe",
+  "name": "kiln-emf Gate probe",
+  "version": "1.0.0",
+  "description": "Lab test for kiln-emf through the Gate (G5b): a world setting outside the game's range, one inside it, and an in-place component write, once per world. Not for real servers.",
+  "authors": ["Kiln"],
+  "emf": 40,
+  "side": "server"
+}
