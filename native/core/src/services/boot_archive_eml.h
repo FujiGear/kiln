@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (boot: the definitions read of OnBoot in a kiln-backend start: kiln-eml's committed archive generation through kiln.eml.archive, never game memory; from resources-ready on the registries and their views answer, G3)
 // kiln.boot's base view in a kiln-backend start (kiln.launch KILN): OnBoot reads the archive generation kiln-eml's
 // startup pass committed, cached or restored and verified for this launch, through kiln.eml.archive, and never the boot
 // snapshot made before the start (a same-version ShroudForge or EML change makes it stale).

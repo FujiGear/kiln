@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatures (the template catalog's identity: shipped names, GUIDs and kinds, LOADED from kiln.spawn's list and the engine's template infos; Creatures.Templates takes the values the creatures registry covers from the registry, G3)
 // kiln.creatures: the catalog of creature and NPC templates. Shipped data (catalog_data.inc, generated offline from the
 // game's own template resources by gen_catalog.py), marked LOADED when the running game has the template (kiln.spawn's
 // template list), and checked once against the engine's template infos: every template whose entities get enemy AI or

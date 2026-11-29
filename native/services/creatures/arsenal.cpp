@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatures (the arsenal writer: owner layers over the game's arsenals, each owner's additions removed with it; its define becomes the creatures/arsenals AddLike in G6)
 // kiln.creatures: the arsenal writer. An arsenal is a self-relative blob record {guid, attacks[], behaviors[]} reached
 // through the registry's GUID map, looked up again for every creature in every update (ArsenalFind, nothing keeps the
 // pointer across steps). Writing one means building such a record in Kiln's memory and pointing the map at it:

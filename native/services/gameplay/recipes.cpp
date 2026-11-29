@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder gameplay (the recipe registry's live read: the game's RecipeFind and workshop lists; the recipes registry writes inputs, outputs and duration into these recipes, so a read gives its applied values, G3)
 // Read-only view of g38_items::RecipeRegistry (the server world's singleton): RecipeFind (the game's own lookup) and
 // the workshop map at registry+0xF8 (keen map: workshop id -> SmallDynamicArray<RecipeInfo*, 512>, 0x1008 bytes, u16
 // count at +0x1000). RecipeInfo: +0x10 id, +0x24 workshop, +0x28 inputs and +0x30 outputs (BlobArray {i32 self-relative

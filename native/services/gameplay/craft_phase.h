@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder gameplay (a craft call's frame: the flags byte of the context the craft hook hands it, for ItemCraftedEvent; no other memory)
 // Which calls of the game's craft core (CraftRecipe, gameplay/CraftRecipe) kiln.gameplay reports as CRAFTED
 // (ItemCraftedEvent). Pure: no game memory beyond the context bytes it is given; host test tests/craft_phase_test.cpp.
 //
