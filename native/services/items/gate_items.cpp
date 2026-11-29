@@ -239,7 +239,21 @@ KilnResult KILN_CALL i_write(void*, const KilnGateKey* k, const KilnGateBindWrit
         out->after = vflt(f == PowerScale ? s.power : s.armor);
         return KILN_OK;
     }
-    const int64_t v = w->value.type == KILN_CV_FLOAT ? static_cast<int64_t>(w->value.f) : w->value.i;
+    const int64_t asked = w->value.type == KILN_CV_FLOAT ? static_cast<int64_t>(w->value.f) : w->value.i;
+    // INT3b: a durability or fuel above the item's own maximum is kept at the maximum by the game. Write the maximum, and answer
+    // a hold's write (it has no ticket, so the gear write's later CLAMPED never reaches the Gate) CLAMPED with it at once: the
+    // Gate then keeps that value and neither counts a game change nor sends the hold's value again at every check (the lab: a
+    // pin of 434 above 284 counted ~60 game changes a second). A ONCE write stays PENDING and completes CLAMPED (on_done).
+    int64_t v = asked;
+    if (f == Durability || f == Fuel) {
+        KilnItemsInstance in;
+        if (instance(k, &in)) {
+            const bool has = f == Durability ? (in.flags & KILN_ITEMS_INSTANCE_DURABILITY) != 0 : (in.flags & KILN_ITEMS_INSTANCE_FUEL) != 0;
+            const int64_t max = f == Durability ? in.durability_max : in.fuel_max;
+            if (has && max >= 0 && v > max) v = max;
+        }
+    }
+    const bool held_clamped = v != asked && !(w->bind == KILN_GATE_BIND_ONCE && w->ticket);
     if (w->ticket == 0) {  // a hold re-applied while the same write is still on its way: once is enough
         std::lock_guard l(S->mu);
         auto& s = S->sent[{e, stamp, static_cast<uint32_t>(f)}];
@@ -247,7 +261,7 @@ KilnResult KILN_CALL i_write(void*, const KilnGateKey* k, const KilnGateBindWrit
         if (s.first == v && s.second != 0 && s.second + 3 >= now) return KILN_OK;
         s = {v, now ? now : 1};
     }
-    auto* p = new Pend{w->bind == KILN_GATE_BIND_ONCE ? w->ticket : 0, f, -1, w->owner, *k, v};
+    auto* p = new Pend{w->bind == KILN_GATE_BIND_ONCE ? w->ticket : 0, f, -1, w->owner, *k, asked};
     KilnResult rc;
     if (f == Fuel) {
         rc = S->be.fuel_set ? S->be.fuel_set(S->be.user, e, static_cast<int32_t>(v), &on_done, p) : KILN_ERR_UNAVAILABLE;
@@ -274,6 +288,11 @@ KilnResult KILN_CALL i_write(void*, const KilnGateKey* k, const KilnGateBindWrit
                KILN_OK;
     }
     if (w->bind == KILN_GATE_BIND_ONCE && w->ticket) out->outcome = KILN_GATE_PENDING;
+    if (held_clamped) {
+        out->outcome = KILN_GATE_CLAMPED, out->after = vint(static_cast<int32_t>(v));
+        std::snprintf(out->reason, sizeof out->reason, "gate:range: the game keeps the item's %s within its maximum (%lld; asked %lld)",
+                      f == Durability ? "durability" : "fuel", static_cast<long long>(v), static_cast<long long>(asked));
+    }
     return KILN_OK;
 }
 

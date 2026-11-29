@@ -403,7 +403,38 @@ void test_front_callback_before_return() {
 
 }  // namespace
 
+// INT3b (the lab's INT3a 54d86994 step: a durability pin of 434 above its maximum 284 counted ~60 game changes a second and sent
+// its value again at every check): kiln.items answered a hold's write APPLIED (a hold has no ticket, so the gear write's CLAMPED
+// never reached the Gate), and the game kept its maximum. A hold above the item's maximum is answered CLAMPED at once with the
+// maximum, which is what is written: the Gate keeps that value, so the checks neither count a game change nor send it again.
+void test_int3b_hold_above_max() {
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    KilnGateHold h = hd(0, KilnGateKey{}, KILN_GATE_PIN, vi(500));
+    h.ref = ks("itemState[ie:9120.7].durability");
+    KilnHandle hh = 0;
+    uint64_t ht = 0;
+    check(f.g->hold(m, &h, &hh, &ht) == KILN_OK && hh, "a pin of the durability at 500 (its maximum is 100)");
+    f.tick();
+    check(f.game.items[9120].durability == 100, "the game keeps its maximum (100)");
+    check(res(*f.g, ht).outcome == KILN_GATE_CLAMPED, "the pin's ticket is CLAMPED (outcome " + std::to_string(res(*f.g, ht).outcome) + ")");
+    const int writes = f.game.gear_writes;
+    const auto st0 = f.g->stats(KILN_WORLD_SERVER);
+    for (int i = 0; i < 12; ++i) f.tick();
+    const auto st1 = f.g->stats(KILN_WORLD_SERVER);
+    check(st1.hold_checks > st0.hold_checks, "the pin is checked at every turn");
+    check(st1.game_changes == st0.game_changes, "the kept maximum is no game change (" + std::to_string(st1.game_changes - st0.game_changes) + " counted)");
+    check(f.game.gear_writes == writes, "the pin is not sent again while the game keeps 100 (" + std::to_string(f.game.gear_writes - writes) + " writes)");
+    // the maximum is raised: the pin reaches its value again (review-int3a's ask again within 64 steps)
+    f.game.items[9120].durability_max = 600;
+    for (int i = 0; i < 70; ++i) f.tick();
+    check(f.game.items[9120].durability == 500, "the maximum raised to 600: the pin's 500 (durability " + std::to_string(f.game.items[9120].durability) + ")");
+    f.g->release(m, hh, KILN_GATE_REMOVAL_KEEP);
+    f.tick();
+}
+
 int main() {
+    test_int3b_hold_above_max();
     test_keys();
     test_item_values();
     test_old_api_and_revert();
