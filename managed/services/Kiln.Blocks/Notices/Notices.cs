@@ -388,6 +388,7 @@ internal static class NoticeChannel
         {
             if (!Network.Available)
             {
+                StartHud();  // the host's own player still sees GameLine and Banner without kiln.net
                 Report();
                 return;
             }
