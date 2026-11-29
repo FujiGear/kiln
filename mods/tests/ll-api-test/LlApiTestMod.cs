@@ -70,9 +70,13 @@ public sealed class LlApiTestMod : Mod
         while (!(Spawn.WorldRunning && Build.Available && Stations.Available && Knowledge.Status is { Applying: true, Npcs: > 0 })
                && sw.Elapsed.TotalSeconds < 240) await Steps(1);
         await Steps(150);
+        // a lab script may run one part only: its name's start in the mod's data folder, only.txt
+        var onlyFile = Path.Combine(Context.DataDirectory, "only.txt");
+        var only = File.Exists(onlyFile) ? File.ReadAllText(onlyFile).Trim() : null;
         foreach (var (name, part) in new (string, Func<Task>)[] { ("biome map", Map), ("notices", NoticesNoClient), ("buff by id", BuffById),
                      ("station cycle", StationCycle), ("bed radius and holds", BedRadius) })
         {
+            if (only is { Length: > 0 } && !name.StartsWith(only, StringComparison.Ordinal)) continue;
             try { await part(); }
             catch (Exception e) { Check(false, $"{name}: no exception", e.ToString()); }
         }
@@ -93,6 +97,18 @@ public sealed class LlApiTestMod : Mod
     // ---- M: the biome map
     private Task Map()
     {
+        try
+        {
+            var raw = Assets.ReadResource(new AssetKey(new Guid("509feadb-4c60-425f-9c7c-deeefd9b6920"), 0x6287e034u));
+            if (raw is not null)
+            {
+                Directory.CreateDirectory(Context.DataDirectory);
+                File.WriteAllBytes(Path.Combine(Context.DataDirectory, "biome-map.bin"), raw);
+                Info($"biome map resource: {raw.Length} bytes, head {Convert.ToHexString(raw.AsSpan(0, Math.Min(64, raw.Length)))}");
+            }
+            else Info("biome map resource: not there");
+        }
+        catch (Exception e) { Info($"biome map resource not read: {e.Message}"); }
         Check(Biomes.Available, $"Biomes.Available ({Capabilities.Why(Biomes.Capability)})");
         if (Biomes.Extent is not { } x) return Task.CompletedTask;
         Info($"biome map: corner ({x.MinX}, {x.MinZ}), {x.Columns} x {x.Rows} cells of {x.CellSize} m");
@@ -105,17 +121,6 @@ public sealed class LlApiTestMod : Mod
         Check(here is not null, $"the lab base lies on the map: {here}");
         foreach (var (px, pz) in new[] { (1000.0, 1000.0), (5000.0, 5000.0), (9000.0, 2000.0), (2000.0, 9000.0), (9000.0, 9000.0) })
             Info($"biome at ({px}, {pz}): {Biomes.At(new WorldPosition(px, 0, pz))}");
-        try
-        {
-            var bytes = Assets.ReadResource(new AssetKey(new Guid("509feadb-4c60-425f-9c7c-deeefd9b6920"), 0x6287e034u));
-            if (bytes is not null)
-            {
-                Directory.CreateDirectory(Context.DataDirectory);
-                File.WriteAllBytes(Path.Combine(Context.DataDirectory, "biome-map.bin"), bytes);
-                Info($"biome map written: {bytes.Length} bytes");
-            }
-        }
-        catch (Exception e) { Info($"biome map not written: {e.Message}"); }
         return Task.CompletedTask;
     }
 

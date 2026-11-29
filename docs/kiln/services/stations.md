@@ -985,7 +985,8 @@ Events.On<StationPlayerActionEvent>(e =>
 ### A villager at a station
 "A station started working" is `StationStateChangedEvent` with `After == StationState.Running` and `Before` another
 state; it stopped when `Before == Running` and `After` is another (`MissingMaterials`, `MissingOutputSpace`, `Stopped`,
-`Paused`). Kiln compares every station's state byte, stop flag and selected and running recipe each step while a handler
+`Paused`, or `NoRecipe` for a moment: the lab's kiln went `Running -> NoRecipe` at the end of its one craft, then
+`NoRecipe -> MissingMaterials` a step later). Kiln compares every station's state byte, stop flag and selected and running recipe each step while a handler
 listens, so a cycle that a player starts at the station, one the game starts by itself when materials arrive, and one a
 mod starts all post it (`ByMod` / `Player` say who, null for the game). Back-to-back cycles of the same recipe stay
 `Running` and post nothing between them: each cycle's end is `StationCraftedEvent`. Server side: a dedicated server and
@@ -998,7 +999,9 @@ Events.On<StationStateChangedEvent>(e =>
 });
 ```
 Lab: `mods/tests/station-actions-test` posts it for its kiln's resume and stop (`the resume's state event names this
-mod`), and `mods/tests/ll-api-test` for a cycle the game starts and stops by itself (since 0.2.0-dev.31.33).
+mod`); `mods/tests/ll-api-test` (0.2.0-dev.31.33, dedicated server, no player) filled a charcoal kiln with one craft
+and saw the game start it (`MissingMaterials -> Running`, `ByMod` and `Player` null) and stop it 120 s later
+(`Running -> NoRecipe`, null again).
 
 **A stocking loop**: react to `StationStateChangedEvent` (MissingMaterials, MissingOutputSpace, a cycle starting) and
 `StationCraftedEvent` for stations; nothing fires when a player puts items into a chest, so poll `Bases.Stock` every 2 to
