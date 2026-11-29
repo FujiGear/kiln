@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (boot resource patches: front-ends of the registry's boot back-end for mods built before the Gate, the same bytes or the old path; a mod built for the Gate's documents are its registry edits)
 // kiln.content gamedata: resource patches of a boot generation (chapter 08, S10; kiln.boot collector "patches").
 //
 // A mod's OnBoot (or its blocks files' "resourcePatches" section) sets fields of a game resource the game keeps what it

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (data packs: a mod built before the Gate's in the pack band as before; a mod built for the Gate's sections are its registry edits, pack_lowering.cpp, the rest named)
 // kiln.content: the data-pack format (docs/kiln/services/content.md), pack discovery, reports and the dump.
 //
 //   { "items":   { "<selector>": { "@where": {...}, "<field path>": <value | op>, ... }, ... },

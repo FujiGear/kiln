@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder boot (kiln.boot's plans: the documents reach the game only through kiln.content's boot back-end, gamedata_bootpatch.cpp and the registry stage)
 // kiln.boot v1 (abi/services/kiln_boot.h): Mod.OnBoot's definition phase. The contract, the phase's steps, the IR
 // envelope and the failure policy are in the header; this file keeps the process's one generation.
 //

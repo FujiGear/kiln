@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the registry's boot back-end: front-ends widened to every old boot document, array entries, a mod built for the Gate's documents as its registry edits)
 // kiln.content registry stage: the boot back-end's bridge (boot_hooks.h) between gamedata_bootpatch.cpp's resources-ready
 // apply and the stage: the old documents as the stage's old-path rows, and the registry's writes on a copy.
 #include "boot_hooks.h"

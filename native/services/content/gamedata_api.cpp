@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (kiln.gamedata's code band of mods built before the Gate; a mod built for the Gate's one-to-one writes are its registry edits, code_frontend.cpp)
 // kiln.content gamedata: boot, world hooks and the kiln.gamedata C table (native/core/abi/services/kiln_gamedata.h).
 #include <windows.h>
 

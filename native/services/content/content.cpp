@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (Content.* code band of mods built before the Gate, as before; a mod built for the Gate's one-to-one writes are its registry edits, code_frontend.cpp)
 // kiln.content: Forge-style registries and data packs for Enshrouded's server.
 //
 // At boot the service resolves its symbols (sigdb/symbols/server.d/content.json) and hooks the default-inventory
