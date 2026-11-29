@@ -78,3 +78,41 @@ test("the launcher keeps its transport choice and its restart for a staged resto
   await expect(page.getByText(/A restore is staged/)).toBeVisible(LOAD);
   await expect(page.getByRole("button", { name: "Restart now" })).toBeVisible();
 });
+
+// owner 2026-11-27: "no limits for mods" is a mod's Settings.Set only; an operator stays inside the game's own range, which
+// Kiln.Admin's settings_get reports (`ranges`, since 0.2.0-dev.32) and its settings_set keeps: the sliders follow it, so they never
+// offer a value the server refuses (the table had the server readme's wider ranges: enemy damage up to 5 where the game keeps 2.5)
+test("the live world settings follow the game's own range the server reports", async ({ page }) => {
+  const kap = await kapServer(page);
+  await page.goto(`${HARNESS}#/servers/lab/admin/world`);
+  const slider = page.getByRole("slider", { name: "Enemy damage" });
+  await expect(slider).toBeVisible(LOAD);
+  await expect(slider).toHaveAttribute("max", "2.5");
+  await expect(page.getByRole("slider", { name: "Boss health" })).toHaveAttribute("min", "0.2");  // the game's float32 0.2000000030
+  await expect(page.getByRole("slider", { name: "Boss health" })).toHaveAttribute("max", "4");
+  await expect(page.getByRole("slider", { name: "Day length" })).toHaveAttribute("max", "60");
+  const box = page.getByRole("textbox", { name: "Enemy damage" });
+  await box.fill("4");
+  await box.press("Enter");
+  await expect(box).toHaveAttribute("aria-invalid", "true");
+  await box.fill("2.5");
+  await box.press("Enter");
+  await expect(page.getByText(/Enemy damage.*2\.5/).first()).toBeVisible();
+  const sets = kap.frames.filter((f) => f.t === "req" && f.op === "settings_set");
+  expect(sets).toEqual([{ t: "req", id: expect.any(Number), op: "settings_set", args: { path: "enemyDamageFactor", value: 2.5 } }]);
+});
+
+test("a range another mod raised is the operator's to use", async ({ page }) => {
+  // difficulty.enemyDamageFactor.max raised to 10 by a mod: part of the game's own range, so the server reports 10
+  const kap = await kapServer(page, (world) => {
+    world.r = { ...world.r, settings_get: { ...world.r.settings_get, ranges: { ...world.r.settings_get.ranges, enemyDamageFactor: { min: 0.25, max: 10 } } } };
+  });
+  await page.goto(`${HARNESS}#/servers/lab/admin/world`);
+  const slider = page.getByRole("slider", { name: "Enemy damage" });
+  await expect(slider).toHaveAttribute("max", "10", LOAD);
+  const box = page.getByRole("textbox", { name: "Enemy damage" });
+  await box.fill("8");
+  await box.press("Enter");
+  await expect.poll(() => kap.frames.filter((f) => f.t === "req" && f.op === "settings_set").map((f) => f.args)).toEqual([{ path: "enemyDamageFactor", value: 8 }]);
+  await expect(box).not.toHaveAttribute("aria-invalid", "true");
+});

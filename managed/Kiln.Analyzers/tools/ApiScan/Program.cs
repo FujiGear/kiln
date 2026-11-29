@@ -13,6 +13,9 @@
 //                (Config.Register: it reads the file without writing on the boot thread), even when it needs the tick
 //                thread otherwise. Refused there: a member that (directly, or through same-assembly calls made outside
 //                lambdas, not through a member with a boot path) reaches `if (Game.InBoot) throw ...` (ConfigFile.Changed).
+//   pass:        Mod.OnRegistry's code (KILN101 in a pass that may run off the tick, since 0.2.0-dev.32). Works there: a member
+//                with its own registry-pass path, `if (RegistryContext.Current is ...) return ...` (Config.Register,
+//                Config.RegisterWorld, Mod.WorldConfig: the pass's input snapshot, on the pass's thread).
 // Usage: ApiScan --repo <kiln repo> --stage <dir with the built Kiln dlls> --refs <Microsoft.NETCore.App.Ref ref dir>
 //                --out <KilnApis.g.cs>
 using System.Text;
@@ -55,6 +58,7 @@ var advanced = new SortedDictionary<string, string>(StringComparer.Ordinal);
 var completed = new SortedDictionary<string, string>(StringComparer.Ordinal);
 var bootWorks = new SortedDictionary<string, string>(StringComparer.Ordinal);
 var bootRefused = new SortedDictionary<string, string>(StringComparer.Ordinal);
+var passWorks = new SortedDictionary<string, string>(StringComparer.Ordinal);
 var guardFacts = new Dictionary<string, ApiScanGuards.Guard>(StringComparer.Ordinal);
 var publicGuards = new HashSet<string>(StringComparer.Ordinal);
 var errors = 0;
@@ -198,6 +202,7 @@ foreach (var (name, dir) in projects)
         if (f.Advanced) advanced[id] = $"{Short(m)}: {f.AdvancedWhy}";
         if (f.BootPath) bootWorks[id] = $"{Short(m)}: if (Game.InBoot) return";
         else if (f.BootRefused) bootRefused[id] = $"{Short(m)}: {f.BootWhy}";
+        if (f.PassPath) passWorks[id] = $"{Short(m)}: if (RegistryContext.Current is ...) return";
         if (f.Completed)
         {
             completed[id] = Short(m);
@@ -261,6 +266,14 @@ sb.AppendLine("    internal static readonly string[] BootRefused =");
 sb.AppendLine("    {");
 foreach (var (id, why) in bootRefused) sb.AppendLine($"        \"{id}\", // {why}");
 sb.AppendLine("    };");
+sb.AppendLine();
+sb.AppendLine("    /// <summary>Documentation ids of public members with a registry-pass path of their own (`if (RegistryContext.Current is");
+sb.AppendLine("    /// ...) return ...`): inside Mod.OnRegistry they read the pass's inputs on the pass's thread, so KILN101 leaves them alone");
+sb.AppendLine("    /// in a pass that may run off the tick (they need the tick thread elsewhere).</summary>");
+sb.AppendLine("    internal static readonly string[] PassWorks =");
+sb.AppendLine("    {");
+foreach (var (id, why) in passWorks) sb.AppendLine($"        \"{id}\", // {why}");
+sb.AppendLine("    };");
 sb.AppendLine("}");
 if (errors > 0)
 {
@@ -268,7 +281,7 @@ if (errors > 0)
     return 1;
 }
 File.WriteAllText(outFile, sb.ToString().Replace("\r\n", "\n"));
-Console.WriteLine($"apiscan: {tick.Count} tick-thread, {advanced.Count} advanced, {completed.Count} completed-task members, {guards.Count} capability guards, {services.Count} services, {bootWorks.Count} boot-path and {bootRefused.Count} boot-refused members -> {outFile}" +
+Console.WriteLine($"apiscan: {tick.Count} tick-thread, {advanced.Count} advanced, {completed.Count} completed-task members, {guards.Count} capability guards, {services.Count} services, {bootWorks.Count} boot-path, {bootRefused.Count} boot-refused and {passWorks.Count} registry-pass members -> {outFile}" +
                   (errors > 0 ? $" ({errors} compile errors while scanning)" : ""));
 return 0;
 
@@ -315,6 +328,9 @@ static void Scan(SemanticModel model, SyntaxNode body, Facts f, Compilation comp
                     f.BootRefused = true;
                     f.BootWhy = "if (Game.InBoot) throw";
                 }
+                break;
+            case IfStatementSyntax pifs when PassBranch(model, pifs):
+                f.PassPath = true;
                 break;
             case IdentifierNameSyntax { Identifier.ValueText: "IsTickThread" } id when !InsideTickGuard(id):
                 f.ThreadAware = true;
@@ -437,6 +453,24 @@ static bool? BootBranch(SemanticModel model, IfStatementSyntax ifs)
     };
 }
 
+// `if (RegistryContext.Current is { } x) return ...;` / `is not null` / `!= null`, without an else: the member's own registry-pass
+// path (it answers from the pass's inputs inside Mod.OnRegistry, on the pass's thread).
+static bool PassBranch(SemanticModel model, IfStatementSyntax ifs)
+{
+    if (ifs.Else is not null) return false;
+    var cond = ifs.Condition is ParenthesizedExpressionSyntax par ? par.Expression : ifs.Condition;
+    var tested = cond switch
+    {
+        IsPatternExpressionSyntax { Pattern: RecursivePatternSyntax or UnaryPatternSyntax { Pattern: ConstantPatternSyntax { Expression: LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression } } } } ip => ip.Expression,
+        BinaryExpressionSyntax { RawKind: (int)SyntaxKind.NotEqualsExpression, Right: LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression } } ne => ne.Left,
+        _ => null,
+    };
+    if (tested is not (MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Current" } or IdentifierNameSyntax { Identifier.ValueText: "Current" })) return false;
+    if (model.GetSymbolInfo(tested).Symbol is not { Name: "Current" } current || current.ContainingType?.ToDisplayString() != "Kiln.RegistryContext") return false;
+    var statement = ifs.Statement is BlockSyntax { Statements: [var only] } ? only : ifs.Statement;
+    return statement is ReturnStatementSyntax;
+}
+
 static bool InsideTickGuard(SyntaxNode n) =>
     n.Ancestors().OfType<IfStatementSyntax>().FirstOrDefault() is { } ifs && IsTickGuard(ifs) && ifs.Condition.Span.Contains(n.Span);
 
@@ -446,6 +480,8 @@ sealed class Facts
     // Mod.OnBoot (KILN035): BootPath, the member returns early on the boot thread (`if (Game.InBoot) return`); BootRefused,
     // it throws there.
     public bool BootPath, BootRefused;
+    // Mod.OnRegistry (KILN101 in a pass): the member answers from the pass's inputs (`if (RegistryContext.Current is ...) return`).
+    public bool PassPath;
     public string BootWhy = "";
     // Return values: null = Task.FromResult/FromException/FromCanceled/CompletedTask; a method = whatever it returns;
     // Other = anything else.

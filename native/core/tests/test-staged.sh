@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.staged on the host (no Windows, no game): src/staged.cpp as it is, with ASan+UBSan, every crash point of five
+# kiln.staged on the host (no Windows, no game): src/staged.cpp as it is, with ASan+UBSan, every crash point of six
 # scenarios run in forked children (native/core/tests/staged_test.cpp). The Win32 file calls: test-staged-wine.sh.
 #   native/core/tests/test-staged.sh
 # Environment: KILN_OUT (output folder, default native/build), CXX (default clang++).

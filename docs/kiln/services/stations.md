@@ -43,7 +43,10 @@ every server frame (`PlayerBasesSystemServer`, up to 16) with, for each, the con
 - **Magic storage chests** (`Prop_Decoration_T1_Storage_24_Magic` and the T2, T3, T4, T6 Magic chests) and the
   player-planted refilling fruit trees and palms: the containers with the game's `InventoryCraftingStock`. **Ordinary
   chests are never in it**: the game's "fill from chests" button and crafting from base storage never use them, neither
-  does Kiln, and `Bases.Stock` does not count them (players will expect it to: say so in your mod).
+  does Kiln, and `Bases.Stock` does not count them (players will expect it to: say so in your mod). Since 0.2.0-dev.32 the
+  `storage` registry decides which templates are crafting stock (`storage.craftingStock`, from the next start; an ordinary
+  chest made so is in the list like a Magic chest) and which take area deposits (`storage.areaDeposit`):
+  [registries/storage.md](../modding/registries/storage.md).
 - **Water sources**: wells and water barrels that hold water now.
 
 `Bases.Chests(id)` (since 0.2.0-dev.31, GitHub issue #138) lists the base's chests, ordinary ones too: its crafting-stock

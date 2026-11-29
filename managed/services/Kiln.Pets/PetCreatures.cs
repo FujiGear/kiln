@@ -12,8 +12,15 @@ namespace Kiln;
 /// <param name="Variant">A creature block's kiln.creatures variant (a body spawns through it); null for a game creature.</param>
 /// <param name="LevelMax">The creature's highest level; 0 when unknown.</param>
 /// <param name="DisplayName">Its name for owners when the definition gives none.</param>
-/// <param name="Problem">Why no body may be made of it (null: it may): a creature that is not an enemy, a boss.</param>
-internal sealed record PetCreatureInfo(string Id, Guid Template, string? Variant, int LevelMax, string DisplayName, string? Problem = null);
+/// <param name="Problem">Why no body may be made of it (null: it may): a villager, a boss.</param>
+/// <param name="Kind">What it is: an enemy (fights through the game's enemy AI), wildlife or a farm animal (walks, never
+/// fights: no combat AI), as kiln.creatures' catalog says. A creature block is an enemy body.</param>
+internal sealed record PetCreatureInfo(string Id, Guid Template, string? Variant, int LevelMax, string DisplayName, string? Problem = null,
+    CreatureKind Kind = CreatureKind.Enemy)
+{
+    /// <summary>The game's enemy AI fights for it (an attack order, EngineGuard); wildlife and farm animals have none.</summary>
+    public bool CanFight => Kind == CreatureKind.Enemy;
+}
 
 /// <summary>Resolves creature Kiln ids. Tests replace <see cref="PetCreatures.Source"/>.</summary>
 internal interface IPetCreatureSource
@@ -68,6 +75,15 @@ internal static class PetCreatures
         return Source.Resolve(id, out reason);
     }
 
+    /// <summary>Why a game creature of <paramref name="kind"/> cannot be a pet (null: it can): enemies, wildlife and farm
+    /// animals walk and can be pets (PETS-2: wildlife and farm pets); villagers and creatures of no known kind cannot, nor
+    /// can a boss.</summary>
+    internal static string? ProblemOf(string id, CreatureKind kind, bool boss) => kind switch
+    {
+        CreatureKind.Enemy or CreatureKind.Wildlife or CreatureKind.Animal => boss ? $"CreatureUnsupported: {id} is a boss" : null,
+        _ => $"CreatureUnsupported: {id} is {kind.ToString().ToLowerInvariant()}, and pets are enemies, wildlife or farm animals that walk in this Kiln",
+    };
+
     /// <summary>The registry's id rules over a list of (template, name): the template a <c>game:</c> id names.</summary>
     internal static (Guid Template, string? Reason) Match(string id, IEnumerable<(Guid Template, string Name)> templates)
     {
@@ -118,9 +134,7 @@ internal static class PetCreatures
             }
             var t = Creatures.Template(g)!;
             reason = null;
-            string? problem = t.Kind != CreatureKind.Enemy ? $"CreatureUnsupported: {id} is {t.Kind.ToString().ToLowerInvariant()}, and pets are enemy creatures that walk in this Kiln"
-                : t.IsBoss ? $"CreatureUnsupported: {id} is a boss" : null;
-            return new PetCreatureInfo(id, g, null, t.LevelMax, t.DisplayName.Length > 0 ? t.DisplayName : t.Name, problem);
+            return new PetCreatureInfo(id, g, null, t.LevelMax, t.DisplayName.Length > 0 ? t.DisplayName : t.Name, ProblemOf(id, t.Kind, t.IsBoss), t.Kind);
         }
     }
 }

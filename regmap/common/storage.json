@@ -1,0 +1,57 @@
+{
+  "regmap": 1,
+  "registry": "storage",
+  "entries": {
+    "kind": "resource",
+    "resourceType": "keen::ecs::TemplateResource",
+    "name": "name",
+    "unnamed": "template_%.8s",
+    "key": "templates",
+    "withComponent": [
+      "InventorySetup",
+      "FuelCraftingStock"
+    ],
+    "traits": {
+      "container": [
+        "InventorySetup"
+      ],
+      "station": [
+        "FactoryStation"
+      ]
+    }
+  },
+  "rows": {
+    "craftingStock": {
+      "paths": [
+        "InventoryCraftingStock"
+      ],
+      "conv": "hasComponent",
+      "needs": [
+        "InventorySetup"
+      ],
+      "read": "restart",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/stations.md 1.2, 1.3 and 16: RebuildBaseStock lists every entity holding the component in the base around it, every server frame; an entity holds its template's components, which the world registers when it loads the templates (before any is read: the boot back-end's copy; boot-structure-test: a component copied into a template is in the served resource); a client's own craft status and fill button run the same lists on its own templates (stations.md 10.2, 10.3)"
+    },
+    "areaDeposit": {
+      "paths": [
+        "InventoryCraftingStock.canReceiveAreaDeposit"
+      ],
+      "conv": "bool",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/stations.md 1.3 and 16: area_deposit_trigger reads the template's component (other_tpl, after the entity's own override) at every deposit, inventory_actions and player_ui read it too (the client's inventory screen shows the switch from it); template-only data: every entity reads the template's copy, the one kiln.gamedata's templates section holds"
+    },
+    "water": {
+      "paths": [
+        "FuelCraftingStock"
+      ],
+      "conv": "hasComponent",
+      "read": "restart",
+      "backend": "none",
+      "evidence": "docs/re/stations.md 1.2 and 16: RebuildBaseStock's second list, every entity holding the component whose fuel (its water) is not zero"
+    }
+  }
+}

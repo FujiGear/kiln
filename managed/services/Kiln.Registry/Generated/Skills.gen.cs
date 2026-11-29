@@ -3,7 +3,7 @@
 #nullable enable
 namespace Kiln.Registry;
 
-/// <summary>An entry of the skills registry. The nodes of the game's skill tree: what each costs in skill points, how many levels it has, its kind and class, and the ability it unlocks.</summary>
+/// <summary>An entry of the skills registry. The nodes of the game's skill tree: what each costs in skill points, how much it gives (and how that grows with its level), how many levels it has, its kind and class, the nodes it is linked with and the ability it unlocks.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/skills.md")]
 public sealed partial class SkillNodeEntry : IRegistryEntry
 {
@@ -36,6 +36,18 @@ public sealed partial class SkillNodeEntry : IRegistryEntry
     /// <summary>The ability item the node unlocks; absent for every node that unlocks none.</summary>
     [RegistryField("skills.unlocks", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public RegistryId? Unlocks => RegistryCells.OptionalId(_c, SkillNodeFields.Unlocks, _i);
+
+    /// <summary>How much the node gives: the amount its effect adds (an attribute node's +1 to its attribute, a passive's share: 0.2 for 20 %). A node whose amount is a whole number takes whole numbers only (a fraction is refused, never rounded), and an amount kept without a sign takes no negative number. A node with levels whose amount grows with its level gives 0 here and its growth in amountPerLevel. The node's effect reads it when it starts: an unlock, a character's join; an effect already running keeps what it started with. Nodes without an amount (roots, most active skills) read null and an edit of them is refused for that node.</summary>
+    [RegistryField("skills.amount", RegistryApplies.Now, JoinedClient = "now")]
+    public double Amount { get => RegistryCells.Double(_c, SkillNodeFields.Amount, _i); set => RegistryCells.Set(_c, SkillNodeFields.Amount, _i, value); }
+
+    /// <summary>How much more a node with levels gives at each level (the game scales it by the node's level, over amount). Read as amount is: when the node's effect starts. Null for a node whose amount does not grow with a level (an attribute node, a passive without levels), and an edit of it is refused for that node.</summary>
+    [RegistryField("skills.amountPerLevel", RegistryApplies.Now, JoinedClient = "now")]
+    public double AmountPerLevel { get => RegistryCells.Double(_c, SkillNodeFields.AmountPerLevel, _i); set => RegistryCells.Set(_c, SkillNodeFields.AmountPerLevel, _i, value); }
+
+    /// <summary>The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). Read-only: a link changes both nodes and the tree the world builds once, and a link taken away can cut a character's unlocked nodes off every root, which the game answers with a free reset of the whole tree at the next join. A mod links new nodes into the tree through Kiln's skill tree service.</summary>
+    [RegistryField("skills.links", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public global::System.Collections.Generic.IReadOnlyList<RegistryId> Links => new RegistryValueList<RegistryId>(_c, SkillNodeFields.Links, static (c, i) => RegistryCells.Id(c, SkillNodeFields.Links, i));
 }
 
 /// <summary>The node's kind: a root of the tree, an attribute, an active skill (it unlocks an ability) or a passive skill.</summary>
@@ -83,4 +95,7 @@ internal static class SkillNodeFields
     internal const int Kind = 0x00090003;
     internal const int Class = 0x00090004;
     internal const int Unlocks = 0x00090005;
+    internal const int Amount = 0x00090006;
+    internal const int AmountPerLevel = 0x00090007;
+    internal const int Links = 0x00090008;
 }

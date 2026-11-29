@@ -3,6 +3,8 @@
 //! Servers keep today's layout: library mods are synced into `<server>/kiln/mods/<id>/` with a
 //! `.kiln-source.json` marker, and switched off with `.disabled`, so other tools and the gate keep working.
 
+/// Drag and drop onto a server's Mods page: import, a plan of what goes where, then the install.
+pub mod add;
 pub mod backup;
 /// The Console view's source: the capture file of a windowless start, levels, following.
 pub mod console;
@@ -19,6 +21,8 @@ pub mod remote;
 pub mod run;
 pub mod settings;
 pub mod steamcmd;
+/// (0.2.0-dev.31.31) What brings a server back: restarts on Kiln.Admin's marker, crash restarts, the update first.
+pub mod supervise;
 
 #[cfg(all(test, unix))]
 mod tests;

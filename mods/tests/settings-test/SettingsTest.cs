@@ -299,14 +299,15 @@ public sealed partial class SettingsTestMod : Mod
         await Steps(2);
     }
 
-    // ---- 5. refusals: the documented ranges, unknown options, unknown names ----
+    // ---- 5. refusals: only what a setting cannot store (no range limits a mod's value since 0.2.0-dev.32, owner 2026-11-27:
+    // "no limits for mods"), unknown options, unknown names; a value outside the game's range is set and flagged ----
     private void Refusals()
     {
-        Expect("enemyDamageFactor", 10.0, "allowed 0.25 to 5");
-        Expect("playerStaminaFactor", 0.1, "allowed 0.25 to 4");
+        Expect("enemyDamageFactor", double.NaN, "not a finite number");
+        Expect("enemyDamageFactor", 1e39, "float32");
         Expect("weatherFrequency", "Monsoon", "Disabled");
-        Expect("dayTimeDuration", TimeSpan.FromMinutes(90), "2 to 60 minutes");
-        Expect("flameLevelFogRemoval", 21, "allowed 0 to 20");
+        Expect("dayTimeDuration", 1.5, "whole number");
+        Expect("flameLevelFogRemoval", 300, "does not fit");
         Expect("enableDurability", 0.5, "");
         try
         {
@@ -317,10 +318,16 @@ public sealed partial class SettingsTestMod : Mod
         {
             Pass("refuse.unknown", e.Message);
         }
-        var ok = Settings.TrySet("enemyDamageFactor", 6.0, out _, out var err, anyValue: true);
-        Check(ok && Math.Abs((double)Settings.Get("enemyDamageFactor") - 6.0) < 1e-6, "anyValue",
-            $"6 accepted past the documented range with anyValue ({err})");
-        Settings.Reset("enemyDamageFactor");
+        foreach (var (name, value) in new (string, object)[]
+                 { ("enemyDamageFactor", 10.0), ("playerStaminaFactor", 0.1), ("dayTimeDuration", TimeSpan.FromMinutes(90)), ("flameLevelFogRemoval", 21) })
+        {
+            var ok = Settings.TrySet(name, value, out _, out var err);
+            var info = Settings.Info(name);
+            Check(ok && info.OutsideGameRange, $"outside.{name}",
+                $"{Show(value)} set past the game's range {info.Min} to {info.Max} (flagged {info.OutsideGameRange}){(ok ? "" : ": " + err)}");
+            Settings.Reset(name);
+            Check(!Settings.Info(name).OutsideGameRange, $"outside.{name}.reset", "back inside the game's range after Reset");
+        }
     }
 
     private void Expect(string name, object value, string fragment)

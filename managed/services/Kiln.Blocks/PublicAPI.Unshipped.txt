@@ -35,8 +35,8 @@ static Kiln.SpeechPick.By(System.Func<Kiln.NpcLineContext!, int>! choose) -> Kil
 static Kiln.SpeechPick.InOrder.get -> Kiln.SpeechPick!
 static Kiln.SpeechPick.Random.get -> Kiln.SpeechPick!
 static Kiln.SpeechPick.Seeded(int seed) -> Kiln.SpeechPick!
-static Kiln.Npcs.Farewells(Kiln.EntityId npc) -> Kiln.NpcSpeech!
-static Kiln.Npcs.MenuLine(Kiln.EntityId npc) -> Kiln.NpcSpeech!
+static Kiln.Npcs.Farewells(Kiln.EntityId npc) -> Kiln.NpcLines!
+static Kiln.Npcs.MenuLine(Kiln.EntityId npc) -> Kiln.NpcLines!
 static Kiln.Npcs.MenuSay(Kiln.EntityId npc, Kiln.EntityId player, Kiln.UiText! text) -> Kiln.SpeechResult!
 static Kiln.Npcs.MenuSay(Kiln.EntityId npc, Kiln.EntityId player, string! text) -> Kiln.SpeechResult!
 Kiln.NpcTopic
@@ -86,8 +86,8 @@ static Kiln.NpcTopic.operator ==(Kiln.NpcTopic? left, Kiln.NpcTopic? right) -> b
 static Kiln.Npcs.Topics(Kiln.EntityId npc) -> Kiln.NpcTopics!
 Kiln.PetBlock
 Kiln.PetBlock.<Clone>$() -> Kiln.PetBlock!
-Kiln.PetBlock.Caps.get -> Kiln.PetCaps!
-Kiln.PetBlock.Caps.init -> void
+Kiln.PetBlock.Limits.get -> Kiln.PetLimits!
+Kiln.PetBlock.Limits.init -> void
 Kiln.PetBlock.Creature.get -> Kiln.PartRef<Kiln.CreatureBlock!>!
 Kiln.PetBlock.Creature.init -> void
 Kiln.PetBlock.Downed.get -> Kiln.PetDownedPolicy!
@@ -116,8 +116,8 @@ Kiln.ReviveBlock.CancelOnMovement.get -> bool
 Kiln.ReviveBlock.CancelOnMovement.init -> void
 Kiln.ReviveBlock.CancelOnObservedOwnerDamage.get -> bool
 Kiln.ReviveBlock.CancelOnObservedOwnerDamage.init -> void
-Kiln.ReviveBlock.ChannelSeconds.get -> double
-Kiln.ReviveBlock.ChannelSeconds.init -> void
+Kiln.ReviveBlock.ChannelDuration.get -> System.TimeSpan
+Kiln.ReviveBlock.ChannelDuration.init -> void
 Kiln.ReviveBlock.Cost.get -> Kiln.ReviveCostBlock?
 Kiln.ReviveBlock.Cost.init -> void
 Kiln.ReviveBlock.Equals(Kiln.ReviveBlock? other) -> bool
@@ -154,13 +154,13 @@ static Kiln.ReviveCostBlock.operator !=(Kiln.ReviveCostBlock? left, Kiln.ReviveC
 static Kiln.ReviveCostBlock.operator ==(Kiln.ReviveCostBlock? left, Kiln.ReviveCostBlock? right) -> bool
 Kiln.TamingBlock
 Kiln.TamingBlock.<Clone>$() -> Kiln.TamingBlock!
-Kiln.TamingBlock.Creatures.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.TamingBlock.Creatures.get -> System.Collections.Generic.IReadOnlyList<Kiln.PartRef<Kiln.CreatureBlock!>!>!
 Kiln.TamingBlock.Creatures.init -> void
 Kiln.TamingBlock.Equals(Kiln.TamingBlock? other) -> bool
-Kiln.TamingBlock.InactivitySeconds.get -> double
-Kiln.TamingBlock.InactivitySeconds.init -> void
-Kiln.TamingBlock.MaxAttemptSeconds.get -> double
-Kiln.TamingBlock.MaxAttemptSeconds.init -> void
+Kiln.TamingBlock.InactivityTimeout.get -> System.TimeSpan
+Kiln.TamingBlock.InactivityTimeout.init -> void
+Kiln.TamingBlock.MaxAttemptDuration.get -> System.TimeSpan
+Kiln.TamingBlock.MaxAttemptDuration.init -> void
 Kiln.TamingBlock.Pet.get -> Kiln.PartRef<Kiln.PetBlock!>?
 Kiln.TamingBlock.Pet.init -> void
 Kiln.TamingBlock.RangeMeters.get -> double
@@ -175,6 +175,8 @@ Kiln.TamingBlock.Steps.get -> System.Collections.Generic.IReadOnlyList<Kiln.Tami
 Kiln.TamingBlock.Steps.init -> void
 Kiln.TamingBlock.SummonPet.get -> bool
 Kiln.TamingBlock.SummonPet.init -> void
+Kiln.TamingBlock.HoldRefunds.get -> System.TimeSpan
+Kiln.TamingBlock.HoldRefunds.init -> void
 Kiln.TamingBlock.TamingBlock() -> void
 Kiln.TamingBlock.Was.get -> string?
 Kiln.TamingBlock.Was.init -> void
@@ -210,3 +212,19 @@ static Kiln.TamingStepBlock.Tool(Kiln.ItemRef item, int wear = 1, bool allowBrea
 static Kiln.TamingStepBlock.Weaken(double maxHealthFraction) -> Kiln.TamingStepBlock!
 static Kiln.TamingStepBlock.operator !=(Kiln.TamingStepBlock? left, Kiln.TamingStepBlock? right) -> bool
 static Kiln.TamingStepBlock.operator ==(Kiln.TamingStepBlock? left, Kiln.TamingStepBlock? right) -> bool
+Kiln.NpcLines
+Kiln.NpcLines.Clear() -> void
+Kiln.NpcLines.Kind.get -> Kiln.NpcLineKind
+Kiln.NpcLines.ModId.get -> string!
+Kiln.NpcLines.Mode.get -> Kiln.SpeechMode
+Kiln.NpcLines.Npc.get -> Kiln.EntityId
+Kiln.NpcLines.Pick.get -> Kiln.SpeechPick!
+Kiln.NpcLines.Pick.set -> void
+Kiln.NpcLines.Priority.get -> int
+Kiln.NpcLines.Priority.set -> void
+Kiln.NpcLines.Refresh() -> void
+Kiln.NpcLines.Replace(System.Collections.Generic.IEnumerable<Kiln.UiText!>! lines) -> Kiln.SpeechResult!
+Kiln.NpcLines.Replace(params string![]! lines) -> Kiln.SpeechResult!
+override Kiln.NpcLines.ToString() -> string!
+Kiln.NpcControl.Pet.get -> Kiln.PetSnapshot?
+Kiln.NpcControl.PetOwner.get -> Kiln.EntityId
