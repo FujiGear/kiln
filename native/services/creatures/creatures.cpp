@@ -2,10 +2,13 @@
 // kiln.creatures: per-creature runtime (values with owner layers, private template copies), the creature catalog,
 // AI state/target events, commands, the lab readiness switch. Contract: native/core/abi/services/kiln_creatures.h;
 // evidence: docs/re/creatures.md; usage: docs/kiln/services/creatures.md.
+// gate: binder creatureState (kiln.creatures' per-entity values: the old owner layers and the Gate's layer above them;
+// the old API's writes are journaled under their mod through ../combat/gate_note.h)
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
 
+#include "../combat/gate_note.h"
 #include "internal.h"
 #include "services/kiln_spawn.h"
 #include "services/kiln_world.h"
@@ -14,6 +17,7 @@ namespace kcr {
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
+kc::gatenote::Notes g_gate_notes;  // the old API's writes, journaled in the Gate's creatureState
 uint64_t g_step = 0;
 Layout L;
 Fns fn;
@@ -312,9 +316,56 @@ KilnResult KILN_CALL t_inspect(KilnEntity e, KilnCreatureInfo* out) {
     return KILN_OK;
 }
 
+// creatureState's name of a per-entity value (the Gate's journal of the old API's layers), "" for none
+std::string gate_field_name(uint32_t field, uint32_t index) {
+    switch (field) {
+        case KILN_CF_LEVEL: return "level";
+        case KILN_CF_FACTION: return "faction";
+        case KILN_CF_SCALE: return "scale";
+        case KILN_CF_XP: return "xpFactor";
+        case KILN_CF_SPEED: return "speedFactor";
+        case KILN_CF_DAMAGE: return "damageFactor";
+        case KILN_CF_LOOT_DISABLED: return "loot.disabled";
+        case KILN_CF_RESIST: {
+            static constexpr std::pair<uint32_t, const char*> kResist[] = {
+                {1, "physical"}, {2, "cut"}, {3, "pierce"}, {4, "blunt"}, {5, "wood"}, {6, "stone"}, {7, "metal"}, {8, "poison"},
+                {9, "explosion"}, {10, "skillShot"}, {15, "fire"}, {16, "shroud"}, {17, "ice"}, {18, "lightning"}};
+            for (const auto& [slot, name] : kResist)
+                if (slot == index) return std::string("resist.") + name;
+            return {};
+        }
+        default: return {};
+    }
+}
+KilnContentValue gate_value(uint32_t field, const KilnCreatureValue& v) {
+    KilnContentValue c{};
+    if (field == KILN_CF_LOOT_DISABLED) c.type = KILN_CV_BOOL, c.i = v.number != 0, c.f = c.i;
+    else if (field == KILN_CF_LEVEL || field == KILN_CF_FACTION) c.type = KILN_CV_INT, c.i = static_cast<int64_t>(std::llround(v.number)), c.f = static_cast<double>(c.i);
+    else c.type = KILN_CV_FLOAT, c.f = v.number, c.i = static_cast<int64_t>(v.number);
+    return c;
+}
+
 KilnResult KILN_CALL t_set(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t index, const KilnCreatureValue* v) {
     TICK_ONLY();
-    return layer_set(owner, e, field, index, v);
+    // the Gate (creatureState): the old API's layer stays kiln.creatures' own (the old stack, reverted by its own release);
+    // the Gate journals it under the calling mod, as kept (kiln.creatures puts the value back itself)
+    const std::string name = owner ? gate_field_name(field, index) : std::string();
+    KilnCreatureValue before{};
+    const bool noted = !name.empty() && layer_get(e, field, index, &before) == KILN_OK;
+    const KilnResult rc = layer_set(owner, e, field, index, v);
+    KilnCreatureValue after{};
+    if (rc == KILN_OK && noted && layer_get(e, field, index, &after) == KILN_OK)
+        g_gate_notes.once(owner, name, e, gate_value(field, before), gate_value(field, after), "CreatureRef", true);
+    return rc;
+}
+KilnResult KILN_CALL t_gate_set(KilnOwner service, KilnEntity e, uint32_t field, uint32_t index, const KilnCreatureValue* v) {
+    TICK_ONLY();
+    if (!service) return KILN_ERR_INVALID_ARGUMENT;
+    return layer_gate_set(e, field, index, v);
+}
+KilnResult KILN_CALL t_gate_below(KilnEntity e, uint32_t field, uint32_t index, KilnCreatureValue* out) {
+    TICK_ONLY();
+    return layer_gate_below(e, field, index, out);
 }
 KilnResult KILN_CALL t_get(KilnEntity e, uint32_t field, uint32_t index, KilnCreatureValue* out) {
     TICK_ONLY();
@@ -396,6 +447,7 @@ const KilnCreaturesApi kTable = {
     &rules_drain_api, &rules_condition_set_api, &rules_condition_clear_api, &rules_condition_stats_api, &rules_pump_api,
     &rules_phase_set_api, &rules_phase_get_api, &rules_status_api, &rules_job_handler_api,
     &attack_override_api, &attack_pick_arsenal_api, &ai_switch_api, &ai_switch_get_api, &target_prefer_api,
+    &t_gate_set, &t_gate_below,
 };
 
 }  // namespace
@@ -442,6 +494,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < offsetof(KilnApi, side)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    g_gate_notes.init(api, owner);
     info->id = kstr(KILN_CREATURES_SERVICE);
     info->version = kstr("1");
     info->on_ready = &on_ready;

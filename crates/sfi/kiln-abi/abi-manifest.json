@@ -2067,6 +2067,8 @@
             "attack_override": 280,
             "attack_pick_arsenal": 288,
             "command": 136,
+            "gate_below": 328,
+            "gate_set": 320,
             "get": 64,
             "header": 0,
             "inspect": 48,
@@ -2092,7 +2094,7 @@
             "template_find": 40,
             "template_get": 32
           },
-          "size": 320
+          "size": 336
         },
         "KilnCreaturesStatus": {
           "align": 8,
@@ -2186,7 +2188,7 @@
           "size": 184
         }
       },
-      "sha256": "c7b4640c57b742f7876c37f0885223f8c59d5baed74d5ea428317272f97b43b2"
+      "sha256": "3964390152511bfd0f66885a88b6da64ca2976b3229100587fa3e9deae5703c8"
     },
     "native/core/abi/services/kiln_decisions.h": {
       "function_macros": [],
@@ -10911,7 +10913,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "d60150fbe82042402d1e6c633979bd9ccc809a84ea5251b1cf1c8ecd92cd199b",
+    "src/layout.rs": "d0c745fd477c6112bfbab9b608d3967ab7807f1669683bf5225ad11d93192d52",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
@@ -10929,7 +10931,7 @@
     "src/services/kiln_component_changes.rs": "91d043f6b4257e141af61bc4659fcb8a5d3be65dbcdfac9d338dc9910f108288",
     "src/services/kiln_content.rs": "97d208074903a0a0c62d90c9d8238ea56adf8c91be77d9c2b85795f8d5f81056",
     "src/services/kiln_creature_control.rs": "57bd170993d6d3b4462e01d79eb1b117a91f39fc2ec86dc733d6cf9aea6a080e",
-    "src/services/kiln_creatures.rs": "78c648da71e905df9e7b816a6a962393ccde88b559b44858da73beb13a387f45",
+    "src/services/kiln_creatures.rs": "57445847342816c448f19d2e01e8f27103f3f49879ef6e55fffbfcd99a9cc899",
     "src/services/kiln_decisions.rs": "45c2c15581e800dcfb3ca6764fdee2760cadc07af59b2ddc5e9691953176d740",
     "src/services/kiln_eml.rs": "f14dcf2521847e30d61ed8d7e8bce6dbcb4196b6155f09e89702df3c9c8e194b",
     "src/services/kiln_eml_archive.rs": "60b3c01d20c6bfd91ed2c85f9e0fd5fcadf2564fc1e91204f93fb8387ba2970e",

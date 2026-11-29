@@ -31,6 +31,8 @@ struct Layer {
     KilnOwner owner;
     KilnCreatureValue v;
 };
+// The Gate's layer (creatureState: gate_set): always the top of a stack, above every owner's layer (the two stacks)
+constexpr KilnOwner kGateLayer = ~KilnOwner{0};
 
 struct FieldState {
     KilnCreatureValue original{};
@@ -452,8 +454,11 @@ KilnResult layer_set(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t ind
     }
     auto it = std::find_if(fs.stack.begin(), fs.stack.end(), [&](const Layer& l) { return l.owner == owner; });
     if (it != fs.stack.end()) fs.stack.erase(it);
-    fs.stack.push_back({owner, *v});
-    // validate by writing; on refusal drop the layer again
+    // an owner's layer goes beneath the Gate's (the Gate's layer stays on top: creatureState's two stacks)
+    const bool under_gate = owner != kGateLayer && !fs.stack.empty() && fs.stack.back().owner == kGateLayer;
+    const size_t at = under_gate ? fs.stack.size() - 1 : fs.stack.size();
+    fs.stack.insert(fs.stack.begin() + static_cast<std::ptrdiff_t>(at), Layer{owner, *v});
+    // validate by writing; on refusal drop the layer again (under the Gate's layer: validated, then the Gate's put back)
     bool ok;
     if (is_mask(field) || field == KILN_CF_SPEED) {
         apply(e, field, index, fs);
@@ -461,9 +466,10 @@ KilnResult layer_set(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t ind
         if (field == KILN_CF_SPEED && !(v->number >= 0 && v->number <= 20)) ok = false;
     } else {
         ok = write_field(e, field, index, *v, &fs);
+        if (ok && under_gate) apply(e, field, index, fs);
     }
     if (!ok) {
-        fs.stack.pop_back();
+        fs.stack.erase(fs.stack.begin() + static_cast<std::ptrdiff_t>(at));
         apply(e, field, index, fs);
         if (fs.stack.empty()) st->fields.erase(key(field, index));
         drop_if_empty(e);
@@ -482,6 +488,38 @@ KilnResult layer_get(KilnEntity e, uint32_t field, uint32_t index, KilnCreatureV
     }
     if (!read_field(e, field, index, out, fs)) return entity_exists(e) ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
     return KILN_OK;
+}
+
+KilnResult layer_gate_set(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatureValue* v) {
+    if (v) return layer_set(kGateLayer, e, field, index, v);
+    return layer_reset(kGateLayer, e, field, index, nullptr);
+}
+
+KilnResult layer_gate_below(KilnEntity e, uint32_t field, uint32_t index, KilnCreatureValue* out) {
+    if (!out || field == 0 || field >= KILN_CF_COUNT || (field != KILN_CF_RESIST && index != 0) || index >= 19)
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (EntityState* st = state_of(e, false)) {
+        auto it = st->fields.find(key(field, index));
+        if (it != st->fields.end()) {
+            const auto& stk = it->second.stack;
+            const size_t n = !stk.empty() && stk.back().owner == kGateLayer ? stk.size() - 1 : stk.size();
+            if (is_mask(field)) {
+                uint32_t u = 0;
+                for (size_t i = 0; i < n; ++i) u |= static_cast<uint32_t>(static_cast<int64_t>(stk[i].v.number));
+                *out = KilnCreatureValue{};
+                out->number = u;
+                return KILN_OK;
+            }
+            if (field == KILN_CF_SPEED) {
+                *out = KilnCreatureValue{};
+                out->number = n ? stk[n - 1].v.number : 1.0;
+                return KILN_OK;
+            }
+            *out = n ? stk[n - 1].v : it->second.original;
+            return KILN_OK;
+        }
+    }
+    return layer_get(e, field, index, out);
 }
 
 namespace {

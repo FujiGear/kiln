@@ -1531,7 +1531,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnRulesStatus, job_ticks) == 160);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnRulesStatus, job_calls) == 168);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnRulesStatus, job_tick_hz) == 176);
-    assert!(core::mem::size_of::<crate::services::kiln_creatures::KilnCreaturesApi>() == 320);
+    assert!(core::mem::size_of::<crate::services::kiln_creatures::KilnCreaturesApi>() == 336);
     assert!(core::mem::align_of::<crate::services::kiln_creatures::KilnCreaturesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, status) == 8);
@@ -1573,6 +1573,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, ai_switch) == 296);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, ai_switch_get) == 304);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, target_prefer) == 312);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, gate_set) == 320);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, gate_below) == 328);
     assert!(core::mem::size_of::<crate::services::kiln_decisions::KilnEventEntityKey>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_decisions::KilnEventEntityKey>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_decisions::KilnEventEntityKey, entity) == 0);

@@ -172,6 +172,10 @@ std::string guid_text(const uint8_t g[16]);
 KilnResult layer_set(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t index, const KilnCreatureValue* v);
 KilnResult layer_get(KilnEntity e, uint32_t field, uint32_t index, KilnCreatureValue* out);
 KilnResult layer_reset(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t index, uint32_t* out_count);
+// The Gate's layer (creatureState, kiln.combat's binder): always above every owner's layer; v NULL drops it
+KilnResult layer_gate_set(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatureValue* v);
+// The value beneath the Gate's layer (the top owner layer, else the original, else the value now)
+KilnResult layer_gate_below(KilnEntity e, uint32_t field, uint32_t index, KilnCreatureValue* out);
 KilnResult copy_set(KilnOwner owner, KilnEntity e, std::string_view component, std::string_view path,
                     std::string_view value);
 KilnResult copy_get(KilnEntity e, std::string_view component, std::string_view path, std::string* out,

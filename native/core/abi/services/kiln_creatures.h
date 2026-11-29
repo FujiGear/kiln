@@ -405,6 +405,17 @@ typedef struct KilnCreaturesApi {
      * lies ahead, and Kiln re-asserts both every Pre. target 0 lets go. Send a threat through `command` too, so that the AI
      * stays in Combat. Released with `owner`. Tick. */
     KilnResult(KILN_CALL* target_prefer)(KilnOwner owner, KilnEntity entity, KilnEntity target, float seconds);
+
+    /* ---- since 0.2.0-dev.32 round 3 (the Gate; check header.size >= offsetof(KilnCreaturesApi, gate_below) + sizeof(void*)) ----
+     * The Gate's layer of a per-entity value (creatureState, docs/kiln/services/gate.md): one Kiln layer kept above every
+     * owner's layer of `set`, whatever their order (the two stacks: owners' layers are the old stack beneath it). Only
+     * kiln.combat's creatureState binder calls it, with its own owner. value NULL drops the Gate's layer (the value
+     * beneath comes back). UNAVAILABLE: the entity lacks the component; INVALID_ARGUMENT: bad field/index/value. Tick. */
+    KilnResult(KILN_CALL* gate_set)(KilnOwner service, KilnEntity entity, uint32_t field, uint32_t index,
+                                    const KilnCreatureValue* value);
+    /* The value beneath the Gate's layer: the top owner layer, else the value before the first change, else the value
+     * now (no layer at all). Tick. */
+    KilnResult(KILN_CALL* gate_below)(KilnEntity entity, uint32_t field, uint32_t index, KilnCreatureValue* out);
 } KilnCreaturesApi;
 
 #ifdef __cplusplus
