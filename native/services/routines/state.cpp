@@ -352,7 +352,8 @@ void Book::pre(uint64_t step, const Resolver& where) {
     // 3. this step's villagers for the hooks: a hold before a routine (since 0.2.0-dev.31.33)
     if (assignments_.empty() && holds_.empty()) {
         if (!engine_.empty()) engine_.clear();
-        retired_holds_.clear();
+        retired_holds_.clear();  // no list names them any more: the engine was cleared (or is empty)
+        retired_holds_older_.clear();
         return;
     }
     std::vector<Bind> binds;
