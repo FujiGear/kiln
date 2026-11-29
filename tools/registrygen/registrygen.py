@@ -230,6 +230,7 @@ def load(root):
     errors += check_lengths(regs)
     errors += check_type_names(regs)
     errors += check_kiln_names(regs, kiln_type_names(root))
+    errors += check_gate_class_names(regs, kiln_type_owners(root))
     errors += check_game_words(regs, game_names(root, regs))
     return Model(regs, errors, str(root))
 
@@ -362,6 +363,39 @@ def kiln_type_names(root):
             if m:
                 out.setdefault(m.group(1), p.parent.name)
     return out
+
+
+def kiln_type_owners(root):
+    """{name: {assemblies}} of the public types of namespace Kiln in every PublicAPI record (Kiln.Gate's and Kiln.Registry's
+    too): every assembly that declares Kiln.<name>, where kiln_type_names keeps the first only."""
+    out = {}
+    managed = Path(root) / "managed"
+    if not managed.is_dir():
+        return out
+    for p in sorted(managed.rglob("PublicAPI.*.txt")):
+        if p.name not in ("PublicAPI.Shipped.txt", "PublicAPI.Unshipped.txt") or {"bin", "obj"} & set(p.parts):
+            continue
+        for line in p.read_text(encoding="utf-8-sig").splitlines():
+            m = KILN_TYPE_LINE.match(line.strip())
+            if m:
+                out.setdefault(m.group(1), set()).add(p.parent.name)
+    return out
+
+
+def check_gate_class_names(regs, owners):
+    """TM3 (dev.32 round 3): an instance or asset kind's class is generated into Kiln.Gate in namespace Kiln (Kiln.<type
+    name>), so a public Kiln type of that name in another assembly is one full name in two assemblies: a project that
+    references both (a mod, Kiln.TestKit) cannot name either (CS0433). Kiln.Gate's own record lists the generated classes."""
+    errs = []
+    for reg in regs.values():
+        if not (reg.instance or reg.assets):
+            continue
+        others = sorted(owners.get(reg.type_name, set()) - {"Kiln.Gate"})
+        if others:
+            errs.append(f"{reg.name}: its Kiln.Gate class Kiln.{reg.type_name} has the full name of a public type of "
+                        f"{', '.join(others)}: a project referencing both cannot name either (CS0433); give the kind a "
+                        f"typeName")
+    return errs
 
 
 def check_kiln_names(regs, kiln):

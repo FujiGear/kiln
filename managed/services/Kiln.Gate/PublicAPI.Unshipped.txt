@@ -547,14 +547,14 @@
 [KILNX032]static Kiln.WorldState.Craft(Kiln.GateKey key, Kiln.GateKey station, long recipe, long? count = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.WorldState.Collect(Kiln.GateKey key, Kiln.GateKey station) -> Kiln.GateAction!
 [KILNX032]static Kiln.WorldState.CraftSource(Kiln.GateKey key, string! op, long? handle = null) -> Kiln.GateAction!
-[KILNX032]Kiln.ClientSkills
-[KILNX032]const Kiln.ClientSkills.Name = "clientSkills" -> string!
-[KILNX032]static readonly Kiln.ClientSkills.Nodes -> Kiln.GateField<int>!
-[KILNX032]static readonly Kiln.ClientSkills.Ready -> Kiln.GateField<bool>!
-[KILNX032]Kiln.ClientStations
-[KILNX032]const Kiln.ClientStations.Name = "clientStations" -> string!
-[KILNX032]static readonly Kiln.ClientStations.Count -> Kiln.GateField<int>!
-[KILNX032]static readonly Kiln.ClientStations.Ready -> Kiln.GateField<bool>!
+[KILNX032]Kiln.ClientSkillCache
+[KILNX032]const Kiln.ClientSkillCache.Name = "clientSkills" -> string!
+[KILNX032]static readonly Kiln.ClientSkillCache.Nodes -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ClientSkillCache.Ready -> Kiln.GateField<bool>!
+[KILNX032]Kiln.ClientStationCache
+[KILNX032]const Kiln.ClientStationCache.Name = "clientStations" -> string!
+[KILNX032]static readonly Kiln.ClientStationCache.Count -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ClientStationCache.Ready -> Kiln.GateField<bool>!
 [KILNX032]Kiln.LocalAudio
 [KILNX032]const Kiln.LocalAudio.Name = "localAudio" -> string!
 [KILNX032]static readonly Kiln.LocalAudio.Live -> Kiln.GateField<int>!

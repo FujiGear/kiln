@@ -1,7 +1,7 @@
 {
   "registrySchema": 1,
   "registry": "clientSkills",
-  "typeName": "ClientSkills",
+  "typeName": "ClientSkillCache",
   "version": "0.1.0",
   "stability": "experimental",
   "experimentalId": "KILNX032",

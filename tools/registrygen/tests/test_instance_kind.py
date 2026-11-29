@@ -207,6 +207,28 @@ class InstanceKind(unittest.TestCase):
         finally:
             tree.close()
 
+    def test_a_kind_class_never_takes_a_public_kiln_types_name(self):
+        """TM3: an instance (or asset) kind's class is generated into Kiln.Gate in namespace Kiln, so a public Kiln type of
+        the same name in another assembly is one full name in two assemblies, and a project referencing both cannot name
+        either (CS0433). The merged tree broke this way: G15's clientSkills and clientStations made Kiln.ClientSkills and
+        Kiln.ClientStations, shipped in Kiln.Skills and Kiln.Blocks, and Kiln.TestKit's fakes stopped compiling. Kiln.Gate's
+        own record (which lists the generated classes) is no clash; a typeName gives the kind another class."""
+        t = self.tree()
+        try:
+            for project, line in (("Kiln.Skills", "Kiln.CreatureState"), ("Kiln.Gate", "[KILNX032]Kiln.PetState")):
+                d = t.root / "managed" / "services" / project
+                d.mkdir(parents=True)
+                (d / "PublicAPI.Shipped.txt").write_text("#nullable enable\n" + line + "\n")
+            errs = rg.load(t.root).errors
+            self.assertTrue(any("creatureState" in e and "Kiln.CreatureState" in e and "Kiln.Skills" in e and "CS0433" in e
+                                for e in errs), errs)
+            renamed = copy.deepcopy(CREATURE)
+            renamed["typeName"] = "CreatureLiveState"
+            t.write(renamed, "creatureState")
+            self.assertEqual(rg.load(t.root).errors, [])
+        finally:
+            t.close()
+
     def test_no_regmap_rows(self):
         t = self.tree()
         try:

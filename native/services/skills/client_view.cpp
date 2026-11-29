@@ -277,8 +277,8 @@ kiln::clientgate::Kind& gate_kind() {
     static kiln::clientgate::Kind k = [] {
         kiln::clientgate::Callbacks cb;
         cb.read = &gate_read;
-        return kiln::clientgate::Kind(gs::kClientSkillsRegistry, gs::kClientSkillsFields, gs::kClientSkillsFieldCount, nullptr, 0,
-                                      gs::kClientSkillsKey, KILN_WORLD_CLIENT, gs::kClientSkillsSide, cb,
+        return kiln::clientgate::Kind(gs::kClientSkillCacheRegistry, gs::kClientSkillCacheFields, gs::kClientSkillCacheFieldCount, nullptr, 0,
+                                      gs::kClientSkillCacheKey, KILN_WORLD_CLIENT, gs::kClientSkillCacheSide, cb,
                                       KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
     }();
     return k;

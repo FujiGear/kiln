@@ -981,10 +981,10 @@ inline constexpr KilnGateActionDesc kWorldStateActions[] = {
 inline constexpr uint32_t kWorldStateActionCount = sizeof(kWorldStateActions) / sizeof(kWorldStateActions[0]);
 
 // clientSkills 0.1.0: key world, side client
-inline constexpr const char kClientSkillsRegistry[] = "clientSkills";
-inline constexpr uint32_t kClientSkillsKey = KILN_GATE_KEY_WORLD;
-inline constexpr uint32_t kClientSkillsSide = KILN_SIDE_CLIENT;
-inline constexpr KilnGateFieldDesc kClientSkillsFields[] = {
+inline constexpr const char kClientSkillCacheRegistry[] = "clientSkills";
+inline constexpr uint32_t kClientSkillCacheKey = KILN_GATE_KEY_WORLD;
+inline constexpr uint32_t kClientSkillCacheSide = KILN_SIDE_CLIENT;
+inline constexpr KilnGateFieldDesc kClientSkillCacheFields[] = {
     {{"nodes", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 1966081u,
      0.0, 1000000.0, {"", 0}},
@@ -992,13 +992,13 @@ inline constexpr KilnGateFieldDesc kClientSkillsFields[] = {
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 1966082u,
      1.0, 0.0, {"", 0}},
 };
-inline constexpr uint32_t kClientSkillsFieldCount = sizeof(kClientSkillsFields) / sizeof(kClientSkillsFields[0]);
+inline constexpr uint32_t kClientSkillCacheFieldCount = sizeof(kClientSkillCacheFields) / sizeof(kClientSkillCacheFields[0]);
 
 // clientStations 0.1.0: key world, side client
-inline constexpr const char kClientStationsRegistry[] = "clientStations";
-inline constexpr uint32_t kClientStationsKey = KILN_GATE_KEY_WORLD;
-inline constexpr uint32_t kClientStationsSide = KILN_SIDE_CLIENT;
-inline constexpr KilnGateFieldDesc kClientStationsFields[] = {
+inline constexpr const char kClientStationCacheRegistry[] = "clientStations";
+inline constexpr uint32_t kClientStationCacheKey = KILN_GATE_KEY_WORLD;
+inline constexpr uint32_t kClientStationCacheSide = KILN_SIDE_CLIENT;
+inline constexpr KilnGateFieldDesc kClientStationCacheFields[] = {
     {{"count", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2031617u,
      0.0, 1000000.0, {"", 0}},
@@ -1006,7 +1006,7 @@ inline constexpr KilnGateFieldDesc kClientStationsFields[] = {
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2031618u,
      1.0, 0.0, {"", 0}},
 };
-inline constexpr uint32_t kClientStationsFieldCount = sizeof(kClientStationsFields) / sizeof(kClientStationsFields[0]);
+inline constexpr uint32_t kClientStationCacheFieldCount = sizeof(kClientStationCacheFields) / sizeof(kClientStationCacheFields[0]);
 
 // localAudio 0.1.0: key world, side client
 inline constexpr const char kLocalAudioRegistry[] = "localAudio";
