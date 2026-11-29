@@ -190,7 +190,8 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
   joined another's world (and in the main menu) it is empty. Since 0.2.0-dev.32 `MaxStack`, `Rarity` and `LevelMin/Max` are
   the items registry's values wherever a mod changed them (registry edits, data packs, Content code: the rows of
   registry.json), and the catalog is read again at each registry generation, so a live `Registry.Change` shows too (a tick or
-  two after the change, when the registry's report moved on).
+  two after the change, when the registry's report moved on); a write the registry reports later within the same
+  generation (another loader's, code over the registry's layer) shows within about 10 s.
 - `Items.DisplayName(item)` (since 0.2.0-dev.29.15, any side, any thread, never waits): the item's name for players. On a game
   client in the game's text language, read from the game's own texts (its loca table of that language), also on a joined
   client and in the main menu; a new item of kiln.content: its definition's text for that language (`Texts`, then

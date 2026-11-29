@@ -96,6 +96,26 @@ public sealed class FlameLimitsTests
     }
 
     [Fact]
+    public void While_the_registry_values_are_prepared_the_view_is_read_once_per_generation()
+    {
+        // a mod's loop over the levels (More Flame Altars asks LimitsAt for every level) while the registry's values are being
+        // prepared: the view's table of this generation is read once, not at every call (each read is a select and five members)
+        var f = new RegistryReadsFake().Refuse("balance", "game:balance", "flameLevelMax", RegistryReads.Unavailable, "preparing");
+        Registry(max: 10, view: FlameLimitsReader.View, entry: "game:balancingtable_82706b40", into: f).Entries(FlameLimitsReader.View, "game:balancingtable_82706b40");
+        With(f, () =>
+        {
+            for (var level = 0; level <= 10; level++) Assert.Equal(level + 1, FlameLimitsReader.At(level)!.Altars);
+            Assert.Equal(1, f.Selects);
+            f.Generation = 2;  // another generation: read again
+            Assert.Equal(4, FlameLimitsReader.At(3)!.Altars);
+            Assert.Equal(2, f.Selects);
+            // the registry's values once prepared, as before
+            Registry(max: 10, fogBase: 60, into: f);
+            Assert.Equal(90, FlameLimitsReader.At(3)!.FogResistance);
+        });
+    }
+
+    [Fact]
     public void Values_that_do_not_look_like_the_games_read_as_null()
     {
         static JsonArray L(int n) => new(Enumerable.Range(0, n).Select(i => (JsonNode?)i).ToArray());

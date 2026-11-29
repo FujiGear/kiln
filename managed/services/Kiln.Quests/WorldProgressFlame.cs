@@ -21,6 +21,8 @@ internal static class FlameLimitsReader
     private static Table? _table;
     private static ulong _generation;
     private static bool _final;
+    private static Table? _viewTable;      // the game data view's table of _viewGeneration (while the registry prepares)
+    private static ulong _viewGeneration;
 
     public static FlameLimits? At(int level)
     {
@@ -40,6 +42,8 @@ internal static class FlameLimitsReader
             _table = null;
             _generation = 0;
             _final = false;
+            _viewTable = null;
+            _viewGeneration = 0;
         }
     }
 
@@ -51,8 +55,19 @@ internal static class FlameLimitsReader
             if (generation == 0) return null;  // before the registry stage ended (or without a registry): nothing to read yet
             if (_final && _generation == generation) return _table;
             var t = FromRegistry(out var preparing);
-            if (t is null) t = FromView();
-            // a table from the view while the registry's values are being prepared is used, and read again at the next call
+            if (t is null)
+            {
+                // the view's table is read once per generation (the values the game read at its start), not at every call of a
+                // mod's loop over the levels while the registry's values are being prepared
+                if (_viewTable is null || _viewGeneration != generation)
+                {
+                    _viewTable = FromView();
+                    _viewGeneration = generation;
+                }
+                t = _viewTable;
+            }
+            // a table from the view while the registry's values are being prepared is used, and the registry asked again at the
+            // next call
             _final = !preparing;
             _generation = generation;
             return _table = t;

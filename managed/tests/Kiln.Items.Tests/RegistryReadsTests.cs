@@ -2,6 +2,7 @@
 // Kiln's one reader (Kiln.Api RegistryReads, dev.32 round 3 G3) and Items.Get/ItemInfo on it: the items registry's result of
 // every field a writer changed (registry.json's rows), read again at each registry generation; a field no row names keeps
 // the game's value, so a mod set without changes reads exactly what it read before (the old mods' guard).
+#pragma warning disable KILNX031 // RegistryReadyPhase (Kiln.Host's ready relay) is evaluation API: Kiln's own test may use it
 using System.Text.Json.Nodes;
 using Kiln;
 using Kiln.TestKit;
@@ -87,6 +88,56 @@ public sealed class RegistryReadsTests : IDisposable
         Assert.True(RegistryReads.Rows!.TryGet("items", "game:wood", "maxStack", out var v));
         Assert.Equal(500, v!.GetValue<int>());
         Assert.Equal(2, _registry.Reports);
+    }
+
+    [Fact]
+    public void A_report_rebuilt_without_a_new_generation_is_read_again_at_the_recheck()
+    {
+        var every = RegistryReads.RecheckEveryMs;
+        try
+        {
+            _registry.Row("items", "game:wood", "maxStack", 1000);
+            var first = RegistryReads.Rows!;
+            // kiln.registry rebuilds registry.json's rows without a new generation (a write after its last report: another
+            // loader's, a Content code writer over the registry's layer; registry.md "no new generation, no ready event")
+            _registry.ClearRows().Row("items", "game:wood", "maxStack", 640);
+            Assert.Same(first, RegistryReads.Rows);  // within the recheck interval: the rows read before, no second read
+            Assert.Equal(1, _registry.Reports);
+            RegistryReads.RecheckEveryMs = 0;
+            var again = RegistryReads.Rows!;
+            Assert.True(again.TryGet("items", "game:wood", "maxStack", out var v));
+            Assert.Equal(640, v!.GetValue<int>());
+            Assert.Equal(1ul, again.Generation);
+            Assert.NotEqual(first.Revision, again.Revision);
+            // a report read again that did not change is not published again (no reader rebuilds its catalog for it)
+            Assert.Same(again, RegistryReads.Rows);
+        }
+        finally
+        {
+            RegistryReads.RecheckEveryMs = every;
+        }
+    }
+
+    [Fact]
+    public void Items_Get_follows_rows_rebuilt_in_the_same_generation()
+    {
+        var every = RegistryReads.RecheckEveryMs;
+        try
+        {
+            using var kiln = new KilnHarness();
+            var logs = kiln.Items.AddItem("G3_Review_Logs", 250, ItemCategory.Materials);
+            kiln.Step();
+            _registry.Row("items", "game:g3_review_logs", "maxStack", 1000);
+            Assert.Equal(1000, kiln.Run(() => Items.Get(logs))!.MaxStack);
+            _registry.ClearRows().Row("items", "game:g3_review_logs", "maxStack", 640);  // the same generation, rebuilt
+            RegistryReads.RecheckEveryMs = 0;
+            Assert.Equal(640, kiln.Run(() => Items.Get(logs))!.MaxStack);
+            Assert.Equal(640, kiln.Run(() => Items.All.Single(i => i.Id == logs)).MaxStack);
+        }
+        finally
+        {
+            RegistryReads.RecheckEveryMs = every;
+        }
     }
 
     [Fact]

@@ -6,8 +6,8 @@ namespace Kiln;
 /// <summary>The game's item registry (through kiln.items) plus display names from the shipped item catalog
 /// (Data/items.tsv, generated from the Enshrouded Save Editor's data/items.json, MIT). Since 0.2.0-dev.32 (the Gate's one
 /// reader) the values the items registry covers (maxStack, rarity, levels) are the registry's result wherever a writer
-/// changed them, and the catalog is read again at each registry generation: Items.Get sees registry edits, data packs and
-/// Content code, also a live change after it was made.</summary>
+/// changed them, and the catalog is read again at each registry generation and each registry.json rebuilt within one:
+/// Items.Get sees registry edits, data packs and Content code, also a live change after it was made.</summary>
 internal static unsafe class ItemCatalog
 {
     private sealed record Shipped(uint Id, string Debug, string Name, string Category);
@@ -19,7 +19,7 @@ internal static unsafe class ItemCatalog
     private static Dictionary<string, ItemInfo> _byNameCi = new(StringComparer.OrdinalIgnoreCase);
     private static Dictionary<string, List<ItemInfo>> _byDisplay = new(StringComparer.OrdinalIgnoreCase);
     private static uint _loadedCount;
-    private static ulong _rowsGeneration;
+    private static ulong _rowsRevision;  // RegistryRows.Revision the catalog was read with (0: no rows)
     private static Dictionary<uint, Shipped>? _shipped;
 
     private static Dictionary<uint, Shipped> ShippedNames()
@@ -52,11 +52,11 @@ internal static unsafe class ItemCatalog
         // the Gate's one reader (dev.32 G3): the items registry's result for every field a writer changed (registry edits,
         // data packs, Content code), read again at each registry generation, so a live Registry.Change shows here too
         var rows = RegistryReads.Rows;
-        var generation = rows?.Generation ?? 0;
-        if (count == 0 || (count == _loadedCount && generation == _rowsGeneration)) return _all;
+        var revision = rows?.Revision ?? 0;
+        if (count == 0 || (count == _loadedCount && revision == _rowsRevision)) return _all;
         lock (Gate)
         {
-            if (count == _loadedCount && generation == _rowsGeneration) return _all;
+            if (count == _loadedCount && revision == _rowsRevision) return _all;
             var shipped = ShippedNames();
             var list = new List<ItemInfo>((int)count);
             for (uint i = 0; i < count; i++)
@@ -93,7 +93,7 @@ internal static unsafe class ItemCatalog
             _byDisplay = byDisplay;
             _all = list;
             _loadedCount = count;
-            _rowsGeneration = generation;
+            _rowsRevision = revision;
             return _all;
         }
     }

@@ -9,8 +9,11 @@
 // Two ways in, both kiln.content's (the definitions binder):
 //  - Rows: the fields any writer changed, with the registry's result (kiln.registry report_json, registry.json's body).
 //    One read per registry generation, and no preparation of the registry's values: a field no row names holds the
-//    game's own value, the value a service's catalog already reads from the game (its binder). Never waits: a newer
-//    generation is read on a worker while the previous rows answer (a test's backend reads at once).
+//    game's own value, the value a service's catalog already reads from the game (its binder). kiln.registry also
+//    rebuilds the rows within a generation (a write after its last report: another loader's, a Content code writer over
+//    the registry's layer; "no new generation, no ready event"), so the same generation's report is read again every
+//    RecheckEveryMs and published only when it changed; readers key their caches on RegistryRows.Revision. Never waits:
+//    a newer report is read on a worker while the previous rows answer (a test's backend reads at once).
 //  - Stable / Advanced: one field of a registry (the resolved view) or of an advanced view (kiln.registry.view, Kiln names
 //    the J1 views derive from the game's reflection). A registry's first resolved read prepares its values (seconds on a
 //    data-only start): on the tick thread that is never done; the read is refused ("preparing") and Kiln prepares them on
@@ -47,6 +50,13 @@ internal sealed class RegistryRows
     /// <summary>False when registry.json left rows out (its row cap, or a list cut at its first entries): a field without a
     /// row may then still be changed.</summary>
     public bool Complete { get; }
+
+    private static long _revisions;
+
+    /// <summary>This read of registry.json, unique in the process (1 and up): what a reader keys its cache on. A new
+    /// generation's rows have a new revision, and so have the rows of a report kiln.registry rebuilt within its generation
+    /// (a write after its last report); a report read again that did not change keeps its revision.</summary>
+    public ulong Revision { get; } = (ulong)Interlocked.Increment(ref _revisions);
 
     /// <summary>The registry's result of one field, when a row names it.</summary>
     public bool TryGet(string registry, string id, string field, out JsonNode? result)
@@ -85,13 +95,15 @@ internal sealed class RegistryRows
         var complete = true;
         if (o["truncated"] is JsonObject t && t["fields"] is JsonValue tf && tf.TryGetValue(out long cut) && cut > 0) complete = false;
         var rows = new Dictionary<string, Dictionary<string, Dictionary<string, JsonNode?>>>(StringComparer.Ordinal);
+        // a member of another kind is no row (never GetValue<string>, which throws on a number or a list: this runs on a worker)
+        static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s : null;
         foreach (var row in o["fields"] as JsonArray ?? [])
         {
             if (row is not JsonObject r) continue;
             // the raw tier (an Advanced game member path, a raw map key) is no registry field: Kiln's readers never take it
             if (r["raw"] is not null || r["rawMap"] is not null) continue;
-            if (r["registry"]?.GetValue<string>() is not { Length: > 0 } registry || r["id"]?.GetValue<string>() is not { Length: > 0 } id ||
-                r["field"]?.GetValue<string>() is not { Length: > 0 } field || !r.ContainsKey("result")) continue;
+            if (Text(r["registry"]) is not { Length: > 0 } registry || Text(r["id"]) is not { Length: > 0 } id ||
+                Text(r["field"]) is not { Length: > 0 } field || !r.ContainsKey("result")) continue;
             if (r["resultEntriesLeftOut"] is not null)
             {
                 complete = false;  // a list the report cut: its result is not the whole value
@@ -154,6 +166,14 @@ internal static unsafe class RegistryReads
     /// at every read unless <see cref="ThrottleInTests"/>.</summary>
     internal static long CheckEveryMs = 100;
 
+    /// <summary>How often the same generation's registry.json is read again (milliseconds; 0: at every check). kiln.registry
+    /// rebuilds its rows without a new generation when a write lands after its last report (its later-writes look, every
+    /// 2 to 10 s), so Kiln's readers follow that within about this long. A read that finds the same text publishes nothing.</summary>
+    internal static long RecheckEveryMs = 10_000;
+
+    private static long _readAt;          // when registry.json was last read (Environment.TickCount64)
+    private static string? _lastReport;   // the text the published rows were read from
+
     /// <summary>Tests: a test's backend gets the native one's rules (asked at most every <see cref="CheckEveryMs"/>; no
     /// stable read on the tick thread before the registry's values are prepared, which is then done on a worker).</summary>
     internal static bool NativeRulesInTests;
@@ -169,6 +189,8 @@ internal static unsafe class RegistryReads
         lock (Gate)
         {
             _rows = null;
+            _lastReport = null;
+            _readAt = 0;
             _checkedAt = long.MinValue;
             _seenGeneration = 0;
             _seenPhase = 0;
@@ -357,18 +379,26 @@ internal static unsafe class RegistryReads
         }
         _seenPhase = phase;
         _seenGeneration = generation;
-        if (phase < PhaseStart || _rows?.Generation == generation) return;
+        if (phase < PhaseStart) return;
+        // this generation's rows are read: read again only at the recheck (a report rebuilt within the generation)
+        if (_rows is { } current && current.Generation >= generation && now - Volatile.Read(ref _readAt) < RecheckEveryMs) return;
         if (_override is not null)
         {
+            Volatile.Write(ref _readAt, now);
             Refresh(b, generation);
             return;
         }
         if (Interlocked.CompareExchange(ref _refreshing, 1, 0) != 0) return;
+        Volatile.Write(ref _readAt, now);
         ThreadPool.UnsafeQueueUserWorkItem(state =>
         {
             try
             {
                 Refresh(b, generation);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                LogOnce(LogLevel.Warn, $"registry reads: registry.json could not be read ({e.GetType().Name}: {e.Message}): Kiln's catalogs keep what they read before");
             }
             finally
             {
@@ -394,6 +424,7 @@ internal static unsafe class RegistryReads
             return;
         }
         if (rc != Ok) return;  // before the stage's report (UNAVAILABLE): asked again at the next check
+        if (string.Equals(json, Volatile.Read(ref _lastReport), StringComparison.Ordinal)) return;  // read again: unchanged
         var rows = RegistryRows.Parse(json, generation);
         if (rows is null)
         {
@@ -402,14 +433,20 @@ internal static unsafe class RegistryReads
         }
         if (!rows.Complete)
             LogOnce(LogLevel.Warn, "registry reads: registry.json left rows out (its row cap): Kiln's catalogs show the game's own value for the fields it does not name");
+        var rebuilt = false;
         lock (Gate)
-            if (_rows is null || rows.Generation >= _rows.Generation) _rows = rows;
+            if (_rows is null || rows.Generation >= _rows.Generation)
+            {
+                rebuilt = _rows?.Generation == rows.Generation;
+                _rows = rows;
+                _lastReport = json;
+            }
         // the cost, off the tick: kiln.log names the first few generations' reads and any slow one
         var ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         var n = Interlocked.Increment(ref _refreshes);
         if (_override is null && (n <= 3 || ms > 50))
             Kiln.Backend.Current.Log(0, LogLevel.Info,
-                $"registry reads: generation {rows.Generation}: {rows.Count} changed field(s) read for Kiln's catalogs in {ms:0.0} ms (registry.json {json.Length / 1024} KiB, a worker)");
+                $"registry reads: generation {rows.Generation}{(rebuilt ? " (registry.json rebuilt within it)" : "")}: {rows.Count} changed field(s) read for Kiln's catalogs in {ms:0.0} ms (registry.json {json.Length / 1024} KiB, a worker)");
     }
 
     // ---- the preparation of the registry's values, never on the tick thread
@@ -434,6 +471,11 @@ internal static unsafe class RegistryReads
                 var failures = Interlocked.Increment(ref _prepareFailures);
                 Volatile.Write(ref _prepareAfter, Environment.TickCount64 + RetryDelay.Of(failures, 2000, 60000));
                 if (failures == 3) LogOnce(LogLevel.Warn, $"registry reads: the registry's values could not be prepared ({why}): Kiln's readers keep the game's own values");
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Volatile.Write(ref _prepareAfter, Environment.TickCount64 + 60000);
+                LogOnce(LogLevel.Warn, $"registry reads: the registry's values could not be prepared ({e.GetType().Name}: {e.Message}): Kiln's readers keep the game's own values");
             }
             finally
             {
@@ -521,7 +563,14 @@ internal static unsafe class RegistryReads
             return true;
         }
 
-        public int Report(out string json) => Text((b, c, l) => _r->ReportJson((byte*)b, c, (nuint*)l), out json);
+        private int _reportBytes = 4096;  // the buffer the last report needed: a report read again fits at the first call
+
+        public int Report(out string json)
+        {
+            var rc = Text((b, c, l) => _r->ReportJson((byte*)b, c, (nuint*)l), out json, _reportBytes);
+            _reportBytes = (int)Math.Min(int.MaxValue / 2, Math.Max(4096L, Encoding.UTF8.GetByteCount(json) + 4096L));
+            return rc;
+        }
 
         public int Read(string view, string id, string field, out string text)
         {
@@ -550,9 +599,9 @@ internal static unsafe class RegistryReads
         }
 
         // An answer and, on a refusal, its reason: copied text that may need a second, larger call.
-        private static int Text(Func<nint, nuint, nint, int> call, out string text)
+        private static int Text(Func<nint, nuint, nint, int> call, out string text, int first = 4096)
         {
-            var buf = new byte[4096];
+            var buf = new byte[Math.Max(first, 64)];
             while (true)
             {
                 nuint len = 0;
