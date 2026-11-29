@@ -27,7 +27,8 @@ public enum VillagerCombatChange
     /// <summary>He is gone from the world (his order is forgotten; no villager to stand down).</summary>
     Gone,
     /// <summary>The game refused a part of the brain switch after the order was taken (a sleeper's switch waits for him to
-    /// get up; a recovery switches him back): he is a civilian again. An <see cref="VillagerFightOrder.Watch"/> stays his and
+    /// get up; a recovery switches him back; a new <see cref="VillagerCombat.Fight"/> or <see cref="VillagerCombat.Order"/>
+    /// replaced the order he had): he is a civilian again. An <see cref="VillagerFightOrder.Watch"/> stays his and
     /// he keeps watching; any other order is gone (<see cref="VillagerCombatChangedEvent.Order"/> null).
     /// <see cref="VillagerCombatChangedEvent.Refusal"/> and <see cref="VillagerCombatChangedEvent.RefusalReason"/> say why.
     /// Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
