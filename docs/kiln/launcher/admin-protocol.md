@@ -99,7 +99,8 @@ either -> {"t":"bye","reason":"unload"}                  then close
 ```
 - Topics: `state` (the same object as the bridge's `state.json`: clock, kiln, ready, players, deaths, spawned, combat,
   mods; about every 1 s, i.e. every 25 steps), `log` (new `kiln.log` lines: `{"lines": [...]}`, batched per step, at
-  most 256 lines per push), `metrics` (since 0.2.0-dev.30.9, see below). `ready.topics` lists what this server offers;
+  most 256 lines per push), `metrics` (since 0.2.0-dev.30.9, see below), `spawners` and `raids` (since
+  0.2.0-dev.31.33, see "Places, spawners, groups and raids" in section 8). `ready.topics` lists what this server offers;
   others get `res{ok:false, code:"unknown_topic"}`. `seq` counts pushes per topic from 1.
 - `metrics`: every 2 s, to its subscribers only. While nobody is subscribed Kiln.Admin measures nothing and has no Post
   tick handler (a Post listener costs the server some parallelism). The first push comes about 2 s after `sub`.
@@ -245,9 +246,24 @@ truth for each op's arguments and result: its `Ops.*.cs` file.
 | | `creature_set` | entity, field (level, faction, scale, xp, speed, damage, home, loot-labels, loot-slots, loot-off, feature-on, feature-off, arsenal, resist:&lt;kind&gt;), value (number, text, true/false, {x,y,z}, [min,max]) |
 | | `creature_ai` | entity, path (component.field), value? (sets) |
 | | `creature_reset` | entity |
-| | `creature_spawn` (async) | what (variant id or template), x, y, z, count? (1-50); tag "admin", kept when Kiln.Admin unloads |
+| | `creature_spawn` (async) | what (variant id or template), x, y, z \| place (0.2.0-dev.31.33), count? (1-50), level? (1-100), health? (0.25-10), damage? (0.1-10) (0.2.0-dev.31.33) -> {what, entities, level, health, damage}; tag "admin", kept when Kiln.Admin unloads (level, health and damage then go back to the template's). See "Places, spawners, groups and raids" below |
 | | `creature_variants` | - |
 | | `creature_command` | entity, action (attack, guard, stopguard, stay, heal, moveto), target? \| x, y, z |
+| places (Ops.Places.cs, 0.2.0-dev.31.33; always) | `places_list` | - -> [{name, pos, note}] |
+| | `places_set` | name, x, y, z, note? (adds, or replaces the place of that name) -> the list |
+| | `places_remove` | name (refused while a spawner or raid uses it) -> the list |
+| spawners (Ops.Spawners.cs, 0.2.0-dev.31.33) | `spawners_list` | - -> [{id, name, what, place, x?, y?, z?, count, level, health, damage, respawnSeconds, radius, spread, enabled, pos, status: {id, alive, active, nextRespawnAt, error}}] |
+| | `spawners_set` | id?, name, what, place? \| x, y, z, count (1-20), level?, health?, damage?, respawnSeconds (10-86400, 300), radius (32-512, 128), spread? (0-64, 4), enabled (true) -> the list |
+| | `spawners_remove` | id -> the list |
+| | `spawners_reset` | id? (none: every spawner) -> the list |
+| groups, raids (Ops.Raids.cs, 0.2.0-dev.31.33) | `groups_list` | - -> [{name, lines: [{what, count, level, health, damage, loot}], size}] |
+| | `groups_set` | name, lines (1-16): [{what, count (1-20), level?, health?, damage?, loot?: "game" \| "none" \| a loot label collection's GUID}] -> the list |
+| | `groups_remove` | name (refused while a raid uses it) -> the list |
+| | `raids_list` | - -> {raids: [{id, name, group, zone, place, everyMinutes, onlyWhenOccupied, warnSeconds, enabled, nextAt, waiting, running}], active: [run], recent: [run]} |
+| | `raids_set` | id?, name, group, zone \| place, everyMinutes? (15-1440; none: no schedule), onlyWhenOccupied (true), warnSeconds (0-300, 30), enabled (true) -> as raids_list |
+| | `raids_remove` | id (a running raid ends) -> as raids_list |
+| | `raid_launch` | id, warnSeconds? \| group, zone \| place, name?, warnSeconds? (0) -> the run |
+| | `raid_stop` | id? (a run id or a raid id; none: every running raid) -> as raids_list |
 | game data (Ops.GameData.cs; when kiln.gamedata is loaded) | `gamedata_status`, `gamedata_configs` | - |
 | | `gamedata_definitions` | - (the clone entries of every section) |
 | | `gamedata_search` | section, q?, limit? (default 200, max 2000) |
@@ -311,6 +327,40 @@ and `kiln.log`. Dedicated servers only: on a game client `update_stage`, `update
 | `update_remove` (async, 0.2.0-dev.31.31) | folder (a folder under `kiln/mods`), id? (must match its `kiln.mod.json`), label?, by? | `{unit, staged: {version: "", from, staged, by, label, files: 0, bytes: 0, remove: null, removal: true}, note}`. The folder goes at the next start, before anything loads it, into the kept version, so one `update_rollback` puts it back; nothing is removed while the server runs. `update_cancel` takes it back as it does an update. Refused: a folder that is not there, a file, a link or a junction, a folder named by another one's Windows short name, a folder Kiln's receipt lists (it goes with Kiln), an id that is not its `kiln.mod.json`'s, an update, removal or rollback of that unit already waiting, a change still open, a file path the kept copy would make longer than Windows allows |
 | `update_cancel` | unit | `{unit, canceled: ["update"?, "rollback"?]}` (`"update"` also for a staged removal); fails when nothing waits |
 | `update_rollback` | unit | `{unit, requested: true, to, from, note}` (`to` = the kept version; `""` when it was not installed before, so the rollback removes it); fails without a kept version, while an update of that unit is staged, or (Kiln) once kilnctl or the launcher installed Kiln since the change (a rollback would mix two versions) |
+
+### Places, spawners, groups and raids (0.2.0-dev.31.33)
+
+Kilnwarden only: the Kiln Launcher does not show these (owner, 2026-11-29); its `@kiln/admin-ui` pages are
+`AdminSpawnersPage` and `AdminRaidsPage`, and `launcher/src/admin/api/creatures-admin.ts` has the typed calls.
+- **Files.** `kiln/data/kiln-admin/places.json`, `spawners.json`, `groups.json`, `raids.json`: `{"format": 1, "<kind>":
+  [...]}`, written atomically at every change. Each change logs one `kiln-admin:` line. Names are 1 to 48 characters;
+  at most 128 places, 64 spawners, 32 groups (16 lines each), 64 raids. Every write op answers the new list.
+- **Spawners.** Once a second Kiln.Admin looks at the players in game. A spawner is *active* while one is within its
+  radius: it spawns its missing creatures, and a dead one comes back `respawnSeconds` after it died (only while active;
+  a delay that ends while nobody is near waits for the next player). Two minutes after the last player went further
+  than the radius + 25 %, its creatures are taken away (the dead keep their timers). A spawner at a place follows the
+  place. Editing what its creatures are (what, where, count, level, health, damage, spread) replaces them; switching it
+  off, resetting or removing it takes them away. A refused spawn shows in `status.error` and is tried again after 30 s
+  at the earliest.
+- **Raids.** A raid sends a group at one of Kiln.Admin's zones (by name; its radius is "inside") or a place (64 m).
+  `raid_launch` starts one now; a schedule (`everyMinutes`) starts it every so often, and with `onlyWhenOccupied` a due
+  raid waits until a player is inside. `warnSeconds` broadcasts a warning to everyone first. Its creatures spawn within
+  8 m of the target's centre and are sent at the nearest player inside or within 48 m of it (the game's threat event,
+  again every 10 s). It ends when they are all dead, after 15 minutes (the rest is taken away), on `raid_stop`, or
+  when its raid is removed. One run per saved raid at a time, 16 runs at most.
+  A run: `{run, raid, name, group, target, pos, phase: warning|spawning|fighting|over, startsAt, endsAt, alive, pending,
+  total, killed, failed, error, endReason, endedAt}` (times in Unix milliseconds).
+- **Budget.** Spawners and raids together keep at most 256 creatures up and spawn at most 16 a second. Their creatures
+  are Transient (never written to the save) and go when Kiln.Admin unloads (a reload leaves none behind).
+- **Level, health, damage** (spawners, group lines, `creature_spawn`). Level and damage (and a line's loot) go into a
+  private creature variant Kiln.Admin registers for each distinct setting (at most 256 a session); health, which the
+  game derives and does not let anyone write, is a factor on the damage the creature takes: its Physical, Cut, Pierce,
+  Blunt, Poison, Explosion, Fire, Fog, Ice and Lightning susceptibilities are divided by it right after the spawn, as
+  one of Kiln.Admin's layers. Health and damage 1 mean the game's.
+- **Topics.** `spawners`: `{at, alive, spawners: [{id, alive, active, nextRespawnAt, error}]}`; `raids`: `{at, alive,
+  active: [run]}`. Pushed at most once a second, and only when something but `at` changed.
+- **Lab switch.** `kiln/data/kiln-admin/config.json` `"creatures": {"labPlayerCharacters": true}` (off by default):
+  spawned player characters (lab servers have no players) count as players. For labs only.
 
 ## 9. Remote servers: the SSH tunnel recipe
 The launcher never stores SSH keys or passwords: it uses the user's ssh config and agent, non-interactively.
