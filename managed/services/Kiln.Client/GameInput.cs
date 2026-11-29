@@ -52,9 +52,11 @@ public unsafe ref struct GameInputSample
     public EntityId Player => _sample != null ? new EntityId(_sample->Player) : EntityId.None;
 
     /// <summary>The <see cref="ActionKind"/> of the held item (Melee, Bow, Tool), or null.</summary>
-    /// <remarks>From Kiln's item catalog: the equipment slot MeleeWeapon is Melee and Tool is Tool; a RangeWeapon is Bow
-    /// when the game's ranged weapon state holds it as a bow (or, before the game has it there, when its name says Bow).
-    /// Staffs, wands, spells and everything else are null.</remarks>
+    /// <remarks>From Kiln's item catalog: the equipment slot MeleeWeapon is Melee and Tool (axes) is Tool; a BuildTool
+    /// item that digs (the game's HasPIDE and IsTerraformer flags: pickaxes) is Tool too, since Kiln 0.2.0-dev.31.34; a
+    /// RangeWeapon is Bow when the game's ranged weapon state holds it as a bow (or, before the game has it there, when its
+    /// name says Bow). The Construction Hammer, blueprints, water containers, staffs, wands, spells and everything else
+    /// are null.</remarks>
     public ActionKind? HeldKind =>
         _sample != null && _sample->HeldKind is >= (int)ActionKind.Melee and <= (int)ActionKind.Tool ? (ActionKind)_sample->HeldKind : null;
 

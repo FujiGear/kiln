@@ -25,8 +25,12 @@ namespace kiln::game_input {
 
 constexpr uint32_t kMaxSubscriptions = 64;
 constexpr uint8_t kSlotMelee = 1;   // keen::EquipmentSlotType MeleeWeapon
-constexpr uint8_t kSlotTool = 2;    // Tool
+constexpr uint8_t kSlotTool = 2;    // Tool (axes)
+constexpr uint8_t kSlotBuildTool = 3;  // BuildTool: pickaxes, but also the Construction Hammer, blueprints, water containers
 constexpr uint8_t kSlotRanged = 5;  // RangeWeapon (bows and staffs; wands are MidRangeWeapon 4)
+// keen::ItemFlag bits (KilnItemInfo.item_flags): a BuildTool item is a tool when it is gear that digs (HasPIDE and
+// IsTerraformer: pickaxes), as kiln.combat.speed classifies it (native/services/combat/speed_core.h item_kind_of)
+constexpr uint32_t kFlagHasPide = 1u << 1, kFlagTerraformer = 1u << 7;
 constexpr uint8_t kHudInGame = 1;   // keen::HudScreenType InGame
 constexpr uint8_t kRangedAimAndCharge = 2;  // keen::ranged_weapon::State AimAndCharge
 constexpr uint8_t kWeaponBow = 0;           // keen::ranged_weapon::WeaponType Bow
@@ -88,6 +92,7 @@ struct ItemFacts {
     bool found;
     uint8_t equip_slot;  // keen::EquipmentSlotType
     bool bow_name;       // its name has "Bow" in it
+    uint32_t item_flags; // keen::ItemFlag bits
 };
 int32_t held_kind(uint32_t held_item, const ItemFacts& item, const Ranged& ranged);  // KILN_GAME_HELD_*
 bool bow_drawn(int32_t kind, uint32_t held_item, const Ranged& ranged, int64_t now);
