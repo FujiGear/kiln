@@ -883,10 +883,30 @@ void KILN_CALL on_world_event(const KilnWorldEvent* e, void*) {
     });
 }
 
+// G14 (D13): every module outside Kiln that hooks a game function Kiln hooks (over Kiln's detour, or before it) is told to
+// the Native tier, which names it in kiln.gate's report as an outside loader, best effort (another loader installed beside
+// Kiln, or a DLL mod): seen after the fact, its writes only through the hook map and the drift probe
+void note_outside_hookers() {
+    const NativeTier* t = tier();
+    if (!t || !t->outside) return;
+    for (const chain::TargetInfo& ti : chain::targets()) {
+        const std::string what = ti.symbol.empty() ? std::string("a game function Kiln hooks") : ti.symbol;
+        auto tell = [&](const chain::Dest& d, const char* how) {
+            if (d.own || d.module.empty()) return;
+            const std::string detail = d.module + (d.path.empty() ? "" : " (" + d.path + ")") + " " + how + " " + what +
+                                       ": installed beside Kiln, seen after the fact (state/hooks.json foreign rows, the drift probe)";
+            t->outside(d.module.c_str(), detail.c_str());
+        };
+        if (ti.has_over) tell(ti.over, "hooks over Kiln's detour on");
+        if (ti.has_before) tell(ti.before, "hooked before Kiln");
+    }
+}
+
 void world_check() {
     chain::refresh_symbols();
     chain::sweep();
     const size_t over = chain::check_foreign();
+    note_outside_hookers();
     chain::note_world_checked();
     const chain::Stats st = chain::stats();
     KLOG_I("hooks: first world: %u target(s), %u link(s); %zu hooked over by another module", st.targets, st.links, over);
@@ -1017,6 +1037,7 @@ static void boot_check() {
     chain::refresh_symbols();
     chain::sweep();
     const size_t over = chain::check_foreign();
+    note_outside_hookers();
     g_map_enabled.store(true, std::memory_order_release);
     write_map("boot");
     const chain::Stats st = chain::stats();

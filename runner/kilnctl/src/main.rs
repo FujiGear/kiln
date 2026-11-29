@@ -6,6 +6,7 @@ mod client;
 mod config;
 mod console;
 mod gate;
+mod gate_report;
 mod kiln;
 mod lock;
 mod ops;
@@ -225,10 +226,15 @@ enum Cmd {
         #[command(flatten)]
         gate: GateArgs,
     },
-    /// Boot the lab gate on the instance as it is (policy any + the self tests); --baseline records the result as the
-    /// instance's baseline (verified builds only)
+    /// The Gate's Conflicts (0.2.0-dev.32): status, conflicts, show <ref>, holds, from registry.json and, for one key's
+    /// journal, the running server. `kilnctl gate <name>` (or `gate lab <name>`): boot the lab gate on the instance as it
+    /// is (policy any + the self tests); --baseline records the result as the instance's baseline (verified builds only)
+    #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
     Gate {
-        name: String,
+        #[command(subcommand)]
+        cmd: Option<GateCmd>,
+        /// Instance whose lab gate to boot
+        name: Option<String>,
         #[arg(long)]
         baseline: bool,
         #[command(flatten)]
@@ -431,6 +437,79 @@ enum LibraryCmd {
     Rollback {
         profile: String,
         entry: String,
+    },
+}
+
+/// Where `kilnctl gate status|conflicts|show|holds` reads: a server instance, a folder, else the client Steam knows.
+#[derive(Args, Clone)]
+struct GameAt {
+    /// Server instance [default: --dir, else the client Steam knows]
+    name: Option<String>,
+    /// A server or client folder
+    #[arg(long, conflicts_with = "name")]
+    dir: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum GateCmd {
+    /// The Gate's live side of the last report (registry.json "gate"): holds, the turn and its cost, queue, budgets, and
+    /// what became of removed mods' values
+    Status {
+        #[command(flatten)]
+        at: GameAt,
+        /// Print registry.json's Gate members as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Who touches what: definitions where old-SDK layers lie below new ones, live values (holds, one-time writes),
+    /// removed mods' outcomes, events and actions, raw entries, other loaders, assets, declared registries [default: all]
+    Conflicts {
+        #[command(flatten)]
+        at: GameAt,
+        #[arg(long)]
+        definitions: bool,
+        #[arg(long)]
+        instance: bool,
+        #[arg(long)]
+        removals: bool,
+        #[arg(long)]
+        raw: bool,
+        #[arg(long)]
+        events: bool,
+        #[arg(long)]
+        loaders: bool,
+        #[arg(long)]
+        declared: bool,
+        #[arg(long)]
+        assets: bool,
+    },
+    /// One field: registry.json's rows for it, and with the server running one key's journal (the value before the first
+    /// mod's write, Kiln's last value, the writers and holds, the game's own changes) through the control folder
+    Show {
+        /// <registry>[<key>].<field> ("creatureState[e:12.3].health", "items[game:wood].maxStack") or <registry>.<field>
+        reference: String,
+        #[command(flatten)]
+        at: GameAt,
+        /// Ask the running game through its control folder even for --dir or a client (a server instance is asked when
+        /// it runs)
+        #[arg(long)]
+        live: bool,
+    },
+    /// Every held field (pin, min, max, range) with its owner, cadence and removal choice
+    Holds {
+        #[command(flatten)]
+        at: GameAt,
+        /// Only this mod's holds
+        #[arg(long = "mod", value_name = "ID")]
+        mod_id: Option<String>,
+    },
+    /// The lab gate, by its explicit name (for an instance called status, conflicts, show, holds or lab)
+    Lab {
+        name: String,
+        #[arg(long)]
+        baseline: bool,
+        #[command(flatten)]
+        gate: GateArgs,
     },
 }
 
@@ -648,7 +727,14 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
             let flow = ops::FlowArgs { gate: !no_gate, mark, defs, gate_opts: gate.opts() };
             return ops::port_cmd(&load(&name)?, old, new, &flow);
         }
-        Cmd::Gate { name, baseline, gate } => return ops::gate_cmd(&load(&name)?, &gate.opts(), baseline),
+        Cmd::Gate { cmd, name, baseline, gate } => match cmd {
+            Some(GateCmd::Lab { name, baseline, gate }) => return ops::gate_cmd(&load(&name)?, &gate.opts(), baseline),
+            Some(c) => return gate_cli(c),
+            None => match name {
+                Some(name) => return ops::gate_cmd(&load(&name)?, &gate.opts(), baseline),
+                None => anyhow::bail!("kilnctl gate <name> boots the lab gate; kilnctl gate status|conflicts|show|holds read the Gate's Conflicts (--help)"),
+            },
+        },
         Cmd::Regproof {
             name, side, tree, new_exe, old_exe, new_refl, old_refl, record, ids, prev_ids, evidence, game_build, steam_build, out,
             first_build, accept, mark, replace, mirror, server_exe, server_refl,
@@ -724,6 +810,52 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
                 timeout: Duration::from_secs(timeout),
             });
         }
+    }
+    Ok(0)
+}
+
+/// `kilnctl gate status|conflicts|show|holds` (gate_report.rs): read-only; exit 0, or 1 on an error.
+fn gate_cli(cmd: GateCmd) -> anyhow::Result<i32> {
+    let game = |at: &GameAt| registry::game_of(at.name.as_deref(), at.dir.as_deref(), false, false);
+    let print = |lines: Vec<String>| {
+        for l in lines {
+            println!("{l}");
+        }
+    };
+    match cmd {
+        GateCmd::Status { at, json } => {
+            let doc = gate_report::read(&game(&at)?)?;
+            if json {
+                let members: serde_json::Map<String, serde_json::Value> = ["gate", "instance", "raw", "events", "actions", "loaders", "declared"]
+                    .iter()
+                    .filter_map(|k| doc.get(*k).map(|v| (k.to_string(), v.clone())))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&members)?);
+            } else {
+                print(gate_report::status_lines(&doc)?);
+            }
+        }
+        GateCmd::Conflicts { at, definitions, instance, removals, raw, events, loaders, declared, assets } => {
+            let doc = gate_report::read(&game(&at)?)?;
+            print(gate_report::conflicts_lines(&doc, gate_report::Sections { definitions, instance, removals, raw, events, loaders, declared, assets })?);
+        }
+        GateCmd::Holds { at, mod_id } => print(gate_report::holds_lines(&gate_report::read(&game(&at)?)?, mod_id.as_deref())?),
+        GateCmd::Show { reference, at, live } => {
+            let dir = game(&at)?;
+            let running = live || at.name.as_deref().is_some_and(|n| config::load(n).ok().and_then(|i| procs::find_server(&i.prefix)).is_some());
+            if running {
+                match kiln_manage::control::send(&dir, &format!("gate show {reference}"), Duration::from_secs(10)) {
+                    Ok(r) if r["ok"] == true => {
+                        print(gate_report::show_live_lines(&r["data"]));
+                        return Ok(0);
+                    }
+                    Ok(r) => println!("live: {}", r["message"].as_str().unwrap_or("refused")),
+                    Err(e) => println!("live: the game did not answer ({}); the last report's rows:", e.message),
+                }
+            }
+            print(gate_report::show_offline_lines(&gate_report::read(&dir)?, &reference)?);
+        }
+        GateCmd::Lab { .. } => unreachable!("dispatched before"),
     }
     Ok(0)
 }
@@ -816,9 +948,38 @@ mod data_use_tests {
             &["regproof", "s"], &["regproof", "--tree", "k", "--new-exe", "x"],
             &["registry", "status", "s"], &["registry", "rollback", "s"], &["registry", "rollback", "--dir", "/g", "--clear"],
             &["supervise", "/srv/e"], &["supervise", "/srv/e", "--steamcmd", "/opt/steamcmd"],
+            &["gate", "lab", "s"], &["gate", "status", "s"], &["gate", "conflicts", "--dir", "/g", "--raw"], &["gate", "show", "x[k].y", "s"],
+            &["gate", "holds", "--mod", "m"],
         ] {
             assert_eq!(use_of(args), Use::None, "{args:?}");
         }
         assert_eq!(use_of(&["update", "s"]), Use::Part);
+    }
+
+    /// The Gate's Conflicts commands sit beside the lab gate: `gate <name>` stays the lab gate, `gate lab <name>` its
+    /// explicit form; the four words are the report's.
+    #[test]
+    fn gate_takes_its_report_subcommands_beside_the_lab_gate() {
+        let parse = |args: &[&str]| Cli::try_parse_from(std::iter::once("kilnctl").chain(args.iter().copied()));
+        match parse(&["gate", "myserver", "--baseline"]).unwrap().cmd {
+            Cmd::Gate { cmd: None, name: Some(n), baseline: true, .. } => assert_eq!(n, "myserver"),
+            _ => panic!("gate <name> is the lab gate"),
+        }
+        match parse(&["gate", "lab", "status"]).unwrap().cmd {
+            Cmd::Gate { cmd: Some(GateCmd::Lab { name, .. }), .. } => assert_eq!(name, "status"),
+            _ => panic!("gate lab <name>: the lab gate of any instance name"),
+        }
+        assert!(matches!(parse(&["gate", "status", "s"]).unwrap().cmd, Cmd::Gate { cmd: Some(GateCmd::Status { .. }), .. }));
+        match parse(&["gate", "show", "creatureState[e:1.1].health", "--dir", "/g"]).unwrap().cmd {
+            Cmd::Gate { cmd: Some(GateCmd::Show { reference, at, live: false }), .. } => {
+                assert_eq!(reference, "creatureState[e:1.1].health");
+                assert_eq!(at.dir.as_deref(), Some(std::path::Path::new("/g")));
+            }
+            _ => panic!("gate show <ref> --dir"),
+        }
+        assert!(matches!(parse(&["gate", "holds", "--mod", "m"]).unwrap().cmd, Cmd::Gate { cmd: Some(GateCmd::Holds { mod_id: Some(_), .. }), .. }));
+        assert!(matches!(parse(&["gate", "conflicts", "--raw", "--events"]).unwrap().cmd,
+            Cmd::Gate { cmd: Some(GateCmd::Conflicts { raw: true, events: true, instance: false, .. }), .. }));
+        assert!(parse(&["gate", "status", "s", "--baseline"]).is_err(), "the lab gate's flags are not the report's");
     }
 }

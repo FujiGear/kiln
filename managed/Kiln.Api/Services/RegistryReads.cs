@@ -11,8 +11,9 @@
 //    One read per registry generation, and no preparation of the registry's values: a field no row names holds the
 //    game's own value, the value a service's catalog already reads from the game (its binder). kiln.registry also
 //    rebuilds the rows within a generation (a write after its last report: another loader's, a Content code writer over
-//    the registry's layer; "no new generation, no ready event"), so the same generation's report is read again every
-//    RecheckEveryMs and published only when it changed; readers key their caches on RegistryRows.Revision. Never waits:
+//    the registry's layer; "no new generation, no ready event"), so the same generation's report is read again when
+//    kiln.registry's report number moves (status' report, 0.2.0-dev.32; an older one: every RecheckEveryMs) and published
+//    only when it changed; readers key their caches on RegistryRows.Revision. Never waits:
 //    a newer report is read on a worker while the previous rows answer (a test's backend reads at once).
 //  - Stable / Advanced: one field of a registry (the resolved view) or of an advanced view (kiln.registry.view, Kiln names
 //    the J1 views derive from the game's reflection). A registry's first resolved read prepares its values (seconds on a
@@ -130,6 +131,14 @@ internal static unsafe class RegistryReads
         bool Status(out uint phase, out ulong generation, out uint edits);
         /// <summary>registry.json's body for the current generation (kiln.registry report_json).</summary>
         int Report(out string json);
+        /// <summary>The newest report's number (kiln.registry status' report, 0.2.0-dev.32: one more at each report the stage
+        /// makes, a rebuild within a generation included), as of the last <see cref="Status"/>. false: this registry does not
+        /// say (an older Kiln): the same generation's report is read again every <see cref="RecheckEveryMs"/>.</summary>
+        bool ReportNumber(out ulong report)
+        {
+            report = 0;
+            return false;
+        }
         /// <summary>One field of one entry of a view (kiln.registry.view read): a registry's resolved value or an advanced
         /// view's member, as JSON; a refusal's reason in <paramref name="text"/>.</summary>
         int Read(string view, string id, string field, out string text);
@@ -166,12 +175,15 @@ internal static unsafe class RegistryReads
     /// at every read unless <see cref="ThrottleInTests"/>.</summary>
     internal static long CheckEveryMs = 100;
 
-    /// <summary>How often the same generation's registry.json is read again (milliseconds; 0: at every check). kiln.registry
-    /// rebuilds its rows without a new generation when a write lands after its last report (its later-writes look, every
-    /// 2 to 10 s), so Kiln's readers follow that within about this long. A read that finds the same text publishes nothing.</summary>
+    /// <summary>How often the same generation's registry.json is read again (milliseconds; 0: at every check) from a
+    /// kiln.registry that gives no report number (before 0.2.0-dev.32; with one, a report is read again when its number
+    /// moves). kiln.registry rebuilds its rows without a new generation when a write lands after its last report (its
+    /// later-writes look, every 2 to 10 s), so Kiln's readers follow that within about this long. A read that finds the same
+    /// text publishes nothing.</summary>
     internal static long RecheckEveryMs = 10_000;
 
     private static long _readAt;          // when registry.json was last read (Environment.TickCount64)
+    private static ulong _readReport;     // the report number of that read (0: none, or a read that failed)
     private static string? _lastReport;   // the text the published rows were read from
 
     /// <summary>Tests: a test's backend gets the native one's rules (asked at most every <see cref="CheckEveryMs"/>; no
@@ -191,6 +203,7 @@ internal static unsafe class RegistryReads
             _rows = null;
             _lastReport = null;
             _readAt = 0;
+            _readReport = 0;
             _checkedAt = long.MinValue;
             _seenGeneration = 0;
             _seenPhase = 0;
@@ -380,16 +393,21 @@ internal static unsafe class RegistryReads
         _seenPhase = phase;
         _seenGeneration = generation;
         if (phase < PhaseStart) return;
-        // this generation's rows are read: read again only at the recheck (a report rebuilt within the generation)
-        if (_rows is { } current && current.Generation >= generation && now - Volatile.Read(ref _readAt) < RecheckEveryMs) return;
+        // this generation's rows are read: read again when kiln.registry's report number moved (a report rebuilt within the
+        // generation; 0.2.0-dev.32), or, from a registry that does not say, at the recheck
+        var numbered = b.ReportNumber(out var report);
+        if (_rows is { } current && current.Generation >= generation &&
+            (numbered ? report == Volatile.Read(ref _readReport) : now - Volatile.Read(ref _readAt) < RecheckEveryMs)) return;
         if (_override is not null)
         {
             Volatile.Write(ref _readAt, now);
+            Volatile.Write(ref _readReport, report);
             Refresh(b, generation);
             return;
         }
         if (Interlocked.CompareExchange(ref _refreshing, 1, 0) != 0) return;
         Volatile.Write(ref _readAt, now);
+        Volatile.Write(ref _readReport, report);  // the number before the text: a report made meanwhile moves it again
         ThreadPool.UnsafeQueueUserWorkItem(state =>
         {
             try
@@ -420,10 +438,15 @@ internal static unsafe class RegistryReads
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException)
         {
+            Volatile.Write(ref _readReport, 0);
             LogOnce(LogLevel.Warn, $"registry reads: registry.json could not be read ({e.Message}): Kiln's catalogs show the game's own values");
             return;
         }
-        if (rc != Ok) return;  // before the stage's report (UNAVAILABLE): asked again at the next check
+        if (rc != Ok)  // before the stage's report (UNAVAILABLE): asked again at the next check
+        {
+            Volatile.Write(ref _readReport, 0);
+            return;
+        }
         if (string.Equals(json, Volatile.Read(ref _lastReport), StringComparison.Ordinal)) return;  // read again: unchanged
         var rows = RegistryRows.Parse(json, generation);
         if (rows is null)
@@ -499,6 +522,7 @@ internal static unsafe class RegistryReads
         public uint Size, Phase;
         public ulong Generation;
         public uint Edits, Refused, Conflicts, World, Flags, Reserved;
+        public ulong Report;  // since 0.2.0-dev.32 (Kiln fills it when Size, in and out, is at least 48)
     }
 
     /// <summary>KilnRegistryApi v1 (kiln_registry.h, 88 bytes).</summary>
@@ -560,7 +584,17 @@ internal static unsafe class RegistryReads
             edits = 0;
             if (_r->Status(&s) != Ok) return false;
             (phase, generation, edits) = (s.Phase, s.Generation, s.Edits);
+            Interlocked.Exchange(ref _report, s.Size >= 48 ? (long)Math.Min(s.Report, long.MaxValue) : -1);  // an older kiln.registry fills 40 bytes: no number
             return true;
+        }
+
+        private long _report = -1;  // the last Status' report number (-1: the registry gives none)
+
+        public bool ReportNumber(out ulong report)
+        {
+            var r = Volatile.Read(ref _report);
+            report = r < 0 ? 0 : (ulong)r;
+            return r >= 0;
         }
 
         private int _reportBytes = 4096;  // the buffer the last report needed: a report read again fits at the first call

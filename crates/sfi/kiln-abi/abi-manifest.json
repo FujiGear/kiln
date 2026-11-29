@@ -6465,11 +6465,12 @@
             "generation": 8,
             "phase": 4,
             "refused": 20,
+            "report": 40,
             "reserved": 36,
             "size": 0,
             "world": 28
           },
-          "size": 40
+          "size": 48
         },
         "KilnRegistrySubmitResult": {
           "align": 4,
@@ -6482,7 +6483,7 @@
           "size": 16
         }
       },
-      "sha256": "f2a48619505b0da0f466343bf6cef2412904b60b40867a912294d3fb2059a68e"
+      "sha256": "ecf0cd28705772342b9c0436bb43dd0f658983be4d5615fa0bbac4a70cc43235"
     },
     "native/core/abi/services/kiln_registry_declared.h": {
       "function_macros": [],
@@ -11161,7 +11162,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "3d54c70982562edd7ac33ae95a19a19402a4f1266ba70ad87e0b6f0fb4fd852e",
+    "src/layout.rs": "590b01f34eec86c5eeb2c70511962c05595935f0e79e4a575be1a1775b161add",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -11218,7 +11219,7 @@
     "src/services/kiln_profile.rs": "7ef9dd4e62ad6ba9c56a88be48c9eda6c26074a6a40405f38c609c8a77d6210c",
     "src/services/kiln_progress.rs": "c998158ce04361ac9ab67651855cb45c6386cfbcec6a28c57140710d14a50bc1",
     "src/services/kiln_queries.rs": "1c39f9a551ba07502b3a2ccb10d0bde9d01c41c9295009cf3fda59c25486bab9",
-    "src/services/kiln_registry.rs": "034e3e2035ab96e710860efd46b427b4c555d99916c7e8ae36ba8b36a250bd48",
+    "src/services/kiln_registry.rs": "7e528c58b3d86c21e74e568573293fca37881d5ccbccf2e9356fbbbc1abd7176",
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
     "src/services/kiln_registry_view.rs": "2375d7b733a0cf5e2fc0add9bf51dfaf11f56fa32ae4e03d7dc4bb08e757f4d7",

@@ -68,6 +68,10 @@ struct NativeTier {
     // caller's buffers (copied guarded), n 1..4096, removal checked by the caller
     KilnResult (*noted)(KilnOwner owner, uintptr_t addr, const void* before, const void* after, size_t n, uint32_t removal,
                         KilnStr source);
+    // G14 (D13): a module outside Kiln hooks a game function Kiln hooks (the hook check after boot and at the first world):
+    // another loader or a DLL mod installed beside Kiln, which kiln.gate's report lists under loaders[] as an outside,
+    // best-effort row. module: its file name; detail: one sentence. Null: nothing is told (a build of kiln.hooks alone).
+    void (*outside)(const char* module, const char* detail);
 };
 void set_native_tier(const NativeTier* tier);
 

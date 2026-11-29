@@ -4538,7 +4538,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, path_retire) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, ray_voxels_by) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, entities_by) == 64);
-    assert!(core::mem::size_of::<crate::services::kiln_registry::KilnRegistryStatus>() == 40);
+    assert!(core::mem::size_of::<crate::services::kiln_registry::KilnRegistryStatus>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_registry::KilnRegistryStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryStatus, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryStatus, phase) == 4);
@@ -4549,6 +4549,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryStatus, world) == 28);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryStatus, flags) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryStatus, reserved) == 36);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryStatus, report) == 40);
     assert!(core::mem::size_of::<crate::services::kiln_registry::KilnRegistryFieldInfo>() == 192);
     assert!(core::mem::align_of::<crate::services::kiln_registry::KilnRegistryFieldInfo>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryFieldInfo, size) == 0);

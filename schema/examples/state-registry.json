@@ -294,5 +294,302 @@
     "removed": 0,
     "writers": 0
   },
-  "written": "2026-11-20T16:00:00Z"
+  "written": "2026-11-20T16:00:00Z",
+  "gate": {
+    "counts": {
+      "bestEffort": 2,
+      "drifted": 1,
+      "dropped": 0,
+      "holdMods": 1,
+      "holds": 2,
+      "kept": 2,
+      "once": 1,
+      "other": 0,
+      "parked": 1,
+      "pending": 1,
+      "raw": 1,
+      "released": 0,
+      "restored": 0,
+      "reverted": 1,
+      "sameTurn": 1,
+      "uncertain": 1,
+      "unpatched": 0
+    },
+    "format": 1,
+    "holdsEnabled": true,
+    "owners": [
+      {
+        "generation": 1,
+        "kind": "service",
+        "mod": "kiln.combat",
+        "who": "kiln.combat"
+      },
+      {
+        "generation": 1,
+        "kind": "mod",
+        "mod": "staminapin",
+        "who": "staminapin"
+      }
+    ],
+    "refusals": [
+      {
+        "count": 3,
+        "space": "instance",
+        "token": "gate:range",
+        "who": "x"
+      }
+    ],
+    "removals": [
+      {
+        "mod": "gone",
+        "outcome": "reverted",
+        "ref": "creatureState[e:3.1].health",
+        "step": 80
+      },
+      {
+        "detail": "released",
+        "mod": "gone",
+        "outcome": "drifted",
+        "ref": "creatureState[e:3.1].attributes.stamina",
+        "step": 80,
+        "who": "the game"
+      },
+      {
+        "mod": "gone",
+        "outcome": "kept",
+        "ref": "worldState[world].time.scale",
+        "step": 80
+      },
+      {
+        "mod": "gone",
+        "outcome": "pending",
+        "ref": "itemState[i:9].durability",
+        "step": 81
+      },
+      {
+        "mod": "gone",
+        "outcome": "uncertain",
+        "ref": "itemState[i:8].durability",
+        "step": 81
+      },
+      {
+        "mod": "failed",
+        "outcome": "parked",
+        "ref": "creatureState.health"
+      },
+      {
+        "detail": "the list before it is not known",
+        "mod": "gone",
+        "outcome": "kept",
+        "ref": "inventoryState[c:1].slots",
+        "step": 82
+      }
+    ],
+    "sameTurn": [
+      {
+        "loser": "a",
+        "lost": 40,
+        "ref": "creatureState[e:1.1].health",
+        "step": 7,
+        "winner": "b",
+        "won": 50
+      }
+    ],
+    "truncated": {},
+    "worlds": {
+      "client": {
+        "applied": 0,
+        "clamped": 0,
+        "dropped": 0,
+        "frameOver": 0,
+        "frameReads": 0,
+        "gameChanges": 0,
+        "holdChecks": 0,
+        "holdLag": 0,
+        "holds": 0,
+        "holdsUsLast": 0,
+        "journal": 0,
+        "journalDropped": 0,
+        "queued": 0,
+        "refused": 0,
+        "step": 0,
+        "turnUsLast": 0,
+        "turnUsMax": 0,
+        "turns": 0
+      },
+      "prediction": {
+        "applied": 0,
+        "clamped": 0,
+        "dropped": 0,
+        "frameOver": 0,
+        "frameReads": 0,
+        "gameChanges": 0,
+        "holdChecks": 0,
+        "holdLag": 0,
+        "holds": 0,
+        "holdsUsLast": 0,
+        "journal": 0,
+        "journalDropped": 0,
+        "queued": 0,
+        "refused": 0,
+        "step": 0,
+        "turnUsLast": 0,
+        "turnUsMax": 0,
+        "turns": 0
+      },
+      "server": {
+        "applied": 5,
+        "clamped": 1,
+        "dropped": 0,
+        "frameOver": 0,
+        "frameReads": 0,
+        "gameChanges": 14,
+        "holdChecks": 180,
+        "holdLag": 0,
+        "holds": 2,
+        "holdsUsLast": 3,
+        "journal": 3,
+        "journalDropped": 0,
+        "queued": 0,
+        "refused": 1,
+        "step": 90,
+        "turnUsLast": 12,
+        "turnUsMax": 40,
+        "turns": 90
+      }
+    },
+    "written": "2026-11-29T12:00:00Z"
+  },
+  "instance": [
+    {
+      "field": "attributes.stamina",
+      "gameChanges": 14,
+      "holdLag": 0,
+      "keys": 2,
+      "registry": "creatureState",
+      "sample": [
+        "e:1.1",
+        "e:2.1"
+      ],
+      "writers": [
+        {
+          "cadence": "step",
+          "generation": 1,
+          "keys": 2,
+          "kind": "hold:min",
+          "removal": "keep",
+          "who": "staminapin"
+        }
+      ]
+    },
+    {
+      "field": "health",
+      "gameChanges": 0,
+      "holdLag": 0,
+      "keys": 1,
+      "registry": "creatureState",
+      "sample": [
+        "e:1.1"
+      ],
+      "writers": [
+        {
+          "generation": 0,
+          "keys": 1,
+          "kind": "once",
+          "removal": "revert",
+          "who": "oldheal"
+        },
+        {
+          "generation": 1,
+          "keys": 1,
+          "kind": "action",
+          "removal": "revert",
+          "who": "kiln.combat"
+        }
+      ]
+    }
+  ],
+  "raw": [
+    {
+      "at": "addr:0x0",
+      "class": "data",
+      "covered": "worldState.timeScale",
+      "generation": 0,
+      "kind": "write",
+      "ref": "sym:game.server.tickRate",
+      "who": "nativetick",
+      "writes": 3
+    }
+  ],
+  "events": [
+    {
+      "event": "impactEvents",
+      "field": "damage",
+      "ref": "impactEvents[event].damage",
+      "writers": [
+        {
+          "overridden": 1,
+          "overriddenBy": "e2",
+          "who": "e1",
+          "writes": 2
+        },
+        {
+          "overridden": 0,
+          "who": "e2",
+          "writes": 1
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "action": "creatureState.damage",
+      "writers": [
+        {
+          "calls": 5,
+          "noted": 5,
+          "pending": 0,
+          "refused": 0,
+          "slow": 0,
+          "who": "oldcombat"
+        },
+        {
+          "calls": 2,
+          "noted": 0,
+          "pending": 0,
+          "refused": 1,
+          "slow": 0,
+          "who": "newcombat"
+        }
+      ]
+    }
+  ],
+  "loaders": [
+    {
+      "how": "hosted",
+      "loader": "emf",
+      "ownCode": "bestEffort",
+      "packages": [
+        "emf:big_stacks"
+      ]
+    },
+    {
+      "bestEffort": true,
+      "detail": "installed beside Kiln",
+      "how": "outside",
+      "loader": "shroudlink"
+    }
+  ],
+  "declared": [
+    {
+      "backend": "kiln",
+      "declaredBy": "mymod",
+      "entries": 2,
+      "fields": 3,
+      "provided": false,
+      "registry": "mymod:quests",
+      "source": "registries/quests.json",
+      "version": "1.0.0"
+    }
+  ]
 }

@@ -984,6 +984,8 @@ void test_report_json_and_misc() {
     }
     check(has(rep, R"("instance":[)") && has(rep, R"("registry":"creatureState","field":"health")") && has(rep, R"("kind":"hold:min")"),
           "report: instance rows per (registry, field) with writers and hold kinds");
+    check(has(rep, R"("kind":"hold:min","generation":0,"keys":1,"removal":"revert","cadence":"step"})"),
+          "report: a hold writer of an instance row names its cadence (G14: Conflicts shows holds with owner, kind and cadence)");
     // text out rules
     size_t len = 0;
     char small[8];

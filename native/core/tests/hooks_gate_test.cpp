@@ -590,6 +590,54 @@ void test_views_report(const Mod& mod) {
     check(!has(last, "kiln-gate-own.dll"), "...never Kiln's own modules");
 }
 
+// ---- G14 (D13): a module outside Kiln that hooks over one of Kiln's detours is named in kiln.gate's report (loaders[]) as
+// an outside loader, best effort, by the hook check at boot end ----
+__declspec(noinline) int outside_target(int x) {
+    volatile int y = x;
+    for (int i = 0; i < 3; ++i) y = y * 3 + i;
+    return y;
+}
+int (*g_outside_orig)(int) = nullptr;
+int outside_detour(int x) { return g_outside_orig(x); }
+uint8_t* near_alloc(const void* where, size_t n) {
+    const uintptr_t base = reinterpret_cast<uintptr_t>(where) & ~uintptr_t{0xFFFF};
+    for (uintptr_t d = 0x10000; d < 0x70000000; d += 0x10000)
+        for (int dir = 0; dir < 2; ++dir) {
+            void* p = VirtualAlloc(reinterpret_cast<void*>(dir ? base + d : base - d), n, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+            if (p) return static_cast<uint8_t*>(p);
+        }
+    return nullptr;
+}
+// before boot end: Kiln's detour on outside_target, then another module's jump over it (E9 to a relay, the relay to
+// gate-native-mod.dll's code: the module the hook check names)
+void hook_over_kiln(const Mod& mod) {
+    const KilnOwner o = kiln::reg::owner_create("mod:outside-test");
+    KilnHookOrder order{};
+    order.size = sizeof order;
+    order.label = KilnStr{"t/outside", 9};
+    auto* f = reinterpret_cast<uint8_t*>(&outside_target);
+    check(H->raw_detour(o, reinterpret_cast<uintptr_t>(f), &order, reinterpret_cast<void*>(&outside_detour), reinterpret_cast<void**>(&g_outside_orig),
+                        nullptr) == KILN_OK,
+          "outside hookers: Kiln's detour on a function");
+    uint8_t* relay = near_alloc(f, 0x1000);
+    if (!relay) return check(false, "outside hookers: a relay page near the function");
+    relay[0] = 0xFF, relay[1] = 0x25;  // jmp [rip+0] -> gate-native-mod.dll
+    std::memset(relay + 2, 0, 4);
+    const uint64_t to = reinterpret_cast<uint64_t>(mod.code());
+    std::memcpy(relay + 6, &to, 8);
+    DWORD old = 0;
+    VirtualProtect(f, 16, PAGE_EXECUTE_READWRITE, &old);
+    f[0] = 0xE9;
+    const int32_t rel = static_cast<int32_t>(relay - (f + 5));
+    std::memcpy(f + 1, &rel, 4);
+    FlushInstructionCache(GetCurrentProcess(), f, 16);
+}
+void test_outside_hookers() {
+    const std::string rep = report();
+    check(has(rep, R"("loader":"gate-native-mod.dll","how":"outside","bestEffort":true)") && has(rep, "hooks over Kiln's detour"),
+          "outside hookers: the module hooking over Kiln's detour is an outside, best-effort loader in kiln.gate's report", rep.substr(std::min(rep.find("\"loaders\""), rep.size())));
+}
+
 // the Native tier's cost (printed, loosely bounded: Wine on a loaded build machine): an old read and write through the
 // tier against the plain bodies, read_owned, and a Gate turn recording 1,000 noted writes
 void test_cost(const Mod& mod, const Mod& own) {
@@ -649,6 +697,7 @@ int main() {
     check(hooks->init(), "kiln.hooks starts before kiln.gate");
     test_without_gate(mod);
     check(gate->init(), "kiln.gate starts");
+    hook_over_kiln(mod);
     kiln::hooks::boot_complete();  // boot end: kiln.gate runs, the Native tier registers its back-end
     check(log_has("the Native tier answers through kiln.gate's raw tier"), "at boot end the back-end is registered with kiln.gate");
     const std::string order = R"([{"mod":"old","gate":0},{"mod":"new","gate":1}])";
@@ -660,6 +709,7 @@ int main() {
     test_noted();
     test_patches(mod);
     test_views_report(mod);
+    test_outside_hookers();
     test_cost(mod, own);
     std::printf("hooks_gate_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

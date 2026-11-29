@@ -3,10 +3,13 @@
 // lines with their certainty, refused edits, raw members, added entries), its caps and kiln.log's lines. argv[1] (optional):
 // where to write the document it builds, for a schema check against schema/state-registry.schema.json.
 #include <cstdio>
+#include <chrono>
+#include <cstring>
 #include <fstream>
 #include <string>
 
 #include "../registry/report.h"
+#include "../registry/status_fill.h"
 
 using namespace kc::registry;
 
@@ -322,7 +325,196 @@ int main(int argc, char** argv) {
         CHECK(refused, "a refused key edit (a config the buff does not carry) says rawMap");
     }
 
+    // ---- the Gate (DESIGN 3.2-3.4, 7.1): writer rows say their generation, the base a relative op computed on, and with
+    // "base": "game" the value the op would give on the value beneath (Conflicts shows both) ----
+    json gen_doc;
+    {
+        ModInput old = mod("bigstacks", {batch(s, "bigstacks", "alter", R"([{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": {"mul": 4}}])")});
+        ModInput fresh = mod("newstacks", {batch(s, "newstacks", "alter", R"([{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": {"mul": 2, "base": "game"}}])")});
+        ModInput plus = mod("plusone", {batch(s, "plusone", "alter", R"([{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": {"add": 1}},
+                                                                         {"registry": "items", "select": {"id": "game:material_t1_stone"}, "field": "maxStack", "op": 30}])")});
+        fresh.generation = 1, plus.generation = 1;
+        const Result g = compose(s, b, {pack}, {old, fresh, plus});
+        gen_doc = report_json(s, g, meta);
+        const json* f = row(gen_doc, "items", kLogs, "maxStack");
+        CHECK(f && (*f)["writers"].size() == 4, "the Gate: four writers (the old pack, two generations of registry edits)");
+        if (f && (*f)["writers"].size() == 4) {
+            const json& w = (*f)["writers"];
+            CHECK(!w[0].contains("generation") && !w[0].contains("base") && !w[1].contains("generation") && w[1].value("base", "") == "beneath" &&
+                      w[1].value("value", 0) == 400,
+                  "a generation-0 row has no generation member (absent = 0); its relative op stacked on the value beneath");
+            CHECK(w[2].value("generation", 0) == 1 && w[2].value("base", "") == "game" && w[2].value("gameValue", 0) == 10 && w[2].value("value", 0) == 20 &&
+                      w[2].value("stacked", 0) == 800,
+                  "a \"base\": \"game\" row: generation 1, computed on the game's 10 (= 20), 800 had it stacked on the 400 beneath");
+            CHECK(w[3].value("generation", 0) == 1 && w[3].value("base", "") == "beneath" && !w[3].contains("stacked") && w[3].value("value", 0) == 21,
+                  "a generation-1 relative op stacks on the value beneath (no stacked member)");
+        }
+        const json* st = row(gen_doc, "items", kStone, "maxStack");
+        CHECK(st && (*st)["writers"].size() == 1 && (*st)["writers"][0].value("generation", 0) == 1 && !(*st)["writers"][0].contains("base"),
+              "an absolute set has no base member");
+    }
+
+    // ---- the Gate's members (DESIGN 7.1): from kiln.gate's report (its shape as gate_core.cpp writes it), kiln.gate.actions'
+    // records and the declared registries' report; spliced into the stage's text ----
+    json gate_doc;
+    {
+        const json g = json::parse(R"({"format":1,"gate":{"server":{"step":90,"turns":90,"queued":0,"holds":2,"journal":3,"journalDropped":0,"applied":5,"clamped":1,"refused":1,"dropped":0,"turnUsLast":12,"turnUsMax":40,"holdsUsLast":3,"holdLag":0,"holdChecks":180,"gameChanges":14,"frameReads":0,"frameOver":0},
+            "prediction":{"step":0,"turns":0,"queued":0,"holds":0,"journal":0,"journalDropped":0,"applied":0,"clamped":0,"refused":0,"dropped":0,"turnUsLast":0,"turnUsMax":0,"holdsUsLast":0,"holdLag":0,"holdChecks":0,"gameChanges":0,"frameReads":0,"frameOver":0},
+            "client":{"step":0,"turns":0,"queued":0,"holds":0,"journal":0,"journalDropped":0,"applied":0,"clamped":0,"refused":0,"dropped":0,"turnUsLast":0,"turnUsMax":0,"holdsUsLast":0,"holdLag":0,"holdChecks":0,"gameChanges":0,"frameReads":0,"frameOver":0}},
+            "holdsEnabled":true,
+            "owners":[{"who":"kiln.combat","mod":"kiln.combat","kind":"service","generation":1},{"who":"staminapin","mod":"staminapin","kind":"mod","generation":1},{"who":"oldheal","mod":"oldheal","kind":"mod","generation":0}],
+            "instance":[{"registry":"creatureState","field":"attributes.stamina","keys":2,"gameChanges":14,"holdLag":0,"sample":["e:1.1","e:2.1"],
+                         "writers":[{"who":"staminapin","kind":"hold:min","generation":1,"keys":2,"removal":"keep","cadence":"step"}]},
+                        {"registry":"creatureState","field":"health","keys":1,"gameChanges":0,"holdLag":0,"sample":["e:1.1"],
+                         "writers":[{"who":"oldheal","kind":"once","generation":0,"keys":1,"removal":"revert"},{"who":"kiln.combat","kind":"action","generation":1,"keys":1,"removal":"revert"}]}],
+            "raw":[{"ref":"sym:game.server.tickRate","at":"addr:0x0","kind":"write","who":"nativetick","generation":0,"class":"data","covered":"worldState.timeScale","writes":3}],
+            "events":[{"field":"impactEvents[event].damage","who":"e1","writes":2,"overridden":1,"overriddenBy":"e2"},{"field":"impactEvents[event].damage","who":"e2","writes":1,"overridden":0}],
+            "actions":[{"action":"creatureState.heal","who":"m","count":1}],
+            "sameTurn":[{"ref":"creatureState[e:1.1].health","winner":"b","loser":"a","won":50,"lost":40,"step":7}],
+            "removed":[{"mod":"gone","ref":"creatureState[e:3.1].health","outcome":"reverted","step":80},
+                       {"mod":"gone","ref":"creatureState[e:3.1].attributes.stamina","outcome":"released: drifted","who":"the game","step":80},
+                       {"mod":"gone","ref":"worldState[world].time.scale","outcome":"kept","step":80},
+                       {"mod":"gone","ref":"itemState[i:9].durability","outcome":"pending","step":81},
+                       {"mod":"gone","ref":"itemState[i:8].durability","outcome":"uncertain","step":81},
+                       {"mod":"failed","ref":"creatureState.health","outcome":"parked"},
+                       {"mod":"gone","ref":"inventoryState[c:1].slots","outcome":"kept: the list before it is not known","step":82}],
+            "refusals":[{"who":"x","token":"gate:range","space":"instance","count":3}],
+            "loaders":[{"loader":"emf","how":"hosted","ownCode":"bestEffort","packages":["emf:big_stacks"]},{"loader":"shroudlink","how":"outside","bestEffort":true,"detail":"installed beside Kiln"}]})");
+        const json actions = json::parse(R"({"actions":[{"action":"creatureState.damage","who":"oldcombat","calls":5,"noted":5,"refused":0,"pending":0,"lastStep":70,"slow":0,"maxUs":9},
+                                                       {"action":"creatureState.damage","who":"newcombat","calls":2,"noted":0,"refused":1,"pending":0,"lastStep":71,"slow":0,"maxUs":4}],"recent":[]})");
+        const json declared = json::parse(R"([{"registry":"mymod:quests","declaredBy":"mymod","source":"registries/quests.json","backend":"kiln","version":"1.0.0","fields":3,"entries":2,"provided":false}])");
+        GateInputs in;
+        in.gate = g, in.actions = actions, in.declared = declared, in.written = "2026-11-29T12:00:00Z";
+        const json m = gate_members(in);
+        CHECK(m.contains("gate") && m["gate"].value("written", "") == "2026-11-29T12:00:00Z" && m["gate"]["worlds"]["server"].value("holds", 0) == 2 &&
+                  m["gate"].value("holdsEnabled", false) && m["gate"]["owners"].size() == 3,
+              "gate: when it was read, the worlds' turn counters, the holds switch and the owners with their generation");
+        const json& c = m["gate"]["counts"];
+        CHECK(c.value("holds", 0) == 2 && c.value("holdMods", 0) == 1 && c.value("once", 0) == 1 && c.value("reverted", 0) == 1 && c.value("drifted", 0) == 1 &&
+                  c.value("kept", 0) == 2 && c.value("pending", 0) == 1 && c.value("uncertain", 0) == 1 && c.value("parked", 0) == 1 && c.value("bestEffort", 0) == 2 &&
+                  c.value("raw", 0) == 1 && c.value("sameTurn", 0) == 1,
+              "gate.counts: holds (and by how many mods), once writes, every removal outcome, best-effort loaders, raw rows, same-turn lines");
+        bool rem = false, kept_why = false;
+        for (const json& r : m["gate"]["removals"]) {
+            rem = rem || (r.value("ref", "") == "creatureState[e:3.1].attributes.stamina" && r.value("outcome", "") == "drifted" && r.value("detail", "") == "released" &&
+                          r.value("who", "") == "the game");
+            kept_why = kept_why || (r.value("outcome", "") == "kept" && r.value("detail", "") == "the list before it is not known");
+        }
+        CHECK(rem && kept_why, "gate.removals: the outcome word apart from the Gate's detail (\"released: drifted\", \"kept: <why>\")");
+        CHECK(m["instance"].size() == 2 && m["instance"][0]["writers"][0].value("kind", "") == "hold:min" && m["instance"][0]["writers"][0].value("cadence", "") == "step" &&
+                  m["instance"][0]["writers"][0].value("removal", "") == "keep" && m["instance"][0].value("gameChanges", 0) == 14,
+              "instance: rows per (registry, field) with each writer's kind, cadence, generation and removal choice");
+        CHECK(m["raw"].size() == 1 && m["raw"][0].value("covered", "") == "worldState.timeScale" && m["raw"][0].value("class", "") == "data", "raw: the raw tier's rows");
+        CHECK(m["events"].size() == 1 && m["events"][0].value("event", "") == "impactEvents" && m["events"][0].value("field", "") == "damage" &&
+                  m["events"][0]["writers"].size() == 2 && m["events"][0]["writers"][0].value("overriddenBy", "") == "e2",
+              "events: one row per event kind and field, the mods that write it, who overrode whom");
+        CHECK(m["actions"].size() == 1 && m["actions"][0].value("action", "") == "creatureState.damage" && m["actions"][0]["writers"].size() == 2 &&
+                  m["actions"][0]["writers"][0].value("noted", 0) == 5,
+              "actions: from kiln.gate.actions' records (per action, the mods that call it; noted calls of old APIs counted)");
+        CHECK(m["loaders"].size() == 2 && m["declared"].size() == 1 && m["declared"][0].value("registry", "") == "mymod:quests", "loaders and declared registries as given");
+        GateInputs older = in;
+        older.actions = nullptr;
+        const json mo = gate_members(older);
+        CHECK(mo["actions"].size() == 1 && mo["actions"][0].value("action", "") == "creatureState.heal" && mo["actions"][0]["writers"][0].value("calls", 0) == 1,
+              "actions without kiln.gate.actions: the Gate's own queued counts");
+        CHECK(gate_members(GateInputs{}).empty(), "no kiln.gate, no declared registry: no members");
+        GateCaps small;
+        small.rows = 1;
+        const json cut = gate_members(in, small);
+        CHECK(cut["gate"]["removals"].size() == 1 && cut["gate"]["truncated"].value("removals", 0) == 6 && cut["instance"].size() == 1 &&
+                  cut["gate"]["truncated"].value("instance", 0) == 1 && cut["gate"]["counts"].value("kept", 0) == 2,
+              "caps: rows cut and counted under gate.truncated, counts over every row");
+        GateInputs later = in;
+        later.written = "2026-11-29T12:00:05Z";
+        later.gate["gate"]["server"]["turns"] = 95;
+        CHECK(gate_members_key(gate_members(later)) == gate_members_key(m), "the refresh key leaves out the read time and the turn counters");
+        later.gate["instance"][0]["keys"] = 3;
+        CHECK(gate_members_key(gate_members(later)) != gate_members_key(m), "the refresh key moves with a row");
+        CHECK(removal_outcome("removed: kept") == std::make_pair(std::string("kept"), std::string("removed")) &&
+                  removal_outcome("dropped: the key names nothing now") == std::make_pair(std::string("dropped"), std::string("the key names nothing now")) &&
+                  removal_outcome("something else") == std::make_pair(std::string("other"), std::string("something else")),
+              "removal_outcome: word and detail either way round; an unknown text is other");
+        // the splice: before the last brace, members in order, the stage's text untouched
+        const std::string text = report_json(s, r, meta).dump(1);
+        const std::string spliced = splice_members(text, m);
+        gate_doc = json::parse(spliced, nullptr, false);
+        CHECK(!gate_doc.is_discarded() && gate_doc.contains("gate") && gate_doc.contains("declared") && gate_doc["fields"] == doc["fields"] &&
+                  spliced.compare(0, text.find_last_of('}'), text, 0, text.find_last_of('}')) == 0,
+              "splice_members: the members after the stage's own, its text unchanged before them");
+        CHECK(splice_members(text, json::object()) == text && splice_members("no brace", m) == "no brace", "splice_members: nothing to add or no brace: as it is");
+    }
+
+    // ---- review-gate-g14: the refresh writes the file again from the stage text the file got (GateRefresh), never reading the
+    // stage's report again, parsing it or dumping it (it can be megabytes; the members change every 5 s while a world plays:
+    // event and action counts, the game's changes under a hold) ----
+    {
+        GateRefresh f(5000);
+        CHECK(f.look(0) && !f.look(4999) && f.look(5000), "refresh: the tick looks at most every 5 s");
+        f.posted();
+        CHECK(!f.look(20000), "refresh: no look while a refresh waits");
+        f.done();
+        CHECK(f.look(20000), "refresh: looks again once it ran");
+        CHECK(!f.stale("k1"), "refresh: before the file is written, nothing to write again");
+        const auto stage = std::make_shared<const std::string>(report_json(s, r, meta).dump(1));
+        f.written(stage, "k1");
+        CHECK(!f.stale("k1"), "refresh: the file has these members: no write");
+        const auto again = f.stale("k2");
+        CHECK(again && again.get() == stage.get(), "refresh: other members: the stage text the file got, as it is (not read again, not parsed)");
+        f.written(again, "k2");
+        CHECK(!f.stale("k2"), "refresh: written, the file has them");
+    }
+
+    // ---- the refresh's cost (DESIGN 9.1; printed, loosely bounded: an ASan build): the Gate's members of a report with 10,000
+    // held instance keys over 2,000 fields, 1,024 removals and 500 raw rows, converted, keyed and spliced (the report writer's
+    // thread every 5 s at most while they change; the tick only reads a clock) ----
+    {
+        json g = json::parse(R"({"format":1,"gate":{"server":{"step":1,"turns":1,"holds":10000}},"holdsEnabled":true,"owners":[],"instance":[],"raw":[],
+                                "events":[],"actions":[],"sameTurn":[],"removed":[],"refusals":[],"loaders":[]})");
+        for (int i = 0; i < 2000; ++i)
+            g["instance"].push_back({{"registry", "creatureState"}, {"field", "f" + std::to_string(i)}, {"keys", 5}, {"gameChanges", 3}, {"holdLag", 0},
+                                     {"sample", json::array({"e:1.1", "e:2.1", "e:3.1", "e:4.1", "e:5.1"})},
+                                     {"writers", json::array({json{{"who", "m" + std::to_string(i % 40)}, {"kind", "hold:min"}, {"generation", 1}, {"keys", 5}, {"removal", "revert"}, {"cadence", "step"}}})}});
+        for (int i = 0; i < 1024; ++i) g["removed"].push_back({{"mod", "gone"}, {"ref", "creatureState[e:" + std::to_string(i) + ".1].health"}, {"outcome", "released: reverted"}, {"step", i}});
+        for (int i = 0; i < 500; ++i) g["raw"].push_back({{"ref", "sym:x" + std::to_string(i)}, {"kind", "write"}, {"who", "n"}, {"generation", 0}, {"class", "data"}});
+        GateInputs big;
+        big.gate = std::move(g), big.written = "2026-11-29T12:00:00Z";
+        const std::string text = report_json(s, r, meta).dump(1);
+        const auto t0 = std::chrono::steady_clock::now();
+        const json m = gate_members(big);
+        const std::string key = gate_members_key(m);
+        const std::string out = splice_members(text, m);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("gate members' refresh: %.1f ms for 2,000 instance rows (10,000 keys), 1,024 removals, 500 raw rows (%zu KiB spliced)\n", ms, out.size() / 1024);
+        CHECK(m["instance"].size() == 2000 && m["gate"]["counts"].value("released", 0) == 0 && m["gate"]["counts"].value("reverted", 0) == 1024 && ms < 5000,
+              "the refresh's conversion of a large Gate report: every row, counted, within 5 s even in an ASan build");
+        (void)key;
+    }
+
+    // ---- kiln.registry status(): report (dev.32) only for a caller whose struct has it; a v1 caller's 40 bytes, never more ----
+    {
+        StatusValues v;
+        v.phase = 2, v.generation = 3, v.edits = 4, v.refused = 1, v.conflicts = 2, v.report = 17;
+        unsigned char buf[64];
+        std::memset(buf, 0xAB, sizeof buf);
+        auto* st = reinterpret_cast<KilnRegistryStatus*>(buf);
+        st->size = KILN_REGISTRY_STATUS_SIZE_V1;
+        bool guard = true;
+        CHECK(fill_status(st, v) == KILN_OK && st->size == 40 && st->generation == 3 && st->refused == 1, "status: a v1 caller (size 40) gets the v1 members");
+        for (size_t i = 40; i < sizeof buf; ++i) guard = guard && buf[i] == 0xAB;
+        CHECK(guard, "status: nothing is written past a v1 caller's 40 bytes (the report member's place keeps the caller's bytes)");
+        KilnRegistryStatus now{};
+        now.size = sizeof now;
+        CHECK(fill_status(&now, v) == KILN_OK && now.size == 48 && now.report == 17 && now.world == KILN_WORLD_KINDS, "status: a dev.32 caller (size 48) also gets report");
+        KilnRegistryStatus small{};
+        small.size = 32;
+        CHECK(fill_status(&small, v) == KILN_ERR_INVALID_ARGUMENT, "status: a size under 40 is refused");
+    }
+
     if (argc > 1) {
+        std::ofstream gate_out(std::string(argv[1]) + ".gate.json");
+        gate_out << gate_doc.dump(2) << "\n";
+        std::ofstream gen_out(std::string(argv[1]) + ".generation.json");
+        gen_out << gen_doc.dump(2) << "\n";
         std::ofstream out(argv[1]);
         out << doc.dump(2) << "\n";
         std::ofstream raw_out(std::string(argv[1]) + ".rawmap.json");

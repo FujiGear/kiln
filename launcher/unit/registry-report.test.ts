@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { emptyRegistryFixture, nativeShapedReport, registryFixture } from "../tests/fixtures/registryReport";
+import { emptyRegistryFixture, gateRegistryFixture, nativeShapedReport, registryFixture } from "../tests/fixtures/registryReport";
 import { parseRegistryReport, reportFreshness, REPORT_LIMITS } from "../src/registry/report";
 import de from "../src/i18n/de.json";
 import enText from "../src/i18n/en.json";
@@ -205,6 +205,84 @@ describe("untrusted registry report", () => {
   });
   test.each(["null", "[]", "{}", "{", '{"format":2}'])("rejects invalid or unsupported document %s", text => {
     expect(() => parseRegistryReport(text)).toThrow();
+  });
+  test("the Gate's members: live values with holds and removals, events and actions, raw memory without its place, loaders (0.2.0-dev.32)", () => {
+    const r = parse(gateRegistryFixture());
+    const g = r.gate!;
+    expect(g.holds).toBe(2);
+    expect(g.holdMods).toBe(1);
+    expect(g.worlds).toEqual(["server: step 90 · turns 90 · waiting 0 · turn 12 µs (longest 40) · hold lag 0"]);  // the idle client world is left out
+    expect(g.live[0].place).toBe("creatureState.attributes.stamina");
+    expect(g.live[0].writers[0]).toEqual({ who: "staminapin", text: "hold: at least, every step · new SDK · keys: 2 · when removed: kept" });
+    expect(g.live[1].writers[0].text).toBe("one-time write · old SDK · keys: 1 · when removed: put back");
+    expect(g.removals.map(x => x.text)).toEqual(["gone · creatureState[e:3.1].health: put back",
+      "gone · creatureState[e:3.1].attributes.stamina: left as it is: the game or another writer changed it", "failed · creatureState.health: set aside: the mod did not load"]);
+    expect(g.removals[1].who).toBe("Changed by the game");
+    expect(g.events[0]).toEqual({ title: "Event impactEvents · damage", writers: ["e1: writes 2 · overridden 1 times by e2", "e2: writes 1"] });
+    expect(g.events[1]).toEqual({ title: "Action creatureState.damage", writers: ["oldcombat: calls 5 · by an older API, at once: 5"] });
+    expect(g.raw[0].text).toBe("nativetick: memory write · old SDK · data");
+    expect(g.raw[0].covered).toBe("This is the Kiln field items.maxStack");
+    expect(JSON.stringify(g.raw)).not.toContain("secretTickRate");
+    expect(JSON.stringify(g.raw)).not.toContain("DEADBEEF");
+    expect(g.loaders).toEqual([{ text: "emf: hosted · packages: emf:big_stacks", ownCode: true, detail: "" },
+      { text: "shroudlink: installed beside Kiln · best effort", ownCode: false, detail: "installed beside Kiln" }]);
+    expect(r.declared[0].text).toBe("mymod:quests 1.0.0 · declared by mymod · fields: 3 · entries: 2");
+    expect(r.assets[0].text).toBe("game:fixture_texture · texture · served: retexture");
+    expect(r.assets[0].layers).toEqual(["oldtex · old SDK", "retexture · new SDK · served"]);
+    expect(r.assetConflicts).toEqual(["game:fixture_texture: retexture's texture is served over oldtex's"]);
+  });
+  // review-gate-g14: a raw entry's removal (gate_core.cpp removed_row "raw[<ref>]": a symbol, a game path or an address) shows
+  // what became of it under its owner, never where it was: the raw section hides the place, the removed-mods list must too
+  test("a raw entry's removal says what became of it without its place", () => {
+    const f = gateRegistryFixture();
+    f.gate.removals.push({ mod: "nativetick", ref: "raw[sym:game.server.secretTickRate+0x10:4]", outcome: "restored", step: 81 },
+      { mod: "nativetick", ref: "raw[game:ItemDesc/secret_wood/m_stackSize]", outcome: "reverted", step: 81 },
+      { mod: "nativetick", ref: "raw[addr:0x1f2e3c:8]", outcome: "drifted", step: 81 });
+    const g = parse(f).gate!;
+    const raw = g.removals.slice(3);
+    expect(raw.map(x => x.text)).toEqual(["nativetick · Raw memory: restored", "nativetick · Raw memory: put back",
+      "nativetick · Raw memory: left as it is: the game or another writer changed it"]);
+    expect(JSON.stringify(g.removals)).not.toMatch(/secretTickRate|secret_wood|m_stackSize|0x1f2e3c|sym:|addr:/);
+    expect(g.removals[0].text).toBe("gone · creatureState[e:3.1].health: put back");  // a Kiln field keeps its name
+  });
+  // review-gate-g14: rows the native report left out at its cap (gate.truncated) and rows past this view's own limit are
+  // counted, never dropped silently
+  test("the Gate's sections count the rows left out, the native report's and this view's", () => {
+    const f = gateRegistryFixture();
+    expect(parse(f).gate!.omitted).toBe(0);
+    f.gate.truncated = { removals: 3, raw: 1 } as typeof f.gate.truncated;
+    f.instance = Array.from({ length: REPORT_LIMITS.rows + 2 }, (_, i) => ({ ...f.instance[0], field: `f${i}` }));
+    const g = parse(f).gate!;
+    expect(g.live).toHaveLength(REPORT_LIMITS.rows);
+    expect(g.omitted).toBe(3 + 1 + 2);
+  });
+  test("a definitions writer says its generation and a game-based op both values; the field says old-SDK layers lie below new ones", () => {
+    const r = parse(gateRegistryFixture());
+    const logs = r.fields.find(f => f.id === "game:fixture_logs")!;
+    expect(logs.mixed).toBe(true);
+    expect(logs.writers.map(w => w.generation)).toEqual(["old SDK", "new SDK"]);
+    expect(logs.writers[1].stacked).toBe("Computed on the game's 250; 2000 had it stacked on the value beneath");
+    expect(logs.writers[0].stacked).toBe("");
+    expect(r.fields[0].mixed).toBe(false);
+  });
+  test("a report without the Gate has none; a Gate member this launcher cannot read leaves the definitions readable", () => {
+    const old = parse(registryFixture());
+    expect(old.gate).toBeNull();
+    expect(old.gateUnreadable).toBe(false);
+    expect(old.declared).toEqual([]);
+    const bad = parse({ ...gateRegistryFixture(), instance: [null] });
+    expect(bad.gate).toBeNull();
+    expect(bad.gateUnreadable).toBe(true);
+    expect(bad.fields).toHaveLength(2);
+    // review-gate-g14: each member on its own: an unreadable Gate member leaves the declared registries and the assets readable
+    const one = parse({ ...gateRegistryFixture(), gate: { format: 1, written: "x" } });
+    expect([one.gate, one.gateUnreadable]).toEqual([null, true]);
+    expect(one.declared.map(d => d.text)).toEqual(["mymod:quests 1.0.0 · declared by mymod · fields: 3 · entries: 2"]);
+    expect(one.assets.map(a => a.text)).toEqual(["game:fixture_texture · texture · served: retexture"]);
+    const assetsBad = parse({ ...gateRegistryFixture(), assets: { entries: "x" } });
+    expect(assetsBad.gate?.holds).toBe(2);
+    expect(assetsBad.declared).toHaveLength(1);
+    expect([assetsBad.assets, assetsBad.gateUnreadable]).toEqual([[], true]);
   });
   test("rejects oversized input before JSON parsing", () => expect(() => parseRegistryReport(" ".repeat(REPORT_LIMITS.bytes + 1))).toThrow("8 MiB"));
   test("an oversized report says where to read it in full", () => expect(() => parseRegistryReport(" ".repeat(REPORT_LIMITS.bytes + 1))).toThrow("kiln/state/registry.json"));

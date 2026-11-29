@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 const SHOWN: usize = 50;
 
 /// An instance's server folder, `--dir`, else the client Steam knows. Writing into a Steam library needs `--real`.
-fn game_of(name: Option<&str>, dir: Option<&Path>, write: bool, real: bool) -> Result<PathBuf> {
+pub(crate) fn game_of(name: Option<&str>, dir: Option<&Path>, write: bool, real: bool) -> Result<PathBuf> {
     match (name, dir) {
         (Some(_), Some(_)) => bail!("give a server instance or --dir, not both"),
         (Some(n), None) => Ok(crate::config::load(n)?.dir),

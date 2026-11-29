@@ -1133,6 +1133,13 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                         out var testError))
                     throw new ArgumentException(testError);
                 break;
+            case "gate" when args.Length >= 2:
+            {
+                // G14: kilnctl gate show <ref> / the Gate's report while the server runs (GateProbe.cs)
+                var (ok, message, json) = GateProbe.Command(args, r => GateProbe.Journal(this, r), () => GateProbe.Report(this));
+                WriteResult(resultFile, command, ok, message, json is null ? null : JsonDocument.Parse(json).RootElement.Clone());
+                break;
+            }
             case "gc":
             {
                 var leaks = _mods.CollectAndCountLeaks(out var leaked);
@@ -1142,7 +1149,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             }
             default:
                 throw new ArgumentException($"unknown command '{command}' (mods | load <folder> | unload <id> | reload <id> | " +
-                                            "reload-test <id> <n> | test <id> [filter] | gc)");
+                                            "reload-test <id> <n> | test <id> [filter] | gc | gate show <ref> | gate report)");
         }
     }
 

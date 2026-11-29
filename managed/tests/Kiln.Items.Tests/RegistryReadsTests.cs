@@ -119,6 +119,35 @@ public sealed class RegistryReadsTests : IDisposable
     }
 
     [Fact]
+    public void A_report_number_replaces_the_recheck()
+    {
+        var every = RegistryReads.RecheckEveryMs;
+        try
+        {
+            // kiln.registry says which report is the newest (status report, 0.2.0-dev.32): read again only when it moves
+            _registry.ReportSequence = 1;
+            _registry.Row("items", "game:wood", "maxStack", 1000);
+            var first = RegistryReads.Rows!;
+            RegistryReads.RecheckEveryMs = 0;  // without the number, every check would read registry.json again
+            _registry.ClearRows().Row("items", "game:wood", "maxStack", 640);
+            Assert.Same(first, RegistryReads.Rows);
+            Assert.Equal(1, _registry.Reports);
+            RegistryReads.RecheckEveryMs = 3_600_000;  // the number moved: read at once, whatever the recheck interval
+            _registry.ReportSequence = 2;
+            var again = RegistryReads.Rows!;
+            Assert.True(again.TryGet("items", "game:wood", "maxStack", out var v));
+            Assert.Equal(640, v!.GetValue<int>());
+            Assert.Equal(2, _registry.Reports);
+            Assert.Same(again, RegistryReads.Rows);
+            Assert.Equal(2, _registry.Reports);
+        }
+        finally
+        {
+            RegistryReads.RecheckEveryMs = every;
+        }
+    }
+
+    [Fact]
     public void Items_Get_follows_rows_rebuilt_in_the_same_generation()
     {
         var every = RegistryReads.RecheckEveryMs;
