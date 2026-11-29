@@ -2436,6 +2436,9 @@ void generation_one_rows_stack_above_code() {
     check(row["result"] == 160 && row["winner"] == "bigstacks" && w.size() >= 3 && w[w.size() - 1]["mod"] == "bigstacks" &&
               w[w.size() - 2]["who"] == "bigstacks x4 max 9999: items *",
           "the report: the code row, then the generation-1 row over it: " + row.dump());
+    // G11b: registry.json names a generation-1 row's generation (kiln.worldtables stacks a Gate mod's relative materials edit on a
+    // tweak by it); a generation-0 row says nothing (the report as before the Gate)
+    check(w[w.size() - 1].value("generation", 0) == 1 && !w[0].contains("generation"), "the writers' generations: " + w.dump());
     bool code_wins = false;
     for (const registry::Line& l : g_last_report.lines) code_wins = code_wins || (l.field == logs && l.winner == "bigstacks x4 max 9999: items *");
     check(!code_wins, "no \"code wins\" line: code no longer has the last word");

@@ -661,7 +661,7 @@ void yield_tweaks_to_registry() {
     std::vector<std::string> notes;
     const size_t n = yield_to_registry(&g_tweaks, written, [](const RegistryWrite& w) { return material_cell(w.registry, w.id); }, &notes);
     for (const std::string& line : notes) WT_I("worldtables: %s", line.c_str());
-    if (n) WT_I("worldtables: %zu tweak field(s) left as the materials registries have them", n);
+    if (n) WT_I("worldtables: %zu tweak field(s) decided by the materials registries (left as they have them, or a Gate mod's relative edit on the tweak's value)", n);
 }
 
 // ---- the status file ------------------------------------------------------------------------------------------------
