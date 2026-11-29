@@ -116,8 +116,13 @@ public sealed class SpawnerTestMod : Mod
     private async Task<JsonNode?> Status() =>
         (await Op("spawners_list"))?.AsArray().FirstOrDefault(s => s?["id"]?.GetValue<string>() == "lab-vukahs")?["status"];
 
+    /// <summary>The living creatures with this tag (a killed one's body stays in the world until the game takes it).</summary>
     private static List<EntityId> Tagged(string tagPrefix) =>
-        [.. Spawn.Tracked.Where(t => t.IsLive && t.Tag is { } tag && tag.StartsWith(tagPrefix, StringComparison.Ordinal)).Select(t => t.Entity)];
+        [.. Spawn.Tracked.Where(t => t.IsLive && t.Tag is { } tag && tag.StartsWith(tagPrefix, StringComparison.Ordinal))
+            .Select(t => t.Entity).Where(e => Creatures.Of(e).Inspect() is { Dead: false })];
+
+    private static int Bodies(string tagPrefix) =>
+        Spawn.Tracked.Count(t => t.IsLive && t.Tag is { } tag && tag.StartsWith(tagPrefix, StringComparison.Ordinal) && Creatures.Of(t.Entity).Inspect() is { Dead: true });
 
     private async Task<EntityId> Character(WorldPosition at)
     {
@@ -208,6 +213,7 @@ public sealed class SpawnerTestMod : Mod
         await Seconds(25);
         st = await Status();
         Check(st?["alive"]?.GetValue<int>() == 0 && Tagged(SpawnerTag).Count == 0, $"gone 125 s after: {st?.ToJsonString()}, {Tagged(SpawnerTag).Count} tagged");
+        Info($"bodies of killed spawner creatures still in the world (the game's to take): {Bodies(SpawnerTag)}");
 
         // ---- a raid ----
         await Op("groups_set", J("""{"name":"Lab pack","lines":[{"what":"Enemy_Vukah_Melee","count":2,"level":8,"loot":"none"}]}"""));
