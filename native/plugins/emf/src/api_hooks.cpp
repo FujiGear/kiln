@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // The EmfApi table, part 4: engine code. resolve() maps EMF 0.3.3's signature names (src/common/signatures.cpp,
 // extracted to sigdb/evidence/emf-0.3.3-signatures.json) onto Kiln's sigdb symbols; names Kiln has no symbol for are
 // defined as "emf/<Name>" in sigdb/symbols/server.d/emf.json. hook / hook_pattern / hook_address install each mod's

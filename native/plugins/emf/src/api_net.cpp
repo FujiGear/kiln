@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // EMF v27 adapter. The protocol/channel implementation in net/ is upstream EMF 0.6.8 (MIT).
 // Only the game-facing dependencies live here. Remote messages use EMF's exact #!emf1 chat wire, so a peer need
 // not have Kiln. Callbacks are bounded, guarded and delivered only on the destination world's Post thread.

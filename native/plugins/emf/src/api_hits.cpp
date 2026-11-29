@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // The EmfApi table, v31 on_hit (EMF 0.6.3): the server world's hits for EMF mods, as EMF's own core gives them.
 //
 // EMF's contract (sdk/include/emf/emf_api.h; EMF src/core/api.cpp api_on_hit, hit_event_delivered): `cb` after the

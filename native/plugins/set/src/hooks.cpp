@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hooks (SET's native hook rules: call-frame arguments and return values are behaviour, D7; never a lifted protection)
 // kiln-set: SET's native hooks (hooks.h) on kiln.hooks. Kiln's own implementation of SET's documented behaviour
 // (Shrouded Engine Tweaks api-reference "Native hooks", MIT): one kiln.hooks mid hook per target at its entry reads
 // the Win64 argument positions (rcx/rdx/r8/r9 or xmm0-3, then the stack). It first applies the target's rules

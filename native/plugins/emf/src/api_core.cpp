@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // The EmfApi table, part 1: log, worlds, components, entities, ticks (on_tick / run_on_world), session, build, mod
 // info. EMF's threading rule ("after the world's step, on its thread, no game jobs running") is Kiln's Post phase:
 // the server world's Post runs after WaitWorldJobs; the client and prediction worlds finish their jobs inside the step.

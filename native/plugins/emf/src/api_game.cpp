@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // The EmfApi table, part 2: items (kiln.items, kiln.content), destroy (kiln.spawn), chat (kiln.chat,
 // kiln.players), saves (kiln.saves), damage (kiln.combat), teleport (kiln.world), world settings
 // (kiln.settings), HUD lines and notes (kiln.ui, client).

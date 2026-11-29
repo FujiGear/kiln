@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // The EmfApi table, part 3: engine events (on_event, v4) and mod ECS programs (register_program / _def, v2-v16),
 // both through kiln.world's program registration.
 //  - on_event: one SYSTEM program per event type ("emf_ev_<Event>", events_in = [Event]) copies the type's queued

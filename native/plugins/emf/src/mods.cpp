@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // EMF mods: where they are (the legacy <game>/emf/mods folder and the active Kiln profile's "emf" entries), their
 // mod.json, version ranges in "depends", the load order, and the load itself (LoadLibraryExW + emf_mod_load under a
 // fault guard; never FreeLibrary). Rules follow EMF 0.3.3's docs/modding/reference.md ("Where mods live", "mod.json",

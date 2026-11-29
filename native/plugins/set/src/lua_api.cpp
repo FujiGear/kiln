@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-set: SET mods as Gate sub-owners set:<folder>; every write a mod makes into game memory is its raw entry through kiln.hooks note_owned)
 // kiln-set: SET's Lua mod API. Adapted from Shrouded Engine Tweaks 0.2.0 runtime/lua_api.cpp,
 // Copyright (c) 2026 Cacaida, MIT (licenses/ShroudedEngineTweaks-LICENSE.txt). Kiln's changes: the game layer is
 // Kiln's (game.h on kiln.types / kiln.world / kiln.assets), Admin.* runs on Kiln's services (admin.inl), native hooks

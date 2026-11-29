@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // kiln-emf v32 buffs and v35 player_view without the game (buffs_model.h). Ports of EMF 0.6.22's src/core/buffs.cpp
 // (type records, read_buffs, check_applied, BuffDiff) and src/core/player_view.cpp (MIT, the EMF contributors), and of
 // Kiln.Abilities' ProgramBlob and GuidWithId (managed/services/Kiln.Abilities/Buffs.cs).

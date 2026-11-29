@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // kiln-emf: EmfApi v22-v26 logic without the game (see v26_model.h). Ported from EMF 0.5.1 (MIT, EMF contributors).
 #include "v26_model.h"
 

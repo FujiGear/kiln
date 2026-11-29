@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // EMF commands (API v6 register_command, v15 command_sender, v17 register_command_ex) and players' chat lines (v19
 // on_chat). Two native sources, as EMF has on a dedicated server:
 //  - players' chat (kiln.chat, Pre): "/<command> args" naming a registered EMF command is consumed (nobody else

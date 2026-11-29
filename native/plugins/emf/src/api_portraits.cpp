@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // Manifest planning and an ABI call only. The archive reader/CPU renderer lives exclusively in GPL kiln-eml.
 // Called after EMF settings/dependency selection, before DLL entry points, in Kiln's ready phase. The early asset
 // writer (ShroudForge or kiln-eml) has finished before this phase. This call only reads game archives.

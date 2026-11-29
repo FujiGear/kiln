@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // kiln-emf: loads unmodified EMF (Enshrouded Modding Framework 0.6.22, API v49, MIT) mods on Kiln. Shared state.
 //
 // Layout of the plugin:

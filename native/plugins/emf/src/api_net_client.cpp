@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // Client engine bridge adapted from EMF 0.6.0 server_chat_hooks.cpp/server_chat.h (MIT).
 // Copyright (c) 2026 EMF contributors. See licenses/EMF-LICENSE.txt.
 // The three game calls and GameClient+0xF8 layout were checked upstream on the hash allowlist below.

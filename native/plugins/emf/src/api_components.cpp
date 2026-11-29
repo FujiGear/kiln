@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // The EmfApi table, v23 change_component and v25 E prompts (spawn_offer, offer, offer_remove, offer_active).
 //  - change_component: EMF's policy and four-moment queue (v26_model.h ComponentQueue). kiln-emf's SYSTEM program
 //    "emf_components" (kiln.world, server world) pushes the engine's add / remove records with kiln.world's

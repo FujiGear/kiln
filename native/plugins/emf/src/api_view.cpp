@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // The EmfApi table, v35 (EMF 0.6.5) "a minimap's parts": player_view since 0.2.0-dev.31.13; fog_at, map_markers and
 // the canvases are not carried yet.
 //
