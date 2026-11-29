@@ -569,7 +569,14 @@ struct Gate::Impl {
         bool has_kept = false;
         uint64_t kept_step = 0;  // review of INT3a: the step the game kept it (asked again kKeptRetrySteps later)
         std::vector<HoldView> view;
-        uint64_t lag = 0;
+        // Nonzero while this PRE STEP cell contributes its last check to the world's lag histogram.
+        uint64_t lag_step = 0;
+        uint64_t lag(uint64_t step) const { return lag_step && step > lag_step ? step - lag_step : 0; }
+        bool has_step_hold() const {
+            return std::any_of(holds.begin(), holds.end(), [](const HoldRec* h) {
+                return h->armed && !h->parked && h->cadence == KILN_GATE_CADENCE_STEP;
+            });
+        }
     };
     struct RawRow {
         uintptr_t address = 0;
@@ -640,6 +647,7 @@ struct Gate::Impl {
         std::unordered_map<KilnHandle, std::unique_ptr<HoldRec>> holds;
         std::vector<CellKey> rr;
         size_t rr_pos = 0;
+        std::map<uint64_t, size_t> lag_steps;  // last checked step -> number of PRE STEP cells
         std::vector<RawRow> raw;
         // INT3 (review-g5b): the raw rows by start address (seq), so a noted write finds its place's newest open row without
         // looking at every row (~500 noted writes a step were O(n^2)). A closed row's entry goes when it is next looked at,
@@ -2037,12 +2045,14 @@ struct Gate::Impl {
                 std::lock_guard l(W.tmx);
                 auto it = W.cells.find(ok);
                 if (it == W.cells.end()) continue;
+                track_lag(W, it->second, 0);
                 Cell moved = std::move(it->second);
                 W.cells.erase(it);
                 W.group_of.erase(ok);
                 if (b.ok)
                     if (auto ap = W.after_programs.find(b.kind_index); ap != W.after_programs.end()) ap->second.erase(ok);
                 auto dt = W.cells.find(nk);
+                if (dt != W.cells.end()) track_lag(W, dt->second, 0);
                 Cell* dst = nullptr;
                 if (dt == W.cells.end() || (!dt->second.journal && dt->second.holds.empty())) {
                     if (dt != W.cells.end() && moved.view.empty()) moved.view = std::move(dt->second.view);
@@ -2545,7 +2555,7 @@ struct Gate::Impl {
         c.left = out, c.has_left = true;
         // beneath the holds: the ONCE writes' value, or, when no hold changed it and the game clamped it, what the game kept
         c.unheld = bclamped && same(hv, v) ? out : v, c.has_unheld = true, c.held_made = !same(hv, v);
-        c.checked_step = W.step;
+        checked(W, c, W.step);
         // same-turn lines: two or more absolute writes of different owners
         if (absolutes.size() >= 2) {
             std::lock_guard l(W.tmx);
@@ -2751,6 +2761,7 @@ struct Gate::Impl {
             std::lock_guard l(W.tmx);
             c.holds.erase(std::remove(c.holds.begin(), c.holds.end(), h), c.holds.end());
             W.holds.erase(handle);
+            if (c.lag_step && !c.has_step_hold()) track_lag(W, c, 0);
         }
         if (forget) forget_handle(handle);
         W.serial.fetch_add(1, std::memory_order_relaxed);
@@ -2870,10 +2881,25 @@ struct Gate::Impl {
         c.inline_lo = L, c.inline_hi = H;
     }
 
+    static void track_lag(World& W, Cell& c, uint64_t step) {
+        if (step == c.lag_step) return;
+        if (c.lag_step) {
+            auto old = W.lag_steps.find(c.lag_step);
+            if (!--old->second) W.lag_steps.erase(old);
+        }
+        if (step) ++W.lag_steps[step];
+        c.lag_step = step;
+    }
+
+    static void checked(World& W, Cell& c, uint64_t step) {
+        c.checked_step = step;
+        if (c.in_rr) track_lag(W, c, c.has_step_hold() ? step : 0);
+    }
+
     // re-apply a cell's step holds (the PRE hold point, a CHANGE, or an AFTER_PROGRAMS point)
     void check_cell(World& W, Cell& c, const Bind& b, uint64_t step) {
         ++W.stats.hold_checks;
-        c.checked_step = step;
+        checked(W, c, step);
         c.dirty = false;
         const int32_t a = alive(b, c.gkey);
         if (a == KILN_GATE_KEY_AWAY) return;  // not here now (a character not in game): its holds stay armed, checked when back
@@ -2931,7 +2957,6 @@ struct Gate::Impl {
     void hold_phase(World& W, uint64_t step, uint32_t point, uint32_t only_kind) {
         if (!cfg.holds) return;
         const uint64_t t0 = env.now_us(env.user);
-        uint64_t lag_max = 0;
         // CHANGE: cells a binder reported written
         std::vector<CellKey> changed;
         changed.swap(W.dirty);
@@ -2954,7 +2979,7 @@ struct Gate::Impl {
             bool keep = false;
             if (it != W.cells.end()) {
                 Cell& c = it->second;
-                for (HoldRec* h : c.holds) keep |= h->armed && !h->parked && h->cadence == KILN_GATE_CADENCE_STEP;
+                keep = c.has_step_hold();
                 if (keep && c.checked_step != step) {
                     const Bind b = bind_of(ck.field);
                     if (b.ok && !b.failed && b.hold_point == KILN_GATE_POINT_PRE) check_cell(W, c, b, step);
@@ -2968,11 +2993,8 @@ struct Gate::Impl {
                 ++W.rr_pos;
             }
         }
-        for (const CellKey& ck : W.rr) {
-            auto it = W.cells.find(ck);
-            if (it != W.cells.end() && it->second.checked_step && it->second.checked_step < step)
-                lag_max = std::max<uint64_t>(lag_max, step - it->second.checked_step), it->second.lag = step - it->second.checked_step;
-        }
+        const uint64_t oldest = W.lag_steps.empty() ? step : W.lag_steps.begin()->first;
+        const uint64_t lag_max = step > oldest ? step - oldest : 0;
         W.stats.hold_lag_max = static_cast<uint32_t>(std::min<uint64_t>(lag_max, UINT32_MAX));
         (void)only_kind;
     }
@@ -3507,6 +3529,7 @@ struct Gate::Impl {
                     for (CellSnap& sn : snaps) {
                         auto it = W.cells.find(sn.ck);
                         if (it != W.cells.end()) {
+                            track_lag(W, it->second, sn.cell.lag_step);
                             W.journal_bytes -= std::min(W.journal_bytes, journal_cost(it->second));
                             if (it->second.journal && W.journal_cells) --W.journal_cells;
                         }
@@ -4465,7 +4488,7 @@ KilnResult Gate::journal_json(KilnStr ref, char* buf, size_t cap, size_t* out_le
         j += "{\"step\":" + std::to_string(e.step) + ",\"who\":" + jesc(e.who) + ",\"before\":" + vtext(e.before) +
              ",\"after\":" + vtext(e.after) + "}";
     }
-    j += "],\"holdLag\":" + std::to_string(c.lag) + "}";
+    j += "],\"holdLag\":" + std::to_string(c.lag(W.step)) + "}";
     return copy_out(j, buf, cap, out_len);
 }
 
@@ -4524,7 +4547,7 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
                 Agg& a = agg[{b.reg(), b.nm()}];
                 ++a.keys;
                 a.game += c.game_count;
-                a.lag = std::max(a.lag, c.lag);
+                a.lag = std::max(a.lag, c.lag(W.step));
                 if (a.sample.size() < 8) a.sample.push_back(impl_->key_text_bind(b, c.gkey));
                 for (const auto& r : c.rows) {
                     auto& w = a.writers[r.label];
@@ -5161,6 +5184,8 @@ void Gate::world_stopping(uint32_t world_kind) {
         W.cells.clear();
         W.holds.clear();
         W.rr.clear();
+        W.lag_steps.clear();
+        W.stats.hold_lag_max = 0;
         W.rr_pos = 0;
         W.raw.clear();
         W.raw_at.clear();

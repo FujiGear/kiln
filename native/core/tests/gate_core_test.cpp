@@ -363,6 +363,13 @@ void test_budget_round_robin() {
     restored = 0;
     for (uint64_t e = 1; e <= 8; ++e) restored += h.cr.get(e).health == 500;
     check(restored == 8, "every hold is reached in later steps");
+    h.core.tick_us = 0;
+    h.turn();
+    h.g->status(&st);
+    check(st.hold_lag_max == 0, "the whole round fits again, so the world's hold lag is zero");
+    for (uint64_t e = 1; e <= 8; ++e)
+        check(has(journal(*h.g, "creatureState[e:" + std::to_string(e) + ".1].health"), R"("holdLag":0})"),
+              "a checked cell reports zero lag after the hold budget recovers");
     // queue bounds
     kiln::gate::Config c3;
     c3.per_owner_turn = 3;
