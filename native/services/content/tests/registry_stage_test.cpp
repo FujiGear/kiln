@@ -3071,8 +3071,6 @@ void plan_cache_bypasses_what_it_cannot_key(const std::string& dir) {
         {"a rollback request", [](Files& f, PlanOpt&) { f.data["rollback.json"] = R"({"format": 1, "plan": ")" + std::string(64, 'e') + "\"}"; }, "rollback request"},
         {"a stage callback", [](Files&, PlanOpt& o) { o.callback = true; }, "stage callback"},
         {"old paths without an identity", [](Files&, PlanOpt& o) { o.old_key = false; }, "no identity"},
-        // review of G4: data beside old boot documents with no registry user is a data-only start (part of the base, no plan)
-        {"no registry user beside old documents", [](Files&, PlanOpt& o) { o.user = false; }, "read only part of the game data"},
         {"a raw member edit", [](Files&, PlanOpt& o) {
              o.data = [](const Schema& schema) {
                  return stage::read_sections("bigmod", "2.0.0", {{"content/b.json",
@@ -3093,6 +3091,16 @@ void plan_cache_bypasses_what_it_cannot_key(const std::string& dir) {
               std::string(c.name) + ": the start composes and says why: " + plan_line(second));
         check(plan_files(files) == 0, std::string(c.name) + ": no plan is kept");
         check(same_part(second.report) == same_part(want.report), std::string(c.name) + ": as before");
+    }
+    {  // review of G4: data beside old boot documents with no registry user is a data-only start once the build's id table is
+       // there (the build's first start lists every registry for it): part of the base, no plan
+        Files f;
+        PlanOpt po;
+        po.user = false;
+        plan_run(f, dir, po);
+        const PlanRun s = plan_run(f, dir, po);
+        check(s.bypass && !s.hit && plan_line(s).find("read only part of the game data") != std::string::npos,
+              "no registry user beside old documents: a data-only start, it composes and says why: " + plan_line(s));
     }
     // a start whose base the stage could not read has no plan to key
     Files files;
