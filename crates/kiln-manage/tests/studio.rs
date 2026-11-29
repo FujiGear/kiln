@@ -403,3 +403,86 @@ fn capture_names_its_profile_and_takes_settings_from_an_installed_copy_of_the_pa
     std::fs::remove_dir_all(&cfg).unwrap();
     assert_eq!(studio::take_settings(&dirs, &st.dir, &copy).unwrap_err().code, ErrorCode::NotFound);
 }
+
+/// The pack built and installed as a copy ("Ember run (Alpha's pack)"), not loaded; the pack's own profile without
+/// settings, the copy with alpha.json and its .schema snapshot. -> (pack's profile, copy).
+fn with_a_copy(dirs: &DataDirs, st: &studio::Studio) -> (String, String) {
+    let built = studio::build(dirs, &st.dir, None, &mut NoProgress).unwrap();
+    let req = pack::InstallRequest {
+        source: kiln_manage::modpack::ModpackSource::Path { path: built.file.clone(), sha256: Some(built.sha256.clone()) },
+        consent: true,
+        allow_http: false,
+        name: Some("Ember run (Alpha's pack)".into()),
+        optional: BTreeMap::new(),
+        activate: Some(false),
+    };
+    let copy = pack::install(dirs, None, &req, &mut NoProgress).unwrap().profile.id;
+    let own = st.source.profile.clone();
+    std::fs::remove_dir_all(dirs.profile(&own).join("config")).unwrap();
+    let cfg = dirs.profile(&copy).join("config");
+    put(&cfg, "alpha.json", br#"{ "range": 30, "smash": true }"#);
+    put(&cfg, ".schema/alpha.json", br#"{ "format": 1, "source": "kiln", "file": "alpha.json", "id": "alpha", "mod": "alpha",
+        "entries": [ { "path": "range", "type": "int", "default": 12 }, { "path": "smash", "type": "bool", "default": true } ] }"#);
+    (own, copy)
+}
+
+/// Review of the profile-config lane: a settings file of the pack's profile that cannot be read cannot be kept first, so
+/// it is never replaced. Taking the settings is refused before anything is written (it went on as if the file were not
+/// there and wrote over it, with no copy kept).
+#[cfg(unix)]
+#[test]
+fn take_settings_never_replaces_a_file_it_could_not_keep() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tmp("take-unreadable");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let (own, copy) = with_a_copy(&dirs, &st);
+    put(&dirs.profile(&copy).join("config"), "beta/settings.ini", b"[Loot]\nchance = 9\n");
+    let cfg = dirs.profile(&own).join("config");
+    put(&cfg, "beta/settings.ini", b"[Loot]\nchance = 7\n");
+    let locked = cfg.join("beta/settings.ini");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&locked).is_ok() {
+        // root reads it anyway: nothing to check here
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+        return;
+    }
+    let refused = studio::take_settings(&dirs, &st.dir, &copy);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(refused.is_err(), "refused: {refused:?}");
+    assert_eq!(std::fs::read_to_string(&locked).unwrap(), "[Loot]\nchance = 7\n", "the file it could not read stays");
+    assert!(!cfg.join("alpha.json").exists(), "nothing was written before the refusal");
+    let takes = std::fs::read_dir(dirs.backups()).into_iter().flatten().flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("studio-settings-")).count();
+    assert_eq!(takes, 0, "no backup folder of a take that did not happen");
+}
+
+/// Review of the profile-config lane: the pack's own profile is gone (deleted after the pack was made). Taking a copy's
+/// settings is refused and makes no config folder for a profile that does not exist (it wrote profiles/<id>/config/).
+#[test]
+fn take_settings_refuses_when_the_packs_profile_is_gone() {
+    let t = tmp("take-gone");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let (own, copy) = with_a_copy(&dirs, &st);
+    std::fs::remove_dir_all(dirs.profile(&own)).unwrap();
+    assert_eq!(studio::take_settings(&dirs, &st.dir, &copy).unwrap_err().code, ErrorCode::NotFound);
+    assert!(!dirs.profile(&own).exists(), "no folder for the profile that is gone");
+}
+
+/// Review of the profile-config lane: a file the pack's profile already has the same still gets the copy's .schema
+/// snapshot when it has none, so Capture knows the mod's defaults (it offered every key as differing).
+#[test]
+fn take_settings_brings_the_snapshot_of_a_file_that_was_already_the_same() {
+    let t = tmp("take-same");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let (own, copy) = with_a_copy(&dirs, &st);
+    put(&dirs.profile(&own).join("config"), "alpha.json", br#"{ "range": 30, "smash": true }"#);
+    let taken = studio::take_settings(&dirs, &st.dir, &copy).unwrap();
+    assert!(taken.kept.is_none(), "nothing differed");
+    let r = studio::capture_report(&dirs, &st.dir, None).unwrap();
+    let alpha = r.files.iter().find(|f| f.path == "alpha.json").unwrap();
+    assert!(alpha.defaults, "the copy's .schema snapshot came along");
+    assert_eq!(alpha.keys.iter().map(|k| k.key.as_str()).collect::<Vec<_>>(), ["range"], "smash is at its default: not offered");
+}
