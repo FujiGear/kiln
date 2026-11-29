@@ -870,6 +870,47 @@ void test_foreign_layered_actions_events() {
     check(has(res(*f.g, et).reason, "event_write"), "an event field through write(): refused, use event_write");
 }
 
+void test_notice_worker_report() {
+    Fixture f;
+    struct Notice {
+        std::promise<void> started, reported;
+        bool worker_finished = false;
+    } notice;
+    auto started = notice.started.get_future();
+    const auto owner = f.mod("reporter");
+    KilnHandle sub = 0;
+    f.g->subscribe(owner, 1u << KILN_GATE_APPLIED, [](const KilnGateResult*, KilnStr, void* user) {
+        auto& n = *static_cast<Notice*>(user);
+        n.started.set_value();
+        n.worker_finished = n.reported.get_future().wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+    }, &notice, &sub);
+    std::thread worker([&] {
+        if (started.wait_for(std::chrono::seconds(2)) != std::future_status::ready) return;
+        report(*f.g);
+        notice.reported.set_value();
+    });
+    f.put(owner, 0, 1, vi(55));
+    f.turn();
+    worker.join();
+    check(notice.worker_finished, "a notice can wait for another thread to read the committed world report");
+    f.g->unsubscribe(sub);
+
+    struct SelfRemoval {
+        Gate* g;
+        KilnHandle handle = 0;
+        int calls = 0;
+    } self{f.g.get()};
+    f.g->subscribe(owner, 1u << KILN_GATE_APPLIED, [](const KilnGateResult*, KilnStr, void* user) {
+        auto& s = *static_cast<SelfRemoval*>(user);
+        ++s.calls;
+        s.g->unsubscribe(s.handle);
+    }, &self, &self.handle);
+    f.put(owner, 0, 1, vi(56));
+    f.put(owner, 0, 2, vi(57));
+    f.turn();
+    check(self.calls == 1, "self-unsubscribe skips subsequent notices already in the batch");
+}
+
 void test_pending_notices_lists() {
     Fixture f;
     f.cr.pending = true;
@@ -1675,6 +1716,7 @@ int main() {
     test_threads();
     test_sides();
     test_foreign_layered_actions_events();
+    test_notice_worker_report();
     test_pending_notices_lists();
     test_session_once_save();
     test_persistence_seams();

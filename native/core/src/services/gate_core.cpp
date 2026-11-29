@@ -22,6 +22,44 @@ namespace {
 
 thread_local int t_in_turn = 0;  // > 0 while this thread runs a Gate turn or hold point (re-entry is refused)
 
+// A captured callback descriptor may outlive its registration. Closing stops new admissions. Retirement
+// waits outside the Gate locks for calls that already entered, excluding the retiring thread's own stack.
+struct CallbackState {
+    static constexpr uint32_t closed = 1u << 31;
+    std::atomic<uint32_t> state{0};
+
+    struct Call {
+        static inline thread_local Call* current = nullptr;
+        CallbackState* owner = nullptr;
+        Call* previous = nullptr;
+        explicit Call(CallbackState& s) {
+            uint32_t n = s.state.load();
+            while (!(n & closed)) {
+                if (s.state.compare_exchange_weak(n, n + 1)) {
+                    owner = &s;
+                    previous = std::exchange(current, this);
+                    break;
+                }
+            }
+        }
+        Call(const Call&) = delete;
+        ~Call() {
+            if (!owner) return;
+            current = previous;
+            if (owner->state.fetch_sub(1) & closed) owner->state.notify_all();
+        }
+    };
+
+    bool close() { return !(state.fetch_or(closed) & closed); }
+    bool retired() const { return state.load() == closed; }
+    void wait() const {
+        uint32_t mine = 0;
+        for (const Call* c = Call::current; c; c = c->previous) mine += c->owner == this;
+        uint32_t n;
+        while ((n = state.load()) > closed + mine) state.wait(n);
+    }
+};
+
 // ---- small helpers ---------------------------------------------------------------------------------------------------
 
 std::string_view sv(KilnStr s) { return s.ptr && s.len ? std::string_view(s.ptr, s.len) : std::string_view(); }
@@ -734,9 +772,10 @@ struct Gate::Impl {
         uint32_t mask = 0;
         KilnGateNoticeFn fn = nullptr;
         void* user = nullptr;
+        CallbackState calls{};
     };
     std::mutex smu;
-    std::vector<Sub> subs;
+    std::vector<std::shared_ptr<Sub>> subs;
 
     // ---- events ----
     struct EventAgg {
@@ -1027,11 +1066,14 @@ struct Gate::Impl {
             W.finished.erase(W.finished.begin(), W.finished.begin() + static_cast<std::ptrdiff_t>(W.finished.size() - cfg.per_world_queue));
     }
 
-    void deliver(World& W) {
-        if (W.finished.empty()) return;
-        std::vector<uint64_t> done;
-        done.swap(W.finished);
-        std::vector<Sub> s;
+    void prune_subs() {
+        std::lock_guard l(smu);
+        std::erase_if(subs, [](const auto& sub) { return sub->calls.retired(); });
+    }
+
+    void deliver(const std::vector<uint64_t>& done) {
+        if (done.empty()) return;
+        std::vector<std::shared_ptr<Sub>> s;
         {
             std::lock_guard l(smu);
             s = subs;
@@ -1040,6 +1082,7 @@ struct Gate::Impl {
         for (const uint64_t t : done) {
             KilnGateResult r{};
             KilnOwner owner = 0;
+            KilnGateKey key{};
             std::string ref;
             {
                 std::lock_guard l(rmu);
@@ -1047,30 +1090,30 @@ struct Gate::Impl {
                 if (it == results.end()) continue;
                 r = it->second.r;
                 owner = it->second.owner;
+                key = it->second.key;
                 ref = it->second.ref;
-                if (ref.empty() && r.field) ref = ref_text(r.field, it->second.key);
             }
-            for (const Sub& sub : s) {
-                if (!(sub.mask & (1u << r.outcome))) continue;
-                if (!(sub.mask & KILN_GATE_NOTICE_ALL_OWNERS) && sub.owner != owner) continue;
+            if (ref.empty() && r.field) ref = ref_text(r.field, key);
+            for (const auto& sub : s) {
+                if (!(sub->mask & (1u << r.outcome))) continue;
+                if (!(sub->mask & KILN_GATE_NOTICE_ALL_OWNERS) && sub->owner != owner) continue;
                 {
-                    std::lock_guard l(smu);  // unsubscribed meanwhile?
-                    if (std::none_of(subs.begin(), subs.end(), [&](const Sub& x) { return x.h == sub.h; })) continue;
+                    CallbackState::Call call(sub->calls);
+                    if (!call.owner) continue;
+                    struct Call {
+                        const Sub* sub;
+                        const KilnGateResult* r;
+                        KilnStr ref;
+                    } c{sub.get(), &r, KilnStr{ref.data(), ref.size()}};
+                    if (!env.guard(env.user, [](void* p) {
+                            auto* x = static_cast<Call*>(p);
+                            x->sub->fn(x->r, x->ref, x->sub->user);
+                        }, &c)) {
+                        sub->calls.close();
+                        log(KILN_LOG_ERROR, "gate: a notice subscriber faulted and was removed");
+                    }
                 }
-                struct Call {
-                    const Sub* sub;
-                    const KilnGateResult* r;
-                    KilnStr ref;
-                } c{&sub, &r, KilnStr{ref.data(), ref.size()}};
-                if (!env.guard(env.user, [](void* p) {
-                        auto* x = static_cast<Call*>(p);
-                        x->sub->fn(x->r, x->ref, x->sub->user);
-                    }, &c)) {
-                    log(KILN_LOG_ERROR, "gate: a notice subscriber faulted and was removed");
-                    std::lock_guard l(smu);
-                    subs.erase(std::remove_if(subs.begin(), subs.end(), [&](const Sub& x) { return x.h == sub.h; }),
-                               subs.end());
-                }
+                if (sub->calls.retired()) prune_subs();
             }
         }
     }
@@ -1877,7 +1920,7 @@ struct Gate::Impl {
     void turn(uint32_t wk, uint64_t step) {
         if (wk >= KILN_WORLD_KINDS) return;
         World& W = worlds[wk];
-        std::lock_guard tl(W.tmx);
+        std::unique_lock tl(W.tmx);
         ++t_in_turn;
         const uint64_t t0 = env.now_us(env.user);
         W.turn_wall = t0;
@@ -1931,7 +1974,10 @@ struct Gate::Impl {
         W.batching = false;
         flush_results(W);
         flush_published(W);
-        deliver(W);
+        std::vector<uint64_t> notices;
+        notices.swap(W.finished);
+        tl.unlock();
+        deliver(notices);
         --t_in_turn;
     }
     uint64_t last_applied[KILN_WORLD_KINDS] = {};
@@ -3577,10 +3623,17 @@ struct Gate::Impl {
                 subs_to_revoke = it->second.subs;
             }
         }
+        std::vector<std::shared_ptr<Sub>> retiring;
         {
             std::lock_guard l(smu);
-            subs.erase(std::remove_if(subs.begin(), subs.end(), [&](const Sub& s) { return s.owner == owner; }), subs.end());
+            for (const auto& sub : subs) {
+                if (sub->owner != owner) continue;
+                sub->calls.close();
+                retiring.push_back(sub);
+            }
         }
+        for (const auto& sub : retiring) sub->calls.wait();
+        if (!retiring.empty()) prune_subs();
         std::vector<uint64_t> dropped;
         {
             std::lock_guard l(xmu);
@@ -4789,19 +4842,21 @@ std::optional<ModState> Gate::hosted_state(std::string_view mod) {
 
 KilnResult Gate::subscribe(KilnOwner owner, uint32_t mask, KilnGateNoticeFn fn, void* user, KilnHandle* out) {
     if (!fn || !out || !mask) return KILN_ERR_INVALID_ARGUMENT;
-    if (const KilnResult rc = impl_->owner_ok(owner)) return rc;
     std::lock_guard l(impl_->smu);
+    if (const KilnResult rc = impl_->owner_ok(owner)) return rc;
     const KilnHandle h = impl_->next_handle.fetch_add(1, std::memory_order_relaxed);
-    impl_->subs.push_back(Impl::Sub{h, owner, mask, fn, user});
+    impl_->subs.push_back(std::make_shared<Impl::Sub>(h, owner, mask, fn, user));
     *out = h;
     return KILN_OK;
 }
 KilnResult Gate::unsubscribe(KilnHandle h) {
     std::lock_guard l(impl_->smu);
-    const size_t n = impl_->subs.size();
-    impl_->subs.erase(std::remove_if(impl_->subs.begin(), impl_->subs.end(), [&](const Impl::Sub& s) { return s.h == h; }),
-                      impl_->subs.end());
-    return n == impl_->subs.size() ? KILN_ERR_NOT_FOUND : KILN_OK;
+    auto it = std::find_if(impl_->subs.begin(), impl_->subs.end(), [&](const auto& s) { return s->h == h; });
+    if (it == impl_->subs.end() || !(*it)->calls.close()) return KILN_ERR_NOT_FOUND;
+    // The ABI permits an admitted callback to finish after unsubscribe. Keep it visible to owner
+    // retirement until it returns. Another thread may be unsubscribing at the callback's request.
+    if ((*it)->calls.retired()) impl_->subs.erase(it);
+    return KILN_OK;
 }
 
 KilnResult Gate::request(KilnOwner owner, const KilnGateWrite* w, uint64_t* ticket) {
