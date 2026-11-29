@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder clientSkills (the local player's skill tree as the game client holds it, copied while read: the view
+// kind clientSkills, schema/registry/clientSkills.json, a client view of server-owned data; DESIGN 8.1 G15)
 // kiln.skills.client (since 0.2.0-dev.31.13, mod API 0.2.22): a read-only copy of the local player's skill tree as the
 // game client holds it, for a player who joined someone else's world. ABI: native/core/abi/services/kiln_skills_client.h;
 // pure part: client_view_logic.h (host test tests/test_client_view.cpp); symbols: sigdb client.d/skills-client-view.json
@@ -7,6 +9,10 @@
 // The copy is taken on the client world's thread after its step (Post), only while a caller read in the last
 // KILN_SKILLS_CLIENT_DEMAND_MS; readers on any thread get that copy. Nothing here calls game code or writes game memory:
 // it copies bytes the game's skilltree_ui and the tree loader wrote, under SEH.
+//
+// The Gate (lane G15): this copy is the binder of the view kind clientSkills (schema/registry/clientSkills.json: the nodes
+// of the client's copy, whether it was read), a client view of server-owned data: a Gate read demands a copy as the
+// table's reads do; nothing of it is writable.
 #include "client_view.h"
 
 #include <windows.h>
@@ -19,6 +25,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../../core/src/gate_schema.g.h"
+#include "../../core/src/services/client_gate.h"
 #include "client_view_logic.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
@@ -253,6 +261,29 @@ KilnResult KILN_CALL t_links(KilnSkillsClientLink* out, uint32_t capacity, uint3
 
 const KilnSkillsClientApi kTable = {{sizeof(KilnSkillsClientApi), KILN_SKILLS_CLIENT_VERSION}, &t_state, &t_nodes, &t_links};
 
+// ---- the Gate's clientSkills view kind ----
+KilnResult KILN_CALL gate_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
+    KilnSkillsClientState st{};
+    st.size = sizeof st;
+    const KilnResult rc = t_state(&st);  // demands a copy, as the table's reads do
+    switch (field) {
+    case 0: *out = kiln::clientgate::vint(rc == KILN_OK ? st.nodes : 0); return KILN_OK;  // nodes
+    case 1: *out = kiln::clientgate::vbool(rc == KILN_OK); return KILN_OK;               // ready
+    default: return KILN_ERR_INVALID_ARGUMENT;
+    }
+}
+kiln::clientgate::Kind& gate_kind() {
+    namespace gs = kiln::gate::schema;
+    static kiln::clientgate::Kind k = [] {
+        kiln::clientgate::Callbacks cb;
+        cb.read = &gate_read;
+        return kiln::clientgate::Kind(gs::kClientSkillsRegistry, gs::kClientSkillsFields, gs::kClientSkillsFieldCount, nullptr, 0,
+                                      gs::kClientSkillsKey, KILN_WORLD_CLIENT, gs::kClientSkillsSide, cb,
+                                      KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
+    }();
+    return k;
+}
+
 }  // namespace
 
 KilnResult init(const KilnApi* api, KilnOwner owner) {
@@ -289,6 +320,10 @@ KilnResult init(const KilnApi* api, KilnOwner owner) {
             set_detail("");
         }
     }
+    std::string why;
+    if (!gate_kind().attach(static_cast<const KilnGateInternalApi*>(api->service(str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION)), nullptr,
+                            owner, &why))
+        logf(KILN_LOG_INFO, "skills: the client's skill-tree view is not on the Gate (%s)", why.c_str());
     return api->register_service(owner, str(KILN_SKILLS_CLIENT_SERVICE), &kTable);
 }
 

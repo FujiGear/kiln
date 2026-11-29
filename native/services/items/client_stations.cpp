@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder clientStations (the game client's own station cache, copied while read: the view kind clientStations,
+// schema/registry/clientStations.json, a client view of server-owned data; DESIGN 8.1 G15)
 // kiln.stations.client (since 0.2.0-dev.31.13, mod API 0.2.22): a read-only copy of the game client's own station cache
 // (ClientFactoryInfo), for a player who joined someone else's world. ABI: native/core/abi/services/kiln_stations_client.h;
 // pure part: client_stations_logic.h (host test tests/client_stations_test.cpp); symbols: sigdb client.d/
@@ -7,6 +9,10 @@
 // The copy is taken on the client world's thread after its step (Post: its jobs are done), only while a caller read in
 // the last KILN_STATIONS_CLIENT_DEMAND_MS; readers on any thread get that copy. Nothing here writes game memory: the game's
 // FactorySpeed and RecipeFind (read-only functions) are the only game code it calls, under SEH.
+//
+// The Gate (lane G15): this copy is the binder of the view kind clientStations (schema/registry/clientStations.json: how
+// many stations the client's cache holds, whether it was read), a client view of server-owned data: a Gate read demands a
+// copy as the table's reads do; nothing of it is writable.
 #include <windows.h>
 
 #include <algorithm>
@@ -17,6 +23,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../../core/src/gate_schema.g.h"
+#include "../../core/src/services/client_gate.h"
 #include "client_stations_logic.h"
 #include "engine.h"
 #include "services/kiln_caps.h"
@@ -249,6 +257,30 @@ KilnResult KILN_CALL t_station(KilnEntity station, KilnStationClientView* out) {
 
 const KilnStationsClientApi kTable = {{sizeof(KilnStationsClientApi), KILN_STATIONS_CLIENT_VERSION}, &t_status, &t_stations, &t_station};
 
+// ---- the Gate's clientStations view kind ----
+KilnResult KILN_CALL gate_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
+    const KilnResult g = gate();  // a read demands a copy, as t_stations does
+    KilnStationsClientStatus st{};
+    st.size = sizeof st;
+    t_status(&st);
+    switch (field) {
+    case 0: *out = kiln::clientgate::vint(g == KILN_OK ? st.rows : 0); return KILN_OK;            // count
+    case 1: *out = kiln::clientgate::vbool(g == KILN_OK && st.age_ms >= 0); return KILN_OK;      // ready
+    default: return KILN_ERR_INVALID_ARGUMENT;
+    }
+}
+kiln::clientgate::Kind& gate_kind() {
+    namespace gs = kiln::gate::schema;
+    static kiln::clientgate::Kind k = [] {
+        kiln::clientgate::Callbacks cb;
+        cb.read = &gate_read;
+        return kiln::clientgate::Kind(gs::kClientStationsRegistry, gs::kClientStationsFields, gs::kClientStationsFieldCount, nullptr, 0,
+                                      gs::kClientStationsKey, KILN_WORLD_CLIENT, gs::kClientStationsSide, cb,
+                                      KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
+    }();
+    return k;
+}
+
 }  // namespace
 
 void client_stations_resolve() {
@@ -311,6 +343,10 @@ void client_stations_register() {
 }
 
 KilnResult client_stations_publish(const KilnApi* api, KilnOwner owner) {
+    std::string why;
+    if (!gate_kind().attach(static_cast<const KilnGateInternalApi*>(api->service(kiln::clientgate::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION)),
+                            nullptr, owner, &why))
+        CVLOGI("stations: the client's station view is not on the Gate (%s)", why.c_str());
     return api->register_service(owner, KilnStr{KILN_STATIONS_CLIENT_SERVICE, std::strlen(KILN_STATIONS_CLIENT_SERVICE)}, &kTable);
 }
 
