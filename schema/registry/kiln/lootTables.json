@@ -1,0 +1,36 @@
+{
+  "registrySchema": 1,
+  "registry": "kiln:lootTables",
+  "declaredBy": "kiln",
+  "typeName": "KilnLootTable",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "backend": "binder",
+  "doc": "Kiln's loot tables: the tables mods define as loot table blocks, rolled by Kiln when a creature of a block dies, by code, or by whatever names them. One entry per table (<mod>:<table>). A data pack or code edits how often a table rolls and each stack's counts, chance and weight; its stacks and their items stay the block's.",
+  "ids": {"game": "(none)", "mod": "<mod>:<table>", "rule": "The id of the loot table block: <mod>:<block name>."},
+  "entry": {"add": false, "remove": false},
+  "raw": "refused",
+  "applies": "now",
+  "fields": {
+    "rolls": {"type": "int", "min": 1, "max": 64, "ops": "number", "default": 1, "doc": "How many times the table rolls."},
+    "pick": {"type": "enum", "values": ["each", "one"], "ops": "set", "default": "each", "doc": "each: every stack tries its own chance; one: one stack is picked by weight."},
+    "entries": {
+      "type": "list",
+      "ops": "list",
+      "maxItems": 256,
+      "doc": "The stacks the table can give, in the block's order. Edit a stack's numbers by index (entries[0].chance) or all at once (entries[*].chance); the list keeps its stacks.",
+      "of": {
+        "type": "struct",
+        "typeName": "KilnLootTableEntry",
+        "fields": {
+          "item": {"type": "ref", "registry": "items", "readOnly": true, "doc": "The item (read-only: the block's)."},
+          "countMin": {"type": "int", "min": 1, "max": 65535, "ops": "number", "doc": "How many, at least."},
+          "countMax": {"type": "int", "min": 1, "max": 65535, "ops": "number", "doc": "How many, at most."},
+          "chance": {"type": "float", "min": 0, "max": 1, "ops": "number", "doc": "How often the stack gives anything when it comes up."},
+          "weight": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "doc": "With pick one: how likely the stack is to be the one picked."}
+        }
+      }
+    }
+  }
+}

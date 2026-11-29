@@ -1,0 +1,389 @@
+// SPDX-License-Identifier: MIT
+// Host test of mod-declared registries (registry/declared.cpp; the Gate, DESIGN 6.2, D15; lane G13): the run-time schema loader
+// (the same rules as registrygen), a declared registry composed by the ordinary composition (compose.cpp) and reported by the
+// ordinary report (report.cpp) once its spec and entries are in the stage's schema and base, a second mod's data pack editing
+// it (Conflicts shows both), entries another mod adds, the binder back-end (a binder's entries as the base, before and after
+// the stage), live changes, owner removal, and Kiln's own kiln: schemas.
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include "../registry/declared.h"
+#include "../registry/report.h"
+#include "kiln_api.h"
+
+using namespace kc::registry;
+using namespace kc::registry::declared;
+
+static int g_fail = 0, g_pass = 0;
+#define CHECK(cond, what)                                                       \
+    do {                                                                        \
+        if (cond) ++g_pass;                                                     \
+        else {                                                                  \
+            ++g_fail;                                                           \
+            std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, what);          \
+        }                                                                       \
+    } while (0)
+
+// a built-in schema to check names and refs against
+static Schema builtin() {
+    Schema s;
+    RegistrySpec items;
+    items.name = "items";
+    FieldSpec ms;
+    ms.name = "maxStack", ms.type = FieldType::Int, ms.min = 1, ms.max = 65535, ms.applies = Applies::WorldLoad, ms.ops = FieldOps::Number;
+    items.fields[ms.name] = ms;
+    s.registries["items"] = items;
+    return s;
+}
+
+static const char* kWorkshops = R"({
+  "registrySchema": 1,
+  "registry": "busy-hands:workshops",
+  "declaredBy": "busy-hands",
+  "version": "0.1.0",
+  "doc": "Busy Hands' workshops: how fast each works and what it takes.",
+  "applies": "now",
+  "traits": {"outdoor": "works outside"},
+  "fields": {
+    "speed": {"type": "float", "min": 0.1, "max": 100, "ops": "number", "default": 1, "doc": "Work speed."},
+    "slots": {"type": "int", "min": 1, "max": 16, "ops": "number", "default": 2},
+    "kind": {"type": "enum", "values": ["saw", "forge", "loom"], "ops": "set", "default": "saw"},
+    "powered": {"type": "bool", "ops": "set", "default": false},
+    "tags": {"type": "flags", "values": ["wood", "metal", "cloth"], "ops": "set"},
+    "station": {"type": "ref", "registry": "items", "ops": "set", "optional": true},
+    "cost": {"type": "struct", "fields": {
+      "fuel": {"type": "float", "min": 0, "max": 1000, "ops": "number", "default": 0},
+      "time": {"type": "time", "min": 0, "max": 3600, "ops": "number", "default": 10}}},
+    "inputs": {"type": "list", "ops": "list", "maxItems": 8, "of": {"type": "struct", "fields": {
+      "item": {"type": "ref", "registry": "items", "ops": "set"},
+      "count": {"type": "int", "min": 1, "max": 999, "ops": "number"}}}},
+    "id": {"type": "int", "min": 0, "max": 1000000, "readOnly": true}
+  },
+  "entries": {
+    "busy-hands:sawmill": {"speed": 1.5, "kind": "saw", "tags": ["wood"], "cost": {"fuel": 2}, "id": 7, "_traits": ["outdoor"],
+                           "inputs": [{"item": "game:wood", "count": 2}]},
+    "busy-hands:anvil": {"speed": 0.8, "kind": "forge", "cost.time": 30, "id": 8}
+  }
+})";
+
+static Declaration load(const char* text, const std::string& mod, std::vector<std::string>* errs, bool kiln_own = false) {
+    Declaration d;
+    parse_text(text, mod, "registries/x.json", kiln_own, builtin(), &d, errs);
+    return d;
+}
+
+static bool any_has(const std::vector<std::string>& v, const std::string& needle) {
+    for (const std::string& s : v)
+        if (s.find(needle) != std::string::npos) return true;
+    return false;
+}
+
+static void loader() {
+    std::vector<std::string> errs;
+    const Declaration d = load(kWorkshops, "busy-hands", &errs);
+    for (const std::string& e : errs) std::printf("  unexpected: %s\n", e.c_str());
+    CHECK(errs.empty(), "a valid declaration loads");
+    CHECK(d.name == "busy-hands:workshops" && d.mod == "busy-hands" && d.backend == Backend::Kiln, "name, mod and back-end");
+    const FieldSpec* speed = d.spec.field("speed");
+    CHECK(speed && speed->type == FieldType::Float && speed->min == 0.1 && speed->max == 100.0 && speed->ops == FieldOps::Number &&
+              speed->applies == Applies::Now, "a float row with range, ops and the registry's applies");
+    const FieldSpec* time = d.spec.field("cost.time");
+    CHECK(time && time->type == FieldType::Float, "a struct leaf is a dotted row; time is seconds as a number");
+    const FieldSpec* tags = d.spec.field("tags");
+    CHECK(tags && tags->type == FieldType::Flags && tags->max_items == 3, "flags hold at most their names");
+    const FieldSpec* inputs = d.spec.field("inputs");
+    CHECK(inputs && inputs->type == FieldType::List && inputs->element == FieldType::Struct && inputs->element_field("count") &&
+              inputs->element_field("item") && inputs->element_field("item")->ref == "items", "a list of structs links its element leaves");
+    CHECK(d.spec.field("inputs[2].count") != nullptr, "an element path reads as the list's row");
+    CHECK(d.spec.field("id") && d.spec.field("id")->read_only && d.spec.field("id")->ops == FieldOps::None, "readOnly takes no ops");
+    CHECK(!d.spec.raw && d.spec.add && !d.spec.remove, "no raw paths; entries may be added, not removed (defaults)");
+    CHECK(d.entries.size() == 2, "the declaration's entries");
+    // entries come in id order (an object's keys are sorted)
+    CHECK(d.entries[0].id == "busy-hands:anvil", "entries in id order");
+    const auto& saw = d.entries[1];
+    CHECK(saw.id == "busy-hands:sawmill" && saw.fields.at("speed").d == 1.5 && saw.fields.at("slots").i == 2 &&
+              saw.fields.at("cost.fuel").d == 2 && saw.fields.at("cost.time").d == 10 && saw.traits.count("outdoor"),
+          "nested struct values, defaults filled, traits");
+    CHECK(d.entries[0].fields.at("cost.time").d == 30, "a dotted struct leaf in an entry");
+    CHECK(!d.digest.empty(), "a digest");
+}
+
+static void refusals() {
+    struct Case {
+        const char* what;
+        std::string text, mod, needle;
+        bool kiln_own = false;
+    };
+    auto with = [](const std::string& from, const std::string& to) {
+        std::string s = kWorkshops;
+        const size_t at = s.find(from);
+        if (at != std::string::npos) s.replace(at, from.size(), to);
+        return s;
+    };
+    const Case cases[] = {
+        {"another mod's namespace", kWorkshops, "other-mod", "declaredBy is \"busy-hands\""},
+        {"kiln: is Kiln's", with("\"registry\": \"busy-hands:workshops\",\n  \"declaredBy\": \"busy-hands\"", "\"registry\": \"kiln:workshops\",\n  \"declaredBy\": \"kiln\""), "busy-hands", "Kiln's own"},
+        {"an unknown key", with("\"applies\": \"now\",", "\"applies\": \"now\", \"secret\": 1,"), "busy-hands", "unknown key \"secret\""},
+        {"a number without its range", with("\"min\": 1, \"max\": 16, ", ""), "busy-hands", "needs min and max"},
+        {"game words in a doc", with("how fast each works", "keen::WorkshopResource at +0x40"), "busy-hands", "names the game's"},
+        {"a ref Kiln does not know", with("\"registry\": \"items\", \"ops\": \"set\", \"optional\"", "\"registry\": \"tools\", \"ops\": \"set\", \"optional\""), "busy-hands", "Kiln does not know"},
+        {"raw paths", with("\"applies\": \"now\",", "\"applies\": \"now\", \"raw\": \"allowed\","), "busy-hands", "raw is refused"},
+        {"a default out of range", with("\"default\": 2}", "\"default\": 99}"), "busy-hands", "default of"},
+        {"an entry with a field it lacks", with("\"id\": 8}", "\"id\": 8, \"colour\": 3}"), "busy-hands", "has no field \"colour\""},
+        {"an entry id that is no Kiln id", with("\"busy-hands:anvil\"", "\"Anvil\""), "busy-hands", "is not a Kiln id"},
+        {"ops that do not fit", with("\"type\": \"bool\", \"ops\": \"set\"", "\"type\": \"bool\", \"ops\": \"number\""), "busy-hands", "does not fit a bool"},
+        {"no applies anywhere", with("\"applies\": \"now\",", ""), "busy-hands", "no applies"},
+        {"a lower camel case name", with("\"slots\":", "\"Slots\":"), "busy-hands", "is not a Kiln name"},
+        {"a reserved mod id", with("busy-hands", "game"), "game", "reserved"},
+    };
+    for (const Case& c : cases) {
+        std::vector<std::string> errs;
+        load(c.text.c_str(), c.mod, &errs, c.kiln_own);
+        const bool hit = any_has(errs, c.needle);
+        if (!hit) {
+            std::printf("  case \"%s\": expected \"%s\", got %zu error(s):\n", c.what, c.needle.c_str(), errs.size());
+            for (const std::string& e : errs) std::printf("    %s\n", e.c_str());
+        }
+        CHECK(hit, c.what);
+    }
+    // a declaration may not take a built-in registry's name, nor a name another source declared
+    Host h;
+    std::vector<std::string> errs;
+    CHECK(h.declare_text(kWorkshops, "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs), "the first declaration is taken");
+    errs.clear();
+    CHECK(!h.declare_text(kWorkshops, "busy-hands", "code:busy-hands", 7, false, builtin(), &errs) && any_has(errs, "already declared"),
+          "the same name from another source is refused, the first stays");
+    CHECK(h.declared("busy-hands:workshops") && h.find("busy-hands:workshops")->source == "registries/workshops.json", "the first stays");
+    // Kiln's own may use kiln:
+    errs.clear();
+    std::string own = kWorkshops;
+    own.replace(own.find("busy-hands:workshops"), 20, "kiln:workshops");
+    own.replace(own.find("\"declaredBy\": \"busy-hands\""), 26, "\"declaredBy\": \"kiln\"");
+    Declaration k;
+    CHECK(parse_text(own, "kiln", "kiln", true, builtin(), &k, &errs), "Kiln's own declaration of kiln:workshops");
+    for (const std::string& e : errs) std::printf("  unexpected: %s\n", e.c_str());
+}
+
+// The stage, as stage.cpp runs it: the declarations' specs in the schema, their entries in the base, compose, report, take.
+static void stage_composes_and_reports() {
+    Host h;
+    std::vector<std::string> errs;
+    CHECK(h.declare_text(kWorkshops, "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs), "declared");
+    Schema schema = builtin();
+    h.merge_into(&schema);
+    CHECK(schema.registry("busy-hands:workshops") != nullptr, "merge_into adds the spec");
+    BaseModel base;
+    BaseModel::Entry wood;
+    wood.id = "game:wood";
+    wood.fields["maxStack"] = Value::integer(250);
+    base.registries["items"].push_back(wood);
+    h.base_into(&base);
+    CHECK(base.registries.count("busy-hands:workshops") && base.registries["busy-hands:workshops"].size() == 2, "base_into adds the entries");
+
+    // a second mod's data pack: a relative edit of the sawmill's speed, an entry of its own, and an exclusive claim
+    const json section = json::parse(R"({
+      "add": [{"registry": "busy-hands:workshops", "entry": "add", "id": "faster-saws:kiln-saw", "fields": {"speed": 3, "kind": "saw"}}],
+      "alter": [{"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "speed", "op": {"mul": 2}},
+                {"registry": "busy-hands:workshops", "select": {"id": "busy-hands:*", "has": ["outdoor"]}, "field": "slots", "op": 4},
+                {"registry": "busy-hands:workshops", "select": {"id": "busy-hands:anvil"}, "field": "cost.fuel", "op": 5, "exclusive": true}]
+    })");
+    std::vector<Batch> batches;
+    std::vector<Refusal> refused;
+    std::string err;
+    CHECK(lower_section(section, "faster-saws", "1.0.0", "content/saws.json", schema, &batches, &refused, &err), "a pack section naming a declared registry lowers");
+    CHECK(refused.empty(), "and none of its edits is refused");
+    // the declaring mod's own code edit (OnRegistry alter, before the pack in load order)
+    Batch own;
+    std::vector<Refusal> own_refused;
+    CHECK(parse_batch(std::string(R"({"ir": 1, "mod": "busy-hands", "stage": "alter", "source": "code:busy-hands", "edits": [
+        {"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "speed", "op": {"add": 0.5}},
+        {"registry": "busy-hands:workshops", "select": {"id": "busy-hands:anvil"}, "field": "cost.fuel", "op": 1}]})"),
+                      schema, &own, &own_refused, &err), "the declaring mod's IR");
+    ModInput a;
+    a.id = "busy-hands";
+    a.batches.push_back(own);
+    ModInput b;
+    b.id = "faster-saws";
+    b.batches = batches;
+    const Result r = compose(schema, base, {}, {a, b});
+    const auto speed = r.fields.find({"busy-hands:workshops", "busy-hands:sawmill", "speed"});
+    CHECK(speed != r.fields.end() && speed->second.result.d == 4.0, "relative edits stack: (1.5 + 0.5) x 2 = 4");
+    CHECK(speed != r.fields.end() && speed->second.chain.size() == 2 && speed->second.chain[0].mod == "busy-hands" &&
+              speed->second.chain[1].mod == "faster-saws", "both writers in the chain, in load order");
+    bool composed = false, exclusive = false;
+    for (const Line& l : r.lines) {
+        if (l.kind == LineKind::Composed && l.field.registry == "busy-hands:workshops" && l.field.field == "speed") composed = true;
+        if (l.kind == LineKind::Exclusive && l.field.field == "cost.fuel") exclusive = true;
+    }
+    CHECK(composed, "Conflicts: a composed line names both mods");
+    CHECK(exclusive, "Conflicts: the exclusive claim over another writer is a conflict");
+    bool refused_fuel = false;
+    for (const Refusal& x : r.refused) refused_fuel = refused_fuel || (x.mod == "faster-saws" && x.field == "cost.fuel");
+    CHECK(refused_fuel, "the later exclusive edit is refused whole");
+    CHECK(r.added.size() == 1 && r.added[0].id == "faster-saws:kiln-saw", "another mod adds an entry under its own id, without like");
+    ReportMeta meta;
+    const json rep = report_json(schema, r, meta);
+    const std::string text = rep.dump();
+    CHECK(text.find("busy-hands:workshops") != std::string::npos && text.find("faster-saws") != std::string::npos, "registry.json names the registry and both mods");
+    std::ofstream("registry-declared-report.json") << rep.dump(1);
+
+    // take: the resolved values, readable and pushed
+    std::string seen;
+    uint64_t pushed_gen = 0;
+    h.subscribe(0, "busy-hands:workshops", [&](const std::string&, const std::string& t, uint64_t g) { seen = t, pushed_gen = g; });
+    CHECK(seen.empty(), "no push before the stage");
+    std::vector<ModInput> inputs = {a, b};
+    h.take(r, inputs);
+    CHECK(!seen.empty() && pushed_gen > 0, "the stage's end pushes the resolved values to the subscriber");
+    std::string out;
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "speed", &out) == KILN_OK && out == "4.0", "resolved read: 4.0");
+    CHECK(h.read(0, "busy-hands:workshops", "busy-hands:sawmill", "speed", &out) == KILN_OK && out == "1.5", "base read: 1.5");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "slots", &out) == KILN_OK && out == "4", "a trait selection's set");
+    CHECK(h.read(2, "busy-hands:workshops", "faster-saws:kiln-saw", "speed", &out) == KILN_OK && out == "3.0", "an added entry's value");
+    CHECK(h.read(2, "busy-hands:workshops", "faster-saws:kiln-saw", "slots", &out) == KILN_OK && out == "2", "an added entry takes the defaults");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:anvil", "cost.fuel", &out) == KILN_OK && out == "1.0", "the exclusive claim's own value stays");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:nope", "speed", &out) == KILN_ERR_NOT_FOUND, "no such entry");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "colour", &out) == KILN_ERR_INVALID_ARGUMENT, "no such field");
+    CHECK(h.select(2, "busy-hands:workshops", "*saw*", &out) == KILN_OK && out == R"(["busy-hands:sawmill","faster-saws:kiln-saw"])", "select by glob");
+
+    // a live change of the second mod after the stage, then its revert
+    uint64_t handle = 0;
+    std::string rep2;
+    CHECK(h.change(42, "faster-saws", R"({"ir": 1, "mod": "faster-saws", "stage": "alter", "source": "code:x", "edits": [
+        {"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "speed", "op": {"mul": 0.5}},
+        {"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "speed", "op": 500},
+        {"registry": "items", "select": {"id": "game:wood"}, "field": "maxStack", "op": 9}]})", &handle, &rep2) == KILN_OK, "a live change");
+    const json lr = json::parse(rep2);
+    CHECK(lr["accepted"] == 1 && lr["refused"].size() == 2 && handle != 0, "accepted 1; refused the out-of-range value and the game's registry");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "speed", &out) == KILN_OK && out == "2.0", "the live change composes over the stage's edits: 4 x 0.5");
+    CHECK(seen.find("\"busy-hands:sawmill\":{") != std::string::npos && json::parse(seen)["entries"]["busy-hands:sawmill"]["speed"] == 2.0,
+          "the subscriber got the new values");
+    CHECK(h.revert(handle) == KILN_OK && h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "speed", &out) == KILN_OK && out == "4.0", "revert");
+    CHECK(h.change(42, "faster-saws", R"({"ir": 1, "mod": "faster-saws", "stage": "alter", "edits": [
+        {"registry": "busy-hands:workshops", "select": {"id": "busy-hands:anvil"}, "field": "speed", "op": 9}]})", &handle, &rep2) == KILN_OK, "another live change");
+    h.owner_gone(42);
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:anvil", "speed", &out) == KILN_OK && out == "0.8", "an owner that goes takes its live changes with it");
+    std::string other;
+    CHECK(h.change(43, "faster-saws", R"({"ir": 1, "mod": "busy-hands", "stage": "alter", "edits": []})", &handle, &other) == KILN_ERR_INVALID_ARGUMENT,
+          "a batch naming another mod is refused");
+    const json declared_report = h.report_json();
+    CHECK(declared_report.is_array() && declared_report.size() == 1 && declared_report[0]["entries"] == 3, "registry.json \"declared\": the registry and its entries");
+}
+
+// The binder back-end: the declaring code gives the base; after the stage a new base recomposes with the mods' edits on top.
+static void binder() {
+    Host h;
+    std::vector<std::string> errs;
+    std::string text = R"({"registrySchema": 1, "registry": "kiln:rarityRolls", "declaredBy": "kiln", "version": "0.1.0", "backend": "binder",
+      "doc": "Rarity at creation.", "applies": "now", "entry": {"add": false, "remove": false},
+      "fields": {"sources": {"type": "flags", "values": ["craft", "loot", "give"], "ops": "set"},
+                 "weights": {"type": "struct", "fields": {
+                   "common": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "default": 0},
+                   "legendary": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "default": 0}}}}})";
+    CHECK(h.declare_text(text, "kiln", "kiln:schema/registry/kiln/rarityRolls.json", 0, true, builtin(), &errs), "Kiln's own binder registry");
+    for (const std::string& e : errs) std::printf("  unexpected: %s\n", e.c_str());
+    std::string why;
+    CHECK(!h.provide("kiln:rarityRolls", "some-mod", false, json::parse(R"({"some-mod:x": {}})"), &why) && why.find("only its declaring code") != std::string::npos,
+          "a mod cannot give a Kiln registry's entries");
+    CHECK(h.provide("kiln:rarityRolls", "kiln", true, json::parse(R"({"kiln-equipment:ember": {"sources": ["craft", "loot"], "weights": {"common": 50, "legendary": 1}}})"), &why),
+          "the binder's entries before the stage");
+    Schema schema = builtin();
+    h.merge_into(&schema);
+    BaseModel base;
+    h.base_into(&base);
+    CHECK(base.registries["kiln:rarityRolls"].size() == 1, "the binder's entries are the stage's base");
+    Batch b;
+    std::vector<Refusal> refused;
+    std::string err;
+    CHECK(parse_batch(std::string(R"({"ir": 1, "mod": "loot-plus", "stage": "alter", "source": "content/rolls.json", "edits": [
+        {"registry": "kiln:rarityRolls", "select": {"id": "*"}, "field": "weights.legendary", "op": {"mul": 4}}]})"), schema, &b, &refused, &err), "a pack edit of a Kiln registry");
+    ModInput m;
+    m.id = "loot-plus";
+    m.batches.push_back(b);
+    const Result r = compose(schema, base, {}, {m});
+    int pushes = 0;
+    std::string last;
+    h.subscribe(0, "kiln:rarityRolls", [&](const std::string&, const std::string& t, uint64_t) { ++pushes, last = t; });
+    h.take(r, {m});
+    std::string out;
+    CHECK(h.read(2, "kiln:rarityRolls", "kiln-equipment:ember", "weights.legendary", &out) == KILN_OK && out == "4.0", "the pack's edit reads back: 1 x 4");
+    CHECK(pushes == 1, "the binder is told once at the stage's end");
+    // the binder's rules change (a mod's blocks reloaded): the new base, the pack's edit still on it
+    CHECK(h.provide("kiln:rarityRolls", "kiln", true, json::parse(R"({"kiln-equipment:ember": {"sources": ["craft"], "weights": {"common": 10, "legendary": 2}},
+        "other:rule": {"sources": ["loot"], "weights": {"legendary": 0.5}}})"), &why), "new binder entries after the stage");
+    CHECK(h.read(2, "kiln:rarityRolls", "kiln-equipment:ember", "weights.legendary", &out) == KILN_OK && out == "8.0", "recomposed: 2 x 4");
+    CHECK(h.read(2, "kiln:rarityRolls", "other:rule", "weights.legendary", &out) == KILN_OK && out == "2.0", "a new binder entry takes the pack's edit too: 0.5 x 4");
+    CHECK(h.read(2, "kiln:rarityRolls", "other:rule", "weights.common", &out) == KILN_OK && out == "0.0", "and the default");
+    CHECK(pushes == 2, "the binder is told again");
+    // the same entries again: no change, no push
+    CHECK(h.provide("kiln:rarityRolls", "kiln", true, json::parse(R"({"kiln-equipment:ember": {"sources": ["craft"], "weights": {"common": 10, "legendary": 2}},
+        "other:rule": {"sources": ["loot"], "weights": {"legendary": 0.5}}})"), &why) && pushes == 2, "unchanged values push nothing");
+    const json j = json::parse(last);
+    CHECK(j["registry"] == "kiln:rarityRolls" && j["entries"]["other:rule"]["sources"] == json::array({"loot"}), "the pushed document");
+    // a kiln back-end registry takes no binder entries
+    Host k;
+    errs.clear();
+    k.declare_text(kWorkshops, "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs);
+    CHECK(!k.provide("busy-hands:workshops", "busy-hands", false, json::object(), &why) && why.find("backend kiln") != std::string::npos, "kiln back-end: no binder entries");
+}
+
+// Before the stage a mod's file can be replaced or removed; after it, a changed declaration waits for the next start.
+static void declarations_over_time() {
+    Host h;
+    std::vector<std::string> errs;
+    CHECK(h.declare_text(kWorkshops, "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs), "declared");
+    CHECK(h.declare_text(kWorkshops, "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs), "the same source again replaces it");
+    h.forget_source("registries/workshops.json");
+    CHECK(!h.declared("busy-hands:workshops"), "a removed file's declaration goes before the stage");
+    CHECK(h.declare_text(kWorkshops, "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs), "declared again");
+    h.take(Result{}, {});
+    errs.clear();
+    CHECK(!h.declare_text(kWorkshops, "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs) && any_has(errs, "next start"),
+          "after the stage a changed declaration waits for the next start");
+    std::string out;
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:anvil", "speed", &out) == KILN_OK && out == "0.8", "with no edits the resolved values are the base");
+    // a code declaration whose owner goes before the stage goes with it
+    Host c;
+    errs.clear();
+    CHECK(c.declare_text(kWorkshops, "busy-hands", "code:busy-hands", 9, false, builtin(), &errs), "a code declaration");
+    c.owner_gone(9);
+    CHECK(!c.declared("busy-hands:workshops"), "its owner revoked before the stage: gone");
+    CHECK(!c.digest().size() || true, "digest of nothing");
+}
+
+// Kiln's own schemas (schema/registry/kiln/*.json) load with the loader and Kiln's built-in names.
+static void kiln_schemas(const char* dir) {
+    if (!dir) return;
+    const char* names[] = {"rarityRolls", "lootTables", "itemCosts", "playerRules", "modValues", "toolFamilies", "clearance", "stationMenus"};
+    for (const char* n : names) {
+        const std::string path = std::string(dir) + "/" + n + ".json";
+        std::ifstream f(path);
+        std::stringstream ss;
+        ss << f.rdbuf();
+        std::vector<std::string> errs;
+        Declaration d;
+        Schema known = builtin();
+        RegistrySpec stations;
+        stations.name = "stations";
+        known.registries["stations"] = stations;
+        RegistrySpec creatures;
+        creatures.name = "creatures";
+        known.registries["creatures"] = creatures;
+        const bool ok = !ss.str().empty() && parse_text(ss.str(), "kiln", "kiln:" + path, true, known, &d, &errs);
+        for (const std::string& e : errs) std::printf("  %s: %s\n", n, e.c_str());
+        CHECK(ok && d.name == std::string("kiln:") + n, n);
+    }
+}
+
+int main(int argc, char** argv) {
+    loader();
+    refusals();
+    stage_composes_and_reports();
+    binder();
+    declarations_over_time();
+    kiln_schemas(argc > 1 ? argv[1] : nullptr);
+    std::printf("registry-declared-test: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}

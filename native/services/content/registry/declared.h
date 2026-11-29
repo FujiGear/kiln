@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: MIT
+// kiln.content registry stage: mod-declared registries (the Gate, DESIGN 6.2, owner decision D15; lane G13).
+//
+// Kiln and mods declare registries of their own with the same tools as the game's: Kiln names and ids, fields with types,
+// ranges, ops and applies, layers with owners, Conflicts, data packs, C# OnRegistry. A declaration is a registry schema
+// document (registrySchema 1, the format of schema/registry/<registry>.json) with three additions:
+//   "registry": "<mod>:<name>"   the name, under its declaring mod ("kiln:<name>" for Kiln's own);
+//   "declaredBy": "<mod>"        who declares it (a mod's file names the mod whose folder holds it);
+//   "backend": "kiln" | "binder" kiln (the default): Kiln holds the values (no game memory); binder: the declaring code gives
+//                                the entries' values (its base) and takes the resolved values back (kiln.registry.declared);
+// and, optionally, "entries" (the registry's own entries and their values, {"<id>": {"<field>": <value>}}), "applies" (the
+// default of every leaf without its own) and a field's "default" (the value of an entry that gives none: an entry another mod
+// adds, a binder's entry without it).
+// Sources: a mod folder's registries/<name>.json (the stage service reads them), Registry.Declare from code before the stage
+// (kiln.registry.declared declare), Kiln's own schemas (schema/registry/kiln/*.json, compiled in: declared_kiln.g.h).
+//
+// A declared registry is an ordinary registry of the stage: the stage adds its spec to the Schema (merge_into) and its entries
+// to the base (base_into), so the IR, composition (compose.cpp), Conflicts and the report work unchanged. It has no regmap rows:
+// its fields are mapped by definition (a kiln back-end holds the values; a binder maps them), never written to game memory by
+// the boot or live back-ends. The Host keeps each declared registry's resolved values (take: the stage's result), recomposes a
+// registry alone when its binder gives new entries or a live change arrives (recompose), and hands the resolved values to the
+// registry's subscribers (its binder, any reader).
+// Plain data and one mutex: no game memory, no service table. Callbacks run outside the lock.
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "compose.h"
+#include "ir.h"
+
+namespace kc::registry::declared {
+
+using json = nlohmann::json;
+
+enum class Backend : uint8_t { Kiln = 0, Binder = 1 };
+const char* backend_name(Backend b);
+
+// Bounds (refused past them, never cut).
+constexpr size_t kMaxSchemaBytes = 1u << 20;     // one declaration's text
+constexpr size_t kMaxFields = 512;               // rows of one declared registry
+constexpr size_t kMaxEntries = 65536;            // entries of one declared registry (declared + a binder's)
+constexpr size_t kMaxEntriesBytes = 16u << 20;   // one entries document
+constexpr size_t kMaxDeclared = 256;             // declared registries in one process
+constexpr size_t kMaxDocBytes = 4096;            // one doc text
+
+// One declared registry: its spec (as the IR and composition read it) and what the declaration says beside it.
+struct Declaration {
+    std::string name;        // "<mod>:<name>"
+    std::string mod;         // the declaring mod ("kiln" for Kiln's own)
+    std::string source;      // "registries/<name>.json", "code:<mod>", "kiln:schema/registry/kiln/<name>.json"
+    Backend backend = Backend::Kiln;
+    RegistrySpec spec;       // spec.name == name; fields by path as schema.g.h's rows (link_elements done)
+    std::string version, stability, doc, type_name;
+    std::map<std::string, Value> defaults;  // field path -> the value an entry that gives none has
+    std::map<std::string, std::string> traits;  // trait -> its doc
+    std::vector<BaseModel::Entry> entries;  // the declaration's own entries (with defaults filled in)
+    std::string digest;      // SHA-256 of the declaration's canonical text (the plan cache's key part)
+    json schema;             // the document as given (views, schema_json, kilnctl, the C# catalog)
+};
+
+// One declaration from its JSON. mod: who declares it (the folder's mod, the code's owner's mod, "kiln"); kiln_own: Kiln's own
+// schemas (the only ones that may use "kiln:"). known: the registries a ref may name besides other declarations (the built-in
+// schema; refs to declarations are checked by the Host when they are all in). false: *errors says why (every problem found).
+bool parse(const json& doc, const std::string& mod, const std::string& source, bool kiln_own, const Schema& known,
+           Declaration* out, std::vector<std::string>* errors);
+bool parse_text(const std::string& text, const std::string& mod, const std::string& source, bool kiln_own, const Schema& known,
+                Declaration* out, std::vector<std::string>* errors);
+
+// A declared registry's entries document {"<kiln id>": {"<field>": <value>, "<struct>": {"<leaf>": <value>}, ...,
+// "_traits": ["<trait>"]}} (struct leaves nested or dotted: "weights.common"), checked against d's fields and filled with
+// d's defaults. false + *errors (nothing taken).
+bool parse_entries(const json& doc, const Declaration& d, std::vector<BaseModel::Entry>* out, std::vector<std::string>* errors);
+
+// A name a declaration may have: "<mod>:<name>", mod a Kiln mod id (or "kiln"), name lower camel case.
+bool name_ok(const std::string& name, std::string* mod, std::string* local, std::string* why);
+inline bool is_declared_name(const std::string& registry) { return registry.find(':') != std::string::npos; }
+
+// The resolved values of one declared registry: entries in order with their fields (defaults for what no writer gave).
+struct Resolved {
+    uint64_t generation = 0;
+    std::vector<std::pair<std::string, std::map<std::string, Value>>> entries;
+    std::map<std::string, size_t> index;  // id -> its place in entries
+};
+json resolved_json(const std::string& registry, const Resolved& r);
+
+class Host {
+   public:
+    using Fn = std::function<void(const std::string& registry, const std::string& resolved_json, uint64_t generation)>;
+
+    // ---- declarations ----
+    // One declaration (a mod folder's file, code before the stage, Kiln's own). owner: the declaring owner (0: a file, Kiln's
+    // own). A name already declared by another source is refused (the first stays); the same source again replaces it before
+    // the stage (a reloaded file). After the stage a new declaration waits for the next start (*errors says so) unless no
+    // registry by that name was there at the stage (then it is taken, with its entries, for reads and live changes).
+    // known: the built-in schema (names a declaration may not take, registries a ref may name).
+    bool declare(const json& doc, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own,
+                 const Schema& known, std::vector<std::string>* errors);
+    bool declare_text(const std::string& text, const std::string& mod, const std::string& source, uint64_t owner, bool kiln_own,
+                      const Schema& known, std::vector<std::string>* errors);
+    // Every declaration of a source, gone (a mod folder's file removed before the stage; a revoked owner's code declarations).
+    void forget_source(const std::string& source);
+
+    // ---- a binder's entries ----
+    // Replaces the entries a binder gives registry (its base, below every edit): binder back-end only, from the declaring mod's
+    // owner (or Kiln's own for kiln:). Before the stage they are the stage's base; after it the registry recomposes alone and
+    // its subscribers get the new values. false + *why.
+    bool provide(const std::string& registry, const std::string& mod, bool kiln_own, const json& entries, std::string* why);
+
+    // ---- the stage ----
+    // Adds every declaration's spec to schema (a declaration whose ref names a registry neither schema nor another declaration
+    // has is left out, its errors kept for the report). Idempotent.
+    void merge_into(Schema* schema) const;
+    // Adds every declared registry's entries (the declaration's, then a binder's) to base.
+    void base_into(BaseModel* base) const;
+    bool declared(const std::string& registry) const;
+    std::optional<Declaration> find(const std::string& registry) const;
+    std::vector<std::string> names() const;
+    // The key part of the plan cache: every declaration's digest and every binder's entries' digest.
+    std::string digest() const;
+    // The stage's (or a live recompose's) result: each declared registry's resolved values; inputs: this start's mod inputs
+    // (batches, the callbacks' recorded turns as batches) of which the declared registries' edits are kept for recompose.
+    // Subscribers of the registries whose values changed are called (outside the lock).
+    void take(const Result& r, const std::vector<ModInput>& inputs);
+    // A declared-only composition (no game data): the kept inputs and the live changes over the entries. Run after provide()
+    // and live changes once the stage ran; before the stage it does nothing. false + *why (nothing changed).
+    bool recompose(std::string* why);
+    bool staged() const;
+
+    // ---- live changes (kiln.registry.declared change): a mod's edits of declared registries after the stage ----
+    // One IR batch of mod (stage alter; field and list edits only). Kept as that owner's layer until it is reverted or the owner
+    // goes; the registry recomposes. *report: {"accepted", "refused": [...], "handle"}. KILN_ERR_UNAVAILABLE before the stage.
+    int change(uint64_t owner, const std::string& mod, const std::string& ir, uint64_t* handle, std::string* report);
+    int revert(uint64_t handle);
+    void owner_gone(uint64_t owner);
+
+    // ---- reads (any thread) ----
+    // view 0: the declared base (declaration + binder entries); 2: resolved (the base before the stage ran). Results as
+    // kiln.registry's read: KILN_OK, KILN_ERR_NOT_FOUND (no entry), KILN_ERR_INVALID_ARGUMENT (no registry or field),
+    // KILN_ERR_UNAVAILABLE (the entry has no value of the field).
+    int read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out) const;
+    int select(uint32_t view, const std::string& registry, const std::string& glob, std::string* out) const;
+    // {"registry", "generation", "backend", "entries": {"<id>": {"<field>": value}}}; nullopt: no such registry.
+    std::optional<std::string> resolved_text(const std::string& registry) const;
+    // registry.json "declared": [{"registry", "declaredBy", "source", "backend", "version", "entries", "refused": [...]}].
+    json report_json() const;
+    // kiln.registry.declared list_json: every declaration's schema document with its name, owner, source and back-end.
+    json list_json() const;
+
+    // ---- subscribers ----
+    // fn gets the registry's resolved values at the stage's end and after each change (any thread; never under the Host's lock).
+    // registry "*": every declared registry. Called once at once when the registry already resolved.
+    uint64_t subscribe(uint64_t owner, const std::string& registry, Fn fn);
+    bool unsubscribe(uint64_t handle);
+
+    // tests
+    void reset();
+
+   private:
+    struct Decl {
+        Declaration d;
+        uint64_t owner = 0;
+        bool kiln_own = false;
+        std::vector<BaseModel::Entry> provided;  // a binder's entries
+        bool has_provided = false;
+        std::string provided_digest;
+    };
+    struct Live {
+        uint64_t owner = 0;
+        std::string mod;
+        Batch batch;
+    };
+    struct Sub {
+        uint64_t owner = 0;
+        std::string registry;
+        std::shared_ptr<Fn> fn;
+    };
+    std::vector<std::pair<std::string, std::string>> resolve_locked(const Result& r, std::map<std::string, Resolved>* out);
+    Resolved base_resolved_locked(const Decl& x) const;
+    std::vector<BaseModel::Entry> entries_locked(const Decl& x) const;
+    Schema schema_locked() const;
+    bool recompose_locked(std::string* why, std::vector<std::pair<std::string, std::string>>* pushes);
+    void push(const std::vector<std::pair<std::string, std::string>>& pushes);
+    const Decl* decl_locked(const std::string& registry) const;
+
+    mutable std::mutex mu_;
+    std::map<std::string, Decl> decls_;               // by name
+    std::map<std::string, std::vector<std::string>> refused_;  // source -> why its declaration was refused (report)
+    std::map<std::string, Resolved> resolved_;        // after the stage
+    std::vector<ModInput> kept_;                      // the stage's inputs, declared edits only, no code
+    std::map<std::string, std::set<std::string>> stub_ids_;  // built-in registries a declared ref names: their ids at the stage
+    std::map<uint64_t, Live> live_;                   // live changes by handle
+    std::vector<Refusal> last_refused_;               // the last recompose's refusals (a live change's own are taken out of it)
+    std::map<uint64_t, Sub> subs_;
+    uint64_t next_handle_ = 1;
+    uint64_t generation_ = 0;
+    bool staged_ = false;
+    Schema known_;                                    // the built-in schema the declarations were checked against
+};
+
+// kiln-content.dll's Host (one per process); the stage (stage.cpp) and kiln.registry.declared (stage_service.cpp) share it.
+Host& host();
+
+}  // namespace kc::registry::declared

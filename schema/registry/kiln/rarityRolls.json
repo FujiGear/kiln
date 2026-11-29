@@ -1,0 +1,31 @@
+{
+  "registrySchema": 1,
+  "registry": "kiln:rarityRolls",
+  "declaredBy": "kiln",
+  "typeName": "KilnRarityRoll",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "backend": "binder",
+  "doc": "Rarity at creation: which rarity an item comes out at when the game crafts it, loot makes it or a give asks for none. One entry per rule a mod defines (a rarityRolls block, <mod>:<rule>); the items a rule names stay the rule's. A data pack or code edits a rule's sources and weights.",
+  "ids": {"game": "(none)", "mod": "<mod>:<rule>", "rule": "The id of the rarity roll block that defines the rule: <mod>:<block name>."},
+  "entry": {"add": false, "remove": false},
+  "raw": "refused",
+  "applies": "now",
+  "fields": {
+    "sources": {"type": "flags", "values": ["craft", "loot", "give"], "ops": "set", "doc": "Which creations roll: crafting, loot, a give without a rarity. At least one."},
+    "weights": {
+      "type": "struct",
+      "typeName": "KilnRarityRollWeights",
+      "doc": "How likely each rarity is, among the five: a rarity's chance is its weight over the sum of the weights the item type can have.",
+      "fields": {
+        "common": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "default": 0, "doc": "The weight of common."},
+        "uncommon": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "default": 0, "doc": "The weight of uncommon."},
+        "rare": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "default": 0, "doc": "The weight of rare."},
+        "epic": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "default": 0, "doc": "The weight of epic."},
+        "legendary": {"type": "float", "min": 0, "max": 1000000, "ops": "number", "default": 0, "doc": "The weight of legendary."}
+      }
+    },
+    "items": {"type": "int", "min": 0, "max": 1024, "readOnly": true, "doc": "How many item names or patterns the rule names (read-only: the rule's own)."}
+  }
+}

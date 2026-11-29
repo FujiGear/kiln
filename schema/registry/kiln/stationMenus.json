@@ -1,0 +1,22 @@
+{
+  "registrySchema": 1,
+  "registry": "kiln:stationMenus",
+  "declaredBy": "kiln",
+  "typeName": "KilnStationMenu",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "backend": "binder",
+  "doc": "The crafting-menu layouts of mods' own workshops (station menu tabs), one entry per layout by its definition id. Read-only in this release: a layout is its mod's record (kiln.stationmenus); recipes' stations are the recipes registry's.",
+  "ids": {"game": "(none)", "mod": "<mod>:<definition>", "rule": "The layout's definition id."},
+  "entry": {"add": false, "remove": false},
+  "raw": "refused",
+  "applies": "now",
+  "fields": {
+    "workshop": {"type": "int", "min": 0, "max": 4294967295, "readOnly": true, "doc": "The 32-bit id of the workshop it lays out."},
+    "baseWorkshop": {"type": "int", "min": 0, "max": 4294967295, "readOnly": true, "doc": "The 32-bit id of the menu it is like."},
+    "tabs": {"type": "int", "min": 0, "max": 15, "readOnly": true, "doc": "How many tabs."},
+    "recipes": {"type": "int", "min": 0, "max": 7680, "readOnly": true, "doc": "How many recipes it lists."},
+    "effective": {"type": "bool", "readOnly": true, "doc": "It is the workshop's layout now (the latest layer of that workshop)."}
+  }
+}
