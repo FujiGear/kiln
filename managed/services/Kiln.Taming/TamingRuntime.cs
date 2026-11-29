@@ -105,7 +105,32 @@ internal sealed class GameTamingCosts : ITamingCosts
     public Task<CostReceipt> Wear(ItemSelection selection, int wear, Guid requestId, bool allowBreak) =>
         ItemCosts.AsService(() => ItemCosts.Wear(selection, wear, requestId, allowBreak));
     public Task<CostReceipt> Refund(CostReceipt paid, Guid requestId) => ItemCosts.AsService(() => ItemCosts.Refund(paid, requestId));
-    public Task<CostReceipt> RefundTo(CostReceipt paid, EntityRef holder, Guid requestId) => ItemCosts.AsService(() => ItemCosts.Refund(paid, requestId, holder));
+    public Task<CostReceipt> RefundTo(CostReceipt paid, EntityRef holder, Guid requestId)
+    {
+        // a receipt of an earlier world session (the Gate's store gave it back after a restart): no ledger of this process
+        // knows it, so a stack is given back as new items; a gear cost has no way back (NothingToRefund, reported)
+        if (paid.WorldEpoch == 0 && paid.Committed && paid.NativeTicket == 0)
+        {
+            if (paid.Kind != CostKind.StackTake || paid.Taken <= 0)
+                return Task.FromResult(new CostReceipt(paid.Item, paid.Taken, 0, false)
+                {
+                    RequestId = requestId, Kind = CostKind.GearRestore, RefundOf = paid.RequestId, Refusal = CostRefusal.NothingToRefund,
+                    Reason = "a gear cost of an earlier world session cannot be given back after a restart",
+                });
+            return GiveBack(paid, holder, requestId);
+        }
+        return ItemCosts.AsService(() => ItemCosts.Refund(paid, requestId, holder));
+    }
+
+    private static async Task<CostReceipt> GiveBack(CostReceipt paid, EntityRef holder, Guid requestId)
+    {
+        var r = await Items.Give(holder.Id, paid.Item, paid.Taken);
+        return new CostReceipt(paid.Item, paid.Taken, r.Ok ? paid.Taken : 0, r.Ok)
+        {
+            RequestId = requestId, Kind = CostKind.StackRefund, RefundOf = paid.RequestId,
+            Refusal = r.Ok ? default : CostRefusal.NoRoom, Reason = r.Ok ? "" : "the items could not be given: " + r.Reason,
+        };
+    }
     public IReadOnlyList<InventorySlot> Slots(EntityRef owner) => Items.Read(owner.Id)?.Slots ?? [];
 }
 
@@ -120,14 +145,34 @@ internal static class TamingRuntime
         get
         {
             if (_engine is not null) return _engine;
-            var e = new TamingEngine(new GameTamingWorld(), new GameTamingCosts());
+            var world = new GameTamingWorld();
+            var e = new TamingEngine(world, new GameTamingCosts(), GateStore(world));
             e.Binder = new PetsTamingBinder();
+            // each attempt's steps go to the Gate's petState (taming.progress, taming.steps) as it starts, steps and ends
+            var tell = e.Tell;
+            e.Tell = ev =>
+            {
+                if (ev is TamingChangedEvent c) TamingGate.Attempt(c);
+                tell(ev);
+            };
             e.ResolveCreature = id => PetCreatures.Resolve(id, out _)?.Template;
             // Taming.Definition reads on any thread: the first engine made is the one (never two)
             return Interlocked.CompareExchange(ref _engine, e, null) ?? e;
         }
         set => _engine = value;
     }
+
+    // the mods' contexts (a held refund's list is written under its taming mod's owner)
+    private static readonly Dictionary<string, ModContext> Contexts = new(StringComparer.Ordinal);
+
+    // held refunds through the Gate save (petState taming.heldRefunds, one list per taming mod; the Gate saves it with the world)
+    private static TamingGateStore GateStore(GameTamingWorld world) => new()
+    {
+        Now = () => world.Now,
+        Mods = () => Current?.DefinitionMods ?? [],
+        Read = mod => TamingGate.Read(mod),
+        Write = (mod, json) => Contexts.TryGetValue(mod, out var ctx) && TamingGate.Write(ctx, mod, json),
+    };
 
     /// <summary>The engine if one was made (never makes one).</summary>
     internal static TamingEngine? Current => Volatile.Read(ref _engine);
@@ -136,6 +181,7 @@ internal static class TamingRuntime
     internal static TamingDefinitionResult Define(TamingDefinition d, string mod)
     {
         var r = Engine.Define(d, mod);
+        if (ModContext.CurrentMod is { } c0 && c0.Info.Id == mod) Contexts[TamingGateStore.ModOf(d.Id)] = c0;
         if (ModContext.CurrentMod is { } ctx && ctx.Info.Id == mod && Watched.Add(mod))
             ctx.Retiring += () =>
             {

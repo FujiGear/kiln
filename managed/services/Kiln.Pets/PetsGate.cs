@@ -38,15 +38,29 @@ internal static unsafe class PetsGate
         });
     }
 
-    /// <summary>A pet changed (the roster's Changes): its state goes to kiln.pets' petState.</summary>
-    internal static void Changed(PetSnapshot p)
+    /// <summary>Kiln.Taming's attempt row (petState[pet:&lt;attempt&gt;].taming.progress and .steps): its steps done and needed
+    /// while it runs; an attempt that ended (tamed, canceled, expired, failed) leaves the Gate's rows.</summary>
+    internal static string AttemptDocument(Guid attempt, int progress, int steps, bool ended) => ended
+        ? JsonSerializer.Serialize(new { gone = new[] { attempt.ToString("D") } })
+        : JsonSerializer.Serialize(new { attempts = new[] { new { id = attempt.ToString("D"), progress = Math.Clamp(progress, 0, 255), steps = Math.Clamp(steps, 0, 255) } } });
+
+    internal static void Attempt(Guid attempt, int progress, int steps, bool ended)
+    {
+        if (attempt == Guid.Empty) return;
+        Publish(AttemptDocument(attempt, progress, steps, ended));
+    }
+
+    private static void Publish(string document)
     {
         var t = PetsNative.TGate;
         if (t == null) return;
-        var bytes = Encoding.UTF8.GetBytes(Document(p));
+        var bytes = Encoding.UTF8.GetBytes(document);
         fixed (byte* b = bytes)
             t->StatePublish(0, new NativeStr { Ptr = b, Len = (nuint)bytes.Length });
     }
+
+    /// <summary>A pet changed (the roster's Changes): its state goes to kiln.pets' petState.</summary>
+    internal static void Changed(PetSnapshot p) => Publish(Document(p));
 
     /// <summary>A request a mod made (the calling mod's owner): counted as its petState action. Kiln's own requests
     /// (outside mod code) are not a mod's: not counted.</summary>

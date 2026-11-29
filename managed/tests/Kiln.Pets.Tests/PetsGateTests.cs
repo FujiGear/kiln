@@ -39,4 +39,17 @@ public sealed class PetsGateTests
         Assert.Equal("command", PetsGate.ActionOf(PetRoster.Kind.Command));
         Assert.Null(PetsGate.ActionOf(PetRoster.Kind.Grant));  // not one of petState's actions
     }
+
+    [Fact]
+    public void A_tame_attempt_is_published_with_its_steps_and_leaves_when_it_ends()
+    {
+        var id = new Guid("6f0e2c1a-0000-4000-8000-0000000000a1");
+        using var j = JsonDocument.Parse(PetsGate.AttemptDocument(id, 1, 3, ended: false));
+        var a = Assert.Single(j.RootElement.GetProperty("attempts").EnumerateArray().ToArray());
+        Assert.Equal((id.ToString("D"), 1, 3), (a.GetProperty("id").GetString(), a.GetProperty("progress").GetInt32(), a.GetProperty("steps").GetInt32()));
+        using var big = JsonDocument.Parse(PetsGate.AttemptDocument(id, 300, 999, ended: false));
+        Assert.Equal(255, big.RootElement.GetProperty("attempts")[0].GetProperty("steps").GetInt32());  // the field's range
+        using var gone = JsonDocument.Parse(PetsGate.AttemptDocument(id, 3, 3, ended: true));
+        Assert.Equal(id.ToString("D"), gone.RootElement.GetProperty("gone")[0].GetString());
+    }
 }
