@@ -25,7 +25,7 @@ g++ "${flags[@]}" -I"$out" "$here/item_use_test.cpp" -o "$out/item_use_test"
 "$out/item_use_test"
 
 # The impact pool watch's pure parts (impact_watch.h): layout check, thresholds, top programs, age table, control words;
-# since 0.2.0-dev.31.33 fates, the creation ring, makers, the maker table, orphan counts.
+# since 0.2.0-dev.31.33 fates, the creation ring, makers, the maker table, orphan counts, suspects and the cleanup's pick.
 g++ "${flags[@]}" "$here/impact_watch_test.cpp" -o "$out/impact_watch_test"
 "$out/impact_watch_test"
 # kiln.json "impacts" (impact_settings.h, since 0.2.0-dev.31.33): the stamina LifeTime and the orphan cleanup switches.

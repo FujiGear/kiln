@@ -266,6 +266,7 @@ static void test_sampling() {
     check(sample(0, 1000, 32) && !sample(1, 1000, 32), "the stride starts at the first");
     check(!sample(0, 10, 0), "no budget: nothing");
     check(since(5000, 2000) == 3000 && since(5000, kNever) == kNever && since(0x10, 0xFFFFFFF0u) == 0x20, "since: wraps, never stays never");
+    check(since(2000, 2500) == kNever, "since: a time after now (a teleport reported later in the step) is never, not 4294966.8 s");
 }
 
 static void test_makers() {
@@ -324,6 +325,39 @@ static void test_pair_counts() {
     check(c.total() == 0 && c.top(top, 3) == 0, "clear");
 }
 
+static void test_suspects() {
+    Suspects<16, 4> t;
+    const uint64_t k1 = key_of(1, 0x0700000a), k2 = key_of(1, 0x0700000b);
+    check(t.seen(k1, 0x0700000a, 1000, 1) == 0, "first seen orphaned: 0 ms");
+    check(t.seen(k2, 0x0700000b, 1000, 1) == 0, "another one");
+    check(t.seen(k1, 0x0700000a, 11000, 2) == 10000, "seen again 10 s later: orphaned 10 s");
+    t.prune(2);
+    check(t.used() == 1, "prune: the one not seen in the last count goes (it ended, or is owned again)");
+    check(t.seen(k2, 0x0700000b, 12000, 3) == 0, "seen again after a gap: counted from 0 again");
+    check(t.seen(k1, 0x0800000a, 12000, 3) == 0, "the slot's next instance (another generation): from 0, not the old one's time");
+    check(t.seen(k1, 0x0800000a, 0x10, 4) == 0x10 - 12000u, "the clock wraps");
+    t.forget(k1);
+    check(t.seen(k1, 0x0800000a, 20000, 5) == 0, "forget: ended through Kiln, a later orphan of the slot starts again");
+    // a full probe window refuses (counted), never evicts a suspect's time
+    std::vector<uint32_t> same;
+    for (uint32_t id = 1; same.size() < 5 && id < 100000; ++id)
+        if (Suspects<16, 4>::home(key_of(1, id)) == 9) same.push_back(id);
+    Suspects<16, 4> f;
+    for (int i = 0; i < 4; ++i) f.seen(key_of(1, same[i]), same[i], 100, 1);
+    check(f.seen(key_of(1, same[4]), same[4], 100, 1) == kNever && f.full == 1, "a full window: not tracked (kNever), counted");
+    check(f.seen(key_of(1, same[0]), same[0], 5100, 2) == 5000, "the tracked ones keep their time");
+}
+
+static void test_cleanup_pick() {
+    // gone for long enough: ended; gone too briefly, replaced (its entity lives), ending, owned: left alone
+    check(cleanup_ends(Fate::Gone, true, 60000, 60000), "gone, no such entity, orphaned 60 s of 60: end it");
+    check(!cleanup_ends(Fate::Gone, true, 59999, 60000), "gone for less: not yet");
+    check(!cleanup_ends(Fate::Gone, false, 600000, 60000), "no Impact but the entity id names another entity (reused): left alone");
+    check(!cleanup_ends(Fate::Replaced, true, 600000, 60000), "replaced: its entity lives, its shutdown code would run on it: left alone");
+    check(!cleanup_ends(Fate::Ending, true, 600000, 60000) && !cleanup_ends(Fate::Owned, true, 600000, 60000), "owned or ending: the game's");
+    check(!cleanup_ends(Fate::Gone, true, kNever, 60000), "not tracked: left alone");
+}
+
 int main() {
     test_layout();
     test_thresholds();
@@ -339,11 +373,13 @@ int main() {
     test_makers();
     test_info_table();
     test_pair_counts();
+    test_suspects();
+    test_cleanup_pick();
     if (g_fail) {
         std::printf("impact_watch_test: %d failure(s)\n", g_fail);
         return 1;
     }
     std::puts("impact_watch_test: layout check, thresholds, top programs, oldest pick, age table, control words, fates, creation "
-              "ring, sampling, makers, maker table, counts by program and maker");
+              "ring, sampling, makers, maker table, counts by program and maker, orphan suspects, the cleanup's pick");
     return 0;
 }

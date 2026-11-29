@@ -6,7 +6,11 @@
 // Since 0.2.0-dev.31.33 (kiln#116, Fuzen777): the server world's new instances are looked at in the next Pre (what made
 // them: the hit entity's template, its hierarchy root and that one's template, its position, how long after the world's
 // load and the last teleport), and each world counts its orphaned instances (the game never ends them: docs/re/impact.md
-// "How an instance ends") once a minute and at each warning, by program and maker.
+// "How an instance ends") once a minute and at each warning, by program and maker. With kiln.json "impacts":
+// {"orphanCleanup": true} (off by default) the server world's count runs every 10 s and ends each instance whose impact
+// entity has been gone for orphanCleanupAfter seconds through impact/ScheduleEnd, the call the game's own Impact destroy
+// callback makes: the game ends it in its next impact_simulation (shutdown code, memory, slot). The only game function
+// the watch calls; in the server world's Pre, when none of its jobs run.
 //
 // Threads: on_created runs on the game's job threads inside createImpactInstance (kiln.abilities' hk_create): two
 // relaxed loads, one GetTickCount64, one lock-free table write and (server world) one wait-free ring push; no lock, no
@@ -22,6 +26,7 @@
 #include <string>
 
 #include "engine.h"
+#include "impact_settings.h"
 #include "impact_watch.h"
 #include "kiln_api.h"
 #include "services/kiln_gameplay.h"
@@ -69,9 +74,19 @@ std::atomic<uint32_t> g_teleport_ms{kNever};   // the last teleport kiln.gamepla
 bool g_gameplay_looked = false;
 void subscribe_teleports();
 
+// the orphan cleanup (slice 3): off unless kiln.json says "orphanCleanup": true, and only with feature impact.end
+using ScheduleEndFn = void(__fastcall*)(uintptr_t system, uint32_t impact_id);
+ScheduleEndFn g_schedule_end = nullptr;
+ImpactSettings g_settings;
+bool g_cleanup = false;                       // on for the server world
+Suspects<8192, 32> g_suspects;                // 160 KiB, the server world's thread
+constexpr uint32_t kCleanupEveryMs = 10 * 1000;  // the server world's count with the cleanup on
+constexpr uint32_t kEndsPerCount = 256;          // instances one count ends at most
+
 // One orphan count of a world's pool (the counts by program and maker are World's).
 struct Scan {
     uint32_t live = 0, checked = 0, owned = 0, ending = 0, replaced = 0, gone = 0, unchecked = 0, known = 0, early = 0;
+    uint32_t ended = 0, refused = 0;  // the cleanup: put on the game's end list / the game did not take it
     bool ok = false;
 };
 struct World {
@@ -82,8 +97,10 @@ struct World {
     uint64_t next_ms = 0;
     uint32_t dump_seen = 0;
     // since 0.2.0-dev.31.33
-    uint32_t start_ms = 0, next_scan_ms = 0;
-    uint32_t last_orphans = 0;
+    uint32_t start_ms = 0, next_scan_ms = 0, next_log_ms = 0;
+    uint32_t last_orphans = 0, count_gen = 0;  // count_gen: the Suspects generation of the world's counts
+    uint32_t ended = 0, refused = 0;           // the cleanup's ends since the last line
+    PairCounts<256> ended_by;                  // and by (program, maker)
     bool counted = false;                      // an orphan count was logged this session
     uint64_t looked = 0, unsampled = 0, ended_unseen = 0;  // the server world's creations since the last count
     uint32_t first[4] = {};                    // their Fate at the first look, since the last count
@@ -200,6 +217,27 @@ int64_t ecs_now(uintptr_t world) {
     return period * static_cast<int64_t>(tick);
 }
 
+// <game>/kiln/kiln.json's text ("" when it cannot be read).
+std::string read_kiln_json() {
+    char b[1024];
+    size_t n = 0;
+    if (g_api->path(KILN_PATH_KILN, b, sizeof b, &n) != KILN_OK || !n || n >= sizeof b) return {};
+    try {
+        const HANDLE h = CreateFileW((std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(b), n)) / L"kiln.json").c_str(),
+                                     GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                     FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return {};
+        std::string text;
+        char buf[4096];
+        DWORD got = 0;
+        while (ReadFile(h, buf, sizeof buf, &got, nullptr) && got && text.size() < (1u << 20)) text.append(buf, got);
+        CloseHandle(h);
+        return text;
+    } catch (...) {
+        return {};
+    }
+}
+
 const KilnSpawnApi* spawn() {
     if (!g_spawn_looked) {
         g_spawn_looked = true;
@@ -310,9 +348,30 @@ void look_at_new(World& w) {
     }
 }
 
+// impact/ScheduleEnd(system, id) under SEH; true when the instance is then on the game's end list (its flag says so).
+bool schedule_end(uintptr_t system, uint32_t id, uint8_t* inst) {
+    if (!g_schedule_end) return false;
+    __try {
+        g_schedule_end(system, id);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    uint8_t flags = 0;
+    return read_bytes(inst + E.inst_flags, &flags, 1) && (flags & kShutdownScheduled);
+}
+bool entity_exists(uint32_t entity) {
+    const KilnSpawnApi* sp = spawn();
+    KilnEntitySnapshot snap{};
+    snap.size = sizeof snap;
+    return !sp || sp->entity_info(entity, &snap) != KILN_ERR_NOT_FOUND;  // without kiln.spawn: assume it exists (end none)
+}
+
 // One orphan count of the world's pool into w.orphans / w.early and *out (every live instance, at most kScanChecks of
 // them looked at). False on a fault (the watch is off then).
-bool count_orphans(uint32_t kind, World& w, Scan* out) {
+// With clean (the server world, kiln.json orphanCleanup), orphans whose impact entity has been gone for the configured
+// time are put on the game's end list (at most kEndsPerCount a count).
+bool count_orphans(uint32_t kind, World& w, Scan* out, bool clean = false) {
+    static_assert(sizeof(World::count_gen) == 4, "the count's generation");
     *out = Scan{};
     w.orphans.clear();
     w.early.clear();
@@ -320,6 +379,7 @@ bool count_orphans(uint32_t kind, World& w, Scan* out) {
     uint64_t visited = 0;
     const bool server = kind == KILN_WORLD_SERVER;
     bool bad = false;
+    const uint32_t now = now_ms(), gen = ++w.count_gen, after = g_settings.cleanup_after_s * 1000u;
     if (!walk(w.sys, [&](uintptr_t slot) {
             ++out->live;
             if (out->checked >= kScanChecks) return void(++out->unchecked);
@@ -338,6 +398,19 @@ bool count_orphans(uint32_t kind, World& w, Scan* out) {
             ++(f == Fate::Gone ? out->gone : out->replaced);
             const MadeInfo* v = server ? g_info.get(key_of(1, id), id) : nullptr;
             const uint16_t maker = v ? v->maker : 0;
+            if (clean && f == Fate::Gone) {
+                const uint64_t key = key_of(1, id);
+                const uint32_t for_ms = g_suspects.seen(key, id, now, gen);
+                if (out->ended + out->refused < kEndsPerCount && cleanup_ends(f, !entity_exists(entity), for_ms, after)) {
+                    if (schedule_end(w.sys, id, reinterpret_cast<uint8_t*>(inst))) {
+                        ++out->ended;
+                        w.ended_by.add(program, maker);
+                        g_suspects.forget(key);
+                    } else {
+                        ++out->refused;
+                    }
+                }
+            }
             out->known += v != nullptr;
             w.orphans.add(program, maker);
             if (v && (v->after_load < kEarlyMs || v->after_teleport < kEarlyMs)) {
@@ -348,6 +421,7 @@ bool count_orphans(uint32_t kind, World& w, Scan* out) {
         fault("the instance pool");
         return false;
     }
+    if (clean) g_suspects.prune(gen);
     out->ok = true;
     return true;
 }
@@ -405,6 +479,21 @@ void log_orphans(uint32_t kind, const World& w, const Scan& c, const char* why) 
             "creation (%llu more not sampled, %llu ended before Kiln looked); at that first look %u had their impact entity gone and "
             "%u had an impact entity that already ran another instance", static_cast<unsigned long long>(w.looked),
             static_cast<unsigned long long>(w.unsampled), static_cast<unsigned long long>(w.ended_unseen), gone, replaced);
+    }
+    if (!why && (w.ended || w.refused)) {
+        PairTop top[3];
+        const size_t n = w.ended_by.top(top, 3);
+        std::string list;
+        char e[64];
+        for (size_t i = 0; i < n; ++i) {
+            std::snprintf(e, sizeof e, "%s%u x ", i ? "; " : "", top[i].count);
+            list += e + guid_of(w.sys, top[i].program) + " " + maker_text(top[i].maker);
+        }
+        logi("kiln.abilities: impact orphan cleanup (%s world): %u orphaned instances put on the game's end list since the last line "
+             "(%s)%s", kind_name(kind), w.ended, n ? list.c_str() : "", w.refused ? "; some could not be put there (see the next line)" : "");
+        if (w.refused)
+            logw("kiln.abilities: impact orphan cleanup (%s world): %u orphaned instances could not be put on the game's end list (it did "
+                 "not take them); they stay", kind_name(kind), w.refused);
     }
 }
 
@@ -559,11 +648,13 @@ void step(uint32_t kind) {
         w.session = session;
         w.dump_seen = g_dump_gen.load();
         w.start_ms = now_ms();
-        w.next_scan_ms = w.start_ms + kScanEveryMs;
+        w.next_log_ms = w.start_ms + kScanEveryMs;
+        w.next_scan_ms = w.start_ms + (kind == KILN_WORLD_SERVER && g_cleanup ? kCleanupEveryMs : kScanEveryMs);
         if (kind == KILN_WORLD_SERVER) {  // nothing of the last world's makers: its creations are skipped, not looked at
             g_made_rd.tail = g_made.head.load(std::memory_order_acquire);
             g_info.clear();
             g_makers.clear();
+            g_suspects.clear();
         }
     }
     if (w.layout_bad) return;
@@ -619,19 +710,28 @@ void step(uint32_t kind) {
         const uint32_t gen = g_dump_gen.load();
         if (dump(kind, w, r, "requested", true)) w.dump_seen = gen;
     }
-    // since 0.2.0-dev.31.33: the orphan count, once a minute; a line while there are orphans (and one when they are gone)
+    // since 0.2.0-dev.31.33: the orphan count, once a minute (every 10 s on the server world with the cleanup on); a line
+    // once a minute while there are orphans (and one when they are gone), with what the cleanup ended
     if (c_comp_instance >= 0 && !g_faulted.load() && static_cast<int32_t>(now - w.next_scan_ms) >= 0) {
-        w.next_scan_ms = now + kScanEveryMs;
+        const bool clean = kind == KILN_WORLD_SERVER && g_cleanup;
+        w.next_scan_ms = now + (clean ? kCleanupEveryMs : kScanEveryMs);
         Scan c;
-        if (count_orphans(kind, w, &c)) {
-            const uint32_t orphans = c.gone + c.replaced;
-            if (orphans || (w.counted && w.last_orphans)) {
-                log_orphans(kind, w, c, nullptr);
-                w.counted = true;
+        if (count_orphans(kind, w, &c, clean)) {
+            w.ended += c.ended;
+            w.refused += c.refused;
+            if (static_cast<int32_t>(now - w.next_log_ms) >= 0) {
+                w.next_log_ms = now + kScanEveryMs;
+                const uint32_t orphans = c.gone + c.replaced;
+                if (orphans || w.ended || w.refused || (w.counted && w.last_orphans)) {
+                    log_orphans(kind, w, c, nullptr);
+                    w.counted = true;
+                }
+                w.last_orphans = orphans;
+                w.looked = w.unsampled = w.ended_unseen = 0;
+                w.ended = w.refused = 0;
+                w.ended_by.clear();
+                std::fill(std::begin(w.first), std::end(w.first), 0u);
             }
-            w.last_orphans = orphans;
-            w.looked = w.unsampled = w.ended_unseen = 0;
-            std::fill(std::begin(w.first), std::end(w.first), 0u);
         }
     }
 }
@@ -690,6 +790,22 @@ void init(const KilnApi* api, KilnOwner owner, VanillaFn is_vanilla) {
     // since 0.2.0-dev.31.33 (kiln#116): the game's end path (feature impact.end): without it no makers and no orphan counts
     if (api->feature(KilnStr{"impact.end", 10})) c_comp_instance = cst("impact/comp.instance");
     if (c_comp_instance != 0x14 && c_comp_instance >= 0) c_comp_instance = -1;  // keen::ecs::Impact.impactId on every build seen
+    g_settings = impact_settings(read_kiln_json());
+    if (!g_settings.note.empty()) logw("kiln.abilities: kiln.json: %s", g_settings.note.c_str());
+    if (g_settings.orphan_cleanup) {
+        uintptr_t a = 0;
+        const char* n = "impact/ScheduleEnd";
+        if (c_comp_instance >= 0 && api->symbol(KilnStr{n, std::strlen(n)}, &a) == KILN_OK && a) {
+            g_schedule_end = reinterpret_cast<ScheduleEndFn>(a);
+            g_cleanup = true;
+            logi("kiln.abilities: impact orphan cleanup on (kiln.json impacts.orphanCleanup): on the server world, an impact instance "
+                 "whose impact entity has been gone for %u s is put on the game's own end list (checked every 10 s)",
+                 g_settings.cleanup_after_s);
+        } else {
+            logw("kiln.abilities: impact orphan cleanup: kiln.json switches it on, but this game build lacks the game's end path "
+                 "(sigdb feature impact.end); it stays off");
+        }
+    }
     // the walk's two sources must agree: the report's blocks/count (ImpactSystem-relative) and PoolAlloc's (pool-relative)
     if (c_used < 0 || c_cap < 0 || c_pool <= 0 || c_live < 0 || c_peak < 0 || c_blocks != c_pool + c_pool_blocks ||
         c_block_count != c_blocks + 8 || c_block_slots < 0 || c_block_cap < 0 || c_block_live < 0 ||

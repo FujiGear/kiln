@@ -357,8 +357,11 @@ inline bool sample(uint64_t i, uint64_t queued, uint32_t budget) {
     return i % stride == 0;
 }
 constexpr uint32_t kNever = UINT32_MAX;
-// Milliseconds from `then` to `now` on the wrapping 32-bit clock; kNever stays kNever.
-inline uint32_t since(uint32_t now, uint32_t then) { return then == kNever ? kNever : now - then; }
+// Milliseconds from `then` to `now` on the wrapping 32-bit clock; kNever stays kNever, and so does a `then` after `now`
+// (a teleport reported in the Post of the step that made the instance).
+inline uint32_t since(uint32_t now, uint32_t then) {
+    return then == kNever || static_cast<int32_t>(now - then) < 0 ? kNever : now - then;
+}
 
 // ---- makers: (the hit entity's template, its hierarchy root's template) pairs, interned; index 0 = not sampled ----
 template <size_t N>
@@ -490,6 +493,68 @@ struct PairCounts {
     size_t distinct() const { return n; }
     uint32_t overflow() const { return over; }
 };
+
+// ---- the orphan cleanup (kiln.json "impacts": {"orphanCleanup": true}; off by default) ----
+// Instances seen orphaned by the counts (one world's thread): since when. An instance that is not seen orphaned in a
+// count drops out (prune), so its time starts again if it is orphaned later; a full probe window tracks no more (and
+// so ends none of them) rather than drop the time of one it tracks.
+template <size_t N, size_t Probe>
+struct Suspects {
+    static_assert(N >= 2 && (N & (N - 1)) == 0 && Probe >= 1 && Probe <= N, "N: a power of two");
+    struct Entry {
+        uint64_t key = 0;  // 0: free
+        uint32_t id = 0, since = 0, gen = 0;
+    };
+    Entry e[N];
+    uint64_t full = 0;
+    static size_t home(uint64_t k) {
+        k ^= k >> 31;
+        k *= 0x9E3779B97F4A7C15ull;
+        k ^= k >> 29;
+        return static_cast<size_t>(k & (N - 1));
+    }
+    // The instance (key, id) is orphaned in count `gen` at `now`: how long it has been (0 the first time; kNever when
+    // the table has no room for it).
+    uint32_t seen(uint64_t key, uint32_t id, uint32_t now, uint32_t gen) {
+        size_t i = home(key), free = N;
+        for (size_t p = 0; p < Probe; ++p, i = (i + 1) & (N - 1)) {
+            Entry& x = e[i];
+            if (x.key == key) {
+                if (x.id != id) x.id = id, x.since = now;  // the slot's next instance
+                x.gen = gen;
+                return now - x.since;
+            }
+            if (!x.key && free == N) free = i;
+        }
+        if (free == N) return ++full, kNever;
+        e[free] = Entry{key, id, now, gen};
+        return 0;
+    }
+    void forget(uint64_t key) {
+        size_t i = home(key);
+        for (size_t p = 0; p < Probe; ++p, i = (i + 1) & (N - 1))
+            if (e[i].key == key) return void(e[i] = Entry{});
+    }
+    void prune(uint32_t gen) {
+        for (auto& x : e)
+            if (x.key && x.gen != gen) x = Entry{};
+    }
+    size_t used() const {
+        size_t c = 0;
+        for (const auto& x : e) c += x.key != 0;
+        return c;
+    }
+    void clear() {
+        for (auto& x : e) x = Entry{};
+        full = 0;
+    }
+};
+// Whether the cleanup ends an orphan: only one whose impact entity is gone (no Impact component, and no entity of that
+// id at all: an id the world gave to another entity since is left alone) and that has been orphaned for after_ms.
+// A replaced one is left alone: its entity lives, and its shutdown code would run on that entity.
+inline bool cleanup_ends(Fate f, bool no_entity, uint32_t orphaned_ms, uint32_t after_ms) {
+    return f == Fate::Gone && no_entity && orphaned_ms != kNever && orphaned_ms >= after_ms;
+}
 
 // ---- the Windows side (impact_watch.cpp), called by abilities.cpp ----
 // is_vanilla(program, &known): whether the game's own ImpactRegistry list holds the program (known false: no list).
