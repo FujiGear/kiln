@@ -128,7 +128,7 @@ enum: None, Wood, Stone, Metal
 - `CraftRemaining { get; init; } -> TimeSpan?` — What is left of the cycle in progress, at least zero; null unless `ClientStationInfo.State` is Running and the time...
 - `CraftsLoaded { get; init; } -> int` — The complete crafts its inputs still hold after the cycle in progress (the server's count).
 - `DisplayName { get; } -> string?` — The workshop's name in the player's language ("Charcoal Kiln"), from the game's data (`Stations.WorkshopName`)...
-- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `ClientStationInfo.DisplayName` comes from.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `ClientStationInfo.DisplayName` comes from.
 - `IsRunning { get; } -> bool` — A cycle is running (`ClientStationInfo.State` is Running).
 - `Needs { get; init; } -> StationNeeds` — What it lacks (the game's missing requirements).
 - `NeedsEnergy { get; init; } -> bool` — It runs on rotational energy (it needs a power source in range).
@@ -373,6 +373,27 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 - `Reason { get; init; } -> string` — Why not, a word first: `PendingContent` (a recipe it lists is not in the game yet: try again after the next content...
 - `Registration { get; init; } -> StationMenuRegistration?` — The layout, to take it off again.
 
+## Place `0.2.32` — A named place of the game's world (`Places`): its name as players see it, its kind, and the space the game counts as being there (the range in which a player...
+- `Category { get; } -> string` — What it is, as the admin map's categories name it: "area" (a region), "village", "camp", "farm", "mine", "cave"...
+- `Contains(WorldPosition position) -> bool` — The position is in the space the game counts as this place: within a sphere's radius of its middle, or inside its...
+- `DebugName { get; } -> string` — The game's name of the template ("8kMapLabel_deepforest_Town_04_Peasap"; "BigDungeon" for a big dungeon's box)...
+- `DisplayName { get; } -> string` — The name players see, never null or empty (as every Kiln type's `DisplayName`, docs/kiln/modding/display-names.md)...
+- `DisplayNameIn(string? language) -> string` — The name in `language` ("de-de"; null or "" for the game's text language), as `Place.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `Place.DisplayName` comes from.
+- `Kind { get; } -> PlaceKind` — Region, dungeon or point of interest.
+- `NameTag { get; } -> uint` — The game's loca tag of its name (FNV-1a of the name's GUID), 0 when it has none.
+- `Position { get; } -> WorldPosition` — Where the game places its map marker (the space it covers is around it, see `Place.Contains`).
+- `Radius { get; } -> double` — How far the place reaches from its middle, in metres: a sphere's radius, a box's longest half size.
+
+## PlaceChangedEvent `0.2.32` — A player walked into another place: the most specific place their position is in (`Places.At`) is now `PlaceChangedEvent.To` (null: none), and was...
+- `From { get; } -> Place?` — The place they were in (null: none).
+- `Player { get; } -> EntityId` — The player's entity.
+- `Position { get; } -> WorldPosition` — Where the player stood when Kiln saw it.
+- `To { get; } -> Place?` — The place they are in now (null: none).
+
+## PlaceKind `0.2.32` — What kind of place a `Place` is.
+enum: Region, Dungeon, PointOfInterest
+
 ## PlacementBlock — Where and how a player can place something.
 - `Consumed { get; init; } -> bool?` — Placing it takes the item from the stack.
 - `Fog { get; init; } -> bool?` — It can be placed below the Shroud's line.
@@ -382,25 +403,10 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 - `Snap { get; init; } -> bool?` — The cursor starts out snapping to the voxel grid.
 - `Water { get; init; } -> bool?` — It can stand in water.
 
-## ProcessingBlock — How a station works on its own.
-- `GoesOutInRain { get; init; } -> bool?` — Rain puts it out.
-- `Running { get; init; } -> RunningBlock?` — What shows while it runs.
-- `Slots { get; init; } -> int?` — Inventory slots, inputs and outputs in one.
-
-## PropBlock — Something placed that stands there: furniture, a banner, a lamp.
-- `PropBlock(PropBlock original)`
-- `Collider { get; init; } -> BoxCollider?` — What a player bumps into and what hits stop at: one box.
-- `Colliders { get; init; } -> IReadOnlyList<BoxCollider>?` — Several boxes in place of one: a table's top and its legs, a doorway's two posts.
-- `Comfort { get; init; } -> PartRef<ComfortBlock>?` — The comfort it gives to whoever rests within range, as a block or the name of one defined once.
-- `Description { get; init; } -> string?` — The description of the item that places it.
-- `Light { get; init; } -> VfxRef?` — A VFX on it for as long as it stands, which is where the game's lamps have their light.
-- `Loot { get; init; } -> LootBlock?` — Where else the item that places it is found: chests, world pickups and drop tables.
-- `Name { get; init; } -> string` — The name of the item that places it, as players read it.
-- `OnInteract { get; init; } -> PartRef<InteractBlock>?` — What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects.
-- `Placement { get; init; } -> PartRef<PlacementBlock>?` — Where and how a player can place it, as a block or the name of one defined once.
-- `Provides { get; init; } -> bool` — A recipe elsewhere can ask for it nearby: `NeedsProps = ["cold-forge"]` in a `RecipeBlock`.
-- `Recipe { get; init; } -> RecipeBlock?` — How the item that places it is made.
-- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
-- `TweakPlaced { get; init; } -> FieldValues` — The same for the template it places: `TweakPlaced = { { GameFields.Templates.Shelter.CheckRange, 20 } }`.
-- `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like, as a block or the name of one defined once.
-- `Was { get; init; } -> string?` — The name this block had before a rename.
+## Places `0.2.32` — The game's named places: which one a position is in (`Places.At`), every one around it (`Places.AllAt`), the nearest (`Places.Nearest`), and `PlaceChangedEvent` when...
+- `static All { get; } -> IReadOnlyList<Place>` — Every place of the world (about 700 on this build).
+- `static AllAt(WorldPosition position) -> IReadOnlyList<Place>` — Every place `position` is in, the most specific first (the smallest space).
+- `static At(WorldPosition position) -> Place?` — The place `position` is in, the most specific one when places nest (a district of the capital before the capital...
+- `static Available { get; } -> bool` — True when the places can be read here (they are, or can be).
+- `const Capability = "world.places" -> string` — The capability: the game's places were read on this build (kiln.assets reads resources, and the data has the shape...
+- `static Nearest(WorldPosition position, double maxDistance = 1000) -> Place?` — The place whose marker stands nearest to `position` along the ground (X and Z), within `maxDistance` metres; null...

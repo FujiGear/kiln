@@ -16,6 +16,8 @@ internal static partial class KilnApis
         "M:Kiln.Abilities.Attributes.Max(Kiln.EntityId,Kiln.AbilityResource)", // Abilities.Attributes.Max(EntityId, AbilityResource): Game.AssertTickThread
         "M:Kiln.Abilities.BuffsOf(Kiln.EntityId)", // Abilities.BuffsOf(EntityId): Game.AssertTickThread
         "M:Kiln.Abilities.Cast(Kiln.EntityId,System.String,Kiln.CastOrigin)", // Abilities.Cast(EntityId, string, CastOrigin): via AbilityRegistry.CastNow(EntityId, string, CastOrigin)
+        "M:Kiln.Abilities.GrantBuff(Kiln.EntityId,System.UInt32,System.TimeSpan,Kiln.EntityId)", // Abilities.GrantBuff(EntityId, uint, TimeSpan, EntityId): Game.AssertTickThread
+        "M:Kiln.Abilities.GrantsOf(Kiln.EntityId)", // Abilities.GrantsOf(EntityId): Game.AssertTickThread
         "M:Kiln.Abilities.Instance(System.UInt32)", // Abilities.Instance(uint): Game.AssertTickThread
         "M:Kiln.Abilities.Natives.Attach(System.UInt32,System.String,Kiln.NativeStage,Kiln.NativeWrapHandler,System.UInt32,System.Int32)", // Abilities.Natives.Attach(uint, string, NativeStage, NativeWrapHandler, uint, int): Game.AssertTickThread
         "M:Kiln.Abilities.Natives.Register(System.String,System.Int32,Kiln.NativeHandler)", // Abilities.Natives.Register(string, int, NativeHandler): Game.AssertTickThread
@@ -333,6 +335,7 @@ internal static partial class KilnApis
         "M:Kiln.Factions.Between(Kiln.EntityId,Kiln.EntityId)", // Factions.Between(EntityId, EntityId): via Factions.RequireTick(string)
         "M:Kiln.Factions.Relate(Kiln.Faction,Kiln.Faction,Kiln.Relation,System.Boolean)", // Factions.Relate(Faction, Faction, Relation, bool): via Factions.Set(Faction, Faction, Relation)
         "M:Kiln.Factions.Reset", // Factions.Reset(): via Factions.RequireTick(string)
+        "M:Kiln.Factions.TryBetween(Kiln.EntityId,Kiln.EntityId)", // Factions.TryBetween(EntityId, EntityId): via Factions.RequireTick(string)
         "M:Kiln.FieldAccess.Get``1(Kiln.ContentEntry,Kiln.Field{``0})", // FieldAccess.Get<T>(ContentEntry, Field<T>): via FieldAccess.ReadContent<T>(ContentEntry, string, bool)
         "M:Kiln.FieldAccess.Get``1(Kiln.ContentEntry,Kiln.ReadOnlyField{``0})", // FieldAccess.Get<T>(ContentEntry, ReadOnlyField<T>): via FieldAccess.ReadContent<T>(ContentEntry, string, bool)
         "M:Kiln.FieldAccess.Get``1(Kiln.GameDataEntry,Kiln.Field{``0})", // FieldAccess.Get<T>(GameDataEntry, Field<T>): via FieldAccess.Read<T>(GameDataEntry, string, bool)
@@ -779,6 +782,7 @@ internal static partial class KilnApis
         "M:Kiln.Survivor.RescuedFor(Kiln.Player)", // Survivor.RescuedFor(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.Survivor.get_Rescued", // Survivor.Rescued.get: via ProgressFact.Holds(EntityId)
         "M:Kiln.Survivors.AssignBed(Kiln.SurvivorId,Kiln.EntityId,Kiln.SurvivorAssignmentOptions)", // Survivors.AssignBed(SurvivorId, EntityId, SurvivorAssignmentOptions): via Survivors.Submit(string, string, SurvivorsNative.Request)
+        "M:Kiln.Survivors.AssignBedIfFree(Kiln.SurvivorId,Kiln.EntityId,Kiln.SurvivorAssignmentOptions)", // Survivors.AssignBedIfFree(SurvivorId, EntityId, SurvivorAssignmentOptions): via Survivors.Submit(string, string, SurvivorsNative.Request)
         "M:Kiln.Survivors.BaseAt(Kiln.WorldPosition)", // Survivors.BaseAt(WorldPosition): via Survivors.Use(string, string)
         "M:Kiln.Survivors.BedOccupant(Kiln.EntityId)", // Survivors.BedOccupant(EntityId): via Survivors.Use(string, string)
         "M:Kiln.Survivors.Find(Kiln.SurvivorId)", // Survivors.Find(SurvivorId): via Survivors.Use(string, string)

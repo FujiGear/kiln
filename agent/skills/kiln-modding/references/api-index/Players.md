@@ -137,9 +137,9 @@ enum: None, Exploration, Lore, Quest, Combat, Mining, ItemSetCompleted
 
 ## PlayerBuff — A buff on a player, or one an item gives.
 - `PlayerBuff(uint Id, string Slot, TimeSpan? Remaining = null, int Level = 0)`
-- `DisplayName { get; } -> string` `0.2.31` — The name players see for the buff, never null or empty (since 0.2.0-dev.31.35): the game's text of its name (in the...
-- `DisplayNameIn(string? language) -> string` `0.2.31` — The buff's name in `language` ("de-de"; null or "" for the game's text language), as `PlayerBuff.DisplayName`: a...
-- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `PlayerBuff.DisplayName` comes from.
+- `DisplayName { get; } -> string` `0.2.32` — The name players see for the buff, never null or empty (since 0.2.0-dev.31.35): the game's text of its name (in the...
+- `DisplayNameIn(string? language) -> string` `0.2.32` — The buff's name in `language` ("de-de"; null or "" for the game's text language), as `PlayerBuff.DisplayName`: a...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `PlayerBuff.DisplayName` comes from.
 - `Id { get; init; } -> uint` — The game's BuffTypeId (`GameBuffs.Ids.X`).
 - `Is(string idText) -> bool` — True for this id, given as a number or as a `GameBuffs.X` constant ("0x..").
 - `Is(uint id) -> bool` — True for this id.
@@ -234,8 +234,8 @@ enum: VanityHead, VanityUpperBody, VanityArms, VanityLowerBody, VanityFeet, Armo
 - `PlayerItem()` — Wraps a game item id.
 - `PlayerItem(uint id)` — Wraps a game item id.
 - `Category { get; } -> string` — The game's ItemCategory name: "Consumables", "Weapons", ...
-- `DisplayName { get; } -> string` `0.2.31` — The name players see for the item, as Kiln.Items' `ItemInfo.DisplayName` gives it (the game's text, Kiln's shipped...
-- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `PlayerItem.DisplayName` comes from (`DisplayNameSource.Derived` for no item).
+- `DisplayName { get; } -> string` `0.2.32` — The name players see for the item, as Kiln.Items' `ItemInfo.DisplayName` gives it (the game's text, Kiln's shipped...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `PlayerItem.DisplayName` comes from (`DisplayNameSource.Derived` for no item).
 - `Equals(PlayerItem other) -> bool` — True when both are the same item id.
 - `Id { get; } -> uint` — The game's item id (FNV-1a of its GUID); 0 = none.
 - `IsNone { get; } -> bool` — True when this is no item (`PlayerItem.Id` is 0).
@@ -590,9 +590,9 @@ enum: SetLevel, AddExperience, SetExperience, GiveSkillPoints, Unlock, Lock, Res
 - `ActiveSkillItem { get; init; } -> uint` — ItemId of the ability item the node unlocks (0: none).
 - `ClassAlignment { get; init; } -> int` — The class the node belongs to, as the game's ClassType: 0 Warrior, 1 Mage, 2 Ranger, 3 Neutral.
 - `Cost { get; init; } -> int` — Skill points (per level for nodes with levels).
-- `DisplayName { get; } -> string` `0.2.31` — The name players see for the node, never null or empty (since 0.2.0-dev.31.35): the game's text of its name (in the...
-- `DisplayNameIn(string? language) -> string` `0.2.31` — The node's name in `language` ("de-de"; null or "" for the game's text language), as `SkillNode.DisplayName`.
-- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `SkillNode.DisplayName` comes from.
+- `DisplayName { get; } -> string` `0.2.32` — The name players see for the node, never null or empty (since 0.2.0-dev.31.35): the game's text of its name (in the...
+- `DisplayNameIn(string? language) -> string` `0.2.32` — The node's name in `language` ("de-de"; null or "" for the game's text language), as `SkillNode.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `SkillNode.DisplayName` comes from.
 - `Id { get; init; } -> uint` — The node's id (the game's SkillNodeId, an FNV-1a hash of its editor GUID).
 - `Incoming { get; init; } -> int` — How many links lead into the node.
 - `Index { get; init; } -> int` — The node's position in the skill tree resource.
@@ -610,8 +610,8 @@ enum: Root, Attribute, ActiveSkill, PassiveSkill
 - `UnlockedSkillNode()`
 - `UnlockedSkillNode(uint Id, int Level, int MaxLevel, int Cost)`
 - `Cost { get; init; } -> int` — What the node costs now, in skill points.
-- `DisplayName { get; } -> string` `0.2.31` — The name players see for the node, as `SkillNode.DisplayName`.
-- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `UnlockedSkillNode.DisplayName` comes from.
+- `DisplayName { get; } -> string` `0.2.32` — The name players see for the node, as `SkillNode.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `UnlockedSkillNode.DisplayName` comes from.
 - `Id { get; init; } -> uint` — The node's id (see `SkillNode.Id`).
 - `Level { get; init; } -> int` — The node's level: 1 for a plain node, up to `MaxLevel` for a node with levels.
 - `MaxLevel { get; init; } -> int` — The node's highest level (0: a node with one unlock).
