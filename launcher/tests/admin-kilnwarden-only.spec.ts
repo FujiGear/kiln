@@ -45,12 +45,12 @@ test.describe("the Combat page's Tally", () => {
     expect(kap.frames.filter((f) => f.t === "req" && f.op === "combat_tally").map((f) => f.args)).toContainEqual({ reset: true });
     // the other tab is the page as it was
     await page.getByRole("tab", { name: "Tools" }).click();
-    await expect(page.getByText("In the world")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "In the world" })).toBeVisible();
   });
 
   test("the launcher has no Tally tab, though the server serves combat_tally", async ({ page }) => {
     await page.goto("/#/servers/lab/admin/combat");
-    await expect(page.getByText("In the world")).toBeVisible(LOAD);
+    await expect(page.getByRole("heading", { name: "In the world" })).toBeVisible(LOAD);
     await expect(page.getByRole("tab", { name: "Tally" })).toHaveCount(0);
     await expect(page.getByRole("tab")).toHaveCount(0);
     await expect(page.getByText("Combat tally")).toHaveCount(0);
@@ -59,7 +59,7 @@ test.describe("the Combat page's Tally", () => {
   test("a web host that does not say it is Kilnwarden has none either", async ({ page }) => {
     const kap = await kapServer(page);
     await page.goto(HARNESS("combat"));
-    await expect(page.getByText("In the world")).toBeVisible(LOAD);
+    await expect(page.getByRole("heading", { name: "In the world" })).toBeVisible(LOAD);
     await expect(page.getByRole("tab", { name: "Tally" })).toHaveCount(0);
     expect(kap.frames.filter((f) => (f.t === "req" && f.op === "combat_tally") || (f.t === "sub" && f.topic === "tally"))).toEqual([]);
   });
@@ -73,7 +73,7 @@ test.describe("the Players page's session view", () => {
     const brannoc = page.getByRole("row", { name: /Brannoc/ });
     await expect(brannoc).toBeVisible(LOAD);
     const session = page.getByTestId("player-session");
-    await expect(session).toContainText("Group id 2");
+    await expect(session).toContainText("(id 2)");
     await expect(session).toContainText("Kick and ban");
     await expect(session).toContainText("Extend the base");
     await expect(session).toContainText("On for");

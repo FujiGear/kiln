@@ -3,6 +3,7 @@
 // counts them from kiln.combat's damage and death events (Ops.Tally.cs, observe only); the page reads combat_tally once
 // and then follows the "tally" topic (pushed when something changed). Sort by a column's head; Reset starts counting again.
 import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { useAdminCall, useAdminQuery } from "../../api/admin";
 import { formatLocale, useT } from "../../i18n";
 import { dealt, killsPerDeath, tallyRows, tallyTotals, useTallyTopic } from "../api/stats-admin";
@@ -16,12 +17,16 @@ export default function CombatTally() {
   const t = useT();
   const qc = useQueryClient();
   const fetched = useAdminQuery<TallyRow[]>("combat_tally", {}, { staleTime: 10_000 });
-  const live = useTallyTopic();
+  const topic = useTallyTopic();
+  // after a reset the push that was there is the old table: it is dropped until the next push (the server sends one within 2 s)
+  const [dropped, setDropped] = useState<typeof topic>(null);
+  const live = topic && topic !== dropped ? topic : null;
   const rows = tallyRows(live, fetched.data);
   const since = live?.since ?? rows[0]?.since;
   const total = tallyTotals(rows);
   const reset = useAdminCall<TallyRow[]>("combat_tally", {
     onSuccess: (r) => {
+      setDropped(topic);
       toastOk(t("kwDeck.tally.resetDone"));
       qc.setQueriesData({ predicate: (q) => q.queryKey[0] === "admin" && q.queryKey[2] === "combat_tally" }, r);
     },

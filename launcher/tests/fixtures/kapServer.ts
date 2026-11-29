@@ -37,6 +37,9 @@ export async function kapServer(page: Page, setup: (world: MockWorld) => void = 
         if (!world.ops.includes(op)) return send({ t: "res", id: f.id, ok: false, op, error: `unknown op ${op}`, code: "unknown_op" });
         try {
           send({ t: "res", id: f.id, ok: true, op, ms: 1, data: world.run(op, { ...(f.args as object), op }) as unknown as Frame });
+          // a reset of the tally: the server pushes the new table to its subscribers (Kiln.Admin: within 2 s)
+          if (op === "combat_tally" && (f.args as { reset?: unknown } | undefined)?.reset === true)
+            send({ t: "push", topic: "tally", seq: 2, data: (world as unknown as { tallyTopic(): unknown }).tallyTopic() as Frame });
         } catch (e) {
           send({ t: "res", id: f.id, ok: false, op, ms: 0, error: e instanceof Error ? e.message : String(e), code: e instanceof OpError ? "op_failed" : "internal" });
         }
