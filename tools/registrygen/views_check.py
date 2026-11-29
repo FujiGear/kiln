@@ -15,6 +15,9 @@ A catalog is kiln.registry.view's views_json, which kiln.content writes for each
 hashes only, never the game's names).
 Errors: a name that names another kind of game data on the new build (pin it to its type in regmap/views.json "types"), a name
 the new build refuses or a registry now holds; a malformed alias table. A name whose data is gone is a warning.
+Since dev.32 J1d the catalog file also lists each view's variant fields' kinds (a template's components: "lifeTime", ...) with
+their type hashes: a kind name that names another type on the new build, or that the new build refuses, is an error too (pin
+it in regmap/views.json "kinds"); a kind gone is a warning.
 """
 import argparse
 import json
@@ -24,7 +27,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 NAME = re.compile(r"^[a-z][A-Za-z0-9]*$")
-PATH = re.compile(r"^[a-z][A-Za-z0-9]*(\[\])?(\.[a-z][A-Za-z0-9]*(\[\])?)*$")
+# a Kiln path: segments with list brackets and (dev.32 J1d) kind selectors ("components[lifeTime].lifeTime")
+SEG = r"[a-z][A-Za-z0-9]*(\[([a-z][A-Za-z0-9_]*)?\])*"
+PATH = re.compile(r"^" + SEG + r"(\." + SEG + r")*$")
+KIND = re.compile(r"^[a-z][A-Za-z0-9_]*$")
 
 
 def fnv1a32(text):
@@ -64,6 +70,31 @@ def compare(old, new, table, registries):
         elif b[name] != h and pins.get(name) != b[name]:
             r.errors.append(f"{name}: names another kind of game data on the new build (type {b[name]}, was {h}); pin it in "
                             f"regmap/views.json \"types\" to the type it named")
+    # dev.32 J1d: the kinds of each variant field
+    kpins = {(view, field, kind): "%08x" % fnv1a32(t) for view, fields in (table.get("kinds") or {}).items() if isinstance(fields, dict)
+             for field, kinds in fields.items() if isinstance(kinds, dict) for kind, t in kinds.items() if isinstance(t, str)}
+    old_views = {v["name"]: v for v in old.get("views", [])}
+    new_views = {v["name"]: v for v in new.get("views", [])}
+    for name, ov in sorted(old_views.items()):
+        nv = new_views.get(name)
+        if not nv or name not in b:
+            continue
+        for field, kinds in sorted((ov.get("kinds") or {}).items()):
+            now = (nv.get("kinds") or {}).get(field)
+            refused = ((nv.get("kindsRefused") or {}).get(field) or {})
+            if now is None:
+                r.warnings.append(f"{name}.{field}: holds no kinds of value on the new build")
+                continue
+            for kind, h in sorted(kinds.items()):
+                if kind in refused:
+                    r.errors.append(f"{name}.{field}[{kind}]: the new build refuses it ({refused[kind]}); pin it in regmap/views.json \"kinds\" "
+                                    f"to the type it named on the proven build")
+                elif kind not in now:
+                    r.warnings.append(f"{name}.{field}[{kind}]: no kind of this name on the new build (its type is gone or was renamed; a "
+                                      f"rename is pinned in regmap/views.json \"kinds\")")
+                elif now[kind] != h and kpins.get((name, field, kind)) != now[kind]:
+                    r.errors.append(f"{name}.{field}[{kind}]: names another type on the new build (type {now[kind]}, was {h}); pin it in "
+                                    f"regmap/views.json \"kinds\" to the type it named")
     return r
 
 
@@ -117,6 +148,21 @@ def check_table(table, registries):
                     errs.append(f"values.{view}.{field}: two Kiln names for one value of the game ({games[game]}, {kiln})")
                 else:
                     games[game] = kiln
+    for view, fields in section("kinds").items():  # dev.32 J1d
+        if view in registries:
+            errs.append(f"kinds.{view}: a registry has no kinds of value")
+        for field, kinds in rows_of("kinds", view, fields).items():
+            if not PATH.match(field) or not isinstance(kinds, dict):
+                errs.append(f"kinds.{view}.{field}: not a Kiln field with its kinds")
+                continue
+            types = {}
+            for kind, t in kinds.items():
+                if not KIND.match(kind) or not isinstance(t, str) or not t.startswith("keen::"):
+                    errs.append(f"kinds.{view}.{field}.{kind}: not a Kiln kind name with a qualified type name")
+                elif t in types:
+                    errs.append(f"kinds.{view}.{field}: two Kiln names for one kind of the game ({types[t]}, {kind})")
+                else:
+                    types[t] = kind
     return [f"regmap/views.json: {e}" for e in errs]
 
 
