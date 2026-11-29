@@ -1802,6 +1802,10 @@ void bind_links(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr)
                 return Value::of_list(std::move(list));
             }});
     };
+    // an added node's links given at its add are its definition (kiln.skills built them; a node past the caps holds them in its own
+    // lists only): nothing to write, whatever the lists show
+    const bool added_node = std::find(g.in->result.added.begin(), g.in->result.added.end(), registry::EntryRef{fr.registry, fr.id}) != g.in->result.added.end();
+    if (added_node && std::all_of(b->rows.begin(), b->rows.end(), [](const ChainRow& r) { return r.stage == registry::Stage::Add; })) return track();
     const Value below = link_value(gr, now);
     const Value v = registry::evaluate(b->rows, below, b->spec);
     if (v.kind != Value::List) {
