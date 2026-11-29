@@ -116,6 +116,26 @@ int main() {
         s.g->status(&st);
         std::printf("perf %-44s %u steps (round-robin within the 0.5 ms hold budget)\n", "hold lag at 10,000 holds", st.hold_lag_max);
         check(d.pct(0.5) < 1500, "10,000 holds: the hold phase stays near its 0.5 ms budget");
+        // review-gate-g14: kiln.gate's report at 10,000 holds (what registry.json's Gate members are read from, off the tick),
+        // and how long it holds the server world's turn lock while it is made (a turn waiting on it is the tick's cost)
+        Dist rep, wait;
+        std::vector<char> buf(8u << 20);
+        size_t len = 0;
+        for (int i = 0; i < 20; ++i) {
+            const uint64_t t0 = now_ns();
+            s.g->report_json(buf.data(), buf.size(), &len);
+            rep.us.push_back(static_cast<double>(now_ns() - t0) / 1000.0);
+        }
+        std::atomic<bool> stop{false};
+        std::thread reader([&] {
+            while (!stop.load()) s.g->report_json(buf.data(), buf.size(), &len);
+        });
+        for (int step = 0; step < 200; ++step) wait.us.push_back(s.turn());
+        stop = true;
+        reader.join();
+        line("report_json at 10,000 holds (any thread)", rep);
+        line("turn at 10,000 holds, report_json beside it", wait);
+        std::printf("perf %-44s %zu KiB\n", "report_json's text at 10,000 holds", len / 1024);
     }
     // 4. 50,000 frame reads per step over 5 owners
     {
