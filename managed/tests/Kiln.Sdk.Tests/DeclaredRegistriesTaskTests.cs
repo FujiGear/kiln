@@ -45,4 +45,20 @@ public sealed class DeclaredRegistriesTaskTests
         Assert.Contains("\"kind\" has type \"text\"", why);
         Assert.Null(KilnDeclaredRegistries.Render("[]", "workshops", "workshop-sample", out why));
     }
+
+    // review-gate-g13 R12: a doc of several lines (Kiln takes it: a doc is any text up to 4,096 bytes) stays inside the
+    // generated XML comment; its second line was a line of code and broke the mod's build (CS errors in Kiln.DeclaredRegistries.g.cs).
+    [Fact]
+    public void ADocOfSeveralLinesStaysAComment()
+    {
+        var json = Workshops.Replace("\"doc\": \"The sample's <workshops>.\"", "\"doc\": \"The sample's workshops.\\nSecond line; not code.\"")
+                            .Replace("\"doc\": \"Work speed.\"", "\"doc\": \"Work speed.\\r\\nThird line.\"");
+        var cs = KilnDeclaredRegistries.Render(json, "workshops", "workshop-sample", out var why);
+        Assert.NotNull(cs);
+        Assert.Contains("Second line", cs);
+        Assert.Contains("Third line", cs);
+        foreach (var line in cs!.Split('\n'))
+            if (line.Contains("Second line", StringComparison.Ordinal) || line.Contains("Third line", StringComparison.Ordinal))
+                Assert.StartsWith("///", line.TrimStart());
+    }
 }

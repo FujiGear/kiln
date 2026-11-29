@@ -159,5 +159,8 @@ public sealed class KilnDeclaredRegistries : Microsoft.Build.Utilities.Task
         return r.Length > 0 && char.IsAsciiLetter(r[0]) ? r : "R" + r;
     }
 
-    private static string Xml(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+    // A doc's text in a generated /// line: XML-escaped, and on that one line (review-gate-g13 R12: Kiln takes a doc of several
+    // lines, and its second line was a line of code in the generated file, which broke the mod's build)
+    private static string Xml(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
+        .Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ').Replace('\u0085', ' ').Replace('\u2028', ' ').Replace('\u2029', ' ');
 }
