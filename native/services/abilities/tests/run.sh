@@ -28,6 +28,9 @@ g++ "${flags[@]}" -I"$out" "$here/item_use_test.cpp" -o "$out/item_use_test"
 # since 0.2.0-dev.31.33 fates, the creation ring, makers, the maker table, orphan counts.
 g++ "${flags[@]}" "$here/impact_watch_test.cpp" -o "$out/impact_watch_test"
 "$out/impact_watch_test"
+# kiln.json "impacts" (impact_settings.h, since 0.2.0-dev.31.33): the stamina LifeTime and the orphan cleanup switches.
+g++ "${flags[@]}" "$here/impact_settings_test.cpp" -o "$out/impact_settings_test"
+"$out/impact_settings_test"
 
 # Compile the actual Windows thunk body against a tiny fake dispatcher on the host.
 python3 - "$here/../abilities.cpp" "$out/thunk_under_test.h" <<'PYCODE'
