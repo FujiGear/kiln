@@ -3,6 +3,9 @@
 // the binder's entries go to kiln.registry.declared under the calling mod's owner, a declared registry is reached through
 // RegistryStage.Entries("<mod>:<name>") with the same typed checks as the game's registries and the same IR, and the resolved
 // values read back as a snapshot.
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json.Nodes;
 using Kiln;
 using Kiln.Registry;
@@ -140,5 +143,51 @@ public sealed class RegistryDeclaredTests : IDisposable
         });
         var ir = JsonNode.Parse(_fake.Calls.Single(c => c.What == "change").Text)!;
         Assert.Equal(("faster-saws", "alter"), (ir["mod"]!.GetValue<string>(), ir["stage"]!.GetValue<string>()));
+    }
+
+    // review-gate-g13 R11: a live change runs once though its report is longer than the managed buffer. A changing member's
+    // report is never BUFFER_TOO_SMALL (kiln_registry_declared.h): the buffer loop called change again, so the change was made
+    // twice (a second layer, a relative op applied twice, the first handle lost to RevertDeclared).
+    private static int s_nativeChanges;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int FakeNativeChange(ulong owner, NativeStr ir, ulong* handle, byte* buf, nuint cap, nuint* len)
+    {
+        s_nativeChanges++;
+        var rows = string.Join(",", Enumerable.Range(0, 2000).Select(i => $"{{\"n\":{i},\"reason\":\"busy-hands:workshops.speed: 500 is above the maximum 100\"}}"));
+        var bytes = Encoding.UTF8.GetBytes("{\"accepted\":3,\"handle\":5,\"refused\":[" + rows + "]}");
+        if (handle != null) *handle = 5;
+        if (len != null) *len = (nuint)bytes.Length;
+        if (buf != null && cap > 0)
+        {
+            var n = Math.Min(bytes.Length, (int)cap - 1);
+            Marshal.Copy(bytes, 0, (nint)buf, n);
+            buf[n] = 0;
+        }
+        return 0;
+    }
+
+    [Fact]
+    public unsafe void ALiveChangeWithALongReportIsMadeOnce()
+    {
+        var table = (DeclaredNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(DeclaredNative.Table));
+        try
+        {
+            table->Header.Size = (uint)sizeof(DeclaredNative.Table);
+            table->Header.Version = 1;
+            table->Change = &FakeNativeChange;
+            DeclaredNative.TestBackend = new DeclaredNative.NativeBackend(table);
+            s_nativeChanges = 0;
+            DeclaredChange? change = null;
+            As(Mod(), () => change = DataRegistry.ChangeDeclared([new JsonObject { ["registry"] = "busy-hands:workshops", ["select"] = new JsonObject { ["id"] = "*" }, ["field"] = "speed", ["op"] = new JsonObject { ["add"] = 1 } }]));
+            Assert.Equal(1, s_nativeChanges);
+            Assert.Equal((5ul, 3), (change!.Handle, change.Accepted));
+            Assert.NotEmpty(change.Refused);
+        }
+        finally
+        {
+            DeclaredNative.TestBackend = _fake;
+            NativeMemory.Free(table);
+        }
     }
 }

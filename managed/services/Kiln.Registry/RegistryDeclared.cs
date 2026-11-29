@@ -12,6 +12,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Kiln.Registry;
 
@@ -305,7 +306,7 @@ internal static unsafe class DeclaredNative
     internal static IBackend Require() => Backend() ?? throw new KilnUnavailableException(Service, "kiln.content serves no declared registries here");
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct Table
+    internal struct Table  // internal: the tests' fake table
     {
         public ServiceHeader Header;
         public delegate* unmanaged[Cdecl]<ulong, NativeStr, byte*, nuint, nuint*, int> Declare;
@@ -319,13 +320,13 @@ internal static unsafe class DeclaredNative
         public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> List;
     }
 
-    private sealed class NativeBackend : IBackend
+    internal sealed class NativeBackend : IBackend  // internal: the tests' fake table under it
     {
         private static readonly object Gate = new();
         private static NativeBackend? _instance;
         private static Action<string, string>? _all;
         private readonly Table* _t;
-        private NativeBackend(Table* t) => _t = t;
+        internal NativeBackend(Table* t) => _t = t;
 
         internal static NativeBackend? Instance
         {
@@ -355,6 +356,26 @@ internal static unsafe class DeclaredNative
             }
         }
 
+        // A changing member runs once (review-gate-g13 R11): its report is never BUFFER_TOO_SMALL (kiln_registry_declared.h), and
+        // calling it again for a longer buffer made the change twice (a second layer, a relative op applied twice, the first
+        // handle lost). A report longer than the buffer is cut: what it says first (accepted, the whole refusal rows it holds)
+        // is read, and one more row says how many bytes it had.
+        private static (int, string) Once(Func<nint, nuint, nint, int> call)
+        {
+            var buf = new byte[65536];
+            nuint len = 0;
+            int rc;
+            fixed (byte* b = buf) rc = call((nint)b, (nuint)buf.Length, (nint)(&len));
+            if (len < (nuint)buf.Length) return (rc, Encoding.UTF8.GetString(buf, 0, (int)len));
+            var cut = Encoding.UTF8.GetString(buf, 0, buf.Length - 1);
+            var accepted = Regex.Match(cut, "\"accepted\":(\\d+)");
+            var rows = new JsonArray();
+            foreach (Match row in Regex.Matches(cut, "\\{\"n\":(\\d+),\"reason\":(\"(?:[^\"\\\\]|\\\\.)*\")\\}"))
+                rows.Add(new JsonObject { ["n"] = long.Parse(row.Groups[1].Value, CultureInfo.InvariantCulture), ["reason"] = JsonNode.Parse(row.Groups[2].Value)?.GetValue<string>() });
+            rows.Add(new JsonObject { ["n"] = -1, ["reason"] = string.Create(CultureInfo.InvariantCulture, $"kiln.registry.declared's report of this change had {len} bytes: the refusals past the first {rows.Count} are not here") });
+            return (rc, new JsonObject { ["accepted"] = accepted.Success ? int.Parse(accepted.Groups[1].Value, CultureInfo.InvariantCulture) : 0, ["refused"] = rows }.ToJsonString());
+        }
+
         private static T With<T>(string a, Func<NativeStr, T> call)
         {
             var bytes = Encoding.UTF8.GetBytes(a);
@@ -369,7 +390,7 @@ internal static unsafe class DeclaredNative
         public (int Rc, ulong Handle, string Text) Change(ulong owner, string ir)
         {
             var h = new ulong[1];
-            var (rc, text) = With(ir, s => Text((b, c, l) => { fixed (ulong* hp = h) return _t->Change(owner, s, hp, (byte*)b, c, (nuint*)l); }));
+            var (rc, text) = With(ir, s => Once((b, c, l) => { fixed (ulong* hp = h) return _t->Change(owner, s, hp, (byte*)b, c, (nuint*)l); }));
             return (rc, h[0], text);
         }
         public int Revert(ulong owner, ulong handle) => _t->Revert(owner, handle);
