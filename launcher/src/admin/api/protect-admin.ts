@@ -1,23 +1,23 @@
-// Typed calls, shapes, limits and checks of Kiln.Admin's teams, PvP, bases and protection ops (0.2.0-dev.31.33, lane B4):
+// Typed calls, shapes, limits and checks of Kiln.Admin's teams, PvP, bases and protection ops (0.2.0-dev.31.33):
 // teams with leaders (and the /team chat commands), PvP off / everywhere / arenas with safe zones, protected bases,
 // private doors, stations, altars, chests and beds, locked single objects and chest labels; the zones' new fields.
 // Protocol: docs/kiln/launcher/admin-protocol.md section 9 ("Teams, PvP, bases and protected objects").
 //
 // KILNWARDEN ONLY (owner 2026-11-29, spec section 7 answer 4): the pages that use this module (pages/AdminTeamsPage.tsx,
 // pages/AdminBasesPage.tsx) and the Zones page's new fields are for Kilnwarden's panel. They are exported through
-// @kiln/admin-ui but listed nowhere in the Kiln Launcher: the host gating lives in catalog.ts / index.tsx (lane B6), from
+// @kiln/admin-ui but listed nowhere in the Kiln Launcher: the host gating lives in catalog.ts / index.tsx, from
 // PROTECT_ADMIN_PAGES, PROTECT_ADMIN_OPS below, and setProtectFeaturesShown(true), which only Kilnwarden's web entry calls
 // (the Zones page then shows kinds, safe/arena and base zones; the launcher's Zones page stays as it was).
 import { useMemo } from "react";
 import { useAdminCaller, useHasOp, type AdminCall, type AdminPos } from "../../api/admin";
 import type { Json, ServerId } from "../../api/shared";
 
-// ---------------------------------------------------------------- what B6 registers (Kilnwarden only)
+// ---------------------------------------------------------------- what Kilnwarden's host registers
 
-/** The admin pages of this lane, by route segment: Kilnwarden only, never in the launcher's own page list. */
+/** The protection admin pages, by route segment: Kilnwarden only, never in the launcher's own page list. */
 export const PROTECT_ADMIN_PAGES = ["teams", "bases"] as const;
 
-/** The ops of this lane, all new in 0.2.0-dev.31.33 (zones_add and zones_list gained fields; they stay where they are). */
+/** The protection ops, all new in 0.2.0-dev.31.33 (zones_add and zones_list gained fields; they stay where they are). */
 export const PROTECT_ADMIN_OPS = [
   "teams_list", "teams_set", "teams_remove", "teams_member",
   "pvp_get", "pvp_set",
@@ -27,17 +27,17 @@ export const PROTECT_ADMIN_OPS = [
 ] as const;
 export type ProtectAdminOp = (typeof PROTECT_ADMIN_OPS)[number];
 
-/** For Kilnwarden's KapPolicy (lane B6): views (the *_list ops, pvp_get) Moderator, writes Admin, and these writes
+/** For Kilnwarden's KapPolicy: views (the *_list ops, pvp_get) Moderator, writes Admin, and these writes
  *  SENSITIVE: they turn PvP on or off, or raise or lower a base's or an object's protection (spec section 5;
  *  objects_remove too, as removing a protected object lowers its protection). teams_member's field is `action`, not `op`. */
 export const PROTECT_SENSITIVE_OPS: readonly ProtectAdminOp[] = ["pvp_set", "bases_set", "objects_protect", "objects_remove"];
 
 let featuresShown = false;
-/** Kilnwarden's web entry turns this on (lane B6): the Zones page then shows the kinds, safe/arena and base fields. */
+/** Kilnwarden's web entry turns this on: the Zones page then shows the kinds, safe/arena and base fields. */
 export function setProtectFeaturesShown(on: boolean) {
   featuresShown = on;
 }
-/** The new zone fields are shown: the host asked for them and the server has this lane's ops. */
+/** The new zone fields are shown: the host asked for them and the server has the protection ops. */
 export function useProtectFeatures(serverId?: ServerId): boolean {
   const has = useHasOp(serverId ?? "bases_list", serverId ? "bases_list" : undefined);
   return featuresShown && has;
@@ -208,7 +208,7 @@ export interface ZoneExtra {
 
 const args = (a: object) => a as unknown as Record<string, Json>;
 
-/** Typed calls of this lane's ops on a server's session (useProtectAdmin for the provider's). */
+/** Typed calls of the protection ops on a server's session (useProtectAdmin for the provider's). */
 export function protectAdmin(call: AdminCall) {
   return {
     teamsList: () => call<Team[]>("teams_list"),

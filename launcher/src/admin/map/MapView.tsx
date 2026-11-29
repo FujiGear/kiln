@@ -188,7 +188,7 @@ export function MapView({ height }: { height: number }) {
   // of an earlier answer stays once the session no longer lists it. Bases change seldom.
   const hasAltars = useHasOp("altars_list");
   const altarsQ = useAdminQuery<AltarsResult>("altars_list", {}, { refetchInterval: 15000, enabled: ui.altars });
-  // Kilnwarden only (catalog.ts "protect"): each altar's base with its owner team's colour and protection (lane B4's bases_list and teams_list)
+  // Kilnwarden only (catalog.ts "protect"): each altar's base with its owner team's colour and protection (bases_list and teams_list)
   const hasBasesList = useHostOp("bases_list");
   const hasTeamsList = useHostOp("teams_list");  // (two hooks, both always called)
   const hasBases = hasBasesList && hasTeamsList;
@@ -198,7 +198,7 @@ export function MapView({ height }: { height: number }) {
     const shapes = hasAltars ? altarShapes(altarsQ.data) : [];
     return hasBases ? baseOverlay(shapes, basesQ.data, teamsQ.data) : shapes;
   }, [altarsQ.data, hasAltars, hasBases, basesQ.data, teamsQ.data]);
-  // Kilnwarden only (catalog.ts "creatures"): named places (lane B3's places_list and places_set), saved from a spot's menu
+  // Kilnwarden only (catalog.ts "creatures"): named places (places_list and places_set), saved from a spot's menu
   // the list where the session lists places_list (a moderator's), the spot menu's "Save place here" where it has places_set
   const hasPlaces = useHostOp("places_list");
   const canPlace = useHostOp("places_set");
@@ -276,7 +276,7 @@ export function MapView({ height }: { height: number }) {
   useEffect(() => { if (D && ui.vis) eng.current?.applyMarkers(ui.vis, ui.names, ui.found, ui.hideFound, ui.chestLv); }, [D, ui.vis, ui.names, ui.found, ui.hideFound, ui.chestLv]);
   useEffect(() => { if (F) eng.current?.setFinders(ui.finders, ui.surfaceOnly); }, [F, ui.finders, ui.surfaceOnly, ui.chestLv]);
   useEffect(() => { eng.current?.setLook(ui.look); }, [ui.look]);
-  // the team colour on a player's dot is Kilnwarden's (teams are lane B4's)
+  // the team colour on a player's dot is Kilnwarden's (catalog.ts "protect")
   useEffect(() => { eng.current?.setPlayers(protectOn ? players : players.map((p) => (p.team ? { ...p, team: undefined } : p))); }, [players, assets, protectOn]);
   useEffect(() => { if (eng.current) eng.current.follow = ui.follow; }, [ui.follow, assets]);
   useEffect(() => { eng.current?.setWorld(hist.waypoints, hist.graves); }, [hist.waypoints, hist.graves, assets]);

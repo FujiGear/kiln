@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import { steamIdError } from "./common";
 
 export const ACTIONS = ["build", "break", "terraform", "interact", "loot", "craft", "spawn"] as const;
-/** Since 0.2.0-dev.31.33 (Kilnwarden only, lane B4): item moves into and out of containers, and Flame Altar actions. */
+/** Since 0.2.0-dev.31.33 (Kilnwarden only): item moves into and out of containers, and Flame Altar actions. */
 export const MORE_ACTIONS = ["transfer", "altar"] as const;
 export const DEFAULT_DENY = ["build", "break", "terraform", "interact", "loot"];
 /** What a zone action is called (unknown actions show as they are). */
@@ -50,16 +50,16 @@ export interface ZoneForm {
   owners: string[];
   allowAdmins: boolean;
   editing: boolean;
-  /** Kilnwarden only (lane B4): the hosts the interact/loot/transfer denies cover (null: all) */
+  /** Kilnwarden only: the hosts the interact/loot/transfer denies cover (null: all) */
   kinds?: string[] | null;
-  /** Kilnwarden only (lane B4): a safe zone (no PvP) or an arena */
+  /** Kilnwarden only: a safe zone (no PvP) or an arena */
   pvp?: "safe" | "arena" | null;
-  /** Kilnwarden only (lane B4): an altar id; the zone follows that base's box */
+  /** Kilnwarden only: an altar id; the zone follows that base's box */
   base?: string | null;
 }
 export const blankZone = (): ZoneForm => ({ name: "", x: "", y: "", z: "", radius: "30", deny: [...DEFAULT_DENY], owners: [], allowAdmins: true, editing: false });
 
-/** zones_add args, or the first problem. `extended`: Kilnwarden's fields (lane B4: transfer and altar, kinds, safe and
+/** zones_add args, or the first problem. `extended`: Kilnwarden's fields (transfer and altar, kinds, safe and
  *  arena zones, base zones); the launcher's Zones page never sends them. */
 export function zoneArgs(f: ZoneForm, extended = false): { args?: Record<string, Json>; error?: string } {
   const name = f.name.trim();

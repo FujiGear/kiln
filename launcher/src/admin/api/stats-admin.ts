@@ -1,4 +1,4 @@
-// Typed calls and live topics of Kiln.Admin's server stats and combat tally (0.2.0-dev.31.33, lane B6): server_stats,
+// Typed calls and live topics of Kiln.Admin's server stats and combat tally (0.2.0-dev.31.33): server_stats,
 // combat_tally and the "tally" topic. Protocol: docs/kiln/launcher/admin-protocol.md ("Server stats, the combat tally and
 // the players' session fields").
 //

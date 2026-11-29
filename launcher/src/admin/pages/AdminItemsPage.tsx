@@ -25,7 +25,7 @@ function ItemsPage() {
   const mod = useModItemNames();
   const rows = useMemo(() => (search.data ?? []).map((r) => ({ ...r, ...itemNames(r, mod) })), [search.data, mod]);
   const sel = rows.find((r) => r.id === selId) ?? rows[0] ?? null;
-  // Kilnwarden only (catalog.ts "itemEdits", "progression"): the kept item stat edits and the progression settings (lane B5)
+  // Kilnwarden only (catalog.ts "itemEdits", "progression"): the kept item stat edits and the progression settings
   // each tab where the session lists its view (a moderator's has both; a viewer's neither)
   const editsOp = useHostOp("item_edits_list");
   const progressionOp = useHostOp("progression_rules_get");
