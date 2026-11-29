@@ -160,6 +160,7 @@ const char* mod_name(const Mod* m);         // "?" for none
 void discover_mods();
 // While kiln-emf stands aside for the real EMF: lists the profile's EMF entries with what happens to each.
 void aside_mods();
+void prepare_mods();  // each discovered package's switch and owner (package_owner.h), before settings_bounds_on_ready
 void load_mods(const EmfApi* table);
 bool valid_mod_id(std::string_view id);
 

@@ -7,12 +7,14 @@
 // "kiln-emf.<package>", submitted under an owner "settings:kiln-emf.<package>" (kiln.registry binds it to that mod id), as
 // kiln-set does for SET mods (admin.inl keepSetLayers) and Kiln.Host for Kiln mods. So a value a package set without
 // EMF_WS_PERSIST that a Settings.Save() kept in the world is not taken back into the game's range when the world loads (the
-// beta 2 known limit). A package that is not installed at a start gets no layer: removing it removes its bounds.
+// beta 2 known limit). A package that is not installed at a start, or is switched off, gets no layer: removing it removes its
+// bounds.
 #include <filesystem>
 #include <string>
 #include <vector>
 
 #include "emf_internal.h"
+#include "package_owner.h"
 #include "services/kiln_registry.h"
 #include "../../../services/settings/bounds.h"
 
@@ -41,14 +43,17 @@ void settings_bounds_on_ready() {
     std::vector<std::string> installed;
     {
         std::lock_guard lock(g_mods_mutex);
-        for (const auto& m : g_mods) installed.push_back(m->id);
+        // review of G5b: a package switched off counts as not installed (as a .disabled Kiln mod): no layer, its values were
+        // reverted at the world's load (package_owner.h)
+        for (const auto& m : g_mods)
+            if (!switched_off(m->status, m->enabled)) installed.push_back(m->id);
     }
     std::vector<std::string> absent;
     const std::vector<kset::SetLayer> layers = kset::emf_layers(*store, installed, &absent);
     if (!absent.empty()) {
         std::string names;
         for (const std::string& a : absent) names += (names.empty() ? "" : ", ") + a;
-        logf(KILN_LOG_INFO, "widened settings bounds of EMF package(s) %s left out: not installed at this start", names.c_str());
+        logf(KILN_LOG_INFO, "widened settings bounds of EMF package(s) %s left out: not installed or switched off at this start", names.c_str());
     }
     if (layers.empty()) return;
     const auto* R = static_cast<const KilnRegistryApi*>(g_api->service(kstr(KILN_REGISTRY_SERVICE), KILN_REGISTRY_VERSION));

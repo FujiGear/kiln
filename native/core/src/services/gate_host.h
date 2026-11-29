@@ -78,9 +78,11 @@ enum class ModState { Loaded, Failed, Absent };
 ModState mod_state(std::string_view mod);
 // G5b: a hosted loader's package ("<loader>:<package>") as its host tells it. A host whose loader binds every installed package
 // before a world loads (kiln-emf: each discovered EMF package at on_ready) says which are there: Loaded when its host bound it
-// this session, Absent when the host bound other packages of that loader but not this one (it was uninstalled: its saved
-// rows revert or are kept as they asked). Unknown (nullopt) for every other loader, or when no package of the loader is bound
-// (nobody can account for it: kept aside, never reverted).
+// this session, Absent when the host bound other packages of that loader but not this one (it was uninstalled, or it is switched
+// off: kiln-emf gives a package switched off in the profile or by enabled=0 a plain owner, as Kiln.Saves counts a .disabled
+// Kiln mod absent; its saved rows revert or are kept as they asked). A package that failed to load is bound, so Loaded (its
+// rows are adopted, not parked as Q2 asks: the live value is the same, the report says "adopted"). Unknown (nullopt) for every
+// other loader, or when no package of the loader is bound (nobody can account for it: kept aside, never reverted).
 std::optional<ModState> hosted_state(std::string_view mod);
 // At world load, per saved record whose key matched (G1b decides by mod_state):
 //  - restore: the mod loaded: a hold is re-armed under the mod's live owner (or kept armed until it appears), a ONCE row

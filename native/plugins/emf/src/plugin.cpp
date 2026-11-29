@@ -275,6 +275,7 @@ void KILN_CALL on_ready(void*) {
     net_on_ready();  // before commands: marked protocol lines never reach commands or on_chat
     commands_on_ready();  // before the mods: on_chat in emf_mod_load needs to know whether chat lines arrive
     discover_mods();
+    prepare_mods();  // switches and owners (a package switched off is no Gate sub-owner), before the bounds and the load
     diff_on_ready();  // EMF mods' in-place component writes attributed by diff (G5b), before any callback runs
     settings_bounds_on_ready();  // the packages' widened settings bounds as their difficulty layers, before the stage (G5b)
     load_mods(table);

@@ -41,6 +41,18 @@ inline const KilnGateApi* gate_table(const KilnApi* api) {
     return g;
 }
 
+// A plain core owner "<loader>:<package>" (lower case), not bound to kiln.gate: what sub_owner falls back to, and what a host
+// gives a package it does not run at this start (kiln-emf: a package switched off, package_owner.h), so that kiln.gate's
+// hosted_state does not count it as there.
+inline KilnOwner plain_owner(const KilnApi* api, std::string_view loader, std::string_view package) {
+    if (!api || !api->owner_create) return 0;
+    const std::string p = package_name(package);
+    std::string id(loader);
+    id += ':';
+    for (char c : p) id += (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;  // the Gate's own folding
+    return api->owner_create(KilnStr{id.data(), id.size()});
+}
+
 // The package's sub-owner (see the top). `bound` (may be NULL): true when kiln.gate bound it to the host.
 inline KilnOwner sub_owner(const KilnApi* api, KilnOwner host, std::string_view loader, std::string_view package, bool* bound = nullptr) {
     if (bound) *bound = false;
@@ -53,11 +65,7 @@ inline KilnOwner sub_owner(const KilnApi* api, KilnOwner host, std::string_view 
             return out;
         }
     }
-    if (!api->owner_create) return 0;
-    std::string id(loader);
-    id += ':';
-    for (char c : p) id += (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;  // the Gate's own folding
-    return api->owner_create(KilnStr{id.data(), id.size()});
+    return plain_owner(api, loader, package);
 }
 
 // kiln.hooks with note_owned (0.2.0-dev.32 round 3), else NULL
