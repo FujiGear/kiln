@@ -34,6 +34,23 @@ public sealed class DisplayNamesTests
     [InlineData("Material_T2_Ore", "Ore (T2)")]                         // a kind word alone stays
     [InlineData("Material", "Material")]
     [InlineData("  Food_T3_Mushroom_Soup  ", "Mushroom Soup (T3)")]
+    // the review's pass over a client catalog's items, perks, templates and Kiln's creature catalog (31.35)
+    [InlineData("Base_Enemy_Vukah_Shaman", "Vukah Shaman")]             // base templates: "Base" and the kind word go
+    [InlineData("Perk_Resistance_Ice_T1", "Resistance Ice (T1)")]
+    [InlineData("Enemy_Wildlife_GiantCrab_NoCombat", "Giant Crab No Combat")]
+    [InlineData("Prop_Collection_WeaponStandWall_2Hander", "Weapon Stand Wall")]  // kind words go as whole parts only
+    [InlineData("Prop_Collection_WeaponStand_Shield", "Weapon Stand Shield")]
+    [InlineData("Prop_Decoration_T6_Boardwalk_2m_01_A", "Boardwalk 2m (T6)")]   // a size stays; a variant "01_A" goes
+    [InlineData("BuildTool_Block_Remove_4x4", "Remove 4x4")]
+    [InlineData("Base_Enemy_Fogger_Soldier_hook_AG2", "Fogger Soldier")]  // designer markers: hooks, animation graphs
+    [InlineData("Base_Enemy_Heavy_Cyclops_Fogger_AG2_hookPtE", "Heavy Cyclops Fogger")]
+    [InlineData("enemy_midboss_vukah_bigfoot_bosshealthbar", "Midboss Vukah Bigfoot")]
+    [InlineData("Enemy_Scavenger_ColdHeights_HeavySupport_Tyrant_BossHealthBar", "Scavenger Cold Heights Heavy Support Tyrant")]
+    [InlineData("Enemy_Wildlife_Plague_Mosquito_Swarm_WIP", "Plague Mosquito Swarm")]
+    [InlineData("_DEPRECATED_NPC_Workshop_Alchemist_8k", "Workshop Alchemist")]
+    [InlineData("Door_Collision_Large_Gate_Left", "Door Collision Large Gate Left")]  // a kind noun moves only in a short name
+    [InlineData("Hair_Long_Braided", "Long Braided Hair")]
+    [InlineData("Fishing_Hook_T2", "Fishing Hook (T2)")]                // a word that looks like a marker stays
     public void Makes_a_readable_name(string debugName, string expected) =>
         Assert.Equal(expected, DisplayNames.FromDebugName(debugName));
 
