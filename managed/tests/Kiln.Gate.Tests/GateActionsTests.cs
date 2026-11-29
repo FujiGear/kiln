@@ -162,6 +162,18 @@ public sealed class GateActionsTests : IDisposable
     }
 
     [Fact]
+    public void FrameStateFieldsAndTeleport()
+    {
+        Assert.Equal("frame[e:12].transform.scale.x", FrameState.Transform.Scale.X.RefOf(GateKey.Of(new EntityId(12))));
+        Assert.Equal(GateSpace.Frame, FrameState.Transform.Position.Y.Space);
+        Assert.Equal("frame[world].programSlots", FrameState.ProgramSlots.RefOf(FrameState.World));
+        var t = FrameState.Teleport(GateKey.Of(new EntityId(7)), new System.Numerics.Vector3(1, 2.5f, 3), faceYaw: 90);
+        Assert.Equal("frame[e:7].teleport", t.Ref);
+        Assert.Equal("{\"to\":[1,2.5,3],\"findGround\":true,\"yaw\":90}", t.Arguments);
+        Assert.Equal("{\"spawnPoint\":\"e:9\"}", FrameState.TeleportToSpawnPoint(GateKey.Of(new EntityId(7)), new EntityId(9)).Arguments);
+    }
+
+    [Fact]
     public unsafe void TheTableLayoutIsKilnGateActionsH()
     {
         // kiln_gate_actions.h: KilnGateActionsApi is 40 bytes, members at 8, 16, 24, 32
