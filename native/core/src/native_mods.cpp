@@ -24,10 +24,12 @@
 #include "image.h"
 #include "kiln_native.h"
 #include "log.h"
+#include "native_gate.h"
 #include "native_mods_semver.h"
 #include "nlohmann/json.hpp"
 #include "profile.h"
 #include "registry.h"
+#include "services/gate_host.h"
 #include "tick.h"
 
 #include <psapi.h>  // after windows.h (common.h)
@@ -73,6 +75,7 @@ struct Mod {
     std::vector<std::string> after, before, needs;
     std::vector<std::pair<std::string, semver::Range>> incompatible;
     std::vector<Dll> dlls;
+    int gate = -1;  // native.json "gate" (native_gate.h): -1 none (generation 0 as before), 0 or 1 as written
     St state = St::Pending;
     std::optional<compat::Rule> wait_rule;
     bool phase_reached = false;
@@ -324,11 +327,26 @@ void read_manifest(Mod& m, const fs::path& folder) {
         if (!listed) m.notes.push_back("untested build (the exe's sha256 is not in \"builds\")");
     }
     if (doc.contains("enabled") && doc["enabled"].is_boolean() && !doc["enabled"].get<bool>()) m.notes.push_back("#off");
+    {
+        std::string why;
+        m.gate = gate_generation(doc, &why);
+        if (!why.empty()) KLOG_W("native mod %s: %s", m.id.c_str(), why.c_str());
+    }
     static const std::set<std::string> kKnown = {"$schema", "format", "id", "name", "version", "description", "authors",
                                                  "license", "url", "side", "clients", "dlls", "phase", "init", "after",
-                                                 "before", "requires", "incompatible", "enabled", "kiln", "builds"};
+                                                 "before", "requires", "incompatible", "enabled", "kiln", "builds", "gate"};
     for (const auto& [k, v] : doc.items())
         if (!kKnown.count(k)) KLOG_W("native mod %s: unknown key '%s' in native.json (kept, ignored)", m.id.c_str(), k.c_str());
+}
+
+// The mod's Gate generation for its owner (native.json "gate"; DESIGN 3.3 row 4). kiln.gate starts with the services, after
+// the early phase: an early mod's is declared again at boot (run_boot); declaring twice is the same answer.
+void declare_gate(const Mod& m) {
+    if (m.gate < 0 || !m.owner) return;
+    const KilnGateApi* g = gate::table();
+    if (!g || !g->declare_generation) return;
+    if (g->declare_generation(m.owner, static_cast<uint32_t>(m.gate)) != KILN_OK)
+        KLOG_W("native mod %s: the Gate did not take its generation %d", m.id.c_str(), m.gate);
 }
 
 // <configDir>/native.json: {"format": 1, "mods": {"<id>": {"enabled": bool}}}
@@ -837,6 +855,7 @@ void load_mod(Mod& m, uint32_t phase) {
             break;
         }
         m.owner = reg::owner_create("native:" + m.id);
+        declare_gate(m);
         KilnNativeContext& c = m.ctx;
         c.size = sizeof(KilnNativeContext);
         c.abi_version = KILN_NATIVE_ABI_VERSION;
@@ -1281,6 +1300,7 @@ void run_boot() {
     {
         std::lock_guard lock(g_mutex);
         g_hooks = hooks_enabled();
+        for (const Mod& m : g_mods) declare_gate(m);  // the early phase's mods: kiln.gate runs by now
     }
     run_phase(KILN_NATIVE_PHASE_BOOT);
 }
