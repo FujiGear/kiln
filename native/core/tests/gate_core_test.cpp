@@ -602,6 +602,25 @@ void test_reload_grace() {
     check(h.cr.get(4).stamina == game, "...and the reloaded mod's real removal reverts it");
 }
 
+void test_txn_unexpected_pending_completion() {
+    Fixture f;
+    const auto owner = f.mod("a");
+    auto w = wr(f.cr.field(0), Creatures::key(1), vi(150));
+    uint64_t child = 0, txn_ticket = 0;
+    f.g->txn_begin(owner, &w.txn);
+    f.g->write(owner, &w, &child);
+    f.g->txn_commit(owner, w.txn, &txn_ticket);
+    f.cr.pending = true;  // the registered transactional binder breaks its synchronous-write promise
+    f.turn();
+    check(res(*f.g, txn_ticket).outcome == KILN_GATE_REFUSED && res(*f.g, child).outcome == KILN_GATE_REFUSED,
+          "unexpected PENDING refuses the transaction and its member");
+    KilnGateResult done{};
+    done.size = sizeof done;
+    done.outcome = KILN_GATE_APPLIED;
+    done.after = vi(150);
+    check(f.g->complete(child, &done) == KILN_ERR_NOT_FOUND, "the refused member rejects a late binder completion");
+}
+
 void test_txn() {
     Fixture f;
     const KilnOwner a = f.mod("a");
@@ -2005,6 +2024,7 @@ int main() {
     test_journal_bounds();
     test_removal();
     test_reload_grace();
+    test_txn_unexpected_pending_completion();
     test_txn();
     test_txn_abort_notice_after_result_eviction();
     test_threads();

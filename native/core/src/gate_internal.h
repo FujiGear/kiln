@@ -97,6 +97,10 @@ enum {
     KILN_GATE_KIND_NO_SAVE = 1u << 2          /* nothing of this kind is saved with the world */
 };
 
+/* KilnGateFieldDesc.flags, in addition to public KILN_GATE_F_* flags. Opt in only for a scalar whose write and
+ * rollback finish synchronously in this turn. A refusal must leave the field untouched. */
+#define KILN_GATE_FIELD_TRANSACTIONAL (1u << 30)
+
 /* KilnGateFieldDesc.save */
 enum { KILN_GATE_SAVE_WORLD = 0, KILN_GATE_SAVE_SESSION = 1 };
 

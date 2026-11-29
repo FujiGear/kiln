@@ -1387,7 +1387,7 @@ struct Gate::Impl {
         out->applies = f.desc.applies ? f.desc.applies : 1;
         out->holds = (k.desc.flags & KILN_GATE_KIND_LAYERED) ? 0 : f.desc.holds;
         out->cadence = f.desc.cadence ? f.desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
-        out->flags = f.desc.flags | ((k.desc.flags & KILN_GATE_KIND_LAYERED) ? KILN_GATE_F_LAYERED : 0) |
+        out->flags = (f.desc.flags & ~KILN_GATE_FIELD_TRANSACTIONAL) | ((k.desc.flags & KILN_GATE_KIND_LAYERED) ? KILN_GATE_F_LAYERED : 0) |
                      (k.desc.side == KILN_SIDE_CLIENT ? KILN_GATE_F_CLIENT_OWNED : 0) |
                      (f.desc.save == KILN_GATE_SAVE_WORLD && !(k.desc.flags & KILN_GATE_KIND_NO_SAVE) &&
                               k.desc.space == KILN_GATE_SPACE_INST
@@ -2645,7 +2645,8 @@ struct Gate::Impl {
             }
             if (changer) bw.owner = changer->owner, bw.generation = changer->gen;
             if (txn_undo) bw.flags |= KILN_GATE_BIND_F_TXN;
-            W.binding_ticket.store(bind_ticket, std::memory_order_release);
+            // Only ordinary writes can accept an early completion. A transactional binder must finish in bwrite.
+            W.binding_ticket.store(txn_undo ? 0 : bind_ticket, std::memory_order_release);
             bwrite(W, b, key, bw, &br, current);
             if (br.outcome != KILN_GATE_PENDING) W.binding_ticket.store(0, std::memory_order_release);
             if (br.outcome == KILN_GATE_REFUSED) {
@@ -2653,6 +2654,10 @@ struct Gate::Impl {
                 for (W1& x : ws) if (x.ok) finish(W.kind, x.e->ticket, KILN_GATE_REFUSED, &current, &current, why, 0);
                 for (HoldRec* h : c.holds) if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_REFUSED, &current, &current, why, 0);
                 if (txn_reason) *txn_reason = why;
+                return false;
+            }
+            if (txn_reason && br.outcome != KILN_GATE_APPLIED && br.outcome != KILN_GATE_CLAMPED) {
+                *txn_reason = "gate:txn: the binder did not finish its transactional write synchronously";
                 return false;
             }
             wrote = true;
@@ -3640,6 +3645,8 @@ struct Gate::Impl {
             if (r.empty()) {
                 const Bind bi = bind_of(e.field);
                 if (bi.desc.flags & KILN_GATE_KIND_LAYERED) r = "gate:txn: definitions edits take a registry transaction";
+                else if (!(bi.flags & KILN_GATE_FIELD_TRANSACTIONAL) || (bi.flags & KILN_GATE_F_LIST))
+                    r = "gate:txn: " + bi.reg() + "." + bi.nm() + " does not support synchronous transaction rollback";
                 else if (alive(bi, e.key) != 1) r = "gate:stale_key: " + bi.reg() + " names nothing now";
             }
             if (!r.empty()) { why = r; break; }

@@ -329,6 +329,34 @@ void test_coalesced_durability_completion() {
     }
 }
 
+void test_item_transaction() {
+    Fixture f;
+    const KilnOwner mod = f.mod("gear");
+    KilnGateWrite scale = wr(0, {}, vf(2)), durability = wr(0, {}, vi(20));
+    scale.ref = ks("itemState[ie:9120.7].powerScale");
+    durability.ref = ks("itemState[ie:9120.7].durability");
+    uint64_t p = 0, d = 0, batch = 0;
+    f.g->txn_begin(mod, &scale.txn);
+    durability.txn = scale.txn;
+    f.g->write(mod, &scale, &p);
+    f.g->write(mod, &durability, &d);
+    f.g->txn_commit(mod, scale.txn, &batch);
+    f.turn();
+    check(f.game.queue.empty() && f.game.gear_writes == 0, "txn: no deferred gear work submitted");
+    ++f.game.items[9120].stamp;  // any submitted gear write would be dropped
+    f.game.run();
+    check(f.game.items[9120].power == 1 && f.game.items[9120].durability == 80 &&
+          res(*f.g, batch).outcome == KILN_GATE_REFUSED && res(*f.g, p).outcome == KILN_GATE_REFUSED &&
+          res(*f.g, d).outcome == KILN_GATE_REFUSED, "txn: deferred refusal leaves both values unchanged");
+    --f.game.items[9120].stamp;
+    f.g->txn_begin(mod, &scale.txn);
+    f.g->write(mod, &scale, &p);
+    f.g->txn_commit(mod, scale.txn, &batch);
+    f.turn();
+    check(res(*f.g, batch).outcome == KILN_GATE_APPLIED && f.game.items[9120].power == 2,
+          "txn: the synchronous item scale can still commit");
+}
+
 void test_item_values() {
     Fixture f;
     const KilnOwner m = f.mod("m");
@@ -764,6 +792,7 @@ void test_item_by_record() {
 int main() {
     test_int3b_hold_above_max();
     test_keys();
+    test_item_transaction();
     test_item_values();
     test_coalesced_durability_completion();
     test_old_api_and_revert();
