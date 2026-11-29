@@ -572,6 +572,83 @@ void front_ends() {
     bh::set(nullptr);
 }
 
+// G4: Kiln's base rules as a front-end: when the stage hands over every rule of the table (its "baseRules/<name>" documents as
+// front rows), the copy is built without the composed pass and the registry's write gives the rules' values; served when the
+// bytes are the pass's. And a base rule of a mod built for the Gate is its mod's registry edits (BootResource::edits): out of
+// the composed pass, its values the registry's rows.
+void rules_front_and_gate() {
+    namespace bh = kc::registry::boothook;
+    namespace rs = kc::registry::stage;
+    namespace rg = kc::registry;
+    const std::string doc = "rules-a/baseRules/roomy";
+    bool as_edits = false;
+    std::vector<Table> at_write;
+    std::vector<rs::FrontEnd> fronts;
+    bh::Hooks h;
+    h.run = [&](const std::vector<bh::OldDoc>& d) {
+        std::vector<rs::BootResource> out;
+        for (const auto& o : d) {
+            if (o.mod + "/" + o.key != doc) continue;
+            rs::BootResource b;
+            b.key = o.res, b.type = o.type;
+            for (const char* field : {"altarsPerFlameLevel", "buildzoneSizesPerAltarLevel"}) {
+                rs::BootField f;
+                f.field = {"balance", "game:balance", field};
+                rg::ChainRow c;
+                c.kind = as_edits ? rg::WriterKind::Registry : rg::WriterKind::OldPatch, c.mod = o.mod, c.who = doc, c.front = !as_edits;
+                c.generation = as_edits ? 1 : 0;
+                f.rows.push_back(c);
+                b.fields.push_back(f);
+            }
+            if (as_edits) b.edits = {doc};
+            else b.front = {doc};
+            out.push_back(b);
+        }
+        return out;
+    };
+    // the registry's write: the rule's values (roomy: at least 8 altars, level 1 at 60 m, level 4 at 250 m), as its rows give them
+    h.write = [&](const KilnAssetKey&, const std::string&, std::vector<uint8_t>* copy, const rs::BootResource& rb, std::vector<rs::BootOutcome>* out,
+                  std::vector<std::string>*) -> size_t {
+        Table t;
+        std::memcpy(&t, copy->data(), sizeof t);
+        at_write.push_back(t);
+        size_t n = 0;
+        for (int i = 0; i < 21; ++i)
+            if (const uint8_t v = static_cast<uint8_t>(roomy_altars(t.altars[i])); v != t.altars[i]) t.altars[i] = v, ++n;
+        for (int l = 1; l <= 5; ++l)
+            for (int a = 0; a < 3; ++a)
+                if (const float v = static_cast<float>(roomy_size(l, t.sizes[l][a])); v != t.sizes[l][a]) t.sizes[l][a] = v, ++n;
+        std::memcpy(copy->data(), &t, sizeof t);
+        for (const auto& f : rb.fields) out->push_back({f.field, true, {}, ""});
+        return n;
+    };
+    h.fronts = [&](const std::vector<rs::FrontEnd>& f) { fronts = f; };
+    h.finish = [](const std::vector<rs::BootOutcome>&) {};
+    bh::set(&h);
+    // the front-end: the registry's copy is served (built without the pass: the game's altars when the registry writes)
+    run(envelope({{"rules-a", "baseRules@roomy", roomy()}}));
+    check(faults.empty() && put_count == 1 && served.altars[0] == 8 && served.sizes[1][0] == 60 && served.sizes[4][2] == 250,
+          "the rules' values are in the table (8 altars, 60 m, 250 m)");
+    check(at_write.size() == 1 && at_write[0].altars[0] == kGameAltars[0] && at_write[0].sizes[1][0] == kGameSizes[1],
+          "the front-end's copy was built without the composed pass (the game's values when the registry writes)");
+    check(fronts.size() == 1 && fronts[0].mod == "rules-a" && fronts[0].key == "baseRules/roomy" && fronts[0].state == "registry",
+          "finish: the registry wrote the base rule: " + (fronts.empty() ? std::string("none") : fronts[0].state + " " + fronts[0].why));
+    // a mod built for the Gate: its base rule is its registry edits, out of the pass; the registry's write gives its values
+    as_edits = true;
+    at_write.clear(), fronts.clear();
+    run(envelope({{"rules-a", "baseRules@roomy", roomy()}}));
+    check(faults.empty() && served.altars[0] == 8 && served.sizes[4][2] == 250, "the Gate rule's values are in the table, written by the registry");
+    check(at_write.size() == 1 && at_write[0].altars[0] == kGameAltars[0], "the composed pass left the Gate rule out (the game's 1 altar when the registry writes)");
+    check(fronts.empty(), "never a front-end");
+    // another mod's rule beside it stays in the pass, as before
+    at_write.clear();
+    run(envelope({{"rules-a", "baseRules@roomy", roomy()}, {"rules-b", "baseRules@wide", wide()}}));
+    check(faults.empty() && at_write.size() == 1 && at_write[0].altars[0] == wide_altars(kGameAltars[0]) && served.altars[0] == 8,
+          "an older mod's rule beside it: the pass composes it alone (6 altars), the registry's rows go over it (8)");
+    as_edits = false;
+    bh::set(nullptr);
+}
+
 // A blocks file's "baseRules" section: read by the collector as a staged rule is; a name both have stays the file's.
 void rule_files() {
     namespace fs = std::filesystem;
@@ -647,6 +724,7 @@ int main() {
         state();
         with_registry();
         front_ends();
+        rules_front_and_gate();
         rule_files();
     } catch (const std::exception& e) {
         std::printf("baserules-test: FAIL %s (after %d checks)\n", e.what(), checks);

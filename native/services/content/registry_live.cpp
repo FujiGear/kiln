@@ -4850,4 +4850,49 @@ size_t registry_live_gate_register(const KilnGateInternalApi* t, KilnOwner servi
     return n;
 }
 
+// ============================================================== G4: the Gate's Content front-ends (code_frontend.cpp) ==========
+// A mod built for the Gate's code write of a member path (ContentEntry.Set, Content.Apply, block rules) is its registry edit where
+// a Kiln field maps that path one to one: the regmap row of exactly that one path, mapped on this build, a value Kiln does not
+// convert (int, float, bool, time) or an enum (its game names as Kiln's). Read only: the caller makes the live change.
+bool registry_live_content_field(const std::string& registry, const std::string& path, const registry::json& value, std::string* field,
+                                 registry::json* kiln_value, std::string* why) {
+    std::lock_guard lock(store_mutex());
+    if (!g.in || !g.in->regmap || !g.in->schema) return *why = "the registry is not ready", false;
+    std::string key, err;
+    if (!registry::raw_key(path, &key, &err)) return *why = err, false;
+    const auto reg = g.in->regmap->registries.find(registry);
+    const registry::RegistrySpec* rs = g.in->schema->registry(registry);
+    if (reg == g.in->regmap->registries.end() || !rs) return *why = "no registry " + registry + " on this game build", false;
+    for (const auto& [fn, row] : reg->second.rows) {
+        if (row.paths.size() != 1 || fn.find("[]") != std::string::npos || row.backend == rmap::Backend::None) continue;
+        std::string k;
+        if (!registry::raw_key(row.paths[0], &k, &err) || k != key) continue;
+        const registry::FieldSpec* f = rs->field(fn);
+        std::string reason;
+        if (!f || f->read_only || f->ops == registry::FieldOps::None) return *why = registry + "." + fn + " is read-only", false;
+        if (g.in->regmap->mapping(registry, fn, &reason) != rmap::Mapping::Mapped)
+            return *why = registry + "." + fn + " is not proven on this game build" + (reason.empty() ? "" : " (" + reason + ")"), false;
+        if (row.conv == "int" || row.conv == "float" || row.conv == "bool" || row.conv == "time" || (row.conv == "enum" && value.is_null())) {
+            *field = fn, *kiln_value = value;  // (a null value: the field alone, as a reset asks it)
+            return true;
+        }
+        if (row.conv == "enum") {  // the game's name as Kiln's; an enum takes a value, not a relative op
+            const registry::json& v = value.is_object() && value.contains("set") && value.size() == 1 ? value["set"] : value;
+            if (!v.is_string()) return *why = registry + "." + fn + " takes a name", false;
+            for (const auto& [kname, gname] : row.values)
+                if (lower(gname) == lower(v.get<std::string>())) return *field = fn, *kiln_value = kname, true;
+            return *why = registry + "." + fn + ": \"" + v.get<std::string>() + "\" is no value Kiln names", false;
+        }
+        return *why = registry + "." + fn + " is the member through a conversion of Kiln's (" + row.conv + "), not one to one", false;
+    }
+    return *why = "no Kiln field of " + registry + " is the member " + path + " one to one on this game build", false;
+}
+
+uint8_t registry_live_generation(const std::string& mod) {
+    std::lock_guard lock(store_mutex());
+    if (!g.in) return 0;
+    const auto it = g.in->generations.find(mod);
+    return it == g.in->generations.end() ? 0 : it->second;
+}
+
 }  // namespace kc

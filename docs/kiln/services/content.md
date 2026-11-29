@@ -328,6 +328,36 @@ gives the same bytes. Nothing changes for the mod: the same file, the same `"boo
   (generated `gearRules` written both ways: the same bytes), `baserules_test.sh` (the apply's choice), lab:
   `mods/tests/gear-frontend-test` with `tools/gear-frontend/session.sh`.
 
+### Every boot document on the registry (front-ends widened, 0.2.0-dev.32 round 3)
+The same front-end now takes every boot document of a mod built before the Gate, not only `gearRules`: an `OnBoot`
+`ResourcePatchBlock` (More Flame Altars' `altars`, XHL Enemy Difficulty Limits' `world-limits`), a blocks file's
+`resourcePatches` entry, and Kiln's base rules (`baseRules/<name>`, the composed pass). Besides a field's own value, a
+document's value may now be an element of a list (`altarsPerFlameLevel[*]`), a leaf of a list's elements
+(`buildzoneSizesPerAltarLevel[*].x`) or a list's clear, replace or append. The promise is the same: at every start Kiln builds
+the resource both ways and serves the registry's copy only when the bytes are the same; else the resource patch, with the
+reason in registry.json `frontEnds` (a list whose length would change, a value the registry reads another way, a field not
+proven on this build). Base rules are a front-end when every rule of the table is; one rule the registry does not take keeps
+the whole pass. `front-ends.off` keeps every one of them a resource patch, as before.
+
+### Mods built for the Gate: their data is their registry edits (0.2.0-dev.32 round 3)
+A mod built for the Gate (`"gate": 1` in its kiln.mod.json; [registries README](../modding/registries/README.md)) has one band
+and one order for everything it changes: its data packs, boot documents and `Content.*` code are its registry edits, composed in
+load order above every older mod, each relative op on the value beneath.
+- **Data packs.** Its `items`, `gear`, `recipes`, `loot`, `itemdata`, `perks` and `arsenals` rules are one alter batch of the
+  mod (source `content/<file>.json`): a member path a Kiln field maps one to one is that field, any other member its raw path
+  (the Advanced tier, resolved per entry on this build, refused per entry where it does not resolve), a `gear` key the items
+  registry's typed field, a recipe list a list edit. What has no registry form stays a data pack rule of the old path, named in
+  the pack's report and kiln.log (`items 0x1234: stays a data pack rule of the old path (...): it names the entry by the game's
+  number`): a selector by number, `@where`, `add`, references (icons, models, `item:<name>`, GUIDs), flag lists, `reset`, a
+  recipe input by category, and the `drops`, `templates`, `sequences`, `buffs` and `skills` sections.
+- **Boot documents** (`OnBoot` resource patches, blocks `resourcePatches`, base rules, `gearRules`) are its registry edits too
+  (source `boot:<key>`): never a resource patch, never a front-end. A document with a value no registry edit says (a
+  template's components, a resource no registry holds) stays a resource patch, named in `frontEnds`.
+- **Code.** `ContentEntry.Set` / `Reset`, `Content.Apply`, block rules (`BlockRuntime.AddRules`) and `GameDataEntry.Set` of a
+  path a Kiln field maps one to one are the mod's retained live registry change (replaced at each write, taken off with the
+  mod); any other path stays a Content code write, named once in kiln.log.
+A mod built before the Gate (every mod without `"gate": 1`) keeps every path above exactly as it was.
+
 ## C#
 Reference the assembly like any Kiln service:
 ```xml

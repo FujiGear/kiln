@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (Kiln's base rules: the balance registry's front-end at the boot, gamedata_bootpatch.cpp; a mod built for the Gate's rule is its registry edits)
 // kiln.content: Kiln's base rules (since 0.2.0-dev.31; docs/kiln/services/build.md "Base rules and base limits",
 // native/core/abi/services/kiln_base_rules.h). A mod states in Kiln's own names how many Flame Altars a world may have
 // and how large an altar's build zone is; the game's names (keen::BalancingTable, altarsPerFlameLevel,

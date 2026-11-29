@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (data packs: a mod built before the Gate's in the pack band as before; a mod built for the Gate's sections are its registry edits, pack_lowering.cpp, the rest named)
 // kiln.content: the data-pack format (docs/kiln/services/content.md), pack discovery, reports and the dump.
 //
 //   { "items":   { "<selector>": { "@where": {...}, "<field path>": <value | op>, ... }, ... },
@@ -11,6 +12,11 @@
 // "registry" (schema/registry-section.schema.json) is read by the registry stage at start (registry_sections, registry_live.h),
 // and lowered again from the same snapshot as the other sections on a pack reload.
 // "gear" is a typed face over "items" (gear.h); "gearRules" are boot values (gamedata_bootpatch.cpp), not applied here.
+// The Gate (dev.32 round 3, lane G4; DESIGN 3.2): a pack of a mod built for the Gate (kiln.mod.json generation 1,
+// registry/stage_generation.h) is that mod's registry edits: its items, gear, recipes, loot, itemdata, perks and arsenals rules
+// are lowered to one IR batch (pack_lowering.h) that the registry stage composes in load order with the mod's other edits, each
+// relative op on the value beneath; only what has no registry form applies here, as for an older mod. A pack of a mod built
+// before the Gate (generation 0) applies here exactly as before: nothing of it is lowered.
 //
 // Selectors: a debug name, "0x1234abcd" / decimal id, or a case-insensitive glob ("Material_*", "*"). Values: numbers,
 // booleans, enum names, flag-name arrays, keen::Time in seconds, or an op relative to the game's original value:
@@ -24,6 +30,9 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <mutex>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -31,8 +40,10 @@
 #include "content.h"
 #include "gear.h"
 #include "nlohmann/json.hpp"
+#include "pack_lowering.h"
 #include "refs.h"
 #include "registry/schema_ir.h"
+#include "registry/stage_generation.h"
 #include "registry_live.h"
 #include "services/kiln_profile.h"
 #if KC_GAMEDATA
@@ -409,6 +420,11 @@ std::string api_path(int kind) {
 }
 
 std::unordered_map<std::string, KilnOwner> g_pack_owners;  // mod id -> owner
+
+// The Gate (lane G4): each mod's generation as its kiln.mod.json says it (registry/stage_generation.h, the same rules as Kiln.Host's
+// GateGeneration and the stage's folder order), as discover_packs last read it. A mod not here is generation 0.
+std::mutex g_gen_mu;
+std::map<std::string, int> g_pack_gen;
 uint64_t g_generation = 0;
 
 std::string section_source(const std::string& rel) {
@@ -871,8 +887,11 @@ std::vector<PackFile> discover_packs(std::string* signature) {
         if (!m.is_discarded() && m.is_object() && m.contains("side") && m["side"].is_string()) side = m["side"].get<std::string>();
         if (std::any_of(out.begin(), out.end(), [&](const PackFile& f) { return f.mod == id && f.dir != reinterpret_cast<const char*>(d.u8string().c_str()); }))
             continue;  // the same mod id twice (profile + drop-in): the first wins, as in Kiln.Host
+        // the Gate: the mod's generation (its packs are its registry edits when it is built for the Gate)
+        const int generation = ok ? registry::gate::manifest_generation(mt) : 0;
+        packs_set_generation(id, generation);
         // what the packs take from kiln.mod.json: an edit of it is a change of the mod's packs (seen by the ~2 s scan)
-        *signature += "M:" + folder + "|" + id + "|" + version + "|" + side + ";";
+        *signature += "M:" + folder + "|" + id + "|" + version + "|" + side + (generation ? "|gate1" : "") + ";";
         std::vector<fs::path> files;
         for (auto it = fs::directory_iterator(cdir, ec); !ec && it != fs::directory_iterator(); it.increment(ec))
             if (it->is_regular_file(ec) && lower(reinterpret_cast<const char*>(it->path().extension().u8string().c_str())) == ".json")
@@ -911,12 +930,51 @@ std::vector<PackFile> order_packs(const std::vector<PackFile>& files, const std:
     return out;
 }
 
+int packs_generation(const std::string& mod) {
+    std::lock_guard lock(g_gen_mu);
+    const auto it = g_pack_gen.find(mod);
+    return it == g_pack_gen.end() ? 0 : it->second;
+}
+void packs_set_generation(const std::string& mod, int generation) {
+    std::lock_guard lock(g_gen_mu);
+    if (generation) g_pack_gen[mod] = 1;
+    else g_pack_gen.erase(mod);
+}
+
 namespace {
 RegistrySection lower_registry_section(const PackFile& file, const registry::json& doc, const registry::Schema& schema) {
     RegistrySection s;
     s.mod = file.mod, s.version = file.version, s.rel = file.rel, s.source = section_source(file.rel), s.side = file.side;
     s.hash = std::hash<std::string>{}(doc.dump());
     if (!registry::lower_section(doc, s.mod, s.version, s.source, schema, &s.batches, &s.refused, &s.error)) s.batches.clear();
+    return s;
+}
+
+// The Gate (lane G4): one pack file of a mod built for the Gate as the registry reads it: its data pack sections lowered to one
+// alter batch of the mod (pack_lowering.h), before the file's own "registry" section (later in the file wins, as in a batch).
+// *doc becomes what the old path still applies (the rules without a registry form, and every other section). nullopt: the
+// file gives the registry nothing. Both readers call it, the stage at the start (registry_sections) and each world's packs
+// (stage_pack), on the same text: the same batches and the same hash, so a world's load recomposes only when the file changed.
+std::optional<RegistrySection> gate_section(const PackFile& file, json* doc, const registry::Schema& schema, std::vector<std::string>* kept) {
+    const packlow::Lowered L = packlow::lower(*doc, file.mod, file.version, section_source(file.rel));
+    if (kept) *kept = L.kept;
+    const bool has_registry = doc->contains("registry");
+    if (L.ir.is_null() && !has_registry) return std::nullopt;
+    const registry::json section = has_registry ? registry::json::parse((*doc)["registry"].dump()) : registry::json::object();
+    RegistrySection s = has_registry ? lower_registry_section(file, section, schema) : RegistrySection{};
+    if (!has_registry) s.mod = file.mod, s.version = file.version, s.rel = file.rel, s.source = section_source(file.rel), s.side = file.side;
+    s.hash = std::hash<std::string>{}("kiln-gate-pack 1\n" + section.dump() + "\n" + L.ir.dump());
+    *doc = L.rest;
+    if (L.ir.is_null() || !s.error.empty()) return s;
+    registry::Batch b;
+    std::vector<registry::Refusal> refused;
+    std::string err;
+    if (!registry::parse_batch(L.ir, schema, &b, &refused, &err)) {
+        s.refused.push_back({file.mod, s.source, registry::Stage::Alter, 0, "its data pack sections as registry edits: " + err});
+        return s;
+    }
+    for (registry::Refusal& r : refused) s.refused.push_back(std::move(r));
+    s.batches.insert(s.batches.begin(), std::move(b));
     return s;
 }
 
@@ -942,10 +1000,24 @@ ParsedPack parse_pack(const PackFile& file, const std::string& text, bool ok) {
 
 // The registry stage's part of a pack that will apply: its section for the live stage, and the checks of the legacy path.
 void stage_pack(ParsedPack& p, const registry::Schema* live_schema, std::vector<RegistrySection>* sections) {
+    // the Gate: a mod built for it gives its pack's sections to the registry (with no live registry, they apply here, as before)
+    if (p.valid && live_schema && p.doc.is_object() && packs_generation(p.file.mod) == 1) {
+        std::vector<std::string> kept;
+        const bool had_registry = p.doc.contains("registry");
+        if (auto s = gate_section(p.file, &p.doc, *live_schema, &kept)) {
+            for (const std::string& k : kept) p.report.warnings.push_back(k);
+            if (!s->batches.empty() && !s->batches.front().edits.empty())
+                LOGI("data packs of %s: %s: %zu rule value(s) are the mod's registry edits (built for the Gate)%s", p.file.mod.c_str(),
+                     p.file.rel.c_str(), s->batches.front().edits.size(), kept.empty() ? "" : (", " + std::to_string(kept.size()) + " stay data pack rules").c_str());
+            sections->push_back(std::move(*s));
+        }
+        if (!had_registry) return;
+        // the legacy checks of its registry section below read the section itself (it stays in p.doc for them)
+    }
     if (!p.doc.is_object() || !p.doc.contains("registry")) return;
     const registry::json section(p.doc["registry"]);
-    // The stage accepts a registry section independently of the legacy pack format.
-    if (live_schema) sections->push_back(lower_registry_section(p.file, section, *live_schema));
+    // The stage accepts a registry section independently of the legacy pack format (a mod built for the Gate's: pushed above).
+    if (live_schema && !(p.valid && packs_generation(p.file.mod) == 1)) sections->push_back(lower_registry_section(p.file, section, *live_schema));
     if (p.valid) {
         std::vector<registry::Batch> batches;
         std::vector<registry::Refusal> refused;
@@ -1206,6 +1278,12 @@ std::vector<RegistrySection> registry_sections(const std::vector<PackFile>& file
         bool ok = false;
         const std::string text = read_file(upath(f.path), &ok);
         if (!ok) continue;
+        if (packs_generation(f.mod) == 1) {  // the Gate: its data pack sections are its registry edits too
+            json doc = json::parse(text, nullptr, false, true);
+            if (doc.is_discarded() || !doc.is_object() || (doc.contains("format") && doc["format"] != 1)) continue;  // the packs' reader says why
+            if (auto s = gate_section(f, &doc, schema, nullptr)) out.push_back(std::move(*s));
+            continue;
+        }
         const registry::json doc = registry::json::parse(text, nullptr, false, true);
         if (doc.is_discarded() || !doc.is_object() || !doc.contains("registry")) continue;
         out.push_back(lower_registry_section(f, doc["registry"], schema));

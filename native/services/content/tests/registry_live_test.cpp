@@ -22,6 +22,7 @@
 #include "../registry/report.h"
 #include "../registry/schema_ir.h"
 #include "../registry_live.h"
+#include "../code_frontend.h"
 #include "../registry/live_table.h"
 #include "../store.cpp"
 #include "../registry_live.cpp"
@@ -1584,6 +1585,60 @@ void lazy_live_index_and_partial_base() {
     check(prepares == 1, "a section naming a field the partial base does not hold asks for the whole base first");
 }
 
+// G4: the old code APIs as front-ends for a mod built for the Gate (code_frontend.h): its ContentEntry.Set of a one-to-one path
+// is its retained live registry change (in the stack band, above an older mod's code, replaced whole at each write, taken off by
+// reset), Content.Apply / block rules the same for every such value of the document (the rest stays the code band), and a mod
+// built before the Gate is not one (its writes are the code band as before).
+void content_front_end_for_a_gate_mod() {
+    world();
+    g_files.clear();
+    g_generations = {{"change", 1}};
+    stage({});
+    registry_live_world_begin();
+    apply_registry_files({});
+    registry::stage::LiveTableEnv env;
+    env.bound_mod = &fake_bound_mod;
+    env.generation = [] { return uint64_t(1); };
+    registry::stage::live_table(env);
+    std::string mod, field, why;
+    registry::json kv;
+    check(codefront::gate_owner(77, &mod) && mod == "change", "owner 77's mod is built for the Gate");
+    check(!codefront::gate_owner(55, &mod) && !codefront::gate_owner(99, &mod), "an owner bound to no mod, a revoked one: not");
+    check(registry_live_content_field("items", "maxStackSize", 5, &field, &kv, &why) && field == "maxStack" && kv == 5, "maxStackSize is items.maxStack one to one");
+    check(registry_live_content_field("items", "rarity", "Epic", &field, &kv, &why) && field == "rarity" && kv == "epic", "an enum: the game's name as Kiln's");
+    check(!registry_live_content_field("items", "damageSetup.dmgMod", 2, &field, &kv, &why) && why.find("conversion") != std::string::npos, "a formula's member is not one to one: " + why);
+    check(!registry_live_content_field("items", "noSuchMember", 2, &field, &kv, &why), "a member no Kiln field maps: no");
+    // an older mod's Content code (40 on wood logs, generation 0), then the Gate mod's ContentEntry.Set x3: 120 (the value beneath)
+    set_owner_label(45, "mod oldmod");
+    uint8_t b[4] = {40, 0, 0, 0};
+    store_put(45, next_code_seq(), KILN_CONTENT_ITEMS, WOOD, 0, -1, A(WOOD_AT), 4, b, "oldmod: items Material_T1_Wood_Logs.maxStackSize");
+    store_flush(nullptr);
+    check(codefront::set(77, "change", "items", "Material_T1_Wood_Logs", "maxStackSize", codefront::ojson{{"mul", 3}}, &why) && at<uint32_t>(WOOD_AT) == 120,
+          "the Gate mod's write is its registry edit, x3 over the older mod's code: " + std::to_string(at<uint32_t>(WOOD_AT)) + " " + why);
+    Slot slot;
+    check(store_slot_copy(A(WOOD_AT), &slot) && std::any_of(slot.layers.begin(), slot.layers.end(), [](const Layer& l) { return is_stack_seq(l.seq); }) &&
+              std::none_of(slot.layers.begin(), slot.layers.end(), [](const Layer& l) { return l.owner == 77; }),
+          "a layer in the stack band, none of the mod's owner in the code band");
+    // a second write replaces the first (its layer of the field is its last write)
+    check(codefront::set(77, "change", "items", "Material_T1_Wood_Logs", "maxStackSize", 500, &why) && at<uint32_t>(WOOD_AT) == 500, "replaced whole: 500");
+    // a document (Content.Apply, block rules): the one-to-one values are edits, the rest is returned for the code band
+    codefront::ojson rest;
+    size_t n = 0;
+    std::vector<std::string> kept;
+    const uint32_t stone0 = at<uint32_t>(STONE_AT);
+    codefront::apply(77, "change", codefront::ojson::parse(R"({"items": {"Material_Stone": {"maxStackSize": 7, "noSuchMember": 1}, "0x1234": {"maxStackSize": 2}}})"),
+                     &rest, &n, &kept);
+    check(n == 1 && at<uint32_t>(STONE_AT) == 7 && at<uint32_t>(WOOD_AT) == 500, "the document's one-to-one value is an edit (stone 7), the earlier one stays (500)");
+    check(rest["items"].contains("0x1234") && rest["items"]["Material_Stone"].contains("noSuchMember") && !rest["items"]["Material_Stone"].contains("maxStackSize") &&
+              kept.size() == 1,
+          "the rest is the code band's: " + rest.dump());
+    // reset takes the edit off: wood back to the older mod's 40
+    check(codefront::reset(77, "items", "Material_T1_Wood_Logs", "maxStackSize") && at<uint32_t>(WOOD_AT) == 40, "reset: back to the code's 40");
+    codefront::forget(77);
+    check(at<uint32_t>(STONE_AT) == stone0, "forget (Content.RevertOwner, an unload): the owner's remaining edits come off with it");
+    g_generations.clear();
+}
+
 // P2: an explicit retained live change, reverted by handle, must compose over packs and never overtake code.
 void live_transactions() {
     world();
@@ -2247,6 +2302,7 @@ int main() {
         {"generation_one_rows_stack_above_code", generation_one_rows_stack_above_code},
         {"lazy_live_index_and_partial_base", lazy_live_index_and_partial_base},
         {"gate_definitions_binder", gate_definitions_binder},
+        {"content_front_end_for_a_gate_mod", content_front_end_for_a_gate_mod},
         {"callback_order_survives_reloads", callback_order_survives_reloads},
         {"live_recipe_report", live_recipe_report},
         {"live_formula_report", live_formula_report},

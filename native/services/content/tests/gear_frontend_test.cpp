@@ -10,6 +10,7 @@
 // their reason. Then the report (registry.json frontEnds, the writer's frontEnd mark) and the composition around a front-end
 // (a registry edit of the same field, an exclusive one) as with the resource patch alone.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -29,6 +30,9 @@ std::string guid_text(const uint8_t g[16]);
 bool guid_parse(const std::string& s, uint8_t out[16]);
 namespace rbtest {
 size_t gear_balance_type();  // keen::BalancingTable with the gear rules' members (registry_model_fakes.cpp)
+}
+namespace gd {
+std::map<std::string, const TType*>& named();  // registry_model_fakes.cpp: the build's types by name
 }
 }  // namespace kc
 
@@ -388,9 +392,10 @@ void not_taken(const std::string& dir) {
     // the switch off (front-ends.off, a lab's before): no candidate, no frontEnds, the resource patch as before
     const Start off = start(dir, g, {doc_of({{"set", {{"durabilityStart", 200}}}})}, false);
     check(off.fronts.empty() && off.boot.empty() && !off.report.contains("frontEnds"), "no candidates: nothing for the boot back-end, no frontEnds");
-    // a document of another kind (an OnBoot resource patch) is never a candidate
+    // G4: a document of another kind (an OnBoot resource patch) is a candidate too since the Gate's front-ends were widened
     const Start other = start(dir, g, {doc_of({{"set", {{"durabilityStart", 200}}}}, "gearmod", "cap")}, true);
-    check(other.fronts.empty() && other.boot.empty(), "an ordinary resource patch is not a front-end");
+    check(other.fronts.size() == 1 && other.fronts[0].key == "cap" && other.fronts[0].state == "pending" && other.boot.size() == 1,
+          "an OnBoot resource patch of mapped values is a front-end now: " + (other.fronts.empty() ? std::string("none") : other.fronts[0].why));
 }
 
 // The report after the apply: taken (frontEnd on its writer row, the fields with the base and the result) or kept.
@@ -532,10 +537,15 @@ void composition(const std::string& dir, size_t table) {
     const Start eon = start(dir, g, {d}, true, excl), eoff = start(dir, g, {d}, false, excl);
     check(at(eon.report, "refused") == at(eoff.report, "refused") && at(eon.report, "conflicts") == at(eoff.report, "conflicts"),
           "an exclusive edit meets the front-end as it meets the resource patch: " + at(eon.report, "refused").dump() + " " + at(eoff.report, "refused").dump());
-    // a front-end document and another mod's resource patch of another member: only the front-end's rows are carried
+    // a front-end document and another mod's resource patch of another member: since G4 both are front-ends, each document's
+    // rows its own (the capmod document carries levelCap, the gearRules file durability.start)
     const boothook::OldDoc cap = doc_of({{"set", {{"playerLevelCap", 60}}}}, "capmod", "cap");
     const Start mixed = start(dir, g, {cap, d}, true);
-    check(mixed.boot.size() == 1 && mixed.boot[0].fields.size() == 1 && mixed.boot[0].fields[0].field.field == "durability.start", "the other document stays the resource patch's");
+    bool own_rows = mixed.boot.size() == 1 && mixed.boot[0].fields.size() == 2 && mixed.boot[0].front.size() == 2;
+    for (const auto& f : mixed.boot.empty() ? std::vector<stage::BootField>{} : mixed.boot[0].fields)
+        for (const auto& c : f.rows)
+            own_rows = own_rows && c.front && c.who == (f.field.field == "levelCap" ? std::string("capmod/cap") : kDoc);
+    check(own_rows, "both documents are front-ends now, each one's rows its own");
 }
 // The gear section's vocabulary is the items registry's (registry BRIEF P5, "gear lowered to item fields"): each gear key writes
 // the member Kiln's mapping (regmap/common/items.json) holds for the items field of the same meaning, and the power and armour it
@@ -782,6 +792,283 @@ void front_end_with_a_recording(const std::string& dir, size_t table) {
     check(recorded, "the package is recorded: " + rep.value("replay", json()).dump());
     std::printf("gear-frontend: a front-end with a recording start reads the whole base, as any recording start (%d checks so far)\n", checks);
 }
+// ---- G4: the front-end widened to every boot document of a mod built before the Gate: an OnBoot resource patch, list elements
+// and leaves (More Flame Altars), XHL's difficulty limits (a single entry's scalars), a list's clear (EMBER). Over a balancing
+// table with the game's two lists and the game's difficulty presets; the same bytes both ways, or the old path with the reason.
+const char* kPresets = "46e14df6-fb8f-4f66-9463-e23b9e19e48e";
+// keen::BalancingTable as gear_balance_type, plus altarsPerFlameLevel BlobArray<uint8> +80, buildzoneSizesPerAltarLevel
+// BlobArray<float3> +88 and flameLevelMax uint32 +96 (the altars' length is it + 1; the lists' data from +112);
+// keen::GameSettingsPresetsResource {minValues, maxValues: each
+// {playerHealthFactor, playerManaFactor} float32}
+size_t lists_types() {
+    using namespace kc::gd;
+    static TType u8, u32, f32, rarities, f3, altars, sizes, bal, factors, presets;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    u8.name = u8.brief = "uint8", u8.kind = K_U8, u8.size = 1;
+    u32.name = u32.brief = "uint32", u32.kind = K_U32, u32.size = 4;
+    f32.name = f32.brief = "float32", f32.kind = K_F32, f32.size = 4;
+    rarities.name = "keen::ItemRarityFloats", rarities.brief = "ItemRarityFloats", rarities.kind = K_STRUCT, rarities.size = 20;
+    rarities.fields = {{"common", rec(f32), 0}, {"uncommon", rec(f32), 4}, {"rare", rec(f32), 8}, {"epic", rec(f32), 12}, {"legendary", rec(f32), 16}};
+    f3.name = "keen::float3", f3.brief = "float3", f3.kind = K_STRUCT, f3.size = 12, f3.fields = {{"x", rec(f32), 0}, {"y", rec(f32), 4}, {"z", rec(f32), 8}};
+    altars.name = altars.brief = "keen::BlobArray<uint8>", altars.kind = K_BLOBARRAY, altars.size = 8, altars.inner_rec = rec(u8);
+    sizes.name = sizes.brief = "keen::BlobArray<keen::float3>", sizes.kind = K_BLOBARRAY, sizes.size = 8, sizes.inner_rec = rec(f3);
+    bal.name = "keen::BalancingTable", bal.brief = "BalancingTable", bal.kind = K_STRUCT, bal.size = 96;
+    bal.fields = {{"rarityDurabilityMod", rec(rarities), 0}, {"gemSlotProbability", rec(rarities), 20}, {"durabilityStart", rec(f32), 40},
+                  {"durabilityGrowth", rec(f32), 44}, {"perkUpgradeCostSeed", rec(u32), 48}, {"perkCostCreep", rec(f32), 52},
+                  {"perkCostFactorWeaponsShield", rec(f32), 56}, {"perkCostFactorArmor", rec(f32), 60}, {"perkCostFactorRings", rec(f32), 64},
+                  {"advancedPerkCostNominator", rec(f32), 68}, {"advancedPerkCostStartLevel", rec(u32), 72}, {"playerLevelCap", rec(u32), 76},
+                  {"altarsPerFlameLevel", rec(altars), 80}, {"buildzoneSizesPerAltarLevel", rec(sizes), 88}, {"flameLevelMax", rec(u32), 96}};
+    bal.size = 100;
+    named()["keen::BalancingTable"] = &bal;
+    factors.name = "keen::GameSettingsFactors", factors.brief = "GameSettingsFactors", factors.kind = K_STRUCT, factors.size = 8;
+    factors.fields = {{"playerHealthFactor", rec(f32), 0}, {"playerManaFactor", rec(f32), 4}};
+    presets.name = "keen::GameSettingsPresetsResource", presets.brief = "GameSettingsPresetsResource", presets.kind = K_STRUCT, presets.size = 16;
+    presets.fields = {{"minValues", rec(factors), 0}, {"maxValues", rec(factors), 8}};
+    named()["keen::GameSettingsPresetsResource"] = &presets;
+    return bal.size;
+}
+struct Lists {
+    std::vector<uint8_t> altars = {1, 2, 3, 4, 5, 6, 7};
+    std::vector<std::array<float, 3>> sizes = {{40, 40, 40}, {60, 60, 60}, {80, 80, 80}, {100, 100, 100}, {120.5f, 120.5f, 120.5f}};
+};
+constexpr size_t kAltarsAt = 112;  // the altars' data in lists_bytes
+std::vector<uint8_t> lists_bytes(const Game& g, const Lists& l) {
+    std::vector<uint8_t> b = bytes_of(g, 80);
+    b.resize(kAltarsAt, 0);
+    const uint32_t flame_max = static_cast<uint32_t>(l.altars.size() - 1);
+    std::memcpy(b.data() + 96, &flame_max, 4);
+    const size_t altars_at = kAltarsAt, sizes_at = (altars_at + l.altars.size() + 15) & ~size_t(15);
+    b.resize(sizes_at + l.sizes.size() * 12, 0);
+    auto s32 = [&](size_t at, int32_t v) { std::memcpy(b.data() + at, &v, 4); };
+    auto u32 = [&](size_t at, uint32_t v) { std::memcpy(b.data() + at, &v, 4); };
+    s32(80, static_cast<int32_t>(altars_at - 80)), u32(84, static_cast<uint32_t>(l.altars.size()));
+    s32(88, static_cast<int32_t>(sizes_at - 88)), u32(92, static_cast<uint32_t>(l.sizes.size()));
+    for (size_t i = 0; i < l.altars.size(); ++i) b[altars_at + i] = l.altars[i];
+    for (size_t i = 0; i < l.sizes.size(); ++i) std::memcpy(b.data() + sizes_at + i * 12, l.sizes[i].data(), 12);
+    return b;
+}
+json lists_tree(const Game& g, const Lists& l) {
+    json t = tree_of(g);
+    t["altarsPerFlameLevel"] = l.altars;
+    json s = json::array();
+    for (const auto& v : l.sizes) s.push_back({{"x", v[0]}, {"y", v[1]}, {"z", v[2]}});
+    t["buildzoneSizesPerAltarLevel"] = s;
+    t["flameLevelMax"] = l.altars.size() - 1;
+    return t;
+}
+std::vector<uint8_t> presets_bytes(float hp_max, float mana_max) {
+    std::vector<uint8_t> b(16, 0);
+    const float lo = 0.25f;
+    std::memcpy(b.data(), &lo, 4), std::memcpy(b.data() + 4, &lo, 4), std::memcpy(b.data() + 8, &hp_max, 4), std::memcpy(b.data() + 12, &mana_max, 4);
+    return b;
+}
+json presets_tree(float hp_max, float mana_max) {
+    return {{"minValues", {{"playerHealthFactor", 0.25f}, {"playerManaFactor", 0.25f}}}, {"maxValues", {{"playerHealthFactor", hp_max}, {"playerManaFactor", mana_max}}}};
+}
+// The resource patch's way for every member a path resolves to ("[*]" names every element), on the bytes as they are.
+std::vector<uint8_t> patched_all(std::vector<uint8_t> b, const std::string& type, const boothook::OldDoc& d) {
+    const kc::gd::TType* t = kc::gd::type_named(type);
+    const uintptr_t lo = reinterpret_cast<uintptr_t>(b.data());
+    for (const auto& [path, value] : d.sets) {
+        std::vector<kc::gd::Resolved> found;
+        std::string err;
+        check(kc::gd::resolve(kc::gd::Root::Plain, kc::gd::Node{t, lo}, path, &found, &err) && !found.empty(), "the patch's member " + path + ": " + err);
+        for (const auto& r : found) {
+            kc::Field f;
+            check(kc::gd::leaf_of(r.node.t, &f), path + " is a scalar");
+            uint8_t out[16] = {};
+            bool reset = false;
+            check(kc::gd::parse_leaf(f, kc::gjson::parse(value.dump()), reinterpret_cast<const uint8_t*>(r.node.addr), out, &reset, &err), path + ": " + err);
+            std::memcpy(reinterpret_cast<void*>(r.node.addr), out, f.bytes);
+        }
+    }
+    return b;
+}
+boothook::OldDoc doc_on(const std::string& guid, const std::string& type, const json& sets, const std::string& mod, const std::string& key) {
+    boothook::OldDoc d;
+    d.mod = mod, d.key = key, d.res = key_of(guid, type), d.type = type;
+    for (auto& [path, value] : sets.items()) d.sets.emplace_back(path, value);
+    return d;
+}
+// one start over the balancing table with lists and the presets, every document a candidate (as stage_service.cpp picks them)
+Start start_lists(const std::string& dir, const Game& g, const Lists& l, float hp_max, const std::vector<boothook::OldDoc>& docs) {
+    Start out;
+    out.view = std::make_unique<TreeView>();
+    out.files = std::make_unique<Files>();
+    out.view->types["keen::BalancingTable"].push_back(kBalance);
+    out.view->values[kBalance] = lists_tree(g, l);
+    out.view->types["keen::GameSettingsPresetsResource"].push_back(kPresets);
+    out.view->values[kPresets] = presets_tree(hp_max, 2.0f);
+    out.runner = std::make_unique<stage::Runner>(env_of(out.view.get(), out.files.get(), dir));
+    std::vector<std::pair<std::string, std::string>> candidates;
+    std::set<std::string> ids;
+    for (const auto& d : docs)
+        if (boothook::front_end(d)) candidates.emplace_back(d.mod + "/" + d.key, d.type), ids.insert(d.mod + "/" + d.key);
+    for (const auto& d : docs)  // as stage_service.cpp: a mod built for the Gate's documents ride with the candidates (never front-ends)
+        if (d.generation) candidates.emplace_back(d.mod + "/" + d.key, d.type);
+    out.boot = out.runner->run([&](model::Model& m) { return boothook::old_writes(docs, m, &ids); }, {}, candidates);
+    out.fronts = out.runner->front_ends();
+    out.runner->finish({});
+    out.report = out.files->report.empty() ? json() : json::parse(out.files->report);
+    return out;
+}
+// the registry's way on one resource: its boot fields written over the base bytes
+std::vector<uint8_t> registry_way(const Start& s, const std::string& guid, std::vector<uint8_t> base, std::vector<stage::BootOutcome>* out) {
+    const KilnAssetKey k = key_of(guid, guid == kBalance ? "keen::BalancingTable" : "keen::GameSettingsPresetsResource");
+    for (const auto& rb : s.boot) {
+        if (std::memcmp(&rb.key, &k, sizeof k) != 0) continue;
+        std::vector<std::string> notes;
+        boothook::write(rb.key, rb.type, &base, rb, out, &notes);
+    }
+    return base;
+}
+void widened(const std::string& dir) {
+    lists_types();
+    const Game g;
+    const Lists l;
+    const std::vector<uint8_t> table = lists_bytes(g, l), presets = presets_bytes(4.0f, 2.0f);
+    // More Flame Altars (its OnBoot "altars" patch): the altars of every Flame level raised, the build area scaled
+    const boothook::OldDoc mfa = doc_on(kBalance, "keen::BalancingTable",
+                                        {{"altarsPerFlameLevel[*]", {{"add", 2}, {"min", 4}, {"max", 16}, {"raiseOnly", true}}},
+                                         {"buildzoneSizesPerAltarLevel[*].x", {{"mul", 1.5}, {"max", 256}}},
+                                         {"buildzoneSizesPerAltarLevel[*].y", {{"mul", 1.5}, {"max", 256}}},
+                                         {"buildzoneSizesPerAltarLevel[*].z", {{"mul", 1.5}, {"max", 256}}}},
+                                        "more-flame-altars", "altars");
+    {
+        const Start s = start_lists(dir, g, l, 4.0f, {mfa});
+        check(s.fronts.size() == 1 && s.fronts[0].state == "pending" && s.fronts[0].fields == 2,
+              "More Flame Altars' lists: the registry takes the document, two list fields: " + (s.fronts.empty() ? std::string("none") : s.fronts[0].why));
+        std::vector<stage::BootOutcome> out;
+        const std::vector<uint8_t> reg = registry_way(s, kBalance, table, &out);
+        check(!out.empty() && std::all_of(out.begin(), out.end(), [](const auto& o) { return o.ok; }),
+              "every list written: " + (out.empty() ? std::string("none") : out[0].why));
+        const std::vector<uint8_t> old = patched_all(table, "keen::BalancingTable", mfa);
+        check(reg == old, "More Flame Altars: the same bytes both ways (altars 4,4,5,6,7,8,9; build zones x1.5)");
+        check(old[kAltarsAt] == 4 && old[kAltarsAt + 6] == 9, "the patch raised the altars (4 at level 1, 9 at level 7)");
+    }
+    // XHL's world limits (EnemyDifficultyLimits): maxValues raised to at least 100, a single entry's scalars
+    const boothook::OldDoc xhl = doc_on(kPresets, "keen::GameSettingsPresetsResource",
+                                        {{"maxValues.playerHealthFactor", {{"min", 100}, {"raiseOnly", true}}},
+                                         {"maxValues.playerManaFactor", {{"min", 100}, {"raiseOnly", true}}}},
+                                        "xhl-enemy-difficulty-limits", "world-limits");
+    {
+        const Start s = start_lists(dir, g, l, 4.0f, {xhl});
+        check(s.fronts.size() == 1 && s.fronts[0].state == "pending" && s.fronts[0].fields == 2,
+              "XHL limits: the registry takes the document: " + (s.fronts.empty() ? std::string("none") : s.fronts[0].why));
+        std::vector<stage::BootOutcome> out;
+        const std::vector<uint8_t> reg = registry_way(s, kPresets, presets, &out);
+        check(reg == patched_all(presets, "keen::GameSettingsPresetsResource", xhl), "XHL limits: the same bytes both ways (100, 100)");
+    }
+    // both mods and BigStacks' balance-free start: each document its own front-end, the same bytes on each resource
+    {
+        const Start s = start_lists(dir, g, l, 4.0f, {mfa, xhl});
+        check(s.fronts.size() == 2 && std::all_of(s.fronts.begin(), s.fronts.end(), [](const auto& f) { return f.state == "pending"; }),
+              "More Flame Altars and XHL together: both taken");
+        std::vector<stage::BootOutcome> a, b;
+        check(registry_way(s, kBalance, table, &a) == patched_all(table, "keen::BalancingTable", mfa) &&
+                  registry_way(s, kPresets, presets, &b) == patched_all(presets, "keen::GameSettingsPresetsResource", xhl),
+              "both resources: the same bytes both ways");
+    }
+    // a list's clear (EMBER clears lists this way): the boot back-end writes a list in place only (no resize row), so the
+    // registry's copy is not the patch's: the apply keeps the resource patch (refused with the reason here, never written blind)
+    {
+        boothook::OldDoc clear = doc_on(kBalance, "keen::BalancingTable", json::object(), "ember", "build-anywhere");
+        clear.lists.push_back({'x', "altarsPerFlameLevel", {}});
+        const Start s = start_lists(dir, g, l, 4.0f, {clear});
+        check(s.fronts.size() == 1 && s.fronts[0].state == "pending", "a list's clear is a candidate the stage takes: " + (s.fronts.empty() ? std::string("none") : s.fronts[0].why));
+        std::vector<stage::BootOutcome> out;
+        const std::vector<uint8_t> reg = registry_way(s, kBalance, table, &out);
+        check(out.size() == 1 && !out[0].ok && has(out[0].why, "cannot change") && reg == table,
+              "the clear is refused by the boot back-end (its length cannot change in place), the copy as it was: " + (out.empty() ? std::string("none") : out[0].why));
+    }
+    // a document a mod built for the Gate stages is never a front-end (it is its mod's registry edits)
+    {
+        boothook::OldDoc gate = mfa;
+        gate.generation = 1;
+        check(!boothook::front_end(gate) && boothook::front_end(mfa), "front_end(): generation 0 documents only");
+    }
+    std::printf("gear-frontend: the widened front-end: More Flame Altars, XHL limits, a list clear (%d checks so far)\n", checks);
+}
+
+// ---- G4: a boot document of a mod built for the Gate is that mod's registry edits (DESIGN 3.2, the gen-1 conversion)
+void gate_documents(const std::string& dir) {
+    lists_types();
+    const Game g;
+    const Lists l;
+    const std::vector<uint8_t> table = lists_bytes(g, l);
+    boothook::OldDoc mfa = doc_on(kBalance, "keen::BalancingTable",
+                                  {{"altarsPerFlameLevel[*]", {{"add", 2}, {"min", 4}, {"max", 16}, {"raiseOnly", true}}},
+                                   {"buildzoneSizesPerAltarLevel[*].x", {{"mul", 1.5}, {"max", 256}}},
+                                   {"playerLevelCap", 60}, {"perkCostCreep", {{"mul", 2}}}},
+                                  "more-flame-altars", "altars");
+    mfa.generation = 1;
+    const Start s = start_lists(dir, g, l, 4.0f, {mfa});
+    // no front-end, no old-path row: the document is in the boot resource's edits (left out of the resource patch) and its
+    // values are generation-1 Registry rows of the mod, named boot:altars
+    check(s.fronts.empty(), "a Gate document is never a front-end: " + (s.fronts.empty() ? std::string() : s.fronts[0].state + " " + s.fronts[0].why));
+    const stage::BootResource* rb = nullptr;
+    for (const auto& b : s.boot)
+        if (std::memcmp(&b.key, &mfa.res, sizeof mfa.res) == 0) rb = &b;
+    check(rb && rb->edits == std::vector<std::string>{"more-flame-altars/altars"} && rb->front.empty(),
+          "the boot resource names the document as its mod's registry edits");
+    size_t gate_rows = 0;
+    for (const auto& f : rb ? rb->fields : std::vector<stage::BootField>{})
+        for (const auto& c : f.rows)
+            if (c.kind == WriterKind::Registry && c.mod == "more-flame-altars" && c.generation == 1 && c.source == "boot:altars") ++gate_rows;
+    check(gate_rows >= 3, "its values are generation-1 Registry rows of the mod (altars, build zones, level cap; " + std::to_string(gate_rows) + ")");
+    // the registry's boot back-end writes them: the same numbers the resource patch gives alone (nothing beneath them)
+    std::vector<stage::BootOutcome> out;
+    const std::vector<uint8_t> reg = registry_way(s, kBalance, table, &out);
+    check(!out.empty() && std::all_of(out.begin(), out.end(), [](const auto& o) { return o.ok; }), "every field written: " + (out.empty() ? std::string() : out[0].why));
+    uint32_t cap = 0;
+    std::memcpy(&cap, reg.data() + 76, 4);
+    check(reg[kAltarsAt] == 4 && reg[kAltarsAt + 6] == 9 && cap == 60, "the values in the table: altars 4..9, level cap 60");
+    // registry.json: the rows of the mod, generation 1, its document as the source
+    bool reported = false;
+    for (const auto& f : at(s.report, "fields"))
+        if (at(f, "registry") == "balance" && at(f, "field") == "levelCap")
+            for (const auto& w : at(f, "writers")) reported = reported || (at(w, "who") == "more-flame-altars" && text(at(w, "source")) == "boot:altars");
+    check(reported, "registry.json: levelCap's writer is the mod, from boot:altars: " + at(s.report, "fields").dump().substr(0, 600));
+    // stacking: a generation-1 document's relative op lies above an older mod's registry edit of the same field
+    {
+        Start st;
+        st.view = std::make_unique<TreeView>();
+        st.files = std::make_unique<Files>();
+        st.view->types["keen::BalancingTable"].push_back(kBalance);
+        st.view->values[kBalance] = lists_tree(g, l);
+        st.view->types["keen::GameSettingsPresetsResource"].push_back(kPresets);
+        st.view->values[kPresets] = presets_tree(4.0f, 2.0f);
+        stage::Env e = env_of(st.view.get(), st.files.get(), dir);
+        const std::string section = R"({"registry": {"alter": [{"registry": "balance", "select": {"id": "game:balance"}, "field": "levelCap", "op": 70}]}})";
+        e.data = [section](const Schema& schema) { return stage::read_sections("bigmod", "2.0.0", {{"content/b.json", section}}, schema); };
+        st.runner = std::make_unique<stage::Runner>(std::move(e));
+        boothook::OldDoc mul = doc_on(kBalance, "keen::BalancingTable", {{"playerLevelCap", {{"mul", 2}}}}, "gearmod", "cap");
+        mul.generation = 1;
+        const std::vector<boothook::OldDoc> docs = {mul};
+        st.boot = st.runner->run([&](model::Model& m) { return boothook::old_writes(docs, m, nullptr); }, {}, {{"gearmod/cap", "keen::BalancingTable"}});
+        st.runner->finish({});
+        std::vector<stage::BootOutcome> o2;
+        const std::vector<uint8_t> r2 = registry_way(st, kBalance, table, &o2);
+        uint32_t c2 = 0;
+        std::memcpy(&c2, r2.data() + 76, 4);
+        check(c2 == 140, "an older mod's registry edit 70, then the Gate document's x2 on the value beneath: 140 (" + std::to_string(c2) + ")");
+    }
+    // a Gate document no registry edit says (a resource no registry holds) stays a resource patch, named in frontEnds
+    {
+        boothook::OldDoc other = doc_on("11111111-2222-3333-4444-555555555555", "keen::NoSuchResource", {{"a", 1}}, "gatemod", "odd");
+        other.generation = 1;
+        const Start o = start_lists(dir, g, l, 4.0f, {other});
+        check(o.fronts.size() == 1 && o.fronts[0].state == "resourcePatch" && has(o.fronts[0].why, "a document of a mod built for the Gate that no registry edit says"),
+              "it stays a resource patch, with the reason: " + (o.fronts.empty() ? std::string("none") : o.fronts[0].why));
+    }
+    // the documents' identity keys a Gate document apart (a mod rebuilt for the Gate composes otherwise: the plan cache misses)
+    {
+        boothook::OldDoc old0 = mfa;
+        old0.generation = 0;
+        check(boothook::docs_key({old0}, {}) != boothook::docs_key({mfa}, {}), "docs_key: the generation is part of a Gate document's identity");
+    }
+    std::printf("gear-frontend: boot documents of mods built for the Gate as their registry edits (%d checks so far)\n", checks);
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -800,6 +1087,8 @@ int main(int argc, char** argv) {
         composition(dir, table);
         front_only_start(dir, table);
         front_end_with_a_recording(dir, table);
+        widened(dir);
+        gate_documents(dir);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL %s\n", e.what());
         return 1;

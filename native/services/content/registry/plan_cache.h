@@ -51,6 +51,8 @@ struct Plan {
     std::vector<Refusal> save_refused;  // the save checks' refusals of restart fields (saves.h)
     // a boot field's entry: "<registry>|<id>" -> its resource's key (stage.cpp key_text) and type
     std::map<std::string, std::pair<std::string, std::string>> places;
+    // G4: an array entry's element in that resource's list (entries kind array), "<registry>|<id>" -> element; others have none
+    std::map<std::string, int32_t> elements;
     // G2: the GameStart stage callbacks' turns, in the order they were made (mod, batch): a hit gives them back as those mods'
     // edits without calling the callbacks (only keyed callbacks reach a kept plan: stage.cpp plan_bypass)
     std::vector<std::pair<std::string, Batch>> turns;

@@ -55,6 +55,7 @@ inline size_t VirtualQuery(const void*, MEMORY_BASIC_INFORMATION*, size_t) { ret
 
 #include "services/kiln_gamedata.h"
 #include "../content.cpp"
+#include "../pack_lowering.h"
 
 namespace fs = std::filesystem;
 
@@ -151,6 +152,12 @@ const Entry* Registry::get(uint32_t id) const {
 const Entry* Registry::lookup(const std::string& key) const {
     if (auto it = by_name.find(key); it != by_name.end()) return &entries[it->second];
     if (auto it = by_lower.find(lower(key)); it != by_lower.end()) return &entries[it->second];
+    // a decimal or "0x" id, as registries.cpp reads it
+    char* end = nullptr;
+    unsigned long long v = 0;
+    if (key.size() > 2 && key[0] == '0' && (key[1] == 'x' || key[1] == 'X')) v = std::strtoull(key.c_str() + 2, &end, 16);
+    else if (!key.empty() && key[0] >= '0' && key[0] <= '9') v = std::strtoull(key.c_str(), &end, 10);
+    if (end && *end == 0 && v <= 0xFFFFFFFFull) return get(static_cast<uint32_t>(v));
     return nullptr;
 }
 bool read_recipe_stacks(const Entry&, uint32_t, std::vector<KilnContentStack>*) { return false; }
@@ -362,6 +369,19 @@ bool lower_section(const json&, const std::string&, const std::string&, const st
     return false;
 }
 Schema generated_schema() { return {}; }
+// the IR reader, as far as these cases need it: a mod built for the Gate's data pack sections, lowered (pack_lowering.cpp), arrive
+// as one batch with one edit per value
+bool parse_batch(const json& doc, const Schema&, Batch* out, std::vector<Refusal>*, std::string*) {
+    out->mod = doc.value("mod", ""), out->source = doc.value("source", ""), out->stage = Stage::Alter;
+    for (const json& e : doc["edits"]) {
+        Edit x;
+        x.registry = e["registry"].get<std::string>();
+        x.select.id = e["select"]["id"].get<std::string>();
+        if (e.contains("raw")) x.raw.push_back({e["raw"].begin().key(), e["raw"].begin().key(), e["raw"].begin().value()});
+        out->edits.push_back(std::move(x));
+    }
+    return true;
+}
 void link_elements(Schema*) {}
 namespace stage {
 void hooks_tick() {}  // content.cpp pre: other mods' hooks next to a limits value (dev.32); no limits hooks in this test
@@ -370,6 +390,14 @@ void hooks_tick() {}  // content.cpp pre: other mods' hooks next to a limits val
 namespace ml {
 void probe_owners() {}
 }  // namespace ml
+// the Gate's Content front-ends (code_frontend.cpp): no mod of these cases is built for the Gate
+namespace codefront {
+bool gate_owner(KilnOwner, std::string*) { return false; }
+bool set(KilnOwner, const std::string&, const std::string&, const std::string&, const std::string&, const ojson&, std::string*) { return false; }
+bool reset(KilnOwner, const std::string&, const std::string&, const std::string&) { return false; }
+void apply(KilnOwner, const std::string&, const ojson& doc, ojson* rest, size_t* n, std::vector<std::string>*) { *rest = doc, *n = 0; }
+void forget(KilnOwner) {}
+}  // namespace codefront
 }  // namespace kc
 
 // ============================================================================================= the cases =========
@@ -818,10 +846,45 @@ void modified_follows_registry_layers() {
     fs::remove_all(g_root);
 }
 
+// The Gate (lane G4): a mod built for the Gate ("gate": 1 in its kiln.mod.json) gives its pack's sections to the registry as its
+// edits, and its rules are not applied here; a mod built before it applies its pack here exactly as before; a rule of a Gate mod
+// with no registry form (a selector by the game's number) stays a rule here, said in the pack's report.
+void gate_packs() {
+    setup();
+    manifest("old", "old", "1.0.0");
+    pack("old", "old.json", R"({"format": 1, "items": {"Wood": {"maxStackSize": 100}}})");
+    write(mod_dir("gatemod") / "kiln.mod.json", R"({"id": "gatemod", "name": "gatemod", "version": "2.0.0", "gate": 1})");
+    pack("gatemod", "gate.json", R"({"format": 1, "items": {"Stone": {"maxStackSize": 25}, ")" + std::to_string(fnv1a("Wood", 4)) +
+                                     R"(": {"maxStackSize": 77}}})");
+    pack_mods(R"(["old","gatemod"])");
+    world_load();
+    check(fake::read32(kStone) == 20, "gate: the Gate mod's items rule is not applied by the data pack path (Stone stays 20)");
+    const RegistrySection* gs = nullptr;
+    for (const RegistrySection& x : g_staged)
+        if (x.mod == "gatemod") gs = &x;
+    check(gs && gs->batches.size() == 1 && gs->batches[0].edits.size() == 1 && gs->batches[0].edits[0].select.id == "Stone" &&
+              gs->batches[0].edits[0].raw.size() == 1 && gs->batches[0].edits[0].raw[0].path == "maxStackSize" && gs->source == "content/gate.json",
+          "gate: it reaches the registry as the mod's section: one edit, Stone's maxStackSize, named by its file");
+    check(std::none_of(g_staged.begin(), g_staged.end(), [](const RegistrySection& x) { return x.mod == "old"; }),
+          "gate: the older mod's pack gives the registry nothing (no registry section)");
+    check(fake::read32(kWood) == 77, "gate: the Gate mod's rule by the game's number stays a data pack rule, applied over the older mod's 100");
+    check(logged("gatemod: ") && logged("1 rule value(s) are the mod's registry edits (built for the Gate), 1 stay data pack rules"),
+          "gate: kiln.log says how many values became registry edits and how many stay");
+    std::string sig;
+    const auto at_start = registry_sections(discover_packs(&sig), registry_schema());
+    check(at_start.size() == 1 && at_start[0].mod == "gatemod" && at_start[0].hash == gs->hash && at_start[0].batches.size() == 1,
+          "gate: the stage reads the same section at the start (same batches, same hash: a world's load does not recompose)");
+    check(packs_generation("gatemod") == 1 && packs_generation("old") == 0, "gate: the generations as the manifests say them");
+    world_reset(true, "is stopping");
+    reg(KILN_CONTENT_ITEMS) = Registry{};
+    fs::remove_all(g_root);
+}
+
 }  // namespace
 
 int main() {
     modified_follows_registry_layers();
+    gate_packs();
     run();
     if (failures) std::printf("packreload-test: %d check(s) FAILED\n", failures);
     else std::printf("packreload-test: all checks passed\n");

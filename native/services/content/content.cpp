@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (Content.* code band of mods built before the Gate, as before; a mod built for the Gate's one-to-one writes are its registry edits, code_frontend.cpp)
 // kiln.content: Forge-style registries and data packs for Enshrouded's server.
 //
 // At boot the service resolves its symbols (sigdb/symbols/server.d/content.json) and hooks the default-inventory
@@ -18,8 +19,10 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <set>
 #include <unordered_set>
 
+#include "code_frontend.h"
 #include "content.h"
 #include "menulayout.h"  // kiln.stationmenus (registered next to kiln.content)
 #include "registry/stage.h"
@@ -736,6 +739,28 @@ KilnResult locate(uint32_t kind, uint32_t id, const std::string& path, Entry* e,
     return *f ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
+// ---- the Gate (lane G4, code_frontend.h): a mod built for the Gate's code writes of a one-to-one path are its registry edits ----
+const char* gate_registry(uint32_t kind) {
+    return kind == KILN_CONTENT_ITEMS ? "items" : kind == KILN_CONTENT_RECIPES ? "recipes" : kind == KILN_CONTENT_LOOT ? "loot" : nullptr;
+}
+// A content value as a data pack writes it (an enum's game name; a set of flags has no registry form here: null)
+nlohmann::ordered_json gate_value(const Field& f, const KilnContentValue& v) {
+    if (f.enum_kind == KILN_CONTENT_ENUM && f.en)
+        for (const auto& [n, x] : f.en->values)
+            if (x == v.i) return n;
+    if (f.enum_kind != KILN_CONTENT_PLAIN) return nullptr;
+    if (v.type == KILN_CV_BOOL) return v.i != 0;
+    if (v.type == KILN_CV_INT) return v.i;
+    if (v.type == KILN_CV_FLOAT || v.type == KILN_CV_TIME) return v.f;
+    return nullptr;
+}
+// A path of a Gate mod that stays the code band: kiln.log says so once per mod and path
+void gate_kept(const std::string& mod, const std::string& what, const std::string& why) {
+    static std::set<std::string> said;  // under store_mutex
+    if (said.insert(mod + "|" + what).second)
+        LOGI("content: %s (built for the Gate): %s stays a Content code write, below its registry edits' band (%s)", mod.c_str(), what.c_str(), why.c_str());
+}
+
 KilnResult KILN_CALL t_get(uint32_t kind, uint32_t id, KilnStr path, KilnContentValue* cur, KilnContentValue* orig) {
     if (KilnResult rc = common(kind)) return rc;
     std::lock_guard lock(store_mutex());
@@ -758,6 +783,16 @@ KilnResult KILN_CALL t_set(KilnOwner owner, uint32_t kind, uint32_t id, KilnStr 
     const std::string p = str(path);
     if (KilnResult rc = locate(kind, id, p, &e, &f, &sub)) return rc;
     std::string why;
+    // the Gate: a mod built for it writes its registry edit of the Kiln field the path is one to one (else the code band, said)
+    if (std::string mod; gate_registry(kind) && sub < 0 && codefront::gate_owner(owner, &mod)) {
+        const auto value = gate_value(*f, *v);
+        std::string gwhy = "a value with no registry form here";
+        if (!value.is_null() && codefront::set(owner, mod, gate_registry(kind), e.name, p, value, &gwhy)) {
+            g_modified_stale = true;
+            return KILN_OK;
+        }
+        gate_kept(mod, std::string(gate_registry(kind)) + " " + e.name + "." + p, gwhy);
+    }
     const KilnResult rc = set_field(owner, next_code_seq(), kind, e, *f, *v,
                                     owner_label(owner) + ": " + reg(kind).label + " " + reg(kind).get(id)->name + "." + p, &why, sub);
     if (rc != KILN_OK) {
@@ -778,7 +813,10 @@ KilnResult KILN_CALL t_reset(KilnOwner owner, uint32_t kind, uint32_t id, KilnSt
     const Field* f = nullptr;
     int32_t sub = -1;
     if (KilnResult rc = locate(kind, id, str(path), &e, &f, &sub)) return rc;
-    const bool had = store_drop(owner, e.addr + f->offset);
+    // the Gate: a mod built for it takes its registry edit of the path off (and any code-band layer it has there)
+    bool gate_had = false;
+    if (std::string mod; gate_registry(kind) && codefront::gate_owner(owner, &mod)) gate_had = codefront::reset(owner, gate_registry(kind), e.name, str(path));
+    const bool had = store_drop(owner, e.addr + f->offset) || gate_had;
     std::string err;
     store_flush(&err);
     g_modified_stale = true;
@@ -855,7 +893,25 @@ KilnResult KILN_CALL t_apply_json(KilnOwner owner, KilnStr text, KilnStr source,
     bool ok;
     {
         std::lock_guard lock(store_mutex());
-        ok = apply_pack(owner, 0, str(text), src, &r);
+        // the Gate: a mod built for it applies its document's one-to-one values as its registry edits, the rest as Content code
+        std::string mod;
+        if (codefront::gate_owner(owner, &mod)) {
+            const auto doc = nlohmann::ordered_json::parse(str(text), nullptr, false, true);
+            nlohmann::ordered_json rest;
+            size_t edits = 0;
+            std::vector<std::string> kept;
+            if (!doc.is_discarded() && doc.is_object()) {
+                codefront::apply(owner, mod, doc, &rest, &edits, &kept);
+                for (const std::string& k : kept) gate_kept(mod, src, k);
+                if (edits) LOGI("%s: %zu value(s) are %s's registry edits (built for the Gate)", src.c_str(), edits, mod.c_str());
+                r.applied += static_cast<uint32_t>(edits);
+                ok = apply_pack(owner, 0, rest.dump(), src, &r);
+            } else {
+                ok = apply_pack(owner, 0, str(text), src, &r);
+            }
+        } else {
+            ok = apply_pack(owner, 0, str(text), src, &r);
+        }
         g_modified_stale = true;
     }
     copy_out(apply_result_json(r), report, cap, len);
@@ -869,6 +925,7 @@ KilnResult KILN_CALL t_apply_json(KilnOwner owner, KilnStr text, KilnStr source,
 }
 
 uint32_t revert_owner_locked(KilnOwner owner) {
+    codefront::forget(owner);  // the Gate: its registry change goes with its owner (registry_live_owner_gone)
     const uint32_t n = store_drop_owner(owner);
     drops_drop_owner(owner);
 #if KC_GAMEDATA
