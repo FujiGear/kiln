@@ -38,6 +38,10 @@ internal static class VillagerMoves
 
         /// <summary>Whether every move's hits land without an entity tag on the villager.</summary>
         public bool Plain => Moves.All(m => m.Tags.Count == 0);
+
+        /// <summary>The moves whose hits land on a villager in this build (no entity tag needed): the arsenal's attacks. A move whose
+        /// hits need a tag would swing and never land, so it is left out until bodies carry <see cref="CarryTags"/>.</summary>
+        public IReadOnlyList<Move> Landing => Moves.Where(m => m.Tags.Count == 0).ToList();
     }
 
     private static readonly Guid TagSharpA = new("816abee0-4376-4b91-9bca-b77c062580dc"), TagSharpB = new("f4e499fe-84d0-4a59-8907-53af471ae2a7");
@@ -100,31 +104,41 @@ internal static class VillagerMoves
     internal static Func<PlayerAnimGraphState> Graph = () => PlayerAnimStates.VillagerGraph;
     internal static Func<uint, bool> Enters = PlayerAnimStates.VillagerEnters;
     internal static Func<string> GraphWhy = () => Capabilities.Why(PlayerAnimStates.VillagerCapability);
-    internal static Func<Guid, ArsenalSpec, Guid> Write = (id, spec) =>
-        Arsenals.DefineFor(id, spec, Creatures.OwnerKey.Named(OwnerName), "kiln", OwnerName).Id;
+    // The source names the style: Arsenals.DefineFor replaces what the same owner and source wrote before, so one source for every
+    // style would remove the first style's arsenal when the second is written.
+    internal static Func<Guid, ArsenalSpec, string, Guid> Write = (id, spec, source) =>
+        Arsenals.DefineFor(id, spec, Creatures.OwnerKey.Named(OwnerName), "kiln", source).Id;
 
-    /// <summary>Why <paramref name="key"/>'s moves cannot play on a villager in this process, or null when they can: the villager graph
-    /// holds the player's combat machines and enters the state of each move. Any thread.</summary>
+    /// <summary>The source of a style's arsenal under <see cref="OwnerName"/>: <c>kiln:villager-moves/&lt;key&gt;</c>, one per style.</summary>
+    internal static string SourceOf(Style s) => OwnerName + "/" + s.Key;
+
+    /// <summary>Why <paramref name="key"/>'s moves cannot play on a villager in this process, or null when they can: the style has moves
+    /// that land (greatsword and hammer have none in this build: their hits need a weapon tag), and the villager graph holds the player's
+    /// combat machines and enters the state of each of them. Any thread.</summary>
     internal static string? WhyNot(string key)
     {
         var s = Find(key);
         if (s is null) return $"\"{key}\" is not a fight style ({string.Join(", ", Keys)})";
+        if (s.Landing.Count == 0)
+            return $"{s.Key}'s moves cannot land on a villager in this build: each of its hits needs the player's weapon tag " +
+                   "(keen::ItemSequence.sequenceEntityTag), which a villager's body does not carry yet";
         var g = Graph();
         if (g == PlayerAnimGraphState.Untouched)
             return "the villager graph is the game's own in this start (no villager combat body was made): it has no combat moves";
         if (g != PlayerAnimGraphState.Merged) return $"the villager graph has no combat moves: {GraphWhy()}";
-        foreach (var m in s.Moves)
+        foreach (var m in s.Landing)
             if (!Enters(m.StateId))
                 return $"the villager graph does not enter {m.State} (0x{m.StateId:x8}), the state of {s.Key}'s {m.Name}: the game's graphs changed";
         return null;
     }
 
     /// <summary>The arsenal of a style: what <c>EnemyArsenalReference.arsenal</c> of a fighting villager is set to. Attacks in the
-    /// moves' order, names "villager-&lt;key&gt;-&lt;move&gt;"; the light ones in Normal, Retaliate and CounterAttack, the heavy one in
-    /// Normal with more threat and half a metre more reach. No rules: the brain's tuning premade does the rest.</summary>
+    /// moves' order, only the moves that land (<see cref="Style.Landing"/>), names "villager-&lt;key&gt;-&lt;move&gt;"; the light ones in
+    /// Normal, Retaliate and CounterAttack, the heavy one in Normal with more threat and half a metre more reach. No rules: the brain's
+    /// tuning premade does the rest.</summary>
     internal static ArsenalSpec Spec(Style s) => new()
     {
-        Attacks = s.Moves.Select(m => new ArsenalAttack
+        Attacks = s.Landing.Select(m => new ArsenalAttack
         {
             Name = $"villager-{s.Key}-{m.Name}",
             Sequence = m.Sequence,
@@ -151,7 +165,7 @@ internal static class VillagerMoves
         lock (Gate)
         {
             if (Written.TryGetValue(s.Key, out var id)) return id;
-            id = Write(s.Arsenal, Spec(s));
+            id = Write(s.Arsenal, Spec(s), SourceOf(s));
             Written[s.Key] = id;
             return id;
         }

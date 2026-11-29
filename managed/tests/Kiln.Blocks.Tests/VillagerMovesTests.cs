@@ -12,7 +12,7 @@ public sealed class VillagerMovesTests : IDisposable
     private readonly Func<PlayerAnimGraphState> _graph = VillagerMoves.Graph;
     private readonly Func<uint, bool> _enters = VillagerMoves.Enters;
     private readonly Func<string> _why = VillagerMoves.GraphWhy;
-    private readonly Func<Guid, ArsenalSpec, Guid> _write = VillagerMoves.Write;
+    private readonly Func<Guid, ArsenalSpec, string, Guid> _write = VillagerMoves.Write;
 
     public void Dispose()
     {
@@ -105,9 +105,9 @@ public sealed class VillagerMovesTests : IDisposable
         VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
         var entered = VillagerMoves.Styles.SelectMany(s => s.Moves).Select(m => m.StateId).ToHashSet();
         VillagerMoves.Enters = entered.Contains;
-        Assert.All(VillagerMoves.Keys, k => Assert.Null(VillagerMoves.WhyNot(k)));
-        entered.Remove(VillagerMoves.Find("hammer")!.Moves[1].StateId);
-        Assert.Contains("Attack_Hammer_OverHead_02", VillagerMoves.WhyNot("hammer"));
+        Assert.All(Landing, k => Assert.Null(VillagerMoves.WhyNot(k)));
+        entered.Remove(VillagerMoves.Find("dualDaggers")!.Moves[1].StateId);
+        Assert.Contains("Attack_Dual_Daggers_02", VillagerMoves.WhyNot("dualDaggers"));
         Assert.Null(VillagerMoves.WhyNot("swordAndShield"));
         Assert.Contains("not a fight style", VillagerMoves.WhyNot("bow"));
     }
@@ -116,17 +116,60 @@ public sealed class VillagerMovesTests : IDisposable
     public void ArsenalIsWrittenOnceAndRefusedWhenItCannotPlay()
     {
         var writes = new List<(Guid, ArsenalSpec)>();
-        VillagerMoves.Write = (id, spec) => { writes.Add((id, spec)); return id; };
+        VillagerMoves.Write = (id, spec, _) => { writes.Add((id, spec)); return id; };
         VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
         VillagerMoves.Enters = _ => true;
         var sword = VillagerMoves.Find("swordAndShield")!;
         Assert.Equal(sword.Arsenal, VillagerMoves.Arsenal("swordAndShield"));
         Assert.Equal(sword.Arsenal, VillagerMoves.Arsenal("swordAndShield"));
         Assert.Single(writes);
-        Assert.Equal(4, writes[0].Item2.Attacks.Count);
+        Assert.Equal(3, writes[0].Item2.Attacks.Count);  // the three slashes: the heavy blow needs a weapon tag
         VillagerMoves.Graph = () => PlayerAnimGraphState.Untouched;
-        var e = Assert.Throws<InvalidOperationException>(() => VillagerMoves.Arsenal("hammer"));
+        var e = Assert.Throws<InvalidOperationException>(() => VillagerMoves.Arsenal("unarmed"));
         Assert.Contains("no villager combat body", e.Message);
         Assert.Single(writes);
+    }
+
+    /// <summary>The styles whose arsenal has moves that land on a villager in this build.</summary>
+    private static readonly string[] Landing = ["unarmed", "swordAndShield", "dualDaggers"];
+
+    [Fact]
+    public void NoMoveSwingsWithoutLanding()
+    {
+        // a hit that needs the player's weapon tag never lands on a villager (he carries none): such a move is left out of the
+        // arsenal, and a style with no other move is refused with the reason
+        VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
+        VillagerMoves.Enters = _ => true;
+        foreach (var s in VillagerMoves.Styles)
+        {
+            var attacks = VillagerMoves.Spec(s).Attacks;
+            Assert.All(attacks, a => Assert.Empty(s.Moves.Single(m => m.Sequence == a.Sequence).Tags));
+            if (Landing.Contains(s.Key))
+            {
+                Assert.Null(VillagerMoves.WhyNot(s.Key));
+                Assert.NotEmpty(attacks);
+            }
+            else
+            {
+                Assert.Contains("weapon tag", VillagerMoves.WhyNot(s.Key));
+                Assert.Throws<InvalidOperationException>(() => VillagerMoves.Arsenal(s.Key));
+            }
+        }
+        Assert.Equal(["villager-swordAndShield-slash-1", "villager-swordAndShield-slash-2", "villager-swordAndShield-slash-3"],
+            VillagerMoves.Spec(VillagerMoves.Find("swordAndShield")!).Attacks.Select(a => a.Name));
+    }
+
+    [Fact]
+    public void EveryStyleKeepsItsOwnArsenal()
+    {
+        // Arsenals.DefineFor replaces what the same owner and source wrote: a fake with that rule, every style asked for in turn
+        var live = new Dictionary<string, Guid>();
+        VillagerMoves.Write = (id, spec, source) => { live[source] = id; return id; };
+        VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
+        VillagerMoves.Enters = _ => true;
+        var asked = VillagerMoves.Keys.Where(k => VillagerMoves.WhyNot(k) is null).Select(VillagerMoves.Arsenal).ToList();
+        Assert.True(asked.Count >= 2);
+        Assert.Equal(asked.OrderBy(g => g), live.Values.OrderBy(g => g));
+        Assert.All(live.Keys, k => Assert.StartsWith(VillagerMoves.OwnerName + "/", k));
     }
 }
