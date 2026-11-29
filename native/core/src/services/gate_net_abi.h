@@ -54,10 +54,15 @@ typedef struct KilnGateNetApi {
                                      size_t cap, size_t* len);
     /* server: the peer is gone */
     KilnResult(KILN_CALL* view_forget)(uint32_t peer);
+    /* server: whether a client may ask the server for `ref` at all, before its mods see the request (review of G1b):
+     * KILN_OK, or KILN_ERR_UNAVAILABLE with `why` (a stable token first): gate:client_owned for a field of a client-owned
+     * kind (it lives in each client's own Gate: the client's mods write it there). A ref this Gate does not resolve is
+     * not refused here: the mods' decision and the core's write say what happens to it */
+    KilnResult(KILN_CALL* check)(KilnStr ref, char* why, size_t cap);
 } KilnGateNetApi;
 
 #ifdef __cplusplus
 }
-static_assert(sizeof(void*) != 8 || sizeof(KilnGateNetApi) == 96, "kiln.internal.gate.net v1: KilnGateNetApi");
+static_assert(sizeof(void*) != 8 || sizeof(KilnGateNetApi) == 104, "kiln.internal.gate.net v1: KilnGateNetApi");
 #endif
 #endif

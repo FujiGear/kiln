@@ -35,6 +35,7 @@ namespace {
 kiln::gate::Gate* g_real = nullptr;
 KilnResult KILN_CALL t_result(uint64_t t, KilnGateResult* out) { return g_real->result(t, out); }
 KilnResult KILN_CALL t_owner_info(KilnOwner o, KilnGateOwnerInfo* out) { return g_real->owner_info(o, out); }
+KilnResult KILN_CALL t_resolve(KilnStr r, KilnGateField* f, KilnGateKey* k) { return g_real->resolve(r, f, k); }
 KilnGateApi g_api{};
 KilnGateInternalApi g_internal{};
 }  // namespace
@@ -118,6 +119,7 @@ struct World {
 int main() {
     g_api.header = {sizeof g_api, KILN_GATE_VERSION};
     g_api.result = &t_result;
+    g_api.resolve = &t_resolve;
     g_internal.header = {sizeof g_internal, KILN_GATE_INTERNAL_VERSION};
     g_internal.owner_info = &t_owner_info;
 
@@ -212,6 +214,20 @@ int main() {
         check(net->view_next(9, ks(interest), 65536, KILN_GATE_NET_RESET, up.data(), up.size(), &len) == KILN_OK &&
                   has(up.substr(0, len), R"("m":"keep")") && has(up.substr(0, len), R"("f":"stamina")"),
               "server: a peer's join snapshot carries the hold (its mod, its field)");
+
+        // a client-owned kind (G15: camera, UI) is each client's own: the server refuses a request for it before its mods
+        Creatures cam;
+        cam.registry = "cameraState";
+        cam.side = KILN_SIDE_CLIENT;
+        cam.world_kind = KILN_WORLD_CLIENT;
+        cam.build();
+        check(w.g->register_kind(w.svc, &cam.kind, &cam.kind_id, &cam.first) == KILN_OK, "server: a client-owned kind is known here too");
+        char cw[160] = {};
+        check(net->check(ks("cameraState[e:1.1].stamina"), cw, sizeof cw) == KILN_ERR_UNAVAILABLE && has(cw, "gate:client_owned"),
+              "server: a request for a client-owned field is refused gate:client_owned before the mods see it");
+        check(net->check(ks("creatureState[e:2.1].health"), cw, sizeof cw) == KILN_OK && cw[0] == 0,
+              "server: a server-owned field goes on to the mods");
+        check(net->check(ks("nosuch[e:1.1].x"), cw, sizeof cw) == KILN_OK, "server: a ref this Gate does not resolve is not refused there");
     }
 
     // ---- a list field and values a binder keeps itself, over a restart (G7's taming refunds, G8's lists) ----
