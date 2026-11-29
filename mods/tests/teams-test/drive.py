@@ -76,9 +76,9 @@ def data(name, **args):
 def cmd(b, line, wait=0.6):
     r = b.command(line)
     time.sleep(wait)
-    out = " / ".join(r.get("output") or [])
-    log(f"{b.name}: /{line} -> {r.get('result')}: {out[:220]}")
-    return r.get("result"), out
+    out = " / ".join((r.get("output") or []) + ([r["error"]] if r.get("error") else []))
+    log(f"{b.name}: /{line} -> done={r.get('done')}: {out[:220]}")
+    return ("done" if r.get("done") else "refused"), out
 
 
 def last_told(b):
@@ -250,16 +250,20 @@ def first(lab):
     chest = int(re.search(rf"spawned {CHEST} (\d+)", sp[-1]).group(1)) if sp else None
     check(chest is not None, "a kept chest spawned")
     if chest:
-        r = op("objects_protect", entity=chest, players=[steam["Team Alder"]], label="TT chest")
-        check(r.get("ok") and r["data"][0]["entity"] == chest, "objects_protect locks the chest for Team Alder")
+        # lab bots have no SteamID64, so no bot can be a lock's owner: a lock for nobody, admins refused, then allowed
+        r = op("objects_protect", entity=chest, label="TT chest", allowAdmins=False)
+        check(r.get("ok") and r["data"][0]["entity"] == chest, "objects_protect locks the chest (nobody allowed, admins refused)")
+        m2 = kmark()
         cmd(b, f"pt take {chest} 2 0 stayed", 2.5)
-        cmd(a, f"pt take {chest} 1 0 moved", 2.5)
         lk = r["data"][0]
+        r = op("objects_protect", id=lk["id"], entity=chest, label="TT chest", allowAdmins=True)
+        check(r.get("ok") and len(r["data"]) == 1, "objects_protect with the lock's id replaces it (admins allowed)")
+        cmd(a, f"pt take {chest} 1 0 moved", 2.5)
         with open(STATE, "w") as f:
-            json.dump({"chest": chest, "lock": lk["id"], "pos": lk["pos"], "steam": steam}, f)
-        lines = ksince(m, r"protect-test: (PASS|FAIL) take")
-        check(any("PASS take" in ln and "stayed" in ln for ln in lines), "a stranger's move out of the locked chest is refused")
-        check(any("PASS take" in ln and "moved" in ln for ln in lines), "the owner's move out of it goes through")
+            json.dump({"chest": chest, "lock": lk["id"], "pos": lk["pos"]}, f)
+        lines = ksince(m2, r"protect-test: (PASS|FAIL) take")
+        check(any("PASS take" in ln and "stayed" in ln for ln in lines), "a refused player's move out of the locked chest is refused")
+        check(any("PASS take" in ln and "moved" in ln for ln in lines), "an allowed player's move out of it goes through")
     op("save_now")
     time.sleep(3)
 
@@ -279,6 +283,7 @@ def after_restart(lab):
     a, b = bots(lab)
     time.sleep(19)
     if lk and lk[0]["entity"]:
+        data("objects_protect", id=st["lock"], entity=lk[0]["entity"], label="TT chest", allowAdmins=False)
         m = kmark()
         cmd(b, f"pt take {lk[0]['entity']} 2 0 stayed", 2.5)
         lines = ksince(m, r"protect-test: (PASS|FAIL) take")

@@ -372,15 +372,52 @@ internal static partial class Ops
         return locks;
     }
 
+    /// <summary>The lab switch <c>kiln/data/kiln-admin/config.json</c> <c>"teams": {"labAccounts": true}</c>: a player
+    /// with no SteamID64 (a lab bot: no Steam account) is keyed by their account id for teams, PvP and the /team
+    /// commands. Off by default; only the file sets it, read once at load, logged as a warning. Zones and locks still
+    /// allow by SteamID64 (Kiln.Gameplay's check), so such a player is never an allowed owner there.</summary>
+    internal static bool LabAccounts { get; private set; }
+
+    /// <summary>Who a player is for teams: their SteamID64 (or, with the lab switch, their account id); 0 = nobody.</summary>
+    internal static ulong PlayerKey(Player? p) => p is null ? 0 : p.SteamId != 0 ? p.SteamId : LabAccounts ? p.AccountId : 0;
+
+    /// <summary>The online player with this key.</summary>
+    internal static Player? PlayerByKey(ulong key)
+    {
+        if (key == 0 || !Players.Available) return null;
+        if (Players.FindBySteamId(key) is { } p) return p;
+        return LabAccounts ? Players.All.FirstOrDefault(x => x.SteamId == 0 && x.AccountId == key) : null;
+    }
+
+    private static bool ReadLabAccounts(Logger log)
+    {
+        try
+        {
+            var path = Path.Combine(DataDirectory, "config.json");
+            if (!File.Exists(path)) return false;
+            var on = JsonNode.Parse(File.ReadAllText(path), documentOptions: new System.Text.Json.JsonDocumentOptions
+            {
+                CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true,
+            })?["teams"]?["labAccounts"] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+            if (on) log.Warn($"kiln-admin: LAB SWITCH ON ({path} teams.labAccounts): players without a SteamID64 are keyed by their account id for teams and PvP; for lab servers only");
+            return on;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Teams, PvP, the /team commands, bases, protected objects and chest labels (lane B4). Each part checks
     /// its own service; a missing one leaves its ops out.</summary>
     internal static void RegisterProtectSafe(Bridge bridge, Logger log)
     {
         _protectLog = log;
+        LabAccounts = ReadLabAccounts(log);
         TeamStore teams;
         try
         {
-            teams = RegisterTeams(bridge, log, steam => Players.Available && Players.FindBySteamId(steam) is { InGame: true });
+            teams = RegisterTeams(bridge, log, key => PlayerByKey(key) is { InGame: true });
             var rules = new TeamRules(teams, () => Pvp?.Settings ?? PvpSettings.Default, new GameTeamChat(), () => Environment.TickCount64, log);
             if (Chat.Available)
             {
@@ -389,7 +426,7 @@ internal static partial class Ops
             }
             if (Players.Available)
             {
-                Players.Joined += p => teams.SeenAs(p.SteamId, p.Name);
+                Players.Joined += p => teams.SeenAs(PlayerKey(p), p.Name);
                 Players.Left += p => Pvp?.Forget(p.Entity);
             }
         }
@@ -428,7 +465,7 @@ internal static partial class Ops
         _placements = Events.On<BuildEvent>(e =>
         {
             if (e.Kind != BuildKind.PlaceProp || e.Outcome != BuildOutcome.Done || BaseGuard is not { } g) return;
-            if (Players.Available && Players.Find(e.Player) is { SteamId: not 0 } p) g.Placed(p.SteamId, e.Position);
+            if (Players.Available && PlayerKey(Players.Find(e.Player)) is var key and not 0) g.Placed(key, e.Position);
         }, EventPriority.Low);
     }
 

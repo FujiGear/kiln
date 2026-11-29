@@ -265,7 +265,7 @@ internal static partial class Ops
             try { return Players.PositionOf(p.Entity); }
             catch (NotSupportedException) { return null; }
         }
-        return [.. Players.All.Where(p => p.InGame).Select(p => new PvpPlayer(p.Entity, p.SteamId, p.Name, Pos(p)))];
+        return [.. Players.All.Where(p => p.InGame).Select(p => new PvpPlayer(p.Entity, PlayerKey(p), p.Name, Pos(p)))];
     }
 
     /// <summary>The PvP groups, every <see cref="PvpEngine.EverySteps"/> steps or at once after a change.</summary>

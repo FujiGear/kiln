@@ -187,7 +187,7 @@ internal sealed class TeamCommands(TeamRules rules)
 {
     private static (ulong, string) Me(CommandContext c)
     {
-        var steam = c.Source.SteamId;
+        var steam = c.Source.SteamId != 0 ? c.Source.SteamId : Ops.LabAccounts && Players.Available ? Ops.PlayerKey(Players.Find(c.Source.Player)) : 0;
         if (!c.Source.IsPlayer || steam == 0) c.Fail("Teams are for players in the world.");
         return (steam, c.Source.Name);
     }
@@ -256,7 +256,7 @@ internal sealed class GameTeamChat : ITeamChat
 {
     public bool Tell(ulong steamId, string text)
     {
-        if (Players.FindBySteamId(steamId) is not { InGame: true } p) return false;
+        if (Ops.PlayerByKey(steamId) is not { InGame: true } p) return false;
         try { return Chat.Tell(p.Entity, text); }
         catch (InvalidOperationException) { return false; }
     }
@@ -264,9 +264,9 @@ internal sealed class GameTeamChat : ITeamChat
     public (ulong SteamId, string Name)? Online(string who)
     {
         who = who.Trim();
-        var p = ulong.TryParse(who, out var id) ? Players.FindBySteamId(id) : Players.Find(who);
-        return p is { InGame: true, SteamId: not 0 } ? (p.SteamId, p.Name) : null;
+        var p = ulong.TryParse(who, out var id) ? Ops.PlayerByKey(id) : Players.Find(who);
+        return p is { InGame: true } && Ops.PlayerKey(p) is var key and not 0 ? (key, p.Name) : null;
     }
 
-    public bool IsOnline(ulong steamId) => Players.FindBySteamId(steamId) is { InGame: true };
+    public bool IsOnline(ulong steamId) => Ops.PlayerByKey(steamId) is { InGame: true };
 }

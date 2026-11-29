@@ -22,6 +22,8 @@ done
 say "mods: $(ls "$dir/kiln/mods" | tr '\n' ' ')"
 printf '{ "labPort": %s }\n' "$lport" > "$dir/kiln/config/network.json"
 rm -rf "$dir/kiln/data/kiln-admin"   # a clean Kiln.Admin state for the run (teams, zones, locks)
+# lab bots have no SteamID64: Kiln.Admin's lab switch keys them by account id for teams and PvP
+mkdir -p "$dir/kiln/data/kiln-admin" && printf '{ "teams": { "labAccounts": true } }\n' > "$dir/kiln/data/kiln-admin/config.json"
 
 session() {  # <name> <drive phase>
   local name=$1 phase=$2
