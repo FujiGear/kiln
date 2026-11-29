@@ -44,6 +44,7 @@
 #include "hooks_internal.h"
 #include "hooks_modules.h"
 #include "service.h"
+#include "services/kiln_gate.h"
 #include "services/kiln_hooks.h"
 
 // kiln.caps (caps.cpp): a mod fragment's features are capability rows while it is loaded
@@ -236,6 +237,16 @@ KilnResult KILN_CALL h_read_owned(KilnOwner owner, uintptr_t addr, void* dst, si
     if (!owner || !dst || n == 0 || n > (size_t{1} << 20)) return KILN_ERR_INVALID_ARGUMENT;
     if (const NativeTier* t = tier()) return t->read(nullptr, owner, addr, dst, n);
     return copy_bytes(dst, addr, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+// note_owned (G5b): a write the caller already made, recorded as the owner's raw entry; without the Native tier (a test
+// build of kiln.hooks alone, a core without kiln.gate) nothing records it
+KilnResult KILN_CALL h_note_owned(KilnOwner owner, uintptr_t addr, const void* before, const void* after, size_t n,
+                                  uint32_t removal, KilnStr source) {
+    if (!owner || !before || !after || n == 0 || n > 4096 || removal > KILN_GATE_REMOVAL_KEEP ||
+        (source.len && !source.ptr) || source.len > 256)
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (const NativeTier* t = tier()) return t->noted(owner, addr, before, after, n, removal, source);
+    return KILN_ERR_UNAVAILABLE;
 }
 
 code::Image code_image() {
@@ -940,6 +951,8 @@ const KilnHooksApi kTable = {
     // the Native tier through the Gate (0.2.0-dev.32 round 3)
     &h_write_owned,
     &h_read_owned,
+    // a hosted loader's own writes through the Gate (0.2.0-dev.32 round 3, G5b)
+    &h_note_owned,
 };
 
 std::mutex g_ready_mutex;

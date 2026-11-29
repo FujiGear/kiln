@@ -16,7 +16,10 @@
 //  - patch is the owner's raw patch, closed by unpatch ("unpatched") and revoke_owner ("restored"); a RAW_PATCH through
 //    kiln.gate is restored when its owner retires;
 //  - "sym:" refs through sigdb; KilnApi's advanced members counted per module in hooks.json "nativeTier";
-//  - without the Gate, every member as before.
+//  - without the Gate, every member as before;
+//  - note_owned (G5b): a hosted loader's own write (bytes already there) becomes its sub-owner's raw entry
+//    ("emf:<pkg>" from kiln.gate bind_foreign), notes of one place coalesce, revoking the host reverts what still holds the
+//    noted bytes (compare-before-write) and keeps a KEEP note; refused arguments; UNAVAILABLE without the Gate.
 //   native/core/tests/test-hooks-gate.sh
 #include <windows.h>
 
@@ -323,6 +326,63 @@ void test_without_gate(const Mod& mod) {
     check(H->write_owned(o, reinterpret_cast<uintptr_t>(page) + 4, &v, 4) == KILN_OK && u32(reinterpret_cast<uintptr_t>(page) + 4) == 0x1234,
           "no Gate: write_owned writes now");
     check(H->read_owned(o, reinterpret_cast<uintptr_t>(page), &r, 4) == KILN_OK && r == 0x1234, "no Gate: read_owned reads");
+    const uint32_t before = 0;
+    check(H->note_owned(o, reinterpret_cast<uintptr_t>(page) + 4, &before, &v, 4, KILN_GATE_REMOVAL_REVERT, KilnStr{nullptr, 0}) ==
+              KILN_ERR_UNAVAILABLE,
+          "no Gate: note_owned records nothing (KILN_ERR_UNAVAILABLE)");
+    VirtualFree(page, 0, MEM_RELEASE);
+}
+
+// note_owned (G5b): a hosted loader's own write, as kiln-set, kiln-shroudtopia and kiln-emf's get_component diff make them
+void test_noted() {
+    auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    const auto p = reinterpret_cast<uintptr_t>(page);
+    const KilnGateApi* G = kiln::gate::table();
+    const KilnOwner host = kiln::reg::owner_create("plugin:kiln-emf");
+    KilnOwner sub = 0, same = 0, other = 0;
+    const KilnStr emf{"emf", 3}, pkg{"Big_Stacks", 10}, pkg2{"herald", 6};
+    check(G->bind_foreign(host, emf, pkg, &sub) == KILN_OK && sub && G->bind_foreign(host, emf, KilnStr{"big_stacks", 10}, &same) == KILN_OK &&
+              same == sub && G->bind_foreign(host, emf, pkg2, &other) == KILN_OK && other && other != sub,
+          "bind_foreign: one sub-owner per package (names fold to lower case), another for another package");
+    // the host's own write, then the note: the bytes are not written again
+    const uint32_t zero = 0, a = 0x41, b = 0x42, c = 0x43;
+    std::memcpy(page, &a, 4);
+    const std::string src = "emf get_component CurrentTransform e:7";
+    check(H->note_owned(sub, p, &zero, &a, 4, KILN_GATE_REMOVAL_REVERT, KilnStr{src.data(), src.size()}) == KILN_OK && u32(p) == 0x41,
+          "note_owned records the host's write without writing");
+    std::memcpy(page, &b, 4);
+    check(H->note_owned(sub, p, &a, &b, 4, KILN_GATE_REMOVAL_REVERT, KilnStr{src.data(), src.size()}) == KILN_OK, "a second note of the place");
+    std::memcpy(page + 8, &a, 4);
+    H->note_owned(sub, p + 8, &zero, &a, 4, KILN_GATE_REMOVAL_REVERT, KilnStr{nullptr, 0});
+    std::memcpy(page + 16, &a, 4);
+    H->note_owned(sub, p + 16, &zero, &a, 4, KILN_GATE_REMOVAL_KEEP, KilnStr{nullptr, 0});
+    std::memcpy(page + 24, &c, 4);
+    H->note_owned(other, p + 24, &zero, &c, 4, KILN_GATE_REMOVAL_REVERT, KilnStr{nullptr, 0});
+    turn();
+    const std::string r = report();
+    check(has(r, "{\"ref\":\"" + addr(p, 4) + "\",\"kind\":\"write\",\"who\":\"emf:big_stacks\",\"generation\":0"),
+          "...as the package's raw entry, generation 0, named emf:<pkg>", r.substr(0, 600));
+    check(has(r, "\"source\":\"" + src + "\"") && has(r, "\"writes\":2"), "...with the host's label; two notes of one place: one row, 2 writes");
+    check(has(r, "\"who\":\"emf:herald\""), "another package's note is its own row");
+    // the game changes one of them; then the host goes: its packages go with it
+    std::memcpy(page + 8, &c, 4);
+    kiln::reg::owner_revoke(host);
+    turn();
+    turn();
+    check(u32(p) == 0 && u32(p + 24) == 0, "revoking the host reverts its packages' noted bytes still in place (the first before)");
+    check(u32(p + 8) == 0x43, "...keeps a place the game changed since (drifted)");
+    check(u32(p + 16) == 0x41, "...and keeps a KEEP note's bytes (the host puts them back itself)");
+    // refusals
+    check(H->note_owned(0, p, &zero, &a, 4, 0, KilnStr{nullptr, 0}) == KILN_ERR_INVALID_ARGUMENT &&
+              H->note_owned(other, p, nullptr, &a, 4, 0, KilnStr{nullptr, 0}) == KILN_ERR_INVALID_ARGUMENT &&
+              H->note_owned(other, p, &zero, &a, 0, 0, KilnStr{nullptr, 0}) == KILN_ERR_INVALID_ARGUMENT &&
+              H->note_owned(other, p, &zero, &a, 4097, 0, KilnStr{nullptr, 0}) == KILN_ERR_INVALID_ARGUMENT &&
+              H->note_owned(other, p, &zero, &a, 4, 7, KilnStr{nullptr, 0}) == KILN_ERR_INVALID_ARGUMENT,
+          "note_owned refuses owner 0, NULL bytes, 0 or over 4096 bytes and a bad removal");
+    check(H->note_owned(other, p, &zero, &a, 4, 0, KilnStr{nullptr, 0}) == KILN_ERR_REVOKED, "a revoked package: KILN_ERR_REVOKED");
+    const KilnOwner live = kiln::reg::owner_create("mod:old2");
+    check(H->note_owned(live, p, reinterpret_cast<const void*>(0x10), &a, 4, 0, KilnStr{nullptr, 0}) == KILN_ERR_NOT_FOUND,
+          "unreadable before bytes: KILN_ERR_NOT_FOUND");
     VirtualFree(page, 0, MEM_RELEASE);
 }
 
@@ -584,8 +644,8 @@ int main() {
     check(hooks && gate, "kiln.hooks and kiln.gate are registered services");
     H = static_cast<const KilnHooksApi*>(hooks->table);
     check(H->header.size == sizeof(KilnHooksApi) && offsetof(KilnHooksApi, write_owned) == 328 &&
-              offsetof(KilnHooksApi, read_owned) == 336 && sizeof(KilnHooksApi) == 344,
-          "kiln.hooks gains write_owned (328) and read_owned (336): 344 bytes");
+              offsetof(KilnHooksApi, read_owned) == 336 && offsetof(KilnHooksApi, note_owned) == 344 && sizeof(KilnHooksApi) == 352,
+          "kiln.hooks gains write_owned (328), read_owned (336) and note_owned (344): 352 bytes");
     check(hooks->init(), "kiln.hooks starts before kiln.gate");
     test_without_gate(mod);
     check(gate->init(), "kiln.gate starts");
@@ -597,6 +657,7 @@ int main() {
     test_classification(mod, own);
     test_old_members(mod, own, plug);
     test_owned(mod);
+    test_noted();
     test_patches(mod);
     test_views_report(mod);
     test_cost(mod, own);
