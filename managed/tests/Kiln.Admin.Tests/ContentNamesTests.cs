@@ -50,7 +50,7 @@ public sealed class ContentNamesTests
     {
         // a drop table (or a recipe that makes nothing): what the older Kiln.Admin sent, and nothing more
         var drop = Ops.ContentHitJson(0xb7518750, "Drop_Wolf", modified: false, null, NoModNames);
-        Assert.Equal(["id", "name", "modified"], drop.Select(p => p.Key).ToArray());
+        Assert.Equal(new[] { "id", "name", "modified" }, drop.Select(p => p.Key).ToArray());
 
         // an item the catalog Kiln ships does not know: its number and icon key, but no display name
         var shard = new ItemInfo(new ItemId(9), "Kiln_Sample_FrostShard", null, 20, ItemCategory.Materials, ItemRarity.Uncommon,
