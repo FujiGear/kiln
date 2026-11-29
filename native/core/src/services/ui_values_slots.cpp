@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // kiln.ui.values: the inventory slots the game drew in each completed UI frame (chapter 05a §2 "Slot geometry and
 // hover", §5.3; capability ui.slots.inspect; geometry verification remains check 05a-c5).
 //

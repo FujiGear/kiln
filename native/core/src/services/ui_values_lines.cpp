@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // kiln.ui.values: tooltip lines for Kiln's details window (chapter 05a §4.4, §5.1, §5.2, §5.5; capability
 // ui.values.tooltip_lines; acceptance check 05a-c4-viewer remains unplayed). Nothing is drawn into the game's tooltip: session 6 showed
 // that native lines at the detail view's content merge point neither wrap nor reserve space.

@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // kiln.ui.values: native lines inside the game's own item detail view (capability ui.tooltip.lines), the detail's stat
 // numbers scaled (ui.tooltip.values), and the tooltip probe of the guided client session (equipment wave P8b; the
 // wave's TOOLTIPS.md and docs/re/game-ui.md "Native tooltip lines"; client checks equip.c5..equip.c9 unplayed).

@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
+// the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
+// it reaches another player); DESIGN 8.1 G15)
 // kiln.ui.values: the player-UI update, the HUD pairs and the held item (chapter 05a §2 PlayerUiUpdate /
 // PlayerUiPlayCapture / HeldItemCapture, §4.3, §5.1), and the pre-provider stage 09-ui-blocks reads (chapter 09 §4.4).
 //
