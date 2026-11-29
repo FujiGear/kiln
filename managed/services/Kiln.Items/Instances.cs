@@ -507,6 +507,8 @@ internal static class ItemsStartup
         PlayerStorageRuntime.Start();
         // the owner's copy of their storages on their game (kiln:storage), on both sides before anyone joins
         PlayerStorageMirror.Start();
+        // gem sockets (G11b): kiln:gemSockets' values are one more owner of the allowed kinds and the socket rolls
+        GemSocketRegistry.Start();
         if (Environment.GetEnvironmentVariable("KILN_LAB_NO_ENTITY_SOURCES") == "1")
         {
             Backend.Current.Log(0, LogLevel.Warn, "kiln.items: KILN_LAB_NO_ENTITY_SOURCES=1: no item entity source (lab switch)");
