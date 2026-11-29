@@ -39,7 +39,7 @@ bool f_writable(void*, std::string* why) {
     if (why)
         *why = info.state == KILN_WORLD_WRITES_PENDING ? "the write program waits for a server world"
                : info.state == KILN_WORLD_WRITES_OFF   ? "tracked writes are off on this build"
-                                                        : "no loaded mod lists keen::ecs::CurrentTransform in its kiln.mod.json \"writes\" "
+                                                        : "no loaded mod lists CurrentTransform in its kiln.mod.json \"writes\" "
                                                           "(the frame fields are tracked writes of it)";
     return false;
 }

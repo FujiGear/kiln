@@ -100,7 +100,7 @@ void test_writes_once_per_step() {
     f.world.writable = false;
     const uint64_t tw = f.put(a, GF::kScaleX, 11, 1.25);
     f.tick();
-    check(res(*f.g, tw).outcome == KILN_GATE_REFUSED && has(res(*f.g, tw).reason, "gate:unmapped: no loaded mod lists keen::ecs::CurrentTransform"),
+    check(res(*f.g, tw).outcome == KILN_GATE_REFUSED && has(res(*f.g, tw).reason, "gate:unmapped: no loaded mod lists CurrentTransform"),
           "no write list: refused, saying what to add");
     f.world.writable = true;
     // revert on removal: the mod's frame writes come back (compare-before-write)

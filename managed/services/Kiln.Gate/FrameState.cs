@@ -8,7 +8,7 @@ using System.Numerics;
 namespace Kiln;
 
 /// <summary>Per-frame values of live entities through the Gate: <c>frame[e:4711].transform.scale.x</c>. A write is a tracked
-/// write of the entity's CurrentTransform in the next step (its mod must list <c>keen::ecs::CurrentTransform</c> under
+/// write of the entity's CurrentTransform in the next step (its mod must list <c>CurrentTransform</c> under
 /// <c>"writes"</c>); a hold is re-applied after the game's programs every step. Reads on the tick thread are live.</summary>
 [Experimental("KILNX032")]
 public static class FrameState

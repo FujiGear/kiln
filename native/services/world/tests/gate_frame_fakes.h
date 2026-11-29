@@ -134,7 +134,7 @@ struct FakeWorld {
         w.exists = [](void* u, uint32_t e) { return static_cast<FakeWorld*>(u)->ents.count(e) != 0; };
         w.writable = [](void* u, std::string* why) {
             if (static_cast<FakeWorld*>(u)->writable) return true;
-            *why = "no loaded mod lists keen::ecs::CurrentTransform in its kiln.mod.json \"writes\"";
+            *why = "no loaded mod lists CurrentTransform in its kiln.mod.json \"writes\"";
             return false;
         };
         w.submit = [](void* u, uint32_t e, KilnWorldChangeFn c, KilnWorldWriteFn d, void* ctx) -> KilnResult {

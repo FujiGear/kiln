@@ -173,7 +173,7 @@ kiln.world registers the Gate's frame back-end (frame leases read its component 
 
 - **Writes** of a frame field are tracked writes of CurrentTransform: PENDING at the turn, applied inside the next step
   by kiln.world's write program (after the game's programs, marked for the save and replication), then APPLIED with the
-  value before and after, in the next Pre. A field is writable only when a loaded mod lists `keen::ecs::CurrentTransform`
+  value before and after, in the next Pre. A field is writable only when a loaded mod lists `CurrentTransform`
   in its kiln.mod.json `"writes"` (else `gate:unmapped`, saying so): the Gate never adds a write program of its own.
 - **Holds** use the after-programs point: kiln.world's write program calls `run_holds` in every update, after the game's
   programs of the step, and writes a field the game moved back there and then. Where that program runs off the world's
