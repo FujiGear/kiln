@@ -159,7 +159,7 @@ internal sealed class GateKeys
     private Dictionary<string, ServiceEntityData.Replay>? _replays;
     private Dictionary<string, InstanceStore.GatePlace>? _items;                           // record id -> where it is now
     private readonly HashSet<string> _persisted = new(StringComparer.OrdinalIgnoreCase);   // this staging: items' record ids
-    private readonly HashSet<string> _asked = new(StringComparer.OrdinalIgnoreCase);       // this load: record ids the Gate asked for
+    private readonly HashSet<string> _named = new(StringComparer.OrdinalIgnoreCase);       // this load: record ids its gate/ bundles name
 
     internal GateKeys(IWorld world) => _world = world;
 
@@ -205,13 +205,29 @@ internal sealed class GateKeys
 
     internal static string F1(double v) => v.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>A world load is about to be decided: what was matched before means nothing now.</summary>
-    internal void BeginLoad()
+    /// <summary>A world load is about to be decided: what was matched before means nothing now. <paramref name="bundles"/>:
+    /// the load's gate/ bundles, whose item keys keep their marks for the session (EndStage), whatever the core does with
+    /// their records (adopted, set aside, a bundle this build cannot read written back as it is).</summary>
+    internal void BeginLoad(IEnumerable<(string Scope, string Text)>? bundles = null)
     {
         _replays = null;
         _items = null;
         _matched.Clear();
-        _asked.Clear();
+        _named.Clear();
+        foreach (var (_, text) in bundles ?? []) ItemsNamed(text, _named);
+    }
+
+    /// <summary>The record ids of every item key ("i:<record id>") a bundle's text names, in any format: its JSON strings
+    /// that start with i:.</summary>
+    internal static void ItemsNamed(string text, HashSet<string> into)
+    {
+        for (var at = text.IndexOf("\"i:", StringComparison.Ordinal); at >= 0; at = text.IndexOf("\"i:", at, StringComparison.Ordinal))
+        {
+            var end = text.IndexOf('"', at + 3);
+            if (end < 0) return;
+            if (end > at + 3) into.Add(text[(at + 3)..end]);
+            at = end + 1;
+        }
     }
 
     /// <summary>The pump: EntityData may have found entities since, and InstanceData items.</summary>
@@ -229,7 +245,7 @@ internal sealed class GateKeys
         _replays = null;
         _items = null;
         _matched.Clear();
-        _asked.Clear();
+        _named.Clear();
         _persisted.Clear();
     }
 
@@ -245,7 +261,7 @@ internal sealed class GateKeys
     /// <summary>The staging is over: entities that had a key at the last staging and have no live record now lose it, but
     /// not one a saved record was matched to at this load: a record the Gate carries (set aside: its mod failed to load, Q2)
     /// still names it, and the saves keep that record. Items the same way: a mark whose record id the Gate neither staged now
-    /// nor asked for at this load (a record it carries may name it) goes.</summary>
+    /// nor loaded at this load (a record it carries may name it) goes.</summary>
     internal void EndStage()
     {
         try
@@ -258,7 +274,7 @@ internal sealed class GateKeys
         }
         finally
         {
-            _world.Instances?.EndGateStage(new HashSet<string>(_persisted.Concat(_asked), StringComparer.OrdinalIgnoreCase));
+            _world.Instances?.EndGateStage(new HashSet<string>(_persisted.Concat(_named), StringComparer.OrdinalIgnoreCase));
         }
     }
 
@@ -440,7 +456,6 @@ internal sealed class GateKeys
         a = b = 0;
         if (_world.Instances is not { } items) return NoMatcher;  // no instance data here: kept, never applied
         if (record.Length == 0) return Unmatched;
-        _asked.Add(record);  // a record the Gate carries may name it: its mark stays (EndStage)
         _items ??= items.GateIndex();
         if (!_items.TryGetValue(record, out var at)) return Unmatched;
         switch (at.Found)

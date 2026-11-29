@@ -83,7 +83,7 @@ internal static class GateRecords
     {
         if (!_read || _started || Core is not { } core) return;
         _started = true;
-        GateKeys.Shared.BeginLoad();
+        GateKeys.Shared.BeginLoad(Absorbed);
         core.Load(Absorbed, _revision);
     }
 

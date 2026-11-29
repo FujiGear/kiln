@@ -28,6 +28,7 @@ public sealed class GateItemKeysTests : IDisposable
         public readonly List<string> Saved = [];
         public readonly List<(string Registry, string Key)> Carried = [];
         public readonly HashSet<string> SetAside = [];  // records whose mod failed to load (Q2): matched, never adopted
+        public bool Unread;  // the loaded bundles are a newer Kiln's format: kept and written back as they are, never asked
         public readonly Dictionary<string, (uint Answer, uint Kind, ulong A, ulong B)> Answers = [];
 
         public void Load(IReadOnlyList<(string Scope, string Text)> bundles, uint revision)
@@ -62,6 +63,7 @@ public sealed class GateItemKeysTests : IDisposable
 
         private void Ask()
         {
+            if (Unread) return;
             foreach (var (registry, key) in Carried.ToList())
             {
                 var answer = GateKeys.Shared.Match(registry, key, out var kind, out var a, out var b);
@@ -209,10 +211,11 @@ public sealed class GateItemKeysTests : IDisposable
         Assert.Equal(GateKeys.Matched, _core.Answers[ring].Answer);
         _core.Live.Clear();
         _h.Save(6);
-        Assert.Equal(2, Records(_h.Bundle(6, "instances/" + InstanceStore.GateOwner)!).Count);  // both asked at this load
+        Assert.Equal(2, Records(_h.Bundle(6, "instances/" + InstanceStore.GateOwner)!).Count);  // both named by this load's records
 
         // the session after: no record of the Gate names the sword any more; its mark goes at the first save, and the item
-        // data made for the mark alone with it. The ring's carried record still names it
+        // data made for the mark alone with it. The ring's carried record still names it (in whatever format its bundle is:
+        // this fake core's is not format 1)
         var w3 = Restart(6, FakeInstanceWorld.Load(world.SaveGame()));
         Assert.DoesNotContain(sword, _core.Answers.Keys);
         _h.Save(7);
@@ -221,6 +224,19 @@ public sealed class GateItemKeysTests : IDisposable
         var n = w3.HolderAt(ChestTemplate, A);
         Assert.Null(Store.Instances.LiveOf(w3.At(n, 3)));
         Assert.Equal("i:" + Store.Instances.LiveOf(w3.At(n, 4))!.RecordId, ring);
+    }
+
+    [Fact]
+    public void A_mark_named_by_a_bundle_the_core_cannot_read_stays()
+    {
+        var chest = _h.World.Chest(ChestTemplate, A);
+        Hold(_h.World.Give(chest, 3, Rec.Of(Rec.Sword)));
+        _h.Save(5);
+        _core.Unread = true;  // the next process has a core that keeps the bundle as it is (a newer Kiln wrote it)
+        Restart(5, FakeInstanceWorld.Load(_h.World.SaveGame()));
+        Assert.Empty(_core.Answers);  // nothing was asked
+        _h.Save(6);
+        Assert.Single(Records(_h.Bundle(6, "instances/" + InstanceStore.GateOwner)!));  // its record still finds the sword later
     }
 
     [Fact]
