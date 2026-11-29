@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder steamguard (the client's achievement reports to Steam: client-owned, never another player's;
+// DESIGN 8.1 G1b)
 // kiln.steamguard: the achievement guard of the game client. Contract:
 // native/core/abi/services/kiln_steamguard.h; evidence and the reverse engineering:
 // native/services/steamguard/README.md.
