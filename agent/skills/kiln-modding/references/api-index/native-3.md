@@ -1,6 +1,20 @@
-# Native ABI rows (mod API 0.2.29): part 3 of 3
+# Native ABI rows (mod API 0.2.30): part 3 of 3
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
+
+## services/kiln_settings.h — service `kiln.settings`
+### KilnSettingsApi — 96 bytes
+- kiln_settings.h `KilnSettingsApi.status` @8
+- kiln_settings.h `KilnSettingsApi.count` @16 — Number of settings (0 until ready).
+- kiln_settings.h `KilnSettingsApi.info` @24 — Everything about one setting, with its current value.
+- kiln_settings.h `KilnSettingsApi.find` @32 — Index of a setting by its enshrouded_server.json name (case-insensitive).
+- kiln_settings.h `KilnSettingsApi.option` @40 — ENUM options: name and value of option 'ordinal' (0-based, in the game's order).
+- kiln_settings.h `KilnSettingsApi.get` @48
+- kiln_settings.h `KilnSettingsApi.set` @56 — Writes the value into the live block and (unless SET_NO_RESEND) asks the game to send the block to every...
+- kiln_settings.h `KilnSettingsApi.reset` @64 — Back to the world's own value ('initial'); index UINT32_MAX = every setting.
+- kiln_settings.h `KilnSettingsApi.resend` @72 — Asks the game to send the settings block to every player with the next server-info message.
+- kiln_settings.h `KilnSettingsApi.save` @80 — Writes the live values into enshrouded_server.json (status.config_path) with "gameSettingsPreset"...
+- kiln_settings.h `KilnSettingsApi.last_error` @88 — The calling thread's last refusal or error text of set/reset/save ("" if none).
 
 ## services/kiln_skills_client.h — service `kiln.skills.client`
 ### KilnSkillsClientApi — 32 bytes
@@ -26,8 +40,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_spawn.h `KilnSpawnApi.world_key` @112 — thread-safe.
 - kiln_spawn.h `KilnSpawnApi.world_state` @120 — thread-safe.
 - kiln_spawn.h `KilnSpawnApi.capabilities` @128 — thread-safe.
-- kiln_spawn.h `KilnSpawnApi.spawn_by` @136 `0.2.29` — since 0.2.0-dev.32 (the Gate; check header.size): spawn and destroy for 'owner', the same calls at once...
-- kiln_spawn.h `KilnSpawnApi.destroy_by` @144 `0.2.29`
+- kiln_spawn.h `KilnSpawnApi.spawn_by` @136 `0.2.30` — since 0.2.0-dev.32 (the Gate; check header.size): spawn and destroy for 'owner', the same calls at once...
+- kiln_spawn.h `KilnSpawnApi.destroy_by` @144 `0.2.30`
 
 ## services/kiln_station_menus.h — service `kiln.stationmenus`
 ### KilnStationMenusApi — 72 bytes
@@ -137,8 +151,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_time.h `KilnTimeApi.weather_room` @72 `0.2.2` — How many more requests weather_set takes now (0..256).
 - kiln_time.h `KilnTimeApi.weather_change_seq` @80 `0.2.2` — The seq of the newest KilnTimeWeatherChange (0: none yet).
 - kiln_time.h `KilnTimeApi.weather_changes` @88 `0.2.2` — The changes after 'after_seq', oldest first, 'capacity' records of 'item_size' bytes (at least...
-- kiln_time.h `KilnTimeApi.set_time_of_day_by` @96 `0.2.29` — set_time_of_day and set_time_scale as before (the same write at once, the same rules), and the Gate's...
-- kiln_time.h `KilnTimeApi.set_time_scale_by` @104 `0.2.29`
+- kiln_time.h `KilnTimeApi.set_time_of_day_by` @96 `0.2.30` — set_time_of_day and set_time_scale as before (the same write at once, the same rules), and the Gate's...
+- kiln_time.h `KilnTimeApi.set_time_scale_by` @104 `0.2.30`
 
 ## services/kiln_tools.h — service `kiln.tools`
 ### KilnToolsApi — 64 bytes
@@ -186,7 +200,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_types.h `KilnTypesApi.type_impact_name` @192 `0.2.3` — Since 0.2.0-dev.28 (check header.size): the name Impact scripts use for 'type' ("ecs.Health" for...
 - kiln_types.h `KilnTypesApi.in_system_callback` @200 `0.2.3` — Since 0.2.0-dev.28 (check header.size): 1 while the calling thread runs a system_hook callback (before or...
 - kiln_types.h `KilnTypesApi.ecs_registry` @208 `0.2.10` — Appended to v1 (check header.size): the engine's component registration catalog for 'world_kind'...
-- kiln_types.h `KilnTypesApi.event_post_by` @216 `0.2.29` — Since 0.2.0-dev.32 (the Gate, lane G10): event_post owned by the caller's KilnOwner. system_set_enabled...
+- kiln_types.h `KilnTypesApi.event_post_by` @216 `0.2.30` — Since 0.2.0-dev.32 (the Gate, lane G10): event_post owned by the caller's KilnOwner. system_set_enabled...
 
 ## services/kiln_ui.h — service `kiln.ui`, `kiln.ui.tick`, `kiln.craftmenu`
 ### KilnUiApi — 1096 bytes
@@ -344,11 +358,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
 
 ## services/kiln_ui_blocks.h — service `kiln.ui.blocks`
-### KilnUiBlocksApi — 40 bytes
+### KilnUiBlocksApi — 48 bytes
 - kiln_ui_blocks.h `KilnUiBlocksApi.begin_tab_item_ex` @8 `0.2.17`
 - kiln_ui_blocks.h `KilnUiBlocksApi.set_next_item_open` @16 `0.2.17`
 - kiln_ui_blocks.h `KilnUiBlocksApi.item_state` @24 `0.2.17`
 - kiln_ui_blocks.h `KilnUiBlocksApi.input_text_ex` @32 `0.2.17`
+- kiln_ui_blocks.h `KilnUiBlocksApi.input_flags` @40 `0.2.30` — appended in 0.2.0-dev.31.33 (header.size >= 48)
 
 ## services/kiln_ui_chest.h — service `kiln.ui.chest`
 ### KilnUiChestApi — 24 bytes
@@ -431,6 +446,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_vfx.h `KilnVfxApi.resource_budget` @112 `0.2.4` — the resource budget: appended since 0.2.0-dev.29 (version stays 1).
 - kiln_vfx.h `KilnVfxApi.define_vfx_result` @120 `0.2.4` — Defines one VFX block of a mod with an answer. name: the block's name (letters, digits, '-', '_', '.'; at...
 - kiln_vfx.h `KilnVfxApi.vfx_registration` @128 `0.2.4` — The answer for registration_id now: what became of the definition since its call (registered once the...
+
+## services/kiln_villager_guard.h — service `kiln.combat.villagers`
+### KilnVillagerGuardApi — 40 bytes
+- kiln_villager_guard.h `KilnVillagerGuardApi.set_mode` @8 `0.2.30` — tick.
+- kiln_villager_guard.h `KilnVillagerGuardApi.mode` @16 `0.2.30` — any thread.
+- kiln_villager_guard.h `KilnVillagerGuardApi.read_downed` @24 `0.2.30` — tick.
+- kiln_villager_guard.h `KilnVillagerGuardApi.status` @32 `0.2.30` — any thread.
 
 ## services/kiln_window_clock.h — service `kiln.window_clock`
 ### KilnWindowClockApiV1 — 16 bytes
@@ -519,7 +541,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_world.h `KilnWorldApi.named_service_close` @632 `0.2.13` — Ends a view.
 - kiln_world.h `KilnWorldApi.named_service_compare_exchange` @640 `0.2.13` — Compare 'expected' (the whole service, 'bytes' long) with the service and, when equal, write 'desired'...
 - kiln_world.h `KilnWorldApi.ecs_registration` @648 `0.2.13` — since 0.2.0-dev.30.3 (check header.size): one registration of a world's component catalog, at 648 (the...
-- kiln_world.h `KilnWorldApi.ecs_compare_exchange_by` @656 `0.2.29` — since 0.2.0-dev.32 round 3 (the Gate, lane G5b; check header.size >= offsetof(KilnWorldApi...
+- kiln_world.h `KilnWorldApi.ecs_compare_exchange_by` @656 `0.2.30` — since 0.2.0-dev.32 round 3 (the Gate, lane G5b; check header.size >= offsetof(KilnWorldApi...
 
 ## services/kiln_world_budget.h — service `kiln.world.budget`
 ### KilnWorldBudgetApi — 24 bytes

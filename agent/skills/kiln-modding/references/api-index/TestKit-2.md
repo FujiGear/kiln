@@ -1,24 +1,5 @@
 # TestKit (Kiln.TestKit): part 2 of 3
 
-## TestKit.FakeWorld `0.2.2` — The fake world of a harness (`KilnHarness.Entities`): entities with components laid out by Kiln.Game's types, under the real Kiln.World.
-- `All { get; } -> IReadOnlyList<EntityId>` — Every entity made here (and every fake player's entity that was given a component), by id.
-- `BusyReads { get; set; } -> int` `0.2.16` — The next `value` frame-quiet reads from tasks (`ReadMode.FrameQuiet`) answer `ReadStatus.Busy`, as when a server...
-- `BusyWrites { get; set; } -> int` `0.2.16` — The next `value` compare-exchanges from tasks (`WorldConcurrent.TryCompareExchange`) meet the engine's gate taken...
-- `Create() -> EntityId` — Makes an entity with no component and no position.
-- `Create(WorldPosition position) -> EntityId` — Makes an entity that stands at `position`: its `CurrentTransform` (identity rotation, scale 1), which...
-- `Destroy(EntityId entity) -> bool` — Takes an entity and its components out of the world.
-- `Exists(EntityId entity) -> bool` — Whether the entity is in the world: made here, or a fake player's.
-- `GameWrites<T>(string program, TestKit.FakeGameWriter<T>? each = null) -> IDisposable` — A program of the game that writes `T`: from now on `World.WriteInfo` and every tracked write of the type name it...
-- `Get<T>(EntityId entity) -> T` — The entity's component.
-- `GetBytes(EntityId entity, string component) -> byte[]?` — A copy of the component's bytes; null when the entity has none.
-- `Remove<T>(EntityId entity) -> bool` — Takes component `T` off an entity.
-- `Set<T>(EntityId entity, T value) -> TestKit.FakeWorld` — Puts component `T` on an entity, or replaces its value, as if the game had: no write tracking, no event, at once.
-- `SetBytes(EntityId entity, string component, ReadOnlySpan<byte> bytes) -> TestKit.FakeWorld` — Puts a component on an entity by its game name, as bytes: for a component no generated type names.
-- `SetPosition(EntityId entity, WorldPosition position) -> void` — Moves an entity (or gives it its first position): the position in its `CurrentTransform`.
-- `Track(string component, bool save, bool replication) -> void` — Says what the game's write tracking does with a component type, which the kit cannot know: a tracked write of it...
-- `TryGet<T>(EntityId entity, out T value) -> bool` — The entity's component; false when it has none (or one of another size).
-- `Writes { get; } -> IReadOnlyList<TestKit.FakeWorldWrite>` — Every tracked write a mod asked for that reached the world, in the order they ran, with what became of each (a write...
-
 ## TestKit.FakeWorldPosition `0.2.17` — The local player's position, in metres (the publication carries it in 32.32 fixed point).
 - `FakeWorldPosition()`
 - `FakeWorldPosition(double X, double Y, double Z)`
@@ -226,15 +207,15 @@
 
 ## TestKit.HarnessNpcSpeech `0.2.23` — What Kiln clients' speech bubbles would be told (`KilnHarness.NpcSpeech`): the effective override of each NPC (after every mod's priorities) and its running Say, with...
 - `Calls { get; } -> int` — How many set and say calls reached the fake (a test that expects nothing new compares it).
-- `FarewellsOf(EntityId npc, string language = "en-us") -> IReadOnlyList<string>` `0.2.29` — The farewells (`Npcs.Farewells`) a Kiln client's dialogue menu shows for the NPC, in `language`; empty when it keeps...
+- `FarewellsOf(EntityId npc, string language = "en-us") -> IReadOnlyList<string>` `0.2.30` — The farewells (`Npcs.Farewells`) a Kiln client's dialogue menu shows for the NPC, in `language`; empty when it keeps...
 - `LinesOf(EntityId npc, string language = "en-us") -> IReadOnlyList<string>` — The lines a `SpeechMode.Replace` shows, in `language` (a game language key such as "en-us" or "de-de"); empty otherwise.
-- `MenuLinesOf(EntityId npc, string language = "en-us") -> IReadOnlyList<string>` `0.2.29` — The menu's own lines (`Npcs.MenuLine`) a Kiln client's dialogue menu shows for the NPC when it opens, in `language`...
+- `MenuLinesOf(EntityId npc, string language = "en-us") -> IReadOnlyList<string>` `0.2.30` — The menu's own lines (`Npcs.MenuLine`) a Kiln client's dialogue menu shows for the NPC when it opens, in `language`...
 - `ModeOf(EntityId npc) -> SpeechMode` — What the NPC's greeting bubble does: `SpeechMode.Game` when Kiln leaves it to the game.
-- `PickOf(EntityId npc, NpcLineKind kind = NpcLineKind.Greeting) -> string?` `0.2.29` — How the NPC's line of `kind` picks among its lines: "Random", "InOrder", "Seeded(seed)" or "By" (the host's...
-- `PickTopic(EntityId npc, string topicId, EntityId player) -> bool` `0.2.29` — A pick of the topic `topicId` (the id a mod gave it) by `player`, as the host runs it: the topic's OnPick, now, on...
-- `RepliesTo(EntityId player, string language = "en-us") -> IReadOnlyList<(EntityId Npc, string Text)>` `0.2.29` — What `Npcs.MenuSay` (and a topic's reply) told `player`'s menu, oldest first: the NPC and the text in `language`.
+- `PickOf(EntityId npc, NpcLineKind kind = NpcLineKind.Greeting) -> string?` `0.2.30` — How the NPC's line of `kind` picks among its lines: "Random", "InOrder", "Seeded(seed)" or "By" (the host's...
+- `PickTopic(EntityId npc, string topicId, EntityId player) -> bool` `0.2.30` — A pick of the topic `topicId` (the id a mod gave it) by `player`, as the host runs it: the topic's OnPick, now, on...
+- `RepliesTo(EntityId player, string language = "en-us") -> IReadOnlyList<(EntityId Npc, string Text)>` `0.2.30` — What `Npcs.MenuSay` (and a topic's reply) told `player`'s menu, oldest first: the NPC and the text in `language`.
 - `Saying(EntityId npc, string language = "en-us") -> string?` — The text of the Say showing over the NPC now, in `language`; null when none.
-- `TopicsOf(EntityId npc, string language = "en-us") -> IReadOnlyList<string>` `0.2.29` — The labels of the Kiln topics a Kiln client's talk page of the NPC shows after the NPC's own (`Npcs.Topics`, every...
+- `TopicsOf(EntityId npc, string language = "en-us") -> IReadOnlyList<string>` `0.2.30` — The labels of the Kiln topics a Kiln client's talk page of the NPC shows after the NPC's own (`Npcs.Topics`, every...
 
 ## TestKit.HarnessOutlines `0.2.13` — The fake kiln.render's outlines of a harness (`KilnHarness.Outlines`): Ui.World.Outline's own code runs on it.
 - `All { get; } -> IReadOnlyList<TestKit.FakeOutline>` — Every request this harness got, oldest first, ended ones too.
@@ -248,7 +229,7 @@
 - `Setting { get; set; } -> TestKit.FakeOutlineSetting` — The player's kiln.json `"ui": {"outlines": ...}`; applies at the next step.
 - `Showing(EntityId entity) -> TestKit.FakeOutline?` — The request whose colour `entity`'s model shows now, or null.
 
-## TestKit.HarnessPets `0.2.29` — Kiln.Pets offline: the owners in game, the pets' bodies and the hostile pairs a mod declared.
+## TestKit.HarnessPets `0.2.30` — Kiln.Pets offline: the owners in game, the pets' bodies and the hostile pairs a mod declared.
 - `Bodies { get; } -> IReadOnlyList<EntityRef>` — The pets' live bodies (the kit's entities: no game entity stands behind them).
 - `static Character(int n) -> CharacterKey` — A character id for tests: account 0x2222..., id n.
 - `Down(PetId pet) -> void` — The pet's body takes a lethal hit: the roster sees it at the next step and the pet goes down as its definition says.
@@ -358,6 +339,12 @@ enum: Created, Starting, Running, Stopped, Disposed, Abandoned
 - `static operator ==(TestKit.HarnessStorageRecord left, TestKit.HarnessStorageRecord right) -> bool`
 - `Slot { get; init; } -> int` — The slot in the storage (0 to slots - 1).
 
-## TestKit.HarnessTasks `0.2.10` — The Kiln tasks of a harness's mods (`KilnHarness.Tasks`).
-- `Live { get; } -> int` — The tasks that have not ended yet (and ended ones with a hop still to run).
-- `Settle(int maxSteps = 1000, TimeSpan? timeout = null) -> int` — Runs the mods' tasks to their end: waits while their work runs on the workers, and steps the server whenever all of...
+## TestKit.HarnessTaming `0.2.30` — Kiln.Taming offline: the players in game, the creatures they tame and what their inventories hold.
+- `Count(PlayerRef player, ItemId item) -> int` — How many of `item` the player holds now.
+- `Give(PlayerRef player, ItemId item, int count) -> ItemSelection` — Puts `count` of `item` (a plain stack) in a slot of the player's own and returns its selection, as `Taming.Choices`...
+- `Hurt(EntityRef creature, double healthFraction) -> void` — The creature's health is now `healthFraction` of its maximum (a weaken step reads it).
+- `Join(CharacterKey character, WorldPosition at = default(WorldPosition)) -> PlayerRef` — The player is in game at `at` (a character joined to `HarnessPets` too is the same player there).
+- `Leave(PlayerRef player) -> void` — The player left: their attempts fail OwnerLeft at the next step.
+- `NativeStep(EntityRef creature) -> void` — The game counted one native step on the creature (a petting while it ate its bait).
+- `Place(string creature, WorldPosition at, double healthFraction = 1, bool nativeTameable = false) -> EntityRef` — A creature of `creature` (a creatures registry id or a creature block's) at `at`; `nativeTameable`: a tameable wild...
+- `Remove(EntityRef creature) -> void` — The creature is gone (its attempt fails BodyGone).

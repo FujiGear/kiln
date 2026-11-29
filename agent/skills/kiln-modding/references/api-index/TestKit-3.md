@@ -1,27 +1,5 @@
 # TestKit (Kiln.TestKit): part 3 of 3
 
-## TestKit.HarnessStorageRecord `0.2.16` — One record of a player storage in a test: a stack in a slot.
-- `HarnessStorageRecord()`
-- `HarnessStorageRecord(int Slot, ItemId Item, int Count, int Level = 0)`
-- `Count { get; init; } -> int` — How many.
-- `Deconstruct(out int Slot, out ItemId Item, out int Count, out int Level) -> void`
-- `Equals(TestKit.HarnessStorageRecord other) -> bool`
-- `Item { get; init; } -> ItemId` — The item.
-- `Level { get; init; } -> int` — Gear's level (0 for a plain stack).
-- `static operator !=(TestKit.HarnessStorageRecord left, TestKit.HarnessStorageRecord right) -> bool`
-- `static operator ==(TestKit.HarnessStorageRecord left, TestKit.HarnessStorageRecord right) -> bool`
-- `Slot { get; init; } -> int` — The slot in the storage (0 to slots - 1).
-
-## TestKit.HarnessTaming `0.2.29` — Kiln.Taming offline: the players in game, the creatures they tame and what their inventories hold.
-- `Count(PlayerRef player, ItemId item) -> int` — How many of `item` the player holds now.
-- `Give(PlayerRef player, ItemId item, int count) -> ItemSelection` — Puts `count` of `item` (a plain stack) in a slot of the player's own and returns its selection, as `Taming.Choices`...
-- `Hurt(EntityRef creature, double healthFraction) -> void` — The creature's health is now `healthFraction` of its maximum (a weaken step reads it).
-- `Join(CharacterKey character, WorldPosition at = default(WorldPosition)) -> PlayerRef` — The player is in game at `at` (a character joined to `HarnessPets` too is the same player there).
-- `Leave(PlayerRef player) -> void` — The player left: their attempts fail OwnerLeft at the next step.
-- `NativeStep(EntityRef creature) -> void` — The game counted one native step on the creature (a petting while it ate its bait).
-- `Place(string creature, WorldPosition at, double healthFraction = 1, bool nativeTameable = false) -> EntityRef` — A creature of `creature` (a creatures registry id or a creature block's) at `at`; `nativeTameable`: a tameable wild...
-- `Remove(EntityRef creature) -> void` — The creature is gone (its attempt fails BodyGone).
-
 ## TestKit.HarnessTasks `0.2.10` — The Kiln tasks of a harness's mods (`KilnHarness.Tasks`).
 - `Live { get; } -> int` — The tasks that have not ended yet (and ended ones with a hop still to run).
 - `Settle(int maxSteps = 1000, TimeSpan? timeout = null) -> int` — Runs the mods' tasks to their end: waits while their work runs on the workers, and steps the server whenever all of...
@@ -111,6 +89,22 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `Draw(uint kind, TestKit.FakeUiItem item, TestKit.FakeUiBar game) -> TestKit.FakeUiBar` — Draws a value of `kind` (`UiValueKind`'s number: 0 detail, 1 slot, 2 held, 3 health, 4 stamina, 5 mana) for `item`...
 - `Registrations { get; } -> int` — Registrations held now (values and tooltip lines).
 
+## TestKit.HarnessVillagerCombat `0.2.30` — The fake game side of villager combat in a harness (`KilnHarness.VillagerCombat`): Kiln.Creatures' own rules (`VillagerCombat.Fight`, `Order`, `Stand`, `Get`...
+- `AddHostile(WorldPosition at) -> EntityId` — A creature hostile to the players' side at `at`.
+- `AddPlayer(EntityId player, WorldPosition at, int level = 1) -> void` — A player in the world at `at`, of `level` (an escort's default level).
+- `AddVillager(WorldPosition at, bool combatBody = true, int health = 1000) -> Villager` — Adds a villager at `at`; with `combatBody` his template got a combat body in this start (`VillagerCombat.CanFight`).
+- `BrainOn(Villager villager) -> bool` — His enemy brain is on now.
+- `Calls { get; } -> IReadOnlyList<string>` — What Kiln asked of the game, in order (worker, brain, goto, values, orders).
+- `Down(Villager villager, EntityId attacker = default(EntityId)) -> void` — A lethal hit downs the villager (kiln.combat's guard keeps him at 1 health); his policy says what follows.
+- `GuardMode(Villager villager) -> VillagerCombatMode` — His mode in kiln.combat's guard now.
+- `Health(Villager villager) -> int` — His health now.
+- `Kill(EntityId hostile) -> void` — The hostile dies (it stays where it was, dead).
+- `RemoveHostile(EntityId hostile) -> void` — The hostile is gone from the world.
+- `RemovePlayer(EntityId player) -> void` — The player leaves the world.
+- `SetState(Villager villager, VillagerState state) -> void` — The villager's own state (his worker's: `Sleep`, `WaitingCloseToPlayer` while a player talks with him, ...).
+- `SetUnavailable(string? reason) -> void` — VillagerCombat answers `Unavailable` with `reason`; null: on again.
+- `WorkerSkipped(Villager villager) -> bool` — His villager worker is skipped now (he fights or lies downed).
+
 ## TestKit.HarnessVoxelMaterials `0.2.22` — The voxel materials of a harness (`KilnHarness.VoxelMaterials`): rows as the game's terraforming registry, world table and items would give them.
 - `Add(int cellId, string name, ItemId lootItem = default(ItemId), int? exchangeRate = null, IReadOnlyList<ItemId>? placingItems = null, string? hardness = null, int healthPoints = 0, Guid guid = default(Guid)) -> TestKit.HarnessVoxelMaterials` — Adds (or replaces) the material of `cellId` (1..127 terrain, 128..255 building).
 - `Reads { get; } -> int` — How many times Kiln read this harness's materials (once, then kept).
@@ -189,7 +183,7 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `NpcSpeech { get; } -> TestKit.HarnessNpcSpeech` `0.2.23` — The kit's fake kiln.npcspeech of this harness: what a Kiln client's speech bubble of each NPC would show after the...
 - `OnMainThread(Action work) -> void` `0.2.10` — Runs `work` on the game client's main thread, where the client world steps (#82): a task started there belongs to...
 - `Outlines { get; } -> TestKit.HarnessOutlines` `0.2.13` — The fake kiln.render's outlines of this harness (Ui.World.Outline): what mods outlined, and the game's side of it...
-- `Pets { get; } -> TestKit.HarnessPets` `0.2.29` — The fake of Kiln.Pets' world (created and installed on first use, gone with the harness).
+- `Pets { get; } -> TestKit.HarnessPets` `0.2.30` — The fake of Kiln.Pets' world (created and installed on first use, gone with the harness).
 - `Players { get; } -> TestKit.HarnessPlayers` — The players on this server: `HarnessPlayers.Join` one, `FakePlayer.Leave`.
 - `PlayerStorage { get; } -> TestKit.HarnessPlayerStorage` `0.2.16` — The fake kiln.items.storage of this harness: the game's side of player storage (joins, restores, saves, leaves, deaths).
 - `Programs { get; } -> TestKit.HarnessPrograms` `0.2.4` — The game's ECS programs in the harness's fake server world (kiln.world v4): the ones a test declares, which...
@@ -214,7 +208,7 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `Step(int steps = 1) -> void` — Runs `steps` server steps, each in the order of Kiln.Host's Pre: the first one loads the mods waiting in `kiln/mods`...
 - `StepUntil(Func<bool> condition, int maxSteps = 1000, TimeSpan pace = default(TimeSpan)) -> int` — Steps until `condition` (checked on the tick thread before each step) is true; returns the steps it took (0 when it...
 - `Stop(string reason = "SIGINT") -> void` — Stops the server at once, as a stop signal does: `ServerStoppingEvent` with `reason`, then every mod's `OnUnload` in...
-- `Taming { get; } -> TestKit.HarnessTaming` `0.2.29` — The fake of Kiln.Taming's world and item costs (created and installed on first use, gone with the harness).
+- `Taming { get; } -> TestKit.HarnessTaming` `0.2.30` — The fake of Kiln.Taming's world and item costs (created and installed on first use, gone with the harness).
 - `Tasks { get; } -> TestKit.HarnessTasks` `0.2.10` — Kiln tasks (`ModContext.Tasks`) of the mods under this harness: they run on the kit's task pool, whose workers are...
 - `Terrain { get; } -> TestKit.HarnessTerrain` `0.2.3` — The fake world behind Kiln.Terrain in this harness: its cells, bases and what overlays wrote.
 - `Time { get; } -> TestKit.HarnessTime` `0.2.2` — The server's day/night clock as the kit's fake of kiln.time runs it on the harness's virtual time.
@@ -226,6 +220,7 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `UiSnapshot { get; } -> TestKit.HarnessUiSnapshot` `0.2.17` — The fake kiln.ui.snapshot of this harness (since 0.2.0-dev.31): publish the live game values that BlockUi.ReadWorld...
 - `UiValues { get; } -> TestKit.HarnessUiValues` `0.2.3` — The fake kiln.ui.values of this harness: draw a value or an item detail view through the registered Ui.Values providers.
 - `Unload(TestKit.ModHandle mod, bool checkCollected = true) -> void` — Unloads `mod`, and first every mod that depends on it (reverse order), as the control command `unload` does.
+- `VillagerCombat { get; } -> TestKit.HarnessVillagerCombat` `0.2.30` — The kit's fake game side of villager combat in this harness: the villagers, players and hostiles a test adds for a...
 - `VoxelMaterials { get; } -> TestKit.HarnessVoxelMaterials` `0.2.22` — The game's voxel materials of this harness's game (the kit's content lookups, since 0.2.0-dev.31.13): what...
 - `World { get; } -> TestKit.HarnessWorld` — The world this server runs: its id, its saves, its sidecar folder.
 - `WorldTables { get; } -> TestKit.HarnessWorldTables` `0.2.4` — Scripts boot pool snapshots and registration refusals.
