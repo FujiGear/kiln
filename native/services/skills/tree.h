@@ -75,6 +75,17 @@ struct Def {
 // Parses one node object. why = the reason when false.
 bool parse_node(const json& j, NodeDef* d, std::string* why);
 
+// dev.32 G6b: a link between two nodes the tree has (the skills registry's links between game nodes), from -> to, as a new
+// node's "from": Reachable walks it both ways. Built into the tree with the nodes, as one more link in `from`'s outgoingLinks and
+// `to`'s incomingLinks; a pair the tree links already (either way) stays as it is. <node> as in NodeDef's from / to.
+struct LinkDef {
+    std::string from, to;
+    KilnOwner owner = 0;
+    std::string owner_id;   // mod id when known
+    int state = kDefined;   // kInTree (or linked already), kError, kOrphaned
+    std::string error;
+};
+
 // A node past the game's caps (index >= 256, or no level slot left): what the shadow hooks need to answer for it.
 struct ShadowNode {
     uint32_t id = 0;
@@ -105,8 +116,9 @@ void icon_guid(const uint8_t guid[16], uint8_t out[16]);
 // shadow_ok: the shadow hooks are on, so nodes past the game's caps (256 nodes, 100 level slots) go in as shadow
 // nodes (index >= 256, up to kMaxNodes); without them such definitions are refused.
 constexpr uint32_t kMaxNodes = 4096;
+// links (optional): the link definitions (state kDefined / kInTree; each gets its state and error).
 Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_copy = false, bool texts_ok = true,
-            bool shadow_ok = false);
+            bool shadow_ok = false, const std::vector<LinkDef*>* links = nullptr);
 
 // Parses `n` back and compares it with the game's `v`: every game node's fields and sub-arrays, every game link, and
 // the added nodes' sub-arrays and links. JSON {"ok", "nodes", "links", "added", "problems": [...]}.

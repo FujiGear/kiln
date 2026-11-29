@@ -145,7 +145,9 @@ typedef struct KilnSkillsApi {
     KilnResult(KILN_CALL* status)(KilnSkillsStatus* out);
     /* Defines game-tree nodes as `owner`'s: `json` is one node object, an array of them, or {"nodes": [...]}, which may
      * name the nodes' "mod" (the native slots go by mod; a mod's code definitions are cached for its next boot) and say
-     * "cache": false (0.2.0-dev.32: not cached; the registry's added nodes, defined again at every start). The node
+     * "cache": false (0.2.0-dev.32: not cached; the registry's added nodes, defined again at every start), and "links":
+     * [{"from": <node>, "to": <node>}] (0.2.0-dev.32 G6b: links between nodes the tree has, the skills registry's links of game
+     * nodes; they replace the owner's earlier links, are never cached, and a pair linked already stays as it is). The node
      * object (docs/kiln/services/skills.md has the full list):
      *   {"guid": fixed GUID (the node id is FNV-1a of its 16 bytes), "name": debug name,
      *    "type": "PassiveSkill" | "Attribute" | "ActiveSkill", "class": "Warrior" | "Mage" | "Ranger" | "Neutral",

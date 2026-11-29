@@ -187,6 +187,7 @@ SetTextsFn g_set_texts = nullptr;
 // ------------------------------------------------------------------------------------------------ definitions ---
 std::mutex g_mu;  // definitions, the build, the live trees
 std::vector<std::unique_ptr<Def>> g_defs;
+std::vector<std::unique_ptr<LinkDef>> g_links;  // dev.32 G6b: links between nodes the tree has (the skills registry's), by owner
 std::vector<uint8_t> g_vanilla;     // the game's resource as first read (before Kiln's override)
 std::vector<uint8_t> g_built;       // what Kiln serves now (empty: nothing served)
 Built g_last;                       // the last build's numbers
@@ -490,12 +491,16 @@ void guard_icons() {
 void rebuild_locked(const char* why) {
     std::vector<Def*> ds;
     for (auto& d : g_defs) ds.push_back(d.get());
+    std::vector<LinkDef*> ls;
+    for (auto& l : g_links) ls.push_back(l.get());
     guard_icons();
     const uint32_t need = g_api->side() == KILN_SIDE_CLIENT ? 2u : 1u;  // a client also needs the screen part
-    Built b = build(g_vanilla.data(), g_vanilla.size(), ds, false, g_set_texts != nullptr, shadow::level() >= need);
+    Built b = build(g_vanilla.data(), g_vanilla.size(), ds, false, g_set_texts != nullptr, shadow::level() >= need, &ls);
     ++g_builds;
     g_dirty = false;
     for (const auto& p : b.problems) SW("%s", p.c_str());
+    for (auto& l : g_links)
+        if (l->state == kError) SW("the link %s -> %s of %s is not in the tree: %s", l->from.c_str(), l->to.c_str(), l->owner_id.c_str(), l->error.c_str());
     for (auto& d : g_defs)
         if (d->state == kError) SW("node %s (%s, %s) is not in the tree: %s", d->node.name.c_str(), guid_str(d->node.guid).c_str(),
                                    d->source.c_str(), d->error.c_str());
@@ -512,7 +517,7 @@ void rebuild_locked(const char* why) {
     KilnAssetKey key{};
     std::memcpy(key.guid, g_key_guid, 16);
     key.type = 0xe4b6994fu;  // keen::SkillTreeResource
-    if (b.added_nodes == 0) {
+    if (b.added_nodes == 0 && b.added_links == 0) {
         if (g_served && A) A->resource_remove(g_owner, &key);
         g_served = false;
         g_built.clear();
@@ -865,23 +870,45 @@ KilnResult KILN_CALL t_define(KilnOwner owner, KilnStr text, char* report, size_
     std::string mod;
     json nodes;
     bool cache = true;  // "cache": false (the registry's nodes, defined again at every start): never in the next boot's cache
+    // dev.32 G6b: "links": [{"from": <node>, "to": <node>}] links between nodes the tree has (the skills registry's links of game
+    // nodes); they replace the owner's earlier ones, are never cached, and go into the tree the next world loads
+    json links;
     if (j.is_array()) nodes = j;
-    else if (j.is_object() && j.contains("nodes")) {
-        nodes = j["nodes"];
+    else if (j.is_object() && (j.contains("nodes") || j.contains("links"))) {
+        nodes = j.contains("nodes") ? j["nodes"] : json::array();
+        if (j.contains("links")) links = j["links"];
         if (j.contains("mod") && j["mod"].is_string()) mod = j["mod"].get<std::string>();
         if (j.contains("cache") && j["cache"].is_boolean()) cache = j["cache"].get<bool>();
     } else if (j.is_object()) nodes = json::array({j});
-    if (!nodes.is_array()) {
+    if (!nodes.is_array() || (!links.is_null() && !links.is_array())) {
         rep["ok"] = false;
-        rep["error"] = "expected a node object, an array of them, or {\"nodes\": [...]}";
+        rep["error"] = "expected a node object, an array of them, or {\"nodes\": [...], \"links\": [{\"from\", \"to\"}]}";
         fill(report, cap, out_len, rep.dump());
         return KILN_ERR_INVALID_ARGUMENT;
+    }
+    std::vector<std::unique_ptr<LinkDef>> new_links;
+    json links_rep = json::array();
+    for (const json& l : links.is_array() ? links : json::array()) {
+        auto d = std::make_unique<LinkDef>();
+        d->owner = owner, d->owner_id = mod;
+        if (l.is_object() && l.contains("from") && l["from"].is_string() && l.contains("to") && l["to"].is_string())
+            d->from = l["from"].get<std::string>(), d->to = l["to"].get<std::string>();
+        json r = {{"from", d->from}, {"to", d->to}, {"state", "defined"}};
+        if (d->from.empty() || d->to.empty()) r["state"] = "error", r["error"] = "a link names its two nodes: {\"from\", \"to\"}";
+        else new_links.push_back(std::move(d));
+        links_rep.push_back(std::move(r));
     }
     int n = 0;
     bool live = false;
     {
         std::lock_guard lock(g_mu);
-        n = load_nodes(owner, mod, "code", nodes, fs::path(widen(api_path(KILN_PATH_KILN))), &nodes_rep);
+        if (links.is_array()) {  // the owner's links, all of them
+            std::erase_if(g_links, [&](const std::unique_ptr<LinkDef>& l) { return l->owner == owner; });
+            n += static_cast<int>(new_links.size());
+            for (auto& l : new_links) g_links.push_back(std::move(l));
+            g_dirty = true;
+        }
+        n += load_nodes(owner, mod, "code", nodes, fs::path(widen(api_path(KILN_PATH_KILN))), &nodes_rep);
         live = !g_live.empty() || g_builds;
         if (live)
             for (auto& d : g_defs)
@@ -900,10 +927,11 @@ KilnResult KILN_CALL t_define(KilnOwner owner, KilnStr text, char* report, size_
     if (live && n)
         SI("%d game-tree node(s) defined after a world read its tree: in the tree at the next world load%s", n,
            mod.empty() || !cache ? "" : " (cached for the next start)");
-    rep["ok"] = n > 0;
+    rep["ok"] = n > 0 || (links.is_array() && links.empty() && nodes.empty());  // an empty "links": the owner's are taken back
     rep["nodes"] = nodes_rep;
+    if (links.is_array()) rep["links"] = links_rep;
     fill(report, cap, out_len, rep.dump());
-    return n > 0 ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+    return rep["ok"].get<bool>() ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
 }
 
 uint32_t KILN_CALL t_undefine_owner(KilnOwner owner) {
@@ -911,6 +939,8 @@ uint32_t KILN_CALL t_undefine_owner(KilnOwner owner) {
     uint32_t n = 0;
     for (auto& d : g_defs)
         if (d->owner == owner && d->state != kOrphaned) d->state = kOrphaned, ++n, g_dirty = true;
+    for (auto& l : g_links)  // G6b: its links too
+        if (l->owner == owner && l->state != kOrphaned) l->state = kOrphaned, ++n, g_dirty = true;
     return n;
 }
 
@@ -1129,12 +1159,17 @@ KilnResult KILN_CALL t_resource(uint32_t which, void* buffer, size_t cap, size_t
             // 0: what would be served now (a scratch build of copies of the definitions); 2: the copy path with no
             // additions (every node and link array rebuilt, nothing added)
             std::vector<Def> copy;
-            if (which == 0)
+            std::vector<LinkDef> lcopy;
+            if (which == 0) {
                 for (auto& d : g_defs) copy.push_back(*d);
+                for (auto& l : g_links) lcopy.push_back(*l);
+            }
             std::vector<Def*> ds;
             for (auto& d : copy) ds.push_back(&d);
+            std::vector<LinkDef*> ls;
+            for (auto& l : lcopy) ls.push_back(&l);
             const uint32_t need = g_api->side() == KILN_SIDE_CLIENT ? 2u : 1u;
-            Built b = build(g_vanilla.data(), g_vanilla.size(), ds, which == 2, g_set_texts != nullptr, shadow::level() >= need);
+            Built b = build(g_vanilla.data(), g_vanilla.size(), ds, which == 2, g_set_texts != nullptr, shadow::level() >= need, &ls);
             bytes = std::move(b.bytes);
         }
         if (report) {
