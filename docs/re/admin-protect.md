@@ -192,3 +192,36 @@ source owner `+0x0c`, target owner `+0x10`, source slot `+0x14`, target slot `+0
 custom amount `+0x26`; a transfer names its source by an owner or a slot and its target by an owner or a slot (both
 set: refused), and the handler resolves a slot's owner by walking OwnerRelationship (S `0x941a60`). All captured in
 `sigdb/symbols/server.d/gameplay-protect.json`; the values equal the reflection's on both exes.
+
+## 7. Lab results (lane b2-protect, 2026-11-29, dedicated lab server 26430253, two lab bots) **[lab]**
+Lab `dev31-b2-protect` (a fresh world; a detached build of dev32 int2 ea53ad1d with this lane merged, for the lab bots),
+mods `labbot-test` and `mods/tests/protect-test`; two bots in the admin group, 1.4 m apart, the attacker with a
+`Weapon_T1_1H_Sword_01` selected and its attack button tapped for 120 steps (`PlayerInput` digital bit 1); item moves,
+sorts, area deposit and Flame Altar actions written into the bot's `PlayerInput` in Post, as a client's input lands.
+Logs: `/mnt/Dongus/kiln-wave/dev31/out/b2-protect/runs/run1`, `run2`.
+
+- **1.2's two open questions, for the sword: answered.** With no pair declared, no hit reaches a player (0
+  `EntityHurtEvent`, health 100). With a hostile pair, the swing hits through the game's own path: `EntityHurtEvent`
+  attacker 16 (the player, the swing's root), target 15, 58 / 87 / 131 per hit (light, heavy, critical), the target
+  killed in run 1 by one 110 hit. So the attack's collision stream does hold other players' bodies; the game's own
+  filter step was the only blocker.
+- **The census (lab switch `hostility-census`):** the sword's program `0x0a73ea32` (GUID `0c3a7176-9336-47a3-ae98-
+  d9433ac5ffbb`, 50 variables, 218 code words) calls **filterFriends** at site `0x05eb3041` and none of the other four
+  natives: 47 to 83 calls per phase, about two thirds of them with a player in the list. isEnemy, isFriend,
+  filterFaction and hasFaction saw no call from a player's program in these runs (bows, staffs and spells are open).
+- **God mode drops it:** with the target in god mode (`Combat.SetInvulnerable`) 14 hits arrived as `EntityHurtEvent`
+  and its health stayed 100. **Withdrawn:** after `SetHostile(.., false)` no further hit (the attachments detached).
+  **Friendly fire:** both players in group 1 with `SetHostile(1, 1)`: the hits apply (100 -> 42 -> 0).
+- **The faction leaves' cross-check** at start: enemy mask `0xf67e`, players friends: as 1.1 says.
+- **Item moves (3.1):** a `One` move from a chest slot to the player went through (chest 50 -> 49); with the chest
+  protected (no owners, admins not allowed) an `All` move out and an `All` move in were refused by the consume write
+  (`ServerConsumedPlayerInput +0x20` = the new version, the stacks unchanged); with only slot 5 protected a move from
+  slot 0 went through and a move into the chest (the game picks the slot) was refused; unlocked, both directions went
+  through. A zone denying Transfer limited to doors let the chest's move through; limited to containers it refused it.
+- **Sort, area deposit (3.1), Flame Altar action (3.2):** each reached kiln.gameplay as its event and was refused for a
+  protected object (the consume write); not protected, the game consumed it itself. An injected interaction with the
+  protected chest arrived as `InteractEvent` with `Kind` Container and the object's id, and was declined.
+- **Kinds:** the spawned `Prop_Decoration_T1_Storage_24` is `Container`; a player is `None`.
+- **Not seen:** a refused move's look on a vanilla client (the prediction's snap-back); a real Flame Altar's action
+  refused (the lab used a chest as the base entity); a protected prop's pick-up refused (Break: no building input in
+  the lab); hits between two real clients; the census of bows, staffs and spells.
