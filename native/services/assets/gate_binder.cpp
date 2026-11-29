@@ -108,10 +108,11 @@ KilnResult KILN_CALL format_key(void*, const KilnGateKey* key, char* buf, size_t
 }
 int32_t KILN_CALL key_alive(void*, const KilnGateKey* key) { return key_id(key) ? 1 : 0; }
 
-// The asset id of a key (a resource's, in the game's namespace: the canonical key is what matters)
+// The asset id of a key (a resource's, in the game's namespace: the canonical key is what matters; a reference's own id)
 void key_text_of(const reg::Id& id, std::string* out) {
-    *out = id.form == reg::Id::Blob ? reg::blob_id("game", id.size, id.h0, id.h1, id.h2)
-                                    : reg::resource_id("game", id.type, id.guid, id.part, id.kind == "icon");
+    *out = id.form == reg::Id::Ref    ? id.ns + ":" + id.kind + "/" + id.name
+           : id.form == reg::Id::Blob ? reg::blob_id("game", id.size, id.h0, id.h1, id.h2)
+                                      : reg::resource_id("game", id.type, id.guid, id.part, id.kind == "icon");
 }
 
 // The entry of a key (nullptr: no layer yet: a game asset nobody layers)
@@ -126,7 +127,8 @@ std::string field_json(const reg::Id& id, uint32_t field) {
     }
     std::string text;
     key_text_of(id, &text);
-    const auto snap = id.form == reg::Id::Ref ? store_registry_snapshot() : store_registry_snapshot_of(text);
+    // that entry's registrations alone when no build is kept (a reference's too): never every entry on a world's thread
+    const auto snap = store_registry_snapshot_of(text);
     const reg::Entry* e = entry_of(*snap, id);
     if (field == f_kind) {
         const std::string kind = e ? e->kind : id.form == reg::Id::Blob ? "blob" : id.kind == "resource" ? reg::kind_of(id.type, false) : id.kind;
