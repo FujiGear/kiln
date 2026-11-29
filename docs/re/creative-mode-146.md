@@ -258,6 +258,10 @@ gives a player. The EML / kfc-parser project (Brabb3l) is a data patcher and exp
   craft with the output and takes nothing (FreeCrafting). Ingredient rows keep showing "missing" in red (their own
   per-ingredient counts); only the buttons change. **[inf]** until a client check: whether some view also needs the
   ingredient counts to enable the button.
+- **Correction (after 0.2.0-dev.31.31)**: `UiCraftableAmount` returns the cached **status** of the menu's dry run (0
+  pending, 1 ready, 2 to 5 refused; docs/re/stations.md §10.2), not a count, and the screen enables Craft and Craft x10
+  only for 1. The `max(result, cap)` hook above could not enable a refused Craft and switched a ready Craft x10 off; it is
+  gone. Free crafting's buttons now come from that dry run itself (stations.md §10.2, "Free crafting").
 - **The server half, inside the game's own transaction** (replacing the disabled "cancel and give" path): the recipe function
   `items/RecipeApply` `0x19a1d0` `[0x3f8f30]` pays the inputs with `rules/InventoryPay` `0x199c80` `[0x3f89e0]` (the
   payment kiln.rules already hooks for the storage upgrade) or, for recipes with flag `0x40`, with a second payer
