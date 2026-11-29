@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.decisions: event:Decision answers through the Gate's event writer; the producers' hooks are the binder's)
 // kiln.decisions v1 (abi/services/kiln_decisions.h): the service around the broker (queue.h) and the metadata table
 // (metadata.h). This file holds what touches the process: the table's thread and phase checks, the world reads of
 // the metadata sampler, the world events. Producers (death.cpp, ...) are files of their own beside it; host.h is
@@ -18,6 +19,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "../../core/src/gate_events.h"
 #include "host.h"
 #include "kiln_api.h"
 #include "metadata.h"
@@ -274,13 +276,37 @@ KilnResult KILN_CALL d_ack_requests(KilnOwner d, uint64_t batch) {
     if (KilnResult rc = consumer(d, &s); rc != KILN_OK) return rc;
     return g_broker->ack_requests(batch, s.step);
 }
-KilnResult KILN_CALL d_answer(KilnOwner d, const KilnDecisionAnswerV1* answer, KilnDecisionReceiptV1* receipt) {
+// The Gate's event writer of decisions (lane G10, D4): an answer (allow, a death's survival health) is a write of one
+// decision, counted per (field, owner) from inside the answer's own dispatch, for the mod whose handler decided it
+// (answer_by's `by`; answer(): the dispatcher's); the broker applies it as before.
+kiln::gate::events::Kind g_gate_decision("event:Decision", {{"allow", KILN_REGISTRY_TYPE_BOOL}, {"survivalHealth", KILN_REGISTRY_TYPE_INT}});
+
+KilnResult answer_for(KilnOwner d, KilnOwner by, const KilnDecisionAnswerV1* answer, KilnDecisionReceiptV1* receipt) {
     if (!answer) return KILN_ERR_INVALID_ARGUMENT;
     KilnWindowStateV1 s{};
     if (KilnResult rc = consumer(d, &s); rc != KILN_OK) return rc;
+    if (g_gate_decision.attached()) {
+        const KilnOwner who = by ? by : d;
+        kiln::gate::events::Dispatch scope(g_gate_decision, answer, sizeof *answer);
+        KilnContentValue allow{};
+        allow.type = KILN_CV_BOOL, allow.i = answer->allow ? 1 : 0, allow.f = static_cast<double>(allow.i);
+        // a `by` the Gate does not know (revoked, never an owner) is not counted; the answer is applied either way
+        if (!g_gate_decision.write(who, 0, allow, answer) && who != d) g_gate_decision.write(d, 0, allow, answer);
+        if (answer->kind == 1 && answer->allow == 0) {  // a death prevented: the health it leaves
+            KilnContentValue hp{};
+            hp.type = KILN_CV_INT, hp.i = answer->survival_health, hp.f = answer->survival_health;
+            if (!g_gate_decision.write(who, 1, hp, answer) && who != d) g_gate_decision.write(d, 1, hp, answer);
+        }
+    }
     const KilnResult rc = g_broker->answer(*answer, receipt, s.step);
     g_broker->drain_sinks();
     return rc;
+}
+KilnResult KILN_CALL d_answer(KilnOwner d, const KilnDecisionAnswerV1* answer, KilnDecisionReceiptV1* receipt) {
+    return answer_for(d, 0, answer, receipt);
+}
+KilnResult KILN_CALL d_answer_by(KilnOwner d, KilnOwner by, const KilnDecisionAnswerV1* answer, KilnDecisionReceiptV1* receipt) {
+    return answer_for(d, by, answer, receipt);
 }
 KilnResult KILN_CALL d_begin_outcomes(KilnOwner d, uint64_t* batch, uint32_t* records) {
     if (!batch || !records) return KILN_ERR_INVALID_ARGUMENT;
@@ -491,6 +517,7 @@ const KilnDecisionsApiV1 kTable = {
     SAFE_ENTRY(d_window_wanted),   // since 0.2.0-dev.29
     SAFE_ENTRY(d_window_faulted),  // since 0.2.0-dev.29
     &d_is_stopped,
+    SAFE_ENTRY(d_answer_by),  // since 0.2.0-dev.32 (the Gate, lane G10)
 };
 
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
@@ -590,6 +617,12 @@ void KILN_CALL on_ready(void*) {
 // kiln.decisions first, then the component watches (they need to know whether it is on), whatever it returned early for.
 void KILN_CALL on_ready_all(void* user) {
     on_ready(user);
+    {
+        const auto* gi = static_cast<const KilnGateInternalApi*>(
+            g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof KILN_GATE_INTERNAL_SERVICE - 1}, KILN_GATE_INTERNAL_VERSION));
+        const auto* gate = static_cast<const KilnGateApi*>(g_api->service(KilnStr{KILN_GATE_SERVICE, sizeof KILN_GATE_SERVICE - 1}, KILN_GATE_VERSION));
+        if (gi && gate) g_gate_decision.attach(gi, gate, g_owner);
+    }
     component_changes::ready(g_on.load());
 }
 

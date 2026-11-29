@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.build's engine layouts behind the build and terrain actions)
 // kiln.build internals. Engine facts come from sigdb/symbols/server.d/build.json; docs/re/build.md has the evidence.
 #pragma once
 #include <array>

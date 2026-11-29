@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder gameplay (installs the event hooks on demand; reads only)
 #include "demand_hooks.h"
 #include "services/kiln_caps.h"
 #include <algorithm>

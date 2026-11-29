@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (the flameLevel part of the Gate's worldState kind; flame_set is its old front-end, noted)
 // kiln.knowledge: the Mother Flame's level (flame_status, flame_set, flame_result in kiln_knowledge.h).
+//
+// The Gate (lane G9, docs/kiln/services/worldstate.md): worldState.flameLevel is served here (kiln.internal.worldstate
+// part "flameLevel"). A Gate write queues the same request flame_set does, answers PENDING and completes when the program
+// applied it (CLAMPED when the game's formula limited it); flame_set keeps its own path for every caller and its applied
+// change is noted under the caller's owner; a level the game changed itself (an altar) goes to the journal as "game".
 //
 // Evidence: docs/re/world-status.md section 11. The authoritative store is the `Level` attribute component
 // (keen::ecs::Level: UInt32Attribute {rootId, storageOffset, flags, storageCount} + dataStorage[2] = {level, max}) of the
@@ -26,9 +32,12 @@
 #include <deque>
 #include <mutex>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "knowledge_internal.h"
 #include "services/kiln_world.h"
+#include "../time/include/kiln_worldstate.h"
 
 namespace kiln::knowledge {
 namespace {
@@ -58,7 +67,23 @@ constexpr uint64_t kSeenMs = 3000;      // "found": the program saw the progress
 struct Pending {
     uint64_t request;
     uint32_t level;
+    KilnOwner owner = 0;       // who asked (flame_set's caller, or the Gate write's owner)
+    uint64_t gate_ticket = 0;  // a Gate write's PENDING ticket (0: flame_set, or a Gate removal)
+    bool gate = false;         // the Gate's write: the Gate journals it itself (no note)
 };
+
+// The Gate's worldState hub (kiln-time.dll's kiln.internal.worldstate), found lazily; its field index of flameLevel.
+std::atomic<const KilnWorldStateApi*> g_ws{nullptr};
+std::atomic<uint32_t> g_ws_field{0};
+std::atomic<uint32_t> g_last_seen{0};  // the level the program saw last (the game's own changes: foreign)
+KilnContentValue cv_level(uint32_t v) {
+    KilnContentValue c{};
+    c.type = KILN_CV_INT;
+    c.i = v;
+    c.f = static_cast<double>(v);
+    return c;
+}
+void gate_applied(const Pending& p, const KilnFlameResult& r);
 
 struct Await {
     bool active = false;
@@ -199,7 +224,9 @@ using ReadWord = bool (*)(const void*, uint32_t*);
 
 // The formula can fault after partially updating Level. Put back both storage words and verify them before reporting
 // a normal failure. A failure to restore is explicit: the already-marked component may still contain changed state.
-void fail_apply(KilnFlameResult r, uint32_t* slot, uint32_t before, uint32_t cap, const char* why,
+void gate_failed(const Pending& p, const KilnFlameResult& r);
+
+void fail_apply(const Pending& p, KilnFlameResult r, uint32_t* slot, uint32_t before, uint32_t cap, const char* why,
                 WriteWord write = &write_u32, ReadWord read = &read_u32) {
     const bool level_written = write(slot, before);
     const bool cap_written = write(slot + 1, cap);
@@ -213,6 +240,7 @@ void fail_apply(KilnFlameResult r, uint32_t* slot, uint32_t before, uint32_t cap
                   restored ? "previous Level/cap restored" : "ROLLBACK FAILED: Level/cap may be changed");
     g_failed.fetch_add(1);
     publish(r);
+    gate_failed(p, r);
 }
 
 void apply_one(KilnProgramCtx* ctx, uint64_t* iter, void* level, void* reg, const Pending& p, uint64_t update) {
@@ -229,6 +257,7 @@ void apply_one(KilnProgramCtx* ctx, uint64_t* iter, void* level, void* reg, cons
         copy_text(r.reason, sizeof r.reason, "the progress entity's Level is not an initialised attribute on this build");
         g_failed.fetch_add(1);
         publish(r);
+        gate_failed(p, r);
         return;
     }
     uint32_t cap = 0;
@@ -237,6 +266,7 @@ void apply_one(KilnProgramCtx* ctx, uint64_t* iter, void* level, void* reg, cons
         copy_text(r.reason, sizeof r.reason, "the progress entity's Level maximum could not be read; no write made");
         g_failed.fetch_add(1);
         publish(r);
+        gate_failed(p, r);
         return;
     }
     r.before = before;
@@ -247,15 +277,16 @@ void apply_one(KilnProgramCtx* ctx, uint64_t* iter, void* level, void* reg, cons
         copy_text(r.reason, sizeof r.reason, "Level has no change tracker: no persistent write was made");
         g_failed.fetch_add(1);
         publish(r);
+        gate_failed(p, r);
         return;
     }
     if (!write_u32(slot, p.level) || !run_recompute(level, reg)) {
-        fail_apply(r, slot, before, cap, "the attribute write faulted");
+        fail_apply(p, r, slot, before, cap, "the attribute write faulted");
         return;
     }
     uint32_t after = 0;
     if (!read_u32(slot, &after)) {
-        fail_apply(r, slot, before, cap, "Level readback faulted");
+        fail_apply(p, r, slot, before, cap, "Level readback faulted");
         return;
     }
     r.after = after;
@@ -263,7 +294,9 @@ void apply_one(KilnProgramCtx* ctx, uint64_t* iter, void* level, void* reg, cons
     r.status = KILN_OK;
     r.system_level = kNoValue;
     g_applied.fetch_add(1);
+    g_last_seen.store(after);
     if (r.clamped) std::snprintf(r.reason, sizeof r.reason, "the game's formula limited %u to %u (maximum %u)", p.level, after, cap);
+    gate_applied(p, r);  // after the reason: a Gate write's CLAMPED says what the formula did
     g_await.active = true;
     g_await.res = r;
     g_await.applied_update = update;
@@ -312,6 +345,15 @@ void KILN_CALL flame_each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity entity
     uint32_t* slot = attr_slot(level, static_cast<uint32_t>(g_attr_level), reg, &count);
     const bool read = slot && read_u32(slot, &cur);
     if (read && count >= 2) read_u32(reinterpret_cast<uint8_t*>(slot) + 4, &cap);
+    // a level the game changed itself (an altar lit, the admin command): the Gate's journal, if it keeps one
+    if (read && !g_await.active && g_pending_n.load(std::memory_order_acquire) == 0) {
+        const uint32_t last = g_last_seen.exchange(cur);
+        const KilnWorldStateApi* ws = g_ws.load();
+        if (ws && last != 0 && last != cur && g_ws_field.load()) {
+            const KilnContentValue now = cv_level(cur);
+            ws->foreign(g_ws_field.load(), &now, KilnStr{"game", 4});
+        }
+    }
     std::lock_guard lock(g_mu);
     g_snap.seen = read;
     g_snap.seen_ms = now_ms();
@@ -394,7 +436,8 @@ KilnResult KILN_CALL t_flame_status(KilnFlameStatus* out) {
     return KILN_OK;
 }
 
-KilnResult KILN_CALL t_flame_set(KilnOwner, uint32_t level, uint64_t* out_request) {
+// one request on the queue (flame_set's, or the Gate's write); the caller checked level
+KilnResult enqueue(uint32_t level, KilnOwner owner, uint64_t gate_ticket, bool gate, uint64_t* out_request) {
     if (!out_request) return KILN_ERR_INVALID_ARGUMENT;
     *out_request = 0;
     if (level < 1 || level > 255) return KILN_ERR_INVALID_ARGUMENT;
@@ -406,11 +449,101 @@ KilnResult KILN_CALL t_flame_set(KilnOwner, uint32_t level, uint64_t* out_reques
     if (!seen_recently(g_snap)) return KILN_ERR_UNAVAILABLE;  // no world, or no Mother Flame in it
     if (g_pending.size() >= kRequestMax) return KILN_ERR_BUFFER_TOO_SMALL;
     const uint64_t id = g_next++;
-    g_pending.push_back({id, level});
+    g_pending.push_back({id, level, owner, gate_ticket, gate});
     g_pending_n.store(static_cast<uint32_t>(g_pending.size()), std::memory_order_release);
     g_submitted.fetch_add(1);
     *out_request = id;
     return KILN_OK;
+}
+
+KilnResult KILN_CALL t_flame_set(KilnOwner owner, uint32_t level, uint64_t* out_request) {
+    return enqueue(level, owner, 0, false, out_request);
+}
+
+// ---- the Gate's worldState part: flameLevel ----
+KilnResult KILN_CALL part_bind(void*, KilnStr f, uint32_t* id) {
+    if (std::string_view(f.ptr, f.len) != "flameLevel") return KILN_ERR_NOT_FOUND;
+    *id = 1;
+    return KILN_OK;
+}
+KilnResult KILN_CALL part_read(void*, uint32_t, KilnContentValue* out) {
+    KilnFlameStatus st{};
+    st.size = sizeof st;
+    if (t_flame_status(&st) != KILN_OK || !st.found) return KILN_ERR_UNAVAILABLE;
+    *out = cv_level(st.level);
+    return KILN_OK;
+}
+KilnResult KILN_CALL part_write(void*, uint32_t, const KilnGateBindWrite* w, KilnGateResult* out) {
+    const int64_t v = w->value.type == KILN_CV_FLOAT ? static_cast<int64_t>(w->value.f) : w->value.i;
+    auto refuse = [out](const char* why) {
+        out->outcome = KILN_GATE_REFUSED;
+        copy_text(out->reason, sizeof out->reason, why);
+        return KILN_OK;
+    };
+    if (w->bind != KILN_GATE_BIND_ONCE && w->bind != KILN_GATE_BIND_HOLD && w->bind != KILN_GATE_BIND_REVERT)
+        return refuse("gate:read_only: flameLevel takes no hold");
+    if (v < 1 || v > 255) return refuse("gate:range: the flame level is 1..255");
+    uint64_t id = 0;
+    const KilnResult rc = enqueue(static_cast<uint32_t>(v), w->owner, w->ticket, true, &id);
+    if (rc == KILN_ERR_BUFFER_TOO_SMALL) return refuse("gate:queue_full: the flame's request queue is full");
+    if (rc != KILN_OK) return refuse("gate:unmapped: the flame level cannot be set now (no Mother Flame seen, or off on this build)");
+    if (w->ticket) {
+        out->outcome = KILN_GATE_PENDING;  // the program applies it in the next step
+    } else {
+        out->outcome = KILN_GATE_APPLIED;
+        out->after = cv_level(static_cast<uint32_t>(v));
+    }
+    return KILN_OK;
+}
+
+void gate_applied(const Pending& p, const KilnFlameResult& r) {
+    const KilnWorldStateApi* ws = g_ws.load();
+    const uint32_t field = g_ws_field.load();
+    if (!ws || !field) return;
+    if (!p.gate) {  // flame_set: the old path wrote it; the journal names its caller (kiln.knowledge's own when 0)
+        const KilnContentValue before = cv_level(r.before), after = cv_level(r.after);
+        ws->note(p.owner ? p.owner : g_owner, field, &before, &after, KILN_GATE_ONCE, KilnStr{"flame_set", 9});
+        return;
+    }
+    if (!p.gate_ticket) return;
+    KilnGateResult g{};
+    g.size = sizeof g;
+    g.ticket = p.gate_ticket;
+    g.outcome = r.clamped ? KILN_GATE_CLAMPED : KILN_GATE_APPLIED;
+    g.after = cv_level(r.after);
+    if (r.clamped) std::snprintf(g.reason, sizeof g.reason, "gate:range: %s", r.reason);
+    ws->complete(p.gate_ticket, &g);
+}
+
+void gate_failed(const Pending& p, const KilnFlameResult& r) {
+    const KilnWorldStateApi* ws = g_ws.load();
+    if (!ws || !p.gate || !p.gate_ticket) return;
+    KilnGateResult g{};
+    g.size = sizeof g;
+    g.ticket = p.gate_ticket;
+    g.outcome = KILN_GATE_REFUSED;
+    std::snprintf(g.reason, sizeof g.reason, "gate:refused: %s", r.reason);
+    ws->complete(p.gate_ticket, &g);
+}
+
+// kiln-time.dll publishes the hub; it may load after kiln-quests: tried at ready and at each server world's start.
+void attach_world_state() {
+    if (g_ws.load()) return;
+    const auto* ws = static_cast<const KilnWorldStateApi*>(
+        g_api->service(KilnStr{KILN_WORLDSTATE_INTERNAL_SERVICE, sizeof(KILN_WORLDSTATE_INTERNAL_SERVICE) - 1},
+                       KILN_WORLDSTATE_INTERNAL_VERSION));
+    if (!ws || ws->header.size < sizeof(KilnWorldStateApi) || ws->part_size != sizeof(KilnWorldStatePart)) return;
+    static const KilnWorldStatePart part = {sizeof(KilnWorldStatePart), KILN_WORLDSTATE_PART_READ_ANY_THREAD,
+                                            {"flameLevel", 10}, {"kiln.knowledge", 14}, nullptr, &part_bind, &part_read,
+                                            &part_write, nullptr};
+    KilnHandle h = 0;
+    if (ws->attach(g_owner, &part, &h) != KILN_OK) {
+        FW("the Gate's worldState hub did not take flameLevel");
+        return;
+    }
+    g_ws_field.store(ws->field(KilnStr{"flameLevel", 10}));
+    g_ws.store(ws);
+    FI("worldState.flameLevel is served by kiln.knowledge (the Gate)");
 }
 
 KilnResult KILN_CALL t_flame_result(uint64_t request, KilnFlameResult* out) {
@@ -424,8 +557,11 @@ KilnResult KILN_CALL t_flame_result(uint64_t request, KilnFlameResult* out) {
 
 void KILN_CALL flame_world(const KilnWorldEvent* e, void*) {
     if (!e || e->kind != KILN_WORLD_SERVER) return;
+    attach_world_state();
+    g_last_seen.store(0);
     // a new or ended server world: what was seen belongs to the old one
-    std::lock_guard lock(g_mu);
+    std::vector<std::pair<Pending, KilnFlameResult>> dropped;  // the Gate's tickets, answered after the lock
+    std::unique_lock lock(g_mu);
     g_snap = Snap{};
     for (const Pending& p : g_pending) {
         KilnFlameResult r{};
@@ -437,6 +573,7 @@ void KILN_CALL flame_world(const KilnWorldEvent* e, void*) {
         copy_text(r.reason, sizeof r.reason, "the world ended before the change ran");
         g_results[r.request % g_results.size()] = r;
         g_failed.fetch_add(1);
+        dropped.emplace_back(p, r);
     }
     g_pending.clear();
     g_pending_n.store(0, std::memory_order_release);
@@ -454,6 +591,8 @@ void KILN_CALL flame_world(const KilnWorldEvent* e, void*) {
     }
     g_sps = 0;
     g_sps_world = 0;
+    lock.unlock();
+    for (const auto& [p, r] : dropped) gate_failed(p, r);  // NOT_FOUND when the Gate already dropped them with the world
 }
 
 }  // namespace
@@ -515,6 +654,7 @@ void flame_ready() {
     }
     FI("program kiln_flame accepted (Level write slot %d, NetworkServerProgress read slot %d, attribute registry slot %d)",
        s_level, s_nsp, s_reg);
+    attach_world_state();
 }
 
 }  // namespace kiln::knowledge

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.queries: per-frame reads of live state, the Gate's frame views; reads only)
 // kiln.queries (services/kiln_queries.h): the first voxel surface on a segment, and the entities whose origin is inside
 // a sphere or a box. Read-only; server world; tick thread. docs/kiln/services/queries.md, docs/re/queries.md.
 //
@@ -25,6 +26,7 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_queries.h"
 #include "services/kiln_world.h"
+#include "../../core/src/gate_internal.h"
 
 #include "budget.h"
 #include "config.h"
@@ -256,6 +258,7 @@ KilnResult KILN_CALL t_ray_voxels(const KilnQueryRayRequest* req, KilnQueryRayRe
 uint32_t g_transform_hash = 0;
 std::vector<KilnEntity> g_ids;       // tick thread scratch
 std::vector<kq::Origin> g_origins;
+size_t g_origins_read = 0;           // entity origins read so far (tick thread): what entities_by counts for its mod
 
 KilnResult KILN_CALL t_entities(const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity, KilnQueryEntityResult* out) {
     if (!req || !out || req->size < sizeof(KilnQueryEntityRequest) || out->size < sizeof(KilnQueryEntityResult) || (capacity && !ids)) return KILN_ERR_INVALID_ARGUMENT;
@@ -295,6 +298,7 @@ KilnResult KILN_CALL t_entities(const KilnQueryEntityRequest* req, KilnEntity* i
     g_origins.clear();
     for (uint32_t i = 0; i < count; ++i) {
         KilnVec3 p{};
+        ++g_origins_read;
         const KilnResult rc = g_world->position(g_ids[i], &p);
         if (rc == KILN_ERR_NOT_FOUND) continue;  // gone, or it never had a place
         if (rc != KILN_OK) return rc;           // unavailable is not a successful empty overlap
@@ -308,8 +312,49 @@ KilnResult KILN_CALL t_entities(const KilnQueryEntityRequest* req, KilnEntity* i
     return KILN_OK;
 }
 
-const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &t_ray_voxels, &t_entities, &kq::t_path_submit, &kq::t_path_cancel, &kq::t_path_poll, &kq::t_path_retire};
-static_assert(sizeof(KilnQueriesApi) == 56, "kiln.queries v1 is 56 bytes");
+// ---- the Gate (lane G10's review): a query's reads counted against the asking mod's frame-read budget ----
+// kiln.internal.gate frame_charge (DESIGN 4.1, Q4: soft by default, the operator makes it strict); a Kiln without it
+// counts nothing and answers as before
+const KilnGateInternalApi* gate_internal() {
+    static const KilnGateInternalApi* t = [] {
+        const auto* g = static_cast<const KilnGateInternalApi*>(
+            g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof KILN_GATE_INTERNAL_SERVICE - 1}, KILN_GATE_INTERNAL_VERSION));
+        return g && g->header.size >= offsetof(KilnGateInternalApi, frame_charge) + sizeof(void*) && g->frame_charge ? g : nullptr;
+    }();
+    return t;
+}
+// false: over the owner's strict budget (the query gives nothing)
+bool charge(KilnOwner owner, uint32_t reads) {
+    const KilnGateInternalApi* g = owner && reads ? gate_internal() : nullptr;
+    return !g || g->frame_charge(owner, KILN_WORLD_SERVER, reads) != KILN_ERR_UNAVAILABLE;
+}
+
+KilnResult KILN_CALL t_ray_voxels_by(KilnOwner owner, const KilnQueryRayRequest* req, KilnQueryRayResult* out) {
+    if (!req || !out || req->size < sizeof(KilnQueryRayRequest) || out->size < sizeof(KilnQueryRayResult)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_api->on_tick_thread()) return t_ray_voxels(req, out);  // the same refusal
+    if (!charge(owner, 1)) {
+        const uint32_t size = out->size;
+        std::memset(out, 0, sizeof(KilnQueryRayResult));
+        out->size = size;
+        return KQ_REFUSE(out, "FrameBudget");
+    }
+    return t_ray_voxels(req, out);
+}
+KilnResult KILN_CALL t_entities_by(KilnOwner owner, const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity,
+                                   KilnQueryEntityResult* out) {
+    const size_t read_before = g_origins_read;
+    const KilnResult rc = t_entities(req, ids, capacity, out);
+    if (rc != KILN_OK || !out->ok) return rc;
+    if (!charge(owner, static_cast<uint32_t>(g_origins_read - read_before))) {
+        out->ok = 0, out->written = 0, out->total = 0;
+        out->reason = KQ_STR("FrameBudget");
+    }
+    return KILN_OK;
+}
+
+const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &t_ray_voxels, &t_entities, &kq::t_path_submit, &kq::t_path_cancel, &kq::t_path_poll, &kq::t_path_retire,
+                               &t_ray_voxels_by, &t_entities_by};
+static_assert(sizeof(KilnQueriesApi) == 72, "kiln.queries v1 is 72 bytes (ray_voxels_by, entities_by appended in 0.2.0-dev.32)");
 
 // ---- start -------------------------------------------------------------------------------------------------------------
 

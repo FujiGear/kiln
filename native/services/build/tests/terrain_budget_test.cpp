@@ -5,7 +5,7 @@
 static_assert(offsetof(KilnBuildApi, terrain_budget_reserve) == 136);
 static_assert(offsetof(KilnBuildApi, terrain_budget_charge) == 144);
 static_assert(offsetof(KilnBuildApi, grid_for_session) == 152);
-static_assert(sizeof(KilnBuildApi) == 184);
+static_assert(offsetof(KilnBuildApi, write_by) == 184 && sizeof(KilnBuildApi) == 224);  // the Gate owner members (dev.32)
 #include <cstdio>
 int main() {
     kb::TerrainIoBudget b;

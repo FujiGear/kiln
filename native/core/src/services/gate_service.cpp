@@ -146,6 +146,7 @@ KilnResult KILN_CALL i_register_alias(KilnOwner s, uint32_t f, KilnStr t, KilnGa
 KilnResult KILN_CALL i_register_claim(KilnOwner s, KilnStr c, uint32_t f, KilnGateAliasKeyFn m, void* u) {
     return G(g_gate->register_claim(s, c, f, m, u));
 }
+KilnResult KILN_CALL i_frame_charge(KilnOwner o, uint32_t w, uint32_t n) { return G(g_gate->frame_charge(o, w, n)); }
 #undef G
 
 const KilnGateInternalApi kInternal = {
@@ -154,6 +155,7 @@ const KilnGateInternalApi kInternal = {
     sizeof(KilnGateBindWrite),
     &i_register_kind, &i_unregister_kind, &i_note, &i_foreign, &i_owner_info, &i_complete, &i_run_holds,
     &i_set_mod_order, &i_set_mapping, &i_register_raw, &i_register_frame, &i_mod_reload, &i_register_alias, &i_register_claim,
+    &i_frame_charge,  // appended (review of G10; after G8's two, TM3)
 };
 
 bool init() {

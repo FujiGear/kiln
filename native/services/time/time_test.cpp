@@ -58,7 +58,7 @@ void weather_tests() {
                   "the v2 records keep their sizes (Kiln.Time mirrors them)");
     static_assert(offsetof(KilnTimeApi, weather_table) == offsetof(KilnTimeApi, time_scale_hold) + sizeof(void*) &&
                   offsetof(KilnTimeApi, weather_room) == offsetof(KilnTimeApi, weather_set) + sizeof(void*) &&
-                  sizeof(KilnTimeApi) == offsetof(KilnTimeApi, weather_changes) + sizeof(void*),
+                  offsetof(KilnTimeApi, weather_changes) == 11 * sizeof(void*),  // v2's last member: 96 bytes with it (v3 after)
                   "v2 appends after time_scale_hold");
     static_assert(sizeof(KilnTimeWeatherChange) == 40 && offsetof(KilnTimeWeatherChange, seq) == 8 &&
                   offsetof(KilnTimeWeatherChange, now_ns) == 32, "the change record Kiln.Time mirrors");
@@ -167,6 +167,59 @@ void weather_tests() {
     check(weather_fade(w.b.data(), w.o, 1, 1) == 0 && weather_fade(w.b.data(), w.o, 9, 0) == 0,
           "nothing (no fade in the fake) and a missing layer add nothing");
 }
+
+// The Gate's worldState (lane G9): a pin of the clock's speed (generation 1, ARM/DISARM) sits above the old API's hold
+// (Time.SetSpeed: the old stack), and the time of day the Gate writes in seconds wraps into one day.
+void gate_stack_tests() {
+    reset_scale_state();
+    float applied = -99;
+    int calls = 0;
+    auto apply = [&](float v) { applied = v; ++calls; return true; };
+    check(effective_scale_hold() == -1, "no hold: the game decides");
+    check(gate_scale_arm(5, apply) && applied == 5 && effective_scale_hold() == 5, "a Gate pin holds the clock at once");
+    float request = 1;
+    check(!scale_request(true, 5, &request) && request == 5, "while pinned the game's own speed changes are refused");
+    calls = 0;
+    check(change_scale(0, apply) && calls == 0 && g_scale_hold == 0 && effective_scale_hold() == 5,
+          "an old Time.SetSpeed under a pin is kept beneath it (the clock stays at the pin)");
+    check(change_scale(-1, apply) && calls == 0 && g_scale_hold == -1 && effective_scale_hold() == 5,
+          "an old release under a pin changes nothing on the clock");
+    change_scale(2, apply);
+    calls = 0;
+    check(gate_scale_disarm(apply) && calls == 1 && applied == 2 && effective_scale_hold() == 2,
+          "the pin goes: the old hold beneath it comes back");
+    check(gate_scale_arm(0, apply) && effective_scale_hold() == 0, "a second pin");
+    change_scale(-1, apply);
+    calls = 0;
+    check(gate_scale_disarm(apply) && calls == 0 && effective_scale_hold() == -1,
+          "the pin goes with no old hold: nothing applied (the Gate writes the value beneath), the game decides again");
+    check(!gate_scale_arm(NAN, apply) && !gate_scale_arm(-1, apply) && !gate_scale_arm(1001, apply), "a pin takes 0..1000");
+    check(!gate_scale_arm(3, [](float) { return false; }) && effective_scale_hold() == -1, "a failed game call arms nothing");
+    gate_scale_arm(7, apply);
+    scale_world_event(KILN_WORLD_STOPPING, 1, false);
+    check(effective_scale_hold() == -1, "a stopped world ends the pin too (the Gate re-arms its saved holds at load)");
+    check(tod_hours_of_seconds(43200) == 12 && tod_hours_of_seconds(90000) == 1 && tod_hours_of_seconds(-3600) == 23 &&
+              tod_hours_of_seconds(86400) == 0,
+          "seconds after midnight wrap into one day (add 3600 at 23:30 is 00:30)");
+    check(tod_seconds_of_hours(12.5) == 45000, "and back to seconds");
+}
+
+// worldState.timeScale in the Gate's journal (review of G9): the speed is a float32, so the old setter's note, the game's
+// own change and the binder's answers carry the shortest decimal a read gives (1.7, not 1.70000004768). The removal of a
+// mod that set Time.SetSpeed(1.7) compares its note with a read: unequal, it was taken for the game's change ("drifted")
+// and the mod's speed stayed. A request the hold turned into Kiln's own speed is no game change.
+void gate_scale_journal_tests() {
+    check(scale_value(1.7f) == 1.7 && scale_value(0.25f) == 0.25 && scale_value(5.0f) == 5.0 && scale_value(1.0f / 3.0f) != 1.0 / 3.0 &&
+              static_cast<float>(scale_value(1.0f / 3.0f)) == 1.0f / 3.0f,
+          "the clock's speed journals as its float32's shortest decimal (1.7f is 1.7) and round-trips");
+    const ScaleNote n = scale_note(1.7f, 2.2f);
+    check(n.before == 1.7 && n.after == 2.2, "Time.SetSpeed(2.2) after 1.7: noted 1.7 -> 2.2 (what a read gives)");
+    check(scale_note(1.7f, -1.0f).after == 1.0, "a release is noted as the game's speed 1");
+    double game = 0;
+    check(scale_game_change(1.0f, 1.7f, -1.0f, &game) && game == 1.7, "the game's own change (players sleeping) journals 1.7");
+    check(!scale_game_change(1.0f, 5.0f, 5.0f, &game), "a request the hold turned into Kiln's speed is no game change");
+    check(!scale_game_change(1.7f, 1.7f, -1.0f, &game), "a request for the speed it already runs: none");
+}
 }
 int main() {
     // An old caller's prefix has exactly the old layout; the added pointers never change get/set/weather offsets.
@@ -174,6 +227,11 @@ int main() {
         decltype(KilnTimeApi::set_time_of_day) set; decltype(KilnTimeApi::reset_weather) weather; };
     static_assert(sizeof(OldApi) == offsetof(KilnTimeApi, set_time_scale));
     static_assert(offsetof(OldApi, weather) == offsetof(KilnTimeApi, reset_weather));
+    // v3 (the Gate, lane G9): the owner setters at the tail, after v2's last member
+    static_assert(offsetof(KilnTimeApi, set_time_of_day_by) == offsetof(KilnTimeApi, weather_changes) + sizeof(void*) &&
+                  offsetof(KilnTimeApi, set_time_scale_by) == offsetof(KilnTimeApi, set_time_of_day_by) + sizeof(void*) &&
+                  sizeof(KilnTimeApi) == offsetof(KilnTimeApi, set_time_scale_by) + sizeof(void*),
+                  "v3 appends set_time_of_day_by and set_time_scale_by after weather_changes");
     check(!valid_scale(NAN) && !valid_scale(INFINITY) && !valid_scale(-INFINITY) && !valid_scale(1001), "scale rejects all non-finite and oversized values");
     check(valid_scale(-1) && valid_scale(0) && valid_scale(1000), "release, stopped and maximum scales accepted");
     reset_scale_state();
@@ -209,5 +267,7 @@ int main() {
     reader.join();
     check(!bad, "concurrent hold reads observe only whole published values");
     weather_tests();
+    gate_stack_tests();
+    gate_scale_journal_tests();
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

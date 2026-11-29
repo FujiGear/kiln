@@ -137,6 +137,16 @@ instances, `by_kiln`, `held`; the newest 512 are kept). `KilnTimeState.weather_c
 Errors: `KILN_ERR_UNAVAILABLE` (no world yet / build lacks it), `KILN_ERR_WRONG_THREAD`, `KILN_ERR_INVALID_ARGUMENT`
 (non-finite scale, scale above 1000, NaN time, unknown mode).
 
+### The Gate (since 0.2.0-dev.32)
+
+The clock and the weather are `worldState[world].timeOfDay`, `timeScale` and `weather.layer<N>` of the Gate
+(docs/kiln/services/worldstate.md): `Gate.Write(WorldState.TimeOfDay, GateKey.World, seconds)`, a pin of
+`WorldState.TimeScale` (it lies above `Time.SetSpeed`'s hold; when it goes the older hold comes back) or of a weather layer.
+The functions above keep their write at once for every mod and name their caller in the Gate's journal: kiln.time v3
+`set_time_of_day_by(owner, hours, mode)` and `set_time_scale_by(owner, scale)` (Kiln.Time uses them; the v1 members are
+journaled under kiln.time itself), `weather_set` with its owner. When a mod is removed, its time of day stays (the clock
+moved on: drifted) and its speed comes back off while the clock still runs at it.
+
 ## For Kiln.Admin
 `Time.State` gives `{hours, clock, isDay, dayLength, nightLength}`; a set request maps to `Time.Set(hours)` (or
 `Time.Set(text)` for "HH:MM"), inside the tick thread. The command registry can expose it to chat as well, e.g.

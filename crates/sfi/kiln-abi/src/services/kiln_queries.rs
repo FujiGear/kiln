@@ -148,4 +148,6 @@ pub struct KilnQueriesApi {
     pub path_cancel: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
     pub path_poll: Option<unsafe extern "C" fn(KilnOwner, *mut KilnQueryPathUpdate, *mut KilnQueryPathPoint, u32, *mut u32) -> KilnResult>,
     pub path_retire: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
+    pub ray_voxels_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryRayRequest, *mut KilnQueryRayResult) -> KilnResult>,
+    pub entities_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryEntityRequest, *mut KilnEntity, u32, *mut KilnQueryEntityResult) -> KilnResult>,
 }

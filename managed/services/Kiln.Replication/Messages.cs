@@ -217,7 +217,11 @@ public static partial class Replication
         if (t == null || (t->Capabilities() & ReplNetNative.CapMessagesSend) == 0)
             throw ReplicationCaps.Off(ReplicationCaps.Messages, "kiln.repl.net cannot send game messages here");
         int rc;
-        fixed (byte* p = bytes) rc = t->MessageInject(peer.Id, (byte)channel, p, (uint)bytes.Length);
+        var tail = (ReplNetNative.TableTail*)t;
+        fixed (byte* p = bytes)
+            rc = t->Header.Size >= (uint)sizeof(ReplNetNative.TableTail) && tail->MessageInjectBy != null
+                ? tail->MessageInjectBy(Services.CallerOwner, peer.Id, (byte)channel, p, (uint)bytes.Length)  // the Gate records it for the mod
+                : t->MessageInject(peer.Id, (byte)channel, p, (uint)bytes.Length);
         var result = rc switch
         {
             ReplNative.Ok => new InjectResult(true, null),

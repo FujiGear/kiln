@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.repl: event:ReplMessage hook answers through the Gate's event writer; filters and tracking are behaviour hooks, D7)
 // kiln.repl.net's message hooks and the game's message codec: the parts that are plain logic (no game call, no hook),
 // shared by schema.cpp and messages.cpp and tested by tests/repl_msg_test.cpp. Engine facts: docs/re/network.md
 // "Schema and receive sites"; the static read of SchemaEncode / SchemaDecode (server 0x9a8180 / 0x9a77e0, client
@@ -269,10 +270,23 @@ inline uintptr_t call(KilnReplMessageFn fn, const KilnReplMessage* m, void* user
 // ends the chain. A rewrite that fits replaces the bytes in place. A fault keeps the bytes as they were (its edits stayed
 // in the scratch), flags the hook (it is not called again) and the chain goes on: a fault is a pass. Any other answer
 // counts as bad and is a pass.
+// The Gate's event writer of replication messages (lane G10, D4): told each DROP and fitting REWRITE a hook answered, with
+// its owner, the message and the chain's number (one per run_chain that told something: the hooks of one message share
+// it, so the Gate counts who overrode whom inside one message only; repl.cpp counts it per (field, mod) through kiln.gate
+// event_write). Null: nothing told.
+inline void (*g_on_answer)(KilnOwner owner, int32_t answer, const KilnReplMessage& m, uint64_t chain) = nullptr;
+inline std::atomic<uint64_t> g_chains{0};
+
 inline ChainResult run_chain(HookEntry* hooks, uint32_t n, uint8_t side, uint8_t dir, uint8_t channel, uint32_t peer,
                              uint8_t player_socket, uint8_t* data, uint32_t length, uint8_t* scratch, uint32_t scratch_cap) {
     ChainResult res{KILN_REPL_PASS, length, 0};
     bool rewritten = false;
+    uint64_t chain = 0;  // this message's number for the Gate (taken at its first told answer)
+    auto tell = [&](KilnOwner owner, int32_t answer, const KilnReplMessage& m) {
+        if (!g_on_answer) return;
+        if (!chain) chain = g_chains.fetch_add(1, std::memory_order_relaxed) + 1;
+        g_on_answer(owner, answer, m, chain);
+    };
     for (uint32_t i = 0; i < n; ++i) {
         HookEntry& h = hooks[i];
         if (!h.handle.load(std::memory_order_acquire) || h.removed.load(std::memory_order_acquire) ||
@@ -304,10 +318,12 @@ inline ChainResult run_chain(HookEntry* hooks, uint32_t n, uint8_t side, uint8_t
         }
         if (answer == KILN_REPL_PASS) continue;
         if (answer == KILN_REPL_DROP) {
+            tell(h.owner, answer, m);
             res.action = KILN_REPL_DROP;
             return res;
         }
         if (answer == KILN_REPL_REWRITE && new_len <= cap) {
+            tell(h.owner, answer, m);
             std::memcpy(data, scratch, new_len);
             res.length = new_len;
             rewritten = true;

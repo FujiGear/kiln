@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // The iterator layout of one of the game's own programs, from its descriptor (layout.h has the algorithm, shared with
 // Kiln's programs). The descriptor lives in the game's image; its names are read through SEH-guarded copies.
 #include "layout.h"

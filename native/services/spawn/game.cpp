@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.spawn's engine side of the spawn and destroy actions)
 #include "game.h"
 
 #include <windows.h>

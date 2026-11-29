@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.abilities: event:ImpactStarting through the Gate's event writer; the Impact VM's engine access is the binder's)
 // Clean-room from the interpreter (0x990920) and the contract with tools/impact: opcodes 1..30, operand words,
 // stack effects, a computed max depth <= 31 (32 slots, slot 31 = the 0xBAADF00D canary), HALT-terminated code.
 #include "verify.h"

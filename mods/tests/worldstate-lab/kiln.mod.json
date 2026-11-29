@@ -1,0 +1,10 @@
+{
+  "id": "worldstate-lab",
+  "name": "worldState through the Gate: lab probe",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "WorldStateLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab servers only (lane G9): when the lab script writes data/worldstate-lab/go.json it writes the time of day, a weather layer and a world setting through the Gate, pins the clock's speed, spawns a creature with a Gate action, saves the settings and holds a second one; after a restart it checks what came back, then restores enshrouded_server.json. Logs 'PASS'/'FAIL' lines and a SUMMARY."
+}

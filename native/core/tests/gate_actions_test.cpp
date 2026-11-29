@@ -6,6 +6,8 @@
 // catalog. Run by test-gate-actions.sh (ASan/UBSan).
 #include "gate_test_support.h"
 
+#include <chrono>
+
 #include "../src/gate_actions.h"
 #include "../src/services/gate_actions_store.h"
 
@@ -356,6 +358,113 @@ void test_bounds() {
     check(has(rec, R"({"action":"pawnState.kick","who":"big","calls":300,)"), "counts keep every call");
 }
 
+// The catalog says which actions this build refuses (review of G10): an unproven action is listed with its state and
+// reason, and a call of it is refused gate:unproven before any handler runs
+void test_catalog_states() {
+    Fixture f;
+    Pawns locked;
+    locked.build();
+    locked.descs[3].mapping = KILN_REGISTRY_UNPROVEN;  // kick: no lab proof on this build
+    locked.descs[3].reason = ks("gate:unproven: no lab proof of kick on this build");
+    locked.kind.registry = ks("lockedPawnState");
+    locked.kind.fields = locked.descs.data();
+    locked.hp[1] = 50;
+    check(f.g->register_kind(f.svc, &locked.kind, &locked.kind_id, &locked.first) == KILN_OK &&
+              locked.table.attach(&kInternal, f.svc, locked.kind, locked.first) == KILN_OK,
+          "a second kind with an unproven action registers");
+    const std::string cat = f.text(&ActionStore::catalog_json);
+    check(has(cat, R"("action":"pawnState.kick")") && has(cat, R"("receipt":{},"state":"proven","arguments")"),
+          "catalog: a proven action says so");
+    check(has(cat, R"("state":"unproven","reason":"gate:unproven: no lab proof of kick on this build")"),
+          "catalog: an unproven action has its state and reason");
+    KilnGateWrite w = wr(locked.table.field_of(kActKick), Pawns::key(1), KilnContentValue{}, KILN_GATE_OP_SET, KILN_GATE_ACTION);
+    w.json = ks(R"({"why": "afk"})");
+    uint64_t t = 0;
+    f.g->write(f.mod("bouncer"), &w, &t);
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:unproven") && locked.ran.empty(),
+          "calling it: refused gate:unproven, no handler ran");
+}
+
+// The records keep each call's source label (review of G10, found by G9): an old API's noted call names the API it came
+// through ("Combat.Heal"), a Gate call the label its mod gave
+void test_records_keep_the_source() {
+    Fixture f;
+    const KilnOwner old = f.mod("oldmedic");
+    f.pw.table.noted(old, kActHeal, Pawns::key(2), f.step, R"({"amount":10})", R"({"health":80})", "Combat.Heal");
+    const KilnOwner m = f.mod("medic");
+    KilnGateWrite w = wr(f.pw.table.field_of(kActHeal), Pawns::key(1), KilnContentValue{}, KILN_GATE_OP_SET, KILN_GATE_ACTION);
+    w.json = ks(R"({"amount": 5})");
+    w.source = ks("medic bandage");
+    uint64_t t = 0;
+    f.g->write(m, &w, &t);
+    f.turn();
+    const std::string rec = f.text(&ActionStore::records_json);
+    check(has(rec, R"("who":"oldmedic","outcome":"applied",)") && has(rec, R"("source":"Combat.Heal")"),
+          "records: the noted call names the old API it came through");
+    check(has(rec, R"("source":"medic bandage")"), "records: a Gate call keeps its mod's label");
+}
+
+// A handler that takes longer than the whole turn's budget (review of G10, found by G9: a spawn's template search ran 145
+// ms inside the turn) is told once in kiln.log, and the records count it per (action, mod) with the longest time
+void test_slow_handlers_are_named() {
+    Fixture f;
+    Pawns slow;
+    slow.build();
+    slow.kind.registry = ks("slowPawnState");
+    slow.hp[1] = 50;
+    slow.table.on(kActKick, [](void*, A::Call&) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(3);
+        while (std::chrono::steady_clock::now() < until) {
+        }
+    }, &slow);
+    check(f.g->register_kind(f.svc, &slow.kind, &slow.kind_id, &slow.first) == KILN_OK &&
+              slow.table.attach(&kInternal, f.svc, slow.kind, slow.first) == KILN_OK,
+          "a kind with a slow handler registers");
+    const KilnOwner m = f.mod("slowpoke");
+    for (int i = 0; i < 2; ++i) {
+        KilnGateWrite w = wr(slow.table.field_of(kActKick), Pawns::key(1), KilnContentValue{}, KILN_GATE_OP_SET, KILN_GATE_ACTION);
+        w.json = ks(R"({"why": "afk"})");
+        uint64_t t = 0;
+        f.g->write(m, &w, &t);
+    }
+    f.turn();
+    f.turn();
+    const std::string rec = f.text(&ActionStore::records_json);
+    check(has(rec, R"({"action":"slowPawnState.kick","who":"slowpoke","calls":2,)") && has(rec, R"("slow":2,"maxUs":)"),
+          "records: two calls past the turn's budget, with the longest");
+    size_t told = 0;
+    {
+        std::lock_guard l(f.core.log_mu);
+        for (const auto& line : f.core.log) told += line.find("slowPawnState.kick of slowpoke ran") != std::string::npos;
+    }
+    check(told == 1, "kiln.log names the slow action and its mod once");
+}
+
+// A pending call's answer after more than 256 other calls (the recent ring wrapped past it): still its answer, not another
+// call (review of G10)
+void test_pending_after_the_ring_wrapped() {
+    Fixture f;
+    const KilnOwner m = f.mod("spawner"), chatty = f.mod("chatty");
+    const uint64_t t = f.act(m, kActSpawn, 1, R"({"template": "game:wolf", "at": [4, 5, 6], "count": 1})");
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_PENDING, "the spawn is pending");
+    for (int i = 0; i < 300; ++i)  // an old API's immediate calls meanwhile (chat lines, system switches...)
+        f.pw.table.noted(chatty, kActHeal, Pawns::key(2), f.step, R"({"amount":1})", R"({"health":51})", "Combat.Heal");
+    Shim::g = f.g.get();
+    KilnGateInternalApi gi{};
+    gi.header = {sizeof gi, KILN_GATE_INTERNAL_VERSION};
+    gi.complete = &Shim::complete;
+    check(f.pw.table.complete(&gi, t, kActSpawn, m, f.pw.pending_key, f.step + 3, KILN_GATE_APPLIED, R"({"entity":"e:9.1"})", "") == KILN_OK,
+          "complete: answered three steps later");
+    f.turn();
+    const std::string rec = f.text(&ActionStore::records_json);
+    check(has(rec, R"({"action":"pawnState.spawn","who":"spawner","calls":1,"noted":0,"refused":0,"pending":0,)"),
+          "records: one call, no longer pending, after the ring wrapped: " +
+              rec.substr(rec.find("pawnState.spawn") == std::string::npos ? 0 : rec.find("pawnState.spawn") - 11, 120));
+    check(f.receipt(t) == R"({"entity":"e:9.1"})", "its receipt is kept");
+}
+
 }  // namespace
 
 int main() {
@@ -363,5 +472,9 @@ int main() {
     test_queued_calls();
     test_pending_and_noted();
     test_bounds();
+    test_pending_after_the_ring_wrapped();
+    test_catalog_states();
+    test_records_keep_the_source();
+    test_slow_handlers_are_named();
     return finish("gate_actions_test");
 }

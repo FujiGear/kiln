@@ -33,6 +33,7 @@ public:
     static constexpr size_t kRecent = 256;          // the recent ring
     static constexpr size_t kReceipts = 16384;      // receipts kept (oldest first)
     static constexpr uint64_t kKeepUs = 600000000;  // 10 minutes, as the Gate's results
+    static constexpr uint64_t kSlowUs = 1000;       // a handler past the server turn's whole budget (1.0 ms) is slow
 
     explicit ActionStore(const ActionsEnv& env) : env_(env) {}
 
@@ -59,6 +60,8 @@ private:
     struct Entry {  // one action (stable storage: find()'s strings point here while it is registered)
         std::string registry, name, doc, receipt, full;  // full: "creatureState.damage"
         uint32_t field = 0, key_kind = 0, side = 0, world_kind = 0, flags = 0;
+        uint32_t mapping = 0;     // its field's KILN_REGISTRY_MAPPED .. REMOVED as registered (not MAPPED: calls are refused)
+        std::string why;          // its field's reason when not mapped
         KilnOwner service = 0;
         std::vector<Arg> args;
         std::vector<KilnGateActionArg> view;  // args as KilnGateActionArg (pointing into args)
@@ -66,15 +69,21 @@ private:
     };
     struct Count {
         uint64_t calls = 0, noted = 0, refused = 0, pending = 0, last_step = 0;
+        uint64_t slow = 0, max_us = 0;  // handlers that ran longer than the turn's budget; the longest run (microseconds)
+        bool told = false;              // kiln.log named it (once per action and mod)
     };
     struct Recent {
         uint64_t ticket = 0, step = 0;
-        std::string action, key, who, args, receipt, reason;
+        std::string action, key, who, args, receipt, reason, source;
         uint32_t outcome = 0;
         bool noted = false;
     };
     struct Receipt {
         std::string json;
+        uint64_t at_us = 0;
+    };
+    struct Open {  // a PENDING call waiting for its answer (Table::complete): whose counts the answer settles
+        std::string action, who;
         uint64_t at_us = 0;
     };
 
@@ -94,6 +103,8 @@ private:
     std::deque<Recent> recent_;
     std::unordered_map<uint64_t, Receipt> receipts_;
     std::deque<uint64_t> receipt_order_;
+    std::unordered_map<uint64_t, Open> open_;  // PENDING calls by ticket (as long as receipts are kept, at most kReceipts)
+    std::deque<uint64_t> open_order_;
 };
 
 }  // namespace kiln::gate

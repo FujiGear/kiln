@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.settings' reads and writes of the live settings block behind worldState.settings)
 #include "game.h"
 
 #include <cstring>

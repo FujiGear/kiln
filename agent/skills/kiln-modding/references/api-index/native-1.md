@@ -160,7 +160,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_boot.h `KilnBootApiV1.stop_start` @96 `0.2.4` — Appended (0.2.0-dev.29); check header.size before calling.
 
 ## services/kiln_build.h — service `kiln.build`
-### KilnBuildApi — 184 bytes
+### KilnBuildApi — 224 bytes
 - kiln_build.h `KilnBuildApi.status` @8 — any thread
 - kiln_build.h `KilnBuildApi.grid` @16 — Grid geometry.
 - kiln_build.h `KilnBuildApi.ready` @24 — KILN_OK when every streaming tile under the box is loaded.
@@ -183,6 +183,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_build.h `KilnBuildApi.block_at` @160 `0.2.15` — Since 0.2.0-dev.30.6: raw info succeeds with unknown optional metadata/provenance (-1). find_wall...
 - kiln_build.h `KilnBuildApi.find_wall` @168 `0.2.15`
 - kiln_build.h `KilnBuildApi.break_box` @176 `0.2.15`
+- kiln_build.h `KilnBuildApi.write_by` @184 `0.2.29` — since 0.2.0-dev.32 (the Gate; check header.size): write, shape, prop_place, prop_remove and break_box for...
+- kiln_build.h `KilnBuildApi.shape_by` @192 `0.2.29`
+- kiln_build.h `KilnBuildApi.prop_place_by` @200 `0.2.29`
+- kiln_build.h `KilnBuildApi.prop_remove_by` @208 `0.2.29`
+- kiln_build.h `KilnBuildApi.break_box_by` @216 `0.2.29`
 
 ## services/kiln_camera.h — service `kiln.camera`
 ### KilnCameraApi — 88 bytes
@@ -208,7 +213,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_caps.h `KilnCapsApi.generation` @56 `0.2.1` — Counts the changes a reader can see, from 1.
 
 ## services/kiln_chat.h — service `kiln.chat`
-### KilnChatApi — 80 bytes
+### KilnChatApi — 104 bytes
 - kiln_chat.h `KilnChatApi.subscribe` @8 — Players' typed lines.
 - kiln_chat.h `KilnChatApi.unsubscribe` @16
 - kiln_chat.h `KilnChatApi.send` @24 — Server line to one player (to = entity) or to every connected player (to = 0): a notice, shown as its text...
@@ -218,6 +223,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_chat.h `KilnChatApi.status` @56
 - kiln_chat.h `KilnChatApi.inject` @64 — Tests and tools: queue 'text' as if the player with connection handle 'connection' (0 = nobody) had sent it.
 - kiln_chat.h `KilnChatApi.last_line` @72 — Newest inbox line: info and a copy of its text (NUL-terminated, cut to 'capacity').
+- kiln_chat.h `KilnChatApi.send_by` @80 `0.2.29` — since 0.2.0-dev.32 (the Gate, lane G10): the same calls owned by the caller's KilnOwner.
+- kiln_chat.h `KilnChatApi.say_by` @88 `0.2.29`
+- kiln_chat.h `KilnChatApi.inject_by` @96 `0.2.29`
 
 ## services/kiln_client.h — service `kiln.client`
 ### KilnClientApi — 80 bytes

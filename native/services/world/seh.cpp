@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // Structured-exception guards around calls into consumer callbacks and game code. Each frame holds no C++ object
 // with a destructor, as __try requires.
 #include <windows.h>

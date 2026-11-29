@@ -6,7 +6,14 @@
 #include "../flame.cpp"
 
 namespace kiln::knowledge {
-const KilnApi* g_api = nullptr;
+// no Kiln services here: kiln.internal.worldstate (the Gate's hub) is not found, as on a Kiln without kiln-time.dll
+const KilnApi kNoServices = [] {
+    KilnApi a{};
+    a.size = sizeof a;
+    a.service = [](KilnStr, uint32_t) -> const void* { return nullptr; };
+    return a;
+}();
+const KilnApi* g_api = &kNoServices;
 KilnOwner g_owner = 0;
 void logf(int, const char*, ...) {}
 }
@@ -80,7 +87,7 @@ int main() {
     // If guarded restoration itself fails, the final result explicitly says state may have changed.
     level.value = 250; level.cap = 2;
     KilnFlameResult failed{}; failed.size = sizeof failed; failed.request = 6; failed.marked = 1;
-    fail_apply(failed, &level.value, old.value, old.cap, "injected fault", [](void*, uint32_t) { return false; });
+    fail_apply(Pending{6, 250}, failed, &level.value, old.value, old.cap, "injected fault", [](void*, uint32_t) { return false; });
     r.size = sizeof r;
     assert(flame_result(6, &r) == KILN_OK && r.status == KILN_ERR_INTERNAL);
     assert(level.value == 250 && level.cap == 2 && std::strstr(r.reason, "ROLLBACK FAILED"));
@@ -110,5 +117,37 @@ int main() {
         }
     }
     assert(g_pending.empty() && !g_await.active);
+
+    // The Gate's worldState.flameLevel (lane G9, review of G9): a Gate write the game's formula limits answers CLAMPED
+    // with the formula's words, and flame_set's change by a caller without an owner is noted under kiln.knowledge's own.
+    static std::vector<KilnGateResult> completes;
+    static std::vector<KilnOwner> notes;
+    static KilnWorldStateApi hub{};
+    hub.header = {sizeof hub, KILN_WORLDSTATE_INTERNAL_VERSION};
+    hub.part_size = sizeof(KilnWorldStatePart);
+    hub.complete = [](uint64_t, const KilnGateResult* gr) -> KilnResult { completes.push_back(*gr); return KILN_OK; };
+    hub.note = [](KilnOwner o, uint32_t, const KilnContentValue*, const KilnContentValue*, uint32_t, KilnStr) -> KilnResult {
+        notes.push_back(o);
+        return KILN_OK;
+    };
+    g_ws = &hub;
+    g_ws_field = 7;
+    g_owner = 5;
+    g_recompute = [](void* component, void*) {
+        auto* a = static_cast<Attribute*>(component);
+        if (a->value > a->cap) a->value = a->cap;
+    };
+    level.value = 3, level.cap = 20;
+    Pending gate_write{30, 250, 77, 991, true};
+    apply_one(nullptr, iter, &level, &registry, gate_write, 30);
+    assert(completes.size() == 1 && completes[0].ticket == 991 && completes[0].outcome == KILN_GATE_CLAMPED);
+    std::cout << "flame host: the Gate's CLAMPED reason: " << completes[0].reason << "\n";
+    assert(std::strstr(completes[0].reason, "gate:range") && std::strstr(completes[0].reason, "limited 250 to 20"));
+    assert(notes.empty());  // the Gate journals its own write
+    finish_await(true, 1, nullptr);
+    apply_one(nullptr, iter, &level, &registry, Pending{31, 4}, 31);  // flame_set by a caller without an owner
+    assert(notes.size() == 1 && notes[0] == 5);
+    finish_await(true, 1, nullptr);
+    g_ws = nullptr;
     std::cout << "flame host: PASS tracker refusal, marked/clamped write, mirror, world cancellation, verified rollback, explicit rollback failure, serialized queue bound\n";
 }

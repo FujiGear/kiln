@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.queries: per-frame reads of live state, the Gate's frame views; reads only)
 // No frame here holds a C++ object with a destructor, as __try requires.
 #include <windows.h>
 

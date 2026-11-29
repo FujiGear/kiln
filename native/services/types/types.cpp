@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder ecs (kiln.types: ecs[world].systemEnabled/postEvent, actions of the Gate; the type catalog is Kiln's translation)
 // kiln.types: the game's type registry, ECS systems and ECS event streams (native/core/abi/services/kiln_types.h).
 //  - Types: scan.h finds the static type table in the loaded image (no code pattern). Lookups by hash and name are
 //    built once at boot.
@@ -30,6 +31,7 @@
 #include "services/kiln_world.h"
 #include "services/kiln_caps.h"
 #include "ecs_registry.h"
+#include "../../core/src/gate_actions.h"
 #include "../../plugins/set/src/coexist.h"
 
 namespace {
@@ -737,18 +739,141 @@ KilnResult KILN_CALL ecs_registry(uint32_t world_kind, KilnEcsRegistryInfo* info
     return ktypes::ecs::build(src, world_kind, info, rows, capacity, required);
 }
 
+// ---- the Gate (lane G10): switching a game system and posting an ECS event are actions of the "ecs" kind ----
+// ecs[world].systemEnabled {system, enabled}: system_set_enabled for the asking mod (a switch stays while any owner asks);
+// ecs[world].postEvent {hash, bytes}: event_post into the server world. A Gate action runs at the turn; the members run at
+// once as before and are recorded as noted calls of their owner (event_post: kiln.types' own; event_post_by: the caller).
+enum : uint32_t { kEcsSystemEnabled = 0, kEcsPostEvent, kEcsFields };
+const KilnGateActionArg kSystemArgs[] = {
+    {{"system", 6}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1, 0, {nullptr, 0}, {"the game system's name (kiln.types system_find)", 47}},
+    {{"enabled", 7}, KILN_GATE_ARG_BOOL, KILN_GATE_ARG_REQUIRED, 1, 0, {nullptr, 0}, {"false: this mod asks it off; true: releases the ask", 51}},
+};
+const KilnGateActionArg kPostArgs[] = {
+    {{"hash", 4}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 0, 4294967295.0, {nullptr, 0}, {"the event type's hash", 21}},
+    {{"bytes", 5}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1, 0, {nullptr, 0}, {"the event's bytes as hex (the registered size)", 46}},
+};
+const KilnGateActionDesc kEcsActions[] = {
+    {sizeof(KilnGateActionDesc), kEcsSystemEnabled, {"systemEnabled", 13},
+     {"Asks a game system off (or releases the ask): only the systems kiln.types allows", 81}, {nullptr, 0}, kSystemArgs, 2, 0},
+    {sizeof(KilnGateActionDesc), kEcsPostEvent, {"postEvent", 9},
+     {"Posts one ECS event into the server world (handled at the start of the next step)", 82}, {nullptr, 0}, kPostArgs, 2, 0},
+};
+KilnGateFieldDesc ecs_field(const char* name) {
+    KilnGateFieldDesc d{};
+    d.name = KilnStr{name, std::strlen(name)};
+    d.type = KILN_REGISTRY_TYPE_INT;
+    d.applies = KILN_REGISTRY_APPLIES_NOW;
+    d.flags = KILN_GATE_F_ACTION;
+    d.save = KILN_GATE_SAVE_SESSION;
+    d.min = 1, d.max = 0;
+    return d;
+}
+const KilnGateFieldDesc kEcsFieldDescs[] = {ecs_field("systemEnabled"), ecs_field("postEvent")};
+kiln::gate::actions::Table g_ecs_actions{kEcsActions, kEcsFields};
+KilnGateKindDesc g_ecs_kind{};
+const KilnGateKey kWorldKey{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+
+std::string hex_of(const void* data, uint32_t size) {
+    static const char* d = "0123456789abcdef";
+    std::string h;
+    const auto* p = static_cast<const uint8_t*>(data);
+    for (uint32_t i = 0; i < size && i < 255; ++i) h += d[p[i] >> 4], h += d[p[i] & 15];
+    return h;
+}
+
+KilnResult KILN_CALL system_set_enabled_noted(KilnOwner owner, uint32_t i, bool enabled) {
+    const KilnResult rc = system_set_enabled(owner, i, enabled);
+    if (owner && i < g_sys.size()) {
+        nlohmann::json a{{"system", std::string(g_sys[i].name)}, {"enabled", enabled}};
+        g_ecs_actions.noted(owner, kEcsSystemEnabled, kWorldKey, 0, a.dump(), {}, "Types.SetSystemEnabled",
+                            rc == KILN_OK ? KILN_GATE_APPLIED : KILN_GATE_REFUSED,
+                            rc == KILN_OK ? std::string_view() : std::string_view("gate:refused: kiln.types refused the switch"));
+    }
+    return rc;
+}
+KilnResult KILN_CALL event_post_by(KilnOwner owner, uintptr_t world, uint32_t hash, const void* data, uint32_t size) {
+    const KilnResult rc = event_post(world, hash, data, size);
+    if (data && size && size < 256) {
+        nlohmann::json a{{"hash", hash}, {"bytes", hex_of(data, size)}};
+        g_ecs_actions.noted(owner ? owner : g_owner, kEcsPostEvent, kWorldKey, 0, a.dump(), {}, "Types.PostEvent",
+                            rc == KILN_OK ? KILN_GATE_APPLIED : KILN_GATE_REFUSED,
+                            rc == KILN_OK ? std::string_view() : std::string_view("gate:refused: kiln.types refused the event"));
+    }
+    return rc;
+}
+KilnResult KILN_CALL event_post_old(uintptr_t world, uint32_t hash, const void* data, uint32_t size) {
+    return event_post_by(0, world, hash, data, size);
+}
+
+void run_system(void*, kiln::gate::actions::Call& c) {
+    const std::string name = c.args.text("system");
+    int32_t i = system_find(KilnStr{name.data(), name.size()});
+    if (i < 0) return c.refuse("gate:no_key: systemEnabled: no game system \"" + name + "\"");
+    const KilnResult rc = system_set_enabled(c.w.owner, static_cast<uint32_t>(i), c.args.flag("enabled"));
+    if (rc != KILN_OK) c.refuse("gate:refused: systemEnabled: kiln.types refused it (rc " + std::to_string(rc) + ")");
+}
+void run_post(void*, kiln::gate::actions::Call& c) {
+    const std::string hex = c.args.text("bytes");
+    if (hex.size() % 2 || hex.size() > 510) return c.refuse("gate:range: postEvent: \"bytes\" is hex of at most 255 bytes");
+    uint8_t bytes[255];
+    for (size_t i = 0; i < hex.size(); i += 2) {
+        auto v = [](char ch) { return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1; };
+        const int hi = v(hex[i]), lo = v(hex[i + 1]);
+        if (hi < 0 || lo < 0) return c.refuse("gate:range: postEvent: \"bytes\" is hex");
+        bytes[i / 2] = static_cast<uint8_t>(hi * 16 + lo);
+    }
+    const KilnResult rc = event_post(g_api->world(KILN_WORLD_SERVER), static_cast<uint32_t>(c.args.integer("hash")), bytes,
+                                     static_cast<uint32_t>(hex.size() / 2));
+    if (rc != KILN_OK) c.refuse("gate:refused: postEvent: kiln.types refused it (rc " + std::to_string(rc) + ")");
+}
+KilnResult KILN_CALL ecs_action(void*, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult* out) {
+    return g_ecs_actions.dispatch(k, w, out);
+}
+void gate_ready() {
+    const auto* gi = static_cast<const KilnGateInternalApi*>(
+        g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof KILN_GATE_INTERNAL_SERVICE - 1}, KILN_GATE_INTERNAL_VERSION));
+    const auto* ga = static_cast<const KilnGateActionsInternalApi*>(g_api->service(
+        KilnStr{KILN_GATE_ACTIONS_INTERNAL_SERVICE, sizeof KILN_GATE_ACTIONS_INTERNAL_SERVICE - 1}, KILN_GATE_ACTIONS_INTERNAL_VERSION));
+    if (!gi || gi->kind_desc_size != sizeof(KilnGateKindDesc) || gi->bind_write_size != sizeof(KilnGateBindWrite)) return;
+    g_ecs_kind.size = sizeof g_ecs_kind;
+    g_ecs_kind.space = KILN_GATE_SPACE_INST;
+    g_ecs_kind.registry = KilnStr{"ecs", 3};
+    g_ecs_kind.fields = kEcsFieldDescs;
+    g_ecs_kind.field_count = kEcsFields;
+    g_ecs_kind.key_kind = KILN_GATE_KEY_WORLD;
+    g_ecs_kind.world_kind = KILN_WORLD_SERVER;
+    g_ecs_kind.side = KILN_SIDE_SERVER;
+    g_ecs_kind.flags = KILN_GATE_KIND_NO_SAVE;
+    g_ecs_kind.resolve_key = [](void*, KilnStr t, KilnGateKey* out) -> KilnResult {
+        if (std::string(t.ptr ? t.ptr : "", t.len) != "world") return KILN_ERR_NOT_FOUND;
+        *out = kWorldKey;
+        return KILN_OK;
+    };
+    g_ecs_kind.key_alive = [](void*, const KilnGateKey*) -> int32_t { return 1; };
+    g_ecs_kind.read = [](void*, const KilnGateKey*, uint32_t, KilnContentValue*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    g_ecs_kind.action = &ecs_action;
+    g_ecs_actions.on(kEcsSystemEnabled, &run_system, nullptr);
+    g_ecs_actions.on(kEcsPostEvent, &run_post, nullptr);
+    uint32_t kind = 0, first = 0;
+    if (gi->register_kind(g_owner, &g_ecs_kind, &kind, &first) != KILN_OK) return;
+    g_ecs_actions.attach(ga, g_owner, g_ecs_kind, first);
+    logf(KILN_LOG_INFO, "types: system switches and event posts are actions of the Gate (ecs[world].systemEnabled, postEvent)");
+}
+
 const KilnTypesApi kTable = {
     {sizeof(KilnTypesApi), KILN_TYPES_VERSION}, &status, &type_count, &type_at, &type_by_hash, &type_by_name, &type_info,
     &type_field, &type_enum, &component_type_count, &component_type_at, &event_type_count, &event_type_at,
-    &system_count, &system_info, &system_find, &system_set_enabled, &profile, &event_each, &event_post, &system_release_owner, &system_hook, &system_unhook,
+    &system_count, &system_info, &system_find, &system_set_enabled_noted, &profile, &event_each, &event_post_old, &system_release_owner, &system_hook, &system_unhook,
     &external_runner,
     &type_impact_name,
     &in_system_callback,
     &ecs_registry,
+    &event_post_by,
 };
 
 // After every service's kiln_plugin_main: kiln.world (it loads after kiln.types) and its wrap_original.
 void KILN_CALL on_ready(void*) {
+    gate_ready();
     const auto* w = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, 4));
     if (w && w->header.size >= offsetof(KilnWorldApi, wrap_original) + sizeof(void*) && w->wrap_original)
         g_wrap_original.store(w->wrap_original, std::memory_order_release);

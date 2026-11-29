@@ -53,8 +53,8 @@ public sealed class GateActionsTests : IDisposable
             "amount":{"type":"number","required":true,"min":0,"max":1000000,"doc":"health points"},
             "kind":{"type":"enum","required":false,"values":["fire","frost"]}},"doc":"Damages the creature."},
          {"action":"worldState.spawn","ref":"worldState[<world>].spawn","field":77,"key":"world","side":"server","world":"server",
-          "pending":true,"receipt":{"entity":"key"},"arguments":{"template":{"type":"id","required":true},
-            "at":{"type":"vec3","required":false}},"doc":"Spawns."}]
+          "pending":true,"receipt":{"entity":"key"},"state":"unproven","reason":"gate:unproven: no lab proof of spawn",
+          "arguments":{"template":{"type":"id","required":true},"at":{"type":"vec3","required":false}},"doc":"Spawns."}]
         """;
 
     public GateActionsTests()
@@ -126,6 +126,10 @@ public sealed class GateActionsTests : IDisposable
         Assert.Equal("creatureState[e:5].damage", d.RefOf(GateKey.Of(new EntityId(5))));
         var s = GateActions.Find("worldState.spawn")!;
         Assert.True(s.Pending);
+        // review of G10: the catalog says which actions this build refuses, and why (a catalog without the state: proven)
+        Assert.True(d.Proven);
+        Assert.Null(d.Reason);
+        Assert.Equal(("unproven", false, "gate:unproven: no lab proof of spawn"), (s.State, s.Proven, s.Reason));
         Assert.Equal(GateKeyKind.World, s.Key);
         Assert.Equal(GateArgType.Vec3, s.Arguments.Single(a => a.Name == "at").Type);
         Assert.Null(GateActions.Find("creatureState.nothing"));
@@ -159,6 +163,18 @@ public sealed class GateActionsTests : IDisposable
         Assert.Null(rb.Receipt);
         _actions.Records = "{\"actions\":[{\"action\":\"worldState.spawn\",\"who\":\"m\",\"calls\":1}],\"recent\":[]}";
         Assert.Contains("\"worldState.spawn\"", GateActions.Records());
+    }
+
+    [Fact]
+    public void FrameStateFieldsAndTeleport()
+    {
+        Assert.Equal("frame[e:12].transform.scale.x", FrameState.Transform.Scale.X.RefOf(GateKey.Of(new EntityId(12))));
+        Assert.Equal(GateSpace.Frame, FrameState.Transform.Position.Y.Space);
+        Assert.Equal("frame[world].programSlots", FrameState.ProgramSlots.RefOf(FrameState.World));
+        var t = FrameState.Teleport(GateKey.Of(new EntityId(7)), new System.Numerics.Vector3(1, 2.5f, 3), faceYaw: 90);
+        Assert.Equal("frame[e:7].teleport", t.Ref);
+        Assert.Equal("{\"to\":[1,2.5,3],\"findGround\":true,\"yaw\":90}", t.Arguments);
+        Assert.Equal("{\"spawnPoint\":\"e:9\"}", FrameState.TeleportToSpawnPoint(GateKey.Of(new EntityId(7)), new EntityId(9)).Arguments);
     }
 
     [Fact]

@@ -716,10 +716,13 @@ public static unsafe partial class Gameplay
     {
         var before = (e->Flags & GameplayNative.FCanceled) != 0;
         if (ev.Canceled == before) return GameplayNative.Keep;
+        // the Gate (D4): the cancel is counted for the mod whose handler made it, inside kiln.gameplay's dispatch
+        if (ev.Canceled) GameplayGate.Canceled(e, ev);
         return ev.Canceled ? GameplayNative.Cancel : GameplayNative.Allow;
     }
 
-    private static uint Dispatch(GameplayNative.Event* e)
+    // internal for the tests (Kiln.Decisions.Tests GameplayGateTests): what kiln.gameplay's callback does with an event
+    internal static uint Dispatch(GameplayNative.Event* e)
     {
         var canceled = (e->Flags & GameplayNative.FCanceled) != 0;
         var injected = (e->Flags & GameplayNative.FInjected) != 0;

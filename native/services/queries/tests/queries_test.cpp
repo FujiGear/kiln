@@ -602,7 +602,9 @@ static void test_path_params() {
     r.horizontal_space = 0.75;  // rounded up to whole half metres
     CHECK(path_params(r, &p) && p.fallback && p.hspace == 2);
     CHECK(sizeof(KilnQueryPathRequest) == 80 && sizeof(KilnQueryPathAdmission) == 40 && sizeof(KilnQueryPathUpdate) == 88 && sizeof(KilnQueryPathPoint) == 32 &&
-          sizeof(KilnQueriesApi) == 56);
+          sizeof(KilnQueriesApi) == 72);
+    // appended in 0.2.0-dev.32 (the Gate): the owner-taking ray and entity queries after path_retire
+    CHECK(offsetof(KilnQueriesApi, ray_voxels_by) == 56 && offsetof(KilnQueriesApi, entities_by) == 64);
 }
 
 static void test_path_layout_refusal() {

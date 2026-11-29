@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder tools (kiln.tools: tool strokes counted per family owner as the Gate's event:ToolAction, lock-free; families reach it through one path, G13's kiln:toolFamilies feeds it)
 #include "kiln_api.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_tools.h"
@@ -175,6 +176,7 @@ const kt::ToolPackage packages[]={
 void KILN_CALL pre(const KilnTickInfo*,void*) {
     const auto w=lifecycle.load() && api->server_world ? api->server_world() : 0;
     world.store(w);kiln_tools_impact_world(w);publish_action_trace();report_caps();
+    kiln_tools_gate_flush(api,service_owner);  // the Gate counts each family owner's strokes (lane G10)
 }
 void KILN_CALL changed(const KilnWorldEvent* event,void*) {
     if(event && event->kind==KILN_WORLD_SERVER) {

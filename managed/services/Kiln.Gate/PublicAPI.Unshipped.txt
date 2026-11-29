@@ -4,6 +4,10 @@
 [KILNX032]Kiln.CreatureState.Loot
 [KILNX032]Kiln.CreatureState.Relations
 [KILNX032]Kiln.CreatureState.Resist
+[KILNX032]Kiln.FrameState
+[KILNX032]Kiln.FrameState.Transform
+[KILNX032]Kiln.FrameState.Transform.Position
+[KILNX032]Kiln.FrameState.Transform.Scale
 [KILNX032]Kiln.Gate
 [KILNX032]Kiln.GateAction
 [KILNX032]Kiln.GateAction.<Clone>$() -> Kiln.GateAction!
@@ -52,11 +56,16 @@
 [KILNX032]Kiln.GateActionInfo.Name.init -> void
 [KILNX032]Kiln.GateActionInfo.Pending.get -> bool
 [KILNX032]Kiln.GateActionInfo.Pending.init -> void
+[KILNX032]Kiln.GateActionInfo.Proven.get -> bool
+[KILNX032]Kiln.GateActionInfo.Reason.get -> string?
+[KILNX032]Kiln.GateActionInfo.Reason.init -> void
 [KILNX032]Kiln.GateActionInfo.Receipt.get -> string!
 [KILNX032]Kiln.GateActionInfo.Receipt.init -> void
 [KILNX032]Kiln.GateActionInfo.RefOf(Kiln.GateKey key) -> string!
 [KILNX032]Kiln.GateActionInfo.Registry.get -> string!
 [KILNX032]Kiln.GateActionInfo.Registry.init -> void
+[KILNX032]Kiln.GateActionInfo.State.get -> string!
+[KILNX032]Kiln.GateActionInfo.State.init -> void
 [KILNX032]Kiln.GateActionResult
 [KILNX032]Kiln.GateActionResult.<Clone>$() -> Kiln.GateActionResult!
 [KILNX032]Kiln.GateActionResult.Deconstruct(out Kiln.GateResult! Result, out string? Receipt) -> void
@@ -231,6 +240,7 @@
 [KILNX032]Kiln.PetState.Taming
 [KILNX032]const Kiln.CreatureState.Name = "creatureState" -> string!
 [KILNX032]const Kiln.PetState.Name = "petState" -> string!
+[KILNX032]const Kiln.FrameState.Name = "frame" -> string!
 [KILNX032]override Kiln.GateAction.Equals(object? obj) -> bool
 [KILNX032]override Kiln.GateAction.GetHashCode() -> int
 [KILNX032]override Kiln.GateAction.ToString() -> string!
@@ -267,6 +277,9 @@
 [KILNX032]static Kiln.CreatureState.ResumeRoutine(Kiln.GateKey key) -> Kiln.GateAction!
 [KILNX032]static Kiln.CreatureState.Say(Kiln.GateKey key, long tag, long? ms = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.CreatureState.SurvivorRequest(Kiln.GateKey key, string! request) -> Kiln.GateAction!
+[KILNX032]static Kiln.FrameState.Teleport(Kiln.GateKey entity, System.Numerics.Vector3 to, double? faceYaw = null, bool findGround = true, bool checkpoint = false) -> Kiln.GateAction!
+[KILNX032]static Kiln.FrameState.TeleportToSpawnPoint(Kiln.GateKey entity, Kiln.EntityId spawnPoint, bool checkpoint = false) -> Kiln.GateAction!
+[KILNX032]static Kiln.FrameState.World.get -> Kiln.GateKey
 [KILNX032]static Kiln.Gate.Act(Kiln.GateAction! action) -> Kiln.GateTicket
 [KILNX032]static Kiln.Gate.Begin() -> Kiln.GateTransaction!
 [KILNX032]static Kiln.Gate.Frame(Kiln.WorldKind world = Kiln.WorldKind.Server) -> Kiln.GateFrame
@@ -292,6 +305,7 @@
 [KILNX032]static Kiln.GateActions.Records() -> string!
 [KILNX032]static Kiln.GateActions.ResultWithReceipt(this Kiln.GateTicket ticket) -> System.Threading.Tasks.Task<Kiln.GateActionResult!>!
 [KILNX032]static Kiln.GateKey.Holder(Kiln.EntityId holder) -> Kiln.GateKey
+=======
 [KILNX032]static Kiln.GateKey.Character(ulong account, System.Guid character) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.Character(ulong account, ulong character) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.Id(string! kilnId) -> Kiln.GateKey
@@ -373,6 +387,13 @@
 [KILNX032]static readonly Kiln.PetState.Taming.HeldRefunds -> Kiln.GateField<string!>!
 [KILNX032]static readonly Kiln.PetState.Taming.Progress -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.PetState.Taming.Steps -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.FrameState.ProgramSlots -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.FrameState.Transform.Position.X -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.FrameState.Transform.Position.Y -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.FrameState.Transform.Position.Z -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.FrameState.Transform.Scale.X -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.FrameState.Transform.Scale.Y -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.FrameState.Transform.Scale.Z -> Kiln.GateField<double>!
 ~[KILNX032]override Kiln.GateKey.Equals(object obj) -> bool
 ~[KILNX032]override Kiln.GateRawRef.Equals(object obj) -> bool
 ~[KILNX032]override Kiln.GateValue.Equals(object obj) -> bool
@@ -452,3 +473,78 @@
 [KILNX032]static Kiln.InventoryState.Equip(Kiln.GateKey key, long slot, long? equipmentSlot = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.InventoryState.Unequip(Kiln.GateKey key, long equipmentSlot) -> Kiln.GateAction!
 [KILNX032]static Kiln.InventoryState.Rename(Kiln.GateKey key, string! text) -> Kiln.GateAction!
+[KILNX032]Kiln.WorldState
+[KILNX032]const Kiln.WorldState.Name = "worldState" -> string!
+[KILNX032]static readonly Kiln.WorldState.TimeOfDay -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.TimeScale -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.DayLength -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.NightLength -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.IsDay -> Kiln.GateField<bool>!
+[KILNX032]Kiln.WorldState.Weather
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer0 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer1 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer2 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer3 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer4 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer5 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer6 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer7 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer8 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer9 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer10 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer11 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer12 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer13 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer14 -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Weather.Layer15 -> Kiln.GateField<int>!
+[KILNX032]Kiln.WorldState.Settings
+[KILNX032]static readonly Kiln.WorldState.Settings.PlayerHealthFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.PlayerManaFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.PlayerStaminaFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.PlayerBodyHeatFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.PlayerDivingTimeFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.EnableDurability -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.WorldState.Settings.EnableStarvingDebuff -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.WorldState.Settings.FoodBuffDurationFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.FromHungerToStarving -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.ShroudTimeFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.TombstoneMode -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Settings.EnableGliderTurbulences -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.WorldState.Settings.WeatherFrequency -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Settings.FishingDifficulty -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Settings.MiningDamageFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.PlantGrowthSpeedFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.ResourceDropStackAmountFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.FactoryProductionSpeedFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.PerkUpgradeRecyclingFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.PerkCostFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.ExperienceCombatFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.ExperienceMiningFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.ExperienceExplorationQuestsFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.RandomSpawnerAmount -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Settings.AggroPoolAmount -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Settings.EnemyDamageFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.EnemyHealthFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.EnemyStaminaFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.EnemyPerceptionRangeFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.BossDamageFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.BossHealthFactor -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.ThreatBonus -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.PacifyAllEnemies -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.WorldState.Settings.TamingStartleRepercussion -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Settings.DayTimeDuration -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.NightTimeDuration -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.WorldState.Settings.CurseModifier -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.Settings.FlameLevelFogRemoval -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.WorldState.FlameLevel -> Kiln.GateField<int>!
+[KILNX032]static Kiln.WorldState.Spawn(Kiln.GateKey key, string! template, System.Numerics.Vector3 position, double? yaw = null, long? level = null, string? tag = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Destroy(Kiln.GateKey key, Kiln.GateKey entity) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Build(Kiln.GateKey key, string! template, System.Numerics.Vector3 position, double? yaw = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Terrain(Kiln.GateKey key, string! op, string! shape, System.Numerics.Vector3 center, System.Numerics.Vector3 half, long? material = null, long? fromMaterial = null, double? levelY = null, double? strength = null, long? passes = null, bool? transient = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Zone(Kiln.GateKey key, string! op, long? id = null, string? zone = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.SpawnRule(Kiln.GateKey key, string! from, string! to, double chance) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Offer(Kiln.GateKey key, Kiln.GateKey entity, string! op, long component) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Inject(Kiln.GateKey key, string! request) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Craft(Kiln.GateKey key, Kiln.GateKey station, long recipe, long? count = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Collect(Kiln.GateKey key, Kiln.GateKey station) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.CraftSource(Kiln.GateKey key, string! op, long? handle = null) -> Kiln.GateAction!

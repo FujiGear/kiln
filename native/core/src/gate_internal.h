@@ -63,7 +63,10 @@ enum {
     KILN_GATE_BIND_ARM = 4,    /* inline cadence: enforce [value, hi] (the composed holds of the cell) from now on */
     KILN_GATE_BIND_DISARM = 5, /* inline cadence: the cell has no inline hold any more */
     KILN_GATE_BIND_LAYER = 6,  /* a LAYERED kind (definitions): one owner's write as its layer, op and value as asked */
-    KILN_GATE_BIND_EVENT = 7,  /* an event write: event_context is the dispatch's context the handler passed */
+    KILN_GATE_BIND_EVENT = 7,  /* an event write: event_context is the dispatch's context the handler passed. The binder
+                                  may answer the running dispatch's serial in out->ticket (0: none): two owners' writes of
+                                  one context count as an override only inside one dispatch (a reused buffer's next
+                                  dispatch is another cast) */
     KILN_GATE_BIND_RAW = 8,    /* the raw kind: json holds the bytes as hex, value.i the first 8 (little endian) */
     KILN_GATE_BIND_ACTION = 9  /* action(): json holds the arguments */
 };
@@ -293,6 +296,12 @@ typedef struct KilnGateInternalApi {
      * One claim per claimed field; a later call replaces it; it goes with the caller's kind */
     KilnResult(KILN_CALL* register_claim)(KilnOwner service, KilnStr claimed, uint32_t field, KilnGateAliasKeyFn map,
                                           void* user);
+    /* appended (the review of G10, 0.2.0-dev.32 round 3; check header.size; TM3 put it after G8's two members) reads of game memory a Kiln service made for an owner
+     * outside a frame lease (kiln.queries' rays and entity scans): counted against that owner's frame-read budget of the
+     * world (DESIGN 4.1, Q4) as `reads` component reads. KILN_OK: counted (over a soft budget too: warned once, counted);
+     * KILN_ERR_UNAVAILABLE: over the operator's strict budget (gate:budget): the service gives the caller nothing;
+     * KILN_ERR_REVOKED: a revoked owner; KILN_ERR_INVALID_ARGUMENT: owner 0, a bad world kind. Any thread */
+    KilnResult(KILN_CALL* frame_charge)(KilnOwner owner, uint32_t world_kind, uint32_t reads);
 } KilnGateInternalApi;
 
 }  // extern "C"
@@ -339,8 +348,9 @@ static_assert(sizeof(KilnGateRawBackend) == 72 && offsetof(KilnGateRawBackend, u
 static_assert(sizeof(KilnGateFrameBackend) == 24 && offsetof(KilnGateFrameBackend, user) == 8 &&
                   offsetof(KilnGateFrameBackend, component) == 16,
               "KilnGateFrameBackend v1 (Kiln-internal)");
-static_assert(sizeof(KilnGateInternalApi) == 128 && offsetof(KilnGateInternalApi, register_alias) == 112 &&
-                  offsetof(KilnGateInternalApi, register_claim) == 120 && offsetof(KilnGateInternalApi, kind_desc_size) == 8 &&
+static_assert(sizeof(KilnGateInternalApi) == 136 && offsetof(KilnGateInternalApi, register_alias) == 112 &&
+                  offsetof(KilnGateInternalApi, register_claim) == 120 && offsetof(KilnGateInternalApi, frame_charge) == 128 &&
+                  offsetof(KilnGateInternalApi, kind_desc_size) == 8 &&
                   offsetof(KilnGateInternalApi, bind_write_size) == 12 &&
                   offsetof(KilnGateInternalApi, register_kind) == 16 && offsetof(KilnGateInternalApi, unregister_kind) == 24 &&
                   offsetof(KilnGateInternalApi, note) == 32 && offsetof(KilnGateInternalApi, foreign) == 40 &&

@@ -76,4 +76,7 @@ pub struct KilnChatApi {
     pub status: Option<unsafe extern "C" fn(*mut KilnChatStatus) -> KilnResult>,
     pub inject: Option<unsafe extern "C" fn(u32, KilnStr) -> KilnResult>,
     pub last_line: Option<unsafe extern "C" fn(*mut KilnChatLineInfo, *mut core::ffi::c_char, usize) -> KilnResult>,
+    pub send_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnStr, *mut u32) -> KilnResult>,
+    pub say_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnStr, KilnEntity) -> KilnResult>,
+    pub inject_by: Option<unsafe extern "C" fn(KilnOwner, u32, KilnStr) -> KilnResult>,
 }

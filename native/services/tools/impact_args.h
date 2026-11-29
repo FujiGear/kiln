@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder tools (kiln.tools: tool strokes counted per family owner as the Gate's event:ToolAction, lock-free; families reach it through one path, G13's kiln:toolFamilies feeds it)
 #pragma once
 // Terraforming native schema: tools/impact/data/natives.json, types.json. NativeCtx: abilities/engine.h.
 // Pure owned argument preparation; the engine adapter guards the source reads. No game memory is written.

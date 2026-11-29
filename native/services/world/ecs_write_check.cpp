@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // Opt-in in-game check of the compare-exchange writes from a task thread (for the owner's checks on a lab or test world;
 // off by default). It runs only when <kiln>/data/kiln.world/ecs-write-check exists at boot AND names the running world:
 //   world=<the world's GUID, 32 hex digits>   required; any other world: the check stays off. Without it (an empty

@@ -245,6 +245,10 @@ KilnResult messages_remove(KilnHandle h);
 KilnResult KILN_CALL t_message_hook(KilnOwner owner, uint8_t channel, uint32_t directions, KilnReplMessageFn fn, void* user,
                                     KilnHandle* out);
 KilnResult KILN_CALL t_message_inject(uint32_t peer, uint8_t channel, const void* data, uint32_t length);
+// The Gate (lane G10): message_inject recorded as an action of repl[world].inject for kiln.repl (the old member) or the
+// caller (message_inject_by); repl.cpp
+KilnResult KILN_CALL t_message_inject_old(uint32_t peer, uint8_t channel, const void* data, uint32_t length);
+KilnResult KILN_CALL t_message_inject_by(KilnOwner owner, uint32_t peer, uint8_t channel, const void* data, uint32_t length);
 void schema_start();
 uint32_t schema_caps();
 // Whether bytes decode as the named message schema with the game's own decoder (review should 7: bytes Kiln lets a mod

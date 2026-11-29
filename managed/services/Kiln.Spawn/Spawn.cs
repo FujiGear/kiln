@@ -315,6 +315,18 @@ public static unsafe partial class Spawn
         public delegate* unmanaged[Cdecl]<uint> Capabilities;
     }
 
+    // since 0.2.0-dev.32 (the Gate): spawn and destroy with the caller's owner, so the Gate's records of worldState's spawn
+    // and destroy actions name the mod (Conflicts). The same calls at once.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TableBy
+    {
+        public Table Base;
+        public delegate* unmanaged[Cdecl]<ulong, Request*, uint*, int> SpawnBy;
+        public delegate* unmanaged[Cdecl]<ulong, uint, int> DestroyBy;
+    }
+
+    private static TableBy* By(Table* t) => t != null && t->Header.Size >= (uint)sizeof(TableBy) ? (TableBy*)t : null;
+
     private const int V1RequestSize = 104;
 
     private const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4;
@@ -588,7 +600,8 @@ public static unsafe partial class Spawn
             req.Tag = new NativeStr { Ptr = tag, Len = (nuint)tagBytes.Length };
             req.Origin = new NativeStr { Ptr = o, Len = (nuint)originBytes.Length };
             HookWarning("spawn");
-            rc = t->Spawn(&req, &id);
+            var owner = Services.CallerOwner;
+            rc = By(t) is var by && by != null && owner != 0 ? by->SpawnBy(owner, &req, &id) : t->Spawn(&req, &id);
         }
         Check(rc, name ?? guid.ToString());
         if (Events.HasSubscribers<EntitySpawnedEvent>())
@@ -628,7 +641,8 @@ public static unsafe partial class Spawn
         var info = watched ? Inspect(entity) : null;
         var table = Require("Spawn.Destroy");
         HookWarning("destroy");
-        var rc = table->Destroy(entity.Value);
+        var owner = Services.CallerOwner;
+        var rc = By(table) is var by && by != null && owner != 0 ? by->DestroyBy(owner, entity.Value) : table->Destroy(entity.Value);
         if (rc == NotFound) return false;
         Check(rc, $"destroy {entity}", Caps.Destroy);
         if (watched) Events.Post(new EntityDestroyedEvent(entity, info?.Template, info?.TemplateName, info?.Position, "destroy", Origin));

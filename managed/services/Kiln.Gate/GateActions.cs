@@ -44,6 +44,16 @@ public sealed record GateActionArg(string Name, GateArgType Type, bool Required,
 public sealed record GateActionInfo(string Name, string Registry, string Action, GateKeyKind Key, bool ClientOwned, bool Pending,
     string Receipt, IReadOnlyList<GateActionArg> Arguments, string Doc)
 {
+    /// <summary>The action's state on this game build: <c>proven</c>, or <c>unmapped</c> / <c>unproven</c> / <c>removed</c>
+    /// (a call is refused with <see cref="Reason"/>, a stable <c>gate:</c> token first).</summary>
+    public string State { get; init; } = "proven";
+
+    /// <summary>Why a call is refused on this build; null for a proven action.</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>A call can run on this build (<see cref="State"/> is <c>proven</c>).</summary>
+    public bool Proven => State == "proven";
+
     /// <summary>The action's ref for one key: <c>creatureState[e:4711.3].damage</c>.</summary>
     public string RefOf(GateKey key) => $"{Registry}[{key}].{Action}";
 }
@@ -259,8 +269,14 @@ public static class GateActions
                             Num(p.Value, "max"), values, Str(p.Value, "doc")));
                     }
                 var receipt = a.TryGetProperty("receipt", out var rc) ? rc.GetRawText() : "{}";
+                var state = Str(a, "state");
+                var reason = Str(a, "reason");
                 list.Add(new GateActionInfo(name, name[..dot], name[(dot + 1)..], KeyKind(Str(a, "key")), Str(a, "side") == "client",
-                    Bool(a, "pending"), receipt == "{}" ? "" : receipt, args, Str(a, "doc")));
+                    Bool(a, "pending"), receipt == "{}" ? "" : receipt, args, Str(a, "doc"))
+                {
+                    State = state.Length == 0 ? "proven" : state,  // a Kiln whose catalog predates the state: as registered
+                    Reason = reason.Length == 0 ? null : reason,
+                });
             }
         }
         catch (JsonException)

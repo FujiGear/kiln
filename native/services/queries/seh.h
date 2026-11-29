@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.queries: per-frame reads of live state, the Gate's frame views; reads only)
 #ifndef KILN_QUERIES_SEH_H
 #define KILN_QUERIES_SEH_H
 #include <cstddef>

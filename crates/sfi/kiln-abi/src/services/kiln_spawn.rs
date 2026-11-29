@@ -132,4 +132,6 @@ pub struct KilnSpawnApi {
     pub world_key: Option<unsafe extern "C" fn(*mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub world_state: Option<unsafe extern "C" fn() -> u32>,
     pub capabilities: Option<unsafe extern "C" fn() -> u32>,
+    pub spawn_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnSpawnRequest, *mut KilnEntity) -> KilnResult>,
+    pub destroy_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> KilnResult>,
 }

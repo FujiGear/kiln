@@ -216,6 +216,43 @@ public sealed unsafe class DecisionBrokerTests : IDisposable
         Assert.Equal((DecisionTerminal.Allowed, true, null, null), (Single(id).Status, Single(id).Ok, Single(id).RequestedHealth, Single(id).Reason));
     }
 
+    // The Gate (lane G10's review): the answer names the mod whose handler decided it (kiln.decisions answer_by), so the
+    // Gate counts event:Decision for that mod, not for the dispatcher; a decision nobody's handler changed stays the
+    // dispatcher's (answer()).
+    [Fact]
+    public void An_answer_names_the_mod_whose_handler_decided_it()
+    {
+        using var kiln = Started();
+        var dying = kiln.Entities.Create();
+        var other = kiln.Entities.Create();
+        var guardian = HostAccess.CreateContext(new ModInfo("guardian", "guardian", "1.0.0", Path.GetTempPath()), 9901, Path.GetTempPath());
+        kiln.Run(() =>
+        {
+            ModContext.CurrentMod = guardian;
+            try
+            {
+                _subs.Add(Events.On<TestDyingEvent>(d =>
+                {
+                    if (d.Entity != dying) return;
+                    d.Survival = 5;
+                    d.Cancel();  // the base CancelableEvent.Cancel, as a mod built before the Gate calls it
+                }));
+            }
+            finally
+            {
+                ModContext.CurrentMod = null;
+            }
+        });
+        var saved = Capture(kiln, dying);
+        var allowed = Capture(kiln, other);
+        kiln.Step();
+        var answers = kiln.Decisions.Model.Answers;
+        var a = Assert.Single(answers, x => x.Id == saved);
+        Assert.Equal((false, 5, 9901ul), (a.Allow, a.SurvivalHealth, a.By));
+        var b = Assert.Single(answers, x => x.Id == allowed);
+        Assert.Equal((true, 0ul), (b.Allow, b.By));
+    }
+
     [Fact]
     public void A_batch_that_is_read_again_does_not_dispatch_twice()
     {

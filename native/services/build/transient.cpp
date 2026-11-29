@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.build's transient edits of the terrain action)
 // Transient edits (KILN_BUILD_F_TRANSIENT) are gone after a restart.
 //
 // Skipping Kiln's own save region is not enough for that: the game's save writes every stored 32-cell chunk that

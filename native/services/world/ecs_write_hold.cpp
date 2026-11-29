@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // The part of a compare-exchange write that runs while kiln.world holds the engine's write gate (ecs_writes.h). No
 // wait, allocation, lock, log or KilnApi call in this file, and every loop has a fixed bound: the component's size
 // (at most the profile's write budget, checked before the gate) or the id probe's bound (tests/lint_hold.py checks the

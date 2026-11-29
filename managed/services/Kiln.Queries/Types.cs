@@ -11,7 +11,8 @@ public sealed record VoxelRayHit(WorldPosition Position, double Distance, uint M
 /// <summary>A voxel ray's answer. <see cref="Ok"/> with a <see cref="Hit"/>: the first voxel surface. <see cref="Ok"/>
 /// without: the whole segment was read and is clear. Not <see cref="Ok"/>: nothing is known, and <see cref="Reason"/> says
 /// why: <c>NotLoaded</c> (load the area with <c>Build.Load</c> and ask in a later step), <c>OutOfGrid</c>,
-/// <c>BudgetExceeded</c> (ask next step), <c>WorldNotReady</c>, <c>ReentrantQuery</c>, <c>InvalidHit</c>.</summary>
+/// <c>BudgetExceeded</c> (ask next step), <c>WorldNotReady</c>, <c>ReentrantQuery</c>, <c>InvalidHit</c>, <c>FrameBudget</c> (the
+/// mod's frame-read budget of this step is spent and the server's operator made it strict: ask next step).</summary>
 /// <param name="Ok">True when the segment was read: <paramref name="Hit"/> is the answer.</param>
 /// <param name="Reason">Why nothing is known; null when <see cref="Ok"/>.</param>
 /// <param name="Hit">The first voxel surface on the segment; null when it is clear, and when not <see cref="Ok"/>.</param>

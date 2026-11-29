@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // kiln.world: the server world's ECS for other services (native/core/abi/services/kiln_world.h).
 // Resolves its symbols and layout constants (sigdb/symbols/server.d/world.json), hooks RegisterAllPrograms, registers
 // its own system program (teleport pushes, "the world is live"), and publishes the table. Every piece fails soft: a
@@ -209,6 +210,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     programs_reap_owners();
     teleport_pre(tick);
     writes_pre(tick);
+    gate_frame_pre(runs);
     selftest_pre(tick);
     ecs_check_pre(tick);
     ecs_write_check_pre(tick);
@@ -279,7 +281,9 @@ KilnResult KILN_CALL t_write_submit(KilnOwner owner, const KilnWorldWriteRequest
 KilnResult KILN_CALL t_write_cancel(uint64_t ticket) { return game_in_slice() ? KILN_ERR_WRONG_THREAD : write_cancel(ticket); }
 uintptr_t KILN_CALL t_server_world() { return g_world.load(); }
 KilnResult KILN_CALL t_teleport(KilnOwner owner, const KilnTeleportRequest* req, uint64_t* out) {
-    return teleport(owner, req, out);
+    const KilnResult rc = teleport(owner, req, out);
+    if (rc == KILN_OK && req) gate_frame_note_teleport(owner, *req);  // an old path's teleport: a noted Gate action of its mod
+    return rc;
 }
 KilnResult KILN_CALL t_teleport_cancel(uint64_t id) { return teleport_cancel(id); }
 
@@ -431,6 +435,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             ecs_write_check_init();
             boot_programs_init();
             in_program_resolve(program_types());
+            gate_frame_init();  // the Gate's frame kind (lane G10)
         };
     info->id = KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1};
     info->version = KilnStr{"4", 1};
