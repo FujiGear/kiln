@@ -445,7 +445,7 @@ internal static unsafe class BootPhase
                 }
                 try
                 {
-                    var fp = BootFingerprint.Of(id, a.Directory, _collectors);
+                    var fp = BootFingerprint.Of(id, a.Directory, _collectors, BootFingerprint.VillagerBodies());
                     fingerprints[id] = fp;
                     log(LogLevel.Info, $"boot: {id}: boot content {fp[..16]} (the join compares it with the other side's)");
                 }
