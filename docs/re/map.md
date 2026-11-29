@@ -400,6 +400,26 @@ custom-marker colours. Pinned by `tools/sigport/tests/test_markers_map_color.py`
 So the colour of a map icon is one byte of the entry, honoured for the custom-pin types only. What kiln.markers makes of
 it is below; for modders: docs/kiln/services/markers.md, "Map colours".
 
+**The pin colour (0.2.0-dev.31.32, GitHub #162).** No new API: with `markers.map_color` on, a Map row's existing `Rgba`
+becomes the scheme byte of the nearest base colour above (CIELAB, CIE76, sRGB with the D65 white; alpha ignored; a tie
+takes the earlier row; `map_list.cpp` `nearest_pin_color`), written at `+0x80` of its own entry (`encode_entry`).
+`markers.map_color` is on when `markers.map` is and the sigdb feature `markers.map_pin_color` resolved with the byte at
+`+0x80`, apart from every other field Kiln writes, and 8 schemes; else it is off with its reason, kiln.log says so once,
+and the byte stays 0. What that rests on:
+- **Default and off.** White (`0xFFFFFFFF`, the default) is scheme 0, and the colour off writes nothing: either way the
+  entry is byte for byte the one of 0.2.0-dev.31.31 (Kiln clears the whole entry first, so its byte was always 0, White).
+- **Kiln's rows only.** The byte is written in Kiln's own entries beyond the game's count, with the rest of the row, at the
+  client Post and after every client SimStep (MapKeep, "The list in a frame"), on the main thread outside the UI frame.
+  The game's rows keep their bytes; a game row that later takes one of Kiln's old slots keeps Kiln's old byte, which its
+  (non-custom) type never reads.
+- **Only the custom-pin types show it.** The draw reads the byte for a custom-pin type only, so the colour shows on the
+  10 `icon_*` types and nowhere else; on the others the byte is written and ignored.
+- **No stale colour.** The colour is read from the slot every frame, so a new `Rgba` shows at the next Post. The icon
+  type is the layer's kept one (the known issue above): a marker set again from another type to a custom-pin type, at
+  the same count, draws without the colour until the next rebuild.
+- **Cost.** Kiln: one sRGB-to-CIELAB conversion and 8 distances per Map row and Post (the palette's Lab values are
+  computed once). The game: none beyond what it does for a player's pin.
+
 ### Compass, projection and names [static] [refl]
 
 `void doHudCompass(const void* buildInput)` C `0xbe34c0`, sole caller `0xbe510f` in `0xbe4f40`, does not draw all

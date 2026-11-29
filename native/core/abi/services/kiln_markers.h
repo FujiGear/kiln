@@ -44,9 +44,11 @@
  * world labels), "markers.nameplates" (a world label that follows an entity), "markers.anchors.client",
  * "markers.anchors.server", "markers.send" (server layers and the built-in receiver's link), "markers.map_text"
  * (the game's map tooltip shows a NATIVE_TOOLTIP marker's text: markers.map and the game build's tooltip check, sigdb
- * markers.map_tooltip_text; WRONG_SIDE on a dedicated server). A spec that asks for a surface whose row is off is
- * KILN_ERR_UNAVAILABLE naming that row; nothing is drawn partly. send takes NATIVE_TOOLTIP: each player whose client
- * cannot show it is refused for that spec (REQUIRES_CLIENT).
+ * markers.map_tooltip_text; WRONG_SIDE on a dedicated server), "markers.map_color" (a custom-pin map icon takes the
+ * nearest of the game's 8 pin colours to rgba: markers.map and the game build's pin colour check, sigdb
+ * markers.map_pin_color; never refuses, map pins stay white while it is off; WRONG_SIDE on a dedicated server). A
+ * spec that asks for a surface whose row is off is KILN_ERR_UNAVAILABLE naming that row; nothing is drawn partly. send
+ * takes NATIVE_TOOLTIP: each player whose client cannot show it is refused for that spec (REQUIRES_CLIENT).
  */
 #ifndef KILN_MARKERS_H
 #define KILN_MARKERS_H
@@ -138,7 +140,8 @@ typedef struct KilnMarkerSpec {
     float height;            /* metres above the point for world labels, finite, [-128, 128] (default 0) */
     float max_distance;      /* metres, finite, [0, 100000]; 0 = unlimited (default) */
     uint32_t icon_type;      /* a catalog id whose surfaces include MAP when MAP is asked for; else 0 */
-    uint32_t rgba;           /* colour of drawn glyphs and text (compass, world), 0xRRGGBBAA; default 0xffffffff */
+    uint32_t rgba;           /* colour of drawn glyphs and text (compass, world), 0xRRGGBBAA; default 0xffffffff; on the
+                              * map the nearest of the game's 8 pin colours for a custom-pin icon type (markers.map_color) */
     int32_t priority;        /* [-32768, 32767], higher first when a surface has no room (default 0) */
     uint32_t map_label_mode; /* KILN_MARKER_LABEL_*, default NONE */
     KilnStr text;            /* strict UTF-8, at most 128 bytes, one line, no U+0000-001F or U+007F-009F; may be empty */

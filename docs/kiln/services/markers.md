@@ -47,7 +47,8 @@ The same marker as JSON (`MarkerSpec.FromJson`, `ToJson`), with the same default
 | `World` | a coloured diamond and the text over the point (`Height` metres above it), at any distance, through walls (no occlusion) | `markers.world` |
 
 - `Icon` is for the map only; without `Map` it must be `MarkerIcon.None`. `Rgba` (0xRRGGBBAA) colours the compass and
-  world glyphs and text; the map icon keeps the game's colours.
+  world glyphs and text, and a custom-pin map icon in the nearest of the game's 8 pin colours
+  ([Map colours](#map-colours)); other map icons keep the game's colours.
 - Drawn surfaces show only on the play screen (in game, or typing in chat), not in menus or the Kiln menu, and need a
   camera. `MaxDistance` (metres from the camera, 0 = no limit) applies to every surface.
 - Each surface has a budget: at most 128 mod markers on the map per step (and never more than the game's map list has
@@ -105,6 +106,53 @@ var r = Markers.Set(new MarkerSpec("chest3", new WorldPosition(7460.2, 975.6, 47
 - How it works: kiln.markers fills the text field of its own entries in the game's map list, the field the game fills
   for a named object; the game's name for a map entry takes that field first ([docs/re/map.md](../../re/map.md), "The
   tooltip's name"). Kiln calls and hooks nothing of the game's UI for it.
+
+## Map colours
+
+```csharp
+var chest = Markers.Icons.Resolve("icon_chest");
+Markers.Set(new MarkerSpec("chest4", new WorldPosition(7460.2, 975.6, 4736.3), "Golden chest 4", chest.Icon!.Icon,
+    MarkerSurface.Map | MarkerSurface.Compass, Rgba: 0x9A732BFF));  // a gold pin on the map, a gold diamond on the compass
+```
+
+- **What the player sees.** The game's custom-pin icons (`icon_chest`, `icon_combat` and the other `icon_*` pins: the
+  types whose `MarkerIconInfo.Flags` has 16) are drawn on a coloured marker, the way the player's own pins are. A Map
+  marker with such an icon takes the game's colour nearest to its `Rgba`; the default `Rgba` (white) gives the white pin
+  of before. Every other icon type is drawn in its own colours whatever `Rgba` says: the game reads the colour for its
+  custom-pin types only.
+- **The 8 colours**, as the game draws them, in the order of its colour picker. The marker is drawn in the base colour,
+  the icon on it in the icon colour (the game chooses that one). Set `Rgba` to a value of the last column to get that
+  colour exactly:
+
+  | Looks | Game's name | Base | Icon | `Rgba` |
+  |---|---|---|---|---|
+  | white | White | `#E7E7E7` | `#444444` | `0xE7E7E7FF` |
+  | green | Green | `#8EAF7F` | `#2F4B24` | `0x8EAF7FFF` |
+  | pink | Red | `#F2C4C4` | `#532828` | `0xF2C4C4FF` |
+  | lavender | Blue | `#C6CAF5` | `#222543` | `0xC6CAF5FF` |
+  | gold | Yellow | `#9A732B` | `#F7E1C8` | `0x9A732BFF` |
+  | purple | Purple | `#6E4B86` | `#DCC7E2` | `0x6E4B86FF` |
+  | teal | Turquoise | `#4B8683` | `#BDF2EF` | `0x4B8683FF` |
+  | grey | Black | `#57575B` | `#C3C3CA` | `0x57575BFF` |
+
+- **Any other colour** becomes the nearest of the 8 by how it looks: the smallest distance in CIELAB (CIE76, sRGB with
+  the D65 white); alpha is ignored, a tie takes the earlier row. The nearest by look is not the nearest by name: the game's
+  "Red" is pink and its "Blue" lavender, so pure red (`0xFF0000FF`) gives gold and pure blue (`0x0000FFFF`) purple, while
+  pink, sky blue, teal and grey give the colour of that name. The compass and the world label keep the exact `Rgba`.
+- **When it works.** `markers.map_color` is on: on a game client whose `markers.map` is on, on a game build whose pin
+  colours Kiln has checked (sigdb feature `markers.map_pin_color`; Steam build 26430625 has it). It never refuses: where it
+  is off, map pins stay white, `Rgba` still colours the compass and the world, and kiln.log says once why.
+- **Changes.** A new `Rgba` shows on the map at the next client step (60 Hz). The game's icon-type caveat applies (the
+  known issue under [The map tooltip](#the-map-tooltip-nativetooltip)): a slot keeps the icon type it had when the
+  map last counted its markers, so a marker set again from another icon type to a custom-pin type can show without its
+  colour until then; a new colour on the same icon type shows at once.
+- **Server markers.** `Markers.Send` already carries `Rgba`; nothing changes on the wire. Each player's own Kiln picks
+  the colour (their client's `markers.map_color`); a player whose Kiln is older sees the white pin of before. A dedicated
+  server's own `markers.map_color` row is `WrongSide`, as `markers.map`.
+- How it works: kiln.markers writes the colour byte of its own entries in the game's map list, the byte the game fills
+  for the player's own pins; the game's draw of a custom-pin type looks it up in its colour table
+  ([docs/re/map.md](../../re/map.md), "The pin colour"). The game's own markers and the player's pins keep their colours.
+  Kiln calls and hooks nothing of the game's UI for it.
 
 ## Visibility events
 `Markers.Changed` reports every accepted change of a marker's value (Added, Updated, Removed, Cleared), at the next step
@@ -186,6 +234,7 @@ nothing is drawn partly.
 | `markers.anchors.client`, `markers.anchors.server` | following an entity of that world |
 | `markers.send` | server markers and the built-in receiver's link |
 | `markers.map_text` | the game's own map tooltip shows a marker's `Text` (`MarkerMapLabel.NativeTooltip`): `markers.map` and the game build's tooltip check (sigdb `markers.map_tooltip_text`); `WrongSide` on a dedicated server, which sends such markers through `markers.send` |
+| `markers.map_color` | a custom-pin map icon takes the nearest of the game's 8 pin colours to `Rgba` ([Map colours](#map-colours)): `markers.map` and the game build's pin colour check (sigdb `markers.map_pin_color`); never refuses (off: white pins); `WrongSide` on a dedicated server |
 
 ## What it cannot do (v1)
 - Save markers, or read or write the player's own map pins. Markers are session only; a restart starts empty and a server
@@ -195,6 +244,7 @@ nothing is drawn partly.
 - A tooltip line of a mod's own under the title, names for the game's own markers or the player's pins, the game's own
   compass, dungeon maps, the explored-map mask, renaming bosses or NPCs.
 - Game art on the compass or world labels (a diamond and text only).
+- A map colour outside the game's 8 pin colours, or a colour on map icons other than the custom-pin types.
 
 ## Game tests
 Real-game checks for the owner's pass (machines L and W): `out/04-markers/CLIENT-CHECKS.md` of the dev.31 wave, and the
