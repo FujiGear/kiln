@@ -23,6 +23,8 @@ internal sealed class RegistryReadsFake : RegistryReads.IBackend
     public long Truncated;
     /// <summary>How many times registry.json was read.</summary>
     public int Reports;
+    /// <summary>How many selects were asked (a reader of an advanced view lists its entries with one).</summary>
+    public int Selects;
 
     /// <summary>A row of registry.json: a field a writer changed, and its result.</summary>
     public RegistryReadsFake Row(string registry, string id, string field, JsonNode? result, bool raw = false)
@@ -107,6 +109,7 @@ internal sealed class RegistryReadsFake : RegistryReads.IBackend
     {
         lock (_lock)
         {
+            Selects++;
             if (!_selects.TryGetValue(view, out var ids))
             {
                 text = $"there is no view {view} in the fake";
