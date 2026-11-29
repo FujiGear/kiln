@@ -34,6 +34,15 @@ bool is_shadow(uint32_t node);
 // make the game reset a valid native tree. Kiln.Skills checks the shadow nodes' budget itself (GameShadow.CheckBudget).
 void native_costs_only(bool on);
 
+// Skill unlock cost (PlayerRules.SkillCost; cost_ledger.h): the price reader of game nodes (skills.cpp sets it once).
+void set_native_cost(bool (*fn)(uint32_t id, void* tree, uint16_t* out));
+KilnResult t_cost_set(uint32_t world, KilnEntity e, float factor);
+KilnResult t_cost_paid(uint32_t world, KilnEntity e, KilnSkillsPaid* out, uint32_t cap, uint32_t* n);
+KilnResult t_cost_paid_set(uint32_t world, KilnEntity e, const KilnSkillsPaid* in, uint32_t n);
+KilnResult t_cost_discount(uint32_t world, KilnEntity e, int32_t* out);
+KilnResult t_cost_client(float factor, int32_t discount);
+uint64_t t_cost_seq();
+
 // table
 KilnResult t_nodes(uint32_t* out, uint32_t cap, uint32_t* n);
 KilnResult t_get(uint32_t world, KilnEntity e, KilnSkillsShadowEntry* out, uint32_t cap, uint32_t* n);

@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: MIT
+// cost_ledger.h: skill unlock costs under a factor (PlayerRules.SkillCost). tests/run.sh.
+#include <cstdio>
+
+#include "cost_ledger.h"
+
+using namespace kiln::skills::cost;
+
+namespace {
+int g_fail = 0;
+void check(bool ok, const char* what) {
+    if (!ok) {
+        std::printf("FAIL %s\n", what);
+        ++g_fail;
+    }
+}
+}  // namespace
+
+int main() {
+    // prices
+    check(paid(2, 1.0f) == 2 && paid(2, 2.0f) == 2 && paid(2, NAN) == 2, "factor 1 (or more, or NaN) is the game's price");
+    check(paid(2, 0.0f) == 0 && paid(2, -1.0f) == 0, "factor 0 is free");
+    check(paid(2, 0.5f) == 1 && paid(3, 0.5f) == 2 && paid(1, 0.5f) == 1, "half rounds up: a 1-point node still costs 1");
+    check(paid(10, 0.3f) == 3 && paid(10, 0.25f) == 3, "a fraction rounds up");
+    check(discount(2, 0.0f) == 2 && discount(1, 0.5f) == 0 && discount(4, 0.5f) == 2, "discount = price - paid");
+
+    // a record
+    Ledger l;
+    l.taken(0xa, 2);  // free unlock of a 2-point node
+    l.taken(0xb, 1);  // level 1 of a 3-level node at half of 2
+    l.taken(0xb, 1);  // level 2
+    check(l.total() == 4, "total");
+    auto all = [](uint32_t) { return 99; };
+    check(l.counted(all) == 4, "everything taken counts everything");
+    check(l.counted([](uint32_t n) { return n == 0xa ? 1 : 0; }) == 2, "a node no longer taken counts nothing");
+    check(l.counted([](uint32_t n) { return n == 0xb ? 1 : 1; }) == 3, "a node with fewer levels than the record counts its lowest ones");
+    check(l.counted([](uint32_t n) { return n == 0xb ? -1 : 1; }) == 2, "a node left out (shadow nodes in the join check)");
+
+    // unlearn one level, then undo (the game refunds nothing and sets the level again)
+    check(l.given_back(0xb) == 1 && l.total() == 3, "unlearn takes the top level's discount");
+    l.taken(0xb, 1);
+    check(l.total() == 4, "undone unlearn");
+    check(l.given_back(0xc) == 0, "a node with no record gives back nothing");
+    check(l.given_back(0xa) == 2 && !l.has(0xa), "the last level gone: the node leaves the record");
+
+    // flat rows, as saved and loaded again
+    auto rows = l.rows();
+    Ledger m;
+    m.assign(rows.data(), rows.size());
+    check(m.total() == l.total() && m.has(0xb) && m.nodes[0xb].size() == 2, "rows round trip");
+    std::pair<uint32_t, uint16_t> bad[20];
+    for (int i = 0; i < 20; ++i) bad[i] = {i == 0 ? 0u : 0xdu, 1};
+    m.assign(bad, 20);
+    check(!m.has(0) && m.nodes[0xd].size() == 16, "node 0 and levels past 16 are left out");
+    m.clear();
+    check(m.empty() && m.total() == 0, "clear (a respec, the join check's reset)");
+
+    // the answer PointsSpent gives
+    check(spent(10, 4, 0, 0) == 6, "game's sum less the record");
+    check(spent(10, 4, 0, 2) == 4, "less a pending unlock's discount (the unlock check adds the node's full price)");
+    check(spent(3, 4, 5, 0) == 0, "the record never takes it below 0");
+    check(spent(3, 4, 5, 2) == -2, "the pending discount may: the cost check adds the full price back");
+    check(spent(0, 0, 0, discount(2, 0.0f)) + 2 == 0, "a character with 0 points: a free 2-point node passes the check (0 <= 0)");
+    check(spent(0, 0, 0, discount(2, 0.5f)) + 2 == 1, "and half of it is 1 point: refused with 0 points");
+    check(spent(-1, 4, 0, 0) == -1, "the game's error answer stays");
+    check(spent(10, 0, 3, 0) == 7, "a client's discount from the server");
+
+    // the unlock check: spent + price <= total. 30 points, 30 spent: a free 2-point node passes, the game's price does not
+    const int total = 30, game_spent = 30, price = 2;
+    check(spent(game_spent, 0, 0, discount(price, 0.0f)) + price <= total, "free: the unlock check passes");
+    check(!(spent(game_spent, 0, 0, discount(price, 1.0f)) + price <= total), "the game's price: refused as before");
+    check(!(spent(game_spent, 0, 0, discount(price, 0.5f)) + price <= total), "half: 1 point more than the player has");
+
+    if (g_fail) {
+        std::printf("test_cost_ledger: %d failure(s)\n", g_fail);
+        return 1;
+    }
+    std::printf("test_cost_ledger: all passed\n");
+    return 0;
+}

@@ -1323,10 +1323,30 @@ KilnResult KILN_CALL t_game_request(KilnEntity e, uint32_t op_and_level, uint32_
     return write_input(in, op, node) ? KILN_OK : KILN_ERR_INTERNAL;
 }
 
+KilnResult KILN_CALL t_cost_set(uint32_t w, KilnEntity e, float f) { return shadow::t_cost_set(w, e, f); }
+KilnResult KILN_CALL t_cost_paid(uint32_t w, KilnEntity e, KilnSkillsPaid* o, uint32_t c, uint32_t* n) {
+    return shadow::t_cost_paid(w, e, o, c, n);
+}
+KilnResult KILN_CALL t_cost_paid_set(uint32_t w, KilnEntity e, const KilnSkillsPaid* r, uint32_t n) {
+    return shadow::t_cost_paid_set(w, e, r, n);
+}
+KilnResult KILN_CALL t_cost_discount(uint32_t w, KilnEntity e, int32_t* o) { return shadow::t_cost_discount(w, e, o); }
+KilnResult KILN_CALL t_cost_client(float f, int32_t d) { return shadow::t_cost_client(f, d); }
+uint64_t KILN_CALL t_cost_seq() { return shadow::t_cost_seq(); }
+
+// A node of the game's tree: its price (SkillNodeById + F::cost, the u16 the unlock handler compares; S 0xbbcd9).
+bool native_cost(uint32_t id, void* tree, uint16_t* out) {
+    if (!G.node_by_id || !tree) return false;
+    bool fault = false;
+    const uint8_t* n = g_node(id, tree, &fault);
+    return n && !fault && g_read(n + F::cost, out, 2);
+}
+
 const KilnSkillsApi kTable = {
     {sizeof(KilnSkillsApi), KILN_SKILLS_VERSION}, &t_status, &t_define, &t_undefine_owner, &t_definitions, &t_tree,
     &t_simulate, &t_strips, &t_resource, &t_shadow_on, &t_shadow_nodes, &t_shadow_get, &t_shadow_set, &t_shadow_changes,
     &t_spent, &t_is_unlocked, &t_game_request, &t_shadow_scope, &t_shadow_level, &t_shadow_reset, &t_shadow_linked,
+    &t_cost_set, &t_cost_paid, &t_cost_paid_set, &t_cost_discount, &t_cost_client, &t_cost_seq,
 };
 
 // ------------------------------------------------------------------------------------------------ ticks ---------
@@ -1513,6 +1533,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         set_reason("feature skills.login_guard is off on this build: unknown saved nodes reset the tree (the game's way)");
     }
     shadow::init(api, owner);
+    shadow::set_native_cost(&native_cost);
     client_view::init(api, owner);  // kiln.skills.client (0.2.0-dev.31.13): the local player's tree as the client holds it
     KilnHandle h = 0;
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);

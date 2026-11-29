@@ -140,6 +140,13 @@ typedef struct KilnSkillsShadowChange {
     uint8_t reserved;
 } KilnSkillsShadowChange;
 
+/* One level of a node a player took while a skill cost factor applied (cost_paid): the game's price minus what was paid. */
+typedef struct KilnSkillsPaid {
+    uint32_t node;
+    uint16_t discount;
+    uint16_t reserved;
+} KilnSkillsPaid;
+
 typedef struct KilnSkillsApi {
     KilnServiceHeader header; /* { sizeof(KilnSkillsApi), KILN_SKILLS_VERSION } */
     KilnResult(KILN_CALL* status)(KilnSkillsStatus* out);
@@ -225,6 +232,23 @@ typedef struct KilnSkillsApi {
     KilnResult(KILN_CALL* shadow_reset)(uint32_t world, KilnEntity entity, uint32_t* out_levels);
     KilnResult(KILN_CALL* shadow_linked)(uint32_t world, KilnEntity entity, const void* ui, void* tree, uint32_t without,
                                          int32_t* out_ok);
+    /* ---- skill unlock cost (PlayerRules.SkillCost; mod API 0.2.30). Appended: check header.size before use. The game's
+     * unlock handler asks Reachable, then PointsSpent + the node's price <= the player's points, then NodeSet; with a
+     * factor the PointsSpent hook takes the node's discount off that check, and NodeSet records the level with it. Every
+     * PointsSpent of the player (the unlock check, the join check's budget, the respec's price, a client's screen) then
+     * answers the game's sum less the recorded discounts of what is still taken. Needs the shadow hooks (shadow_on).
+     * cost_set: the player's factor, 0 free .. 1 the game's price. Any thread.
+     * cost_paid: the player's record: one row per level taken under it (node, discount), lowest level first. Any thread.
+     * cost_paid_set: replaces the record (a saved one, at the join). Any thread.
+     * cost_discount: *out = every recorded discount of the player (what their client is told). Any thread.
+     * cost_client: game client: the local player's factor and the server's count of their record (the rules channel).
+     * cost_seq: counts every change of any record (an unlock, an unlearn, a respec, the join check's reset, cost_paid_set). */
+    KilnResult(KILN_CALL* cost_set)(uint32_t world, KilnEntity entity, float factor);
+    KilnResult(KILN_CALL* cost_paid)(uint32_t world, KilnEntity entity, KilnSkillsPaid* out, uint32_t capacity, uint32_t* out_count);
+    KilnResult(KILN_CALL* cost_paid_set)(uint32_t world, KilnEntity entity, const KilnSkillsPaid* rows, uint32_t count);
+    KilnResult(KILN_CALL* cost_discount)(uint32_t world, KilnEntity entity, int32_t* out_points);
+    KilnResult(KILN_CALL* cost_client)(float factor, int32_t discount);
+    uint64_t(KILN_CALL* cost_seq)(void);
 } KilnSkillsApi;
 
 #ifdef __cplusplus
