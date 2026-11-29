@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "map_list.h"
 
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -29,7 +30,16 @@ std::vector<uint8_t> g_written;
 
 bool MapLayout::valid() const {
     return header > 0 && capacity > 0 && capacity <= 0x4000 && entry_size >= 0x38 && entry_size <= 0x400 && position + 16 <= entry_size &&
-           z + 8 <= entry_size && type + 4 <= entry_size && visibility < entry_size && (!label || has_label());
+           z + 8 <= entry_size && type + 4 <= entry_size && visibility < entry_size && (!label || has_label()) &&
+           (!color || has_color());
+}
+
+bool MapLayout::has_color() const {
+    if (!color || color >= entry_size) return false;
+    const uint32_t fields[][2] = {{position, 16}, {z, 8}, {type, 4}, {visibility, 1}};
+    for (const auto& f : fields)
+        if (!apart(color, 1, f[0], f[1])) return false;
+    return !label || (apart(color, 1, label, 16) && apart(color, 1, label_hash, 8));
 }
 
 bool MapLayout::has_label() const {
@@ -70,6 +80,7 @@ void encode_entry(uint8_t* e, const MapLayout& l, const MapRow& row) {
         std::memcpy(e + l.label + 8, &row.text_len, 8);
         std::memcpy(e + l.label_hash, &row.text_hash, 8);
     }
+    if (row.color && l.has_color()) e[l.color] = row.color;  // issue 162: the pin colour's scheme byte
 }
 
 uint32_t append_rows(uint8_t* ui, const MapLayout& l, const MapRow* rows, uint32_t n, Appended* last, ListState* state) {
@@ -133,8 +144,10 @@ uint64_t label_hash(const char* p, size_t n) {
     return h;
 }
 
-MapRow map_row(double x, double y, double z, uint32_t icon, uint32_t label_mode, std::string_view text, bool text_on) {
+MapRow map_row(double x, double y, double z, uint32_t icon, uint32_t label_mode, std::string_view text, bool text_on,
+               uint32_t rgba, bool color_on) {
     MapRow r{x, y, z, icon};
+    if (color_on) r.color = nearest_pin_color(rgba);
     if (label_mode == KILN_MARKER_LABEL_NATIVE_TOOLTIP && text_on && !text.empty()) {
         r.text = text.data();
         r.text_len = text.size();
@@ -148,6 +161,66 @@ TextRow map_text_row(bool map_on, bool text_guards, uint32_t guard_reason, const
     if (!map_on)
         return TextRow{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
                        "needs markers.map: the text goes into the tooltip of the marker's native map icon"};
+    return TextRow{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, ""};
+}
+
+// ---- the pin colour (GitHub issue 162) --------------------------------------------------------------------------------
+
+// keen::Color is 0xAABBGGRR (red in the low byte); the bundle's values: White 0xffe7e7e7 / 0xff444444, Green 0xff7faf8e /
+// 0xff244b2f, Red 0xffc4c4f2 / 0xff282853, Blue 0xfff5cac6 / 0xff432522, Yellow 0xff2b739a / 0xffc8e1f7, Purple 0xff864b6e /
+// 0xffe2c7dc, Turquoise 0xff83864b / 0xffeff2bd, Black 0xff5b5757 / 0xffcac3c3.
+const PinColor kPinColors[kPinColorCount] = {
+    {0, 0xe7, 0xe7, 0xe7, 0x44, 0x44, 0x44, "white"},    {2, 0x8e, 0xaf, 0x7f, 0x2f, 0x4b, 0x24, "green"},
+    {1, 0xf2, 0xc4, 0xc4, 0x53, 0x28, 0x28, "pink"},     {3, 0xc6, 0xca, 0xf5, 0x22, 0x25, 0x43, "lavender"},
+    {4, 0x9a, 0x73, 0x2b, 0xf7, 0xe1, 0xc8, "gold"},     {5, 0x6e, 0x4b, 0x86, 0xdc, 0xc7, 0xe2, "purple"},
+    {6, 0x4b, 0x86, 0x83, 0xbd, 0xf2, 0xef, "teal"},     {7, 0x57, 0x57, 0x5b, 0xc3, 0xc3, 0xca, "grey"},
+};
+
+namespace {
+struct Lab {
+    double l, a, b;
+};
+
+double linear(uint8_t c) {  // sRGB to linear light
+    const double v = c / 255.0;
+    return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+}
+
+double lab_f(double t) { return t > 216.0 / 24389.0 ? std::cbrt(t) : (24389.0 / 27.0 * t + 16.0) / 116.0; }
+
+Lab to_lab(uint8_t r8, uint8_t g8, uint8_t b8) {
+    const double r = linear(r8), g = linear(g8), b = linear(b8);
+    // sRGB (D65) to XYZ, relative to the D65 white
+    const double x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
+    const double y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
+    const double z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883;
+    const double fx = lab_f(x), fy = lab_f(y), fz = lab_f(z);
+    return Lab{116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)};
+}
+}  // namespace
+
+uint8_t nearest_pin_color(uint32_t rgba) {
+    static const auto palette = [] {
+        std::array<Lab, kPinColorCount> p{};
+        for (uint32_t i = 0; i < kPinColorCount; ++i) p[i] = to_lab(kPinColors[i].r, kPinColors[i].g, kPinColors[i].b);
+        return p;
+    }();
+    const Lab c = to_lab(static_cast<uint8_t>(rgba >> 24), static_cast<uint8_t>(rgba >> 16), static_cast<uint8_t>(rgba >> 8));
+    uint32_t best = 0;
+    double best_d = 0;
+    for (uint32_t i = 0; i < kPinColorCount; ++i) {
+        const double dl = c.l - palette[i].l, da = c.a - palette[i].a, db = c.b - palette[i].b;
+        const double d = dl * dl + da * da + db * db;
+        if (i == 0 || d < best_d) best = i, best_d = d;
+    }
+    return kPinColors[best].scheme;
+}
+
+TextRow map_color_row(bool map_on, bool color_guards, uint32_t guard_reason, const char* guard_text) {
+    if (!color_guards) return TextRow{KILN_CAP_UNAVAILABLE, guard_reason, guard_text};
+    if (!map_on)
+        return TextRow{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+                       "needs markers.map: the colour is the one of the marker's native map icon"};
     return TextRow{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, ""};
 }
 
