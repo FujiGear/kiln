@@ -12,12 +12,14 @@
  * any zone or subscriber: the event arrives with F_CANCELED | F_DENIED and object = the protection's id (a subscriber
  * may ALLOW it, as for zones). Order: objects, then zones, then subscribers.
  *  - DENY_INTERACT: interaction offers of the entity; DENY_LOOT: loot interactions of it; DENY_CRAFT (and INTERACT on a
- *    station): crafts at it; DENY_TRANSFER: item moves into or out of it (both directions; with slots, only moves that
- *    touch those slots of it, and a move into it where the game picks the slot), sorting it, its area deposit and its
- *    upgrade; DENY_ALTAR: Flame Altar actions on it; DENY_BREAK: picking the prop up (the building core's PickUpProp,
+ *    station): crafts at it; DENY_TRANSFER: item moves into or out of it (both directions, quick stack and move all
+ *    included; with slots, only moves that touch those slots of it, and a move into it where the game picks the slot),
+ *    a Destroy of its stacks, sorting it, switching its area deposit, its upgrade, and the game's area deposit into it
+ *    (kiln.items' quick-stack hook, while anything denies Transfer); DENY_ALTAR: Flame Altar actions on it; DENY_BREAK: picking the prop up (the building core's PickUpProp,
  *    which needs the build hooks as a zone's BREAK does). Moves between a player's own inventories are never refused.
  *  - A protected entity that is destroyed, or whose id comes back with another template, makes the object inactive
- *    (checked every 25 steps); a new world makes every object inactive. Inactive objects deny nothing and stay until
+ *    (checked every 25 steps); the server world stopping makes every object inactive. An interaction with a
+ *    sub-entity of a protected entity (a bed's lie point) counts as one with the entity. Inactive objects deny nothing and stay until
  *    removed. A prop comes back with a new entity id after a restart: find it again and protect it again.
  * Threads: tick thread, except status and kind_of's cache-free answer (any thread for status only). The building hook
  * reads an immutable snapshot. The table only grows at the end; check header.size. */

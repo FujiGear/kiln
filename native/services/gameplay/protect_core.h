@@ -133,7 +133,7 @@ inline Copy copy_in(const KilnGameplayObject* in, Object* o) {
 struct InputLayout {
     // InventoryTransferAction (gameplay.transfer)
     int64_t tr_version = -1, tr_consumed = -1, tr_source = -1, tr_target = -1, tr_from_slot = -1, tr_to_slot = -1,
-            tr_type = -1, tr_amount = -1;
+            tr_type = -1, tr_flags = -1, tr_amount = -1;
     // SortInventoryAction, AreaDepositPermissionAction, UpgradeStorageAction (gameplay.container_ops)
     int64_t sort_version = -1, sort_consumed = -1, sort_target = -1;
     int64_t dep_version = -1, dep_consumed = -1, dep_target = -1, dep_enable = -1;
@@ -143,7 +143,7 @@ struct InputLayout {
 
     bool transfer() const {
         return tr_version >= 0 && tr_consumed >= 0 && tr_source >= 0 && tr_target >= 0 && tr_from_slot >= 0 &&
-               tr_to_slot >= 0 && tr_type >= 0 && tr_amount >= 0;
+               tr_to_slot >= 0 && tr_type >= 0 && tr_flags >= 0 && tr_amount >= 0;
     }
     bool container_ops() const {
         return sort_version >= 0 && sort_consumed >= 0 && sort_target >= 0 && dep_version >= 0 && dep_consumed >= 0 &&
@@ -187,8 +187,48 @@ struct Transfer {
     uint32_t source = 0, target = 0;  // owner entities when the action names them (else 0)
     SlotId from, to;
     uint8_t type = 0;
+    uint8_t flags = 0;  // TransferItemToInventoryFlags
     uint16_t amount = 0;
 };
+
+// InventoryTransferAction.type Destroy, and the TransferItemToInventoryFlag bits (reflection: Gifting 0, RefillStacks 1,
+// MoveAllStacks 2, ToActionbar 3, ToBackpack 4).
+constexpr uint8_t kTransferTypeDestroy = 4;
+constexpr uint8_t kTransferGift = 0x01, kTransferRefillStacks = 0x02, kTransferMoveAll = 0x04, kTransferToActionbar = 0x08,
+                  kTransferToBackpack = 0x10;
+
+enum class TransferPath { Move, Destroy, None };
+
+// What the game's transfer handler (S 0x19e860) does with an action. It tests the flags BEFORE the type: RefillStacks
+// runs the quick stack (S 0x19ec04) and ToActionbar / ToBackpack move the source slot into the target (S 0x19f15c)
+// whatever the type byte says; only then One / Half / All / CustomAmount move a stack (with MoveAllStacks: move all,
+// S 0x19ef76), Destroy (4) destroys the source slot (S 0x19ecfb), and any other type moves nothing. A client that sends
+// a quick stack with type Destroy must still be seen as a move.
+inline TransferPath transfer_path(uint8_t type, uint8_t flags) {
+    if (flags & (kTransferRefillStacks | kTransferToActionbar | kTransferToBackpack)) return TransferPath::Move;
+    if (type <= KILN_GAMEPLAY_TRANSFER_AMOUNT) return TransferPath::Move;
+    if (type == kTransferTypeDestroy) return TransferPath::Destroy;
+    return TransferPath::None;
+}
+
+// kiln.items' quick stack / move all handler (the game's area deposit has no input action of its own): refuse it? A
+// kiln.items move by a mod is the mod's decision; a call with no player on either side has nobody to judge; a player
+// whose own refused move a TRANSFER handler allowed in this step keeps that answer. `object(player, side)` and
+// `zone(player, side)` are the checks (non-zero = refused), objects first.
+template <class Object, class Zone>
+bool area_deposit_refused(uint32_t from, uint32_t to, uint32_t player, bool by_mod, bool overridden, Object object, Zone zone) {
+    if (by_mod || overridden || player < 1 || player > 1023) return false;
+    for (const uint32_t side : {from, to})
+        if (side && side != player && object(player, side)) return true;
+    for (const uint32_t side : {from, to})
+        if (side && side != player && zone(player, side)) return true;
+    return false;
+}
+
+// KILN_GAMEPLAY_TRANSFER_* for the event: the action's type, or ALL for a flag move with another type byte.
+inline uint32_t transfer_how(uint8_t type) {
+    return type <= KILN_GAMEPLAY_TRANSFER_AMOUNT ? static_cast<uint32_t>(type) : static_cast<uint32_t>(KILN_GAMEPLAY_TRANSFER_ALL);
+}
 
 inline Transfer read_transfer(const uint8_t* pi, const InputLayout& l, uint32_t version) {
     Transfer t;
@@ -200,12 +240,14 @@ inline Transfer read_transfer(const uint8_t* pi, const InputLayout& l, uint32_t 
     t.to.entity = rd<uint32_t>(pi, l.tr_to_slot);
     t.to.index = pi[l.tr_to_slot + 4];
     t.type = pi[l.tr_type];
+    t.flags = pi[l.tr_flags];
     t.amount = rd<uint16_t>(pi, l.tr_amount);
     return t;
 }
 
 inline int64_t transfer_end(const InputLayout& l) {
-    return std::max({l.tr_source + 4, l.tr_target + 4, l.tr_from_slot + 8, l.tr_to_slot + 8, l.tr_type + 1, l.tr_amount + 2});
+    return std::max({l.tr_source + 4, l.tr_target + 4, l.tr_from_slot + 8, l.tr_to_slot + 8, l.tr_type + 1, l.tr_flags + 1,
+                     l.tr_amount + 2});
 }
 
 // The count a transfer asks for, from the source stack's count as the server holds it.

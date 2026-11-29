@@ -129,7 +129,7 @@ void test_objects() {
 InputLayout layout() {
     InputLayout l;
     l.tr_version = 0x08, l.tr_consumed = 0x20, l.tr_source = 0x0c, l.tr_target = 0x10, l.tr_from_slot = 0x14,
-    l.tr_to_slot = 0x1c, l.tr_type = 0x24, l.tr_amount = 0x26;
+    l.tr_to_slot = 0x1c, l.tr_type = 0x24, l.tr_flags = 0x25, l.tr_amount = 0x26;
     l.sort_version = 0x70, l.sort_consumed = 0x24, l.sort_target = 0x74;
     l.dep_version = 0x108, l.dep_consumed = 0x48, l.dep_target = 0x100, l.dep_enable = 0x104;
     l.up_version = 0x144, l.up_consumed = 0x4c, l.up_storage = 0x10c;
@@ -186,6 +186,53 @@ void test_actions() {
     CHECK(pending(pi.data(), 1472, sc.data(), 224, l.sort_version, l.sort_consumed, l.sort_target + 4, &v) && v == 9);
 }
 
+// The transfer handler (S 0x19e860) tests the flags before the type: quick stack (RefillStacks) and the move to the
+// action bar or backpack run whatever the type says, then One/Half/All/Amount (with MoveAllStacks: move all), then
+// Destroy; any other type moves nothing.
+void test_transfer_paths() {
+    InputLayout l = layout();
+    CHECK(l.transfer());
+    InputLayout no_flags = l;
+    no_flags.tr_flags = -1;
+    CHECK(!no_flags.transfer());  // the flags are part of the feature: without them a quick stack would go unseen
+    CHECK(transfer_end(l) >= l.tr_flags + 1);
+    std::vector<uint8_t> pi(1472, 0);
+    pi[l.tr_type] = kTransferTypeDestroy;
+    pi[l.tr_flags] = kTransferRefillStacks;
+    put<uint32_t>(pi, l.tr_source, 2);
+    put<uint32_t>(pi, l.tr_target, 4000);
+    const Transfer t = read_transfer(pi.data(), l, 5);
+    CHECK(t.flags == kTransferRefillStacks && t.type == kTransferTypeDestroy);
+    CHECK(transfer_path(t.type, t.flags) == TransferPath::Move);  // a quick stack with type Destroy still moves
+    CHECK(transfer_path(0xEE, kTransferToBackpack) == TransferPath::Move);
+    CHECK(transfer_path(kTransferTypeDestroy, kTransferToActionbar) == TransferPath::Move);
+    CHECK(transfer_path(KILN_GAMEPLAY_TRANSFER_ALL, kTransferMoveAll) == TransferPath::Move);
+    CHECK(transfer_path(KILN_GAMEPLAY_TRANSFER_ONE, 0) == TransferPath::Move);
+    CHECK(transfer_path(KILN_GAMEPLAY_TRANSFER_AMOUNT, kTransferGift) == TransferPath::Move);
+    CHECK(transfer_path(kTransferTypeDestroy, 0) == TransferPath::Destroy);
+    CHECK(transfer_path(kTransferTypeDestroy, kTransferMoveAll) == TransferPath::Destroy);  // move all needs a move type
+    CHECK(transfer_path(5, 0) == TransferPath::None);
+    CHECK(transfer_path(0xFF, kTransferMoveAll) == TransferPath::None);
+    // the event's How: a flag move with another type is a whole-stack move
+    CHECK(transfer_how(kTransferTypeDestroy) == KILN_GAMEPLAY_TRANSFER_ALL && transfer_how(0xEE) == KILN_GAMEPLAY_TRANSFER_ALL);
+    CHECK(transfer_how(KILN_GAMEPLAY_TRANSFER_HALF) == KILN_GAMEPLAY_TRANSFER_HALF);
+}
+
+void test_area_deposit() {
+    // chest 4000 is protected (objects say so), chest 4001 stands in a zone that denies Transfer
+    auto object = [](uint32_t player, uint32_t e) { return e == 4000 && player != 1; };  // player 1 owns it
+    auto zone = [](uint32_t, uint32_t e) { return e == 4001; };
+    CHECK(area_deposit_refused(2, 4000, 2, false, false, object, zone));       // a stranger's deposit into it
+    CHECK(!area_deposit_refused(1, 4000, 1, false, false, object, zone));      // the owner's
+    CHECK(area_deposit_refused(4000, 2, 2, false, false, object, zone));       // out of it (move all)
+    CHECK(area_deposit_refused(2, 4001, 2, false, false, object, zone));       // the zone
+    CHECK(!area_deposit_refused(2, 4002, 2, false, false, object, zone));      // an open chest
+    CHECK(!area_deposit_refused(2, 4000, 2, true, false, object, zone));       // a mod's Items.Move
+    CHECK(!area_deposit_refused(2, 4000, 2, false, true, object, zone));       // a handler allowed it in Pre
+    CHECK(!area_deposit_refused(5000, 4000, 0, false, false, object, zone));   // no player on either side
+    CHECK(!area_deposit_refused(2, 2, 2, false, false, object, zone));         // the player's own inventories
+}
+
 void test_slots() {
     uint32_t links[16] = {};
     links[0] = 900;  // customization
@@ -203,6 +250,8 @@ int main() {
     test_kinds();
     test_objects();
     test_actions();
+    test_transfer_paths();
+    test_area_deposit();
     test_slots();
     std::printf("protect: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;

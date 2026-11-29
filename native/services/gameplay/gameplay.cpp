@@ -286,6 +286,9 @@ const KilnGameplayApi kTable = {
 KilnHandle g_pre = 0, g_post = 0, g_late_pre = 0, g_build_world = 0;
 void KILN_CALL on_build_world(const KilnWorldEvent* e, void*) {
     if (e->event == KILN_WORLD_STARTED) hooks_world_started(true);
+    // the server world goes (a hosted game ends): its entity ids mean nothing in the next one. No Pre runs without a
+    // server world, so on_pre's own "no world" branch cannot see this.
+    if (e->event == KILN_WORLD_STOPPING && e->kind == KILN_WORLD_SERVER) protect_world_reset();
 }
 
 void KILN_CALL on_client_hooks_pre(const KilnTickInfo*,void*) { hooks_poll(); }
@@ -345,12 +348,13 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     hooks_poll();
     g_in_step.store(false, std::memory_order_relaxed);
     zones_refresh();
+    protect_refresh();  // the objects' snapshot is this step's before any check reads it
     declined_check("next Pre");
     declined_reset();
     if (F.intercept && intercept_wanted()) intercept_pre();
     teleport_pre();
+    protect_pre();  // before discard_pre: a refused Destroy of another inventory's stack is consumed, so no ItemTossEvent
     discard_pre();
-    protect_pre();
     g_in_step.store(true, std::memory_order_relaxed);
     if (!g_late_pre) g_in_sim.store(true, std::memory_order_release);  // until the late Pre exists
 }

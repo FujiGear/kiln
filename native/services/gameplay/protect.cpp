@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <mutex>
 
 #include "internal.h"
 #include "protect_core.h"
+#include "services/kiln_items.h"
 #include "services/kiln_players.h"
 #include "services/kiln_spawn.h"
 
@@ -21,6 +23,16 @@ bool g_transfer = false, g_ops = false, g_altar = false, g_kinds = false;
 std::string g_reason;
 const KilnPlayersApi* g_players = nullptr;
 const KilnSpawnApi* g_spawn = nullptr;
+
+// The game's area deposit (a Quick Stack Station: AreaDeposit S 0x1b2a70 calls the quick stack once per chest) moves a
+// player's items into chests without any input action of its own. kiln.items hooks that quick stack; a native handler
+// there (registered only while an object or a zone denies Transfer) refuses a deposit into a protected container.
+const KilnItemsApi* g_items = nullptr;
+bool g_items_looked = false, g_items_refused = false;
+uint64_t g_items_handle = 0;
+std::atomic<uint64_t> g_items_step{0};            // the step the handler compares overrides with
+std::atomic<uint64_t> g_override_step[17] = {};   // a TRANSFER handler allowed this player's refused action in this step
+std::atomic<uint64_t> g_items_refusals{0}, g_items_logged{0};
 
 struct Hashes {
     uint32_t player_input, scpi, inventory, inventory_setup, owner, base_id, npc_common, npc_setup, npc_dialog, animal,
@@ -39,7 +51,8 @@ Counters N;
 std::vector<Object> g_objs;
 uint32_t g_next_object = 1;
 std::atomic<const ObjectSet*> g_set{nullptr};
-std::vector<const ObjectSet*> g_retired;
+std::vector<const ObjectSet*> g_retired;  // tick thread; freed in Post (no worker reads one between steps)
+std::mutex g_set_mu;                      // status (any thread) reads the current set under it; Post frees under it
 std::vector<PlayerBits> g_last_players;
 bool g_dirty = true;
 
@@ -111,6 +124,69 @@ void check_alive() {
     if (changed) g_dirty = true;
 }
 
+void note_override(KilnEntity player) {
+    if (player >= 1 && player <= 16) g_override_step[player].store(g_step, std::memory_order_relaxed);
+}
+
+// kiln.items' transfer handler: the game's quick stack or move all, inside the game's call on its worker thread. Only
+// what no input action covers reaches this point unjudged (a player's own quick stack and move all are the transfer
+// action's flags, judged in Pre); a kiln.items move by a mod (BY_MOD) is the mod's business, and a call with no player
+// on either side (a station's own inventory) has nobody to judge. Objects first, then zones (as a container: the
+// handler cannot read components).
+void KILN_CALL on_items_transfer(const KilnItemsTransferEvent* e, const KilnItemsTransferHost* host, void*) {
+    if (!e || !host || !host->cancel) return;
+    const KilnEntity p = e->player;
+    const bool overridden = p >= 1 && p <= 16 &&
+                            g_override_step[p].load(std::memory_order_relaxed) == g_items_step.load(std::memory_order_relaxed);
+    const auto object = [](uint32_t player, uint32_t side) { return object_check(player, side, KILN_GAMEPLAY_DENY_TRANSFER) != 0; };
+    const auto zone = [](uint32_t player, uint32_t side) {
+        KilnVec3 pos{};
+        return entity_position(side, &pos) &&
+               zone_check(player, pos.x, pos.y, pos.z, KILN_GAMEPLAY_DENY_TRANSFER, KILN_GAMEPLAY_KIND_CONTAINER) != 0;
+    };
+    if (area_deposit_refused(e->from, e->to, p, (e->flags & KILN_TRANSFER_BY_MOD) != 0, overridden, object, zone)) {
+        host->cancel(e->ctx);
+        g_items_refusals.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+// Pre: the handler is in while something denies Transfer, and out otherwise.
+void items_handler_pre(bool want) {
+    g_items_step.store(g_step, std::memory_order_relaxed);
+    if (const uint64_t n = g_items_refusals.load(std::memory_order_relaxed); n != g_items_logged.load(std::memory_order_relaxed)) {
+        KG_I("protect: %llu quick stack(s) or move all(s) into or out of a protected container refused so far (area deposit)",
+             static_cast<unsigned long long>(n));
+        g_items_logged.store(n, std::memory_order_relaxed);
+    }
+    if (want == (g_items_handle != 0) || g_items_refused) return;
+    if (!g_items_looked) {
+        g_items_looked = true;
+        const auto* it = static_cast<const KilnItemsApi*>(g_api->service(KilnStr{KILN_ITEMS_SERVICE, sizeof(KILN_ITEMS_SERVICE) - 1}, 3));
+        if (it && it->header.size >= offsetof(KilnItemsApi, transfer_end) + sizeof(void*) && it->transfer_listen && it->transfer_end)
+            g_items = it;
+    }
+    if (!g_items) {
+        g_items_refused = true;
+        KG_W("protect: kiln.items (v3) is not here: the game's area deposit into a protected container is not refused");
+        return;
+    }
+    if (want) {
+        const KilnResult rc = g_items->transfer_listen(g_owner, &on_items_transfer, nullptr, &g_items_handle);
+        if (rc != KILN_OK) {
+            g_items_handle = 0;
+            g_items_refused = true;
+            KG_W("protect: kiln.items refused the transfer handler (%d; items.transfer off?): the game's area deposit into a "
+                 "protected container is not refused", rc);
+        } else {
+            KG_I("protect: kiln.items' quick stack / move all handler is in (an object or a zone denies Transfer)");
+        }
+    } else {
+        g_items->transfer_end(g_items_handle);  // outside the step: no handler call is running
+        g_items_handle = 0;
+        KG_I("protect: kiln.items' quick stack / move all handler is out (nothing denies Transfer)");
+    }
+}
+
 // ---- reading the world (tick thread) ----
 bool has(KilnEntity e, uint32_t hash) { return component(e, hash, nullptr) != nullptr; }
 
@@ -140,14 +216,15 @@ KindFacts facts(KilnEntity e) {
 }
 
 // The owner of an 8-slot inventory entity: the game's own OwnerRelationship chain (S 0x941a60 walks it to the top),
-// stopped at the first entity that has an InventorySetup.
+// stopped at the first entity that has an InventorySetup. An inventory with no OwnerRelationship is its own owner, as
+// for the game (an owner of 0 would match no protected object).
 KilnEntity owner_of(KilnEntity inv) {
     KilnEntity e = inv;
     for (int hop = 0; hop < 8 && e; ++hop) {
         if (hop > 0 && has(e, C.inventory_setup)) return e;
         uint32_t n = 0;
         const auto* o = static_cast<const uint8_t*>(component(e, C.owner, &n));
-        if (!o || n < 4) return hop ? e : 0;
+        if (!o || n < 4) return e;  // the top of the chain: the game's walk (S 0x941a60) ends here too, at hop 0 as well
         KilnEntity next = 0;
         std::memcpy(&next, o, 4);
         if (!next || next == e) return e;
@@ -215,19 +292,38 @@ void transfer_pre(KilnEntity player, uint8_t* pi, uint32_t npi, uint8_t* sc, uin
     uint32_t v = 0;
     if (!pending(pi, npi, sc, nsc, g_l.tr_version, g_l.tr_consumed, transfer_end(g_l), &v)) return;
     const Transfer t = read_transfer(pi, g_l, v);
-    if (t.type > KILN_GAMEPLAY_TRANSFER_AMOUNT) return;  // Destroy is a DISCARD
+    // the game's own order: the flags first (quick stack, to the action bar / backpack run whatever the type is)
+    const TransferPath path = transfer_path(t.type, t.flags);
+    if (path == TransferPath::None) return;  // the game moves nothing
+    const KilnEntity from = t.source ? t.source : owner_of(t.from.entity);
+    if (path == TransferPath::Destroy) {
+        // A Destroy of the player's own stack is a discard (ItemTossEvent, discard_pre). A Destroy of another
+        // inventory's stack takes its items out for good: refused like a move out of it (objects, then zones), with no
+        // event of its own; the consume write also keeps discard_pre from posting it.
+        if (!from || from == player) return;
+        KilnGameplayEvent ev;
+        fill(&ev, KILN_GAMEPLAY_TRANSFER);
+        entity_position(from, &ev.position);
+        deny_checks(&ev, player, from, KILN_GAMEPLAY_DENY_TRANSFER, slot_of(from, t.from), g_kinds ? classify(facts(from)) : 0);
+        if (!(ev.flags & KILN_GAMEPLAY_F_DENIED)) return;
+        consume(sc, g_l.tr_consumed, v);
+        if (ev.object) N.object_denied.fetch_add(1, std::memory_order_relaxed);
+        ++N.transfers_canceled;
+        ++S.canceled;
+        KG_I("destroying a stack of %u by player %u refused%s%s", from, player, ev.object ? " (object)" : "", ev.zone ? " (zone)" : "");
+        return;
+    }
     KilnGameplayEvent ev;
     fill(&ev, KILN_GAMEPLAY_TRANSFER);
     ev.actor = player;
-    const KilnEntity from = t.source ? t.source : owner_of(t.from.entity);
     const KilnEntity to = t.target ? t.target : owner_of(t.to.entity);
     ev.target = from;
     ev.extra = to;
     uint32_t item = 0, count = 0;
     stack_at(t.from, &item, &count);
     ev.id = item;
-    ev.amount = transfer_count(t.type, t.amount, count);
-    ev.op = t.type;
+    ev.op = transfer_how(t.type);
+    ev.amount = transfer_count(static_cast<uint8_t>(ev.op), t.amount, count);
     ev.id2 = slot_of(from, t.from);
     const uint32_t to_slot = slot_of(to, t.to);
     ev.result = to_slot == kNoSlot ? -1 : static_cast<int32_t>(to_slot);
@@ -247,13 +343,17 @@ void transfer_pre(KilnEntity player, uint8_t* pi, uint32_t npi, uint8_t* sc, uin
             ev.object = probe.object;
         }
     }
+    const bool denied = (ev.flags & KILN_GAMEPLAY_F_DENIED) != 0;
     if (ev.object) N.object_denied.fetch_add(1, std::memory_order_relaxed);
     if (dispatch(&ev)) {
         consume(sc, g_l.tr_consumed, v);
         ++N.transfers_canceled;
         ++S.canceled;
-        KG_I("item move by player %u refused: item %08x x%u from %u (slot %d) to %u (slot %d)%s%s", player, ev.id, ev.amount,
-             from, static_cast<int>(ev.id2), to, ev.result, ev.object ? " (object)" : "", ev.zone ? " (zone)" : "");
+        KG_I("item move by player %u refused: item %08x x%u from %u (slot %d) to %u (slot %d), flags 0x%02x%s%s", player,
+             ev.id, ev.amount, from, static_cast<int>(ev.id2), to, ev.result, t.flags, ev.object ? " (object)" : "",
+             ev.zone ? " (zone)" : "");
+    } else if (denied) {
+        note_override(player);  // a handler allowed what an object or zone refused: kiln.items' check lets it run too
     }
 }
 
@@ -402,7 +502,10 @@ KilnResult KILN_CALL t_status(KilnGameplayProtectStatus* out) {
     s.kinds = g_kinds;
     s.objects = F.components;
     s.objects_client = 0;
-    if (const ObjectSet* set = objects()) s.object_active = static_cast<uint32_t>(set->objects.size());
+    {
+        std::lock_guard lock(g_set_mu);
+        if (const ObjectSet* set = objects()) s.object_active = static_cast<uint32_t>(set->objects.size());
+    }
     s.object_count = static_cast<uint32_t>(g_objs.size());
     s.transfers_seen = N.transfers, s.transfers_canceled = N.transfers_canceled;
     s.ops_seen = N.ops, s.ops_canceled = N.ops_canceled;
@@ -430,6 +533,14 @@ bool feat(const char* name) { return g_api->feature(KilnStr{name, std::strlen(na
 uint32_t object_check(KilnEntity player, KilnEntity entity, uint32_t action, uint32_t slot) {
     const ObjectSet* s = objects();
     return s ? s->check(player, entity, action, slot) : 0;
+}
+
+uint32_t object_check_host(KilnEntity player, KilnEntity host, uint32_t action) {
+    if (const uint32_t o = object_check(player, host, action)) return o;
+    // an offer on a sub-entity (a bed's lie point, a station's part): the protected object is its parent
+    if (!objects_any(action) || !host || (host >= 1 && host <= 1023)) return 0;
+    const KilnEntity p = parent_of(host);
+    return p && p != host ? object_check(player, p, action) : 0;
 }
 
 bool objects_any(uint32_t action_mask) {
@@ -479,7 +590,7 @@ void protect_resolve() {
         cst("gameplay/scpi.transfer", &l.tr_consumed) && cst("gameplay/pi.transfer.source", &l.tr_source) &&
         cst("gameplay/pi.transfer.target", &l.tr_target) && cst("gameplay/pi.transfer.slot", &l.tr_from_slot) &&
         cst("gameplay/pi.transfer.to_slot", &l.tr_to_slot) && cst("gameplay/pi.transfer.type", &l.tr_type) &&
-        cst("gameplay/pi.transfer.amount", &l.tr_amount))
+        cst("gameplay/pi.transfer.amount", &l.tr_amount) && cst("gameplay/pi.transfer.flags", &l.tr_flags))
         g_transfer = F.components && l.transfer();
     if (feat("gameplay.container_ops") && cst("gameplay/pi.sort.version", &l.sort_version) &&
         cst("gameplay/scpi.sort", &l.sort_consumed) && cst("gameplay/pi.sort.target", &l.sort_target) &&
@@ -516,12 +627,16 @@ void protect_set_services(const void* players, const void* spawn) {
     if (g_spawn && g_spawn->header.size < offsetof(KilnSpawnApi, entity_info) + sizeof(void*)) g_spawn = nullptr;
 }
 
-void protect_pre() {
+void protect_refresh() {
     if (!g_objs.empty()) {
         if (g_step % 25 == 3) check_alive();
         refresh_players();
         if (g_dirty) publish();
     }
+    items_handler_pre(objects_any(KILN_GAMEPLAY_DENY_TRANSFER) || zones_any(KILN_GAMEPLAY_DENY_TRANSFER));
+}
+
+void protect_pre() {
     const bool tr = g_transfer && wanted(KILN_GAMEPLAY_TRANSFER, KILN_GAMEPLAY_DENY_TRANSFER);
     const bool ops = g_ops && wanted(KILN_GAMEPLAY_CONTAINER_OP, KILN_GAMEPLAY_DENY_TRANSFER);
     const bool alt = g_altar && wanted(KILN_GAMEPLAY_ALTAR, KILN_GAMEPLAY_DENY_ALTAR);
@@ -539,6 +654,8 @@ void protect_pre() {
 }
 
 void protect_post() {
+    if (g_retired.empty()) return;
+    std::lock_guard lock(g_set_mu);
     for (const ObjectSet* s : g_retired) delete s;
     g_retired.clear();
 }

@@ -32,7 +32,7 @@ void fill_base(KilnGameplayEvent* ev, uint32_t kind, uint32_t flags) {
 // object denies that refuse it (a craft: CRAFT, or INTERACT on the station).
 void apply_zone(KilnGameplayEvent* ev, uint32_t action, uint32_t object_actions = 0) {
     for (uint32_t a = object_actions ? object_actions : action; a; a &= a - 1) {
-        if (const uint32_t o = object_check(ev->actor, ev->target, a & (0u - a))) {
+        if (const uint32_t o = object_check_host(ev->actor, ev->target, a & (0u - a))) {
             ev->object = o;
             ev->flags |= KILN_GAMEPLAY_F_DENIED | KILN_GAMEPLAY_F_CANCELED;
             return;

@@ -159,10 +159,13 @@ void zones_set_players_service(const void* players_api);
 // ---- kiln.gameplay.protect (protect.cpp): kinds, protected objects, the actions that need no interaction ----
 uint32_t object_check(KilnEntity player, KilnEntity entity, uint32_t action, uint32_t slot = 0xFFFFFFFFu);  // any thread
 bool objects_any(uint32_t action_mask);  // any thread
+// tick thread: object_check on an interaction's host, then on its parent (an offer on a sub-entity of the protected one)
+uint32_t object_check_host(KilnEntity player, KilnEntity host, uint32_t action);
 uint32_t kind_of(KilnEntity entity);     // tick thread
 void protect_resolve();
 void protect_set_services(const void* players_api, const void* spawn_api);
-void protect_pre();       // after discard_pre
+void protect_refresh();   // Pre, after zones_refresh and before intercept_pre: objects' liveness, owners, snapshot
+void protect_pre();       // Pre, before discard_pre (a refused Destroy of another inventory's stack is no discard)
 void protect_post();      // free snapshots no worker can read any more
 void protect_world_reset();
 KilnResult protect_register(KilnOwner owner);

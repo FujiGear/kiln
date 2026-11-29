@@ -107,11 +107,14 @@ enum {
      * DISCARD; cancel = the action is marked consumed, so the game never runs it. host_kind and object (appended) are
      * set for these and for INTERACT, LOOT and CRAFT. --- */
     /* Pre, cancelable. A player moves items between two inventories (InventoryTransferAction One / Half / All /
-     * CustomAmount; Destroy is DISCARD). actor = player, target = the source's owner (the player, a chest, a station),
-     * extra = the destination's owner, id = item id in the source slot, amount = the count asked for (1, half the stack
-     * rounded up, the stack, or the custom amount), op = KILN_GAMEPLAY_TRANSFER_*, id2 = the source slot (0-based over
-     * the owner's InventorySetup links, 0xFFFFFFFF = not a slot), result = the destination slot (-1 = the game picks),
-     * position = the container side's position, host_kind = its kind. The game itself checks only 50 m and "not dead". */
+     * CustomAmount, and the quick stack, move all and action bar / backpack moves its flags make, which the game runs
+     * whatever the type byte says; a Destroy of the player's own stack is DISCARD, of another inventory's stack it is
+     * refused like a move out of it, with no event). actor = player, target = the source's owner (the player, a chest,
+     * a station), extra = the destination's owner, id = item id in the source slot, amount = the count asked for (1,
+     * half the stack rounded up, the stack, or the custom amount), op = KILN_GAMEPLAY_TRANSFER_* (ALL for a flag move
+     * with another type byte), id2 = the source slot (0-based over the owner's InventorySetup links, 0xFFFFFFFF = not a
+     * slot), result = the destination slot (-1 = the game picks), position = the container side's position, host_kind =
+     * its kind. The game does not check that the container was opened (distance and "alive" only for a gift). */
     KILN_GAMEPLAY_TRANSFER = 14,
     /* Pre, cancelable. A player sorts a container, switches its area deposit, or upgrades it to a bigger storage.
      * actor = player, target = the container, op = KILN_GAMEPLAY_CONTAINER_*, amount = AREA_DEPOSIT: 1 on / 0 off,

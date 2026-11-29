@@ -11,7 +11,7 @@
             "symbol": "gameplay/InventoryTransfer",
             "size": 2048
           },
-          "pattern": "0F B6 7E 25 40 F6 C7 02 0F 84 ?? ?? ?? ?? 8B 7E {gameplay/pi.transfer.target:d8} 33 C0 8B 5E {gameplay/pi.transfer.source:d8}"
+          "pattern": "0F B6 7E {gameplay/pi.transfer.flags:d8} 40 F6 C7 02 0F 84 ?? ?? ?? ?? 8B 7E {gameplay/pi.transfer.target:d8} 33 C0 8B 5E {gameplay/pi.transfer.source:d8}"
         },
         {
           "scope": {
@@ -91,6 +91,7 @@
     "gameplay/pi.transfer.target": { "min_votes": 1 },
     "gameplay/pi.transfer.to_slot": { "min_votes": 1 },
     "gameplay/pi.transfer.amount": { "min_votes": 1 },
+    "gameplay/pi.transfer.flags": { "min_votes": 1 },
     "gameplay/pi.sort.version": { "min_votes": 1 },
     "gameplay/scpi.sort": { "min_votes": 1 },
     "gameplay/pi.sort.target": { "min_votes": 1 },
@@ -108,7 +109,7 @@
   },
   "features": {
     "gameplay.transfer": {
-      "comment": "kiln.gameplay.protect: item moves (InventoryTransferAction One/Half/All/CustomAmount) seen and refusable in Pre: ContainerTransferEvent",
+      "comment": "kiln.gameplay.protect: item moves (InventoryTransferAction One/Half/All/CustomAmount, and the quick stack, move all and action bar / backpack moves its flags make, which the game runs whatever the type byte says), and a Destroy of another inventory's stack, seen and refusable in Pre: ContainerTransferEvent",
       "symbols": [
         "gameplay/InventoryActions",
         "gameplay/InventoryTransfer"
@@ -121,7 +122,8 @@
         "gameplay/pi.transfer.source",
         "gameplay/pi.transfer.target",
         "gameplay/pi.transfer.to_slot",
-        "gameplay/pi.transfer.amount"
+        "gameplay/pi.transfer.amount",
+        "gameplay/pi.transfer.flags"
       ]
     },
     "gameplay.container_ops": {
