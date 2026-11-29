@@ -8,10 +8,11 @@
 // the entity, and goes with the mod's unload. Evidence: docs/re/creatures.md §14 (the bed upkeep), §16 (the way home).
 namespace Kiln;
 
-/// <summary>A villager's ranges, in metres: <paramref name="Bed"/>, how far from its home its bed may be (the game frees
-/// a bed farther away, and <c>Survivors.AssignBed</c> refuses one); <paramref name="Work"/>, how far it looks for a place
-/// to work, sit or look at. The game also brings a villager home (it teleports it there) once it is farther from home
-/// than the larger of the two + 1 m. Since mod API 0.2.30.</summary>
+/// <summary>A villager's ranges, in metres. The game also brings a villager home (it teleports it there) once it is
+/// farther from home than the larger of the two + 1 m. Since mod API 0.2.30.</summary>
+/// <param name="Bed">How far from its home its bed may be: the game's bed upkeep frees a bed farther away, and
+/// <c>Survivors.AssignBed</c> refuses one (<c>BedOutOfHomeRange</c>).</param>
+/// <param name="Work">How far it looks for a place to work, sit or look at.</param>
 public sealed record VillagerRanges(double Bed, double Work);
 
 public sealed partial class Villager
