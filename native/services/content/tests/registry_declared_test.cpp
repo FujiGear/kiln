@@ -637,6 +637,27 @@ static void review_revert_is_the_owners() {
 }
 // ==== end R3
 
+// ==== review R4
+// review-gate-g13 R4: a ref to a registry nobody declares leaves the declaration out of the stage, loudly (registry.json's
+// declared rows and kiln.log name it); a ref with a colon that is no registry name ("keen::Thing") is refused when read.
+static void review_unknown_refs() {
+    const std::string text = review_with("\"registry\": \"items\", \"ops\": \"set\", \"optional\"", "\"registry\": \"nobody:things\", \"ops\": \"set\", \"optional\"");
+    Host h;
+    std::vector<std::string> errs;
+    CHECK(h.declare_text(text, "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs), "a ref to a declared registry is taken when read");
+    Schema s = builtin();
+    h.merge_into(&s);
+    CHECK(!s.registry("busy-hands:workshops"), "nobody declares nobody:things: the declaration is left out of the stage");
+    bool named = false;
+    for (const json& row : h.report_json()) named = named || (row.contains("refused") && row.dump().find("nobody:things") != std::string::npos);
+    CHECK(named, "registry.json's declared rows say why");
+    CHECK(any_has(h.summary_lines(Result{}), "nobody:things"), "kiln.log says why");
+    errs.clear();
+    load(review_with("\"registry\": \"items\", \"ops\": \"set\", \"optional\"", "\"registry\": \"keen::Thing\", \"ops\": \"set\", \"optional\"").c_str(), "busy-hands", &errs);
+    CHECK(any_has(errs, "keen::Thing"), "a ref that is no registry name is refused");
+}
+// ==== end R4
+
 int main(int argc, char** argv) {
     loader();
     refusals();
@@ -649,6 +670,7 @@ int main(int argc, char** argv) {
     review_hostile_shapes();  // R1
     review_value_bound();  // R2
     review_revert_is_the_owners();  // R3
+    review_unknown_refs();  // R4
     review_deep_nesting();  // R1 (last)
     std::printf("registry-declared-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

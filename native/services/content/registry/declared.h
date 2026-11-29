@@ -198,6 +198,8 @@ class Host {
     Resolved base_resolved_locked(const Decl& x) const;
     std::vector<BaseModel::Entry> entries_locked(const Decl& x) const;
     Schema schema_locked() const;
+    // review-gate-g13 R4: why x is left out of the stage: each ref to a registry neither Kiln nor a declaration has
+    std::vector<std::string> unresolved_locked(const Decl& x) const;
     bool recompose_locked(std::string* why, std::vector<std::pair<std::string, std::string>>* pushes);
     void push(const std::vector<std::pair<std::string, std::string>>& pushes);
     const Decl* decl_locked(const std::string& registry) const;

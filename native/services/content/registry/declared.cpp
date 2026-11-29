@@ -463,10 +463,14 @@ bool parse_checked(const json& doc, const std::string& mod, const std::string& s
         if (o == out->spec.fields.end() || o->second.type != FieldType::Int) err(p + ": lengthField \"" + f.length_field + "\" is not a whole-number field of " + name);
         else if (!o->second.read_only) err(p + ": lengthField \"" + f.length_field + "\" must be read-only");
     }
-    // refs: a registry Kiln has, this declaration itself, or another declaration (the Host checks those once all are in)
-    for (const auto& [p, f] : out->spec.fields)
-        if (!f.ref.empty() && !known.registry(f.ref) && f.ref != name && !is_declared_name(f.ref))
-            err(p + ": ref names registry \"" + f.ref + "\", which Kiln does not know");
+    // refs: a registry Kiln has, this declaration itself, or another declaration (the Host checks those once all are in); a
+    // declared one by its name's rules (review-gate-g13 R4: any text with a colon was taken, "keen::Thing" too)
+    for (const auto& [p, f] : out->spec.fields) {
+        if (f.ref.empty() || known.registry(f.ref) || f.ref == name) continue;
+        std::string rm, rl, rw;
+        if (!is_declared_name(f.ref)) err(p + ": ref names registry \"" + f.ref + "\", which Kiln does not know");
+        else if (!name_ok(f.ref, &rm, &rl, &rw)) err(p + ": ref names \"" + f.ref + "\", which is no registry name (" + rw + ")");
+    }
     {
         Schema one;
         one.registries[name] = out->spec;
@@ -721,6 +725,14 @@ Resolved Host::base_resolved_locked(const Decl& x) const {
         r.entries.emplace_back(e.id, std::move(e.fields));
     }
     return r;
+}
+
+std::vector<std::string> Host::unresolved_locked(const Decl& x) const {
+    std::vector<std::string> out;
+    for (const auto& [p, f] : x.d.spec.fields)
+        if (!f.ref.empty() && f.ref != x.d.name && !known_.registry(f.ref) && !decls_.count(f.ref))
+            out.push_back(p + ": ref names registry \"" + f.ref + "\", which nobody declares: " + x.d.name + " is left out of the stage (its edits are refused as of no registry)");
+    return out;
 }
 
 void Host::merge_into(Schema* schema) const {
@@ -1080,6 +1092,7 @@ json Host::report_json() const {
                        {"entries", res != resolved_.end() ? res->second.entries.size() : entries_locked(x).size()},
                        {"provided", x.has_provided}});
         if (const auto lo = left_out_.find(name); lo != left_out_.end() && lo->second) out.back()["leftOut"] = lo->second;
+        if (const auto why = unresolved_locked(x); !why.empty()) out.back()["refused"] = why;  // review-gate-g13 R4: said, never silent
     }
     for (const auto& [source, errs] : refused_)
         out.push_back({{"source", source}, {"refused", errs}});
@@ -1102,6 +1115,7 @@ std::vector<std::string> Host::summary_lines(const Result& r) const {
         if (const auto lo = left_out_.find(name); lo != left_out_.end() && lo->second)
             out.push_back("registry: refused: declared registry " + name + ": " + std::to_string(lo->second) + " added entr" + (lo->second == 1 ? "y" : "ies") +
                           " left out of its values: Kiln holds at most " + std::to_string(kMaxValues) + " values of one declared registry");
+        for (const std::string& why : unresolved_locked(x)) out.push_back("registry: refused: declared registry " + name + ": " + why);
     }
     for (const auto& [source, errs] : refused_)
         out.push_back("registry: a declaration was refused (" + source + "): " + (errs.empty() ? std::string("?") : errs.front()) +
