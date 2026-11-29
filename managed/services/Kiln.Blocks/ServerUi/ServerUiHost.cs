@@ -10,8 +10,10 @@
 //  - Each submit is checked twice: on arrival (window open and registered, Visible now, the latest revision sent to this
 //    player, the button on that revision, exactly its Sends, each value fitting its row) and again right before the mod's
 //    Submit runs (the association, Visible, the revision; every secret opens).
-//  - Limits per player: 2 submits a second (burst 2), 8 queued, 1 running per window; a submit that waited 5 s is dropped.
-//    At most 4 windows open per player and 16 starts per drain.
+//  - Limits per player: 2 submits a second (burst 2), 8 queued, 1 running per window (also across a close and an open
+//    again); a submit that waited 5 s is dropped. At most 4 windows open per player and 16 starts per drain. Opens (each
+//    builds, seals and sends a page) and the list a hello answer asks for: 2 a second (burst 4), so a flood of messages
+//    from one game never becomes a flood of pages.
 //  - Logs: counts only. A Secret's value or a Sensitive link is never logged, never put in a reply.
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
@@ -24,6 +26,7 @@ internal sealed class ServerUiHost
 {
     // ---- limits (fields so that tests can shrink them; the game uses these) ----
     internal int SubmitsPerSecond = 2, SubmitBurst = 2, MaxQueuedPerPeer = 8, MaxOpenPerPeer = 4, MaxStartsPerDrain = 16;
+    internal int OpensPerSecond = 2, OpenBurst = 4;
     internal long QueueMs = 5_000, ListEveryMs = 2_000, HintEveryMs = 60_000;
 
     // ---- seams ----
@@ -105,7 +108,6 @@ internal sealed class ServerUiHost
         public ulong Revision;
         public ServerUiPagePlan? Plan;
         public long NextRefreshAt = long.MaxValue;
-        public bool Running;
         /// <summary>What the last page sent said (rows before sealing, notice, sensitive URLs): a timed refresh that
         /// builds the same page sends nothing and keeps the revision, so a press racing it is not refused.</summary>
         public string? Signature;
@@ -142,13 +144,18 @@ internal sealed class ServerUiHost
         }
     }
 
-    private sealed class Peer(object connection, EntityId player, byte[] nonce, Bucket submits)
+    private sealed class Peer(object connection, EntityId player, byte[] nonce, Bucket submits, Bucket opens)
     {
         public readonly object Connection = connection;
         public readonly EntityId Player = player;
         public readonly byte[] Nonce = nonce;
         public readonly string NonceHex = Convert.ToHexStringLower(nonce);
         public readonly Bucket Submits = submits;
+        /// <summary>Opens and asked-for lists: each builds (and seals) pages.</summary>
+        public readonly Bucket Opens = opens;
+        /// <summary>The windows (keys) with a submit running: kept here, not on the open copy, so that closing the window
+        /// and opening it again never lets a second submit start beside the first.</summary>
+        public readonly HashSet<string> Running = new(StringComparer.Ordinal);
         public byte[]? ClientKey, ClientKeyId;
         public bool HelloSent, Acked, Off, Retired;
         public ulong HighWater;
@@ -201,7 +208,7 @@ internal sealed class ServerUiHost
             }
             Retire(connection);
         }
-        p = new Peer(connection, player, RandomNumberGenerator.GetBytes(16), new Bucket(SubmitsPerSecond, SubmitBurst, Clock()));
+        p = new Peer(connection, player, RandomNumberGenerator.GetBytes(16), new Bucket(SubmitsPerSecond, SubmitBurst, Clock()), new Bucket(OpensPerSecond, OpenBurst, Clock()));
         _peers[connection] = p;
         _order.Add(p);
         p.HelloSent = Send(connection, new ServerUiWire.Hello(p.NonceHex, _serverKeyHex, _keyIdHex));
@@ -261,12 +268,23 @@ internal sealed class ServerUiHost
             p.ListSignature = null;
             return;
         }
-        if (wasOff || p.ListSignature is null) SendList(p, force: true);
+        if (wasOff || p.ListSignature is null)
+        {
+            if (p.Opens.Take(Clock())) SendList(p, force: true);
+            else p.ListSignature = null;  // the drain's next list goes out instead
+        }
     }
 
     public void OnOpen(object connection, ServerUiWire.Open m)
     {
         if (!Ready(connection, m.Nonce, out var p)) return;
+        if (!p.Opens.Take(Clock()))
+        {
+            // a page is built, sealed and sent per open: a flood of opens gets one short answer each, never a page
+            Note($"server-ui: opens from {p.Player} faster than {OpensPerSecond} a second: refused");
+            SendTo(p, new ServerUiWire.Page(p.NonceHex, Clip(m.Window), null, null, true, "Too many windows opened at once: wait a moment, then open it again."));
+            return;
+        }
         var entry = Find(m.Window);
         if (entry is null || !IsVisible(entry, p, out var viewer))
         {
@@ -414,7 +432,7 @@ internal sealed class ServerUiHost
                     p.Queue.Remove(node);
                     Refuse(p, q.Id, "The submit waited too long and was dropped: nothing was done.");
                 }
-                else if (starts < MaxStartsPerDrain && p.Open.TryGetValue(q.Entry.Key, out var open) && !open.Running)
+                else if (starts < MaxStartsPerDrain && p.Open.TryGetValue(q.Entry.Key, out var open) && !p.Running.Contains(q.Entry.Key))
                 {
                     p.Queue.Remove(node);
                     starts++;
@@ -424,7 +442,7 @@ internal sealed class ServerUiHost
             }
             if (p.Acked && !p.Off && (_listDirty || now - p.ListAt >= ListEveryMs)) SendList(p, force: false);
             foreach (var open in p.Open.Values.ToList())
-                if (!open.Running && now >= open.NextRefreshAt && !p.Retired && p.Open.ContainsKey(open.Entry.Key)) Rebuild(p, open, null, timer: true);
+                if (!p.Running.Contains(open.Entry.Key) && now >= open.NextRefreshAt && !p.Retired && p.Open.ContainsKey(open.Entry.Key)) Rebuild(p, open, null, timer: true);
         }
         _listDirty = false;
     }
@@ -453,7 +471,7 @@ internal sealed class ServerUiHost
         {
             var input = open.Plan!.Inputs[row];
             var plain = ServerUiWire.Unseal(_serverPrivate, ServerUiWire.SecretInfo(e.ModId, e.Window.Id, row),
-                ServerUiWire.SecretAad(p.Nonce, q.Id, q.Revision, _keyId, viewer.SteamId), sealedValue, input.MaxBytes, out var length);
+                ServerUiWire.SecretAad(p.Nonce, q.Id, q.Revision, _keyId, viewer.SteamId), sealedValue, input.MaxBytes, out var length, _serverPublic);
             if (plain is null)
             {
                 foreach (var s in secrets.Values) s?.Dispose();
@@ -467,7 +485,7 @@ internal sealed class ServerUiHost
         var submit = q.Submit = new ServerUiSubmit(viewer, e.Window.Id, q.Button, q.Texts, q.Toggles, secrets);
         Log(LogLevel.Info, $"server-ui: {e.ModId}/{e.Window.Id}/{q.Button} from {viewer.Name} (steam {viewer.SteamId}): " +
                            $"{q.Texts.Count + q.Toggles.Count} value(s), {q.Sealed.Count} secret(s)");
-        open.Running = true;
+        p.Running.Add(e.Key);
         ValueTask<ServerUiReply> task;
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = e.Mod;
@@ -505,7 +523,8 @@ internal sealed class ServerUiHost
     {
         q.Submit?.DisposeSecrets();  // used or not: cleared now
         var p = q.Owner;
-        if (p.Open.TryGetValue(q.Entry.Key, out var open)) open.Running = false;
+        p.Running.Remove(q.Entry.Key);
+        p.Open.TryGetValue(q.Entry.Key, out var open);
         if (p.Retired || q.Entry.Withdrawn) return;
         if (reply is null)
         {
@@ -627,7 +646,7 @@ internal sealed class ServerUiHost
         foreach (var p in _order.ToList())
         {
             if (player is { } only && p.Player != only) continue;
-            if (p.Open.TryGetValue(e.Key, out var open) && !open.Running) Rebuild(p, open, null);
+            if (p.Open.TryGetValue(e.Key, out var open) && !p.Running.Contains(e.Key)) Rebuild(p, open, null);
         }
     }
 

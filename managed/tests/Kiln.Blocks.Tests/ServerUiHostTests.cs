@@ -410,6 +410,63 @@ public sealed class ServerUiHostTests
     }
 
     [Fact]
+    public void Closing_and_opening_the_window_again_never_starts_a_second_submit_beside_the_running_one()
+    {
+        var a = Join("A", 1, 76561198000000001);
+        var rev = Open(a).Revision;
+        var slow = new TaskCompletionSource<ServerUiReply>();
+        _onSubmit = _ => new ValueTask<ServerUiReply>(slow.Task);
+        _host.OnSubmit(a, Raw(a, 1, rev, "plain", new() { ["name"] = J("1") }));
+        _host.Drain();
+        Assert.Single(_submits);  // running
+        // a modified client closes and opens the window again: a new page, the first submit still running
+        _host.OnClose(a, new ServerUiWire.Close(_host.NonceOf(a), Key));
+        _now += 1000;
+        _host.OnOpen(a, new ServerUiWire.Open(_host.NonceOf(a), Key));
+        var rev2 = a.FromServer.OfType<ServerUiWire.Page>().Last().Revision!;
+        _host.OnSubmit(a, Raw(a, 2, ulong.Parse(rev2), "plain", new() { ["name"] = J("2") }));
+        _host.Drain();
+        Assert.Single(_submits);  // still one running for this player and window
+        slow.SetResult(ServerUiReply.Done());
+        _host.Drain();  // the first completes (its page is rebuilt); the second, made against the page before, never ran beside it
+        _host.Drain();
+        Assert.Single(_submits);
+        Assert.Contains(Replies(a), r => r.Id == "1" && r.Ok);
+        Assert.Contains(Replies(a), r => r.Id == "2" && !r.Ok);
+    }
+
+    [Fact]
+    public void Opening_windows_is_limited_per_player_so_a_flood_of_opens_builds_no_flood_of_pages()
+    {
+        var a = Join("A", 1, 76561198000000001);
+        Open(a);
+        var builds = 0;
+        var page = _page;
+        _host.Remove(_entry);
+        _host.Add("kilnwarden", null, new ServerWindow
+        {
+            Id = "pairing", Title = "Kilnwarden", Visible = _ => true, Submit = _ => ValueTask.FromResult(ServerUiReply.Done()),
+            Page = _ => { builds++; return page; },
+        });
+        _now += 3000;
+        _host.Drain();  // the list again
+        // a modified client sends Open 200 times in one second (kiln.net lets 200 messages a second through)
+        for (var i = 0; i < 200; i++) _host.OnOpen(a, new ServerUiWire.Open(_host.NonceOf(a), Key));
+        Assert.InRange(builds, 1, 8);
+        var sealedLinks = a.FromServer.OfType<ServerUiWire.Page>().Count(p => p.Body?.Rows?.Any(r => r.Sealed is { Length: > 0 }) == true);
+        Assert.InRange(sealedLinks, 1, 8);
+        // a player who opens at a human pace is never refused
+        _now += 10_000;
+        for (var i = 0; i < 5; i++)
+        {
+            _now += 1000;
+            var before = builds;
+            _host.OnOpen(a, new ServerUiWire.Open(_host.NonceOf(a), Key));
+            Assert.Equal(before + 1, builds);
+        }
+    }
+
+    [Fact]
     public void A_mod_that_throws_answers_a_plain_refusal_and_still_disposes_the_secret()
     {
         var a = Join("A", 1, 76561198000000001);
