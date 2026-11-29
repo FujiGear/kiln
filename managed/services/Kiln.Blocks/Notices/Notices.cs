@@ -279,6 +279,22 @@ internal static class NoticeChannel
         Report();
     }
 
+    /// <summary>The row as it is now, without opening the channel (Kiln.Blocks' rows): available once kiln:notice is
+    /// open or a server world runs; before Kiln.Blocks' start, pending; with no kiln.net, unavailable.</summary>
+    internal static void ReportRow()
+    {
+        if (Volatile.Read(ref _started) != 0)
+        {
+            Report();
+            return;
+        }
+        bool net;
+        try { net = Network.Available; }
+        catch (Exception e) when (e is InvalidOperationException or TypeLoadException or FileNotFoundException) { net = false; }
+        if (net) ServiceCaps.Report(Notices.Capability, CapabilityState.Pending, CapabilityReason.Session, $"{ChannelName} opens at Kiln.Blocks' start (the first service tick)");
+        else ServiceCaps.Report(Notices.Capability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln.net is not here: notices reach nobody");
+    }
+
     private static void Report()
     {
         bool server;

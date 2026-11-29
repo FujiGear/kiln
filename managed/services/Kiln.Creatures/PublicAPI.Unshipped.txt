@@ -1,7 +1,7 @@
 #nullable enable
 const Kiln.Villagers.HoldCapability = "villagers.hold" -> string!
 const Kiln.Villagers.HoldRadius = 4 -> double
-Kiln.Villager.GoTo(Kiln.WorldPosition target, System.TimeSpan hold) -> void
+Kiln.Villager.HoldAt(Kiln.WorldPosition spot, System.TimeSpan hold) -> void
 Kiln.Villager.IsHeld.get -> bool
 Kiln.Villager.Release() -> void
 static Kiln.Villagers.CanHold.get -> bool

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Villager holds (since 0.2.0-dev.31.33, mod API 0.2.30; Living Legends' "wait here" and "Follow over routines"):
-//  - Villager.GoTo(target, hold): the game's GoTo, then Kiln keeps the villager at the spot for a while. Kiln sends the
+//  - Villager.HoldAt(spot, hold): the game's GoTo, then Kiln keeps the villager at the spot for a while. Kiln sends the
 //    GoTo again when the villager is off the spot and not walking (a socializing call, a dialogue, the game's arrival
 //    short of the point), and never moves its home: no Reset, no Teleport.
 //  - While Kiln holds a villager (such a hold, or a Follow), kiln.routines' hold (kiln_routines.h, Holds) makes it stand
@@ -15,7 +15,7 @@ namespace Kiln;
 
 public sealed partial class Villager
 {
-    /// <summary>Walks to <paramref name="target"/> (the game's GoTo) and keeps it there for <paramref name="hold"/>, counted
+    /// <summary>Walks to <paramref name="spot"/> (the game's GoTo) and keeps it there for <paramref name="hold"/>, counted
     /// from this call (<see cref="Timeout.InfiniteTimeSpan"/>: until <see cref="Release"/>). Its home stays where it was: Kiln
     /// never resets or teleports it. While it is held it takes none of the game's own choices at its decisions (no roaming
     /// around home, no seat, no workbench, no bed): it stands, and it stays awake, also at night. When it is more than
@@ -33,19 +33,20 @@ public sealed partial class Villager
     /// <para>Server side (a dedicated server, or a game that hosts its world). A joined player's game, with or without
     /// Kiln, sees the villager as the server moves it.</para></summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="hold"/> is zero, negative (other than
-    /// <see cref="Timeout.InfiniteTimeSpan"/>) or longer than a day; the target is not finite.</exception>
+    /// <see cref="Timeout.InfiniteTimeSpan"/>) or longer than a day; the spot is not finite.</exception>
     /// <exception cref="KilnUnavailableException"><c>villagers.hold</c> is off: kiln.routines is missing or older, or its
     /// <c>routines.decisions</c> is off on this game build.</exception>
+    /// <remarks>A name of its own, not a GoTo overload: a method group of mod API 0.2.0-dev.26 takes no new overload.</remarks>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Villagers.HoldCapability)]
-    public void GoTo(WorldPosition target, TimeSpan hold) => Villagers.Holds.Start(this, target, hold);
+    public void HoldAt(WorldPosition spot, TimeSpan hold) => Villagers.Holds.Start(this, spot, hold);
 
-    /// <summary>Kiln holds it now: a <see cref="GoTo(WorldPosition, TimeSpan)"/> with a hold or a <see cref="Follow"/> runs.
+    /// <summary>Kiln holds it now: a <see cref="HoldAt"/> or a <see cref="Follow"/> runs.
     /// Since mod API 0.2.30.</summary>
     public bool IsHeld => Villagers.Holds.IsHeld(Entity) || IsFollowing;
 
-    /// <summary>Ends a <see cref="GoTo(WorldPosition, TimeSpan)"/>'s hold and a <see cref="Follow"/>: the game (or the
+    /// <summary>Ends a <see cref="HoldAt"/>'s hold and a <see cref="Follow"/>: the game (or the
     /// villager's routine, unless it is suspended) decides for it again from the next step, where it stands. Nothing
     /// happens when Kiln does not hold it. Since mod API 0.2.30.</summary>
     [TickThreadOnly]
@@ -58,7 +59,7 @@ public sealed partial class Villager
 
 public static partial class Villagers
 {
-    /// <summary>The capability of <see cref="Villager.GoTo(WorldPosition, TimeSpan)"/>: kiln.routines holds villagers on
+    /// <summary>The capability of <see cref="Villager.HoldAt"/>: kiln.routines holds villagers on
     /// this build (it needs <c>routines.decisions</c>). Since mod API 0.2.30.</summary>
     public const string HoldCapability = "villagers.hold";
 

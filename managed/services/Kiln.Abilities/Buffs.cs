@@ -102,14 +102,15 @@ public static partial class Abilities
     /// <summary>Applies a buff or debuff by the game's buff id (<c>GameBuffs.Ids.X</c>, <see cref="EntityBuff.Id"/>; Rested
     /// is 0xcdbe9c80): the game's applyBuff only hashes the reference to the buff (FNV-1a of its 16 bytes), so Kiln passes
     /// 16 bytes with this id's hash, as <see cref="RemoveBuff(EntityId, uint)"/> does. Use it for a game buff whose GUID the
-    /// catalog does not know; otherwise as <see cref="ApplyBuff(EntityId, Guid, TimeSpan?, EntityId)"/>: the game's own
+    /// catalog does not know (a name of its own, not an ApplyBuff overload: a method group of mod API 0.2.0-dev.26 takes no
+    /// new overload); otherwise as <see cref="ApplyBuff(EntityId, Guid, TimeSpan?, EntityId)"/>: the game's own
     /// applyBuff, the buff's default lifetime when <paramref name="duration"/> is null, the impact's root
     /// <paramref name="source"/>, and the task gives the short-lived impact entity. A bad argument (buff id 0, no target, a
     /// target with no position) faults the task, as for the GUID overload. Tick thread, server: on a dedicated server, and
     /// in a game that hosts its world (a solo world too); a joined player's game sees the buff's icon as the game sends
     /// it. Since mod API 0.2.30.</summary>
     [TickThreadOnly]
-    public static Task<EntityId> ApplyBuff(EntityId target, uint buffId, TimeSpan? duration = null, EntityId source = default)
+    public static Task<EntityId> ApplyBuffById(EntityId target, uint buffId, TimeSpan? duration = null, EntityId source = default)
     {
         if (buffId == 0) return Task.FromException<EntityId>(new ArgumentException("buff id 0 names no buff", nameof(buffId)));
         return ApplyBuff(target, BuffRefOf(buffId), duration, source);

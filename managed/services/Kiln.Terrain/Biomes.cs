@@ -97,6 +97,17 @@ public static class Biomes
         }
     }
 
+    /// <summary>The row before the first call (Kiln.Terrain's rows): pending, the map is read then; after it, what it found.</summary>
+    internal static void ReportRow()
+    {
+        lock (Gate)
+        {
+            if (_map is not null) ServiceCaps.Report(Capability, CapabilityState.Available);
+            else if (_why is not null) ServiceCaps.Report(Capability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, _why);
+            else ServiceCaps.Report(Capability, CapabilityState.Pending, CapabilityReason.Session, "the game's biome map is read at the first Biomes call");
+        }
+    }
+
     /// <summary>Tests: forget the map read.</summary>
     internal static void Forget()
     {
