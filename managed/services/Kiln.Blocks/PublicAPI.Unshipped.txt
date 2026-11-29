@@ -34,3 +34,5 @@ static Kiln.Places.AllAt(Kiln.WorldPosition position) -> System.Collections.Gene
 static Kiln.Places.At(Kiln.WorldPosition position) -> Kiln.Place?
 static Kiln.Places.Available.get -> bool
 static Kiln.Places.Nearest(Kiln.WorldPosition position, double maxDistance = 1000) -> Kiln.Place?
+Kiln.NoticePlace.Banner = 6 -> Kiln.NoticePlace
+Kiln.NoticePlace.GameLine = 5 -> Kiln.NoticePlace

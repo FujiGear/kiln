@@ -35,6 +35,7 @@
 #include "services/kiln_ui_slots.h"
 #include "services/kiln_ui_tints.h"
 #include "services/kiln_ui_chest.h"
+#include "services/kiln_ui_hudline.h"
 #include "services/kiln_ui_values.h"
 
 namespace kiln::uivalues {
@@ -127,9 +128,17 @@ struct Env {
     bool (*call_tint)(KilnUiTintFn, const KilnUiItemView*, uint32_t*, void*, KilnResult*) = nullptr;
     bool (*draw_chest)(uintptr_t, const text::GameText*, bool*) = nullptr;
     bool (*call_chest)(KilnUiChestFn, const KilnUiChestPress*, void*, KilnResult*) = nullptr;
+    // ---- kiln.ui.hudline (ui_native_hudline.cpp, 0.2.0-dev.31.35) ----
+    // fn(a, b) of the game under a structured-exception guard, *rax its return; false = it faulted.
+    bool (*call_game)(uintptr_t fn, uintptr_t a, uintptr_t b, uint64_t* rax) = nullptr;
+    // One of Kiln's rows in the +XP column, drawn as HudLineDraw says, under a structured-exception guard: false = it faulted.
+    bool (*draw_hud_line)(const struct HudLineDraw* d) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();
+const KilnUiHudLineApi* hudline_table();
+void hudline_reset_for_tests();
+size_t hudline_texts_for_tests();  // the texts kiln.ui.hudline keeps for the game now
 Env& env();
 void logf(int level, const char* fmt, ...);
 
@@ -417,6 +426,18 @@ struct TextDraw {
     float small_size = 0;
 };
 inline constexpr int32_t kTextObjectBytes = 0x150;
+// One of kiln.ui.hudline's rows in the HUD's +XP column, drawn the way XpLineDraw draws its label (client 0xcf9f11..
+// 0xcf9fab; sigdb @ui/XpLineDraw.label): ChildFrame(frame, 0); NativeTextLine(object, text, style, 0); object[shown] = 1;
+// flags |= 8 and the size field = the small font size; Margins(node, margins); Plate(frame); NativeTextDraw(object);
+// UiFrameEnd(frame). Offsets are inside the game's 0x150-byte text object; the frame object is 0x28 bytes.
+struct HudLineDraw {
+    uintptr_t child_fn = 0, line_fn = 0, margins_fn = 0, plate_fn = 0, draw_fn = 0, end_fn = 0;
+    uintptr_t style = 0;  // the style record inside the UI bundle
+    text::GameText text{};
+    int32_t shown = 0, node = 0, flags = 0, size_field = 0;
+    float small_size = 0;
+    uint8_t margins[16] = {};
+};
 // A provider registered with KUI_LINES_IN_GAME_TOOLTIP: installs the native sites once when ui.tooltip.lines is
 // available (false = the lines stay in the details window).
 bool tooltip_lines_request();
