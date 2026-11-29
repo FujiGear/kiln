@@ -21,7 +21,7 @@ public sealed class GateRecordsTests : IDisposable
     {
         public readonly List<(List<(string Scope, string Text)> Bundles, uint Revision)> Loads = [];
         public List<(string Scope, string Text)>? Next = [];
-        public int Pumps, Closes, Stages;
+        public int Pumps, Closes, Stages, SessionEnds;
 
         public void Load(IReadOnlyList<(string Scope, string Text)> bundles, uint revision) => Loads.Add((bundles.ToList(), revision));
 
@@ -34,6 +34,7 @@ public sealed class GateRecordsTests : IDisposable
         public void Pump() => Pumps++;
         public void Close() => Closes++;
         public string? Report() => "{\"fake\":true}";
+        public void SessionEnding() => SessionEnds++;
     }
 
     private const string Wolf = """{"format":1,"registry":"creatureState","schema":"0.1.0","kiln":"test","records":[{"key":"world","field":7,"name":"attributes.stamina","owner":"my-mod","generation":1,"kind":"hold","hold":"min","lo":50.0,"removal":"revert","base":120.0,"last":120.0,"since":3011}]}""";
@@ -73,6 +74,17 @@ public sealed class GateRecordsTests : IDisposable
         var wolf = load.Bundles.Single(b => b.Scope == "creatureState").Text;
         Assert.Equal(JsonNode.Parse(Wolf)!.ToJsonString(), JsonNode.Parse(wolf)!.ToJsonString());
         Assert.True(_core.Closes >= 1);  // the load let the old world's records go first
+    }
+
+    [Fact]
+    public void A_server_stop_tells_the_core_the_session_ends_before_the_mods_unload()
+    {
+        // review of G1b (G9's lab1): the mods unload between ServerStopping and the final save; the core must know first
+        GateRecords.ServerStopping();
+        Assert.Equal(1, _core.SessionEnds);
+        GateRecords.CoreOverride = null;
+        GateRecords.Reset();
+        GateRecords.ServerStopping();  // no core: nothing to tell, nothing thrown
     }
 
     [Fact]

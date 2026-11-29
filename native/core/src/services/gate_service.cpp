@@ -188,6 +188,9 @@ void world_started(uint32_t world_kind, uint64_t session) {
 void world_stopping(uint32_t world_kind) {
     if (g_gate) g_gate->world_stopping(world_kind);
 }
+void session_ending(uint32_t world_kind) {
+    if (g_gate) g_gate->session_ending(world_kind);
+}
 const KilnGateApi* table() { return g_gate ? &kTable : nullptr; }
 const KilnGateInternalApi* table_internal() { return g_gate ? &kInternal : nullptr; }
 

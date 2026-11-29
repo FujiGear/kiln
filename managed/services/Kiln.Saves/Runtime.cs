@@ -167,6 +167,7 @@ internal static unsafe class SavesRuntime
         Log(LogLevel.Info, $"Kiln.Saves: server stopping ({e.Reason}): WorldSavingEvent(Shutdown) for the final save " +
                            $"(expected revision {next}) goes to mods now, before they unload");
         Store.EnsureOpen();
+        GateRecords.ServerStopping();  // the mods' unload that follows ends the session for the Gate, not their removal
         if (Events.HasSubscribers<WorldSavingEvent>())
             Events.Post(new WorldSavingEvent(SaveReason.Shutdown, next, Store.WorldId, WorldFile, true, e.Step));
         CharacterSync.OnWorldSaving(SaveReason.Shutdown);

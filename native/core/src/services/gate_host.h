@@ -25,6 +25,10 @@ void turn(uint32_t world_kind, uint64_t step);
 // A world of that kind started (its first step) / is stopping (still intact): the Gate's per-world state follows it.
 void world_started(uint32_t world_kind, uint64_t session);
 void world_stopping(uint32_t world_kind);
+// The world's session ends (a server stop: Kiln.Saves calls it before the mods unload; the final save comes after): the
+// mods' revokes from now are the session's end, not their removal (D11): nothing is reverted or released, the final
+// save stages their records as live, and the next load re-arms or removes them. Cleared by world_started.
+void session_ending(uint32_t world_kind);
 // The tables (gate_service.cpp): kiln.gate v1 for everyone, kiln.internal.gate v1 for Kiln's own services.
 const KilnGateApi* table();
 const KilnGateInternalApi* table_internal();

@@ -602,6 +602,9 @@ recipes, ...) are not saved; mods author them again at every start.
      goes and the report says what happened (`gate.removed[]`: reverted, kept, drifted). A key that names nothing now
      for the field's binder (a character not in game) waits for it, never a miss, and is reverted then.
   A hosted loader's package (`emf:<mod>`) or a Kiln service is never taken for uninstalled unless its host says so.
+- **A server stop:** the mods unload before the game's final save. That unload ends the session for the Gate, it does not
+  remove the mods: nothing is reverted, holds stay armed, and the final save keeps every record, which the next start
+  re-arms (or removes, for a mod uninstalled in between).
 - **Without the Gate core** (an older core, or a kiln.saves without `gate_table`): the bundles are kept as they were
   loaded and written back unchanged; nothing is lost.
 - **Report:** `Kiln.Saves` logs each load (`gate: saved records of generation R: ...`); the core's report and

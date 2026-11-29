@@ -319,6 +319,88 @@ int main() {
         }
     }
 
+    // ---- a server stop: the mods unload before the final save (G9's lab1). A revoke while the session ends is no removal:
+    // nothing is reverted or released, the final save stages the mods' records as live; the next load re-arms them (the
+    // mod loads) or removes them (the mod was uninstalled meanwhile: D11 at the load) ----
+    {
+        std::vector<std::pair<std::string, std::string>> final_save;
+        {
+            World w;
+            w.g->set_mod_order(ks(R"([{"mod":"lab","gate":1,"state":"loaded"}])"));
+            const KilnOwner lab = w.core.make("mod:lab");
+            KilnGateHold h = hd(w.cr.field(1), Creatures::key(1), KILN_GATE_PIN, vf(1.7));
+            KilnHandle hh = 0;
+            KilnGateWrite hp = wr(w.cr.field(0), Creatures::key(2), vi(300));
+            uint64_t t = 0;
+            check(w.g->hold(lab, &h, &hh, nullptr) == KILN_OK && w.g->write(lab, &hp, &t) == KILN_OK, "stop: lab pins stamina 1.7 and writes health 300");
+            w.turn();
+            w.g->session_ending(KILN_WORLD_SERVER);  // Kiln.Saves: the server is stopping (before the mods unload)
+            w.core.revoke(lab);                      // Kiln.Host unloads it (server stopping)
+            for (int i = 0; i < 40; ++i) w.turn();
+            w.cr.ents[1].stamina = 9;                // the game changes it after the unload
+            w.turn();
+            const std::string rep = report(*w.g);
+            bool removed = false;
+            for (const char* o : {"reverted", "released", "kept", "drifted", "dropped"})
+                removed |= has(rep, std::string(R"("outcome":")") + o + '"');
+            check(w.cr.get(2).health == 300 && !removed,
+                  "stop: the unload at a server stop reverts nothing and journals no removal");
+            check(w.cr.get(1).stamina == 1.7, "stop: ... the hold stays armed to the end of the session");
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.set_kiln("test");
+            final_save = e.stage(6000, 0);
+            bool hold = false, once = false;
+            for (const auto& [scope, text] : final_save)
+                for (const gs::Record& r : gs::decode(text).bundle.records) {
+                    hold |= r.owner == "lab" && r.kind == gs::Kind::Hold && r.key == "t:wolf@1" && r.lo.f == 1.7;
+                    once |= r.owner == "lab" && r.kind == gs::Kind::Once && r.key == "t:wolf@2" && r.last.i == 300;
+                }
+            check(hold && once, "stop: the final save stages the unloaded mod's hold and once write as live records");
+        }
+        {
+            World w;  // the restart, lab still installed: its pin is re-armed
+            w.g->set_mod_order(ks(R"([{"mod":"lab","gate":1,"state":"loaded"}])"));
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.ents[2].health = 300;  // the game saved the health
+            }
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.load(final_save, 6000, 0);
+            w.turn();
+            check(w.cr.get(1).stamina == 1.7 && w.cr.get(2).health == 300, "stop: after the restart the pin is re-armed and the write stays");
+        }
+        {
+            World w;  // the restart, lab uninstalled meanwhile: D11 at the load
+            w.g->set_mod_order(ks("[]"));
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.ents[2].health = 300;
+            }
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.load(final_save, 6000, 0);
+            w.turn();
+            check(w.cr.get(2).health == 100 && has(report(*w.g), R"("outcome":"reverted")"),
+                  "stop: ... uninstalled meanwhile: its write is reverted at the next load (D11)");
+        }
+        {
+            World w;  // without the stop: an unload is a removal, as before
+            const KilnOwner lab = w.core.make("mod:lab");
+            KilnGateWrite hp = wr(w.cr.field(0), Creatures::key(2), vi(300));
+            uint64_t t = 0;
+            w.g->write(lab, &hp, &t);
+            w.turn();
+            w.core.revoke(lab);
+            for (int i = 0; i < 40; ++i) w.turn();
+            check(w.cr.get(2).health == 100, "stop: ... an unload in a running session still reverts (D11)");
+        }
+    }
+
     // ---- an uninstalled mod's record whose key names nothing at the load (a character not in game) waits for it ----
     {
         World w;

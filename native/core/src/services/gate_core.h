@@ -138,6 +138,8 @@ public:
     void turn(uint32_t world_kind, uint64_t step);
     void world_started(uint32_t world_kind, uint64_t session);
     void world_stopping(uint32_t world_kind);
+    // The world's session ends (a server stop: the final save comes, mods unload after their stopping handlers)
+    void session_ending(uint32_t world_kind);
     // the core's owner registry revoked an owner (any thread): its live values are removed at the next turns
     void owner_revoked(KilnOwner owner);
 
