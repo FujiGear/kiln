@@ -157,9 +157,12 @@ assets, never their bytes (they stay in the mods' files and in the blob catalog)
   one entry. A retexture's or an icon's pixel blob is a layer of the texture or icon, not an asset of its own.
 - **The report**: `registry_json` (C: `kiln_assets.h`; C#: `Assets.RegistryJson()`, typed `Assets.Registry()` and
   `Assets.RegistryEntry(id)`, KILNX032) lists every asset with a layer: kind, whether the game has it, where the served bytes
-  come from (game, file, code, kiln), the winner, every layer (who, mod, the owner's generation, via, origin, source, label,
+  come from (game, file, code, kiln), the winner, every layer (who, mod, the layer's generation, via, origin, source, label,
   served, state: beneath, pending until the game's resources are up, skipped or refused with the reason) and what uses it,
-  plus a conflict line (`overridden`) for each asset two owners layer. kiln.content writes it into `kiln/state/registry.json`
+  plus a conflict line (`overridden`) for each asset two owners layer. These three build the whole registry when a layer
+  changed since the last build (about 0.8 s at 10,000 layers with sanitizers, a fraction of that in a release build) and
+  `RegistryEntry` parses all of it: read them off the world tick, or read one asset through the Gate
+  (`assets[<id>].<field>`), which builds that entry alone. kiln.content writes it into `kiln/state/registry.json`
   as the top-level `assets` member at every write of that file, and writes the file again within about 2 s when a layer
   changed after the last report (a Gate override, an `Assets` call in `OnLoad`, a retexture applied after the game's
   resources came up), also in a start where no mod uses the registry: it reads kiln.assets' registry generation from its
