@@ -599,7 +599,8 @@ class Repository(unittest.TestCase):
         for r in m.registries.values():
             for f in r.rows:
                 self.assertIn(f.applies, ("now", "worldLoad", "restart"), f.qualified)
-                self.assertIn(f.spec.get("joinedClient"), rg.JOINED_CLIENT, f.qualified)
+                if not r.instance:  # an instance registry's side says what a joined client sees (DESIGN 2.6)
+                    self.assertIn(f.spec.get("joinedClient"), rg.JOINED_CLIENT, f.qualified)
         # experimental 0.x; items 0.1.1 since 31.x (block and comfort apply now: an earlier applies, additive); balance 0.1.1 since
         # dev.32 (altarsPerFlameLevel up to 255 with limits.maxAltars: a wider range, additive)
         self.assertEqual({n: r.version for n, r in m.registries.items()
