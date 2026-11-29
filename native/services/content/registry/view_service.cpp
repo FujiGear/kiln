@@ -5,6 +5,7 @@
 
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -949,12 +950,15 @@ constexpr size_t kMaxName = 1024, kMaxSelector = 4096, kMaxRequest = 4u << 20, k
 
 // fix-views-perf: the answer a call could not copy (KILN_ERR_BUFFER_TOO_SMALL), kept on the calling thread for the same call again
 // (the header's retry with cap >= *out_len + 1), which copies it instead of making it twice: a chunk's lists or a batch of reads
-// are megabytes, and every caller's first buffer is smaller. Any other call on the thread forgets it.
+// are megabytes, and every caller's first buffer is smaller. Any other call on the thread forgets it, and it serves only a retry
+// within kKeptFor (a caller back much later reads the game's values again: a live edit may have changed them).
 struct Kept {
     int member = -1;
     std::string args, text;
+    std::chrono::steady_clock::time_point at;
 };
 thread_local Kept t_kept;
+constexpr auto kKeptFor = std::chrono::seconds(2);
 
 std::string args_of(std::initializer_list<KilnStr> in) {
     std::string a;
@@ -968,7 +972,7 @@ KilnResult answer(int member, std::initializer_list<KilnStr> in, Make make, char
     if (!buf && cap) return KILN_ERR_INVALID_ARGUMENT;
     std::string args = args_of(in), text;
     KilnResult rc;
-    if (t_kept.member == member && t_kept.args == args) {
+    if (t_kept.member == member && t_kept.args == args && std::chrono::steady_clock::now() - t_kept.at < kKeptFor) {
         text = std::move(t_kept.text), rc = KILN_OK;
         t_kept = Kept{};
     } else {
@@ -976,7 +980,8 @@ KilnResult answer(int member, std::initializer_list<KilnStr> in, Make make, char
         rc = make(&text);
     }
     const KilnResult copied = copy_out(text, buf, cap, out_len);
-    if (rc == KILN_OK && copied == KILN_ERR_BUFFER_TOO_SMALL && text.size() <= kMaxKept) t_kept = Kept{member, std::move(args), std::move(text)};
+    if (rc == KILN_OK && copied == KILN_ERR_BUFFER_TOO_SMALL && text.size() <= kMaxKept)
+        t_kept = Kept{member, std::move(args), std::move(text), std::chrono::steady_clock::now()};
     return rc == KILN_OK ? copied : rc;  // a refusal keeps its code; its reason is in buf as far as it fits
 }
 KilnResult KILN_CALL t_views(char* buf, size_t cap, size_t* out_len) {

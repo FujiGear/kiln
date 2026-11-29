@@ -943,6 +943,11 @@ int main() {
         const int again = h.member_calls;
         CHECK(api->read(S("quest"), S("game:quest_main"), S("kind"), big, sizeof big, &len) == KILN_OK && h.member_calls > again);
         CHECK(api->read(S("quest"), S("game:quest_nope"), S("kind"), small, sizeof small, &len) == KILN_ERR_NOT_FOUND);
+        // only a retry within 2 s is served the kept answer: a caller back later reads the game's values again
+        CHECK(api->read(S("quest"), S("game:quest_main"), S("kind"), small, sizeof small, &len) == KILN_ERR_BUFFER_TOO_SMALL);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2100));
+        const int late = h.member_calls;
+        CHECK(api->read(S("quest"), S("game:quest_main"), S("kind"), big, sizeof big, &len) == KILN_OK && h.member_calls > late);
 #ifndef NO_READ_MANY
         CHECK(api->header.size == 64 && api->read_many_json != nullptr);
         const char* req = R"({"ids": "*", "fields": ["xpReward", "kind"]})";

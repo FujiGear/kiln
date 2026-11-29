@@ -264,7 +264,7 @@ for a kind of a list of kinds that is the root's member (`components[bossHealthB
 once and a kind it does not hold is refused without a walk to it. Kiln's world progress index reads the world scene this way: the
 GUID map in one call, the templates 2,048 a call, a chunk part in one or two (INT3b: one field a call, ~110k calls, 31.6 s for
 the bosses where the game's bytes take 0.33 s). A call whose answer does not fit the buffer (`KILN_ERR_BUFFER_TOO_SMALL`) keeps
-it: the same call next on the same thread copies it instead of making it again (every member of the table, since
+it: the same call next on the same thread, within 2 s, copies it instead of making it again (every member of the table, since
 0.2.0-dev.32).
 
 ## Not in this release
