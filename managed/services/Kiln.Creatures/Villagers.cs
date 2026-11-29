@@ -4,7 +4,8 @@
 //   GoToPosition: state Roam, decision WantsToRoam, NpcCommon.currentTargetPosition = the point.
 //   Reset: teleports it, ActiveNpcStateSaved.spawnPosition = the point, state Start (what the game does when a player
 //   moves a placed NPC with its summon tool).
-// Docs: docs/kiln/services/npcs.md.
+// Follow and Stay never send Reset (VillagerFollows.cs): the home must stay, or the game drops the villager's bed.
+// Docs: docs/kiln/services/npcs.md ("Villagers: follow, stay, home and bed").
 
 namespace Kiln;
 
@@ -92,12 +93,14 @@ public sealed partial class Villager
     public VillagerState State => World.TryRead<byte>(Entity, "DynamicActiveNpcState", out var s) ? (VillagerState)s : VillagerState.Invalid;
     /// <summary>Where it stands, null when it is gone.</summary>
     public WorldPosition? Position => World.Position(Entity);
-    /// <summary>A <see cref="Follow"/> is running for it.</summary>
+    /// <summary>A <see cref="Follow"/> is running for it (false for a <see cref="Stay"/>).</summary>
     public bool IsFollowing => Villagers.IsFollowing(Entity);
 
     /// <summary>Walks to <paramref name="target"/> (the game's GoToPosition). It finds its way with the path grid, which
     /// exists near players; then its normal behaviour goes on, and its home stays where it was. The game ignores this while the
-    /// NPC is in state <see cref="VillagerState.Start"/>, where NPCs stay without a player. Ends a <see cref="Follow"/>.</summary>
+    /// NPC is in state <see cref="VillagerState.Start"/>, where NPCs stay without a player. A target farther from home than the
+    /// villager's leash (bed radius + 1 m, 51 m for the game's villagers): the game takes him home on the way. Ends a
+    /// <see cref="Follow"/> or a <see cref="Stay"/>.</summary>
     [RequiresCapability("kiln.creatures")]
     public void GoTo(WorldPosition target)
     {
@@ -106,7 +109,9 @@ public sealed partial class Villager
         Villagers.Send(1, NpcId, target, 0);
     }
 
-    /// <summary>Teleports it to <paramref name="at"/> and makes that its home (the game's Reset). Ends a <see cref="Follow"/>.</summary>
+    /// <summary>Teleports it to <paramref name="at"/> and makes that its home (the game's Reset, what its summon tool does).
+    /// The game then drops a bed farther than the villager's bed radius (50 m) from the new home. Ends a
+    /// <see cref="Follow"/> or a <see cref="Stay"/>.</summary>
     [RequiresCapability("kiln.creatures")]
     public void Teleport(WorldPosition at, float yawDegrees = 0)
     {
@@ -115,21 +120,31 @@ public sealed partial class Villager
         Villagers.Send(0, NpcId, at, yawDegrees);
     }
 
-    /// <summary>Stays where it stands: that becomes its home. Ends a <see cref="Follow"/>.</summary>
+    /// <summary>Stays where it stands; its home and its bed stay as they are (since 0.2.0-dev.31.32: before, the spot
+    /// became its home). Kiln holds it there: a GoTo back when it is more than 4 m off, the engine's teleport from beyond
+    /// 40 m, and its leash widened for it alone when the spot is far from home. Its own routine still runs in between.
+    /// Calling it again within 4 m of the spot changes nothing. Ends with <see cref="StopFollowing"/>, <see cref="GoTo"/>,
+    /// <see cref="Teleport"/>, <see cref="Follow"/>, its despawn or the calling mod's unload; nothing of it is saved.
+    /// Ends a <see cref="Follow"/>.</summary>
     [RequiresCapability("kiln.creatures")]
     public void Stay()
     {
-        Villagers.StopFollow(Entity);
         Villagers.Holds.End(Entity);
-        if (World.TryGetPosition(Entity, out var p)) Villagers.Send(0, NpcId, p, 0);
+        Villagers.Follows.Stay(this, ModContext.CurrentMod);
     }
 
-    /// <summary>Keeps walking after <paramref name="target"/> (a GoTo when it is farther than <paramref name="distance"/>),
-    /// and is teleported to it beyond <paramref name="catchUp"/> metres. Ends with <see cref="Stay"/>, <see cref="GoTo"/>,
-    /// the target's or the villager's despawn or the calling mod's unload.</summary>
+    /// <summary>Keeps walking after <paramref name="target"/> (a GoTo when it is farther than <paramref name="distance"/>
+    /// + 2 m), and is teleported next to it beyond <paramref name="catchUp"/> metres with the engine's teleport (fast
+    /// travel's), which leaves its home alone. Its home and its bed stay as they are (since 0.2.0-dev.31.32: before, each
+    /// catch-up moved the home and the game dropped a bed 50 m away). While it has to go farther than its leash (bed
+    /// radius + 1 m from home), Kiln widens the leash for it alone, in a private template copy that is never saved. Ends
+    /// with <see cref="StopFollowing"/>, <see cref="Stay"/>, <see cref="GoTo"/>, <see cref="Teleport"/>, the target's or
+    /// the villager's despawn or the calling mod's unload; the game then takes a villager beyond its leash home.</summary>
     public void Follow(EntityId target, double distance = 4, double catchUp = 40) => Villagers.StartFollow(this, target, distance, catchUp);
 
-    /// <summary>Ends a <see cref="Follow"/>. The villager stays where it is.</summary>
+    /// <summary>Ends a <see cref="Follow"/> or a <see cref="Stay"/>. Its home and bed are as they were; a villager farther
+    /// from home than its leash is taken home by the game (its own teleport), otherwise its routine goes on where it
+    /// is.</summary>
     public void StopFollowing() => Villagers.StopFollow(Entity);
 
     /// <summary>The villager, its roster id and its state now, for a log line.</summary>
@@ -140,19 +155,12 @@ public sealed partial class Villager
 [ServerOnly]
 public static unsafe partial class Villagers
 {
-    private const long PollMs = 250, AllPollMs = 1000, FollowMs = 1000;
+    private const long PollMs = 250, AllPollMs = 1000;
 
-    private sealed class Follower
-    {
-        public required Villager V;
-        public required EntityId Target;
-        public double Distance, CatchUp;
-        public long NextMs;
-        public ModContext? Mod;
-        public bool Looked;  // the pump has looked at it once (a Follow's first look wakes it: VillagerHolds.cs)
-    }
+    /// <summary>The follows and stays Kiln runs (tests give it a fake game).</summary>
+    internal static VillagerFollows Follows = new(new GameVillagers()) { FollowEnded = EndFollowHold, Wake = WakeForFollow };
+    private static readonly HashSet<ModContext> RetireWatched = [];
 
-    private static readonly Dictionary<EntityId, Follower> Follows = [];
     private static readonly Dictionary<EntityId, (uint Npc, VillagerState State)> Watched = [];
     private static readonly Dictionary<EntityId, (uint Npc, VillagerState State)> All = [];
     private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
@@ -221,22 +229,23 @@ public static unsafe partial class Villagers
         Creatures.Check(t->SendNpcCommand(&c), $"npc 0x{npcId:x8}: command {type}");
     }
 
-    internal static bool IsFollowing(EntityId e) => Follows.ContainsKey(e);
+    internal static bool IsFollowing(EntityId e) => Follows.IsFollowing(e);
 
     internal static void StartFollow(Villager v, EntityId target, double distance, double catchUp)
     {
         var mod = ModContext.CurrentMod;
-        Holds.End(v.Entity);  // a Follow is a new manual command: a GoTo's hold ends
-        Follows[v.Entity] = new Follower { V = v, Target = target, Distance = Math.Max(1, distance), CatchUp = catchUp, Mod = mod };
-        HoldForFollow(v);
-        if (mod != null) mod.Retiring += () => { foreach (var f in Follows.Values.Where(f => f.Mod == mod).ToList()) StopFollow(f.V.Entity); };
+        Holds.End(v.Entity);  // a Follow is a new manual command: a HoldAt ends
+        if (mod != null && RetireWatched.Add(mod)) mod.Retiring += () =>
+        {
+            RetireWatched.Remove(mod);
+            Follows.Retire(mod);
+        };
+        Follows.Follow(v, target, distance, catchUp, mod);
+        HoldForFollow(v);     // kiln.routines' hold: it stands at its decisions and stays awake (VillagerHolds.cs)
         Watched[v.Entity] = (v.NpcId, v.State);
     }
 
-    internal static void StopFollow(EntityId e)
-    {
-        if (Follows.Remove(e)) EndFollowHold(e);
-    }
+    internal static void StopFollow(EntityId e) => Follows.Stop(e);
 
     private static void Check(EntityId e, (uint Npc, VillagerState State) was, Dictionary<EntityId, (uint Npc, VillagerState State)> into)
     {
@@ -255,7 +264,7 @@ public static unsafe partial class Villagers
     internal static void Pump()
     {
         var now = Clock.ElapsedMilliseconds;
-        if (Follows.Count > 0) PumpFollows(now);
+        Follows.Pump();
         Holds.Pump();
         if (now >= _nextPoll && Watched.Count > 0)
         {
@@ -274,24 +283,4 @@ public static unsafe partial class Villagers
         }
     }
 
-    private static void PumpFollows(long now)
-    {
-        foreach (var f in Follows.Values.ToList())
-        {
-            if (now < f.NextMs) continue;
-            f.NextMs = now + FollowMs;
-            if (!World.TryGetPosition(f.V.Entity, out var me) || !World.TryGetPosition(f.Target, out var to))
-            {
-                StopFollow(f.V.Entity);
-                continue;
-            }
-            double dx = to.X - me.X, dy = to.Y - me.Y, dz = to.Z - me.Z;
-            var d = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            var first = !f.Looked;
-            f.Looked = true;
-            if (f.CatchUp > 0 && d > f.CatchUp) Send(0, f.V.NpcId, new WorldPosition(to.X, to.Y, to.Z), 0);
-            else if (WakeForFollow(f.V, to, first)) { }
-            else if (d > f.Distance + 2) Send(1, f.V.NpcId, to, 0);
-        }
-    }
 }

@@ -331,6 +331,43 @@ Unchanged game paths, driven by the roster entry:
 - every vanilla tool has `placementConsume` set, so expect a clone of one to be used up by placing;
 - the tool's Assign sequence (aiming at a bed) sets `NpcCommon.bedId` and `NpcBed.associatedNpc`, finding the NPC by the tool's item in the roster.
 
+### Villagers: follow, stay, home and bed (since 0.2.0-dev.31.32)
+
+`Villagers` (managed/services/Kiln.Creatures/Villagers.cs) commands the game's friendly NPCs. Every villager has a
+**home** (the game's `ActiveNpcStateSaved.spawnPosition`, saved with the world) and keeps to it:
+- **The leash.** While his routine runs (a player near), a villager farther than max(target radius, bed radius) + 1 m
+  from home is teleported home by the game: 51 m for the game's villagers.
+- **The bed.** The game's bed upkeep drops a bed farther than the bed radius (50 m) from the home, on both ends and for
+  good: the bed reads "unoccupied", the villager is homeless and will not craft, and only a new assignment brings it
+  back.
+
+| Member | Home | Bed | Notes |
+|---|---|---|---|
+| `GoTo(pos)` | stays | stays | The game's GoToPosition. Ignored in state Start (no player near). A target beyond the leash: the game takes him home on the way. Ends a Follow or a Stay |
+| `Teleport(pos, yaw)` | **moves there** | dropped when the new home is beyond the bed radius | The game's Reset (what its summon tool does). Use it to move a villager's home on purpose |
+| `Follow(target, distance, catchUp)` | stays | stays | A GoTo when he is farther than `distance` + 2 m, the engine's teleport (fast travel's, with a ground search, 1.5 m beside the target) beyond `catchUp` m. Kiln widens his leash for him alone while he has to go farther, in a private copy of his template that is never saved |
+| `Stay()` | stays | stays | Holds him where he stands: Kiln walks him back when he is more than 4 m off, and teleports him back from beyond 40 m. His own routine still runs in between (he may turn, sit or take a step). Calling it again at the same spot changes nothing |
+| `StopFollowing()` | stays | stays | Ends a Follow **or a Stay**. A villager farther than his leash from home is then taken home by the game, with his bed |
+
+Since 0.2.0-dev.31.33 a Follow also holds him (he stands at his decisions, stays awake, and a sleeper is woken), and
+`HoldAt(spot, hold)` sends him to a spot and keeps him there with his routine off: see "Holding a villager" and
+"Following" below. A Follow or Stay also ends with `GoTo`, `Teleport`, another `Follow` or `Stay`, `HoldAt`,
+`Release`, his or the target's despawn, and the calling mod's unload. None of it is saved: after a reload the villager's routine and leash are the game's again (a
+follower saved far from home goes home when a player comes near), and his home and bed are what they were. Before
+0.2.0-dev.31.32, Follow's catch-up and `Stay()` were a Reset, so they **moved the home**, and a bed more than 50 m
+from it was lost (Living Legends, Marshall).
+
+**A villager that already lost his bed** that way: Kiln cannot know his old home, and the game cleared both ends of
+the relation. Put the bed back with [Survivors](survivors.md): keep `Survivors.Find(id).Bed` while he is away (or find
+the bed again), `Teleport` him next to it (that moves the home back), then `Survivors.AssignBed(id, bed, options)`.
+
+Related pages:
+- **Beds:** [Survivors](survivors.md): `Survivors.Find(id).Bed`, `AssignBed`/`UnassignBed`, `SurvivorAssignmentChangedEvent`
+  (also for the game's own changes, `ByKiln == false`). `SurvivorId` is `Villager.NpcId` (`new SurvivorId(v.NpcId)`).
+- **Stations:** [Stations](stations.md#a-villager-at-a-station): `StationStateChangedEvent` (`After == StationState.Running`
+  a cycle starting, `Before == Running` it stopping) instead of inferring it from interactions.
+- **Quests:** a quest action `{ "call": "name" }` runs your C# (`Quests.RegisterAction`), [modding/quests.md](../modding/quests.md#actions).
+
 ## Limits
 
 What the game's UI cannot do, and how a mod works within it instead of around it:
@@ -584,25 +621,25 @@ NativeQuests.Resync(holder);                                   // write it again
 
 // villagers (tick thread)
 Villager? v = Villagers.Find(templateGuid);   // or Villagers.Of(entity), Villagers.List()
-v.GoTo(pos);                                  // the game's GoToPosition: walks there (path grid: a player nearby; ignored in state Start)
-v.Teleport(pos, yawDegrees: 90);              // the game's Reset: moves it, and that becomes its home
-v.Stay();                                     // Reset where it stands
-v.Follow(player, distance: 4, catchUp: 40);   // repeated GoTo; Reset beyond catchUp; ends with Stay, GoTo, despawn, mod unload
+v.GoTo(pos);                                  // the game's GoToPosition: walks there (path grid: a player nearby; ignored in state Start); home stays
+v.Teleport(pos, yawDegrees: 90);              // the game's Reset: moves it, and that becomes its home (a bed beyond 50 m of it is dropped)
+v.Stay();                                     // holds it where it stands; home and bed stay (since 0.2.0-dev.31.32)
+v.Follow(player, distance: 4, catchUp: 40);   // repeated GoTo; the engine's teleport beyond catchUp; home and bed stay
+v.StopFollowing();                            // ends a Follow or a Stay
+// beds: Survivors.Find(new SurvivorId(v.NpcId))?.Bed, Survivors.AssignBed (survivors.md); see "Villagers: follow, stay, home and bed"
 VillagerState s = v.State;                    // keen::active_npc::State
 Villagers.Watch(v.Entity);                    // VillagerStateEvent about 4x a second (all villagers: 1x a second while subscribed)
 [Subscribe] void OnState(VillagerStateEvent e) { /* e.Entity, e.NpcId, e.From, e.To */ }
 
 // since 0.2.0-dev.31.33 (mod API 0.2.30)
 v.HoldAt(stationSpot, TimeSpan.FromSeconds(90));        // walk there and wait there 90 s; home stays where it is
-bool held = v.IsHeld;                                  // a GoTo's hold or a Follow runs
+bool held = v.IsHeld;                                  // a HoldAt or a Follow runs
 v.Release();                                           // the game decides for it again, where it stands
 VillagerRanges? r = v.Ranges;                          // its bed and work radius (50 m and 8 m for the vanilla villagers)
 v.SetRanges(bed: 120, work: 30);                       // this villager's only; the calling mod's layer
 ```
 
-Beds, homes and the summon tool are [survivors.md](survivors.md) (`Survivors.Find(id).Bed`, `AssignBed`,
-`SurvivorAssignmentChangedEvent`); a station starting and stopping is [stations.md](stations.md#a-villager-at-a-station)
-(`StationStateChangedEvent`); day plans are [routines.md](routines.md).
+Day plans are [routines.md](routines.md); beds, stations and quest calls: "Related pages" above.
 
 ### Holding a villager (since 0.2.0-dev.31.33)
 
@@ -625,7 +662,7 @@ floor a step from the station); water, a player's building cursor and dialogue s
 to chat still takes it a moment (then Kiln sends it back). **The way home:** the game teleports a villager home and lets
 it roam once it is farther from home than its template's larger radius + 1 m (`ActiveNpcStateSaved.spawnPosition`;
 51 m for the vanilla villagers, static RE: the FSM wrapper, docs/re/creatures.md §16): a spot farther from home than
-that does not hold. `SetRanges` widens it.
+that does not hold (unlike `Stay`, `HoldAt` does not widen the leash). `SetRanges(bed: …)` widens it.
 
 Capability `villagers.hold` (kiln.routines 0.2.0-dev.31.33 with `routines.decisions` on): off, `HoldAt(spot, hold)`
 throws `KilnUnavailableException` and nothing is sent. Server side: a dedicated server, a co-op host and a solo world

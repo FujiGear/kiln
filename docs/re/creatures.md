@@ -979,6 +979,65 @@ Runtime metadata [lab]: NpcBed and StoreAssociatedNpcIds saved, not directly rep
 ClientNpcBed replicated, not saved. Relationship entity ids are runtime-only; resolve stable NpcId again after load.
 Base count/size contracts and TriggerShape replication are in [build.md](build.md).
 
+### Home, leash and bed: why a follower lost his bed (0.2.0-dev.31.32; server 26430253) [dis] [refl] [data]
+
+Living Legends (Marshall) saw a villager under `Villager.Follow` lose his bed far from home: the bed "unoccupied", the
+house icon over him, no crafting, and walking him back did not help. Three pieces of the game, read with capstone on
+`f0d824be…` (the read-only copy in `sfi/out/binaries/server-26430253`), explain it and fix the design of Follow and Stay:
+
+- **Reset writes the home [dis].** NpcCommandEvent handler `0x1f3320`, type 0: SetState(Start) `0x1f6da0`, a flag and
+  the orientation in the component at ctx `+0x330` (`+0x49`, `+0x4c`), then the tracked write of the target's position
+  (32.32 fixed → float) into **ActiveNpcStateSaved.spawnPosition** (ctx `+0x1e0`, floats `+0/+4/+8`, store at
+  `0x1f3664`), then the move: a Teleport component op (`0x5f9f60`, hash `0x23384d40`) when ctx `+0x1a0` is set, else
+  `0x1ed350` directly. Type 1 (GoToPosition) writes only state Roam, decision WantsToRoam and
+  `NpcCommon.currentTargetPosition`; in state Start every type but 0 returns (`0x1f33f6`). Kiln's Follow caught up
+  with type 0 and `Stay()` sent type 0 where the villager stood: both moved the home.
+- **The bed upkeep drops a bed out of range, for good [dis].** `npc_bed` update `0x1f92a0`, per bed with an
+  `associatedNpc`: FindNpc `0x209840` → the NPC entity; its template ActiveNpcState (`r14`) and ActiveNpcStateSaved
+  (`rax`); when the home is not (0,0,0) (`0x1f93f5`..`0x1f940c`), the squared bed-to-home distance (bed position 32.32
+  minus home × 2^32, constants `0xbd862c` = 4294967296.0 and `0xbd81dc` = 2^-32) is compared with `bedRadius²`
+  (template `+0xbc`, `0x1f93da`). Beyond it (`0x1f948a`): an other-entity write of 4 bytes of zero (`0xbe8a38`) at
+  NpcCommon `+0x48` (bedId) of the NPC, and the bed's own `associatedNpc = 0` (`0x1f959c`). Both ends are gone, so
+  nothing restores the relation when the home comes back: only a new assignment (the summon tool, `Survivors.AssignBed`).
+  A home of (0,0,0) skips the check.
+- **The leash teleports a villager home [dis].** FSM `0x1fe460`, phase 1 (update), state not Start: the squared
+  distance from CurrentTransform (ctx `+0x168`) to the home is compared with `(max(targetRadius +0xb8, bedRadius +0xbc)
+  + 1.0)²` (the 1.0 at `0xbd6b90`, added at `0x1fe76a`); beyond it `0x1f7470(ctx, &home)` moves the villager to
+  its home (the same Teleport op or `0x1ed350`) and SetState(Roam). The FSM runs only when the worker `0x1f7850` finds
+  him ready (a player within 150 m: `NpcCommon.closestPlayerDistance +0x58` below the 150.0 at `0xbdba60`) and `resumeUpdateTimeOffset (+0x30)` is not
+  positive. 51 m for the game's villagers (targetRadius 8, bedRadius 50). So a follower whose home stays put is pulled
+  home as soon as he is 51 m out: the old Follow's moving home was what let him follow at all.
+- **The engine's teleport leaves the home alone [refl].** The `teleport` program (sigdb programs, update `0x916a0`)
+  declares writes to CurrentTransform, LastTransform, Teleport, TeleportCount (optional LerpTransform, MovementCollider,
+  ServerSubmerge, Velocity) and reads NpcCommon optionally; ActiveNpcStateSaved is in no list but `npc_active_behavior`'s.
+  `Kiln.Teleport` (kiln.world) adds that component; a villager hop was seen in a lab (world.md).
+- **The radii are template data read through the per-entity slot [dis] [refl].** ActiveNpcState 456 B,
+  `searchTargetSetup` (keen::active_npc::SearchTargetSetup, 8 B) at `+0xb8`: targetRadius `+0`, bedRadius `+4`. Readers
+  of template `+0xb8/+0xbc` after `mov reg, [ctx+0x450]` in `0x1e0000..0x210000`: the leash (above), the target search
+  `0x1f1d6b` (targetRadius), FindBed `0x1fc2b5` (bedRadius into `0x1f0a70`: a range query of up to 32 results centred
+  on the **home**, NpcCommon `queryId +0x38`); plus `npc_bed`'s other-entity template read. The worker's ctx `+0x450`
+  comes from the program iterator (ActiveNpcState is in `npc_active_behavior`'s `tpl` list), so a private copy through
+  the entity's template slot (§1.4, kiln.creatures' copies) changes it for that villager alone.
+
+**Fix (0.2.0-dev.31.32, managed/services/Kiln.Creatures/VillagerFollows.cs).** Follow catches up with the engine's
+teleport (`Teleport.ToEntity`, ground search), never Reset; `Stay()` holds the spot with GoTo (Kiln walks him back from
+beyond 4 m, teleports him back from beyond 40 m), never Reset. While either runs and only when the villager has to go
+farther than his leash, Kiln widens it for him alone: its own owner's layer on his private ActiveNpcState copy sets
+`searchTargetSetup.bedRadius` to his distance from home + 64 m, in steps of 256 m. Ending (StopFollowing, GoTo,
+Teleport, a new Follow or Stay, his or the target's despawn, the mod's unload) drops the layer; the game's leash then
+takes a villager out of range home. Nothing of it is saved (template data, §1.4): a save while following keeps the home
+and the bed, and after a reload the leash is the game's again.
+
+Side effects of the widened radius, while a follow or stay needs it: npc_bed compares the bed with a larger radius
+(harmless: the home did not move), FindBed's query around the home is as wide (it finds his own bed; at night the game
+still sends a follower to bed, Follow sends him back: the "Follow vs. routines" item), and kiln.survivors'
+`BedOutOfHomeRange` check reads the same copy.
+
+**Not seen in a game yet:** the leash teleport and the FindBed radius at run time, the private ActiveNpcState copy on
+a villager (the copy path was proven on Enemy01BehaviorState, §1.4), a follow beyond 51 m with the fix.
+`SurvivorAssignmentChangedEvent` for the old drop is static: kiln.survivors' observer (once a second) sees the NPC's
+`bedId` go to 0 on the same entity and posts `OldBed` = the bed, `NewBed` = None, `ByKiln` false.
+
 ### The roster's 64-bit cache (chapter 17.3) [static] [refl] [data] [lab]
 
 Caps VERIFY confirmed the common evaluator/setter/query contracts. Vanilla NpcCollection has 35 entries, stride 0x88:

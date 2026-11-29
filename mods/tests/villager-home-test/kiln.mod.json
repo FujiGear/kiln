@@ -1,0 +1,9 @@
+{
+  "id": "villager-home-test",
+  "name": "Villager home test",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "entryAssembly": "VillagerHomeTest.dll",
+  "side": "server",
+  "clients": "none"
+}
