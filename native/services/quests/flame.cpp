@@ -295,8 +295,8 @@ void apply_one(KilnProgramCtx* ctx, uint64_t* iter, void* level, void* reg, cons
     r.system_level = kNoValue;
     g_applied.fetch_add(1);
     g_last_seen.store(after);
-    gate_applied(p, r);
     if (r.clamped) std::snprintf(r.reason, sizeof r.reason, "the game's formula limited %u to %u (maximum %u)", p.level, after, cap);
+    gate_applied(p, r);  // after the reason: a Gate write's CLAMPED says what the formula did
     g_await.active = true;
     g_await.res = r;
     g_await.applied_update = update;

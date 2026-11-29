@@ -117,5 +117,34 @@ int main() {
         }
     }
     assert(g_pending.empty() && !g_await.active);
+
+    // The Gate's worldState.flameLevel (lane G9, review of G9): a Gate write the game's formula limits answers CLAMPED
+    // with the formula's words.
+    static std::vector<KilnGateResult> completes;
+    static std::vector<KilnOwner> notes;
+    static KilnWorldStateApi hub{};
+    hub.header = {sizeof hub, KILN_WORLDSTATE_INTERNAL_VERSION};
+    hub.part_size = sizeof(KilnWorldStatePart);
+    hub.complete = [](uint64_t, const KilnGateResult* gr) -> KilnResult { completes.push_back(*gr); return KILN_OK; };
+    hub.note = [](KilnOwner o, uint32_t, const KilnContentValue*, const KilnContentValue*, uint32_t, KilnStr) -> KilnResult {
+        notes.push_back(o);
+        return KILN_OK;
+    };
+    g_ws = &hub;
+    g_ws_field = 7;
+    g_owner = 5;
+    g_recompute = [](void* component, void*) {
+        auto* a = static_cast<Attribute*>(component);
+        if (a->value > a->cap) a->value = a->cap;
+    };
+    level.value = 3, level.cap = 20;
+    Pending gate_write{30, 250, 77, 991, true};
+    apply_one(nullptr, iter, &level, &registry, gate_write, 30);
+    assert(completes.size() == 1 && completes[0].ticket == 991 && completes[0].outcome == KILN_GATE_CLAMPED);
+    std::cout << "flame host: the Gate's CLAMPED reason: " << completes[0].reason << "\n";
+    assert(std::strstr(completes[0].reason, "gate:range") && std::strstr(completes[0].reason, "limited 250 to 20"));
+    assert(notes.empty());  // the Gate journals its own write
+    finish_await(true, 1, nullptr);
+    g_ws = nullptr;
     std::cout << "flame host: PASS tracker refusal, marked/clamped write, mirror, world cancellation, verified rollback, explicit rollback failure, serialized queue bound\n";
 }
