@@ -12,6 +12,7 @@
 #include <set>
 
 #include "../../../core/tests/gate_test_support.h"
+#include "../../../core/src/entity_stamp.h"
 #include "../../../core/src/services/gate_actions_store.h"
 #include "../creature_state.h"
 
@@ -26,6 +27,7 @@ namespace {
 struct Game {
     struct Ent {
         uint32_t gen = 1;
+        uint64_t stamp = 0;  // the Kiln identity stamp it carries (Kiln.Api's EntityRef.Serial; 0: none)
         bool has_health = true;
         int32_t health = 100, max = 500;
         std::map<uint32_t, int32_t> attr{{KILN_ATTR_STAMINA, 50}};
@@ -39,7 +41,7 @@ struct Game {
     std::map<uint32_t, Ent> ents;
     // Combat.SetInvulnerable's own Gate pins (gate_binder.cpp god_hold): (holder, entity)
     std::set<std::pair<KilnOwner, uint32_t>> old_pins;
-    int set_health_calls = 0, cr_sets = 0, cr_clears = 0;
+    int set_health_calls = 0, cr_sets = 0, cr_clears = 0, stamp_calls = 0;
     struct Hit {
         KilnOwner owner;
         KilnDamageRequest q;
@@ -80,6 +82,13 @@ struct Game {
             Ent* x = g(u)->find(e);
             if (!x) return false;
             *gen = x->gen;
+            return true;
+        };
+        o.stamp = [](void* u, uint32_t e, uint32_t place, uint64_t* out) {
+            ++g(u)->stamp_calls;
+            Ent* x = g(u)->find(e);
+            if (!x || !x->stamp || kiln::entitystamp::place_of(x->stamp) != place) return false;
+            *out = x->stamp;
             return true;
         };
         o.health = [](void* u, uint32_t e, KilnHealth* out) -> KilnResult {
@@ -531,6 +540,94 @@ void test_stale_key() {
     check(res(*f.g, t2).outcome == KILN_GATE_DROPPED, "a write of a despawned entity is DROPPED");
 }
 
+// fix-entityref-key (INT3b): Kiln.Gate's GateKey.Of(EntityRef) sends the ref's serial, a Kiln identity stamp
+// (core/src/entity_stamp.h), in the key's b. The binder takes it whole and checks it against the stamp the entity carries
+// now: a player's is the session in its slot (a reused slot's old ref is stale even under the same generation), another
+// entity's is kiln.spawn's SpawnTime (asked once per generation). A stale ref answers gate:stale_key, players and creatures
+// alike; e:<id> (now) and e:<id>.<generation> are unchanged.
+KilnGateKey ekey(uint32_t e, uint64_t b) { return KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, e, b}; }
+uint64_t put_key(Fixture& f, KilnOwner o, const char* field, const KilnGateKey& k, int64_t v) {
+    KilnGateWrite w = wr(f.field(field), k, vi(v));
+    uint64_t t = 0;
+    return f.g->write(o, &w, &t) == KILN_OK ? t : 0;
+}
+void test_entity_ref_keys() {
+    namespace es = kiln::entitystamp;
+    // the encodings Kiln.Players and Kiln.Spawn make (Kiln.Players.Tests pins the same value): INT3b's lab bot (slot 15,
+    // handle 0x154f, joined at step 7003) carried 0x1800015400001b5b (e:16.1729383717199158107)
+    check(es::player(0x154f, 7003) == 0x1800015400001b5bull, "a player session's stamp is Kiln.Players' (INT3b's bot: 0x1800015400001b5b)");
+    check(es::spawn(true, 0x0123456789abcdefll, 0) == 0x3123456789abcdefull && es::spawn(false, 0, 42) == 0x380000000000002aull &&
+              es::spawn(false, 0, 0) == 0 && es::spawn(true, 1ll << 59, 7) == 0x3800000000000007ull,
+          "a spawn stamp is Kiln.Spawn's: the SpawnTime, else the tracker serial (bit 59), else none");
+    check(es::place_of(3) == 0 && es::place_of(0xffffffffull) == 0 && es::place_of(0x1800015400001b5bull) == es::kPlayers &&
+              es::place_of(0x3123456789abcdefull) == es::kSpawn && es::place_of(2ull << 60 | 5) == es::kItems && es::place_of(1ull << 60) == 0,
+          "a stamp's place is its top 4 bits; a generation, 0 and an empty value have none");
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    Game::Ent& wolf = f.game.ents[5000];  // a creature (ids above 1023 carry kiln.spawn's stamps)
+    wolf.gen = 3, wolf.stamp = es::spawn(true, 0x0123456789abcdefll, 0);
+    Game::Ent& bot = f.game.ents[16];  // the player in slot 15
+    bot.stamp = es::player(0x154f, 7003);
+    const uint64_t ws = wolf.stamp, bs = bot.stamp;
+    KilnGateField fd{};
+    fd.size = sizeof fd;
+    KilnGateKey k{};
+    const std::string wref = "creatureState[e:5000." + std::to_string(ws) + "].health";
+    check(f.g->resolve(ks(wref), &fd, &k) == KILN_OK && k.a == 5000 && k.b == ws,
+          "e:<id>.<serial> (GateKey.Of(EntityRef)'s text) resolves with the serial whole");
+    check(f.g->resolve(ks("creatureState[e:5000." + std::to_string(2ull << 60 | 5) + "].health"), &fd, &k) != KILN_OK &&
+              f.g->resolve(ks("creatureState[e:5000." + std::to_string(1ull << 40) + "].health"), &fd, &k) != KILN_OK,
+          "an item's stamp, or a number no source makes, names no creature (gate:no_key)");
+    // a hold through the creature's ref applies; its checks ask kiln.spawn once for this generation
+    KilnGateHold h = hd(f.field("health"), ekey(5000, ws), KILN_GATE_MIN, vi(150));
+    KilnHandle hh = 0;
+    check(f.g->hold(m, &h, &hh, nullptr) == KILN_OK && hh, "a min hold through the creature's EntityRef key");
+    f.turn();
+    check(f.game.ents[5000].health == 150, "the hold through the ref applies (100 -> 150, health " + std::to_string(f.game.ents[5000].health) + ")");
+    const int calls = f.game.stamp_calls;
+    for (int i = 0; i < 5; ++i) {
+        f.game.ents[5000].health = 120;  // hit
+        f.turn();
+    }
+    check(f.game.ents[5000].health == 150 && f.game.stamp_calls == calls && calls >= 1,
+          "held at 150 through 5 hits; the creature's stamp was asked once for its generation (" + std::to_string(f.game.stamp_calls) + " calls)");
+    KilnGateWrite w = wr(0, KilnGateKey{}, vi(300));
+    w.ref = ks(wref);
+    uint64_t t = 0;
+    f.g->write(m, &w, &t);
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && f.game.ents[5000].health == 300, "a write through the ref's text applies (300)");
+    // the creature is gone and the game gave its id to a new spawn: the old ref is stale, its hold gone
+    f.game.ents[5000] = Game::Ent{};
+    f.game.ents[5000].gen = 4, f.game.ents[5000].stamp = es::spawn(true, 0x0123456789abcdf0ll, 0);
+    const uint64_t t2 = put_key(f, m, "health", ekey(5000, ws), 1);
+    f.turn();
+    f.turn();
+    check(res(*f.g, t2).outcome == KILN_GATE_DROPPED && has(res(*f.g, t2).reason, "gate:stale_key") && f.game.ents[5000].health == 100,
+          std::string("the old ref of a reused id: DROPPED gate:stale_key, and neither it nor its min hold touch the new creature (") +
+              res(*f.g, t2).reason + ", health " + std::to_string(f.game.ents[5000].health) + ")");
+    // the player: the ref of the session in the slot applies; once the slot's next session plays (same entity id, same
+    // generation) the old ref is stale and leaves the new player alone
+    const uint64_t t3 = put_key(f, m, "health", ekey(16, bs), 250);
+    f.turn();
+    check(res(*f.g, t3).outcome == KILN_GATE_APPLIED && f.game.ents[16].health == 250, "a write through the player's EntityRef applies (250)");
+    f.game.ents[16].stamp = es::player(0x158f, 9100), f.game.ents[16].health = 100;  // left; the next connection took slot 15
+    const uint64_t t4 = put_key(f, m, "health", ekey(16, bs), 1);
+    const uint64_t t5 = put_key(f, m, "attributes.stamina", ekey(16, f.game.ents[16].stamp), 77);
+    f.turn();
+    check(res(*f.g, t4).outcome == KILN_GATE_DROPPED && has(res(*f.g, t4).reason, "gate:stale_key") && f.game.ents[16].health == 100,
+          std::string("a reused slot's old ref: DROPPED gate:stale_key, the new player untouched (") + res(*f.g, t4).reason + ")");
+    check(res(*f.g, t5).outcome == KILN_GATE_APPLIED && f.game.ents[16].attr[KILN_ATTR_STAMINA] == 77, "the new session's ref applies (stamina 77)");
+    // without a stamp source (a build whose kiln.spawn / kiln.players is not there) a stamped key names nothing: never guessed
+    Fixture n;
+    Ops o = n.game.ops();
+    o.stamp = nullptr;
+    Binder nb(o);
+    n.game.ents[5000].stamp = ws;
+    const KilnGateKey nk = ekey(5000, ws);
+    check(nb.desc().key_alive(nb.desc().user, &nk) == 0, "no stamp source: a stamped key is GONE (stale_key), never another entity's");
+}
+
 void test_invulnerable_inline() {
     Fixture f;
     const KilnOwner a = f.mod("a"), b = f.mod("b");
@@ -776,6 +873,7 @@ int main() {
     test_creatures_once_equal_old_below();
     test_revert_and_keep_on_removal();
     test_stale_key();
+    test_entity_ref_keys();
     test_invulnerable_inline();
     test_creatures_layer();
     test_relations_and_read_only();
