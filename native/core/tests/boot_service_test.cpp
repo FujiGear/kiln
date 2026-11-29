@@ -622,7 +622,8 @@ void staging_cases() {
     // state
     KilnBootOwnerStateV1 s{};
     s.size = sizeof s;
-    CHECK(B.owner_state(ks("a"), &s) == KILN_OK && s.state == KILN_BOOT_STATE_STAGED && s.definition_count == 3 &&
+    // the 96-letter item, the villagerCombat block, "token" and the spell "token"
+    CHECK(B.owner_state(ks("a"), &s) == KILN_OK && s.state == KILN_BOOT_STATE_STAGED && s.definition_count == 4 &&
           s.issue_count == 1 && s.generation == 1 && std::string(s.mod_id) == "a");
     CHECK(B.owner_state(ks("nobody"), &s) == KILN_OK && s.state == KILN_BOOT_STATE_NOT_PARTICIPATING);
     KilnBootOwnerStateV1 s_small{};
