@@ -81,7 +81,7 @@ internal static unsafe class UiEngine
     internal static long ScreenOrder;
     private static HudLine[] _hud = [];
     private static (string ModId, Action<UiDraw> Draw, ModContext? Owner, Handle H)[] _configPages = [];
-    private static readonly List<(string Text, ToastKind Kind, DateTime Until, DateTime Start)> Toasts = new();
+    private static readonly List<(string Text, ToastKind Kind, DateTime Until, DateTime Start, HudAnchor At)> Toasts = new();
     internal static readonly OwnedList<Action<UiDraw>> FrameHandlers = new();
     private static readonly Dictionary<object, int> Faults = new(ReferenceEqualityComparer.Instance);
     private static readonly UiDraw Draw = new();
@@ -246,13 +246,18 @@ internal static unsafe class UiEngine
         Recount();
     }
 
-    public static void AddToast(string text, ToastKind kind, double seconds)
+    public static void AddToast(string text, ToastKind kind, double seconds) => AddToast(text, kind, seconds, HudAnchor.BottomRight);
+
+    /// <summary>A toast at <paramref name="at"/>: a corner, or the middle of the top edge (since 0.2.0-dev.31.34, the
+    /// server notices' NoticePlace); every other anchor is the bottom right corner.</summary>
+    internal static void AddToast(string text, ToastKind kind, double seconds, HudAnchor at)
     {
+        if (at is not (HudAnchor.TopLeft or HudAnchor.TopCenter or HudAnchor.TopRight or HudAnchor.BottomLeft)) at = HudAnchor.BottomRight;
         lock (Toasts)
         {
             if (Toasts.Count >= 8) Toasts.RemoveAt(0);
             var now = DateTime.UtcNow;
-            Toasts.Add((text, kind, now.AddSeconds(Math.Clamp(seconds, 0.5, 60)), now));
+            Toasts.Add((text, kind, now.AddSeconds(Math.Clamp(seconds, 0.5, 60)), now, at));
         }
         Recount();
     }
@@ -664,7 +669,7 @@ internal static unsafe class UiEngine
 
     private static void DrawToasts(UiDraw ui)
     {
-        List<(string Text, ToastKind Kind, DateTime Until, DateTime Start)> list;
+        List<(string Text, ToastKind Kind, DateTime Until, DateTime Start, HudAnchor At)> list;
         var now = DateTime.UtcNow;
         bool changed;
         lock (Toasts)
@@ -677,22 +682,43 @@ internal static unsafe class UiEngine
         if (changed) Recount();
         if (list.Count == 0) return;
         var s = ui.Scale;
-        var y = ui.Height - 120 * s;
+        // each place its own stack: the newest nearest the edge at the bottom, the oldest nearest it at the top
+        var ys = new Dictionary<HudAnchor, float>();
         foreach (var t in Enumerable.Reverse(list))
         {
+            var top = t.At is HudAnchor.TopLeft or HudAnchor.TopCenter or HudAnchor.TopRight;
+            var y = ys.TryGetValue(t.At, out var at) ? at : top ? 90 * s : ui.Height - 120 * s;
             var (w, h) = ui.MeasureText(t.Text);
             var left = (t.Until - now).TotalSeconds;
             var alpha = (byte)Math.Clamp(255 * Math.Min(1, left / 0.5) * Math.Min(1, (now - t.Start).TotalSeconds / 0.2), 0, 255);
             // in the player's look: its window colour, a status colour by kind, its text colour
             var p = KilnLook.Player;
             var accent = t.Kind switch { ToastKind.Success => p.Ok, ToastKind.Warning => p.Attention, ToastKind.Error => p.Warning, _ => p.Accent };
-            var x1 = ui.Width - 20 * s;
-            var x0 = x1 - w - 28 * s;
-            var y0 = y - h - 12 * s;
-            ui.DrawRect(x0, y0, x1, y, GameColors.Night.WithAlpha((byte)(alpha * 0.88)), 5 * s);
-            ui.DrawRect(x0, y0, x0 + 5 * s, y, accent.WithAlpha(alpha), 2 * s);
+            var width = w + 28 * s;
+            var x0 = t.At switch
+            {
+                HudAnchor.TopLeft or HudAnchor.BottomLeft => 20 * s,
+                HudAnchor.TopCenter => (ui.Width - width) / 2,
+                _ => ui.Width - 20 * s - width,
+            };
+            var x1 = x0 + width;
+            // a top stack grows down from its edge, a bottom stack up from its own
+            float y0, y1;
+            if (top)
+            {
+                y0 = y;
+                y1 = y + h + 12 * s;
+                ys[t.At] = y1 + 8 * s;
+            }
+            else
+            {
+                y1 = y;
+                y0 = y - h - 12 * s;
+                ys[t.At] = y0 - 8 * s;
+            }
+            ui.DrawRect(x0, y0, x1, y1, GameColors.Night.WithAlpha((byte)(alpha * 0.88)), 5 * s);
+            ui.DrawRect(x0, y0, x0 + 5 * s, y1, accent.WithAlpha(alpha), 2 * s);
             ui.DrawText(x0 + 16 * s, y0 + 6 * s, t.Text, p.Text.WithAlpha(alpha));
-            y = y0 - 8 * s;
         }
     }
 

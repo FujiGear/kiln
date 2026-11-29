@@ -13,6 +13,7 @@ public sealed class NoticesTests
         public EntityId Host = new(1), Joined = new(2), Vanilla = new(3), Gone = new(9);
         public bool HostDraws = true, SendWorks = true, ChatWorks = true;
         public readonly List<string> Toasts = [], Sent = [], Chat = [];
+        public readonly List<NoticePlace> Places = [];
 
         public NoticeEngine Engine() => new()
         {
@@ -20,10 +21,18 @@ public sealed class NoticesTests
             IsLocalDrawable = p => HostDraws && p == Host,
             HasChannel = p => p == Joined,
             InGame = p => p == Host || p == Joined || p == Vanilla,
-            ToastHere = (t, _, _) => Toasts.Add(t),
-            Send = (p, t, _, _) =>
+            ToastHere = (t, _, _, place) =>
             {
-                if (SendWorks) Sent.Add($"{p.Value}:{t}");
+                Toasts.Add(t);
+                Places.Add(place);
+            },
+            Send = (p, t, _, _, place) =>
+            {
+                if (SendWorks)
+                {
+                    Sent.Add($"{p.Value}:{t}");
+                    Places.Add(place);
+                }
                 return SendWorks;
             },
             Tell = (p, t) =>
@@ -147,5 +156,50 @@ public sealed class NoticesTests
         Assert.Equal("notice to 7: Sent", new NoticeResult(new EntityId(7), NoticeDelivery.Sent, "ignored").ToString());
         var no = new NoticeResult(new EntityId(7), NoticeDelivery.None, null);
         Assert.Equal("not delivered", no.Reason);
+    }
+
+    // Living Legends #33 (since 0.2.0-dev.31.34): where the notice shows. The host's own screen and a joined Kiln player
+    // get the place; without one it is Kiln's toast corner, bottom right, as before.
+    [Fact]
+    public void ThePlaceGoesToTheHostsScreenAndToAJoinedPlayer()
+    {
+        var w = new World();
+        var n = w.Engine();
+        n.Show(w.Host, "a", ToastKind.Info, 5, true, NoticePlace.TopCenter);
+        n.Show(w.Joined, "b", ToastKind.Info, 5, true, NoticePlace.TopLeft);
+        n.Show(w.Joined, "c", ToastKind.Info, 5, true);
+        Assert.Equal([NoticePlace.TopCenter, NoticePlace.TopLeft, NoticePlace.BottomRight], w.Places);
+    }
+
+    // kiln:notice stays version 1: the place is one byte after the v1 fields. A 0.2.0-dev.31.33 client reads the v1
+    // fields and leaves the byte (its corner, as before); a v1 frame of an older server reads as bottom right.
+    [Fact]
+    public void ThePlaceRidesAfterTheVersion1FieldsAndOlderPeersKeepTheCorner()
+    {
+        var w = new NetWriter();
+        NoticeWire.Encode(new NoticeMsg("hi", (byte)ToastKind.Warning, 50, (byte)NoticePlace.TopLeft), w);
+        var bytes = w.ToArray();
+        var old = new NetReader(bytes);  // 0.2.0-dev.31.33's decode
+        Assert.Equal(("hi", (byte)ToastKind.Warning, (ushort)50), (old.String(Notices.MaxTextBytes), old.Byte(), old.UInt16()));
+        var r = new NetReader(bytes);
+        Assert.Equal(NoticePlace.TopLeft, NoticeWire.PlaceOf(NoticeWire.Decode(ref r)));
+        var v1 = new NetWriter().String("hi").Byte(0).UInt16(50).ToArray();
+        var r1 = new NetReader(v1);
+        Assert.Equal(NoticePlace.BottomRight, NoticeWire.PlaceOf(NoticeWire.Decode(ref r1)));
+        Assert.Equal(NoticePlace.BottomRight, NoticeWire.PlaceOf(new NoticeMsg("x", 0, 10, 200)));  // a place this Kiln does not know
+    }
+
+    [Fact]
+    public void ThePlaceIsAnOverloadOfItsOwnAndTheOlderCallsStayAsTheyWere()
+    {
+        Func<EntityId, string, ToastKind, double, bool, NoticeResult> show = Notices.Show;
+        Func<EntityId, string, NoticePlace, ToastKind, double, bool, NoticeResult> showAt = Notices.Show;
+        Func<string, ToastKind, double, bool, int> all = Notices.ShowAll;
+        Func<string, NoticePlace, ToastKind, double, bool, int> allAt = Notices.ShowAll;
+        Assert.NotNull(show);
+        Assert.NotNull(showAt);
+        Assert.NotNull(all);
+        Assert.NotNull(allAt);
+        Assert.Equal(0, (int)NoticePlace.BottomRight);  // the default on the wire
     }
 }

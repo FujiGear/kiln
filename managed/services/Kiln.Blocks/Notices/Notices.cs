@@ -5,10 +5,30 @@
 //   a joined player whose game has Kiln 0.2.0-dev.31.33+   one message on kiln:notice v1 (optional: a vanilla or older
 //                                                           peer is never sent a frame); its Kiln draws the toast
 //   anyone else (no Kiln, an older Kiln, no overlay)        chat (Chat.Tell) when the call allows it, else not delivered
-// The channel:  1 Notice  ToClient  string text (UTF-8, at most MaxTextBytes), u8 kind (ToastKind), u16 tenths of a second
+// The channel:  1 Notice  ToClient  string text (UTF-8, at most MaxTextBytes), u8 kind (ToastKind), u16 tenths of a second,
+//                                    then since 0.2.0-dev.31.34 u8 place (NoticePlace; Living Legends #33). Still version 1:
+//                                    a 0.2.0-dev.31.33 client reads the first three and leaves the byte (its corner), and a
+//                                    frame without it (an older server) is the corner, bottom right.
 // A client shows at most ClientBurst notices from its server in ClientWindowMs (more are dropped and counted in kiln.log):
 // a server cannot flood a player's screen. Not ServerUi (kiln:server-ui, lane B1): a notice opens nothing and asks nothing.
 namespace Kiln;
+
+/// <summary>Where on the player's screen a notice shows (<see cref="Notices.Show(EntityId, string, NoticePlace, ToastKind, double, bool)"/>).
+/// Kiln draws it in its overlay, not in the game's own HUD. A player whose game has Kiln 0.2.0-dev.31.33 shows it in the
+/// bottom right corner whatever the place. Since 0.2.0-dev.31.34 (mod API 0.2.31).</summary>
+public enum NoticePlace : byte
+{
+    /// <summary>The bottom right corner: Kiln's toast corner, and the place of a notice given none.</summary>
+    BottomRight = 0,
+    /// <summary>The bottom left corner.</summary>
+    BottomLeft = 1,
+    /// <summary>The top right corner.</summary>
+    TopRight = 2,
+    /// <summary>The top left corner.</summary>
+    TopLeft = 3,
+    /// <summary>The middle of the top edge.</summary>
+    TopCenter = 4,
+}
 
 /// <summary>How a <see cref="Notices.Show"/> reached the player.</summary>
 public enum NoticeDelivery
@@ -83,6 +103,27 @@ public static class Notices
         return NoticeChannel.Engine.Show(player, clean, kind, seconds, chatFallback);
     }
 
+    /// <summary><see cref="Show(EntityId, string, ToastKind, double, bool)"/> at <paramref name="place"/> on the player's
+    /// screen (Living Legends #33). A joined player whose game has Kiln 0.2.0-dev.31.33 shows it in the bottom right corner;
+    /// chat (the fallback) has no place. Since 0.2.0-dev.31.34 (mod API 0.2.31).</summary>
+    /// <exception cref="ArgumentException">As <see cref="Show(EntityId, string, ToastKind, double, bool)"/>, or
+    /// <paramref name="place"/> is not a <see cref="NoticePlace"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="seconds"/> is not 1 to 30.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [TickThreadOnly]
+    [RequiresCapability(Capability)]
+    public static NoticeResult Show(EntityId player, string text, NoticePlace place, ToastKind kind = ToastKind.Info, double seconds = 5,
+        bool chatFallback = true)
+    {
+        Services.RequireTickThread("Notices.Show");
+        var clean = NoticeText.Clean(text);
+        if (!Enum.IsDefined(place)) throw new ArgumentException($"{place} is not a NoticePlace", nameof(place));
+        if (!(seconds >= 1 && seconds <= 30)) throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "a notice shows for 1 to 30 seconds");
+        NoticeChannel.Start();
+        if (!NoticeChannel.ServerSide()) throw ServiceCaps.Unavailable(Capability, "no server world runs here: notices go from a server to its players");
+        return NoticeChannel.Engine.Show(player, clean, kind, seconds, chatFallback, place);
+    }
+
     /// <summary><see cref="Show"/> to every player in the world. Returns how many it reached (shown, sent or in chat).</summary>
     /// <exception cref="ArgumentException">As <see cref="Show"/>.</exception>
     [TickThreadOnly]
@@ -97,6 +138,25 @@ public static class Notices
         var n = 0;
         foreach (var p in Players.All)
             if (NoticeChannel.Engine.Show(p.Entity, clean, kind, seconds, chatFallback).Ok) n++;
+        return n;
+    }
+
+    /// <summary><see cref="ShowAll(string, ToastKind, double, bool)"/> at <paramref name="place"/> on each player's screen
+    /// (as <see cref="Show(EntityId, string, NoticePlace, ToastKind, double, bool)"/>). Since 0.2.0-dev.31.34 (mod API 0.2.31).</summary>
+    /// <exception cref="ArgumentException">As <see cref="Show(EntityId, string, NoticePlace, ToastKind, double, bool)"/>.</exception>
+    [TickThreadOnly]
+    [RequiresCapability(Capability)]
+    public static int ShowAll(string text, NoticePlace place, ToastKind kind = ToastKind.Info, double seconds = 5, bool chatFallback = true)
+    {
+        Services.RequireTickThread("Notices.ShowAll");
+        var clean = NoticeText.Clean(text);
+        if (!Enum.IsDefined(place)) throw new ArgumentException($"{place} is not a NoticePlace", nameof(place));
+        if (!(seconds >= 1 && seconds <= 30)) throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "a notice shows for 1 to 30 seconds");
+        NoticeChannel.Start();
+        if (!NoticeChannel.ServerSide()) throw ServiceCaps.Unavailable(Capability, "no server world runs here: notices go from a server to its players");
+        var n = 0;
+        foreach (var p in Players.All)
+            if (NoticeChannel.Engine.Show(p.Entity, clean, kind, seconds, chatFallback, place).Ok) n++;
         return n;
     }
 
@@ -153,8 +213,8 @@ internal sealed class NoticeEngine
     /// <summary>A joined player whose game has kiln:notice.</summary>
     internal Func<EntityId, bool> HasChannel = static p => NoticeChannel.PeerHasChannel(p);
     internal Func<EntityId, bool> InGame = static p => Players.Find(p) is not null;
-    internal Action<string, ToastKind, double> ToastHere = static (t, k, s) => Hud.Toast(t, k, s);
-    internal Func<EntityId, string, ToastKind, double, bool> Send = static (p, t, k, s) => NoticeChannel.SendTo(p, t, k, s);
+    internal Action<string, ToastKind, double, NoticePlace> ToastHere = static (t, k, s, at) => NoticeChannel.ToastAt(t, k, s, at);
+    internal Func<EntityId, string, ToastKind, double, NoticePlace, bool> Send = static (p, t, k, s, at) => NoticeChannel.SendTo(p, t, k, s, at);
     internal Func<EntityId, string, bool> Tell = static (p, t) => Chat.Tell(p, t);
 
     private readonly Dictionary<EntityId, Queue<long>> _recent = [];
@@ -165,7 +225,8 @@ internal sealed class NoticeEngine
         : HasChannel(player) ? NoticeDelivery.Sent
         : NoticeDelivery.Chat;
 
-    public NoticeResult Show(EntityId player, string text, ToastKind kind, double seconds, bool chatFallback)
+    public NoticeResult Show(EntityId player, string text, ToastKind kind, double seconds, bool chatFallback,
+        NoticePlace place = NoticePlace.BottomRight)
     {
         if (player.IsNone || !InGame(player)) return new NoticeResult(player, NoticeDelivery.None, "NotInGame: the player is not in this world");
         var now = Clock();
@@ -177,10 +238,10 @@ internal sealed class NoticeEngine
         switch (how)
         {
             case NoticeDelivery.Shown:
-                ToastHere(text, kind, seconds);
+                ToastHere(text, kind, seconds, NoticePlace.BottomRight);  // red first
                 break;
             case NoticeDelivery.Sent:
-                if (!Send(player, text, kind, seconds)) how = Fallback(player, text, chatFallback, out _);
+                if (!Send(player, text, kind, seconds, NoticePlace.BottomRight)) how = Fallback(player, text, chatFallback, out _);
                 break;
             default:
                 how = Fallback(player, text, chatFallback, out _);
@@ -224,7 +285,33 @@ internal sealed class NoticeLimiter(int burst, long windowMs)
     }
 }
 
-internal sealed record NoticeMsg(string Text, byte Kind, ushort Tenths);
+internal sealed record NoticeMsg(string Text, byte Kind, ushort Tenths, byte Place = 0);
+
+/// <summary>kiln:notice's one message on the wire: the version 1 fields, then the place (since 0.2.0-dev.31.34).</summary>
+internal static class NoticeWire
+{
+    public static void Encode(NoticeMsg m, NetWriter w) => w.String(m.Text).Byte(m.Kind).UInt16(m.Tenths);
+
+    public static NoticeMsg Decode(ref NetReader r)
+    {
+        var text = r.String(Notices.MaxTextBytes);
+        var kind = r.Byte();
+        var tenths = r.UInt16();
+        return new NoticeMsg(text, kind, tenths, r.End ? (byte)0 : r.Byte());  // an older server sends no place
+    }
+
+    /// <summary>The place to draw it: a value this Kiln does not know is the corner.</summary>
+    public static NoticePlace PlaceOf(NoticeMsg m) => Enum.IsDefined((NoticePlace)m.Place) ? (NoticePlace)m.Place : NoticePlace.BottomRight;
+
+    public static HudAnchor AnchorOf(NoticePlace p) => p switch
+    {
+        NoticePlace.BottomLeft => HudAnchor.BottomLeft,
+        NoticePlace.TopRight => HudAnchor.TopRight,
+        NoticePlace.TopLeft => HudAnchor.TopLeft,
+        NoticePlace.TopCenter => HudAnchor.TopCenter,
+        _ => HudAnchor.BottomRight,
+    };
+}
 
 /// <summary>Started at the first service tick (ServiceTick.AutoStart): the channel must be there before anyone joins.</summary>
 internal static class NoticeStartup
@@ -264,8 +351,8 @@ internal static class NoticeChannel
                 return;
             }
             _channel = Network.Channel(ChannelName, ChannelVersion, required: false, maxMessageBytes: 4 * 1024)
-                .Register<NoticeMsg>(MsgNotice, static (m, w) => w.String(m.Text).Byte(m.Kind).UInt16(m.Tenths),
-                    static (ref NetReader r) => new NoticeMsg(r.String(Notices.MaxTextBytes), r.Byte(), r.UInt16()),
+                .Register<NoticeMsg>(MsgNotice, static (m, w) => NoticeWire.Encode(m, w),
+                    static (ref NetReader r) => NoticeWire.Decode(ref r),
                     static (m, _) => Received(m), NetDirection.ToClient);
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or KilnUnavailableException or TypeInitializationException)
@@ -321,8 +408,15 @@ internal static class NoticeChannel
         catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { return false; }
     }
 
-    internal static bool SendTo(EntityId player, string text, ToastKind kind, double seconds) =>
-        _channel is { } ch && ch.SendTo(player, new NoticeMsg(text, (byte)kind, (ushort)Math.Round(seconds * 10)));
+    internal static bool SendTo(EntityId player, string text, ToastKind kind, double seconds, NoticePlace place) =>
+        _channel is { } ch && ch.SendTo(player, new NoticeMsg(text, (byte)kind, (ushort)Math.Round(seconds * 10), (byte)place));
+
+    /// <summary>Kiln's toast on this game's screen at <paramref name="place"/> (any thread, as Hud.Toast).</summary>
+    internal static void ToastAt(string text, ToastKind kind, double seconds, NoticePlace place)
+    {
+        UiEngine.EnsureStarted();
+        UiEngine.AddToast(text, kind, seconds, NoticeWire.AnchorOf(place));
+    }
 
     // A joined client: its server's notice, as Kiln's toast (any thread; Hud.Toast is).
     private static void Received(NoticeMsg m)
@@ -344,7 +438,7 @@ internal static class NoticeChannel
         var seconds = Math.Clamp(m.Tenths / 10.0, 1, 30);
         try
         {
-            if (Ui.Available) Hud.Toast(text, (ToastKind)m.Kind, seconds);
+            if (Ui.Available) ToastAt(text, (ToastKind)m.Kind, seconds, NoticeWire.PlaceOf(m));
         }
         catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { }
     }
