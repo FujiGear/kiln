@@ -288,10 +288,35 @@ public sealed class GateNetTests
         server.OnResync(p, 1100);
         server.Pass([p], 1200);
         Assert.True(native.Nexts[^1].Reset);
-        server.Pass([p], 1500);
+        server.Pass([p], 2500);  // the start-over's bytes came out of the peer's 4 KiB/s: the next update waits for them
         Assert.False(native.Nexts[^1].Reset);
         server.Left(p);
         Assert.Equal([3u], native.Forgotten);
+    }
+
+    [Fact]
+    public void Start_overs_a_client_asks_for_stay_within_its_4_KiB_a_second()
+    {
+        // a client that asks to be started over every second (a hostile or broken one) gets at most its 4 KiB/s after the
+        // one join snapshot: each start-over's snapshot is paid out of the same budget as the deltas (DESIGN 2.7)
+        var native = new FakeNative();
+        var send = new FakeSend();
+        var server = new GateNetServer(native, send, () => new Ident(), Mods());
+        var p = Peer(3, 7);
+        native.Keys = [(5, 0, 0)];
+        native.Next = (_, budget, reset) => new string('x', reset ? 60_000 : Math.Min(budget, 3000));
+        server.Pass([p], 0);  // the join snapshot
+        Assert.True(native.Nexts[^1].Reset);
+        var joined = send.Views.Sum(v => v.Update.Length);
+        for (long t = 250; t <= 20_000; t += 250)
+        {
+            if (t % 1000 == 0) server.OnResync(p, t);
+            server.Pass([p], t);
+        }
+        var after = send.Views.Sum(v => v.Update.Length) - joined;
+        // 20 s at 4 KiB/s, a full bucket, and one snapshot paid back later (the budget may go into debt by one)
+        Assert.InRange(after, 1, GateNetServer.PeerBytesPerSecond * 21 + GateNetServer.JoinSnapshotBytes);
+        Assert.True(native.Nexts.Count(n => n.Reset) >= 2);  // it is started over still, only less often
     }
 
     [Fact]

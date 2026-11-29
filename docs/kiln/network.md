@@ -548,7 +548,8 @@ its interest set (its own player entity and character, the world, entities withi
 updates with the changes since the last one, at most 4 KiB a second (what does not fit waits and then goes in its newest
 state), and one snapshot of at most 64 KiB when it joins. Nothing is built or sent while no mod holds anything. A
 client takes an update only right after the one it names; after a lost one it asks to be started over (at most once a
-second). A client's `Gate.Read` and reports then show the server's holds and owners for those keys.
+second). Only the join snapshot is extra: a start-over's snapshot comes out of the same 4 KiB a second, so the updates
+after it wait until that is paid back. A client's `Gate.Read` and reports then show the server's holds and owners for those keys.
 
 **Wire** (`kiln:gate` v1, not required): message 1 client to server: `str request` (JSON: `v`, `ticket`, `ref`, `kind`,
 `op`, `value`, `json`, `removal`, `flags`, `mod`, `source`); 2 server to client: `u64 ticket, u32 outcome, str
