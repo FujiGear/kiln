@@ -86,6 +86,7 @@ cstate::Ops make_ops() {
     o.god_has = [](void*, uint32_t e) { return g_side.god_has(e); };
     o.god_holders = [](void*, uint32_t e) { return g_side.god_holders(e); };
     o.god_gate = [](void*, uint32_t e, int s) { g_side.god_gate(e, s); };
+    o.old_pin = [](void*, KilnOwner owner, uint32_t e) { return g_god_holds.count({owner, e}) != 0; };  // tick thread
     o.cr_get = [](void*, uint32_t e, uint32_t f, uint32_t i, double* out) -> KilnResult {
         const auto* c = creatures();
         if (!c) return KILN_ERR_UNAVAILABLE;

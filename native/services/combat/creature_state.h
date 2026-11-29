@@ -99,6 +99,9 @@ struct Ops {
     bool (*god_has)(void* u, uint32_t e) = nullptr;
     bool (*god_holders)(void* u, uint32_t e) = nullptr;
     void (*god_gate)(void* u, uint32_t e, int state) = nullptr;
+    // whether owner's Gate pin of the entity is the one its Combat.SetInvulnerable took (gate_binder.cpp god_hold): the old
+    // holder decides then; optional (none: every pin is the Gate's own)
+    bool (*old_pin)(void* u, KilnOwner owner, uint32_t e) = nullptr;
     // kiln.creatures: the value now, the value beneath the Gate's layer, the Gate's layer set / dropped
     KilnResult (*cr_get)(void* u, uint32_t e, uint32_t field, uint32_t index, double* out) = nullptr;
     KilnResult (*cr_below)(void* u, uint32_t e, uint32_t field, uint32_t index, double* out) = nullptr;
@@ -413,10 +416,15 @@ private:
             case KILN_GATE_BIND_ONCE:
             case KILN_GATE_BIND_HOLD:
             case KILN_GATE_BIND_REVERT: rc = put(e, m, w.value); break;
-            case KILN_GATE_BIND_ARM:
+            case KILN_GATE_BIND_ARM: {
                 if (m.f != F::Invulnerable) return refuse(out, "gate:read_only: only invulnerable is held inline");
-                ops_.god_gate(ops_.user, e, w.value.i ? 1 : 0);
+                // the deciding pin (the last in load order) is an old holder's own (Combat.SetInvulnerable): the old holders
+                // give the value as before the Gate, so its SetInvulnerable(false) or release ends god mode at once, not at
+                // the Gate's next turn; any other pin is the Gate's state
+                const bool old = w.hold_kind == KILN_GATE_PIN && ops_.old_pin && ops_.old_pin(ops_.user, w.owner, e);
+                ops_.god_gate(ops_.user, e, old ? -1 : w.value.i ? 1 : 0);
                 break;
+            }
             case KILN_GATE_BIND_DISARM:
                 if (m.f != F::Invulnerable) return refuse(out, "gate:read_only: only invulnerable is held inline");
                 ops_.god_gate(ops_.user, e, -1);

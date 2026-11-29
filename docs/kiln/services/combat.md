@@ -238,7 +238,8 @@ owner's layer of `set`), kiln.npcai's relations, and the actions damage, kill an
 `set_health_by(owner, ...)`, `heal_by`, `attribute_set_by` and `attribute_add_by` are the same writes with the caller's owner,
 journaled by the Gate as that owner's ONCE (a heal: a counted action, never reverted); pass your own `KilnOwner` (a hosted
 loader passes its package's `bind_foreign` sub-owner). The owner-less members are not journaled. `damage()`'s hits are counted
-per owner when they conclude; `set_invulnerable(owner, ...)` takes the owner's session-only Gate pin with its holder entry, and
+per owner when they conclude; `set_invulnerable(owner, ...)` takes the owner's session-only Gate pin with its holder entry (the report's row; the holder
+still decides, so `set_invulnerable(owner, e, false)` and `release_owner` end god mode at once, as before), and
 a pin of the Gate's (a mod's `Gate.Hold(CreatureState.Invulnerable, ...)`) sits above every holder: on or off. A hold of
 `health` (min, max, pin) is re-applied at the Gate's turn after the step, so a hit that takes health to 0 kills as before: the
 hold never raises a dead entity's health (`gate:dead`), and it holds again once the entity lives (a respawn). Only

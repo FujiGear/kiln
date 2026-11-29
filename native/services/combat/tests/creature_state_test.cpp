@@ -37,6 +37,8 @@ struct Game {
         std::map<uint32_t, uint32_t> rel;       // kiln.npcai: the Gate's row
     };
     std::map<uint32_t, Ent> ents;
+    // Combat.SetInvulnerable's own Gate pins (gate_binder.cpp god_hold): (holder, entity)
+    std::set<std::pair<KilnOwner, uint32_t>> old_pins;
     int set_health_calls = 0, cr_sets = 0, cr_clears = 0;
     struct Hit {
         KilnOwner owner;
@@ -117,6 +119,7 @@ struct Game {
         o.god_gate = [](void* u, uint32_t e, int s) {
             if (Ent* x = g(u)->find(e)) x->gate = s;
         };
+        o.old_pin = [](void* u, KilnOwner owner, uint32_t e) { return g(u)->old_pins.count({owner, e}) != 0; };
         o.cr_get = [](void* u, uint32_t e, uint32_t f, uint32_t i, double* out) -> KilnResult {
             Ent* x = g(u)->find(e);
             if (!x) return KILN_ERR_NOT_FOUND;
@@ -404,6 +407,40 @@ void test_min_hold_composed_never_revives() {
     check(f.game.ents[5].health == 80, "alive again, the hold armed while it was dead restores 80 after a hit");
 }
 
+// Combat.SetInvulnerable keeps its immediacy: its holder's own Gate pin (gate_binder.cpp god_hold) is a report of the old
+// holder, which decides: SetInvulnerable(false) (or the holder's release) ends god mode at once, not at the next Gate turn
+void test_old_invulnerable_immediate() {
+    Fixture f;
+    const KilnOwner old = f.mod("oldgod"), gen1 = f.mod("newgod");
+    f.g->set_mod_order(ks(R"([{"mod":"oldgod","gate":0},{"mod":"newgod","gate":1}])"));
+    auto god = [&](uint32_t e) {
+        const Ops o = f.game.ops();
+        return o.god_has(o.user, e);
+    };
+    // SetInvulnerable(true): the old holder (kiln.combat's g_god) and its Gate pin, armed at the turn
+    f.game.ents[3].holders.insert(static_cast<int>(old));
+    f.game.old_pins.insert({old, 3});
+    const KilnHandle h = f.hold(old, "invulnerable", 3, KILN_GATE_PIN, vb(true), vb(true));
+    f.turn();
+    check(h != 0 && god(3) && f.read("invulnerable", 3).i == 1, "Combat.SetInvulnerable(true): god mode, its pin armed");
+    // SetInvulnerable(false): the holder goes now; the pin's release reaches the Gate at its next turn
+    f.game.ents[3].holders.erase(static_cast<int>(old));
+    f.game.old_pins.erase({old, 3});
+    check(!god(3), "Combat.SetInvulnerable(false) ends god mode at once, as before the Gate (not at the next Gate turn)");
+    f.g->release(old, h, KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    check(!god(3) && f.game.ents[3].gate == -1, "its pin released at the turn: no Gate state is left");
+    // a generation-1 pin is the Gate's own: the old holder's SetInvulnerable(false) leaves god mode on
+    f.game.ents[4].holders.insert(static_cast<int>(old));
+    f.game.old_pins.insert({old, 4});
+    const KilnHandle ho = f.hold(old, "invulnerable", 4, KILN_GATE_PIN, vb(true), vb(true));
+    const KilnHandle hn = f.hold(gen1, "invulnerable", 4, KILN_GATE_PIN, vb(true), vb(true));
+    f.turn();
+    f.game.ents[4].holders.erase(static_cast<int>(old));
+    f.game.old_pins.erase({old, 4});
+    check(ho && hn && god(4), "a generation-1 mod's pin keeps god mode on when the old holder lets go");
+}
+
 void test_revert_and_keep_on_removal() {
     Fixture f;
     const KilnOwner a = f.mod("a"), k = f.mod("k");
@@ -671,6 +708,7 @@ int main() {
     test_hold_min_health_game_journaled();
     test_min_hold_never_prevents_death();
     test_min_hold_composed_never_revives();
+    test_old_invulnerable_immediate();
     test_revert_and_keep_on_removal();
     test_stale_key();
     test_invulnerable_inline();
