@@ -305,6 +305,30 @@ public sealed class VillagerFightTests
         Assert.Equal(r.Reason, e.RefusalReason);
     }
 
+    // A villager who stays down and is ordered again gets up first (his recover health); when the game then refuses the new
+    // order, he is up all the same: the Recovered (StayDown) comes as for an order that is taken, then the Refused change
+    [Fact]
+    public void ADownedVillagerWhoseNewOrderIsRefusedIsUpWithARecoveredThenARefusedChange()
+    {
+        var (g, f, mod) = Setup();
+        var policy = new VillagerDownedPolicy { Then = VillagerDownedOutcome.StayDown };
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Downed = policy }, mod).Ok);
+        f.OnDowned(Gunther, Vukah);
+        g.Healths[Gunther] = (1, 2000);
+        var before = g.Events.Count;
+        g.BrainTakes = false;
+        var r = f.Order(V(Gunther), new VillagerFightOrder.Hold(Home, 20, 40), mod);
+        Assert.False(r.Ok);
+        Assert.Null(f.Get(Gunther));
+        Assert.Contains("health 500", g.Calls);  // he got up at his recover health
+        var after = g.Events.Skip(before).ToList();
+        Assert.Equal(2, after.Count);
+        var up = Assert.IsType<VillagerRecoveredEvent>(after[0]);
+        Assert.Equal((VillagerDownedOutcome.StayDown, 500), (up.Outcome, up.Health));
+        var e = Assert.IsType<VillagerCombatChangedEvent>(after[1]);
+        Assert.Equal((VillagerCombatMode.Downed, VillagerCombatMode.Civilian, VillagerCombatChange.Refused), (e.From, e.To, e.Reason));
+    }
+
     [Fact]
     public void AFirstOrderRefusedByTheGamePostsNoChange()
     {
