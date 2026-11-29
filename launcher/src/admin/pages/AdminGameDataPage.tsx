@@ -16,6 +16,8 @@ import { Badge, Button, Card, EmptyState, JsonView, Page, PageHeader, Table, Tex
 
 interface Hit { section: string; name: string; id: string; guid: string | null; modified: boolean; clone: boolean }
 interface Field { path: string; type: string; value: unknown; writable: boolean; original: unknown }
+// template_fields returns null for original until the game records a layer on this field.
+const templateFieldChanged = (f: Field) => f.original != null && !sameValue(f.value, f.original);
 interface Status { ready: boolean; sections?: Record<string, { count: number; changed: number }> }
 
 const SECTIONS: readonly string[] = GAMEDATA_SECTIONS;
@@ -100,7 +102,7 @@ function EntryCard({ hit }: { hit: Hit }) {
   // the value it had
   const apply = (f: Field, value: unknown): Promise<unknown> => {
     setTouched((s) => new Set(s).add(f.path));
-    const wasGame = typed && f.original !== undefined && sameValue(f.value, f.original);
+    const wasGame = typed && !templateFieldChanged(f);
     const before = f.value;
     return set.mutateAsync({ section: hit.section, entry: hit.name, path: f.path, value: value as never }).then((r) => {
       toast.ok(t("admin.gameData.setDone", { n: r.applied }), f.path, { actions: [{ label: t("common.undo"), onClick: () => (wasGame ? undo(f.path) : set.mutate(
@@ -119,7 +121,7 @@ function EntryCard({ hit }: { hit: Hit }) {
     setTouched((s) => { const n = new Set(s); n.delete(path); return n; });
     reset.mutate({ section: hit.section, entry: hit.name, path });
   };
-  const changed = (f: Field) => (typed ? f.original !== undefined && !sameValue(f.value, f.original) : touched.has(f.path));
+  const changed = (f: Field) => (typed ? templateFieldChanged(f) : touched.has(f.path));
   const error = (typed ? fields.error : whole.error)?.message;
   return (
     <Card title={hit.name} sub={`${hit.section}${hit.id ? ` · ${hit.id}` : ""}${hit.guid ? ` · ${hit.guid}` : ""}`}

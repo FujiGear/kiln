@@ -48,7 +48,7 @@ export function installGameData(w: MockWorld) {
     op_gamedata_get: (req: Obj) => field(entry(section(req), req), String(req.path ?? "")),
     op_template_fields: (req: Obj) => {
       const e = entry("templates", req);
-      return Object.entries(e.fields).map(([path, f]: [string, Any]) => ({ path, type: f.type, value: f.value, writable: f.writable, original: f.original }));
+      return Object.entries(e.fields).map(([path, f]: [string, Any]) => ({ path, type: f.type, value: f.value, writable: f.writable, original: f.layer ? f.original : null }));
     },
     op_gamedata_set: (req: Obj) => {
       const e = entry(section(req), req);
@@ -57,14 +57,18 @@ export function installGameData(w: MockWorld) {
       if (!f) throw new OpError(`${e.name}.${path}: no such path`);
       const v = req.value as Any;
       f.value = v && typeof v === "object" && "mul" in v ? f.value * Number(v.mul) : v;
+      f.layer = true;
       e.modified = true;
       return { applied: 1, value: field(e, path) };
     },
     op_gamedata_reset: (req: Obj) => {
       const e = entry(section(req), req);
       const path = String(req.path ?? "");
-      for (const [k, f] of Object.entries(e.fields) as [string, Any][]) if (!path || k === path) f.value = f.original;
-      e.modified = false;
+      for (const [k, f] of Object.entries(e.fields) as [string, Any][]) if (!path || k === path) {
+        f.value = f.original;
+        f.layer = false;
+      }
+      e.modified = Object.values(e.fields).some((f: Any) => f.layer);
       return { reset: true, value: path ? field(e, path) : null };
     },
     op_gamedata_definitions: () => [],

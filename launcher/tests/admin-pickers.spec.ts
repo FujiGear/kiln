@@ -174,6 +174,7 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await page.getByRole("table", { name: "Entries" }).getByText("template_test_A").click(LOAD);
     const health = page.getByRole("row", { name: /^Health\.max/ });
     await expect(health.getByRole("textbox")).toHaveValue("100", LOAD);
+    await expect(health.getByRole("button", { name: "Reset" })).toHaveCount(0);
     await health.getByRole("button", { name: "More: Health.max" }).click();
     await expect(page.getByText("Set: 1 value(s) changed")).toBeVisible(LOAD);
     await expect(health.getByRole("textbox")).toHaveValue("105", LOAD);  // a fraction of that size steps by 5
