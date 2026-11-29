@@ -388,4 +388,4 @@
 [KILNX032]static Kiln.PlayerMarkers.Send(Kiln.GateKey key) -> Kiln.GateAction!
 [KILNX032]static Kiln.PlayerMarkers.Unsend(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!
 [KILNX032]static Kiln.PlayerMarkers.Clear(Kiln.GateKey key) -> Kiln.GateAction!
-[KILNX032]static Kiln.PlayerMarkers.Suppress(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.PlayerMarkers.Suppress(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!

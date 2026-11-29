@@ -471,6 +471,30 @@ bool args_of(const KilnGateActionDesc* acts, uint32_t index, const char* json, A
     return A::parse(acts[index], json, out, why);
 }
 
+// playerMarkers.suppress is a Gate action like unsend (Kiln.Markers' SuppressSent: the calling mod's sent marker by its key,
+// one recipient, the server's tick thread): it was refused gate:unproven with no arguments although the old call is proven
+// and takes one plain key
+void suppress_action() {
+    A::Args a;
+    std::string why;
+    const KilnGateActionDesc& d = gs::kPlayerMarkersActions[gs::kPlayerMarkersActSuppress];
+    check(gs::kPlayerMarkersFields[d.field].mapping == 0, "suppress: playerMarkers.suppress is proven (mapped)");
+    check(args_of(gs::kPlayerMarkersActions, gs::kPlayerMarkersActSuppress, R"({"key": "camp"})", &a, &why) && a.text("key") == "camp",
+          "suppress: it takes the marker's key (" + why + ")");
+    check(!args_of(gs::kPlayerMarkersActions, gs::kPlayerMarkersActSuppress, "{}", &a, &why) && has(why, "key"), "suppress: the key is required");
+    Side s(KILN_SIDE_SERVER);
+    cg::Callbacks cb;
+    cb.read = &no_read;
+    cg::Kind player(gs::kPlayerMarkersRegistry, gs::kPlayerMarkersFields, gs::kPlayerMarkersFieldCount, gs::kPlayerMarkersActions,
+                    gs::kPlayerMarkersActionCount, gs::kPlayerMarkersKey, KILN_WORLD_SERVER, gs::kPlayerMarkersSide, cb);
+    g_seen = KeySeen{};
+    player.table().on(gs::kPlayerMarkersActSuppress, &seen_handler, nullptr);
+    check(player.attach(&s.t, &kActionsInternal, s.svc), "suppress: playerMarkers registers on a server");
+    const KilnGateResult r = s.act(s.mod, "playerMarkers[e:12].suppress", R"({"key": "camp"})", KILN_WORLD_SERVER);
+    check(r.outcome == KILN_GATE_APPLIED && g_seen.calls == 1 && g_seen.a == 12,
+          std::string("suppress: a server mod's suppress for e:12 reaches its handler at the server turn (") + r.reason + ")");
+}
+
 void screen_mapper() {
     A::Args a;
     std::string why;
@@ -599,6 +623,7 @@ int main() {
     server_stand_ins();
     server_owned();
     action_keys();
+    suppress_action();
     screen_mapper();
     camera_mapper();
     audio_mapper();

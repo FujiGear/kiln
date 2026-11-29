@@ -485,8 +485,8 @@ inline constexpr KilnGateFieldDesc kPlayerMarkersFields[] = {
      KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}},
     {{"suppress", 8}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
-     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"performed through Kiln.Markers (its calls are recorded here with their mod); not a Gate action yet", 98}},
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}},
 };
 inline constexpr uint32_t kPlayerMarkersFieldCount = sizeof(kPlayerMarkersFields) / sizeof(kPlayerMarkersFields[0]);
 // playerMarkers's actions (kiln::gate::actions::Table; field kPlayerMarkersField<Name>, table index kPlayerMarkersAct<Name>)
@@ -501,6 +501,9 @@ inline constexpr uint32_t kPlayerMarkersFieldClear = 3;
 inline constexpr uint32_t kPlayerMarkersActClear = 2;
 inline constexpr uint32_t kPlayerMarkersFieldSuppress = 4;
 inline constexpr uint32_t kPlayerMarkersActSuppress = 3;
+inline constexpr KilnGateActionArg kPlayerMarkersSuppressArgs[] = {
+    {{"key", 3}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The marker's key.", 17}},
+};
 inline constexpr KilnGateActionDesc kPlayerMarkersActions[] = {
     {sizeof(KilnGateActionDesc), 1, {"send", 4}, {"A marker sent to the player (kiln.markers send). Old calls are recorded here with their mod.", 92}, {nullptr, 0}, nullptr, 0u,
      0u},
@@ -508,8 +511,8 @@ inline constexpr KilnGateActionDesc kPlayerMarkersActions[] = {
      KILN_GATE_ACTION_F_RECEIPT},
     {sizeof(KilnGateActionDesc), 3, {"clear", 5}, {"Takes back every marker the calling mod sent to the player.", 59}, {"{\"cleared\":\"bool\"}", 18}, nullptr, 0u,
      KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 4, {"suppress", 8}, {"Hides a sent marker from the player without removing it. Old calls are recorded here with their mod.", 100}, {nullptr, 0}, nullptr, 0u,
-     0u},
+    {sizeof(KilnGateActionDesc), 4, {"suppress", 8}, {"Hides one of the calling mod's sent markers from the player without removing it (Kiln.Markers' SuppressSent); unsend or clear shows it again.", 141}, {"{\"suppressed\":\"bool\"}", 21}, kPlayerMarkersSuppressArgs, 1u,
+     KILN_GATE_ACTION_F_RECEIPT},
 };
 inline constexpr uint32_t kPlayerMarkersActionCount = sizeof(kPlayerMarkersActions) / sizeof(kPlayerMarkersActions[0]);
 
