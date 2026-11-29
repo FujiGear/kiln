@@ -24,6 +24,7 @@
 #include "../registry_live.h"
 #include "../code_frontend.h"
 #include "../registry/live_table.h"
+#include "../drop_walk.h"
 #include "../store.cpp"
 #include "../registry_live.cpp"
 
@@ -111,6 +112,7 @@ std::string guid_text(const uint8_t g[16]) {
 }
 bool walk_drop_table(uintptr_t resource, std::vector<DropStackRef>* out) {
     out->clear();
+    if (resource == A(0x34000)) return drop_walk(resource, out), true;  // G6b: a table in the made-up memory, walked as registries.cpp walks it
     if (resource != A(0x30000)) return false;
     out->push_back({A(0x31000), 0});
     out->push_back({A(0x31040), 0});
@@ -2474,6 +2476,147 @@ void generation_one_rows_stack_above_code() {
     apply_registry_files(files);
     check(at<uint32_t>(WOOD_AT) == 40, "base game: x4 on the game's 10, not on the old pack's 2000: " + std::to_string(at<uint32_t>(WOOD_AT)));
 }
+// G6b: drop-stack add. game:dt_boar is a selector table (one stack picked by weight) whose root group holds two stacks and one child
+// group with a third: walk order wood, wood (the root's), stone (the child's) = entries[0..2]. A mod appends a sword (entries[3]) and
+// edits the child's stack (entries[2]) and the appended one. kiln.content's back-end (registry_entries.h) is the fake below, made
+// as newcontent.cpp makes a selector root's list: the root's stacks copied, the appended ones after them, inert.
+constexpr KilnOwner NC = 55;
+const uint8_t G5[16] = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
+constexpr uint32_t BOAR = 0x666;
+constexpr size_t BOAR_AT = 0x34000, BOAR_S0 = 0x34100, BOAR_S1 = 0x34128, BOAR_CHILD = 0x34200, BOAR_C0 = 0x34300;
+std::map<uint32_t, DropAppendState> g_nc_drops;
+int g_nc_refreshes = 0;
+bool fake_nc_drop_appends(uint32_t table, DropAppendState* out) {
+    const auto it = g_nc_drops.find(table);
+    if (it == g_nc_drops.end()) return false;
+    *out = it->second;
+    return true;
+}
+void fake_nc_drop_appends_refresh(const Entry& table) {
+    ++g_nc_refreshes;
+    std::vector<DropAppendItem> items;
+    if (!registry_live_drop_appends || !registry_live_drop_appends(table, &items)) items.clear();
+    const uintptr_t header = table.addr + DL.group_stacks;
+    const std::vector<uintptr_t> before = g_nc_drops.count(table.id) ? g_nc_drops[table.id].stacks : std::vector<uintptr_t>{};
+    if (items.empty()) {
+        store_drop(NC, header);
+        drop_extended_clear(header);
+        drop_registry_stacks(before, {});
+        g_nc_drops.erase(table.id);
+    } else {
+        uint8_t hb[8];
+        if (!store_original(header, 8, hb)) rd(header, hb, 8);
+        int32_t off = 0;
+        uint32_t cnt = 0;
+        std::memcpy(&off, hb, 4), std::memcpy(&cnt, hb + 4, 4);
+        const uintptr_t odata = header + static_cast<intptr_t>(off);
+        auto* p = static_cast<uint8_t*>(near_alloc(header, (cnt + items.size()) * DL.stack_size));
+        for (uint32_t i = 0; i < cnt; ++i) {
+            const uintptr_t sa = odata + i * DL.stack_size;
+            rd(sa, p + i * DL.stack_size, DL.stack_size);
+            for (uint32_t fo : {DL.s_min, DL.s_max, DL.s_chance, DL.s_weight}) store_game_original(sa + fo, 4, p + i * DL.stack_size + fo);
+        }
+        std::vector<uintptr_t> stacks;
+        for (size_t j = 0; j < items.size(); ++j) {
+            uint8_t* st = p + (cnt + j) * DL.stack_size;
+            std::memset(st, 0, DL.stack_size);
+            std::memcpy(st + DL.s_item, &items[j].item, 4);
+            stacks.push_back(reinterpret_cast<uintptr_t>(st));
+        }
+        uint8_t nb[8];
+        const int32_t rel = static_cast<int32_t>(reinterpret_cast<uintptr_t>(p) - header);
+        const uint32_t n = cnt + static_cast<uint32_t>(items.size());
+        std::memcpy(nb, &rel, 4), std::memcpy(nb + 4, &n, 4);
+        store_put(NC, next_code_seq(), KILN_CONTENT_DROPS, table.id, -1, -1, header, 8, nb, "new content: drops");
+        drop_extended_set(header, cnt);
+        drop_registry_stacks(before, stacks);
+        g_nc_drops[table.id] = DropAppendState{drop_appends_sig(items), true, "", stacks};
+    }
+    std::string e;
+    store_flush(&e);
+    registry_live_table(table);  // drops_apply_rules' last step
+}
+size_t boar_stacks_at() { return BOAR_AT + DL.group_stacks + at<int32_t>(BOAR_AT + DL.group_stacks); }
+void boar_table() {
+    auto stack = [](size_t s, uint32_t item, uint32_t lo, uint32_t hi, float chance, float weight) {
+        mem<uint32_t>(s + 0x10, item), mem<uint32_t>(s + 0x14, lo), mem<uint32_t>(s + 0x18, hi), mem<float>(s + 0x1C, chance), mem<float>(s + 0x20, weight);
+    };
+    mem<int32_t>(BOAR_AT + 4, static_cast<int32_t>(BOAR_S0 - (BOAR_AT + 4))), mem<uint32_t>(BOAR_AT + 8, 2);
+    mem<int32_t>(BOAR_AT + 0xC, static_cast<int32_t>(BOAR_CHILD - (BOAR_AT + 0xC))), mem<uint32_t>(BOAR_AT + 0x10, 1);
+    mem<int32_t>(BOAR_CHILD + 4, static_cast<int32_t>(BOAR_C0 - (BOAR_CHILD + 4))), mem<uint32_t>(BOAR_CHILD + 8, 1);
+    stack(BOAR_S0, WOOD, 1, 3, 0.5f, 1), stack(BOAR_S1, WOOD, 2, 4, 0.5f, 2), stack(BOAR_C0, STONE, 2, 2, 1.0f, 1);
+    g_stage_extra = [](RegistryLive& in) {
+        registry::BaseModel::Entry dt;
+        dt.id = "game:dt_boar";
+        auto entry = [](const char* item, int lo, int hi, double chance, double weight) {
+            registry::Value x;
+            x.kind = registry::Value::Struct;
+            x.keys = {"chance", "count.max", "count.min", "item", "weight"};
+            x.list = {registry::Value::number(chance), registry::Value::integer(hi), registry::Value::integer(lo), registry::Value::text(item), registry::Value::number(weight)};
+            return x;
+        };
+        dt.fields["entries"] = registry::Value::of_list({entry("game:material_t1_wood_logs", 1, 3, 0.5, 1), entry("game:material_t1_wood_logs", 2, 4, 0.5, 2),
+                                                          entry("game:material_stone", 2, 2, 1.0, 1)});
+        in.base.registries["drops"].push_back(dt);
+        in.ids["drops|game:dt_boar"] = guid_text(G5);
+        in.nums["drops|game:dt_boar"] = BOAR;
+    };
+}
+
+void drop_stacks_appended() {
+    world();
+    drop_extended_reset();
+    g_nc_drops.clear(), g_nc_refreshes = 0;
+    nc_drop_appends = &fake_nc_drop_appends, nc_drop_appends_refresh = &fake_nc_drop_appends_refresh;
+    struct Unhook { ~Unhook() { nc_drop_appends = nullptr, nc_drop_appends_refresh = nullptr, drop_extended_reset(); } } unhook;
+    boar_table();
+    add_entry(g_regs[KILN_CONTENT_DROPS], BOAR, "DT_Boar", BOAR_AT, G5);
+    g_files = {{"boar/content/a.json", R"({"registry": {"alter": [
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries", "list": {"append": [{"item": "game:sword_t2", "chance": 0.25}]}},
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries[2].count.max", "op": 5},
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries[3].weight", "op": 4}
+    ]}})"}};
+    const auto files = files_of({{"boar", "boar/content/a.json"}});
+    stage(files);
+    apply_registry_files(files);
+    std::string reasons;
+    for (const registry::Refusal& r : g_last_report.refused) reasons += r.reason + " | ";
+    check(g_last_report.refused.empty(), "an appended stack is no refusal: " + reasons);
+    check(g_nc_refreshes == 1, "kiln.content made the appended stack once (" + std::to_string(g_nc_refreshes) + ")");
+    const size_t list = boar_stacks_at();
+    check(list != BOAR_S0 && at<uint32_t>(BOAR_AT + 8) == 3, "the root's list is the game's two stacks and the appended one");
+    const size_t sw = list + 2 * DL.stack_size;
+    check(at<uint32_t>(sw + 0x10) == SWORD, "the appended stack holds the sword");
+    check(at<uint32_t>(sw + 0x14) == 1 && at<uint32_t>(sw + 0x18) == 1 && at<float>(sw + 0x1C) == 0.25f && at<float>(sw + 0x20) == 4.0f,
+          "its values: count 1..1 (what an append leaves out), chance 0.25 as given, weight 4 by its own edit");
+    check(at<uint32_t>(BOAR_C0 + 0x18) == 5, "entries[2] is still the child group's stone (walk order: the game's stacks first)");
+    check(at<uint32_t>(list + 0x18) == 3 && at<uint32_t>(list + DL.stack_size + 0x18) == 4, "the game's stacks keep their values in the copy");
+    std::vector<DropStackRef> walk;
+    walk_drop_table(A(BOAR_AT), &walk);
+    check(walk.size() == 4 && walk[2].addr == A(BOAR_C0) && !walk[2].added && walk[3].addr == A(sw) && walk[3].added == kDropAddedRegistry,
+          "the walk lists the game's stacks, then the appended one");
+    const registry::FieldOutcome& fo = g_last_report.fields.at({"drops", "game:dt_boar", "entries"});
+    check(fo.result.list.size() == 4 && fo.result.list[3].leaf("item")->t == "game:sword_t2" && fo.result.list[2].leaf("item")->t == "game:material_stone",
+          "registry.json lists the appended stack last: " + fo.result.text_of());
+    bool drift = false;
+    for (const ChainRow& r : fo.chain) drift = drift || r.kind == registry::WriterKind::Drift;
+    check(!drift, "the appended stack is no change outside Kiln (the game's list read before it has three)");
+    check(fo.base.list.size() == 3, "the base is the game's three stacks");
+    // the mod goes: the appended stack comes off, the game's list is back
+    g_files.clear();
+    apply_registry_files({});
+    check(g_nc_refreshes == 2 && !g_nc_drops.count(BOAR), "kiln.content took the appended stack off");
+    check(boar_stacks_at() == BOAR_S0 && at<uint32_t>(BOAR_AT + 8) == 2 && at<uint32_t>(BOAR_C0 + 0x18) == 2, "the game's list and values are back");
+    // a list edit that does not keep the game's stacks is refused for the table
+    g_files = {{"clear/content/a.json", R"({"registry": {"alter": [
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries", "list": "clear"}]}})"}};
+    const auto clear = files_of({{"clear", "clear/content/a.json"}});
+    stage(clear);
+    apply_registry_files(clear);
+    check(reported("a drop table keeps its stacks (their items and their order)"), "a cleared table is refused: it keeps its stacks");
+    check(at<uint32_t>(BOAR_AT + 8) == 2 && at<float>(BOAR_S0 + 0x1C) == 0.5f, "and nothing of it is written");
+}
+
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;  // the host has no game code to patch: the guard as on a build that has it
@@ -2530,6 +2673,7 @@ int main() {
         {"rolled_back_start_live", rolled_back_start_live},
         {"skills_cost_live", skills_cost_live},
         {"skills_cost_not_a_plain_value", skills_cost_not_a_plain_value},
+        {"G6b drop_stacks_appended", drop_stacks_appended},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {

@@ -17,7 +17,7 @@ public sealed partial class DropTableEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "drops";
 
-    /// <summary>The table's stacks in walk order (root group first, then its groups). Index i in a field path (entries[3].chance) is that order.</summary>
+    /// <summary>The table's stacks in walk order (root group first, then its groups), then the stacks mods append, in the order they were appended. Index i in a field path (entries[3].chance) is that order. The game's stacks stay (their items and order); an append adds stacks at the end.</summary>
     [RegistryField("drops.entries", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public RegistryEntryList<DropEntry> Entries => new(_c, DropTableFields.Entries, static (c, i) => new DropEntry(c, i), static (c, i) => RegistryCells.Snapshot(c, i, DropTableFields.EntriesElement));
 }
@@ -39,7 +39,7 @@ public sealed partial class DropEntryCount
     public int Max { get => RegistryCells.Int(_c, DropTableFields.EntriesCountMax, _i); set => RegistryCells.Set(_c, DropTableFields.EntriesCountMax, _i, value); }
 }
 
-/// <summary>The table's stacks in walk order (root group first, then its groups). Index i in a field path (entries[3].chance) is that order.</summary>
+/// <summary>The table's stacks in walk order (root group first, then its groups), then the stacks mods append, in the order they were appended. Index i in a field path (entries[3].chance) is that order. The game's stacks stay (their items and order); an append adds stacks at the end.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/drops.md")]
 public sealed partial class DropEntry
 {

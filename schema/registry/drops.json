@@ -19,7 +19,7 @@
       "maxItems": 4096,
       "applies": "now",
       "ops": "list",
-      "doc": "The table's stacks in walk order (root group first, then its groups). Index i in a field path (entries[3].chance) is that order.",
+      "doc": "The table's stacks in walk order (root group first, then its groups), then the stacks mods append, in the order they were appended. Index i in a field path (entries[3].chance) is that order. The game's stacks stay (their items and order); an append adds stacks at the end.",
       "of": {
         "type": "struct",
         "fields": {
