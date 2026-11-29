@@ -525,7 +525,16 @@ KilnResult t_noted(KilnOwner owner, uintptr_t a, const void* before, const void*
     return rc;
 }
 
-const NativeTier kTier{&t_read, &t_write, &t_patched, &t_restored, &gate_ready, &t_noted};
+// G14 (D13): a module outside Kiln hooking a game function Kiln hooks: an outside loader row of kiln.gate's report (the name
+// lower case, as the report's loaders are)
+void t_outside(const char* module, const char* detail) {
+    if (!module || !*module) return;
+    std::string name(module);
+    for (char& ch : name) ch = static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch);
+    gate::note_loader(name, detail ? detail : "");
+}
+
+const NativeTier kTier{&t_read, &t_write, &t_patched, &t_restored, &gate_ready, &t_noted, &t_outside};
 
 // hooks.json "nativeTier": who used the Native tier, and how much
 void map_section(void* json, const char* /*phase*/) {
