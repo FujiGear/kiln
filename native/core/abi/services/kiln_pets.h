@@ -147,6 +147,21 @@ typedef struct KilnPetsApi {
     /* Two-phase protection loss, phase 1: every row is marked ProtectionLost at once (and stays guarded); new binds are
      * refused. Kiln.Pets retires each body at the next Pre; only then may rows go. Tick thread. */
     KilnResult(KILN_CALL* withdraw)(KilnOwner owner);
+
+    /* ---- since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnPetsApi, state_noted) +
+     * sizeof(void*)) ----
+     * petState (docs/kiln/services/gate.md): kiln.pets serves the Gate's petState kind for Kiln.Pets and Kiln.Taming, which
+     * own the records. state_publish hands it what changed, as one JSON document: {"pets": [{"id": "<guid>", "summoned":
+     * bool, "order": 0 follow | 1 stay | 2 attack, "downed": bool, "level": n, "health": n, "healthMax": n}], "attempts":
+     * [{"id": "<guid>", "progress": n, "steps": n}], "gone": ["<guid>", ...]} (members left out keep their values; a key is
+     * petState[pet:<guid>]). `owner` is the publisher's (0: Kiln.Pets or Kiln.Taming itself; nothing is attributed to it).
+     * INVALID_ARGUMENT: not that document. Any thread; kiln.pets still calls no managed code.
+     * state_noted counts one request Kiln.Pets performed for `owner` (the asking mod) as petState's action (summon, dismiss,
+     * command, revive, release) in the Gate's action records: never journaled, never reverted. NOT_FOUND: no such action;
+     * UNAVAILABLE: no Gate on this core. Any thread. */
+    KilnResult(KILN_CALL* state_publish)(KilnOwner owner, KilnStr json);
+    KilnResult(KILN_CALL* state_noted)(KilnOwner owner, KilnStr pet, KilnStr action, KilnStr arguments, KilnStr receipt,
+                                       KilnStr source);
 } KilnPetsApi;
 
 #ifdef __cplusplus
@@ -167,6 +182,6 @@ static_assert(offsetof(KilnPetHitQuery, world_epoch) == 8 && offsetof(KilnPetHit
                   offsetof(KilnPetHitQuery, health_change) == 28 && offsetof(KilnPetHitQuery, reaction) == 40 &&
                   offsetof(KilnPetHitQuery, aggro) == 44 && offsetof(KilnPetHitQuery, root_faction) == 48,
               "KilnPetHitQuery offsets");
-static_assert(sizeof(KilnPetsApi) == 8 + 11 * sizeof(void*), "KilnPetsApi is 96 bytes in v1");
+static_assert(sizeof(KilnPetsApi) == 8 + 13 * sizeof(void*), "KilnPetsApi is 112 bytes in v1 with the Gate's tail (96 before it)");
 #endif
 #endif

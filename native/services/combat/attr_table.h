@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (the attribute ids of creatureState.attributes, read from the game's resource)
 // kiln.combat attributes: reads the game's attribute resource (keen::AttributeContainerResource) into groups of
 // named attribute ids. Portable (no Windows headers), so tests/attr_test.cpp runs the same code on the resource bytes
 // that tools/kfc extracts. Evidence: docs/re/combat.md "Attributes".

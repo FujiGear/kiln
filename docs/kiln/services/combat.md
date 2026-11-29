@@ -230,6 +230,22 @@ found on this build, or no world), `WRONG_THREAD`. Writes clamp to `[min, max]` 
 8 slots, the game's formula clamps current to [min, max]` for each pair, then `attributes: on (5 pairs ...)`. Evidence and
 how the ids are found: `docs/re/combat.md` "Attributes". Host test: `native/services/combat/tests/run.sh`.
 
+**The Gate (since 0.2.0-dev.32 round 3; check `header.size >= offsetof(KilnCombatApi, attribute_add_by) + sizeof(void*)`):**
+kiln.combat registers the Gate's `creatureState` kind (`docs/kiln/modding/registries/creatureState.md`, `docs/kiln/services/gate.md`):
+health, healthMax, dead, the four attribute pairs, invulnerable, kiln.creatures' per-entity values (one Gate layer above every
+owner's layer of `set`), kiln.npcai's relations, and the actions damage, kill and heal (G10's actions framework). Its keys are
+`e:<id>` (the entity with that id now) and `e:<id>.<generation>`. The old members keep their writes, results and timing:
+`set_health_by(owner, ...)`, `heal_by`, `attribute_set_by` and `attribute_add_by` are the same writes with the caller's owner,
+journaled by the Gate as that owner's ONCE (a heal: a counted action, never reverted); pass your own `KilnOwner` (a hosted
+loader passes its package's `bind_foreign` sub-owner). The owner-less members are not journaled. `damage()`'s hits are counted
+per owner when they conclude; `set_invulnerable(owner, ...)` takes the owner's session-only Gate pin with its holder entry (the report's row; the holder
+still decides, so `set_invulnerable(owner, e, false)` and `release_owner` end god mode at once, as before), and
+a pin of the Gate's (a mod's `Gate.Hold(CreatureState.Invulnerable, ...)`) sits above every holder: on or off. A hold of
+`health` (min, max, pin) is re-applied at the Gate's turn after the step, so a hit that takes health to 0 kills as before: the
+hold never raises a dead entity's health (`gate:dead`), and it holds again once the entity lives (a respawn). Only
+`invulnerable` prevents a death. Host tests: `native/services/combat/tests/test-creature-state.sh` (the binder under the real
+Gate core) and `test-gate-binder.sh` (kiln.combat's glue: kiln.world may load after kiln.combat).
+
 ## Diagnostics
 - `Combat.Status`: hits seen/held/released/canceled/modified, Kiln hits, deferred, god blocked/restored, deaths,
   game EntityDiedEvents, drops, repeat hits not reported, events delivered.

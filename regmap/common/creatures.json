@@ -75,7 +75,7 @@
       ],
       "conv": "ref",
       "read": "now",
-      "backend": "none",
+      "backend": "live",
       "evidence": "docs/re/taming.md 2, 3 and 6: Wildlife is a template-only component (lab 11-27: no spawned animal has one); the wildlife program senses a bait of exactly this template within its sensor range at each update (0x220253); lab: Animal_Wildlife_Dog_05_white_AG2 reads FoodBait_T2_Dog (21eb90be) through the template"
     },
     "health.levelFactor": {
@@ -381,11 +381,11 @@
       ],
       "conv": "flag",
       "read": "now",
-      "backend": "none",
+      "backend": "live",
       "values": {
         "tameable": "Tameable"
       },
-      "evidence": "docs/re/taming.md 2 and 3: the Tameable bit (3) of the template-only Wildlife's enabledFeatures; the farm transformer (0x21fe70) tames only with it, at each update; lab: the wild dog reads Roaming|Flee|Tameable|RunAway"
+      "evidence": "docs/re/taming.md 2 and 3: the Tameable bit (3) of the template-only Wildlife's enabledFeatures; the farm transformer (0x21fe70) tames only with it, at each update; lab: the wild dog reads Roaming|Flee|Tameable|RunAway; written live since dev.32 round 3 (G7: a set bit needs the template's pet interaction sequence, out/gate-g7/re/wildlife-census.json)"
     },
     "tamingSteps": {
       "paths": [

@@ -1506,7 +1506,9 @@
             "sight.waterFactor",
             "sight.knownTargetFactor",
             "sight.engageRangeMoving",
-            "tamingSteps"
+            "tameable",
+            "tamingSteps",
+            "favoriteBait"
           ]
         },
         "edit": {

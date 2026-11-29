@@ -1923,8 +1923,8 @@
           "since": "0.1.1",
           "kind": "bool",
           "applies": "now",
-          "ops": "none",
-          "readOnly": true
+          "ops": "set",
+          "readOnly": false
         },
         "tamingSteps": {
           "id": 39,
@@ -1941,8 +1941,8 @@
           "since": "0.1.1",
           "kind": "ref",
           "applies": "now",
-          "ops": "none",
-          "readOnly": true,
+          "ops": "set",
+          "readOnly": false,
           "optional": true
         },
         "sight.coneAngle": {
@@ -4053,6 +4053,664 @@
       },
       "retired": {},
       "kind": "assets"
+    },
+    "creatureState": {
+      "id": 24,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "health": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000000000
+        },
+        "healthMax": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 1000000000
+        },
+        "dead": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        },
+        "attributes.stamina": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000000000
+        },
+        "attributes.mana": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000000000
+        },
+        "attributes.bodyHeat": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000000000
+        },
+        "attributes.oxygen": {
+          "id": 7,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000000000
+        },
+        "invulnerable": {
+          "id": 8,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "level": {
+          "id": 9,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 1,
+          "max": 10000
+        },
+        "faction": {
+          "id": 10,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "environment",
+            "hitAll",
+            "fogger",
+            "vukah",
+            "scavenger",
+            "wildlife",
+            "wildBeast",
+            "player",
+            "automatedPlayer",
+            "hitOthers",
+            "skeleton",
+            "playerAlly",
+            "farmAnimal",
+            "cyclops",
+            "drak",
+            "ancients"
+          ]
+        },
+        "scale": {
+          "id": 11,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0.01,
+          "max": 100
+        },
+        "xpFactor": {
+          "id": 12,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "speedFactor": {
+          "id": 13,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "damageFactor": {
+          "id": 14,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "resist.physical": {
+          "id": 15,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "resist.cut": {
+          "id": 16,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "resist.pierce": {
+          "id": 17,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "resist.blunt": {
+          "id": 18,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "resist.wood": {
+          "id": 19,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "resist.stone": {
+          "id": 20,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "resist.metal": {
+          "id": 21,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "resist.poison": {
+          "id": 22,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "resist.explosion": {
+          "id": 23,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "resist.skillShot": {
+          "id": 24,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "resist.fire": {
+          "id": 25,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "resist.shroud": {
+          "id": 26,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "resist.ice": {
+          "id": 27,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "resist.lightning": {
+          "id": 28,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "loot.disabled": {
+          "id": 29,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "relations.environment": {
+          "id": 30,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.hitAll": {
+          "id": 31,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.fogger": {
+          "id": 32,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.vukah": {
+          "id": 33,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.scavenger": {
+          "id": 34,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.wildlife": {
+          "id": 35,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.wildBeast": {
+          "id": 36,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.player": {
+          "id": 37,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.automatedPlayer": {
+          "id": 38,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.hitOthers": {
+          "id": 39,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.skeleton": {
+          "id": 40,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.playerAlly": {
+          "id": 41,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.farmAnimal": {
+          "id": 42,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.cyclops": {
+          "id": 43,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.drak": {
+          "id": 44,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        },
+        "relations.ancients": {
+          "id": 45,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ]
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "petState": {
+      "id": 25,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "summoned": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        },
+        "order": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "values": [
+            "follow",
+            "stay",
+            "attack"
+          ]
+        },
+        "downed": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        },
+        "level": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 1,
+          "max": 255
+        },
+        "health": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 1000000000
+        },
+        "healthMax": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 1000000000
+        },
+        "taming.progress": {
+          "id": 7,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 255
+        },
+        "taming.steps": {
+          "id": 8,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 255
+        },
+        "taming.heldRefunds": {
+          "id": 9,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "now",
+          "ops": "list",
+          "readOnly": false,
+          "element": "struct"
+        },
+        "taming.heldRefunds[].item": {
+          "id": 10,
+          "since": "0.1.0",
+          "kind": "ref",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "taming.heldRefunds[].taken": {
+          "id": 11,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000000000
+        }
+      },
+      "retired": {},
+      "kind": "instance"
     }
   },
   "retiredRegistries": {}

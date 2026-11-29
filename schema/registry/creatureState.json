@@ -1,0 +1,880 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "creatureState",
+  "typeName": "CreatureState",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "One creature's, NPC's or player's live values on the server: health, attributes, god mode, kiln.creatures' per-entity values, its relations, and the actions that hurt, heal, kill, command or lease it. Server-owned (a joined client reads the game's own replicated values and sends requests). The old APIs (Combat, Attributes, CreatureRef) keep their signatures and write at once as before; the Gate journals those writes under the calling mod.",
+  "kind": "instance",
+  "key": "entity",
+  "side": "server",
+  "fields": {
+    "health": {
+      "type": "int",
+      "min": 0,
+      "max": 1000000000,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max"
+      ],
+      "cadence": "step",
+      "doc": "Health points now (the engine's integers; the HUD shows these). A write is the game's own attribute add, clamped to 0..healthMax; 0 kills at the next step without a killer. Invulnerability keeps it at 1 or more. A hold is re-applied after the step (holdLimit step): a hit to 0 kills, the hold never raises a dead entity's health and holds again once it lives.",
+      "state": "proven",
+      "holdLimit": "step",
+      "replicates": "game",
+      "joinedClient": "now"
+    },
+    "healthMax": {
+      "type": "int",
+      "min": 0,
+      "max": 1000000000,
+      "readOnly": true,
+      "doc": "The computed maximum health (level, gear, buffs).",
+      "state": "proven",
+      "joinedClient": "now"
+    },
+    "dead": {
+      "type": "bool",
+      "readOnly": true,
+      "doc": "The game's dead state as its death check leaves it at the next step (health below 1: dead or dying). False without an Actor.",
+      "state": "proven",
+      "joinedClient": "now"
+    },
+    "attributes": {
+      "type": "struct",
+      "doc": "The entity's attribute pairs other than health (a missing component: gate:no_key).",
+      "fields": {
+        "stamina": {
+          "type": "int",
+          "min": 0,
+          "max": 1000000000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "Stamina now (creatures and players). A write goes through the game's attribute code, clamped to the pair's minimum and maximum; the game replicates it.",
+          "state": "proven",
+          "replicates": "game",
+          "joinedClient": "now"
+        },
+        "mana": {
+          "type": "int",
+          "min": 0,
+          "max": 1000000000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "Mana now (players, and a few creatures). A write goes through the game's attribute code, clamped to the pair's minimum and maximum; the game replicates it.",
+          "state": "proven",
+          "replicates": "game",
+          "joinedClient": "now"
+        },
+        "bodyHeat": {
+          "type": "int",
+          "min": 0,
+          "max": 1000000000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "Body heat now (players). A write goes through the game's attribute code, clamped to the pair's minimum and maximum; the game replicates it.",
+          "state": "proven",
+          "replicates": "game",
+          "joinedClient": "now"
+        },
+        "oxygen": {
+          "type": "int",
+          "min": 0,
+          "max": 1000000000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "Oxygen now (players and most creatures). A write goes through the game's attribute code, clamped to the pair's minimum and maximum; the game replicates it.",
+          "state": "proven",
+          "replicates": "game",
+          "joinedClient": "now"
+        }
+      }
+    },
+    "invulnerable": {
+      "type": "bool",
+      "ops": "set",
+      "holds": [
+        "pin"
+      ],
+      "cadence": "inline",
+      "doc": "Kiln's god mode: damage hits on it are dropped before they apply and other health losses are restored before the game's death check. A pin is enforced in kiln.combat's hit path (inline); with no Gate hold, Combat.SetInvulnerable's holders decide as before.",
+      "state": "proven",
+      "joinedClient": "now"
+    },
+    "level": {
+      "type": "int",
+      "min": 1,
+      "max": 10000,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max"
+      ],
+      "cadence": "step",
+      "doc": "Its level (health follows through the game's own scaling). kiln.creatures' owner layers (the level of CreatureRef) stay the old stack beneath; Gate writes and holds are one Kiln layer above them.",
+      "state": "proven",
+      "joinedClient": "serverOnly"
+    },
+    "faction": {
+      "type": "enum",
+      "values": [
+        "environment",
+        "hitAll",
+        "fogger",
+        "vukah",
+        "scavenger",
+        "wildlife",
+        "wildBeast",
+        "player",
+        "automatedPlayer",
+        "hitOthers",
+        "skeleton",
+        "playerAlly",
+        "farmAnimal",
+        "cyclops",
+        "drak",
+        "ancients"
+      ],
+      "ops": "set",
+      "holds": [
+        "pin"
+      ],
+      "cadence": "step",
+      "doc": "Its faction: who it fights and who fights it. A layer of kiln.creatures above every older mod's.",
+      "state": "proven",
+      "joinedClient": "serverOnly"
+    },
+    "scale": {
+      "type": "float",
+      "min": 0.01,
+      "max": 100,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max"
+      ],
+      "cadence": "step",
+      "doc": "Its uniform scale (its model and its collision).",
+      "state": "proven",
+      "joinedClient": "now"
+    },
+    "xpFactor": {
+      "type": "float",
+      "min": 0,
+      "max": 1000,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max"
+      ],
+      "cadence": "step",
+      "doc": "The factor on the XP of its kill (1 = the template's).",
+      "state": "proven",
+      "joinedClient": "serverOnly"
+    },
+    "speedFactor": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max"
+      ],
+      "cadence": "step",
+      "doc": "The factor on all its movement speeds against the values before the first change (1 = unchanged).",
+      "state": "proven",
+      "joinedClient": "serverOnly"
+    },
+    "damageFactor": {
+      "type": "float",
+      "min": 0,
+      "max": 1000,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max"
+      ],
+      "cadence": "step",
+      "doc": "The factor on the damage it deals (1 = as made).",
+      "state": "proven",
+      "joinedClient": "serverOnly"
+    },
+    "resist": {
+      "type": "struct",
+      "doc": "Its damage susceptibility per kind of damage (kiln.creatures' Resistance).",
+      "fields": {
+        "physical": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of physical damage as a whole it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "cut": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of cutting damage it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "pierce": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of piercing damage it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "blunt": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of blunt damage it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "wood": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of wood damage it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "stone": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of stone damage it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "metal": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of metal damage it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "poison": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of poison damage it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "explosion": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of explosion damage it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "skillShot": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of skill-shot damage it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "fire": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of fire damage it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "shroud": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of shroud (fog) damage it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "ice": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of ice damage it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "lightning": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "step",
+          "doc": "The share of lightning damage it takes (1 = normal, 0 = immune, 2 = double).",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        }
+      }
+    },
+    "loot": {
+      "type": "struct",
+      "doc": "Its random loot.",
+      "fields": {
+        "disabled": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "doc": "No random loot at its death.",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        }
+      }
+    },
+    "relations": {
+      "type": "struct",
+      "doc": "Who it fights, per faction (kiln.npcai's row of this entity; the last owner's row wins, as before the Gate).",
+      "fields": {
+        "environment": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the environment faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "hitAll": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the hitAll faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "fogger": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the fogger faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "vukah": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the vukah faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "scavenger": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the scavenger faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "wildlife": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the wildlife faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "wildBeast": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the wildBeast faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "player": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the player faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "automatedPlayer": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the automatedPlayer faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "hitOthers": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the hitOthers faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "skeleton": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the skeleton faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "playerAlly": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the playerAlly faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "farmAnimal": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the farmAnimal faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "cyclops": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the cyclops faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "drak": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the drak faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        },
+        "ancients": {
+          "type": "enum",
+          "values": [
+            "game",
+            "hostile",
+            "friendly",
+            "neutral"
+          ],
+          "ops": "set",
+          "doc": "What it does toward the ancients faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
+          "state": "unproven",
+          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "joinedClient": "serverOnly"
+        }
+      }
+    }
+  },
+  "actions": {
+    "damage": {
+      "doc": "Deals damage as a real hit of the game's (health change, killing blow, hit reaction, damage numbers, kill credit to the attacker), as Combat.Damage. The hit applies in the game's next hit conclusion.",
+      "arguments": {
+        "amount": {
+          "type": "int",
+          "min": 1,
+          "max": 1000000000,
+          "doc": "The damage in health points."
+        },
+        "attacker": {
+          "type": "key",
+          "required": false,
+          "doc": "The attacker for kill credit and XP (e:<id>); none by default."
+        },
+        "reaction": {
+          "type": "enum",
+          "values": [
+            "none",
+            "veryLight",
+            "light",
+            "medium",
+            "heavy",
+            "boss",
+            "longStun",
+            "trapStun",
+            "throwIntoAir"
+          ],
+          "required": false,
+          "doc": "The target's stagger (none by default)."
+        },
+        "pushBack": {
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "required": false,
+          "doc": "Push-back force."
+        },
+        "aggro": {
+          "type": "number",
+          "min": 0,
+          "max": 1000,
+          "required": false,
+          "doc": "Threat for enemy AI (the game's hits use about 1)."
+        },
+        "silent": {
+          "type": "bool",
+          "required": false,
+          "doc": "No hit event: no reaction, damage number or kill credit."
+        },
+        "noCredit": {
+          "type": "bool",
+          "required": false,
+          "doc": "Clears the target's kill credit first."
+        },
+        "forceInterrupt": {
+          "type": "bool",
+          "required": false,
+          "doc": "The hit interrupts the target's current action."
+        }
+      },
+      "receipt": {
+        "healthBefore": "int",
+        "healthAfter": "int",
+        "killingBlow": "bool"
+      },
+      "pending": true,
+      "state": "proven"
+    },
+    "kill": {
+      "doc": "Kills with a hit of exactly its health (a killing blow; kill credit for the attacker), as Combat.Kill.",
+      "arguments": {
+        "attacker": {
+          "type": "key",
+          "required": false,
+          "doc": "The attacker for kill credit and XP (e:<id>)."
+        },
+        "noCredit": {
+          "type": "bool",
+          "required": false,
+          "doc": "Clears the target's kill credit first."
+        }
+      },
+      "receipt": {
+        "healthBefore": "int",
+        "healthAfter": "int",
+        "killingBlow": "bool"
+      },
+      "pending": true,
+      "state": "proven"
+    },
+    "heal": {
+      "doc": "Heals up to its maximum, silently (no hit event), as Combat.Heal.",
+      "arguments": {
+        "amount": {
+          "type": "int",
+          "min": 0,
+          "max": 1000000000,
+          "doc": "Health points to add."
+        }
+      },
+      "receipt": {
+        "healed": "int",
+        "health": "int"
+      },
+      "state": "proven"
+    },
+    "say": {
+      "doc": "Says one of Kiln's lines in the game's own speech bubble over a friendly NPC (kiln.npcspeech). The old API performs it at once, as before; the Gate counts each call per mod.",
+      "arguments": {
+        "tag": {
+          "type": "int",
+          "min": 0,
+          "max": 4294967295,
+          "doc": "The line's tag."
+        },
+        "ms": {
+          "type": "int",
+          "min": 0,
+          "max": 600000,
+          "required": false,
+          "doc": "How long it shows."
+        }
+      },
+      "state": "unproven",
+      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+    },
+    "assignRoutine": {
+      "doc": "Gives a villager a routine plan (kiln.routines, wire format 1). The old API performs it at once, as before; the Gate counts each call per mod.",
+      "arguments": {
+        "plan": {
+          "type": "json",
+          "doc": "The routine plan document."
+        }
+      },
+      "state": "unproven",
+      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+    },
+    "removeRoutine": {
+      "doc": "Takes a villager's routine away (kiln.routines). The old API performs it at once, as before; the Gate counts each call per mod.",
+      "arguments": {},
+      "state": "unproven",
+      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+    },
+    "resumeRoutine": {
+      "doc": "Lets a villager go on with its routine (kiln.routines). The old API performs it at once, as before; the Gate counts each call per mod.",
+      "arguments": {},
+      "state": "unproven",
+      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+    },
+    "survivorRequest": {
+      "doc": "Asks the game's roster for a survivor change: a bed, a base (kiln.survivors). The old API performs it at once, as before; the Gate counts each call per mod.",
+      "arguments": {
+        "request": {
+          "type": "json",
+          "doc": "The request."
+        }
+      },
+      "state": "unproven",
+      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+    },
+    "acquireControl": {
+      "doc": "Takes a control lease of its body (kiln.creature_control). The old API performs it at once, as before; the Gate counts each call per mod.",
+      "arguments": {
+        "request": {
+          "type": "json",
+          "required": false,
+          "doc": "The lease request."
+        }
+      },
+      "state": "unproven",
+      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+    },
+    "releaseControl": {
+      "doc": "Gives a control lease of its body back (kiln.creature_control). The old API performs it at once, as before; the Gate counts each call per mod.",
+      "arguments": {},
+      "state": "unproven",
+      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+    }
+  }
+}

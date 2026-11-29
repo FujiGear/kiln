@@ -14,7 +14,7 @@ internal static class PetTargetRule
         string.CompareOrdinal(a.Text, b.Text) <= 0 ? (a, b) : (b, a);
 
     /// <summary>Null: the pet may attack it; else why not (TargetProtected, TargetGone).</summary>
-    public static string? Check(PetState pet, PetDefinition def, EntityRef target, PetTargetInfo info, PetState? targetPet,
+    public static string? Check(PetRecord pet, PetDefinition def, EntityRef target, PetTargetInfo info, PetRecord? targetPet,
         PetDefinition? targetDef, IReadOnlySet<(CharacterKey, CharacterKey)> pairs)
     {
         if (!info.Exists || !info.Alive) return "TargetGone: the target is not there";

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (relations: the Gate's entity row is one owner's row here; the old owners' rows, pairs and table keep their rule)
 // kiln.npcai: who fights whom. Contract: native/core/abi/services/kiln_npcai.h; evidence: docs/re/npc-internals.md 3.6;
 // usage: docs/kiln/modding/npc-ai.md.
 //

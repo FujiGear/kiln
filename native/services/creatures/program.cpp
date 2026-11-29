@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (kiln.creatures' commands and marks as ECS programs, the binder's own write path)
 // kiln.creatures: two ECS programs registered through kiln.world.
 //  - kiln_creatures (SYSTEM): sends queued commands as the game's own events with the game's emitter (the same path
 //    kiln.gameplay's inject uses): AddThreatTargetEvent (enemy_threat_events), StartGuardingEvent /

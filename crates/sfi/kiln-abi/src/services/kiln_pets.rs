@@ -104,4 +104,6 @@ pub struct KilnPetsApi {
     pub set_owner_entity: Option<unsafe extern "C" fn(KilnOwner, KilnControlBodyKey, KilnEntity) -> KilnResult>,
     pub set_hostile: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnEntity, u32) -> KilnResult>,
     pub withdraw: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
+    pub state_publish: Option<unsafe extern "C" fn(KilnOwner, KilnStr) -> KilnResult>,
+    pub state_noted: Option<unsafe extern "C" fn(KilnOwner, KilnStr, KilnStr, KilnStr, KilnStr, KilnStr) -> KilnResult>,
 }

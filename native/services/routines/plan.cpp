@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (the routine plan's reader for kiln.routines' assignRoutine)
 // kiln.routines: the wire document's reader (strict: format 1 and nothing else), the canonical document, SHA-256, and
 // which window a minute takes. See plan.h and native/core/abi/services/kiln_routines.h.
 #include "plan.h"

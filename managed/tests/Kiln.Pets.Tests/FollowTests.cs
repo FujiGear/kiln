@@ -66,7 +66,7 @@ public sealed class FollowTests : IDisposable
 {
     private readonly FakeMover _m = new();
     private readonly PetBody _body = new(new EntityRef(new EntityId(3000), 1), 1, 1);
-    private readonly PetState _pet;
+    private readonly PetRecord _pet;
     private readonly PetFollower _f = new();
     private PetDefinition _def = new() { Id = "mod-a:wolf", Creature = "game:enemy_wildbeast_wolf" };
     private PetOwner _owner = new(new CharacterKey(1, Guid.NewGuid()), new EntityRef(new EntityId(1), 1), new WorldPosition(20, 0, 0), 10, 1);
@@ -77,7 +77,7 @@ public sealed class FollowTests : IDisposable
         PetClearance.ResetForTests();
         PetFollower.ResetForTests();
         PetClearance.SetForTests("game:enemy_wildbeast_wolf", 1, new PetClearanceProfile(1, 2));
-        _pet = new PetState { Id = new PetId(Guid.NewGuid()), Body = _body, Presence = PetPresence.Live, Life = PetLife.Ready };
+        _pet = new PetRecord { Id = new PetId(Guid.NewGuid()), Body = _body, Presence = PetPresence.Live, Life = PetLife.Ready };
         _m.At[3000] = new WorldPosition(0, 0, 0);
     }
 

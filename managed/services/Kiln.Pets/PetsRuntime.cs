@@ -259,6 +259,7 @@ internal static partial class PetsRuntime
         var r = new PetRoster(world, store);
         Publisher = new PetViewPublisher();
         r.Changes += p => Publisher.MarkDirty(p.Owner);
+        r.Changes += p => PetsGate.Changed(p.View(r.World.WorldEpoch));  // the Gate's petState (kiln.pets serves it)
         InUse = id => Roster?.DefinitionInUse(id) ?? false;
         Wire?.Invoke(r);
         return r;

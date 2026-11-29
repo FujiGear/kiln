@@ -21,8 +21,9 @@
  *  - a binder never calls back into kiln.gate's write/hold while it holds its own lock; a write it performed itself (an
  *    old path, an action's effect, a hosted loader's diff) is told with note(), a write another writer made to a field
  *    the Gate holds or journals with foreign();
- *  - write() answers in *out (outcome APPLIED, REFUSED with a gate: token, or PENDING when the value is written later:
- *    an ECS tracked write; then complete(out->ticket, result) when it is known, at the latest a few steps later).
+ *  - write() answers in *out (outcome APPLIED, CLAMPED with the value the game kept in after when it kept another one (its
+ *    bounds: the Gate reports that value and compares with it), REFUSED with a gate: token, or PENDING when the value is
+ *    written later: an ECS tracked write; then complete(out->ticket, result) when it is known, at the latest a few steps later).
  *    out arrives with size, ticket, step, field and before set; the binder sets outcome, after and reason.
  *
  * Lock order (normative): the Gate's queue lock is a leaf; the turn holds no Gate lock across binder calls; binder locks
@@ -53,7 +54,8 @@ enum {
 /* KilnGateBindWrite.bind: why the Gate calls write() */
 enum {
     KILN_GATE_BIND_ONCE = 1,   /* the turn's composed result of ONCE writes and holds: write value (absolute) */
-    KILN_GATE_BIND_HOLD = 2,   /* a hold re-applied (step / change cadence): write value (absolute) */
+    KILN_GATE_BIND_HOLD = 2,   /* a hold re-applied (step / change cadence), or the turn's result when only holds changed
+                                  it (a hold armed, released or restored): write value (absolute) */
     KILN_GATE_BIND_REVERT = 3, /* a removal: put back value (compare-before-write was done by the Gate just before).
                                   A KILN_GATE_F_LIST field (D11): put back what owner's list ops changed (value and
                                   json empty; the binder keeps each owner's list ops as its own layers); REFUSED with a

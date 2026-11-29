@@ -5,6 +5,8 @@
 // through kiln.world on the tick thread and holds the broker's AI-off layer through kiln.creatures. Process-pinned:
 // a service DLL is never unloaded, so a body it changed is never left without the code that restores it.
 // Contract: native/core/abi/services/kiln_creature_control.h; docs/kiln/services/creature-control.md.
+// gate: binder creatureState (a body's control leases: the broker's acquire and release are creatureState's
+// acquireControl / releaseControl actions of the asking owner, counted in the Gate's action records)
 #include <windows.h>
 
 #include <algorithm>
@@ -12,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "../combat/gate_note.h"
 #include "internal.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_creatures.h"
@@ -25,6 +28,7 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 Broker* g_broker = nullptr;
 Layout g_layout{};
+kc::gatenote::Notes g_gate_notes;  // the leases as creatureState actions (counted under the asking owner)
 
 void logf(int32_t level, const char* fmt, ...) {
     char buf[1024];
@@ -213,9 +217,27 @@ KilnResult KILN_CALL t_bind_body(KilnOwner owner, KilnEntity entity, uint32_t ki
     g_broker->set_world(current_epoch(), "the server world ended");  // a stopping world binds nothing
     return g_broker->bind(owner, entity, kind, retire, out);
 }
+const char* lease_state_name(uint32_t s) {
+    switch (s) {
+        case KILN_CONTROL_PENDING: return "pending";
+        case KILN_CONTROL_ACTIVE: return "active";
+        case KILN_CONTROL_PREEMPTED: return "preempted";
+        case KILN_CONTROL_RELEASED: return "released";
+        default: return "failed";
+    }
+}
 KilnResult KILN_CALL t_acquire(KilnOwner owner, const KilnControlRequest* request, KilnControlState* out) {
     TICK_ONLY();
-    return g_broker->acquire(owner, request, out);
+    const KilnResult rc = g_broker->acquire(owner, request, out);
+    if (rc == KILN_OK && request && out) {
+        char args[96], receipt[128];
+        std::snprintf(args, sizeof args, "{\"request\":{\"role\":%u}}", request->role);
+        std::snprintf(receipt, sizeof receipt, "{\"lease\":%llu,\"state\":\"%s\"}", static_cast<unsigned long long>(out->lease),
+                      lease_state_name(out->lease_state));
+        g_gate_notes.noted(owner, "acquireControl", request->body.entity, args, receipt, "CreatureControl.Acquire",
+                           out->lease ? KILN_GATE_APPLIED : KILN_GATE_REFUSED, out->lease ? "" : "gate:refused: the broker refused the lease");
+    }
+    return rc;
 }
 KilnResult KILN_CALL t_query(KilnOwner, KilnHandle lease, KilnControlState* out) {
     if (!g_broker) return KILN_ERR_UNAVAILABLE;
@@ -231,7 +253,16 @@ KilnResult KILN_CALL t_can_drive(KilnOwner owner, KilnHandle lease, KilnControlB
 }
 KilnResult KILN_CALL t_release(KilnOwner owner, KilnHandle lease) {
     TICK_ONLY();
-    return g_broker->release(owner, lease);
+    KilnControlState before{};
+    before.size = sizeof before;
+    const bool known = g_broker->query(lease, &before) == KILN_OK && before.body.entity;
+    const KilnResult rc = g_broker->release(owner, lease);
+    if (rc == KILN_OK && known) {
+        char receipt[64];
+        std::snprintf(receipt, sizeof receipt, "{\"lease\":%llu}", static_cast<unsigned long long>(lease));
+        g_gate_notes.noted(owner, "releaseControl", before.body.entity, "{}", receipt, "CreatureControl.Release");
+    }
+    return rc;
 }
 KilnResult KILN_CALL t_notices(KilnOwner owner, KilnControlState* out, uint32_t capacity, uint32_t* written, uint32_t* resync) {
     TICK_ONLY();
@@ -341,6 +372,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    g_gate_notes.init(api, owner);
     info->id = KilnStr{KILN_CREATURE_CONTROL_SERVICE, sizeof(KILN_CREATURE_CONTROL_SERVICE) - 1};
     info->version = KilnStr{"1", 1};
     info->on_ready = &on_ready;

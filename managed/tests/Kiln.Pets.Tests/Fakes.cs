@@ -82,7 +82,7 @@ internal sealed class FakeWorld : IPetWorld
         reason = CreateRefusal;
         if (reason is not null) return null;
         var b = new FakeBody { Entity = _next++, Position = request.Position, ReadyIn = ReadySteps, Request = request };
-        b.Health = Math.Clamp(PetState.HealthOf(request.HealthFraction, b.Max), 1, b.Max);
+        b.Health = Math.Clamp(PetRecord.HealthOf(request.HealthFraction, b.Max), 1, b.Max);
         Bodies[b.Entity] = b;
         Log.Add($"create {b.Entity} for {request.Pet}");
         return new PetBody(new EntityRef(new EntityId(b.Entity), 7), WorldEpoch, ++_gen) { Tag = b };

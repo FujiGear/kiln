@@ -69,17 +69,17 @@ public sealed partial class CreatureEntry : IRegistryEntry
     /// <summary>What an enemy sees. Read at once by every enemy of the entry, also those already in the world.</summary>
     public CreatureSight Sight => new(_c, _i);
 
-    /// <summary>Whether the game lets the creature be tamed its own way: a wild animal whose template allows taming (a dog, a cat, a goat, a bunny, a catdeer, a turkey, a yak, a capybara, a sanddigger). Null for a creature that is no wild animal. Read only in this release.</summary>
+    /// <summary>Whether the game lets the creature be tamed its own way: a wild animal whose template allows taming (a dog, a cat, a goat, a bunny, a catdeer, a turkey, a yak, a capybara, a sanddigger). Null for a creature that is no wild animal. Writable since dev.32 round 3: false makes a tameable animal untameable (the game stops sensing baits and never makes it a farm animal); true is accepted only where the template has the pet interaction sequence (and the farm-animal component) the game's taming needs, which on this game build are exactly the animals that are tameable already; elsewhere it is refused: the game cannot tame it.</summary>
     [RegistryField("creatures.tameable", RegistryApplies.Now, JoinedClient = "serverOnly")]
-    public bool Tameable => RegistryCells.Bool(_c, CreatureFields.Tameable, _i);
+    public bool Tameable { get => RegistryCells.Bool(_c, CreatureFields.Tameable, _i); set => RegistryCells.Set(_c, CreatureFields.Tameable, _i, value); }
 
     /// <summary>How many of the game's taming steps (a petting while the animal eats its favourite bait) tame a tameable wild animal into a farm animal. Read at once by every animal of the entry, also those already in the world (the game keeps it in the template only); an animal whose progress already reaches the new number is tamed at its next update. Null for a creature that is no wild animal.</summary>
     [RegistryField("creatures.tamingSteps", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public int TamingSteps { get => RegistryCells.Int(_c, CreatureFields.TamingSteps, _i); set => RegistryCells.Set(_c, CreatureFields.TamingSteps, _i, value); }
 
-    /// <summary>The bait a tameable wild animal eats (the template its bait item places, game:foodbait_t2_dog for a dog); none for an animal with no favourite bait. Read only in this release.</summary>
+    /// <summary>The bait a tameable wild animal eats (the template its bait item places, game:foodbait_t2_dog for a dog); none for an animal with no favourite bait. Writable since dev.32 round 3, at once for every animal of the entry: another bait template (game:foodbait_* or a mod's own); an id that is no bait is refused.</summary>
     [RegistryField("creatures.favoriteBait", RegistryApplies.Now, JoinedClient = "serverOnly")]
-    public RegistryId? FavoriteBait => RegistryCells.OptionalId(_c, CreatureFields.FavoriteBait, _i);
+    public RegistryId? FavoriteBait { get => RegistryCells.OptionalId(_c, CreatureFields.FavoriteBait, _i); set => RegistryCells.SetOptional(_c, CreatureFields.FavoriteBait, _i, value); }
 }
 
 /// <summary>How the creature's health grows. Health itself comes from its level through the game's formulas.</summary>

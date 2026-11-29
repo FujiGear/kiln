@@ -58,6 +58,9 @@ internal interface ITamingHeldStore
     void Save(TamingHeldRefunds hold);
     /// <summary>A hold ended: given back, or forfeited.</summary>
     void Remove(TameAttemptId attempt);
+    /// <summary>Holds a save kept from an earlier world session, handed back once in this one (<paramref name="epoch"/>): asked
+    /// at every check while a new session starts (the Gate's store, <see cref="TamingGateStore"/>). None by default.</summary>
+    IReadOnlyList<TamingHeldRefunds> Restore(ulong epoch, double now) => [];
 }
 
 /// <summary>Held refunds in the process (Kiln.Taming's own store): gone with a restart, as TamingRefundsForfeitedEvent's
@@ -171,17 +174,25 @@ internal sealed class TamingEngine
         _epoch = world.WorldEpoch;
         _heldStore = held ?? new MemoryTamingHeldStore();
         // the holds the store kept (a save's, once one backs it): the engine goes on with them
-        foreach (var r in _heldStore.Load())
-        {
-            var h = new HeldRefund
-            {
-                Attempt = r.Attempt, Owner = r.Owner, Definition = r.Definition, Epoch = r.WorldEpoch, Until = r.Until, Tries = r.Tries, NextTry = r.NextTry,
-            };
-            h.Paid.AddRange(r.Paid);
-            h.Done.AddRange(r.Done);
-            if (h.Paid.Count > 0) _held.Add(h);
-        }
+        foreach (var r in _heldStore.Load()) Adopt(r);
     }
+
+    private void Adopt(TamingHeldRefunds r)
+    {
+        if (_held.Any(x => x.Attempt.Equals(r.Attempt))) return;
+        var h = new HeldRefund
+        {
+            Attempt = r.Attempt, Owner = r.Owner, Definition = r.Definition, Epoch = r.WorldEpoch, Until = r.Until, Tries = r.Tries, NextTry = r.NextTry,
+        };
+        h.Paid.AddRange(r.Paid);
+        h.Done.AddRange(r.Done);
+        if (h.Paid.Count > 0) _held.Add(h);
+    }
+
+    private double _restoreChecked = double.NegativeInfinity;
+
+    /// <summary>The mods that define tamings now (the Gate's held-refund lists are per mod).</summary>
+    internal IReadOnlyList<string> DefinitionMods => _defs.Values.Select(v => v.Mod).Distinct(StringComparer.Ordinal).ToArray();
 
     // every change of a hold goes to its store; a hold that ended leaves it
     private void Keep(HeldRefund h) => _heldStore.Save(new TamingHeldRefunds
@@ -1076,6 +1087,12 @@ internal sealed class TamingEngine
             }
         }
         while (_tombOrder.Count > MaxTombstones) _tombstones.Remove(_tombOrder.Dequeue());
+        // a save's holds of an earlier session (the Gate's petState hands them back after the world loads): asked once a second
+        if (now - _restoreChecked >= HeldCheckSeconds || now < _restoreChecked)
+        {
+            _restoreChecked = now;
+            foreach (var r in _heldStore.Restore(_world.WorldEpoch, now)) Adopt(r);
+        }
         TickHeld(now);
     }
 

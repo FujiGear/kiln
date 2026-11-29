@@ -1,0 +1,182 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "petState",
+  "typeName": "PetState",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "One pet's live state (Kiln.Pets' roster record) and one tame attempt's (Kiln.Taming), on the server: what Kiln.Pets and Kiln.Taming publish, read through the Gate, and the held taming refunds, saved with the world. Kiln.Pets' and Kiln.Taming's own APIs keep their signatures; their requests are counted per mod.",
+  "kind": "instance",
+  "key": "pet",
+  "side": "server",
+  "fields": {
+    "summoned": {
+      "type": "bool",
+      "readOnly": true,
+      "doc": "Its owner wants it out (Pets.Summon sets it, Pets.Dismiss clears it; kept across logout).",
+      "state": "proven",
+      "joinedClient": "now"
+    },
+    "order": {
+      "type": "enum",
+      "readOnly": true,
+      "doc": "The order its owner gave: follow, stay or attack.",
+      "state": "proven",
+      "values": [
+        "follow",
+        "stay",
+        "attack"
+      ],
+      "joinedClient": "now"
+    },
+    "downed": {
+      "type": "bool",
+      "readOnly": true,
+      "doc": "It is down (its body was retired at a lethal hit; a revive brings it back).",
+      "state": "proven",
+      "joinedClient": "now"
+    },
+    "level": {
+      "type": "int",
+      "readOnly": true,
+      "doc": "Its level, 1 to 255.",
+      "state": "proven",
+      "min": 1,
+      "max": 255,
+      "joinedClient": "now"
+    },
+    "health": {
+      "type": "int",
+      "readOnly": true,
+      "doc": "Its health (0 while down; with no body, its kept share of healthMax).",
+      "state": "proven",
+      "min": 0,
+      "max": 1000000000,
+      "joinedClient": "now"
+    },
+    "healthMax": {
+      "type": "int",
+      "readOnly": true,
+      "doc": "Its maximum health (the last body's).",
+      "state": "proven",
+      "min": 0,
+      "max": 1000000000,
+      "joinedClient": "now"
+    },
+    "taming": {
+      "type": "struct",
+      "doc": "A tame attempt of Kiln.Taming under this key (an attempt is a pet in the making: petState[pet:<attempt>]).",
+      "fields": {
+        "progress": {
+          "type": "int",
+          "readOnly": true,
+          "doc": "The attempt's steps done.",
+          "state": "proven",
+          "min": 0,
+          "max": 255,
+          "joinedClient": "now"
+        },
+        "steps": {
+          "type": "int",
+          "readOnly": true,
+          "doc": "The steps the attempt needs.",
+          "state": "proven",
+          "min": 0,
+          "max": 255,
+          "joinedClient": "now"
+        },
+        "heldRefunds": {
+          "type": "list",
+          "ops": "list",
+          "save": "world",
+          "doc": "The refunds Kiln.Taming holds for owners who were away when an attempt ended (TamingDefinition.HoldRefunds), one list per taming mod under a key of its own (petState[pet:<the mod's hold record>], written under that mod's owner): Kiln.Taming's own value, saved with the world in the Gate's gate/ bundle and handed back to it at the next load, so a held refund survives a server restart. Each element is one paid receipt; it also carries Kiln.Taming's record of the hold (owner, definition, time left), which only Kiln.Taming reads. List ops: {\"set\": [...]} replaces the list, {\"clear\": true} empties it.",
+          "of": {
+            "type": "struct",
+            "fields": {
+              "item": {
+                "type": "ref",
+                "registry": "items",
+                "ops": "set",
+                "doc": "The item paid.",
+                "joinedClient": "serverOnly"
+              },
+              "taken": {
+                "type": "int",
+                "min": 0,
+                "max": 1000000000,
+                "ops": "set",
+                "doc": "How many were taken (or the durability applied).",
+                "joinedClient": "serverOnly"
+              }
+            }
+          },
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        }
+      }
+    }
+  },
+  "actions": {
+    "summon": {
+      "doc": "Brings it out next to its owner (Pets.Summon). Kiln.Pets performs it as before; the Gate counts each request per mod.",
+      "arguments": {
+        "request": {
+          "type": "json",
+          "required": false,
+          "doc": "The request as Kiln.Pets took it."
+        }
+      },
+      "state": "unproven",
+      "reason": "a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it"
+    },
+    "dismiss": {
+      "doc": "Sends it away (Pets.Dismiss). Kiln.Pets performs it as before; the Gate counts each request per mod.",
+      "arguments": {
+        "request": {
+          "type": "json",
+          "required": false,
+          "doc": "The request as Kiln.Pets took it."
+        }
+      },
+      "state": "unproven",
+      "reason": "a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it"
+    },
+    "command": {
+      "doc": "Gives it an order (Pets.Command): follow, stay or attack a target. Kiln.Pets performs it as before; the Gate counts each request per mod.",
+      "arguments": {
+        "request": {
+          "type": "json",
+          "required": false,
+          "doc": "The request as Kiln.Pets took it."
+        }
+      },
+      "state": "unproven",
+      "reason": "a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it"
+    },
+    "revive": {
+      "doc": "Revives a downed pet (Pets.Revive). Kiln.Pets performs it as before; the Gate counts each request per mod.",
+      "arguments": {
+        "request": {
+          "type": "json",
+          "required": false,
+          "doc": "The request as Kiln.Pets took it."
+        }
+      },
+      "state": "unproven",
+      "reason": "a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it"
+    },
+    "release": {
+      "doc": "Releases it for good (Pets.Release). Kiln.Pets performs it as before; the Gate counts each request per mod.",
+      "arguments": {
+        "request": {
+          "type": "json",
+          "required": false,
+          "doc": "The request as Kiln.Pets took it."
+        }
+      },
+      "state": "unproven",
+      "reason": "a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it"
+    }
+  }
+}

@@ -81,6 +81,25 @@ internal static unsafe class PetsNative
         public delegate* unmanaged[Cdecl]<ulong, int> Withdraw;
     }
 
+    /// <summary>Since 0.2.0-dev.32 round 3 (appended): the Gate's petState, served by kiln.pets from what Kiln.Pets publishes.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableGate
+    {
+        public Table V1;
+        public delegate* unmanaged[Cdecl]<ulong, NativeStr, int> StatePublish;
+        public delegate* unmanaged[Cdecl]<ulong, NativeStr, NativeStr, NativeStr, NativeStr, NativeStr, int> StateNoted;
+    }
+
+    /// <summary>The table with petState's members, or null (kiln.pets missing, or a runtime before the Gate's).</summary>
+    public static TableGate* TGate
+    {
+        get
+        {
+            var t = T;
+            return t == null || t->Header.Size < (uint)sizeof(TableGate) ? null : (TableGate*)t;
+        }
+    }
+
     private static Table* _table;
 
     /// <summary>The table, or null when kiln.pets' native module is not here (asked for again at the next use).</summary>
