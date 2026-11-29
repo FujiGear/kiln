@@ -160,7 +160,10 @@ assets, never their bytes (they stay in the mods' files and in the blob catalog)
   come from (game, file, code, kiln), the winner, every layer (who, mod, the owner's generation, via, origin, source, label,
   served, state: beneath, pending until the game's resources are up, skipped or refused with the reason) and what uses it,
   plus a conflict line (`overridden`) for each asset two owners layer. kiln.content writes it into `kiln/state/registry.json`
-  as the top-level `assets` member at every write of that file.
+  as the top-level `assets` member at every write of that file, and writes the file again within about 2 s when a layer
+  changed after the last report (a Gate override, an `Assets` call in `OnLoad`, a retexture applied after the game's
+  resources came up), also in a start where no mod uses the registry: it reads kiln.assets' registry generation from its
+  tick (nothing is built there) and makes the file on its report writer's thread.
 - **Through the Gate** (`kiln.gate`, Kiln.Gate's `AssetRegistry` fields): `assets[<id>].override` is the one writable field,
   a layer of the writing mod: `"<mod>:file/<path>"` serves a file of the writing mod's own assets folder (read as an
   assets.json entry's file is; a picture for a texture, an icon or a UI image is re-encoded to the texture's own format, game

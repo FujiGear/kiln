@@ -17,6 +17,7 @@
 #include "nlohmann/json.hpp"
 #include "registry.h"
 #include "../content/registry/stage_generation.h"  // a mod's generation from its manifest (DESIGN 3.3; header only)
+#include "kiln_assets_internal.h"
 #include "services/kiln_profile.h"
 #include "texture_rgba.h"
 
@@ -1074,6 +1075,11 @@ const KilnAssetsApi kTable = {
     &t_registry_json, &t_ref_declare, &t_ref_remove,    // since 0.2.0-dev.32 round 3: the asset registry
 };
 
+// kiln.internal.assets v1 (kiln_assets_internal.h, review of G12): kiln.content rewrites registry.json's assets member when the
+// registry's generation moved since its last write
+uint64_t KILN_CALL t_registry_generation() { return store_registry_generation(); }
+const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation};
+
 const KilnAssetsVfxApi kVfxTable = {
     {sizeof(KilnAssetsVfxApi), KILN_ASSETS_VFX_VERSION}, &op_vfx_budget, &op_vfx_set_capacity, &op_vfx_resource_put,
 };
@@ -1211,5 +1217,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     KilnResult rc = api->register_service(owner, KilnStr{KILN_ASSETS_SERVICE, sizeof(KILN_ASSETS_SERVICE) - 1}, &kTable);
     if (rc != KILN_OK) return rc;
+    // Kiln's own services only (the core's kiln.internal. rule): without it registry.json's assets member follows the registry
+    // reports alone
+    if (api->register_service(owner, KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, &kInternalTable) != KILN_OK)
+        LOGI("assets: kiln.internal.assets is not published (not a Kiln service of this build): registry.json's assets member is written with registry reports only");
     return api->register_service(owner, KilnStr{KILN_ASSETS_VFX_SERVICE, sizeof(KILN_ASSETS_VFX_SERVICE) - 1}, &kVfxTable);
 }
