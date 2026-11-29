@@ -165,8 +165,9 @@ never answered within the results' keep time. Until then the field keeps the mod
 
 A write its binder answers `PENDING` that the game keeps another value of (CLAMPED in `complete()`, its own bounds: a
 durability within the maximum) leaves that value as Kiln's in the cell (INT3): the next check sees no game change, a hold
-that asks the same value again does not send it again while the game keeps it, and a ONCE's removal compares against the
-value the field holds.
+that asks the same value again does not send it at every check while the game keeps it (it asks once more every 64 steps,
+so a bound the game raises later, a level cap or a durability maximum, lets the hold through without the field changing
+first), and a ONCE's removal compares against the value the field holds.
 
 ## Reads, frames, events
 

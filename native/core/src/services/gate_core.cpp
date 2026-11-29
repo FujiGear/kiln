@@ -191,6 +191,10 @@ constexpr uint32_t kRowList = 401;        // list ops (reverted on removal throu
 
 constexpr uint64_t kInfTurn = std::numeric_limits<uint64_t>::max();      // restored, waiting for the mod's instance
 constexpr uint64_t kReloadTurn = std::numeric_limits<uint64_t>::max() - 1;  // held through a mod_reload BEGIN..END
+// review of INT3a: how long a cell trusts the value the game kept for the one a hold asks (CLAMPED, INT3's kept value): within
+// this many steps the hold's value is not sent again; after it, it is asked once more, so a bound the game raises later (a level
+// cap, a durability maximum) lets the hold through without the field changing first. One ask per cell per 64 steps.
+constexpr uint64_t kKeptRetrySteps = 64;
 
 const char* hold_name(uint32_t k) {
     static const char* const n[] = {"", "pin", "min", "max", "range"};
@@ -556,6 +560,7 @@ struct Gate::Impl {
         // complete()). That value is what Kiln left, never a game change, and nothing is sent again while the holds ask it
         Value asked{}, kept_value{};
         bool has_kept = false;
+        uint64_t kept_step = 0;  // review of INT3a: the step the game kept it (asked again kKeptRetrySteps later)
         std::vector<HoldView> view;
         uint64_t lag = 0;
     };
@@ -2374,7 +2379,7 @@ struct Gate::Impl {
         // and the next compare see that value, never the one asked
         const bool bclamped = wrote && br.outcome == KILN_GATE_CLAMPED && br.after.type != KILN_CV_NONE;
         const Value out = bclamped ? br.after : hv;
-        if (bclamped) c.asked = hv, c.kept_value = br.after, c.has_kept = true;
+        if (bclamped) c.asked = hv, c.kept_value = br.after, c.has_kept = true, c.kept_step = W.step;
         // journal rows (D10: only where a mod is)
         const bool any = std::any_of(ws.begin(), ws.end(), [](const W1& x) { return x.ok; }) || !c.holds.empty();
         if (any) {
@@ -2464,7 +2469,7 @@ struct Gate::Impl {
         auto it = W.cells.find(cell_of(field, key));
         if (it == W.cells.end()) return;
         Cell& c = it->second;
-        c.asked = asked, c.kept_value = kept_v, c.has_kept = true;
+        c.asked = asked, c.kept_value = kept_v, c.has_kept = true, c.kept_step = W.step;
         if (c.has_left && same(c.left, asked)) {
             c.left = kept_v;
             if (c.has_unheld) c.held_made = !same(kept_v, c.unheld);
@@ -2752,8 +2757,8 @@ struct Gate::Impl {
         const Value base = beneath ? c.unheld : cur;
         const Value hv = apply_holds(c, base, nullptr);
         Value now = hv;
-        if (!same(hv, cur) && c.has_kept && same(hv, c.asked) && same(cur, c.kept_value)) {
-            now = cur;  // the game keeps this for the value the holds ask: nothing to send again
+        if (!same(hv, cur) && c.has_kept && same(hv, c.asked) && same(cur, c.kept_value) && step - c.kept_step < kKeptRetrySteps) {
+            now = cur;  // the game keeps this for the value the holds ask: nothing to send again (asked again later: kKeptRetrySteps)
         } else if (!same(hv, cur)) {
             KilnGateBindWrite bw{};
             bw.bind = KILN_GATE_BIND_HOLD;
@@ -2765,7 +2770,7 @@ struct Gate::Impl {
             if (r.outcome != KILN_GATE_REFUSED) {
                 ++W.stats.hold_writes;
                 now = kept(r, hv);  // the game kept another value (CLAMPED): that one, so the next check sees no game change
-                if (r.outcome == KILN_GATE_CLAMPED && r.after.type != KILN_CV_NONE) c.asked = hv, c.kept_value = r.after, c.has_kept = true;
+                if (r.outcome == KILN_GATE_CLAMPED && r.after.type != KILN_CV_NONE) c.asked = hv, c.kept_value = r.after, c.has_kept = true, c.kept_step = step;
                 std::lock_guard l(W.tmx);
                 c.last = now, c.has_last = true;
             } else {

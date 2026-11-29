@@ -1487,6 +1487,35 @@ void test_int3_complete_kept() {
           "the ONCE's removal compares against the kept 400: reverted (100), not drifted");
 }
 
+// review of INT3a: the value the game keeps for a pin (CLAMPED) is not sent again at every check, but it is asked again now
+// and then: a bound the game raises later (a level cap, a durability maximum) lets the pin through without the field changing
+// first (the kept value was remembered forever: a pin of 500 kept at 400 stayed 400 after the bound went to 1000)
+void test_review_int3a_kept_bound_rises() {
+    Fixture f;
+    f.cr.health_keep_max = 400;
+    const KilnOwner a = f.mod("a");
+    uint64_t ht = 0;
+    f.hold(a, 0, 3, KILN_GATE_PIN, vi(500), KilnContentValue{}, 0, 0, &ht);
+    f.turn();
+    check(f.cr.get(3).health == 400 && res(*f.g, ht).outcome == KILN_GATE_CLAMPED, "a pin of 500 the game keeps at 400: CLAMPED");
+    const size_t sends = f.cr.count(KILN_GATE_BIND_HOLD) + f.cr.count(KILN_GATE_BIND_ONCE);
+    for (int i = 0; i < 6; ++i) f.turn();
+    check(f.cr.count(KILN_GATE_BIND_HOLD) + f.cr.count(KILN_GATE_BIND_ONCE) == sends, "not sent again at every check while kept at 400");
+    f.cr.health_keep_max = 1000;  // the game's bound rises; the field itself stays at 400
+    const auto st0 = f.g->stats(KILN_WORLD_SERVER);
+    for (int i = 0; i < 200 && f.cr.get(3).health != 500; ++i) f.turn();
+    check(f.cr.get(3).health == 500, "the pin reaches 500 once the game takes it (health " + std::to_string(f.cr.get(3).health) + ")");
+    check(f.g->stats(KILN_WORLD_SERVER).game_changes == st0.game_changes, "asking again is no game change");
+    // while the game keeps clamping, the asks stay rare: at most a few in 200 checks, never one per check
+    f.cr.health_keep_max = 300;
+    f.cr.set_health(3, 300);
+    f.turn();
+    const size_t s1 = f.cr.count(KILN_GATE_BIND_HOLD) + f.cr.count(KILN_GATE_BIND_ONCE);
+    for (int i = 0; i < 200; ++i) f.turn();
+    const size_t asked = f.cr.count(KILN_GATE_BIND_HOLD) + f.cr.count(KILN_GATE_BIND_ONCE) - s1;
+    check(f.cr.get(3).health == 300 && asked >= 1 && asked <= 8, "kept at 300: asked again " + std::to_string(asked) + " times in 200 checks");
+}
+
 // INT3: a client world's action asked while no client world runs (the main menu) is refused at once with gate:no_world,
 // never queued for the next world (it ran there, in another session: review-gate-g15's seam)
 void test_int3_menu_actions() {
@@ -1516,6 +1545,7 @@ void test_int3_menu_actions() {
 }  // namespace
 
 int main() {
+    test_review_int3a_kept_bound_rises();
     test_int3_menu_actions();
     test_int3_away_removal();
     test_int3_complete_kept();
