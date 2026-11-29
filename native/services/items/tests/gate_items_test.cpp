@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Host test of the itemState and inventoryState binders (gate_items.cpp, lane G8) on the real Gate core and G10's action
 // store, over a fake game (the Backend): DESIGN 10.4's "binder fakes per registry" (write, read, hold, the game's change
-// journaled, release, revert, stale key), the slots view, the inventory actions with receipts and the old APIs' notes.
+// journaled, release, revert, stale key), the slots view, the inventory actions with receipts and the old APIs' notes; and
+// (G8p) item records saved with the world through the saved records' engine (gate_save.cpp) and its adapter on this core.
 // Run by native/services/items/tests/test-gate-items.sh (ASan/UBSan).
 #include "../../../core/tests/gate_test_support.h"
 #include "../../../core/src/services/gate_actions_store.h"
+#include "../../../core/src/services/gate_save.cpp"
+#include "../../../core/src/services/gate_save_core.h"
 #include "../gate_items.h"
 #include "../gate_items_front.h"
 #include "../instances.h"
@@ -163,6 +166,7 @@ struct Game {
 };
 
 ActionStore* g_store = nullptr;
+Gate* g_gate = nullptr;
 const KilnGateActionsInternalApi kActions = {
     {sizeof(KilnGateActionsInternalApi), KILN_GATE_ACTIONS_INTERNAL_VERSION},
     sizeof(KilnGateActionDesc),
@@ -172,7 +176,6 @@ const KilnGateActionsInternalApi kActions = {
     },
     [](const KilnGateActionRecord* r) -> KilnResult { return g_store->record(r); },
 };
-Gate* g_gate = nullptr;
 KilnGateInternalApi internal_table() {
     KilnGateInternalApi t{};
     t.header = {sizeof(KilnGateInternalApi), KILN_GATE_INTERNAL_VERSION};
@@ -403,11 +406,112 @@ void test_front_callback_before_return() {
 
 }  // namespace
 
+// gate_host.h over this test's Gate (what gate_service.cpp does in kiln-core), for the saved records' adapter
+namespace kiln::gate {
+void for_each_record(uint32_t w, bool saved_only, const std::function<void(const Record&)>& fn) { g_gate->for_each_record(w, saved_only, fn); }
+KilnResult persist_key(uint32_t f, const KilnGateKey& k, std::string* out) { return g_gate->persist_key(f, k, out); }
+KilnResult match_key(uint32_t f, std::string_view p, KilnGateKey* out) { return g_gate->match_key(f, p, out); }
+int32_t key_alive(uint32_t f, const KilnGateKey& k) { return g_gate->key_alive(f, k); }
+uint32_t field_by_name(std::string_view r, std::string_view f) { return g_gate->field_by_name(r, f); }
+uint32_t field_by_lock_id(std::string_view r, uint32_t id) { return g_gate->field_by_lock_id(r, id); }
+ModState mod_state(std::string_view mod) { return g_gate->mod_state(mod); }
+std::optional<ModState> hosted_state(std::string_view mod) { return g_gate->hosted_state(mod); }
+KilnResult restore(const Record& r, std::string* why) { return g_gate->restore(r, why); }
+KilnResult remove_absent(const Record& r) { return g_gate->remove_absent(r); }
+void report_unmatched(std::string_view r, std::string_view k, std::string_view m, std::string_view why) { g_gate->report_unmatched(r, k, m, why); }
+}  // namespace kiln::gate
+
+namespace {
+namespace gs = kiln::gate_save;
+
+// Kiln.Saves' item keys (GateKeys.cs, InstanceStore.Gate.cs), standing in: an item is its instance record ("i:<record id>");
+// after a restart the record waits until InstanceData found the item again, then names the item's new entity and stamp
+struct ItemKeys final : gs::Host {
+    std::map<std::pair<uint64_t, uint64_t>, std::string> records;  // the live key (entity, serial) -> its record id
+    std::map<std::string, std::pair<gs::Match, gs::Key>> now;      // a record id -> where it is now
+    bool persist(const std::string&, const gs::Key& live, std::string& text) override {
+        const auto it = live.kind == KILN_GATE_KEY_ITEM ? records.find({live.a, live.b}) : records.end();
+        if (it == records.end()) return false;
+        text = "i:" + it->second;
+        return true;
+    }
+    gs::Match match(const std::string&, const std::string& text, gs::Key& live, std::string&) override {
+        if (text.rfind("i:", 0) != 0) return gs::Match::NoMatcher;
+        const auto it = now.find(text.substr(2));
+        if (it == now.end()) return gs::Match::Unmatched;
+        live = it->second.second;
+        return it->second.first;
+    }
+    gs::OwnerState owner_state(const std::string&) override { return gs::OwnerState::Unknown; }  // the order rows decide
+};
+
+// G8p: a mod's hold and an uninstalled mod's once write on a sword are saved with the world under the sword's record, and
+// after a restart, where the sword is another entity with another stamp, they come back once InstanceData has found it
+void test_saved_with_the_world() {
+    const uint64_t serial7 = (2ull << 60) | 7, serial3 = (2ull << 60) | 3;  // Kiln.Items' stamps as GateKey.Of(ItemInstanceRef) has them
+    ItemKeys keys;
+    keys.records[{9120, serial7}] = "5f1c09aa31d2e0b4";
+    std::vector<std::pair<std::string, std::string>> staged;
+    {
+        Fixture f;
+        f.g->set_mod_order(ks(R"([{"mod":"m","gate":1,"state":"loaded"},{"mod":"gone","gate":1,"state":"loaded"}])"));
+        const KilnOwner m = f.mod("m"), gone = f.mod("gone");
+        f.game.items[9120].durability = 40;
+        KilnGateHold h = hd(0, KilnGateKey{}, KILN_GATE_MIN, vi(60));
+        h.ref = ks("itemState[ie:9120.7].durability");
+        KilnHandle hh = 0;
+        check(f.g->hold(m, &h, &hh, nullptr) == KILN_OK, "save: m holds the sword's durability at 60 or more");
+        const uint64_t t = f.put(gone, "itemState[ie:9120.7].rarity", vi(3));
+        f.tick();
+        f.tick();
+        check(f.game.items[9120].durability == 60 && f.game.items[9120].available == 4 && res(*f.g, t).outcome == KILN_GATE_APPLIED,
+              "save: the hold raised it to 60, gone's rarity 3 applied");
+        gs::HostCore hc;
+        gs::Engine e(hc, keys);
+        e.set_kiln("test");
+        staged = e.stage(3011, 0);
+        const gs::Bundle b = staged.size() == 1 ? gs::decode(staged[0].second).bundle : gs::Bundle{};
+        bool hold = false, once = false;
+        for (const gs::Record& r : b.records) {
+            hold |= r.key == "i:5f1c09aa31d2e0b4" && r.owner == "m" && r.kind == gs::Kind::Hold && r.name == "durability" && r.lo.i == 60;
+            once |= r.key == "i:5f1c09aa31d2e0b4" && r.owner == "gone" && r.kind == gs::Kind::Once && r.name == "rarity" && r.last.i == 3 &&
+                    r.base.i == 1;
+        }
+        check(staged.size() == 1 && staged[0].first == "itemState" && hold && once,
+              "save: the hold and the once write are staged under the sword's record (i:<record id>)");
+    }
+    {
+        Fixture f;  // the restart: the sword is entity 9500 with stamp 3; the game's save kept rarity 3 and durability 30
+        f.game.items.erase(9120);
+        f.game.items[9500] = Item{3};
+        f.game.items[9500].durability = 30, f.game.items[9500].available = 4;
+        f.g->set_mod_order(ks(R"([{"mod":"m","gate":1,"state":"loaded"}])"));  // gone is not installed now
+        keys.now["5f1c09aa31d2e0b4"] = {gs::Match::Waiting, gs::Key{}};  // its holder has not streamed in yet
+        gs::HostCore hc;
+        gs::Engine e(hc, keys);
+        e.load(staged, 3011, 0);
+        f.tick();
+        f.tick();
+        check(f.game.items[9500].durability == 30 && f.game.items[9500].available == 4 && e.carried() == 2,
+              "restart: while the record waits for its item nothing is applied, and both records are kept");
+        keys.now["5f1c09aa31d2e0b4"] = {gs::Match::Matched, gs::Key{KILN_GATE_KEY_ITEM, 9500, serial3}};
+        e.pump(1000);
+        for (int i = 0; i < 4; ++i) f.tick();
+        check(f.game.items[9500].durability == 60, "restart: found: m's hold is re-armed on the sword's new entity and stamp");
+        check(f.game.items[9500].available == 2, "restart: gone is not installed: its rarity is reverted on the sword (compare-before-write)");
+        f.game.items[9500].durability = 20;  // the game wears it
+        for (int i = 0; i < 3; ++i) f.tick();
+        check(f.game.items[9500].durability == 60 && e.carried() == 0, "restart: ... and the re-armed hold restores it");
+    }
+}
+}  // namespace
+
 int main() {
     test_keys();
     test_item_values();
     test_old_api_and_revert();
     test_inventory();
     test_front_callback_before_return();
+    test_saved_with_the_world();
     return finish("gate_items_test");
 }
