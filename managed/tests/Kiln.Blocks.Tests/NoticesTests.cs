@@ -190,12 +190,12 @@ public sealed class NoticesTests
     }
 
     [Fact]
-    public void ThePlaceIsAnOverloadOfItsOwnAndTheOlderCallsStayAsTheyWere()
+    public void ThePlaceHasCallsOfItsOwnAndTheOlderCallsStayAsTheyWere()
     {
         Func<EntityId, string, ToastKind, double, bool, NoticeResult> show = Notices.Show;
-        Func<EntityId, string, NoticePlace, ToastKind, double, bool, NoticeResult> showAt = Notices.Show;
+        Func<EntityId, string, NoticePlace, ToastKind, double, bool, NoticeResult> showAt = Notices.ShowAt;
         Func<string, ToastKind, double, bool, int> all = Notices.ShowAll;
-        Func<string, NoticePlace, ToastKind, double, bool, int> allAt = Notices.ShowAll;
+        Func<string, NoticePlace, ToastKind, double, bool, int> allAt = Notices.ShowAllAt;
         Assert.NotNull(show);
         Assert.NotNull(showAt);
         Assert.NotNull(all);

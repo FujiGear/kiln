@@ -13,7 +13,7 @@
 // a server cannot flood a player's screen. Not ServerUi (kiln:server-ui, lane B1): a notice opens nothing and asks nothing.
 namespace Kiln;
 
-/// <summary>Where on the player's screen a notice shows (<see cref="Notices.Show(EntityId, string, NoticePlace, ToastKind, double, bool)"/>).
+/// <summary>Where on the player's screen a notice shows (<see cref="Notices.ShowAt(EntityId, string, NoticePlace, ToastKind, double, bool)"/>).
 /// Kiln draws it in its overlay, not in the game's own HUD. A player whose game has Kiln 0.2.0-dev.31.33 shows it in the
 /// bottom right corner whatever the place. Since 0.2.0-dev.31.34 (mod API 0.2.31).</summary>
 public enum NoticePlace : byte
@@ -104,7 +104,7 @@ public static class Notices
     }
 
     /// <summary><see cref="Show(EntityId, string, ToastKind, double, bool)"/> at <paramref name="place"/> on the player's
-    /// screen (Living Legends #33). A joined player whose game has Kiln 0.2.0-dev.31.33 shows it in the bottom right corner;
+    /// screen (Living Legends #33); a name of its own, not a Show overload (a method group of mod API 0.2.0-dev.26 takes no new overload). A joined player whose game has Kiln 0.2.0-dev.31.33 shows it in the bottom right corner;
     /// chat (the fallback) has no place. Since 0.2.0-dev.31.34 (mod API 0.2.31).</summary>
     /// <exception cref="ArgumentException">As <see cref="Show(EntityId, string, ToastKind, double, bool)"/>, or
     /// <paramref name="place"/> is not a <see cref="NoticePlace"/>.</exception>
@@ -112,10 +112,10 @@ public static class Notices
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
     [RequiresCapability(Capability)]
-    public static NoticeResult Show(EntityId player, string text, NoticePlace place, ToastKind kind = ToastKind.Info, double seconds = 5,
+    public static NoticeResult ShowAt(EntityId player, string text, NoticePlace place, ToastKind kind = ToastKind.Info, double seconds = 5,
         bool chatFallback = true)
     {
-        Services.RequireTickThread("Notices.Show");
+        Services.RequireTickThread("Notices.ShowAt");
         var clean = NoticeText.Clean(text);
         if (!Enum.IsDefined(place)) throw new ArgumentException($"{place} is not a NoticePlace", nameof(place));
         if (!(seconds >= 1 && seconds <= 30)) throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "a notice shows for 1 to 30 seconds");
@@ -142,13 +142,13 @@ public static class Notices
     }
 
     /// <summary><see cref="ShowAll(string, ToastKind, double, bool)"/> at <paramref name="place"/> on each player's screen
-    /// (as <see cref="Show(EntityId, string, NoticePlace, ToastKind, double, bool)"/>). Since 0.2.0-dev.31.34 (mod API 0.2.31).</summary>
-    /// <exception cref="ArgumentException">As <see cref="Show(EntityId, string, NoticePlace, ToastKind, double, bool)"/>.</exception>
+    /// (as <see cref="ShowAt(EntityId, string, NoticePlace, ToastKind, double, bool)"/>). Since 0.2.0-dev.31.34 (mod API 0.2.31).</summary>
+    /// <exception cref="ArgumentException">As <see cref="ShowAt(EntityId, string, NoticePlace, ToastKind, double, bool)"/>.</exception>
     [TickThreadOnly]
     [RequiresCapability(Capability)]
-    public static int ShowAll(string text, NoticePlace place, ToastKind kind = ToastKind.Info, double seconds = 5, bool chatFallback = true)
+    public static int ShowAllAt(string text, NoticePlace place, ToastKind kind = ToastKind.Info, double seconds = 5, bool chatFallback = true)
     {
-        Services.RequireTickThread("Notices.ShowAll");
+        Services.RequireTickThread("Notices.ShowAllAt");
         var clean = NoticeText.Clean(text);
         if (!Enum.IsDefined(place)) throw new ArgumentException($"{place} is not a NoticePlace", nameof(place));
         if (!(seconds >= 1 && seconds <= 30)) throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "a notice shows for 1 to 30 seconds");

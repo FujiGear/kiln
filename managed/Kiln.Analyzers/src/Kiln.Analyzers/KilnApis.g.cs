@@ -537,10 +537,10 @@ internal static partial class KilnApis
         "M:Kiln.Network.Kick(Kiln.NetPeer,System.String)", // Network.Kick(NetPeer, string): Game.AssertTickThread
         "M:Kiln.NoClip.Of(Kiln.EntityId)", // NoClip.Of(EntityId): Game.AssertTickThread
         "M:Kiln.NoClip.Set(Kiln.EntityId,System.Boolean)", // NoClip.Set(EntityId, bool): Game.AssertTickThread
-        "M:Kiln.Notices.Show(Kiln.EntityId,System.String,Kiln.NoticePlace,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.Show(EntityId, string, NoticePlace, ToastKind, double, bool): Services.RequireTickThread
         "M:Kiln.Notices.Show(Kiln.EntityId,System.String,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.Show(EntityId, string, ToastKind, double, bool): Services.RequireTickThread
-        "M:Kiln.Notices.ShowAll(System.String,Kiln.NoticePlace,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAll(string, NoticePlace, ToastKind, double, bool): Services.RequireTickThread
         "M:Kiln.Notices.ShowAll(System.String,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAll(string, ToastKind, double, bool): Services.RequireTickThread
+        "M:Kiln.Notices.ShowAllAt(System.String,Kiln.NoticePlace,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAllAt(string, NoticePlace, ToastKind, double, bool): Services.RequireTickThread
+        "M:Kiln.Notices.ShowAt(Kiln.EntityId,System.String,Kiln.NoticePlace,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAt(EntityId, string, NoticePlace, ToastKind, double, bool): Services.RequireTickThread
         "M:Kiln.NpcView.InPhase(System.String)", // NpcView.InPhase(string): via CreatureRef.Phase.get
         "M:Kiln.NpcView.get_Health", // NpcView.Health.get: via NpcView.Info.get
         "M:Kiln.NpcView.get_HealthFraction", // NpcView.HealthFraction.get: via NpcView.HealthMax.get

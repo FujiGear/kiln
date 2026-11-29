@@ -18,14 +18,14 @@ Notices.ShowAll("The Shroud thickens tonight.", ToastKind.Warning);
 bool draws = Notices.CanShow(player);    // the host's own player with Kiln's overlay, or a joined Kiln 0.2.0-dev.31.33+ game
 
 // since 0.2.0-dev.31.34 (mod API 0.2.31): where on the screen
-Notices.Show(player, "Rooms ready in Fernshade.", NoticePlace.TopCenter, ToastKind.Success);
-Notices.ShowAll("Raid on the north wall!", NoticePlace.TopLeft, ToastKind.Warning);
+Notices.ShowAt(player, "Rooms ready in Fernshade.", NoticePlace.TopCenter, ToastKind.Success);
+Notices.ShowAllAt("Raid on the north wall!", NoticePlace.TopLeft, ToastKind.Warning);
 ```
 
 ## Where on the screen (since 0.2.0-dev.31.34)
 
-`Notices.Show(player, text, place, kind, seconds, chatFallback)` and `ShowAll(text, place, ...)` take a `NoticePlace`
-(Living Legends #33): `BottomRight` (Kiln's toast corner, and what a notice given no place uses), `BottomLeft`,
+`Notices.ShowAt(player, text, place, kind, seconds, chatFallback)` and `ShowAllAt(text, place, ...)` take a
+`NoticePlace` (Living Legends #33; names of their own: a method group of mod API 0.2.0-dev.26 takes no new overload): `BottomRight` (Kiln's toast corner, and what a notice given no place uses), `BottomLeft`,
 `TopRight`, `TopLeft` or `TopCenter`. Each place stacks its own notices: at the bottom the newest is nearest the edge,
 at the top the oldest. A joined player whose game has Kiln 0.2.0-dev.31.33 shows it in the bottom right corner (see the
 wire below); chat has no place.
