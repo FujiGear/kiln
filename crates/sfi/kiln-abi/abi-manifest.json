@@ -466,6 +466,9 @@
             "loaded_scalar_compare_exchange_named": 256,
             "loaded_snapshot": 232,
             "loaded_write_records": 264,
+            "ref_declare": 280,
+            "ref_remove": 288,
+            "registry_json": 272,
             "resource_data": 144,
             "resource_is_new": 152,
             "resource_list": 64,
@@ -479,7 +482,7 @@
             "texture_rgba": 216,
             "when_resources_ready": 168
           },
-          "size": 272
+          "size": 296
         },
         "KilnBlobCatalogEntry": {
           "align": 8,
@@ -545,7 +548,7 @@
           "size": 336
         }
       },
-      "sha256": "419f7ded04299c98212689cdde88b99cbd64c2793687ecfef3c82e700beb230d"
+      "sha256": "f4fea2336e2d3594d23822957289b1b0d18c599272f9d0ff809e50e844073a3c"
     },
     "native/core/abi/services/kiln_assets_vfx.h": {
       "function_macros": [],
@@ -10860,9 +10863,9 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "e0f1dcedff9d25054a2bcf9b75d1ff752bfe3b517d5dd7e5450a4beb2a4af97a",
+    "src/layout.rs": "9232a3cbe08bd01760c23c8acbbd30e56ba15984741ff44784baab1b2df75038",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
-    "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
+    "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
     "src/services/kiln_audio.rs": "52a49e9a14975f3abecbe7200bb2dce40c0af7fd54f50faf7890befe559d8d7c",
     "src/services/kiln_base_rules.rs": "051981ceeb97a78f02f625d8fb573289c0b388bd10a2dd303fa99a20fd53c53a",

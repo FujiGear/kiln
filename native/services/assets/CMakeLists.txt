@@ -11,6 +11,8 @@ kiln_service(assets
     image.cpp
     loaded.cpp
     loaded_prod.cpp
+    registry.cpp
+    gate_binder.cpp
     util.cpp
     ${CMAKE_SOURCE_DIR}/third_party/bc7enc/bc7enc.cpp
     ${CMAKE_SOURCE_DIR}/third_party/bc7enc/rgbcx.cpp

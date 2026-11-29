@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder assets (loaded-resource reads and scalar compare-exchange; each committed write is noted to the Gate, gate_binder.cpp)
 // kiln.assets' loaded-resource reads (loaded.h). Adapted from ShroudForge (MIT, Copyright (c) 2026 bonsaibauer),
 // modules/game-runtime/native/loaded-resources/{resolve_loaded_resource,read_loaded_resource,
 // find_loaded_resources_by_type}.cpp; the checks keep its order and its refusal names (resolve_view's fail texts).

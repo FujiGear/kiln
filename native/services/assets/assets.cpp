@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder assets (the asset registry's binder: the service table, the manifests' layers, retextures, the Gate kind's registration)
 // kiln.assets: the service entry, the kiln.assets v1 table, the assets.json manifest loader, PNG texture overrides,
 // and the dump / status / console surface. Resource and content RE: docs/re/resources.md. Guide:
 // docs/kiln/services/assets.md.
@@ -14,6 +15,7 @@
 #include "kiln_boot_collector.hpp"
 #include "cooktrust.h"
 #include "nlohmann/json.hpp"
+#include "registry.h"
 #include "services/kiln_profile.h"
 #include "texture_rgba.h"
 
@@ -31,6 +33,7 @@ struct PendingTexture {
     KilnAssetKey key;
     std::vector<uint8_t> png;
     std::string label;
+    RegCtx ctx{};  // the asset registry's provenance of the entry (its mod, its file)
 };
 std::vector<PendingTexture> g_pending_tex;
 // Icons registered before S appears (assets.json at boot): a game item's GUID cannot be told from a new item's yet, so
@@ -41,6 +44,7 @@ struct PendingIcon {
     uint8_t guid[16];
     Rgba img;
     std::string label;
+    RegCtx ctx{};
 };
 std::vector<PendingIcon> g_pending_icons;
 std::mutex g_pending_mu;
@@ -121,6 +125,12 @@ KilnResult texture_override_img(KilnOwner owner, const KilnAssetKey* key, const 
     Rgba sized = (img.w == w && img.h == h) ? img : resize(img, w, h);
     std::vector<uint8_t> enc = encode_texture(sized, format, levels, why);
     if (enc.empty()) return KILN_ERR_INVALID_ARGUMENT;
+    // the asset registry: the new pixels (and a resized one's resource) are this owner's layer of the texture (registry.h)
+    RegCtx ctx = RegScope::current() ? *RegScope::current() : RegCtx{};
+    ctx.via = "texture";
+    if (ctx.source.empty()) ctx.source = "code";
+    ctx.for_asset = reg::resource_id("game", key->type, key->guid, key->part, false);
+    RegScope layer(ctx);
     // Serve the new pixels under the texture's existing ContentHash (override), keeping its size so the streamer's
     // byte count is unchanged. If the encoded size differs from the resource's recorded size, override the resource's
     // ContentHash too (new hash) so the game asks for exactly our bytes.
@@ -172,7 +182,7 @@ KilnResult icon_for_item(KilnOwner owner, const uint8_t g[16], const Rgba& img, 
     const KilnResult r = op_icon_register(owner, g, img);
     if (r == KILN_OK) {
         std::lock_guard lock(g_pending_mu);
-        PendingIcon p{owner, current_origin(), {}, img, label};
+        PendingIcon p{owner, current_origin(), {}, img, label, RegScope::current() ? *RegScope::current() : RegCtx{}};
         std::memcpy(p.guid, g, 16);
         g_pending_icons.push_back(std::move(p));
     }
@@ -263,6 +273,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
                          const CookedIds* cooked_ids_in = nullptr, const json* doc_in = nullptr, std::vector<std::string>* errors = nullptr) {
     OriginScope origin(KILN_BLOB_ORIGIN_MANIFEST);  // every blob this registers (icons and textures too): catalog provenance
     const fs::path base = fs::path(widen(mod_dir)) / L"assets";
+    const std::string manifest_mod = kiln::boot::mod_id_of(fs::path(widen(mod_dir)));  // the asset registry's layers name it
     const fs::path mf = base / L"assets.json";
     std::error_code ec;
     std::string why;
@@ -391,6 +402,8 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
         const std::string file = e.value("file", "");
         at_kind = kind;
         at_file = file;
+        // the asset registry: each entry's registrations are its mod's layers, from this file (registry.h)
+        RegScope entry_scope({kind, "manifest", file.empty() ? std::string("inline") : "file:" + file, manifest_mod, "", ""});
         // "side": "client" (soundcook's sounds and cues): a dedicated server has no sound system: not an error
         if (!g_client && e.value("side", "") == "client") {
             ++icons_server;
@@ -430,7 +443,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
                 if (texture_override(owner, &k, png.data(), png.size(), &why) == KILN_OK) ++tex; else fail("texture " + file + ": " + why);
             } else {  // boot: queue until S appears (flushed by flush_pending_textures)
                 std::lock_guard lock(g_pending_mu);
-                g_pending_tex.push_back({owner, k, std::move(png), "texture " + file});
+                g_pending_tex.push_back({owner, k, std::move(png), "texture " + file, RegScope::current() ? *RegScope::current() : RegCtx{}});
                 ++tex;  // counted as accepted; a flush failure is logged then
             }
         } else if (kind == "blob") {
@@ -624,6 +637,32 @@ KilnResult dump(const std::string& spec, std::string* report) {
 }  // namespace
 
 // Called by store.cpp's on_resource_system_ready, on the game's thread, once S is available.
+// ---- for the Gate's asset kind (gate_binder.cpp) -------------------------------------------------------------------
+// A file of a loaded mod's own assets folder, read the way an assets.json entry's is (contained.cpp: no link, no other name
+// for another mod's cooked file). The mod by its id; KILN_ERR_NOT_FOUND: no such mod in the load order, or no such file.
+KilnResult gate_read_mod_file(const std::string& mod, const std::string& rel, std::vector<uint8_t>* out, std::string* why) {
+    std::vector<std::string> dirs;
+    {
+        std::lock_guard lock(g_loaded_mu);
+        dirs = g_loaded_dirs;
+    }
+    for (const std::string& dir : dirs) {
+        if (kiln::boot::mod_id_of(fs::path(widen(dir))) != mod) continue;
+        const fs::path base = fs::path(widen(dir)) / L"assets";
+        fs::path fp;
+        if (!safe_path(base, rel, &fp, why)) return KILN_ERR_INVALID_ARGUMENT;
+        std::vector<fs::path> paths;
+        for (const auto& d : dirs) paths.push_back(fs::path(widen(d)));
+        const CookedIds ids = cooked_ids_of(paths);
+        return read_contained(base, fp, out, why, &ids, read_cook_trust().policy) ? KILN_OK : KILN_ERR_NOT_FOUND;
+    }
+    *why = "no mod " + mod + " in the load order";
+    return KILN_ERR_NOT_FOUND;
+}
+KilnResult gate_texture_png(KilnOwner owner, const KilnAssetKey* key, const void* png, size_t len, std::string* why) {
+    return texture_override(owner, key, png, len, why);
+}
+
 void flush_pending_textures() {
     std::vector<PendingTexture> pend;
     std::vector<PendingIcon> icons;
@@ -645,6 +684,7 @@ void flush_pending_textures() {
     };
     for (auto& p : icons) {
         OriginScope origin(p.origin);
+        RegScope scope(p.ctx);
         if (is_game_icon(p.guid)) {  // registered as new at boot: the game has this key, so it is a game item's icon
             op_icon_remove(p.owner, p.guid);
             if (retexture_game_icon(p.owner, p.guid, p.img, p.label) != KILN_OK) failed(p.owner, p.label, "the game item's icon was not retextured");
@@ -652,6 +692,7 @@ void flush_pending_textures() {
     }
     for (auto& p : pend) {
         OriginScope origin(KILN_BLOB_ORIGIN_MANIFEST);  // only load_manifest queues texture overrides
+        RegScope scope(p.ctx);
         std::string why;
         if (texture_override(p.owner, &p.key, p.png.data(), p.png.size(), &why) == KILN_OK) {
             LOGI("assets: %s applied", p.label.c_str());
@@ -943,6 +984,33 @@ KilnResult KILN_CALL t_loaded_cas_named(KilnOwner o, const KilnAssetKey* k, uint
 KilnResult KILN_CALL t_loaded_write_records(KilnLoadedWriteRecord* out, uint32_t record_size, size_t capacity, size_t* required) {
     return op_loaded_write_records(out, record_size, capacity, required);
 }
+KilnResult KILN_CALL t_registry_json(char* out, size_t cap, size_t* out_len) {
+    if (!out && cap) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        const std::string j = store_registry_json();
+        if (out_len) *out_len = j.size();
+        if (cap < j.size() + 1) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(out, j.data(), j.size());
+        out[j.size()] = 0;
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+KilnResult KILN_CALL t_ref_declare(KilnOwner o, KilnStr j) {
+    try {
+        return op_ref_declare(o, j);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+KilnResult KILN_CALL t_ref_remove(KilnOwner o, KilnStr id) {
+    try {
+        return op_ref_remove(o, id);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
 
 const KilnAssetsApi kTable = {
     {sizeof(KilnAssetsApi), KILN_ASSETS_VERSION},
@@ -961,6 +1029,7 @@ const KilnAssetsApi kTable = {
     &t_blob_read_resident,
     &t_loaded_snapshot, &t_loaded_list, &t_loaded_cas,  // since 0.2.0-dev.30.3
     &t_loaded_cas_named, &t_loaded_write_records,       // since 0.2.0-dev.32
+    &t_registry_json, &t_ref_declare, &t_ref_remove,    // since 0.2.0-dev.32 round 3: the asset registry
 };
 
 const KilnAssetsVfxApi kVfxTable = {
@@ -973,6 +1042,8 @@ const KilnAssetsVfxApi kVfxTable = {
 // core hook we do not own, so the dump is reachable through C# and through the table's dump() for the models worker.
 
 void KILN_CALL on_ready(void*) {
+    // the asset registry's Gate kind (DESIGN 6.1): before any manifest loads, so its layers name their owners from the start
+    gate_register_assets_kind();
     const bool boot_profile = kiln::boot::collect(g_api, g_self, "assets", &prepare_boot, nullptr);
     // The resource system may already be up (services load after the game's early init on the client); try to bind.
     if (uintptr_t S = g_S.load()) on_resource_system_ready(S);

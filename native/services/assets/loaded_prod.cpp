@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder assets (the loaded writes' Gate journal, gate_note_loaded, and their revert off the world thread)
 // kiln.assets' loaded-resource reads on the running game (kiln_assets.h loaded_snapshot, loaded_list; capability
 // assets.loaded): loaded.cpp over kiln.internal.engine's copy and owner view and the exact profile's resource layout, with
 // kiln.assets' own served copies (an override, a mod's new resource) and VirtualQuery for a listing's readability filter.
@@ -7,6 +8,8 @@
 
 #include <cstring>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "assets.h"
 #include "kiln_engine_native.h"
@@ -110,9 +113,12 @@ bool cas_scalar(void*, std::uintptr_t address, std::size_t width, std::uint64_t 
 // The committed writes (owner-tagged, and named by a named write: sfi R3): one record per place for loaded_write_records,
 // and the last 256 for kiln.assets' status.
 loaded::WriteRecords g_records;
+thread_local bool t_reverting = false;  // loaded_revert_async's own write: the Gate already journals the revert
 void committed(void*, const loaded::Commit& c) {
     const std::size_t dropped = g_records.dropped();
     const std::uint64_t id = g_records.commit(c);
+    // the Gate (DESIGN 6.1, 8.2): the caller's one-time write of this scalar, journaled with its owner, put back on its removal
+    if (!t_reverting) gate_note_loaded(c.owner, c.key, c.offset, c.width, c.before, c.after, std::string(c.writer));
     Key k;
     std::memcpy(k.g, c.key.guid, 16);
     k.type = c.key.type;
@@ -266,6 +272,62 @@ KilnResult op_loaded_scalar_cas_named(KilnOwner owner, const KilnAssetKey* key, 
 
 KilnResult op_loaded_write_records(KilnLoadedWriteRecord* out, uint32_t record_size, size_t capacity, size_t* required) {
     return g_records.read(out, record_size, capacity, required);
+}
+
+bool loaded_scalar_now(const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t* bits) {
+    std::vector<uint8_t> bytes(4096);
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        size_t required = 0;
+        KilnLoadedInfo info{};
+        info.size = sizeof info;
+        const KilnResult rc = loaded::snapshot(source(), g_self, &key, bytes.data(), bytes.size(), &required, &info);
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL && required <= (size_t{256} << 20)) {
+            bytes.resize(required);
+            continue;
+        }
+        if (rc != KILN_OK || offset + width > required) return false;
+        uint64_t v = 0;
+        std::memcpy(&v, bytes.data() + offset, width);
+        *bits = v;
+        return true;
+    }
+    return false;
+}
+
+// A removed writer's scalar back: the compare-exchange needs the whole resource as it is now and a thread that is no world's,
+// so it runs on a thread of its own, a few times while the engine's write gate is busy (a frame runs).
+void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t expect_bits, uint64_t bits, std::string label) {
+    try {
+        std::thread([key, offset, width, expect_bits, bits, label] {
+            t_reverting = true;
+            std::string outcome = "not put back: the scalar or the resource changed";
+            for (int attempt = 0; attempt < 40; ++attempt) {
+                std::vector<uint8_t> bytes(4096);
+                size_t required = 0;
+                KilnLoadedInfo info{};
+                info.size = sizeof info;
+                KilnResult rc = loaded::snapshot(source(), g_self, &key, bytes.data(), bytes.size(), &required, &info);
+                if (rc == KILN_ERR_BUFFER_TOO_SMALL && required <= (size_t{256} << 20)) {
+                    bytes.resize(required);
+                    rc = loaded::snapshot(source(), g_self, &key, bytes.data(), bytes.size(), &required, &info);
+                }
+                if (rc != KILN_OK || offset + width > required) { outcome = "not put back: the resource is not loaded"; break; }
+                uint64_t now = 0;
+                std::memcpy(&now, bytes.data() + offset, width);
+                if (now != expect_bits) { outcome = "not put back: another writer changed it since (drifted, kept)"; break; }
+                KilnMutationReply reply{};
+                reply.size = sizeof reply;
+                const uint64_t session = server_session(nullptr);
+                rc = loaded::compare_exchange(source(), g_self, &key, session, bytes.data(), required, offset, &bits, width, &reply);
+                if (rc == KILN_OK) { outcome = "put back"; break; }
+                if (reply.status != KILN_ECS_BUSY && rc != KILN_ECS_ERR_CONFLICT) { outcome = "not put back (" + std::to_string(rc) + ")"; break; }
+                Sleep(50);
+            }
+            LOGI("assets: the Gate's revert of %s's loaded write at offset %zu: %s", label.c_str(), offset, outcome.c_str());
+        }).detach();
+    } catch (...) {
+        LOGW("assets: no thread for the Gate's revert of %s's loaded write: it stays", label.c_str());
+    }
 }
 
 std::string loaded_writes_json() {

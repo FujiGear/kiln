@@ -291,6 +291,56 @@ private:
     uint32_t prev_;
 };
 uint32_t current_origin();
+
+// ---- the asset registry's provenance (since 0.2.0-dev.32 round 3; registry.h, DESIGN 6.1) ----
+// Every registration on a thread carries that thread's registration context: what it is (via), where it came from (origin),
+// what gave the bytes (source: file:<path in the mod's assets folder>, code, kiln, or a Gate override's asset id), the mod the
+// caller named, its own words (label) and, for a blob or resource made for another asset (an icon's pixels, a retexture), that
+// asset's id. Unset: a call of the API (via resource/blob, origin native or managed, source code).
+struct RegCtx {
+    std::string via, origin, source, mod, label, for_asset;
+};
+class RegScope {
+public:
+    explicit RegScope(RegCtx ctx);
+    ~RegScope();
+    RegScope(const RegScope&) = delete;
+    RegScope& operator=(const RegScope&) = delete;
+    static const RegCtx* current();
+
+private:
+    RegCtx ctx_;
+    const RegCtx* prev_;
+};
+// The asset registry: the entries built from every live registration (cached per store change), registry.json's "assets"
+// member, references other services declare (kiln_assets.h ref_declare / ref_remove), and who an owner is (the Gate's owner
+// table, gate_binder.cpp; host tests set their own).
+struct OwnerNameRec {
+    std::string mod, label;
+    uint32_t generation = 0;
+    bool known = false;
+};
+using OwnerNameFn = OwnerNameRec (*)(KilnOwner owner);
+void set_owner_names(OwnerNameFn fn);
+std::string store_registry_json();
+std::string store_registry_entry(const std::string& asset_id);  // one entry's JSON, "" when it has no layer
+uint64_t store_registry_generation();                             // moves with every change of a layer
+namespace reg { struct Snapshot; }
+std::shared_ptr<const reg::Snapshot> store_registry_snapshot();  // the built entries (cached per generation)
+KilnResult op_ref_declare(KilnOwner owner, KilnStr json);
+KilnResult op_ref_remove(KilnOwner owner, KilnStr id);
+// The Gate's asset kind (gate_binder.cpp; kiln.internal.gate, DESIGN 6.1): registered at on_ready when the Gate is there.
+void gate_register_assets_kind();
+// A committed loaded-resource write (loaded_prod.cpp): journaled by the Gate as the caller's one-time write of the scalar.
+void gate_note_loaded(KilnOwner owner, const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t before, uint64_t after,
+                      const std::string& writer);
+// assets.cpp's halves the binder uses: a file of a loaded mod's assets folder, and a retexture from a picture.
+KilnResult gate_read_mod_file(const std::string& mod, const std::string& rel, std::vector<uint8_t>* out, std::string* why);
+KilnResult gate_texture_png(KilnOwner owner, const KilnAssetKey* key, const void* png, size_t len, std::string* why);
+// loaded_prod.cpp: one scalar of a loaded resource now (a full checked copy), and its compare-exchange back to `bits` off the
+// world thread (the engine's write gate refuses a world's own thread): retried a few times while busy; the outcome logged.
+bool loaded_scalar_now(const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t* bits);
+void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t expect_bits, uint64_t bits, std::string label);
 // One live blob registration, as the catalog copies it (the store's own record, without the bytes).
 struct LedgerEntry {
     HashK hash;

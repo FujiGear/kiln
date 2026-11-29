@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder assets (the asset registry's back-end: the game's resource service, content reader and UI cache answer its served layers)
 // kiln.assets: hooks on the game's resource service, its content reader and the UI texture cache.
 // Evidence and layouts: docs/re/resources.md. Symbols: sigdb/symbols/{server,client}.d/assets.json.
 //

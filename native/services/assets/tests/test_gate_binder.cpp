@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: MIT
+// kiln.assets as the Gate's asset registry binder (gate_binder.cpp, DESIGN 6.1): the real Gate core (gate_core.cpp) behind a
+// kiln.internal.gate table, the real store and registry (store.cpp, registry.cpp), the game faked as test_store.cpp fakes it.
+// The assets kind registers (LAYERED, the asset space); a Gate write of override is the writing mod's layer (a file of its own
+// assets folder, or another asset of the same kind), read back through the Gate and in the registry's report with its owner;
+// a file of another mod's folder is refused; removing the mod takes the layer off; a run-time writer's loaded scalar is
+// journaled as its one-time write and put back (off the world thread) when it is removed. No game, no Wine.
+#define main store_test_main
+#include "test_store.cpp"
+#undef main
+
+#include <memory>
+
+#include "gate_test_support.h"
+#include "services/kiln_registry.h"
+#include "nlohmann/json.hpp"
+#include "registry.h"
+
+namespace ka {
+// assets.cpp's and loaded_prod.cpp's halves the binder uses (Windows files, faked)
+std::map<std::string, std::string> g_mod_files;  // "<mod>/<rel>" -> bytes
+KilnResult gate_read_mod_file(const std::string& mod, const std::string& rel, std::vector<uint8_t>* out, std::string* why) {
+    const auto it = g_mod_files.find(mod + "/" + rel);
+    if (it == g_mod_files.end()) return *why = "no such file", KILN_ERR_NOT_FOUND;
+    out->assign(it->second.begin(), it->second.end());
+    return KILN_OK;
+}
+KilnResult gate_texture_png(KilnOwner, const KilnAssetKey*, const void*, size_t, std::string* why) {
+    *why = "textures are client-only";
+    return KILN_ERR_UNAVAILABLE;
+}
+std::map<std::string, uint64_t> g_scalar;  // "<guid>@<offset>" -> bits
+std::string scalar_key(const KilnAssetKey& k, size_t off) { return reg::guid_text(k.guid) + "@" + std::to_string(off); }
+bool loaded_scalar_now(const KilnAssetKey& key, size_t offset, uint32_t, uint64_t* bits) {
+    const auto it = g_scalar.find(scalar_key(key, offset));
+    if (it == g_scalar.end()) return false;
+    *bits = it->second;
+    return true;
+}
+struct Revert {
+    std::string at;
+    uint64_t expect, bits;
+};
+std::vector<Revert> g_reverts;
+void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t, uint64_t expect, uint64_t bits, std::string) {
+    g_reverts.push_back({scalar_key(key, offset), expect, bits});
+    if (g_scalar[scalar_key(key, offset)] == expect) g_scalar[scalar_key(key, offset)] = bits;
+}
+}  // namespace ka
+
+namespace {
+using nlohmann::json;
+using gt::ks;
+
+gt::Core g_core;
+std::unique_ptr<kiln::gate::Gate> g_gate;
+
+// kiln.internal.gate over the real core (the members the binder calls)
+KilnResult KILN_CALL t_register(KilnOwner s, const KilnGateKindDesc* d, uint32_t* k, uint32_t* f) { return g_gate->register_kind(s, d, k, f); }
+KilnResult KILN_CALL t_unregister(KilnOwner s, uint32_t k) { return g_gate->unregister_kind(s, k); }
+KilnResult KILN_CALL t_note(KilnOwner o, uint32_t f, const KilnGateKey* k, const KilnContentValue* b, const KilnContentValue* a, uint32_t kind,
+                            KilnStr src) {
+    return g_gate->note(o, f, k, b, a, kind, src);
+}
+KilnResult KILN_CALL t_foreign(uint32_t f, const KilnGateKey* k, const KilnContentValue* v, KilnStr w) { return g_gate->foreign(f, k, v, w); }
+KilnResult KILN_CALL t_owner_info(KilnOwner o, KilnGateOwnerInfo* out) { return g_gate->owner_info(o, out); }
+KilnResult KILN_CALL t_complete(uint64_t t, const KilnGateResult* r) { return g_gate->complete(t, r); }
+KilnGateInternalApi make_table() {
+    KilnGateInternalApi t{};
+    t.header = {sizeof t, KILN_GATE_INTERNAL_VERSION};
+    t.kind_desc_size = sizeof(KilnGateKindDesc);
+    t.bind_write_size = sizeof(KilnGateBindWrite);
+    t.register_kind = &t_register, t.unregister_kind = &t_unregister, t.note = &t_note, t.foreign = &t_foreign;
+    t.owner_info = &t_owner_info, t.complete = &t_complete;
+    return t;
+}
+const KilnGateInternalApi g_table = make_table();
+const void* KILN_CALL services(KilnStr name, uint32_t version) {
+    if (std::string_view(name.ptr, name.len) == KILN_GATE_INTERNAL_SERVICE) return &g_table;
+    return ka::fake_service(name, version);
+}
+
+uint64_t step = 0;
+void turn() { g_gate->turn(KILN_WORLD_SERVER, ++step); }
+uint64_t gate_write(KilnOwner o, const std::string& ref, const std::string& value_json) {
+    KilnGateWrite w{};
+    w.size = sizeof w;
+    w.kind = KILN_GATE_ONCE;
+    w.ref = ks(ref);
+    w.op = KILN_GATE_OP_SET;
+    w.json = ks(value_json);
+    uint64_t t = 0;
+    return g_gate->write(o, &w, &t) == KILN_OK ? t : 0;
+}
+std::string gate_json(const std::string& ref) {
+    std::string buf(1 << 16, '\0');
+    size_t n = 0;
+    const KilnResult rc = g_gate->read_json(ka::g_self, ks(ref), buf.data(), buf.size(), &n);
+    return rc == KILN_OK ? buf.substr(0, n) : "<no read: " + std::to_string(rc) + ">";
+}
+json entry_of(const std::string& id) {
+    const std::string e = ka::store_registry_entry(id);
+    return e.empty() ? json() : json::parse(e);
+}
+}  // namespace
+
+int main() {
+    using namespace ka;
+    KilnApi api{};
+    api.log = log_line;
+    api.service = services;
+    g_api = &api;
+    g_self = g_core.make("service:kiln-assets");
+    g_core.world_thread[0] = g_core.world_thread[1] = g_core.world_thread[2] = std::this_thread::get_id();
+    g_gate = std::make_unique<kiln::gate::Gate>(g_core.env());
+    g_core.gate = g_gate.get();
+    bool ok;
+    const uint32_t item_type = type_hash("keen::ItemInfo", &ok);
+    const Key item = key("22222222-3333-4444-5555-666666666666", item_type);
+    const Key other = key("33333333-4444-5555-6666-777777777777", item_type);
+    g_game[item] = {kItemHandle, "GAME-ITEM"};
+    g_game[other] = {kItemHandle + 7, "GAME-OTHER"};
+    g_S = 1;
+    on_resource_system_ready(1);
+    const std::string item_id = "game:resource.b5ce8765/22222222-3333-4444-5555-666666666666";
+    const std::string other_id = "game:resource.b5ce8765/33333333-4444-5555-6666-777777777777";
+    const std::string ref = "assets[" + item_id + "].override";
+
+    std::puts("-- 1: kiln.assets registers the assets kind");
+    gate_register_assets_kind();
+    KilnGateField f{};
+    f.size = sizeof f;
+    KilnGateKey k{};
+    gt::check(g_gate->resolve(ks(ref), &f, &k) == KILN_OK && f.space == KILN_GATE_SPACE_ASSET && (f.flags & KILN_GATE_F_LAYERED) &&
+                  k.kind == KILN_GATE_KEY_ASSET && f.type == KILN_REGISTRY_TYPE_ID,
+              "assets[<id>].override resolves: the asset space, LAYERED, an id-typed field, an asset key");
+    KilnGateField f2{};
+    f2.size = sizeof f2;
+    KilnGateKey k2{};
+    gt::check(g_gate->resolve(ks("assets[retex-a:resource.b5ce8765/22222222-3333-4444-5555-666666666666].override"), &f2, &k2) == KILN_OK &&
+                  k2.a == k.a,
+              "the same asset by another namespace is the same key");
+    gt::check(g_gate->resolve(ks("assets[game:wand/1].override"), &f2, &k2) != KILN_OK || k2.a == 0, "an id that is no asset id names no key");
+
+    std::puts("-- 2: a Gate write of override is the writing mod's layer, from a file of its own assets folder");
+    const KilnOwner a = g_core.make("mod:retex-a"), b = g_core.make("mod:retex-b");
+    g_mod_files["retex-a/item.bin"] = "A-FROM-FILE";
+    const uint64_t t1 = gate_write(a, ref, R"("retex-a:file/item.bin")");
+    turn();
+    {
+        const KilnGateResult r = gt::res(*g_gate, t1);
+        gt::check(r.outcome == KILN_GATE_APPLIED, std::string("APPLIED: ") + r.reason);
+    }
+    gt::check(read(item) == "A-FROM-FILE" && by_handle(kItemHandle) == "A-FROM-FILE", "the store serves the file's bytes for the game's key");
+    json e = entry_of(item_id);
+    gt::check(e.is_object() && e["layers"].size() == 1 && e["layers"][0]["who"] == "retex-a" && e["layers"][0]["origin"] == "gate" &&
+                  e["layers"][0]["source"] == "retex-a:file/item.bin" && e["source"] == "file",
+              "the registry names the layer: retex-a, through the Gate, from its file: " + e.dump());
+    const std::string ro = gate_json(ref), rl = gate_json("assets[" + item_id + "].layers"), rk = gate_json("assets[" + item_id + "].kind"),
+                      rs = gate_json("assets[" + item_id + "].source");
+    gt::check(ro == R"("retex-a:file/item.bin")" && rl == "1" && rk == R"("resource")" && rs == R"("file")",
+              "read through the Gate: override, layers, kind, source: " + ro + " " + rl + " " + rk + " " + rs);
+
+    std::puts("-- 3: another mod's override from another asset of the same kind: served over the first, both named");
+    const uint64_t t2 = gate_write(b, ref, json(other_id).dump());
+    turn();
+    gt::check(gt::res(*g_gate, t2).outcome == KILN_GATE_APPLIED && read(item) == "GAME-OTHER", "B serves the other asset's bytes");
+    e = entry_of(item_id);
+    gt::check(e["layers"].size() == 2 && e["winner"] == "retex-b" && e["layers"][1]["source"] == other_id, "two layers, retex-b served: " + e.dump());
+    const json rep = json::parse(store_registry_json());
+    bool conflict = false;
+    for (const json& c : rep["conflicts"]) conflict = conflict || (c["asset"] == item_id && c["winner"] == "retex-b");
+    gt::check(conflict, "the report's conflict line names both owners");
+    const json other_e = entry_of(other_id);
+    gt::check(other_e.is_null() || (other_e.contains("usedBy") && other_e["usedBy"][0] == item_id),
+              "an asset another layer serves lists it in usedBy when it has an entry");
+    std::string jbuf(1 << 16, '\0');
+    size_t jn = 0;
+    gt::check(g_gate->journal_json(ks(ref), jbuf.data(), jbuf.size(), &jn) == KILN_OK && jbuf.find("retex-b") != std::string::npos,
+              "the Gate's journal of the field is the binder's entry");
+
+    std::puts("-- 4: refusals, per write");
+    const uint64_t t3 = gate_write(b, ref, R"("retex-a:file/item.bin")");
+    const uint64_t t4 = gate_write(b, ref, R"("game:resource.12345678/33333333-4444-5555-6666-777777777777")");
+    const uint64_t t5 = gate_write(b, "assets[" + item_id + "].kind", R"("model")");
+    turn();
+    const KilnGateResult r3 = gt::res(*g_gate, t3), r4 = gt::res(*g_gate, t4);  // a result is kept until it is read twice
+    gt::check(r3.outcome == KILN_GATE_REFUSED && std::string(r3.reason).find("own assets folder") != std::string::npos,
+              "a file of another mod's folder: refused");
+    gt::check(r4.outcome == KILN_GATE_REFUSED && std::string(r4.reason).find("same kind") != std::string::npos,
+              std::string("an asset of another kind: refused: ") + r4.reason);
+    gt::check(gt::res(*g_gate, t5).outcome == KILN_GATE_REFUSED, "a read-only field: refused");
+    gt::check(read(item) == "GAME-OTHER" && entry_of(item_id)["layers"].size() == 2, "a refusal changes nothing");
+
+    std::puts("-- 5: the writer's layer off: an empty override, and the mod's removal");
+    const uint64_t t6 = gate_write(b, ref, R"("")");
+    turn();
+    gt::check(gt::res(*g_gate, t6).outcome == KILN_GATE_APPLIED && read(item) == "A-FROM-FILE" && entry_of(item_id)["layers"].size() == 1,
+              "an empty override takes the writer's layer off: A served again");
+    g_core.revoke(a);
+    op_revert_owner(a);  // kiln.assets' own revoke observer does this in a game
+    turn();
+    turn();
+    gt::check(read(item) == "GAME-ITEM" && entry_of(item_id).is_null(), "the mod removed: its layer is gone, the game's bytes are served");
+
+    std::puts("-- 6: a run-time writer's loaded scalar: journaled as its one-time write, put back when it is removed");
+    const KilnOwner pkg = g_core.make("mod:sfi-pack");
+    KilnAssetKey ik{};
+    std::memcpy(ik.guid, item.g, 16);
+    ik.type = item.type;
+    g_scalar[scalar_key(ik, 24)] = 9;
+    gate_note_loaded(pkg, ik, 24, 4, 7, 9, "shroudforge:pack");
+    turn();
+    const std::string place = "assets[" + item_id + "@24:4].loaded";
+    jn = 0;
+    gt::check(g_gate->journal_json(ks(place), jbuf.data(), jbuf.size(), &jn) == KILN_OK, "the place has a journal");
+    gt::check(gate_json(place) == "9", "read through the Gate: the scalar now (9)");
+    const std::string grep = gt::report(*g_gate);
+    gt::check(grep.find("sfi-pack") != std::string::npos, "the Gate's report names the writer");
+    g_core.revoke(pkg);
+    for (int i = 0; i < 4; ++i) turn();
+    gt::check(g_reverts.size() == 1 && g_reverts[0].bits == 7 && g_reverts[0].expect == 9 && g_scalar[scalar_key(ik, 24)] == 7,
+              "removed: the scalar put back to 7 by the binder's compare-exchange (off the world thread)");
+    g_scalar[scalar_key(ik, 40)] = 5;
+    const KilnOwner pkg2 = g_core.make("mod:sfi-pack-2");
+    gate_note_loaded(pkg2, ik, 40, 4, 3, 5, "shroudforge:pack2");
+    turn();
+    g_scalar[scalar_key(ik, 40)] = 6;  // the game (or another writer) changed it since
+    g_core.revoke(pkg2);
+    for (int i = 0; i < 4; ++i) turn();
+    gt::check(g_reverts.size() == 1 && g_scalar[scalar_key(ik, 40)] == 6, "changed since: drifted, kept (no revert attempted)");
+
+    std::printf("gate-binder: %d passed, %d failed\n", gt::g_pass, gt::g_fail);
+    g_gate.reset();
+    return gt::g_fail ? 1 : 0;
+}

@@ -366,7 +366,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_assets::KilnLoadedWriteRecord, after) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_assets::KilnLoadedWriteRecord, writer) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_assets::KilnLoadedWriteRecord, field) == 208);
-    assert!(core::mem::size_of::<crate::services::kiln_assets::KilnAssetsApi>() == 272);
+    assert!(core::mem::size_of::<crate::services::kiln_assets::KilnAssetsApi>() == 296);
     assert!(core::mem::align_of::<crate::services::kiln_assets::KilnAssetsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_assets::KilnAssetsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_assets::KilnAssetsApi, icon_register_png) == 8);
@@ -402,6 +402,9 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_assets::KilnAssetsApi, loaded_scalar_compare_exchange) == 248);
     assert!(core::mem::offset_of!(crate::services::kiln_assets::KilnAssetsApi, loaded_scalar_compare_exchange_named) == 256);
     assert!(core::mem::offset_of!(crate::services::kiln_assets::KilnAssetsApi, loaded_write_records) == 264);
+    assert!(core::mem::offset_of!(crate::services::kiln_assets::KilnAssetsApi, registry_json) == 272);
+    assert!(core::mem::offset_of!(crate::services::kiln_assets::KilnAssetsApi, ref_declare) == 280);
+    assert!(core::mem::offset_of!(crate::services::kiln_assets::KilnAssetsApi, ref_remove) == 288);
     assert!(core::mem::size_of::<crate::services::kiln_assets_vfx::KilnAssetsVfxBudget>() == 16);
     assert!(core::mem::align_of::<crate::services::kiln_assets_vfx::KilnAssetsVfxBudget>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_assets_vfx::KilnAssetsVfxBudget, size) == 0);
