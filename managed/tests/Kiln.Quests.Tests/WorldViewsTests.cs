@@ -207,6 +207,26 @@ public sealed class WorldViewsTests : IDisposable
     }
 
     [Fact]
+    public void A_component_whose_reference_is_none_is_there_as_the_byte_reader_counts_it()
+    {
+        // review of G3b: a boss health bar with no display name (an all-zero LocaTag reference) and a map marker with no id: the
+        // template holds the components, so the byte reader counts them (a boss, tag 0); the views read such a reference as null
+        // ("none"), the read answers all the same: the component is there
+        var nameless = new T("Enemy_Test_Nameless", Guid.NewGuid(), Extra: ["BossHealthBar", "MapMarker"]);
+        _ids[nameless.Guid] = nameless.Id;
+        AddTemplate(nameless);
+        _views.Value(ViewWorldData.TemplateView, nameless.Id, "components[bossHealthBar].displayName", null)
+              .Value(ViewWorldData.TemplateView, nameless.Id, "components[mapMarker].markerId", null);
+        var raw = new RawWorldData(_bytes).Template(nameless.Guid)!;
+        var views = new ViewWorldData(_bytes).Template(nameless.Guid)!;
+
+        Assert.True(raw.IsBoss);
+        Assert.Equal(Text(raw), Text(views));
+        Assert.Equal(raw.Components.Order(), views.Components.Order());
+        Assert.Single(WorldCatalogBuilder.BossPlacers([views]));   // the boss list finds it, as from the bytes
+    }
+
+    [Fact]
     public void Without_a_registry_the_index_takes_the_labelled_byte_route_and_a_server_with_open_views_the_views()
     {
         Assert.True(ViewWorldData.Open(out _, out var registry) is false && registry);   // a registry whose views have no query db yet

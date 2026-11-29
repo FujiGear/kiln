@@ -191,17 +191,21 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
         TriggerOp? kill = null;
         var killScene = false;
         JsonNode? C(string kind, string field = "") => Read(TemplateView, id, $"components[{kind}]" + (field.Length > 0 ? "." + field : ""));
-        if (C("bossHealthBar", "displayName") is { } bn)
+        // a component the template holds: its field's read answers, also with null (a reference that is none: a boss bar with no
+        // name), as the byte reader counts every component a template holds (review of G3b)
+        bool Has(string kind, string field, out JsonNode? v) =>
+            RegistryReads.Advanced(TemplateView, id, $"components[{kind}].{field}", out v, out _) == RegistryReads.Ok;
+        if (Has("bossHealthBar", "displayName", out var bn))
         {
             comps.Add(GameLayout.BossHealthBar);
             bar = Tag(bn);
         }
-        if (C("mapMarker", "markerId") is { } mn)
+        if (Has("mapMarker", "markerId", out var mn))
         {
             comps.Add(GameLayout.MapMarker);
             marker = Tag(mn);
         }
-        if (C("triggerSpawner", "entityTemplate") is { } te)
+        if (Has("triggerSpawner", "entityTemplate", out var te))
         {
             comps.Add(GameLayout.TriggerSpawner);
             if (Ref(te) is { } g) spawns.Add(g);
