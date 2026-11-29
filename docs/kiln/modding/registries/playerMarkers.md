@@ -16,4 +16,4 @@ Markers the server sends to one player (kiln.markers' server layers; e:0 is not 
 | `send` | - | A marker sent to the player (kiln.markers send). Old calls are recorded here with their mod. Unproven: refused (performed through Kiln.Markers' Markers.Send (its calls are recorded here with their mod); not a Gate action yet). |
 | `unsend` | `key` (string) | Takes a sent marker of the calling mod back by its key. Receipt: `removed` (bool). |
 | `clear` | - | Takes back every marker the calling mod sent to the player. Receipt: `cleared` (bool). |
-| `suppress` | - | Hides a sent marker from the player without removing it. Old calls are recorded here with their mod. Unproven: refused (performed through Kiln.Markers (its calls are recorded here with their mod); not a Gate action yet). |
+| `suppress` | `key` (string) | Hides one of the calling mod's sent markers from the player without removing it (Kiln.Markers' SuppressSent); unsend or clear shows it again. Receipt: `suppressed` (bool). |

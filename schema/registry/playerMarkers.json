@@ -51,10 +51,17 @@
       "state": "proven"
     },
     "suppress": {
-      "doc": "Hides a sent marker from the player without removing it. Old calls are recorded here with their mod.",
-      "arguments": {},
-      "state": "unproven",
-      "reason": "performed through Kiln.Markers (its calls are recorded here with their mod); not a Gate action yet"
+      "doc": "Hides one of the calling mod's sent markers from the player without removing it (Kiln.Markers' SuppressSent); unsend or clear shows it again.",
+      "arguments": {
+        "key": {
+          "type": "string",
+          "doc": "The marker's key."
+        }
+      },
+      "receipt": {
+        "suppressed": "bool"
+      },
+      "state": "proven"
     }
   }
 }

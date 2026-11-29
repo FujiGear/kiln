@@ -6,9 +6,12 @@
 // turn; the server still checks it as the player's own input), and input (kiln.client.game_input's repeats, recorded
 // with their mod). kiln.client's table keeps its immediate behaviour and records each building request and game input
 // repeat with the Gate under its caller. A game client's only (kiln.client starts nothing of this on a server); the kind
-// registers when the Gate's tables are up (kiln.client's start, then again at a client world's start).
+// registers when the Gate's tables are up (kiln.client's start, then again at a client world's start). On a dedicated server
+// kiln.client names the six client-owned kinds no server service registers (client_gate_server.h), so that a server mod's
+// write and a client's request of one are refused gate:client_owned like localCamera's.
 // No game memory here: client.cpp, client_input.cpp and the crosshair and game input services touch it.
 #include <atomic>
+#include <mutex>
 #include <string>
 
 #include "../gate_schema.g.h"
@@ -16,6 +19,7 @@
 #include "../registry.h"
 #include "client_gate.h"
 #include "client_gate_build.h"
+#include "client_gate_server.h"
 #include "gate_host.h"
 #include "service.h"
 #include "services/kiln_client.h"
@@ -27,6 +31,17 @@ namespace {
 namespace gs = kiln::gate::schema;
 
 std::atomic<KilnOwner> g_owner{0};
+
+KilnOwner owner() {
+    KilnOwner o = g_owner.load();
+    if (!o) {
+        static std::mutex mu;
+        std::lock_guard l(mu);
+        o = g_owner.load();
+        if (!o) g_owner.store(o = reg::owner_create("kiln.client"));
+    }
+    return o;
+}
 
 const KilnClientApi* client() { return static_cast<const KilnClientApi*>(svc::find(KILN_CLIENT_SERVICE, KILN_CLIENT_VERSION)); }
 
@@ -93,16 +108,29 @@ void client_gate_start() {
     if (kind().attached()) return;
     const KilnGateInternalApi* gate = kiln::gate::table_internal();
     if (!gate) return;
-    KilnOwner o = g_owner.load();
-    if (!o) {
-        o = reg::owner_create("kiln.client");
-        g_owner.store(o);
-    }
+    const KilnOwner o = owner();
     kind().table().on(gs::kLocalPlayerActBuild, &build, nullptr);
     const auto* acts = static_cast<const KilnGateActionsInternalApi*>(svc::find(KILN_GATE_ACTIONS_INTERNAL_SERVICE, KILN_GATE_ACTIONS_INTERNAL_VERSION));
     std::string why;
     if (kind().attach(gate, acts, o, &why)) KLOG_I("client: localPlayer is a client-owned kind of the Gate");
     else KLOG_W("client: not on the Gate (%s)", why.c_str());
+}
+
+// a dedicated server (kiln.client's start, then each server world's start until the Gate's tables are up): the stand-ins
+void client_gate_server_start() {
+    static ServerStandIns stand;
+    static std::atomic<bool> done{false};
+    if (done.load(std::memory_order_acquire)) return;
+    const KilnGateInternalApi* gate = kiln::gate::table_internal();
+    if (!gate) return;
+    static std::mutex mu;
+    std::lock_guard l(mu);
+    if (done.load(std::memory_order_relaxed)) return;
+    const auto* acts = static_cast<const KilnGateActionsInternalApi*>(svc::find(KILN_GATE_ACTIONS_INTERNAL_SERVICE, KILN_GATE_ACTIONS_INTERNAL_VERSION));
+    const uint32_t n = stand.attach(KILN_SIDE_SERVER, gate, acts, owner());
+    done.store(true, std::memory_order_release);
+    KLOG_I("client: %u of %u client-owned kinds that no service of a dedicated server registers are named on its Gate (refused gate:client_owned)",
+           n, ServerStandIns::kCount);
 }
 
 // an old call kiln.client performed for owner: action 0 build, 1 input

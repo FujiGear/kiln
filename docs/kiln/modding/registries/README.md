@@ -78,7 +78,16 @@ Instance registries of the Gate (`Kiln.Gate`, not the registry stage) for what o
 the client's own Gate: an action applies at the client world's turn under your mod, is never sent, and a server refuses it
 (`gate:client_owned`); Kiln's older APIs for them (Kiln.Camera, Kiln.Vfx's screen effects, Kiln.Audio, Kiln.Markers,
 Kiln.Ui, Kiln.Client) work as before and their calls are recorded with your mod for Conflicts. Server sends to one player
-(`playerCamera`, `playerMarkers`) are server-owned, keyed by the player (`e:<entity>`).
+(`playerCamera`, `playerMarkers`) are server-owned, keyed by the player (`e:<entity>`). A dedicated server knows every
+client-owned registry, also those whose service runs only in a game client (`localScreen`, `localAudio`, `localRender`,
+`localUi`, `localMap`, `localPlayer`): a server mod's write and a client's request of one are refused `gate:client_owned`
+alike, before any server mod sees the request.
+
+Their fields' `joinedClient` (the generated pages' **Joined client** column) says how the Gate's views treat them:
+`localOnly` on every client-owned kind (the value is this client's own, read through its own binder; nothing of it is sent
+to the server or to another player, and the server has no view of it), `serverOnly` on `playerCamera` and `playerMarkers`
+(counts the server keeps; a joined client gets no view of them, its requests for their actions go to the server as
+`GateRequestEvent`s).
 
 | Registry | What | Page |
 |---|---|---|

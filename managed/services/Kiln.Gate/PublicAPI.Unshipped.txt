@@ -388,7 +388,7 @@
 [KILNX032]static Kiln.PlayerMarkers.Send(Kiln.GateKey key) -> Kiln.GateAction!
 [KILNX032]static Kiln.PlayerMarkers.Unsend(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!
 [KILNX032]static Kiln.PlayerMarkers.Clear(Kiln.GateKey key) -> Kiln.GateAction!
-[KILNX032]static Kiln.PlayerMarkers.Suppress(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.PlayerMarkers.Suppress(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!
 [KILNX032]Kiln.LocalTexts
 [KILNX032]const Kiln.LocalTexts.Name = "localTexts" -> string!
 [KILNX032]static readonly Kiln.LocalTexts.Count -> Kiln.GateField<int>!

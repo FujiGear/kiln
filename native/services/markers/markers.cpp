@@ -9,7 +9,8 @@
 // The Gate (lane G15; DESIGN 2.6, owner decision 12): kiln.markers is the binder of two kinds (client_gate.h):
 //  - localMarkers (client-owned, the client world): the local store's records as a view, remove and clear as actions for
 //    Kiln.Gate under the calling mod's owner at the client turn (set stays Kiln.Markers': a spec is more than a JSON line);
-//  - playerMarkers (server-owned, keyed by the recipient; e:0 is the broadcast layer): what the server sends one player.
+//  - playerMarkers (server-owned, keyed by the recipient; e:0 is the broadcast layer): what the server sends one player;
+//    unsend, clear and suppress as actions under the calling mod's owner at the server turn (send stays Kiln.Markers').
 // The table keeps its immediate behaviour and records each call with the Gate under its caller, on the kind of its layer.
 #include <windows.h>
 
@@ -393,11 +394,22 @@ void gate_clear(void*, kiln::gate::actions::Call& c) {
     if (rc != KILN_OK || r.status != KILN_MARKER_ACCEPTED) return c.refuse("gate:refused: " + text_of(r, rc));
     c.applied(cg::receipt("cleared", true));
 }
+// playerMarkers' suppress: hides one of the calling mod's sent markers from the recipient (kiln.markers suppress_sent, as
+// Kiln.Markers' SuppressSent; the server's tick thread, where the server turn runs); unsend or clear shows it again
+void gate_suppress(void*, kiln::gate::actions::Call& c) {
+    const std::string key = c.args.text("key");
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    const KilnResult rc = kmk::link_suppress_sent(c.w.owner, static_cast<KilnEntity>(c.key.a), KilnStr{key.data(), key.size()}, &r);
+    if (rc != KILN_OK || r.status != KILN_MARKER_ACCEPTED) return c.refuse("gate:refused: " + text_of(r, rc));
+    c.applied(cg::receipt("suppressed", true));
+}
 void attach_gate() {
     local_kind().table().on(gs::kLocalMarkersActRemove, &gate_remove, nullptr);
     local_kind().table().on(gs::kLocalMarkersActClear, &gate_clear, nullptr);
     player_kind().table().on(gs::kPlayerMarkersActUnsend, &gate_remove, nullptr);
     player_kind().table().on(gs::kPlayerMarkersActClear, &gate_clear, nullptr);
+    player_kind().table().on(gs::kPlayerMarkersActSuppress, &gate_suppress, nullptr);
     const auto* gate = static_cast<const KilnGateInternalApi*>(g.api->service(cg::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
     const auto* acts = static_cast<const KilnGateActionsInternalApi*>(
         g.api->service(cg::str(KILN_GATE_ACTIONS_INTERNAL_SERVICE), KILN_GATE_ACTIONS_INTERNAL_VERSION));

@@ -54,6 +54,8 @@ inline bool build_from_args(const kiln::gate::actions::Args& a, KilnEntity playe
 // kiln-core only (client_gate_kinds.cpp): the localPlayer kind's registration, and an old call of kiln.client recorded
 // under its caller (action 0 build, 1 input; request: a building request's id, 0 for none)
 void client_gate_start();
+// a dedicated server: names the client-owned kinds no service of a server registers (client_gate_server.h)
+void client_gate_server_start();
 void client_gate_noted(KilnOwner owner, uint32_t action, const char* source, KilnResult rc, uint32_t request);
 
 }  // namespace kiln::clientgate

@@ -340,9 +340,21 @@ const KilnClientApi kTable = {
     &c_building_input_cancel,
 };
 
+// a dedicated server: the Gate's tables may come up after this service
+void KILN_CALL on_server_world(const KilnWorldEvent* ev, void*) {
+    if (ev->kind == KILN_WORLD_SERVER && ev->event == KILN_WORLD_STARTED) clientgate::client_gate_server_start();
+}
+
 bool init() {
     if (!tick::installed()) return false;
-    if (image().side != KILN_SIDE_CLIENT) return true;  // state() still answers: dedicated server
+    if (image().side != KILN_SIDE_CLIENT) {  // state() still answers: dedicated server
+        // the Gate (G15): the client-owned kinds no service of a dedicated server registers are named on its Gate anyway,
+        // so a server mod's write and a client's request of one are refused gate:client_owned (client_gate_server.h)
+        KilnHandle h = 0;
+        tick::subscribe_world(0, &on_server_world, nullptr, &h);
+        clientgate::client_gate_server_start();
+        return true;
+    }
     KilnHandle h = 0;
     tick::subscribe_world(0, &on_world, nullptr, &h);
     reg::add_owner_retiring(0, &on_owner_retiring, nullptr, &h);  // a revoked owner's building input request ends

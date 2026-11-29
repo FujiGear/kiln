@@ -24,6 +24,7 @@
 #include "../src/gate_schema.g.h"
 #include "../src/services/client_gate.h"
 #include "../src/services/client_gate_build.h"
+#include "../src/services/client_gate_server.h"
 #include "../src/services/gate_actions_store.h"
 #include "../../services/audio/gate_kind.h"
 #include "../../services/camera/gate_kind.h"
@@ -267,6 +268,75 @@ void server_side() {
           "server: resolve says why: gate:client_owned");
 }
 
+// a dedicated server has no service for six client-owned kinds (kiln-screen, kiln-audio and kiln-ui.dll are skipped there,
+// kiln.ui.values and kiln.client's local player are a game client's only): the stand-ins name them on its Gate, so every
+// client-owned kind is refused alike (gate:client_owned, not gate:unmapped) and a client's kiln:gate request for one is
+// refused before the server's mods see it (the net check's condition: the ref resolves to a client-side field)
+void server_stand_ins() {
+    Screen screen;
+    g_screen = &screen;
+    {
+        Side s(KILN_SIDE_SERVER);
+        const KilnGateResult none = s.act(s.mod, "localAudio[world].play", "{}", KILN_WORLD_SERVER);
+        check(none.outcome == KILN_GATE_REFUSED && has(none.reason, "gate:unmapped"),
+              std::string("server, before the stand-ins: no localAudio kind here (") + none.reason + ")");
+        auto real = make_screen_kind();  // as if kiln.screen ran on this server: its own kind stays
+        check(real->attach(&s.t, &kActionsInternal, s.svc), "server: a service's own localScreen registers first");
+        cg::ServerStandIns stand;
+        const uint32_t n = stand.attach(KILN_SIDE_SERVER, &s.t, &kActionsInternal, s.svc);
+        check(n == cg::ServerStandIns::kCount - 1,
+              "server: the stand-ins name the five client-owned kinds no service registered (" + std::to_string(n) + ")");
+        check(stand.attach(KILN_SIDE_SERVER, &s.t, &kActionsInternal, s.svc) == n, "server: a second attach changes nothing");
+        const char* const acts[] = {"localScreen[world].play", "localAudio[world].play", "localAudio[world].stop",
+                                    "localRender[world].outline", "localUi[world].closeDetails", "localPlayer[world].build"};
+        for (const char* ref : acts) {
+            const KilnGateResult r = s.act(s.mod, ref, "{}", KILN_WORLD_SERVER);
+            check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:client_owned"),
+                  std::string("server: ") + ref + " is refused gate:client_owned (" + r.reason + ")");
+        }
+        // an action the schema leaves unproven is named by its state first, on every side (as localMarkers.set is)
+        const KilnGateResult vo = s.act(s.mod, "localAudio[world].voiceover", "{}", KILN_WORLD_SERVER);
+        check(vo.outcome == KILN_GATE_REFUSED && has(vo.reason, "gate:unproven"),
+              std::string("server: the unproven localAudio.voiceover is refused gate:unproven (") + vo.reason + ")");
+        check(screen.calls.empty(), "server: no binder ran (the service's own localScreen neither)");
+        const char* const fields[] = {"localScreen[world].playing", "localAudio[world].live", "localRender[world].outlines",
+                                      "localUi[world].providers",   "localMap[world].open",   "localPlayer[world].entity"};
+        for (const char* ref : fields) {
+            KilnGateField f{};
+            f.size = sizeof f;
+            KilnGateKey key{};
+            const bool ok = s.g->resolve(ks(ref), &f, &key) == KILN_OK;
+            check(ok && f.side == KILN_SIDE_CLIENT && (f.flags & KILN_GATE_F_CLIENT_OWNED) && f.world_kind == KILN_WORLD_CLIENT,
+                  std::string("server: ") + ref + " resolves as a client-owned field (a client's request for it is refused before GateRequestEvent)");
+        }
+        KilnGateField f{};
+        f.size = sizeof f;
+        KilnGateKey key{};
+        KilnContentValue v{};
+        check(s.g->resolve(ks("localAudio[world].live"), &f, &key) == KILN_OK && s.g->read(s.mod, f.id, &key, &v) == KILN_ERR_UNAVAILABLE,
+              "server: a stand-in's view reads as unavailable (no binder here)");
+        check(s.g->resolve(ks("localScreen[world].playing"), &f, &key) == KILN_OK && s.g->read(s.mod, f.id, &key, &v) == KILN_OK && v.i == 2,
+              "server: the service's own localScreen still reads through its binder");
+        KilnGateHold h{};
+        h.size = sizeof h;
+        h.kind = KILN_GATE_PIN;
+        h.ref = ks("localPlayer[world].entity");
+        h.lo = vi(1);
+        KilnHandle hh = 0;
+        check(s.g->hold(s.mod, &h, &hh, nullptr) != KILN_OK && hh == 0, "server: a hold of a stand-in's field is refused");
+        check(s.queued(KILN_WORLD_SERVER) == 0 && s.queued(KILN_WORLD_CLIENT) == 0, "server: nothing of it is queued");
+    }
+    {
+        Side c(KILN_SIDE_CLIENT);
+        cg::ServerStandIns stand;
+        check(stand.attach(KILN_SIDE_CLIENT, &c.t, &kActionsInternal, c.svc) == 0, "client: no stand-in on a game client");
+        KilnGateField f{};
+        f.size = sizeof f;
+        KilnGateKey key{};
+        check(c.g->resolve(ks("localAudio[world].live"), &f, &key) != KILN_OK, "client: ... the services register the real kinds there");
+    }
+}
+
 // a server-owned per-player kind: playerCamera (server world, side server, key entity)
 uint32_t g_mode_calls = 0;
 void mode_handler(void*, A::Call& c) {
@@ -322,9 +392,107 @@ void server_owned() {
     }
 }
 
+// An action's key is its kind's. The core checks a value write's key kind, not an action's, so a call by field handle
+// (kiln.gate write() with field and key) may carry any key; kiln.camera and kiln.markers serve a client-owned and a
+// server-owned kind with one handler each and tell the two apart by the key's kind. An entity key on localCamera.apply
+// would run playerCamera's REMOTE_VISUAL endpoint for that entity from a client-owned kind, a world key on
+// playerMarkers.clear the local store's clear, and a missing key on localCamera.apply the remote endpoint for entity 0.
+struct KeySeen {
+    uint32_t calls = 0;
+    uint32_t kind = 99;
+    uint64_t a = 0;
+};
+KeySeen g_seen;
+void seen_handler(void*, A::Call& c) {
+    ++g_seen.calls;
+    g_seen.kind = c.key.kind;
+    g_seen.a = c.key.a;
+    c.applied();
+}
+KilnGateResult act_by_handle(Side& s, const cg::Kind& k, uint32_t action_field, const KilnGateKey& key, const char* json, uint32_t world) {
+    KilnGateWrite w{};
+    w.size = sizeof w;
+    w.kind = KILN_GATE_ACTION;
+    w.field = k.field(action_field);
+    w.key = key;
+    w.json = ks(json);
+    uint64_t t = 0;
+    KilnGateResult r{};
+    r.size = sizeof r;
+    if (s.g->write(s.mod, &w, &t) != KILN_OK) return std::snprintf(r.reason, sizeof r.reason, "write() failed"), r;
+    s.turn(world);
+    s.g->result(t, &r);
+    return r;
+}
+void action_keys() {
+    g_seen = KeySeen{};
+    const char* lens = R"({"durationMs": 500, "fov": 40})";
+    {
+        Side c(KILN_SIDE_CLIENT);
+        cg::Callbacks cb;
+        cb.read = &no_read;
+        cg::Kind local(gs::kLocalCameraRegistry, gs::kLocalCameraFields, gs::kLocalCameraFieldCount, gs::kLocalCameraActions,
+                       gs::kLocalCameraActionCount, gs::kLocalCameraKey, KILN_WORLD_CLIENT, gs::kLocalCameraSide, cb);
+        local.table().on(gs::kLocalCameraActApply, &seen_handler, nullptr);
+        check(local.attach(&c.t, &kActionsInternal, c.svc), "keys: localCamera registers on a client");
+        KilnGateResult r = act_by_handle(c, local, gs::kLocalCameraFieldApply, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, 7, 0}, lens,
+                                         KILN_WORLD_CLIENT);
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:no_key") && g_seen.calls == 0,
+              std::string("keys: an entity key on the client-owned localCamera.apply is refused gate:no_key, no handler runs (") + r.reason + ")");
+        r = act_by_handle(c, local, gs::kLocalCameraFieldApply, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_NONE, 0, 0}, lens, KILN_WORLD_CLIENT);
+        check(r.outcome == KILN_GATE_APPLIED && g_seen.calls == 1 && g_seen.kind == KILN_GATE_KEY_WORLD,
+              std::string("keys: a world kind's action without a key gets its world key (") + r.reason + ")");
+        r = c.act(c.mod, "localCamera[world].apply", lens, KILN_WORLD_CLIENT);
+        check(r.outcome == KILN_GATE_APPLIED && g_seen.calls == 2 && g_seen.kind == KILN_GATE_KEY_WORLD, "keys: the text ref's world key, as before");
+    }
+    {
+        Side s(KILN_SIDE_SERVER);
+        cg::Callbacks cb;
+        cb.read = &no_read;
+        cg::Kind player(gs::kPlayerCameraRegistry, gs::kPlayerCameraFields, gs::kPlayerCameraFieldCount, gs::kPlayerCameraActions,
+                        gs::kPlayerCameraActionCount, gs::kPlayerCameraKey, KILN_WORLD_SERVER, gs::kPlayerCameraSide, cb);
+        player.table().on(gs::kPlayerCameraActVisual, &seen_handler, nullptr);
+        check(player.attach(&s.t, &kActionsInternal, s.svc), "keys: playerCamera registers on a server");
+        KilnGateResult r = act_by_handle(s, player, gs::kPlayerCameraFieldVisual, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0}, lens,
+                                         KILN_WORLD_SERVER);
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:no_key") && g_seen.calls == 2,
+              std::string("keys: a world key on the per-player playerCamera.visual is refused gate:no_key (") + r.reason + ")");
+        r = act_by_handle(s, player, gs::kPlayerCameraFieldVisual, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, 0, 0}, lens, KILN_WORLD_SERVER);
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:no_key") && g_seen.calls == 2,
+              std::string("keys: entity 0 is no recipient (") + r.reason + ")");
+        r = s.act(s.mod, "playerCamera[e:9].visual", lens, KILN_WORLD_SERVER);
+        check(r.outcome == KILN_GATE_APPLIED && g_seen.calls == 3 && g_seen.kind == KILN_GATE_KEY_ENTITY && g_seen.a == 9,
+              "keys: playerCamera[e:9] reaches its handler with e:9, as before");
+    }
+}
+
 // the generated descriptor of an action, to check a mapper's arguments as the framework does
 bool args_of(const KilnGateActionDesc* acts, uint32_t index, const char* json, A::Args* out, std::string* why) {
     return A::parse(acts[index], json, out, why);
+}
+
+// playerMarkers.suppress is a Gate action like unsend (Kiln.Markers' SuppressSent: the calling mod's sent marker by its key,
+// one recipient, the server's tick thread): it was refused gate:unproven with no arguments although the old call is proven
+// and takes one plain key
+void suppress_action() {
+    A::Args a;
+    std::string why;
+    const KilnGateActionDesc& d = gs::kPlayerMarkersActions[gs::kPlayerMarkersActSuppress];
+    check(gs::kPlayerMarkersFields[d.field].mapping == 0, "suppress: playerMarkers.suppress is proven (mapped)");
+    check(args_of(gs::kPlayerMarkersActions, gs::kPlayerMarkersActSuppress, R"({"key": "camp"})", &a, &why) && a.text("key") == "camp",
+          "suppress: it takes the marker's key (" + why + ")");
+    check(!args_of(gs::kPlayerMarkersActions, gs::kPlayerMarkersActSuppress, "{}", &a, &why) && has(why, "key"), "suppress: the key is required");
+    Side s(KILN_SIDE_SERVER);
+    cg::Callbacks cb;
+    cb.read = &no_read;
+    cg::Kind player(gs::kPlayerMarkersRegistry, gs::kPlayerMarkersFields, gs::kPlayerMarkersFieldCount, gs::kPlayerMarkersActions,
+                    gs::kPlayerMarkersActionCount, gs::kPlayerMarkersKey, KILN_WORLD_SERVER, gs::kPlayerMarkersSide, cb);
+    g_seen = KeySeen{};
+    player.table().on(gs::kPlayerMarkersActSuppress, &seen_handler, nullptr);
+    check(player.attach(&s.t, &kActionsInternal, s.svc), "suppress: playerMarkers registers on a server");
+    const KilnGateResult r = s.act(s.mod, "playerMarkers[e:12].suppress", R"({"key": "camp"})", KILN_WORLD_SERVER);
+    check(r.outcome == KILN_GATE_APPLIED && g_seen.calls == 1 && g_seen.a == 12,
+          std::string("suppress: a server mod's suppress for e:12 reaches its handler at the server turn (") + r.reason + ")");
 }
 
 void screen_mapper() {
@@ -452,7 +620,10 @@ void cost() {
 int main() {
     client_side();
     server_side();
+    server_stand_ins();
     server_owned();
+    action_keys();
+    suppress_action();
     screen_mapper();
     camera_mapper();
     audio_mapper();

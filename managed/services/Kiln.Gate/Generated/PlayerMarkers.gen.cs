@@ -30,10 +30,11 @@ public static class PlayerMarkers
         var a = new global::Kiln.GateArgs();
         return global::Kiln.GateActions.Of(Name, key, "clear", a);
     }
-    /// <summary>Hides a sent marker from the player without removing it. Old calls are recorded here with their mod.</summary>
-    public static global::Kiln.GateAction Suppress(global::Kiln.GateKey key)
+    /// <summary>Hides one of the calling mod's sent markers from the player without removing it (Kiln.Markers' SuppressSent); unsend or clear shows it again.</summary>
+    public static global::Kiln.GateAction Suppress(global::Kiln.GateKey key, string keyArgument)
     {
         var a = new global::Kiln.GateArgs();
+        a.Set("key", keyArgument);
         return global::Kiln.GateActions.Of(Name, key, "suppress", a);
     }
 }
