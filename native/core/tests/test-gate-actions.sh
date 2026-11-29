@@ -18,6 +18,11 @@ cxx=${CXX:-$(command -v clang++ || command -v g++)}
     -I"$here/../abi" -I"$here/../src" -I"$here/../../third_party" -o "$out/gate_events_test" "$here/gate_events_test.cpp" \
     "$here/../src/services/gate_core.cpp"
 "$out/gate_events_test"
+# the per-use counters (src/gate_counter.h) and Kind::flush under ThreadSanitizer: workers bump while the turn flushes
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=thread \
+    -I"$here/../abi" -I"$here/../src" -I"$here/../../third_party" -o "$out/gate_counter_tsan_test" "$here/gate_counter_tsan_test.cpp" \
+    "$here/../src/services/gate_core.cpp"
+TSAN_OPTIONS="halt_on_error=1 second_deadlock_stack=1 ${TSAN_OPTIONS:-}" "$out/gate_counter_tsan_test"
 # the public header alone, as C11 and C++20, host and Windows x64 layout (its static asserts are the layout)
 for target in "" "--target=x86_64-pc-windows-msvc"; do
     printf '#include "services/kiln_gate_actions.h"\nint main(void) { return 0; }\n' > "$out/gate_actions_abi.c"
