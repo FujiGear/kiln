@@ -161,6 +161,61 @@ void test_refusals() {
     check(f.g->write(m, &bh, &t) == KILN_OK && has(res(*f.g, t).reason, "gate:unmapped"), "an unknown handle: gate:unmapped");
 }
 
+void test_binder_owner_revoked() {
+    Fixture f;
+    struct BlockingBinder : Creatures {
+        std::promise<void> entered, revoking, revoked;
+        bool revoke_waited = false;
+        unsigned reads = 0, formats = 0;
+    } old;
+    old.registry = "ownedKind";
+    old.build();
+    old.kind.key_alive = nullptr;
+    old.kind.format_key = [](void* u, const KilnGateKey*, char*, size_t, size_t*) -> KilnResult {
+        ++static_cast<BlockingBinder*>(static_cast<Creatures*>(u))->formats;
+        return KILN_ERR_NOT_FOUND;
+    };
+    old.kind.read = [](void* u, const KilnGateKey*, uint32_t, KilnContentValue* out) -> KilnResult {
+        auto& b = *static_cast<BlockingBinder*>(static_cast<Creatures*>(u));
+        if (++b.reads == 1) {
+            b.entered.set_value();
+            if (b.revoking.get_future().wait_for(std::chrono::seconds(2)) == std::future_status::ready)
+                b.revoke_waited = b.revoked.get_future().wait_for(std::chrono::milliseconds(200)) == std::future_status::timeout;
+        }
+        *out = vi(17);
+        return KILN_OK;
+    };
+    const auto service = f.core.make("service:kiln-owned");
+    f.g->register_kind(service, &old.kind, &old.kind_id, &old.first);
+    auto entered = old.entered.get_future();
+    std::thread revoker([&] {
+        if (entered.wait_for(std::chrono::seconds(2)) != std::future_status::ready) return;
+        old.revoking.set_value();
+        f.core.revoke(service);
+        old.revoked.set_value();
+    });
+    auto key = Creatures::key(1);
+    KilnContentValue value{};
+    const auto reader = f.mod("reader");
+    KilnHandle sub = 0;
+    f.g->subscribe(reader, 1u << KILN_GATE_REFUSED, [](const KilnGateResult*, KilnStr, void*) {}, nullptr, &sub);
+    auto w = wr(old.first, key, vi(120));
+    uint64_t ticket = 0;
+    f.g->write(reader, &w, &ticket);
+    f.g->read(reader, old.first, &key, &value);
+    revoker.join();
+    check(old.revoke_waited, "binder owner revoke waits for a running read");
+    check(f.g->read(reader, old.first, &key, &value) == KILN_ERR_NOT_FOUND && old.reads == 1,
+          "a revoked binder never receives another read");
+    Creatures replacement;
+    replacement.registry = old.registry;
+    check(replacement.add(*f.g, f.core.make("service:kiln-owned")) && replacement.first != old.first,
+          "a replacement service registers the same kind with fresh field handles");
+    f.turn();
+    check(res(*f.g, ticket).outcome == KILN_GATE_REFUSED && old.formats == 0 && old.calls.empty() && replacement.calls.empty(),
+          "a queued write and its notice cannot call the retired binder or use its replacement");
+}
+
 void test_resolve() {
     Fixture f;
     KilnGateField fl{};
@@ -2035,6 +2090,7 @@ int main() {
     test_restored_hold_base();
     test_order_generations();
     test_refusals();
+    test_binder_owner_revoked();
     test_resolve();
     test_ticketed_hold_limit_release();
     test_holds_composition();

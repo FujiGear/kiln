@@ -351,6 +351,7 @@ struct Gate::Impl {
         bool alive = true;
         bool failed = false;
         bool builtin_raw = false;
+        CallbackState calls{};
     };
     std::shared_mutex kmu;
     std::vector<std::unique_ptr<Kind>> kinds;            // id = index + 1
@@ -850,8 +851,7 @@ struct Gate::Impl {
     // a claimed key: *field / *key become the claiming field's; true when redirected (claim_service: the claiming owner)
     bool claim_redirect(uint32_t* field, KilnGateKey* key, KilnOwner* claim_service = nullptr) {
         Claim cl;
-        Kind ck;  // the claiming kind (its resolve_key reads the mapped text)
-        uint32_t ki = 0;  // its index (the fault guard marks it failed)
+        Kind* claiming;  // Kind descriptors have stable storage even after removal
         {
             std::shared_lock l(kmu);
             if (claims.empty() || !key || key->kind == KILN_GATE_KEY_NONE) return false;
@@ -867,16 +867,15 @@ struct Gate::Impl {
             // claiming field that is not mapped on this build (unproven, removed: it refuses writes): the claimed field's own
             // cell serves its keys until a proof maps it (set_mapping), then the claim applies
             if (!field_of(cl.field, &tk, &tf) || !tk->alive || tk->failed || tf->desc.mapping != 0 /* KILN_REGISTRY_MAPPED */) return false;
-            ck.desc = tk->desc, ck.registry = tk->registry, ck.builtin_raw = tk->builtin_raw, ck.failed = tk->failed;
-            ki = tf->kind;
+            claiming = tk;
         }
         char text[160] = {};
         size_t len = 0;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!guarded(ki, [&] { rc = cl.map(cl.user, key, text, sizeof text, &len); }) || rc != KILN_OK || len >= sizeof text) return false;
+        if (!guarded(*claiming, [&] { rc = cl.map(cl.user, key, text, sizeof text, &len); }) || rc != KILN_OK || len >= sizeof text) return false;
         KilnGateKey out{sizeof(KilnGateKey), 0, 0, 0};
         std::string why;
-        if (key_of(ck, std::string_view(text, len), &out, &why) != KILN_OK) return false;
+        if (key_of(*claiming, std::string_view(text, len), &out, &why) != KILN_OK) return false;
         out.size = sizeof(KilnGateKey);
         *field = cl.field;
         *key = out;
@@ -890,8 +889,9 @@ struct Gate::Impl {
         claim_redirect(field, key);
         Alias a;
         std::string name;
-        uint32_t kind_index = 0, target = 0;
-        Kind tcopy;  // the target kind (its resolve_key reads the mapped text)
+        uint32_t target = 0;
+        Kind* source;
+        Kind* target_kind = nullptr;
         {
             std::shared_lock l(kmu);
             if (aliases.empty()) return true;
@@ -905,13 +905,13 @@ struct Gate::Impl {
             }
             a = it->second;
             name = k->registry + "." + f->name;
-            kind_index = f->kind;
+            source = k;
             auto t = kind_by_name.find(a.target_registry);
             if (t != kind_by_name.end() && kinds[t->second]->alive) {
-                const Kind& tk = *kinds[t->second];
+                Kind& tk = *kinds[t->second];
                 for (uint32_t i = 0; i < tk.count; ++i)
                     if (fields[tk.first - 1 + i].name == a.target_field) target = tk.first + i;
-                tcopy.desc = tk.desc, tcopy.registry = tk.registry, tcopy.builtin_raw = tk.builtin_raw, tcopy.failed = tk.failed;
+                target_kind = &tk;
             }
         }
         if (!target) {
@@ -925,7 +925,7 @@ struct Gate::Impl {
         char text[160] = {};
         size_t len = 0;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!guarded(kind_index, [&] { rc = a.map(a.user, key, text, sizeof text, &len); })) rc = KILN_ERR_INTERNAL;
+        if (!guarded(*source, [&] { rc = a.map(a.user, key, text, sizeof text, &len); })) rc = KILN_ERR_INTERNAL;
         if (rc == KILN_OK && len >= sizeof text) rc = KILN_ERR_INTERNAL;
         if (rc != KILN_OK) {
             *why = "gate:no_key: " + ref_text(*field, *key) + " names no " + a.target_registry + " key now (" +
@@ -934,7 +934,7 @@ struct Gate::Impl {
         }
         KilnGateKey out{sizeof(KilnGateKey), 0, 0, 0};
         std::string kwhy;
-        if (key_of(tcopy, std::string_view(text, len), &out, &kwhy) != KILN_OK) {
+        if (key_of(*target_kind, std::string_view(text, len), &out, &kwhy) != KILN_OK) {
             *why = "gate:no_key: " + ref_text(*field, *key) + " is " + a.target_registry + "[" + std::string(text, len) +
                    "], which " + a.target_registry + " does not know (" + kwhy + ")";
             return false;
@@ -1183,9 +1183,9 @@ struct Gate::Impl {
 
     // ============================================================================================ refs and keys ==
 
-    std::string key_text(const Kind& k, const KilnGateKey& key) { return key_text_desc(k.desc, k.builtin_raw, key); }
-    std::string key_text_desc(const KilnGateKindDesc& d, bool raw_kind, const KilnGateKey& key) {
-        if (raw_kind) {
+    std::string key_text(Kind& k, const KilnGateKey& key) {
+        const auto& d = k.desc;
+        if (k.builtin_raw) {
             char b[64];
             std::snprintf(b, sizeof b, "addr:0x%llx:%llu", static_cast<unsigned long long>(key.a),
                           static_cast<unsigned long long>(key.b));
@@ -1200,7 +1200,9 @@ struct Gate::Impl {
         if (d.format_key) {
             char buf[256];
             size_t len = 0;
-            if (d.format_key(d.user, &key, buf, sizeof buf, &len) == KILN_OK) return std::string(buf, std::min(len, sizeof buf - 1));
+            KilnResult rc = KILN_ERR_INTERNAL;
+            if (guarded(k, [&] { rc = d.format_key(d.user, &key, buf, sizeof buf, &len); }) && rc == KILN_OK)
+                return std::string(buf, std::min(len, sizeof buf - 1));
         }
         char b[80];
         std::snprintf(b, sizeof b, "%u:%llu.%llu", key.kind, static_cast<unsigned long long>(key.a),
@@ -1208,10 +1210,12 @@ struct Gate::Impl {
         return b;
     }
     std::string ref_text(uint32_t field, const KilnGateKey& key) {
-        std::shared_lock l(kmu);
         Kind* k;
         FieldInfo* f;
-        if (!field_of(field, &k, &f)) return "?";
+        {
+            std::shared_lock l(kmu);
+            if (!field_of(field, &k, &f)) return "?";
+        }
         if (k->builtin_raw) return "raw[" + key_text(*k, key) + "]";
         return k->registry + "[" + key_text(*k, key) + "]." + f->name;
     }
@@ -1347,8 +1351,7 @@ struct Gate::Impl {
             return KILN_ERR_INVALID_ARGUMENT;
         }
         uint32_t handle = 0;
-        Kind kcopy;
-        FieldInfo fcopy;
+        Kind* kind;
         {
             std::shared_lock l(kmu);
             auto it = kind_by_name.find(std::string(reg));
@@ -1363,13 +1366,12 @@ struct Gate::Impl {
                 set_reason(out->reason, "gate:unmapped: " + std::string(reg) + " has no field " + std::string(field));
                 return KILN_ERR_NOT_FOUND;
             }
-            kcopy.desc = k.desc, kcopy.registry = k.registry, kcopy.builtin_raw = k.builtin_raw, kcopy.failed = k.failed;
-            fcopy = fields[handle - 1];
+            kind = &k;
+            fill_field(k, fields[handle - 1], handle, out);
         }
-        fill_field(kcopy, fcopy, handle, out);
         if (has_key && key_out) {
             std::string why;
-            const KilnResult rc = key_of(kcopy, key, key_out, &why);
+            const KilnResult rc = key_of(*kind, key, key_out, &why);
             if (rc != KILN_OK) {
                 set_reason(out->reason, why);
                 return rc;
@@ -1406,13 +1408,17 @@ struct Gate::Impl {
         set_reason(out->reason, why);
     }
 
-    KilnResult key_of(const Kind& k, std::string_view text, KilnGateKey* out, std::string* why) {
+    KilnResult key_of(Kind& k, std::string_view text, KilnGateKey* out, std::string* why) {
         *out = KilnGateKey{sizeof(KilnGateKey), k.desc.key_kind, 0, 0};
         if (k.builtin_raw) return raw_key(text, out, why);
         if (k.desc.key_kind == KILN_GATE_KEY_WORLD && (text == "world" || text.empty())) return KILN_OK;
         if (k.desc.key_kind == KILN_GATE_KEY_EVENT) return KILN_OK;
         if (k.desc.resolve_key) {
-            const KilnResult rc = k.desc.resolve_key(k.desc.user, KilnStr{text.data(), text.size()}, out);
+            KilnResult rc = KILN_ERR_INTERNAL;
+            if (!guarded(k, [&] { rc = k.desc.resolve_key(k.desc.user, KilnStr{text.data(), text.size()}, out); })) {
+                *why = "gate:no_binder: " + k.registry + " is unavailable";
+                return KILN_ERR_UNAVAILABLE;
+            }
             // review of G8p: an item by its saved instance record (i:<record id>, GateKey.ItemRecord), which no binder reads:
             // the saves' live key of the item that carries it now (gate_host.h set_record_keys), on the world's thread
             if (rc != KILN_OK && k.desc.key_kind == KILN_GATE_KEY_ITEM && text.rfind("i:", 0) == 0)
@@ -2258,17 +2264,19 @@ struct Gate::Impl {
 
     // a binder call under the fault guard; false: it faulted (the kind is marked failed)
     template <class F>
-    bool guarded(uint32_t kind_index, F&& fn) {
+    bool guarded(Kind& kind, F&& fn) {
+        CallbackState::Call call(kind.calls);
+        if (!call.owner) return false;
         struct Ctx {
             F* fn;
         } c{&fn};
         const bool ok = env.guard(env.user, [](void* p) { (*static_cast<Ctx*>(p)->fn)(); }, &c);
         if (!ok) {
             std::unique_lock l(kmu);
-            if (kind_index < kinds.size() && !kinds[kind_index]->failed) {
-                kinds[kind_index]->failed = true;
+            if (!kind.failed) {
+                kind.failed = true;
                 l.unlock();
-                log(KILN_LOG_ERROR, "gate: the binder of " + kinds[kind_index]->registry + " faulted; its fields refuse (gate:no_binder)");
+                log(KILN_LOG_ERROR, "gate: the binder of " + kind.registry + " faulted; its fields refuse (gate:no_binder)");
             }
         }
         return ok;
@@ -2278,11 +2286,11 @@ struct Gate::Impl {
         KilnGateKindDesc desc{};
         uint32_t kind_index = 0, local = 0, type = 0, flags = 0, hold_point = 0, space = 0;
         double min = 1, max = 0;
-        const std::string* registry_p = nullptr;
+        Kind* kind = nullptr;
         const std::string* name_p = nullptr;
         bool ok = false, failed = false, raw = false;
         uint32_t holds_mask = 0, cadence = 0;
-        const std::string& reg() const { static const std::string none = "?"; return registry_p ? *registry_p : none; }
+        const std::string& reg() const { static const std::string none = "?"; return kind ? kind->registry : none; }
         const std::string& nm() const { static const std::string none = "?"; return name_p ? *name_p : none; }
     };
     Bind bind_of(uint32_t field) {
@@ -2293,7 +2301,7 @@ struct Gate::Impl {
         if (!field_of(field, &k, &f) || !k->alive) return b;
         b.desc = k->desc, b.kind_index = f->kind, b.local = f->index, b.type = f->desc.type, b.flags = f->desc.flags;
         b.hold_point = k->desc.hold_point, b.space = k->desc.space, b.min = f->desc.min, b.max = f->desc.max;
-        b.registry_p = &k->registry, b.name_p = &f->name, b.ok = true, b.failed = k->failed, b.raw = k->builtin_raw;
+        b.kind = k, b.name_p = &f->name, b.ok = true, b.failed = k->failed, b.raw = k->builtin_raw;
         b.holds_mask = f->desc.holds, b.cadence = f->desc.cadence ? f->desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
         return b;
     }
@@ -2304,7 +2312,7 @@ struct Gate::Impl {
         const KilnGateKey* k;
         mutable std::string s;
         const std::string& operator()() const {
-            if (s.empty()) s = b->ok ? b->reg() + "[" + g->key_text_desc(b->desc, b->raw, *k) + "]." + b->nm() : "?";
+            if (s.empty()) s = b->ok ? b->reg() + "[" + g->key_text(*b->kind, *k) + "]." + b->nm() : "?";
             return s;
         }
     };
@@ -2312,7 +2320,7 @@ struct Gate::Impl {
     int32_t alive(const Bind& b, const KilnGateKey& key) {
         if (!b.desc.key_alive) return 1;
         int32_t r = 1;
-        if (!guarded(b.kind_index, [&] { r = b.desc.key_alive(b.desc.user, &key); })) return 0;
+        if (!guarded(*b.kind, [&] { r = b.desc.key_alive(b.desc.user, &key); })) return 0;
         // review of G8p: an item whose entity went with its player is away while Kiln.Saves keeps its record waiting for the
         // character (gate_host.h set_away): its holds stay armed and saved, and move to the item's new key when it is back
         // (asked on the world's thread only: Kiln.Saves' item data is that thread's)
@@ -2326,7 +2334,7 @@ struct Gate::Impl {
         if (!b.desc.read) return KILN_ERR_UNAVAILABLE;
         KilnResult rc = KILN_ERR_INTERNAL;
         *out = Value{};
-        if (!guarded(b.kind_index, [&] { rc = b.desc.read(b.desc.user, &key, b.local, out); })) return KILN_ERR_INTERNAL;
+        if (!guarded(*b.kind, [&] { rc = b.desc.read(b.desc.user, &key, b.local, out); })) return KILN_ERR_INTERNAL;
         return rc;
     }
     // a list field's value through the binder's read_json (a JSON array, at most 64 KiB); false: none (no read_json, a refusal,
@@ -2337,7 +2345,7 @@ struct Gate::Impl {
         std::string text(64 * 1024, '\0');
         size_t len = 0;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!guarded(b.kind_index, [&] { rc = b.desc.read_json(b.desc.user, &key, b.local, text.data(), text.size(), &len); })) return false;
+        if (!guarded(*b.kind, [&] { rc = b.desc.read_json(b.desc.user, &key, b.local, text.data(), text.size(), &len); })) return false;
         if (rc != KILN_OK || len >= text.size()) return false;
         text.resize(len);
         const size_t at = text.find_first_not_of(" \t\r\n");
@@ -2375,7 +2383,7 @@ struct Gate::Impl {
         KilnResult rc = KILN_ERR_INTERNAL;
         out->outcome = KILN_GATE_APPLIED;
         out->reason[0] = 0;
-        if (!guarded(b.kind_index, [&] { rc = b.desc.write(b.desc.user, &key, &w, out); })) {
+        if (!guarded(*b.kind, [&] { rc = b.desc.write(b.desc.user, &key, &w, out); })) {
             out->outcome = KILN_GATE_REFUSED;
             set_reason(out->reason, "gate:no_binder: the binder of " + b.reg() + " faulted");
             return;
@@ -2755,7 +2763,7 @@ struct Gate::Impl {
         return true;
     }
 
-    std::string key_text_bind(const Bind& b, const KilnGateKey& key) { return key_text_desc(b.desc, b.raw, key); }
+    std::string key_text_bind(const Bind& b, const KilnGateKey& key) { return b.kind ? key_text(*b.kind, key) : "?"; }
 
     // what a journal record counts against the journal's byte bound (journal_touch and row_of_locked add it up)
     static size_t journal_cost(const Cell& c) {
@@ -3271,7 +3279,7 @@ struct Gate::Impl {
         r.step = W.step;
         r.outcome = KILN_GATE_APPLIED;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!guarded(b.kind_index, [&] { rc = b.desc.action(b.desc.user, &e.key, &bw, &r); })) {
+        if (!guarded(*b.kind, [&] { rc = b.desc.action(b.desc.user, &e.key, &bw, &r); })) {
             finish(W.kind, e.ticket, KILN_GATE_REFUSED, nullptr, nullptr, "gate:no_binder: the binder of " + b.reg() + " faulted", 0, ref);
             return;
         }
@@ -3749,6 +3757,16 @@ struct Gate::Impl {
         finish(W.kind, t.ticket, KILN_GATE_REFUSED, nullptr, nullptr, why, KILN_GATE_RESULT_TXN);
     }
 
+    // Stop admissions under kmu. Descriptor and field storage remains valid for readers holding snapshots.
+    void retire_kind_locked(Kind& k) {
+        k.calls.close();
+        k.alive = false;
+        kind_by_name.erase(k.registry);
+        const auto owned = [&](uint32_t field) { return field >= k.first && field - k.first < k.count; };
+        std::erase_if(aliases, [&](const auto& a) { return owned(a.first); });
+        std::erase_if(claims, [&](const auto& c) { return owned(c.second.field); });
+    }
+
     // ---- removal: revokes, orphans, the reload grace ----
     void owner_revoked(KilnOwner owner) {
         std::vector<KilnOwner> subs_to_revoke;
@@ -3762,6 +3780,15 @@ struct Gate::Impl {
                 subs_to_revoke = it->second.subs;
             }
         }
+        std::vector<Kind*> retiring_kinds;
+        {
+            std::unique_lock l(kmu);
+            for (const auto& k : kinds) {
+                if (k->builtin_raw || k->service != owner) continue;
+                if (k->alive) retire_kind_locked(*k);
+                if (!k->calls.retired()) retiring_kinds.push_back(k.get());
+            }
+        }
         std::vector<std::shared_ptr<Sub>> retiring;
         {
             std::lock_guard l(smu);
@@ -3771,6 +3798,7 @@ struct Gate::Impl {
                 retiring.push_back(sub);
             }
         }
+        for (Kind* k : retiring_kinds) k->calls.wait();
         for (const auto& sub : retiring) sub->calls.wait();
         if (!retiring.empty()) prune_subs();
         std::vector<uint64_t> dropped;
@@ -4320,7 +4348,7 @@ KilnResult Gate::read_json(KilnOwner owner, KilnStr ref, char* buf, size_t cap, 
         std::string text(64 * 1024, '\0');
         size_t len = 0;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!impl_->guarded(b.kind_index, [&] { rc = b.desc.read_json(b.desc.user, &key, b.local, text.data(), text.size(), &len); }))
+        if (!impl_->guarded(*b.kind, [&] { rc = b.desc.read_json(b.desc.user, &key, b.local, text.data(), text.size(), &len); }))
             return KILN_ERR_INTERNAL;
         if (rc != KILN_OK) return rc;
         text.resize(std::min(len, text.size() - 1));
@@ -4595,7 +4623,7 @@ KilnResult Gate::event_write(KilnOwner owner, const void* event_context, uint32_
     r.outcome = KILN_GATE_APPLIED;
     KilnResult rc = KILN_ERR_INTERNAL;
     const KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_EVENT, 0, 0};
-    if (!impl_->guarded(b.kind_index, [&] { rc = b.desc.write(b.desc.user, &key, &bw, &r); })) return KILN_ERR_INTERNAL;
+    if (!impl_->guarded(*b.kind, [&] { rc = b.desc.write(b.desc.user, &key, &bw, &r); })) return KILN_ERR_INTERNAL;
     if (rc != KILN_OK) return rc;  // e.g. WRONG_THREAD: not inside the event's dispatch
     if (r.outcome == KILN_GATE_REFUSED) return KILN_ERR_UNAVAILABLE;
     // one counter per (event field, mod): writes, and who overrode whom inside one dispatch (D4)
@@ -4632,7 +4660,7 @@ KilnResult Gate::journal_json(KilnStr ref, char* buf, size_t cap, size_t* out_le
         std::string text(256 * 1024, '\0');
         size_t len = 0;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!impl_->guarded(b.kind_index, [&] { rc = b.desc.journal_json(b.desc.user, &key, b.local, text.data(), text.size(), &len); }))
+        if (!impl_->guarded(*b.kind, [&] { rc = b.desc.journal_json(b.desc.user, &key, b.local, text.data(), text.size(), &len); }))
             return KILN_ERR_INTERNAL;
         if (rc != KILN_OK) return rc;
         text.resize(std::min(len, text.size() - 1));
@@ -5094,8 +5122,8 @@ KilnResult Gate::register_kind(KilnOwner service, const KilnGateKindDesc* d, uin
         d->space > KILN_GATE_SPACE_DECL || d->space == KILN_GATE_SPACE_RAW || d->world_kind >= KILN_WORLD_KINDS ||
         d->hold_point > KILN_GATE_POINT_INLINE || !d->read)
         return KILN_ERR_INVALID_ARGUMENT;
-    if (const KilnResult rc = impl_->owner_ok(service)) return rc;
     std::unique_lock l(impl_->kmu);
+    if (const KilnResult rc = impl_->owner_ok(service)) return rc;
     const std::string name(sv(d->registry));
     if (impl_->kind_by_name.count(name) && impl_->kinds[impl_->kind_by_name[name]]->alive) return KILN_ERR_INVALID_ARGUMENT;
     std::unordered_set<std::string> names;
@@ -5136,8 +5164,9 @@ KilnResult Gate::unregister_kind(KilnOwner service, uint32_t kind) {
     if (!kind || kind > impl_->kinds.size()) return KILN_ERR_NOT_FOUND;
     Impl::Kind& k = *impl_->kinds[kind - 1];
     if (k.service != service || !k.alive || k.builtin_raw) return KILN_ERR_NOT_FOUND;
-    k.alive = false;
-    impl_->kind_by_name.erase(k.registry);
+    impl_->retire_kind_locked(k);
+    l.unlock();
+    k.calls.wait();
     return KILN_OK;
 }
 
@@ -5599,7 +5628,7 @@ KilnResult Gate::persist_key(uint32_t field, const KilnGateKey& key, std::string
     char buf[512];
     size_t len = 0;
     KilnResult rc = KILN_ERR_INTERNAL;
-    if (!impl_->guarded(b.kind_index, [&] { rc = b.desc.persist_key(b.desc.user, &key, buf, sizeof buf, &len); })) return KILN_ERR_INTERNAL;
+    if (!impl_->guarded(*b.kind, [&] { rc = b.desc.persist_key(b.desc.user, &key, buf, sizeof buf, &len); })) return KILN_ERR_INTERNAL;
     if (rc != KILN_OK) return rc;
     out->assign(buf, std::min(len, sizeof buf - 1));
     return KILN_OK;
@@ -5609,7 +5638,7 @@ KilnResult Gate::match_key(uint32_t field, std::string_view persisted, KilnGateK
     if (!b.ok) return KILN_ERR_NOT_FOUND;
     if (!b.desc.match_key) return KILN_ERR_UNAVAILABLE;
     KilnResult rc = KILN_ERR_INTERNAL;
-    if (!impl_->guarded(b.kind_index, [&] { rc = b.desc.match_key(b.desc.user, KilnStr{persisted.data(), persisted.size()}, out); }))
+    if (!impl_->guarded(*b.kind, [&] { rc = b.desc.match_key(b.desc.user, KilnStr{persisted.data(), persisted.size()}, out); }))
         return KILN_ERR_INTERNAL;
     return rc;
 }
