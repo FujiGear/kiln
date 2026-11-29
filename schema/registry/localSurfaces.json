@@ -1,0 +1,24 @@
+{
+  "registrySchema": 1,
+  "registry": "localSurfaces",
+  "typeName": "LocalSurfaces",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "The terrain surface tables as kiln.surfaces cooked them for this process's world tables (a view). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).",
+  "kind": "instance",
+  "key": "world",
+  "side": "client",
+  "worldKind": "client",
+  "fields": {
+    "state": {
+      "type": "int",
+      "readOnly": true,
+      "min": -1,
+      "max": 16,
+      "doc": "kiln.surfaces' state.",
+      "state": "proven",
+      "save": "session"
+    }
+  }
+}

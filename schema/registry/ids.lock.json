@@ -3058,6 +3058,486 @@
         }
       },
       "retired": {}
+    },
+    "clientSkills": {
+      "id": 18,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "nodes": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 1000000
+        },
+        "ready": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "clientStations": {
+      "id": 19,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "count": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 1000000
+        },
+        "ready": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "localAudio": {
+      "id": 20,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "live": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 4096
+        },
+        "voiceVolume": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 100
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "localCamera": {
+      "id": 21,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "position.x": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0
+        },
+        "position.y": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0
+        },
+        "position.z": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0
+        },
+        "fov": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 180
+        },
+        "leases": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 65536
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "localMarkers": {
+      "id": 22,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "count": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 1000000
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "localPlayer": {
+      "id": 23,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "entity": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 4294967295
+        },
+        "session": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 4294967295
+        },
+        "crosshair.hit": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        },
+        "crosshair.entity": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 4294967295
+        },
+        "crosshair.distance": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 100000
+        },
+        "crosshair.x": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0
+        },
+        "crosshair.y": {
+          "id": 7,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0
+        },
+        "crosshair.z": {
+          "id": 8,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "localRender": {
+      "id": 24,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "outlines": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 65536
+        },
+        "overlayOpen": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "localScreen": {
+      "id": 25,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "playing": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 64
+        },
+        "ready": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "localSurfaces": {
+      "id": 26,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "state": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": -1,
+          "max": 16
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "localUi": {
+      "id": 27,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "providers": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 1000000
+        },
+        "detailsOpen": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "playerAnimation": {
+      "id": 28,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "state": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": -1,
+          "max": 16
+        },
+        "states": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 65536
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "playerCamera": {
+      "id": 29,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "leases": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 65536
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "playerMarkers": {
+      "id": 30,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "sent": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 1000000
+        }
+      },
+      "retired": {},
+      "kind": "instance"
     }
   },
   "retiredRegistries": {}

@@ -1,0 +1,33 @@
+{
+  "registrySchema": 1,
+  "registry": "playerAnimation",
+  "typeName": "PlayerAnimation",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "The player animation graph as kiln.playeranim merged mods' states into it on this process (a view; the states themselves are assets, lane G12). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).",
+  "kind": "instance",
+  "key": "world",
+  "side": "client",
+  "worldKind": "client",
+  "fields": {
+    "state": {
+      "type": "int",
+      "readOnly": true,
+      "min": -1,
+      "max": 16,
+      "doc": "kiln.playeranim's state (KILN_PA_*).",
+      "state": "proven",
+      "save": "session"
+    },
+    "states": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 65536,
+      "doc": "Mods' animation states merged into the graph.",
+      "state": "proven",
+      "save": "session"
+    }
+  }
+}

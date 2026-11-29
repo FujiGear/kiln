@@ -1,0 +1,162 @@
+{
+  "registrySchema": 1,
+  "registry": "localScreen",
+  "typeName": "LocalScreen",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "Full-screen effects on this client's picture (kiln.screen: exposure, contrast, saturation, tint, vignette, a fill colour). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).",
+  "kind": "instance",
+  "key": "world",
+  "side": "client",
+  "worldKind": "client",
+  "fields": {
+    "playing": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 64,
+      "doc": "Effects playing now (fading out counts).",
+      "state": "proven",
+      "save": "session"
+    },
+    "ready": {
+      "type": "bool",
+      "readOnly": true,
+      "doc": "The pass exists: the next frame with an effect draws it.",
+      "state": "proven",
+      "save": "session"
+    }
+  },
+  "actions": {
+    "play": {
+      "doc": "Plays an effect of the calling mod (kiln_screen.h's KilnScreenEffect; what is left out is \"no change\").",
+      "arguments": {
+        "strength": {
+          "type": "number",
+          "doc": "How much of the whole effect shows.",
+          "min": 0,
+          "max": 1,
+          "required": false
+        },
+        "fadeIn": {
+          "type": "number",
+          "doc": "Seconds to reach full.",
+          "min": 0,
+          "max": 60,
+          "required": false
+        },
+        "seconds": {
+          "type": "number",
+          "doc": "Seconds at full; -1: until stopped.",
+          "min": -1,
+          "max": 3600,
+          "required": false
+        },
+        "fadeOut": {
+          "type": "number",
+          "doc": "Seconds to fade once it ends or is stopped.",
+          "min": 0,
+          "max": 60,
+          "required": false
+        },
+        "exposure": {
+          "type": "number",
+          "doc": "Stops.",
+          "min": -8,
+          "max": 8,
+          "required": false
+        },
+        "contrast": {
+          "type": "number",
+          "doc": "Around mid grey.",
+          "min": 0.05,
+          "max": 4,
+          "required": false
+        },
+        "saturation": {
+          "type": "number",
+          "doc": "0 is grey.",
+          "min": 0,
+          "max": 4,
+          "required": false
+        },
+        "gamma": {
+          "type": "number",
+          "doc": "Above 1 lifts the mid tones.",
+          "min": 0.1,
+          "max": 5,
+          "required": false
+        },
+        "temperature": {
+          "type": "number",
+          "doc": "-1 cold .. 1 warm.",
+          "min": -1,
+          "max": 1,
+          "required": false
+        },
+        "tint": {
+          "type": "json",
+          "doc": "Multiplies the picture: [r, g, b, a], each 0..1 (sRGB; a: how much).",
+          "required": false
+        },
+        "vignette": {
+          "type": "json",
+          "doc": "The colour at the edges: [r, g, b, a], each 0..1 (sRGB; a: how much).",
+          "required": false
+        },
+        "vignetteRadius": {
+          "type": "number",
+          "doc": "Where the vignette starts: 0 the centre, 1 the corners.",
+          "min": 0,
+          "max": 1,
+          "required": false
+        },
+        "vignetteSoftness": {
+          "type": "number",
+          "doc": "How far past that it reaches full.",
+          "min": 0.001,
+          "max": 2,
+          "required": false
+        },
+        "fill": {
+          "type": "json",
+          "doc": "The whole picture goes to this colour (a fade, a flash): [r, g, b, a], each 0..1 (sRGB; a: how much).",
+          "required": false
+        },
+        "order": {
+          "type": "int",
+          "doc": "Lower runs first.",
+          "min": -1000000,
+          "max": 1000000,
+          "required": false
+        }
+      },
+      "receipt": {
+        "handle": "int"
+      },
+      "state": "proven"
+    },
+    "stop": {
+      "doc": "Stops one effect of the calling mod (handle), or all of them (no handle).",
+      "arguments": {
+        "handle": {
+          "type": "int",
+          "doc": "The effect's handle.",
+          "min": 1,
+          "max": 4294967295,
+          "required": false
+        },
+        "immediate": {
+          "type": "bool",
+          "doc": "Gone from the next frame, no fade.",
+          "required": false
+        }
+      },
+      "receipt": {
+        "stopped": "int"
+      },
+      "state": "proven"
+    }
+  }
+}

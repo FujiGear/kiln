@@ -1,0 +1,31 @@
+{
+  "registrySchema": 1,
+  "registry": "clientSkills",
+  "typeName": "ClientSkills",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "A joined client's read-only copy of the local player's skill tree as the game client holds it (kiln.skills.client): a view of server-owned data.",
+  "kind": "instance",
+  "key": "world",
+  "side": "client",
+  "worldKind": "client",
+  "fields": {
+    "nodes": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 1000000,
+      "doc": "Skill nodes in the client's copy.",
+      "state": "proven",
+      "save": "session"
+    },
+    "ready": {
+      "type": "bool",
+      "readOnly": true,
+      "doc": "The tree was read in this client session.",
+      "state": "proven",
+      "save": "session"
+    }
+  }
+}

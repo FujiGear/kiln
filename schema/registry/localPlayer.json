@@ -1,0 +1,165 @@
+{
+  "registrySchema": 1,
+  "registry": "localPlayer",
+  "typeName": "LocalPlayer",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "This client's local player as the client sees it (kiln.client: the local player's entity and session, its crosshair trace) and the input Kiln sends through its own input path (building input). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).",
+  "kind": "instance",
+  "key": "world",
+  "side": "client",
+  "worldKind": "client",
+  "fields": {
+    "entity": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 4294967295,
+      "doc": "The local player's entity in the client world (0: none).",
+      "state": "proven",
+      "save": "session"
+    },
+    "session": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 4294967295,
+      "doc": "The client world's session (each joined or hosted game is one).",
+      "state": "proven",
+      "save": "session"
+    },
+    "crosshair": {
+      "type": "struct",
+      "fields": {
+        "hit": {
+          "type": "bool",
+          "readOnly": true,
+          "doc": "The game's crosshair trace hit something within its reach (a fresh sample).",
+          "state": "proven",
+          "save": "session"
+        },
+        "entity": {
+          "type": "int",
+          "readOnly": true,
+          "min": 0,
+          "max": 4294967295,
+          "doc": "The hit entity (0: terrain or nothing).",
+          "state": "proven",
+          "save": "session"
+        },
+        "distance": {
+          "type": "float",
+          "readOnly": true,
+          "min": 0,
+          "max": 100000,
+          "doc": "Metres from the trace's start to the hit.",
+          "state": "proven",
+          "save": "session",
+          "unit": "m"
+        },
+        "x": {
+          "type": "float",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0,
+          "doc": "The hit point: x, world metres.",
+          "state": "proven",
+          "save": "session",
+          "unit": "m"
+        },
+        "y": {
+          "type": "float",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0,
+          "doc": "The hit point: y (up), world metres.",
+          "state": "proven",
+          "save": "session",
+          "unit": "m"
+        },
+        "z": {
+          "type": "float",
+          "readOnly": true,
+          "min": -10000000.0,
+          "max": 10000000.0,
+          "doc": "The hit point: z, world metres.",
+          "state": "proven",
+          "save": "session",
+          "unit": "m"
+        }
+      }
+    }
+  },
+  "actions": {
+    "build": {
+      "doc": "One building action through the local player's own input (kiln.client building input); the server still checks it as the player's own input.",
+      "arguments": {
+        "action": {
+          "type": "enum",
+          "doc": "What to do.",
+          "values": [
+            "select",
+            "place",
+            "remove",
+            "undo",
+            "dismantle"
+          ]
+        },
+        "item": {
+          "type": "int",
+          "doc": "select: the building item.",
+          "min": 1,
+          "max": 4294967295,
+          "required": false
+        },
+        "material": {
+          "type": "int",
+          "doc": "select: the terrain and default material item (absent: the game's).",
+          "min": 1,
+          "max": 4294967295,
+          "required": false
+        },
+        "slot": {
+          "type": "int",
+          "doc": "select: the actionbar slot.",
+          "min": 0,
+          "max": 255,
+          "required": false
+        },
+        "position": {
+          "type": "vec3",
+          "doc": "place, remove, dismantle: where, world metres.",
+          "required": false
+        },
+        "rotation": {
+          "type": "json",
+          "doc": "place, remove, dismantle: a quaternion [x, y, z, w] (absent: none).",
+          "required": false
+        },
+        "scale": {
+          "type": "vec3",
+          "doc": "place, remove, dismantle: each in (0, 1024] (absent: 1).",
+          "required": false
+        },
+        "target": {
+          "type": "int",
+          "doc": "dismantle: the exact prop.",
+          "min": 1,
+          "max": 4294967295,
+          "required": false
+        }
+      },
+      "receipt": {
+        "request": "int"
+      },
+      "state": "proven"
+    },
+    "input": {
+      "doc": "Game input Kiln emits for a mod (kiln.client game input). Old calls are recorded here with their mod.",
+      "arguments": {},
+      "state": "unproven",
+      "reason": "performed through Kiln.Client's GameInput (its calls are recorded here with their mod); not a Gate action yet"
+    }
+  }
+}

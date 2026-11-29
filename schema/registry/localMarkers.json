@@ -1,0 +1,53 @@
+{
+  "registrySchema": 1,
+  "registry": "localMarkers",
+  "typeName": "LocalMarkers",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "Markers this client shows (kiln.markers' local store: world markers, compass and map icons of its mods). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).",
+  "kind": "instance",
+  "key": "world",
+  "side": "client",
+  "worldKind": "client",
+  "fields": {
+    "count": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 1000000,
+      "doc": "Local marker records of every mod.",
+      "state": "proven",
+      "save": "session"
+    }
+  },
+  "actions": {
+    "set": {
+      "doc": "A local marker of the calling mod (kiln.markers set_local). Old calls are recorded here with their mod.",
+      "arguments": {},
+      "state": "unproven",
+      "reason": "performed through Kiln.Markers' Markers.Set (its calls are recorded here with their mod); not a Gate action yet"
+    },
+    "remove": {
+      "doc": "Removes a local marker of the calling mod by its key.",
+      "arguments": {
+        "key": {
+          "type": "string",
+          "doc": "The marker's key."
+        }
+      },
+      "receipt": {
+        "removed": "bool"
+      },
+      "state": "proven"
+    },
+    "clear": {
+      "doc": "Removes every local marker of the calling mod.",
+      "arguments": {},
+      "receipt": {
+        "cleared": "bool"
+      },
+      "state": "proven"
+    }
+  }
+}

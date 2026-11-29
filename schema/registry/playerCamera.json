@@ -1,0 +1,143 @@
+{
+  "registrySchema": 1,
+  "registry": "playerCamera",
+  "typeName": "PlayerCamera",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "A player's camera as the server sets it (kiln.camera's SERVER_MODE: a stock camera mode for a time, reaching vanilla clients; REMOTE_VISUAL: a render-only lease sent to that player's Kiln client). Server-owned: one player's camera, never another's.",
+  "kind": "instance",
+  "key": "entity",
+  "side": "server",
+  "worldKind": "server",
+  "fields": {
+    "leases": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 65536,
+      "doc": "kiln.camera's live leases of this player (stock mode and remote visual).",
+      "state": "proven",
+      "save": "session"
+    }
+  },
+  "actions": {
+    "mode": {
+      "doc": "Locks the player's stock camera mode for a time (Kiln.Camera's SetMode).",
+      "arguments": {
+        "camera": {
+          "type": "int",
+          "doc": "The stock camera id.",
+          "min": 0,
+          "max": 45
+        },
+        "durationMs": {
+          "type": "int",
+          "doc": "How long, milliseconds.",
+          "min": 1,
+          "max": 120000
+        },
+        "priority": {
+          "type": "int",
+          "doc": "-1000..1000.",
+          "min": -1000,
+          "max": 1000,
+          "required": false
+        },
+        "transition": {
+          "type": "enum",
+          "doc": "How the game switches to it.",
+          "values": [
+            "none",
+            "blink",
+            "lerp"
+          ],
+          "required": false
+        }
+      },
+      "receipt": {
+        "lease": "int"
+      },
+      "state": "proven"
+    },
+    "visual": {
+      "doc": "A render-only lease (a lens, a shake) sent to the player's Kiln client (Kiln.Camera's Send).",
+      "arguments": {
+        "fov": {
+          "type": "number",
+          "doc": "Vertical field of view, degrees (a lens); absent: the game's.",
+          "min": 1,
+          "max": 179,
+          "required": false
+        },
+        "shakeAmplitude": {
+          "type": "number",
+          "doc": "A shake: metres of translation in the camera's axes (absent: no shake).",
+          "min": 0.0001,
+          "max": 10,
+          "required": false
+        },
+        "shakeFrequency": {
+          "type": "number",
+          "doc": "The shake's frequency, Hz.",
+          "min": 0.01,
+          "max": 100,
+          "required": false
+        },
+        "shakeFalloffMs": {
+          "type": "int",
+          "doc": "The shake fades over its last milliseconds.",
+          "min": 0,
+          "max": 120000,
+          "required": false
+        },
+        "durationMs": {
+          "type": "int",
+          "doc": "How long the lease lasts, milliseconds.",
+          "min": 1,
+          "max": 120000
+        },
+        "priority": {
+          "type": "int",
+          "doc": "-1000..1000; another mod's lease wins only with a higher one.",
+          "min": -1000,
+          "max": 1000,
+          "required": false
+        },
+        "blendInMs": {
+          "type": "int",
+          "doc": "Milliseconds to blend in.",
+          "min": 0,
+          "max": 120000,
+          "required": false
+        },
+        "blendOutMs": {
+          "type": "int",
+          "doc": "Milliseconds to blend out.",
+          "min": 0,
+          "max": 120000,
+          "required": false
+        }
+      },
+      "receipt": {
+        "lease": "int"
+      },
+      "state": "proven"
+    },
+    "end": {
+      "doc": "Ends a camera lease of the calling mod.",
+      "arguments": {
+        "lease": {
+          "type": "int",
+          "doc": "The lease id apply (or Kiln.Camera) gave.",
+          "min": 1,
+          "max": 9007199254740991
+        }
+      },
+      "receipt": {
+        "ended": "bool"
+      },
+      "state": "proven"
+    }
+  }
+}
