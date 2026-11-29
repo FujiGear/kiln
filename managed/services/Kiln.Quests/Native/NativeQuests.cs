@@ -579,7 +579,8 @@ public static partial class NativeQuests
         }
         _lines++;
         QuestsInternals.Info($"native: {e.PlayerEntity} chose {l.Dialogue} {l.Node}[{l.Option}] (line 0x{e.LineId:x8}) at NPC {e.Npc}");
-        _ = RunOption(e.PlayerEntity, e.Npc, l);
+        // the option's XP is paid under the open menu (Living Legends #42): the task carries the scope
+        using (QuestDialogueXp.Enter(e.PlayerEntity)) _ = RunOption(e.PlayerEntity, e.Npc, l);
     }
 
     private static async Task RunOption(EntityId player, EntityId npc, NativeLineInfo l)
