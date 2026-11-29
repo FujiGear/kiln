@@ -7177,11 +7177,13 @@
             "capabilities": 128,
             "cleanup": 96,
             "destroy": 24,
+            "destroy_by": 144,
             "entity_info": 32,
             "find": 40,
             "header": 0,
             "refresh": 104,
             "spawn": 8,
+            "spawn_by": 136,
             "spawn_item": 16,
             "template_at": 72,
             "template_count": 64,
@@ -7192,7 +7194,7 @@
             "world_key": 112,
             "world_state": 120
           },
-          "size": 136
+          "size": 152
         },
         "KilnSpawnCleanup": {
           "align": 4,
@@ -7264,7 +7266,7 @@
           "size": 352
         }
       },
-      "sha256": "a1cb4378de1a0c25c1b2d4e1c76c3a9f261242e3ef7bf85c19084e43159e660b"
+      "sha256": "c77b20c8748aee5f194e13c66b8c920738440ac419f14a00bfe00f29955c7005"
     },
     "native/core/abi/services/kiln_station_menus.h": {
       "function_macros": [],
@@ -10913,7 +10915,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "23a0b616557769bc1bb5780858868f077408bf793b1cff02e69b89b1ccc7d2d5",
+    "src/layout.rs": "e29f7c9867ac2dc4e93b55cf9dd62ddf797a56c16b7e2043cd50055701c32d1a",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
@@ -10977,7 +10979,7 @@
     "src/services/kiln_screen.rs": "16e368975e8826d818a3647791e26b2d35443263f8044e3e482f3eb97a49299e",
     "src/services/kiln_settings.rs": "c88c9e2771d5f520cfe37a07feab6eaa0a9d6aa8b6abb8a7b0efcaf0eeee68c7",
     "src/services/kiln_skills_client.rs": "77c319c395ef94591f37bfb76a007a25a5b8a3f8f971a9613fb01bf133de21ed",
-    "src/services/kiln_spawn.rs": "b6ced999b7a1ecd93684a0a7c138081547ccec6f496aee7c69c0f807d1bb83dc",
+    "src/services/kiln_spawn.rs": "081613791cb5aa1d7f8643c828d45d9772d7651019eea4f4b390947b3018c14e",
     "src/services/kiln_station_menus.rs": "f9755639d612efc6c34785105f36e6798337387dfe8a642b78ca413a1e70cac8",
     "src/services/kiln_stations.rs": "509e5f0e4ce3ef3009304eefef401f3af8b2935d2004a4b44a9363857861b9ee",
     "src/services/kiln_stations_client.rs": "de710dc230986c0b606b9594a313660301616c2e4dfde3fdbcd80fbfd6c4eb4b",

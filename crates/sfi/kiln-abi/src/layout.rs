@@ -5121,7 +5121,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnCleanup, destroyed) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnCleanup, missing) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnCleanup, kept) == 12);
-    assert!(core::mem::size_of::<crate::services::kiln_spawn::KilnSpawnApi>() == 136);
+    assert!(core::mem::size_of::<crate::services::kiln_spawn::KilnSpawnApi>() == 152);
     assert!(core::mem::align_of::<crate::services::kiln_spawn::KilnSpawnApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnApi, spawn) == 8);
@@ -5140,6 +5140,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnApi, world_key) == 112);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnApi, world_state) == 120);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnApi, capabilities) == 128);
+    assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnApi, spawn_by) == 136);
+    assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnApi, destroy_by) == 144);
     assert!(core::mem::size_of::<crate::services::kiln_station_menus::KilnStationMenusInfo>() == 216);
     assert!(core::mem::align_of::<crate::services::kiln_station_menus::KilnStationMenusInfo>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_station_menus::KilnStationMenusInfo, size) == 0);

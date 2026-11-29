@@ -26,6 +26,7 @@
 #include "services/kiln_saves.h"
 #include "services/kiln_spawn.h"
 #include "tracker.h"
+#include "../time/include/kiln_worldstate.h"
 
 using namespace kspawn;
 
@@ -725,7 +726,10 @@ void pre_impl() {
     }
 }
 
-void KILN_CALL on_pre(const KilnTickInfo*, void*) {
+void attach_world_state();  // the Gate's worldState hub (below the table)
+
+void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
+    if (tick && (tick->step & 63) == 0) attach_world_state();
     g_pre_at = g_part_at = now_s();
     g_nparts = 0;
     guarded("tick", [] { return pre_impl(), KILN_OK; });
@@ -1036,15 +1040,71 @@ KilnResult KILN_CALL t_world_key(char* buffer, size_t capacity, size_t* out_len)
     return KILN_OK;
 }
 
+// ---- the Gate (lane G9, docs/kiln/services/worldstate.md): worldState's spawn and destroy actions ----
+// kiln.spawn serves them as a part of the worldState kind (kiln-time.dll's hub, found lazily). Kiln.Gate's
+// Gate.Act(WorldState.Spawn(...)) runs here at the Gate turn; the old members (spawn, spawn_item, destroy, cleanup and
+// their *_by forms with the caller's owner) keep running at once and are noted: counted per (action, mod) in the Gate's
+// records and Conflicts, never journaled or reverted (an action is one-time, DESIGN 1.4; lane G10's freeze rule).
+std::atomic<const KilnWorldStateApi*> g_ws{nullptr};
+std::atomic<uint32_t> g_ws_spawn{0}, g_ws_destroy{0};
+const KilnGateInternalApi* g_gate = nullptr;  // kiln.internal.gate: owner_info names the asking mod (the record's origin)
+
+std::string entity_key(KilnEntity e) { return "e:" + std::to_string(e); }
+
+void noted(KilnOwner owner, const std::atomic<uint32_t>& field, const nlohmann::json& args, const nlohmann::json& receipt,
+           const char* source) {
+    const KilnWorldStateApi* ws = g_ws.load();
+    if (!ws || !field.load()) return;
+    const std::string a = args.dump(), r = receipt.dump();
+    ws->noted(owner, field.load(), KilnStr{a.data(), a.size()}, KilnStr{r.data(), r.size()},
+              KilnStr{source, std::strlen(source)});
+}
+
+std::string request_template(const KilnSpawnRequest* req) {
+    Guid g;
+    std::memcpy(g.b, req->template_guid.b, 16);
+    return g.zero() ? std::string(sv(req->template_name)) : g.text();
+}
+
+KilnResult spawn_for(KilnOwner owner, const KilnSpawnRequest* req, KilnEntity* out, const char* source) {
+    KilnEntity e = 0;
+    const KilnResult rc = guarded("spawn", [&] { return i_spawn(req, &e); });
+    if (out) *out = e;
+    if (rc == KILN_OK && req)
+        noted(owner, g_ws_spawn,
+              {{"template", request_template(req)}, {"position", {req->position.x, req->position.y, req->position.z}}},
+              {{"entity", entity_key(e)}}, source);
+    return rc;
+}
+
+KilnResult destroy_for(KilnOwner owner, KilnEntity entity, const char* source) {
+    const KilnResult rc = guarded("destroy", [&] { return i_destroy(entity); });
+    if (rc == KILN_OK) noted(owner, g_ws_destroy, {{"entity", entity_key(entity)}}, nlohmann::json::object(), source);
+    return rc;
+}
+
 KilnResult KILN_CALL t_spawn(const KilnSpawnRequest* req, KilnEntity* out) {
-    return guarded("spawn", [&] { return i_spawn(req, out); });
+    return spawn_for(0, req, out, "kiln.spawn spawn (a caller without an owner)");
+}
+KilnResult KILN_CALL t_spawn_by(KilnOwner owner, const KilnSpawnRequest* req, KilnEntity* out) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    return spawn_for(owner, req, out, "Spawn.Spawn");
 }
 KilnResult KILN_CALL t_spawn_item(uint32_t item_id, uint32_t amount, KilnVec3 position, int32_t level, uint32_t flags,
                                   KilnStr tag, KilnStr origin, KilnEntity* out) {
-    return guarded("spawn_item", [&] { return i_spawn_item(item_id, amount, position, level, flags, tag, origin, out); });
+    KilnEntity e = 0;
+    const KilnResult rc = guarded("spawn_item", [&] { return i_spawn_item(item_id, amount, position, level, flags, tag, origin, &e); });
+    if (out) *out = e;
+    if (rc == KILN_OK)
+        noted(0, g_ws_spawn, {{"item", item_id}, {"amount", amount}, {"position", {position.x, position.y, position.z}},
+                              {"origin", std::string(sv(origin))}},
+              {{"entity", entity_key(e)}}, "kiln.spawn spawn_item");
+    return rc;
 }
-KilnResult KILN_CALL t_destroy(KilnEntity entity) {
-    return guarded("destroy", [&] { return i_destroy(entity); });
+KilnResult KILN_CALL t_destroy(KilnEntity entity) { return destroy_for(0, entity, "kiln.spawn destroy (a caller without an owner)"); }
+KilnResult KILN_CALL t_destroy_by(KilnOwner owner, KilnEntity entity) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    return destroy_for(owner, entity, "Spawn.Destroy");
 }
 KilnResult KILN_CALL t_entity_info(KilnEntity entity, KilnEntitySnapshot* out) {
     return guarded("entity_info", [&] { return i_entity_info(entity, out); });
@@ -1054,7 +1114,88 @@ KilnResult KILN_CALL t_find(const KilnGuid* guid, KilnStr name_filter, KilnVec3 
     return guarded("find", [&] { return i_find(guid, name_filter, center, radius, out, capacity, count); });
 }
 KilnResult KILN_CALL t_cleanup(KilnStr tag, KilnStr origin, KilnSpawnCleanup* out) {
-    return guarded("cleanup", [&] { return i_cleanup(tag, origin, out); });
+    const KilnResult rc = guarded("cleanup", [&] { return i_cleanup(tag, origin, out); });
+    if (rc == KILN_OK && out)
+        noted(0, g_ws_destroy, {{"cleanup", {{"tag", std::string(sv(tag))}, {"origin", std::string(sv(origin))}}}},
+              {{"destroyed", out->destroyed}}, "kiln.spawn cleanup");
+    return rc;
+}
+
+// the Gate's actions: arguments checked against worldState.json already (lane G10's table)
+KilnResult KILN_CALL part_bind(void*, KilnStr f, uint32_t* id) {
+    const std::string_view n = sv(f);
+    if (n == "spawn") *id = 1;
+    else if (n == "destroy") *id = 2;
+    else return KILN_ERR_NOT_FOUND;
+    return KILN_OK;
+}
+KilnResult KILN_CALL part_read(void*, uint32_t, KilnContentValue*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL part_write(void*, uint32_t, const KilnGateBindWrite*, KilnGateResult* out) {
+    out->outcome = KILN_GATE_REFUSED;
+    std::snprintf(out->reason, sizeof out->reason, "gate:read_only: an action is asked with KILN_GATE_ACTION");
+    return KILN_OK;
+}
+void part_refuse(KilnGateResult* out, KilnResult rc, const char* what) {
+    out->outcome = KILN_GATE_REFUSED;
+    const char* token = rc == KILN_ERR_NOT_FOUND ? "gate:no_key" : rc == KILN_ERR_INVALID_ARGUMENT ? "gate:range"
+                      : rc == KILN_ERR_UNAVAILABLE ? "gate:unmapped" : rc == KILN_ERR_WRONG_THREAD ? "gate:wrong_thread"
+                      : "gate:refused";
+    std::snprintf(out->reason, sizeof out->reason, "%s: %s (kiln.spawn %d)", token, what, rc);
+}
+KilnResult KILN_CALL part_action(void*, uint32_t id, const KilnGateBindWrite* w, char* receipt, size_t cap, KilnGateResult* out) {
+    const nlohmann::json a = nlohmann::json::parse(std::string_view(w->json.ptr ? w->json.ptr : "", w->json.len), nullptr, false);
+    if (!a.is_object()) return part_refuse(out, KILN_ERR_INVALID_ARGUMENT, "the arguments are not an object"), KILN_OK;
+    if (id == 1) {
+        KilnGateOwnerInfo info{};
+        info.size = sizeof info;
+        if (g_gate && g_gate->owner_info) g_gate->owner_info(w->owner, &info);
+        const std::string tmpl = a.value("template", std::string()), tag = a.value("tag", std::string()), origin(info.mod);
+        const auto& p = a["position"];
+        KilnSpawnRequest req{};
+        req.size = sizeof req;
+        req.template_name = KilnStr{tmpl.data(), tmpl.size()};
+        req.position = KilnVec3{p[0].get<double>(), p[1].get<double>(), p[2].get<double>()};
+        req.yaw_degrees = static_cast<float>(a.value("yaw", 0.0));
+        req.level = static_cast<int32_t>(a.value("level", 0));
+        req.tag = KilnStr{tag.data(), tag.size()};
+        req.origin = KilnStr{origin.data(), origin.size()};
+        KilnEntity e = 0;
+        const KilnResult rc = guarded("spawn", [&] { return i_spawn(&req, &e); });
+        if (rc != KILN_OK) return part_refuse(out, rc, rc == KILN_ERR_NOT_FOUND ? "no such template" : "the spawn failed"), KILN_OK;
+        std::snprintf(receipt, cap, "{\"entity\":\"%s\"}", entity_key(e).c_str());
+        out->outcome = KILN_GATE_APPLIED;
+        return KILN_OK;
+    }
+    const std::string key = a.value("entity", std::string());
+    unsigned long long ent = 0;
+    if (std::sscanf(key.c_str(), "e:%llu", &ent) != 1 || ent == 0 || ent > 0xFFFFFFFFull)
+        return part_refuse(out, KILN_ERR_INVALID_ARGUMENT, "entity is e:<id>"), KILN_OK;
+    const KilnResult rc = guarded("destroy", [&] { return i_destroy(static_cast<KilnEntity>(ent)); });
+    if (rc != KILN_OK)
+        return part_refuse(out, rc, rc == KILN_ERR_NOT_FOUND ? "no such entity" : rc == KILN_ERR_INVALID_ARGUMENT ? "a player's entity" : "the destroy failed"), KILN_OK;
+    out->outcome = KILN_GATE_APPLIED;
+    return KILN_OK;
+}
+
+// kiln-time.dll's hub may load after kiln-spawn: tried at start and every 64th Pre until it is there.
+void attach_world_state() {
+    if (g_ws.load()) return;
+    const auto* ws = static_cast<const KilnWorldStateApi*>(
+        g_api->service(KilnStr{KILN_WORLDSTATE_INTERNAL_SERVICE, sizeof(KILN_WORLDSTATE_INTERNAL_SERVICE) - 1},
+                       KILN_WORLDSTATE_INTERNAL_VERSION));
+    if (!ws || ws->header.size < sizeof(KilnWorldStateApi) || ws->part_size != sizeof(KilnWorldStatePart)) return;
+    g_gate = static_cast<const KilnGateInternalApi*>(
+        g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION));
+    static const KilnWorldStatePart parts[2] = {
+        {sizeof(KilnWorldStatePart), 0, {"spawn", 5}, {"kiln.spawn", 10}, nullptr, &part_bind, &part_read, &part_write, &part_action},
+        {sizeof(KilnWorldStatePart), 0, {"destroy", 7}, {"kiln.spawn", 10}, nullptr, &part_bind, &part_read, &part_write, &part_action}};
+    KilnHandle h = 0;
+    for (const KilnWorldStatePart& p : parts)
+        if (ws->attach(g_owner, &p, &h) != KILN_OK) logw("kiln.spawn: the Gate's worldState hub did not take %.*s", static_cast<int>(p.prefix.len), p.prefix.ptr);
+    g_ws_spawn.store(ws->field(KilnStr{"spawn", 5}));
+    g_ws_destroy.store(ws->field(KilnStr{"destroy", 7}));
+    g_ws.store(ws);
+    logi("kiln.spawn: worldState's spawn and destroy actions are served here (the Gate)");
 }
 KilnResult KILN_CALL t_refresh(uint32_t* live) {
     return guarded("refresh", [&] { return i_refresh(live); });
@@ -1081,6 +1222,8 @@ const KilnSpawnApi kTable = {
     &t_world_key,
     &t_world_state,
     &t_capabilities,
+    &t_spawn_by,
+    &t_destroy_by,
 };
 
 }  // namespace
@@ -1119,6 +1262,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     tracker::on_slow_disk(&on_slow_disk);
     info->on_unload = &on_unload;
     g_ok = true;
+    attach_world_state();
     logi("kiln.spawn: ready (world from %s; destroy %s, engine templates %s, entity scan %s; %zu shipped catalog entries)",
          game::world_from_core() ? "the core" : "own SimStep hook", game::can_destroy() ? "on" : "off",
          game::can_list_templates() ? "on" : "off", game::can_list_entities() ? "on" : "off", catalog::count());
