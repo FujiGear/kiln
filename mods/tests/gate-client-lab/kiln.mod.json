@@ -1,0 +1,10 @@
+{
+  "id": "gate-client-lab",
+  "name": "the Gate's client-owned kinds: lab probe",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "GateClientLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab servers only (G15): the command 'g15 probe' writes the client-owned kinds from the server (each must be refused gate:client_owned or be absent here), asks the server-owned playerCamera of the command's player through Kiln.Gate and through the old Kiln.Camera API, and prints kiln.gate.actions' records. Logs 'gate-client-lab: ...' lines."
+}
