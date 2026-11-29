@@ -24,11 +24,10 @@ public sealed class TemplateKindsTestMod : Mod
     private const string Fireball = "game:projectile_player_staff_fireball_1", Vukah = "game:enemy_vukah_melee";
     private const string Life = "components[lifeTime].lifeTime", Gravity = "components[staticGravityModifier].modifier",
         Level = "components[level].dataStorage[0]",
-        Radius = "components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape.radius";
+        Radius = "components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape";  // SphereColliderShape {radius}: one number
     private static readonly Regex KindName = new("^[a-z][A-Za-z0-9]*(_[0-9a-f]{8}(_[0-9]+)?)?$");
     private static readonly Regex GameWords = new(@"keen::|\$type");
     private int _pass, _fail, _tick, _phase;
-    private string? _gameStart;
     private RegistryChange? _lifeChange, _levelChange;
     private double _life0, _level0;
 
@@ -40,15 +39,19 @@ public sealed class TemplateKindsTestMod : Mod
 
     public override void OnRegistry(RegistryContext context)
     {
-        // inside GameStart the views are not open yet: an edit through one is refused with the reason, and nothing is recorded
+        // inside GameStart the views are not open yet: an edit through one is refused with the reason, and nothing is recorded.
+        // Kiln.Host runs GameStart on an instance of its own (a registry author), so the line is logged here, not counted below.
         Registries.For(context).Alter(stage =>
         {
+            string result;
             try
             {
                 stage.View("template")[Fireball].Set(Life, TimeSpan.FromSeconds(9));
-                _gameStart = "accepted";
+                result = "accepted";
             }
-            catch (InvalidOperationException e) { _gameStart = e.Message; }
+            catch (InvalidOperationException e) { result = e.Message; }
+            var ok = result.Contains("does not work inside GameStart") && result.Contains("views open after the registry stage");
+            Log.Info($"template-kinds-test: GAMESTART {(ok ? "PASS" : "FAIL")} an edit through a view inside GameStart is refused: {result}");
         });
     }
 
@@ -79,8 +82,6 @@ public sealed class TemplateKindsTestMod : Mod
 
     private void Reads()
     {
-        Check(_gameStart is not null && _gameStart.Contains("does not work inside GameStart") && _gameStart.Contains("views open after the registry stage"),
-            $"an edit through a view inside GameStart is refused: {_gameStart}");
         var clock = Stopwatch.StartNew();
         var templates = RegistryViews.Find("template");
         Check(templates is not null, "the template view is served");

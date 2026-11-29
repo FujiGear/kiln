@@ -79,11 +79,11 @@ selector:
 | `components[lifeTime].lifeTime` | the template's first `lifeTime` component, its `lifeTime` (seconds) |
 | `components[lifeTime#1].lifeTime` | the second one (`#k`: the k-th of that kind, from 0) |
 | `components[level].dataStorage[0]` | an element of a list inside a kind |
-| `components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape.radius` | a kind inside a kind (a collider's shapes are a variant too) |
+| `components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape` | a kind inside a kind (a collider's shapes are a variant too): the first sphere's radius (a struct of one number reads as that number, as everywhere in the views; `impacts.radius` covers it) |
 | `components[lifeTime]` | the component whole: an object of its fields with `"$kind": "lifeTime"` |
 | `components[3]` | the fourth component, whatever its kind (`"$kind"` says which) |
 | `components` | every component, as such objects |
-| `shape[sphere].radius` | a member that holds one value of a kind (no list): read when it holds that kind |
+| `<member>[<kind>].<field>` | a member that holds one value of some kind (no list): read when it holds that kind, else "no value of it" |
 
 ```csharp
 if (!RegistryViews.Available) return;                                                     // the views open after the stage
