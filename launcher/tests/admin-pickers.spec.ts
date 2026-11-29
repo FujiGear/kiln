@@ -6,6 +6,7 @@
 // the keyboard and the ops that go out.
 import { expect, test, type Page } from "@playwright/test";
 import { kapServer } from "./fixtures/kapServer";
+import { installProtect } from "./fixtures/protectMock";
 
 const HARNESS = (hash: string) => `/src/admin/harness/index.html?kap=ws://kap.test/kap#/servers/lab/admin/${hash}`;
 const LOAD = { timeout: 30_000 };
@@ -168,8 +169,72 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await amount.getByRole("button", { name: "More: Amount" }).click();
     await expect(amount.getByRole("textbox")).toHaveValue("2");
     await expect(page.getByRole("radiogroup", { name: "Rarity" })).toBeVisible();
-    await page.getByRole("button", { name: "Give", exact: true }).click();
+    // the level stepper has its label, the rarity is one line of named gems, and Give is the form's one filled button
+    // on a row of its own, saying what it gives
+    await expect(page.getByRole("group", { name: "Level" })).toBeVisible();
+    await expect(page.locator(".ka-give").getByText("Level", { exact: true })).toBeVisible();
+    const gems = page.getByRole("radiogroup", { name: "Rarity" });
+    await gems.getByRole("radio", { name: "Epic", exact: true }).click();
+    await expect(page.locator(".ka-rarity-word")).toHaveText("Epic");
+    const tops = await gems.getByRole("radio").evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().top)))]);
+    expect(tops.length, "the rarity choice is one line").toBe(1);
+    const give = page.getByRole("button", { name: "Give 2 × Test Sword T1" });
+    await expect(give).toHaveClass(/k-btn-primary/);
+    const row = await give.evaluate((el) => { const r = el.getBoundingClientRect(); const p = el.parentElement!.getBoundingClientRect(); return { w: Math.round(r.width), pw: Math.round(p.width) }; });
+    expect(row.w, "Give has a row of its own").toBe(row.pw);
+    await give.click();
     await expect(page.getByText(/Gave 2 × Test Sword T1/)).toBeVisible(LOAD);
+  });
+
+  test("a picker in a narrow column: every row shows its whole name, the list is wider than its box and stays in the window", async ({ page }) => {
+    // Give an item sits in a 300 px aside: the rows' facts and ids took the whole row there and the names were gone
+    await page.goto("/#/servers/lab/admin/players");
+    const box = page.getByRole("combobox", { name: "Give an item" });
+    await expect(box).toBeVisible(LOAD);
+    await box.fill("sword");
+    const list = page.getByRole("listbox");
+    await expect(list.getByRole("option").first()).toContainText("Test Sword T1", LOAD);
+    const names = await list.locator(".ka-pick-name").evaluateAll((els) => els.map((e) => ({ text: e.textContent ?? "", w: e.getBoundingClientRect().width, cut: e.scrollWidth > Math.ceil(e.getBoundingClientRect().width) + 1 })));
+    expect(names.length).toBeGreaterThanOrEqual(5);
+    for (const n of names) {
+      expect(n.w, `"${n.text}" is drawn`).toBeGreaterThan(60);
+      expect(n.cut, `"${n.text}" is whole`).toBe(false);
+    }
+    // the name is the row's first line: above its facts and its id
+    const order = await list.getByRole("option").first().evaluate((el) => {
+      const top = (sel: string) => el.querySelector(sel)!.getBoundingClientRect().top;
+      return top(".ka-pick-name") < top(".ka-pick-meta");
+    });
+    expect(order).toBe(true);
+    const frame = await page.evaluate(() => {
+      const l = document.querySelector("[role=listbox]")!.getBoundingClientRect();
+      const b = document.querySelector(".ka-give .ka-pick-box")!.getBoundingClientRect();
+      return { list: l.width, box: b.width, left: l.left, right: l.right, bottom: l.bottom, vw: innerWidth, vh: innerHeight };
+    });
+    expect(frame.list).toBeGreaterThan(frame.box);
+    expect(frame.list).toBeGreaterThanOrEqual(360);
+    expect(frame.left).toBeGreaterThanOrEqual(0);
+    expect(frame.right).toBeLessThanOrEqual(frame.vw);
+    expect(frame.bottom).toBeLessThanOrEqual(frame.vh);
+    // an icon has its tile (here the fallback glyph: the mock has no game art), larger than the 26 px it was
+    const tile = await list.locator(".ka-tile").first().evaluate((e) => e.getBoundingClientRect().width);
+    expect(tile).toBeGreaterThanOrEqual(36);
+  });
+
+  test("a search on its way shows skeleton rows; nothing found says so and what to do", async ({ page }) => {
+    await page.goto("/#/servers/lab/admin/players");
+    const box = page.getByRole("combobox", { name: "Give an item" });
+    await expect(box).toBeVisible(LOAD);
+    await box.click();
+    await expect(page.getByRole("listbox")).toContainText("Type 2 letters or more to search.");
+    await box.pressSequentially("sw");
+    // the answer is debounced: the rows that stand for it are there at once
+    await expect(page.locator(".ka-pick-skel").first()).toBeVisible();
+    await expect(page.getByRole("listbox").getByRole("option").first()).toContainText("Test Sword", LOAD);
+    await expect(page.locator(".ka-pick-skel")).toHaveCount(0);
+    await box.fill("zzzzzz");
+    await expect(page.getByRole("listbox")).toContainText("No match for “zzzzzz”", LOAD);
+    await expect(page.getByRole("listbox")).toContainText("Try another word");
   });
 
   test("Content: an entry found by name in groups by kind; its fields are typed controls with the game's value and a reset", async ({ page }) => {
@@ -180,14 +245,28 @@ test.describe("the launcher's own pages (mock mode)", () => {
     const list = page.getByRole("listbox");
     await expect(list.getByRole("group", { name: "Items" })).toBeVisible(LOAD);
     await expect(list.getByRole("group", { name: "Recipes" })).toBeVisible();
-    await list.getByRole("group", { name: "Items" }).getByRole("option", { name: /Test_Weapon_Sword_T1/ }).click();
+    // a row leads with the name players see, its kind and rarity as words, on a tile; the debug name is the small line
+    const hit = list.getByRole("group", { name: "Items" }).getByRole("option", { name: /Test_Weapon_Sword_T1/ });
+    await expect(hit.locator(".ka-pick-name")).toHaveText("Test Sword T1");
+    await expect(hit.locator(".ka-pick-meta")).toContainText("Weapons");
+    await expect(hit.locator(".ka-pick-meta small")).toHaveText(/^Test_Weapon_Sword_T1 · 0x/);
+    await expect(hit.locator(".ka-tile")).toBeVisible();
+    // a recipe is named after what it makes, and shows that item's tile
+    const recipe = list.getByRole("group", { name: "Recipes" }).getByRole("option", { name: /Recipe_Test_Weapon_Sword_T1/ });
+    await expect(recipe.locator(".ka-pick-name")).toHaveText("Test Sword T1");
+    await expect(recipe.locator(".ka-tile")).toBeVisible();
+    await hit.click();
+    // the entry's card too: the name players see, then its kind, debug name and ids small
+    await expect(page.locator(".ka-entry .ka-entry-name")).toHaveText("Test Sword T1", LOAD);
+    await expect(page.locator(".ka-entry .ka-entry-sub")).toContainText("Test_Weapon_Sword_T1");
     // an enum is a segmented choice: one click changes it, and the row then shows the game's value and Reset
     const rarity = page.getByRole("row", { name: /^rarity/ });
     await expect(rarity.getByRole("radiogroup")).toBeVisible(LOAD);
     const was = await rarity.getByRole("radio", { checked: true }).innerText();
     const other = was === "Rare" ? "Epic" : "Rare";
     await rarity.getByRole("radio", { name: other, exact: true }).click();
-    await expect(page.getByText(`Test_Weapon_Sword_T1.rarity = ${other}`)).toBeVisible(LOAD);
+    // the toast names the entry as players do, never by its debug name
+    await expect(page.getByText(`Test Sword T1: rarity = ${other}`)).toBeVisible(LOAD);
     await expect(rarity.getByRole("radio", { name: other, exact: true })).toBeChecked();
     await expect(rarity).toContainText(was);
     await rarity.getByRole("button", { name: "Reset" }).click();
@@ -199,6 +278,19 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await expect(needs).toContainText("Test_Material_Logs_T1", LOAD);
     await expect(needs).toContainText("× 6");
     await expect(needs.getByRole("button")).toHaveCount(0);
+    // an ingredient row: its tile, the name players see, the debug name small under it
+    const logs = needs.locator(".ka-ingredient").first();
+    await expect(logs.locator(".ka-ingredient-shown")).toHaveText("Test Logs T1");
+    await expect(logs.locator("small")).toHaveText("Test_Material_Logs_T1");
+    await expect(logs.locator(".ka-tile")).toBeVisible();
+    // an entry is found by the name players see, not only by its debug name
+    await box.fill("test axe");
+    await expect(list.getByRole("group", { name: "Items" }).getByRole("option").first().locator(".ka-pick-name")).toHaveText(/^Test Axe T\d$/, LOAD);
+    // an entry nobody has a display name for (a drop table): a readable guess, marked as one; the debug name small
+    await box.fill("Drop_Test_Creature_A");
+    const drop = list.getByRole("option", { name: /Drop_Test_Creature_A/ });
+    await expect(drop.locator(".ka-pick-name")).toHaveText("Test Creature A", LOAD);
+    await expect(drop.locator(".ka-pick-name")).toHaveClass(/ka-name-guess/);
   });
 
   test("a drop stack edit addresses the selected stack's native field", async ({ page }) => {
@@ -207,7 +299,7 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await page.getByRole("listbox").getByRole("option", { name: /Drop_Test_Creature_A/ }).click();
     const table = page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "Chance" }) });
     await table.getByRole("button", { name: "More: [1].countMax", exact: true }).click();
-    await expect(page.getByText("Drop_Test_Creature_A.[1].countMax = 2")).toBeVisible(LOAD);
+    await expect(page.getByText("Test Creature A: [1].countMax = 2")).toBeVisible(LOAD);
   });
 
   test("Game data: a section's entries, values as steppers, a reset per field", async ({ page }) => {
@@ -254,5 +346,149 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await expect(dialog).toBeHidden();
     await expect(page.locator("input[aria-label=x]")).not.toHaveValue("");
     await expect(page.locator("input[aria-label=z]")).not.toHaveValue("");
+  });
+
+  test("Zones: the centre from where a player stands is one click on the player; Pick on the map is a button", async ({ page }) => {
+    await page.goto("/#/servers/lab/admin/zones");
+    const who = page.getByRole("group", { name: "Where a player stands" });
+    await expect(who).toBeVisible(LOAD);
+    // no native select beside the pickers any more
+    await expect(page.locator(".k-aside select")).toHaveCount(0);
+    await who.getByRole("button", { name: "Where Brannoc stands" }).click();
+    await expect(page.locator("input[aria-label=x]")).not.toHaveValue("");
+    await expect(page.locator("input[aria-label=z]")).not.toHaveValue("");
+    const map = page.getByRole("button", { name: "Pick on the map" });
+    await expect(map.locator("svg")).toBeVisible();
+    // it has a button's ring (it was a ghost: bare words)
+    expect(await map.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe("none");
+  });
+});
+
+test.describe("Kilnwarden's Teams and Bases", () => {
+  test("Teams: the colour swatches are a grid whose last one is never alone on a row", async ({ page }) => {
+    await kilnwardenHost(page);
+    await kapServer(page, (world) => installProtect(world));
+    await page.goto(HARNESS("teams"));
+    await page.getByRole("button", { name: "New team" }).click(LOAD);
+    const rows = await page.getByRole("radiogroup", { name: "Colour" }).locator(".ka-swatch").evaluateAll((els) => {
+      const by = new Map<number, number>();
+      for (const e of els) { const t = Math.round(e.getBoundingClientRect().top); by.set(t, (by.get(t) ?? 0) + 1); }
+      return [...by.values()];
+    });
+    expect(rows).toEqual([6, 5]);
+    // a row's buttons stand on the row, side by side
+    const row = page.getByRole("row", { name: /Ember Guard/ });
+    const tops = await row.getByRole("button").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBe(1);
+  });
+
+  test("Raids: a group row's Launch now, Edit and Remove stand on its row; a line's remove button is on the line's head", async ({ page }) => {
+    await kilnwardenHost(page);
+    await kapServer(page, (world) => { world.run("groups_set", { name: "Wolf pack", lines: [{ what: "Enemy_Test_A_Melee", count: 3, loot: "game" }] }); });
+    await page.goto(HARNESS("raids"));
+    const row = page.getByRole("row", { name: /Wolf pack/ });
+    await expect(row).toBeVisible(LOAD);
+    const box = (await row.boundingBox())!;
+    for (const name of ["Launch now", "Edit", "Remove"]) {
+      const b = (await row.getByRole("button", { name, exact: true }).boundingBox())!;
+      expect(b.y, `${name} is on the row`).toBeGreaterThanOrEqual(box.y);
+      expect(b.y + b.height, `${name} is on the row`).toBeLessThanOrEqual(box.y + box.height + 1);
+    }
+    await page.getByRole("button", { name: "Add group" }).click();
+    const line = page.getByRole("group", { name: "Line 1" });
+    const head = (await line.locator(".ka-line-head").boundingBox())!;
+    const x = (await line.getByRole("button", { name: "Remove line 1" }).boundingBox())!;
+    expect(x.y).toBeGreaterThanOrEqual(head.y - 1);
+    expect(x.y + x.height).toBeLessThanOrEqual(head.y + head.height + 1);
+  });
+
+  test("Bases: the owner team is a picker with the teams' colours; a lock's object is picked from the world's chests nearby", async ({ page }) => {
+    await kilnwardenHost(page);
+    const kap = await kapServer(page, (world) => installProtect(world));
+    await page.goto(HARNESS("bases"));
+    await page.getByRole("row", { name: /Brannoc's hall/ }).getByRole("button", { name: "Edit" }).click(LOAD);
+    const base = page.locator(".k-card", { hasText: "Base Brannoc's hall" });
+    await expect(base.locator("select")).toHaveCount(0);
+    const team = base.getByRole("combobox", { name: "Owner team" });
+    await expect(team).toHaveValue("Tidewardens");
+    await team.click();
+    const list = page.getByRole("listbox", { name: "Owner team" });
+    await expect(list.getByRole("option", { name: /No team/ })).toBeVisible();
+    await expect(list.getByRole("option", { name: /Ember Guard/ }).locator(".ka-team-tile")).toBeVisible();
+    await list.getByRole("option", { name: /Ember Guard/ }).click();
+    await expect(team).toHaveValue("Ember Guard");
+    await base.getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => (kap.frames.find((f) => f.t === "req" && f.op === "bases_set")?.args as { team?: string } | undefined)?.team).toBe("t-ember");
+
+    await page.getByRole("button", { name: "Lock an object" }).click();
+    const lock = page.locator(".k-card", { has: page.getByRole("heading", { name: "Lock an object" }) });
+    const near = lock.getByRole("group", { name: "World chests near" });
+    await near.getByRole("button", { name: "World chests near Brannoc" }).click();
+    const chests = lock.locator(".ka-nearby-list").getByRole("button");
+    await expect(chests).toHaveCount(4, LOAD);
+    await expect(chests.nth(3)).toBeDisabled();  // nobody is near it: no entity now
+    await chests.nth(1).click();
+    await expect(lock.getByRole("textbox", { name: "Entity" })).toHaveValue("7202");
+    await lock.getByRole("button", { name: "Lock", exact: true }).click();
+    await expect.poll(() => (kap.frames.find((f) => f.t === "req" && f.op === "objects_protect")?.args as { entity?: number } | undefined)?.entity).toBe(7202);
+  });
+
+  test("Bases: a server that lists no objects near a spot keeps the entity id box and says why", async ({ page }) => {
+    await kilnwardenHost(page);
+    await kapServer(page, (world) => installProtect(world, { chests: false }));
+    await page.goto(HARNESS("bases"));
+    await page.getByRole("button", { name: "Lock an object" }).click(LOAD);
+    const lock = page.locator(".k-card", { has: page.getByRole("heading", { name: "Lock an object" }) });
+    await expect(lock.getByRole("textbox", { name: "Entity" })).toBeVisible();
+    await expect(lock.getByText("This server can't list objects near a spot")).toBeVisible();
+    await expect(lock.getByRole("group", { name: "World chests near" })).toHaveCount(0);
+  });
+});
+
+test.describe("a phone (390 px), as a web host shows the pages", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("a picker opens as a sheet: the window's width, to the window's foot; the page does not scroll sideways", async ({ page }) => {
+    await kilnwardenHost(page);
+    await kapServer(page);
+    await page.goto(HARNESS("raids"));
+    // the page's columns stack, nothing is wider than the window
+    await expect(page.getByRole("button", { name: "Add group" })).toBeVisible(LOAD);
+    const wide = await page.evaluate(() => Math.max(...[...document.querySelectorAll(".ka-page, .ka-page .k-card")].map((e) => e.getBoundingClientRect().right)));
+    expect(wide).toBeLessThanOrEqual(390);
+    await page.getByRole("button", { name: "Add group" }).click();
+    const box = page.locator(".k-card", { hasText: "New group" }).getByRole("combobox", { name: "Creature" });
+    await box.click();
+    const list = page.getByRole("listbox", { name: "Creature" });
+    await expect(list).toBeVisible(LOAD);
+    await expect(list).toHaveClass(/sheet/);
+    // (once it has slid in)
+    await expect.poll(async () => { const b = (await list.boundingBox())!; return Math.round(b.y + b.height); }).toBe(844);
+    const r = (await list.boundingBox())!;
+    expect(Math.round(r.x)).toBe(0);
+    expect(Math.round(r.width)).toBe(390);
+    // the box it belongs to is still on the screen, above the sheet
+    const b = (await box.boundingBox())!;
+    expect(b.y).toBeGreaterThanOrEqual(0);
+    expect(b.y + b.height).toBeLessThanOrEqual(r.y + 1);
+    // more than the three rows it showed, and its close button closes it
+    expect(await list.getByRole("option").count()).toBeGreaterThan(5);
+    await list.getByRole("button", { name: "Close" }).click();
+    await expect(list).toBeHidden();
+  });
+
+  test("the map dialog shows the map, its side panel under it", async ({ page }) => {
+    await kilnwardenHost(page);
+    await kapServer(page);
+    await page.goto(HARNESS("zones"));
+    await page.getByRole("button", { name: "Pick on the map" }).click(LOAD);
+    const dialog = page.getByRole("dialog", { name: /Pick a spot on the map/ });
+    const map = dialog.locator(".ka-map-area");
+    await expect(map).toBeVisible(LOAD);
+    const m = (await map.boundingBox())!;
+    const side = (await dialog.locator(".ka-map-side").boundingBox())!;
+    expect(m.width, "the map has the dialog's width").toBeGreaterThan(300);
+    expect(m.height, "the map has room").toBeGreaterThan(220);
+    expect(side.y, "the side panel is under the map").toBeGreaterThanOrEqual(m.y + m.height - 1);
   });
 });

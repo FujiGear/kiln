@@ -22,11 +22,17 @@ test("a row: the display name, the template name in small text, its kind's group
   const boss = o.find((x) => x.id === "Enemy_Fell_Wispwyvern")!;
   expect(boss.group).toBe("Enemies");
   expect(boss.tags?.map((g) => g.label)).toEqual(["level 25", "boss"]);
-  // a template without a display name reads as its template name does; a mod's variant says so
-  expect(o.find((x) => x.id === "Enemy_Scavenger_Melee_T1")!.name).toBe("Scavenger Melee");
+  // the catalog's name is what players call it, never a guess
+  expect(wolf.guess).toBe(false);
+  // a template without a display name: a readable guess made from its template name, marked as one (never the
+  // template name itself as the name; that is the small text)
+  expect(o.find((x) => x.id === "Enemy_Scavenger_Melee_T1")).toMatchObject({ name: "Scavenger Melee (T1)", guess: true, sub: "Enemy_Scavenger_Melee_T1" });
+  // a mod's variant says so
   expect(o.find((x) => x.id === "kiln:frost_wolf")!.tags?.map((g) => g.label)).toEqual(["level 12–30", "added by a mod"]);
   // enemies first, then wildlife; each by name
-  expect(o.map((x) => x.name)).toEqual(["Fell Wispwyvern", "Scavenger Melee", "Frost Wolf", "Wolf"]);
+  expect(o.map((x) => x.name)).toEqual(["Fell Wispwyvern", "Scavenger Melee (T1)", "Frost Wolf", "Wolf"]);
+  // its tile is its kind's glyph for now (the game ships no picture per creature); keyed by the template for later
+  expect(wolf.icon).toBe("Enemy_Wildlife_Wolf_T2");
 });
 
 test("search: by display name, by template name, by GUID and by faction", () => {
@@ -52,6 +58,15 @@ test("editing an existing entry shows the stored id's name, with the template na
   expect(h).toMatch(/ka-pick-id[^>]*>Enemy_Fell_Wispwyvern</);
   expect(h).toContain("level 25");
   expect(h).toContain("boss");
+  // the chosen creature's tile beside the box: a boss has the boss edge
+  expect(h).toMatch(/class="ka-tile ka-edge-boss ka-icon-none"/);
+});
+
+test("a stored creature without a display name is drawn as a guess, its template name in the small line", () => {
+  const open = renderToStaticMarkup(<CreaturePickerView id="what" value="Enemy_Scavenger_Melee_T1" onChange={noop} rows={CATALOG} has />);
+  expect(open.match(/<input[^>]*>/)![0]).toContain('value="Scavenger Melee (T1)"');
+  expect(open.match(/<input[^>]*>/)![0]).toContain("ka-name-guess");
+  expect(open).toMatch(/ka-pick-id[^>]*>Enemy_Scavenger_Melee_T1</);
 });
 
 test("no catalog (an older Kiln.Admin, a moderator without the op): today's text box, with a hint that says why", () => {

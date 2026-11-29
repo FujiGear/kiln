@@ -5,7 +5,8 @@ import { afterEach, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { configureAdmin } from "../src/api/admin";
 import { Choice, FlagChips, Stepper, Swatches, SWATCHES } from "../src/admin/pick/controls";
-import { ItemIcon, itemIconUrl, itemIconsRoot } from "../src/admin/pick/icons";
+import { CreatureIcon, ItemIcon, Tile, itemIconUrl, itemIconsRoot, tileEdge } from "../src/admin/pick/icons";
+import { NamedPicker, PlayerHere, TeamPicker } from "../src/admin/pick/OptionPicker";
 
 const noop = () => {};
 const count = (h: string, re: RegExp) => (h.match(re) ?? []).length;
@@ -114,4 +115,55 @@ test("a host without game art (Kilnwarden on a rented server, no host at all) sh
   expect(itemIconsRoot()).toBe("kiln-asset://localhost/editor/");
   // an entry without a debug name has no picture
   expect(renderToStaticMarkup(<ItemIcon name={null} />)).toContain("ka-icon-none");
+});
+
+test("the swatches are a grid with even rows: the last one never stands alone on a row", () => {
+  // the ten team colours and "another colour": six and five
+  expect(renderToStaticMarkup(<Swatches value="#3e63dd" onChange={() => {}} />)).toContain("grid-template-columns:repeat(6, 28px)");
+  // seven: four and three; thirteen: five, five and three
+  expect(renderToStaticMarkup(<Swatches value="#111111" onChange={() => {}} colors={SWATCHES.slice(0, 6)} />)).toContain("repeat(4, 28px)");
+  expect(renderToStaticMarkup(<Swatches value="#111111" onChange={() => {}} colors={[...SWATCHES, "#000001", "#000002"]} />)).toContain("repeat(5, 28px)");
+});
+
+test("an entry's tile: the kind's glyph where there is no picture, the edge in the rarity's colour", () => {
+  const sword = renderToStaticMarkup(<ItemIcon name="Weapon_Sword_T2" rarity="Rare" category="Weapons" />);
+  expect(sword).toMatch(/class="ka-tile ka-edge-rare ka-icon-none"/);
+  expect(sword).toContain("<svg");
+  expect(sword).toContain("width:38px");
+  // a category or a rarity the game added since: the plain item tile
+  expect(renderToStaticMarkup(<ItemIcon name="X" rarity="Mythic" category="SiegeEngine" />)).toMatch(/class="ka-tile ka-icon-none"/);
+  expect(tileEdge("Legendary")).toBe("legendary");
+  expect(tileEdge("9")).toBeUndefined();
+  // a glyph per kind of thing: they are not the same drawing
+  const glyph = (kind: string) => renderToStaticMarkup(<Tile kind={kind} />).replace(/^.*?<svg/, "<svg");
+  expect(new Set(["Weapons", "Equipment", "Tools", "Consumables", "Materials", "recipes", "loot", "drops", "enemy", "wildlife", "villager", "node"].map(glyph)).size).toBe(12);
+  // a creature: its kind's glyph, a boss with the boss edge
+  expect(renderToStaticMarkup(<CreatureIcon kind="enemy" boss />)).toMatch(/class="ka-tile ka-edge-boss ka-icon-none"/);
+  expect(renderToStaticMarkup(<CreatureIcon kind="dragon" />)).toMatch(/class="ka-tile ka-icon-none"/);
+});
+
+test("where a native select stood: a team with its colour, a base, a player in the world", () => {
+  const teams = [{ id: "t-ember", name: "Ember Guard", color: "#f76b15", members: ["a", "b"] }, { id: "t-tide", name: "Tidewardens", color: "#12a594", members: [] }];
+  const none = renderToStaticMarkup(<TeamPicker teams={teams} value={null} onChange={() => {}} none="No team" aria-label="Owner team" />);
+  expect(none.match(/<input[^>]*>/)![0]).toContain('value="No team"');
+  expect(none.match(/<input[^>]*>/)![0]).toContain('role="combobox"');
+  expect(none).not.toContain("<select");
+  expect(none).not.toContain("paste a raw id");  // a closed set
+  expect(none).not.toContain("ka-pick-id");      // "no team" has no id to show
+  const picked = renderToStaticMarkup(<TeamPicker teams={teams} value="t-ember" onChange={() => {}} none="No team" />);
+  expect(picked.match(/<input[^>]*>/)![0]).toContain('value="Ember Guard"');
+  expect(picked).toMatch(/class="ka-tile ka-team-tile" style="background:#f76b15"/);
+  expect(picked).toContain("2 member(s)");
+  const base = renderToStaticMarkup(<NamedPicker options={[{ id: "b1", name: "Brannoc's hall" }]} value="b1" onChange={() => {}} none="No: a sphere" />);
+  expect(base.match(/<input[^>]*>/)![0]).toContain("Brannoc&#x27;s hall");
+  // players in the world: a button each (one click), a picker once there are more than fit
+  const players = Array.from({ length: 3 }, (_, i) => ({ entity: 4100 + i, name: `Player ${i + 1}`, steamId: `7656119800000010${i}` }));
+  const few = renderToStaticMarkup(<PlayerHere players={players} onPick={() => {}} label={(n) => `Where ${n} stands`} caption="or where a player stands:" />);
+  expect((few.match(/class="ka-who-btn"/g) ?? []).length).toBe(3);
+  expect(few).toContain('aria-label="Where Player 2 stands"');
+  expect(few).toContain("or where a player stands:");
+  expect(few).not.toContain("<select");
+  const many = renderToStaticMarkup(<PlayerHere players={[...players, ...players.map((p) => ({ ...p, entity: p.entity + 10 })), ...players.map((p) => ({ ...p, entity: p.entity + 20 }))]} onPick={() => {}} label={(n) => n} />);
+  expect(many).toContain('role="combobox"');
+  expect(renderToStaticMarkup(<PlayerHere players={[]} onPick={() => {}} label={(n) => n} />)).toBe("");
 });
