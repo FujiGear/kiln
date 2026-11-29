@@ -283,7 +283,8 @@ int main() {
         }
         check(put(mod_a, item, "OLD-A", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && read(item) == "NEW-DATA",
               "served over a later generation-0 override: " + read(item));
-        e = entry(report(), item_id);
+        r = report();
+        e = entry(r, item_id);  // r keeps the report: entry() points into it
         check(e && (*e)["layers"][0]["generation"] == 1 && (*e)["layers"][1]["generation"] == 0, "the report names each layer's generation");
         op_revert_owner(folder);
         op_revert_owner(mod_a);
