@@ -995,6 +995,11 @@ enum {
                                                 durability yet (DurabilityInitialized clear). The game computes max again
                                                 after a save load (ItemState, where the bit lives, is not saved): the
                                                 caller writes it again after a load */
+    /* since 0.2.0-dev.32 (the Gate's itemState.durability, lane G8; the same v8 table): */
+    KILN_ITEMS_GEAR_DURABILITY = 0x0800u,    /* Durability current := durability (0..max; 0 breaks the item as wear does), a
+                                                tracked write like the others. Refused with REPAIR (both set current);
+                                                with DURABILITY_MAX it applies to the new max. REFUSED while the game has
+                                                not computed the item's durability yet (DurabilityInitialized clear) */
 };
 
 #define KILN_ITEMS_GEAR_MAX_DURABILITY 1000000 /* the highest durability_max (package P7) */
@@ -1042,7 +1047,8 @@ typedef struct KilnItemsGearRequest {
     uint16_t reserved0;  /* 0 */
     uint32_t level;      /* LEVEL: 1..255 (the save record keeps the low byte) */
     int32_t durability_max; /* DURABILITY_MAX: 1..KILN_ITEMS_GEAR_MAX_DURABILITY; else 0 (package P7: was reserved) */
-    uint32_t reserved[2];/* 0 */
+    int32_t durability;  /* DURABILITY: 0..KILN_ITEMS_GEAR_MAX_DURABILITY; else 0 (0.2.0-dev.32: was reserved[0]) */
+    uint32_t reserved;   /* 0 */
 } KilnItemsGearRequest;
 
 /* One item entity's gear as the program (or gear_read) sees it. */
@@ -1611,6 +1617,10 @@ typedef struct KilnItemsApi {
      * BUFFER_TOO_SMALL: 1024 equip requests waiting. Game outcomes in the callback. */
     KilnResult(KILN_CALL* give_equip)(KilnOwner owner, const KilnItemsGiveEquipRequest* request, KilnItemsEquipDoneFn done,
                                     void* user, uint64_t* out_ticket);
+    /* since 0.2.0-dev.32 (check header.size): gear_scale with the caller's owner (the Gate, lane G8): the scales it changes
+     * are told to the Gate's itemState under that owner (owned, journaled, in Conflicts). gear_scale itself is told under
+     * kiln.items' own owner. Same arguments and answers as gear_scale. */
+    KilnResult(KILN_CALL* gear_scale_by)(KilnOwner owner, const KilnItemsGearScale* scale);
 } KilnItemsApi;
 
 #ifdef __cplusplus

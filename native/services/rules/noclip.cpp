@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (rules.noclip)
 // kiln.rules' NoClip (feature rules.noclip; docs/re/rules.md section 8; docs/kiln/services/rules.md): a character with
 // KILN_RULES_NOCLIP moves through terrain, blocks and props.
 //

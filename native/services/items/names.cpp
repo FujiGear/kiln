@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (container names: the rename action's reads)
 // kiln.items: container names (docs/re/items.md section 14). The Rename button stores the text in the game's string
 // table, the `CustomPlayerStringsSystem` singleton (a HashMap<u64 id, record*>, the same map type as the item registry's),
 // and puts the id, the FNV-1a 64 of the text, into the object's `CustomPlayerString` component, which only a renamed

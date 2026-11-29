@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (nodes: the shadow table of mod nodes a player unlocked)
 // kiln.skills shadow table (shadow.h). The game keeps a player's unlocks in UnlockedSkillNodes (256 id slots, saved
 // with the character) and derives PlayerSkillsUi (256 mask bits by tree index, 100 level bytes by levelIndex). Nodes
 // past those caps never enter either: their levels live here, per player, and these hooks make the game consult them:

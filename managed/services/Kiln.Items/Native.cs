@@ -658,7 +658,8 @@ internal static unsafe class ItemsNative
         public ushort Reserved0;
         public uint Level;
         public int DurabilityMax;  // package P7 (was reserved)
-        public uint R0, R1;
+        public int Durability;     // 0.2.0-dev.32: KILN_ITEMS_GEAR_DURABILITY (was reserved)
+        public uint R1;
     }
 
     /// <summary><c>KilnItemsGearState</c>, 44 bytes.</summary>
@@ -897,6 +898,15 @@ internal static unsafe class ItemsNative
     {
         public TableV9 V9;
         public delegate* unmanaged[Cdecl]<ulong, GiveEquipRequest*, delegate* unmanaged[Cdecl]<EquipResult*, void*, void>, void*, ulong*, int> GiveEquip;
+    }
+
+    /// <summary>0.2.0-dev.32 (the Gate, lane G8): gear_scale with the caller's owner (the scales it changes are the mod's in
+    /// the Gate's itemState).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableWithGearScaleBy
+    {
+        public TableWithGiveEquip Base;
+        public delegate* unmanaged[Cdecl]<ulong, GearScale*, int> GearScaleBy;
     }
 
 }

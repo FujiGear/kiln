@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder itemState (per-instance power and armour scales: powerScale / armourScale)
 // kiln.items v8 (since 0.2.0-dev.29.19, the equipment wave, package P7): per-instance power and armour scales
 // (kiln_items.h "power and armour scales", docs/re/items.md section 20).
 //

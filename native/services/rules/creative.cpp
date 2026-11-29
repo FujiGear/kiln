@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (rules.*: creative rules applied where the game decides them)
 // kiln.rules' creative hooks (docs/re/creative-mode-146.md, "Part 3 research"; docs/kiln/services/rules.md):
 //
 //  - map reveal (client): the fog of war's per-frame discover call (FogDiscover, its only caller the fog_of_war

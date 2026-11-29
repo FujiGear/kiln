@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (knowledge; grant / revoke are front-ends that tell the Gate)
 // kiln.knowledge v1 (kiln_knowledge.h; usage docs/kiln/services/knowledge.md, evidence docs/re/quests.md and
 // docs/re/creatures.md section 7, symbols sigdb/symbols/{server,client}.d/quests.json).
 //
@@ -38,6 +39,7 @@
 #include <vector>
 
 #include "knowledge_internal.h"
+#include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told a player's grants and revokes (G8)
 #include "nlohmann/json.hpp"
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"  // safetyhook::Context: the mid handlers' register view
@@ -439,6 +441,7 @@ namespace {
 // ------------------------------------------------------------------------------------------- requests ---------
 struct Req {
     uint64_t id = 0;
+    KilnOwner owner = 0;     // who asked (the Gate's playerState is told a player's grant or revoke: lane G8)
     KilnKnowledgeRequest r{};
     uint64_t submitted = 0;  // step
     uint8_t type = KILN_KNOW_NONE;
@@ -447,6 +450,8 @@ std::deque<Req> g_pending;                  // guarded by g_mu
 std::atomic<uint64_t> g_next_req{1};
 struct Done {
     KilnKnowledgeResult res{};
+    KilnOwner owner = 0;     // the request's (Req::owner)
+    uint32_t value = 0;      // the request's value
     KilnKnowledgeDoneFn cb = nullptr;
     void* user = nullptr;
 };
@@ -582,6 +587,7 @@ void hk_apply_queue(void* reg, void* queue, void* sink) {
     for (const Req& q : todo) {
         Done d;
         d.cb = q.r.callback;
+        d.owner = q.owner, d.value = q.r.value;
         d.user = q.r.user;
         apply_request(reinterpret_cast<uintptr_t>(reg), sink, q, d);
         done.push_back(d);
@@ -903,6 +909,7 @@ void KILN_CALL prog_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
         std::memcpy(op + 12, &ctx, 4);
         Done d;
         d.cb = q.r.callback;
+        d.owner = q.owner, d.value = q.r.value;
         d.user = q.r.user;
         d.res.size = sizeof d.res;
         d.res.op = q.r.op;
@@ -1024,6 +1031,7 @@ void world_reset() {
         d.res.status = KILN_ERR_UNAVAILABLE;
         res_reason(d.res, "the world stopped before the change was applied");
         d.cb = q.r.callback;
+        d.owner = q.owner, d.value = q.r.value;
         d.user = q.r.user;
         g_done.push_back(d);
     }
@@ -1213,6 +1221,17 @@ bool call_done(KilnKnowledgeDoneFn cb, const KilnKnowledgeResult* r, void* user)
     }
 }
 
+const KilnPlayersGateInternalApi* players_gate() {
+    static std::atomic<const KilnPlayersGateInternalApi*> t{nullptr};  // kiln-players publishes it: looked up until found
+    if (const auto* have = t.load(std::memory_order_acquire)) return have;
+    if (!g_api) return nullptr;
+    const auto* c = static_cast<const KilnPlayersGateInternalApi*>(g_api->service(
+        KilnStr{KILN_PLAYERS_GATE_INTERNAL_SERVICE, sizeof(KILN_PLAYERS_GATE_INTERNAL_SERVICE) - 1}, KILN_PLAYERS_GATE_INTERNAL_VERSION));
+    if (!c || c->header.version != KILN_PLAYERS_GATE_INTERNAL_VERSION || c->header.size < sizeof(KilnPlayersGateInternalApi)) return nullptr;
+    t.store(c, std::memory_order_release);
+    return c;
+}
+
 void deliver_done() {
     std::vector<Done> done;
     {
@@ -1225,6 +1244,13 @@ void deliver_done() {
             else c_failed.fetch_add(1);
         }
     }
+    // the Gate's playerState (kiln-players.dll) is told a mod's grant or revoke for a player: an action, noted under the
+    // mod (counted per action and mod in Conflicts, never reverted: the old call keeps its behaviour; lane G8)
+    if (const auto* pg = players_gate())
+        for (const Done& d : done)
+            if (d.owner && d.res.target && (d.res.op == KILN_KNOW_OP_GRANT || d.res.op == KILN_KNOW_OP_REVOKE))
+                pg->knowledge_done(d.owner, d.res.target, d.res.id, d.value, d.res.op == KILN_KNOW_OP_REVOKE ? 1u : 0u,
+                                   d.res.status == KILN_OK ? 1u : 0u, KilnStr{d.res.reason, std::strlen(d.res.reason)});
     for (const Done& d : done)
         if (d.cb && !call_done(d.cb, &d.res, d.user))
             KW("a knowledge result callback faulted (request %llu)", static_cast<unsigned long long>(d.res.request));
@@ -1258,6 +1284,7 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
                 res_reason(d.res, "not applied within %llu steps (the game's knowledge update did not run)",
                            static_cast<unsigned long long>(wait));
                 d.cb = it->r.callback;
+                d.owner = it->owner, d.value = it->r.value;
                 d.user = it->r.user;
                 g_done.push_back(d);
                 it = g_pending.erase(it);
@@ -1428,7 +1455,6 @@ KilnResult KILN_CALL t_list(KilnEntity target, KilnKnowledgeEntry* out, uint32_t
 }
 
 KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnKnowledgeRequest* req, uint64_t* out_request) {
-    (void)owner;
     if (!req || req->size < sizeof(KilnKnowledgeRequest) || req->op < KILN_KNOW_OP_GRANT || req->op > KILN_KNOW_OP_SET ||
         (req->flags & ~static_cast<uint32_t>(KILN_KNOW_REQ_UNCHECKED)) != 0)
         return KILN_ERR_INVALID_ARGUMENT;
@@ -1449,6 +1475,7 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnKnowledgeRequest* req, 
     }
     Req q;
     q.id = g_next_req.fetch_add(1);
+    q.owner = owner;
     q.r = *req;
     q.submitted = g_step;
     q.type = type;

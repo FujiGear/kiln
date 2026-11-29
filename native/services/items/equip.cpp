@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (the equip / unequip actions; the old members are front-ends that tell the Gate)
 // kiln.items v5: equip and unequip through the game's own functions (docs/re/items.md section 16).
 //
 // The game's equipment_actions program (0x1472c0) handles a client's changeEquipmentAction in a thin shell (0x144950):

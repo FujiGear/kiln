@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (rules.glideSteer: glider steering)
 // kiln.rules' glider steering (feature rules.glide_steer; docs/re/rules.md 7; docs/kiln/services/rules.md "Gliding"):
 // the glider's own pitch, steered per entity without touching the shared ItemInfo.
 //

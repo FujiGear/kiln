@@ -204,6 +204,10 @@ public sealed class GateTests : IDisposable
         Assert.Equal("creatureState[e:4711.3].health", Health.RefOf(GateKey.Of(new EntityRef(new EntityId(4711), 3))));
         Assert.Equal("e:12", GateKey.Of(new EntityId(12)).ToString());
         Assert.Equal("c:0110000100abcdef.2", GateKey.Character(0x0110000100abcdef, 2).ToString());
+        // lane G8: a holder; an account-only character key's text
+        Assert.Equal("c:00000000deadbeef.account", GateKey.Character(0xdeadbeef, 0).ToString());
+        Assert.Equal("h:4711", GateKey.Holder(new EntityId(4711)).ToString());
+        Assert.Equal(GateKeyKind.Holder, GateKey.Holder(new EntityId(4711)).Kind);
         Assert.Equal("world", GateKey.World.ToString());
         Assert.Equal("i:5f1c09aa31d2e0b4", GateKey.ItemRecord(0x5f1c09aa31d2e0b4).ToString());
         Assert.Equal("game:material_t1_wood_logs", GateKey.Id("Game:Material_T1_Wood_Logs").ToString());

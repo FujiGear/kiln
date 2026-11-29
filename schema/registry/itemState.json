@@ -1,0 +1,148 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "itemState",
+  "typeName": "ItemState",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "One item entity's live values (a piece of gear, a tool, a water container): its durability, level, rarity and enhancements, Kiln's power and armour scales, and its fuel. Keyed by the item entity and its kiln.items stamp (ie:<entity>.<stamp>), so a key never names a newer item that took the id. Server world: what the game replicates (durability, level, rarity) reaches joined clients and their tooltips.",
+  "kind": "instance",
+  "key": "item",
+  "fields": {
+    "durability": {
+      "type": "int",
+      "min": 0,
+      "max": 1000000,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max"
+      ],
+      "cadence": "step",
+      "replicates": "game",
+      "doc": "Current durability. A write wears or restores the item through the game's own durability path (0 breaks it). Never above durabilityMax.",
+      "state": "proven",
+      "joinedClient": "now"
+    },
+    "durabilityMax": {
+      "type": "int",
+      "min": 1,
+      "max": 1000000,
+      "ops": "number",
+      "replicates": "game",
+      "doc": "Max durability, current kept at the same share of it. The game computes max again after a save load: a mod that wants it across restarts holds it or writes it again.",
+      "state": "proven",
+      "joinedClient": "now"
+    },
+    "level": {
+      "type": "int",
+      "min": 1,
+      "max": 255,
+      "ops": "number",
+      "replicates": "game",
+      "doc": "The shown level (enhancements included); its base must be in the item type's level range.",
+      "state": "unproven",
+      "reason": "no lab proof of this field on this game build yet",
+      "joinedClient": "now"
+    },
+    "rarity": {
+      "type": "int",
+      "min": 0,
+      "max": 4,
+      "ops": "set",
+      "replicates": "game",
+      "doc": "0 Common .. 4 Legendary (the item's enhancement slots: rarity + 1). Lower than the unlocked enhancements: those come down with it.",
+      "state": "proven",
+      "joinedClient": "now"
+    },
+    "enhancements": {
+      "type": "int",
+      "min": 0,
+      "max": 5,
+      "ops": "number",
+      "replicates": "game",
+      "doc": "Unlocked enhancements (perks), 0 .. rarity + 1; the level moves with them as the game's own upgrade does.",
+      "state": "unproven",
+      "reason": "no lab proof of this field on this game build yet",
+      "joinedClient": "now"
+    },
+    "powerScale": {
+      "type": "float",
+      "min": 0.01,
+      "max": 100,
+      "ops": "number",
+      "save": "session",
+      "doc": "x the damage the item's impacts deal (1 = its own power), applied where the game computes it; nothing of the item's saved state changes. Server world; the game's tooltip shows the type's number.",
+      "state": "proven",
+      "joinedClient": "serverOnly"
+    },
+    "armourScale": {
+      "type": "float",
+      "min": 0.01,
+      "max": 100,
+      "ops": "number",
+      "save": "session",
+      "doc": "x the armour the item adds to its wearer (1 = its own).",
+      "state": "unproven",
+      "reason": "no lab proof of this field on this game build yet",
+      "joinedClient": "serverOnly"
+    },
+    "fuel": {
+      "type": "int",
+      "min": 0,
+      "max": 1000000,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max"
+      ],
+      "cadence": "step",
+      "replicates": "game",
+      "doc": "Water in a container (units, 64 per charge). A min or pin hold at fuelMax keeps it full, re-applied after the game's programs of each step.",
+      "state": "unproven",
+      "reason": "no lab proof of this field on this game build yet",
+      "joinedClient": "now"
+    },
+    "fuelMax": {
+      "type": "int",
+      "min": 0,
+      "max": 1000000,
+      "readOnly": true,
+      "doc": "The container's capacity.",
+      "joinedClient": "now"
+    },
+    "gem": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The socketed gem's item id (0: an empty gem slot; absent without one).",
+      "joinedClient": "now"
+    },
+    "gemLevel": {
+      "type": "int",
+      "min": 0,
+      "max": 255,
+      "readOnly": true,
+      "doc": "The socketed gem's level.",
+      "joinedClient": "now"
+    },
+    "dye": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The dye's item id (0: undyed).",
+      "joinedClient": "now"
+    },
+    "equipped": {
+      "type": "bool",
+      "readOnly": true,
+      "doc": "Worn or held.",
+      "joinedClient": "now"
+    }
+  }
+}

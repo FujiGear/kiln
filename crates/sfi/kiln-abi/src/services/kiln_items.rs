@@ -47,6 +47,7 @@ pub const KILN_ITEMS_GEAR_CHANGED_STATE: i32 = 8;
 pub const KILN_ITEMS_GEAR_DONE: i32 = 0;
 pub const KILN_ITEMS_GEAR_DROPPED: i32 = 7;
 pub const KILN_ITEMS_GEAR_DRY_RUN: i32 = 64;
+pub const KILN_ITEMS_GEAR_DURABILITY: i32 = 2048;
 pub const KILN_ITEMS_GEAR_DURABILITY_INIT: i32 = 16;
 pub const KILN_ITEMS_GEAR_DURABILITY_MAX: i32 = 1024;
 pub const KILN_ITEMS_GEAR_DURABILITY_REFRESH: i32 = 16;
@@ -738,7 +739,8 @@ pub struct KilnItemsGearRequest {
     pub reserved0: u16,
     pub level: u32,
     pub durability_max: i32,
-    pub reserved: [u32; 2],
+    pub durability: i32,
+    pub reserved: u32,
 }
 
 #[repr(C)]
@@ -979,4 +981,5 @@ pub struct KilnItemsApi {
     pub container_rename: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsRenameRequest, KilnItemsRenameDoneFn, *mut core::ffi::c_void, *mut u64, *mut KilnItemsRenameResult) -> KilnResult>,
     pub rename_status: Option<unsafe extern "C" fn(*mut KilnItemsRenameStatus) -> KilnResult>,
     pub give_equip: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsGiveEquipRequest, KilnItemsEquipDoneFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
+    pub gear_scale_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsGearScale) -> KilnResult>,
 }

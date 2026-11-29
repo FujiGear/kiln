@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: MIT
+// gate: binder playerState (the Gate's character-keyed instance kind; its game access is kiln.progression's, kiln.knowledge's
+// and kiln.rules' own code)
+//
+// The Gate's playerState binder inside kiln-players.dll (DESIGN 2.2-2.3, lane G8; schema/registry/playerState.json): one
+// character's live values while it plays, keyed by its character (G1b: a, b = the CharacterId GUID's two little-endian
+// halves; a build without character ids: the account and 0).
+//  - progression: level, experience (writes are kiln.progression requests: PENDING, then complete() when the game's
+//    step ran them), experienceNeeded, skillPoints, skillPointsTotal (read-only), nodes (a list: unlock / lock through
+//    the game's skill functions, each owner's own unlocks are its layer, put back at its removal);
+//  - knowledge (a list: grant / revoke through kiln.knowledge, layered per owner like nodes);
+//  - rules.* (Kiln's per-player rules: kiln.rules get / set_by, applied at once);
+//  - health and attributes.* are the character's creature values: playerState claims creatureState's keys that are a
+//    character's entity (kiln.internal.gate register_claim), so both refs are this one character cell (one stack, the
+//    persistent identity), applied through kiln.combat to whatever entity the character plays now (a rejoin re-targets);
+//  - actions addExperience, giveSkillPoints, respec, unlock, lock, grantKnowledge, revokeKnowledge (G10's Table).
+// Old APIs (kiln.progression submit, kiln.knowledge grant / revoke, kiln.rules set) keep their immediate behaviour and tell
+// the Gate (coordinator rule 11-28): value setters note() ONCE under the caller's owner, actions Table::noted().
+//
+// The binder's game access goes through a Backend (production: gate_players_live.cpp; host tests: fakes), so the policy
+// here runs on the host against the real Gate core (tests/gate_players_test.cpp).
+#pragma once
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kiln_api.h"
+#include "kiln_progression.h"
+#include "services/kiln_rules.h"
+#include "../../core/src/gate_internal.h"
+#include "../../core/src/gate_actions.h"
+
+namespace kiln::gate_players {
+
+// ---- keys (pure; any thread) ----
+// The text inside playerState[...] (after "c:"):
+//   "<account hex>.<character GUID, 32 hex as .NET's Guid N>"  (Kiln.Saves' CharacterKey.Text, what G1b saves)
+//   "<account hex>.account"                                       (an account-only key: a = account, b = 0)
+//   "<a hex>.<b decimal>"                                         (Kiln.Gate's GateKey.Character(a, b): the key words)
+struct CharKey {
+    uint64_t a = 0, b = 0;   // the key words
+    uint64_t account = 0;    // the account the text named (0: not named)
+};
+bool parse_char(std::string_view text, CharKey* out);
+// The GUID's two key words (its 16 bytes as two little-endian u64, .NET's byte order) and back.
+void words_of(const uint8_t id[16], uint64_t* a, uint64_t* b);
+void id_of(uint64_t a, uint64_t b, uint8_t id[16]);
+// .NET Guid.ToString("N") of the 16 bytes (lower case)
+std::string guid_n(const uint8_t id[16]);
+// "c:<account hex16>.<guid N>" (b != 0) or "c:<account hex16>.account" (b == 0: a is the account)
+std::string format_char(uint64_t a, uint64_t b, uint64_t account);
+
+// ---- list ops (pure) ----
+// A list field's write: a JSON array (the list it must be: add what is missing, remove what is not in it), or an object
+// {"add": [ids]} / {"remove": [ids]} (both may be given). ids are whole numbers 1..2^32-1. false: malformed (why).
+bool list_op(std::string_view json, const std::vector<uint32_t>& now, std::vector<uint32_t>* add, std::vector<uint32_t>* remove,
+             std::string* why);
+
+// ---- the game, as the binder sees it ----
+struct Backend {
+    void* user = nullptr;
+    // the player entity a character key plays now (0: not in game). Any thread
+    KilnEntity (*entity_of)(void* user, uint64_t a, uint64_t b) = nullptr;
+    // a player entity's key words and account (false: no character known for it). Any thread
+    bool (*key_of)(void* user, KilnEntity e, uint64_t* a, uint64_t* b, uint64_t* account) = nullptr;
+    // tick thread
+    KilnResult (*progression)(void* user, KilnEntity e, KilnProgression* out) = nullptr;
+    KilnResult (*nodes)(void* user, KilnEntity e, std::vector<KilnSkillNodeState>* out) = nullptr;
+    // a kiln.progression request of the binder's own (no front-end note); rq.callback / rq.user are the binder's
+    KilnResult (*submit)(void* user, const KilnProgressionRequest& rq, uint64_t* id) = nullptr;
+    KilnResult (*knowledge)(void* user, KilnEntity e, std::vector<uint32_t>* ids) = nullptr;
+    // grant (revoke false) or revoke one knowledge id under the binder's owner; *request: to poll
+    KilnResult (*knowledge_change)(void* user, KilnEntity e, uint32_t id, uint32_t value, bool revoke, uint64_t* request) = nullptr;
+    // a knowledge request's state: 0 waiting, 1 done, 2 refused (why)
+    int (*knowledge_done)(void* user, uint64_t request, std::string* why) = nullptr;
+    KilnResult (*rules_get)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
+    KilnResult (*rules_set)(void* user, KilnEntity e, const KilnRulesPlayer& r) = nullptr;
+    // the character's creature values on its entity now (kiln.combat's own unjournaled get / set; attr: KILN_ATTR_*)
+    KilnResult (*combat_get)(void* user, KilnEntity e, uint32_t attr, int32_t* out) = nullptr;
+    KilnResult (*combat_set)(void* user, KilnEntity e, uint32_t attr, int32_t value) = nullptr;
+    // kiln.world's generation of an entity now (what a creatureState key's b names; false: not known). Any thread. A claimed
+    // creatureState key with a generation is the character's only while it names the entity alive now (none: not claimed)
+    bool (*generation)(void* user, KilnEntity e, uint32_t* out) = nullptr;
+    // the world step (results and notes carry it)
+    uint64_t (*step)(void* user) = nullptr;
+};
+
+// Registers playerState (register_kind, the actions table, the aliases). service: kiln-players' own owner (its writes
+// through the old APIs below are not noted again). false: the Gate is not here or refused the kind (logged by the caller).
+bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* actions, KilnOwner service, const Backend& b,
+           std::string* why);
+void stop();
+bool started();
+// tick thread, every server-world Pre: completes the binder's knowledge requests that finished
+void pump();
+// the server world's session ended: requests in flight are dropped (their tickets DROPPED), layers forgotten
+void session_end();
+
+// ---- front-ends (old APIs, not the binder's own calls): tell the Gate ----
+// A kiln.progression request of `owner` the game finished (finish(), tick thread): SET_LEVEL / SET_EXPERIENCE note() the
+// value under the owner (ONCE, revertible); ADD_EXPERIENCE, GIVE_POINTS, UNLOCK, LOCK and RESPEC are actions: noted().
+void progression_done(KilnOwner owner, const KilnProgressionRequest& rq, const KilnProgressionResult& r);
+// kiln.knowledge's grant / revoke of `owner` the game applied (an action: noted())
+void knowledge_done(KilnOwner owner, KilnEntity e, uint32_t id, uint32_t value, bool revoke, bool ok, std::string_view why);
+// kiln.rules' set of `owner` (or kiln.rules' own owner for the unowned set): each changed rule note()d ONCE
+void rules_set(KilnOwner owner, KilnEntity e, const KilnRulesPlayer& before, const KilnRulesPlayer& after);
+
+// for tests: the handle of field `name` (0: none)
+uint32_t field(std::string_view name);
+
+}  // namespace kiln::gate_players
