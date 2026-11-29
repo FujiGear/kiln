@@ -4409,8 +4409,8 @@
     {
       "version": "0.2.0-dev.31.35",
       "status": "next",
-      "title": "Names players see, finished admin pickers and Living Legends' places",
-      "summary": "Every game thing in Kiln's API has a name for players; the admin pages' pickers look finished and show those names, with pictures and names from your own game or Kiln's public asset API; restart settings keep their saved value in the Mod Manager and the Studio's Capture takes an installed copy's settings; mods get the game's named places, free-only beds, owned buff grants and dropped-order events.",
+      "title": "Names players see, finished admin pickers and notices in the game's HUD",
+      "summary": "Every game thing in Kiln's API has a name for players; the admin pages' pickers look finished and show those names, with pictures and names from your own game or Kiln's public asset API; restart settings keep their saved value in the Mod Manager and the Studio's Capture takes an installed copy's settings; quest XP from a conversation shows its +XP line; mods get notices in the game's own HUD, the game's named places, free-only beds, owned buff grants and dropped-order events.",
       "patch": true,
       "features": [
         {
@@ -4437,6 +4437,13 @@
         {
           "title": "Places, free beds, owned buffs and dropped orders",
           "text": "Mods can name the game's place a player is in (Places, PlaceChangedEvent), give a bed only while it is free (Survivors.AssignBedIfFree), keep their own share of a buff (Abilities.GrantBuff), hear when a fight order is dropped (VillagerCombatChange.Refused) and ask factions without a throw (Factions.TryBetween) (thanks Marshall, Living Legends).",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Notices in the game's own HUD, and quest XP lines",
+          "text": "Mods can show a notice as a line under the game's +XP line (NoticePlace.GameLine) or as a banner like LEVEL UP! (NoticePlace.Banner), and quest XP given while you talk to an NPC now shows its +XP line when the dialogue closes (thanks Marshall, Living Legends).",
           "area": "api",
           "kind": "new",
           "gamePending": true
