@@ -3,6 +3,7 @@
 // lines with their certainty, refused edits, raw members, added entries), its caps and kiln.log's lines. argv[1] (optional):
 // where to write the document it builds, for a schema check against schema/state-registry.schema.json.
 #include <cstdio>
+#include <chrono>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -441,6 +442,32 @@ int main(int argc, char** argv) {
                   spliced.compare(0, text.find_last_of('}'), text, 0, text.find_last_of('}')) == 0,
               "splice_members: the members after the stage's own, its text unchanged before them");
         CHECK(splice_members(text, json::object()) == text && splice_members("no brace", m) == "no brace", "splice_members: nothing to add or no brace: as it is");
+    }
+
+    // ---- the refresh's cost (DESIGN 9.1; printed, loosely bounded: an ASan build): the Gate's members of a report with 10,000
+    // held instance keys over 2,000 fields, 1,024 removals and 500 raw rows, converted, keyed and spliced (the report writer's
+    // thread every 5 s at most while they change; the tick only reads a clock) ----
+    {
+        json g = json::parse(R"({"format":1,"gate":{"server":{"step":1,"turns":1,"holds":10000}},"holdsEnabled":true,"owners":[],"instance":[],"raw":[],
+                                "events":[],"actions":[],"sameTurn":[],"removed":[],"refusals":[],"loaders":[]})");
+        for (int i = 0; i < 2000; ++i)
+            g["instance"].push_back({{"registry", "creatureState"}, {"field", "f" + std::to_string(i)}, {"keys", 5}, {"gameChanges", 3}, {"holdLag", 0},
+                                     {"sample", json::array({"e:1.1", "e:2.1", "e:3.1", "e:4.1", "e:5.1"})},
+                                     {"writers", json::array({json{{"who", "m" + std::to_string(i % 40)}, {"kind", "hold:min"}, {"generation", 1}, {"keys", 5}, {"removal", "revert"}, {"cadence", "step"}}})}});
+        for (int i = 0; i < 1024; ++i) g["removed"].push_back({{"mod", "gone"}, {"ref", "creatureState[e:" + std::to_string(i) + ".1].health"}, {"outcome", "released: reverted"}, {"step", i}});
+        for (int i = 0; i < 500; ++i) g["raw"].push_back({{"ref", "sym:x" + std::to_string(i)}, {"kind", "write"}, {"who", "n"}, {"generation", 0}, {"class", "data"}});
+        GateInputs big;
+        big.gate = std::move(g), big.written = "2026-11-29T12:00:00Z";
+        const std::string text = report_json(s, r, meta).dump(1);
+        const auto t0 = std::chrono::steady_clock::now();
+        const json m = gate_members(big);
+        const std::string key = gate_members_key(m);
+        const std::string out = splice_members(text, m);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("gate members' refresh: %.1f ms for 2,000 instance rows (10,000 keys), 1,024 removals, 500 raw rows (%zu KiB spliced)\n", ms, out.size() / 1024);
+        CHECK(m["instance"].size() == 2000 && m["gate"]["counts"].value("released", 0) == 0 && m["gate"]["counts"].value("reverted", 0) == 1024 && ms < 5000,
+              "the refresh's conversion of a large Gate report: every row, counted, within 5 s even in an ASan build");
+        (void)key;
     }
 
     // ---- kiln.registry status(): report (dev.32) only for a caller whose struct has it; a v1 caller's 40 bytes, never more ----
