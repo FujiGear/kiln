@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.build's save regions: its chunks join the game's save list; keep/release are Kiln's records)
 // Kiln save regions. The game saves voxel edits only inside player-base build zones. build/SaveRegions builds the list of
 // the active (not abandoned) base zones from BuildZoneSystem: entries {BaseId[16], float3 min, pad, float3 max, pad},
 // 0x30 bytes, in a game array {data, count, capacity, grow}. Three places in the game call it (docs/re/build.md §12):

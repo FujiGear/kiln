@@ -283,4 +283,9 @@ pub struct KilnBuildApi {
     pub block_at: Option<unsafe extern "C" fn(KilnVec3, *mut KilnBuildBlockInfo) -> KilnResult>,
     pub find_wall: Option<unsafe extern "C" fn(KilnVec3, KilnVec3, u32, *mut KilnBuildBlockInfo) -> KilnResult>,
     pub break_box: Option<unsafe extern "C" fn(*const KilnBuildBreak, *mut KilnBuildBreakResult) -> KilnResult>,
+    pub write_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnBuildWrite, *mut KilnBuildResult) -> KilnResult>,
+    pub shape_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnBuildShape, *mut KilnBuildResult) -> KilnResult>,
+    pub prop_place_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnBuildProp, *mut KilnEntity) -> KilnResult>,
+    pub prop_remove_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> KilnResult>,
+    pub break_box_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnBuildBreak, *mut KilnBuildBreakResult) -> KilnResult>,
 }

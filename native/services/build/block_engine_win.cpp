@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.build's engine side of the terrain action: break_box)
 // Qualified material lookup calls and copies, isolated from C++ destructors for Windows SEH.
 #include <windows.h>
 #include <cstring>

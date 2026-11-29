@@ -386,6 +386,15 @@ typedef struct KilnBuildApi {
     KilnResult(KILN_CALL* block_at)(KilnVec3 position, KilnBuildBlockInfo* out);
     KilnResult(KILN_CALL* find_wall)(KilnVec3 from, KilnVec3 to, uint32_t flags, KilnBuildBlockInfo* out);
     KilnResult(KILN_CALL* break_box)(const KilnBuildBreak* request, KilnBuildBreakResult* out);
+    /* ---- since 0.2.0-dev.32 (the Gate; check header.size): write, shape, prop_place, prop_remove and break_box for
+     * `owner`, the same calls at once; the Gate's records of worldState's build, terrain and destroy actions name the
+     * owner's mod (Conflicts; docs/kiln/services/worldstate.md). The members above count under kiln.build itself (a
+     * DRY_RUN is not counted). KILN_ERR_INVALID_ARGUMENT for owner 0. ---- */
+    KilnResult(KILN_CALL* write_by)(KilnOwner owner, const KilnBuildWrite* write, KilnBuildResult* result);
+    KilnResult(KILN_CALL* shape_by)(KilnOwner owner, const KilnBuildShape* shape, KilnBuildResult* result);
+    KilnResult(KILN_CALL* prop_place_by)(KilnOwner owner, const KilnBuildProp* prop, KilnEntity* out);
+    KilnResult(KILN_CALL* prop_remove_by)(KilnOwner owner, KilnEntity entity);
+    KilnResult(KILN_CALL* break_box_by)(KilnOwner owner, const KilnBuildBreak* request, KilnBuildBreakResult* out);
 } KilnBuildApi;
 
 #ifdef __cplusplus
@@ -398,15 +407,18 @@ static_assert(sizeof(KilnBuildBlockInfo) == 64 && sizeof(KilnBuildBreak) == 184 
                   offsetof(KilnBuildBreak, sphere_radius) == 160 && offsetof(KilnBuildBreak, sphere_margin) == 168 &&
                   offsetof(KilnBuildBreak, sphere_minimum) == 176, "block records x64 layout");
 static_assert(offsetof(KilnBuildApi, terrain_budget_charge) == 144, "kiln.build v1 ends its dev.29 members at 152");
-static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && sizeof(KilnBuildApi) == 184,
-              "grid_for_session stays at 152 (table 184 bytes, x64)");
+static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnBuildApi, write_by) == 184,
+              "grid_for_session stays at 152 (the table was 184 bytes, x64, before the owner members)");
+static_assert(offsetof(KilnBuildApi, break_box_by) == 216 && sizeof(KilnBuildApi) == 224,
+              "the owner members (0.2.0-dev.32) append at 184 (table 224 bytes, x64)");
 static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, id) == 8 &&
                   offsetof(KilnBuildGridSpec, origin) == 24 && offsetof(KilnBuildGridSpec, cell_size) == 48 &&
                   offsetof(KilnBuildGridSpec, maximum) == 72,
               "KilnBuildGridSpec layout");
 #else
-_Static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && sizeof(KilnBuildApi) == 184,
-               "grid_for_session stays at 152 (table 184 bytes, x64)");
+_Static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnBuildApi, write_by) == 184 &&
+                   sizeof(KilnBuildApi) == 224,
+               "grid_for_session stays at 152; the owner members append at 184 (table 224 bytes, x64)");
 _Static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, maximum) == 72, "KilnBuildGridSpec layout");
 #endif
 #endif

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.build's guarded engine reads and writes behind its actions)
 // Structured-exception guards around every call into the engine and every read of engine memory. No frame here holds
 // a C++ object with a destructor, as __try requires.
 #include <windows.h>

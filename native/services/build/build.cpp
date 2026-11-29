@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldState (kiln.build's part: the build and terrain actions; its old members are noted per mod)
 // kiln.build: world edits the game itself saves and replicates (voxels through the engine's block writer and store
 // commit, props with the building helper's components). See native/core/abi/services/kiln_build.h for the contract and
 // docs/re/build.md for the evidence.
@@ -12,6 +13,8 @@
 #include "terrain_budget.h"
 #include "voxel_tasks.h"
 #include "block_runtime.h"
+#include "nlohmann/json.hpp"
+#include "../time/include/kiln_worldstate.h"
 
 namespace kb {
 
@@ -148,19 +151,197 @@ KilnResult KILN_CALL t_ready(const int32_t o[3], const uint32_t d[3]) {
 KilnResult KILN_CALL t_read(const int32_t o[3], const uint32_t d[3], KilnVoxel* out, size_t cap) {
     return guarded("read", [&] { return vox_read(o, d, out, cap); });
 }
+// ---- the Gate (lane G9, docs/kiln/services/worldstate.md): worldState's build and terrain actions ----
+// kiln.build serves them as a part of the worldState kind (kiln-time.dll's hub, found lazily): Gate.Act(WorldState.Build /
+// Terrain) runs prop_place / shape_run here at the Gate turn. The old members (write, shape, prop_place, prop_remove,
+// break_box and their *_by forms with the caller's owner) keep running at once and are noted: counted per (action, mod) in
+// the Gate's records and Conflicts, never journaled or reverted (an action is one-time; lane G10's freeze rule). A DRY_RUN
+// writes nothing and is not noted. keep/release change Kiln's own save-region list (a Kiln record), not a game value.
+std::atomic<const KilnWorldStateApi*> g_ws{nullptr};
+std::atomic<uint32_t> g_ws_build{0}, g_ws_terrain{0}, g_ws_destroy{0};
+const KilnGateInternalApi* g_gate = nullptr;
+
+void noted(KilnOwner owner, const std::atomic<uint32_t>& field, const nlohmann::json& args, const nlohmann::json& receipt,
+           const char* source) {
+    const KilnWorldStateApi* ws = g_ws.load();
+    if (!ws || !field.load()) return;
+    const std::string a = args.dump(), r = receipt.dump();
+    ws->noted(owner, field.load(), KilnStr{a.data(), a.size()}, KilnStr{r.data(), r.size()}, KilnStr{source, std::strlen(source)});
+}
+nlohmann::json v3(const KilnVec3& v) { return {v.x, v.y, v.z}; }
+nlohmann::json cells(const int32_t o[3], const uint32_t d[3]) {
+    return {{"origin", {o[0], o[1], o[2]}}, {"dims", {d[0], d[1], d[2]}}};
+}
+nlohmann::json result_json(const KilnBuildResult& r) {
+    return {{"cellsChanged", r.cells_changed}, {"blocksWritten", r.blocks_written}};
+}
+constexpr const char* kOps[] = {"", "dig", "add", "flatten", "smooth", "paint", "replace"};
+constexpr const char* kShapes[] = {"", "box", "sphere", "cylinder"};
+
+KilnResult write_for(KilnOwner owner, const KilnBuildWrite* w, KilnBuildResult* r, const char* source) {
+    const KilnResult rc = guarded("write", [&] { return vox_write(w, r, KILN_GAMEPLAY_DENY_BUILD | KILN_GAMEPLAY_DENY_TERRAFORM); });
+    if (rc == KILN_OK && w && r && !(w->flags & KILN_BUILD_F_DRY_RUN))
+        noted(owner, g_ws_terrain, {{"write", cells(w->origin, w->dims)}}, result_json(*r), source);
+    return rc;
+}
+KilnResult shape_for(KilnOwner owner, const KilnBuildShape* s, KilnBuildResult* r, const char* source) {
+    const KilnResult rc = guarded("shape", [&] { return shape_run(s, r); });
+    if (rc == KILN_OK && s && r && !(s->flags & KILN_BUILD_F_DRY_RUN))
+        noted(owner, g_ws_terrain,
+              {{"op", s->op < 7 ? kOps[s->op] : "?"}, {"shape", s->shape < 4 ? kShapes[s->shape] : "?"}, {"center", v3(s->center)},
+               {"half", v3(s->half)}},
+              result_json(*r), source);
+    return rc;
+}
+KilnResult place_for(KilnOwner owner, const KilnBuildProp* p, KilnEntity* out, const char* source) {
+    KilnEntity e = 0;
+    const KilnResult rc = guarded("prop_place", [&] { return prop_place(p, &e); });
+    if (out) *out = e;
+    if (rc == KILN_OK && p && !(p->flags & KILN_BUILD_F_DRY_RUN))
+        noted(owner, g_ws_build, {{"template", std::string(p->template_name.ptr ? p->template_name.ptr : "", p->template_name.len)},
+                                  {"position", v3(p->position)}},
+              {{"entity", "e:" + std::to_string(e)}}, source);
+    return rc;
+}
+KilnResult remove_for(KilnOwner owner, KilnEntity e, const char* source) {
+    const KilnResult rc = guarded("prop_remove", [&] { return prop_remove(e); });
+    if (rc == KILN_OK) noted(owner, g_ws_destroy, {{"entity", "e:" + std::to_string(e)}}, nlohmann::json::object(), source);
+    return rc;
+}
+KilnResult break_for(KilnOwner owner, const KilnBuildBreak* q, KilnBuildBreakResult* r, const char* source) {
+    const KilnResult rc = break_box(q, r);
+    if (rc == KILN_OK && q && r)
+        noted(owner, g_ws_terrain, {{"break", cells(q->origin, q->dims)}},
+              {{"removed", r->removed}, {"damaged", r->damaged}, {"cellsChanged", r->write.cells_changed}}, source);
+    return rc;
+}
+
 KilnResult KILN_CALL t_write(const KilnBuildWrite* w, KilnBuildResult* r) {
-    return guarded("write", [&] { return vox_write(w, r, KILN_GAMEPLAY_DENY_BUILD | KILN_GAMEPLAY_DENY_TERRAFORM); });
+    return write_for(0, w, r, "kiln.build write (a caller without an owner)");
 }
 KilnResult KILN_CALL t_shape_box(const KilnBuildShape* s, int32_t o[3], uint32_t d[3]) {
     return guarded("shape_box", [&] { return shape_box(s, o, d); });
 }
 KilnResult KILN_CALL t_shape(const KilnBuildShape* s, KilnBuildResult* r) {
-    return guarded("shape", [&] { return shape_run(s, r); });
+    return shape_for(0, s, r, "kiln.build shape (a caller without an owner)");
 }
 KilnResult KILN_CALL t_prop_place(const KilnBuildProp* p, KilnEntity* out) {
-    return guarded("prop_place", [&] { return prop_place(p, out); });
+    return place_for(0, p, out, "kiln.build prop_place (a caller without an owner)");
 }
-KilnResult KILN_CALL t_prop_remove(KilnEntity e) { return guarded("prop_remove", [&] { return prop_remove(e); }); }
+KilnResult KILN_CALL t_prop_remove(KilnEntity e) { return remove_for(0, e, "kiln.build prop_remove (a caller without an owner)"); }
+KilnResult KILN_CALL t_break_box(const KilnBuildBreak* q, KilnBuildBreakResult* r) {
+    return break_for(0, q, r, "kiln.build break_box (a caller without an owner)");
+}
+KilnResult KILN_CALL t_write_by(KilnOwner owner, const KilnBuildWrite* w, KilnBuildResult* r) {
+    return owner ? write_for(owner, w, r, "Build.Write") : KILN_ERR_INVALID_ARGUMENT;
+}
+KilnResult KILN_CALL t_shape_by(KilnOwner owner, const KilnBuildShape* s, KilnBuildResult* r) {
+    return owner ? shape_for(owner, s, r, "Build.Shape") : KILN_ERR_INVALID_ARGUMENT;
+}
+KilnResult KILN_CALL t_prop_place_by(KilnOwner owner, const KilnBuildProp* p, KilnEntity* out) {
+    return owner ? place_for(owner, p, out, "Build.PlaceProp") : KILN_ERR_INVALID_ARGUMENT;
+}
+KilnResult KILN_CALL t_prop_remove_by(KilnOwner owner, KilnEntity e) {
+    return owner ? remove_for(owner, e, "Build.RemoveProp") : KILN_ERR_INVALID_ARGUMENT;
+}
+KilnResult KILN_CALL t_break_box_by(KilnOwner owner, const KilnBuildBreak* q, KilnBuildBreakResult* r) {
+    return owner ? break_for(owner, q, r, "Build.BreakBox") : KILN_ERR_INVALID_ARGUMENT;
+}
+
+// the Gate's actions: arguments checked against worldState.json already (lane G10's table)
+KilnResult KILN_CALL part_bind(void*, KilnStr f, uint32_t* id) {
+    const std::string_view n(f.ptr, f.len);
+    if (n == "build") *id = 1;
+    else if (n == "terrain") *id = 2;
+    else return KILN_ERR_NOT_FOUND;
+    return KILN_OK;
+}
+KilnResult KILN_CALL part_read(void*, uint32_t, KilnContentValue*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL part_write(void*, uint32_t, const KilnGateBindWrite*, KilnGateResult* out) {
+    out->outcome = KILN_GATE_REFUSED;
+    std::snprintf(out->reason, sizeof out->reason, "gate:read_only: an action is asked with KILN_GATE_ACTION");
+    return KILN_OK;
+}
+void part_refuse(KilnGateResult* out, KilnResult rc, uint32_t flags, const char* what) {
+    out->outcome = KILN_GATE_REFUSED;
+    const char* token = rc == KILN_ERR_NOT_FOUND ? "gate:no_key" : rc == KILN_ERR_INVALID_ARGUMENT ? "gate:range"
+                      : rc == KILN_ERR_UNAVAILABLE ? "gate:unmapped" : rc == KILN_ERR_WRONG_THREAD ? "gate:wrong_thread"
+                      : "gate:refused";
+    std::snprintf(out->reason, sizeof out->reason, "%s: %s (kiln.build %d, flags 0x%x)", token, what, rc, flags);
+}
+size_t enum_at(const char* const* names, size_t n, const std::string& v) {
+    for (size_t i = 1; i < n; ++i)
+        if (v == names[i]) return i;
+    return 0;
+}
+KilnResult KILN_CALL part_action(void*, uint32_t id, const KilnGateBindWrite* w, char* receipt, size_t cap, KilnGateResult* out) {
+    const nlohmann::json a = nlohmann::json::parse(std::string_view(w->json.ptr ? w->json.ptr : "", w->json.len), nullptr, false);
+    if (!a.is_object()) return part_refuse(out, KILN_ERR_INVALID_ARGUMENT, 0, "the arguments are not an object"), KILN_OK;
+    KilnGateOwnerInfo info{};
+    info.size = sizeof info;
+    if (g_gate && g_gate->owner_info) g_gate->owner_info(w->owner, &info);
+    const std::string mod(info.mod);
+    if (id == 1) {
+        const std::string tmpl = a.value("template", std::string());
+        const auto& p = a["position"];
+        const double yaw = a.value("yaw", 0.0) * 3.14159265358979323846 / 180.0;
+        KilnBuildProp prop{};
+        prop.size = sizeof prop;
+        prop.template_name = KilnStr{tmpl.data(), tmpl.size()};
+        prop.position = KilnVec3{p[0].get<double>(), p[1].get<double>(), p[2].get<double>()};
+        prop.rotation[1] = static_cast<float>(std::sin(yaw / 2)), prop.rotation[3] = static_cast<float>(std::cos(yaw / 2));
+        prop.origin_mod = KilnStr{mod.data(), mod.size()};
+        KilnEntity e = 0;
+        const KilnResult rc = guarded("prop_place", [&] { return prop_place(&prop, &e); });
+        if (rc != KILN_OK) return part_refuse(out, rc, 0, rc == KILN_ERR_NOT_FOUND ? "no such template or item" : "the prop was not placed"), KILN_OK;
+        std::snprintf(receipt, cap, "{\"entity\":\"e:%u\"}", e);
+        out->outcome = KILN_GATE_APPLIED;
+        return KILN_OK;
+    }
+    KilnBuildShape sh{};
+    sh.size = sizeof sh;
+    sh.op = static_cast<uint32_t>(enum_at(kOps, 7, a.value("op", std::string())));
+    sh.shape = static_cast<uint32_t>(enum_at(kShapes, 4, a.value("shape", std::string())));
+    const auto& c = a["center"];
+    const auto& h = a["half"];
+    sh.center = KilnVec3{c[0].get<double>(), c[1].get<double>(), c[2].get<double>()};
+    sh.half = KilnVec3{h[0].get<double>(), h[1].get<double>(), h[2].get<double>()};
+    sh.level_y = a.contains("levelY") ? a["levelY"].get<double>() : std::nan("");
+    sh.strength = static_cast<float>(a.value("strength", 0.5));
+    sh.passes = static_cast<uint32_t>(a.value("passes", 1));
+    sh.material = static_cast<uint8_t>(a.value("material", 0));
+    sh.from_material = static_cast<uint8_t>(a.value("fromMaterial", 0));
+    sh.flags = a.value("transient", false) ? KILN_BUILD_F_TRANSIENT : 0u;
+    sh.origin_mod = KilnStr{mod.data(), mod.size()};
+    KilnBuildResult r{};
+    r.size = sizeof r;
+    const KilnResult rc = guarded("shape", [&] { return shape_run(&sh, &r); });
+    if (rc != KILN_OK) return part_refuse(out, rc, r.flags, "the edit was refused (a zone, a base, tiles not loaded, see kiln.log)"), KILN_OK;
+    std::snprintf(receipt, cap, "{\"cellsChanged\":%llu,\"blocksWritten\":%u}", static_cast<unsigned long long>(r.cells_changed),
+                  r.blocks_written);
+    out->outcome = KILN_GATE_APPLIED;
+    return KILN_OK;
+}
+
+// kiln-time.dll's hub may load after kiln-build: tried when ready and every 64th Pre until it is there.
+void attach_world_state() {
+    if (g_ws.load()) return;
+    const auto* ws = static_cast<const KilnWorldStateApi*>(
+        g_api->service(kstr(KILN_WORLDSTATE_INTERNAL_SERVICE), KILN_WORLDSTATE_INTERNAL_VERSION));
+    if (!ws || ws->header.size < sizeof(KilnWorldStateApi) || ws->part_size != sizeof(KilnWorldStatePart)) return;
+    g_gate = static_cast<const KilnGateInternalApi*>(g_api->service(kstr(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
+    static const KilnWorldStatePart parts[2] = {
+        {sizeof(KilnWorldStatePart), 0, {"build", 5}, {"kiln.build", 10}, nullptr, &part_bind, &part_read, &part_write, &part_action},
+        {sizeof(KilnWorldStatePart), 0, {"terrain", 7}, {"kiln.build", 10}, nullptr, &part_bind, &part_read, &part_write, &part_action}};
+    KilnHandle h = 0;
+    for (const KilnWorldStatePart& p : parts)
+        if (ws->attach(g_owner, &p, &h) != KILN_OK) KB_W("the Gate's worldState hub did not take %.*s", static_cast<int>(p.prefix.len), p.prefix.ptr);
+    g_ws_build.store(ws->field(kstr("build")));
+    g_ws_terrain.store(ws->field(kstr("terrain")));
+    g_ws_destroy.store(ws->field(kstr("destroy")));
+    g_ws.store(ws);
+    KB_I("kiln.build: worldState's build and terrain actions are served here (the Gate)");
+}
 KilnResult KILN_CALL t_props_in_box(KilnVec3 lo, KilnVec3 hi, uint32_t filter, KilnBuildPropInfo* out, size_t cap,
                                     size_t* count) {
     return guarded("props_in_box", [&] { return props_in_box(lo, hi, filter, out, cap, count); });
@@ -333,11 +514,17 @@ const KilnBuildApi kTable = {
     &t_grid_for_session,
     &block_at,
     &find_wall,
-    &break_box,
+    &t_break_box,
+    &t_write_by,
+    &t_shape_by,
+    &t_prop_place_by,
+    &t_prop_remove_by,
+    &t_break_box_by,
 };
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     ++g_steps;
+    if ((g_steps & 63) == 0) attach_world_state();
     block_tick(tick);
     block_caps();
     if (!server_world()) return;
@@ -415,6 +602,7 @@ void KILN_CALL on_ready(void*) {
     regions_ready();
     tasks_ready();
     block_ready();
+    attach_world_state();
     if (!g_spawn) KB_W("kiln.spawn is unavailable: voxel writes require core lifecycle and kiln.saves confirmed load state");
     if (!g_world) KB_W("kiln.world is unavailable: base protection and prop details are off");
     if (!g_gameplay) KB_W("kiln.gameplay is unavailable: KILN_BUILD_F_RESPECT_ZONES cannot check zones");
