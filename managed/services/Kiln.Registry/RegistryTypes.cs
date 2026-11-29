@@ -167,10 +167,11 @@ public sealed class RegistryFieldSpec
     public int Id { get; }
     /// <summary>The qualified field (<c>items.damage.fire</c>).</summary>
     public string Field { get; }
-    /// <summary>The registry (the part before the first dot).</summary>
-    public string Registry => Field[..Field.IndexOf('.')];
+    /// <summary>The registry (the part before the first dot; a declared registry's "&lt;mod&gt;:&lt;name&gt;", whose mod id may hold dots).</summary>
+    public string Registry => Field[..Split];
     /// <summary>The field's path in its registry (<c>damage.fire</c>).</summary>
-    public string Path => Field[(Field.IndexOf('.') + 1)..];
+    public string Path => Field[(Split + 1)..];
+    private int Split => Field.IndexOf('.', Math.Max(0, Field.IndexOf(':')));
     /// <summary>The field's type.</summary>
     public RegistryFieldType Type { get; }
     /// <summary>A list's element type (null for other fields).</summary>
@@ -240,8 +241,14 @@ public static partial class RegistrySchema
             if (string.Equals(f.Field, key, StringComparison.Ordinal))
                 // a key place ("<field>.0x<8 hex>") is a raw map's only: after another field it is no field (review of R2d)
                 return f.Type != RegistryFieldType.Map && !string.Equals(key, qualifiedField, StringComparison.Ordinal) && IsKeyPlace(qualifiedField) ? null : f;
-        return null;
+        return key.Contains(':') ? DeclaredSchemas.Find(key) : null;  // a declared registry's field (kiln.registry.declared)
     }
+
+    /// <summary>Whether <paramref name="registry"/> is a registry this Kiln has: one of <see cref="Versions"/>, or a declared one
+    /// (<c>"&lt;mod&gt;:&lt;name&gt;"</c>, <c>"kiln:&lt;name&gt;"</c>) declared in this process. Since 0.2.0-dev.32.</summary>
+    /// <param name="registry">The registry's name.</param>
+    public static bool Knows(string registry) =>
+        s_versions.ContainsKey(registry ?? throw new ArgumentNullException(nameof(registry))) || (registry.Contains(':') && DeclaredSchemas.Has(registry));
 
     // "<path>.0x<8 hex digits>" with no list index: a raw map key's place (dev.32 R2d)
     internal static bool IsKeyPlace(string field)

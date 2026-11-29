@@ -4534,6 +4534,18 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryApi, report_json) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryApi, subscribe_ready) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryApi, unsubscribe) == 80);
+    assert!(core::mem::size_of::<crate::services::kiln_registry_declared::KilnRegistryDeclaredApi>() == 80);
+    assert!(core::mem::align_of::<crate::services::kiln_registry_declared::KilnRegistryDeclaredApi>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry_declared::KilnRegistryDeclaredApi, header) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry_declared::KilnRegistryDeclaredApi, declare) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry_declared::KilnRegistryDeclaredApi, entries) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry_declared::KilnRegistryDeclaredApi, resolved_json) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry_declared::KilnRegistryDeclaredApi, read) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry_declared::KilnRegistryDeclaredApi, change) == 40);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry_declared::KilnRegistryDeclaredApi, revert) == 48);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry_declared::KilnRegistryDeclaredApi, subscribe) == 56);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry_declared::KilnRegistryDeclaredApi, unsubscribe) == 64);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry_declared::KilnRegistryDeclaredApi, list_json) == 72);
     assert!(core::mem::size_of::<crate::services::kiln_registry_live::KilnRegistryLiveResult>() == 232);
     assert!(core::mem::align_of::<crate::services::kiln_registry_live::KilnRegistryLiveResult>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_registry_live::KilnRegistryLiveResult, size) == 0);

@@ -198,3 +198,16 @@ preparation runs outside the runner's lock, so no other registry call waits for 
 call keeps the listing it started on. Code: `registry/views.{h,cpp}` (names, the alias table, values; plain data), `registry/view_service.{h,cpp}` (the
 service and the C table over an env), `registry/view_types.cpp` (the reflection as plain types), `registry/view_table.cpp`
 (the env over the game). Mod-facing: [registries/views.md](../modding/registries/views.md).
+
+## kiln.registry.declared v1 (0.2.0-dev.32, `native/core/abi/services/kiln_registry_declared.h`)
+
+Registries mods and Kiln declare (DESIGN 6.2; mod-facing: [declared.md](../modding/registries/declared.md)), in kiln.content's DLL:
+`declare` (a schema document, before the stage, as the owner's mod), `entries` (a binder registry's base, from its declaring
+mod's owner; `kiln:` registries from Kiln's own owners), `resolved_json` and `read` (views 0 and 2), `change`/`revert` (live
+changes after the stage, kept as the owner's layer, in its mod's generation; at most 256 per owner; only its owner reverts
+one), `subscribe`/`unsubscribe` (the resolved values at the stage's end and after
+every change; `"*"` for all), `list_json`. The stage composes a declared registry with every other (its spec in the schema, its
+entries in the base); kiln.registry's `read`/`select` route a declared name to it; `field_info` says mapped; kiln.registry.live
+refuses a declared name's live edit and names `change`; registry.json shows a declared registry as the Host composed it last
+(a binder's entries after the stage apply the edits waiting for them, and the report is written again).
+

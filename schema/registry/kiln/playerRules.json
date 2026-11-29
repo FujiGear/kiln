@@ -1,0 +1,172 @@
+{
+  "registrySchema": 1,
+  "registry": "kiln:playerRules",
+  "declaredBy": "kiln",
+  "typeName": "KilnPlayerRules",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "backend": "binder",
+  "doc": "Named rule sets for players (the presets /creative and Rules.Preset apply): Kiln's own (kiln:creative), those mods define (<mod>:<preset>) and the server's files (server:<name>). A data pack or code edits a preset's rules; a rule a preset does not set has no value. The server's limits (rules.json) still bound what a preset grants.",
+  "ids": {
+    "game": "(none)",
+    "mod": "<mod>:<preset>",
+    "rule": "kiln:<name> for Kiln's own presets, <mod>:<name> for a mod's, server:<name> for a file in the server's rules folder."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
+  "raw": "refused",
+  "applies": "now",
+  "fields": {
+    "flyAnywhere": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Flight without the game's limits.",
+      "joinedClient": "now"
+    },
+    "flightCarriesBody": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Flight carries the body along.",
+      "joinedClient": "now"
+    },
+    "buildOutsideBases": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Building outside a Flame Altar's area.",
+      "joinedClient": "now"
+    },
+    "ignoreNoBuildZones": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Building inside the world's no-build zones.",
+      "joinedClient": "now"
+    },
+    "ignoreEnemiesNearby": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Building with enemies nearby.",
+      "joinedClient": "now"
+    },
+    "buildInShroud": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Building inside the Shroud.",
+      "joinedClient": "now"
+    },
+    "ignoreBasePermissions": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Building in another player's base.",
+      "joinedClient": "now"
+    },
+    "keepBuildsOutsideBases": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "What was built outside a base stays.",
+      "joinedClient": "now"
+    },
+    "buildCost": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "ops": "number",
+      "doc": "x what placing takes from the inventory (0: free).",
+      "joinedClient": "serverOnly"
+    },
+    "buildRefund": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "ops": "number",
+      "doc": "x what dismantling gives back.",
+      "joinedClient": "serverOnly"
+    },
+    "keepConsumables": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Used consumables are not removed.",
+      "joinedClient": "serverOnly"
+    },
+    "digDamage": {
+      "type": "float",
+      "min": 0,
+      "max": 1000,
+      "ops": "number",
+      "doc": "x the damage tools deal to terrain and blocks.",
+      "joinedClient": "serverOnly"
+    },
+    "invulnerable": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "No damage from hits.",
+      "joinedClient": "serverOnly"
+    },
+    "noFallDamage": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "No damage from falls.",
+      "joinedClient": "serverOnly"
+    },
+    "minHealth": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "ops": "number",
+      "doc": "Health is kept at least at this fraction of its max.",
+      "joinedClient": "serverOnly"
+    },
+    "minStamina": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "ops": "number",
+      "doc": "Stamina is kept at least at this fraction of its max.",
+      "joinedClient": "serverOnly"
+    },
+    "minMana": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "ops": "number",
+      "doc": "Mana is kept at least at this fraction of its max.",
+      "joinedClient": "serverOnly"
+    },
+    "freezeShroudTimer": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The Shroud timer does not go down.",
+      "joinedClient": "serverOnly"
+    },
+    "minShroudTime": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "ops": "number",
+      "doc": "The Shroud timer never drops below this fraction of its max.",
+      "joinedClient": "serverOnly"
+    },
+    "unlimitedGliding": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Gliding costs no stamina.",
+      "joinedClient": "now"
+    },
+    "glideSink": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "ops": "number",
+      "doc": "x how fast the glider sinks.",
+      "joinedClient": "now"
+    },
+    "noClip": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The character passes through walls and terrain.",
+      "joinedClient": "now"
+    }
+  }
+}

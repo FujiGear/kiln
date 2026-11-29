@@ -225,7 +225,7 @@ internal sealed class Def
 /// ModContext of a managed mod's load generation, a native owner's handle, null for Kiln's own reads of a mod's JSON
 /// files); a retirement takes only that token's definitions out of the active view, and a token whose mod context is no
 /// longer alive counts as retired. Saved values are parked, never deleted, and come back with the next definition.</summary>
-internal sealed class Registry
+internal sealed class ModValueDefinitions
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, Owner> _owners = new(StringComparer.Ordinal);
@@ -314,6 +314,13 @@ internal sealed class Registry
     /// <summary>Describes (idempotently) and activates. Null on success, else a reason.</summary>
     public string? Activate(Def d, object? token, out bool activated)
     {
+        var why = ActivateCore(d, token, out activated);
+        if (activated) ModValueDeclared.Publish(this);  // kiln:modValues (G13)
+        return why;
+    }
+
+    private string? ActivateCore(Def d, object? token, out bool activated)
+    {
         activated = false;
         lock (_gate)
         {
@@ -337,6 +344,13 @@ internal sealed class Registry
     /// <summary>Takes the definitions <paramref name="token"/> registered (null: all of the owner's) out of the
     /// described and active views; their data stays. Returns what was active.</summary>
     public IReadOnlyList<Def> Retire(string owner, object? token = null)
+    {
+        var was = RetireCore(owner, token);
+        if (was.Count > 0) ModValueDeclared.Publish(this);  // kiln:modValues (G13)
+        return was;
+    }
+
+    private IReadOnlyList<Def> RetireCore(string owner, object? token)
     {
         lock (_gate)
         {

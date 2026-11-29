@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.content registry views: the service behind kiln.registry.view (view_service.h).
 #include "view_service.h"
+#include "declared.h"
 
 #include <cctype>
 #include <cstdio>
@@ -45,7 +46,8 @@ KilnResult Service::prepare(std::string* why) {
         if (env_.warm) env_.warm();  // posts only: the preparation runs on the registry's worker
     }
     if (built_) return KILN_OK;
-    const Schema schema = env_.schema ? *env_.schema : generated_schema();
+    Schema schema = env_.schema ? *env_.schema : generated_schema();
+    declared::host().merge_into(&schema);  // G13: the declared registries are stable views too (their reads go to the Host)
     map::RegMap rm;
     const bool have_rm = env_.regmap && env_.regmap(&rm);
     std::vector<std::string> errs;

@@ -56,6 +56,7 @@ pub mod kiln_profile;
 pub mod kiln_progress;
 pub mod kiln_queries;
 pub mod kiln_registry;
+pub mod kiln_registry_declared;
 pub mod kiln_registry_live;
 pub mod kiln_registry_view;
 pub mod kiln_render;

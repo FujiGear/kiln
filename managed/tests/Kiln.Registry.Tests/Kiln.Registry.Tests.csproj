@@ -8,6 +8,8 @@
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
     <NoWarn>$(NoWarn);CS1591;KILNX031</NoWarn>
+    <!-- review-gate-g13 R11: a fake kiln.registry.declared table (function pointers) under the native backend -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

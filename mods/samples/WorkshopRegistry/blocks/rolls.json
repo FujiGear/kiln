@@ -1,0 +1,11 @@
+{
+  "$schema": "../../../../schema/kiln-blocks.schema.json",
+  "format": 1,
+  "comment": "One rule of kiln:rarityRolls (workshop-sample:sample-rolls) and one table of kiln:lootTables (workshop-sample:sample-cache), so another mod's data pack can edit Kiln's own declared registries.",
+  "rarityRolls": {
+    "sample-rolls": {"items": ["Weapon_Sword_*"], "sources": "craft, loot", "weights": {"common": 50, "uncommon": 30, "rare": 15, "epic": 4, "legendary": 1}}
+  },
+  "lootTables": {
+    "sample-cache": {"rolls": 2, "entries": [{"item": "Material_T1_Wood_Logs", "countMin": 2, "countMax": 4}, {"item": "Material_T1_Twigs", "countMin": 1, "chance": 0.5}]}
+  }
+}

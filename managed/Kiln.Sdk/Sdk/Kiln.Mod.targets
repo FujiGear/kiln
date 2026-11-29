@@ -34,7 +34,7 @@
       KilnReload         true: KilnDeploy also asks the running server to hot-reload the mod (kiln/control); refused (KILN012)
                          while kiln/state/debug/session.json says a debugger is attached (kiln debug writes it)
       KilnPackageOutputPath  where KilnPack writes <id>-<version>.zip (default: next to the output folder)
-      KilnModFolders     ;-list of data folders copied into the mod folder (default content;assets;skills;quests;blocks;icons;impact;audio)
+      KilnModFolders     ;-list of data folders copied into the mod folder (default content;assets;skills;quests;blocks;icons;impact;audio;vfx;models;registries)
       KilnIncludeModFolders  false: copy none of them automatically
       KilnPackExclude    ;-list of globs (relative to the mod folder) KilnPack leaves out (default assets/cooked/**)
       KilnAnalyzers      false: no Kiln analyzers (KILN1xx; Kiln.Analyzers.targets)
@@ -85,7 +85,7 @@
        KilnPack leaves out KilnPackExclude (default assets/cooked/**: files cooked from the player's own game are made
        on each player's machine and never shipped; docs/kiln/modding/models.md). -->
   <PropertyGroup>
-    <KilnModFolders Condition="'$(KilnModFolders)' == ''">content;assets;skills;quests;blocks;icons;impact;audio;vfx;models</KilnModFolders>
+    <KilnModFolders Condition="'$(KilnModFolders)' == ''">content;assets;skills;quests;blocks;icons;impact;audio;vfx;models;registries</KilnModFolders>
     <KilnPackExclude Condition="'$(KilnPackExclude)' == ''">assets/cooked/**</KilnPackExclude>
     <_KilnModFolderGlobs>$([MSBuild]::Unescape($(KilnModFolders.Replace(' ', '').Replace(',', ';').Replace(';', '/**;'))))/**</_KilnModFolderGlobs>
   </PropertyGroup>

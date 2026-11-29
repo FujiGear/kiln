@@ -21,7 +21,18 @@ internal static class RulesPresets
 
     private static bool ValidName(string n) => n.Length is > 0 and <= 64 && n.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
 
-    public static PlayerRules? Get(string name)
+    // kiln:playerRules (G13): the preset as the declared registry resolves it
+    public static PlayerRules? Get(string name) => PlayerRulesRegistry.Resolve(name, GetCore(name), GetCore, Names(), SourceOf);
+
+    private static string SourceOf(string name)
+    {
+        if (File.Exists(Path.Combine(Folder, name + ".json"))) return "server";
+        lock (Lock)
+            if (Defined.TryGetValue(name, out var d)) return d.Mod?.Info.Id.ToLowerInvariant() ?? "kiln";
+        return "kiln";
+    }
+
+    private static PlayerRules? GetCore(string name)
     {
         if (!ValidName(name)) return null;
         var file = Path.Combine(Folder, name + ".json");

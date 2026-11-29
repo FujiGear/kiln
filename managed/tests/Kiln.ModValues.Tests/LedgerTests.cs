@@ -10,7 +10,7 @@ public sealed class LedgerTests
 {
     internal sealed class Rig
     {
-        public readonly Registry Defs = new();
+        public readonly ModValueDefinitions Defs = new();
         public readonly MemoryValueStore Store = new();
         public readonly ListValueEvents Events = new();
         public readonly HashSet<CharacterKey> Live = [];

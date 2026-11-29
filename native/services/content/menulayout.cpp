@@ -632,6 +632,26 @@ std::vector<Effective> effective() {
     for (auto& [w, e] : effective_locked(s)) v.push_back(std::move(e));
     return v;
 }
+namespace {
+std::atomic<void (*)(KilnOwner)> g_registry_hook{nullptr};
+}  // namespace
+void set_registry_hook(void (*fn)(KilnOwner who)) { g_registry_hook.store(fn); }
+void registry_changed(KilnOwner who) {
+    if (auto* fn = g_registry_hook.load()) fn(who);
+}
+std::vector<std::shared_ptr<const Record>> newest_local(KilnOwner except) {  // kiln:stationMenus' base (stationmenus_registry.cpp)
+    Store& s = S();
+    std::lock_guard lock(s.mu);
+    std::map<uint32_t, std::pair<uint64_t, std::shared_ptr<const Record>>> best;
+    for (const auto& [h, l] : s.layers) {
+        if (l.owner == except) continue;
+        auto& b = best[l.rec->workshop];
+        if (!b.second || l.seq > b.first) b = {l.seq, l.rec};
+    }
+    std::vector<std::shared_ptr<const Record>> out;
+    for (auto& [w, b] : best) out.push_back(std::move(b.second));
+    return out;
+}
 bool has_layout(uint32_t workshop) {
     Store& s = S();
     std::lock_guard lock(s.mu);
@@ -698,11 +718,14 @@ KilnResult KILN_CALL t_define(KilnOwner owner, KilnStr record, KilnHandle* out, 
         rc = KILN_ERR_INTERNAL;
     }
     put_report(report, cap, out_len, rc == KILN_OK, rc == KILN_OK ? state : "refused", rc == KILN_OK ? "" : error);
+    if (rc == KILN_OK && state != "unchanged") registry_changed(owner);  // kiln:stationMenus (G13)
     return rc;
 }
 KilnResult KILN_CALL t_remove(KilnOwner caller, KilnHandle handle, uint64_t* out_generation) {
     try {
-        return remove(caller, handle, out_generation);
+        const KilnResult rc = remove(caller, handle, out_generation);
+        if (rc == KILN_OK) registry_changed(caller);  // kiln:stationMenus (G13)
+        return rc;
     } catch (const std::exception&) {
         return KILN_ERR_INTERNAL;
     }

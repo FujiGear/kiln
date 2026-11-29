@@ -1,0 +1,613 @@
+{
+ "generated": "tools/registrygen/declared_gen.py from schema/registry/kiln/*.json",
+ "registries": {
+  "kiln:clearance": {
+   "backend": "binder",
+   "fields": {
+    "build": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 4294967295,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "byBody": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "readOnly": true,
+     "type": "bool"
+    },
+    "horizontalSpace": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 100,
+     "min": 0,
+     "readOnly": true,
+     "type": "float"
+    },
+    "scale": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 100,
+     "min": 0,
+     "readOnly": true,
+     "type": "float"
+    },
+    "source": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "readOnly": true,
+     "type": "enum",
+     "values": [
+      "server",
+      "mod",
+      "kiln"
+     ]
+    },
+    "verticalSpace": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 100,
+     "min": 0,
+     "readOnly": true,
+     "type": "float"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:itemCosts": {
+   "backend": "binder",
+   "fields": {
+    "count": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 100000,
+     "min": 1,
+     "readOnly": true,
+     "type": "int"
+    },
+    "item": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "readOnly": true,
+     "registry": "items",
+     "type": "ref"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:lootTables": {
+   "backend": "binder",
+   "fields": {
+    "entries": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "of": "struct",
+     "ops": "list",
+     "readOnly": false,
+     "type": "list"
+    },
+    "entries[].chance": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "entries[].countMax": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 65535,
+     "min": 1,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
+    },
+    "entries[].countMin": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 65535,
+     "min": 1,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
+    },
+    "entries[].item": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "readOnly": true,
+     "registry": "items",
+     "type": "ref"
+    },
+    "entries[].weight": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1000000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "pick": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "ops": "set",
+     "readOnly": false,
+     "type": "enum",
+     "values": [
+      "each",
+      "one"
+     ]
+    },
+    "rolls": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 64,
+     "min": 1,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:modValues": {
+   "backend": "binder",
+   "fields": {
+    "initial": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 9.3e+18,
+     "min": -9.3e+18,
+     "readOnly": true,
+     "type": "float"
+    },
+    "kind": {
+     "applies": "now",
+     "joinedClient": "now",
+     "readOnly": true,
+     "type": "enum",
+     "values": [
+      "counter",
+      "currency",
+      "experience"
+     ]
+    },
+    "max": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 9.3e+18,
+     "min": -9.3e+18,
+     "readOnly": true,
+     "type": "float"
+    },
+    "min": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 9.3e+18,
+     "min": -9.3e+18,
+     "readOnly": true,
+     "type": "float"
+    },
+    "persistence": {
+     "applies": "now",
+     "joinedClient": "now",
+     "readOnly": true,
+     "type": "enum",
+     "values": [
+      "world",
+      "carried"
+     ]
+    },
+    "scale": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 6,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "thresholds": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 256,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "version": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 4294967295,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:playerRules": {
+   "backend": "binder",
+   "fields": {
+    "buildCost": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 100,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "buildInShroud": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "buildOutsideBases": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "buildRefund": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 100,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "digDamage": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "flightCarriesBody": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "flyAnywhere": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "freezeShroudTimer": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "glideSink": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 100,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "ignoreBasePermissions": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "ignoreEnemiesNearby": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "ignoreNoBuildZones": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "invulnerable": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "keepBuildsOutsideBases": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "keepConsumables": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "minHealth": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "minMana": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "minShroudTime": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "minStamina": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "noClip": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "noFallDamage": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "unlimitedGliding": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:rarityRolls": {
+   "backend": "binder",
+   "fields": {
+    "items": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1024,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "sources": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "ops": "set",
+     "readOnly": false,
+     "type": "flags",
+     "values": [
+      "craft",
+      "loot",
+      "give"
+     ]
+    },
+    "weights.common": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1000000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "weights.epic": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1000000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "weights.legendary": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1000000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "weights.rare": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1000000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "weights.uncommon": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1000000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:stationMenus": {
+   "backend": "binder",
+   "fields": {
+    "baseWorkshop": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 4294967295,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "placement": {
+     "applies": "now",
+     "joinedClient": "now",
+     "of": "struct",
+     "ops": "list",
+     "readOnly": false,
+     "type": "list"
+    },
+    "placement[].recipe": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 4294967295,
+     "min": 1,
+     "readOnly": true,
+     "type": "int"
+    },
+    "placement[].set": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 27,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
+    },
+    "placement[].tab": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 14,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
+    },
+    "tabs": {
+     "applies": "now",
+     "joinedClient": "now",
+     "of": "struct",
+     "ops": "list",
+     "readOnly": false,
+     "type": "list"
+    },
+    "tabs[].icon": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 14,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
+    },
+    "tabs[].sets": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 28,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "workshop": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 4294967295,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:toolFamilies": {
+   "backend": "binder",
+   "fields": {
+    "materials": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 64,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "pool": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 4294967295,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "primary": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "readOnly": true,
+     "type": "enum",
+     "values": [
+      "none",
+      "remove",
+      "add"
+     ]
+    },
+    "secondary": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "readOnly": true,
+     "type": "enum",
+     "values": [
+      "none",
+      "remove",
+      "add"
+     ]
+    },
+    "tool": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 4294967295,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    }
+   },
+   "version": "0.1.0"
+  }
+ }
+}

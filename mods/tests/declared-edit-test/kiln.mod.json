@@ -1,0 +1,9 @@
+{
+  "id": "declared-edit-test",
+  "name": "declared registries: a second mod's data pack (lab test)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "side": "server",
+  "clients": "none",
+  "description": "Edits workshop-sample's declared registry (a relative op on the sawmill, an entry of its own, a trait selection) and Kiln's own kiln:rarityRolls and kiln:lootTables through its data pack (lane G13's lab)."
+}

@@ -1,0 +1,106 @@
+{
+  "registrySchema": 1,
+  "registry": "kiln:stationMenus",
+  "declaredBy": "kiln",
+  "typeName": "KilnStationMenu",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "backend": "binder",
+  "doc": "The crafting-menu layouts of mods' own workshops (station menu tabs), one entry per layout by its definition id (<mod>:<key>). A data pack or code moves a recipe to another tab or set (placement[i].tab, placement[i].set) and picks the icon a tab shows (tabs[i].icon); the tabs, sets and their names stay the layout's. Server: joined players get the moved layout with the server's menus.",
+  "ids": {
+    "game": "(none)",
+    "mod": "<mod>:<key>",
+    "rule": "The layout's definition: the defining mod and its key, lower case."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
+  "raw": "refused",
+  "applies": "now",
+  "fields": {
+    "workshop": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The 32-bit id of the workshop it lays out.",
+      "joinedClient": "now"
+    },
+    "baseWorkshop": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The 32-bit id of the menu it is like (its tabs' icons come from that menu).",
+      "joinedClient": "now"
+    },
+    "tabs": {
+      "type": "list",
+      "ops": "list",
+      "maxItems": 15,
+      "doc": "The layout's tabs, in order. Edit a tab's icon by index (tabs[0].icon); the list keeps its tabs.",
+      "of": {
+        "type": "struct",
+        "typeName": "KilnStationMenuTab",
+        "fields": {
+          "icon": {
+            "type": "int",
+            "min": 0,
+            "max": 14,
+            "ops": "number",
+            "doc": "The tab of the base menu whose icon this tab shows.",
+            "joinedClient": "now"
+          },
+          "sets": {
+            "type": "int",
+            "min": 0,
+            "max": 28,
+            "readOnly": true,
+            "doc": "How many sets the tab holds.",
+            "joinedClient": "now"
+          }
+        }
+      },
+      "joinedClient": "now"
+    },
+    "placement": {
+      "type": "list",
+      "ops": "list",
+      "maxItems": 4096,
+      "doc": "Where each recipe is listed, in the layout's order: its tab and set by index. Move a recipe by editing its element (placement[3].tab); a place the layout does not have keeps the recipe where the layout put it.",
+      "of": {
+        "type": "struct",
+        "typeName": "KilnStationMenuPlacement",
+        "fields": {
+          "recipe": {
+            "type": "int",
+            "min": 1,
+            "max": 4294967295,
+            "readOnly": true,
+            "doc": "The recipe's 32-bit id (read-only: the layout's).",
+            "joinedClient": "now"
+          },
+          "tab": {
+            "type": "int",
+            "min": 0,
+            "max": 14,
+            "ops": "number",
+            "doc": "The tab, by index.",
+            "joinedClient": "now"
+          },
+          "set": {
+            "type": "int",
+            "min": 0,
+            "max": 27,
+            "ops": "number",
+            "doc": "The set in that tab, by index.",
+            "joinedClient": "now"
+          }
+        }
+      },
+      "joinedClient": "now"
+    }
+  }
+}

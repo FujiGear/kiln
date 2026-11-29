@@ -184,6 +184,53 @@ void drop_case() {
     expect(registry_live_result()->removed.size() == 3 && at<float>(0x31000 + 0x20) == 0 && at<float>(0x31040 + 0x20) > 0 && at<uint32_t>(STONE_AT) == 77,
            "pack reload refuses an unsafe new field target while retaining established removals and unrelated fields");
 }
+// review-gate-g13 R9 (G13 INT3): a declared registry's entries are Kiln's (registry/declared.h): an entry another mod adds to one
+// is no game entry: the live install neither defines it in the game nor refuses it ("busy-hands:workshops does not support
+// entry add"), and the world's load does not ask the content store whether it registered.
+registry::Schema with_declared(registry::Schema sc) {
+    registry::RegistrySpec ws;
+    ws.name = "busy-hands:workshops", ws.add = true;
+    registry::FieldSpec speed;
+    speed.name = "speed", speed.type = registry::FieldType::Float, speed.min = 0.0, speed.max = 100.0;
+    speed.ops = registry::FieldOps::Number, speed.applies = registry::Applies::Now;
+    ws.fields["speed"] = speed;
+    sc.registries[ws.name] = ws;
+    return sc;
+}
+void declared_case() {
+    world(); g_files.clear(); stage({});
+    RegistryLive in = *g.in;
+    in.schema = std::make_shared<const registry::Schema>(with_declared(*in.schema));
+    registry::Batch b; std::vector<registry::Refusal> refusals; std::string why;
+    expect(registry::parse_batch(std::string(R"({"ir":1,"mod":"faster-saws","stage":"add","edits":[{"registry":"busy-hands:workshops","entry":"add","id":"faster-saws:kiln-saw","fields":{"speed":3}}]})"),
+                                 *in.schema, &b, &refusals, &why), "setup: the add reads");
+    registry::ModInput m; m.id = "faster-saws"; m.batches = {b};
+    in.mods = {m};
+    in.result = registry::compose(*in.schema, in.base, in.old, in.mods);
+    const registry::EntryRef ref{"busy-hands:workshops", "faster-saws:kiln-saw"};
+    expect(in.result.definitions.count(ref) == 1, "setup: the add composes");
+    int defined = 0;
+    in.added_guid = [](const auto&, const auto&) { return "12345678-1234-5678-9123-123456789abc"; };
+    in.pin_definition = [](const auto&, const auto&, auto*) { return true; };
+    in.define_entry = [&](const auto&, const auto&, auto*) { ++defined; return true; };
+    registry_entries_prepare(&in);
+    expect(in.result.definitions.count(ref) == 1 && in.pre_refused.empty(), "R9: the live install keeps a declared registry's added entry");
+    expect(defined == 0 && in.entry_bodies.empty(), "R9: and defines nothing of it in the game");
+    in.entry_registered = [](const registry::EntryRef& r, std::string* error) { *error = "not in the content store"; return r.registry == "items" || r.registry == "recipes"; };
+    registry_live_install(std::move(in)); registry_live_world_begin(); apply_registry_files({});
+    const auto result = registry_live_result();
+    expect(result && std::find(result->added.begin(), result->added.end(), ref) != result->added.end() &&
+               std::none_of(result->refused.begin(), result->refused.end(), [](const registry::Refusal& x) { return x.registry == "busy-hands:workshops"; }),
+           "R9: the world's load keeps it (the content store is asked of game entries only)");
+    // review-gate-g13 R10 (G13 INT3): a live change of a declared registry through kiln.registry.live is refused with where it
+    // goes (kiln.registry.declared change), not as a restart ("the base did not read busy-hands:workshops.speed at start")
+    uint64_t handle = 0; RegistryLiveReply reply; std::string text;
+    expect(registry_live_begin(95, "faster-saws", 4, &handle) == KILN_OK, "setup: a live change");
+    registry_live_submit(95, handle, R"({"ir":1,"mod":"faster-saws","stage":"alter","edits":[{"registry":"busy-hands:workshops","select":"faster-saws:kiln-saw","field":"speed","op":5}]})", &reply, &text);
+    expect(reply.refused == 1 && text.find("kiln.registry.declared") != std::string::npos, ("R10: a declared registry's live edit is refused with where it goes: " + text).c_str());
+    expect(text.find("RestartRequired") == std::string::npos, "R10: not as a restart");
+    registry_live_revert(95, handle, &reply);
+}
 }
 int main(int argc, char** argv) {
     g_registry_stack_guard = &fake_guard;  // the host has no game code to patch: the guard as on a build that has it
@@ -194,6 +241,7 @@ int main(int argc, char** argv) {
     if (which == "all" || which == "recipe") recipe_baseline_case();
     if (which == "all" || which == "lazy") lazy_case();
     if (which == "all" || which == "drop") drop_case();
+    if (which == "all" || which == "declared") declared_case();  // review-gate-g13 R9, R10
     std::printf("registry-entry-review: %d checks, %d failed\n", review_checks, review_failures);
     return review_failures ? 1 : 0;
 }

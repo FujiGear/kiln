@@ -3,6 +3,7 @@
 // kiln.content: the registry's live back-end (registry P1 slice S9). What it does and why: registry_live.h.
 #include "registry_live.h"
 #include "registry_entries.h"
+#include "registry/declared.h"
 #include "registry/saves.h"
 
 #include <algorithm>
@@ -1543,6 +1544,7 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
 // One generation's rows of a field (DESIGN 3.2): band 0 in the registry band, band 1 in the stack band.
 void bind_band(const registry::FieldRef& fr, const registry::FieldOutcome& fo, const std::vector<const ChainRow*>& rows, uint8_t band) {
     if (rows.empty()) return;  // only older writers, or no row of this generation: nothing of the registry's here
+    if (registry::declared::is_declared_name(fr.registry)) return;  // G13: a declared registry: Kiln holds its values (declared.h), no game memory
     const registry::RegistrySpec* rs = g.in->schema->registry(fr.registry);
     const bool raw = registry::is_raw_field(fr.field);
     // dev.32 R2d: a raw map key's value takes the key's spec for its kind on the entry (the chain's, else the base's)
@@ -2465,7 +2467,8 @@ void reconcile_registered_entries() {
     if (!g.in->entry_registered || !g.world) return;
     bool changed = false;
     for (const auto& [ref, definition] : g.entry_catalog) {
-        if (g.entry_failures.count(ref)) continue;
+        // G13 (review-gate-g13 R9): a declared registry's added entry is Kiln's, never the content store's to register
+        if (g.entry_failures.count(ref) || registry::declared::is_declared_name(ref.registry)) continue;
         std::string why;
         if (!g.in->entry_registered(ref, &why)) {
             g.entry_failures[ref] = "entry " + ref.registry + "[" + ref.id + "] did not register in this world: " + why;
@@ -3316,7 +3319,12 @@ Submission parse_submission(const SubmitContext& c, const std::string& ir) {
         std::string reason;
         const auto* reg = in.schema->registry(edit.registry);
         const auto* field = reg ? reg->field(edit.element.on ? edit.element.list : edit.field) : nullptr;
-        if (left_out) {
+        if (registry::declared::is_declared_name(edit.registry)) {
+            // G13 (review-gate-g13 R10): Kiln holds a declared registry's values; this back-end binds none of it (it was taken here
+            // and refused as a restart: "the base did not read ... at start")
+            reason = edit.registry + " is a declared registry (Kiln holds its values): its live changes go through kiln.registry.declared "
+                     "change (C#: Registries.ChangeDeclared)";
+        } else if (left_out) {
             // review: a mod the rolled-back plan leaves out has none of its registry edits applied, live ones neither
             s.restart = true;
             reason = "RestartRequired: this start runs on the rolled-back registry plan " + in.rollback.substr(0, 12) + ", which leaves mod " + c.mod +

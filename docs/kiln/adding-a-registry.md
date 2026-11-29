@@ -402,6 +402,19 @@ Windows DLLs once (`win1-native`) before calling it done.
 - The schema embedded in `crates/kiln-manage/src/lint/registry.rs` (KL213's field table): its test
   `registry_clients_knows_every_shipped_registry` fails until every `schema/registry/<r>.json` is there (P53).
 
+### 2.15 A declared registry instead (Kiln's own data, 0.2.0-dev.32)
+
+Data that is Kiln's own (a block's rules, a service's definitions) needs none of 2.1-2.12: declare it (`schema/registry/kiln/<name>.json`,
+the format of `schema/registry-declared.schema.json`; `python3 -I tools/registrygen/declared_gen.py` compiles it into kiln-content and
+KL213's table) and make the owning service its binder: give its values as entries (`KilnDeclared.Provide` in C#,
+`declared::host().provide` in kiln-content, kiln.registry.declared `entries` elsewhere) whenever they change, and take the
+resolved values back (`KilnDeclared.Watch`, `subscribe`). The stage merges the declaration into its schema and the entries into its
+base (stage.cpp `merge_declared`, `base_into`), so composition and the report are the game registries'; the mapping guard, the
+model, the boot and live back-ends skip a name with a `:` (unmapped.h, model.cpp `needs_of`/`fill`, registry_live.cpp
+`bind_band`); the plan cache keys the declarations' digest. Values a service's own checks refuse keep the service's (rarity rolls,
+loot tables); a declared registry's ids are Kiln ids of the entries' owners (`<mod>:<rule>`). Tests: `registry_declared`,
+`stationmenus_registry`, the stage's `declared_registries` group.
+
 ## 3. Pitfalls we hit, and the fix in the code
 
 Each row: the symptom we saw, why, the fix that is in now, and the code or test that holds it.

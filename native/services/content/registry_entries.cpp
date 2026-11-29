@@ -2,6 +2,7 @@
 // Stable entry authoring lowers into kiln.content's existing definition/placeholder/sync path, and the older front-ends' own
 // definitions become registry entries (registry_entries.h: one definition path, dev.32 round 3 lane G6).
 #include "registry_entries.h"
+#include "registry/declared.h"
 #include "../skills/kiln_skills.h"
 #include "services/kiln_gamedata.h"
 #include <algorithm>
@@ -415,10 +416,14 @@ void registry_entries_prepare(RegistryLive* target) {
     const auto base_ids = in.ids;
     const auto base_nums = in.nums;
     std::map<registry::EntryRef, registry::json> defined;
+    // G13 (review-gate-g13 R9): a declared registry's entries are Kiln's (registry/declared.h): an entry another mod adds to one
+    // is no game entry, defined nowhere in the game here ("<mod>:<name> does not support entry add" refused it)
+    auto game_entry = [](const registry::EntryRef& ref) { return !registry::declared::is_declared_name(ref.registry); };
     for (;;) {
         in.ids = base_ids; in.nums = base_nums;
         for (const auto& [ref, definition] : in.result.definitions) {
-            if (!in.added_guid || front_end_definition(definition)) continue;  // an adopted entry has its front-end's identity
+            // an adopted entry has its front-end's identity; a declared registry's entries are Kiln's (G13)
+            if (!in.added_guid || !game_entry(ref) || front_end_definition(definition)) continue;
             // a loot entry is its item's random loot: it has the item's identity (loot registry ids are item ids)
             const std::string guid = in.added_guid(ref.registry == "loot" ? "items" : ref.registry, ref.id);
             uint8_t bytes[16]{};
@@ -429,6 +434,7 @@ void registry_entries_prepare(RegistryLive* target) {
         std::map<registry::EntryRef, std::string> failures;
         std::map<registry::EntryRef, registry::json> bodies;
         for (const auto& [ref, definition] : in.result.definitions) {
+            if (!game_entry(ref)) continue;
             if (front_end_definition(definition)) continue;  // defined by its front-end, never again here
             std::string why;
             auto body = registry_entry_definition(ref, definition, in, &why);
@@ -439,6 +445,7 @@ void registry_entries_prepare(RegistryLive* target) {
         }
         if (failures.empty()) {
             for (const auto& ref : in.result.added) {
+                if (!game_entry(ref)) continue;
                 const auto body = bodies.find(ref);  // stage order, so a clone's like entry is queued before its dependents
                 if (body == bodies.end()) continue;  // an adopted entry
                 if (const auto queued = defined.find(ref); queued != defined.end() && queued->second == body->second) continue;

@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: MIT
+// kiln:playerRules (schema/registry/kiln/playerRules.json; the Gate's declared registries, DESIGN 6.2, lane G13): the named rule
+// sets (Rules.Preset) as entries of Kiln's own declared registry: kiln:<name> for Kiln's own (creative), server:<name> for the
+// server's rules/<name>.json, <mod>:<name> for one a mod defines. A data pack or code edits a preset's rules; Rules.Preset gives
+// the preset with the registry's values (Resolve, at RulesPresets.Get's boundary). The server's limits (rules.json) still bound
+// what a preset grants. Without kiln.content's declared registries a preset is as it is defined.
+using System.Text.Json.Nodes;
+using Kiln.Registry;
+
+// Kiln.Registry's declared registries are experimental (KILNX031); Kiln's own binders use them by design
+#pragma warning disable KILNX031
+
+namespace Kiln;
+
+internal static class PlayerRulesRegistry
+{
+    internal const string Name = "kiln:playerRules";
+    // the schema's fields: the rules that are one value (the struct rules stay the preset's)
+    private static readonly string[] Fields =
+    [
+        "flyAnywhere", "flightCarriesBody", "buildOutsideBases", "ignoreNoBuildZones", "ignoreEnemiesNearby", "buildInShroud",
+        "ignoreBasePermissions", "keepBuildsOutsideBases", "buildCost", "buildRefund", "keepConsumables", "digDamage", "invulnerable",
+        "noFallDamage", "minHealth", "minStamina", "minMana", "freezeShroudTimer", "minShroudTime", "unlimitedGliding", "glideSink", "noClip",
+    ];
+    private static readonly object Gate = new();
+    private static string _given = "";
+    private static IDisposable? _watch;
+    private static DeclaredRegistryValues? _values;
+    [ThreadStatic] private static bool _inside;
+
+    /// <summary>The Kiln id of a preset: its source's namespace and its name in lower case.</summary>
+    internal static string IdOf(string name, string source) => $"{source}:{name.ToLowerInvariant()}";
+
+    /// <summary>The preset <paramref name="name"/> as the registry resolves it (null: there is none). Gives the registry the
+    /// presets first when they changed.</summary>
+    internal static PlayerRules? Resolve(string name, PlayerRules? rules, Func<string, PlayerRules?> get, IReadOnlyList<string> names, Func<string, string> sourceOf)
+    {
+        if (rules is null || _inside) return rules;
+        _inside = true;
+        try
+        {
+            Give(get, names, sourceOf);
+            var v = _values;
+            var id = IdOf(name, sourceOf(name));
+            if (v is null || !v.Staged || !v.Contains(id)) return rules;
+            var json = JsonNode.Parse(rules.ToJson()) as JsonObject ?? [];
+            var changed = false;
+            foreach (var f in Fields)
+            {
+                var now = v.Value(id, f);
+                if (now is null) continue;
+                if (JsonNode.DeepEquals(json[f], now)) continue;
+                json[f] = now.DeepClone();
+                changed = true;
+            }
+            if (!changed) return rules;
+            var resolved = PlayerRules.FromJson(json.ToJsonString());
+            return resolved.Problems().Count == 0 ? resolved : rules;  // values the rules refuse keep the preset's
+        }
+        catch (System.Text.Json.JsonException) { return rules; }
+        finally { _inside = false; }
+    }
+
+    private static void Give(Func<string, PlayerRules?> get, IReadOnlyList<string> names, Func<string, string> sourceOf)
+    {
+        var entries = new JsonObject();
+        foreach (var n in names)
+        {
+            PlayerRules? r;
+            try { r = get(n); }
+            catch (System.Text.Json.JsonException) { continue; }  // a server file that does not read: the preset says so itself
+            if (r is null || JsonNode.Parse(r.ToJson()) is not JsonObject j) continue;
+            var e = new JsonObject();
+            foreach (var f in Fields)
+                if (j[f] is { } x) e[f] = x.DeepClone();
+            var id = IdOf(n, sourceOf(n));
+            if (id.Length <= 256 && id.Split(':')[1].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) entries[id] = e;
+        }
+        var text = entries.ToJsonString();
+        lock (Gate)
+        {
+            if (text == _given) return;
+            _given = text;
+            _watch ??= KilnDeclared.Watch(Name, v => _values = v);
+        }
+        KilnDeclared.Provide(Name, entries);
+        _values = KilnDeclared.Values(Name);
+    }
+}

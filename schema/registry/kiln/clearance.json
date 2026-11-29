@@ -1,0 +1,75 @@
+{
+  "registrySchema": 1,
+  "registry": "kiln:clearance",
+  "declaredBy": "kiln",
+  "typeName": "KilnClearance",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "backend": "binder",
+  "doc": "Measured path clearance of pets: the space a pet's route asks for, one profile per calibrated creature and scale (the creature's id, \".s<scale x 100>\" when the scale is not 1) or per body. Profiles come first from the server's file, then from the defining mod's, then from Kiln's shipped calibration. Read-only: a profile is a lab calibration's result, never an estimate.",
+  "ids": {
+    "game": "<creature id>[.s<scale x 100>]",
+    "mod": "kiln:body_<hash>",
+    "rule": "A creature profile by its creature's Kiln id (and scale), a body profile by a hash of its body."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
+  "raw": "refused",
+  "applies": "now",
+  "fields": {
+    "scale": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "readOnly": true,
+      "doc": "The scale it was measured at.",
+      "joinedClient": "serverOnly"
+    },
+    "build": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The game build it was measured on.",
+      "joinedClient": "serverOnly"
+    },
+    "horizontalSpace": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "readOnly": true,
+      "unit": "m",
+      "doc": "The width a route asks for.",
+      "joinedClient": "serverOnly"
+    },
+    "verticalSpace": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "readOnly": true,
+      "unit": "m",
+      "doc": "The height a route asks for.",
+      "joinedClient": "serverOnly"
+    },
+    "byBody": {
+      "type": "bool",
+      "readOnly": true,
+      "doc": "A body profile: every walking creature with this body.",
+      "joinedClient": "serverOnly"
+    },
+    "source": {
+      "type": "enum",
+      "values": [
+        "server",
+        "mod",
+        "kiln"
+      ],
+      "readOnly": true,
+      "doc": "Where the profile comes from.",
+      "joinedClient": "serverOnly"
+    }
+  }
+}

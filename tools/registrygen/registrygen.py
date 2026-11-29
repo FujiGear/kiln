@@ -45,7 +45,7 @@ GATE_CS_DIR = "managed/services/Kiln.Gate/Generated"
 GATE_NATIVE = "native/core/src/gate_schema.g.h"
 # The Gate's asset registry ("kind": "assets", DESIGN 6.1): kiln.assets' binder descriptors, apart from the instance kinds'
 GATE_ASSETS_NATIVE = "native/core/src/gate_assets_schema.g.h"
-HAND_PAGES = ("README.md", "views.md")  # pages of the registries' folder that no schema makes
+HAND_PAGES = ("README.md", "views.md", "declared.md")  # pages of the registries' folder that no schema makes (declared.md: G13)
 # A registry page ends with the hand-written part of schema/registry/<registry>.guide.md. Every guide has these sections, in this
 # order, and no other "##" section: every registry page then has the same shape (what it holds, ids and fields from the schema,
 # then these).
@@ -1658,6 +1658,19 @@ def render_section(model, lock):
             rd["$defs"]["edit"]["allOf"] = checks
         defs[name] = rd
         edits.append({"$ref": f"#/$defs/{name}/$defs/edit"})
+    # G13 (DESIGN 6.2): an edit of a declared registry ("<mod>:<name>", "kiln:<name>"): its fields are its declaration's, which
+    # kiln.content checks when it reads the section (registry/declared.cpp); here only the edit's shape
+    defs["declared"] = {"type": "object", "additionalProperties": False, "required": ["registry"],
+                        "description": "An edit of a declared registry (docs/kiln/modding/registries/declared.md): its fields are its declaration's.",
+                        "properties": {
+                            "registry": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:[a-z][A-Za-z0-9]{0,63}$"},
+                            "select": {"$ref": "#/$defs/select"},
+                            "field": {"type": "string", "pattern": "^[a-z][A-Za-z0-9]*(\\[(\\*|[0-9]+)\\])?(\\.[a-z][A-Za-z0-9]*(\\[(\\*|[0-9]+)\\])?)*$"},
+                            "op": {"$ref": "#/$defs/op"}, "list": {"$ref": "#/$defs/list"},
+                            "exclusive": {"type": "boolean"}, "yield": {"type": "boolean"},
+                            "entry": {"enum": ["add", "remove"]}, "id": {"type": "string"}, "like": {"type": "string"},
+                            "fields": {"type": "object"}}}
+    edits.append({"$ref": "#/$defs/declared"})
     defs["edit"] = {"oneOf": edits}
     doc = {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

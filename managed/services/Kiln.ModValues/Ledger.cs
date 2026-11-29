@@ -77,7 +77,7 @@ internal sealed record ImportSummary(bool Ok, string? Reason, int Applied, int U
 
 internal enum ChangeOp : uint { Add = 0, Spend = 1, Set = 2, Reset = 3 }
 
-internal sealed class Ledger(Registry defs, IValueStore store, Func<CharacterKey, bool> isLive, IValueEvents events)
+internal sealed class Ledger(ModValueDefinitions defs, IValueStore store, Func<CharacterKey, bool> isLive, IValueEvents events)
 {
     internal static readonly JsonSerializerOptions Json = new()
     {
@@ -86,7 +86,7 @@ internal sealed class Ledger(Registry defs, IValueStore store, Func<CharacterKey
         WriteIndented = false,
     };
 
-    public Registry Definitions { get; } = defs;
+    public ModValueDefinitions Definitions { get; } = defs;
     public IValueStore Store { get; } = store;
 
     /// <summary>A value of (character, key) changed, appeared or left: the stream marks it.</summary>
