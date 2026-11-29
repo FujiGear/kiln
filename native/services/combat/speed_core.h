@@ -7,10 +7,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -392,8 +394,86 @@ struct Env {
     uint32_t now_ms = 0;
 };
 
+// The game's ActionSequenceTrigger names (reflected on 26430625 / 26430253), for kiln.log.
+inline const char* trigger_name(uint16_t t) {
+    static const char* const k[] = {"Invalid", "Primary", "Primary_Tap", "Primary_Hold", "Heavy", "Secondary", "Tool",
+                                    "Evade", "Block", "Parry", "Jump", "Glider", "Interact", "InteractHold", "Dismantle",
+                                    "SpecialAbility", "DropItem", "Sneak", "Sit", "Climb", "HitReaction", "Respawn",
+                                    "ExternalTrigger", "Parried", "ExternalAbortAndOverride", "Death", "ParriedOverride"};
+    return t < sizeof k / sizeof *k ? k[t] : "another trigger";
+}
+
 struct Counters {
     std::atomic<uint64_t> seq{0}, graph{0}, bow{0}, unmarked{0};
+
+    // The census kiln.log reports (the first question of a player's report: was the action scaled?): per action kind
+    // the sequence steps scaled; per trigger and used-item class the player steps the routes left at the game's timing
+    // while a rate was set, and the last such unclassified item per trigger. Relaxed counters: a summary, not a census
+    // to the step.
+    enum ItemClass : int { kNoItem = 0, kOtherItem = 1, kMeleeItem = 2, kBowItem = 3, kToolItem = 4, kClasses = 5 };
+    static constexpr int kTriggers = 28;  // ActionSequenceTrigger 0..26, and 27 for any other value
+    std::atomic<uint64_t> scaled[kKinds] = {};
+
+    void note_kept(uint16_t trigger, int item_kind, uint32_t item) {
+        const int t = trigger < kTriggers - 1 ? trigger : kTriggers - 1;
+        const int cls = !item ? kNoItem : item_kind >= 0 && item_kind < kKinds ? kMeleeItem + item_kind : kOtherItem;
+        kept_[t][cls].fetch_add(1, std::memory_order_relaxed);
+        if (cls == kOtherItem) last_[t].store(item, std::memory_order_relaxed);
+    }
+    uint64_t kept(int trigger, int cls) const {
+        return trigger >= 0 && trigger < kTriggers && cls >= 0 && cls < kClasses ? kept_[trigger][cls].load(std::memory_order_relaxed) : 0;
+    }
+    uint32_t last_item(int trigger) const {
+        return trigger >= 0 && trigger < kTriggers ? last_[trigger].load(std::memory_order_relaxed) : 0;
+    }
+    // Every counted step (kiln.log writes a line only when this moved).
+    uint64_t total() const {
+        uint64_t n = graph.load(std::memory_order_relaxed) + bow.load(std::memory_order_relaxed) +
+                     unmarked.load(std::memory_order_relaxed);
+        for (const auto& k : scaled) n += k.load(std::memory_order_relaxed);
+        for (const auto& row : kept_)
+            for (const auto& v : row) n += v.load(std::memory_order_relaxed);
+        return n;
+    }
+    // One line ("" before anything was counted): the steps scaled per kind, the graph and bow counts, then the kept
+    // (trigger, item class) pairs with the most steps first (at most `top`; steps without an item are not listed: idle,
+    // falls, deaths, unarmed).
+    std::string summary(size_t top = 6) const {
+        if (!total()) return {};
+        char buf[256];
+        std::snprintf(buf, sizeof buf,
+                      "sequence steps scaled: %llu melee, %llu bow, %llu tool; graph evaluations scaled: %llu; bow "
+                      "parameter blocks divided: %llu; runs outside a wrap: %llu",
+                      static_cast<unsigned long long>(scaled[KILN_ACTION_MELEE].load()),
+                      static_cast<unsigned long long>(scaled[KILN_ACTION_BOW].load()),
+                      static_cast<unsigned long long>(scaled[KILN_ACTION_TOOL].load()),
+                      static_cast<unsigned long long>(graph.load()), static_cast<unsigned long long>(bow.load()),
+                      static_cast<unsigned long long>(unmarked.load()));
+        std::string out = buf;
+        struct Row { uint64_t n; int t, cls; };
+        std::vector<Row> rows;
+        for (int t = 0; t < kTriggers; ++t)
+            for (int cls = kOtherItem; cls < kClasses; ++cls)
+                if (const uint64_t n = kept(t, cls)) rows.push_back({n, t, cls});
+        std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.n > b.n; });
+        if (rows.size() > top) rows.resize(top);
+        out += rows.empty() ? "; every player step with an item that a rate covers was scaled"
+                            : "; kept the game's timing while a rate was set:";
+        static const char* const what[] = {"", "an item Kiln does not classify", "a melee weapon", "a ranged weapon", "a tool"};
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const Row& r = rows[i];
+            char last[32] = "";
+            if (r.cls == kOtherItem) std::snprintf(last, sizeof last, " (last 0x%08x)", last_item(r.t));
+            std::snprintf(buf, sizeof buf, "%s %s with %s%s x%llu", i ? "," : "", trigger_name(static_cast<uint16_t>(r.t)),
+                          what[r.cls], last, static_cast<unsigned long long>(r.n));
+            out += buf;
+        }
+        return out;
+    }
+
+private:
+    std::atomic<uint64_t> kept_[kTriggers][kClasses] = {};
+    std::atomic<uint32_t> last_[kTriggers] = {};
 };
 
 inline uintptr_t reg_by_index(const KilnRegisters& r, int i) { return i == 6 ? r.rsi : i == 7 ? r.rdi : 0; }
@@ -431,13 +511,16 @@ inline void seq_clock(KilnRegisters& r, const Layout& L, const Env& env, Counter
     uint32_t item = 0;
     std::memcpy(&trigger, seq + L.seq_trigger, 2);
     std::memcpy(&item, seq + L.seq_item, 4);
-    const int kind = classify(trigger, env.items->kind(item), env.ranged->get(entity));
+    const int item_kind = env.items->kind(item);
+    const int kind = classify(trigger, item_kind, env.ranged->get(entity));
+    if (kind == kNone) c.note_kept(trigger, item_kind, item);
     const float rate = kind == kNone ? 1.0f : env.rates->rate(entity, kind);
     env.records->put(env.mark.scope, entity, rate, env.mark.step);
     if (rate == 1.0f) return;
     const int64_t before_elapsed = *elapsed;
     *elapsed = scale_elapsed(*elapsed, rate);
     c.seq.fetch_add(1, std::memory_order_relaxed);
+    c.scaled[kind].fetch_add(1, std::memory_order_relaxed);
     if (seen && kind == KILN_ACTION_MELEE && L.seq_time >= 0 && L.seq_sub >= 0 && L.seq_id >= 0) {
         int64_t now = 0;
         uint32_t id = 0;

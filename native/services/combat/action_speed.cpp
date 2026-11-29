@@ -393,6 +393,16 @@ void log_sampler(uint32_t step) {
         LOGW("melee sampling: the game's shape cast faulted (0x%08lx): the sampler is off until the game restarts", code);
 }
 
+// What the clock did, about once a minute while it changes (a player's report starts here): the steps scaled per kind,
+// and the player actions the routes left at the game's timing while a rate was set (docs/re/actionspeed-audit.md).
+void log_census(uint64_t step) {
+    static std::atomic<uint64_t> last{0};
+    if ((step & 2047) != 9 || !g_active.load(std::memory_order_relaxed)) return;
+    const uint64_t now = g_counters.total();
+    if (now == last.exchange(now)) return;
+    LOGI("%s", g_counters.summary().c_str());
+}
+
 // ---- items: kiln.items' catalog where it is (a server or a host) ----
 void build_items() {
     if (g_local_catalog || !g_items_api || !g_items_api->item_count || !g_items_api->item_at) return;
@@ -429,10 +439,12 @@ void KILN_CALL on_server_pre(const KilnTickInfo* tick, void*) {
     if (!g_local_catalog && (tick->step & 63) == 1) build_items();
     if (g_active.load(std::memory_order_relaxed) && (tick->step & 15) == 3) try_wraps();
     log_sampler(static_cast<uint32_t>(tick->step));
+    log_census(tick->step);
 }
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     refresh_local_player();
     if (g_active.load(std::memory_order_relaxed) && (tick->step & 15) == 5) try_wraps();
+    log_census(tick->step);
 }
 
 // ---- reflection: the ActionSequence fields the routes read ----

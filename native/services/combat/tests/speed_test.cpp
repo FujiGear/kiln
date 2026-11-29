@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -286,6 +287,51 @@ static void sequence_hook() {
         seq_clock(staff.r, w.L, w.env(kAuthority, kProgSim), w.counters);
         CHECK(staff.elapsed == 33'333'333);
     }
+}
+
+// What kiln.log reports about the clock (a player's report starts there): the steps scaled per kind, and per trigger and
+// used-item class the player steps the routes left at the game's timing while a rate was set.
+static void census() {
+    World w;
+    bool any = false;
+    CHECK(w.counters.summary().empty());  // nothing happened yet: no line
+    const float d[3] = {2.0f, 1.5f, 3.0f};
+    CHECK(w.rates.set(d, nullptr, 0, &any));
+    w.ranged.put(3, kWeaponBow);
+    // scaled: two sword swings, a bow shot, a tool swing
+    for (auto [trigger, item] : {std::pair<uint16_t, uint32_t>{kPrimary, 0xAA}, {kHeavy, 0xAA}, {24, 0xBB}, {kToolTrigger, 0xCC}}) {
+        SeqFrame f(3, trigger, item);
+        seq_clock(f.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+    }
+    // left alone: three blocks with the sword, two swings with an item the routes do not know, a fall (no item)
+    for (auto [trigger, item] : {std::pair<uint16_t, uint32_t>{8, 0xAA}, {8, 0xAA}, {8, 0xAA}, {kPrimary, 0x1234}, {kPrimary, 0x5678}, {24, 0}}) {
+        SeqFrame f(3, trigger, item);
+        seq_clock(f.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+    }
+    // an NPC and an unmarked run are not a player's action: never counted
+    SeqFrame npc(5000, 8, 0xAA), unmarked(3, 8, 0xAA);
+    seq_clock(npc.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+    seq_clock(unmarked.r, w.L, w.env(kScopeNone, kProgNone), w.counters);
+    CHECK(w.counters.scaled[KILN_ACTION_MELEE] == 2 && w.counters.scaled[KILN_ACTION_BOW] == 1 && w.counters.scaled[KILN_ACTION_TOOL] == 1);
+    CHECK(w.counters.kept(8, Counters::kMeleeItem) == 3 && w.counters.kept(kPrimary, Counters::kOtherItem) == 2);
+    CHECK(w.counters.kept(24, Counters::kNoItem) == 1 && w.counters.last_item(kPrimary) == 0x5678);
+    CHECK(w.counters.kept(1000, Counters::kOtherItem) == 0 && w.counters.kept(8, 9) == 0);  // out of range: 0
+    const std::string s = w.counters.summary();
+    std::printf("speed: census line: %s\n", s.c_str());
+    CHECK(s.find("sequence steps scaled: 2 melee, 1 bow, 1 tool") != std::string::npos);
+    CHECK(s.find("Block with a melee weapon x3") != std::string::npos);
+    CHECK(s.find("Primary with an item Kiln does not classify (last 0x00005678) x2") != std::string::npos);
+    CHECK(s.find("Block") < s.find("Primary with an item"));  // the most steps first
+    CHECK(s.find("ExternalAbortAndOverride") == std::string::npos);  // a step without an item is not listed
+    // a trigger beyond the game's enum is counted as "another trigger"
+    SeqFrame odd(3, 400, 0x9999);
+    seq_clock(odd.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+    CHECK(w.counters.summary().find("another trigger with an item Kiln does not classify (last 0x00009999) x1") != std::string::npos);
+    // the total moves with every counted step (kiln.log writes a line only when it moved)
+    const uint64_t before = w.counters.total();
+    SeqFrame again(3, kPrimary, 0xAA);
+    seq_clock(again.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+    CHECK(w.counters.total() == before + 1);
 }
 
 static void graph_hooks() {
@@ -623,6 +669,7 @@ int main() {
     routes();
     arithmetic();
     sequence_hook();
+    census();
     graph_hooks();
     bindings_capacity_and_threads();
     bow_hook();
