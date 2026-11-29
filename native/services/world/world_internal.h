@@ -284,6 +284,10 @@ void gate_frame_note_write(KilnOwner owner, uint32_t entity, uint32_t offset, co
                            uint32_t length, const std::string& mod);  // an old path's CurrentTransform write ran
 void gate_frame_note_teleport(KilnOwner owner, const KilnTeleportRequest& r);  // an old path's teleport was asked
 void gate_frame_count_write(KilnOwner owner, uint32_t component);  // an old path's tracked write ran (Pre): counted
+// ecs_prod.cpp: a committed compare-exchange's Gate record under `who` (the CAS's owner, or ecs_compare_exchange_by's
+// on_behalf; G5b): CurrentTransform's frame fields noted, other components nothing
+void cas_noted(KilnOwner who, const KilnObjectRef* ref, uint32_t component, const void* expected, const void* mask, const void* desired,
+               uint32_t bytes);
 // programs.cpp: the declared programs' write slots (Q6)
 struct ProgramSlotRow {
     std::string program, mod;  // its name; the mod its boot reservation names ("" for one registered at run time)
@@ -325,6 +329,9 @@ KilnResult KILN_CALL t_ecs_write_subscribe(KilnOwner owner, KilnEcsWriteEventFn 
 KilnResult KILN_CALL t_ecs_write_unsubscribe(KilnHandle subscription);
 // since 0.2.0-dev.30.3: one registration of a world's component catalog (ecs_engine.h registration_detail)
 KilnResult KILN_CALL t_ecs_registration(uint32_t world_kind, uint32_t component, KilnEcsRegistrationDetail* out);
+KilnResult KILN_CALL t_ecs_compare_exchange_by(KilnOwner owner, KilnOwner on_behalf, const KilnObjectRef* ref, uint32_t component,
+                                               const void* expected, const void* mask, const void* desired, uint32_t bytes,
+                                               void* confirmed, KilnMutationReply* reply);  // G5b
 // ecs_write_check.cpp: the opt-in in-game check of the writes on a named test world
 // (<kiln>/data/kiln.world/ecs-write-check)
 void ecs_write_check_init();                         // on_ready

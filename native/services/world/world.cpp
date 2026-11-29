@@ -397,6 +397,8 @@ const KilnWorldApi kTable = {
     &t_named_service_compare_exchange,
     // since 0.2.0-dev.30.3: one registration of a world's component catalog, at 648
     &t_ecs_registration,
+    // since 0.2.0-dev.32 round 3 (the Gate, G5b): a compare-exchange recorded on behalf of a hosted package, at 656
+    &t_ecs_compare_exchange_by,
 };
 static_assert(sizeof(KilnWorldApi) == 656 && offsetof(KilnWorldApi, ecs_registration) == 648 &&
                   offsetof(KilnWorldApi, named_service_open) == 616 &&

@@ -10557,6 +10557,7 @@
             "component_hash": 104,
             "current_entity": 48,
             "ecs_compare_exchange": 592,
+            "ecs_compare_exchange_by": 656,
             "ecs_context_snapshot": 544,
             "ecs_query": 552,
             "ecs_registration": 648,
@@ -10632,7 +10633,7 @@
             "write_status": 264,
             "write_submit": 240
           },
-          "size": 656
+          "size": 664
         },
         "KilnWorldProgramInfo": {
           "align": 8,
@@ -10734,7 +10735,7 @@
           "size": 72
         }
       },
-      "sha256": "ea38dcc04a58e569f3c3b566b106e3f614c47c9d37ef1bd2b6817d8446c3b038"
+      "sha256": "534e553e11916d0e5b6c4b0b493cb2b049a7cbe1604e80acf21a0d78bcbb8f76"
     },
     "native/core/abi/services/kiln_world_budget.h": {
       "function_macros": [],
@@ -11129,7 +11130,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "213347c9f4886809c3cfcfee93c90e0321ee6a7e1143470cef163c6421a83914",
+    "src/layout.rs": "1513c38dad6c6c0b5557984928e57a0762d4a58ea835b1f14744f95e3f6d92bf",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
@@ -11222,7 +11223,7 @@
     "src/services/kiln_ui_values.rs": "a13a3afbfb1ec443322ba4ae250fe499d13ce599a438ba0b9652f8e572073627",
     "src/services/kiln_vfx.rs": "046191c4ab30f4ccd99a52f7fc654e7fb53d74aaa4acaa072c8f86a36f0037a0",
     "src/services/kiln_window_clock.rs": "0fedf0f1d97e6aa1959ec46a483181fb930a6f83025a813c31b77bd820a8fa71",
-    "src/services/kiln_world.rs": "3cb0272179db9c198f154ce6c008837e4bb95245a2ec62993be78879c4b330b8",
+    "src/services/kiln_world.rs": "44098b84c8f7fb60fa61c35cb71aab364cfe9006efd6d760eae72b3a3cfacabd",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
     "src/services/mod.rs": "ce3027644115655a6f15a1898cdbe262ea0ed834707571ca3d727e94a70a3aac"

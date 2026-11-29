@@ -7565,7 +7565,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnEcsWriteEvent, owner) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnEcsWriteEvent, session) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnEcsWriteEvent, step) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_world::KilnWorldApi>() == 656);
+    assert!(core::mem::size_of::<crate::services::kiln_world::KilnWorldApi>() == 664);
     assert!(core::mem::align_of::<crate::services::kiln_world::KilnWorldApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldApi, register_program) == 8);
@@ -7649,6 +7649,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldApi, named_service_close) == 632);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldApi, named_service_compare_exchange) == 640);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldApi, ecs_registration) == 648);
+    assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldApi, ecs_compare_exchange_by) == 656);
     assert!(core::mem::size_of::<crate::services::kiln_world_budget::KilnProgramAccessLimits>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_world_budget::KilnProgramAccessLimits>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_world_budget::KilnProgramAccessLimits, templates) == 0);

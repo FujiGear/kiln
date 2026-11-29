@@ -298,22 +298,35 @@ KilnResult KILN_CALL t_ecs_write_policy(uint32_t world_kind, uint32_t component,
     }
     return w->policy(world_kind, component, out);
 }
+// the Gate (lane G10, DESIGN 4.2): a committed compare-exchange of CurrentTransform is `who`'s write of the frame fields it
+// changed (noted, revertible); the CAS stays the write's apply, off the world's thread as before (G5b: `who` is the CAS's owner,
+// or ecs_compare_exchange_by's on_behalf)
+void cas_noted(KilnOwner who, const KilnObjectRef* ref, uint32_t component, const void* expected, const void* mask, const void* desired,
+               uint32_t bytes) {
+    if (component != kCurrentTransformHash || !ref || !expected || !desired || bytes < 52 || bytes > 4096) return;
+    std::vector<uint8_t> after(static_cast<const uint8_t*>(expected), static_cast<const uint8_t*>(expected) + bytes);
+    const auto* d = static_cast<const uint8_t*>(desired);
+    const auto* m = static_cast<const uint8_t*>(mask);
+    for (uint32_t i = 0; i < bytes; ++i)
+        if (!m || m[i]) after[i] = d[i];
+    gate_frame_note_write(who, ref->entity, 0, static_cast<const uint8_t*>(expected), after.data(), bytes, "ecs_compare_exchange");
+}
 KilnResult KILN_CALL t_ecs_compare_exchange(KilnOwner owner, const KilnObjectRef* ref, uint32_t component,
                                             const void* expected, const void* mask, const void* desired, uint32_t bytes,
                                             void* confirmed, KilnMutationReply* reply) {
     const KilnResult rc = g_writer.load(std::memory_order_acquire)
                               ->compare_exchange(owner, ref, component, expected, mask, desired, bytes, confirmed, reply);
-    // the Gate (lane G10, DESIGN 4.2): a committed compare-exchange of CurrentTransform is its owner's write of the frame
-    // fields it changed (noted, revertible); the CAS stays the write's apply, off the world's thread as before
-    if (rc == KILN_OK && reply && reply->status == KILN_ECS_OK && component == kCurrentTransformHash && ref && expected &&
-        desired && bytes >= 52 && bytes <= 4096) {
-        std::vector<uint8_t> after(static_cast<const uint8_t*>(expected), static_cast<const uint8_t*>(expected) + bytes);
-        const auto* d = static_cast<const uint8_t*>(desired);
-        const auto* m = static_cast<const uint8_t*>(mask);
-        for (uint32_t i = 0; i < bytes; ++i)
-            if (!m || m[i]) after[i] = d[i];
-        gate_frame_note_write(owner, ref->entity, 0, static_cast<const uint8_t*>(expected), after.data(), bytes, "ecs_compare_exchange");
-    }
+    if (rc == KILN_OK && reply && reply->status == KILN_ECS_OK) cas_noted(owner, ref, component, expected, mask, desired, bytes);
+    return rc;
+}
+// G5b: the same compare-exchange for `owner` (its ref, its checks), recorded under `on_behalf` (a hosted package's sub-owner)
+KilnResult KILN_CALL t_ecs_compare_exchange_by(KilnOwner owner, KilnOwner on_behalf, const KilnObjectRef* ref, uint32_t component,
+                                               const void* expected, const void* mask, const void* desired, uint32_t bytes,
+                                               void* confirmed, KilnMutationReply* reply) {
+    const KilnResult rc = g_writer.load(std::memory_order_acquire)
+                              ->compare_exchange(owner, ref, component, expected, mask, desired, bytes, confirmed, reply);
+    if (rc == KILN_OK && reply && reply->status == KILN_ECS_OK)
+        cas_noted(on_behalf ? on_behalf : owner, ref, component, expected, mask, desired, bytes);
     return rc;
 }
 KilnResult KILN_CALL t_ecs_write_subscribe(KilnOwner owner, KilnEcsWriteEventFn fn, void* user, KilnHandle* out) {
