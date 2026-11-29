@@ -407,7 +407,6 @@ void test_store_without_a_running_copy() {
         std::string why, msg;
         find(L, kMem, kInstance, t, why);
         put<uint16_t>(kSave2 + kLoadedSlot, other);
-        put<uint32_t>(kSave2 + kWorldJob, 1);  // that other world's job does not hold this one back
         std::vector<uint8_t> img(144, 0x3E);
         bool direct = false, retry = true;
         CHECK(store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, msg), "stored: " + msg);
@@ -417,6 +416,27 @@ void test_store_without_a_running_copy() {
               "the copy of another world is untouched");
         CHECK(msg.find("no copy of this world") != std::string::npos, "said: " + msg);
     }
+}
+
+// The world's load is still running on the save thread (a Save() right at the world's start): the load reset the copy
+// and its slot id (0xDEAB20 -> 0xE15F00) and fills them from the file at its end, so the copy must wait for the flag,
+// not take the slot id 0 for "no copy of this world".
+void test_store_running_waits_for_the_worlds_load() {
+    const Layout L = layout();
+    world(L);
+    Target t;
+    std::string why, msg;
+    find(L, kMem, kInstance, t, why);
+    put<uint16_t>(kSave2 + kLoadedSlot, 0);
+    put<uint32_t>(kSave2 + kWorldJob, 1);
+    std::vector<uint8_t> img(144, 0x6E);
+    bool retry = false;
+    CHECK(!store_running(L, kMem, t, img, retry, msg) && retry, "the world is being loaded: try again: " + msg);
+    put<uint16_t>(kSave2 + kLoadedSlot, t.slot);  // the load is done (0xDEADAD)
+    put<uint32_t>(kSave2 + kWorldJob, 0);
+    CHECK(store_running(L, kMem, t, img, retry, msg) && !retry && get<uint8_t>(kSave2 + kLoadedSettings) == 0x6E &&
+              get<uint8_t>(kSave2 + kLoadedPreset) == 4,
+          "then the copy the load filled gets them: " + msg);
 }
 
 // The running copy's own refusals: nothing written when the layout is incomplete, the image does not fit or the world
@@ -576,6 +596,7 @@ int main() {
     test_store_waits_for_the_games_world_save();
     test_main_thread_store_leaves_the_running_copy_alone();
     test_store_without_a_running_copy();
+    test_store_running_waits_for_the_worlds_load();
     test_store_running_refusals_write_nothing();
     test_saved_values_survive_the_worlds_own_saves();
     test_gate();
