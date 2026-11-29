@@ -2909,12 +2909,26 @@ struct Gate::Impl {
         {
             std::lock_guard l(W.tmx);
             W.raw.push_back(std::move(row));
-            if (W.raw.size() > 4096) {  // closed rows go first
-                auto it = std::find_if(W.raw.begin(), W.raw.end(), [](const RawRow& r) { return r.closed; });
-                W.raw.erase(it != W.raw.end() ? it : W.raw.begin());
-            }
+            trim_raw(W);
         }
         finish(W.kind, e.ticket, KILN_GATE_APPLIED, &bv, &av, fits ? "" : "gate:raw_unsafe: labelled (generation 0 keeps today's behaviour)", 0, ref);
+    }
+
+    // At most 4,096 raw rows per world (W.tmx held): past it, a row with nothing left to put back goes first: a closed one,
+    // then a kept one (removal KEEP: an old native mod's ownerless writes, "hooks:<dll>"), and only then the oldest (review
+    // of G5a: the oldest went whenever no row was closed, so an old native mod writing many places pushed out a mod's
+    // write that its removal still had to revert)
+    void trim_raw(World& W) {
+        if (W.raw.size() <= 4096) return;
+        auto it = std::find_if(W.raw.begin(), W.raw.end(), [](const RawRow& r) { return r.closed; });
+        if (it == W.raw.end())
+            it = std::find_if(W.raw.begin(), W.raw.end(), [](const RawRow& r) { return r.removal == KILN_GATE_REMOVAL_KEEP && r.kind == KILN_GATE_RAW_WRITE; });
+        if (it == W.raw.end()) it = W.raw.begin();
+        if (it->orphan) {
+            if (W.orphans) --W.orphans;
+            if (it->deadline == kInfTurn && W.waiting) --W.waiting;
+        }
+        W.raw.erase(it);
     }
 
     // ---- G5a: raw writes and patches the Native tier's back-end applied itself (note_raw), and patches it restored ----
@@ -2996,12 +3010,7 @@ struct Gate::Impl {
         }
         std::lock_guard l(W.tmx);
         W.raw.push_back(std::move(row));
-        if (W.raw.size() > 4096) {  // closed rows go first
-            auto it = std::find_if(W.raw.begin(), W.raw.end(), [](const RawRow& r) { return r.closed; });
-            if (it == W.raw.end()) it = W.raw.begin();
-            if (it->orphan && W.orphans) --W.orphans;
-            W.raw.erase(it);
-        }
+        trim_raw(W);
         W.serial.fetch_add(1, std::memory_order_relaxed);
     }
     void close_raw_row(World& W, Entry& e) {

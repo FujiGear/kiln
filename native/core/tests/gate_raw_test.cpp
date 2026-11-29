@@ -504,6 +504,29 @@ void test_coalescing_keeps_others() {
     }
 }
 
+// review of G5a: the 4,096-row bound drops rows with nothing to revert first (closed ones, then kept ones: an old native
+// mod's ownerless writes), never a mod's write that its removal must still put back while such rows are there
+void test_row_bound_keeps_revertible() {
+    Fixture f;
+    uint8_t* d = f.mem.data;
+    const KilnOwner mod = f.core.make("mod:a"), dll = f.core.make("hooks:old-native.dll");
+    std::memcpy(d + 0, le32(5).data(), 4);
+    f.g->note_raw(mod, note(reinterpret_cast<uintptr_t>(d), le32(0), le32(5)));
+    f.turn();
+    // the old native mod's ownerless writes (kept when it goes), one byte each at 4,096 places
+    for (size_t i = 0; i < 4096; ++i) {
+        uint8_t* p = i < 2048 ? d + 2048 + i : f.mem.code + (i - 2048);
+        *p = 1;
+        f.g->note_raw(dll, note(reinterpret_cast<uintptr_t>(p), std::string(1, '\0'), std::string(1, '\1'), KILN_GATE_RAW_WRITE, 0,
+                                KILN_GATE_REMOVAL_KEEP));
+        if (i % 512 == 511) f.turn();
+    }
+    for (int i = 0; i < 4; ++i) f.turn();
+    f.core.revoke(mod);
+    for (int i = 0; i < 3; ++i) f.turn();
+    check(f.u32(d, 0) == 0, "past 4,096 raw rows a kept row goes first: the mod's write is still reverted at its removal");
+}
+
 // review of G5a: a server stop (session_end) is not a removal: a noted raw write stays through the mods' unload
 void test_session_end_keeps_raw() {
     Fixture f;
@@ -540,6 +563,7 @@ int main() {
     test_note_raw_never_waits();
     test_reload_keeps_raw();
     test_coalescing_keeps_others();
+    test_row_bound_keeps_revertible();
     test_session_end_keeps_raw();
     return finish("gate_raw_test");
 }
