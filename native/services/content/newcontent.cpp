@@ -4397,7 +4397,7 @@ bool nc_registry_supports(const std::string& registry, bool add, std::string* wh
             return N.loot ? true : (*why = "random loot of new items is off on this build (content.loot_new)", false);
         case EntryBackend::Station:
             if (!N.on || !layouts() || !E.recipes) return *why = "recipes of a workshop of a mod's own are unavailable on this build", false;
-            return true;
+            return clones_section_available(KILN_GD_TEMPLATES, why);  // what a player places: a template clone of its own
         default: break;
         }
     }

@@ -99,6 +99,26 @@ std::string item_guid(const RegistryLive& in, const std::string& id, std::set<st
     if (content_dependency(in, "items", id)) deps->insert("items|" + id);
     return found->second;
 }
+// stations: the GUID of an added station's placed form (a template of its own: registry_entry_define_native defines it)
+std::string placed_guid(const RegistryLive& in, const std::string& station) { return lower_text(in.added_guid("stations.placed", station)); }
+// The added station an item places: the first added station (by Kiln id) whose item it is; nullptr: it places what its like places.
+const std::string* station_placed_by(const RegistryLive& in, const std::string& item) {
+    for (auto at = in.result.definitions.lower_bound(registry::EntryRef{"stations", ""}); at != in.result.definitions.end() && at->first.registry == "stations"; ++at) {
+        const auto& [ref, d] = *at;
+        if (front_end_definition(d)) continue;
+        const auto it = d.constructor_values.find("item");
+        if (it != d.constructor_values.end() && it->second.kind == Value::Text && it->second.t == item) return &ref.id;
+    }
+    return nullptr;
+}
+// A game entry of the base model (the end of a like chain), or nullptr (a data-only start's base may hold only what its edits change).
+const registry::BaseModel::Entry* base_entry(const RegistryLive& in, const std::string& registry, const std::string& id) {
+    const auto r = in.base.registries.find(registry);
+    if (r == in.base.registries.end()) return nullptr;
+    for (const auto& e : r->second)
+        if (e.id == id) return &e;
+    return nullptr;
+}
 
 // loot: the added item's own random-loot entry, carried by the item's definition ("loot": like another item that drops).
 json loot_part(const std::string& id, const RegistryLive& in, std::string* why) {
@@ -143,6 +163,9 @@ json content_definition(const registry::EntryRef& ref, const registry::EntryDefi
         std::string loot_why;
         json loot = loot_part(ref.id, in, &loot_why);
         if (!loot.is_null()) body["loot"] = std::move(loot);
+        // the item of an added station places that station's own template (its workshop the mod's), not what its like places
+        if (const std::string* station = station_placed_by(in, ref.id))
+            body["refs"] = {{"equipment.placedEntity", placed_guid(in, *station)}};
     } else {
         for (const char* list : {"inputs", "outputs"}) {
             const auto value = d.constructor_values.find(list);
@@ -194,6 +217,10 @@ json content_definition(const registry::EntryRef& ref, const registry::EntryDefi
                 if (iguid.empty()) return fail("station " + station->t + " has no item that builds it");
                 body["station"] = "workshop:" + sguid;
                 body["stationItem"] = iguid;  // (the station is no kiln.content definition: its item is the recipe's dependency)
+                // listed in its like station's menu: a player's game gives the workshop a menu of its own laid out as that one, with
+                // only its recipes (newcontent's own workshops, as Kiln.Blocks' stations)
+                if (const auto menu = in.nums.find("stations|" + added->second.base); menu != in.nums.end() && menu->second)
+                    body["menu"] = hex_id(menu->second);
             } else if (const auto num = in.nums.find("stations|" + station->t); num != in.nums.end() && num->second) {
                 body["station"] = hex_id(num->second);
             } else if (!(d.like.starts_with("game:") && like_station.empty())) {
@@ -282,8 +309,11 @@ json loot_definition(const registry::EntryRef& ref, const registry::EntryDefinit
                 {"registryDependencies", json::array({"items|" + ref.id})}};
 }
 
-// stations: a workshop of the mod's own under the added entry's GUID, built by the recipes that name it (newcontent's own
-// workshops); its item is the one that places it.
+// stations: a workshop of the mod's own under the added entry's GUID (its id FNV-1a of it), run by the recipes that name it
+// (newcontent's own workshops), and what a player places: a template of its own, a copy of what the like station's item places
+// whose Crafting and CraftingInteraction are the mod's workshop (the server's craft check compares Crafting.workshopId with the
+// recipe's; a player's game opens the menu of CraftingInteraction's), placed by the station's item (an item the registry adds:
+// its definition's equipment.placedEntity names the template). Kiln.Blocks' stations are made the same way (PropCompiler).
 json station_definition(const registry::EntryRef& ref, const registry::EntryDefinition& d, const RegistryLive& in, std::string* why) {
     auto fail = [&](const std::string& reason) -> json { *why = reason; return nullptr; };
     std::string guid;
@@ -295,9 +325,27 @@ json station_definition(const registry::EntryRef& ref, const registry::EntryDefi
     if (!item || item->kind != Value::Text || item->t.starts_with("game:") || item->t == "none")
         return fail("stations.item: an added station is placed by an item a mod adds (a game item places its own station)");
     if (iguid.empty()) return fail("stations.item: " + item->t + " is no item on this build");
+    if (const auto def = in.result.definitions.find({"items", item->t}); def == in.result.definitions.end() || front_end_definition(def->second))
+        return fail("stations.item: " + item->t + " is no item the registry adds (its definition names the station it places; an older front-end's item keeps what it places)");
+    if (const std::string* first = station_placed_by(in, item->t); first && *first != ref.id)
+        return fail("stations.item: " + item->t + " places " + *first + " already (an item places one station)");
     const std::string base = game_identity(in, ref.registry, d.base);
     if (base.empty()) return fail("like " + d.base + " has no game identity on this build");
+    // what the like station's item places is what the copy starts from (a station's id is its item's, unless its item field says)
+    std::string like_item = d.base;
+    if (const registry::BaseModel::Entry* like = base_entry(in, ref.registry, d.base)) {
+        if (const auto npc = like->fields.find("npc"); npc != like->fields.end() && npc->second.kind == Value::Bool && npc->second.b)
+            return fail("like " + d.base + " is a villager's station: an added station is one a player places, like the workbench or the forge");
+        if (const auto it = like->fields.find("item"); it != like->fields.end() && it->second.kind == Value::Text && !it->second.t.empty()) like_item = it->second.t;
+    }
+    const auto placer = in.ids.find("items|" + like_item);
+    if (placer == in.ids.end() || placer->second.empty())
+        return fail("like " + d.base + ": its item " + like_item + " is no item on this build (an added station is a copy of what it places)");
+    const std::string name = native_name(ref.id) + ".station";
+    if (name.size() > 128) return fail("the id " + ref.id + " is longer than a kiln.gamedata name (128, with \".station\")");
     json body = {{"guid", guid}, {"base", base}, {"stationItem", iguid}, {"registryId", ref.id}, {"registryKind", ref.registry}};
+    body["placed"] = {{"guid", placed_guid(in, ref.id)}, {"name", name}, {"base", "item:" + lower_text(placer->second)},
+                      {"fields", {{"Crafting.workshopId", num}, {"CraftingInteraction.workshopId", num}}}};
     if (!deps.empty()) body["registryDependencies"] = deps;
     return body;
 }
@@ -453,7 +501,7 @@ std::string report_error(const std::string& report, const char* fallback) {
 bool registry_entry_define_native(const registry::EntryRef& ref, const registry::json& body, std::string* why) {
     uint32_t kind = 0;
     const EntryBackend backend = registry_entry_backend(ref.registry, &kind);
-    if (backend == EntryBackend::Loot || backend == EntryBackend::Station) return true;  // the item's / the recipes' definitions carry it
+    if (backend == EntryBackend::Loot) return true;  // the item's definition carries it
     if (backend == EntryBackend::None) return *why = ref.registry + " has no entry back-end", false;
     KilnOwner owner = 0;
     {
@@ -476,6 +524,11 @@ bool registry_entry_define_native(const registry::EntryRef& ref, const registry:
         rc = gd::clones_define(owner, kind, body.dump(), false, "registry:" + ref.id, &report);
         uint8_t g[16]{};
         if (rc == KILN_OK && guid_parse(body.value("guid", ""), g)) clones_registry_mark(g);
+    } else if (backend == EntryBackend::Station) {
+        // what a player places: the station's own template (its workshop is the recipes' that name the station; their definitions and
+        // the item's carry the rest). Not a registry entry itself: the stations registry names the station, not its placed form.
+        if (!body.contains("placed") || !body["placed"].is_object()) return *why = "an added station has no placed form", false;
+        rc = gd::clones_define(owner, KILN_GD_TEMPLATES, body["placed"].dump(), false, "registry:" + ref.id, &report);
     } else {
         const KilnSkillsApi* s = skills_api();
         if (!s || !s->define) return *why = "kiln.skills is not available: an added skill node has no tree to go in", false;
@@ -502,7 +555,7 @@ void registry_entry_forget_native(const registry::EntryRef& ref) {
         owner = it->second;
         if (backend == EntryBackend::Content) nc_forget_unbound(owner);
     }
-    if (backend == EntryBackend::GameData) gd::clones_forget_unbound(owner);
+    if (backend == EntryBackend::GameData || backend == EntryBackend::Station) gd::clones_forget_unbound(owner);
     else if (backend == EntryBackend::Skills)
         if (const KilnSkillsApi* s = skills_api(); s && s->undefine_owner) s->undefine_owner(owner);
 }

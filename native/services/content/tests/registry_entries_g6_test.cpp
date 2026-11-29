@@ -407,6 +407,70 @@ void world_adoption() {
     g6(g.in->result.added.size() == added, "the next world's begin adopts it once");
     g_stage_extra = nullptr;
 }
+
+// ids as registry_entries_prepare gives them (an added entry's stable GUID; a loot entry has its item's)
+void prepared_ids(RegistryLive& in) {
+    for (const auto& [ref, d] : in.result.definitions) {
+        const std::string guid = fake_guid(ref.registry == "loot" ? "items" : ref.registry, ref.id);
+        uint8_t g[16];
+        guid_parse(guid, g);
+        in.ids[ref.registry + "|" + ref.id] = guid, in.nums[ref.registry + "|" + ref.id] = fnv1a(g, 16);
+    }
+}
+
+// review-gate-g6 F1: an added station is a station of the mod's own that a player places. Its item (one the registry adds) places a
+// template of its own, a copy of what the like station's item places, whose Crafting and CraftingInteraction run and show the mod's
+// workshop, and the recipes at it are listed in the like station's menu (as Kiln.Blocks' stations do, PropCompiler). Before, nothing
+// placed that workshop: the item placed its like's building, which runs the game's workshop, so no station ever offered the recipes.
+void stations_placed() {
+    RegistryLive in = g6_live();
+    {
+        registry::BaseModel::Entry npc;
+        npc.id = "game:npc_crafter_smith", npc.fields = {{"item", registry::Value::text("game:wood")}, {"npc", registry::Value::boolean(true)}};
+        in.base.registries["stations"].push_back(std::move(npc));
+        in.nums["stations|game:npc_crafter_smith"] = 0xbeef0003u;
+    }
+    in.mods = {g6_mod(in, "a", {
+        {{"registry", "items"}, {"entry", "add"}, {"id", "a:bench_item"}, {"like", "game:bench_item"}},
+        {{"registry", "items"}, {"entry", "add"}, {"id", "a:stall_item"}, {"like", "game:bench_item"}},
+        {{"registry", "stations"}, {"entry", "add"}, {"id", "a:bench"}, {"like", "game:craftingstation_workbench"}, {"fields", {{"item", "a:bench_item"}}}},
+        {{"registry", "stations"}, {"entry", "add"}, {"id", "a:bench2"}, {"like", "game:craftingstation_workbench"}, {"fields", {{"item", "a:bench_item"}}}},
+        {{"registry", "stations"}, {"entry", "add"}, {"id", "a:stall"}, {"like", "game:npc_crafter_smith"}, {"fields", {{"item", "a:stall_item"}}}},
+        {{"registry", "recipes"}, {"entry", "add"}, {"id", "a:plank"}, {"like", "game:plank_recipe"},
+         {"fields", {{"inputs", json::array({{{"item", "game:wood"}, {"count", 2}}})}, {"outputs", json::array({{{"item", "game:wood"}, {"count", 1}}})}, {"station", "a:bench"}}}},
+    })};
+    compose_into(in);
+    prepared_ids(in);
+    std::string why;
+    auto lower = [&](const char* reg, const char* id) {
+        why.clear();
+        const auto d = in.result.definitions.find({reg, id});
+        return d == in.result.definitions.end() ? json() : registry_entry_definition({reg, id}, d->second, in, &why);
+    };
+    uint8_t g[16]{};
+    guid_parse(fake_guid("stations", "a:bench"), g);
+    const double workshop = fnv1a(g, 16);
+    const std::string placed = fake_guid("stations.placed", "a:bench");
+    json st = lower("stations", "a:bench");
+    const json& p = at(st, "placed");
+    g6(sv(p, "guid") == placed && sv(p, "name") == "a.bench.station" && sv(p, "base") == std::string("item:") + G6_BENCH &&
+           nv(at(p, "fields"), "Crafting.workshopId") == workshop && nv(at(p, "fields"), "CraftingInteraction.workshopId") == workshop,
+       "an added station's placed form is a template of its own, a copy of what its like station's item places, running and showing the mod's workshop: " +
+           st.dump() + why);
+    json item = lower("items", "a:bench_item");
+    g6(sv(at(item, "refs"), "equipment.placedEntity") == placed, "the station's item places that template: " + item.dump() + why);
+    json r = lower("recipes", "a:plank");
+    g6(sv(r, "station") == "workshop:" + fake_guid("stations", "a:bench") && sv(r, "menu") == "0xbeef0001",
+       "a recipe at the added station is listed in its like station's menu (a player's game gives the workshop a menu of its own like it): " + r.dump() + why);
+    g6(lower("stations", "a:bench2").is_null() && why.find("places a:bench") != std::string::npos, "one item places one station: " + why);
+    g6(lower("stations", "a:stall").is_null() && why.find("villager") != std::string::npos, "a villager's station is no like of a station a player places: " + why);
+    g6(!at(lower("items", "a:stall_item"), "refs").is_object(), "an item no station takes places what its like places");
+    auto adopted = in.result.definitions.at({"items", "a:bench_item"});
+    adopted.source = "front-end:NewContent.Register";
+    in.result.definitions[{"items", "a:bench_item"}] = adopted;
+    g6(lower("stations", "a:bench").is_null() && why.find("no item the registry adds") != std::string::npos,
+       "an older front-end's item keeps what it places: no station of the registry's: " + why);
+}
 }  // namespace
 
 int main() {
@@ -422,6 +486,7 @@ int main() {
     adopting();
     following();
     world_adoption();
+    stations_placed();
     std::printf("registry-entries-g6-test: %d checks, %d failed\n", g6_checks, g6_failures);
     return g6_failures ? 1 : 0;
 }

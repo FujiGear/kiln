@@ -106,6 +106,19 @@ public sealed class RegistryEntriesG6TestMod : Mod
         Check(benchRecipe is { } b && b.Definition.Worlds.Contains("server") && b.Body["station"]?.GetValue<string>()?.StartsWith("workshop:", StringComparison.Ordinal) == true &&
               b.Body["stationItem"] is not null,
             $"stations AddLike: {BenchRecipe} is registered at the mod's own workshop ({benchRecipe?.Body["station"]}, {benchRecipe?.Definition})");
+        // review-gate-g6 F1: what a player places is the mod's own station: the station's item places a template of its own (a copy
+        // of what the workbench's item places) that runs and shows the workshop the recipes at the station are crafted at
+        var placed = Content.GameDataDefinitions().FirstOrDefault(d => d.Name == Bench.Replace(':', '.') + ".station");
+        Check(placed is { State: "registered" }, $"stations AddLike: the station's own placed template is registered ({placed?.State} {placed?.Error} base {placed?.Base})");
+        var benchItem = Def(BenchItem, ContentKind.Items);
+        var placedRef = benchItem is { } bi ? Content.Items.Get(bi.Definition.Id)?.GetRef("equipment.placedEntity") : null;
+        Check(placed is { } pt && placedRef == pt.Guid, $"the station's item places that template ({placedRef}, template {placed?.Guid})");
+        var recipeWorkshop = benchRecipe is { } br ? Content.Recipes.Get(br.Definition.Id)?.GetNumber("workshopId") : null;
+        var template = placed is { } pt2 ? Content.Templates.Get(pt2.Guid) : null;
+        double? crafting = template?.GetNumber("Crafting.workshopId"), shows = template?.GetNumber("CraftingInteraction.workshopId");
+        Check(recipeWorkshop is { } w && crafting == w && shows == w,
+            $"the placed station runs and shows the workshop its recipes are crafted at (recipe {recipeWorkshop}, Crafting {crafting}, CraftingInteraction {shows})");
+        Check(benchRecipe is { } br2 && br2.Body["menu"]?.GetValue<string>() is { Length: > 2 }, $"the recipe at the station is listed in its like station's menu ({benchRecipe?.Body["menu"]})");
         Check(Read(v => v.Items[Logs].MaxStack) == 77, "the added item reads its own value through the registry");
         // kiln.gamedata's clones: registered in this world, under "<mod>.<name>"
         var clones = Content.GameDataDefinitions();

@@ -102,7 +102,9 @@ The registry is read-only and `serverOnly`: nothing syncs. What the example edit
 - **Entry add** (0.2.0-dev.32, GameStart only): `{"registry": "stations", "entry": "add", "id": "<mod>:<name>", "like":
   "game:craftingstation_workbench", "fields": {"item": "<mod>:<its item>"}}` (C# `Stations.AddLike(id, like, item, ...)`) is a
   workshop of the mod's own, placed by that item (one a mod adds); the recipes a mod adds with `"station": "<mod>:<name>"` (C#
-  `Recipes.AddLike(id, like, station, ...)`) are its recipes.
+  `Recipes.AddLike(id, like, station, ...)`) are its recipes. What a player places is a copy of what the like station's item
+  places, running the mod's workshop, and the station's recipes are listed in a menu laid out as the like station's. The like is
+  a station a player places (a villager's is refused), and one item places one station.
 - One station has many placed forms (the game has 17 for the workbench), so what a placed chest or station does for its base is
   not a station's data: which containers count as a base's crafting stock and which take area deposits are the containers'
   templates, and no registry maps them yet ([README](README.md#stations-recipes-and-the-bases-storage)).
