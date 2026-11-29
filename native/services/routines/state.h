@@ -54,6 +54,11 @@ public:
     void claim(KilnOwner owner, std::string_view mod);
     bool inspect(uint32_t npc_id, std::string& json) const;
     void revoke_owner(KilnOwner owner);  // any thread
+    // since 0.2.0-dev.31.33: Kiln's holds (kiln_routines.h, Holds). Tick thread; they take effect at the next Pre.
+    KilnResult hold(KilnOwner owner, uint32_t npc_id, uint32_t flags);
+    KilnResult release(KilnOwner owner, uint32_t npc_id);
+    bool held(uint32_t npc_id) const { return holds_.count(npc_id) != 0; }
+    size_t holding() const { return holds_.size(); }
 
     // ---- the step (tick thread) ----
     // Pre: revoked owners go, the queue commits in order, and the hooks get this step's list of villagers.
@@ -109,6 +114,16 @@ private:
     uint64_t drop(uint32_t npc_id, std::string_view reason);
     void drain(uint32_t npc_id, Assignment& a);
     void release_revoked();
+    // a held villager's routine is suspended as by a manual command (at the Pre that first sees the hold)
+    void suspend_for_hold(uint32_t npc_id, Assignment& a);
+
+    struct Hold {
+        KilnOwner owner = 0;
+        std::unique_ptr<Runtime> runtime = std::make_unique<Runtime>();  // the hooks' bookkeeping; never an event
+    };
+    std::map<uint32_t, Hold> holds_;
+    // runtimes of released holds that a published list may still name (freed two Pres later)
+    std::vector<std::unique_ptr<Runtime>> retired_holds_, retired_holds_older_;
 
     Engine& engine_;
     std::vector<Change> queue_;

@@ -93,8 +93,9 @@ public static unsafe class Routines
         var mod = Mod("Routines.Resume");
         if (Gate(t, mod, npc.NpcId) is { } wait) return wait;
         // The calling mod's routine: a Follow on the villager ends now, before the Resume is queued, so no GoTo of it is
-        // sent after the Resume (one sent before is dropped by kiln.routines at the Resume's step).
-        if (Inspect(npc) is { } s && s.Owner == mod.Info.Id) npc.StopFollowing();
+        // sent after the Resume (one sent before is dropped by kiln.routines at the Resume's step). Since 0.2.0-dev.31.33 a
+        // GoTo's hold ends too (Release): a held villager's routine stays suspended while the hold lasts.
+        if (Inspect(npc) is { } s && s.Owner == mod.Info.Id) npc.Release();
         var pending = Begin(mod, npc.NpcId, out var id);
         ulong ticket = 0;
         return Finish(t->Resume(mod.Owner, npc.NpcId, &Done, (void*)id, &ticket), id, pending, "Routines.Resume");

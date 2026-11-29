@@ -423,6 +423,16 @@ struct World {
         binds.push_back(Bind{npc, dynamic == 1 ? v.dynamic() : dynamic, plan_of(plan), active, runtimes.back().get()});
         return *runtimes.back();
     }
+    // Kiln's hold on the villager (since 0.2.0-dev.31.33): the hold's own plan, always active
+    Runtime& hold(Villager& v) {
+        uint32_t npc;
+        std::memcpy(&npc, v.tmpl, 4);
+        runtimes.push_back(std::make_unique<Runtime>());
+        Bind b{npc, v.dynamic(), hold_plan(), true, runtimes.back().get()};
+        b.hold = true;
+        binds.push_back(b);
+        return *runtimes.back();
+    }
     void pre() { engine.publish(binds, ++step); }
     // one worker update: the dispatch of the villager's state with `phase`
     void update(Villager& v, uint8_t phase = native::PhaseUpdate) {
@@ -1152,6 +1162,74 @@ void test_resume_drops_a_command_in_flight() {
     CHECK(rt.manual);
 }
 
+
+// ------------------------------------------------------------------------- since 0.2.0-dev.31.33: Kiln's holds ----
+
+void test_hold_plan() {
+    const auto& p = hold_plan();
+    CHECK(p && p->windows.size() == 1 && p->windows[0].all_day && p->windows[0].task == Kind::Idle && p->fallback == Kind::Idle);
+    CHECK(p->key == "kiln:hold" && p->mod == "kiln");
+    CHECK(p.get() == hold_plan().get());  // one plan for every hold, made once
+}
+
+void test_hold_stands_at_every_decision() {
+    // a held villager takes no choice of the game's at a decision (no roam, sit, inspect, socializing, no sleep check):
+    // it stands, in the game's own Idle, through the game's setters
+    World w;
+    Villager v(7);
+    v.vanilla_checks_sleep = true;
+    v.sleep_allowed = true;
+    Runtime& rt = w.hold(v);
+    w.pre();
+    w.update(v);
+    CHECK(v.calls == calls({{'D', native::WantsIdle}, {'S', native::Idle}}));
+    CHECK(v.vanilla == 0 && v.state() == native::Idle && rt.task == Kind::Idle);
+    // the idle ends; FinishTask -> DecideTask: it stands again
+    w.run(v, [](Villager& x) { g_engine->game.finish_state(x.ctx, 0); });
+    w.run(v, [](Villager& x) { g_engine->game.finish_state(x.ctx, 0); });
+    CHECK(v.state() == native::Idle && v.vanilla == 0 && count(v.calls, 'Z') == 0);
+}
+
+void test_hold_keeps_awake_from_the_start() {
+    // the interrupt pass before the hold's first decision (the villager still walks the GoTo that brought it, or lies
+    // in bed): no bed, the keep-awake prefix, at night too
+    World w;
+    Villager v(7);
+    w.hold(v);
+    w.pre();
+    v.state() = native::Roam;
+    v.decision() = native::WantsRoam;
+    v.sleep_allowed = true;
+    v.trackers(true);
+    v.hours(21.0f, 6.0f);
+    v.now(23);
+    v.calls.clear();
+    t_marks.clear();
+    w.run(v, &interrupt_pass);
+    CHECK(t_answer == 0 && count(v.calls, 'Z') == 0 && v.state() == native::Roam);
+    CHECK(!t_marks.empty());  // the game's own "no" path's marks
+    CHECK_EQ(w.engine.stats.held_awake.load(), 1u);
+}
+
+void test_hold_takes_commands_without_suspending() {
+    // the hold's own GoTo (Kiln re-sends one when the villager is off its spot) and a Reset are the game's to take; a hold
+    // has no routine to suspend
+    World w;
+    Villager v(7);
+    Runtime& rt = w.hold(v);
+    w.pre();
+    w.update(v);
+    v.command_state = native::Roam;
+    w.run(v, [](Villager& x) { entry_commands(x.ctx); });
+    CHECK(!rt.manual && v.state() == native::Roam);
+    CHECK_EQ(w.engine.stats.manual.load(), 0u);
+    // the GoTo's walk ends: the next decision is the hold's again
+    v.command_state = 0;
+    v.state() = native::DecideTask;
+    w.update(v);
+    CHECK(v.state() == native::Idle && v.vanilla == 0);
+}
+
 }  // namespace
 
 void test_state();  // state_test part, below
@@ -1186,6 +1264,10 @@ int main(int argc, char** argv) {
     test_sleep_check_after_a_command_is_the_games();
     test_finish_that_enters_the_chooser_is_the_old_tasks();
     test_resume_drops_a_command_in_flight();
+    test_hold_plan();
+    test_hold_stands_at_every_decision();
+    test_hold_keeps_awake_from_the_start();
+    test_hold_takes_commands_without_suspending();
     test_threads();
     test_state();
     std::printf("kiln.routines: %d passed, %d failed\n", g_pass, g_fail);
@@ -1628,7 +1710,92 @@ void test_restore() {
 }
 }  // namespace
 
+
+void test_holds_in_the_book() {
+    Service s;
+    Villager v(7);
+    s.where[7] = v.dynamic();
+    // bad arguments
+    CHECK_EQ(s.book.hold(0, 7, 0), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(s.book.hold(1, 0, 0), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(s.book.hold(1, 7, 2), KILN_ERR_INVALID_ARGUMENT);  // no flag is defined yet
+    CHECK_EQ(s.book.release(1, 7), KILN_ERR_NOT_FOUND);
+    CHECK(!s.book.held(7));
+    // a hold: the villager stands from the next Pre, and no event or completion comes of it
+    CHECK_EQ(s.book.hold(1, 7, 0), KILN_OK);
+    CHECK(s.book.held(7) && s.book.holding() == 1);
+    CHECK_EQ(s.book.hold(1, 7, 0), KILN_OK);  // again: still one
+    CHECK_EQ(s.book.holding(), 1u);
+    v.vanilla_checks_sleep = true;
+    s.pre();
+    s.world.update(v);
+    s.post();
+    CHECK(v.state() == native::Idle && v.vanilla == 0 && s.events.empty() && s.completions.empty());
+    // released: the game decides again from the next Pre
+    CHECK_EQ(s.book.release(1, 7), KILN_OK);
+    CHECK(!s.book.held(7));
+    v.state() = native::DecideTask;
+    s.pre();
+    s.world.update(v);
+    s.post();
+    CHECK_EQ(v.vanilla, 1);
+}
+
+void test_a_hold_suspends_a_routine() {
+    // a hold is a manual command (Follow, GoTo with a hold): a routine on the villager is suspended as by one, and stays
+    // so after the hold until its owner's resume
+    Service s;
+    Villager v(7);
+    s.where[7] = v.dynamic();
+    s.assign(2, 7, wire("a:day", Kind::Idle, {all_day(Kind::Roam)}));
+    s.tick();
+    const size_t before = s.events.size();
+    CHECK_EQ(s.book.hold(1, 7, 0), KILN_OK);
+    s.pre();
+    s.world.update(v);
+    s.post();
+    CHECK(v.state() == native::Idle);  // the hold's, not the plan's Roam
+    CHECK_EQ(s.events.size(), before + 1);
+    CHECK(has(s.events.back(), "\"reason\":\"ManualSuspended\"") && has(s.inspect(7), "\"assignment\":\"ManualSuspended\"") &&
+          has(s.inspect(7), "\"lastReason\":\"ManualCommand\""));
+    // held for more steps: no second suspension
+    s.tick();
+    CHECK_EQ(s.events.size(), before + 1);
+    s.book.release(1, 7);
+    v.state() = native::DecideTask;
+    s.pre();
+    s.world.update(v);
+    s.post();
+    CHECK_EQ(v.vanilla, 1);  // suspended: the game decides
+}
+
+void test_holds_go_with_their_owner_and_the_world() {
+    Service s;
+    Villager v(7), u(8);
+    s.where[7] = v.dynamic();
+    s.where[8] = u.dynamic();
+    s.book.hold(1, 7, 0);
+    s.book.hold(3, 8, 0);
+    s.tick();
+    s.book.revoke_owner(1);
+    s.tick();
+    CHECK(!s.book.held(7) && s.book.held(8));
+    s.book.stop();
+    CHECK(!s.book.held(8) && s.book.holding() == 0);
+}
+
+void test_hold_limit() {
+    Service s;
+    for (uint32_t i = 1; i <= KILN_ROUTINES_MAX_HOLDS; ++i) CHECK_EQ(s.book.hold(1, i, 0), KILN_OK);
+    CHECK_EQ(s.book.hold(1, KILN_ROUTINES_MAX_HOLDS + 1, 0), KILN_ERR_BUFFER_TOO_SMALL);
+    CHECK_EQ(s.book.hold(1, 1, 0), KILN_OK);  // one already held is no new one
+}
+
 void test_state() {
+    test_holds_in_the_book();
+    test_a_hold_suspends_a_routine();
+    test_holds_go_with_their_owner_and_the_world();
+    test_hold_limit();
     test_one_completion_per_change();
     test_already_in_effect_and_owners();
     test_bad_arguments_and_the_owners_mod();

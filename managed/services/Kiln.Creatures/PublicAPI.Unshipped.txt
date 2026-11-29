@@ -1,1 +1,25 @@
 #nullable enable
+const Kiln.Villagers.HoldCapability = "villagers.hold" -> string!
+const Kiln.Villagers.HoldRadius = 4 -> double
+Kiln.Villager.HoldAt(Kiln.WorldPosition spot, System.TimeSpan hold) -> void
+Kiln.Villager.IsHeld.get -> bool
+Kiln.Villager.Release() -> void
+static Kiln.Villagers.CanHold.get -> bool
+const Kiln.Villager.MaxRange = 256 -> double
+Kiln.Villager.Ranges.get -> Kiln.VillagerRanges?
+Kiln.Villager.ResetRanges() -> void
+Kiln.Villager.SetRanges(double? bed = null, double? work = null) -> void
+Kiln.VillagerRanges
+Kiln.VillagerRanges.<Clone>$() -> Kiln.VillagerRanges!
+Kiln.VillagerRanges.Bed.get -> double
+Kiln.VillagerRanges.Bed.init -> void
+Kiln.VillagerRanges.Deconstruct(out double Bed, out double Work) -> void
+Kiln.VillagerRanges.Equals(Kiln.VillagerRanges? other) -> bool
+Kiln.VillagerRanges.VillagerRanges(double Bed, double Work) -> void
+Kiln.VillagerRanges.Work.get -> double
+Kiln.VillagerRanges.Work.init -> void
+override Kiln.VillagerRanges.Equals(object? obj) -> bool
+override Kiln.VillagerRanges.GetHashCode() -> int
+override Kiln.VillagerRanges.ToString() -> string!
+static Kiln.VillagerRanges.operator !=(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool
+static Kiln.VillagerRanges.operator ==(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool

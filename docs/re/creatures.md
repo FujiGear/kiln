@@ -1194,3 +1194,56 @@ A separate weakened Heavy Wolf fixture consumed three exact-slot custom tokens a
 (12 checks); full-health refusal consumed nothing. Token was not verified native bait; tool wear, natural tamer
 attribution, real-player authority and crash-safe cost+ownership commit remain unproved. Byte counters are
 representation widths, not validated 255-step gameplay. Full custom taming/protocol designs stay in chapter 19e.
+
+## 16. A villager's update: commands, interrupts and the way home (0.2.0-dev.31.33; server 26430253)
+
+S `f0d824be…`. Static reading (capstone) for Living Legends' asks (Kiln's holds, Follow over routines, a villager's
+ranges); nothing was run. Client 26430625 has the same functions (sigdb `routines.decisions` for the hooked ones);
+their client RVAs were not mapped here. Context offsets as chapter 16g §2.2 (`+0x1b0` DynamicActiveNpcState, `+0x300`
+NpcCommon, `+0x1e0` ActiveNpcStateSaved, `+0x168` the entity's transform, `+0x450` the ActiveNpcState template).
+
+**The worker** `0x1f7850`: ProcessCommands (`0x1f3320`) first, every update, before the player-distance gate (NpcCommon
+`+0x58` against a constant); then, only when a player is near, `0x1f55f0`, the interrupt pass `0x1efca0`, the FSM wrapper
+`0x1fe460` with phase 1, and `0x1f4dd0`.
+
+**ProcessCommands** `0x1f3320` takes the first NpcCommandEvent of the job's input with its NpcId. In state Start (1) it
+takes only a Reset. A Reset: SetState(Start), the saved home (`ActiveNpcStateSaved.spawnPosition`, ctx `+0x1e0`) = the
+command's position, a teleport there (`0x1ed350`, or the deferred event `0x23384d40` when ctx `+0x1a0` is set). A GoTo:
+SetState(Roam 7), decision WantsToRoam (1), NpcCommon `+0x64` = the target. So a GoTo takes a villager out of **any**
+state but Start, Sleep (8) and FindBed (2) included: the game's own way to wake one, through the old state's exit
+handler (Kiln's Follow sends one at its first look at a sleeper).
+
+**The interrupt pass** `0x1efca0`, in order: Start answers false; InsideWater (16) stays; the water test `0x3b250` sets
+InsideWater; `0x1f01e0` (a player talking to it: NpcCommon flags bit 2 and a time window) sets WaitingCloseToPlayer
+(13); 13 and AvoidWater (15) stay; `0x1eceb0` (water ahead; not while GoToTarget with WantsSleep) sets AvoidWater; in the
+villager's sleep window with a bed (`0x1ecf40` and NpcCommon.bedId) the build-cursor test is skipped, else
+`0x1ead40` sets AvoidBuildingCursor (14); then SleepCheck (`0x1f0490`: yes puts it to bed); then `0x1f0060`: a
+neighbour's call to socialize, taken in Idle or Roam only (decision Socialize 4, `0x1f7100`, SetState(GoToTarget 6)).
+SleepCheck is the only one of these the routines hooks answer (the keep-awake prefix): a held villager still steps out
+of water, out of a building cursor, waits for a talking player and follows a neighbour's call, and Kiln's hold sends it
+back afterwards.
+
+**The way home** (the FSM wrapper `0x1fe460`, phase 1, every state but Start): when the entity is farther from its saved
+home than max(template `+0xb8` `searchTargetSetup.targetRadius`, `+0xbc` `bedRadius`) + 1 m (51 m for the vanilla
+villagers), `0x1f7470` **teleports it home** (`0x1ed350` with the home position, or the deferred event) and SetState(Roam)
+follows (`0x1fe7c3`). The radii are read from the template each update: a `Villager.SetRanges` edit of the template
+moves this limit at once. A Follow whose home stays behind would be teleported back at 51 m: Kiln's Follow keeps a home
+near the follower (a catch-up is a Reset), and a fix that keeps the old home while following must keep the villager
+inside this radius or suppress this branch (0.2.0-dev.31.32, lane ll-home-fix: noted for it on 11-29).
+
+**The biome map** `keen::BiomeMapResource` (type `0x6287e034`, `509feadb…`): `keen::Biome` values from the client's
+reflection: Default 0, Grassland 1, Desert 2, Wetland 3, Steppes 4, Deepforest 5, ColdHeights 6, TallTrees 7,
+AncientLand 8 (nine; the map has eight). The resource as kiln.assets reads it on the server (lab, 0.2.0-dev.31.33):
+1,638,428 bytes; header `00000000 00000000 00050000 00050000 08000000 08000000 00001900`: origin (0, 0), 1280 x 1280
+cells, **8 as a u32** (whole metres per cell; read as a float it is a denormal that the game's FPU mode turns into 0),
+then the BlobArray (offset 8 from its own field, so the cells start at 28; 1,638,400 of them). Kiln's `Biomes.At` reads
+cells row by row along Z, each row along X, from the origin (`mods/tests/ll-api-test` writes the map and the biome at
+the lab base).
+
+**The HUD's experience line** (client 26430625): `keen::ds::FbUiLocaHudXpSources` has a text for `xpSourceQuest`,
+`xpSourceCombat`, `xpSourceLore`, `xpSourceExploration`, `xpSourceMining` and `xpSourceItemSet`, and none for None: a
+grant with `ExperienceSource.Quest` has a label (Kiln.Quests' xp rewards use it). Producers of `XPGainedEvent`
+(`0x5d5171db`, 24 B: player `+8`, amount `+0xc`, source `+0x10`) on the client include combat (source 4, `0x3322e6`) and
+mining (5, `0x495ecd`). Why Living Legends' quest grant of 50 showed no line in a solo world was not settled
+statically; the two leads are a grant made while the NPC's dialogue screen is open (the reward runs at the dialogue
+line's action) and the hosted world's own event path. A client look settles it.

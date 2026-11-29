@@ -77,7 +77,7 @@ public sealed class VillagerStateEvent : KilnEvent
 }
 
 /// <summary>One friendly NPC. Commands are the game's NpcCommandEvent, sent in the next sim step.</summary>
-public sealed class Villager
+public sealed partial class Villager
 {
     internal Villager(EntityId entity, uint npcId)
     {
@@ -105,6 +105,7 @@ public sealed class Villager
     public void GoTo(WorldPosition target)
     {
         Villagers.StopFollow(Entity);
+        Villagers.Holds.End(Entity);
         Villagers.Send(1, NpcId, target, 0);
     }
 
@@ -115,6 +116,7 @@ public sealed class Villager
     public void Teleport(WorldPosition at, float yawDegrees = 0)
     {
         Villagers.StopFollow(Entity);
+        Villagers.Holds.End(Entity);
         Villagers.Send(0, NpcId, at, yawDegrees);
     }
 
@@ -127,6 +129,7 @@ public sealed class Villager
     [RequiresCapability("kiln.creatures")]
     public void Stay()
     {
+        Villagers.Holds.End(Entity);
         Villagers.Follows.Stay(this, ModContext.CurrentMod);
     }
 
@@ -150,12 +153,12 @@ public sealed class Villager
 
 /// <summary>Friendly NPCs (villagers, crafters, traders, recruited NPCs, clones): find them and command them.</summary>
 [ServerOnly]
-public static unsafe class Villagers
+public static unsafe partial class Villagers
 {
     private const long PollMs = 250, AllPollMs = 1000;
 
     /// <summary>The follows and stays Kiln runs (tests give it a fake game).</summary>
-    internal static VillagerFollows Follows = new(new GameVillagers());
+    internal static VillagerFollows Follows = new(new GameVillagers()) { FollowEnded = EndFollowHold, Wake = WakeForFollow };
 
     private static readonly Dictionary<EntityId, (uint Npc, VillagerState State)> Watched = [];
     private static readonly Dictionary<EntityId, (uint Npc, VillagerState State)> All = [];
@@ -229,7 +232,9 @@ public static unsafe class Villagers
 
     internal static void StartFollow(Villager v, EntityId target, double distance, double catchUp)
     {
+        Holds.End(v.Entity);  // a Follow is a new manual command: a HoldAt ends
         Follows.Follow(v, target, distance, catchUp, ModContext.CurrentMod);  // the mod's unload ends it (VillagerFollows)
+        HoldForFollow(v);     // kiln.routines' hold: it stands at its decisions and stays awake (VillagerHolds.cs)
         Watched[v.Entity] = (v.NpcId, v.State);
     }
 
@@ -253,6 +258,7 @@ public static unsafe class Villagers
     {
         var now = Clock.ElapsedMilliseconds;
         Follows.Pump();
+        Holds.Pump();
         if (now >= _nextPoll && Watched.Count > 0)
         {
             _nextPoll = now + PollMs;

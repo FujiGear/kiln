@@ -13,6 +13,8 @@
     <ProjectReference Include="../Kiln.Build/Kiln.Build.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Saves/Kiln.Saves.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Spawn/Kiln.Spawn.csproj" Private="false" />
+    <!-- Biomes.At reads the game's biome map through kiln.assets (since 0.2.0-dev.31.33) -->
+    <ProjectReference Include="../Kiln.Assets/Kiln.Assets.csproj" Private="false" />
     <InternalsVisibleTo Include="Kiln.Terrain.Tests" />
     <InternalsVisibleTo Include="Kiln.TestKit" />
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />

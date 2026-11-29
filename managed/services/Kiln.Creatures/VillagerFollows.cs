@@ -85,10 +85,20 @@ internal sealed class VillagerFollows
         public bool Widened;             // Kiln's layer is on
         public bool NoWiden;             // the copy was refused: not asked again
         public Task? Moving;             // a catch-up in flight
+        public bool Looked;              // since 0.2.0-dev.31.33: the Follow's first look is over (Wake)
     }
 
     private readonly Dictionary<EntityId, Entry> _all = [];
     private readonly IVillagerGame _game;
+
+    /// <summary>Since 0.2.0-dev.31.33: a Follow ended (stopped, its villager or target gone, another world, a Stay in its
+    /// place): Kiln's hold on the villager goes (VillagerHolds.cs). Null in the tests.</summary>
+    internal Action<EntityId>? FollowEnded;
+
+    /// <summary>Since 0.2.0-dev.31.33: a follower's look before the walk (the villager, the target's position, whether it
+    /// is the Follow's first look); true when it sent the villager a GoTo of its own (a sleeper or a busy villager woken).
+    /// Null in the tests.</summary>
+    internal Func<Villager, WorldPosition, bool, bool>? Wake;
     private bool _warnedNoWiden;
     // the mods whose unload ends their follows and stays (Follow and Stay alike)
     private readonly HashSet<object> _owners = [];
@@ -115,6 +125,7 @@ internal sealed class VillagerFollows
         f.Distance = Math.Max(1, distance);
         f.CatchUp = catchUp;
         f.NextMs = 0;
+        f.Looked = false;
     }
 
     /// <summary>Holds the villager where he stands. False when he has no position, or already stays within reach of
@@ -133,6 +144,7 @@ internal sealed class VillagerFollows
             Watch(owner);
             return false;
         }
+        if (_all.TryGetValue(v.Entity, out var was) && was.Spot is null && was.Session == _game.Session) FollowEnded?.Invoke(v.Entity);
         var f = Take(v, owner);
         f.Target = EntityId.None;
         f.Spot = p;
@@ -179,6 +191,7 @@ internal sealed class VillagerFollows
     private void Forget(Entry f)
     {
         _all.Remove(f.V.Entity);
+        if (f.Spot is null) FollowEnded?.Invoke(f.V.Entity);
         if (f.Widened) _dropAll = true;
     }
 
@@ -193,6 +206,7 @@ internal sealed class VillagerFollows
             return;
         }
         _all.Remove(entity);
+        if (f.Spot is null) FollowEnded?.Invoke(entity);
         Release(f);
     }
 
@@ -265,6 +279,9 @@ internal sealed class VillagerFollows
                 if (Reach(f, to) && (f.Moving = _game.Move(f.V, to, f.Spot is null ? f.Target : EntityId.None)) != null) continue;
             }
             Reach(f, me);
+            var first = !f.Looked;
+            f.Looked = true;
+            if (f.Spot is null && Wake?.Invoke(f.V, to, first) == true) continue;  // asleep or busy: a GoTo at once
             if (d > f.Distance + 2) _game.GoTo(f.V, to);
         }
     }
