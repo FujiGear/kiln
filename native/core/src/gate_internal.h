@@ -220,7 +220,7 @@ typedef struct KilnGateRawBackend {
     uint32_t size;          /* sizeof(KilnGateRawBackend) (72) */
     uint32_t reserved;
     void* user;
-    /* the address range's class (KILN_GATE_RAW_*), cached per page by the back-end */
+    /* the address range's class (KILN_GATE_RAW_*) now: memory outside the images is asked of the system at every call */
     uint32_t(KILN_CALL* classify)(void* user, uintptr_t address, size_t n);
     /* a game path ("game:<view>/<id>/<member path>") or symbol ("sym:<name>+0x18:4") -> address and byte count now */
     KilnResult(KILN_CALL* resolve)(void* user, KilnStr ref, uintptr_t* address, size_t* n);

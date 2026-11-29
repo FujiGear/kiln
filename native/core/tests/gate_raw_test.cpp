@@ -7,11 +7,16 @@
 // note_raw / raw_closed (an old kiln.hooks write or patch the back-end applied itself: queued without waiting for a turn,
 // recorded at the next turn, reverted at removal, a patch closed when the back-end restored it). Run by test-gate-raw.sh
 // (ASan/UBSan).
+#include <algorithm>
 #include <chrono>
+#include <condition_variable>
+#include <functional>
 #include <future>
 #include <thread>
+#include <utility>
 
 #include "gate_test_support.h"
+#include "services/raw_read_path.h"
 
 using namespace gt;
 using kiln::gate::Gate;
@@ -691,6 +696,204 @@ void test_read_batches() {
           "eight threads at once: every read is counted but at most 32 a thread (not settled when it ended)");
 }
 
+// a thread that keeps its raw_read batch between the tasks it is given (run returns when the task has run)
+struct Worker {
+    std::mutex m;
+    std::condition_variable cv;
+    std::function<void()> task;
+    bool stop = false;
+    std::thread t{[this] {
+        std::unique_lock l(m);
+        for (;;) {
+            cv.wait(l, [&] { return stop || task; });
+            if (!task) return;
+            task();
+            task = nullptr;
+            cv.notify_all();
+        }
+    }};
+    void run(std::function<void()> f) {
+        std::unique_lock l(m);
+        task = std::move(f);
+        cv.notify_all();
+        cv.wait(l, [&] { return !task; });
+    }
+    ~Worker() {
+        {
+            std::lock_guard l(m);
+            stop = true;
+        }
+        cv.notify_all();
+        t.join();
+    }
+};
+
+// Codex R2-07: two workers' batches across a step boundary. Both read 8 in a step; in the next one, worker A's first read
+// settles its batch and moves the owner's count to the new step before worker B settles its own batch of the step before:
+// that step's reads past the budget are all counted (16 against 10: 6), and the new step counts its own reads (2)
+void test_batches_across_steps() {
+    Fixture f;
+    const KilnOwner o = f.core.make("mod:old"), other = f.core.make("mod:new");
+    const uintptr_t at = reinterpret_cast<uintptr_t>(f.mem.data) + 0x20;
+    f.g->config().frame_reads = 10;
+    Worker wa, wb;
+    auto reads = [&](Worker& w, KilnOwner who, int n) {
+        w.run([&, who, n] {
+            uint32_t v = 0;
+            for (int i = 0; i < n; ++i) f.g->raw_read(who, KilnStr{nullptr, 0}, at, &v, 4);
+        });
+    };
+    f.turn();
+    reads(wa, o, 8);
+    reads(wb, o, 8);
+    f.turn();
+    const uint64_t over0 = frame_over(*f.g, "old");
+    reads(wa, o, 1);  // settles A's 8 and begins its batch of this step
+    reads(wb, o, 1);  // settles B's 8 into the step before
+    check(frame_over(*f.g, "old") - over0 == 6, "worker B's batch of the step before, settled after A began the next: 16 reads, 6 past the budget");
+    reads(wa, other, 1);  // each worker's read of another owner settles its batch of this step
+    reads(wb, other, 1);
+    KilnGateFrame fr{};
+    fr.size = sizeof fr;
+    check(f.g->frame_open(o, KILN_WORLD_SERVER, &fr) == KILN_OK && fr.reads_left == 10 - 2, "...and this step counts its own 2 reads (8 of 10 left)");
+    f.g->frame_close(&fr);
+    check(frame_over(*f.g, "old") - over0 == 6, "...none of them past the budget");
+}
+
+// ---- Codex R2-01: read_owned over pages that change ---------------------------------------------------------------------
+// A model of Windows' pages behind the Native tier's back-end, read through the functions hooks_gate.cpp's classify and
+// read run (raw_read_path.h: classify_span, classify_now, copy_whole): four pages, each committed or decommitted, readable
+// or no-access, and guarded. query is VirtualQuery (the run of pages like the asked one: game data when committed, readable
+// and not guarded, else unmapped); copy is the SEH-guarded __movsb (byte by byte up to the first page it cannot read;
+// touching a guard page clears its PAGE_GUARD and faults, as Windows does). Windows' own faults and VirtualQuery are
+// hooks_gate_test.exe's (Windows only).
+struct Pages {
+    static constexpr size_t kPage = 4096, kCount = 4;
+    struct Page {
+        bool committed = true, readable = true, guard = false;
+    };
+    alignas(16) uint8_t mem[kPage * kCount] = {};
+    Page page[kCount];
+    int queries = 0;
+    std::function<void()> between;  // once, between the class and the copy: another thread changes a page meanwhile
+    KilnGateRawBackend backend{};
+    uintptr_t at(size_t p, size_t off = 0) const { return reinterpret_cast<uintptr_t>(mem) + p * kPage + off; }
+    bool inside(uintptr_t a) const { return a >= at(0) && a < at(kCount); }
+    static bool same(const Page& x, const Page& y) { return x.committed == y.committed && x.readable == y.readable && x.guard == y.guard; }
+    uint32_t query(uintptr_t a, uintptr_t* lo, uintptr_t* hi) {
+        ++queries;
+        if (!inside(a)) return *lo = a, *hi = a + kPage, KILN_GATE_RAW_UNMAPPED;
+        const size_t p = (a - at(0)) / kPage;
+        size_t q = p + 1;
+        while (q < kCount && same(page[q], page[p])) ++q;
+        *lo = at(p), *hi = at(q);
+        return page[p].committed && page[p].readable && !page[p].guard ? KILN_GATE_RAW_GAME_DATA : KILN_GATE_RAW_UNMAPPED;
+    }
+    bool copy(void* dst, uintptr_t src, size_t n) {
+        if (between) std::exchange(between, nullptr)();
+        auto* d = static_cast<uint8_t*>(dst);
+        for (size_t i = 0; i < n; ++i) {
+            if (!inside(src + i)) return false;
+            Page& g = page[(src + i - at(0)) / kPage];
+            if (g.guard) return g.guard = false, false;     // STATUS_GUARD_PAGE_VIOLATION: the guard is gone
+            if (!g.committed || !g.readable) return false;  // STATUS_ACCESS_VIOLATION
+            d[i] = mem[src + i - at(0)];
+        }
+        return true;
+    }
+    void build() {
+        for (size_t i = 0; i < sizeof mem; ++i) mem[i] = static_cast<uint8_t>(i * 7 + 1);
+        backend.size = sizeof backend;
+        backend.user = this;
+        backend.classify = [](void* u, uintptr_t a, size_t n) -> uint32_t {
+            auto* m = static_cast<Pages*>(u);
+            return kiln::hooks::classify_span(a, n, [m](uintptr_t cur, uintptr_t* end) {
+                return kiln::hooks::classify_now(cur, end, [m](uintptr_t x, uintptr_t* lo, uintptr_t* hi) { return m->query(x, lo, hi); });
+            });
+        };
+        backend.read = [](void* u, uintptr_t a, void* out, size_t n) -> KilnResult {
+            auto* m = static_cast<Pages*>(u);
+            auto copy = [m](void* d, uintptr_t s, size_t k) { return m->copy(d, s, k); };
+            return out && n && kiln::hooks::copy_whole(out, a, n, copy) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+        };
+        backend.write = [](void*, uintptr_t, const void*, size_t) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    }
+};
+
+void test_read_page_changes() {
+    Fixture f;
+    auto pages = std::make_unique<Pages>();
+    Pages& p = *pages;
+    p.build();
+    f.g->register_raw(f.svc, &p.backend);
+    const KilnOwner o = f.core.make("mod:old");
+    uint8_t b[16];
+    auto read = [&](uintptr_t a, size_t n) {
+        std::memset(b, 0xee, sizeof b);
+        return f.g->raw_read(o, KilnStr{nullptr, 0}, a, b, n);
+    };
+    auto untouched = [&] { return std::all_of(std::begin(b), std::end(b), [](uint8_t x) { return x == 0xee; }); };
+    auto holds = [&](uintptr_t a, size_t n) { return std::memcmp(b, reinterpret_cast<const void*>(a), n) == 0; };
+    auto left = [&] {
+        KilnGateFrame fr{};
+        fr.size = sizeof fr;
+        f.g->frame_open(o, KILN_WORLD_SERVER, &fr);
+        const uint32_t n = fr.reads_left;
+        f.g->frame_close(&fr);
+        return n;
+    };
+    f.g->config().frame_hard = true;  // strict: a refused read must not spend the budget
+    f.g->config().frame_reads = 100;
+    f.turn();
+    // every read asks the system about the pages it reads at the time of the read: nothing is remembered between reads
+    p.queries = 0;
+    int ok = 0;
+    for (int i = 0; i < 10; ++i) ok += read(p.at(0, 8 * i), 8) == KILN_OK && holds(p.at(0, 8 * i), 8);
+    check(ok == 10 && p.queries == 10, "ten reads of one page: each answers its bytes and asks once (one VirtualQuery a read)");
+    // a page that turns into a guard page after reads saw it readable: refused each time, its guard kept, nothing copied
+    p.page[0].guard = true;
+    const KilnResult g1 = read(p.at(0, 8), 8);
+    const bool u1 = untouched();
+    check(g1 == KILN_ERR_UNAVAILABLE && u1 && read(p.at(0, 8), 8) == KILN_ERR_UNAVAILABLE && untouched() && p.page[0].guard,
+          "guard page set since: refused twice, the destination untouched, PAGE_GUARD kept");
+    // no-access and decommitted since
+    check(read(p.at(1, 16), 8) == KILN_OK, "a second page reads");
+    p.page[1].readable = false;
+    check(read(p.at(1, 16), 8) == KILN_ERR_UNAVAILABLE && untouched(), "made no-access since: refused, the destination untouched");
+    p.page[1].readable = true, p.page[1].committed = false;
+    check(read(p.at(1, 16), 8) == KILN_ERR_UNAVAILABLE && untouched(), "decommitted since: refused, the destination untouched");
+    // a read across a page boundary whose second page changes
+    const uintptr_t cross = p.at(3) - 4;
+    check(read(cross, 8) == KILN_OK && holds(cross, 8), "a read across pages 2 and 3 reads");
+    p.page[3].committed = false;
+    check(read(cross, 8) == KILN_ERR_UNAVAILABLE && untouched(), "page 3 decommitted since: refused, none of page 2's bytes copied");
+    p.page[3].committed = true;
+    check(read(cross, 8) == KILN_OK && holds(cross, 8), "committed again: reads");
+    p.page[3].guard = true;
+    check(read(cross, 8) == KILN_ERR_UNAVAILABLE && untouched() && p.page[3].guard, "guarded since: refused, nothing copied, PAGE_GUARD kept");
+    p.page[3].guard = false;
+    // a page that changes between the class and the copy (another thread): refused, nothing copied
+    p.between = [&] { p.page[3].readable = false; };
+    check(read(cross, 8) == KILN_ERR_UNAVAILABLE && untouched(), "page 3 made no-access between the class and the copy: refused, nothing copied");
+    p.page[3].readable = true;
+    // the strict budget: 13 reads answered in this step, the refused ones spent none of it
+    check(left() == 100 - 13, "strict budget: only the 13 reads that answered are counted (87 left)");
+    // the soft budget (the default) counts what answered too
+    f.g->config().frame_hard = false;
+    f.g->config().frame_reads = 0;
+    f.turn();
+    const uint64_t over0 = frame_over(*f.g, "old");
+    read(p.at(2, 8), 8);
+    for (int i = 0; i < 3; ++i) {
+        p.between = [&] { p.page[2].readable = false; };
+        read(p.at(2, 8), 8);
+        p.page[2].readable = true;
+    }
+    f.turn();
+    read(p.at(2, 8), 8);  // settles this thread's reads of the last step
+    check(frame_over(*f.g, "old") - over0 == 1, "soft budget: of four reads one answered, one counted past a budget of 0");
+}
+
 int main() {
     test_int3_raw_index();
     test_classification();
@@ -706,6 +909,8 @@ int main() {
     test_row_bound_keeps_revertible();
     test_session_end_keeps_raw();
     test_read_batches();
+    test_read_page_changes();
+    test_batches_across_steps();
     test_note_raw_bound();
     return finish("gate_raw_test");
 }
