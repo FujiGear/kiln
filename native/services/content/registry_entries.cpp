@@ -386,12 +386,13 @@ void refuse_definition(RegistryLive& in, const registry::EntryRef& ref, const st
     }
     in.pre_refused.push_back(r);
 }
-// What the install-wide compatibility record pins for an entry (entry_compat.h): its identity and its structural base.
+// What the install-wide compatibility record pins for an entry (entry_compat.h): its identity and its structural base. A loot
+// entry is its item's random loot: its identity is the item's, and what it is like (where and how it drops) is no structure a
+// save holds, so a mod may change it; the item's own entry pins the item's base.
 json pin_body(const registry::EntryRef& ref, const json& body) {
     switch (registry_entry_backend(ref.registry)) {
     case EntryBackend::Skills: return {{"guid", body.value("guid", "")}, {"base", body.value("like", "")}};
-    case EntryBackend::Loot:
-        return {{"guid", body.value("item", "")}, {"base", body.contains("loot") ? body["loot"].value("like", "") : std::string()}};
+    case EntryBackend::Loot: return {{"guid", body.value("item", "")}, {"base", body.value("item", "")}};
     default: return {{"guid", body.value("guid", "")}, {"base", body.value("base", "")}};
     }
 }

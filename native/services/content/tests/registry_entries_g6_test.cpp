@@ -7,6 +7,8 @@
 #include "registry_live_test.cpp"
 #undef main
 #include "../registry_entries.h"
+#include "../registry/entry_compat.h"
+#include <optional>
 
 using namespace kc;
 namespace {
@@ -292,8 +294,8 @@ void preparing() {
        "items, loot and creatures go through the definition adapter");
     g6(!in.result.definitions.count({"creatures", "a:bad"}) && refused_with(in.result, "injected clone refusal"),
        "a clone the back-end refuses is refused alone, named");
-    g6(sv(pinned[{"loot", "a:logs"}], "guid") == idof(in.ids, "items|a:logs") && sv(pinned[{"loot", "a:logs"}], "base") == G6_WOOD,
-       "loot pins its item's identity and the like item");
+    g6(sv(pinned[{"loot", "a:logs"}], "guid") == idof(in.ids, "items|a:logs") && sv(pinned[{"loot", "a:logs"}], "base") == idof(in.ids, "items|a:logs"),
+       "loot pins its item's identity only (review-gate-g6 F3: what it is like is no structure)");
     g6(in.entry_bodies.count({"items", "a:logs"}) && !in.entry_bodies.count({"creatures", "a:frost_wolf"}),
        "only kiln.content's own definitions keep copied effective values");
 }
@@ -489,6 +491,41 @@ void skills_owned() {
            !nodes[0].contains("registryId") && !nodes[0].contains("mod"),
        "kiln.skills is given the node as its mod's, out of its cache of code definitions (the registry defines it at every start): " + doc.dump());
 }
+
+// review-gate-g6 F3: a loot entry is its item's random loot; what it is like (where and how it drops) is no structure any save holds,
+// so a mod may change it. Before, the install-wide record pinned the like item as the loot entry's structural base: a mod that
+// changed it had its loot refused at every later start ("use a new Kiln id": for loot, a new item, its saved copies lost).
+void loot_pin() {
+    std::optional<std::string> stored;
+    auto start = [&](const char* item_like, const char* loot_like) {
+        RegistryLive in = g6_live();
+        registry::BaseModel::Entry other;
+        other.id = "game:bench_item", other.fields = {{"stack.min", registry::Value::integer(1)}, {"stack.max", registry::Value::integer(1)}};
+        in.base.registries["loot"].push_back(std::move(other));
+        in.ids["loot|game:bench_item"] = G6_BENCH;
+        in.mods = {g6_mod(in, "a", {
+            {{"registry", "items"}, {"entry", "add"}, {"id", "a:logs"}, {"like", item_like}},
+            {{"registry", "loot"}, {"entry", "add"}, {"id", "a:logs"}, {"like", loot_like}},
+        })};
+        compose_into(in);
+        in.define_entry = [](const auto&, const auto&, auto*) { return true; };
+        in.forget_entry = [](const auto&) {};
+        in.pin_definition = [&](const registry::EntryRef& ref, const json& body, std::string* why) {
+            return registry::pin_entry(stored, ref.id.substr(0, ref.id.find(':')), ref.id, ref.registry, body.value("guid", ""), body.value("base", ""),
+                                       [&](const std::string& text) { stored = text; return true; }, why);
+        };
+        registry_entries_prepare(&in);
+        return in;
+    };
+    const RegistryLive first = start("game:wood", "game:wood");
+    g6(first.result.definitions.count({"loot", "a:logs"}) && first.result.definitions.count({"items", "a:logs"}), "the first start pins the item and its loot");
+    const RegistryLive later = start("game:wood", "game:bench_item");
+    g6(later.result.definitions.count({"loot", "a:logs"}) && !refused_with(later.result, "structural game base"),
+       "a later start whose loot entry is like another item keeps it: " + (later.result.refused.empty() ? std::string() : later.result.refused.front().reason));
+    const RegistryLive moved = start("game:bench_item", "game:wood");
+    g6(!moved.result.definitions.count({"items", "a:logs"}) && refused_with(moved.result, "structural game base"),
+       "the item's own base stays pinned (its saved copies are of it)");
+}
 }  // namespace
 
 int main() {
@@ -506,6 +543,7 @@ int main() {
     world_adoption();
     stations_placed();
     skills_owned();
+    loot_pin();
     std::printf("registry-entries-g6-test: %d checks, %d failed\n", g6_checks, g6_failures);
     return g6_failures ? 1 : 0;
 }

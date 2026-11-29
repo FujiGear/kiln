@@ -18,7 +18,8 @@ bool base_text(const std::string& value) {
     if (value.size() != 10 || value[0] != '0' || value[1] != 'x') return false;
     return std::all_of(value.begin() + 2, value.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
-// The registries with entry add (registry_entries.h): their added entries are pinned. Loot entries pin their item's GUID.
+// The registries with entry add (registry_entries.h): their added entries are pinned. Loot entries pin their item's GUID (as
+// their base too: what a loot entry is like is no structure, registry_entries.cpp pin_body).
 bool pinned_registry(const std::string& registry) {
     for (const char* r : {"items", "recipes", "creatures", "impacts", "buffs", "perks", "abilities", "skills", "loot", "stations"})
         if (registry == r) return true;
