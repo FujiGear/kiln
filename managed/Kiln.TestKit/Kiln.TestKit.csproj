@@ -48,6 +48,9 @@
     <ProjectReference Include="../services/Kiln.ModValues/Kiln.ModValues.csproj" />
     <!-- The fake game side of villager combat (Fakes/VillagerCombat/, 0.2.0-dev.31.33): Kiln.Creatures' VillagerFights on it -->
     <ProjectReference Include="../services/Kiln.Creatures/Kiln.Creatures.csproj" />
+    <!-- INT3: the fakes of kiln.gate (Fakes/Gate/: Kiln.Gate's backend) and kiln.registry.view (Fakes/RegistryViews/) -->
+    <ProjectReference Include="../services/Kiln.Gate/Kiln.Gate.csproj" />
+    <ProjectReference Include="../services/Kiln.Registry/Kiln.Registry.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Kiln.TestKit.Xunit: [KilnTest] methods as xunit tests (the extensibility package, not a runner). -->

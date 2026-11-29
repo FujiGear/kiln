@@ -36,7 +36,7 @@ namespace Kiln.TestKit;
 /// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/unit-tests.md">Unit tests: the modder's guide</seealso>
 public sealed partial class KilnHarness : IDisposable
 {
-    private static readonly SemaphoreSlim Gate = new(1, 1);
+    private static readonly SemaphoreSlim OneAtATime = new(1, 1);
     private static string _aliveSince = "";
     private static long _serial;
 
@@ -58,7 +58,7 @@ public sealed partial class KilnHarness : IDisposable
         _options = options ?? new KilnHarnessOptions();
         if (KitBackend.Instance.Harness is { IsTickThread: true })
             throw new InvalidOperationException("a KilnHarness cannot be created on another harness's tick thread: harnesses run one at a time, and this one would wait forever for that one to end");
-        if (!Gate.Wait(_options.WaitForOtherHarness))
+        if (!OneAtATime.Wait(_options.WaitForOtherHarness))
             throw new TimeoutException($"another KilnHarness is still alive in this process ({_aliveSince}) after {_options.WaitForOtherHarness.TotalSeconds:0} s. " +
                                        "Harnesses run one at a time because Kiln's state is process-wide: dispose the other one (a `using` declaration) first.");
         try
@@ -142,7 +142,7 @@ public sealed partial class KilnHarness : IDisposable
             _tick?.Close(TimeSpan.FromSeconds(5));
             KitBackend.Instance.Detach(this);
             CloseLogFile();
-            Gate.Release();
+            OneAtATime.Release();
             throw;
         }
     }
@@ -471,7 +471,7 @@ public sealed partial class KilnHarness : IDisposable
         }
         finally
         {
-            Gate.Release();
+            OneAtATime.Release();
         }
         if (failure is not null) faults.Insert(0, new InvalidOperationException($"the harness did not stop cleanly: {failure.Message}", failure));
         if (faults.Count == 1) ExceptionDispatchInfo.Capture(faults[0]).Throw();
