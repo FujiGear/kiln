@@ -1085,6 +1085,9 @@ durabilityMax, level, rarity, enhancements as gear writes; powerScale, armourSca
 gemLevel, dye, equipped) and `inventoryState[h:<holder>]` (the slots view; the actions give, take, move, equip, unequip,
 rename, each PENDING until the program ran it, with a receipt). Kiln.Gate: `ItemState.Durability`, `InventoryState.Give(...)`,
 keys `GateKey.Of(ItemInstanceRef)` and `GateKey.Holder(EntityId)`.
+A hold or once write on an item is saved with the world under the item's instance record (`i:<record id>`, Kiln's
+`kiln:gate` mark in the instance bundles) and comes back on the same item after a restart, once InstanceData has found
+it again; a holder is saved by its place or its player's character ([saves.md](saves.md#the-gates-records-020-dev32)).
 
 The table's members keep their behaviour for every caller and tell the Gate what a call did once it finished: gear writes,
 upgrades, scales and fuel are the caller's ONCE values (owned, journaled, reverted at the mod's removal when the item still

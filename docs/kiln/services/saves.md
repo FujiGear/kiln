@@ -263,6 +263,13 @@ and is gone from the chest's; nothing is copied. A holder without a persistent i
 a player whose character has no id on this build) keeps its items' data for the session only, logged once; so does an
 item entity that sits in no holder's slot at the save.
 
+**The Gate's marks (0.2.0-dev.32).** An item a saved Gate record names (an itemState hold or once write: "The Gate's
+records" below) carries one value of Kiln's own owner `kiln:gate`, key `key` (`{}`; no mod id can contain `:`), so its
+record is written as `instances/kiln:gate` or `character-instances/<character key>/kiln:gate` beside the mods' bundles,
+never inside them, and is matched by the same rules. A mark goes at the first save after no Gate record names its item
+(not staged, not asked for at the load). InstanceData's events never name `kiln:gate`; `/instances` lists it. A build
+without the Gate (beta 2) reads it as one more owner's data: kept with its item and written back.
+
 **Slot numbers.** A record's `slot` is kiln.items' flat slot, kept as an opaque number unique in its holder. 0 to 255
 are the numbers the game's own world and character saves use (Generic links only: 8 per Generic link before this one,
 plus the index). 256 and up are slots the game's save does not number that way (equipment, currency, customization,
@@ -582,8 +589,12 @@ recipes, ...) are not saved; mods author them again at every start.
   and position at the save (`t:<template>@x,y,z`), carried by a Kiln service attachment of the strict EntityData scope
   `kiln:gate`, so it is matched after a restart exactly as Kiln.World's transform scales are (one candidate in the
   radius, else it waits; two candidates: never applied). A player's entity or a character: `c:<character key>`. The world:
-  `world`. A pet: `pet:<id>`. A key this build cannot match (items and inventories until their registry's binder: G8) is
-  kept and never applied; a key kind a binder persists itself is matched by that binder.
+  `world`. A pet: `pet:<id>`. An item: its instance record, `i:<record id>` (the item's instance data record, which
+  carries Kiln's mark, above): found again with its item (holder, slot, fingerprint); a record that waits for its item
+  waits (a player's while the player is not in game: never a miss), one set aside is never applied, none counts as a load
+  without a match. An inventory's holder: `h:` and a world entity's place (`h:t:<template>@x,y,z`, the same `kiln:gate`
+  attachment) or a player's character (`h:c:<character key>`). A key this build cannot match is kept and never applied; a
+  key kind a binder persists itself is matched by that binder.
 - **Migration:** fields map by their ids.lock id (a renamed field comes back under its new name); a retired or unknown id,
   or a value whose type no longer fits, is parked, never applied.
 - **At a world's load, per record:**
