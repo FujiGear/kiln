@@ -823,6 +823,39 @@ int main() {
         }
     }
 
+    // ---- review of J1d: an id field inside a kind of value (a component naming an item, a creature's favorite bait naming a
+    // template) names the other view's entry, as the view's own id fields do: a kind's catalog resolves its rows' references like the
+    // catalog's (none was: such a field read as the GUID text and its row named no "ref")
+    {
+        Game h;
+        quests(h);
+        static constexpr uint32_t kDen = 0x5555;
+        h.res[kDen] = {{key(50, kDen), json::parse(R"({"name": "Wolf", "components": [{"$type": "keen::ecs::Bait", "food": "00000000-0000-0000-0000-00000000000a"}]})")}};
+        auto e = env(h);
+        auto plain = e.resource_types;
+        e.resource_types = [plain](std::string* why) {
+            auto t = plain(why);
+            t.emplace_back("keen::DenResource", kDen);
+            return t;
+        };
+        auto described = e.describe;
+        e.describe = [described](const std::string& type) -> std::optional<TypeDesc> {
+            if (type == "keen::DenResource") return root(type, kDen, {{"name", leaf(TypeKind::Text)}, {"components", list(variant({{"keen::ecs::Bait", 0x501}}))}});
+            if (type == "keen::ecs::Bait") return root(type, 0x501, {{"food", ref("keen::ItemInfo")}});
+            return described(type);
+        };
+        e.member = [&h](const KilnAssetKey& k, const std::string&, const std::string& path, json* out, std::string* why) {
+            for (const auto& [kk, doc] : h.res[k.type])
+                if (std::memcmp(kk.guid, k.guid, 16) == 0) return path.empty() ? (*out = doc, true) : walk(doc, path, out, why);
+            return *why = "no such resource", false;
+        };
+        views::Service p(std::move(e));
+        std::string text;
+        CHECK(p.kind_fields("den", "components[bait]", &text) == KILN_OK && json::parse(text, nullptr, false)["fields"][0].value("ref", "") == "itemInfo");
+        CHECK(p.read("den", "game:wolf", "components[bait].food", &text) == KILN_OK && text == "\"game:wood\"");
+        CHECK(p.read("den", "game:wolf", "components[bait]", &text) == KILN_OK && json::parse(text, nullptr, false).value("food", "") == "game:wood");
+    }
+
     std::printf("registry-view-service-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
