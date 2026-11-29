@@ -14,10 +14,13 @@ internal sealed unsafe partial class ReplNetFake : IKitFake
 
     public void Register()
     {
-        var table = (Table*)NativeMemory.AllocZeroed((nuint)sizeof(Table)); // process lifetime
+        // the v1 table and message_inject_by (0.2.0-dev.32, the Gate) after it
+        var tail = (TableTail*)NativeMemory.AllocZeroed((nuint)sizeof(TableTail)); // process lifetime
+        var table = &tail->Base;
+        tail->MessageInjectBy = &InjectBy;
         *table = new Table
         {
-            Header = new ServiceHeader { Size = (uint)sizeof(Table), Version = ReplNetNative.Version },
+            Header = new ServiceHeader { Size = (uint)sizeof(TableTail), Version = ReplNetNative.Version },
             Capabilities = &GetCapabilities,
             Remove = &RemoveRegistration,
             Track = &TrackUnavailable,
@@ -187,6 +190,8 @@ internal sealed unsafe class ReplNetState
     public readonly List<Hook> Hooks = [];
     public readonly List<EntityId> Touches = [];
     public readonly List<(uint Peer, GameChannel Channel, byte[] Bytes)> Injections = [];
+    // the owner each inject came with (message_inject_by; the Gate records the call for that mod), in call order
+    internal readonly List<ulong> InjectOwners = [];
     public Dictionary<uint, ItemSite[]> ItemSites = [];
     public HashSet<uint> GameItems = [];
     public Dictionary<uint, uint> LookAlikes = [];

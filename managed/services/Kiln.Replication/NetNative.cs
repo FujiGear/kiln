@@ -115,6 +115,15 @@ internal static unsafe class ReplNetNative
         public delegate* unmanaged[Cdecl]<uint*, byte*, uint, uint*, int> Peers;
     }
 
+    // since 0.2.0-dev.32 (the Gate, lane G10): message_inject owned by the calling mod (repl[world].inject), appended after
+    // the v1 table; used only when the header covers it
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableTail
+    {
+        public Table Base;
+        public delegate* unmanaged[Cdecl]<ulong, uint, byte, void*, uint, int> MessageInjectBy;
+    }
+
     private static Table* _table;
     private static bool _looked;
 

@@ -43,12 +43,13 @@ const KilnReplNetApi kNetTable = {{sizeof(KilnReplNetApi), KILN_REPL_NET_VERSION
                                   &t_remap_peers,
                                   &t_remap_stats,
                                   &t_message_hook,
-                                  &t_message_inject,
+                                  &t_message_inject_old,
                                   &t_schema_find,
                                   &t_schema_fields,
                                   &t_schema_decode,
                                   &t_schema_encode,
-                                  &t_net_peers};
+                                  &t_net_peers,
+                                  &t_message_inject_by};
 
 uint32_t net_capabilities() { return track_caps() | filter_caps() | messages_caps() | schema_caps(); }
 

@@ -479,6 +479,12 @@ typedef struct KilnReplNetApi {
      * out_flags[m] its KILN_REPL_PEER_* flags, for m < min(cap, KILN_REPL_MACHINES). Tick thread (server) / main thread
      * (client: all 0). *count = KILN_REPL_MACHINES. */
     KilnResult(KILN_CALL* peers)(uint32_t* out_peers, uint8_t* out_flags, uint32_t cap, uint32_t* count);
+    /* ---- since 0.2.0-dev.32 (the Gate, lane G10). Check header.size before calling it. ----
+     * message_inject owned by the caller's KilnOwner: the same call, the same threads and results. Each inject is an
+     * action of the Gate's "repl" kind (repl[world].inject {peer, channel, bytes}, docs/kiln/services/gate.md "Actions"),
+     * recorded for that owner (the Conflicts page: which mods send game messages); message_inject above is recorded for
+     * kiln.repl itself. */
+    KilnResult(KILN_CALL* message_inject_by)(KilnOwner owner, uint32_t peer, uint8_t channel, const void* data, uint32_t length);
 } KilnReplNetApi;
 
 #ifdef __cplusplus
@@ -490,7 +496,8 @@ static_assert(sizeof(KilnReplRemapStats) == 56, "KilnReplRemapStats is 56 bytes"
 static_assert(sizeof(KilnReplMessage) == 48 && offsetof(KilnReplMessage, data) == 16 && offsetof(KilnReplMessage, rewrite_length) == 40,
               "KilnReplMessage is 48 bytes");
 static_assert(sizeof(KilnReplSchemaField) == 48, "KilnReplSchemaField is 48 bytes");
-static_assert(sizeof(KilnReplNetApi) == 8 + 17 * sizeof(void*), "KilnReplNetApi v1: 17 members");
+static_assert(sizeof(KilnReplNetApi) == 8 + 18 * sizeof(void*), "KilnReplNetApi v1: 17 members, message_inject_by appended (0.2.0-dev.32)");
+static_assert(offsetof(KilnReplNetApi, message_inject_by) == 8 + 17 * sizeof(void*), "message_inject_by appends after peers");
 #endif
 
 #ifdef __cplusplus

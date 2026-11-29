@@ -59,6 +59,16 @@ public sealed class HarnessReplNet
         }
     }
 
+    // the owner each inject came with (kiln.repl.net message_inject_by): Kiln's own tests
+    internal IReadOnlyList<ulong> InjectOwners
+    {
+        get
+        {
+            var repl = State;
+            lock (repl.Lock) return repl.Net.InjectOwners.ToArray();
+        }
+    }
+
     /// <summary>Supplies the test's verdict for injected bytes and send rewrites. Without a verdict, inject answers
     /// unavailable and a send rewrite keeps the original bytes.</summary>
     public Func<GameChannel, ReadOnlyMemory<byte>, bool>? ValidateSend

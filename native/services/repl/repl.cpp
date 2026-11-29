@@ -15,6 +15,7 @@
 #include <mutex>
 #include <vector>
 
+#include "../../core/src/gate_actions.h"
 #include "../../core/src/gate_events.h"
 #include "msgcore.h"
 #include "kiln_hook.hpp"
@@ -335,12 +336,116 @@ void on_message_answer(KilnOwner owner, int32_t answer, const KilnReplMessage& m
     g_gate_message.write(owner, answer == KILN_REPL_DROP ? 0 : 1, v, cast);
 }
 
+// ---- the Gate (lane G10's review): an inject is an action of the "repl" kind, owned and recorded (D4, server) ----
+// repl[world].inject {peer, channel, bytes (hex)}: a Gate action runs message_inject at the turn (the tick thread, Pre);
+// message_inject itself runs at once as before and is recorded as a noted call of kiln.repl, message_inject_by of its caller.
+constexpr uint32_t kReplInject = 0;
+const KilnGateActionArg kInjectArgs[] = {
+    {{"peer", 4}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1, 4294967295.0, {nullptr, 0}, {"the connected game peer's handle", 32}},
+    {{"channel", 7}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 0, 255, {nullptr, 0}, {"the game channel (1, 15, 19, 20)", 32}},
+    {{"bytes", 5}, KILN_GATE_ARG_JSON, KILN_GATE_ARG_REQUIRED, 1, 0, {nullptr, 0}, {"the message's bytes as a hex string (1..16384 bytes)", 52}},
+};
+const KilnGateActionDesc kReplActions[] = {
+    {sizeof(KilnGateActionDesc), kReplInject, {"inject", 6},
+     {"Sends a game message to one peer on a schema channel (bytes the game's own decoder takes)", 89}, {nullptr, 0}, kInjectArgs, 3, 0},
+};
+KilnGateFieldDesc repl_field(const char* name) {
+    KilnGateFieldDesc d{};
+    d.name = KilnStr{name, std::strlen(name)};
+    d.type = KILN_REGISTRY_TYPE_INT;
+    d.applies = KILN_REGISTRY_APPLIES_NOW;
+    d.flags = KILN_GATE_F_ACTION;
+    d.save = KILN_GATE_SAVE_SESSION;
+    d.min = 1, d.max = 0;
+    return d;
+}
+const KilnGateFieldDesc kReplFieldDescs[] = {repl_field("inject")};
+kiln::gate::actions::Table g_repl_actions{kReplActions, 1};
+KilnGateKindDesc g_repl_kind{};
+const KilnGateKey kReplWorld{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+
+std::string inject_args(uint32_t peer, uint8_t channel, const void* data, uint32_t length) {
+    static const char* d = "0123456789abcdef";
+    std::string hex;
+    const auto* p = static_cast<const uint8_t*>(data);
+    for (uint32_t i = 0; p && i < length && i < 128; ++i) hex += d[p[i] >> 4], hex += d[p[i] & 15];  // the first 128 bytes
+    char head[64];
+    std::snprintf(head, sizeof head, R"({"peer":%u,"channel":%u,"bytes":")", peer, static_cast<unsigned>(channel));
+    return head + hex + "\"}";
+}
+
+}  // namespace
+
+KilnResult KILN_CALL t_message_inject_by(KilnOwner owner, uint32_t peer, uint8_t channel, const void* data, uint32_t length) {
+    const KilnResult rc = t_message_inject(peer, channel, data, length);
+    if (rc != KILN_ERR_WRONG_THREAD)  // every call made where it may be made, sent or refused
+        g_repl_actions.noted(owner ? owner : g_owner, kReplInject, kReplWorld, 0, inject_args(peer, channel, data, length), {},
+                             owner ? "Replication.Inject" : "message_inject", rc == KILN_OK ? KILN_GATE_APPLIED : KILN_GATE_REFUSED,
+                             rc == KILN_OK ? std::string_view() : std::string_view("gate:refused: kiln.repl.net refused the message"));
+    return rc;
+}
+KilnResult KILN_CALL t_message_inject_old(uint32_t peer, uint8_t channel, const void* data, uint32_t length) {
+    return t_message_inject_by(0, peer, channel, data, length);
+}
+
+namespace {
+
+void run_inject(void*, kiln::gate::actions::Call& c) {
+    const auto& j = c.args.json("bytes");
+    if (!j.is_string()) return c.refuse("gate:range: inject: \"bytes\" is a hex string");
+    const std::string hex = j.get<std::string>();
+    if (hex.empty() || hex.size() % 2 || hex.size() > 2 * 16384) return c.refuse("gate:range: inject: \"bytes\" is hex of 1..16384 bytes");
+    std::vector<uint8_t> bytes(hex.size() / 2);
+    auto v = [](char ch) { return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1; };
+    for (size_t i = 0; i < bytes.size(); ++i) {
+        const int hi = v(hex[2 * i]), lo = v(hex[2 * i + 1]);
+        if (hi < 0 || lo < 0) return c.refuse("gate:range: inject: \"bytes\" is hex");
+        bytes[i] = static_cast<uint8_t>(hi * 16 + lo);
+    }
+    const KilnResult rc = t_message_inject(static_cast<uint32_t>(c.args.integer("peer")), static_cast<uint8_t>(c.args.integer("channel")),
+                                           bytes.data(), static_cast<uint32_t>(bytes.size()));
+    if (rc == KILN_ERR_NOT_FOUND) return c.drop("gate:no_key: inject: not a connected game peer");
+    if (rc == KILN_ERR_INVALID_ARGUMENT) return c.refuse("gate:range: inject: another channel, or bytes the game's decoder does not take");
+    if (rc != KILN_OK) c.refuse("gate:refused: inject: kiln.repl.net refused it (rc " + std::to_string(rc) + ")");
+}
+KilnResult KILN_CALL repl_action(void*, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult* out) {
+    return g_repl_actions.dispatch(k, w, out);
+}
+void gate_inject_ready(const KilnGateInternalApi* gi) {
+    const auto* ga = static_cast<const KilnGateActionsInternalApi*>(g_api->service(
+        KilnStr{KILN_GATE_ACTIONS_INTERNAL_SERVICE, sizeof KILN_GATE_ACTIONS_INTERNAL_SERVICE - 1}, KILN_GATE_ACTIONS_INTERNAL_VERSION));
+    if (!gi || gi->kind_desc_size != sizeof(KilnGateKindDesc) || gi->bind_write_size != sizeof(KilnGateBindWrite))
+        return;
+    g_repl_kind.size = sizeof g_repl_kind;
+    g_repl_kind.space = KILN_GATE_SPACE_INST;
+    g_repl_kind.registry = KilnStr{"repl", 4};
+    g_repl_kind.fields = kReplFieldDescs;
+    g_repl_kind.field_count = 1;
+    g_repl_kind.key_kind = KILN_GATE_KEY_WORLD;
+    g_repl_kind.world_kind = KILN_WORLD_SERVER;
+    g_repl_kind.side = KILN_SIDE_SERVER;
+    g_repl_kind.flags = KILN_GATE_KIND_NO_SAVE;
+    g_repl_kind.resolve_key = [](void*, KilnStr t, KilnGateKey* out) -> KilnResult {
+        if (std::string_view(t.ptr ? t.ptr : "", t.len) != "world") return KILN_ERR_NOT_FOUND;
+        *out = kReplWorld;
+        return KILN_OK;
+    };
+    g_repl_kind.key_alive = [](void*, const KilnGateKey*) -> int32_t { return 1; };
+    g_repl_kind.read = [](void*, const KilnGateKey*, uint32_t, KilnContentValue*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    g_repl_kind.action = &repl_action;
+    g_repl_actions.on(kReplInject, &run_inject, nullptr);
+    uint32_t kind = 0, first = 0;
+    if (gi->register_kind(g_owner, &g_repl_kind, &kind, &first) != KILN_OK) return;
+    g_repl_actions.attach(ga, g_owner, g_repl_kind, first);
+}
+
 void KILN_CALL on_ready(void*) {
     {
         const auto* gi = static_cast<const KilnGateInternalApi*>(
             g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof KILN_GATE_INTERNAL_SERVICE - 1}, KILN_GATE_INTERNAL_VERSION));
         const auto* gate = static_cast<const KilnGateApi*>(g_api->service(KilnStr{KILN_GATE_SERVICE, sizeof KILN_GATE_SERVICE - 1}, KILN_GATE_VERSION));
         if (gi && gate && g_gate_message.attach(gi, gate, g_owner)) msg::g_on_answer = &on_message_answer;
+        gate_inject_ready(gi);  // repl[world].inject (lane G10's review)
     }
     if (g_side == KILN_SIDE_SERVER) lab_ready(g_side);
     net_ready();
