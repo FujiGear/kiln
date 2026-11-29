@@ -5253,12 +5253,15 @@
             "state": 8,
             "state_at": 56,
             "state_count": 48,
-            "status_json": 80
+            "status_json": 80,
+            "villager_enters": 120,
+            "villager_graph_hash": 112,
+            "villager_state": 104
           },
-          "size": 104
+          "size": 128
         }
       },
-      "sha256": "9f582a676cdc9cc32bab2b6b7d961bbe979eafc7bf055aa8d9334d2757afcebb"
+      "sha256": "c120b1acd7cbd050f724336596a29b72002934709cf7c170890d972b9167e049"
     },
     "native/core/abi/services/kiln_players.h": {
       "function_macros": [],
@@ -10478,7 +10481,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "0e275a3084409ee37585df6fe626affe138a8e53274c2ceab01c7622a68fd1a6",
+    "src/layout.rs": "669a44168ade77685a32bdbb17a54ae5e02e8c4fb27504bbf10f337608755aaa",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "e7fe4eb1c4d53ad31eeaf05be06f41c551a49362ad5bd4174465ec18a03effe0",
@@ -10522,7 +10525,7 @@
     "src/services/kiln_npcai.rs": "479ad37b5babfc928b3cbb617ca391a623f64a11f3e4f8cf24e42e8a9241cdfa",
     "src/services/kiln_npcspeech.rs": "57cba882ba80ce3202d1582b2cc736c4e4f18d52dc15f49c345b9125353e0536",
     "src/services/kiln_pacing.rs": "2cc1f9c6c389216b999d3cccf105d3fb348c7605400e76858ec40628e40c04b3",
-    "src/services/kiln_playeranim.rs": "6c643167c2d27d84553f2756f7942b58194c8552574e1724980b54b1d7fd5dd8",
+    "src/services/kiln_playeranim.rs": "2cdaa8b98061ae4dc267cae0d2d181c3f468f23d2ff05fd41573c002a2f81eef",
     "src/services/kiln_players.rs": "dc3f63ebf4167a06131ce27f55bfc771f00a802eca21fe04ae2541bc5f76a5cd",
     "src/services/kiln_playerstate.rs": "468998db3a9d85c2e9bb900c633a850f433f73493607c918c12498f14453e7cc",
     "src/services/kiln_profile.rs": "7ef9dd4e62ad6ba9c56a88be48c9eda6c26074a6a40405f38c609c8a77d6210c",

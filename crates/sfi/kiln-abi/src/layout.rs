@@ -3713,7 +3713,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, like) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, machine) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, reason) == 96);
-    assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPlayerAnimApi>() == 104);
+    assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPlayerAnimApi>() == 128);
     assert!(core::mem::align_of::<crate::services::kiln_playeranim::KilnPlayerAnimApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, state) == 8);
@@ -3728,6 +3728,9 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, status_json) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, game_state_at) == 88);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, game_state_ids_at) == 96);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, villager_state) == 104);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, villager_graph_hash) == 112);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, villager_enters) == 120);
     assert!(core::mem::size_of::<crate::services::kiln_players::KilnPlayer>() == 224);
     assert!(core::mem::align_of::<crate::services::kiln_players::KilnPlayer>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_players::KilnPlayer, size) == 0);

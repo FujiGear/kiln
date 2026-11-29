@@ -57,4 +57,7 @@ pub struct KilnPlayerAnimApi {
     pub status_json: Option<unsafe extern "C" fn(*mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub game_state_at: Option<unsafe extern "C" fn(KilnStr, u32, *mut KilnPaGameState) -> KilnResult>,
     pub game_state_ids_at: Option<unsafe extern "C" fn(KilnStr, u32, *mut u32, usize, *mut usize) -> KilnResult>,
+    pub villager_state: Option<unsafe extern "C" fn() -> i32>,
+    pub villager_graph_hash: Option<unsafe extern "C" fn() -> KilnStr>,
+    pub villager_enters: Option<unsafe extern "C" fn(u32) -> i32>,
 }
