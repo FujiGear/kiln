@@ -649,6 +649,47 @@ void warm_on_request(const std::string& dir) {
 // review of J1b: the view service asks for a warm once, at its first call after the stage (phase start). A first call that lands
 // in the live handoff (the installer copying the runner's maps, right after phase start) must still get the base prepared on the
 // worker: warm() declined there, and nothing asked again, so the first stable read decoded on its caller's thread after all.
+// base3 (J1b x G2): a data-only start (G2) keeps its edits for its first use, which composes them over the whole base. The warm the
+// view service asks for (J1b, P106) declined there ("a start with edits"), so the first registry read of such a start decoded the
+// whole base on its caller's thread (the tick) after all; it prepares that base, with the start's edits, on Kiln's worker.
+std::vector<stage::Env::DataFile> data_only_sections(const Schema& schema) {
+    auto out = stage::read_sections("newmod", "1.0.0", {{"content/n.json", R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:plank"}, "field": "maxStack", "op": 100}]}})"}}, schema);
+    auto o = stage::read_sections("oldmod", "1.0.0", {{"content/o.json", R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:plank"}, "field": "maxStack", "op": 50}]}})"}}, schema);
+    out.insert(out.end(), o.begin(), o.end());
+    return out;
+}
+void data_only_start_warms_on_request(const std::string& dir) {
+    TreeView view = world(); Files files = warm_id_table(dir);
+    auto env = env_of(&view, &files, dir, &data_only_sections);
+    env.prepare_live = true;
+    int opens = 0, posts = 0;
+    auto source = env.source;
+    env.source = [&](std::string* why) { ++opens; return source(why); };
+    std::thread worker;
+    env.post_work = [&](std::function<void()> fn) { ++posts; worker = std::thread(std::move(fn)); };
+    stage::Runner runner(std::move(env));
+    check(runner.set_order(R"([{"mod":"newmod","version":"1.0.0"},{"mod":"oldmod","version":"1.0.0"}])") == KILN_OK, "the order");
+    stage::LiveHandoff live;
+    runner.set_live([&](const stage::LiveHandoff& h) { live = h; });
+    runner.run({}); runner.finish({});
+    bool said = false;
+    for (const std::string& l : files.log) said = said || l.find("a data-only start") != std::string::npos;
+    check(said && live.partial_base, "a data-only start: its base is partial, the whole one waits for a first use");
+    const int at_start = opens;
+    runner.warm();
+    check(posts == 1, "warm() posts the whole base's preparation for a data-only start too (" + std::to_string(posts) + " posted)");
+    if (worker.joinable()) worker.join();
+    bool prepared = false;
+    for (const std::string& l : files.log) prepared = prepared || l.find("the base was prepared on Kiln's worker") != std::string::npos;
+    // (a data-only start keeps a source for its first use, opened at the stage before any boot writer wrote: the worker reads it)
+    check(prepared && opens == at_start, "the worker prepared the whole base from the source the start kept");
+    std::string value;
+    check(runner.read(2, "items", "game:plank", "maxStack", &value) == KILN_OK && value == "50" && opens == at_start,
+          "the first read takes the prepared base with the start's edits (oldmod's 50 after newmod's 100): " + value);
+    std::string mapped;
+    check(runner.read(2, "items", "game:material_t1_wood_logs", "maxStack", &mapped) == KILN_OK && mapped == "10",
+          "and a field the start's edits never read is there (the whole base): " + mapped);
+}
 void warm_during_the_live_handoff(const std::string& dir) {
     TreeView view = world(); Files files = warm_id_table(dir);
     auto env = env_of(&view, &files, dir, &no_sections);
@@ -1301,6 +1342,7 @@ int main(int argc, char** argv) {
         {"TM2 advanced_view_readers_prepare_nothing", [&] { advanced_view_readers_prepare_nothing(dir); }},
         {"J1b warm_on_request", [&] { warm_on_request(dir); }},
         {"J1b review warm_during_the_live_handoff", [&] { warm_during_the_live_handoff(dir); }},
+        {"base3 data_only_start_warms_on_request", [&] { data_only_start_warms_on_request(dir); }},
         {"J1b preparation_holds_back_no_other_call", [&] { preparation_holds_back_no_other_call(dir); }},
         {"P2 full_live_base_uses_cache", [&] { full_live_base_uses_cache(dir); }},
         {"P2 cache_without_entry_metadata_is_rejected", [&] { cache_without_entry_metadata_is_rejected(dir); }},
