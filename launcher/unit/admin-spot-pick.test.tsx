@@ -11,15 +11,15 @@ test("a form asks for a spot and gets the one picked; a closed dialog answers no
   const off = spotHost();
   const asked = pickSpot("Zone centre");
   expect(useSpotPick.getState().req?.title).toBe("Zone centre");
-  answerSpot({ x: 12.345, y: 60, z: -7 });
+  answerSpot(useSpotPick.getState().req, { x: 12.345, y: 60, z: -7 });
   expect(await asked).toEqual({ x: 12.345, y: 60, z: -7 });
   expect(useSpotPick.getState().req).toBeNull();
   const second = pickSpot("Spawner");
-  answerSpot(null);
+  answerSpot(useSpotPick.getState().req, null);
   expect(await second).toBeNull();
   // a spot the map knows no height for says so (y null): the form keeps its own y or asks for one
   const third = pickSpot("Place");
-  answerSpot({ x: 5, y: null, z: 6 });
+  answerSpot(useSpotPick.getState().req, { x: 5, y: null, z: 6 });
   expect(await third).toEqual({ x: 5, y: null, z: 6 });
   off();
 });
@@ -27,9 +27,13 @@ test("a form asks for a spot and gets the one picked; a closed dialog answers no
 test("one question at a time: a new one closes the one before it unanswered", async () => {
   const off = spotHost();
   const first = pickSpot("A");
+  const firstReq = useSpotPick.getState().req;
   const second = pickSpot("B");
   expect(await first).toBeNull();
-  answerSpot({ x: 1, y: 2, z: 3 });
+  // A's pending terrain-height lookup finishes after B opens.
+  answerSpot(firstReq, { x: 9, y: 9, z: 9 });
+  expect(useSpotPick.getState().req?.title).toBe("B");
+  answerSpot(useSpotPick.getState().req, { x: 1, y: 2, z: 3 });
   expect(await second).toEqual({ x: 1, y: 2, z: 3 });
   off();
 });

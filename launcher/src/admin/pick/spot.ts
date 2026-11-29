@@ -40,9 +40,8 @@ export function pickSpot(title: string): Promise<PickedSpot | null> {
 }
 
 /** The map dialog's answer to the open question (null: closed without a spot). */
-export function answerSpot(pos: PickedSpot | null): void {
-  const req = useSpotPick.getState().req;
-  if (!req) return;
+export function answerSpot(req: SpotRequest | null, pos: PickedSpot | null): void {
+  if (!req || useSpotPick.getState().req !== req) return;
   useSpotPick.setState({ req: null });
   req.resolve(pos);
 }

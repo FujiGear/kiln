@@ -21,12 +21,12 @@ export function MapPickHost() {
     return () => window.removeEventListener("resize", fit);
   }, [req]);
   return (
-    <Modal open={!!req} title={req?.title ?? t("admin.pick.spot.title")} width={1120} onClose={() => answerSpot(null)}
-      footer={<Button variant="ghost" onClick={() => answerSpot(null)}>{t("common.cancel")}</Button>}>
+    <Modal open={!!req} title={req?.title ?? t("admin.pick.spot.title")} width={1120} onClose={() => answerSpot(req, null)}
+      footer={<Button variant="ghost" onClick={() => answerSpot(req, null)}>{t("common.cancel")}</Button>}>
       {req ? (
         <div className="ka-mappick">
           <p className="k-hint ka-mappick-hint">{t("admin.pick.spot.hint")}</p>
-          <MapView height={h} pick={(pos) => answerSpot(pos)} />
+          <MapView height={h} pick={(pos) => answerSpot(req, pos)} />
         </div>
       ) : null}
     </Modal>
