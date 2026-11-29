@@ -193,7 +193,7 @@ internal interface IBaseWorld
 internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore teams, Func<long> unixMs, Logger log)
 {
     public const int EverySteps = 125;  // ~5 s
-    /// <summary>A placement this close to a new altar, this recently, is its founder's.</summary>
+    /// <summary>The placement nearest a new altar, this close and this recent, is its founder's.</summary>
     public const double FounderMetres = 4;
     public const long FounderMs = 60_000;
 
@@ -311,7 +311,11 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
             var id = a.Id.ToString();
             if (!_knownAltars.Add(id) || store.HasFounder(id)) continue;
             if (world.PositionOf(a.Entity) is not { } at) continue;
-            var hit = _placed.Where(p => now - p.Ms <= FounderMs && p.At.DistanceTo(at) <= FounderMetres).OrderByDescending(p => p.Ms).FirstOrDefault();
+            // the placement nearest the altar is the altar's own (a placement is where the piece went); earliest on a tie.
+            // Not the latest: a prop someone sets beside a new altar before the bases are read again must not make them
+            // its founder.
+            var hit = _placed.Where(p => now - p.Ms <= FounderMs && p.At.DistanceTo(at) <= FounderMetres)
+                .OrderBy(p => p.At.DistanceTo(at)).ThenBy(p => p.Ms).FirstOrDefault();
             if (hit.SteamId == 0) continue;
             store.SetFounder(id, hit.SteamId, now);
             log.Info($"kiln-admin: Flame Altar {id} placed by {teams.NameOf(hit.SteamId)} ({hit.SteamId}): recorded as its founder");

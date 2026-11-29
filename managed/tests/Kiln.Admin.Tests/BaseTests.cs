@@ -174,6 +174,20 @@ public sealed class BaseTests : AdminTest
     }
 
     [Fact]
+    public void A_prop_placed_beside_a_new_altar_after_it_does_not_take_its_founder()
+    {
+        _guard.Sync();  // the first read
+        var a3 = Guid.NewGuid();
+        _world.Positions[new EntityId(302)] = new WorldPosition(100, 5, 100);
+        _guard.Placed(Bo, new WorldPosition(100, 5, 100));  // the altar itself
+        _now += 1000;
+        _guard.Placed(Cy, new WorldPosition(102.5, 5, 100));  // a prop beside it a second later, before the bases are read again
+        _world.Bases!.Add(BaseWorldFake.Base(a3, 302, new WorldPosition(80, 0, 80), new WorldPosition(120, 30, 120)));
+        _guard.Sync();
+        Assert.Equal(Bo, _store.FounderOf(a3.ToString()));
+    }
+
+    [Fact]
     public void The_file_keeps_records_and_founders()
     {
         var red = _teams.Set(J.O($$$"""{"name":"Red","members":["{{{Ann}}}"]}"""));
