@@ -51,10 +51,15 @@ the step that did it.
 | `EntityJoinLevelEvent` : cancelable | EntityJoinLevelEvent | Post (same step; a creation in Pre/Post: that step's or the next Post) | any entity was created: spawners, NPC logic, loot, a gear item's entity, child entities (weakspots, links), players, the save loading, Kiln.Spawn. `Entity`, `Template`/`TemplateName`/`TemplateInfo`, `Category`, `Parent`, `Position`, `ByKiln` (made outside the sim step) | (not players) the entity is destroyed again, like a canceled natural spawn | (checklist) |
 | `EntityLeaveLevelEvent` | EntityLeaveLevelEvent | Post | an entity was destroyed (LifeTime, culling, despawn, loot taken, queued destroys, Kiln.Spawn); same fields, read before it went; not for the world shutdown | — | |
 | `ItemTossEvent` : cancelable | ItemTossEvent | Pre | a player discards a stack (Enshrouded has no world drop: the inventory's Destroy, the item menu's Trash): `Player`, `How`, `Inventory`/`SlotIndex`, `ItemId`, `Count`, `ItemEntity` | the action is marked handled; the game never runs it, the item stays | (checklist) |
+| `ContainerTransferEvent` : cancelable (since mod API 0.2.30) | | Pre | a player moves items between two inventories (One / Half / All / Amount; a Destroy is `ItemTossEvent`): `Player`, `From`, `To`, `FromSlot`, `ToSlot`, `ItemId`, `Count`, `How`, `Kind` (the container side) | the action is marked consumed; the game never runs it | its prediction is corrected by the server's inventory (not seen yet) |
+| `ContainerActionEvent` : cancelable (0.2.30) | | Pre | a player sorts a container, switches its area deposit, or upgrades it: `Player`, `Container`, `Action`, `Enable` | marked consumed | (not seen yet) |
+| `AltarActionEvent` : cancelable (0.2.30) | | Pre | a Flame Altar action from the altar menu: `Player`, `Altar`, `Action` (Abandon, Reclaim, RemoveWater, SetAsSpawn), `Position` | marked consumed | (not seen yet) |
 
-Cancelable events carry `DeniedByZone`/`ZoneName` when a zone canceled them before any handler: they arrive with
+Cancelable events carry `DeniedByObject`/`ObjectName` when a protected object canceled them, and `DeniedByZone`/
+`ZoneName` when a zone did, before any handler (objects first, then zones, then handlers): they arrive with
 `Canceled = true`, so subscribe with `ReceiveCanceled = true` to see them (a handler may set `Canceled = false` to
-override the zone for that one event). `Injected` marks requests sent by `Gameplay.Inject`.
+override the object or the zone for that one event). `Injected` marks requests sent by `Gameplay.Inject`. `InteractEvent`,
+`LootEvent` and the container events carry the host's `Kind` (since mod API 0.2.30).
 
 Global natural spawn rate: kiln.settings `randomSpawnerAmount` (Few … Extreme, live), not duplicated here.
 
@@ -97,6 +102,66 @@ var zone = Gameplay.Protect(new ProtectionZone
 - Interaction, loot, craft: checked in Pre against the host's / station's position; the event arrives canceled.
 - `Gameplay.IsDenied(player, position, action, out zoneId)` asks the table directly.
 
+- `ProtectionZone.Kinds` (since mod API 0.2.30, default `InteractionKinds.All`): which hosts the zone's `Interact`,
+  `Loot` and `Transfer` denies cover, so a zone can make a base's doors private and leave its chests open. The other
+  denies ignore it. `GameplayActions.Transfer` and `.Altar` are zone denies too (below); `GameplayActions.All` keeps its
+  value (0x7F) and so does not include them.
+
+## What is interacted with: `InteractionKinds` (since mod API 0.2.30)
+
+`Gameplay.KindOf(entity)` and the events' `Kind` say what a host is, by Kiln's rules over its components, in this
+order (the first that fits): a player is `None`; `Altar` (BaseIdComponent: a Flame Altar); `Npc` (NpcCommon, NpcSetup or
+NpcDialog: villagers); `Creature` (Animal or Wildlife); `Station` (FactoryStation or Crafting: workbenches, forges,
+kilns); `Bed` (InteractionAttachment with a ComfortProvider of category Bed); `Portal` (TeleportZone,
+TeleportZoneConnection or PlayerSpawnPoint); `Door` (InteractionToggle with PathGridInteraction: NPCs path through it);
+`Switch` (InteractionToggle without it: levers, torches); `Container` (an InventorySetup that is neither a player's nor
+an NPC's); `Other` (anything else with an interaction offer), else `None`. A sub-entity that fits none takes its
+parent's kind. Capability `gameplay.kinds`.
+
+## The actions that need no interaction (since mod API 0.2.30)
+
+The game moves items without asking whether the container was opened: `inventory_actions` checks only that both
+inventory owners are within 50 m and that the player is alive, so a modified client can empty any chest within 50 m.
+Sorting, area deposit and storage upgrades are the same kind of input, and a Flame Altar action asks only for the user
+group's CanExtendBase (docs/re/admin-protect.md 3). kiln.gameplay reads each from the player's `PlayerInput` against
+`ServerConsumedPlayerInput` in Pre (as for discards) and posts `ContainerTransferEvent`, `ContainerActionEvent` or
+`AltarActionEvent`; a cancel writes the new version into the consumed field, the game's own "already done" mark, so its
+handler never runs. Objects and zones refuse them with `GameplayActions.Transfer` (moves into or out of a container
+inside, sort, area deposit, upgrade) and `GameplayActions.Altar`. A move between a player's own inventories is never
+refused by zones or objects (it is still posted). Capabilities `gameplay.transfer`, `gameplay.container_ops`,
+`gameplay.altar_actions` (sigdb features of `server.d/gameplay-protect.json`).
+
+Not covered: the game's quick stack (the R key, a Quick Stack Station) and Move All run through kiln.items' transfer
+hooks, not this input: refuse them with Kiln.Items' transfer rules (`KILN_TRANSFER_DENY` on the container).
+
+## Protected objects (since mod API 0.2.30)
+
+```csharp
+var lockHandle = Gameplay.ProtectObject(new ProtectedObject
+{
+    Entity = chest, Name = "Lena's chest", AllowedSteamIds = [76561198000000000],
+    Deny = GameplayActions.Interact | GameplayActions.Loot | GameplayActions.Transfer | GameplayActions.Break,  // the default
+    Slots = [0, 1, 2],   // Transfer only: these slots are the owners'; null = every slot
+});
+// lockHandle.Update(lockHandle.Object with { AllowAdmins = false }); lockHandle.Dispose(); (also gone when the mod unloads)
+```
+
+- Players not allowed (the SteamID64s, and the game's admin bit unless `AllowAdmins = false`) are refused the denied
+  actions on that one entity, natively, before any zone or handler: `Interact` (its offers), `Loot`, `Transfer` (moves
+  into or out of it, its sort, area deposit and upgrade; with `Slots`, only moves that touch those slots, and a move
+  into it where the game picks the slot), `Break` (picking the prop up: `BuildEvent.Outcome = DeniedByObject`; needs
+  the building hooks as a zone's Break does), `Altar` (its Flame Altar actions), and `Craft` (crafts at a station;
+  `Interact` denied on a station refuses crafts at it too, since a craft takes from the base's storage without any
+  transfer action).
+- A chest's slots are numbered 0-based over its inventory pages, 8 per page in the order of its InventorySetup links
+  (as `ContainerTransferEvent.FromSlot` reports them).
+- `Active` is false once the entity is gone (destroyed, or its id now holds another template; checked every 25 steps)
+  or the world ended; the handle stays until disposed. A prop comes back with a new entity id after a restart: find
+  it again (`Spawn.Find` by template near its position) and protect it again.
+- `Gameplay.ProtectedObjects` lists every mod's protections. Capability `gameplay.objects`; `gameplay.objects.client`
+  (a Kiln client showing the prompt as locked) is not in 0.2.30: the server's refusal is the authority.
+- A locked chest in a base whose stations are open to others still feeds their crafts.
+
 ## Other API
 
 - `Gameplay.Inject.Craft(operator, station, recipe, amount)`, `.Interact(guest, host, offer)`, `.Loot(guest, host, …)`:
@@ -112,6 +177,12 @@ Additions to the C table (v1, check `header.size`): kinds `KILN_GAMEPLAY_ENTITY_
 callers' shorter status size is accepted). Sigdb features `gameplay.entities` (kiln.spawn's CreateEntity/DestroyEntity
 and entity-map constants), `gameplay.discard` (PlayerInput/ServerConsumedPlayerInput offsets captured in
 inventory_actions; same on 1273043).
+
+Since 0.2.0-dev.31.33 (mod API 0.2.30): event kinds `KILN_GAMEPLAY_TRANSFER` (14), `_CONTAINER_OP` (15), `_ALTAR` (16);
+`KilnGameplayEvent` grows by `host_kind` and `object` (size 0xC8; read them only when `size` says so); zone denies
+`KILN_GAMEPLAY_DENY_TRANSFER` (0x80) and `_ALTAR` (0x100). The new table `kiln.gameplay.protect` v1
+(`kiln_gameplay_protect.h`): `zone_kinds`, `object_add/update/remove`, `object_denies`, `object_active`, `kind_of`,
+`status`.
 
 C table (v1): `subscribe(owner, kinds_mask, fn, user)` (callback per event with a verdict; kind 0 = per-step interest
 poll), `unsubscribe`, `zone_add/update/remove`, `zone_denies`, `inject`, `watch`, `status`, `recipe`,
