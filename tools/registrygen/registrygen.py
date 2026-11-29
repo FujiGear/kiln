@@ -1298,7 +1298,7 @@ def summary(text, indent):
 
 class CsWriter:
     def __init__(self, model, lock, reg):
-        self.lock, self.reg = lock, reg
+        self.lock, self.reg, self.model = lock, reg, model
         self.rows = {r.path: r for r in reg.rows}
         self.types, self.enums = [], []
         self.fields_class = f"{reg.type_name}Fields"
@@ -1453,6 +1453,13 @@ class CsWriter:
                   "",
                   "    /// <summary>The registry's name.</summary>",
                   f"    public string Registry => \"{reg.name}\";"]
+        if template_entries(self.model.root, reg.name):  # dev.32 J1d: the entry's template in the template view
+            lines += ["",
+                      "    /// <summary>This entry's template in the registry views (<see cref=\"RegistryViews.EntryOf\"/>): every component of",
+                      "    /// it, read-only, through its kinds (<c>Template.Get&lt;TimeSpan&gt;(\"components[lifeTime].lifeTime\")</c>); edit one",
+                      "    /// through the registry field that covers it, or <see cref=\"RegistryStage.View\"/>. Nothing is read until a field is;",
+                      "    /// a read throws <see cref=\"KilnUnavailableException\"/> before the views open (inside GameStart). Since 0.2.0-dev.32.</summary>",
+                      f"    public RegistryViewEntry Template => RegistryViews.EntryOf(\"{reg.name}\", Id);"]
         lines += body
         lines.append("}")
         for _, t in self.types:
@@ -1712,6 +1719,19 @@ def struct_docs(fields, prefix):
         elif spec.get("type") == "list" and isinstance(spec.get("of"), dict) and spec["of"].get("type") == "struct":
             out += struct_docs(spec["of"].get("fields") or {}, prefix + key + "[].")
     return out
+
+
+def template_entries(root, registry):
+    """dev.32 J1d: the registry's entries are templates (regmap/common: a resource registry of keen::ecs::TemplateResource), so
+    its entry type links its template's view entry."""
+    p = Path(root) / "regmap" / "common" / f"{registry}.json"
+    if not p.is_file():
+        return False
+    try:
+        e = json.loads(p.read_text(encoding="utf-8")).get("entries") or {}
+    except ValueError:
+        return False
+    return e.get("kind") == "resource" and e.get("resourceType") == "keen::ecs::TemplateResource"
 
 
 def regmap_rows(root, registry):

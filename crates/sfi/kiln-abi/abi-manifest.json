@@ -6490,14 +6490,15 @@
             "entry_json": 40,
             "fields_json": 16,
             "header": 0,
+            "kind_fields_json": 48,
             "read": 24,
             "select": 32,
             "views_json": 8
           },
-          "size": 48
+          "size": 56
         }
       },
-      "sha256": "cd98063ef77cf21dbf9675475583c9439bc975e4d35d18d5458a1323833293a7"
+      "sha256": "edb706aa3bb0505d96c516acada83d7a240395630efd8b492ed8c2b3412791a4"
     },
     "native/core/abi/services/kiln_render.h": {
       "function_macros": [],
@@ -11078,7 +11079,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "a355d33692a2182cfe8631c8ff40cc4b7a6904be600c24a029d728f0946ac48f",
+    "src/layout.rs": "bbd318e0bd23a756e93acd29342212f37e341d078a96c6f9d338b6b5099f4a1e",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -11137,7 +11138,7 @@
     "src/services/kiln_registry.rs": "034e3e2035ab96e710860efd46b427b4c555d99916c7e8ae36ba8b36a250bd48",
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
-    "src/services/kiln_registry_view.rs": "0652506c8fd76d707b2c3d283ad6727bb1b5e81ae40b241346d3721f9f15d3f6",
+    "src/services/kiln_registry_view.rs": "2375d7b733a0cf5e2fc0add9bf51dfaf11f56fa32ae4e03d7dc4bb08e757f4d7",
     "src/services/kiln_render.rs": "0d63717bf1a2388f2bf5e03ad5ffe2fc5be815c9522ff4fa124151c4853ccb91",
     "src/services/kiln_repl.rs": "49a43d82f7481a93068e9f63735be39c0420ad3b8945338ed84369debc2689e1",
     "src/services/kiln_routines.rs": "c8465a921ab6157d0e176802cfb3e6fa09c2ea2ecd23220ef2643309561b148b",

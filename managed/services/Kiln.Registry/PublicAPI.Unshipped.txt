@@ -1003,3 +1003,55 @@
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.AddLike(this Kiln.Registry.RegistryEntries<Kiln.Registry.SkillNodeEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryId like, System.Action<Kiln.Registry.SkillNodeEntry!>! configure) -> void
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.AddLike(this Kiln.Registry.RegistryEntries<Kiln.Registry.SkillNodeEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryId like, System.Collections.Generic.IReadOnlyList<Kiln.Registry.RegistryId>! links, System.Action<Kiln.Registry.SkillNodeEntry!>! configure) -> void
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.AddLike(this Kiln.Registry.RegistryEntries<Kiln.Registry.StationEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryId like, Kiln.Registry.RegistryId item, System.Action<Kiln.Registry.StationEntry!>! configure) -> void
+[KILNX031]Kiln.Registry.CreatureEntry.Template.get -> Kiln.Registry.RegistryViewEntry!
+[KILNX031]Kiln.Registry.ImpactEntry.Template.get -> Kiln.Registry.RegistryViewEntry!
+[KILNX031]Kiln.Registry.StorageEntry.Template.get -> Kiln.Registry.RegistryViewEntry!
+[KILNX031]Kiln.Registry.RegistryStage.View(string! view) -> Kiln.Registry.RegistryViewEdits!
+[KILNX031]Kiln.Registry.RegistryView.Kind(string! kind) -> Kiln.Registry.RegistryViewKind?
+[KILNX031]Kiln.Registry.RegistryViewCover
+[KILNX031]Kiln.Registry.RegistryViewCover.<Clone>$() -> Kiln.Registry.RegistryViewCover!
+[KILNX031]Kiln.Registry.RegistryViewCover.At.get -> string!
+[KILNX031]Kiln.Registry.RegistryViewCover.At.init -> void
+[KILNX031]Kiln.Registry.RegistryViewCover.By.get -> string!
+[KILNX031]Kiln.Registry.RegistryViewCover.By.init -> void
+[KILNX031]Kiln.Registry.RegistryViewCover.Deconstruct(out string! At, out string! By, out bool Exact, out bool Entry, out bool Writable) -> void
+[KILNX031]Kiln.Registry.RegistryViewCover.Entry.get -> bool
+[KILNX031]Kiln.Registry.RegistryViewCover.Entry.init -> void
+[KILNX031]Kiln.Registry.RegistryViewCover.Equals(Kiln.Registry.RegistryViewCover? other) -> bool
+[KILNX031]Kiln.Registry.RegistryViewCover.Exact.get -> bool
+[KILNX031]Kiln.Registry.RegistryViewCover.Exact.init -> void
+[KILNX031]Kiln.Registry.RegistryViewCover.RegistryViewCover(string! At, string! By, bool Exact, bool Entry, bool Writable) -> void
+[KILNX031]Kiln.Registry.RegistryViewCover.Writable.get -> bool
+[KILNX031]Kiln.Registry.RegistryViewCover.Writable.init -> void
+[KILNX031]Kiln.Registry.RegistryViewEdit
+[KILNX031]Kiln.Registry.RegistryViewEdit.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.RegistryViewEdit.Set(string! path, object? value) -> void
+[KILNX031]Kiln.Registry.RegistryViewEdit.Target(string! path) -> string!
+[KILNX031]Kiln.Registry.RegistryViewEdit.View.get -> string!
+[KILNX031]Kiln.Registry.RegistryViewEdits
+[KILNX031]Kiln.Registry.RegistryViewEdits.View.get -> string!
+[KILNX031]Kiln.Registry.RegistryViewEdits.this[Kiln.Registry.RegistryId id].get -> Kiln.Registry.RegistryViewEdit!
+[KILNX031]Kiln.Registry.RegistryViewEdits.this[string! id].get -> Kiln.Registry.RegistryViewEdit!
+[KILNX031]Kiln.Registry.RegistryViewField.Covers.get -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.RegistryViewCover!>!
+[KILNX031]Kiln.Registry.RegistryViewField.Covers.init -> void
+[KILNX031]Kiln.Registry.RegistryViewField.Entry.get -> bool
+[KILNX031]Kiln.Registry.RegistryViewField.Entry.init -> void
+[KILNX031]Kiln.Registry.RegistryViewField.Kinds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+[KILNX031]Kiln.Registry.RegistryViewField.Kinds.init -> void
+[KILNX031]Kiln.Registry.RegistryViewField.KindsRefused.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+[KILNX031]Kiln.Registry.RegistryViewField.KindsRefused.init -> void
+[KILNX031]Kiln.Registry.RegistryViewFieldType.Variant = 11 -> Kiln.Registry.RegistryViewFieldType
+[KILNX031]Kiln.Registry.RegistryViewKind
+[KILNX031]Kiln.Registry.RegistryViewKind.Field.get -> string!
+[KILNX031]Kiln.Registry.RegistryViewKind.Fields.get -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.RegistryViewField!>!
+[KILNX031]Kiln.Registry.RegistryViewKind.Name.get -> string!
+[KILNX031]Kiln.Registry.RegistryViewKind.View.get -> string!
+[KILNX031]override Kiln.Registry.RegistryViewCover.Equals(object? obj) -> bool
+[KILNX031]override Kiln.Registry.RegistryViewCover.GetHashCode() -> int
+[KILNX031]override Kiln.Registry.RegistryViewCover.ToString() -> string!
+[KILNX031]override Kiln.Registry.RegistryViewEdit.ToString() -> string!
+[KILNX031]override Kiln.Registry.RegistryViewKind.ToString() -> string!
+[KILNX031]static Kiln.Registry.RegistryViewCover.operator !=(Kiln.Registry.RegistryViewCover? left, Kiln.Registry.RegistryViewCover? right) -> bool
+[KILNX031]static Kiln.Registry.RegistryViewCover.operator ==(Kiln.Registry.RegistryViewCover? left, Kiln.Registry.RegistryViewCover? right) -> bool
+[KILNX031]static Kiln.Registry.RegistryViews.EntryOf(string! registry, Kiln.Registry.RegistryId id) -> Kiln.Registry.RegistryViewEntry!
+[KILNX031]Kiln.Registry.SpawnerEntry.Template.get -> Kiln.Registry.RegistryViewEntry!

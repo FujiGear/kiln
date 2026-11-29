@@ -93,8 +93,9 @@ the server) restarts`).
   as untrusted, and prefer Kiln.Network's channels when the players are on the same server.
 
 ## Registry views (`views`, since 0.2.0-dev.32)
-A mod whose code uses `RegistryViews` gets the registry's values prepared while the game loads, so its first stable view read
-is ready ([registries/views.md](registries/views.md)): `"views": "prepare"`, the default. A mod that reads **only advanced
+A mod whose code uses `RegistryViews` (or `RegistryView`, `RegistryViewEntry`, an entry's `Template`, `RegistryStage.View`) gets the
+registry's values prepared while the game loads, and the views' catalog built on Kiln's worker at the end of the stage, so its first
+stable view read is ready ([registries/views.md](registries/views.md)): `"views": "prepare"`, the default. A mod that reads **only advanced
 views** (the game's own data by type: `itemInfo`, `template`, ...) never needs those values; `"views": "advanced"` says so, and the
 start skips the preparation for it (seconds of the load screen on a server; kiln.log names the mod). Any other value refuses the
 manifest (`views '...' must be prepare or advanced`). A stable view read by such a mod still works: it waits for the values the

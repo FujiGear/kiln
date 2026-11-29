@@ -29,6 +29,10 @@ bool root(const void* data, size_t len, const std::string& type, Node* out, std:
 bool elements(const Node& at, const std::string& path, std::vector<Node>* out, std::string* why);
 // The member at path below at ("" the node itself) as node_json gives it (several, for a "[*]" path: a list). false + *why.
 bool member(const Node& at, const std::string& path, nlohmann::json* out, std::string* why);
+// member, with the kind of each variant (dev.32 J1d, the registry views): a variant's value is an object with "$type", its
+// qualified type (Kiln's part), and its members (a struct of one scalar too). object: a struct the path names (a variant's kind
+// it selects, a list's element) is such an object too, never the one scalar it may hold. Every other value is member's.
+bool member_typed(const Node& at, const std::string& path, nlohmann::json* out, std::string* why, bool object = false);
 // A member name that identifies things (ids, GUIDs): read-only (gd::identity_field).
 bool identity(const std::string& name);
 

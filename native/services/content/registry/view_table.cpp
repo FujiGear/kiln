@@ -4,6 +4,7 @@
 // registries through the stage's runner, the alias table from <game>/kiln/regmap/views.json. Registered by bind_service.
 #include <windows.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -46,8 +47,7 @@ bool list_keys(uint32_t type, std::vector<KilnAssetKey>* out) {
     size_t got = 0;
     if (n && a->resource_list(type, keys.data(), keys.size(), &got) != KILN_OK) return false;
     keys.resize(std::min(got, keys.size()));
-    for (const KilnAssetKey& k : keys)
-        if (k.part == 0) out->push_back(k);
+    *out = std::move(keys);  // every part (review of J1d, G3b: a world scene's chunks are its parts; part 0 keeps the resource's id)
     return true;
 }
 
@@ -77,6 +77,13 @@ ServiceEnv make_env() {
     };
     e.describe = &describe_type;
     e.list = &list_keys;
+    e.parts = [](uint32_t type) {
+        std::vector<KilnAssetKey> keys;
+        uint32_t n = 0;
+        if (list_keys(type, &keys))
+            for (const KilnAssetKey& k : keys) n = std::max(n, k.part + 1);
+        return n;
+    };
     e.member = [](const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why) {
         const KilnAssetsApi* a = assets();
         if (!a) return *why = "kiln.assets is not available", false;
@@ -86,7 +93,18 @@ ServiceEnv make_env() {
         if (a->resource_data(&key, &p, &n) != KILN_OK || !p) return *why = "the resource is not resident", false;
         rbytes::Node root;
         if (!rbytes::root(p, n, type, &root, why)) return false;
-        return rbytes::member(root, path, out, why);
+        return rbytes::member_typed(root, path, out, why);  // dev.32 J1d: each variant with its type ("$type")
+    };
+    e.member_object = [](const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why) {
+        const KilnAssetsApi* a = assets();
+        if (!a) return *why = "kiln.assets is not available", false;
+        std::lock_guard lock(store_mutex());
+        const void* p = nullptr;
+        size_t n = 0;
+        if (a->resource_data(&key, &p, &n) != KILN_OK || !p) return *why = "the resource is not resident", false;
+        rbytes::Node root;
+        if (!rbytes::root(p, n, type, &root, why)) return false;
+        return rbytes::member_typed(root, path, out, why, true);
     };
     e.regmap = [](map::RegMap* out) {
         KilnBuildInfo bi{};
@@ -141,12 +159,19 @@ ServiceEnv make_env() {
 
 }  // namespace
 
+static Service* g_bound = nullptr;  // the service bind_view_service registered (review of J1d: warm_catalog)
+
 void bind_view_service() {
     if (!g_api) return;
     static Service& service = *new Service(make_env());  // never destroyed: the table lives as long as the process
+    g_bound = &service;
     const KilnResult rc = g_api->register_service(g_owner, KilnStr{KILN_REGISTRY_VIEW_SERVICE, sizeof(KILN_REGISTRY_VIEW_SERVICE) - 1},
                                                   view_table(&service));
     if (rc != KILN_OK) LOGW("registry: kiln.registry.view rc %d", rc);
+}
+
+void warm_catalog() {
+    if (g_bound) g_bound->warm();
 }
 
 }  // namespace kc::registry::views

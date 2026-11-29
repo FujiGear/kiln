@@ -88,6 +88,11 @@ mods: [RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEdit
 sources). The advanced view `template` lists every template and reports `CoveredBy` where this registry maps the member
 ([views.md](views.md)).
 
+Since 0.2.0-dev.32 an entry's `Template` is its template in that view, every component readable by kind
+(`stage.Storage[id].Template.Get<JsonNode>("components[3]")`; [views.md](views.md#kinds-of-value-a-templates-components)). A component path this registry maps one to one names the
+field (`CoveredBy`, or `Covers` for one index), and `stage.View("template")[id].Set(path, value)` edits it as this registry's field
+(at WorldLoad, HotReload or in `Registries.Change`; never inside GameStart, where views are not open yet).
+
 ## Worked example
 
 Every storage chest becomes part of its base's linked storage and takes area deposits:

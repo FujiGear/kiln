@@ -17,6 +17,12 @@ public sealed partial class ImpactEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "impacts";
 
+    /// <summary>This entry's template in the registry views (<see cref="RegistryViews.EntryOf"/>): every component of
+    /// it, read-only, through its kinds (<c>Template.Get&lt;TimeSpan&gt;("components[lifeTime].lifeTime")</c>); edit one
+    /// through the registry field that covers it, or <see cref="RegistryStage.View"/>. Nothing is read until a field is;
+    /// a read throws <see cref="KilnUnavailableException"/> before the views open (inside GameStart). Since 0.2.0-dev.32.</summary>
+    public RegistryViewEntry Template => RegistryViews.EntryOf("impacts", Id);
+
     /// <summary>What the impact is: a projectile, which flies from where it is launched (its speed is the launching item's, items.launch.speed), or an area, which acts where it is spawned.</summary>
     [RegistryField("impacts.kind", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public ImpactKind Kind => (ImpactKind)RegistryCells.Enum(_c, ImpactFields.Kind, _i, ImpactKindNames.All);

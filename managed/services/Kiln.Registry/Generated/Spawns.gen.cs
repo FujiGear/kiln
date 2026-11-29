@@ -17,6 +17,12 @@ public sealed partial class SpawnerEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "spawns";
 
+    /// <summary>This entry's template in the registry views (<see cref="RegistryViews.EntryOf"/>): every component of
+    /// it, read-only, through its kinds (<c>Template.Get&lt;TimeSpan&gt;("components[lifeTime].lifeTime")</c>); edit one
+    /// through the registry field that covers it, or <see cref="RegistryStage.View"/>. Nothing is read until a field is;
+    /// a read throws <see cref="KilnUnavailableException"/> before the views open (inside GameStart). Since 0.2.0-dev.32.</summary>
+    public RegistryViewEntry Template => RegistryViews.EntryOf("spawns", Id);
+
     /// <summary>How many creatures one spawn brings.</summary>
     public SpawnerAmount Amount => new(_c, _i);
 

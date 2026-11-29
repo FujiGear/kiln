@@ -506,6 +506,7 @@ Env make_env() {
     // a live report's JSON and file on a thread of its own, never on the world tick (owner 11-26)
     e.post_report = [](std::function<void()> fn) { report_writer().post(std::move(fn)); };
     e.post_work = [](std::function<void()> fn) { base_worker().post(std::move(fn)); };
+    e.warm_views = [] { base_worker().post([] { views::warm_catalog(); }); };  // review of J1d
     e.write_data = [](const std::string& rel, const std::string& text) { return write_whole(data_root() / u8(rel), text); };
     e.read_data = [](const std::string& rel) { return read_whole(data_root() / u8(rel)); };
     e.data_exists = [](const std::string& rel) {

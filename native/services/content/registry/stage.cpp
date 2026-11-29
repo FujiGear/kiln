@@ -545,6 +545,7 @@ struct Runner::Impl {
     std::map<std::string, std::string> sides;
     bool registry_users = false;  // set_order named a mod whose code uses the registry API (review4 NS1)
     bool view_readers = false;    // ... a mod whose code reads registry views (dev.32 J1b): finish() warms a deferred base
+    bool view_catalog = false;    // ... or advanced views only (review of J1d): finish() asks for the view catalog (Env::warm_views)
     bool order_set = false;
     // The Gate (DESIGN 3.3): mod -> 1 for a mod built for the Gate (set_order's "gate": 1, else the folders' manifests); a mod
     // not here is generation 0. A composition input (P3x's plan cache keys it).
@@ -1453,6 +1454,7 @@ KilnResult Runner::set_order(const std::string& order_json) {
     d_->order_set = true;
     d_->registry_users = users;
     d_->view_readers = readers;
+    d_->view_catalog = readers || !advanced.empty();
     if (!advanced.empty()) {
         std::string names;
         for (const std::string& m : advanced) names += (names.empty() ? "" : ", ") + m;
@@ -3126,6 +3128,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             if (fn) fn(std::move(r));
         });
     }
+    if (d.env.warm_views && d.view_catalog) d.env.warm_views();  // review of J1d: the view catalog on Kiln's worker, never on the tick
     notify_ready(ready, Phase::Start, gen);
     // the end of a successful start: plans no start needs any more go (never on an error path: a start without a base, an
     // index that could not be read, a refused rollback, a plan that was not written; an exception above never gets here)

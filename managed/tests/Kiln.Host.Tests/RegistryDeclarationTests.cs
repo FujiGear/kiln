@@ -124,6 +124,29 @@ public sealed class RegistryDeclarationTests
         }
         finally { Directory.Delete(directory, recursive: true); }
     }
+    // review of J1d: a mod that edits through a view (stage.View(..)[id].Set: RegistryViewEdits, RegistryViewEdit), reads a
+    // registry entry's template (the generated Template property: RegistryViewEntry) or keeps a view (RegistryView) reads registry
+    // views too, without naming RegistryViews: the start builds the view catalog off the tick for it
+    [Fact]
+    public void AModThatEditsThroughAViewOrReadsATemplateIsAViewReader()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "registry-view-edits-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            foreach (var type in new[] { "RegistryViewEdits", "RegistryViewEdit", "RegistryViewEntry", "RegistryView" })
+            {
+                var folder = Path.Combine(directory, type);
+                Directory.CreateDirectory(folder);
+                Assert.True(RegistryDeclarations.ReadsViews(Reference(folder, type + "User", "Kiln.Registry", "Kiln.Registry", type)), type);
+            }
+            var other = Path.Combine(directory, "other");
+            Directory.CreateDirectory(other);
+            Assert.False(RegistryDeclarations.ReadsViews(Reference(other, "Entries", "Kiln.Registry", "Kiln.Registry", "RegistryEntry")),
+                "a registry entry alone is the registry API");
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
     private static string Reference(string directory, string name, string assembly, string ns, string type)
     {
         var metadata = new MetadataBuilder();

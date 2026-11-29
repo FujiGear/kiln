@@ -269,6 +269,9 @@ internal static class RegistryRuntime
     internal static Func<ModContext, RegistryEntryPoint, string?>? Reauthor;
     internal static Action<string?>? WorldChanged;
     internal static Action<RegistryReadyPhase, ulong, RegistryWorld?>? Ready;
+    // review of J1d: the load order names a mod that reads registry views (Kiln.Host, as the stage's "views" flags): the registry's
+    // ready warms Kiln.Registry's view catalog off the tick
+    internal static volatile bool ViewReaders;
     internal static volatile RegistryReadyState? LastReady;
     internal static void PublishReady(RegistryReadyPhase phase, ulong generation, RegistryWorld? world)
     {

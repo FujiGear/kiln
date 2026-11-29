@@ -143,7 +143,7 @@
              "before": ["if (!Kiln.Registry.Registries.Available) return;", "var registry = Kiln.Registry.Registries.For(context);"] },
       "2": { "wrap": "method" }
     } },
-    "docs/kiln/modding/registries/views.md": { "cover": "all", "fences": { "1": { "wrap": "method" } } },
+    "docs/kiln/modding/registries/views.md": { "cover": "all", "fences": { "1": { "wrap": "method" }, "2": { "wrap": "method" }, "3": { "wrap": "method" }, "4": { "wrap": "method", "stubs": ["System.Guid template"] } } },
     "docs/kiln/modding/registries/world.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } }
   }
 }

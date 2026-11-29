@@ -9,15 +9,27 @@
  *  - advanced views are every other resource type of the running build (quests, NPC dialogs, materials, UI data, ...): Kiln
  *    names derived from the game's reflection on the first build Kiln maps ("npcDialog", "rewardItems[].count") and kept by
  *    Kiln's alias table when a game update renames a type or a member. Tier Advanced (D5): verified per game build (a field
- *    is readable when its member resolves on this build's reflection), not lab-proven; read-only in v1. A field a registry
+ *    is readable when its member resolves on this build's reflection), not lab-proven; read-only here. A field a registry
  *    covers names that registry field ("coveredBy"), the stable way to the same data.
  * Ids are Kiln ids ("game:<stable name>", the debug name in lower case with the registries' clash suffixes; an entry without
- * a name "game:<view in lower case>_<first 8 hex digits of its GUID>"). Fields are Kiln paths ("xpReward", "rewardItems",
+ * a name "game:<view in lower case>_<first 8 hex digits of its GUID>"; since 0.2.0-dev.32 a resource in several parts, such as
+ * the world scene's chunks, is one entry per part: part 0 the resource's id, part k "<id>.p<k>"; on an advanced view the selector
+ * "guid:<GUID>" names the entries of the resource with that GUID, the game's GUID text, part 0 first). Fields are Kiln paths ("xpReward", "rewardItems",
  * "rewardItems[2].count"; a list's element by index). No member of this table takes or gives a game type, member, offset or
  * address.
  *
  * Values (JSON): numbers, true/false, enum and flag values by Kiln name, ids (another view's entry when one has the GUID, else
  * the GUID text; null for none), text, lists (a list of structs: objects with flat dotted Kiln keys).
+ *
+ * Variants (since 0.2.0-dev.32 J1d, table size 56): a member that holds one of several kinds of value (a template's components,
+ * a sequence's events, a collider's shapes) is a field of type "variant" (one member) or a list with element "variant"; its
+ * "kinds" are Kiln names ("lifeTime", from the type's last name, kept by the alias table), each with fields of its own
+ * (kind_fields_json). A path names a kind with a selector: "components[lifeTime].lifeTime" (the first component of that kind),
+ * "components[lifeTime#1].lifeTime" (the second), "components[lifeTime]" (the component whole), "components[3]" (the fourth,
+ * whatever its kind); a kind read whole is an object of its fields with "$kind", its Kiln name. A field a registry row maps at
+ * one element (an index, a kind's k-th: "components[level].dataStorage[0]" is creatures.level) lists it in "covers".
+ * Read-only here: an edit is a registry edit of the field that covers it (Kiln.Registry's RegistryStage.View), with the mod's
+ * owner. A 48-byte table (dev.32 beta) has no kind_fields_json: check header.size before calling it.
  *
  * Conventions: strings in are UTF-8 KilnStr (ptr may be NULL only when len is 0), at most 1024 bytes (a selector 4096); text
  * out is copied into buf, NUL-terminated, cut at cap, *out_len (may be NULL) = the whole length without the NUL; buf may be
@@ -70,6 +82,16 @@ typedef struct KilnRegistryViewApi {
     /* Every field of one entry: {"view", "id", "tier", "fields": {"<path>": value}, "refused": {"<path>": "<reason>"}}
      * (a list's element fields come inside the list's value). */
     KilnResult(KILN_CALL* entry_json)(KilnStr view, KilnStr id, char* buf, size_t cap, size_t* out_len);
+    /* (since 0.2.0-dev.32 J1d; header.size >= 56) The fields of one kind of a variant field, kind = "<field>[<kind>]"
+     * ("components[lifeTime]", a nested one "components[colliderResourceComponent].colliders[].dataArray[sphereColliderData]"):
+     * {"view", "field": the variant field's path, "kind", "tier": "advanced", "fields": [rows as fields_json's, paths from the
+     * view's root ("components[lifeTime].lifeTime")], "truncated"?}. Derived at the first call that needs a kind, then kept.
+     * Rows (here and in fields_json) gain "kinds" (a variant's Kiln kind names), "kindsRefused" ({name: reason}: a name two of
+     * its types derive, a pinned kind whose type is gone), "entry" (the covering registry's entries are this view's),
+     * "covers" ([{"at": a Kiln path with indices or kinds, "by": "<registry>.<field>", "exact", "entry"?, "writable"?}]). A view
+     * of views_json may name "entryView": a registry whose entries are an advanced view's (impacts, creatures and storage:
+     * templates). KILN_ERR_INVALID_ARGUMENT: not a kind selector. */
+    KilnResult(KILN_CALL* kind_fields_json)(KilnStr view, KilnStr kind, char* buf, size_t cap, size_t* out_len);
 } KilnRegistryViewApi;
 
 #ifdef __cplusplus
@@ -78,8 +100,9 @@ typedef struct KilnRegistryViewApi {
 #else
 #define KILN_REG_VIEW_ASSERT _Static_assert
 #endif
-KILN_REG_VIEW_ASSERT(sizeof(KilnRegistryViewApi) == 48 && offsetof(KilnRegistryViewApi, views_json) == 8 &&
+KILN_REG_VIEW_ASSERT(sizeof(KilnRegistryViewApi) == 56 && offsetof(KilnRegistryViewApi, views_json) == 8 &&
     offsetof(KilnRegistryViewApi, fields_json) == 16 && offsetof(KilnRegistryViewApi, read) == 24 &&
-    offsetof(KilnRegistryViewApi, select) == 32 && offsetof(KilnRegistryViewApi, entry_json) == 40, "KilnRegistryViewApi v1");
+    offsetof(KilnRegistryViewApi, select) == 32 && offsetof(KilnRegistryViewApi, entry_json) == 40 &&
+    offsetof(KilnRegistryViewApi, kind_fields_json) == 48, "KilnRegistryViewApi v1 (dev.32 J1d tail: kind_fields_json)");
 #undef KILN_REG_VIEW_ASSERT
 #endif

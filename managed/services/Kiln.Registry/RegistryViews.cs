@@ -50,6 +50,11 @@ public enum RegistryViewFieldType
     Struct,
     /// <summary>A member the view cannot read in this release (<see cref="RegistryViewField.Reason"/> says why).</summary>
     Unread,
+    /// <summary>A member that holds one of several kinds of value (a template's components, a sequence's events, a collider's
+    /// shapes): its kinds are <see cref="RegistryViewField.Kinds"/>, each with fields of its own (<see cref="RegistryView.Kind"/>).
+    /// A path names one kind with a selector: <c>"components[lifeTime].lifeTime"</c>; a list of them has this element type.
+    /// Since 0.2.0-dev.32.</summary>
+    Variant,
 }
 
 /// <summary>Whether a field can be read on this game build.</summary>
@@ -78,7 +83,9 @@ public enum RegistryViewFieldState
 /// <c>"&lt;list&gt;[].&lt;field&gt;"</c>); null for other fields.</param>
 /// <param name="Values">An enum's or flags' Kiln names.</param>
 /// <param name="Ref">An id field: the view whose entries it names; null when none.</param>
-/// <param name="ReadOnly">No edit takes it here (every advanced field; a registry's read-only fields).</param>
+/// <param name="ReadOnly">No edit takes it here: a registry's read-only fields, and every advanced field but one a registry field
+/// maps one to one over its own entries (<see cref="RegistryViewField.Entry"/>, <see cref="RegistryViewField.Exact"/>), which <see cref="RegistryStage.View"/> edits as
+/// that registry field (since 0.2.0-dev.32).</param>
 /// <param name="State">Whether it reads on this build.</param>
 /// <param name="Reason">Why it does not, in Kiln words; null when it does.</param>
 /// <param name="CoveredBy">The registry field over the same member (<c>"items.maxStack"</c>): the stable way to read and
@@ -92,6 +99,59 @@ public sealed record RegistryViewField(string Path, RegistryViewFieldType Type, 
 {
     /// <summary>It reads on this build (<see cref="RegistryViewFieldState.Readable"/> or <see cref="RegistryViewFieldState.Mapped"/>).</summary>
     public bool Readable => State is RegistryViewFieldState.Readable or RegistryViewFieldState.Mapped;
+
+    /// <summary>A <see cref="RegistryViewFieldType.Variant"/> field (or a list of them): the Kiln names of the kinds of value it
+    /// holds (<c>"lifeTime"</c>, <c>"level"</c>), each with fields of its own (<see cref="RegistryView.Kind"/>); empty for other
+    /// fields. Since 0.2.0-dev.32.</summary>
+    public IReadOnlyList<string> Kinds { get; init; } = [];
+
+    /// <summary>Kind names this field does not give on this build, with the reason (a name two of its types derive: use one of
+    /// the names they got instead). Since 0.2.0-dev.32.</summary>
+    public IReadOnlyDictionary<string, string> KindsRefused { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Registry fields that map one element of this field (an index, the k-th of a kind):
+    /// <c>"components[level].dataStorage[0]"</c> is <c>creatures.level</c>. <see cref="CoveredBy"/> names a field that maps the
+    /// whole row. Since 0.2.0-dev.32.</summary>
+    public IReadOnlyList<RegistryViewCover> Covers { get; init; } = [];
+
+    /// <summary><see cref="CoveredBy"/>'s registry has this view's entries as its own (the impacts, creatures and storage
+    /// registries' entries are templates): an edit through the view (<see cref="RegistryStage.View"/>) is that entry's edit.
+    /// Since 0.2.0-dev.32.</summary>
+    public bool Entry { get; init; }
+}
+
+/// <summary>A registry field that maps one element of a view field (<see cref="RegistryViewField.Covers"/>). Since 0.2.0-dev.32.</summary>
+/// <param name="At">The view path it maps, with its index or kind (<c>"components[level].dataStorage[0]"</c>).</param>
+/// <param name="By">The registry field (<c>"creatures.level"</c>).</param>
+/// <param name="Exact">It holds the same number or true/false (see <see cref="RegistryViewField.Exact"/>).</param>
+/// <param name="Entry">Its registry's entries are this view's (see <see cref="RegistryViewField.Entry"/>).</param>
+/// <param name="Writable">An edit through the view takes it (<see cref="RegistryStage.View"/>): exact, over the registry's own
+/// entries, and a registry field that takes edits.</param>
+[Experimental("KILNX031")]
+public sealed record RegistryViewCover(string At, string By, bool Exact, bool Entry, bool Writable);
+
+/// <summary>One kind of value of a variant field (a template's <c>components[lifeTime]</c>), with its own fields, their paths
+/// from the view's root (<c>"components[lifeTime].lifeTime"</c>). Since 0.2.0-dev.32.</summary>
+[Experimental("KILNX031")]
+public sealed class RegistryViewKind
+{
+    internal RegistryViewKind(string view, string field, string name, IReadOnlyList<RegistryViewField> fields) =>
+        (View, Field, Name, Fields) = (view, field, name, fields);
+
+    /// <summary>The view's name.</summary>
+    public string View { get; }
+
+    /// <summary>The variant field's path (<c>"components"</c>).</summary>
+    public string Field { get; }
+
+    /// <summary>The kind's Kiln name (<c>"lifeTime"</c>).</summary>
+    public string Name { get; }
+
+    /// <summary>The kind's fields on this game build, their paths from the view's root.</summary>
+    public IReadOnlyList<RegistryViewField> Fields { get; }
+
+    /// <inheritdoc/>
+    public override string ToString() => $"{View}.{Field}[{Name}]";
 }
 
 /// <summary>Every field of one entry as copied values, and the fields it refused with their reasons.</summary>
@@ -113,7 +173,8 @@ public sealed record RegistryViewSnapshot(string View, RegistryId Id, IReadOnlyD
 /// <para>Two tiers (<see cref="RegistryViewTier"/>): a <i>stable</i> view is one of Kiln's registries, mapped and proven per game
 /// build; an <i>advanced</i> view is any other resource type of the running game (quests, NPC dialogs, materials, UI data), under
 /// Kiln names that follow the game's reflection and are verified per build. A field that a registry covers names the stable way
-/// to the same data (<see cref="RegistryViewField.CoveredBy"/>). To change data, use <see cref="Registry"/>: views never write.</para>
+/// to the same data (<see cref="RegistryViewField.CoveredBy"/>). To change data, use <see cref="Registry"/>: views never write; an
+/// edit by a view's path (<see cref="RegistryStage.View"/>) is the registry edit of the field that covers it.</para>
 /// <para>Availability: the views open once the game's resources are loaded. Before that, every call throws
 /// <see cref="KilnUnavailableException"/> with the reason; ask <see cref="Available"/> first, or catch it and try again later.</para>
 /// <para>Reads: a field that cannot be read for one entry says so for that entry only (<see cref="RegistryView.TryRead"/>,
@@ -157,6 +218,25 @@ public static class RegistryViews
         }
     }
 
+    /// <summary>The view whose entries are a registry's entries (the impacts, creatures and storage registries: <c>template</c>),
+    /// and that registry entry in it: every member of the game's data behind the entry, read-only (a template's components through
+    /// kinds: <c>"components[lifeTime].lifeTime"</c>). Nothing is read until a field is. The generated <c>Template</c> property
+    /// of those registries' entries is this. Since 0.2.0-dev.32.</summary>
+    /// <param name="registry">The registry's name (<c>"impacts"</c>).</param>
+    /// <param name="id">The entry's Kiln id: a template's id is the same in the registry and in the view (both name templates by
+    /// one rule). A registry whose ids follow a rule of its own (items, abilities) has no view whose entries are its own.</param>
+    /// <returns>The entry of the view.</returns>
+    /// <exception cref="KilnUnavailableException">Kiln serves no views here yet, or no view has the registry's entries on this build.</exception>
+    [AnyThread, RequiresCapability(Service)]
+    public static RegistryViewEntry EntryOf(string registry, RegistryId id)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(registry);
+        if (id.Value is null) throw new ArgumentException("an empty registry id", nameof(id));
+        var (views, entryViews) = Catalog();
+        if (entryViews.TryGetValue(registry, out var name) && views.TryGetValue(name, out var view)) return view[id];
+        throw new KilnUnavailableException(Service, $"{registry}: no view has its entries on this game build");
+    }
+
     /// <summary>A view by its name (<c>"items"</c>, <c>"quest"</c>); null when this game build has none.</summary>
     /// <param name="name">The view's Kiln name, as <see cref="RegistryView.Name"/>.</param>
     /// <returns>The view, or null.</returns>
@@ -166,7 +246,43 @@ public static class RegistryViews
     public static RegistryView? Find(string name)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        return All.FirstOrDefault(v => string.Equals(v.Name, name, StringComparison.Ordinal));
+        return Catalog().Views.TryGetValue(name, out var view) ? view : null;
+    }
+
+    // review of J1d: the catalog's views by name, read once per backend: the catalog never changes while the process runs, and
+    // Find runs once per edit through a view (RegistryStage.View's Set and Target), per Template (EntryOf) and per read of a
+    // found view, often on the tick, so each call read and parsed every view's row; a view found again is the same object, its
+    // fields and kinds asked once
+    private static readonly object CatalogGate = new();
+    private static (IBackend Backend, Dictionary<string, RegistryView> Views, Dictionary<string, string> EntryViews)? _catalog;
+    private static (Dictionary<string, RegistryView> Views, Dictionary<string, string> EntryViews) Catalog()
+    {
+        var backend = Backend() ?? throw new KilnUnavailableException(Service, "Kiln serves no registry views here");
+        lock (CatalogGate)  // one build: a call while the warm builds it waits for it
+        {
+            if (_catalog is { } known && ReferenceEquals(known.Backend, backend)) return (known.Views, known.EntryViews);
+            var json = Call(b => b.Views(out var text) is var rc ? (rc, text) : default, "views");
+            var views = new Dictionary<string, RegistryView>(StringComparer.Ordinal);
+            var entryViews = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var v in (JsonArray?)json["views"] ?? [])
+            {
+                var name = v!["name"]!.GetValue<string>();
+                views[name] = new(name, v["tier"]!.GetValue<string>() == "stable" ? RegistryViewTier.Stable : RegistryViewTier.Advanced);
+                if (v["entryView"]?.GetValue<string>() is { Length: > 0 } entryView) entryViews[name] = entryView;
+            }
+            _catalog = (backend, views, entryViews);
+            return (views, entryViews);
+        }
+    }
+
+    // review of J1d: a start whose order names a mod that reads views (Kiln.Host sets RegistryRuntime.ViewReaders) warms the catalog
+    // above on a pool thread at the registry's ready (the stage's end, where the native catalog is warmed on Kiln's worker), so the
+    // first Find or edit through a view on the tick parses nothing; a call while it runs waits for it. Kiln.Registry subscribes when
+    // it loads (RegistryViewsWarm), and warms at once when it loads after that start's ready.
+    internal static void WarmCatalog()
+    {
+        try { if (Backend() is not null) Catalog(); }
+        catch (Exception) { /* not open yet, or refused: the first call reads it and says why */ }
     }
 
     // ---- the native table, or a test's
@@ -178,6 +294,12 @@ public static class RegistryViews
         int Read(string view, string id, string field, out string text);
         int Select(string view, string selector, out string text);
         int Entry(string view, string id, out string text);
+        // dev.32 J1d (the table's tail): a kind's fields; a table without it refuses
+        int KindFields(string view, string kind, out string text)
+        {
+            text = "this Kiln's kiln.registry.view lists no kinds of value (it is older than 0.2.0-dev.32)";
+            return Unavailable;
+        }
     }
 
     /// <summary>A test's backend instead of the native table (null: the native one).</summary>
@@ -211,7 +333,9 @@ public static class RegistryViews
             public delegate* unmanaged[Cdecl]<NativeStr, NativeStr, NativeStr, byte*, nuint, nuint*, int> Read;
             public delegate* unmanaged[Cdecl]<NativeStr, NativeStr, byte*, nuint, nuint*, int> Select;
             public delegate* unmanaged[Cdecl]<NativeStr, NativeStr, byte*, nuint, nuint*, int> Entry;
+            public delegate* unmanaged[Cdecl]<NativeStr, NativeStr, byte*, nuint, nuint*, int> KindFields;  // dev.32 J1d: header.size >= 56
         }
+        private const uint V1Size = 48;  // a dev.32 beta table: no KindFields
 
         private static readonly object Gate = new();
         private static NativeBackend? _instance;
@@ -227,7 +351,7 @@ public static class RegistryViews
                 {
                     if (_instance is not null) return _instance;
                     var t = (Table*)Kiln.Backend.Current.Service(Service, 1);
-                    if (t == null || t->Header.Size < (uint)sizeof(Table) || t->Entry == null) return null;
+                    if (t == null || t->Header.Size < V1Size || t->Entry == null) return null;
                     return _instance = new NativeBackend(t);
                 }
             }
@@ -286,6 +410,18 @@ public static class RegistryViews
             text = result;
             return rc;
         }
+        public int KindFields(string view, string kind, out string text)
+        {
+            if (_t->Header.Size < (uint)sizeof(Table) || _t->KindFields == null)
+            {
+                text = "this Kiln's kiln.registry.view lists no kinds of value (it is older than 0.2.0-dev.32)";
+                return Unavailable;
+            }
+            string result = "";
+            var rc = With(view, v => With(kind, k => Text((b, c, l) => _t->KindFields(v, k, (byte*)b, c, (nuint*)l), out result)));
+            text = result;
+            return rc;
+        }
     }
 }
 
@@ -316,15 +452,97 @@ public sealed class RegistryView
     public RegistryViewField? Field(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        var generic = RegistrySchema.Normalise(path);
-        return Fields.FirstOrDefault(f => f.Path == generic);
+        var generic = KindGeneric(path);
+        // dev.32 J1d: a path through a kind is a row of that kind's fields ("components[lifeTime].lifeTime"); a path that ends at
+        // a kind ("components[lifeTime]") is no field (Kind(path) gives it)
+        if (LastKind(generic) is { } at)
+        {
+            var close = generic.IndexOf(']', at);
+            if (close == generic.Length - 1) return null;
+            var kind = Kind(generic[..(close + 1)]);
+            var row = kind?.Fields.FirstOrDefault(f => f.Path == generic);
+            if (row is null && generic.EndsWith("[]", StringComparison.Ordinal))
+                row = kind?.Fields.FirstOrDefault(f => f.Path == generic[..^2] && f.Type == RegistryViewFieldType.List);
+            return row;
+        }
+        var found = Fields.FirstOrDefault(f => f.Path == generic);
+        if (found is null && generic.EndsWith("[]", StringComparison.Ordinal))
+            found = Fields.FirstOrDefault(f => f.Path == generic[..^2] && f.Type == RegistryViewFieldType.List);
+        return found;
+    }
+
+    /// <summary>One kind of value of a variant field, with its fields: <c>Kind("components[lifeTime]")</c>, a kind of a variant
+    /// inside a kind <c>Kind("components[colliderResourceComponent].colliders[].dataArray[sphereColliderData]")</c>. Asked once
+    /// per kind, then kept. Null when the field holds no such kind on this build (<see cref="RegistryViewField.KindsRefused"/>
+    /// may say why). Since 0.2.0-dev.32.</summary>
+    /// <param name="kind">The variant field's path and the kind's Kiln name in brackets.</param>
+    /// <returns>The kind, or null.</returns>
+    /// <exception cref="ArgumentException"><paramref name="kind"/> is empty or names no kind (<c>"&lt;field&gt;[&lt;kind&gt;]"</c>).</exception>
+    /// <exception cref="KilnUnavailableException">Kiln serves no views here yet.</exception>
+    /// <example><code>
+    /// RegistryViewKind? life = RegistryViews.Find("template")!.Kind("components[lifeTime]");
+    /// foreach (var f in life?.Fields ?? []) Log.Info($"{f.Path}: {f.Type}, covered by {f.CoveredBy}");
+    /// </code></example>
+    [AnyThread, RequiresCapability(RegistryViews.Service)]
+    public RegistryViewKind? Kind(string kind)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(kind);
+        var generic = KindGeneric(kind);
+        lock (_kinds)
+            if (_kinds.TryGetValue(generic, out var known)) return known;
+        var backend = RegistryViews.Backend() ?? throw new KilnUnavailableException(RegistryViews.Service, "Kiln serves no registry views here");
+        var rc = backend.KindFields(Name, generic, out var text);
+        if (rc == RegistryViews.InvalidArgument) throw new ArgumentException(text, nameof(kind));
+        if (rc == RegistryViews.NotFound) return null;
+        if (rc != RegistryViews.Ok) throw new KilnUnavailableException(RegistryViews.Service, text);
+        var json = JsonNode.Parse(text) ?? throw new InvalidOperationException("registry view: no answer to kind fields");
+        var made = new RegistryViewKind(Name, json["field"]?.GetValue<string>() ?? "", json["kind"]?.GetValue<string>() ?? "", ParseFields(json));
+        lock (_kinds) _kinds[generic] = made;
+        return made;
+    }
+
+    private readonly Dictionary<string, RegistryViewKind> _kinds = new(StringComparer.Ordinal);
+
+    // "components[lifeTime#1].dataStorage[2]" -> "components[lifeTime].dataStorage[]": an index is "[]", a kind keeps its name
+    internal static string KindGeneric(string path)
+    {
+        var sb = new StringBuilder(path.Length);
+        for (int i = 0; i < path.Length; i++)
+        {
+            if (path[i] != '[') { sb.Append(path[i]); continue; }
+            int end = path.IndexOf(']', i);
+            if (end < 0) { sb.Append(path, i, path.Length - i); break; }
+            var inner = path[(i + 1)..end];
+            if (inner.Length > 0 && !char.IsAsciiDigit(inner[0]))
+            {
+                int hash = inner.IndexOf('#');
+                sb.Append('[').Append(hash < 0 ? inner : inner[..hash]).Append(']');
+            }
+            else sb.Append("[]");
+            i = end;
+        }
+        return sb.ToString();
+    }
+
+    // the '[' of the last kind selector in a generic path; null when it names no kind
+    internal static int? LastKind(string generic)
+    {
+        int? last = null;
+        for (int i = 0; i < generic.Length; i++)
+            if (generic[i] == '[' && i + 1 < generic.Length && generic[i + 1] != ']' && generic.IndexOf(']', i) > 0) last = i;
+        return last;
     }
 
     /// <summary>The ids a selector names, in the view's order: an id, a case-insensitive glob over ids
     /// (<c>"game:quest_*"</c>, <c>"*"</c>), or an entry's debug name (a stable view reads it as a registry edit does:
-    /// <c>"Material_T1_Wood_Logs"</c> is <c>game:material_t1_wood_logs</c>). The first call on an advanced view lists its
+    /// <c>"Material_T1_Wood_Logs"</c> is <c>game:material_t1_wood_logs</c>). A resource in several parts (the world scene's
+    /// chunks) is one entry per part: part 0 has the resource's id, part k <c>"&lt;id&gt;.p&lt;k&gt;"</c>, and a debug name names
+    /// part 0 (since 0.2.0-dev.32). On an advanced view, <c>"guid:&lt;GUID&gt;"</c> selects the entry of the resource with that
+    /// GUID (<c>"guid:" + spawned.Template</c>: the Kiln id of a GUID a live API gave you; part 0 first for a resource in parts;
+    /// since 0.2.0-dev.32). The first call on an advanced view lists its
     /// entries, a stable view's first call prepares the registry's values: make it off the game's thread.</summary>
-    /// <param name="selector">An id, a glob (<c>"game:quest_*"</c>, <c>"*"</c> for every entry), or an entry's debug name.</param>
+    /// <param name="selector">An id, a glob (<c>"game:quest_*"</c>, <c>"*"</c> for every entry), an entry's debug name, or
+    /// <c>"guid:&lt;GUID&gt;"</c> (an advanced view).</param>
     /// <returns>The matching ids, in the view's order; empty when nothing matches.</returns>
     /// <exception cref="ArgumentException"><paramref name="selector"/> is null or empty, or not a valid selector.</exception>
     /// <exception cref="KilnUnavailableException">Kiln serves no views here yet.</exception>
@@ -391,9 +609,10 @@ public sealed class RegistryView
     /// <inheritdoc/>
     public override string ToString() => $"{Name} ({Tier})";
 
-    private IReadOnlyList<RegistryViewField> LoadFields()
+    private IReadOnlyList<RegistryViewField> LoadFields() => ParseFields(RegistryViews.Call(b => (b.Fields(Name, out var text), text), "fields"));
+
+    private static IReadOnlyList<RegistryViewField> ParseFields(JsonNode json)
     {
-        var json = RegistryViews.Call(b => (b.Fields(Name, out var text), text), "fields");
         var list = new List<RegistryViewField>();
         foreach (var f in json["fields"]?.AsArray() ?? [])
         {
@@ -402,7 +621,17 @@ public sealed class RegistryView
                 f["element"] is { } el ? Type(el.GetValue<string>()) : null,
                 f["values"]?.AsArray().Select(x => x!.GetValue<string>()).ToArray() ?? [], f["ref"]?.GetValue<string>(),
                 f["readOnly"]?.GetValue<bool>() ?? true, State(f["state"]?.GetValue<string>()), f["reason"]?.GetValue<string>(),
-                f["coveredBy"]?.GetValue<string>(), f["exact"]?.GetValue<bool>() ?? false));
+                f["coveredBy"]?.GetValue<string>(), f["exact"]?.GetValue<bool>() ?? false)
+            {
+                // dev.32 J1d
+                Kinds = f["kinds"]?.AsArray().Select(x => x!.GetValue<string>()).ToArray() ?? [],
+                KindsRefused = f["kindsRefused"]?.AsObject().ToDictionary(x => x.Key, x => x.Value?.GetValue<string>() ?? "", StringComparer.Ordinal)
+                               ?? new Dictionary<string, string>(),
+                Covers = f["covers"]?.AsArray().Where(c => c is not null).Select(c => new RegistryViewCover(c!["at"]!.GetValue<string>(),
+                    c["by"]!.GetValue<string>(), c["exact"]?.GetValue<bool>() ?? false, c["entry"]?.GetValue<bool>() ?? false,
+                    c["writable"]?.GetValue<bool>() ?? false)).ToArray() ?? [],
+                Entry = f["entry"]?.GetValue<bool>() ?? false,
+            });
         }
         return list;
     }
@@ -419,6 +648,7 @@ public sealed class RegistryView
         "text" => RegistryViewFieldType.Text,
         "list" => RegistryViewFieldType.List,
         "struct" => RegistryViewFieldType.Struct,
+        "variant" => RegistryViewFieldType.Variant,
         _ => RegistryViewFieldType.Unread,
     };
 
@@ -549,5 +779,25 @@ public sealed class RegistryViewEntry
         var d = node!.GetValue<double>();
         if (d != Math.Floor(d) || double.IsInfinity(d)) throw new FormatException("not a whole number");
         return checked((long)d);
+    }
+}
+
+/// <summary>review of J1d: warms <see cref="RegistryViews"/>' catalog off the tick at the registry's ready when the order has a view
+/// reader (<see cref="RegistryViews.WarmCatalog"/>).</summary>
+internal static class RegistryViewsWarm
+{
+#pragma warning disable CA2255 // a service assembly subscribes itself when it loads, as Kiln.Gameplay does
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void Subscribe()
+    {
+        RegistryRuntime.Ready += (phase, _, _) => Ask(phase);
+        if (RegistryRuntime.LastReady is { } ready) Ask(ready.Phase);
+    }
+#pragma warning restore CA2255
+
+    private static void Ask(RegistryReadyPhase phase)
+    {
+        if (phase == RegistryReadyPhase.Start && RegistryRuntime.ViewReaders)
+            ThreadPool.UnsafeQueueUserWorkItem(static _ => RegistryViews.WarmCatalog(), null);
     }
 }
