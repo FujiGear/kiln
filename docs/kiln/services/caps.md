@@ -658,3 +658,9 @@ window does not move its target ([ui.md](../ui.md#docking-windows-since-020-dev3
 | `kiln.combat.villagers` | service | core (the table is registered by kiln-combat.dll) | | kiln.combat.villagers' table is here |
 | `combat.villager_guard` | service | kiln-combat.dll at its load (`symbol-missing` when `combat.hits` or `combat.health` did not resolve) | not yet observed in a running game | the villager death guard can run: a lethal hit on a villager with a combat body leaves 1 health ([villager-bodies.md](villager-bodies.md#the-villager-death-guard)); without it kiln.content makes no combat body |
 | `villagers.combat.body` | boot | kiln.content's patches collector, in the boot generation's prepare (only in a start with villager combat blocks) | not yet observed in a running game | villagers got a combat body in this start (the text names them); unavailable, with the reason, when the death guard is off ([villager-bodies.md](villager-bodies.md#fail-closed)) |
+
+## Rows added in 0.2.0-dev.31.34 (villager combat: orders and the two brains)
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `villagers.combat` | managed, with kiln.creatures' rows and at each order | Kiln.Creatures | not yet observed in a running game | a mod can order a villager with a combat body to fight (`VillagerCombat`, [villager-combat.md](villager-combat.md#capability-villagerscombat)): the villager death guard is on and armed (`combat.villager_guard`, bodies in this start), kiln.routines skips a villager's worker (`hold_flags`, 0.2.0-dev.31.34), and kiln.creatures gates his enemy brain (`villager_brains_status`; `faulted` when kiln.world refused its stage on enemy01). Off: `Fight` and `Order` answer `Unavailable`, and every body keeps its enemy brain off |

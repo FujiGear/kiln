@@ -159,6 +159,11 @@ the start of the next step and the task completes on that step's Post. What the 
   hooks decide for it in the routine's place (it stands, it stays awake) and its routine is suspended as by a manual
   command (`ManualSuspended`, `LastReason` `ManualCommand`); after the hold the routine stays suspended until `Resume`,
   which ends a hold (`Villager.Release`) as it ends a Follow.
+- **A hold that skips the worker** (since 0.2.0-dev.31.34): while a villager with a combat body fights
+  ([villager-combat.md](villager-combat.md#the-two-brains)), his hold carries `KILN_ROUTINES_HOLD_SKIP_WORKER` and the
+  game's villager worker does not run for him at all (no command, no interrupt pass, no state machine, no way home); his
+  enemy brain moves him. His routine is suspended as by any hold. When the fight ends under a Follow's or a HoldAt's hold,
+  that hold goes on without the flag. `hold_flags()` says whether this kiln.routines takes it.
 - **Manual commands suspend.** `Villager.GoTo`, `Teleport`, `Stay` or `Follow` (or any other source of the game's Reset
   or GoTo command that the villager takes: a native plugin, another loader) suspend its routine: the running task ends
   `Suspended`, the assignment becomes `ManualSuspended` (event reason `ManualSuspended`), and the game decides for the

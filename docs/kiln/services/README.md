@@ -98,6 +98,7 @@ row above and grows its own page.
 | [client-crosshair.md](client-crosshair.md) | kiln.client.crosshair / `Crosshair` (Kiln.Client): a read-only copy of the game client's own crosshair hit (hit or miss, position, normal, distance, entity, voxel material) with session, step, sequence and age; any thread (since mod API 0.2.22) |
 | [client-game-input.md](client-game-input.md) | kiln.client.game_input / `GameInput` (Kiln.Client): the local player's game actions after the game resolved its input, pressed or released for one input step, repeated at an interval; menu, Kiln-UI and focus gates; stale presses cleared by Kiln (since mod API 0.2.28) |
 | [mod-values.md](mod-values.md) | `Kiln.ModValues` / kiln.mod-values: mods' own per-character counters, currencies and experience with levels; server ledger saved with the character, the owner's synced copy, carried progress |
+| [villager-combat.md](villager-combat.md) | `VillagerCombat` (Kiln.Creatures): a mod's orders to villagers with a combat body (escort, hold, watch, attack, stand), the two brains one at a time (kiln.routines' worker skip, kiln.creatures' enemy brain gate), downings and their events (since mod API 0.2.31) |
 | [routines.md](routines.md) | kiln.routines / `Routines`, `RoutineBlock` (Kiln.Blocks): villager day plans (windows of the game day with the game's own idle, roam, sit, inspect and sleep tasks), keep-awake, manual commands that suspend a plan until `Resume`, assignments saved with the world |
 
 ## Native rules
