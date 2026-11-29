@@ -90,6 +90,40 @@ public sealed unsafe class CreativeEffectsIntegrationTests
     }
 
     [Fact]
+    public void TheReplyToASwitchSaysInPlainWordsWhatIsOnOrOffNow()
+    {
+        using var f = new Fixture();
+        var off = Creative.SetEffect(P, "free-crafting", false);
+        Assert.True(off.Ok);
+        Assert.Equal("Free crafting is off.", off.Message);
+        var on = Creative.SetEffect(P, "free-crafting", true);
+        Assert.True(on.Ok);
+        Assert.Equal("Free crafting is on.", on.Message);
+        var other = new RuleSet(RuleScope.ForPlayer(P), new PlayerRules { MinStamina = 0.5 }, "other", "other", null);
+        var sets = Get<List<RuleSet>>(typeof(RulesRuntime), "SetsList");
+        sets.Add(other);
+        try
+        {
+            var shared = Creative.SetEffect(P, "stamina", false);
+            Assert.Equal("Keep stamina up is off. Another mod or rule also grants it, so it may still apply.", shared.Message);
+        }
+        finally { sets.Remove(other); }
+    }
+
+    [Fact]
+    public void EveryEffectHasAPlainNameNotAListOfRules()
+    {
+        Assert.All(CreativeEffects.All, e =>
+        {
+            Assert.DoesNotContain("+", e.Label);
+            Assert.DoesNotContain("/", e.Label);
+            Assert.DoesNotContain("(", e.Label);
+            Assert.True(e.Label.Length <= 32, e.Label);
+        });
+        Assert.Equal(CreativeEffects.All.Length, CreativeEffects.All.Select(e => e.Label).Distinct().Count());
+    }
+
+    [Fact]
     public void EveryOptionalRuleBelongsToExactlyOneStableEffectGroup()
     {
         var fields = typeof(PlayerRules).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(f => f.Name).Order().ToArray();
