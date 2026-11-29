@@ -793,3 +793,52 @@ Kiln's use: `native/services/ui/popups.cpp`, feature `ui.popups` (`sigdb/symbols
   error popup byte after the frame (kiln.ui's `popups`). Kiln.Ui leaves out the marks of covered slots, all of them while a
   rect is unknown or the error popup shows. Not read: the menu's own `+0xb94` state (only alive inside the frame) and the
   panel's layer. Unverified in a client: the panel rect lands on the menu as drawn, and the first-frame behaviour.
+
+## The HUD's experience line (client 26430625; 0.2.0-dev.31.35, Living Legends #41, #42)
+
+Static analysis of client 26430625 (rizin and byte scans, no decompiler), with the six sites below confirmed live on the
+owner's client with gdb on 11-29 (the same thread for `player_ui` and the HUD in that session, `xpBarDisplayTime` 8.0 s,
+the label's text not NUL-terminated). The full notes are the lane's (`/mnt/Dongus/kiln-wave/dev31/out/xp-line/static.md`,
+`live.md`); sigdb: `sigdb/symbols/client.d/dev31-xp-line.json`, pinned by `tools/sigport/tests/test_xp_line.py`.
+
+**The line.** There is no list of XP lines: one widget with one state block. `player_ui` (`0x2b8430`) counts the local
+player's `XPGainedEvent`s (`play+0x3010`) and keeps the last one's source byte (`play+0x740`, copied without a range
+check; the event's amount is never read). The HUD watcher (`0xb34ce0`) stamps the UI clock when the count changes. The
+HUD's window "LootLog" (`0xc23dd0`, its 0xf8-byte state under "lootLogRoot", key `0xdc9bcc155e6eba3c`) asks
+`XpLineUpdate` (`0xd99160`) at `0xc240f1` whether the line shows: the delta of the replicated experience is added to the
+shown number (gains merge while it is up), and it shows for `hud.playerStatus.xpBarDisplayTime` from the stamp, then
+fades. The answer goes to `[rbp+0xd0]` and opens the column (skill points, the line, the item pickups); `XpLineDraw`
+(`0xcf9da0`, its named column "xpEntry") is called at `0xc2442f` only when it was yes. Its label is one of six loca tags
+by source (1 Exploration, 2 Lore, 3 Quest, 4 Combat, 5 Mining, 6 ItemSetCompleted; any other value draws no label),
+built at `0xcf9f11`-`0xcf9fab`: `ChildFrame(frame, 0)` (`0xa3cbd0`), `NativeTextLine(object, text, cfg+0x10bbc
+namedStyles.defaultStyle, 0)`, `object+0x3d = 1`, `object+0x90 |= 8`, `object+0x7c = fontSizes.small`, the node's
+margins `{3, 0, 0, 0}` (`0x11cf100`), `Plate(frame)` (`0xb82d20`), `NativeTextDraw`, `UiFrameEnd`. The number is
+`"%s %+d"` of `rpgTerms.experiencePointsShort` and the shown sum.
+
+**Kiln's lines (`ui.hud.lines`).** kiln-core's mid hooks on the two calls (both 5-byte `E8`; no branch of the window
+lands inside them): the update hook makes the call itself and answers the game's answer or Kiln's; the draw hook calls
+the game's line only when the game said yes, then draws Kiln's rows with the label's recipe, one child frame each, and
+returns past the call. Nothing writes the game's state block.
+
+**Under a menu.** `LootLogWindow` returns before any XP code when `HudElementVisible` (`0xd63a10`, mask `0x1c00`) says
+no, which it does for menu screens other than 29, 35, 39, 40 and 43: NpcDialog (26) is one. The watcher still runs, so
+the stamp of a gain made under the dialogue runs out while it is open, and the UI state store frees a block no frame
+touches, so the line's block is made anew from the current values afterwards and sees no delta: such a gain never shows
+(Living Legends #42; not seen live: the owner's session had no XP command under a menu). Kiln's lines wait instead and
+count their time from their first draw.
+
+**Centre messages (`ui.hud.banner`).** A ring of 16 entries of 0x58 bytes at GameUiData + `0x309b8` (head + `0x580`,
+tail + `0x588`), pushed by `CenterMessagePush(entry, pauseLoot)` (`0xd92b30`, 16 callers; a full ring logs "Center
+Message queue full" and drops the entry; the entry is copied whole, so its text pointers must live until it is popped)
+and drawn by "doCenterMessage" (`0xb6e180`) by type through the table at `0xb6e9c8`. Entry: `+0` type, `+4` new (the
+drawer plays the sound once and starts the message; with 0 and no alpha it ends at once), `+8` and `+0x20` texts
+`{ptr, len, fnv64}`, `+0x38`/`+0x3c`/`+0x3e` per type (`+0x3e` the level for level up), `+0x40` a 16-byte sound
+reference, `+0x50` per type. Type 9, the door-unlocked message of the watcher (`0xb35807`: text `cfg+0x4400`, sound
+`cfg+0x12310`, pushed with `pauseLoot` 0), is drawn by `drawCelebratoryMessage` (`0xcfdbe0`, types 0, 1, 9, 10) with its
+main text only: the level badge and number are for types 0 and 1. Kiln's banner is that entry with its own text.
+
+**Open.** Whether a source byte above 6 survives a server's event (it would be a free label channel; not needed now);
+`GameUiData+0x309b0`, ORed into the line's visibility, is cleared by the celebratory drawer (`0xcfe3fe`) and no store of
+a non-zero value was found; whether `player_ui` and the HUD share a thread in every session (one live session: yes;
+Kiln's hooks run only on the HUD's thread and take posts from any thread through a lock, so it does not matter for
+them).
