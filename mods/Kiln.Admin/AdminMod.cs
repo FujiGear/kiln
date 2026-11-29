@@ -51,6 +51,7 @@ public sealed class AdminMod : Mod
         Ops.RegisterWorldStatusSafe(_bridge, Log);
         Ops.RegisterRulesSafe(_bridge, Log);
         Ops.RegisterReplicationSafe(_bridge, Log);
+        Ops.RegisterProtectSafe(_bridge, Log);  // teams, PvP, /team, bases, protected objects, chest labels (Ops.Protect.cs)
         _restartHost = new GameRestartHost(Log, Context.DataDirectory);
         if (GameRestartHost.DeleteMarker(_restartHost.MarkerPath, Log)) Log.Info($"removed a leftover {Ops.RestartMarker} (kilnctl did not take it)");
         var dataDir = Context.DataDirectory;
@@ -68,6 +69,7 @@ public sealed class AdminMod : Mod
         Context.Tick.Pre -= OnPre;
         if (_postOn) Context.Tick.Post -= OnPost;
         Ops.CreaturesUnload();  // the spawners' and raids' creatures go
+        Ops.ProtectUnload();
         if (_restart is { Busy: true, Stopping: false })
         {
             Log.Warn("restart dropped: Kiln.Admin unloads before the countdown and the save were over");
@@ -97,6 +99,7 @@ public sealed class AdminMod : Mod
             if (_metrics.Pre(wants, tick.WallDeltaMs, Stopwatch.GetTimestamp(), PlayerCount) is { } window) _tcp?.OfferMetrics(window);
         _restart?.Tick();
         Ops.CreaturesStep();  // spawners and raids, about once a second (Ops.Creatures.cs)
+        Ops.ProtectStep(tick.Step);  // PvP groups every 10 steps, bases and locked objects every 125 (Ops.Protect.cs)
         _tcp?.Drain();
         if (tick.Step % PollEverySteps == 0) _bridge.Poll();
         if (tick.Step % StateEverySteps == 0)
