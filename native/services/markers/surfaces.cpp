@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localMarkers (the client world's markers and the game's map and compass icon catalog kiln.markers reads
+// on this client: the client-owned kind localMarkers, schema/registry/localMarkers.json; a server's sends are
+// playerMarkers' actions; DESIGN 8.1 G15)
 // kiln.markers' surfaces (chapter 04 §4.5, §4.6; plan S5, S6): at each client Post the client's rows (local and received)
 // are admitted per surface (select.h), their visibility events are made (visibility.h) and the admitted map rows are
 // appended to the game's map list (map_list.h), and written again after every client SimStep (issue 159). Rows:
