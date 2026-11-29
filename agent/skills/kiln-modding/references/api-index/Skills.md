@@ -13,6 +13,8 @@
 - `ClientSkillNode(uint Id, int Index, SkillNodeType Type, int ClassAlignment, int Cost, int MaxLevel, int Level, bool Unlocked, bool Shadow, float UiX, float UiY, int Incoming, int Outgoing)`
 - `ClassAlignment { get; init; } -> int` — 0 Warrior, 1 Mage, 2 Ranger, 3 Neutral.
 - `Cost { get; init; } -> int` — Skill points (per level for a node with levels).
+- `DisplayName { get; } -> string` `0.2.31` — The name players see for the node, as `SkillNode.DisplayName`: the game's text in the game's text language, else one...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `ClientSkillNode.DisplayName` comes from.
 - `Id { get; init; } -> uint` — The node's id (the game's SkillNodeId, as `SkillNode.Id`).
 - `Incoming { get; init; } -> int` — Links into it.
 - `Index { get; init; } -> int` — Its tree index.
@@ -71,6 +73,8 @@
 
 ## GameNodeInfo — A definition as kiln.skills holds it.
 - `GameNodeInfo(Guid Guid, uint Id, string Name, string Owner, string Source, string State, int Index, int LevelIndex, string? Error)`
+- `DisplayName { get; } -> string` `0.2.31` — The name players see for the node, never null or empty (since 0.2.0-dev.31.35): the game's text of its name in the...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `GameNodeInfo.DisplayName` comes from.
 - `Error { get; init; } -> string?` — Why the definition is refused; null when it is not.
 - `Guid { get; init; } -> Guid` — The node's GUID.
 - `Id { get; init; } -> uint` — The node's id in the game (FNV-1a of the GUID's bytes).

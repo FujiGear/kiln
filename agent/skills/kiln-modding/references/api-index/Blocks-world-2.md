@@ -1,23 +1,5 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
-## PropBlock — Something placed that stands there: furniture, a banner, a lamp.
-- `PropBlock(PropBlock original)`
-- `Collider { get; init; } -> BoxCollider?` — What a player bumps into and what hits stop at: one box.
-- `Colliders { get; init; } -> IReadOnlyList<BoxCollider>?` — Several boxes in place of one: a table's top and its legs, a doorway's two posts.
-- `Comfort { get; init; } -> PartRef<ComfortBlock>?` — The comfort it gives to whoever rests within range, as a block or the name of one defined once.
-- `Description { get; init; } -> string?` — The description of the item that places it.
-- `Light { get; init; } -> VfxRef?` — A VFX on it for as long as it stands, which is where the game's lamps have their light.
-- `Loot { get; init; } -> LootBlock?` — Where else the item that places it is found: chests, world pickups and drop tables.
-- `Name { get; init; } -> string` — The name of the item that places it, as players read it.
-- `OnInteract { get; init; } -> PartRef<InteractBlock>?` — What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects.
-- `Placement { get; init; } -> PartRef<PlacementBlock>?` — Where and how a player can place it, as a block or the name of one defined once.
-- `Provides { get; init; } -> bool` — A recipe elsewhere can ask for it nearby: `NeedsProps = ["cold-forge"]` in a `RecipeBlock`.
-- `Recipe { get; init; } -> RecipeBlock?` — How the item that places it is made.
-- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
-- `TweakPlaced { get; init; } -> FieldValues` — The same for the template it places: `TweakPlaced = { { GameFields.Templates.Shelter.CheckRange, 20 } }`.
-- `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like, as a block or the name of one defined once.
-- `Was { get; init; } -> string?` — The name this block had before a rename.
-
 ## PropRef — A prop that `PropBlock.Provides` a crafting prop, by handle or name: a block of this mod, or `"other-mod:name"`.
 - `PropRef()`
 - `PropRef(string Value)`
@@ -78,7 +60,8 @@ enum: Done, Partial, NotEnough, NoRoom, NotAStation, NoBase, NoRecipe, WrongWork
 - `Base { get; init; } -> BaseId` — The base it stands in; `BaseId.None` when none.
 - `BaseIndex { get; init; } -> int` — That base's record index this session; -1 when none.
 - `CraftsLoaded { get; init; } -> int` — Complete crafts of the selected recipe its inputs hold now (as the game counts them).
-- `DisplayName { get; init; } -> string?` `0.2.7` — A name for players (since 0.2.0-dev.29.15): the name of the item that places it ("Charcoal Kiln"), else its...
+- `DisplayName { get; init; } -> string?` `0.2.7` — A name for players (since 0.2.0-dev.29.15), never null or empty since 0.2.0-dev.31.35: the name of the item that...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `StationInfo.DisplayName` comes from.
 - `Duration { get; init; } -> TimeSpan` — The cycle in progress' duration (its own recipe), else one cycle of the selected recipe; scaled by the server's...
 - `Entity { get; init; } -> EntityId` — The station.
 - `IsRunning { get; } -> bool` — A cycle runs.
@@ -182,7 +165,8 @@ enum: Craft, Fill, Select, UseAllOptions, Stop, Water
 ## StationRecipe `0.2.6` — A recipe as a station runs it.
 - `StationRecipe(uint Id, uint Workshop, IReadOnlyList<StationInput> Inputs, IReadOnlyList<StationStack> Outputs, TimeSpan Duration, int WaterCharges, bool AlwaysUnlocked)`
 - `AlwaysUnlocked { get; init; } -> bool` — True when the recipe needs no knowledge (no unlock).
-- `DisplayName { get; init; } -> string?` `0.2.7` — A name for players (since 0.2.0-dev.29.15): its first output's (`Items.DisplayName`), else the recipe's own name...
+- `DisplayName { get; init; } -> string?` `0.2.7` — A name for players (since 0.2.0-dev.29.15), never null or empty since 0.2.0-dev.31.35: its first output's...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `StationRecipe.DisplayName` comes from.
 - `Duration { get; init; } -> TimeSpan` — One cycle, not scaled by the server's factory speed.
 - `Id { get; init; } -> uint` — The recipe id.
 - `Inputs { get; init; } -> IReadOnlyList<StationInput>` — Its inputs as the data has them (per craft).
@@ -235,6 +219,8 @@ enum: Craft, Fill, Select, UseAllOptions, Stop, Water
 - `StationStack()`
 - `StationStack(ItemId Item, int Count)`
 - `Count { get; init; } -> int` — How many of it.
+- `DisplayName { get; } -> string` `0.2.31` — The item's name for players, as `ItemInfo.DisplayName` gives it; "" for no item.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `StationStack.DisplayName` comes from.
 - `Item { get; init; } -> ItemId` — The item.
 
 ## StationState — What a station is doing: the game's `FactoryStationState`.

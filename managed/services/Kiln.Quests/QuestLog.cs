@@ -31,6 +31,27 @@ public sealed record QuestEntry(string Id, string? Name, QuestKind Kind, QuestSt
 {
     /// <summary>True when the quest is <see cref="QuestStatus.Active"/>.</summary>
     public bool Active => Status == QuestStatus.Active;
+    /// <summary>The quest's name for players, never null or empty (since 0.2.0-dev.31.35). A vanilla quest: the game's text
+    /// of <see cref="NameTag"/> (in the game's text language on a game client; English from a Kiln catalog on a dedicated
+    /// server), else one made from <see cref="Name"/> or <see cref="Id"/>. A Kiln quest: its definition's name in the
+    /// player's language. <see cref="DisplayNameSource"/> says which.</summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public string DisplayName => NameOf(null).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from (<see cref="DisplayNameSource.Mod"/> for a Kiln quest). Since
+    /// 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => NameOf(null).Source;
+    /// <summary>The quest's name in <paramref name="language"/> ("de-de"; null or "" for the game's text language), as
+    /// <see cref="DisplayName"/>. Since 0.2.0-dev.31.35.</summary>
+    public string DisplayNameIn(string? language) => NameOf(language).Name;
+
+    // a Kiln quest: its definition's name text (the player's language, or the one asked for); a vanilla one: its title tag
+    private (string Name, DisplayNameSource Source) NameOf(string? language)
+    {
+        if (Kind != QuestKind.Kiln) return DisplayNames.OfTag(NameTag, Name, Id, language);
+        var own = Definition is not { } d ? Name
+            : string.IsNullOrWhiteSpace(language) ? d.Name.ToString() : d.Name.For(GameTextStore.Resolve(language));
+        return DisplayNames.Pick(null, null, own, Name, Id);
+    }
     /// <summary>True when the quest is <see cref="QuestStatus.Done"/>.</summary>
     public bool Done => Status == QuestStatus.Done;
     /// <summary>The quest's name, its status and the current step as "step n/m".</summary>

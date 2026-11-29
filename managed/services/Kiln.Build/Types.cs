@@ -328,7 +328,35 @@ public enum PropFilter
 /// <param name="Kind">The template's kind (kiln.spawn's).</param>
 /// <param name="Flags">What the prop is: placed, a flame altar, saved by the game.</param>
 public sealed record PlacedProp(EntityId Entity, Guid Template, string TemplateName, WorldPosition Position, Quaternion Rotation,
-    Vector3 Scale, uint ItemId, TemplateKind Kind, PropFlags Flags);
+    Vector3 Scale, uint ItemId, TemplateKind Kind, PropFlags Flags)
+{
+    /// <summary>What players call the prop, never null or empty (since 0.2.0-dev.31.35): the name of the item it gives back
+    /// (<see cref="ItemId"/>, the item that places it), else its template's <see cref="TemplateInfo.DisplayName"/>, else a name
+    /// made from <see cref="TemplateName"/>. <see cref="DisplayNameSource"/> says which.</summary>
+    /// <remarks>Any thread.</remarks>
+    public string DisplayName => PropNames.Of(ItemId, Template, TemplateName).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => PropNames.Of(ItemId, Template, TemplateName).Source;
+}
+
+/// <summary>What a prop is called (PlacedProp, SchematicProp): its item's name, its template's catalog name, a derived name.</summary>
+internal static class PropNames
+{
+    internal static (string Name, DisplayNameSource Source) Of(uint item, Guid template, string? templateName)
+    {
+        if (item is not 0 and not uint.MaxValue && DisplayNames.Item(item, null) is { Source: not DisplayNameSource.Derived } named) return named;
+        try
+        {
+            if (template != Guid.Empty && Spawn.Template(template) is { DisplayNameSource: not DisplayNameSource.Derived } t) return (t.DisplayName, t.DisplayNameSource);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            // named from the template name below
+        }
+        return (DisplayNames.Derived(templateName, template == Guid.Empty ? null : template.ToString("D")), DisplayNameSource.Derived);
+    }
+}
 
 /// <summary>A player base: the game's own build zone around a flame altar (BuildZoneSystem).</summary>
 /// <param name="Altar">The flame altar entity that owns the zone.</param>

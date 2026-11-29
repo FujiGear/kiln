@@ -78,9 +78,10 @@ internal static partial class Ops
                 .ThenBy(x => x.Entry.Name.Length).Take(limit)
                 .Select(x => (JsonNode)ContentHitJson(x.Entry.Id, x.Entry.Name, x.Entry.Modified, x.Item, mod))]);
         });
-        // {kind, entry} -> {id, name, guid, modified, display?, item?, icon?, rarity?, category?, gear?,
+        // {kind, entry} -> {id, name, guid, modified, displayName, display?, item?, icon?, rarity?, category?, gear?,
         // fields[{path, type, writable, value, original, changed}], inputs/outputs | stacks}; the stacks name their items
-        // (`display`, `id`: since 0.2.0-dev.31.35)
+        // (`display`, `id`: since 0.2.0-dev.31.35); displayName (ContentEntry.DisplayName, since 0.2.0-dev.31.35) is never
+        // empty, display only where the entry's item has a name
         bridge.Register("content_entry", req =>
         {
             var kind = ContentKindOf(req);
@@ -111,7 +112,7 @@ internal static partial class Ops
             var r = new JsonObject
             {
                 ["kind"] = kind.ToString().ToLowerInvariant(), ["id"] = $"0x{entry.Id:x8}", ["name"] = entry.Name,
-                ["guid"] = entry.Guid.ToString(), ["modified"] = entry.Modified, ["fields"] = fields,
+                ["guid"] = entry.Guid.ToString(), ["modified"] = entry.Modified, ["fields"] = fields, ["displayName"] = entry.DisplayName,
             };
             AddContentSubject(r, ContentSubject(kind, entry), mod);
             if (kind == ContentKind.Recipes)

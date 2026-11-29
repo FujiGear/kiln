@@ -39,7 +39,8 @@ public enum SpawnFlags
 /// <summary>A spawnable template: GUID (game byte order = <see cref="Guid.ToByteArray()"/>), name and kind.</summary>
 /// <param name="Id">The template GUID.</param>
 /// <param name="Name">The engine's template name ("Enemy_Vukah_Melee").</param>
-/// <param name="DisplayName">In-game name from Kiln's catalog ("Vukah"), or "".</param>
+/// <param name="DisplayName">In-game name from Kiln's catalog ("Vukah"), or "". The <see cref="TemplateInfo.DisplayName"/>
+/// property is never empty (since 0.2.0-dev.31.35).</param>
 /// <param name="Kind">What it is, judged from the name.</param>
 /// <param name="Shipped">Listed in Kiln's shipped catalog.</param>
 /// <param name="LoadedByGame">Loaded by the running server (spawnable).</param>
@@ -50,8 +51,27 @@ public enum SpawnFlags
 public sealed record TemplateInfo(Guid Id, string Name, string DisplayName, TemplateKind Kind, bool Shipped, bool LoadedByGame,
     bool? NeverSaved = null, bool Expires = false)
 {
-    /// <summary>The template's name, followed by its display name in brackets when it has one.</summary>
-    public override string ToString() => DisplayName.Length > 0 ? $"{Name} ({DisplayName})" : Name;
+    // the catalog's name the record was made with ("" when the catalog has none)
+    private readonly string _catalogName = DisplayName ?? "";
+
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35; before, Kiln's catalog name or ""):
+    /// Kiln's catalog name when it has one, else a name made from <see cref="Name"/>
+    /// (<see cref="DisplayNames.FromDebugName"/>: <c>Enemy_Vukah_Melee</c> is "Vukah Melee"). <see cref="DisplayNameSource"/>
+    /// says which: test <c>DisplayNameSource != DisplayNameSource.Derived</c> to know whether the catalog names the
+    /// template. Setting it (<c>with { DisplayName = ... }</c>) sets the catalog name.</summary>
+    /// <remarks>Any thread.</remarks>
+    public string DisplayName
+    {
+        get => DisplayNames.Pick(null, _catalogName, null, Name, Id.ToString("D")).Name;
+        init => _catalogName = value ?? "";
+    }
+
+    /// <summary>Where <see cref="DisplayName"/> comes from: <see cref="DisplayNameSource.Catalog"/> or
+    /// <see cref="DisplayNameSource.Derived"/>. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.Clean(_catalogName) is null ? DisplayNameSource.Derived : DisplayNameSource.Catalog;
+
+    /// <summary>The template's name, followed by its catalog name in brackets when it has one.</summary>
+    public override string ToString() => _catalogName.Length > 0 ? $"{Name} ({_catalogName})" : Name;
 }
 
 /// <summary>An entity Kiln spawned in this world (kept in <c>kiln/data/spawn/&lt;world&gt;.json</c>).</summary>
@@ -79,7 +99,16 @@ public sealed record TrackedEntity(
     bool IsLive,
     SpawnFlags Flags,
     string Tag,
-    string Origin);
+    string Origin)
+{
+    /// <summary>The name players see for what was spawned, never null or empty (since 0.2.0-dev.31.35): its template's
+    /// <see cref="TemplateInfo.DisplayName"/>, else a name made from <see cref="TemplateName"/>.</summary>
+    /// <remarks>Any thread.</remarks>
+    public string DisplayName => Spawn.NameOf(Template, TemplateName, Entity).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => Spawn.NameOf(Template, TemplateName, Entity).Source;
+}
 
 /// <summary>What <see cref="Spawn.CleanupTracked"/> did.</summary>
 /// <param name="Destroyed">Records whose entity was destroyed.</param>
@@ -101,7 +130,17 @@ public readonly record struct CleanupResult(int Destroyed, int Missing, int Kept
 /// none.</param>
 /// <param name="Parent">Its parent in the engine's entity record; <see cref="EntityId.None"/> when it has none.</param>
 public sealed record EntityInfo(EntityId Entity, Guid? Template, string? TemplateName, WorldPosition Position, float YawDegrees,
-    bool IsTracked, ulong Serial, long? SpawnTime, EntityId Parent);
+    bool IsTracked, ulong Serial, long? SpawnTime, EntityId Parent)
+{
+    /// <summary>The name players see for the entity, never null or empty (since 0.2.0-dev.31.35): its template's
+    /// <see cref="TemplateInfo.DisplayName"/>, else a name made from <see cref="TemplateName"/>, else from its id
+    /// ("Entity 0000002a").</summary>
+    /// <remarks>Any thread.</remarks>
+    public string DisplayName => Spawn.NameOf(Template, TemplateName, Entity).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => Spawn.NameOf(Template, TemplateName, Entity).Source;
+}
 
 /// <summary>An extra component for <see cref="SpawnOptions.Components"/>: the engine copies <see cref="Data"/> into
 /// the new entity as component <see cref="Hash"/> (overriding the template's value, or adding the component).</summary>
@@ -711,6 +750,21 @@ public static unsafe partial class Spawn
     }
 
     // ---- templates (any thread) ----
+
+    /// <summary>What an entity of a template is called (EntityInfo, TrackedEntity): the template's display name, else derived from
+    /// the name, else from the entity's id. Never throws.</summary>
+    internal static (string Name, DisplayNameSource Source) NameOf(Guid? template, string? templateName, EntityId entity)
+    {
+        try
+        {
+            if (template is { } g && g != System.Guid.Empty && Template(g) is { } t) return (t.DisplayName, t.DisplayNameSource);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            // named from the name below
+        }
+        return (DisplayNames.Derived(templateName, entity.IsNone ? null : $"entity_{entity.Value:x8}"), DisplayNameSource.Derived);
+    }
 
     /// <summary>A template by name, display name or GUID text; null if unknown.</summary>
     [AnyThread]

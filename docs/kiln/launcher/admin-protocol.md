@@ -161,6 +161,19 @@ The op table is the file bridge's (`mods/Kiln.Admin/Ops*.cs`). Changes ops make 
 like any mod's. Arguments are the request's fields; `entity` is a player's entity id unless noted. Source of
 truth for each op's arguments and result: its `Ops.*.cs` file.
 
+**Display names** (since 0.2.0-dev.31.35). Answers that name a game thing carry `displayName` beside their name fields:
+what players call it, never null and never the debug name as it stands. It is the game's own text (in the host's game
+language; English on a dedicated server that has a Kiln catalog), else Kiln's shipped name, else the mod's own name, else a
+readable name made from the debug name (`Material_T2_Ore_Copper` is "Copper Ore (T2)"); see
+[display names](../modding/display-names.md). The fields that were there keep their meaning: `name` (a name a source
+has, else the mod's name, else the debug name; on a hosting client the game's text in its language), `debug`, and
+`creature_catalog`'s `display` (the catalog's name or ""), although Kiln's own `DisplayName` members are never null or
+empty since then. The ops: `inventory` (each slot that holds an item), `item_search`, `creature_catalog`,
+`creature_near`, `creature_inspect`, `creature_set`, `gamedata_search` and `gamedata_definitions` (buffs, perks, skill
+nodes and items by the game's or the mod's name; templates, arsenals and sequences derived), `skill_nodes`, `skill_tree`
+(the ability item's name for a node the game's texts do not name here), `knowledge_npcs`, `quests_list`, `quest_state`
+and `content_entry`.
+
 | Area (file) | Op | Arguments |
 |---|---|---|
 | core (AdminMod.cs) | `ping` | - |

@@ -285,6 +285,12 @@ public readonly record struct ClientSkillNode(uint Id, int Index, SkillNodeType 
     /// <summary>What its levels cost now: <see cref="Cost"/> times <see cref="Level"/>.</summary>
     public int Spent => Cost * Level;
 
+    /// <summary>The name players see for the node, as <see cref="SkillNode.DisplayName"/>: the game's text in the game's
+    /// text language, else one made from its id. Never null or empty. Since 0.2.0-dev.31.35.</summary>
+    public string DisplayName => DisplayNames.SkillNode(Id).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.SkillNode(Id).Source;
+
     /// <summary>The node's id, level and cost on one line.</summary>
     public override string ToString() => $"0x{Id:x8} {Type} {(MaxLevel > 0 ? $"{Level}/{MaxLevel}" : Unlocked ? "unlocked" : "locked")} cost {Cost}";
 }

@@ -99,8 +99,9 @@ public enum InventoryCategory : byte
 /// <param name="Id">The item's id, the hash of its <paramref name="Guid"/> (see
 /// <see cref="ItemId.FromGuidBytes"/>).</param>
 /// <param name="Name">The game's debug name, e.g. <c>Material_T1_Wood_Logs</c>.</param>
-/// <param name="DisplayName">The name players see, from the catalog Kiln ships; null when that catalog does not know
-/// the item.</param>
+/// <param name="DisplayName">The English name from the catalog Kiln ships, or null when that catalog does not know the item
+/// (a mod's new item, an item of a newer game build). The <see cref="ItemInfo.DisplayName"/> property is the full name
+/// chain, never null (since 0.2.0-dev.31.35).</param>
 /// <param name="MaxStack">How many fit in one stack.</param>
 /// <param name="Category">The game's category of the item.</param>
 /// <param name="Rarity">The item definition's rarity.</param>
@@ -126,10 +127,43 @@ public sealed record ItemInfo(
 {
     /// <summary>Blueprints and other unlock items (ItemFlag IsBlueprint).</summary>
     public bool IsBlueprint => (Flags & 0x8) != 0;
-    /// <summary>The display name when the shipped catalog knows it, else the game's debug name.</summary>
-    public string Label => DisplayName ?? Name;
-    /// <summary>The label, the debug name and the id, for logs.</summary>
-    public override string ToString() => $"{Label} ({Name}, {Id})";
+
+    // the catalog's English name the record was made with (the DisplayName parameter, or an init of DisplayName)
+    private readonly string? _catalogName = DisplayName;
+
+    /// <summary>
+    /// The name players see, never null or empty (since 0.2.0-dev.31.35; before, the shipped catalog's English name or
+    /// null): the game's own text (in the game's text language on a game client, English from a Kiln catalog on a
+    /// dedicated server), else the English name Kiln ships, else the name the mod that added the item gives it, else a
+    /// name made from <see cref="Name"/> (<see cref="DisplayNames.FromDebugName"/>: "Copper Ore (T2)").
+    /// <see cref="DisplayNameSource"/> says which: a mod that wants to know whether any source names the item (and fall
+    /// back to a name of its own) tests <c>DisplayNameSource != DisplayNameSource.Derived</c>. Worked out at each read
+    /// (the game's texts load in the background). Setting it (<c>with { DisplayName = ... }</c>) sets the catalog name.
+    /// </summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    [System.Diagnostics.CodeAnalysis.NotNull]
+    public string? DisplayName
+    {
+        get => ItemNames.Of(Id.Value, _catalogName, Name).Name;
+        init => _catalogName = value;
+    }
+
+    /// <summary>Where <see cref="DisplayName"/> comes from: <see cref="DisplayNameSource.Derived"/> when no source has a
+    /// name for the item. Since 0.2.0-dev.31.35.</summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public DisplayNameSource DisplayNameSource => ItemNames.Of(Id.Value, _catalogName, Name).Source;
+
+    /// <summary>The same as <see cref="DisplayName"/>, never null (kept for mods built before 0.2.0-dev.31.35, when it was
+    /// the catalog name or else the debug name).</summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public string Label => DisplayName;
+
+    /// <summary>The English name of the catalog Kiln ships; null when it does not know the item (what
+    /// <see cref="DisplayName"/> was before 0.2.0-dev.31.35: Kiln's lookups by display name use it).</summary>
+    internal string? CatalogName => _catalogName;
+
+    /// <summary>The display name, the debug name and the id, for logs.</summary>
+    public override string ToString() => $"{DisplayName} ({Name}, {Id})";
 }
 
 /// <summary>Gear parameters for <see cref="Items.Give(EntityId, ItemId, int, Gear?, GiveOptions, SlotId?)"/>. Unset
@@ -287,6 +321,15 @@ public sealed record InventorySlot(
 {
     /// <summary>True when the slot holds no item or a count of 0.</summary>
     public bool IsEmpty => Item.IsNone || Count == 0;
+
+    /// <summary>The name players see for the slot's item, as <see cref="ItemInfo.DisplayName"/> gives it; "Empty" for a slot
+    /// without an item. Never null or empty. Since 0.2.0-dev.31.35.</summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public string DisplayName => Item.IsNone ? DisplayNames.EmptySlot : ItemNames.Of(Item).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from (<see cref="DisplayNameSource.Derived"/> for an empty slot too).
+    /// Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => Item.IsNone ? DisplayNameSource.Derived : ItemNames.Of(Item).Source;
 
     /// <summary>The item in this slot as one particular item, with the stamp kiln.items gave it at this read: equal to
     /// the <c>Ref</c> of the same item in a give, take or move result and in any later read while it lives.

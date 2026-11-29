@@ -172,6 +172,8 @@ enum: None, Boss, Phases, Saved, GuardsPlayer, Ally, Weakspot, BossHealthBar, Ca
 - `DamageMultiplier { get; init; } -> float` — The multiplier of its damage (`DamageMod_Multiplier`, `CreatureRef.DamageFactor`).
 - `Dead { get; init; } -> bool` — The actor's dead bit is set.
 - `DisabledFeatures { get; init; } -> EnemyFeatures` — Features switched off for this one entity.
+- `DisplayName { get; } -> string` `0.2.31` — The name players see for the creature, never null or empty (since 0.2.0-dev.31.35): its template's...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `CreatureInfo.DisplayName` comes from.
 - `EnabledFeatures { get; init; } -> EnemyFeatures` — Features switched on for this one entity, on top of the template's.
 - `Entity { get; init; } -> EntityId` — The creature's entity.
 - `Faction { get; init; } -> Faction` — Its faction now (`Faction.None` when it has none).
@@ -330,7 +332,8 @@ enum: None, Enemy, Wildlife, Animal, Villager
 - `AnimationGraph { get; init; } -> Guid` — The animation graph's GUID.
 - `Arsenal { get; init; } -> Guid` — The GUID of the arsenal (attacks and rules) its enemy AI uses; all zero when it has none.
 - `ClassName { get; } -> string` — "Melee", "Ranger", "Mage" or "".
-- `DisplayName { get; init; } -> string` — The in-game name when the shipped catalog has it, else "".
+- `DisplayName { get; init; } -> string` — The name players see, never null or empty (since 0.2.0-dev.31.35; before, the shipped catalog's name or ""): Kiln's...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `CreatureTemplate.DisplayName` comes from: `DisplayNameSource.Catalog` or `DisplayNameSource.Derived`.
 - `EnemyClass { get; init; } -> int` — 0 Melee, 1 Ranger, 2 Mage; -1 when the template is not an enemy.
 - `Faction { get; init; } -> Faction` — The template's faction (`Faction.None` when it has none).
 - `Flags { get; init; } -> CreatureFlags` — What the catalog knows about the template (boss, phases, saved, loaded, ...).

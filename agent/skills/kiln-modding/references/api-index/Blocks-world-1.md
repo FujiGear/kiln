@@ -127,7 +127,8 @@ enum: None, Wood, Stone, Metal
 - `CraftDuration { get; init; } -> TimeSpan?` — One craft of the selected recipe on this client (the recipe's time and the client's copy of the production speed...
 - `CraftRemaining { get; init; } -> TimeSpan?` — What is left of the cycle in progress, at least zero; null unless `ClientStationInfo.State` is Running and the time...
 - `CraftsLoaded { get; init; } -> int` — The complete crafts its inputs still hold after the cycle in progress (the server's count).
-- `DisplayName { get; } -> string?` — The workshop's name in the player's language ("Charcoal Kiln"), from the game's data (`Stations.WorkshopName`); null...
+- `DisplayName { get; } -> string?` — The workshop's name in the player's language ("Charcoal Kiln"), from the game's data (`Stations.WorkshopName`)...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `ClientStationInfo.DisplayName` comes from.
 - `IsRunning { get; } -> bool` — A cycle is running (`ClientStationInfo.State` is Running).
 - `Needs { get; init; } -> StationNeeds` — What it lacks (the game's missing requirements).
 - `NeedsEnergy { get; init; } -> bool` — It runs on rotational energy (it needs a power source in range).
@@ -385,3 +386,21 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 - `GoesOutInRain { get; init; } -> bool?` — Rain puts it out.
 - `Running { get; init; } -> RunningBlock?` — What shows while it runs.
 - `Slots { get; init; } -> int?` — Inventory slots, inputs and outputs in one.
+
+## PropBlock — Something placed that stands there: furniture, a banner, a lamp.
+- `PropBlock(PropBlock original)`
+- `Collider { get; init; } -> BoxCollider?` — What a player bumps into and what hits stop at: one box.
+- `Colliders { get; init; } -> IReadOnlyList<BoxCollider>?` — Several boxes in place of one: a table's top and its legs, a doorway's two posts.
+- `Comfort { get; init; } -> PartRef<ComfortBlock>?` — The comfort it gives to whoever rests within range, as a block or the name of one defined once.
+- `Description { get; init; } -> string?` — The description of the item that places it.
+- `Light { get; init; } -> VfxRef?` — A VFX on it for as long as it stands, which is where the game's lamps have their light.
+- `Loot { get; init; } -> LootBlock?` — Where else the item that places it is found: chests, world pickups and drop tables.
+- `Name { get; init; } -> string` — The name of the item that places it, as players read it.
+- `OnInteract { get; init; } -> PartRef<InteractBlock>?` — What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects.
+- `Placement { get; init; } -> PartRef<PlacementBlock>?` — Where and how a player can place it, as a block or the name of one defined once.
+- `Provides { get; init; } -> bool` — A recipe elsewhere can ask for it nearby: `NeedsProps = ["cold-forge"]` in a `RecipeBlock`.
+- `Recipe { get; init; } -> RecipeBlock?` — How the item that places it is made.
+- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
+- `TweakPlaced { get; init; } -> FieldValues` — The same for the template it places: `TweakPlaced = { { GameFields.Templates.Shelter.CheckRange, 20 } }`.
+- `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like, as a block or the name of one defined once.
+- `Was { get; init; } -> string?` — The name this block had before a rename.

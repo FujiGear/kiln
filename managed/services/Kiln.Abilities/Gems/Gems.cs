@@ -115,7 +115,8 @@ internal static class GemReads
         {
             if (item.Category != ItemCategory.WeaponGem || item.IsBlueprint) continue;
             var data = world.Data(item);
-            var shown = item.DisplayName is { Length: > 0 } d ? d : names.GetValueOrDefault(item.Id.Value) is { Length: > 0 } n ? n : null;
+            // the shipped catalog's English name (ItemInfo.DisplayName is never null since 0.2.0-dev.31.35), else the mod's
+            var shown = item.CatalogName is { Length: > 0 } d ? d : names.GetValueOrDefault(item.Id.Value) is { Length: > 0 } n ? n : null;
             list.Add(new GemInfo(item.Id, item.Name, shown, item.Rarity, item.LevelMin, item.LevelMax,
                 data?.Program ?? Guid.Empty, data?.Configs ?? new Dictionary<uint, GemConfigValue>(),
                 mods.Contains(item.Id.Value) || data?.IsClone == true));

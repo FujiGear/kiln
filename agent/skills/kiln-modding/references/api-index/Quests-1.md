@@ -2,6 +2,9 @@
 
 ## Boss — A boss placed in the world: a creature the game gives a boss health bar, placed directly or by a spawner.
 - `Boss(string Id, string Template, string? Spawner, uint NameTag, WorldPosition Position, ProgressFact? Kill)`
+- `DisplayName { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of `Boss.NameTag` (in the game's...
+- `DisplayNameIn(string? language) -> string` `0.2.31` — The name in `language` ("de-de"; null or "" for the game's text language), as `Boss.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `Boss.DisplayName` comes from.
 - `Id { get; init; } -> string` — The boss template's name, lower-case, with `_n` when the world has several of it.
 - `Kill { get; init; } -> ProgressFact?` — The fact that records its kill; null when the game keeps none (see `Boss.Tracked`).
 - `Killed { get; } -> bool?` — Killed in this world (tick thread); null when the game keeps no record or it is a character fact.
@@ -178,6 +181,9 @@ enum: Start, Stop
 ## FlameShrine — A Flame Shrine or Flame Sanctum.
 - `FlameShrine(string Id, ShrineKind Kind, string Region, string? Template, uint NameTag, WorldPosition? Position, ProgressFact Discovery)`
 - `Discovery { get; init; } -> ProgressFact` — The fact that a character found it.
+- `DisplayName { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of `FlameShrine.NameTag` (in the...
+- `DisplayNameIn(string? language) -> string` `0.2.31` — The name in `language` ("de-de"; null or "" for the game's text language), as `FlameShrine.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `FlameShrine.DisplayName` comes from.
 - `FoundBy(Player player) -> bool?` — Whether this character found it (tick thread; null when it cannot be read).
 - `Id { get; init; } -> string` — Lower-case, from the game's achievement query (`grassland_flameshrine_01`).
 - `Kind { get; init; } -> ShrineKind` — A Flame Shrine or a Flame Sanctum.
@@ -207,6 +213,9 @@ enum: Start, Stop
 
 ## JournalQuest — A journal quest (JournalQuestResource).
 - `JournalQuest(int Index, uint EntryId, uint NameTag, QuestSource Source, QuestType Type, bool IsMain, bool IsTutorial, bool ForAllPlayers, int Priority, IReadOnlyList<JournalStep> Steps, int Rewards, IReadOnlyList<uint> RewardExperience, IReadOnlyList<uint> RewardItems)`
+- `DisplayName { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of `JournalQuest.NameTag` (in the...
+- `DisplayNameIn(string? language) -> string` `0.2.31` — The name in `language` ("de-de"; null or "" for the game's text language), as `JournalQuest.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `JournalQuest.DisplayName` comes from.
 - `EntryId { get; init; } -> uint` — The quest's journal entry id.
 - `ForAllPlayers { get; init; } -> bool` — The game unlocks it for all players (`unlockForAllPlayers`).
 - `Index { get; init; } -> int` — The quest's position in the game's journal registry.
@@ -334,6 +343,9 @@ enum: Shared, Player, Personal
 - `KnowledgeNpc(int Index, string DebugName, uint NpcId, uint NameTag, uint Workshop, uint SummonItem, KnowledgeQuery Unlock, bool? Unlocked, bool CraftingAssistant)`
 - `CraftingAssistant { get; init; } -> bool` — Whether the NPC is a crafting assistant.
 - `DebugName { get; init; } -> string` — The NPC's debug name, such as `NPC_Workshop_Bard01`.
+- `DisplayName { get; } -> string` `0.2.31` — The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of `KnowledgeNpc.NameTag` (in the...
+- `DisplayNameIn(string? language) -> string` `0.2.31` — The name in `language` ("de-de"; null or "" for the game's text language), as `KnowledgeNpc.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `KnowledgeNpc.DisplayName` comes from.
 - `Index { get; init; } -> int` — The NPC's index in the roster.
 - `Name { get; } -> string` — "npc:\<debugName>".
 - `NameTag { get; init; } -> uint` — The loca tag of the NPC's name.

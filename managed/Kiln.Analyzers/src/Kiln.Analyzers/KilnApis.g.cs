@@ -829,6 +829,7 @@ internal static partial class KilnApis
         "M:Kiln.Villager.SetRanges(System.Nullable{System.Double},System.Nullable{System.Double})", // Villager.SetRanges(double?, double?): via AiAccess.Set(string, double)
         "M:Kiln.Villager.get_Ranges", // Villager.Ranges.get: via AiAccess.GetNumber(string)
         "M:Kiln.Villagers.add_AppearedOrPresent(System.Action{Kiln.Villager})", // Villagers.AppearedOrPresent.add: Services.RequireTickThread
+        "M:Kiln.Villagers.remove_AppearedOrPresent(System.Action{Kiln.Villager})", // Villagers.AppearedOrPresent.remove: Services.RequireTickThread
         "M:Kiln.Voiceover.Narrate(Kiln.VoiceoverId,Kiln.UiText,System.UInt32,System.UInt32)", // Voiceover.Narrate(VoiceoverId, UiText?, uint, uint): via AudioRelay.Voice(byte, VoiceoverId, EntityId, WorldPosition?, EntityId, float)
         "M:Kiln.Voiceover.NarrateFor(Kiln.EntityId,Kiln.VoiceoverId)", // Voiceover.NarrateFor(EntityId, VoiceoverId): via Voiceover.Narrate(VoiceoverId, UiText?, uint, uint)
         "M:Kiln.Voiceover.Play(Kiln.VoiceoverId,Kiln.EntityId,Kiln.UiText)", // Voiceover.Play(VoiceoverId, EntityId, UiText?): Services.RequireTickThread
@@ -920,6 +921,7 @@ internal static partial class KilnApis
     {
         "M:Kiln.Abilities.ApplyBuff(Kiln.EntityId,System.Guid,System.Nullable{System.TimeSpan},Kiln.EntityId)", // Abilities.ApplyBuff(EntityId, Guid, TimeSpan?, EntityId)
         "M:Kiln.Abilities.ApplyBuffById(Kiln.EntityId,System.UInt32,System.Nullable{System.TimeSpan},Kiln.EntityId)", // Abilities.ApplyBuffById(EntityId, uint, TimeSpan?, EntityId)
+        "M:Kiln.Abilities.RenewBuff(Kiln.EntityId,System.UInt32,System.TimeSpan,Kiln.EntityId)", // Abilities.RenewBuff(EntityId, uint, TimeSpan, EntityId)
         "M:Kiln.Abilities.RunImpact(System.Guid,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunImpact(Guid, WorldPosition, ImpactOptions?)
         "M:Kiln.Abilities.RunImpact(System.String,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunImpact(string, WorldPosition, ImpactOptions?)
         "M:Kiln.Abilities.RunProgram(System.Guid,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunProgram(Guid, WorldPosition, ImpactOptions?)

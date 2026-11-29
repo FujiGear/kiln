@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.CreatureInfo.DisplayName.get -> string!
+Kiln.CreatureInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.CreatureTemplate.DisplayNameSource.get -> Kiln.DisplayNameSource

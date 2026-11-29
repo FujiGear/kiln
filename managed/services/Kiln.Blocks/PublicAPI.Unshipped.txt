@@ -1,1 +1,6 @@
 #nullable enable
+Kiln.StationStack.DisplayName.get -> string!
+Kiln.StationStack.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.ClientStationInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.StationInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.StationRecipe.DisplayNameSource.get -> Kiln.DisplayNameSource

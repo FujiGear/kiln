@@ -33,7 +33,8 @@ export function installCreatures(w: MockWorld) {
   const W = w as unknown as Record<string, unknown> & { ops: string[]; nextEntity: number };
   for (const op of [...CREATURE_OPS, ...CREATURE_ADMIN_OPS]) if (!W.ops.includes(op)) W.ops.push(op);
   const catalog = (w.fx.creatures ?? []).map((c, i) => ({
-    guid: c.guid, name: c.template, display: c.name, kind: i % 5 === 4 ? "wildlife" : "enemy", faction: FACTIONS[i % FACTIONS.length],
+    // display: the catalog's name or ""; displayName (Kiln 0.2.0-dev.31.35): never empty (the fixture names every template)
+    guid: c.guid, name: c.template, display: c.name, displayName: c.name || c.template, kind: i % 5 === 4 ? "wildlife" : "enemy", faction: FACTIONS[i % FACTIONS.length],
     level: 1 + (i % 4) * 5, levelMax: 30, boss: i % 7 === 6, arsenal: null, runtime: false, loaded: true,
   }));
   const mobs = new Map<number, Mob>();
@@ -176,7 +177,7 @@ export function installCreatures(w: MockWorld) {
       for (let i = 0; i < count; i++) {
         const e = W.nextEntity++;
         const info = {
-          entity: e, template: t.guid, templateName: t.name, kind: t.kind, hasAi: true, state: "Idle", awarenessState: 0, awareness: 0,
+          entity: e, template: t.guid, templateName: t.name, displayName: t.displayName, kind: t.kind, hasAi: true, state: "Idle", awarenessState: 0, awareness: 0,
           faction: t.faction, level: t.level, levelMax: t.levelMax, health: 500, healthMax: 500, scale: 1, xp: 1, speed: 1, damage: 1,
           features: { template: "Move, Rotate, Patrol, Combat", enabled: "None", disabled: "None" }, target: null, guard: null,
           home: { x: at.x + i * 2, y: at.y, z: at.z }, loot: { labels: null, min: 1, max: 3, disabled: false },

@@ -198,8 +198,9 @@ export class MockWorld {
     return this.fx.items.filter((i) => i.name.toLowerCase().includes(ql)).sort((a, b) => Number(!a.name.toLowerCase().startsWith(ql)) - Number(!b.name.toLowerCase().startsWith(ql)) || a.name.length - b.name.length).slice(0, 50)
       .map((i) => this.itemHit(i));
   }
-  /** A hit as Kiln.Admin 0.2.0-dev.31.34 answers it: the fixture's row (a capture's own fields win) with a debug name,
-   *  a category, a rarity, a stack size and a level range made up from the synthetic name. */
+  /** A hit as Kiln.Admin 0.2.0-dev.31.35 answers it: the fixture's row (a capture's own fields win) with a debug name,
+   *  a category, a rarity, a stack size and a level range made up from the synthetic name, and its displayName (never
+   *  empty: the fixture's name). */
   itemHit(i: Any) {
     const n = this.fx.items.indexOf(i);
     const rarity = ["Common", "Uncommon", "Rare", "Epic", "Legendary"][i.gear ? n % 5 : 0];
@@ -210,7 +211,7 @@ export class MockWorld {
     const debug = (this.fx.content?.names?.items ?? []).find((n: Any) => parseInt(n.id, 16) === i.id)?.name ?? String(i.name).replace(/[^A-Za-z0-9]+/g, "_");
     return {
       debug, category, rarity, maxStack: i.gear ? 1 : 500,
-      levelMin: i.gear ? tier * 5 : 0, levelMax: i.gear ? tier * 5 + 4 : 0, blueprint: false, ...i,
+      levelMin: i.gear ? tier * 5 : 0, levelMax: i.gear ? tier * 5 + 4 : 0, blueprint: false, displayName: i.name, ...i,
     };
   }
   /** What a registry entry is to a player, as Kiln.Admin 0.2.0-dev.31.35 says it (Ops.Content.cs AddContentSubject): an
@@ -231,7 +232,7 @@ export class MockWorld {
   }
   op_inventory(req: Obj) {
     const p = this.player(req);
-    const slots = this.fx.items.slice(0, 12).map((it, n) => ({ item: it.id, count: it.gear ? 1 : 5 + 7 * n, name: it.name, ...(it.gear ? { level: 12, rarity: "Rare", equipped: n % 2 === 0 } : {}) }));
+    const slots = this.fx.items.slice(0, 12).map((it, n) => ({ item: it.id, count: it.gear ? 1 : 5 + 7 * n, name: it.name, displayName: it.name, ...(it.gear ? { level: 12, rarity: "Rare", equipped: n % 2 === 0 } : {}) }));
     return { inventories: [{ link: 1, entity: p.entity + 1, category: "Backpack", slots: slots.slice(0, 8) }, { link: 2, entity: p.entity + 2, category: "Equipment", slots: slots.slice(8) }], generic: 40, available: 32 };
   }
   op_give_item(req: Obj) {
@@ -500,7 +501,10 @@ export class MockWorld {
     }
     e.modified = e.fields.some((f: Any) => f.changed);
     for (const k of ["inputs", "outputs", "stacks"]) if (Array.isArray(e[k])) e[k] = e[k].map((st: Any) => this.namedStack(st));
-    return { ...e, ...this.subject(kind, e) };
+    // displayName (Kiln.Admin 0.2.0-dev.31.35, ContentEntry.DisplayName): never empty, beside `display` (only where the
+    // entry's item has a name): the fixture's, else the item's name, else one made from the debug name
+    const subject = this.subject(kind, e);
+    return { ...e, ...subject, displayName: e.displayName ?? subject.display ?? String(e.name).replace(/_+/g, " ") };
   }
   field(req: Obj) {
     const e = this.entry(req);

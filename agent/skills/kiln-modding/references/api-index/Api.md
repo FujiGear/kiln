@@ -282,6 +282,12 @@ enum: Refused, Registered, AcceptedNextStart, Retained
 ## DefinitionTiming `0.2.4` — What a definition call may settle for.
 enum: RequireRegistered, AllowNextStart
 
+## DisplayNames `0.2.31` — Display names: what Kiln's types answer as `DisplayName` (since 0.2.0-dev.31.35).
+- `static FromDebugName(string? debugName) -> string` — A readable name made from a game debug name: `"Material_T2_Ore_Copper"` is `"Copper Ore (T2)"`...
+
+## DisplayNameSource `0.2.31` — Where a `DisplayName` came from.
+enum: Derived, Game, Catalog, Mod
+
 ## EcsProgramBinding `0.2.4` — The outcome of `EcsPrograms.TryBind`.
 - `EcsProgramBinding(bool Ok, string? Reason, WorldKind World, IDisposable? Handle)`
 - `Handle { get; init; } -> IDisposable?` — The binding: dispose it to unbind (the mod's unload does too).

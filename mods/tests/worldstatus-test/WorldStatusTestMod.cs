@@ -475,9 +475,12 @@ public sealed class WorldStatusTestMod : Mod
         foreach (var n in new[] { "Material_T1_Wood_Logs", "Consumable_Potion_Mana_T5", "Consumable_Potion_Health_T5" })
         {
             var item = Items.Lookup(n);
-            if (item?.DisplayName is not { } shown || Assets.ReadResource(new AssetKey(item.Guid, AssetKey.ItemInfoType)) is not { Length: >= 0x58 } bytes)
+            // Kiln's shipped English name (Items.DisplayName on a server): ItemInfo.DisplayName is never null since
+            // 0.2.0-dev.31.35 and takes the catalog's text first, which would compare Texts with itself
+            if (item is null || Items.DisplayName(item.Id) is not { } shown ||
+                Assets.ReadResource(new AssetKey(item.Guid, AssetKey.ItemInfoType)) is not { Length: >= 0x58 } bytes)
             {
-                Fail($"Texts.Get comparison for {n}", $"item {item}, display name {item?.DisplayName ?? "missing"}, GUID {item?.Guid}");
+                Fail($"Texts.Get comparison for {n}", $"item {item}, display name {(item is null ? null : Items.DisplayName(item.Id)) ?? "missing"}, GUID {item?.Guid}");
                 continue;
             }
             var tag = new Guid(bytes.AsSpan(0x48, 16));
@@ -492,7 +495,7 @@ public sealed class WorldStatusTestMod : Mod
         var diff = new List<string>();
         foreach (var item in Items.All)
         {
-            if (item.DisplayName is not { } shown ||
+            if (Items.DisplayName(item.Id) is not { } shown ||
                 Assets.ReadResource(new AssetKey(item.Guid, AssetKey.ItemInfoType)) is not { Length: >= 0x58 } bytes) continue;
             if (Texts.GetPlain(new Guid(bytes.AsSpan(0x48, 16))) is not { } text) continue;
             total++;

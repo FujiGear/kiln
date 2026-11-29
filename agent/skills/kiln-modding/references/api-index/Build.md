@@ -305,6 +305,8 @@ enum: Replace, Merge
 
 ## PlacedProp — A prop in the world.
 - `PlacedProp(EntityId Entity, Guid Template, string TemplateName, WorldPosition Position, Quaternion Rotation, Vector3 Scale, uint ItemId, TemplateKind Kind, PropFlags Flags)`
+- `DisplayName { get; } -> string` `0.2.31` — What players call the prop, never null or empty (since 0.2.0-dev.31.35): the name of the item it gives back...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `PlacedProp.DisplayName` comes from.
 - `Entity { get; init; } -> EntityId` — The prop's entity.
 - `Flags { get; init; } -> PropFlags` — What the prop is: placed, a flame altar, saved by the game.
 - `ItemId { get; init; } -> uint` — The item its UsedItem names, which dismantling gives back; 0 when it has none.
@@ -385,6 +387,8 @@ enum: None, Placed, Altar, Saved
 
 ## SchematicProp — A prop in a schematic: template, position relative to the schematic's low corner (metres), rotation and the item dismantling gives back (0 = the item that places the...
 - `SchematicProp(Guid Template, string Name, Vector3 Offset, Quaternion Rotation, uint ItemId)`
+- `DisplayName { get; } -> string` `0.2.31` — What players call the prop, never null or empty (since 0.2.0-dev.31.35): the name of the item it gives back (when...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.31` — Where `SchematicProp.DisplayName` comes from.
 - `ItemId { get; init; } -> uint` — The item dismantling gives back: 0 is the item that places the template, `UInt32.MaxValue` is none.
 - `Name { get; init; } -> string` — The name of the template when the prop was captured (a label: a paste uses `Template`).
 - `Offset { get; init; } -> Vector3` — The prop's position in metres from the schematic's low corner.

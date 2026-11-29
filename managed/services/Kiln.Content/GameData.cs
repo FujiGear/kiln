@@ -733,6 +733,19 @@ public sealed unsafe partial class GameDataEntry
     /// <summary>The section, the name and the id, for logs.</summary>
     public override string ToString() => $"{Section} {Name} (0x{Id:x8})";
 
+    /// <summary>
+    /// What players call the entry, never null or empty (since 0.2.0-dev.31.35). Buffs, perks and skill nodes: the game's
+    /// text of their name (in the game's text language on a game client; English from a Kiln catalog on a server), a
+    /// clone's: the name its mod's definition gives. Items: the item's name (<see cref="ItemInfo.DisplayName"/>). Templates,
+    /// arsenals and sequences, which have no name for players: a name made from <see cref="Name"/>
+    /// (<see cref="DisplayNames.FromDebugName"/>). <see cref="DisplayNameSource"/> says which.
+    /// </summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public string DisplayName => ContentDisplayNames.Of(this).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => ContentDisplayNames.Of(this).Source;
+
     /// <summary>The current value of a leaf.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.gamedata")]

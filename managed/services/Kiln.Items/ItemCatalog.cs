@@ -70,7 +70,7 @@ internal static unsafe class ItemCatalog
                     byName.TryAdd(it.Name, it);
                     byNameCi.TryAdd(it.Name, it);
                 }
-                if (it.DisplayName is { Length: > 0 } dn)
+                if (it.CatalogName is { Length: > 0 } dn)
                 {
                     if (!byDisplay.TryGetValue(dn, out var l)) byDisplay[dn] = l = new List<ItemInfo>();
                     l.Add(it);
@@ -119,7 +119,7 @@ internal static unsafe class ItemCatalog
         if (_byName.TryGetValue(s, out var exact)) return exact;
         if (_byDisplay.TryGetValue(s, out var shown) && shown.Count > 0)
         {
-            var same = shown.FirstOrDefault(i => string.Equals(i.DisplayName, s, StringComparison.Ordinal));
+            var same = shown.FirstOrDefault(i => string.Equals(i.CatalogName, s, StringComparison.Ordinal));
             return same ?? shown[0];
         }
         return _byNameCi.GetValueOrDefault(s);
@@ -131,9 +131,9 @@ internal static unsafe class ItemCatalog
         if (string.IsNullOrWhiteSpace(text) || max <= 0) return Array.Empty<ItemInfo>();
         var s = text.Trim();
         return all.Where(i => i.Name.Contains(s, StringComparison.OrdinalIgnoreCase) ||
-                              (i.DisplayName?.Contains(s, StringComparison.OrdinalIgnoreCase) ?? false))
-            .OrderBy(i => i.DisplayName is { } d && d.Equals(s, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
-            .ThenBy(i => i.Label.Length)
+                              (i.CatalogName?.Contains(s, StringComparison.OrdinalIgnoreCase) ?? false))
+            .OrderBy(i => i.CatalogName is { } d && d.Equals(s, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .ThenBy(i => (i.CatalogName ?? i.Name).Length)
             .Take(max).ToList();
     }
 }

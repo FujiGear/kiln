@@ -1,1 +1,11 @@
 #nullable enable
+Kiln.PlayerBuff.DisplayName.get -> string!
+Kiln.PlayerBuff.DisplayNameIn(string? language) -> string!
+Kiln.PlayerBuff.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.PlayerItem.DisplayName.get -> string!
+Kiln.PlayerItem.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.SkillNode.DisplayName.get -> string!
+Kiln.SkillNode.DisplayNameIn(string? language) -> string!
+Kiln.SkillNode.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.UnlockedSkillNode.DisplayName.get -> string!
+Kiln.UnlockedSkillNode.DisplayNameSource.get -> Kiln.DisplayNameSource

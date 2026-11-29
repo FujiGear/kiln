@@ -182,16 +182,17 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
 - `Read(entity)` → `InventoryContents` (`Inventories` with their `InventoryCategory`, `Slots` with `Item`, `Count`,
   `ItemEntity`, `Level`, `Rarity`, `Category`, `Link`, `IsGear`, `IsEquipped`, `IsBroken`), `GenericSlots`,
   `AvailableSlots`, `IsPlayer`, `Count(item)`, `FreeSlots()`.
-- Catalog: `All`, `Get(id)`, `Lookup(nameOrId)`, `Search(text)`; `ItemInfo` = id, debug `Name`, `DisplayName`, `Label`,
-  `MaxStack`, `Category`, `Rarity`, `IsGear`, `LevelMin/Max`, `EquipSlot`, `Flags`, `IsBlueprint`, `Guid`.
+- Catalog: `All`, `Get(id)`, `Lookup(nameOrId)`, `Search(text)`; `ItemInfo` = id, debug `Name`, `DisplayName` (the name
+  players see, never null since 0.2.0-dev.31.35: [display names](../modding/display-names.md)), `DisplayNameSource`, `Label`
+  (the same name), `MaxStack`, `Category`, `Rarity`, `IsGear`, `LevelMin/Max`, `EquipSlot`, `Flags`, `IsBlueprint`, `Guid`.
   `ItemId.FromGuidBytes(bytes)` computes an id like the game. The catalog is the server world's registry: on a client that
   joined another's world (and in the main menu) it is empty.
 - `Items.DisplayName(item)` (since 0.2.0-dev.29.15, any side, any thread, never waits): the item's name for players. On a game
   client in the game's text language, read from the game's own texts (its loca table of that language), also on a joined
   client and in the main menu; a new item of kiln.content: its definition's text for that language (`Texts`, then
   `DisplayName`, else its base item's name). On a dedicated server (no texts in its data), and until the game's texts are read
-  (the first call starts that in the background), the English name Kiln ships (`ItemInfo.DisplayName`). Null for an id Kiln
-  knows no name of. Icons: `Ui.ItemImage` ([ui.md](../ui.md#item-icons-and-names)).
+  (the first call starts that in the background), the English name Kiln ships. Null for an id Kiln knows no name of
+  (`ItemInfo.DisplayName` is never null: it ends with a name made from the debug name). Icons: `Ui.ItemImage` ([ui.md](../ui.md#item-icons-and-names)).
 - Descriptions and names in a chosen language (since 0.2.0-dev.31.13, mod API 0.2.22; any side, any thread, never waits):
   `Items.Description(item)` / `Items.DescriptionIn(item, language)` (the description without markup),
   `Items.DisplayNameIn(item, language)` and `Items.TextTags(item)` (the loca tag ids of the item type's name, caption,

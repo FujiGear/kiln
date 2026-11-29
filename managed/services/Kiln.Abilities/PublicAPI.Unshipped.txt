@@ -1,1 +1,5 @@
 #nullable enable
+Kiln.EntityBuff.DisplayName.get -> string!
+Kiln.EntityBuff.DisplayNameIn(string? language) -> string!
+Kiln.EntityBuff.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.GemInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
