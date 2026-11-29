@@ -104,6 +104,10 @@ public static unsafe class Factions
         return (h != 0, f != 0);
     }
 
+    /// <summary>As <see cref="Between"/>, null instead of an exception when Kiln cannot answer.</summary>
+    [TickThreadOnly]
+    public static (bool Fights, bool Friends)? TryBetween(EntityId a, EntityId b) => Between(a, b);
+
     /// <summary>What kiln.npcai reports, or null without it.</summary>
     public static FactionStatus? Status
     {
