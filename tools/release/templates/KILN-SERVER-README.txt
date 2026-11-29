@@ -11,6 +11,8 @@ Enshrouded is a trademark of Keen Games GmbH. Kiln is not affiliated with or end
 What's inside (@FILE_COUNT@ files):
   dinput8.dll    loads Kiln when the server starts
   kiln/          Kiln itself: its core, services, .NET runtime, symbol files, Kiln.Admin
+There are no .exe files in this pack, so it uploads to hosts that block them. The server doesn't need any: Kiln starts
+.NET itself.
 Parts:
 @COMPONENTS@
 

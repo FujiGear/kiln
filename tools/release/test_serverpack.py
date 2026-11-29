@@ -19,6 +19,7 @@ import shutil
 import stat
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -288,6 +289,102 @@ class FixtureTests(Base):
         self.assertTrue(any("other bytes" in p for p in problems), problems)
 
 
+# the three .exe files of a real runtime zip (0.2.0-dev.31.31): core's private .NET host and crash-dump helper, eml's
+# Windows archive inspector (the launcher's, not the server's)
+EXES = {
+    "kiln/dotnet/dotnet.exe": ("core", b"MZ dotnet host"),
+    "kiln/dotnet/shared/Microsoft.NETCore.App/10.0.14/createdump.exe": ("core", b"MZ createdump"),
+    "kiln/tools/eml-inspect/windows-x86_64/kiln-eml-inspect.exe": ("eml", b"MZ inspector"),
+}
+NOT_EXES = {
+    "kiln/dotnet/host/fxr/10.0.14/hostfxr.dll": ("core", b"MZ hostfxr"),
+    "kiln/dotnet/shared/Microsoft.NETCore.App/10.0.14/coreclr.dll": ("core", b"MZ coreclr"),
+    "kiln/tools/eml-inspect/linux-x86_64/kiln-eml-inspect": ("eml", b"\x7fELF inspector"),
+    "kiln/tools/eml-inspect/windows-x86_64/version.json": ("eml", b"{}"),
+    "kiln/tools/eml-inspect/windows-x86_64/kiln-eml-inspect.exe.sig": ("eml", b"sig"),
+    "kiln/tools/exe/readme.txt": ("core", b"a folder named exe"),
+}
+
+
+class NoExeTests(Base):
+    """Rented hosts (GTXGaming, G-Portal, ...) refuse .exe uploads: the server pack holds none."""
+
+    def runtime(self, extra=None, name="rt.zip"):
+        comps = {
+            "core": {"sides": ["server", "client"], "default": True, "requires": []},
+            "sigdb-server": {"sides": ["server"], "default": True, "requires": ["core"]},
+            "eml": {"sides": ["server", "client"], "default": True, "requires": ["core"]},
+            "client-tool": {"sides": ["client"], "default": True, "requires": ["core"]},
+        }
+        files = {"dinput8.dll": ("core", b"MZ proxy"), "kiln/kiln-core.dll": ("core", b"MZ core"),
+                 "kiln/sigdb/server.json": ("sigdb-server", b"{}"), "kiln/plugins/kiln-eml.dll": ("eml", b"MZ eml"),
+                 "kiln/client-only.exe": ("client-tool", b"MZ client tool"), **NOT_EXES, **EXES, **(extra or {})}
+        return runtime_fixture(self.dir / name, files, components=comps), files
+
+    def test_no_exe_file_is_in_the_pack(self):
+        rt, files = self.runtime()
+        out, r = self.build(rt)
+        with zipfile.ZipFile(out) as z:
+            names = z.namelist()
+            for n in names:
+                self.assertFalse(n.lower().endswith(".exe"), n)
+            # everything else of the server components is there, byte for byte
+            for n in ("dinput8.dll", "kiln/kiln-core.dll", "kiln/sigdb/server.json", "kiln/plugins/kiln-eml.dll", *NOT_EXES):
+                self.assertEqual(z.read(n), files[n][1], n)
+            self.assertEqual(sorted(names), sorted(
+                [n for n, (c, _) in files.items() if c != "client-tool" and n not in EXES] + [sp.README]))
+            readme = z.read(sp.README).decode()
+        self.assertEqual(r["dropped"], sorted(EXES))
+        # the README counts the files in the pack, not the runtime's
+        self.assertIn(f"({len(names) - 1} files)", readme)
+        self.assertEqual(sp.check(str(out), str(rt), TEMPLATE, "9.9.9-test", EPOCH), [])
+
+    def test_exe_names_in_any_case_are_left_out(self):
+        rt, _ = self.runtime({"kiln/tools/Setup.EXE": ("core", b"MZ"), "kiln/x.Exe": ("eml", b"MZ")})
+        out, r = self.build(rt)
+        with zipfile.ZipFile(out) as z:
+            self.assertFalse([n for n in z.namelist() if n.lower().endswith(".exe")])
+        self.assertIn("kiln/tools/Setup.EXE", r["dropped"])
+        self.assertIn("kiln/x.Exe", r["dropped"])
+
+    def test_a_pack_with_an_exe_fails_the_check(self):
+        rt, _ = self.runtime()
+        # the pack as it would be without the rule: an older builder, or a hand-made zip
+        with patch.object(sp, "is_exe", lambda path: False):
+            bad, r = self.build(rt, "bad.zip")
+        self.assertEqual(r["dropped"], [])
+        with zipfile.ZipFile(bad) as z:
+            self.assertEqual(sorted(n for n in z.namelist() if n.endswith(".exe")), sorted(EXES))
+        problems = sp.check(str(bad), str(rt), TEMPLATE, "9.9.9-test", EPOCH)
+        for path in EXES:
+            self.assertTrue(any(p.startswith(f"{path}: an .exe file") for p in problems), (path, problems))
+        # and the command line the release checks run says so and exits 1
+        readme = self.dir / "template.txt"
+        readme.write_text(TEMPLATE, encoding="utf-8")
+        result = subprocess.run([sys.executable, "-I", str(HERE / "lib" / "serverpack.py"), "check", str(bad), "--runtime",
+                                 str(rt), "--readme", str(readme), "--version", "9.9.9-test", "--epoch", str(EPOCH)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("an .exe file", result.stderr)
+
+    def test_a_pack_without_one_passes_the_check_on_the_command_line(self):
+        rt, _ = self.runtime()
+        out, _ = self.build(rt)
+        readme = self.dir / "template.txt"
+        readme.write_text(TEMPLATE, encoding="utf-8")
+        result = subprocess.run([sys.executable, "-I", str(HERE / "lib" / "serverpack.py"), "check", str(out), "--runtime",
+                                 str(rt), "--readme", str(readme), "--version", "9.9.9-test", "--epoch", str(EPOCH)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_readme_and_the_guide_say_so(self):
+        for text in (TEMPLATE, (HERE.parent.parent / "docs/kiln/dedicated-servers.md").read_text()):
+            self.assertIn("no .exe files", text)
+        guide = (HERE.parent.parent / "docs/kiln/dedicated-servers.md").read_text()
+        for left_out in ("dotnet.exe", "createdump.exe", "kiln-eml-inspect.exe"):
+            self.assertIn(left_out, guide)
+
+
 class ReleaseWiringTests(Base):
     def staging_functions(self):
         script = (HERE / "github-draft.sh").read_text()
@@ -390,7 +487,8 @@ class Dev17Tests(Base):
     def test_dev17_pack(self):
         out, r = self.build(RUNTIME, "kiln-server-0.2.0-dev.17.zip")
         self.assertEqual(r["components"], ["admin", "core", "sigdb-server"])
-        server = {f["path"]: f for f in self.manifest["files"] if f["component"] in ("core", "sigdb-server", "admin")}
+        server = {f["path"]: f for f in self.manifest["files"]
+                  if f["component"] in ("core", "sigdb-server", "admin") and not sp.is_exe(f["path"])}
         with zipfile.ZipFile(out) as z:
             names = z.namelist()
             self.assertEqual(set(names), set(server) | {sp.README})
