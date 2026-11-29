@@ -1120,6 +1120,21 @@ std::optional<std::string> game_path(const View& v, const std::string& kiln_path
     return out;
 }
 
+namespace {
+// review of J1d: the alias table's ids rows of one view under the view's name as written: load_aliases keeps their keys in lower
+// case ("iteminfo|<guid>"), and assign_ids looks them up under "<view>|", so the rows of a view with capitals (itemInfo, npcDialog,
+// actorSequence: most advanced views) never applied
+map::Aliases view_pins(const View& v, const Aliases& aliases) {
+    map::Aliases out;
+    const std::string mine = lower_text(v.name) + "|";
+    for (const auto& [key, id] : aliases.ids.pinned)
+        if (key.compare(0, mine.size(), mine) == 0) out.pinned[v.name + "|" + key.substr(mine.size())] = id;
+    for (const auto& [key, build] : aliases.ids.removed)
+        if (key.compare(0, mine.size(), mine) == 0) out.removed[v.name + "|" + key.substr(mine.size())] = build;
+    return out;
+}
+}  // namespace
+
 std::vector<std::string> ids(const View& v, const Aliases& aliases, const std::vector<map::GameEntry>& entries,
                              std::vector<std::string>* notes) {
     map::EntrySource src;
@@ -1127,7 +1142,7 @@ std::vector<std::string> ids(const View& v, const Aliases& aliases, const std::v
     src.resource_type = v.type;
     src.name = v.name_member;
     src.unnamed = id_name(v.name) + "_%.8s";
-    return map::assign_ids(v.name, src, aliases.ids, entries, nullptr, notes);
+    return map::assign_ids(v.name, src, view_pins(v, aliases), entries, nullptr, notes);
 }
 
 std::vector<std::string> part_ids(const View& v, const Aliases& aliases, const std::vector<map::GameEntry>& entries,

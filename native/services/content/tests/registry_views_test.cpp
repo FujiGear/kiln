@@ -728,6 +728,23 @@ int main() {
               taken[2] == "game:scene_world.p1~00000000");
     }
 
+    // ---- review of J1d: the alias table's ids rows of a view whose name has capitals (itemInfo, npcDialog, actorSequence: most
+    // advanced views) name its entries too (load_aliases keeps their keys in lower case; the pins were looked up under the view's
+    // name as written, so none applied)
+    {
+        views::Aliases a;
+        std::vector<std::string> errs;
+        const std::string g = "00000000-0000-0000-0000-0000000000e5";
+        CHECK(views::load_aliases(views::json::parse(R"({"views": 1, "ids": {"pinned": {"itemInfo|)" + g +
+                                                         R"(": "game:kept_name"}, "removed": {"itemInfo|game:gone_name": "1287369"}}})"),
+                                  &a, &errs) &&
+              errs.empty());
+        const views::View item = views::derive(root("keen::ItemInfo", {{"debugName", leaf(TypeKind::Text)}}), "itemInfo", a, nullptr);
+        const auto got = views::ids(item, a, {{g, "Renamed", 0, {}}, {"00000000-0000-0000-0000-0000000000e6", "Gone_Name", 0, {}}}, nullptr);
+        CHECK(got.size() == 2 && got[0] == "game:kept_name");  // the pin holds
+        CHECK(got.size() == 2 && got[1] != "game:gone_name");  // a removed id is never given again
+    }
+
     std::printf("registry-views-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
