@@ -50,6 +50,10 @@ internal sealed class GateKeys
 
         /// <summary>The mod with this id (Mods.Get), null when the managed host never saw it.</summary>
         ModEntry? Mod(string id);
+
+        /// <summary>A native mod's state as kiln-core wrote it (kiln/state/native.json: loaded, failed, disabled, skipped,
+        /// policy, unsupported, pending); null when kiln-core lists no native mod of that id.</summary>
+        string? NativeModState(string id);
     }
 
     /// <summary>The live world (production).</summary>
@@ -79,6 +83,39 @@ internal sealed class GateKeys
         }
 
         public ModEntry? Mod(string id) => Mods.Get(id);
+
+        private Dictionary<string, string>? _native;
+
+        public string? NativeModState(string id)
+        {
+            _native ??= ReadNative();
+            return _native.GetValueOrDefault(id);
+        }
+
+        // kiln-core writes kiln/state/native.json at its start (native mods load then and never later); <kiln>/data/worlds
+        // is kiln.saves' data path, so the state folder is two up
+        private static Dictionary<string, string> ReadNative()
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            try
+            {
+                if (SavesNative.GetPath(SavesNative.PathData) is not { } data || Path.GetDirectoryName(Path.GetDirectoryName(data)) is not { } kiln)
+                    return map;
+                var file = Path.Combine(kiln, "state", "native.json");
+                if (!File.Exists(file) || new FileInfo(file).Length > 4 << 20) return map;
+                using var doc = JsonDocument.Parse(File.ReadAllText(file));
+                if (!doc.RootElement.TryGetProperty("mods", out var mods) || mods.ValueKind != JsonValueKind.Array) return map;
+                foreach (var m in mods.EnumerateArray())
+                    if (m.ValueKind == JsonValueKind.Object && m.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.String &&
+                        m.TryGetProperty("state", out var st) && st.ValueKind == JsonValueKind.String)
+                        map[i.GetString()!] = st.GetString()!;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+            {
+                SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: the native mods' states were not read ({e.Message}); the Gate's records of native mods stay set aside");
+            }
+            return map;
+        }
     }
 
     internal static GateKeys Shared { get; set; } = new(new LiveWorld());
@@ -273,7 +310,14 @@ internal sealed class GateKeys
     /// <summary>A managed mod's state for the Gate's load rules (DESIGN 2.5; Q2: installed but not loaded is set aside).</summary>
     internal uint OwnerState(string mod)
     {
-        if (_world.Mod(mod) is not { } m) return OwnerUnknown;
+        if (_world.Mod(mod) is not { } m)
+            return _world.NativeModState(mod) switch
+            {
+                null => OwnerUnknown,  // in no list of this side: the core's order rows, or nobody (uninstalled)
+                "loaded" => OwnerLoaded,
+                "disabled" or "skipped" => OwnerAbsent,  // switched off, or not for this side
+                _ => OwnerInstalled,  // failed, pending, refused by policy, unsupported: installed, set aside (Q2)
+            };
         return m.State switch
         {
             ModState.Loaded => OwnerLoaded,

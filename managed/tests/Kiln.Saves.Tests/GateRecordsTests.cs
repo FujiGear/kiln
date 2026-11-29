@@ -156,6 +156,9 @@ public sealed class GateKeysTests
         public CharacterKey CharacterById(Guid id) => Players.Values.FirstOrDefault(c => c.Id == id);
 
         public ModEntry? Mod(string id) => ModList.GetValueOrDefault(id);
+
+        public readonly Dictionary<string, string> Native = [];
+        public string? NativeModState(string id) => Native.GetValueOrDefault(id);
     }
 
     public GateKeysTests()
@@ -286,6 +289,13 @@ public sealed class GateKeysTests
         foreach (var id in new[] { "failed", "pending", "faulted", "unloaded", "hosted-off", "hosted-waiting" })
             Assert.Equal(GateKeys.OwnerInstalled, keys.OwnerState(id));  // Q2: set aside, never reverted
         Assert.Equal(GateKeys.OwnerAbsent, keys.OwnerState("disabled-file"));
-        Assert.Equal(GateKeys.OwnerUnknown, keys.OwnerState("a-native-mod"));  // the core answers for native owners
+        Assert.Equal(GateKeys.OwnerUnknown, keys.OwnerState("in-no-list"));  // uninstalled, or the core's to say
+        // native mods, as kiln-core's kiln/state/native.json lists them
+        world.Native["native-ok"] = "loaded";
+        world.Native["native-broken"] = "failed";
+        world.Native["native-off"] = "disabled";
+        Assert.Equal(GateKeys.OwnerLoaded, keys.OwnerState("native-ok"));
+        Assert.Equal(GateKeys.OwnerInstalled, keys.OwnerState("native-broken"));  // Q2: set aside, never reverted
+        Assert.Equal(GateKeys.OwnerAbsent, keys.OwnerState("native-off"));
     }
 }
