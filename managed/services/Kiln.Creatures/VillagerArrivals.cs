@@ -49,7 +49,28 @@ internal sealed class VillagerArrivals
     /// this pump may have taken it off).</summary>
     internal void Pump(IReadOnlyList<Handler> handlers, Func<Handler, bool> live)
     {
-        // not yet: red first
+        if (handlers.Count == 0) return;
+        var session = Session();
+        var fresh = false;
+        foreach (var h in handlers)
+            if (h.Session != session) fresh = true;
+        var roster = Roster(fresh);
+        var here = new HashSet<(uint, uint)>();
+        foreach (var v in roster) here.Add((v.Entity.Value, v.NpcId));
+        foreach (var h in handlers)
+        {
+            if (h.Session != session)
+            {
+                h.Session = session;
+                h.Seen.Clear();  // a first pass, or another world: its villagers arrive anew
+            }
+            else h.Seen.RemoveWhere(k => !here.Contains(k));
+            foreach (var v in roster)
+            {
+                if (!live(h)) break;
+                if (h.Seen.Add((v.Entity.Value, v.NpcId))) h.Action(v);
+            }
+        }
     }
 }
 

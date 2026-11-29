@@ -685,7 +685,26 @@ bool held = v.IsHeld;                                  // a HoldAt or a Follow r
 v.Release();                                           // the game decides for it again, where it stands
 VillagerRanges? r = v.Ranges;                          // its bed and work radius (50 m and 8 m for the vanilla villagers)
 v.SetRanges(bed: 120, work: 30);                       // this villager's only; the calling mod's layer
+
+// since 0.2.0-dev.31.34 (mod API 0.2.31)
+Villagers.AppearedOrPresent += v => { /* those already there first, then each one that appears */ };
 ```
+
+### A villager appears (since 0.2.0-dev.31.34)
+
+`Villagers.AppearedOrPresent` (Living Legends #30) raises every villager in the server world once: first those already
+there when you subscribe (at the start of the next step), then each one that appears, whether the world loads, a
+villager streams in as a player comes near, a mod spawns an NPC template or a recruit arrives. It is the villagers' form
+of `Players.JoinedOrPresent`: each handler gets its own pass, it is raised in your mod's tick on the tick thread, and it
+goes when your mod unloads. The game raises nothing when a villager's entity comes into the world, so Kiln looks: one pass
+over the entities with `DynamicActiveNpcState` about once a second while a handler is subscribed (and at once for a new
+handler's first pass), so a villager is raised within about a second. A villager is its entity and `NpcId` in one server
+world: one that goes (streamed out, destroyed) and comes back is raised again, and another world (a hosted world loaded
+again) starts over. Nothing is raised on a joined client.
+
+Why an event of its own and not `VillagerStateEvent` from `Invalid`: that event is posted once to every subscriber and
+reports changes of villagers already known; giving it an arrival would send every existing subscriber a burst at each
+world load, and it could not give a handler subscribed later the villagers already there.
 
 Day plans are [routines.md](routines.md); beds, stations and quest calls: "Related pages" above.
 
