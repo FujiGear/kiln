@@ -127,6 +127,8 @@ for (const [size, viewport] of SIZES) {
       await pick.click();
       const dialog = page.getByRole("dialog", { name: /Pick a spot on the map/ });
       await expect(dialog.locator(".ka-map.leaflet-container")).toBeVisible(LOAD);
+      // no map art here: its banner comes once the art's probe has answered (a slow run took the picture before that)
+      await expect(dialog.locator(".ka-map-noart")).toBeVisible(LOAD);
       await page.waitForTimeout(600);  // the map's first size
       await still(page);
       // the map's canvas and its live rows move by themselves, so they are not drawn (fixtures/golden-still.css): the
