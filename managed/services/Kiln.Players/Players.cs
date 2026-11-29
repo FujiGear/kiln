@@ -148,7 +148,8 @@ public readonly record struct PlayerSlotRaw(
 /// <para><see cref="Joined"/> and <see cref="Left"/> are raised on the tick thread, at the start of the step after the
 /// change, inside your mod's tick (an exception counts as a fault of your mod). Subscribe from your mod's code on the
 /// tick thread (e.g. <c>OnLoad</c>); handlers are dropped when your mod unloads. Players already in game when you
-/// subscribe raise no <see cref="Joined"/>: read <see cref="All"/> first.</para>
+/// subscribe raise no <see cref="Joined"/>: read <see cref="All"/> first, or use <see cref="JoinedOrPresent"/> (since
+/// 0.2.0-dev.31.33), which passes over them once and then raises every join.</para>
 /// </remarks>
 [ServerOnly]
 public static unsafe partial class Players
@@ -374,6 +375,17 @@ public static unsafe partial class Players
         public Action<Player>? Joined, Left;
         public ulong Cursor;
         public TickHandler? Pump;
+        public readonly List<Arrivals> Present = [];
+    }
+
+    // One JoinedOrPresent handler: its pass over who is in game, then the joins after it. A session is (entity, joined
+    // step): a join the pass already covered is not raised again, a rejoin is a new session.
+    private sealed class Arrivals(Action<Player> handler)
+    {
+        public readonly Action<Player> Handler = handler;
+        public bool Passed;
+        public ulong After;  // the newest event when the pass ran: older ones are in it
+        public readonly HashSet<(uint Entity, ulong Step)> Seen = [];
     }
 
     private static readonly Dictionary<ModContext, ModState> _mods = new();
@@ -393,6 +405,31 @@ public static unsafe partial class Players
     {
         add => Attach(nameof(Left)).Left += value;
         remove { if (Existing() is { } s) s.Left -= value; }
+    }
+
+    /// <summary>Every player in game, once: first those already in game when you subscribe (a hot reload, a mod that
+    /// starts late, a world its players reached first), at the start of the next step, then each player who logs in, as
+    /// <see cref="Joined"/> raises them. One join is raised once, never by both; a player who leaves and comes back is
+    /// raised again. Raised on the tick thread in your mod's tick; each handler gets its own pass, so one subscribed later
+    /// still sees everyone. Dropped when your mod unloads. Since 0.2.0-dev.31.33 (Living Legends #28).</summary>
+    [RequiresCapability(PlayersCaps.Service)]
+    public static event Action<Player> JoinedOrPresent
+    {
+        add
+        {
+            if (value is null) return;
+            var s = Attach(nameof(JoinedOrPresent));
+            lock (_lock) s.Present.Add(new Arrivals(value));
+        }
+        remove
+        {
+            if (value is null || Existing() is not { } s) return;
+            lock (_lock)
+            {
+                var i = s.Present.FindLastIndex(a => a.Handler == value);
+                if (i >= 0) s.Present.RemoveAt(i);
+            }
+        }
     }
 
     private static ModState? Existing()
@@ -415,7 +452,11 @@ public static unsafe partial class Players
             ctx.Tick.Pre += s.Pump;
             ctx.Retiring += () =>
             {
-                lock (_lock) _mods.Remove(ctx);
+                lock (_lock)
+                {
+                    _mods.Remove(ctx);
+                    s.Present.Clear();
+                }
                 s.Joined = s.Left = null;
                 s.Pump = null;
             };
@@ -427,7 +468,12 @@ public static unsafe partial class Players
     private static void Pump(ModState s)
     {
         var t = T;
-        if (t == null || (s.Joined == null && s.Left == null)) return;
+        if (t == null) return;
+        Arrivals[] present;
+        lock (_lock) present = s.Present.Count == 0 ? [] : s.Present.ToArray();
+        foreach (var a in present)
+            if (!a.Passed) Pass(t, s, a);
+        if (s.Joined == null && s.Left == null && present.Length == 0) return;
         if (t->LastSeq() <= s.Cursor) return;
         var buf = stackalloc NativeEvent[8];
         for (var round = 0; round < 8; round++)
@@ -442,9 +488,33 @@ public static unsafe partial class Players
                 var p = Convert(&e->Player);
                 if (e->Kind == 1) s.Joined?.Invoke(p);
                 else if (e->Kind == 2) s.Left?.Invoke(p);
+                foreach (var a in present)
+                {
+                    if (!a.Passed || e->Seq <= a.After) continue;
+                    if (e->Kind == 1)
+                    {
+                        if (a.Seen.Add((p.Entity.Value, p.JoinedStep)) && Live(s, a)) a.Handler(p);
+                    }
+                    else if (e->Kind == 2) a.Seen.Remove((p.Entity.Value, p.JoinedStep));
+                }
             }
             if (n < 8) return;
         }
+    }
+
+    // A JoinedOrPresent handler's pass over who is in game now (the snapshot of this step).
+    private static void Pass(Table* t, ModState s, Arrivals a)
+    {
+        a.Passed = true;
+        a.After = t->LastSeq();
+        foreach (var p in List(0, nameof(JoinedOrPresent)))
+            if (p.InGame && a.Seen.Add((p.Entity.Value, p.JoinedStep)) && Live(s, a)) a.Handler(p);
+    }
+
+    // still subscribed (an earlier handler of this step may have removed it)
+    private static bool Live(ModState s, Arrivals a)
+    {
+        lock (_lock) return s.Present.Contains(a);
     }
 
     // ---- for the event bus (PlayerEvents.cs) ----
