@@ -8,6 +8,12 @@
 // are there (Follow, from Kiln.Blocks' check when content is ready). Before that (a mod's lowering at load) they are the
 // numbers Kiln ships, which are the game's on every build Kiln knows (10, 0.15, 23, 15): a build that changes them is
 // reported, and later computations follow the game.
+//
+// One damage solver (G6b): this is the only C# one (Kiln.Blocks' item blocks and Content.Gear call it; Compiler's and
+// ItemCompiler's names forward to it), and native/services/content/gear.cpp is its C++ twin, the one the registry's
+// items.power and items.armor.* formulas and the "gear" pack section solve with. Change both: GearAgreementTests and
+// native registry_formulas_test pin the same hash of 10,000 vectors, and GearValuesTests.OldModsGearNumbersAreUnchanged
+// pins what older mods write, bit for bit.
 namespace Kiln;
 
 internal static class GearMath

@@ -16,6 +16,9 @@ namespace kc::gear {
 
 using json = nlohmann::ordered_json;
 
+// One damage solver (G6b): base_power / power_of / dmg_mod_for / armor_of / armor_share_for are the C++ twin of Kiln.Content's
+// GearMath.cs (Kiln.Blocks' item blocks and Content.Gear solve with that one). Change both: registry_formulas_test and
+// Kiln.Blocks.Tests' GearAgreementTests pin the same hash of 10,000 vectors.
 // The game's numbers the tooltip follows from (keen::BalancingTable 82706b40-...: +0 genericWeaponSeed, +0x28 powerCreepWeapon,
 // +0x2a0 armorSetup offset / gradient). The same values as Kiln.Content's GearMath and Kiln.Blocks; checked against the running
 // game by Kiln.Blocks (BlockRuntime, ItemChecks), which warns when an update changes them.

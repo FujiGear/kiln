@@ -122,7 +122,7 @@ internal static partial class Compiler
 {
     // The game's damage power: int(int(seed * creep * level + seed) * dmgMod * speedMod), keen::BalancingTable +0 genericWeaponSeed,
     // +0x28 powerCreepWeapon (0x91e9d0). Checked against the running game when content is ready (BlockRuntime). The formulas live
-    // in Kiln.Content's GearMath, shared with the gear values of data packs and Content.Gear.
+    // in Kiln.Content's GearMath, the one C# solver Content.Gear uses too (G6b): the blocks call it, and these are forwarders only.
     internal static uint Seed => GearMath.Seed;
     internal static float Creep => GearMath.Creep;
 
@@ -390,7 +390,7 @@ internal static partial class Compiler
     {
         var total = d?.Total ?? 0;
         fields["damageSetup.speedMod"] = 1.0;
-        fields["damageSetup.dmgMod"] = DmgModFor((int)Math.Round(total), level);
+        fields["damageSetup.dmgMod"] = GearMath.DmgModFor((int)Math.Round(total), level);
         double Share(float x) => total > 0 ? x / total : 0;
         fields["damageSetup.distribution.physicalCutDamage"] = Share(d?.Cut ?? 0);
         fields["damageSetup.distribution.physicalPierceDamage"] = Share(d?.Pierce ?? 0);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.content: the "gear" section and "gearRules" (gear.h). docs/kiln/services/content.md "Gear values".
+// The formulas below are the C++ twin of Kiln.Content's GearMath.cs (gear.h, G6b): change both; the agreement test pins them.
 #include "gear.h"
 
 #include <algorithm>
