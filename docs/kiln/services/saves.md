@@ -592,12 +592,14 @@ recipes, ...) are not saved; mods author them again at every start.
      undone). It is kept in the saves meanwhile; **after 3 loads without a match it is dropped** (reported). A character
      not in game is not a miss: its records wait for its next join;
   2. its mod is loaded: a hold is re-armed under the mod's owner, a once record is the field's journal again (a later
-     removal can still revert it);
+     removal can still revert it). A value no game save holds (its binder keeps it: `KILN_GATE_F_RESTORE`, e.g. a
+     taming refund) is also written back. A list field's record carries the list before the mod's first op and after
+     its last;
   3. its mod is installed but did not load (failed, faulted, waiting, switched off by `mods.hosted`): **set aside for the
      session, never reverted** (owner answer Q2); re-armed if the mod loads later in the session; kept in the saves;
   4. its mod is not installed (or has a `.disabled` file): removed: revert (the value before the mod, compare-before-write
-     against what Kiln last wrote) or keep (the mod's flag), at the next Gate turn; the record goes and the report says
-     what happened (`gate.removed[]`: reverted, kept, drifted).
+     against what Kiln last wrote; a list compared as JSON) or keep (the mod's flag), at the next Gate turn; the record
+     goes and the report says what happened (`gate.removed[]`: reverted, kept, drifted).
   A hosted loader's package (`emf:<mod>`) or a Kiln service is never taken for uninstalled unless its host says so.
 - **Without the Gate core** (an older core, or a kiln.saves without `gate_table`): the bundles are kept as they were
   loaded and written back unchanged; nothing is lost.
