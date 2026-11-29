@@ -69,4 +69,3 @@ impl Drop for Secret {
         unsafe { self.0.as_bytes_mut().fill(0) };
     }
 }
-
