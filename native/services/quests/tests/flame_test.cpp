@@ -6,7 +6,14 @@
 #include "../flame.cpp"
 
 namespace kiln::knowledge {
-const KilnApi* g_api = nullptr;
+// no Kiln services here: kiln.internal.worldstate (the Gate's hub) is not found, as on a Kiln without kiln-time.dll
+const KilnApi kNoServices = [] {
+    KilnApi a{};
+    a.size = sizeof a;
+    a.service = [](KilnStr, uint32_t) -> const void* { return nullptr; };
+    return a;
+}();
+const KilnApi* g_api = &kNoServices;
 KilnOwner g_owner = 0;
 void logf(int, const char*, ...) {}
 }
@@ -80,7 +87,7 @@ int main() {
     // If guarded restoration itself fails, the final result explicitly says state may have changed.
     level.value = 250; level.cap = 2;
     KilnFlameResult failed{}; failed.size = sizeof failed; failed.request = 6; failed.marked = 1;
-    fail_apply(failed, &level.value, old.value, old.cap, "injected fault", [](void*, uint32_t) { return false; });
+    fail_apply(Pending{6, 250}, failed, &level.value, old.value, old.cap, "injected fault", [](void*, uint32_t) { return false; });
     r.size = sizeof r;
     assert(flame_result(6, &r) == KILN_OK && r.status == KILN_ERR_INTERNAL);
     assert(level.value == 250 && level.cap == 2 && std::strstr(r.reason, "ROLLBACK FAILED"));
