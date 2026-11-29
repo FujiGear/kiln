@@ -4,6 +4,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -233,6 +234,28 @@ struct RegistryChange {
 };
 bool merge_registry(const Bytes& game, const Layouts& L, const std::vector<Tweak>& tweaks, const std::vector<Placed>& placed, Bytes* out,
                     std::vector<RegistryChange>* changes, std::string* why);
+
+// The materials registries (schema/registry/materials.json, terrainMaterials.json; 0.2.0-dev.32 round 3, the Gate): their
+// restart fields are written into the terraforming registry's bytes by kiln.content's boot back-end before this merge reads
+// those bytes (kiln-content.dll registers for resources-ready first). A registry edit is a layer above the older writers
+// (docs/kiln/adding-a-registry.md 1), so a MaterialTweakBlock leaves out each strength field the registry wrote for that
+// material, and says so; the rest of the tweak applies. The registry fields by Kiln name, as a strength names them:
+// hardness, health, breaks, itemsPerBlocks, drops.
+struct RegistryWrite {
+    std::string registry, id, field, mod;  // "materials", "game:woodrough", "hardness", the mod whose edit decided it
+};
+inline const char* const kMaterialRegistries[] = {"materials", "terrainMaterials"};
+// From the body of state/registry.json (kiln.registry report_json): every field of the two materials registries whose writers
+// include a registry edit (kind "registry"), with the mod that decided it (its "winner"). A body that does not read: none, *why.
+std::vector<RegistryWrite> registry_material_writes(const std::string& report, std::string* why);
+// Leaves out of `tweaks` every strength field a registry edit wrote for that tweak's material (cell_of: a write's Kiln id ->
+// its cell, -1 when it names no game material; a write of the wrong registry for the cell, terrain against building, names no
+// such material either). A tweak with nothing left is dropped. One line per field left out goes in *notes. Returns how many.
+size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryWrite>& written,
+                         const std::function<int(const RegistryWrite&)>& cell_of, std::vector<std::string>* notes);
+// A game material's Kiln id in the materials registries: "game:" + its name (material_name, above) in lower case, or
+// "game:cell<id>" for a material no item places. The registries' id rule (regmap/common/materials.json) gives the same.
+std::string material_kiln_id(const std::string& name, int cell);
 bool merge_world(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed, Bytes* out, std::string* why);
 // Live block items after their pool's own. A pool that would list more than kPoolCapacity items is false + *why, never served.
 bool merge_pools(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed, Bytes* out, std::string* why);

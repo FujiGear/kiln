@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder materials (the materials and terrainMaterials registries' world tables, over bytes: the copies kiln.worldtables serves; a registry edit sits above a MaterialTweakBlock, yield_to_registry)
 // See merge.h. The resources are the game's blob format: a struct at the start, BlobArray {int32 offset from the field itself,
 // uint32 count} pointing further in. A table only grows by appending a new copy of its array to the end and pointing the
 // header at it; what the old array's records point at stays where it is, so inner offsets are recomputed for the new
@@ -1771,4 +1772,76 @@ Bytes voxel_model(const Shape& s, const ModelLayout& M) {
     return b;
 }
 
+}  // namespace kwt
+
+namespace kwt {
+std::vector<RegistryWrite> registry_material_writes(const std::string& report, std::string* why) {
+    std::vector<RegistryWrite> out;
+    const ojson doc = ojson::parse(report, nullptr, false);
+    if (doc.is_discarded() || !doc.is_object()) {
+        if (why) *why = "the registry's report does not read as JSON";
+        return out;
+    }
+    const auto fields = doc.find("fields");
+    if (fields == doc.end() || !fields->is_array()) return out;
+    for (const ojson& f : *fields) {
+        if (!f.is_object() || !f.contains("registry") || !f["registry"].is_string() || !f.contains("id") || !f["id"].is_string() ||
+            !f.contains("field") || !f["field"].is_string() || f.value("raw", false))
+            continue;
+        const std::string reg = f["registry"].get<std::string>();
+        if (std::none_of(std::begin(kMaterialRegistries), std::end(kMaterialRegistries), [&](const char* r) { return reg == r; })) continue;
+        const auto writers = f.find("writers");
+        if (writers == f.end() || !writers->is_array()) continue;
+        const bool by_registry = std::any_of(writers->begin(), writers->end(), [](const ojson& w) {
+            return w.is_object() && w.contains("kind") && w["kind"].is_string() && w["kind"].get<std::string>() == "registry";
+        });
+        if (!by_registry) continue;
+        RegistryWrite w;
+        w.registry = reg, w.id = f["id"].get<std::string>(), w.field = f["field"].get<std::string>();
+        if (f.contains("winner") && f["winner"].is_string()) w.mod = f["winner"].get<std::string>();
+        out.push_back(std::move(w));
+    }
+    return out;
+}
+
+size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryWrite>& written, const std::function<int(const RegistryWrite&)>& cell_of,
+                         std::vector<std::string>* notes) {
+    // (cell, field) -> the write that has it
+    std::map<std::pair<int, std::string>, const RegistryWrite*> by;
+    for (const RegistryWrite& w : written) {
+        const int cell = cell_of(w);
+        if (cell < 1 || cell > 255 || (w.registry == "materials") != (cell >= 128)) continue;  // the cell decides the registry
+        by.emplace(std::make_pair(cell, w.field), &w);
+    }
+    size_t n = 0;
+    std::vector<Tweak> kept;
+    for (Tweak& t : *tweaks) {
+        const auto leave = [&](auto& member, const char* field) {
+            if (!member) return;
+            const auto it = by.find({t.cell, field});
+            if (it == by.end()) return;
+            member.reset();
+            ++n;
+            if (notes)
+                notes->push_back("tweak " + t.block + " (mod " + t.mod + "): " + t.material + " " + field + " is left as the registry has it: " +
+                                 it->second->registry + "[" + it->second->id + "]." + field + (it->second->mod.empty() ? "" : " (mod " + it->second->mod + ")") +
+                                 " sits above this block");
+        };
+        leave(t.strength.hardness, "hardness");
+        leave(t.strength.health, "health");
+        leave(t.strength.breaks, "breaks");
+        leave(t.strength.items_per_blocks, "itemsPerBlocks");
+        leave(t.strength.drops, "drops");
+        if (t.strength.any()) kept.push_back(std::move(t));
+    }
+    *tweaks = std::move(kept);
+    return n;
+}
+
+std::string material_kiln_id(const std::string& name, int cell) {
+    if (name.empty()) return "game:cell" + std::to_string(cell);
+    std::string id = "game:";
+    for (unsigned char c : name) id += static_cast<char>(std::tolower(c));
+    return id;
+}
 }  // namespace kwt

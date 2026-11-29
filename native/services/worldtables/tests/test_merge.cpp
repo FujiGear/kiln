@@ -168,6 +168,73 @@ void jsonc_test() {
     check("jsonc.comment-braces-do-not-affect-depth", parse_relaxed("[/*" + std::string(100, '[') + "*/1,]").is_array());
 }
 
+// The materials registries (the Gate, round 3): a registry edit of a game material sits above a MaterialTweakBlock of the same
+// field. kiln.content's boot back-end wrote the edit into the bytes this merge reads; the tweak leaves that field out.
+void registry_yield_test() {
+    const std::string report = R"({"format": 1, "fields": [
+      {"registry": "materials", "id": "game:stonerough", "field": "hardness", "applies": "restart", "base": {"value": "moderatelyHard", "origin": "archive"},
+       "writers": [{"kind": "registry", "mod": "rocks", "op": "hard", "value": "hard", "stage": "alter", "source": "content/registry.json", "n": 1, "certainty": "certain"}],
+       "result": "hard", "winner": "rocks"},
+      {"registry": "materials", "id": "game:stonerough", "field": "cell", "applies": "restart", "base": {"value": 155, "origin": "archive"},
+       "writers": [{"kind": "resourcePatch", "mod": "old", "value": 155}], "result": 155, "winner": "old"},
+      {"registry": "terrainMaterials", "id": "game:terrainstone", "field": "health", "applies": "restart", "base": {"value": 5, "origin": "archive"},
+       "writers": [{"kind": "registry", "mod": "dig", "op": {"mul": 2}, "value": 10}], "result": 10, "winner": "dig"},
+      {"registry": "items", "id": "game:wood", "field": "maxStack", "applies": "worldLoad", "base": {"value": 50, "origin": "archive"},
+       "writers": [{"kind": "registry", "mod": "x", "value": 99}], "result": 99, "winner": "x"}]})";
+    std::string why;
+    const std::vector<RegistryWrite> w = registry_material_writes(report, &why);
+    check("yield.reads-the-registrys-material-writes",
+          w.size() == 2 && w[0].registry == "materials" && w[0].id == "game:stonerough" && w[0].field == "hardness" && w[0].mod == "rocks" &&
+              w[1].registry == "terrainMaterials" && w[1].field == "health" && w[1].mod == "dig",
+          std::to_string(w.size()) + " " + why);
+    check("yield.a-report-that-does-not-read", registry_material_writes("{not json", &why).empty() && !why.empty(), why);
+    check("yield.no-fields-no-writes", registry_material_writes(R"({"format": 1})", &why).empty());
+
+    Tweak a;  // a tweak of the same material: hardness is the registry's, health stays the tweak's
+    a.mod = "old", a.block = "harder", a.material = "StoneRough", a.cell = 155;
+    a.strength.hardness = 5, a.strength.health = 900;
+    Tweak b;  // terrain: its only field is the registry's, so nothing is left of it
+    b.mod = "old", b.block = "soil", b.material = "TerrainStone", b.cell = 2;
+    b.strength.health = 7;
+    Tweak c;  // another material: untouched
+    c.mod = "old", c.block = "wood", c.material = "WoodRough", c.cell = 143;
+    c.strength.hardness = 1;
+    std::vector<Tweak> tweaks{a, b, c};
+    const auto cell_of = [](const RegistryWrite& r) {
+        if (r.registry == "materials" && r.id == "game:stonerough") return 155;
+        if (r.registry == "terrainMaterials" && r.id == "game:terrainstone") return 2;
+        return -1;
+    };
+    std::vector<std::string> notes;
+    const size_t n = yield_to_registry(&tweaks, w, cell_of, &notes);
+    check("yield.counts-the-fields-left-out", n == 2, std::to_string(n));
+    check("yield.keeps-the-tweaks-other-fields", tweaks.size() == 2 && tweaks[0].block == "harder" && !tweaks[0].strength.hardness && tweaks[0].strength.health == 900);
+    check("yield.drops-a-tweak-with-nothing-left", tweaks.size() == 2 && tweaks[1].block == "wood" && tweaks[1].strength.hardness == 1);
+    check("yield.names-the-registry-edit", notes.size() == 2 && notes[0].find("harder") != std::string::npos && notes[0].find("materials[game:stonerough].hardness") != std::string::npos &&
+                                               notes[0].find("rocks") != std::string::npos,
+          notes.empty() ? "" : notes[0]);
+    // a write of the building registry never reaches a terrain cell (and back): the cell decides the registry
+    std::vector<Tweak> crossed{b};
+    const auto wrong = [](const RegistryWrite& r) { return r.registry == "materials" ? 2 : -1; };
+    std::vector<RegistryWrite> one{w.empty() ? RegistryWrite{"materials", "game:stonerough", "hardness", "rocks"} : w[0]};
+    one[0].field = "health";
+    check("yield.a-building-write-is-not-a-terrain-cells", yield_to_registry(&crossed, one, wrong, &notes) == 0 && crossed.size() == 1);
+    // the merge then writes only what is left: the registry's bytes stay
+    const Layouts L = layouts();
+    Bytes reg = registry({143, 155}, -1);
+    RegistryInfo info;
+    read_registry(reg, L, &info, &why);
+    reg[info.building_at[155] + L.building.hardness] = 3;  // the registry's edit, written before this merge
+    Bytes out;
+    std::vector<RegistryChange> changes;
+    check("yield.merge-keeps-the-registrys-value", merge_registry(reg, L, tweaks, {}, &out, &changes, &why) && out[info.building_at[155] + L.building.hardness] == 3 &&
+                                                       rd<int32_t>(out, info.building_at[155] + L.building.health) == 900 && out[info.building_at[143] + L.building.hardness] == 1,
+          why);
+    // the id rule the registries share
+    check("yield.kiln-ids", material_kiln_id("WoodRough", 143) == "game:woodrough" && material_kiln_id("TerrainStone", 2) == "game:terrainstone" &&
+                                material_kiln_id("", 129) == "game:cell129");
+}
+
 void crafting_props_test() {
     const CraftingPropLayout C = craft_layout();
     std::string why;
@@ -1081,6 +1148,7 @@ int main(int argc, char** argv) {
     pool_registration_test();
     jsonc_test();
     crafting_props_test();
+    registry_yield_test();
     std::printf("%d passed, %d failed\n", g_passed, g_failed);
     return g_failed ? 1 : 0;
 }

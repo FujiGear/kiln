@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder materials (the terrainMaterials registry's table writers over bytes: new terrain ids, looks and particles)
 // See terrain.h. Tables grow the way merge.cpp grows them: a new copy of the array at the end, inner offsets recomputed for the new address.
 #include "terrain.h"
 
