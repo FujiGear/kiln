@@ -33,9 +33,9 @@ public sealed class GemSocketsGateTests
         try
         {
             Gems.AllowSockets(GemSocketKinds.Rings);
-            Assert.Equal(ItemSockets.Rings, ItemSockets.AllowedKinds & ItemSockets.Rings);
+            Assert.Equal(GemSocketKinds.Rings, Gems.SocketKinds & GemSocketKinds.Rings);
             Gems.AllowSockets(GemSocketKinds.None);
-            Assert.Equal(0u, ItemSockets.AllowedKinds & ItemSockets.Rings);
+            Assert.Equal(GemSocketKinds.None, Gems.SocketKinds & GemSocketKinds.Rings);
         }
         finally { ModContext.CurrentMod = was; }
     }

@@ -90,7 +90,9 @@ public sealed unsafe class ItemSocketsTests
         var none = Kiln.Registry.DeclaredRegistryValues.Parse("""
             {"registry": "kiln:gemSockets", "staged": true, "entries": {"kiln:sockets": {"rings.allowed": false, "rings.rollChance": 0}}}
             """)!;
-        Assert.Equal((0u, new[] { 0f, 0f, 0f, 0f }), (GemSocketRegistry.Decode(none).Allowed, GemSocketRegistry.Decode(none).Chances));
+        var (noneAllowed, noneChances) = GemSocketRegistry.Decode(none);
+        Assert.Equal(0u, noneAllowed);
+        Assert.Equal(new[] { 0f, 0f, 0f, 0f }, noneChances);
     }
 
     [Fact]
