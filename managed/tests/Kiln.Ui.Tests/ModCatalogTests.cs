@@ -1094,6 +1094,180 @@ public sealed class ModCatalogTests : IDisposable
         Assert.Equal(settings, ShroudForgePackages.Read(row.Folder!).Settings.Any(d => d.Key == "whitelist"));
     }
 
+    // ---- a Shroudtopia row that only says it stood aside (HadToRegister, 2026-11-28: AZJ Loot Multiplier) ----
+
+    /// <summary>What kiln-shroudtopia writes for a module another loader already has in this process
+    /// (native/plugins/shroudtopia/src/plugin.cpp, status own-loader): the scanned DLL as <c>dll</c>, the loaded one in the reason.</summary>
+    private static object StoodAside(string id, string scanned, string loaded) => new
+    {
+        name = id, id, origin = "folder", status = "own-loader", updates = 0, dll = scanned,
+        reason = $"already in this process, loaded by another loader from {loaded} before kiln-shroudtopia (EML's runtime loader, a proxy loader or a native mod): " +
+                 "it runs under that loader, and kiln-shroudtopia does not call its CreateModInstance a second time",
+    };
+
+    /// <summary>The launcher's compatibility entry for an EML package that needs ShroudForge's runtime, hosted by Kiln
+    /// (the setup of the one-row tests above): one ShroudForge row on Kiln's copy in the mods folder, which is returned.</summary>
+    private string HostedShroudForgeMod(string id)
+    {
+        var mods = Dir("mods");
+        var lib = Dir("library", "eml", id, "1.4.0");
+        File.WriteAllText(Path.Combine(lib, "mod.json"), $$"""{"id":"{{id}}","name":"Name {{id}}","version":"1.4.0","capabilities":["patch","runtime"]}""");
+        var copy = EmlPackage(id, StampExt);
+        Profile(new()
+        {
+            ["eml"] = [new { id, version = "1.4.0", path = lib, enabled = false }],
+            ["shroudforge"] = [new { id, version = "1.4.0", path = lib, enabled = true }],
+        });
+        Write("eml.json", new
+        {
+            format = 1, pid = Pid, phase = "aside", aside = "ShroudForge owns startup asset patching and runs EML packages in its mods folder",
+            mods = new[] { new { id, source = "profile", path = copy, state = "own-loader",
+                reason = $"runs under ShroudForge (hosted by Kiln): its ShroudForge switch is on (Kiln's copy at {copy})" } },
+        });
+        Write("shroudforge.json", new { pid = Pid, mode = "hosted", menu = "kiln", runtime = "running", modsDir = mods, startupPrepared = true });
+        SfRuntimeActive(id);
+        return copy;
+    }
+
+    /// <summary>HTR's AZJ Loot Multiplier: ShroudForge hosts the mod (its one switch is on the ShroudForge page), and
+    /// kiln-shroudtopia, finding the same DLL in the mods folder, stood aside because ShroudForge's EML runtime loader
+    /// already had it. The Shroudtopia page showed it as a second row, "Loaded", with that stand-aside line. It is one row,
+    /// the ShroudForge one, with a short note, whichever way the stand-aside names the DLL: the same path, a path with
+    /// Windows' verbatim prefix and other letter case (ShroudForge writes canonical paths), or a copy with the same bytes
+    /// in another folder (kiln-shroudtopia compares size and bytes). A mod Shroudtopia runs stays on its page.</summary>
+    [Theory]
+    [InlineData("same")]
+    [InlineData("verbatim")]
+    [InlineData("copy")]
+    public void A_shroudtopia_stand_aside_for_a_dll_another_engine_runs_is_a_note_on_that_row(string how)
+    {
+        const string id = "AZJ-LootMultiplier";
+        var copy = HostedShroudForgeMod(id);
+        var loaded = Path.Combine(copy, id + ".dll");
+        var scanned = loaded;
+        if (how == "verbatim") loaded = @"\\?\" + loaded.ToUpperInvariant();
+        if (how == "copy") scanned = Path.Combine(Dir("library", "shroudtopia", id.ToLowerInvariant(), "1.4.0"), id + ".dll");
+        var ownDll = Path.Combine(Dir("mods", "item-skill-text"), "item-skill-text.dll");
+        Write("shroudtopia.json", new
+        {
+            format = 1, updatedUnixMs = StartMs + 5000,
+            mods = new object[]
+            {
+                new { name = "item-skill-text", id = "item-skill-text", origin = "profile", status = "active", reason = "", updates = 120, dll = ownDll },
+                StoodAside(id, scanned, loaded),
+            },
+        });
+        var s = Read();
+
+        var row = Assert.Single(s.Mods, m => m.Id == id);  // one row for the mod, not two
+        Assert.Equal(("shroudforge", copy), (row.Engine, row.Folder));
+        Assert.DoesNotContain(s.Mods, m => m.Engine == "shroudtopia" && m.Id == id);
+        Assert.Contains("Also seen by Shroudtopia, which stood aside", row.Reason);
+        Assert.DoesNotContain("CreateModInstance", row.Reason);  // the long stand-aside line is not copied onto it
+        Assert.Equal(ModRunState.Loaded, row.State);
+
+        // the mod Shroudtopia really runs stays its row, as it was
+        var mine = Mod(s, "shroudtopia", "item-skill-text");
+        Assert.Equal((ModRunState.Loaded, "active"), (mine.State, mine.Word));
+        Assert.DoesNotContain("stood aside", mine.Reason ?? "");
+        Assert.Equal(1, s.Engines.Single(e => e.Kind == "shroudtopia").Count);
+        Assert.Equal(1, s.Mods.Count(m => m.Engine == "shroudforge"));
+    }
+
+    /// <summary>A stand-aside that no other row owns (the loader that has the DLL is not in the menu: a proxy loader, a native
+    /// mod nobody lists) has nothing to fold into: it stays its Shroudtopia row, as today. So does one whose loaded DLL
+    /// lies in a folder that only looks alike.</summary>
+    [Fact]
+    public void A_shroudtopia_stand_aside_no_other_row_owns_stays_its_own_row()
+    {
+        var copy = HostedShroudForgeMod("some-mod");
+        var elsewhere = Dir("somewhere", "AZJ-LootMultiplier");
+        var alike = copy + "-2";  // a folder named like the owner's with more letters
+        Write("shroudtopia.json", new
+        {
+            format = 1, updatedUnixMs = StartMs + 5000,
+            mods = new object[]
+            {
+                StoodAside("loose", Path.Combine(elsewhere, "loose.dll"), Path.Combine(elsewhere, "loose.dll")),
+                StoodAside("alike", Path.Combine(alike, "alike.dll"), Path.Combine(alike, "alike.dll")),
+            },
+        });
+        var s = Read();
+        foreach (var id in new[] { "loose", "alike" })
+        {
+            var row = Mod(s, "shroudtopia", id);
+            Assert.Equal((ModRunState.Loaded, "own-loader"), (row.State, row.Word));
+            Assert.Contains("kiln-shroudtopia does not call its CreateModInstance a second time", row.Reason);
+        }
+        Assert.DoesNotContain("Shroudtopia", Mod(s, "shroudforge", "some-mod").Reason ?? "");
+    }
+
+    /// <summary>Only the DLL the other loader has decides the owner, and only a row that runs it takes the note:
+    /// - elsewhere: kiln-shroudtopia scanned Kiln's copy in ShroudForge's folder, but the module in the process is a copy with
+    ///   the same bytes that a loader no row lists (a proxy loader, a native mod) loaded from another folder. That copy runs
+    ///   beside whatever ShroudForge runs, and the Shroudtopia row is the one line that says where it runs from: it stays;
+    /// - inactive: the loaded DLL is in ShroudForge's folder, but ShroudForge lists the package inactive: a note there would
+    ///   put "Loaded" behind a row that says the mod does not run;
+    /// - waiting: ShroudForge runs it and it reports that it waits: the row's state text is the mod's report, from which the
+    ///   page tells what it waits for, so nothing is added to it.
+    /// In all three the ShroudForge row stays as it was.</summary>
+    [Theory]
+    [InlineData("elsewhere")]
+    [InlineData("inactive")]
+    [InlineData("waiting")]
+    public void A_shroudtopia_stand_aside_stays_unless_a_running_row_has_the_loaded_dll(string how)
+    {
+        const string id = "AZJ-LootMultiplier";
+        var copy = HostedShroudForgeMod(id);
+        var scanned = Path.Combine(copy, id + ".dll");
+        var loaded = how == "elsewhere" ? Path.Combine(Dir("other-loader", "plugins"), id + ".dll") : scanned;
+        if (how == "inactive") SfRuntimeActive("another-mod");
+        if (how == "waiting")
+            File.WriteAllText(Path.Combine(Dir("shroudforge"), "state.json"), JsonSerializer.Serialize(new
+            {
+                runtime = new
+                {
+                    pid = Pid, running = true, updatedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), active = new[] { id },
+                    effects = new Dictionary<string, object> { [id] = new { state = "waiting", detail = "Waiting for an authoritative world" } },
+                },
+            }));
+        Write("shroudtopia.json", new { format = 1, updatedUnixMs = StartMs + 5000, mods = new[] { StoodAside(id, scanned, loaded) } });
+        var s = Read();
+
+        var aside = Mod(s, "shroudtopia", id);
+        Assert.Equal((ModRunState.Loaded, "own-loader"), (aside.State, aside.Word));
+        Assert.Contains("loaded by another loader from " + loaded, aside.Reason);
+        var sf = Mod(s, "shroudforge", id);
+        Assert.DoesNotContain("Shroudtopia", sf.Reason ?? "");
+        Assert.Equal(how switch { "elsewhere" => ModRunState.Loaded, "inactive" => ModRunState.NotLoaded, _ => ModRunState.Waiting }, sf.State);
+        if (how == "waiting") Assert.Equal(KilnText.T("shroudforge.waits.world"), ShroudForgeUi.WaitingFor(sf));
+    }
+
+    /// <summary>A failed row always stays: a Shroudtopia module that faulted or was refused is the player's to fix, whatever
+    /// folder it is in, and the ShroudForge row beside it does not say Shroudtopia stood aside.</summary>
+    [Theory]
+    [InlineData("faulted")]
+    [InlineData("refused")]
+    public void A_failed_shroudtopia_row_stays_even_in_a_folder_another_engine_runs(string status)
+    {
+        const string id = "AZJ-LootMultiplier";
+        var copy = HostedShroudForgeMod(id);
+        var dll = Path.Combine(copy, id + ".dll");
+        Write("shroudtopia.json", new
+        {
+            format = 1, updatedUnixMs = StartMs + 5000,
+            mods = new[] { new { name = id, id, origin = "folder", status, updates = 0, dll, reason = "CreateModInstance faulted (access violation)" } },
+        });
+        var s = Read();
+        var bad = Mod(s, "shroudtopia", id);
+        Assert.Equal(ModRunState.Failed, bad.State);
+        Assert.True(bad.NeedsAttention);
+        Assert.Contains("faulted", bad.Reason);
+        var sf = Mod(s, "shroudforge", id);
+        Assert.DoesNotContain("Shroudtopia", sf.Reason ?? "");
+        Assert.Equal(1, s.Problems);
+    }
+
     /// <summary>Nexus 347's settings as the mod ships them (a Chinese label before the English one) and as HTR edited them
     /// in the game's mods folder (English only), with the options as ShroudForge's object map.</summary>
     private static string Labelled(bool chinese) => $$$"""

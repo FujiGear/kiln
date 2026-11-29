@@ -9,8 +9,12 @@ for hosts where the owner has only FTP or a file manager.
 
 The files are the components `kilnctl deploy --bundle` installs on a server (kiln_manage::install::select_components
 for the server side): every component of kiln-runtime.json whose sides hold "server" and whose default is true, plus
-what they require. Each keeps its game-relative path from the manifest and is checked against the manifest's size and
-sha256 while it is copied. KILN-SERVER-README.txt (the template with @VERSION@, @RULE@, @RUNTIME_VERSION@,
+what they require, except the .exe files: rented hosts (GTXGaming, G-Portal, ...) refuse to take an upload with one.
+A server runs none of them: kiln-core hosts .NET through hostfxr (kiln/dotnet/dotnet.exe is never started), the
+runtime's createdump.exe only writes a managed crash dump when the operator asks for one (DOTNET_DbgEnableMiniDump,
+which Kiln never sets), and kiln-eml-inspect.exe is the launcher's and kilnctl's archive check, never the server's.
+Any other .exe in a server component stops the build (LEFT_OUT_EXES): someone decides first. Each file keeps its
+game-relative path from the manifest and is checked against the manifest's size and sha256 while it is copied. KILN-SERVER-README.txt (the template with @VERSION@, @RULE@, @RUNTIME_VERSION@,
 @COMPONENTS@, @FILE_COUNT@, @BUILDS@ filled in) sits at the zip's root. kiln-runtime.json itself stays out: unzipped, it would only
 be a stray file in the server folder.
 
@@ -160,6 +164,27 @@ def copy_bounded(z, info, limit, out=None):
     return size, digest.hexdigest()
 
 
+def is_exe(path):
+    """A Windows .exe by name: the server pack holds none (hosts that take uploads often block them)."""
+    return path.lower().endswith(".exe")
+
+
+# The .exe files of the server components the pack leaves out, each one a server never starts (the module docstring and
+# docs/kiln/dedicated-servers.md say why). An .exe of a server component that is not one of these stops the build: the
+# pack cannot hold it, and it must not drop a file a server may start without someone deciding (then add it here, with
+# its reason in the guide's table, or keep it out of the server components).
+LEFT_OUT_EXES = (
+    re.compile(r"kiln/dotnet/dotnet\.exe", re.IGNORECASE),
+    re.compile(r"kiln/dotnet/shared/Microsoft\.NETCore\.App/[^/]+/createdump\.exe", re.IGNORECASE),
+    re.compile(r"kiln/tools/eml-inspect/windows-x86_64/kiln-eml-inspect\.exe", re.IGNORECASE),
+)
+
+
+def left_out_exe(path):
+    """One of the .exe files the server pack knows a server never starts (LEFT_OUT_EXES)."""
+    return any(r.fullmatch(path) for r in LEFT_OUT_EXES)
+
+
 def server_components(manifest):
     """The components kilnctl deploy --bundle installs on a server: the defaults of the side plus what they require."""
     comps = manifest.get("components") or {}
@@ -249,12 +274,19 @@ def render_readme(template, manifest, version, comps, count):
 
 
 def build(runtime_zip, out, template, version, epoch):
-    """Writes the pack; returns {components, files, bytes} (files and bytes without the README)."""
+    """Writes the pack; returns {components, files, bytes, dropped} (files and bytes without the README; dropped:
+    the .exe paths of the server components that are left out)."""
     when = zip_time(epoch)
     with open_zip(runtime_zip) as z:
         m = read_runtime(z)
         comps = server_components(m)
-        chosen = sorted((f for f in m["files"] if f["component"] in comps), key=lambda f: f["path"].encode("utf-8"))
+        server = [f for f in m["files"] if f["component"] in comps]
+        chosen = sorted((f for f in server if not is_exe(f["path"])), key=lambda f: f["path"].encode("utf-8"))
+        dropped = sorted(f["path"] for f in server if is_exe(f["path"]))
+        unknown = [p for p in dropped if not left_out_exe(p)]
+        if unknown:
+            raise PackError(f"the server components hold {', '.join(unknown)}: an .exe the server pack has no rule for (it "
+                            "cannot hold one, and drops only those a server never starts: serverpack.LEFT_OUT_EXES)")
         if not any(f["path"] == "dinput8.dll" for f in chosen):
             raise PackError("the server components hold no dinput8.dll")
         readme = render_readme(template, m, version, comps, len(chosen))
@@ -285,7 +317,7 @@ def build(runtime_zip, out, template, version, epoch):
         finally:
             if os.path.exists(tmp):
                 os.remove(tmp)
-    return {"components": comps, "files": len(chosen), "bytes": sum(f["size"] for f in chosen)}
+    return {"components": comps, "files": len(chosen), "bytes": sum(f["size"] for f in chosen), "dropped": dropped}
 
 
 def check(pack, runtime_zip, template, version, epoch):
@@ -294,7 +326,7 @@ def check(pack, runtime_zip, template, version, epoch):
     with open_zip(runtime_zip) as z:
         m = read_runtime(z)
     comps = server_components(m)
-    want = {f["path"]: f for f in m["files"] if f["component"] in comps}
+    want = {f["path"]: f for f in m["files"] if f["component"] in comps and not is_exe(f["path"])}
     with open_zip(pack) as zp:
         infos = zp.infolist()
         names = [i.filename for i in infos]
@@ -311,6 +343,9 @@ def check(pack, runtime_zip, template, version, epoch):
             if (i.external_attr >> 16) != (stat.S_IFREG | 0o644) or i.create_system != 3 or i.extra:
                 problems.append(f"{i.filename}: not a plain 0644 Unix entry")
             if i.filename == README:
+                continue
+            if is_exe(i.filename):
+                problems.append(f"{i.filename}: an .exe file (the server pack holds none: rented hosts refuse to take them)")
                 continue
             f = want.get(i.filename)
             if f is None:
@@ -364,7 +399,8 @@ def main(argv=None):
         if a.cmd == "build":
             r = build(a.runtime, a.out, template, a.version, epoch)
             print(f"server pack: {os.path.basename(a.out)}: {r['files']} files ({r['bytes'] / 1048576:.1f} MB unpacked) "
-                  f"+ {README}, components {', '.join(r['components'])}, {os.path.getsize(a.out) / 1048576:.1f} MB")
+                  f"+ {README}, components {', '.join(r['components'])}, {os.path.getsize(a.out) / 1048576:.1f} MB, "
+                  f"no .exe ({len(r['dropped'])} left out: {', '.join(os.path.basename(x) for x in r['dropped']) or 'none'})")
             return 0
         problems = check(a.pack, a.runtime, template, a.version, epoch)
     except (PackError, zipfile.BadZipFile, OSError, ValueError, KeyError) as e:
