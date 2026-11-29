@@ -361,4 +361,40 @@ public sealed class VillagerFollowTests
         Assert.Contains(w.Commands, c => c.StartsWith("goto"));
         Assert.DoesNotContain(w.Commands, c => c.StartsWith("reset"));
     }
+
+    // Living Legends #34 (Marshall): on a long glide the follower fell more than 40 m behind, the catch-up put him beside
+    // the player in mid-air (the engine's ground search finds nothing within its 10 m), he fell, fell behind and was
+    // teleported again, over and over. The catch-up waits while the target is in the air and goes once it has landed.
+    [Fact]
+    public void The_catch_up_waits_while_the_target_is_in_the_air_and_goes_once_it_lands()
+    {
+        var (w, f, v) = Setup();
+        f.Follow(v, Player, 4, 40, owner: null);
+        w.Run(f, 1);
+        w.Airborne.Add(Player);
+        var air = Home with { X = Home.X + 120, Y = Home.Y + 90 };  // a glide far off and high up
+        w.Others[Player] = air;
+        w.Run(f, 5);
+        Assert.DoesNotContain(w.Commands, c => c.StartsWith("teleport"));
+        Assert.True(w.Of(v).Position.DistanceTo(air) > 40, "he stays on the ground behind");
+        Assert.Contains(w.Commands, c => c.StartsWith("goto"));  // he walks after the player meanwhile
+        var landed = Home with { X = Home.X + 160 };
+        w.Others[Player] = landed;
+        w.Airborne.Remove(Player);
+        w.Run(f, 2);
+        Assert.Single(w.Commands, c => c.StartsWith("teleport"));
+        Assert.True(w.Of(v).Position.DistanceTo(landed) < 3, $"caught up on landing: {w.Of(v).Position}");
+        Assert.Equal(Home, w.Of(v).Home);
+    }
+
+    // A target whose state cannot be read (not a player, or kiln.players unavailable) is caught up as before.
+    [Fact]
+    public void A_target_not_known_to_be_in_the_air_is_caught_up_at_once()
+    {
+        var (w, f, v) = Setup();
+        f.Follow(v, Player, 4, 40, owner: null);
+        w.Others[Player] = Home with { X = Home.X + 300 };
+        w.Run(f, 1);
+        Assert.Single(w.Commands, c => c.StartsWith("teleport"));
+    }
 }

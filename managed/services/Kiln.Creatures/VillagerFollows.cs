@@ -18,6 +18,10 @@ internal interface IVillagerGame
 
     bool TryGetPosition(EntityId entity, out WorldPosition position);
 
+    /// <summary>Since 0.2.0-dev.31.34: the entity is in the air now (a player gliding, falling or flying: kiln.players'
+    /// Airborne); false when on the ground, or when that cannot be read (not a player).</summary>
+    bool InAir(EntityId entity);
+
     /// <summary>The game's NpcCommandEvent GoToPosition.</summary>
     void GoTo(Villager villager, WorldPosition at);
 
@@ -345,6 +349,7 @@ internal sealed unsafe class GameVillagers : IVillagerGame
     public long NowMs => Clock.ElapsedMilliseconds;
     public long Session => Lifecycle.ServerSession;
     public bool TryGetPosition(EntityId entity, out WorldPosition position) => World.TryGetPosition(entity, out position);
+    public bool InAir(EntityId entity) => false;
     public void GoTo(Villager villager, WorldPosition at) => Villagers.Send(1, villager.NpcId, at, 0);
     public void Reset(Villager villager, WorldPosition at) => Villagers.Send(0, villager.NpcId, at, 0);
 
