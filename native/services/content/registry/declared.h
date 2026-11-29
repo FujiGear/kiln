@@ -46,6 +46,9 @@ const char* backend_name(Backend b);
 constexpr size_t kMaxSchemaBytes = 1u << 20;     // one declaration's text
 constexpr size_t kMaxFields = 512;               // rows of one declared registry
 constexpr size_t kMaxEntries = 65536;            // entries of one declared registry (declared + a binder's)
+// review-gate-g13 R2: the values Kiln holds of one declared registry: every entry's fields with their defaults, a list's
+// elements and a list element's leaves one each (a 1 MiB declaration of empty entries and big list defaults asked for billions)
+constexpr size_t kMaxValues = 1u << 20;
 constexpr size_t kMaxEntriesBytes = 16u << 20;   // one entries document
 constexpr size_t kMaxDeclared = 256;             // declared registries in one process
 constexpr size_t kMaxDocBytes = 4096;            // one doc text
@@ -78,8 +81,11 @@ bool parse_text(const std::string& text, const std::string& mod, const std::stri
 
 // A declared registry's entries document {"<kiln id>": {"<field>": <value>, "<struct>": {"<leaf>": <value>}, ...,
 // "_traits": ["<trait>"]}} (struct leaves nested or dotted: "weights.common"), checked against d's fields and filled with
-// d's defaults. false + *errors (nothing taken).
+// d's defaults, at most kMaxValues values (values_of) in all. false + *errors (nothing taken).
 bool parse_entries(const json& doc, const Declaration& d, std::vector<BaseModel::Entry>* out, std::vector<std::string>* errors);
+
+// The values one value counts for kMaxValues: 1, and a list's elements and an element's leaves one each.
+size_t values_of(const Value& v);
 
 // A name a declaration may have: "<mod>:<name>", mod a Kiln mod id (or "kiln"), name lower camel case.
 bool name_ok(const std::string& name, std::string* mod, std::string* local, std::string* why);
@@ -203,6 +209,7 @@ class Host {
     std::map<std::string, std::set<std::string>> stub_ids_;  // built-in registries a declared ref names: their ids at the stage
     std::map<uint64_t, Live> live_;                   // live changes by handle
     std::vector<Refusal> last_refused_;               // the last recompose's refusals (a live change's own are taken out of it)
+    std::map<std::string, size_t> left_out_;          // registry -> entries added at the stage left out of its resolved values (kMaxValues)
     std::map<uint64_t, Sub> subs_;
     uint64_t next_handle_ = 1;
     uint64_t generation_ = 0;

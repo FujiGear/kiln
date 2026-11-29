@@ -473,14 +473,16 @@ bool parse_checked(const json& doc, const std::string& mod, const std::string& s
         link_elements(&one);
         out->spec = one.registries[name];
     }
+    size_t default_values = 0;
     for (const auto& [p, j] : w.defaults) {
         const FieldSpec* f = out->spec.field(p);
         Value v;
         std::string e;
         if (!f) continue;
         if (!value_of(j, *f, false, &v, &e)) err("default of " + e);
-        else out->defaults[p] = std::move(v);
+        else default_values += values_of(v), out->defaults[p] = std::move(v);
     }
+    if (default_values > kMaxValues) err("the defaults hold " + std::to_string(default_values) + " values: at most " + std::to_string(kMaxValues) + " of one declared registry");
     if (doc.contains("entries") && errors->size() == before) {
         std::vector<std::string> ee;
         if (!parse_entries(doc["entries"], *out, &out->entries, &ee))
@@ -505,6 +507,7 @@ bool parse_entries(const json& doc, const Declaration& d, std::vector<BaseModel:
     const size_t before = errors->size();
     if (!doc.is_object()) return errors->push_back("entries is an object of \"<kiln id>\": {\"<field>\": <value>}"), false;
     if (doc.size() > kMaxEntries) return errors->push_back("at most " + std::to_string(kMaxEntries) + " entries"), false;
+    size_t held = 0;  // review-gate-g13 R2: counted while read, refused past kMaxValues (before: entries x defaults, unbounded)
     for (auto it = doc.begin(); it != doc.end(); ++it) {
         const std::string id = it.key();
         if (!entry_id_ok(id)) {
@@ -548,10 +551,22 @@ bool parse_entries(const json& doc, const Declaration& d, std::vector<BaseModel:
         fill(it.value(), "");
         for (const auto& [p, v] : d.defaults)
             if (!e.fields.count(p)) e.fields[p] = v;
+        for (const auto& [p, v] : e.fields) held += values_of(v);
+        if (held > kMaxValues) {
+            errors->push_back("the entries hold more than " + std::to_string(kMaxValues) + " values (every entry's fields with " + d.name +
+                              "'s defaults, a list's elements one each): Kiln holds at most that many of one declared registry");
+            break;
+        }
         out->push_back(std::move(e));
     }
     if (errors->size() != before) out->clear();
     return errors->size() == before;
+}
+
+size_t values_of(const Value& v) {
+    size_t n = 1;
+    for (const Value& x : v.list) n += values_of(x);  // a list of structs: two levels (the schema allows no deeper value)
+    return n;
 }
 
 json resolved_json(const std::string& registry, const Resolved& r) {
@@ -663,6 +678,21 @@ bool Host::provide(const std::string& registry, const std::string& mod, bool kil
             if (errs.size() > 1) *why += " (and " + std::to_string(errs.size() - 1) + " more)";
             return false;
         }
+        {  // review-gate-g13 R2: the declaration's entries and the binder's together, as entries_locked joins them
+            std::set<std::string> ids;
+            size_t held = 0;
+            for (const BaseModel::Entry& e : got) {
+                ids.insert(e.id);
+                for (const auto& [p, v] : e.fields) held += values_of(v);
+            }
+            for (const BaseModel::Entry& e : x.d.entries)
+                if (ids.insert(e.id).second)
+                    for (const auto& [p, v] : e.fields) held += values_of(v);
+            if (ids.size() > kMaxEntries) return *why = "with the declaration's, " + std::to_string(ids.size()) + " entries: at most " + std::to_string(kMaxEntries), false;
+            if (held > kMaxValues)
+                return *why = "with the declaration's, the entries hold " + std::to_string(held) + " values (every entry's fields with " + registry +
+                              "'s defaults, a list's elements one each): at most " + std::to_string(kMaxValues), false;
+        }
         x.provided = std::move(got);
         x.has_provided = true;
         x.provided_digest = sha_hex(dump(entries));
@@ -736,25 +766,35 @@ std::string Host::digest() const {
 
 std::vector<std::pair<std::string, std::string>> Host::resolve_locked(const Result& r, std::map<std::string, Resolved>* out) {
     std::vector<std::pair<std::string, std::string>> pushes;
+    left_out_.clear();
     for (const auto& [name, x] : decls_) {
         std::set<std::string> removed;
         for (const EntryRef& e : r.removed)
             if (e.registry == name) removed.insert(e.id);
         Resolved res;
-        auto put = [&](const std::string& id, std::map<std::string, Value> fields) {
+        size_t held = 0;
+        // review-gate-g13 R2: an entry another mod added past kMaxValues values is left out, and said (the declaration's and the
+        // binder's own are bounded when they are given)
+        auto put = [&](const std::string& id, std::map<std::string, Value> fields, bool added) {
             for (auto it = r.fields.lower_bound({name, id, ""}); it != r.fields.end() && it->first.registry == name && it->first.id == id; ++it)
                 if (!is_raw_field(it->first.field)) fields[it->first.field] = it->second.result;
+            size_t n = 0;
+            for (const auto& [p, v] : fields) n += values_of(v);
+            for (const auto& [p, v] : x.d.defaults)
+                if (!fields.count(p)) n += values_of(v);
+            if (added && held + n > kMaxValues) return ++left_out_[name], void();
+            held += n;
             for (const auto& [p, v] : x.d.defaults)
                 if (!fields.count(p)) fields[p] = v;
             res.index[id] = res.entries.size();
             res.entries.emplace_back(id, std::move(fields));
         };
         for (BaseModel::Entry& e : entries_locked(x))
-            if (!removed.count(e.id)) put(e.id, std::move(e.fields));
+            if (!removed.count(e.id)) put(e.id, std::move(e.fields), false);
         for (const EntryRef& a : r.added) {
             if (a.registry != name || removed.count(a.id) || res.index.count(a.id)) continue;
             const auto def = r.definitions.find(a);
-            put(a.id, def == r.definitions.end() ? std::map<std::string, Value>{} : def->second.values);
+            put(a.id, def == r.definitions.end() ? std::map<std::string, Value>{} : def->second.values, true);
         }
         const auto prev = resolved_.find(name);
         const std::string before = prev == resolved_.end() ? std::string() : dump(resolved_json(name, Resolved{0, prev->second.entries, {}}));
@@ -1037,6 +1077,7 @@ json Host::report_json() const {
                        {"version", x.d.version}, {"fields", x.d.spec.fields.size()},
                        {"entries", res != resolved_.end() ? res->second.entries.size() : entries_locked(x).size()},
                        {"provided", x.has_provided}});
+        if (const auto lo = left_out_.find(name); lo != left_out_.end() && lo->second) out.back()["leftOut"] = lo->second;
     }
     for (const auto& [source, errs] : refused_)
         out.push_back({{"source", source}, {"refused", errs}});
@@ -1056,6 +1097,9 @@ std::vector<std::string> Host::summary_lines(const Result& r) const {
         out.push_back("registry: declared registry " + name + " (" + backend_name(x.d.backend) + ", declared by " + x.d.mod + " in " + x.d.source + "): " +
                       std::to_string(n) + " entr" + (n == 1 ? "y" : "ies") + ", " + std::to_string(k) + " field(s) edited" + (edited.empty() ? "" : ": " + edited) +
                       (k > 4 ? ", ..." : ""));
+        if (const auto lo = left_out_.find(name); lo != left_out_.end() && lo->second)
+            out.push_back("registry: refused: declared registry " + name + ": " + std::to_string(lo->second) + " added entr" + (lo->second == 1 ? "y" : "ies") +
+                          " left out of its values: Kiln holds at most " + std::to_string(kMaxValues) + " values of one declared registry");
     }
     for (const auto& [source, errs] : refused_)
         out.push_back("registry: a declaration was refused (" + source + "): " + (errs.empty() ? std::string("?") : errs.front()) +
@@ -1113,7 +1157,7 @@ void Host::push(const std::vector<std::pair<std::string, std::string>>& pushes) 
 
 void Host::reset() {
     std::lock_guard lk(mu_);
-    decls_.clear(), refused_.clear(), resolved_.clear(), kept_.clear(), stub_ids_.clear(), live_.clear(), subs_.clear();
+    decls_.clear(), refused_.clear(), resolved_.clear(), kept_.clear(), stub_ids_.clear(), live_.clear(), subs_.clear(), left_out_.clear();
     last_refused_.clear();
     staged_ = false;
     known_ = Schema{};

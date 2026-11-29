@@ -545,6 +545,68 @@ static void review_deep_nesting() {
 }
 // ==== end R1
 
+// ==== review R2
+// review-gate-g13 R2: Kiln holds at most 1,048,576 values of one declared registry (every entry's fields with their defaults;
+// a list's elements and an element's leaves one each). A 1 MiB declaration of 40 entries and 8 list fields whose default is
+// 4,096 elements asked for 1.3 million values (and a 1 MiB file can ask for billions this way); a binder's entries count with
+// the declaration's; entries added at the stage past the bound are left out and said, never held.
+static std::string review_list_default(int n) {
+    std::string list = "[";
+    for (int i = 0; i < n; ++i) list += i ? ",0" : "0";
+    return list + "]";
+}
+static void review_value_bound() {
+    const std::string list = review_list_default(4096);
+    std::string fields, entries;
+    for (int f = 0; f < 8; ++f)
+        fields += std::string(f ? "," : "") + "\"l" + std::to_string(f) +
+                  R"(": {"type": "list", "ops": "list", "of": {"type": "int", "min": 0, "max": 9}, "default": )" + list + "}";
+    for (int e = 0; e < 40; ++e) entries += std::string(e ? "," : "") + "\"busy-hands:e" + std::to_string(e) + "\": {}";
+    const std::string big = R"({"registrySchema": 1, "registry": "busy-hands:big", "declaredBy": "busy-hands", "version": "0.1.0", "doc": "x",
+      "applies": "now", "fields": {)" + fields + "}, \"entries\": {" + entries + "}}";
+    std::vector<std::string> errs;
+    Declaration d;
+    CHECK(!parse_text(big, "busy-hands", "registries/big.json", false, builtin(), &d, &errs) && any_has(errs, "values"),
+          "40 entries x 8 lists of 4,096 defaults (1,310,760 values) are refused");
+    // a binder's entries: 300 entries of one 4,096-element default (1,229,100 values)
+    const std::string bins = R"({"registrySchema": 1, "registry": "busy-hands:bins", "declaredBy": "busy-hands", "version": "0.1.0", "doc": "x",
+      "applies": "now", "backend": "binder", "fields": {"l": {"type": "list", "ops": "list", "of": {"type": "int", "min": 0, "max": 9}, "default": )" + list + "}}}";
+    Host h;
+    errs.clear();
+    CHECK(h.declare_text(bins, "busy-hands", "registries/bins.json", 0, false, builtin(), &errs), "a binder registry with a big default");
+    json many = json::object();
+    for (int e = 0; e < 300; ++e) many["busy-hands:b" + std::to_string(e)] = json::object();
+    std::string why;
+    CHECK(!h.provide("busy-hands:bins", "busy-hands", false, many, &why) && why.find("values") != std::string::npos,
+          ("a binder's 300 entries of it are refused, why: " + why).c_str());
+    // 300 entries another mod adds at the stage: the ones past the bound are left out of the resolved values, and said
+    const std::string yards = R"({"registrySchema": 1, "registry": "busy-hands:yards", "declaredBy": "busy-hands", "version": "0.1.0", "doc": "x",
+      "applies": "now", "fields": {"l": {"type": "list", "ops": "list", "of": {"type": "int", "min": 0, "max": 9}, "default": )" + list + "}}}";
+    Host k;
+    errs.clear();
+    CHECK(k.declare_text(yards, "busy-hands", "registries/yards.json", 0, false, builtin(), &errs), "a registry other mods add to");
+    Schema schema = builtin();
+    k.merge_into(&schema);
+    json adds = json::array();
+    for (int e = 0; e < 300; ++e) adds.push_back({{"registry", "busy-hands:yards"}, {"entry", "add"}, {"id", "faster-saws:y" + std::to_string(e)}});
+    Batch b;
+    std::vector<Refusal> refused;
+    std::string err;
+    CHECK(parse_batch(json{{"ir", 1}, {"mod", "faster-saws"}, {"stage", "add"}, {"edits", adds}}.dump(), schema, &b, &refused, &err), "300 adds");
+    ModInput m;
+    m.id = "faster-saws";
+    m.batches.push_back(b);
+    BaseModel base;
+    k.base_into(&base);
+    const Result r = compose(schema, base, {}, {m});
+    CHECK(r.added.size() == 300, "setup: 300 entries added");
+    k.take(r, {m});
+    std::string out;
+    CHECK(k.select(2, "busy-hands:yards", "*", &out) == KILN_OK && json::parse(out).size() < 300, "the entries past the bound are not held");
+    CHECK(any_has(k.summary_lines(r), "left out"), "kiln.log says which were left out");
+}
+// ==== end R2
+
 int main(int argc, char** argv) {
     loader();
     refusals();
@@ -555,6 +617,7 @@ int main(int argc, char** argv) {
     recompose_cost();
     kiln_schemas(argc > 1 ? argv[1] : nullptr);
     review_hostile_shapes();  // R1
+    review_value_bound();  // R2
     review_deep_nesting();  // R1 (last)
     std::printf("registry-declared-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
