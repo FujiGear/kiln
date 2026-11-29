@@ -16,7 +16,9 @@ namespace Kiln.Analyzers;
 /// <summary>
 /// Hints toward the stable tier (docs/kiln/modding/tiers.md), info level, never errors and never a refusal (D5): a mod's old
 /// path that a registry field covers (KILN124: a data pack's or resource patch's member path, a constant path given to
-/// ContentEntry/GameDataEntry), and code of the Native tier (KILN125: a hook by address or by a game function a hooks
+/// ContentEntry/GameDataEntry, a typed <c>Field&lt;T&gt;</c> given to their Set/Get/Reset or to a <c>FieldValues</c> such as a
+/// block's <c>Tweak</c>, a <c>GameDataConfig</c> by its alias, a <c>GearStats</c> value; dev.32 round 3, the Gate's front-ends),
+/// and code of the Native tier (KILN125: a hook by address or by a game function a hooks
 /// registry's field covers, a write into memory by address). The table of what covers what is generated from the
 /// registries' schemas and regmap/common (RegistryHints.g.cs, tools/registrygen), never kept by hand.
 /// </summary>
@@ -97,6 +99,7 @@ public sealed class RegistryHintAnalyzer : DiagnosticAnalyzer
                 start.RegisterOperationAction(ctx => PatchCreation(ctx, kinds), OperationKind.ObjectCreation);
                 start.RegisterOperationAction(ctx => PatchIndexer(ctx, kinds), OperationKind.PropertyReference);
             }
+            if (kinds.Gear is not null) start.RegisterOperationAction(ctx => GearAssignment(ctx, kinds), OperationKind.SimpleAssignment);
         });
     }
 
@@ -111,9 +114,18 @@ public sealed class RegistryHintAnalyzer : DiagnosticAnalyzer
             Memory = c.GetTypeByMetadataName("Kiln.Memory");
             Marshal = c.GetTypeByMetadataName("System.Runtime.InteropServices.Marshal");
             Patch = c.GetTypeByMetadataName("Kiln.ResourcePatchBlock");
+            Field = c.GetTypeByMetadataName("Kiln.Field`1");
+            Fields = c.GetTypeByMetadataName("Kiln.FieldAccess");
+            FieldValues = c.GetTypeByMetadataName("Kiln.FieldValues");
+            Config = c.GetTypeByMetadataName("Kiln.GameDataConfig");
+            Gear = c.GetTypeByMetadataName("Kiln.GearStats");
+            Compilation = c;
         }
-        public INamedTypeSymbol? ContentEntry, GameDataEntry, Hooks, Symbols, Memory, Marshal, Patch;
-        public bool Any => ContentEntry is not null || GameDataEntry is not null || Hooks is not null || Memory is not null || Marshal is not null;
+        public INamedTypeSymbol? ContentEntry, GameDataEntry, Hooks, Symbols, Memory, Marshal, Patch, Field, Fields, FieldValues, Config, Gear;
+        public Compilation Compilation;
+        public bool Any => ContentEntry is not null || GameDataEntry is not null || Hooks is not null || Memory is not null || Marshal is not null ||
+                           FieldValues is not null || Config is not null || Gear is not null;
+        public bool IsField(ITypeSymbol? t) => t is INamedTypeSymbol { IsGenericType: true } n && Same(n.ConstructedFrom, Field);
         public bool IsEntry(ITypeSymbol? t) => t is not null && (Same(t, ContentEntry) || Same(t, GameDataEntry));
         public static bool Same(ISymbol? a, ISymbol? b) => a is not null && b is not null && SymbolEqualityComparer.Default.Equals(a, b);
     }
@@ -127,6 +139,7 @@ public sealed class RegistryHintAnalyzer : DiagnosticAnalyzer
         var inv = (IInvocationOperation)ctx.Operation;
         var m = inv.TargetMethod;
         var type = m.ContainingType;
+        if (TypedOrConfig(ctx, inv, kinds)) return;
         if (kinds.IsEntry(type) && EntryPathMethods.Contains(m.Name) && m.Parameters.Length > 0 && m.Parameters[0].Type.SpecialType == SpecialType.System_String)
         {
             var arg = inv.Arguments.FirstOrDefault(a => a.Parameter is not null && SymbolEqualityComparer.Default.Equals(a.Parameter, m.Parameters[0]));
@@ -192,6 +205,171 @@ public sealed class RegistryHintAnalyzer : DiagnosticAnalyzer
         if (decl is SingleVariableDesignationSyntax && decl.FirstAncestorOrSelf<ArgumentSyntax>()?.Parent?.Parent is InvocationExpressionSyntax found &&
             model.GetOperation(found) is IInvocationOperation tryGet && Kinds.Same(tryGet.TargetMethod.ContainingType, kinds.Symbols) && tryGet.TargetMethod.Name == "TryGet")
             return SymbolOf(tryGet, kinds, depth + 1);
+        return null;
+    }
+
+    // ---- the Gate's front-ends (dev.32 round 3): typed fields, FieldValues (a block's Tweak), GameDataConfig, GearStats
+
+    /// <summary>KILN124 for the typed forms of an old path: <c>entry.Set(GameFields.Items.MaxStackSize, v)</c> (and Get, Original,
+    /// Reset), <c>Tweak = { { GameFields.Items.MaxStackSize, 5 } }</c> (any <c>FieldValues.Add</c>), <c>entry.Config("ManaCost").Set(3)</c>,
+    /// and a <c>GearStats</c> method (SetDamage, SetArmor, SetLevels). True: the invocation was one of these (reported or not).</summary>
+    private static bool TypedOrConfig(OperationAnalysisContext ctx, IInvocationOperation inv, Kinds kinds)
+    {
+        var m = inv.TargetMethod;
+        // entry.Set(Field<T>, value): an extension method of Kiln's (the entry is its first argument) or an instance one
+        if (EntryPathMethods.Contains(m.Name) && m.Parameters.Length > 0 && ((m.IsExtensionMethod && Kinds.Same(m.ContainingType, kinds.Fields)) || kinds.IsEntry(m.ContainingType)))
+        {
+            var fieldArg = inv.Arguments.FirstOrDefault(a => a.Parameter is not null && kinds.IsField(a.Parameter.Type));
+            var entry = m.IsExtensionMethod ? inv.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 0)?.Value : inv.Instance;
+            if (fieldArg is null || entry is null || !kinds.IsEntry(StripConversions(entry)?.Type)) return fieldArg is not null;
+            if (FieldOf(fieldArg.Value, kinds.Compilation, 0) is { } f && SectionRoots.TryGetValue(f.Section, out var root) && Covering(root, f.Path) is { } hit)
+                ctx.ReportDiagnostic(Diagnostic.Create(Descriptors.RegistryCovers, fieldArg.Value.Syntax.GetLocation(), f.Path, f.Section, hit.Field));
+            return true;
+        }
+        if (Kinds.Same(m.ContainingType, kinds.FieldValues) && m.Name == "Add" && inv.Arguments.Length == 2 && kinds.IsField(inv.Arguments[0].Value.Type))
+        {
+            var arg = inv.Arguments[0].Value;
+            if (FieldOf(arg, kinds.Compilation, 0) is { } f && SectionRoots.TryGetValue(f.Section, out var root) && Covering(root, f.Path) is { } hit)
+                ctx.ReportDiagnostic(Diagnostic.Create(Descriptors.RegistryCovers, arg.Syntax.GetLocation(), f.Path, (TweakOf(inv) ?? "FieldValues") + " (" + f.Section + ")", hit.Field));
+            return true;
+        }
+        if (Kinds.Same(m.ContainingType, kinds.Config) && m.Name is "Set" or "Reset" or "Get" or "Original")
+        {
+            var cfg = StripConversions(inv.Instance);
+            if (cfg is IInvocationOperation make && make.TargetMethod.Name == "Config" && kinds.IsEntry(make.TargetMethod.ContainingType) &&
+                make.Arguments.Length == 1 && make.Arguments[0].Value.ConstantValue is { HasValue: true, Value: string alias } &&
+                SectionOf(make.Instance, 0) is { } section && SectionRoots.TryGetValue(section, out var root))
+            {
+                var path = (section switch { "templates" => "ImpactConfiguration.configValues.", "skills" => "configValues.", _ => "impactValues." }) + alias;
+                if (Covering(root, path) is { } hit)
+                    ctx.ReportDiagnostic(Diagnostic.Create(Descriptors.RegistryCovers, make.Arguments[0].Value.Syntax.GetLocation(), path, section, hit.Field));
+            }
+            return true;
+        }
+        if (Kinds.Same(m.ContainingType, kinds.Gear) && GearMethodField(inv) is { } gear)
+        {
+            ctx.ReportDiagnostic(Diagnostic.Create(Descriptors.RegistryCovers, inv.Syntax.GetLocation(), m.Name, "GearStats", gear));
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>KILN124 for a <c>GearStats</c> value set (<c>Content.Gear(x).Power = 30</c>): the items registry's typed field.</summary>
+    private static void GearAssignment(OperationAnalysisContext ctx, Kinds kinds)
+    {
+        var a = (ISimpleAssignmentOperation)ctx.Operation;
+        if (a.Target is not IPropertyReferenceOperation p || !Kinds.Same(p.Property.ContainingType, kinds.Gear)) return;
+        if (GearProperties.TryGetValue(p.Property.Name, out var field))
+            ctx.ReportDiagnostic(Diagnostic.Create(Descriptors.RegistryCovers, a.Syntax.GetLocation(), p.Property.Name, "GearStats", field));
+    }
+
+    private static readonly Dictionary<string, string> GearProperties = new(StringComparer.Ordinal)
+    {
+        ["Power"] = "items.power", ["Speed"] = "items.speed", ["Block"] = "items.block", ["Rarity"] = "items.rarity", ["Rolled"] = "items.rolled",
+        ["Socket"] = "items.socket", ["MaxStack"] = "items.maxStack",
+    };
+
+    /// <summary>The items registry field a GearStats method writes (its kind from a constant argument), or null.</summary>
+    private static string? GearMethodField(IInvocationOperation inv)
+    {
+        string Kind(string list)
+        {
+            var arg = inv.Arguments.FirstOrDefault(x => x.Parameter?.Ordinal == 0)?.Value;
+            if (arg is not null && StripConversions(arg) is IFieldReferenceOperation { Field.IsConst: true } e && e.Field.ContainingType.TypeKind == TypeKind.Enum)
+                return list + "." + e.Field.Name.ToLowerInvariant();
+            return list + ".*";
+        }
+        return inv.TargetMethod.Name switch
+        {
+            "SetDamage" => Kind("items.damage"),
+            "SetArmor" => Kind("items.armor"),
+            "SetLevels" => "items.levels.min and items.levels.max",
+            _ => null,
+        };
+    }
+
+    /// <summary>The member a FieldValues collection initializer fills (<c>Tweak</c>, <c>TweakPlaced</c>, <c>Fields</c>), or null.</summary>
+    private static string? TweakOf(IInvocationOperation add)
+    {
+        for (var p = add.Parent; p is not null; p = p.Parent)
+            if (p is IMemberInitializerOperation { InitializedMember: IPropertyReferenceOperation prop }) return prop.Property.Name;
+            else if (p is ISimpleAssignmentOperation { Target: IPropertyReferenceOperation prop2 }) return prop2.Property.Name;
+        return null;
+    }
+
+    private static IOperation? StripConversions(IOperation? op)
+    {
+        while (op is IConversionOperation c) op = c.Operand;
+        return op;
+    }
+
+    /// <summary>The section and path a <c>Field&lt;T&gt;</c> expression names, when the code says it: a generated GameFields member (an
+    /// expression-bodied property <c>=&gt; new("items", "maxStackSize")</c>, or a node's <c>=&gt; new("items", Path + ".dmgMod")</c>
+    /// below a node property <c>=&gt; new("damageSetup")</c>), <c>new Field&lt;T&gt;("items", "x")</c>, a local holding one, a
+    /// <c>Below&lt;T&gt;("rest")</c> of one. Null otherwise (a path computed at run time is not followed).</summary>
+    // The generated GameFields (Kiln.GameIds) are syntax trees of their own in the mod's compilation: reading one property's body
+    // there needs that tree's semantic model (the operation's own model is the call site's tree).
+#pragma warning disable RS1030
+    internal static (string Section, string Path)? FieldOf(IOperation? op, Compilation c, int depth)
+    {
+        op = StripConversions(op);
+        if (op is null || depth > 16) return null;
+        switch (op)
+        {
+            case IObjectCreationOperation create when create.Arguments.Length == 2:
+                return StrOf(create.Arguments[0].Value, null, c, depth + 1) is { } sec && StrOf(create.Arguments[1].Value, null, c, depth + 1) is { } path ? (sec, path) : null;
+            case IInvocationOperation { TargetMethod.Name: "Below" } below when below.Arguments.Length == 1 && FieldOf(below.Instance, c, depth + 1) is { } f &&
+                                                                         StrOf(below.Arguments[0].Value, null, c, depth + 1) is { } rest:
+                return (f.Section, rest.StartsWith("[", StringComparison.Ordinal) ? f.Path + rest : f.Path + "." + rest);
+            case IPropertyReferenceOperation p:
+                if (BodyOf(p.Property, c) is not IObjectCreationOperation made || made.Arguments.Length != 2) return null;
+                var self = p.Instance is null || p.Instance is IInstanceReferenceOperation ? null : NodePath(p.Instance, c, depth + 1);
+                return StrOf(made.Arguments[0].Value, self, c, depth + 1) is { } s2 && StrOf(made.Arguments[1].Value, self, c, depth + 1) is { } p2 ? (s2, p2) : null;
+            case ILocalReferenceOperation local when local.Local.DeclaringSyntaxReferences.Length == 1 &&
+                                                     local.Local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: { } init }:
+                return FieldOf(c.GetSemanticModel(init.SyntaxTree).GetOperation(init), c, depth + 1);
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>The path of a GameFields node (a struct made <c>new("damageSetup")</c>, or <c>new(Path + ".x")</c> below another).</summary>
+    private static string? NodePath(IOperation? op, Compilation c, int depth)
+    {
+        op = StripConversions(op);
+        if (op is not IPropertyReferenceOperation p || depth > 16) return null;
+        if (BodyOf(p.Property, c) is not IObjectCreationOperation made || made.Arguments.Length != 1) return null;
+        var self = p.Instance is null || p.Instance is IInstanceReferenceOperation ? null : NodePath(p.Instance, c, depth + 1);
+        return StrOf(made.Arguments[0].Value, self, c, depth + 1);
+    }
+
+    /// <summary>The expression an expression-bodied property (or its getter) returns, from its source.</summary>
+    private static IOperation? BodyOf(IPropertySymbol prop, Compilation c)
+    {
+        foreach (var r in prop.DeclaringSyntaxReferences)
+        {
+            var expr = r.GetSyntax() switch
+            {
+                PropertyDeclarationSyntax { ExpressionBody.Expression: { } e } => e,
+                PropertyDeclarationSyntax { Initializer.Value: { } v } => v,
+                _ => null,
+            };
+            if (expr is not null && c.ContainsSyntaxTree(expr.SyntaxTree)) return StripConversions(c.GetSemanticModel(expr.SyntaxTree).GetOperation(expr));
+        }
+        return null;
+    }
+
+#pragma warning restore RS1030
+
+    /// <summary>A string the code says: a constant, a concatenation of such, the node's own <c>Path</c> (self).</summary>
+    private static string? StrOf(IOperation? op, string? self, Compilation c, int depth)
+    {
+        op = StripConversions(op);
+        if (op is null || depth > 32) return null;
+        if (op.ConstantValue is { HasValue: true, Value: string s }) return s;
+        if (op is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add } b && StrOf(b.LeftOperand, self, c, depth + 1) is { } l && StrOf(b.RightOperand, self, c, depth + 1) is { } r)
+            return l + r;
+        if (op is IPropertyReferenceOperation { Property.Name: "Path", Instance: IInstanceReferenceOperation }) return self;
         return null;
     }
 

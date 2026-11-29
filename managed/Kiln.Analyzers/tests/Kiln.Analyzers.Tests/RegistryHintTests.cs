@@ -120,6 +120,68 @@ public class RegistryHintTests
         Assert.Contains("items.maxStack", diags[0].GetMessage());
     }
 
+    // The Gate's front-ends (dev.32 round 3): the typed forms of an old path point at the registry field too: a Field<T> given to
+    // an entry's Set (the generated GameFields, a node's member, new Field<T>), a FieldValues such as a block's Tweak, a
+    // GameDataConfig by its alias, and GearStats' values.
+    [Fact]
+    public async Task TypedFieldsTweaksConfigsAndGearValues()
+    {
+        var src = """
+        namespace Gen
+        {
+            public static partial class GameFields
+            {
+                public static partial class Items
+                {
+                    public static Kiln.Field<uint> MaxStackSize => new("items", "maxStackSize");
+                    public static Kiln.Field<float> Weight => new("items", "weight");
+                    public static Gen.Nodes.DamageSetupNode DamageSetup => new("damageSetup");
+                }
+            }
+            public static class Nodes
+            {
+                public readonly struct DamageSetupNode
+                {
+                    public DamageSetupNode(string path) => Path = path;
+                    public string Path { get; }
+                    public Kiln.Field<float> SpeedMod => new("items", Path + ".speedMod");
+                }
+            }
+        }
+        public sealed class M : Mod
+        {
+            public override void OnLoad()
+            {
+                var e = Content.Items.Get("Material_T1_Wood_Logs")!;
+                e.Set(Gen.GameFields.Items.MaxStackSize, 500u);
+                e.Set(Gen.GameFields.Items.Weight, 2f);
+                e.Set(Gen.GameFields.Items.DamageSetup.SpeedMod, 1.2f);
+                var f = new Field<uint>("items", "maxStackSize");
+                e.Reset(f);
+                var values = new FieldValues { { Gen.GameFields.Items.MaxStackSize, 5u } };
+                var status = new StatusBlock { Name = "x", Tweak = { { Gen.GameFields.Items.MaxStackSize, 1u } } };
+                Content.ItemData.Get("Ammo_T1_Spell_Fire_Ball_lvl10")!.Config("ManaCost").Set(30);
+                var g = Content.Gear("Sword_T1_Wood")!;
+                g.Power = 30;
+                g.SetDamage(GearDamageKind.Fire, 0.5);
+                g.SetLevels(5, 7);
+                var power = g.Power;
+            }
+        }
+        """;
+        var hints = (await Run(src)).Where(d => d.Id == "KILN124").Select(d => d.GetMessage()).ToList();
+        Assert.Equal(9, hints.Count);  // weight: no registry field; reading Power: not a write
+        Assert.Contains("'maxStackSize' of items is the registry field items.maxStack", hints[0]);
+        Assert.Contains("'damageSetup.speedMod' of items is the registry field items.speed", hints[1]);
+        Assert.Contains("'maxStackSize' of items is the registry field items.maxStack", hints[2]);       // a local new Field<T>
+        Assert.Contains("'maxStackSize' of FieldValues (items) is the registry field items.maxStack", hints[3]);
+        Assert.Contains("'maxStackSize' of Tweak (items) is the registry field items.maxStack", hints[4]);  // a block's Tweak
+        Assert.Contains("'impactValues.ManaCost' of items is the registry field items.manaCost", hints[5]);
+        Assert.Contains("'Power' of GearStats is the registry field items.power", hints[6]);
+        Assert.Contains("'SetDamage' of GearStats is the registry field items.damage.fire", hints[7]);
+        Assert.Contains("'SetLevels' of GearStats is the registry field items.levels.min and items.levels.max", hints[8]);
+    }
+
     [Fact]
     public async Task NativeTierHooksAndMemoryWrites()
     {

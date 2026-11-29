@@ -26,7 +26,7 @@ come with code fixes.
 | [KILN121](#kiln121) | warning | a `[RequiresCapability]` member used with nothing that asks for its row | contract.md; the attributes and the guard table (generated) |
 | [KILN122](#kiln122) | warning | registry points declared without a real OnRegistry override (API 0.2.17) | registries/README.md |
 | [KILN123](#kiln123) | warning | zero, Manual or unknown automatic registry flags (API 0.2.17) | registries/README.md |
-| [KILN124](#kiln124) | info | an old data path (data pack, resource patch, `ContentEntry`/`GameDataEntry`) a registry field covers; a fix for one-to-one data pack values (since 0.2.0-dev.32) | the generated hint table (registrygen) |
+| [KILN124](#kiln124) | info | an old data path (data pack, resource patch, `ContentEntry`/`GameDataEntry` by path or `Field<T>`, `FieldValues`/`Tweak`, `GameDataConfig`, `GearStats`) a registry field covers; a fix for one-to-one data pack values (since 0.2.0-dev.32) | the generated hint table (registrygen) |
 | [KILN125](#kiln125) | info | Native-tier code: a hook or a memory write by address, a hooked game function a registry field covers (since 0.2.0-dev.32) | the generated hint table (registrygen) |
 | [KILN140](#kiln140) | info | game data outside the Gate: `Memory.Read`/`TryRead`/`ReadBytes`/`Write`/`Patch`, a write into a game component through a pointer outside a declared ECS program (since 0.2.0-dev.32 round 3) | services/gate.md |
 | [KILN141](#kiln141) | info | in a mod built for the Gate (`"gate": 1`), a relative op of `Content.Apply` or a data pack section, whose base is now the value beneath it (since 0.2.0-dev.32 round 3) | manifest.md, "gate" |
@@ -72,7 +72,14 @@ A path that names the game's own member, where a registry field covers that memb
 (`content/*.json`: `"items": {"Wood": {"maxStackSize": 500}}`; a blocks file's `items` or `recipes` are typed blocks under
 Kiln's names, never reported), a resource patch's `set` key (`blocks/*.json`, or a constant
 key of `ResourcePatchBlock.Set` in `OnBoot` code, in the initializer or as `block.Set["path"] = v` on a local made with a
-constant `Type`), and a constant path given to `ContentEntry` / `GameDataEntry` (`Content.Items.Get(x)!.Set("maxStackSize", 500)`):
+constant `Type`), and a constant path given to `ContentEntry` / `GameDataEntry` (`Content.Items.Get(x)!.Set("maxStackSize", 500)`).
+Since 0.2.0-dev.32 round 3 (the Gate's front-ends) also their typed forms:
+- a `Field<T>` given to `Set`, `Get`, `Original` or `Reset` (`e.Set(GameFields.Items.MaxStackSize, 500u)`, a node's member such as
+  `GameFields.Items.DamageSetup.SpeedMod`, `new Field<uint>("items", "maxStackSize")`, a local holding one, `.Below<T>("rest")`);
+- a `Field<T>` in a `FieldValues`, such as a block's `Tweak = { { GameFields.Items.MaxStackSize, 1u } }`;
+- a `GameDataConfig` by its alias (`Content.ItemData.Get(x)!.Config("ManaCost").Set(30)` is `impactValues.ManaCost`);
+- a `GearStats` value (`Content.Gear(x)!.Power = 30` is `items.power`; `SetDamage(GearDamageKind.Fire, v)` is `items.damage.fire`,
+  `SetArmor`, `SetLevels` likewise).
 
 ```
 info KILN124: 'maxStackSize' of items is the registry field items.maxStack: edit items.maxStack instead (Kiln.Registry, or a data pack's "registry" section), and Kiln keeps it working across game updates

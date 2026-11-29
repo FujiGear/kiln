@@ -207,7 +207,8 @@ public static class Descriptors
         "A registry field covers this old data path",
         "'{0}' of {1} is the registry field {2}: edit {2} instead (Kiln.Registry, or a data pack's \"registry\" section), and Kiln keeps it working across game updates",
         Tiers, DiagnosticSeverity.Info,
-        "A data pack path, a resource patch path or a ContentEntry/GameDataEntry path names the game's own member (the Advanced tier: " +
+        "A data pack path, a resource patch path, a ContentEntry/GameDataEntry path (a string or a typed Field<T>), a Field<T> in FieldValues " +
+        "(a block's Tweak), a GameDataConfig by its alias or a GearStats value names the game's own member (the Advanced tier: " +
         "it works while the game's names hold). A Kiln registry field maps the same member onto every game build Kiln proves (the Stable " +
         "tier). Where the field holds the same value one to one, a code fix moves a data pack's value into its \"registry\" section. " +
         "Since 0.2.0-dev.32.");
