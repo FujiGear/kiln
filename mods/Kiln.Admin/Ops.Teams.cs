@@ -127,7 +127,7 @@ internal sealed partial class TeamStore(string file)
     {
         name = CreatureDataFile.Name(name, "team name");
         if (_teams.Count >= Max) throw new AdminError($"the server has {Max} teams already");
-        if (ByName(name) is not null) throw new AdminError($"there is a team named '{name}' already");
+        if (ByName(name) is { } same) throw new AdminError($"there is a team named '{same.Name}' already");
         if (TeamOf(founder) is { } mine) throw new AdminError($"you are in team '{mine.Name}': leave it first");
         var t = new Team { Id = NewId(), Name = name, Color = Palette[_teams.Count % Palette.Length], CreatedBy = founder };
         t.Members.Add(founder);

@@ -191,7 +191,7 @@ internal sealed class ObjectLocks(string file, IObjectWorld world, TeamStore tea
     /// <summary>A team went: its locks fall back to admins only (the record keeps no team).</summary>
     public void TeamGone(string team)
     {
-        var changed = false;
+        var changed = new List<ObjectRecord>();
         for (var i = 0; i < _records.Count; i++)
         {
             var r = _records[i];
@@ -203,13 +203,13 @@ internal sealed class ObjectLocks(string file, IObjectWorld world, TeamStore tea
                 MissingSince = r.MissingSince,
             };
             _records[i] = n;
-            changed = true;
+            changed.Add(n);
         }
-        if (changed)
-        {
-            Save();
-            Refresh();
-        }
+        if (changed.Count == 0) return;
+        Save();
+        foreach (var r in changed.Where(r => r.Handle is not null))
+            try { r.Handle!.Update(ToObject(r, r.Entity)); }
+            catch (Exception e) when (e is ArgumentException or ObjectDisposedException or KilnUnavailableException) { log.Warn($"kiln-admin: protected object {r.Id}: {e.Message}"); }
     }
 
     public void Dispose()
