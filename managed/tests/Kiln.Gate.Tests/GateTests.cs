@@ -184,6 +184,21 @@ public sealed class GateTests : IDisposable
     }
 
     [Fact]
+    public void A_character_key_is_its_guid_in_both_words_and_the_saves_text()
+    {
+        // kiln_gate.h KILN_GATE_KEY_CHARACTER (settled in the review of G1b): a and b are the character id, a GUID, its first
+        // and last 8 bytes; the text is the character key's ("c:<account hex>.<id>"), as Kiln.Saves saves it and kiln:gate
+        // names a request's character
+        var id = Guid.Parse("6a1f0000-1111-2222-3333-444455556666");
+        var k = GateKey.Character(0x0110000100abcdef, id);
+        var g = id.ToByteArray();
+        Assert.Equal((BitConverter.ToUInt64(g, 0), BitConverter.ToUInt64(g, 8)), (k.A, k.B));
+        Assert.Equal(GateKeyKind.Character, k.Kind);
+        Assert.Equal("c:0110000100abcdef." + id.ToString("N"), k.ToString());
+        Assert.Equal("playerState[c:0110000100abcdef." + id.ToString("N") + "].level", new GateField<int>("playerState", "level").RefOf(k));
+    }
+
+    [Fact]
     public void KeysHaveTheirTextForms()
     {
         Assert.Equal("creatureState[e:4711.3].health", Health.RefOf(GateKey.Of(new EntityRef(new EntityId(4711), 3))));

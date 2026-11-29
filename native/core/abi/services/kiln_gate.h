@@ -143,7 +143,9 @@ enum {
 enum {
     KILN_GATE_KEY_NONE = 0,
     KILN_GATE_KEY_ENTITY = 1,    /* a: entity id, b: its generation               e:4711.3 */
-    KILN_GATE_KEY_CHARACTER = 2, /* a: account, b: character id                    c:0110000100abcdef.2 */
+    KILN_GATE_KEY_CHARACTER = 2, /* a, b: the character id, a GUID: its first and last 8 bytes, little endian
+                                    (an account-only key, no character id on this build: a = account, b = 0)
+                                                                                     c:0110000100abcdef.<id, 32 hex> */
     KILN_GATE_KEY_ITEM = 3,      /* a: instance record id, b: 0 (or entity + stamp) i:5f1c09aa31d2e0b4, ie:9120.7 */
     KILN_GATE_KEY_HOLDER = 4,    /* a, b: the holder (an entity, a character)      h:<holder> */
     KILN_GATE_KEY_WORLD = 5,     /* a = b = 0                                       world */
