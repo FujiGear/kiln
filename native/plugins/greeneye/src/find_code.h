@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hooks (Greeneye's code finder reads live code behind other hooks: a raw view of code, never a write)
 // Included by hot.cpp and the host test, with TextSection, ImageSpan, ReadOriginalCode, ReadKilnCode, ReadLive,
 // ReadPointer, CurrentNotes (start_notes.h) and jumppatch available.
 uint8_t* g_text = nullptr;

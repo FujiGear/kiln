@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-shroudtopia's read-only original-code shim: a raw view, never a write)
 // The shim's read-only decision. No Win32 dependencies; only an established function entry can qualify.
 #pragma once
 #include <array>

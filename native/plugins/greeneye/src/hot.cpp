@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hooks (Greeneye's hook owner: hook sites, D7; the jumps it writes are told to plugin.cpp, which records them as greeneye:<id> raw entries)
 // Ported from Greeneye Loader 1.2.2 src/hot.cpp (MIT, Copyright (c) 2026 Greeneye0; licenses/GreeneyeLoader-LICENSE.txt),
 // github.com/Greeneye0/greeneye-loader-enshrouded commit 4b13108. Changes for Kiln: logging through Kiln (one log
 // tag per mod), mod folders from Kiln profiles as well as greeneye/, an extra safe point on Kiln's client-world tick,
@@ -68,6 +69,7 @@ namespace hot {
 namespace {
 
 struct Mod;
+NoteFn g_note = nullptr;  // SetNote (G5b)
 
 struct Generation {
     Mod* mod = nullptr;
@@ -858,6 +860,11 @@ Patch WriteStaged(Mod& mod, size_t& count, std::string& why)
             ResumeThread(t.handle);
         CloseHandle(t.handle);
     }
+    // G5b: the jumps written, each the mod's raw entry in kiln.gate (plugin.cpp), now that the threads run again
+    if (clear && unchanged && written && g_note)
+        for (Slot* s : slots)
+            if (s->writeLength && s->owner)
+                g_note(s->owner->info.id, reinterpret_cast<uintptr_t>(s->writeAt), s->beforeWrite, s->write, s->writeLength);
 
     if (!clear) {
         char line[200];
@@ -1248,6 +1255,8 @@ void PollFromKiln()
     if (g_hotReload)
         Poll();
 }
+
+void SetNote(NoteFn fn) { g_note = fn; }
 
 void Stop()
 {

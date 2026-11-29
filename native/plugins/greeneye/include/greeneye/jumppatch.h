@@ -1,3 +1,4 @@
+// gate: binder hooks (Greeneye's hook owner: jump writes of hook sites are behaviour, D7, each recorded as the mod's raw entry greeneye:<id>, KEEP)
 // Greeneye Loader jumppatch.h (MIT, Copyright (c) 2026 Greeneye0; licenses/GreeneyeLoader-LICENSE.txt), from
 // github.com/Greeneye0/greeneye-loader-enshrouded 1.2.2 (commit 4b13108), with bounded writes and protection restoration.
 #pragma once
