@@ -24,13 +24,13 @@ public sealed class GodReleaseTests
     public void God_mode_ends_when_the_player_leaves_and_never_passes_to_the_next_player_in_the_slot() =>
         RunIsolated(nameof(GodReleaseScenarios.LeaveAndReuse));
 
-    private static void RunIsolated(string scenario)
+    internal static void RunIsolated(string scenario, Type? scenarios = null)
     {
         var context = new Isolated();
         try
         {
             context.LoadFromAssemblyPath(typeof(GodReleaseTests).Assembly.Location)
-                .GetType(typeof(GodReleaseScenarios).FullName!)!.GetMethod(scenario)!.Invoke(null, null);
+                .GetType((scenarios ?? typeof(GodReleaseScenarios)).FullName!)!.GetMethod(scenario)!.Invoke(null, null);
         }
         catch (TargetInvocationException e) { Assert.Fail(e.InnerException!.ToString()); }
         finally { context.Unload(); }
@@ -39,7 +39,7 @@ public sealed class GodReleaseTests
 
 public static class GodReleaseScenarios
 {
-    private sealed class Server : IDisposable
+    internal sealed class Server : IDisposable
     {
         public readonly KilnHarness K = new();
         public readonly KapClient Kap;

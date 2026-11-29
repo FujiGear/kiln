@@ -117,6 +117,9 @@ internal static unsafe class RulesRuntime
             lock (Gate)
                 if (PlayersByEntity.TryGetValue(e.Peer.Player, out var s)) s.ClientSent = false;
         });
+        // A player who leaves loses their rules at the next step, not at the next periodic look (up to a second later):
+        // the next player who joins gets the same entity id, and must never start with the last one's god mode.
+        if (Players.Available) Events.On<PlayerLeftEvent>(_ => Dirty());
         Log(LogLevel.Info, $"Kiln.Rules up: {Describe(Rules.Status())}");
     }
 
