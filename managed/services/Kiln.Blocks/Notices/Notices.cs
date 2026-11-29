@@ -1,0 +1,335 @@
+// SPDX-License-Identifier: MIT
+// Server-to-player notices (since 0.2.0-dev.31.33, mod API 0.2.30; Living Legends: Chat.Tell is not seen in a solo
+// world). A server mod shows a short message on one player's screen, as Kiln's toast:
+//   the host's own player (a solo world, or a co-op host)  drawn at once in this process (Hud.Toast)
+//   a joined player whose game has Kiln 0.2.0-dev.31.33+   one message on kiln:notice v1 (optional: a vanilla or older
+//                                                           peer is never sent a frame); its Kiln draws the toast
+//   anyone else (no Kiln, an older Kiln, no overlay)        chat (Chat.Tell) when the call allows it, else not delivered
+// The channel:  1 Notice  ToClient  string text (UTF-8, at most MaxTextBytes), u8 kind (ToastKind), u16 tenths of a second
+// A client shows at most ClientBurst notices from its server in ClientWindowMs (more are dropped and counted in kiln.log):
+// a server cannot flood a player's screen. Not ServerUi (kiln:server-ui, lane B1): a notice opens nothing and asks nothing.
+namespace Kiln;
+
+/// <summary>How a <see cref="Notices.Show"/> reached the player.</summary>
+public enum NoticeDelivery
+{
+    /// <summary>Not delivered (<see cref="NoticeResult.Reason"/> says why).</summary>
+    None = 0,
+    /// <summary>Drawn on this game's screen: the player is the host's own (a solo world, or the host of a co-op world).</summary>
+    Shown = 1,
+    /// <summary>Sent to the player's game, which has Kiln 0.2.0-dev.31.33 or later: it draws the notice when it arrives.</summary>
+    Sent = 2,
+    /// <summary>Said in the player's chat instead (their game cannot draw a notice, and the call allowed chat).</summary>
+    Chat = 3,
+}
+
+/// <summary>The answer to <see cref="Notices.Show"/>: <see cref="Ok"/> when the notice was shown, sent or said in chat.</summary>
+public sealed record NoticeResult : IKilnResult
+{
+    internal NoticeResult(EntityId player, NoticeDelivery delivery, string? reason)
+    {
+        Player = player;
+        Delivery = delivery;
+        Reason = delivery == NoticeDelivery.None ? reason ?? "not delivered" : null;
+    }
+
+    /// <summary>The player.</summary>
+    public EntityId Player { get; }
+
+    /// <summary>How it went.</summary>
+    public NoticeDelivery Delivery { get; }
+
+    /// <summary>True when the notice was shown, sent or said in chat.</summary>
+    public bool Ok => Delivery != NoticeDelivery.None;
+
+    /// <summary>Why it was not delivered; null when <see cref="Ok"/>.</summary>
+    public string? Reason { get; }
+
+    /// <summary>"notice to … shown/sent/chat", or the reason.</summary>
+    public override string ToString() => Ok ? $"notice to {Player}: {Delivery}" : $"notice to {Player} not delivered: {Reason}";
+}
+
+/// <summary>Short messages on a player's screen from the server (Kiln's toast): the one thing a solo player sees for sure,
+/// where <c>Chat.Tell</c> is not shown. Works on a dedicated server (players with Kiln), in a co-op world (the host and
+/// joined players with Kiln) and in a solo world. Server side, tick thread. Since mod API 0.2.30.</summary>
+[ServerOnly]
+public static class Notices
+{
+    /// <summary>The most UTF-8 bytes of a notice's text.</summary>
+    public const int MaxTextBytes = 512;
+
+    /// <summary>The capability: the server half (a server world runs here and kiln.net is up). The toast on a player's
+    /// game is <see cref="CanShow"/>.</summary>
+    public const string Capability = "ui.notices";
+
+    /// <summary>Shows <paramref name="text"/> on <paramref name="player"/>'s screen for <paramref name="seconds"/> (1 to
+    /// 30). The host's own player sees it at once; a joined player with Kiln 0.2.0-dev.31.33 or later when it arrives; any
+    /// other player in chat when <paramref name="chatFallback"/> is true (a vanilla game, an older Kiln, a game without
+    /// Kiln's overlay), else not at all. At most <see cref="PerPlayerBurst"/> notices a player in
+    /// <see cref="PerPlayerWindow"/>: more answer "Throttled". Lines break at '\n' (at most 4); other control characters
+    /// are dropped.</summary>
+    /// <exception cref="ArgumentException">The text is empty, or longer than <see cref="MaxTextBytes"/> UTF-8 bytes.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="seconds"/> is not 1 to 30.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [TickThreadOnly]
+    [RequiresCapability(Capability)]
+    public static NoticeResult Show(EntityId player, string text, ToastKind kind = ToastKind.Info, double seconds = 5, bool chatFallback = true)
+    {
+        Services.RequireTickThread("Notices.Show");
+        var clean = NoticeText.Clean(text);
+        if (!(seconds >= 1 && seconds <= 30)) throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "a notice shows for 1 to 30 seconds");
+        NoticeChannel.Start();
+        if (!NoticeChannel.ServerSide()) throw ServiceCaps.Unavailable(Capability, "no server world runs here: notices go from a server to its players");
+        return NoticeChannel.Engine.Show(player, clean, kind, seconds, chatFallback);
+    }
+
+    /// <summary><see cref="Show"/> to every player in the world. Returns how many it reached (shown, sent or in chat).</summary>
+    /// <exception cref="ArgumentException">As <see cref="Show"/>.</exception>
+    [TickThreadOnly]
+    [RequiresCapability(Capability)]
+    public static int ShowAll(string text, ToastKind kind = ToastKind.Info, double seconds = 5, bool chatFallback = true)
+    {
+        Services.RequireTickThread("Notices.ShowAll");
+        var clean = NoticeText.Clean(text);
+        if (!(seconds >= 1 && seconds <= 30)) throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "a notice shows for 1 to 30 seconds");
+        NoticeChannel.Start();
+        if (!NoticeChannel.ServerSide()) throw ServiceCaps.Unavailable(Capability, "no server world runs here: notices go from a server to its players");
+        var n = 0;
+        foreach (var p in Players.All)
+            if (NoticeChannel.Engine.Show(p.Entity, clean, kind, seconds, chatFallback).Ok) n++;
+        return n;
+    }
+
+    /// <summary>The player's game draws notices: it is the host's own player with Kiln's overlay, or a joined player whose
+    /// game has Kiln 0.2.0-dev.31.33 or later. False otherwise (a <see cref="Show"/> to them goes to chat or nowhere).</summary>
+    [TickThreadOnly]
+    public static bool CanShow(EntityId player)
+    {
+        NoticeChannel.Start();
+        return NoticeChannel.Engine.Route(player) is NoticeDelivery.Shown or NoticeDelivery.Sent;
+    }
+
+    /// <summary>How many notices one player may get in <see cref="PerPlayerWindow"/>.</summary>
+    public const int PerPlayerBurst = 4;
+
+    /// <summary>The window of <see cref="PerPlayerBurst"/>.</summary>
+    public static readonly TimeSpan PerPlayerWindow = TimeSpan.FromSeconds(5);
+}
+
+/// <summary>A notice's text as it goes out: control characters other than '\n' dropped, at most four lines, trimmed.</summary>
+internal static class NoticeText
+{
+    public const int MaxLines = 4;
+
+    public static string Clean(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("a notice has a text", nameof(text));
+        if (System.Text.Encoding.UTF8.GetByteCount(text) > Notices.MaxTextBytes)
+            throw new ArgumentException($"a notice's text is at most {Notices.MaxTextBytes} UTF-8 bytes", nameof(text));
+        var sb = new System.Text.StringBuilder(text.Length);
+        var lines = 1;
+        foreach (var c in text.Trim())
+        {
+            if (c == '\n')
+            {
+                if (lines == MaxLines) continue;
+                lines++;
+                sb.Append(c);
+            }
+            else if (!char.IsControl(c)) sb.Append(c);
+        }
+        var s = sb.ToString().Trim();
+        if (s.Length == 0) throw new ArgumentException("a notice has a text", nameof(text));
+        return s;
+    }
+}
+
+/// <summary>The notice rules with seams (tests): where a player's notice goes, the per-player limit, the delivery.</summary>
+internal sealed class NoticeEngine
+{
+    internal Func<long> Clock = static () => Environment.TickCount64;
+    /// <summary>The host's own player in this process (a solo world, a co-op host) whose screen Kiln draws on.</summary>
+    internal Func<EntityId, bool> IsLocalDrawable = static p => NoticeChannel.LocalDrawable(p);
+    /// <summary>A joined player whose game has kiln:notice.</summary>
+    internal Func<EntityId, bool> HasChannel = static p => NoticeChannel.PeerHasChannel(p);
+    internal Func<EntityId, bool> InGame = static p => Players.Find(p) is not null;
+    internal Action<string, ToastKind, double> ToastHere = static (t, k, s) => Hud.Toast(t, k, s);
+    internal Func<EntityId, string, ToastKind, double, bool> Send = static (p, t, k, s) => NoticeChannel.SendTo(p, t, k, s);
+    internal Func<EntityId, string, bool> Tell = static (p, t) => Chat.Tell(p, t);
+
+    private readonly Dictionary<EntityId, Queue<long>> _recent = [];
+
+    public NoticeDelivery Route(EntityId player) =>
+        player.IsNone ? NoticeDelivery.None
+        : IsLocalDrawable(player) ? NoticeDelivery.Shown
+        : HasChannel(player) ? NoticeDelivery.Sent
+        : NoticeDelivery.Chat;
+
+    public NoticeResult Show(EntityId player, string text, ToastKind kind, double seconds, bool chatFallback)
+    {
+        if (player.IsNone || !InGame(player)) return new NoticeResult(player, NoticeDelivery.None, "NotInGame: the player is not in this world");
+        var now = Clock();
+        if (!_recent.TryGetValue(player, out var q)) _recent[player] = q = new Queue<long>();
+        while (q.Count > 0 && now - q.Peek() >= (long)Notices.PerPlayerWindow.TotalMilliseconds) q.Dequeue();
+        if (q.Count >= Notices.PerPlayerBurst)
+            return new NoticeResult(player, NoticeDelivery.None, $"Throttled: {Notices.PerPlayerBurst} notices to this player in {Notices.PerPlayerWindow.TotalSeconds:0} s already");
+        var how = Route(player);
+        switch (how)
+        {
+            case NoticeDelivery.Shown:
+                ToastHere(text, kind, seconds);
+                break;
+            case NoticeDelivery.Sent:
+                if (!Send(player, text, kind, seconds)) how = Fallback(player, text, chatFallback, out _);
+                break;
+            default:
+                how = Fallback(player, text, chatFallback, out _);
+                break;
+        }
+        if (how == NoticeDelivery.None)
+            return new NoticeResult(player, how, chatFallback
+                ? "NotDelivered: the player's game draws no notices and chat did not take the line"
+                : "NoNoticeClient: the player's game draws no notices (no Kiln 0.2.0-dev.31.33 or later, or no overlay), and chat was not allowed");
+        q.Enqueue(now);
+        return new NoticeResult(player, how, null);
+    }
+
+    private NoticeDelivery Fallback(EntityId player, string text, bool chatFallback, out bool told)
+    {
+        told = chatFallback && Tell(player, text.Replace('\n', ' '));
+        return told ? NoticeDelivery.Chat : NoticeDelivery.None;
+    }
+
+    /// <summary>A player left: their limit goes.</summary>
+    public void Forget(EntityId player) => _recent.Remove(player);
+}
+
+/// <summary>What a client draws of its server's notices: at most <see cref="NoticeChannel.ClientBurst"/> in
+/// <see cref="NoticeChannel.ClientWindowMs"/>.</summary>
+internal sealed class NoticeLimiter(int burst, long windowMs)
+{
+    private readonly Queue<long> _shown = new();
+    public long Dropped { get; private set; }
+
+    public bool Admit(long now)
+    {
+        while (_shown.Count > 0 && now - _shown.Peek() >= windowMs) _shown.Dequeue();
+        if (_shown.Count >= burst)
+        {
+            Dropped++;
+            return false;
+        }
+        _shown.Enqueue(now);
+        return true;
+    }
+}
+
+internal sealed record NoticeMsg(string Text, byte Kind, ushort Tenths);
+
+/// <summary>Started at the first service tick (ServiceTick.AutoStart): the channel must be there before anyone joins.</summary>
+internal static class NoticeStartup
+{
+    static NoticeStartup() => NoticeChannel.Start();
+}
+
+internal static class NoticeChannel
+{
+    public const string ChannelName = "kiln:notice";
+    public const string ChannelVersion = "1";
+    public const ushort MsgNotice = 1;
+    public const int ClientBurst = 6;
+    public const long ClientWindowMs = 10_000;
+
+    internal static readonly NoticeEngine Engine = new();
+    private static readonly NoticeLimiter Limiter = new(ClientBurst, ClientWindowMs);
+    private static NetChannel? _channel;
+    private static int _started;
+    private static long _toldDropped;
+
+    internal static void Start()
+    {
+        if (Interlocked.Exchange(ref _started, 1) != 0) return;
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;  // Kiln's own channel and handlers, not a mod's
+        try
+        {
+            Events.On<PlayerLeftEvent>(e => Engine.Forget(e.Player.Entity), EventPriority.Monitor);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or KilnUnavailableException) { }
+        try
+        {
+            if (!Network.Available)
+            {
+                Report();
+                return;
+            }
+            _channel = Network.Channel(ChannelName, ChannelVersion, required: false, maxMessageBytes: 4 * 1024)
+                .Register<NoticeMsg>(MsgNotice, static (m, w) => w.String(m.Text).Byte(m.Kind).UInt16(m.Tenths),
+                    static (ref NetReader r) => new NoticeMsg(r.String(Notices.MaxTextBytes), r.Byte(), r.UInt16()),
+                    static (m, _) => Received(m), NetDirection.ToClient);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or KilnUnavailableException or TypeInitializationException)
+        {
+            BlocksBridge.Log(LogLevel.Warn, $"notices: the channel {ChannelName} is unavailable, notices reach only this game's own player: {e.Message}");
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+        }
+        Report();
+    }
+
+    private static void Report()
+    {
+        bool server;
+        try { server = ServerSide(); }
+        catch (Exception e) when (e is InvalidOperationException or TypeLoadException or FileNotFoundException) { server = false; }
+        if (server || _channel is not null) ServiceCaps.Report(Notices.Capability, CapabilityState.Available);
+        else ServiceCaps.Report(Notices.Capability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln.net is not here: notices reach nobody");
+    }
+
+    /// <summary>A server world runs in this process (a dedicated server, or a game that hosts).</summary>
+    internal static bool ServerSide() => Lifecycle.IsServerRunning;
+
+    /// <summary>The player is this game's own, and Kiln draws on this game's screen.</summary>
+    internal static bool LocalDrawable(EntityId player)
+    {
+        try { return Client.IsClient && Client.IsHosting && !player.IsNone && Client.LocalPlayer == player && Ui.Available; }
+        catch (Exception e) when (e is InvalidOperationException or TypeLoadException or FileNotFoundException or KilnUnavailableException) { return false; }
+    }
+
+    internal static bool PeerHasChannel(EntityId player)
+    {
+        if (_channel is null) return false;
+        try { return Network.PeerOf(player) is { State: NetPeerState.Ready } p && p.HasChannel(ChannelName); }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { return false; }
+    }
+
+    internal static bool SendTo(EntityId player, string text, ToastKind kind, double seconds) =>
+        _channel is { } ch && ch.SendTo(player, new NoticeMsg(text, (byte)kind, (ushort)Math.Round(seconds * 10)));
+
+    // A joined client: its server's notice, as Kiln's toast (any thread; Hud.Toast is).
+    private static void Received(NoticeMsg m)
+    {
+        if (m.Text.Length == 0 || m.Kind > (byte)ToastKind.Error) return;
+        bool admit;
+        lock (Limiter) admit = Limiter.Admit(Environment.TickCount64);
+        if (!admit)
+        {
+            long dropped;
+            lock (Limiter) dropped = Limiter.Dropped;
+            if (Interlocked.Exchange(ref _toldDropped, dropped) != dropped && (dropped == 1 || dropped % 50 == 0))
+                BlocksBridge.Log(LogLevel.Info, $"notices: the server sent more than {ClientBurst} notices in {ClientWindowMs / 1000} s; {dropped} not shown so far");
+            return;
+        }
+        string text;
+        try { text = NoticeText.Clean(m.Text); }
+        catch (ArgumentException) { return; }
+        var seconds = Math.Clamp(m.Tenths / 10.0, 1, 30);
+        try
+        {
+            if (Ui.Available) Hud.Toast(text, (ToastKind)m.Kind, seconds);
+        }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { }
+    }
+}

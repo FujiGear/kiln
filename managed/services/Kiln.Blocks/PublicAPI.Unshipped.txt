@@ -1,1 +1,26 @@
 #nullable enable
+const Kiln.Notices.Capability = "ui.notices" -> string!
+const Kiln.Notices.MaxTextBytes = 512 -> int
+const Kiln.Notices.PerPlayerBurst = 4 -> int
+Kiln.NoticeDelivery
+Kiln.NoticeDelivery.Chat = 3 -> Kiln.NoticeDelivery
+Kiln.NoticeDelivery.None = 0 -> Kiln.NoticeDelivery
+Kiln.NoticeDelivery.Sent = 2 -> Kiln.NoticeDelivery
+Kiln.NoticeDelivery.Shown = 1 -> Kiln.NoticeDelivery
+Kiln.NoticeResult
+Kiln.NoticeResult.Delivery.get -> Kiln.NoticeDelivery
+Kiln.NoticeResult.Ok.get -> bool
+Kiln.NoticeResult.Player.get -> Kiln.EntityId
+Kiln.NoticeResult.Reason.get -> string?
+Kiln.Notices
+override Kiln.NoticeResult.ToString() -> string!
+static Kiln.Notices.CanShow(Kiln.EntityId player) -> bool
+static Kiln.Notices.Show(Kiln.EntityId player, string! text, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> Kiln.NoticeResult!
+static Kiln.Notices.ShowAll(string! text, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> int
+static readonly Kiln.Notices.PerPlayerWindow -> System.TimeSpan
+Kiln.NoticeResult.<Clone>$() -> Kiln.NoticeResult!
+Kiln.NoticeResult.Equals(Kiln.NoticeResult? other) -> bool
+override Kiln.NoticeResult.Equals(object? obj) -> bool
+override Kiln.NoticeResult.GetHashCode() -> int
+static Kiln.NoticeResult.operator !=(Kiln.NoticeResult? left, Kiln.NoticeResult? right) -> bool
+static Kiln.NoticeResult.operator ==(Kiln.NoticeResult? left, Kiln.NoticeResult? right) -> bool
