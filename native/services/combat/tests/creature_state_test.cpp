@@ -357,6 +357,25 @@ void test_hold_min_health_game_journaled() {
     check(f.game.ents[2].health == 30, "released: the game's change stays");
 }
 
+// Q3: a min hold is re-applied after the tick; it never undoes a death (only invulnerability prevents one)
+void test_min_hold_never_prevents_death() {
+    Fixture f;
+    const KilnOwner m = f.mod("guard");
+    const KilnHandle h = f.hold(m, "health", 4, KILN_GATE_MIN, vi(80));
+    f.turn();
+    f.game.ents[4].health = 0;  // a lethal hit in the step: the game's death check ran before the Gate's turn
+    f.turn();
+    f.turn();
+    check(h != 0 && f.game.ents[4].health == 0, "a lethal hit under a min hold of 80: the entity stays dead (health " +
+          std::to_string(f.game.ents[4].health) + ")");
+    check(has(journal(*f.g, "creatureState[e:4.1].health"), "\"game\""), "the death is the game's change in the journal");
+    f.game.ents[4].health = 100;  // a respawn: alive again, the hold is still armed
+    f.turn();
+    f.game.ents[4].health = 50;
+    f.turn();
+    check(f.game.ents[4].health == 80, "alive again, the hold restores 80 after a hit");
+}
+
 void test_revert_and_keep_on_removal() {
     Fixture f;
     const KilnOwner a = f.mod("a"), k = f.mod("k");
@@ -622,6 +641,7 @@ int main() {
     test_register_and_resolve();
     test_once_read_back();
     test_hold_min_health_game_journaled();
+    test_min_hold_never_prevents_death();
     test_revert_and_keep_on_removal();
     test_stale_key();
     test_invulnerable_inline();

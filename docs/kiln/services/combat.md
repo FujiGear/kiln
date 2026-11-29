@@ -239,8 +239,11 @@ owner's layer of `set`), kiln.npcai's relations, and the actions damage, kill an
 journaled by the Gate as that owner's ONCE (a heal: a counted action, never reverted); pass your own `KilnOwner` (a hosted
 loader passes its package's `bind_foreign` sub-owner). The owner-less members are not journaled. `damage()`'s hits are counted
 per owner when they conclude; `set_invulnerable(owner, ...)` takes the owner's session-only Gate pin with its holder entry, and
-a pin of the Gate's (a mod's `Gate.Hold(CreatureState.Invulnerable, ...)`) sits above every holder: on or off. Host test:
-`native/services/combat/tests/test-creature-state.sh` (the binder under the real Gate core).
+a pin of the Gate's (a mod's `Gate.Hold(CreatureState.Invulnerable, ...)`) sits above every holder: on or off. A hold of
+`health` (min, max, pin) is re-applied at the Gate's turn after the step, so a hit that takes health to 0 kills as before: the
+hold never raises a dead entity's health (`gate:dead`), and it holds again once the entity lives (a respawn). Only
+`invulnerable` prevents a death. Host tests: `native/services/combat/tests/test-creature-state.sh` (the binder under the real
+Gate core) and `test-gate-binder.sh` (kiln.combat's glue: kiln.world may load after kiln.combat).
 
 ## Diagnostics
 - `Combat.Status`: hits seen/held/released/canceled/modified, Kiln hits, deferred, god blocked/restored, deaths,

@@ -9,7 +9,7 @@ One creature's, NPC's or player's live values on the server: health, attributes,
 
 | Field | Type | Holds | Cadence | Saved | Notes |
 |---|---|---|---|---|---|
-| `health` | int 0..1000000000 | pin, min, max | step | world | the game acts on it inside one step: a min hold does not prevent what the game did meanwhile; replicated by game; Health points now (the engine's integers; the HUD shows these). A write is the game's own attribute add, clamped to 0..healthMax; 0 kills at the next step without a killer. Invulnerability keeps it at 1 or more. |
+| `health` | int 0..1000000000 | pin, min, max | step | world | the game acts on it inside one step: a min hold does not prevent what the game did meanwhile; replicated by game; Health points now (the engine's integers; the HUD shows these). A write is the game's own attribute add, clamped to 0..healthMax; 0 kills at the next step without a killer. Invulnerability keeps it at 1 or more. A hold is re-applied after the step (holdLimit step): a hit to 0 kills, the hold never raises a dead entity's health and holds again once it lives. |
 | `healthMax` | int 0..1000000000 | - | - | world | read-only; The computed maximum health (level, gear, buffs). |
 | `dead` | bool | - | - | world | read-only; The game's dead state as its death check leaves it at the next step (health below 1: dead or dying). False without an Actor. |
 | `attributes.stamina` | int 0..1000000000 | pin, min, max, range | step | world | replicated by game; Stamina now (creatures and players). A write goes through the game's attribute code, clamped to the pair's minimum and maximum; the game replicates it. |

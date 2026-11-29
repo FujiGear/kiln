@@ -401,6 +401,14 @@ private:
         if (m.f == F::Unknown || w.field >= fields_.size()) return refuse(out, "gate:unmapped: kiln.combat does not know this field");
         const std::string ref = "e:" + std::to_string(key.a) + "." + name_of(fields_[w.field]);
         KilnResult rc = KILN_OK;
+        // Q3: a hold is re-applied after the tick and never undoes a death (only invulnerability prevents one): a held
+        // health is not raised on an entity the game's death check found at 0 (a mod's ONCE write may still revive it)
+        if (w.bind == KILN_GATE_BIND_HOLD && m.f == F::Health) {
+            KilnHealth h{};
+            h.size = sizeof h;
+            if (ops_.health(ops_.user, e, &h) == KILN_OK && (h.dead || h.current < 1) && as_int(w.value) > h.current)
+                return refuse(out, "gate:dead: " + ref + " is dead: a min hold restores health after a step, it never undoes a death");
+        }
         switch (w.bind) {
             case KILN_GATE_BIND_ONCE:
             case KILN_GATE_BIND_HOLD:
