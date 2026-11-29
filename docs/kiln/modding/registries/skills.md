@@ -4,7 +4,7 @@
 
 The nodes of the game's skill tree: what each costs in skill points, how much it gives (and how that grows with its level), how many levels it has, its kind and class, the nodes it is linked with and the ability it unlocks.
 
-Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.SkillNodeEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.2, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.SkillNodeEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -26,7 +26,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 | `unlocks` | ref items, optional | now | read-only | 0.1.0 | mapped | serverOnly | The ability item the node unlocks; absent for every node that unlocks none. |
 | `amount` | float -100000..100000 | now | number | 0.1.1 | mapped | now | How much the node gives: the amount its effect adds (an attribute node's +1 to its attribute, a passive's share: 0.2 for 20 %). A node whose amount is a whole number takes whole numbers only (a fraction is refused, never rounded), and an amount kept without a sign takes no negative number. A node with levels whose amount grows with its level gives 0 here and its growth in amountPerLevel. The node's effect reads it when it starts: an unlock, a character's join; an effect already running keeps what it started with. Nodes without an amount (roots, most active skills) read null and an edit of them is refused for that node. |
 | `amountPerLevel` | float -100000..100000 | now | number | 0.1.1 | mapped | now | How much more a node with levels gives at each level (the game scales it by the node's level, over amount). Read as amount is: when the node's effect starts. Null for a node whose amount does not grow with a level (an attribute node, a passive without levels), and an edit of it is refused for that node. |
-| `links` | list of ref skills | now | read-only | 0.1.1 | mapped | serverOnly | The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). Given when a node is added (its links in the tree the world builds); read-only for every other node: a link changes both nodes and the tree the world builds once, and a link taken away can cut a character's unlocked nodes off every root, which the game answers with a free reset of the whole tree at the next join. |
+| `links` | list of ref skills | now | list | 0.1.1 | mapped | serverOnly | The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). An added node's links are given at its add (its links in the tree the world builds). On a node of the game's tree: a link taken away applies now on the server's tree, where every node the world's tree reaches from a root is still reached without it; one that would cut a node off is refused (a character in a save with that node unlocked would get the game's free reset of the whole tree at the next join). A link added between two nodes goes into the tree Kiln's skill-tree service builds when the game starts; one added after the start is refused as RestartRequired until the next start. A link is in both nodes: the other node's links change in the game with it, not in its own registry value. |
 
 ## Traits
 
@@ -60,8 +60,14 @@ amount; `grows`: its amount grows with its level).
   skills; six of the 65 attribute nodes) reads `null`: select `"has": ["gives"]` for `amount` and `"has": ["grows"]` for
   `amountPerLevel`, since a relative op over a selection with such a node is refused whole. A whole-number amount refuses a
   fraction (`not_exact`).
-- `links` lists the nodes a node is linked with: it can be unlocked once one of them is. Read-only for a game node; an added node
-  is given its own.
+- `links` lists the nodes a node is linked with: it can be unlocked once one of them is. An added node is given its own at its add.
+  On a game node (0.2.0-dev.32): `{"list": {"remove": ["game:skill_..."]}}` takes a link away now, on the server's tree, where
+  every node the tree reaches from a root is still reached without it; one that would cut a node off every root is refused with
+  that reason (a character with such a node unlocked would get the game's free reset of the whole tree at the next join). An
+  `append` adds a link between two game nodes in the tree Kiln's skill-tree service builds when the game starts; added after the
+  start it is refused as RestartRequired until the next start. A link is in both nodes: the other node's `links` value does not
+  list the change, the game does. A joined client's skill screen still draws a link taken away (its own tree); the server's
+  unlock check decides.
 - Raw game paths are refused here.
 - **Entry add** (0.2.0-dev.32, GameStart only): `{"registry": "skills", "entry": "add", "id": "<mod>:<name>", "like":
   "game:skill_cfa5985b", "fields": {"links": ["game:skill_cfa5985b"], "cost": 2}}` (C# `Skills.AddLike(id, like, links, ...)`) is a
@@ -123,5 +129,5 @@ fields are `serverOnly` and read-only.
 - `maxLevel` is read-only: a saved level above it would reset the tree at the next join.
 - An effect that is already running keeps the amount it started with until the next unlock or join; the skill screen's text does
   not follow the amount (these configs have no tooltip row).
-- Writable links are not offered: removing a link could go live, adding one needs a boot-time tree rebuild with kiln.skills.
+- Links between game nodes: taken away live only where nothing is cut off from a root; added only at the start (above).
 - Not yet seen in a real game: a joined client's skill screen after a server edit, a changed amount or growth on a character.

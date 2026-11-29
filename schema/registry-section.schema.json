@@ -1660,7 +1660,53 @@
           "enum": [
             "cost",
             "amount",
-            "amountPerLevel"
+            "amountPerLevel",
+            "links"
+          ]
+        },
+        "fieldIndexed": {
+          "type": "string",
+          "pattern": "^(links\\[([0-9]+|\\*)\\])$"
+        },
+        "list.links": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "pattern": ":"
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "pattern": ":"
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": ":"
+                  }
+                }
+              }
+            }
           ]
         },
         "edit": {
@@ -1678,7 +1724,14 @@
               "$ref": "#/$defs/select"
             },
             "field": {
-              "$ref": "#/$defs/skills/$defs/field"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/skills/$defs/field"
+                },
+                {
+                  "$ref": "#/$defs/skills/$defs/fieldIndexed"
+                }
+              ]
             },
             "op": {
               "$ref": "#/$defs/op"
@@ -1709,9 +1762,39 @@
               "type": "object",
               "propertyNames": {
                 "$ref": "#/$defs/skills/$defs/field"
+              },
+              "properties": {
+                "links": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": ":"
+                  }
+                }
               }
             }
-          }
+          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "links"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/skills/$defs/list.links"
+                  }
+                }
+              }
+            }
+          ]
         }
       }
     },

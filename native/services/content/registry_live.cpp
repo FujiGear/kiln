@@ -90,6 +90,17 @@ struct LiveState {
     // registry appends them now, or taken off), and the tables a binding appended to (put_all: one no binding appends to any more
     // gets its appended stacks taken off)
     std::set<std::string> drop_refresh, drop_appended;
+    // G6b (skills.links): this pass's links taken away (link ids), the ids each list header loses and the headers with a layer
+    // (put_all starts them over), and each header's last copy (near memory is never freed: the same list gives the same memory)
+    std::set<uint32_t> link_removed;
+    std::map<uintptr_t, std::set<uint32_t>> link_drops;
+    std::set<uintptr_t> link_layered;
+    struct LinkCopy {
+        bool have = false;
+        uint8_t below[8] = {}, hb[8] = {};
+        std::vector<uint32_t> kept;
+    };
+    std::map<uintptr_t, LinkCopy> link_copies;
     std::map<registry::FieldRef, LiveField> fields;  // bound world fields and their report readers
     bool tables_changed = false;
     registry::Result pending;  // the last application's report, waiting for registry_live_publish
@@ -1645,6 +1656,202 @@ void bind_event_time(const std::shared_ptr<Binding>& b, const std::vector<GdValu
 }
 
 // One field of a gamedata-section registry's entry: the entry by its GUID in this world, then the row's conversion.
+constexpr uint32_t kGdSkillsKind = 16 + KILN_GD_SKILLS;  // gamedata.h: GD_KIND_BASE + the section, a skills slot's store kind
+// ---- skills.links of a node in the world's tree (G6b): a link taken away is live, a link added waits for the start's tree ----
+// The world's tree as kiln.gamedata holds it (content.h gd_skill_lists): each node's two lists of link ids; the nodes linked with
+// a node are those that share a link id with it, one in each direction's list (the base model reads links the same way). Owner
+// decision: a link may be taken away live only where every node the world's tree reaches from a root is still reached without
+// it (a character in a save with a node cut off would get the game's free reset of the whole tree at the next join); taking it
+// away writes both nodes' lists without its id (one evaluated layer per list header, whichever binding puts it first, over the
+// ids every binding of this pass takes away). A link added between two nodes goes into the tree kiln.skills builds when the game
+// starts (registry_entries.cpp registry_skill_links): an addition this world's tree does not have yet is RestartRequired.
+struct LinkGraph {
+    std::vector<SkillNodeLists> nodes;
+    std::map<uint32_t, size_t> index;                 // node id -> nodes[]
+    std::vector<std::vector<uint32_t>> in, out;       // each node's lists below the registry band
+    std::map<uint32_t, std::vector<size_t>> sources;  // link id -> the nodes it leaves (in their outgoing lists)
+    std::map<uint32_t, std::vector<size_t>> targets;  // link id -> the nodes it enters (in their incoming lists)
+};
+bool link_list(uintptr_t header, const uint8_t* hb, std::vector<uint32_t>* out) {
+    out->clear();
+    int32_t rel = 0;
+    uint32_t n = 0;
+    std::memcpy(&rel, hb, 4), std::memcpy(&n, hb + 4, 4);
+    if (n > 4096) return false;
+    for (uint32_t k = 0; k < n; ++k) {
+        uint32_t id = 0;
+        if (!rdv(header + static_cast<intptr_t>(rel) + k * 4, id)) return false;
+        out->push_back(id);
+    }
+    return true;
+}
+bool link_graph(LinkGraph* gr, std::string* why) {
+    if (!gd_skill_lists || !gd_skill_lists(&gr->nodes, why)) {
+        if (why->empty()) *why = "the world's skill tree is not readable on this build (kiln.gamedata's skills section)";
+        return false;
+    }
+    gr->in.resize(gr->nodes.size()), gr->out.resize(gr->nodes.size());
+    for (size_t i = 0; i < gr->nodes.size(); ++i) {
+        gr->index[gr->nodes[i].id] = i;
+        for (int which = 0; which < 2; ++which) {
+            const uintptr_t h = which ? gr->nodes[i].out : gr->nodes[i].in;
+            uint8_t hb[8] = {};
+            if (!below_band(0, h, 8, hb) || !link_list(h, hb, which ? &gr->out[i] : &gr->in[i]))
+                return *why = "a skill node's links are not readable", false;
+        }
+        for (uint32_t id : gr->out[i]) gr->sources[id].push_back(i);
+        for (uint32_t id : gr->in[i]) gr->targets[id].push_back(i);
+    }
+    return true;
+}
+// The nodes linked with node i (index order), leaving out the link ids in `gone`; ids: the link ids between i and each.
+std::map<size_t, std::set<uint32_t>> link_neighbours(const LinkGraph& gr, size_t i, const std::set<uint32_t>& gone) {
+    std::map<size_t, std::set<uint32_t>> nb;
+    for (uint32_t id : gr.in[i])
+        if (!gone.count(id))
+            if (auto s = gr.sources.find(id); s != gr.sources.end())
+                for (size_t o : s->second) if (o != i) nb[o].insert(id);
+    for (uint32_t id : gr.out[i])
+        if (!gone.count(id))
+            if (auto t = gr.targets.find(id); t != gr.targets.end())
+                for (size_t o : t->second) if (o != i) nb[o].insert(id);
+    return nb;
+}
+std::set<size_t> link_reach(const LinkGraph& gr, const std::set<uint32_t>& gone) {
+    std::set<size_t> seen;
+    std::vector<size_t> todo;
+    for (size_t i = 0; i < gr.nodes.size(); ++i)
+        if (gr.nodes[i].root) seen.insert(i), todo.push_back(i);
+    while (!todo.empty()) {
+        const size_t i = todo.back();
+        todo.pop_back();
+        for (const auto& [o, ids] : link_neighbours(gr, i, gone))
+            if (seen.insert(o).second) todo.push_back(o);
+    }
+    return seen;
+}
+std::string node_names(const LinkGraph& gr, const std::set<size_t>& nodes) {
+    std::string s;
+    size_t k = 0;
+    for (size_t i : nodes) {
+        if (k++ == 3) return s + " and " + std::to_string(nodes.size() - 3) + " more";
+        s += (s.empty() ? "" : ", ") + id_value("skills", gr.nodes[i].id).t;
+    }
+    return s;
+}
+Value link_value(const LinkGraph& gr, const std::map<size_t, std::set<uint32_t>>& nb) {
+    std::vector<Value> ids;
+    for (const auto& [o, _] : nb) ids.push_back(id_value("skills", gr.nodes[o].id));
+    return Value::of_list(std::move(ids));
+}
+// One list header's layer: the list below without the ids this pass takes away (g.link_drops), a copy in near memory (cached:
+// the same list below and the same ids give the same memory, never freed)
+LayerEval link_list_eval(uintptr_t h) {
+    return [h](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+        std::vector<uint32_t> ids, kept;
+        if (!link_list(h, below, &ids)) return *why = "a skill node's links are not readable", false;
+        const auto drop = g.link_drops.find(h);
+        for (uint32_t id : ids)
+            if (drop == g.link_drops.end() || !drop->second.count(id)) kept.push_back(id);
+        if (kept.size() == ids.size()) return std::memcpy(out, below, 8), true;
+        auto& c = g.link_copies[h];
+        if (c.have && std::memcmp(c.below, below, 8) == 0 && c.kept == kept) return std::memcpy(out, c.hb, 8), true;
+        uint8_t hb[8] = {};
+        const uint32_t n = static_cast<uint32_t>(kept.size());
+        if (n) {
+            auto* p = static_cast<uint8_t*>(near_alloc(h, n * 4));
+            const int64_t rel = p ? reinterpret_cast<intptr_t>(p) - static_cast<intptr_t>(h) : 0;
+            if (!p || rel < INT32_MIN || rel > INT32_MAX) return *why = "no memory near the skill tree for a node's links", false;
+            std::memcpy(p, kept.data(), n * 4);
+            const int32_t r32 = static_cast<int32_t>(rel);
+            std::memcpy(hb, &r32, 4);
+        }
+        std::memcpy(hb + 4, &n, 4);
+        c.have = true, std::memcpy(c.below, below, 8), c.kept = kept, std::memcpy(c.hb, hb, 8);
+        std::memcpy(out, hb, 8);
+        return true;
+    };
+}
+void bind_links(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr) {
+    if (g.standin_mode) return (void)fail(b, "a replayed package does not change the skill tree's links");
+    LinkGraph gr;
+    std::string why;
+    if (!link_graph(&gr, &why)) return (void)fail(b, why);
+    const auto me = gr.index.find(b->entry.id);
+    if (me == gr.index.end()) return (void)fail(b, "the node is not in this world's skill tree");
+    const size_t i = me->second;
+    const auto now = link_neighbours(gr, i, {});
+    // what the node is linked with, from its two lists' bytes (each link id's other end as the tree has it): the report's reader
+    std::map<uint32_t, std::vector<uint32_t>> ends;  // link id -> the other nodes holding it
+    for (const auto& [o, ids] : now)
+        for (uint32_t id : ids) ends[id].push_back(gr.nodes[o].id);
+    const SkillNodeLists mine = gr.nodes[i];
+    auto track = [&] {
+        fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{mine.in, 8}, {mine.out, 8}},
+            [mine, ends, order = gr.index](const std::vector<SlotBytes>& bytes, std::vector<double>*) -> std::optional<Value> {
+                std::set<std::pair<size_t, uint32_t>> nb;  // (index order, node id)
+                for (int which = 0; which < 2; ++which) {
+                    std::vector<uint32_t> ids;
+                    if (!link_list(which ? mine.out : mine.in, bytes[which].data(), &ids)) return std::nullopt;
+                    for (uint32_t id : ids)
+                        if (const auto e = ends.find(id); e != ends.end())
+                            for (uint32_t o : e->second) nb.insert({order.at(o), o});
+                }
+                std::vector<Value> list;
+                for (const auto& [_, o] : nb) list.push_back(id_value("skills", o));
+                return Value::of_list(std::move(list));
+            }});
+    };
+    const Value below = link_value(gr, now);
+    const Value v = registry::evaluate(b->rows, below, b->spec);
+    if (v.kind != Value::List) {
+        if (g.reading) return track();  // a read's placeholder row: the value as it is
+        return (void)fail(b, "skills.links is a list of nodes");
+    }
+    std::set<size_t> want;
+    for (const Value& x : v.list) {
+        uint32_t num = 0;
+        if (!id_num("skills", x, &num) || !gr.index.count(num)) return (void)fail(b, "skills.links: " + x.text_of() + " is no node of this world's skill tree");
+        if (num == mine.id) return (void)fail(b, "skills.links: a node is not linked with itself");
+        want.insert(gr.index.at(num));
+    }
+    std::set<size_t> added, removed;
+    for (size_t o : want) if (!now.count(o)) added.insert(o);
+    for (const auto& [o, _] : now) if (!want.count(o)) removed.insert(o);
+    if (!added.empty())
+        return (void)fail(b, "RestartRequired: skills.links of " + fr.id + ": a link added between two nodes goes into the skill tree when the game starts "
+                             "(kiln.skills builds it); " + node_names(gr, added) + (added.size() == 1 ? " is" : " are") + " not linked with it in this world's tree");
+    if (g.reading || removed.empty()) return track();
+    if (g.planning) {  // its layers read every binding's removals: the turn lands the classic way, which binds it again
+        g.planning->dependent = true;
+        return track();
+    }
+    std::set<uint32_t> drop;
+    for (size_t o : removed) drop.insert(now.at(o).begin(), now.at(o).end());
+    std::set<uint32_t> after = g.link_removed;
+    after.insert(drop.begin(), drop.end());
+    const std::set<size_t> before_reach = link_reach(gr, g.link_removed), after_reach = link_reach(gr, after);
+    std::set<size_t> cut;
+    for (size_t k : before_reach) if (!after_reach.count(k)) cut.insert(k);
+    if (!cut.empty())
+        return (void)fail(b, "saves: skills.links of " + fr.id + ": taking away its link with " + node_names(gr, removed) + " cuts " + node_names(gr, cut) +
+                             " off every root of the skill tree: a character in a save with " + (cut.size() == 1 ? "it" : "one of them") +
+                             " unlocked would get the game's free reset of the whole tree at the next join; this edit was not applied");
+    g.link_removed = std::move(after);
+    std::vector<size_t> lists = {i};
+    lists.insert(lists.end(), removed.begin(), removed.end());
+    for (size_t o : lists)
+        for (int which = 0; which < 2; ++which) {
+            const uintptr_t h = which ? gr.nodes[o].out : gr.nodes[o].in;
+            const auto& ids = which ? gr.out[o] : gr.in[o];
+            for (uint32_t id : ids) if (drop.count(id)) g.link_drops[h].insert(id);
+            if (!g.link_drops.count(h) || !g.link_layered.insert(h).second) continue;
+            if (!put_at(b, kGdSkillsKind, gr.nodes[o].id, -1, which, h, 8, link_list_eval(h)))
+                return (void)fail(b, "a skill node's links are not writable");
+        }
+    track();
+}
+
 void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr, const registry::FieldOutcome& fo,
              const std::vector<const ChainRow*>& rows, bool raw, uint32_t section) {
     // by its GUID; an element entry without one (a skill node of the skill tree's array) by its 32-bit id
@@ -1671,6 +1878,7 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
     if (rw.backend != rmap::Backend::Live) return refuse(fr, rows, "this field has no live back-end on this game build");
     const std::string member0 = rw.paths.empty() ? std::string("?") : rw.paths[0];
     if (rw.paths.empty()) return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, member0);
+    if (rw.conv == "nodeLinks") return bind_links(b, fr);  // G6b: skills.links
     if (rw.conv == "configMap") {
         // dev.32 R2d (buffs.configs): one key of the raw map, by the key's kind on this entry (b->spec): its config by id below
         // the configurations, as impacts.pushBack's; a number of whole-number storage refuses a fraction (not_exact), an enum
@@ -1987,6 +2195,7 @@ void put_all() {
     g.ordinal = 0;
     const std::set<std::string> appended = std::move(g.drop_appended);
     g.drop_appended.clear();
+    g.link_removed.clear(), g.link_drops.clear(), g.link_layered.clear();  // G6b: every binding puts its links again
     for (const auto& [fr, fo] : g.in->result.fields) bind(fr, fo);
     for (const std::string& t : appended)  // G6b: no binding appends to it any more: its appended stacks come off
         if (!g.drop_appended.count(t)) g.drop_refresh.insert(t);
@@ -4803,6 +5012,7 @@ void registry_live_world_stop() {
     g.fields.clear(); g.pending_tables.clear(); g.table_addrs.clear(); g.table_fields.clear();
     g.standin_fields.clear(); g.standin_tables.clear(); g.standin_out.clear();  // J3c: the next world's begin puts them again
     g.drop_refresh.clear(); g.drop_appended.clear();  // G6b: kiln.content forgets the world's appended stacks too (drops_world_reset)
+    g.link_removed.clear(); g.link_drops.clear(); g.link_layered.clear(); g.link_copies.clear();
     g.standin_partial.clear(); g.standin_kept_out.clear();
     if (g.in) {
         compose_changes();

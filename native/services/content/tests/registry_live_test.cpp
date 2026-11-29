@@ -2617,6 +2617,94 @@ void drop_stacks_appended() {
     check(at<uint32_t>(BOAR_AT + 8) == 2 && at<float>(BOAR_S0 + 0x1C) == 0.5f, "and nothing of it is written");
 }
 
+// G6b: skills.links of the game's nodes. The made-up tree: the root ROOT_NODE, SKILL_NODE (ROOT -L1-> SKILL -L2-> X), X (ROOT -L3->
+// X) and Y (ROOT -L4-> Y), each node's incomingLinks / outgoingLinks headers in the made-up memory (kiln.gamedata's gd_skill_lists,
+// faked). cutter takes X's link with SKILL away: live, X stays reached from the root; cutter2 takes Y's only link away: refused with
+// the saves reason (Y would be cut off); linker adds a link SKILL-Y: RestartRequired (kiln.skills builds it at the start); the mods
+// gone, the lists are back.
+constexpr uint32_t X_NODE = 0xabc, Y_NODE = 0xdef, L1 = 0x101, L2 = 0x102, L3 = 0x103, L4 = 0x104;
+constexpr size_t X_AT = 0x50200, Y_AT = 0x50300, LISTS_AT = 0x51000;
+std::vector<SkillNodeLists> g_tree_lists;
+bool fake_skill_lists(std::vector<SkillNodeLists>* out, std::string*) { return *out = g_tree_lists, true; }
+std::vector<uint32_t> list_at(size_t header) {
+    std::vector<uint32_t> ids;
+    const int32_t rel = at<int32_t>(header);
+    for (uint32_t k = 0; k < at<uint32_t>(header + 4); ++k) ids.push_back(at<uint32_t>(header + rel + k * 4));
+    return ids;
+}
+void link_tree() {
+    size_t next = LISTS_AT;
+    auto list = [&](size_t header, std::vector<uint32_t> ids) {
+        mem<int32_t>(header, ids.empty() ? 0 : static_cast<int32_t>(next - header)), mem<uint32_t>(header + 4, static_cast<uint32_t>(ids.size()));
+        for (uint32_t id : ids) mem<uint32_t>(next, id), next += 4;
+    };
+    g_tree_lists.clear();
+    for (const auto& [id, node, root, in, out] : std::vector<std::tuple<uint32_t, size_t, bool, std::vector<uint32_t>, std::vector<uint32_t>>>{
+             {ROOT_NODE, ROOT_AT, true, {}, {L1, L3, L4}}, {SKILL_NODE, SKILL_AT, false, {L1}, {L2}}, {X_NODE, X_AT, false, {L2, L3}, {}}, {Y_NODE, Y_AT, false, {L4}, {}}}) {
+        list(node + 0x74, in), list(node + 0x7c, out);
+        g_tree_lists.push_back({id, root, A(node + 0x74), A(node + 0x7c)});
+    }
+    GdSectionFake& S = g_gd_sections[KILN_GD_SKILLS];
+    for (const auto& [id, node] : {std::pair{X_NODE, X_AT}, std::pair{Y_NODE, Y_AT}}) {
+        char key[24];
+        std::snprintf(key, sizeof key, "node:%08x", static_cast<unsigned>(id));
+        Entry e;
+        e.id = id, e.name = key, e.addr = A(node);
+        S.entries[key] = e;
+    }
+    g_stage_extra = [](RegistryLive& in) {
+        auto ids = [](std::initializer_list<const char*> l) {
+            std::vector<registry::Value> v;
+            for (const char* x : l) v.push_back(registry::Value::text(x));
+            return registry::Value::of_list(std::move(v));
+        };
+        const std::map<std::string, registry::Value> links = {
+            {"game:skill_8efcc472", ids({"game:skill_4475e8dd", "game:skill_00000abc", "game:skill_00000def"})},
+            {"game:skill_4475e8dd", ids({"game:skill_8efcc472", "game:skill_00000abc"})},
+            {"game:skill_00000abc", ids({"game:skill_8efcc472", "game:skill_4475e8dd"})}, {"game:skill_00000def", ids({"game:skill_8efcc472"})}};
+        auto& skills = in.base.registries["skills"];
+        for (const char* extra : {"game:skill_00000abc", "game:skill_00000def"}) {
+            registry::BaseModel::Entry e;
+            e.id = extra, e.fields["cost"] = registry::Value::integer(1);
+            skills.push_back(e);
+        }
+        for (auto& e : skills) e.fields["links"] = links.at(e.id);
+        in.nums["skills|game:skill_00000abc"] = X_NODE, in.nums["skills|game:skill_00000def"] = Y_NODE;
+        in.decoded.insert("skills.links");
+    };
+}
+
+void skills_links_live() {
+    world();
+    gd_skill_lists = &fake_skill_lists;
+    struct Unhook { ~Unhook() { gd_skill_lists = nullptr; } } unhook;
+    link_tree();
+    g_files = {{"cutter/content/a.json", R"({"registry": {"alter": [
+        {"registry": "skills", "select": {"id": "game:skill_00000abc"}, "field": "links", "list": {"remove": ["game:skill_4475e8dd"]}}]}})"},
+               {"cutter2/content/a.json", R"({"registry": {"alter": [
+        {"registry": "skills", "select": {"id": "game:skill_00000def"}, "field": "links", "list": {"remove": ["game:skill_8efcc472"]}}]}})"},
+               {"linker/content/a.json", R"({"registry": {"alter": [
+        {"registry": "skills", "select": {"id": "game:skill_4475e8dd"}, "field": "links", "list": {"append": ["game:skill_00000def"]}}]}})"}};
+    const auto files = files_of({{"cutter", "cutter/content/a.json"}, {"cutter2", "cutter2/content/a.json"}, {"linker", "linker/content/a.json"}});
+    stage(files);
+    apply_registry_files(files);
+    check(list_at(SKILL_AT + 0x7c).empty() && list_at(X_AT + 0x74) == std::vector<uint32_t>{L3},
+          "cutter's link taken away live: out of SKILL's outgoing and X's incoming lists (X stays reached from the root)");
+    check(list_at(SKILL_AT + 0x74) == std::vector<uint32_t>{L1} && list_at(ROOT_AT + 0x7c) == std::vector<uint32_t>({L1, L3, L4}), "the other lists as they were");
+    check(reported("saves: skills.links of game:skill_00000def: taking away its link with game:skill_8efcc472 cuts game:skill_00000def off every root"),
+          "cutter2's removal would cut Y off every root: refused with the saves reason");
+    check(list_at(Y_AT + 0x74) == std::vector<uint32_t>{L4}, "and Y keeps its link");
+    check(reported("RestartRequired: skills.links of game:skill_4475e8dd: a link added between two nodes goes into the skill tree when the game starts"),
+          "linker's added link waits for the start's tree");
+    const registry::FieldOutcome& fo = g_last_report.fields.at({"skills", "game:skill_00000abc", "links"});
+    check(fo.result.list.size() == 1 && fo.result.list[0].t == "game:skill_8efcc472", "registry.json: X is linked with the root only: " + fo.result.text_of());
+    bool drift = false;
+    for (const ChainRow& r : fo.chain) drift = drift || r.kind == registry::WriterKind::Drift;
+    check(!drift, "no change outside Kiln in its report");
+    apply_registry_files({});
+    check(list_at(SKILL_AT + 0x7c) == std::vector<uint32_t>{L2} && list_at(X_AT + 0x74) == std::vector<uint32_t>({L2, L3}), "the mods gone: the game's lists are back");
+}
+
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;  // the host has no game code to patch: the guard as on a build that has it
@@ -2674,6 +2762,7 @@ int main() {
         {"skills_cost_live", skills_cost_live},
         {"skills_cost_not_a_plain_value", skills_cost_not_a_plain_value},
         {"G6b drop_stacks_appended", drop_stacks_appended},
+        {"G6b skills_links_live", skills_links_live},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {

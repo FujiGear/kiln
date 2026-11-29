@@ -506,8 +506,8 @@ def check_conv(db, q, conv, types, row, spec):
                     errs.append(f"{q}: {row['paths'][i]} does not hold ids")
         if spec.get("type") != "ref" or spec.get("registry") != row_registry(q):  # the list's element (check_rows hands its scalar spec)
             errs.append(f"{q}: a nodeLinks row is a list of references to its own registry's entries")
-        if row.get("backend") != "none":
-            errs.append(f"{q}: a nodeLinks row is read-only (backend none)")
+        if row.get("backend") not in ("none", "live"):  # dev.32 G6b: live (a link taken away; one added is kiln.skills' at the start)
+            errs.append(f"{q}: a nodeLinks row is read-only (backend none) or live")
     elif conv == "refList":
         if want(0, lambda r: r["kind"] in ARRAYS, "an array of references first"):
             el = db.resolve(db.element(types[0]))

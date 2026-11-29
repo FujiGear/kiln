@@ -70,6 +70,9 @@ struct RegistryLive {
     std::function<std::string(const std::vector<uintptr_t>&)> verify_visibility;
     std::function<void()> publish_visibility;
     std::function<void(const registry::EntryRef&)> forget_entry;
+    // G6b (registry_entries.h registry_skill_links): the links added between nodes of the game's skill tree, by mod, for the tree
+    // kiln.skills builds at the start ({"mod": [{"from", "to"}, ...]}; a mod not named has none any more). Unset: none.
+    std::function<void(const std::map<std::string, registry::json>&)> define_links;
     // G6 (registry_entries.h): the older front-ends' definitions as registry entries; each world's begin calls it (after the mods'
     // OnLoad and the world's ready have defined and registered them), install_live_base when a deferred base is installed (it
     // composes again where it adopts one). Unset: none are adopted.

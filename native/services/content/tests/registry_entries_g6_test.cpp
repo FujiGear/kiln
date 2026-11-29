@@ -545,6 +545,32 @@ void loot_pin() {
 }
 }  // namespace
 
+// G6b: a link added between two game nodes is given to kiln.skills for the tree it builds at the start (registry_skill_links), by
+// the mod of the field's last row; a link the base has, one to an added node or a node's link with itself is none of them
+void skill_links_at_start() {
+    RegistryLive in = g6_live();
+    auto schema = std::make_shared<registry::Schema>(*in.schema);
+    auto& links = schema->registries["skills"].fields["links"];
+    links.read_only = false, links.ops = FieldOps::List, links.applies = Applies::Now;  // writable since G6b
+    in.schema = schema;
+    in.nums["skills|game:skill_00000002"] = 2u;
+    registry::BaseModel::Entry third;
+    third.id = "game:skill_00000002", third.fields = {{"cost", registry::Value::integer(1)}, {"kind", registry::Value::text("passive")},
+                                                      {"links", registry::Value::of_list({registry::Value::text("game:skill_00000001")})}};
+    in.base.registries["skills"].push_back(third);
+    in.mods = {g6_mod(in, "linker", {{{"registry", "skills"}, {"select", {{"id", "game:skill_4475e8dd"}}}, {"field", "links"},
+                                      {"list", {{"append", json::array({"game:skill_00000002", "game:skill_00000001"})}}}}}, "alter")};
+    compose_into(in);
+    const auto docs = registry_skill_links(in);
+    g6(docs.size() == 1 && docs.count("linker") && docs.at("linker") == json::array({{{"from", "0x00000002"}, {"to", "0x4475e8dd"}}}),
+       "the start's tree gets the one new link, from the named node to the edited one, as the mod's: " + json(docs).dump());
+    std::map<std::string, json> given;
+    in.define_links = [&](const std::map<std::string, json>& d) { given = d; };
+    in.define_entry = [](const auto&, const auto&, auto*) { return true; };
+    registry_entries_prepare(&in);
+    g6(given == docs, "the start's preparation hands them over (RegistryLive::define_links)");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     {
@@ -561,6 +587,7 @@ int main() {
     stations_placed();
     skills_owned();
     loot_pin();
+    skill_links_at_start();
     std::printf("registry-entries-g6-test: %d checks, %d failed\n", g6_checks, g6_failures);
     return g6_failures ? 1 : 0;
 }

@@ -25,7 +25,7 @@ internal static class RegistryHints
         ("perks", "0.1.1"),
         ("randomLoot", "0.1.0"),
         ("recipes", "0.1.0"),
-        ("skills", "0.1.1"),
+        ("skills", "0.1.2"),
         ("spawns", "0.1.0"),
         ("stations", "0.1.0"),
         ("storage", "0.1.0"),

@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "skills",
   "typeName": "SkillNode",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "doc": "The nodes of the game's skill tree: what each costs in skill points, how much it gives (and how that grows with its level), how many levels it has, its kind and class, the nodes it is linked with and the ability it unlocks.",
@@ -98,9 +98,9 @@
         "type": "ref",
         "registry": "skills"
       },
-      "readOnly": true,
+      "ops": "list",
       "applies": "now",
-      "doc": "The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). Given when a node is added (its links in the tree the world builds); read-only for every other node: a link changes both nodes and the tree the world builds once, and a link taken away can cut a character's unlocked nodes off every root, which the game answers with a free reset of the whole tree at the next join.",
+      "doc": "The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). An added node's links are given at its add (its links in the tree the world builds). On a node of the game's tree: a link taken away applies now on the server's tree, where every node the world's tree reaches from a root is still reached without it; one that would cut a node off is refused (a character in a save with that node unlocked would get the game's free reset of the whole tree at the next join). A link added between two nodes goes into the tree Kiln's skill-tree service builds when the game starts; one added after the start is refused as RestartRequired until the next start. A link is in both nodes: the other node's links change in the game with it, not in its own registry value.",
       "joinedClient": "serverOnly"
     }
   },

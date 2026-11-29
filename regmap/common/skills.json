@@ -95,8 +95,8 @@
       ],
       "conv": "nodeLinks",
       "read": "now",
-      "backend": "none",
-      "evidence": "docs/re/abilities.md section 4 (Expanding the skill tree; The skills registry: Links): every link is in its source's outgoingLinks and its target's incomingLinks; Reachable walks both through the tree's link map at every unlock check, the join check's connectivity walk too"
+      "backend": "live",
+      "evidence": "docs/re/abilities.md section 4 (Expanding the skill tree; The skills registry: Links): every link is in its source's outgoingLinks and its target's incomingLinks; Reachable walks both through the tree's link map at every unlock check, the join check's connectivity walk too, so a link id taken out of both nodes' lists (inside the resource the world's tree points into) is gone for both at once; a new link id is in the world's link map only when the tree is built, so a link added between two nodes is kiln.skills' (its link edits, built into the tree at the start: dev.32 G6b)"
     }
   }
 }

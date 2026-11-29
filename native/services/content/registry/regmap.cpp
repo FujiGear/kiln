@@ -266,8 +266,9 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
         if (row.conv == "hasComponent" && (row.paths.size() != 1 || row.paths[0].find_first_of(".[") != std::string::npos || row.backend == Backend::Live))
             errs->push_back(q + ": a hasComponent row names one component type and is written at the start only (backend boot or none)"), ok = false;
         // the entries linked with an entry (dev.32 R3c, skills.links): [its incoming link ids, its outgoing link ids], read-only
-        if (row.conv == "nodeLinks" && (row.paths.size() != 2 || row.backend != Backend::None))
-            errs->push_back(q + ": a nodeLinks row names the entry's two lists of link ids (incoming, outgoing) and is read-only"), ok = false;
+        // dev.32 G6b: read-only, or live (a link taken away; one added is kiln.skills' at the start)
+        if (row.conv == "nodeLinks" && (row.paths.size() != 2 || (row.backend != Backend::None && row.backend != Backend::Live)))
+            errs->push_back(q + ": a nodeLinks row names the entry's two lists of link ids (incoming, outgoing), read-only or live"), ok = false;
         if (j.contains("needs")) {
             if (!j["needs"].is_array() || row.conv != "hasComponent") errs->push_back(q + ": needs is a hasComponent row's list of component types"), ok = false;
             else

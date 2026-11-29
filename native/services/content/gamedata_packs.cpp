@@ -1362,6 +1362,29 @@ bool gd_list_size(uint32_t section, const Entry& e, const std::string& path, uin
     return true;
 }
 
+namespace {
+// G6b (content.h gd_skill_lists): the skills section's nodes with their link lists, by the game's reflection of the node
+bool skill_lists(std::vector<SkillNodeLists>* out, std::string* why) {
+    std::lock_guard lock(store_mutex());
+    out->clear();
+    const GRegistry& r = greg(KILN_GD_SKILLS);
+    const TField* in = r.type ? r.type->field("incomingLinks") : nullptr;
+    const TField* ou = r.type ? r.type->field("outgoingLinks") : nullptr;
+    const TField* ty = r.type ? r.type->field("type") : nullptr;
+    if (!r.available || !in || !ou || !ty) return *why = "this game build's skill nodes have no link lists Kiln can read", false;
+    for (const GEntry& e : r.entries) {
+        if (e.clone && !clones_registry_known(e.guid)) continue;
+        uint8_t type = 0xFF;
+        rdv(e.addr + ty->offset, type);
+        SkillNodeLists n;
+        n.id = e.id, n.root = type == 0, n.in = e.addr + in->offset, n.out = e.addr + ou->offset;  // keen::SkillNodeType Root = 0
+        out->push_back(n);
+    }
+    return !out->empty() || (*why = "the world's skill tree has no nodes", false);
+}
+[[maybe_unused]] const bool g_skill_lists_hooked = (gd_skill_lists = &skill_lists, true);
+}  // namespace
+
 bool gd_event_slots(uint32_t section, const Entry& e, const std::string& path, std::vector<GdValueSlot>* out, std::string* why) {
     std::lock_guard lock(store_mutex());
     out->clear();

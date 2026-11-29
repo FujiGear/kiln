@@ -71,6 +71,15 @@ bool clones_section_available(uint32_t section, std::string* why);
 // The state kiln.gamedata gives a clone ("registered", "defined", "pending", "error", ...); empty for none.
 std::string clones_state(const uint8_t guid[16], std::string* problem);
 
+// G6b: the links a start adds between nodes of the game's skill tree (skills.links of a game node: the nodes its composed value
+// names that its base does not), by the mod of the field's last registry row, as kiln.skills link definitions {"from": "0x<the
+// named node>", "to": "0x<the node>"} (the tree kiln.skills builds at the start has them; a link taken away is the live back-end's,
+// registry_live.cpp). Only game nodes on both ends: an added node's links are its definition's.
+std::map<std::string, registry::json> registry_skill_links(const RegistryLive& in);
+// kiln.skills: each mod's links under an owner of its own, never cached ({"mod", "cache": false, "links": [...]}); a mod no longer
+// named has its links taken back.
+void registry_skill_links_native(const std::map<std::string, registry::json>& by_mod);
+
 // The kiln.skills define document of an added skill node (registry_entry_define_native): {"mod", "cache": false, "nodes": [the node]}.
 // The node is its mod's (kiln.skills orders the native slots by mod, so one mod's nodes never move for another's) and stays out of
 // kiln.skills' cache of code definitions: the registry defines it again at every start, and a node its mod no longer adds is gone.

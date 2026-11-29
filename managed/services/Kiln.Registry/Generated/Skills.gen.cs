@@ -45,9 +45,9 @@ public sealed partial class SkillNodeEntry : IRegistryEntry
     [RegistryField("skills.amountPerLevel", RegistryApplies.Now, JoinedClient = "now")]
     public double AmountPerLevel { get => RegistryCells.Double(_c, SkillNodeFields.AmountPerLevel, _i); set => RegistryCells.Set(_c, SkillNodeFields.AmountPerLevel, _i, value); }
 
-    /// <summary>The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). Given when a node is added (its links in the tree the world builds); read-only for every other node: a link changes both nodes and the tree the world builds once, and a link taken away can cut a character's unlocked nodes off every root, which the game answers with a free reset of the whole tree at the next join.</summary>
+    /// <summary>The nodes linked with this one, in either direction: a node can be unlocked once one of them is unlocked (a root always can). An added node's links are given at its add (its links in the tree the world builds). On a node of the game's tree: a link taken away applies now on the server's tree, where every node the world's tree reaches from a root is still reached without it; one that would cut a node off is refused (a character in a save with that node unlocked would get the game's free reset of the whole tree at the next join). A link added between two nodes goes into the tree Kiln's skill-tree service builds when the game starts; one added after the start is refused as RestartRequired until the next start. A link is in both nodes: the other node's links change in the game with it, not in its own registry value.</summary>
     [RegistryField("skills.links", RegistryApplies.Now, JoinedClient = "serverOnly")]
-    public global::System.Collections.Generic.IReadOnlyList<RegistryId> Links => new RegistryValueList<RegistryId>(_c, SkillNodeFields.Links, static (c, i) => RegistryCells.Id(c, SkillNodeFields.Links, i));
+    public RegistryValueList<RegistryId> Links => new(_c, SkillNodeFields.Links, static (c, i) => RegistryCells.Id(c, SkillNodeFields.Links, i), static (c, i, v) => RegistryCells.Set(c, SkillNodeFields.Links, i, v));
 }
 
 /// <summary>The node's kind: a root of the tree, an attribute, an active skill (it unlocks an ability) or a passive skill.</summary>
