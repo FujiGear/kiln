@@ -295,7 +295,10 @@ player session), is not held in that step.
 - `set_death_guard(owner, fn)`: `fn(epoch, entity, health)` is asked at the death boundary for every entity with health
   0 or less in the server world, before any interest, on the death program's thread (a worker on a busy server):
   return 1 to skip that entity's death in this step. Native code of a pinned module, cheap, no managed call. One guard
-  at a time. Setting the first guard requests safe installation; `KILN_OK` may mean pending until Pre. Poll
+  per owner, any number of owners (since 0.2.0-dev.32; one at a time before): every guard is asked, in the order they
+  were set, and any skip wins, so dev.32's pets and 31.33's villager guard share a start. `fn` NULL removes the
+  owner's own guard; another function of an owner that already has one is refused (`KILN_ERR_UNAVAILABLE`, logged);
+  16 owners at most. Setting the first guard requests safe installation; `KILN_OK` may mean pending until Pre. Poll
   `events.death` for that pending state; no guard runs before installation.
 - `enqueue_native(owner, request, sink, user, &id)`: a native Pre adapter's decision (kind 18, kiln.items' equipment
   sets). The dispatcher decides it like any other; `sink` is called exactly once with its outcome record, on the world

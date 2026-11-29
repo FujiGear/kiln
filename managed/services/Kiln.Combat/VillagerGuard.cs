@@ -70,8 +70,8 @@ internal static unsafe class VillagerGuard
 
     /// <summary>The rule of <see cref="Why()"/>: <paramref name="table"/> the native table is here, <paramref name="status"/> its status,
     /// <paramref name="bodies"/> kiln.content made bodies in this start. Bodies made and the server world's first Pre not run yet: no
-    /// reason (the guard arms there, before any hit). Armed without kiln.decisions' death guard (the backstop: one guard at a time, so
-    /// another owner such as dev.32's pets may hold it, or a fault lowered it): no villager fights, because nothing else stops a game
+    /// reason (the guard arms there, before any hit). Armed without kiln.decisions' death guard (the backstop: refused, or a fault lowered
+    /// it; other owners' guards such as dev.32's pets' are set beside it): no villager fights, because nothing else stops a game
     /// write of his health just before the death program.</summary>
     internal static string Why(bool table, Status? status, bool bodies)
     {

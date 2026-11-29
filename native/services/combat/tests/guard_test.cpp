@@ -104,7 +104,7 @@ static void backstop() {
     CHECK(backstop_live(true, true, kCapAvailable, true, kCapAvailable));
     CHECK(backstop_live(true, true, kCapAvailable, true, kCapPending));
     CHECK(backstop_live(true, true, kCapAvailable, false, 0));
-    // refused (another owner holds the seam, dev.32's pets), lowered by a fault or a refused hook, or no row: not
+    // refused (kiln.decisions said why), lowered by a fault or a refused hook, or no row: not
     CHECK(!backstop_live(false, true, kCapAvailable, true, kCapAvailable));
     CHECK(!backstop_live(true, true, kCapUnavailable, true, kCapAvailable));
     CHECK(!backstop_live(true, true, kCapAvailable, true, kCapUnavailable));

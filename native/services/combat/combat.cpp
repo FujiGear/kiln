@@ -1003,15 +1003,16 @@ void villager_guard_arm() {
     g_vg_armed.store(true, std::memory_order_release);
     // the death boundary's backstop, when kiln.decisions has the native guard seam and nobody holds it
     const auto* d = static_cast<const KilnDecisionsApiV1*>(g_api->service(KilnStr{KILN_DECISIONS_SERVICE, std::strlen(KILN_DECISIONS_SERVICE)}, 1));
-    // One guard at a time (kiln_decisions.h): a refusal means another owner holds the seam (dev.32's pets take it too).
-    // Without it no villager fights: no hit lands on one (vguard::decide) and set_mode refuses FIGHTING.
+    // Several owners' guards since dev.32's integration (kiln_decisions.h: each asked in order, any skip wins; dev.32's
+    // pets set theirs beside this one). Without it no villager fights: no hit lands on one (vguard::decide) and set_mode
+    // refuses FIGHTING.
     std::string no_backstop;
     if (d && d->header.size >= offsetof(KilnDecisionsApiV1, set_death_guard) + sizeof(void*) && d->set_death_guard) {
         const KilnResult rc = d->set_death_guard(g_owner, &vg_death_guard);
         g_vg_backstop_set = rc == KILN_OK;
         if (rc != KILN_OK)
             no_backstop = "kiln.decisions refused Kiln's native death guard (" + std::to_string(rc) +
-                          "): one guard at a time, so another owner holds it (dev.32's pets), or decisions.native_guards says why";
+                          "): decisions.native_guards and kiln.decisions' log say why";
     } else {
         no_backstop = "kiln.decisions is not here, or older than 0.2.0-dev.29";
     }

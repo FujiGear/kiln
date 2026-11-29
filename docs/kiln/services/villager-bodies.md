@@ -115,7 +115,7 @@ in any start where bodies were made (`villagers.combat.body`). In any other star
   his first step either way). Friendship and the faction table stay the game's.
 - **Orders.** The mode is the owning mod's order (`VillagerCombat`); Kiln never sets Fighting by itself.
 
-### The death backstop (one owner at a time)
+### The death backstop (Kiln's guard beside the others)
 
 The game re-scales an enemy brain's health in `enemy_scaling` (program #37) right before its death program (#38), so a
 villager at 1 health whose maximum drops (a player leaves, his level or health factor goes back down) can reach 0 inside
@@ -125,12 +125,13 @@ Fighting, and `villagers.combat` is unavailable with the reason (kiln.log `villa
 villager fights ...`, a warning). kiln.combat checks it at the server world's first Pre and about once a second after
 (a fault of kiln.decisions or a refused death hook lowers `decisions.native_guards` or `events.death`).
 
-kiln.decisions' `set_death_guard` takes **one native guard at a time**; a second owner is refused (`KILN_ERR_UNAVAILABLE`),
-never put in place of the first. In a start with villager combat bodies kiln.combat claims it at the server world's first
-Pre. dev.32's pets (kiln.pets) claim the same seam when a pet is guarded: whichever comes second is refused and says so in
-its log (pets: `kiln.pets: kiln.decisions refused the native death guard`; villagers: the warning above). Before villager
-bodies and guarded pets can share a start, kiln.decisions has to take several guards (each asked in turn, a skip wins):
-an item for dev.32's integration.
+kiln.decisions' `set_death_guard` takes one native guard per owner, from any number of owners (since 0.2.0-dev.32; in
+0.2.0-dev.31.33 it took one at a time and refused a second owner): at each lethal visit every guard is asked in the order
+they were set, and the death is skipped when any of them says so. In a start with villager combat bodies kiln.combat sets
+its guard at the server world's first Pre; dev.32's pets (kiln.pets) set theirs when a pet is guarded, so villager bodies
+and guarded pets share a start (kiln.log `decisions: a native death guard is set (owner N): 2 guard(s) ...`). Each owner
+removes only its own guard. A refusal is left only for an owner that asks for a second guard function
+(`decisions: owner N asked for a second native death guard: refused`).
 - kiln.log (`combat:`): `villager guard: armed (villager combat bodies in this start): ...`, the first downing
   `villager guard: a lethal hit on villager N (by M) left him at 1 health; he is downed`.
 

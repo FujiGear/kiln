@@ -21,6 +21,7 @@
 #include <string>
 
 #include "death_core.h"
+#include "death_guards.h"
 #include "host.h"
 #include "kiln_hook.hpp"
 #include "producer_arm.h"
@@ -51,8 +52,7 @@ std::atomic<uint64_t> g_off_world{0};  // holds filed off the world thread (a wo
 bool tid_off_world() { return GetCurrentThreadId() != host::world_thread(); }
 
 BoundedMutex g_guard_mutex;
-std::atomic<KilnDeathGuardFn> g_guard{nullptr};
-KilnOwner g_guard_owner = 0;
+death::Guards g_guards;  // the native guards, in the order they were set (death_guards.h; set and removed under g_guard_mutex)
 
 KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
@@ -79,10 +79,7 @@ struct HookPorts {
     }
     uint64_t epoch() const { return host::epoch(); }
     uint64_t step() const { return host::step(); }
-    uint32_t guard(uint64_t epoch, uint32_t entity, int32_t hp) const {
-        const KilnDeathGuardFn g = g_guard.load(std::memory_order_acquire);
-        return g ? g(epoch, entity, hp) : KILN_DEATH_GUARD_PASS;
-    }
+    uint32_t guard(uint64_t epoch, uint32_t entity, int32_t hp) const { return g_guards.ask(epoch, entity, hp); }
     bool any_interest() const { return host::interest_state(KILN_DECISION_DEATH) != 0; }
     bool interested(uint32_t entity) const { return host::interested(KILN_DECISION_DEATH, entity); }
     bool actor_blocked() const { return death_producer::actor_blocked(*reinterpret_cast<void* const*>(r.rsp + kActorSlot)); }
@@ -212,7 +209,7 @@ bool installed() { return g_arm.armed(); }
 bool usable() { return g_arm.usable(); }
 std::string why_not() { return g_arm.why(); }
 uint32_t why_not_reason() { return g_arm.reason(); }
-bool busy() { return g_holds.size() != 0 || g_guard.load(std::memory_order_relaxed) != nullptr; }
+bool busy() { return g_holds.size() != 0 || g_guards.any(); }
 bool try_clear() { return g_holds.try_clear(); }
 void clear() { g_holds.clear(); }
 
@@ -258,17 +255,26 @@ void world_stopped() {
 KilnResult set_guard(KilnOwner owner, KilnDeathGuardFn guard) {
     if (owner == 0) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_guard_mutex);
+    const auto who = static_cast<unsigned long long>(owner);
     if (guard == nullptr) {
-        if (g_guard_owner != owner) return KILN_ERR_NOT_FOUND;
-        g_guard.store(nullptr, std::memory_order_release);
-        g_guard_owner = 0;
+        if (g_guards.remove(owner) == death::Guards::Change::NotFound) return KILN_ERR_NOT_FOUND;
+        host::logf(KILN_LOG_INFO, "decisions: owner %llu's native death guard is removed (%zu left)", who, g_guards.size());
         return KILN_OK;
     }
-    if (g_guard_owner != 0 && g_guard_owner != owner) return KILN_ERR_UNAVAILABLE;
+    switch (g_guards.check(owner, guard)) {
+        case death::Guards::Change::Same: return KILN_OK;
+        case death::Guards::Change::Duplicate:
+            host::logf(KILN_LOG_WARN, "decisions: owner %llu asked for a second native death guard: refused (one guard per owner; its first one stays)", who);
+            return KILN_ERR_UNAVAILABLE;
+        case death::Guards::Change::Full:
+            host::logf(KILN_LOG_WARN, "decisions: owner %llu's native death guard is refused: %zu guards are set already", who, death::Guards::kMax);
+            return KILN_ERR_BUFFER_TOO_SMALL;
+        default: break;
+    }
     if (!arm()) return KILN_ERR_UNAVAILABLE;  // a guard needs the hook: it goes in with the first guard
-    g_guard_owner = owner;
-    g_guard.store(guard, std::memory_order_release);
-    host::logf(KILN_LOG_INFO, "decisions: a native death guard is set (owner %llu)", static_cast<unsigned long long>(owner));
+    g_guards.set(owner, guard);
+    host::logf(KILN_LOG_INFO, "decisions: a native death guard is set (owner %llu): %zu guard(s), each asked at a lethal visit in the order they were set, any skip wins",
+               who, g_guards.size());
     return KILN_OK;
 }
 

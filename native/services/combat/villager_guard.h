@@ -152,8 +152,8 @@ inline std::vector<uint32_t> floor_targets(std::vector<uint32_t> records, const 
     return records;
 }
 
-// kiln.decisions' death guard holds for the villagers: set_death_guard took Kiln's (one guard at a time: dev.32's pets
-// take the same seam), decisions.native_guards is available (not lowered by a fault or a refused hook) and events.death
+// kiln.decisions' death guard holds for the villagers: set_death_guard took Kiln's (a list since dev.32's integration:
+// dev.32's pets set theirs beside it), decisions.native_guards is available (not lowered by a fault or a refused hook) and events.death
 // is not unavailable (pending: the hook goes in at the next safe Pre). States are KILN_CAP_*'s.
 constexpr uint32_t kCapUnavailable = 0, kCapAvailable = 1, kCapPending = 2;
 inline bool backstop_live(bool set, bool guards_found, uint32_t guards, bool death_found, uint32_t death) {

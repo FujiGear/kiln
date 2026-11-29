@@ -218,9 +218,12 @@ typedef struct KilnDecisionsApiV1 {
      * guarded, the death goes on as without it, or into an EntityDyingEvent decision when a mod listens) or
      * KILN_DEATH_GUARD_SKIP (1: skip this entity's death visit in this step; nothing is filed, nothing is written).
      * A guard is native code of a pinned module: it calls no managed code and no tick-only service, keeps no game
-     * pointer, and must be cheap (it also runs for every corpse of the world, once a step). One guard at a time: a
-     * second owner gets KILN_ERR_UNAVAILABLE; `guard` NULL removes the owner's. Keep the module loaded while a guard
-     * is set. The first guard requests safe installation like prepare_kind; KILN_OK may mean pending until Pre
+     * pointer, and must be cheap (it also runs for every corpse of the world, once a step). One guard per owner, any
+     * number of owners (since 0.2.0-dev.32; before, one guard at a time and a second owner got KILN_ERR_UNAVAILABLE):
+     * every guard is asked at each visit, in the order they were set, and the death is skipped when any of them answers
+     * SKIP. The owner's same guard again is KILN_OK; another function of an owner that has one is refused
+     * (KILN_ERR_UNAVAILABLE, logged); 16 owners at most (KILN_ERR_BUFFER_TOO_SMALL). `guard` NULL removes the owner's
+     * own guard only (KILN_ERR_NOT_FOUND when it has none). Keep the module loaded while a guard is set. The first guard requests safe installation like prepare_kind; KILN_OK may mean pending until Pre
      * (events.death reports Pending). No guard runs before installation. KILN_ERR_UNAVAILABLE if installation is
      * refused (capability decisions.native_guards says why). Any thread. */
     KilnResult(KILN_CALL* set_death_guard)(KilnOwner owner, KilnDeathGuardFn guard);
