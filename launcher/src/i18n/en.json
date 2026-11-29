@@ -808,6 +808,10 @@
           "misc": "Other creatures"
         }
       },
+      "entry": {
+        "raw": "Entry name or 0x id",
+        "all": "All"
+      },
       "item": {
         "raw": "Item number, e.g. #471823515",
         "rawName": "Debug name, or a Kiln id (mod:name)",
