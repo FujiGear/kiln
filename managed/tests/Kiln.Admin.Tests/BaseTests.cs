@@ -80,7 +80,8 @@ public sealed class BaseTests : AdminTest
         Assert.Equal([Ann], r.Players);
         r = Set($$$"""{"altar":"{{{A1}}}","team":"{{{crew.Id}}}"}""");
         Assert.Equal((crew.Id, 0), (r.Team, r.Players.Length));
-        Assert.Contains("not both", Assert.Throws<AdminError>(() => Set($$$"""{"altar":"{{{A1}}}","team":"{{_teams.Set(J.O("""{"name":"X"}""")).Id}}","players":["{{Ann}}"]}""")).Message);
+        var x = _teams.Set(J.O("""{"name":"X"}""")).Id;
+        Assert.Contains("not both", Assert.Throws<AdminError>(() => Set($$$"""{"altar":"{{{A1}}}","team":"{{{x}}}","players":["{{{Ann}}}"]}""")).Message);
     }
 
     [Fact]
