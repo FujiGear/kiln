@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: MIT
+// The world progress index through the registry views (dev.32 round 3 G3b, WorldViews.cs: ViewWorldData) gives the records the
+// byte reader gives (GameDataReader, the labelled raw route): the same invented game data is laid out twice, as the game's
+// bytes (WorldProgressTests' builders) and as the views answer it (a RegistryReadsFake: Kiln names, kinds, the guid: selector,
+// one entry per chunk part), and both readers' records are compared field by field. Old mods' world progress keeps its values.
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace Kiln.QuestTests;
+
+internal sealed class MemoryResources : IGameResources
+{
+    public readonly Dictionary<(Guid, uint, uint), byte[]> Data = [];
+    public bool Available => true;
+    public AssetKey[] List(uint type) => [.. Data.Keys.Where(k => k.Item2 == type).Select(k => new AssetKey(k.Item1, k.Item2, k.Item3))];
+    public byte[]? Read(AssetKey key) => Data.TryGetValue((key.Guid, key.Type, key.Part), out var b) ? b : null;
+}
+
+[Collection("Flame service")]   // RegistryReads.Override is static: one test at a time with FlameLimitsTests
+public sealed class WorldViewsTests : IDisposable
+{
+    private readonly RegistryReadsFake _views = new();
+    private readonly MemoryResources _bytes = new();
+    private static readonly string[] Contexts = ["invalid", "interact", "kill", "toggle", "range", "miningNode"];
+    private static readonly string[] DataTypes = ["extern", "simpleBool", "simpleCount", "simpleFlag"];
+    private static readonly string[] ActionTypes = ["knowledge", "query", "inventory"];
+
+    public WorldViewsTests() => RegistryReads.Override = _views;
+    public void Dispose() => RegistryReads.Override = null;
+
+    // ---- one invented world, as bytes and as views ----
+
+    private sealed record T(string Name, Guid Guid, Guid? Spawns = null, Guid[]? Random = null, uint BarSeed = 0, bool Marker = false,
+        (bool Scene, uint Id)? Kill = null, string[]? Extra = null)
+    {
+        public string Id => "game:" + Name.ToLowerInvariant();
+    }
+
+    private void AddTemplate(T t)
+    {
+        _bytes.Data[(t.Guid, GameLayout.TemplateType, 0)] = WorldProgressTests.Template(t.Name, t.Spawns, t.Random, t.BarSeed, t.Marker, t.Kill, t.Extra ?? []);
+        _views.Named(ViewWorldData.TemplateView, $"guid:{t.Guid}", t.Id);
+        var v = ViewWorldData.TemplateView;
+        _views.Value(v, t.Id, "name", t.Name);
+        // a LocaTag reference reads as its GUID's text: the 16 bytes the byte builder writes (a u32, then zeros)
+        static string Tag(uint first)
+        {
+            var b = new byte[16];
+            BitConverter.GetBytes(first).CopyTo(b, 0);
+            return new Guid(b).ToString();
+        }
+        if (t.BarSeed != 0) _views.Value(v, t.Id, "components[bossHealthBar].displayName", Tag(t.BarSeed));
+        if (t.Marker) _views.Value(v, t.Id, "components[mapMarker].markerId", Tag(0x1234));
+        if (t.Spawns is { } s) _views.Value(v, t.Id, "components[triggerSpawner].entityTemplate", IdOf(s));
+        if (t.Random is { } rs)
+            _views.Value(v, t.Id, "components[randomSpawner].spawnEntries",
+                new JsonArray(new JsonObject { ["entityTemplates"] = new JsonArray(rs.Select(g => (JsonNode?)IdOf(g)).ToArray()), ["weight"] = 1.0 }));
+        if (t.Kill is { } k)
+            _views.Value(v, t.Id, "components[knowledgeTriggerOnKill]", new JsonObject
+            {
+                ["$kind"] = "knowledgeTriggerOnKill", ["useSceneKnowledgeTrigger"] = k.Scene, ["unlockForGroup"] = false,
+                ["knowledgeUnlockOperation.knowledgeId"] = k.Id, ["knowledgeUnlockOperation.type"] = "bool", ["knowledgeUnlockOperation.value"] = 0,
+            });
+        foreach (var x in t.Extra ?? [])
+            _views.Value(v, t.Id, $"components[{char.ToLowerInvariant(x[0])}{x[1..]}]", new JsonObject { ["$kind"] = x });
+    }
+
+    private readonly Dictionary<Guid, string> _ids = [];
+    private JsonNode IdOf(Guid g) => _ids.TryGetValue(g, out var id) ? JsonValue.Create(id) : JsonValue.Create(g.ToString());
+
+    private const string Scene = "game:sceneentitychunk_5a6b7c8d";
+    private static readonly Guid SceneGuid = Guid.NewGuid();
+
+    private void AddChunk(int part, Guid[] templates, params WorldProgressTests.E[] es)
+    {
+        _bytes.Data[(SceneGuid, GameLayout.SceneChunkType, (uint)part)] = WorldProgressTests.Chunk(templates, es);
+        var id = part == 0 ? Scene : $"{Scene}.p{part}";
+        var v = ViewWorldData.ChunkView;
+        _views.Value(v, id, "templates", new JsonArray(templates.Select(g => (JsonNode?)IdOf(g)).ToArray()));
+        var entities = new JsonArray();
+        var entries = new JsonArray();
+        var indices = new JsonArray();
+        var comps = new JsonArray();
+        var index = 0;
+        foreach (var e in es)
+        {
+            var o = new JsonObject { ["templateIndex"] = e.Template };
+            foreach (var (axis, val) in new[] { ("X", e.X), ("Y", e.Y), ("Z", e.Z) })
+            {
+                var f = (uint)(val * 65536);
+                o[$"transform.position{axis}0"] = f & 0xffff;
+                o[$"transform.position{axis}1"] = f >> 16;
+            }
+            o["transform.scale"] = 0;
+            entities.Add(o);
+            entries.Add(new JsonObject { ["spawnMask"] = 0, ["spawnIndexStart"] = index });
+            var mine = new List<JsonObject>();
+            if (e.Ops is { } ops)
+            {
+                var list = new JsonArray();
+                for (var k = 0; k < 8; k++)
+                    list.Add(k < ops.Length
+                        ? new JsonObject { ["context"] = Contexts[ops[k].Ctx], ["unlockOperation.knowledgeId"] = ops[k].Id, ["unlockOperation.type"] = new[] { "bool", "counter", "flags" }[ops[k].Type], ["unlockOperation.value"] = 1 }
+                        : new JsonObject { ["context"] = "invalid", ["unlockOperation.knowledgeId"] = 0, ["unlockOperation.type"] = "bool", ["unlockOperation.value"] = 0 });
+                mine.Add(new JsonObject { ["$kind"] = "sceneKnowledgeTrigger", ["knowledgeUnlockOperations"] = list, ["dataCopied"] = false });
+            }
+            if (e.QueryId != 0)
+                mine.Add(new JsonObject
+                {
+                    ["$kind"] = "knowledgeQuery", ["query.knowledgeOrQueryId"] = e.QueryId, ["query.compareValue"] = 1, ["query.compareOperator"] = "equals",
+                    ["query.type"] = DataTypes[e.QueryType], ["query.isExplicitPlayerKnowledgeQuery"] = false,
+                });
+            if (e.Loot != 0) mine.Add(new JsonObject { ["$kind"] = "sceneLootNodeId", ["id"] = e.Loot });
+            indices.Add(mine.Count);
+            index++;
+            if (mine.Count > 0)
+            {
+                indices.Add(comps.Count & 0xff);
+                indices.Add(comps.Count >> 8);
+                index += 2;
+            }
+            foreach (var m in mine) comps.Add(m);
+        }
+        _views.Value(v, id, "entities", entities).Value(v, id, "spawnData.entries", entries).Value(v, id, "spawnData.indices", indices)
+              .Value(v, id, "spawnData.components", comps);
+    }
+
+    private void AddQueries(params (uint Id, string Name, (byte Type, string Name, uint Id, byte QType, bool Player)[] Actions)[] qs)
+    {
+        var g = Guid.NewGuid();
+        _bytes.Data[(g, GameLayout.QueryDbType, 0)] = WorldProgressTests.QueryDb(qs);
+        _views.Entries(ViewWorldData.QueryView, "game:gameknowledgequeryresourcedb_aacd27f0");
+        _views.Value(ViewWorldData.QueryView, "game:gameknowledgequeryresourcedb_aacd27f0", "queries", new JsonArray(qs.Select(q => (JsonNode?)new JsonObject
+        {
+            ["name"] = q.Name, ["queryId"] = q.Id, ["queryIndex"] = 0, ["type"] = "simple", ["isPlayerQuery"] = false,
+            ["actions"] = new JsonArray(q.Actions.Select(a => (JsonNode?)new JsonObject
+            {
+                ["type"] = ActionTypes[a.Type], ["name"] = a.Name, ["query.knowledgeOrQueryId"] = a.Id, ["query.compareValue"] = 1,
+                ["query.compareOperator"] = "equals", ["query.type"] = DataTypes[a.QType], ["query.isExplicitPlayerKnowledgeQuery"] = a.Player,
+            }).ToArray()),
+        }).ToArray()));
+    }
+
+    private static string Text(TemplateData? t) => t is null ? "null" :
+        $"{t.Guid} {t.Name} boss={t.IsBoss} chest={t.IsChest} spawns=[{string.Join(",", t.Spawns)}] bar={t.BossBarTag:x8} marker={t.MarkerTag:x8} kill={t.KillOp} scene={t.KillUsesScene}";
+    private static string Text(ScenePlacement p) =>
+        $"{p.Chunk}/{p.Index} {p.Template} {p.Position} [{string.Join(";", p.Triggers)}] {p.Query} {p.LootId}";
+    private static string Text(QueryRecord q) => $"{q.Id} {q.Name} {q.Type} {q.Player} [{string.Join(";", q.Actions.Select(a => $"{a.Type} {a.Name} {a.Query}"))}]";
+
+    [Fact]
+    public void The_views_route_reads_the_records_the_byte_reader_reads()
+    {
+        var boss = new T("Enemy_Test_Boss", Guid.NewGuid(), BarSeed: 0x99, Kill: (false, 0x4242));
+        var golem = new T("Enemy_Test_Golem", Guid.NewGuid(), BarSeed: 7, Kill: (true, 0));
+        var spawner = new T("Spawnpoint_Test_Golem", Guid.NewGuid(), Spawns: golem.Guid, Kill: (true, 0));
+        var random = new T("Random_Test", Guid.NewGuid(), Random: [Guid.NewGuid(), boss.Guid]);
+        var chest = new T("LootChest_Test", Guid.NewGuid(), Marker: true, Extra: ["RandomLootContainer", "InventoryEmptyState"]);
+        var marker = new T("MapMarker_Tower_Testvale_FastTravel", Guid.NewGuid(), Marker: true);
+        var plain = new T("Props_Test", Guid.NewGuid());
+        T[] all = [boss, golem, spawner, random, chest, marker, plain];
+        foreach (var t in all) _ids[t.Guid] = t.Id;
+        foreach (var t in all) AddTemplate(t);
+        AddQueries((0x9001, "Spire_Testvale_Unlock", [(0, "Testvale_FastTravelUnlocked_World", 0x5001, 1, false), (1, "Other", 0x5002, 0, true)]),
+                   (0x9002, "Shrine_Test", [(0, "grassland_flameshrine_01", 0x5003, 2, false)]));
+        // chunk 0 and the global chunk (part 4: a 2 x 2 grid); positions past 32768 m (the 16.16 halves' sign, as the byte reader computes it)
+        AddChunk(0, [spawner.Guid, chest.Guid, plain.Guid, Guid.NewGuid()],
+            new(0, 10.5, 20.25, 30.125), new(1, 40000.75, 5, 6, Loot: 0x77), new(2, 1, 2, 3, Ops: [(1, 0x9100, 0), (2, 0x9101, 1)], QueryId: 0x9002, QueryType: 3),
+            new(3, 7, 8, 9, Loot: 0x78));
+        AddChunk(4, [marker.Guid, boss.Guid], new(0, 100, 200, 300, QueryId: 0x9001), new(1, 33000.5, 1, 1));
+        for (var p = 1; p <= 3; p++) AddChunk(p, [plain.Guid], new(0, p, p, p));
+        _views.Entries(ViewWorldData.ChunkView, Scene, $"{Scene}.p1", $"{Scene}.p2", $"{Scene}.p3", $"{Scene}.p4");
+
+        var raw = new RawWorldData(_bytes);
+        var views = new ViewWorldData(_bytes);
+
+        Assert.Equal(raw.Queries().Select(Text), views.Queries().Select(Text));
+        Assert.Equal(raw.Templates().Order(), views.Templates().Order());
+        foreach (var t in all)
+            Assert.Equal(Text(raw.Template(t.Guid)), Text(views.Template(t.Guid)));
+        Assert.True(views.Template(boss.Guid)!.IsBoss && views.Template(chest.Guid)!.IsChest && !views.Template(plain.Guid)!.IsBoss);
+        Assert.Equal([golem.Guid], views.Template(spawner.Guid)!.Spawns);
+        var rs = raw.Scene()!;
+        var vs = views.Scene()!;
+        Assert.Equal((rs.Width, rs.Global), (vs.Width, vs.Global));
+        Assert.Equal(Scene, vs.ViewId);
+        for (var part = 0; part <= 4; part++)
+            foreach (var (all2, loot) in new[] { (false, false), (true, false), (false, true) })
+                Assert.Equal(raw.Chunk(rs, part, all2, null, loot).Placements.Select(Text), views.Chunk(vs, part, all2, null, loot).Placements.Select(Text));
+        var far = views.Chunk(vs, 0, true, null, false).Placements[1];
+        Assert.Equal(raw.Chunk(rs, 0, true, null, false).Placements[1].Position, far.Position);   // the same position, sign and all
+        Assert.Equal(0x77u, far.LootId);
+    }
+
+    [Fact]
+    public void A_template_no_view_entry_has_and_a_component_the_template_lacks_read_as_the_byte_reader_reads_them()
+    {
+        var lone = new T("Enemy_Lone", Guid.NewGuid(), Spawns: Guid.NewGuid());   // spawns a template that is not in the data
+        _ids[lone.Guid] = lone.Id;
+        AddTemplate(lone);
+        var views = new ViewWorldData(_bytes);
+        var t = views.Template(lone.Guid)!;
+        Assert.False(t.IsBoss);
+        Assert.Equal(0u, t.BossBarTag);
+        Assert.Single(t.Spawns);                   // a reference no entry has reads as its GUID, as the bytes hold it
+        Assert.Null(views.Template(Guid.NewGuid()));   // not a template of the data
+        Assert.Equal(Text(new RawWorldData(_bytes).Template(lone.Guid)), Text(t));
+    }
+
+    [Fact]
+    public void Without_a_registry_the_index_takes_the_labelled_byte_route_and_a_server_with_open_views_the_views()
+    {
+        Assert.True(ViewWorldData.Open(out _, out var registry) is false && registry);   // a registry whose views have no query db yet
+        RegistryReads.Override = null;
+        Assert.False(ViewWorldData.Open(out var why, out registry));
+        Assert.False(registry);                   // a host test has no kiln.registry: the byte route, labelled
+        RegistryReads.Override = _views;
+        AddQueries((1, "Q", []));
+        Assert.True(ViewWorldData.Open(out _, out _));
+    }
+}

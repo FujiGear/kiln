@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MIT
 // World progress's index of the game's own data on this machine (server or client), built once per process on a
-// background thread through kiln.assets (resource reads work on any thread):
+// background thread:
 //   1. places: the knowledge query db and the world scene's global chunk -> spires, shrines, roots, obelisks (well under a second);
 //   2. bosses: every template and every chunk of the world scene -> bosses and root positions (a few seconds).
 // Chests are looked up on demand, one chunk at a time. Nothing is written to disk.
+// Where the data comes from (dev.32 round 3 G3b, WorldViews.cs): the registry views (the Gate's one reader) wherever they are
+// open: on a server always (it waits for them while the registry stage runs, never reads the bytes); on a game client where
+// no registry stage ran (the main menu, a joined game) the byte reader over kiln.assets, labelled raw and best-effort, named
+// in kiln.log once. KILN_WORLD_INDEX=raw takes the byte reader everywhere (a maintainer's comparison: the G3b lab).
 using System.Collections.Concurrent;
 using System.Diagnostics;
 
@@ -39,9 +43,54 @@ internal static class WorldIndex
     private static readonly List<string> ProblemList = new();
     private static readonly ConcurrentDictionary<Guid, TemplateData?> Templates = new();
     private static SceneInfo? _scene;
+    private static IWorldData? _data;
 
-    /// <summary>The world scene: its GUID, the number of regular chunks per side and the global chunk's part.</summary>
-    internal sealed record SceneInfo(Guid Guid, int Width, int Global);
+    /// <summary>Tests: the route a test gives (null: chosen at the build's start, Choose).</summary>
+    internal static IWorldData? Data { get; set; }
+
+    /// <summary>The route the index read (null before the build chose one): "views" or "raw".</summary>
+    internal static string? Route => _data?.Route;
+
+    /// <summary>How long a server waits for its registry views (they open after the registry stage) before the index fails.</summary>
+    internal static TimeSpan ViewsWait = TimeSpan.FromMinutes(3);
+
+    /// <summary>The world scene: its GUID (the byte reader's key), the number of regular chunks per side, the global chunk's
+    /// part, and its view id (the views' key: part k is "&lt;id&gt;.p&lt;k&gt;").</summary>
+    internal sealed record SceneInfo(Guid Guid, int Width, int Global, string? ViewId = null);
+
+    /// <summary>The scene of a chunked resource whose last part is <paramref name="global"/>: the others a square grid.</summary>
+    internal static SceneInfo SceneOf(Guid guid, int global, string? viewId)
+    {
+        var width = (int)Math.Round(Math.Sqrt(global));
+        if (width * width != global) Problem($"the world scene has {global} regular chunks, not a square grid: chest lookups are off");
+        return new SceneInfo(guid, width * width == global ? width : 0, global, viewId);
+    }
+
+    /// <summary>Where this build reads the game's data: the views where they answer (a server waits for them), else (a game
+    /// client before a registry stage, a game without kiln.registry) the byte reader, labelled.</summary>
+    private static IWorldData Choose()
+    {
+        if (Data is { } given) return given;
+        if (Environment.GetEnvironmentVariable("KILN_WORLD_INDEX") is "raw")
+        {
+            QuestsInternals.Info("world progress: KILN_WORLD_INDEX=raw: the index reads the game's bytes itself (the raw route, a maintainer's comparison)");
+            return new RawWorldData(Source);
+        }
+        var until = DateTime.UtcNow + ViewsWait;
+        while (true)
+        {
+            if (ViewWorldData.Open(out var why, out var registry)) return new ViewWorldData(Source);
+            var client = Mods.Side == ModSide.Client;
+            if (!registry || client)
+            {
+                QuestsInternals.Info($"world progress: the registry views do not answer here ({why}): the index reads the game's bytes itself, " +
+                                     "a raw best-effort read (outside the Gate's views; a game client before a registry stage)");
+                return new RawWorldData(Source);
+            }
+            if (DateTime.UtcNow >= until) throw new InvalidDataException($"the registry views did not open within {ViewsWait.TotalSeconds:0} s ({why})");
+            Thread.Sleep(500);
+        }
+    }
 
     public const double ChunkSize = 256;
 
@@ -127,9 +176,10 @@ internal static class WorldIndex
                 _placesState = _bossesState = WorldIndexState.Failed;
                 return;
             }
+            var data = _data = Choose();
             var sw = Stopwatch.StartNew();
-            var queries = ReadQueries();
-            var scene = FindScene() ?? throw new InvalidDataException("no world scene (keen::SceneEntityChunkResource) in the game's data");
+            var queries = data.Queries();
+            var scene = data.Scene() ?? throw new InvalidDataException("no world scene (keen::SceneEntityChunkResource) in the game's data");
             _scene = scene;
             var global = Chunk(scene.Global, all: false, want: null).Placements;
             var catalog = WorldCatalogBuilder.Places(queries, global, TemplateOf, ScopeOf, SkillPointsOf, new ProblemSink());
@@ -137,7 +187,7 @@ internal static class WorldIndex
             _placesSeconds = sw.Elapsed.TotalSeconds;
             _placesState = WorldIndexState.Ready;
             QuestsInternals.Info($"world progress: {catalog.Spires.Count} spires, {catalog.Shrines.Count} flame shrines and sanctums, " +
-                                 $"{catalog.Roots.Count} shroud roots, {catalog.Obelisks.Count} obelisks from the game's data in {_placesSeconds:0.00} s");
+                                 $"{catalog.Roots.Count} shroud roots, {catalog.Obelisks.Count} obelisks from the game's data in {_placesSeconds:0.00} s ({data.Route})");
             try
             {
                 RunBosses(scene, catalog);
@@ -159,10 +209,9 @@ internal static class WorldIndex
     private static void RunBosses(SceneInfo scene, WorldCatalog catalog)
     {
         var sw = Stopwatch.StartNew();
-        var keys = Source.List(GameLayout.TemplateType);
-        var all = new List<TemplateData>(keys.Length);
-        foreach (var k in keys)
-            if (k.Part == 0 && TemplateOf(k.Guid) is { } t)
+        var all = new List<TemplateData>();
+        foreach (var g in _data!.Templates())
+            if (TemplateOf(g) is { } t)
                 all.Add(t);
         var placers = WorldCatalogBuilder.BossPlacers(all);
         var placements = new List<ScenePlacement>();
@@ -183,7 +232,7 @@ internal static class WorldIndex
         _bossesSeconds = sw.Elapsed.TotalSeconds;
         _bossesState = WorldIndexState.Ready;
         QuestsInternals.Info($"world progress: {bosses.Count} boss placements ({bosses.Count(b => b.Tracked)} with a kill record) from " +
-                             $"{all.Count} templates and {scene.Global + 1} chunks in {_bossesSeconds:0.00} s");
+                             $"{all.Count} templates and {scene.Global + 1} chunks in {_bossesSeconds:0.00} s ({_data.Route})");
     }
 
     private sealed class ProblemSink : ICollection<string>
@@ -201,26 +250,6 @@ internal static class WorldIndex
 
     // ---- reads ----
 
-    private static List<QueryRecord> ReadQueries()
-    {
-        var keys = Source.List(GameLayout.QueryDbType);
-        if (keys.Length == 0) throw new InvalidDataException("no keen::GameKnowledgeQueryResourceDb in the game's data");
-        var bytes = Source.Read(keys[0]) ?? throw new InvalidDataException("the knowledge query db could not be read");
-        return GameDataReader.ReadQueryDb(bytes);
-    }
-
-    /// <summary>The scene with the most chunk parts; its last part is the global chunk, the others a square grid.</summary>
-    private static SceneInfo? FindScene()
-    {
-        var keys = Source.List(GameLayout.SceneChunkType);
-        var best = keys.GroupBy(k => k.Guid).OrderByDescending(g => g.Count()).FirstOrDefault();
-        if (best is null) return null;
-        var global = (int)best.Max(k => k.Part);
-        var width = (int)Math.Round(Math.Sqrt(global));
-        if (width * width != global) Problem($"the world scene has {global} regular chunks, not a square grid: chest lookups are off");
-        return new SceneInfo(best.Key, width * width == global ? width : 0, global);
-    }
-
     internal static TemplateData? TemplateOf(Guid guid)
     {
         if (guid == Guid.Empty) return null;
@@ -228,8 +257,7 @@ internal static class WorldIndex
         {
             try
             {
-                var bytes = Source.Read(new AssetKey(g, GameLayout.TemplateType));
-                return bytes is null ? null : GameDataReader.ReadTemplate(g, bytes);
+                return (_data ?? throw new InvalidOperationException("no route yet")).Template(g);
             }
             catch (InvalidDataException e)
             {
@@ -242,9 +270,7 @@ internal static class WorldIndex
     private static (Guid[] Templates, List<ScenePlacement> Placements) Chunk(int part, bool all, Func<Guid, bool>? want, bool withLoot = false)
     {
         var scene = _scene ?? throw new InvalidOperationException("no scene yet");
-        var bytes = Source.Read(new AssetKey(scene.Guid, GameLayout.SceneChunkType, (uint)part))
-                    ?? throw new InvalidDataException($"chunk {part} of the world scene is missing");
-        return GameDataReader.ReadChunk(bytes, part, all, want, withLoot);
+        return (_data ?? throw new InvalidOperationException("no route yet")).Chunk(scene, part, all, want, withLoot);
     }
 
     internal static ProgressScope ScopeOf(uint id)

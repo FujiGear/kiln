@@ -147,10 +147,19 @@ All on the tick thread, built only while someone subscribes, none cancelable (th
 
 ## How it works
 - **The lists** come from the game's own data on this machine (server or client), read once per process on a background
-  thread through kiln.assets: the knowledge query db (named queries: the game's achievement lists name every shrine,
-  root and obelisk by region), the world scene's global chunk (the spires' fast-travel markers and beacons, shrine
-  positions), then every template and every chunk of the scene (bosses, root positions). On a dedicated server: 0.04 s
-  and 0.21 s. Chests are read one chunk at a time on demand.
+  thread: the knowledge query db (named queries: the game's achievement lists name every shrine, root and obelisk by
+  region), the world scene's global chunk (the spires' fast-travel markers and beacons, shrine positions), then every
+  template and every chunk of the scene (bosses, root positions). Chests are read one chunk at a time on demand.
+- **Through the registry views** (since 0.2.0-dev.32, the Gate's one reader): `gameKnowledgeQueryResourceDb.queries`,
+  the `template` view (a template's name and the components world progress reads, by kind: `bossHealthBar`, `mapMarker`,
+  `triggerSpawner`, `randomSpawner`, `knowledgeTriggerOnKill`, `randomLootContainer`, `inventoryEmptyState`) and
+  `sceneEntityChunk` (one entry per chunk: `game:<scene>.p<chunk>`, the global chunk the last). A server always reads them
+  there; it waits for its views while the registry stage runs. Where the views are not open (a game client in the main
+  menu or in a joined game: no registry stage runs there) Kiln reads the same resources' bytes itself, through kiln.assets,
+  a raw best-effort read outside the Gate's views that kiln.log names once ("world progress: the registry views do not
+  answer here ..."); `KILN_WORLD_INDEX=raw` takes that route everywhere (a maintainer's comparison). Both give the same
+  lists (`managed/tests/Kiln.Quests.Tests/WorldViewsTests.cs`; lab: `mods/tests/gate-reads-b-test`). The kiln.log line of
+  each list ends with its route, `(views)` or `(raw)`.
 - **Facts** are knowledge ids or named queries, evaluated with the game's evaluator (`Knowledge.TryQuery`); their scope
   comes from `GameKnowledgeResource` (`Knowledge.Info`).
 - **The flame** is `NetworkServerProgress` on the world's progress entity (`World.TryRead`).

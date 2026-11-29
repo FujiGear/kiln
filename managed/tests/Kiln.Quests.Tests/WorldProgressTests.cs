@@ -10,7 +10,7 @@ public sealed class WorldProgressTests
 {
     // ---- builders ----
 
-    private static byte[] QueryDb(params (uint Id, string Name, (byte Type, string Name, uint Id, byte QType, bool Player)[] Actions)[] queries)
+    internal static byte[] QueryDb(params (uint Id, string Name, (byte Type, string Name, uint Id, byte QType, bool Player)[] Actions)[] queries)
     {
         var w = new BlobWriter(44);
         var q0 = w.Array(0x10, queries.Length, GameLayout.QueryEntry);
@@ -36,10 +36,10 @@ public sealed class WorldProgressTests
         return w.ToArray();
     }
 
-    private sealed record E(int Template, double X, double Y, double Z, (byte Ctx, uint Id, byte Type)[]? Ops = null, uint QueryId = 0,
+    internal sealed record E(int Template, double X, double Y, double Z, (byte Ctx, uint Id, byte Type)[]? Ops = null, uint QueryId = 0,
         byte QueryType = 1, uint Loot = 0);
 
-    private static byte[] Chunk(Guid[] templates, params E[] entities)
+    internal static byte[] Chunk(Guid[] templates, params E[] entities)
     {
         var w = new BlobWriter(140);
         var t0 = w.Array(GameLayout.ChunkTemplates, templates.Length, 16);
@@ -104,7 +104,7 @@ public sealed class WorldProgressTests
         return w.ToArray();
     }
 
-    private static byte[] Template(string name, Guid? spawns = null, Guid[]? randomSpawns = null, uint bossBarTagSeed = 0, bool marker = false,
+    internal static byte[] Template(string name, Guid? spawns = null, Guid[]? randomSpawns = null, uint bossBarTagSeed = 0, bool marker = false,
         (bool Scene, uint Id)? kill = null, params string[] extra)
     {
         var w = new BlobWriter(24);

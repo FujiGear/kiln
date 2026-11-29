@@ -44,6 +44,7 @@ public sealed class RealDataTests(ITestOutputHelper output)
             return;
         }
         WorldIndex.Source = new FolderResources(dir);
+        WorldIndex.Data = new RawWorldData(WorldIndex.Source);   // the byte reader over the dumps (the views route needs a game)
         Assert.True(WorldIndex.Wait(bosses: true, TimeSpan.FromMinutes(5)), string.Join("; ", WorldIndex.Problems));
         var p = WorldIndex.PlacesIfBuilt!;
         output.WriteLine($"places {WorldIndex.PlacesSeconds:0.00} s, bosses {WorldIndex.BossesSeconds:0.00} s; problems: {string.Join("; ", WorldIndex.Problems)}");
