@@ -1,51 +1,28 @@
 // SPDX-License-Identifier: MIT
-// The game's text tables per language, read from its own resources (since 0.2.0-dev.31.13, mod API 0.2.22): what
-// Content.TextIn, Content.TryGetTexts / LoadTextsAsync, Items.Description and Items.DisplayNameIn(item, language) answer from.
+// The game's text tables per language (since 0.2.0-dev.31.13, mod API 0.2.22): what Content.TextIn, Content.TryGetTexts /
+// LoadTextsAsync, Items.Description, Items.DisplayNameIn(item, language) and the game's names (Kiln.Items' GameNames) answer
+// from. Kiln's one reader of them.
 //
-// Where they come from (types from the game's reflection, kiln.types; bytes from kiln.assets; checked on client 26430625):
-//  - keen::LocaTagCollectionResource (one resource, game clients only): `languages`, a BlobArray of
-//    keen::LocaTagCollectionResourceLanguage {LanguageId language @0, ResourceContentReference data @8} (40 B). The client
-//    ships 15: en-us, de-de, fr-fr, it-it, es-es, ru-ru, pl-pl, ja-jp, ko-kr, pt-br, th-th, tr-tr, zh-cn, zh-tw, uk-ua.
-//  - each language's content blob (data.hash, 16 bytes): a BlobArray at offset 0 of keen::LocaTagResource
-//    {LocaTagId id @0, string text @4, ...} (24 B). A text is UTF-8 with the game's markup (<b>, <lorename>, ...).
-//  - a dedicated server's data has neither the resource nor its blobs (server 26430253: docs/re/world-status.md section 12).
-// Reads go through kiln.assets (resource_read; blob_read_resident, which honours registered blob overrides). Nothing here
-// waits on the caller's thread unless it asks to (LoadAsync): the first question starts a background read.
+// Where they come from (since 0.2.0-dev.32, the Gate's round 3 lane G3b): the Gate's read-only, client-owned kind localTexts
+// (schema/registry/localTexts.json; kiln.content's binder, native/services/content/localtexts_gate.cpp), which reads the
+// game's loca tables (keen::LocaTagCollectionResource and each language's content blob, layouts from the game's reflection) on
+// a game client, in the main menu and on a joined client too. A table is read in pages ("localTexts[de-de:3].texts", at most
+// 60 KiB of JSON each: the Gate's list reads carry 64 KiB). Before G3b this file parsed the bytes itself (GameTextData's
+// Languages and Table, now localtexts.h with the same rules). A dedicated server's data has neither the resource nor its blobs
+// (server 26430253: docs/re/world-status.md section 12): there the store says so and the Gate is not asked.
+// Nothing here waits on the caller's thread unless it asks to (LoadAsync): the first question starts a background read, and
+// what the main menu's thread asks (Unavailable, Languages) never waits for a table being read.
 using System.Buffers.Binary;
 using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Kiln;
 
-/// <summary>The reflected offsets <see cref="GameTextData"/> reads with (<see cref="Measured"/>: client 26430625's).</summary>
-internal sealed record GameTextLayout(int Languages, int LanguageStride, int LanguageValue, int LanguageData, int TagStride, int TagId, int TagText)
-{
-    /// <summary>Client 26430625 (tools/kfc types): what the tests use.</summary>
-    public static readonly GameTextLayout Measured = new(0x20, 40, 0, 8, 24, 0, 4);
-
-    /// <summary>The running game's offsets from kiln.types, or null when one of the types or fields is missing.</summary>
-    public static GameTextLayout? Reflected()
-    {
-        if (!GameTypes.Available) return null;
-        static int F(string type, string field) => GameTypes.Find(type)?.Field(field)?.Offset ?? -1;
-        static int S(string type) => GameTypes.Find(type)?.Size ?? -1;
-        var l = new GameTextLayout(
-            F("keen::LocaTagCollectionResource", "languages"), S("keen::LocaTagCollectionResourceLanguage"),
-            F("keen::LocaTagCollectionResourceLanguage", "language"), F("keen::LocaTagCollectionResourceLanguage", "data"),
-            S("keen::LocaTagResource"), F("keen::LocaTagResource", "id"), F("keen::LocaTagResource", "text"));
-        return l.Valid ? l : null;
-    }
-
-    // every field read must fit inside its row: the language value (4 bytes), its blob hash (16), the tag id (4), the text (8)
-    public bool Valid => Languages >= 0 && LanguageValue >= 0 && LanguageData >= 0 && TagId >= 0 && TagText >= 0 &&
-                         LanguageStride >= LanguageValue + 4 && LanguageStride >= LanguageData + 16 &&
-                         TagStride >= TagId + 4 && TagStride >= TagText + 8;
-}
-
-/// <summary>Pure readers of the game's loca bytes, as kiln.assets gives them. Host-tested.</summary>
+/// <summary>Pure helpers over the game's blob bytes (BlobArray, BlobString, FNV-1a, markup), which Kiln's other readers of game
+/// resources share. The loca tables themselves are read by the Gate's localTexts binder since 0.2.0-dev.32. Host-tested.</summary>
 internal static class GameTextData
 {
-    /// <summary>The most texts one table keeps, and the longest text (longer ones are left out, never cut).</summary>
+    /// <summary>The most texts one table keeps, and the longest text (longer ones are left out, never cut): localtexts.h's.</summary>
     public const int MaxTexts = 2_000_000, MaxTextBytes = 1 << 16;
 
     private static readonly Regex Markup = new("<[^<>]{1,64}>", RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -81,15 +58,6 @@ internal static class GameTextData
         return Encoding.UTF8.GetString(bytes);
     }
 
-    // A BlobString header (inside the data) whose text is inside the data too but longer than MaxTextBytes.
-    private static bool TooLong(ReadOnlySpan<byte> d, int at)
-    {
-        if (at < 0 || at > d.Length - 8) return false;
-        var n = BinaryPrimitives.ReadUInt32LittleEndian(d[(at + 4)..]);
-        var s = (long)at + BinaryPrimitives.ReadInt32LittleEndian(d[at..]);
-        return n > MaxTextBytes && s >= 0 && s + n <= d.Length;
-    }
-
     /// <summary>FNV-1a-32 over 16 bytes: a LocaTag GUID's tag id, an item GUID's item id. 0 for an all-zero reference.</summary>
     public static uint Fnv16(ReadOnlySpan<byte> g)
     {
@@ -102,39 +70,6 @@ internal static class GameTextData
             h = (h ^ g[i]) * 0x01000193u;
         }
         return zero ? 0 : h;
-    }
-
-    /// <summary>The languages of a LocaTagCollectionResource: each one's keen::LanguageId value and its blob's content
-    /// hash, in the resource's order. Null when the array does not read.</summary>
-    public static List<(long Value, byte[] Hash)>? Languages(ReadOnlySpan<byte> collection, GameTextLayout l)
-    {
-        if (!l.Valid || !BlobArray(collection, l.Languages, l.LanguageStride, out var start, out var n) || n > 4096) return null;
-        var list = new List<(long, byte[])>(n);
-        for (var i = 0; i < n; i++)
-        {
-            var e = start + i * l.LanguageStride;
-            list.Add((BinaryPrimitives.ReadInt32LittleEndian(collection[(e + l.LanguageValue)..]), collection.Slice(e + l.LanguageData, 16).ToArray()));
-        }
-        return list;
-    }
-
-    /// <summary>One language's texts as the blob holds them: tag id -> text with the game's markup, trailing NULs off.
-    /// A row with tag 0, and a text longer than <see cref="MaxTextBytes"/>, are left out. Null when the blob does not read
-    /// as a table (a row or a string outside it): never a table with wrong texts.</summary>
-    public static Dictionary<uint, string>? Table(ReadOnlySpan<byte> blob, GameTextLayout l)
-    {
-        if (!l.Valid || !BlobArray(blob, 0, l.TagStride, out var start, out var n) || n > MaxTexts) return null;
-        var t = new Dictionary<uint, string>(n);
-        for (var i = 0; i < n; i++)
-        {
-            var r = start + i * l.TagStride;
-            var id = BinaryPrimitives.ReadUInt32LittleEndian(blob[(r + l.TagId)..]);
-            if (TooLong(blob, r + l.TagText)) continue;   // inside the blob, but longer than a text Kiln keeps: left out
-            var s = BlobString(blob, r + l.TagText);
-            if (s is null) return null;
-            if (id != 0) t[id] = s;
-        }
-        return t;
     }
 
     /// <summary>A text without the game's markup tags (<c>&lt;b&gt;</c>, <c>&lt;lorename&gt;</c>), trimmed.</summary>
@@ -210,7 +145,7 @@ internal static class GameTextStore
     public static string NotShipped(string language, IReadOnlyList<string> shipped) =>
         $"the game ships no texts in \"{language}\" (it has {(shipped.Count == 0 ? "none" : string.Join(", ", shipped))})";
 
-    internal static IGameTextSource Source { get { lock (Gate) return _override ?? ResourceGameTextSource.Instance; } }
+    internal static IGameTextSource Source { get { lock (Gate) return _override ?? GateGameTextSource.Instance; } }
 
     /// <summary>Why there are no game texts here, or null.</summary>
     public static string? Unavailable => Source.Unavailable;
@@ -341,82 +276,203 @@ internal static class GameTextStore
     internal static void ResetForTests() => UseSource(null);
 }
 
-/// <summary>The game's own resources as a text source (kiln.assets, kiln.types).</summary>
-internal sealed class ResourceGameTextSource : IGameTextSource
+/// <summary>What <see cref="GateGameTextSource"/> asks the Gate: kiln.gate's read_json of a ref (a list as JSON, a value as its
+/// text), the native table or a test's.</summary>
+internal interface IGateTextReads
 {
-    public static readonly ResourceGameTextSource Instance = new();
+    /// <summary>kiln.gate read_json: the result code (0 ok, 2 not found, 3 unavailable, 7 internal) and the JSON text.</summary>
+    int ReadJson(string reference, out string text);
+}
 
+/// <summary>The game's texts through the Gate's client-owned kind localTexts (kiln.content's binder): the shipped languages, then
+/// a language's pages. Any thread; Read runs on GameTextStore's worker.</summary>
+internal sealed class GateGameTextSource : IGameTextSource
+{
+    public const string Kind = "localTexts";
+    internal const int RcOk = 0, RcNotFound = 2, RcUnavailable = 3, RcInternal = 7;
+
+    public static readonly GateGameTextSource Instance = new(() => NativeGateTextReads.Instance);
+
+    /// <summary>Tests: the side this process is (the game's: <see cref="Mods.Side"/>).</summary>
+    internal Func<ModSide> Side = () => Mods.Side;
+
+    private readonly Func<IGateTextReads?> _reads;
     private readonly object _gate = new();
-    private (GameTextLayout Layout, List<(long Value, byte[] Hash)> Languages, Dictionary<long, string> Keys)? _collection;
-    private long _failedAt;
+    private IReadOnlyList<string>? _languages;
+    private long _languagesFailedAt;
+    private string? _noKind;
+
+    internal GateGameTextSource(Func<IGateTextReads?> reads) => _reads = reads;
 
     public string? Unavailable
     {
         get
         {
-            if (Mods.Side != ModSide.Client) return GameTextStore.ServerReason;
-            if (!ResourceStore.Available) return "kiln.assets' resource reads are off here (row assets.resources)";
-            if (!GameTypes.Available) return "kiln.types has no game types here";
-            return null;
+            if (Side() != ModSide.Client) return GameTextStore.ServerReason;
+            if (_reads() is null) return "kiln.gate is not here: the game's texts are read through the Gate's localTexts";
+            lock (_gate) return _noKind;
         }
     }
 
+    /// <summary>The shipped languages, read once (a failed read is tried again after 5 s; the read is one small resource).</summary>
     public IReadOnlyList<string> Languages
     {
         get
         {
-            if (Unavailable != null || Collection() is not { } c) return [];
-            return [.. c.Languages.Select(l => c.Keys.TryGetValue(l.Value, out var k) ? k : null).OfType<string>()];
-        }
-    }
-
-    // The collection resource (640 bytes) and the LanguageId names, read once; a failed read is tried again after 5 s.
-    private (GameTextLayout Layout, List<(long Value, byte[] Hash)> Languages, Dictionary<long, string> Keys)? Collection()
-    {
-        lock (_gate)
-        {
-            if (_collection is { } have) return have;
-            if (_failedAt != 0 && Environment.TickCount64 - _failedAt < 5_000) return null;
-            _failedAt = Environment.TickCount64;
-            if (GameTextLayout.Reflected() is not { } layout || GameTypes.Find("keen::LocaTagCollectionResource") is not { } type) return null;
-            byte[]? bytes = null;
-            foreach (var id in ResourceStore.List(type.Hash))
-                if (id.Part == 0 && (bytes = ResourceStore.Read(id)) != null) break;
-            if (bytes == null || GameTextData.Languages(bytes, layout) is not { } languages) return null;
-            var keys = new Dictionary<long, string>();
-            foreach (var (name, value) in GameTypes.Find("keen::LanguageId")?.EnumValues ?? [])
-                keys.TryAdd(value, GameTextData.LanguageKey(name));
-            _collection = (layout, languages, keys);
-            _failedAt = 0;
-            return _collection;
+            if (Unavailable != null || _reads() is not { } r) return [];
+            lock (_gate)
+            {
+                if (_languages is { } have) return have;
+                if (_languagesFailedAt != 0 && Environment.TickCount64 - _languagesFailedAt < 5_000) return [];
+            }
+            var rc = r.ReadJson($"{Kind}[en-us].languages", out var text);
+            List<string>? list = null;
+            if (rc == RcOk)
+                try
+                {
+                    list = System.Text.Json.Nodes.JsonNode.Parse(text) is System.Text.Json.Nodes.JsonArray a
+                        ? [.. a.Select(x => x?.GetValue<string>()).OfType<string>()] : null;
+                }
+                catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or FormatException)
+                {
+                    list = null;
+                }
+            lock (_gate)
+            {
+                if (rc == RcNotFound) _noKind = "localTexts is not on this game's Gate (kiln.content's binder did not attach: kiln.log says why)";
+                if (list is null)
+                {
+                    _languagesFailedAt = Environment.TickCount64;
+                    return [];
+                }
+                _languagesFailedAt = 0;
+                return _languages = list;
+            }
         }
     }
 
     public Dictionary<uint, string>? Read(string language, out string reason)
     {
-        if (Unavailable is { } why)
+        if (Unavailable is { } why || _reads() is not { } r)
         {
-            reason = why;
+            reason = Unavailable ?? "kiln.gate is not here";
             return null;
         }
-        if (Collection() is not { } c)
+        var key = $"{Kind}[{language}";
+        var shipped = r.ReadJson($"{key}].shipped", out var s);
+        if (shipped == RcOk && s == "false")
         {
-            reason = "the game's loca collection (keen::LocaTagCollectionResource) could not be read yet";
+            reason = GameTextStore.NotShipped(language, Languages);
             return null;
         }
-        foreach (var (value, hash) in c.Languages)
+        if (shipped != RcOk)
         {
-            if (!c.Keys.TryGetValue(value, out var key) || key != language) continue;
-            if (ResourceStore.ReadBlob(hash) is not { } blob)
+            reason = Why(shipped, language);
+            return null;
+        }
+        int pages, count;
+        if (Int(r, $"{key}].pages", out pages, out var rc) is false || Int(r, $"{key}].count", out count, out rc) is false)
+        {
+            reason = Why(rc, language);
+            return null;
+        }
+        var t = new Dictionary<uint, string>(count);
+        var rows = 0;
+        for (var p = 0; p < pages; p++)
+        {
+            rc = r.ReadJson($"{key}:{p}].texts", out var page);
+            if (rc != RcOk)
             {
-                reason = $"the game's {language} text blob is not readable yet (the game has not opened its content index)";
+                reason = Why(rc, language);
                 return null;
             }
-            var table = GameTextData.Table(blob, c.Layout);
-            reason = table == null ? $"the game's {language} text blob does not read as a text table on this build" : "";
-            return table;
+            try
+            {
+                if (System.Text.Json.Nodes.JsonNode.Parse(page) is not System.Text.Json.Nodes.JsonArray a) throw new FormatException("not a list");
+                foreach (var row in a)
+                {
+                    var tag = row!["tag"]!.GetValue<uint>();
+                    t[tag] = row["text"]!.GetValue<string>();
+                    rows++;
+                }
+            }
+            catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or FormatException or NullReferenceException)
+            {
+                reason = $"the game's {language} texts did not read from the Gate (page {p}: {e.Message})";
+                return null;
+            }
         }
-        reason = GameTextStore.NotShipped(language, Languages);
-        return null;
+        if (rows != count)
+        {
+            reason = $"the game's {language} texts changed while they were read ({rows} of {count}); ask again";
+            return null;
+        }
+        reason = "";
+        return t;
+    }
+
+    private static bool Int(IGateTextReads r, string reference, out int value, out int rc)
+    {
+        value = 0;
+        rc = r.ReadJson(reference, out var text);
+        if (rc != RcOk) return false;
+        if (int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out value) && value >= 0) return true;
+        rc = RcInternal;
+        return false;
+    }
+
+    private string Why(int rc, string language) => rc switch
+    {
+        RcNotFound => GameTextStore.NotShipped(language, Languages),
+        RcInternal => $"the game's {language} text blob does not read as a text table on this build",
+        _ => $"the game's {language} text blob is not readable yet (the game has not opened its content index)",
+    };
+}
+
+/// <summary>kiln.gate's read_json (native/core/abi/services/kiln_gate.h, v1: read_json at 32).</summary>
+internal sealed unsafe class NativeGateTextReads : IGateTextReads
+{
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct Table
+    {
+        public ServiceHeader Header;
+        public void* Status, Resolve, Read;
+        public delegate* unmanaged[Cdecl]<ulong, NativeStr, byte*, nuint, nuint*, int> ReadJson;
+    }
+
+    private static NativeGateTextReads? _instance;
+    private static bool _looked;
+    private static readonly object Lock = new();
+    private readonly Table* _t;
+
+    private NativeGateTextReads(Table* t) => _t = t;
+
+    internal static NativeGateTextReads? Instance
+    {
+        get
+        {
+            if (_looked) return _instance;
+            lock (Lock)
+            {
+                if (_looked) return _instance;
+                var t = (Table*)Kiln.Backend.Current.Service("kiln.gate", 1);
+                if (t != null && t->Header.Size >= (uint)sizeof(Table) && t->ReadJson != null) _instance = new NativeGateTextReads(t);
+                _looked = true;
+                return _instance;
+            }
+        }
+    }
+
+    public int ReadJson(string reference, out string text)
+    {
+        var r = System.Text.Encoding.UTF8.GetBytes(reference);
+        var buf = new byte[64 * 1024 + 1];
+        nuint len = 0;
+        int rc;
+        fixed (byte* rp = r)
+        fixed (byte* bp = buf)
+            rc = _t->ReadJson(0, new NativeStr { Ptr = rp, Len = (nuint)r.Length }, bp, (nuint)buf.Length, &len);
+        text = rc == 0 ? System.Text.Encoding.UTF8.GetString(buf, 0, (int)Math.Min(len, (nuint)(buf.Length - 1))) : "";
+        return rc;
     }
 }

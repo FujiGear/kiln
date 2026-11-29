@@ -4,31 +4,28 @@
 // (where kiln.items has no catalog). Since 0.2.0-dev.29.15.
 //
 // Where they come from (docs/re/game-ui.md "Names and icons for mod UIs"; layouts from the game's reflection, kiln.types):
-//  - keen::LocaTagCollectionResource (one resource, game clients only): `languages`, a BlobArray of
-//    {LanguageId language, ResourceContentReference data}; each language's content blob is a BlobArray of keen::LocaTagResource
-//    {LocaTagId id, BlobString text, ...}. A dedicated server's data has neither (docs/re/world-status.md section 12).
+//  - the texts: Kiln.Api's GameTextStore, Kiln's one reader of the game's loca tables (since 0.2.0-dev.32 through the Gate's
+//    client-owned kind localTexts; before, this file parsed the tables itself). Game clients only: a dedicated server's data
+//    has none (docs/re/world-status.md section 12). The markup is taken out here, as before.
 //  - keen::ItemInfo `name`, keen::RecipeInfo `recipeName`: a NameLocaTag (a 16-byte GUID); its tag id is FNV-1a-32 of the bytes.
 //  - keen::WorkshopRegistryResource `workshops` (WorkshopResource {workshopId, name: LocaTagId, item}), keen::RecipeRegistryResource
 //    `recipes` (RecipeInfo {recipeId, output: BlobArray of {itemRef, item, count}, recipeName}): on both sides.
 //  - The game's items by id: every keen::ItemInfo resource of the game's data (not a mod's new one), id = FNV-1a-32 of its GUID.
-// Reads go through kiln.assets (resource_read, blob_read). Nothing here waits for them on the caller's thread: the first
+// Reads go through kiln.assets (resource_read) and GameTextStore. Nothing here waits for them on the caller's thread: the first
 // question starts a background read and is answered null (the callers fall back) until it is done.
 using System.Buffers.Binary;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace Kiln;
 
 /// <summary>The reflected offsets <see cref="GameNames"/> reads with (the game's own; <see cref="Measured"/> is client 26430625's).</summary>
 internal sealed record GameNameLayout(
-    int Languages, int LanguageStride, int LanguageValue, int LanguageData,
-    int TagStride, int TagId, int TagText,
     int ItemName,
     int Workshops, int WorkshopStride, int WorkshopId, int WorkshopName, int WorkshopItem,
     int Recipes, int RecipeStride, int RecipeId, int RecipeOutput, int RecipeName, int OutputStride, int OutputItem)
 {
     /// <summary>Client 26430625 and server 26430253 (tools/kfc types): what the tests use.</summary>
-    public static readonly GameNameLayout Measured = new(0x20, 40, 0, 8, 24, 0, 4, 0x48, 8, 56, 0x14, 0x18, 0x1c, 0, 168, 0x10, 0x30, 0x68, 24, 0x10);
+    public static readonly GameNameLayout Measured = new(0x48, 8, 56, 0x14, 0x18, 0x1c, 0, 168, 0x10, 0x30, 0x68, 24, 0x10);
 
     /// <summary>The running game's offsets from kiln.types, or null when one of the types or fields is missing.</summary>
     public static GameNameLayout? Reflected()
@@ -37,9 +34,6 @@ internal sealed record GameNameLayout(
         static int S(string type) => GameTypes.Find(type)?.Size ?? -1;
         if (!GameTypes.Available) return null;
         var l = new GameNameLayout(
-            F("keen::LocaTagCollectionResource", "languages"), S("keen::LocaTagCollectionResourceLanguage"),
-            F("keen::LocaTagCollectionResourceLanguage", "language"), F("keen::LocaTagCollectionResourceLanguage", "data"),
-            S("keen::LocaTagResource"), F("keen::LocaTagResource", "id"), F("keen::LocaTagResource", "text"),
             F("keen::ItemInfo", "name"),
             F("keen::WorkshopRegistryResource", "workshops"), S("keen::WorkshopResource"), F("keen::WorkshopResource", "workshopId"),
             F("keen::WorkshopResource", "name"), F("keen::WorkshopResource", "item"),
@@ -49,16 +43,13 @@ internal sealed record GameNameLayout(
         return l.Valid ? l : null;
     }
 
-    public bool Valid => new[] { Languages, LanguageValue, LanguageData, TagId, TagText, ItemName, Workshops, WorkshopId, WorkshopName,
-        WorkshopItem, Recipes, RecipeId, RecipeOutput, RecipeName, OutputItem }.All(x => x >= 0) &&
-        LanguageStride > 0 && TagStride > 0 && WorkshopStride > 0 && RecipeStride > 0 && OutputStride > 0;
+    public bool Valid => new[] { ItemName, Workshops, WorkshopId, WorkshopName, WorkshopItem, Recipes, RecipeId, RecipeOutput, RecipeName,
+        OutputItem }.All(x => x >= 0) && WorkshopStride > 0 && RecipeStride > 0 && OutputStride > 0;
 }
 
 /// <summary>Pure readers of the game's name data (the bytes as kiln.assets gives them). Host-tested.</summary>
 internal static class GameNameData
 {
-    private static readonly Regex Markup = new("<[^<>]{1,64}>", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
     /// <summary>A keen::BlobArray {i32 offset from the field, u32 count} at <paramref name="at"/>: where its elements start
     /// and how many there are; false when it does not fit the data.</summary>
     public static bool BlobArray(ReadOnlySpan<byte> d, int at, int stride, out int start, out int count)
@@ -101,40 +92,6 @@ internal static class GameNameData
         return zero ? 0 : h;
     }
 
-    /// <summary>The content hash (16 bytes) of <paramref name="languageValue"/>'s table in a LocaTagCollectionResource, or null.</summary>
-    public static byte[]? LanguageBlob(ReadOnlySpan<byte> collection, GameNameLayout l, long languageValue)
-    {
-        if (!BlobArray(collection, l.Languages, l.LanguageStride, out var start, out var n)) return null;
-        for (var i = 0; i < n; i++)
-        {
-            var e = start + i * l.LanguageStride;
-            if (e + l.LanguageData + 16 > collection.Length || e + l.LanguageValue + 4 > collection.Length) return null;
-            if (BinaryPrimitives.ReadInt32LittleEndian(collection[(e + l.LanguageValue)..]) == languageValue)
-                return collection.Slice(e + l.LanguageData, 16).ToArray();
-        }
-        return null;
-    }
-
-    /// <summary>One language's texts: tag id -> text, markup tags (<c>&lt;b&gt;</c>) taken out. Null when the blob does not
-    /// read as a table. At most 2,000,000 texts.</summary>
-    public static Dictionary<uint, string>? Table(ReadOnlySpan<byte> blob, GameNameLayout l)
-    {
-        if (!BlobArray(blob, 0, l.TagStride, out var start, out var n) || n > 2_000_000) return null;
-        var t = new Dictionary<uint, string>(n);
-        for (var i = 0; i < n; i++)
-        {
-            var r = start + i * l.TagStride;
-            if (r + l.TagId + 4 > blob.Length) return null;
-            var id = BinaryPrimitives.ReadUInt32LittleEndian(blob[(r + l.TagId)..]);
-            var s = BlobString(blob, r + l.TagText);
-            if (s is null) return null;
-            if (id != 0) t[id] = Plain(s);
-        }
-        return t;
-    }
-
-    public static string Plain(string s) => s.IndexOf('<') < 0 ? s.Trim() : Markup.Replace(s, "").Trim();
-
     /// <summary>An ItemInfo's name tag id (FNV-1a of its NameLocaTag), 0 when it has none.</summary>
     public static uint ItemNameTag(ReadOnlySpan<byte> itemInfo, GameNameLayout l) =>
         l.ItemName + 16 <= itemInfo.Length ? Fnv16(itemInfo.Slice(l.ItemName, 16)) : 0;
@@ -173,9 +130,6 @@ internal static class GameNameData
         }
         return map;
     }
-
-    /// <summary>"De_De" (a keen::LanguageId value's name) -> "de-de".</summary>
-    public static string LanguageKey(string enumName) => enumName.Replace('_', '-').ToLowerInvariant();
 }
 
 /// <summary>The game's names in the game's text language, from its own data (see the file header). Any thread; never waits
@@ -190,8 +144,6 @@ internal static class GameNames
         public required Dictionary<uint, Guid> Items;                              // the game's item ids -> GUIDs
         public required Dictionary<uint, (uint NameTag, uint Item)> Workshops;
         public required Dictionary<uint, (uint NameTag, uint FirstOutput)> Recipes;
-        public required byte[]? Collection;                                      // the LocaTagCollectionResource (clients)
-        public required Dictionary<string, long> LanguageValues;                 // "de-de" -> keen::LanguageId
     }
 
     private static readonly object Gate = new();
@@ -199,25 +151,37 @@ internal static class GameNames
     private static Task? _loading;
     private static long _failedAt;
     private static int _failures;
-    private static (string Language, Dictionary<uint, string>? Texts)? _texts;
-    private static Task? _textsLoading;
-    private static (string Language, long At, int Failures) _textsFailed;  // a language whose table could not be read yet
     private static readonly Dictionary<uint, uint> ItemTags = new();
 
     /// <summary>Tests: the data to answer from (null: the game's again).</summary>
     internal static Func<string>? LanguageOverride;
 
+    /// <summary>Tests: the game's data, and a GameTextStore source that ships <paramref name="language"/> with the table
+    /// <paramref name="texts"/> (read now; null: a table not readable yet, as while the game has not opened its content index).</summary>
     internal static void UseForTests(GameNameLayout layout, Dictionary<uint, Guid> items, Dictionary<uint, (uint, uint)> workshops,
         Dictionary<uint, (uint, uint)> recipes, string language, Dictionary<uint, string>? texts, Dictionary<uint, uint>? itemTags = null)
     {
         lock (Gate)
         {
-            _data = new Loaded { Layout = layout, Items = items, Workshops = workshops, Recipes = recipes, Collection = null, LanguageValues = new() };
-            _texts = (language, texts);
-            _loading = _textsLoading = null;
+            _data = new Loaded { Layout = layout, Items = items, Workshops = workshops, Recipes = recipes };
+            _loading = null;
             ItemTags.Clear();
             if (itemTags != null) foreach (var (k, v) in itemTags) ItemTags[k] = v;
             LanguageOverride = () => language;
+        }
+        GameTextStore.UseSource(new TestTexts(language, texts));
+        if (texts != null) GameTextStore.LoadAsync(language, CancellationToken.None).GetAwaiter().GetResult();  // read now, as a test expects
+    }
+
+    // a store source that ships one language with a given table (null: the table is not readable yet, as while it loads)
+    private sealed class TestTexts(string language, Dictionary<uint, string>? texts) : IGameTextSource
+    {
+        public string? Unavailable => null;
+        public IReadOnlyList<string> Languages => [language];
+        public Dictionary<uint, string>? Read(string l, out string reason)
+        {
+            reason = l == language ? (texts is null ? "not readable yet" : "") : GameTextStore.NotShipped(l, Languages);
+            return l == language && texts is not null ? new Dictionary<uint, string>(texts) : null;
         }
     }
 
@@ -226,14 +190,13 @@ internal static class GameNames
         lock (Gate)
         {
             _data = null;
-            _texts = null;
-            _loading = _textsLoading = null;
+            _loading = null;
             _failedAt = 0;
             _failures = 0;
-            _textsFailed = default;
             ItemTags.Clear();
             LanguageOverride = null;
         }
+        GameTextStore.UseSource(null);
     }
 
     /// <summary>The language the texts are wanted in: the game's ("de-de") on a client, "en-us" on a server.</summary>
@@ -279,9 +242,6 @@ internal static class GameNames
                     Items = items,
                     Workshops = One("keen::WorkshopRegistryResource") is { } w ? GameNameData.Workshops(w, layout) : new(),
                     Recipes = One("keen::RecipeRegistryResource") is { } r ? GameNameData.Recipes(r, layout) : new(),
-                    Collection = One("keen::LocaTagCollectionResource"),
-                    LanguageValues = (GameTypes.Find("keen::LanguageId")?.EnumValues ?? [])
-                        .GroupBy(v => GameNameData.LanguageKey(v.Name)).ToDictionary(g => g.Key, g => g.First().Value),
                 };
                 if (d.Items.Count == 0) d = null;  // the resource service is not up yet
             }
@@ -317,50 +277,16 @@ internal static class GameNames
     public static Guid? ItemGuid(ItemId id, bool wait = false) =>
         Data(wait) is { } d && d.Items.TryGetValue(id.Value, out var g) ? g : null;
 
-    /// <summary>The text of a loca tag in <see cref="Language"/>; null while the table loads (started here), on a server
-    /// (no texts in its data), or for an unknown tag.</summary>
+    /// <summary>The text of a loca tag in <see cref="Language"/>, markup out and trimmed; null while the table loads (GameTextStore
+    /// reads it on a worker, started here), on a server (no texts in its data), or for an unknown or empty text. A language the
+    /// game does not ship reads English, as before.</summary>
     public static string? Text(uint tag)
     {
         if (tag == 0) return null;
         var lang = Language;
-        lock (Gate)
-        {
-            if (_texts is { } t && t.Language == lang) return t.Texts is { } m && m.TryGetValue(tag, out var s) && s.Length > 0 ? s : null;
-            // a table that could not be read (the game has not opened its content index yet): again after 5 s, doubling, at most 5 min
-            if (_textsFailed.Language == lang && Environment.TickCount64 - _textsFailed.At < RetryDelay.Of(_textsFailed.Failures, 5_000, 300_000))
-                return null;
-            if (_textsLoading == null && Data() is { Collection: not null } d)
-            {
-                var want = lang;
-                _textsLoading = Task.Run(() => LoadTexts(d, want));
-            }
-        }
-        return null;
-    }
-
-    private static void LoadTexts(Loaded d, string lang)
-    {
-        Dictionary<uint, string>? table = null;
-        try
-        {
-            if (d.LanguageValues.TryGetValue(lang, out var v) || d.LanguageValues.TryGetValue("en-us", out v))
-                if (GameNameData.LanguageBlob(d.Collection, d.Layout, v) is { } hash && ResourceStore.ReadBlob(hash) is { } blob)
-                    table = GameNameData.Table(blob, d.Layout);
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            Backend.Current.Log(0, LogLevel.Debug, $"Kiln.Items: the game's {lang} texts could not be read: {e.Message}");
-        }
-        lock (Gate)
-        {
-            if (table != null)
-            {
-                _texts = (lang, table);
-                _textsFailed = default;
-            }
-            else _textsFailed = (lang, Environment.TickCount64, _textsFailed.Language == lang ? _textsFailed.Failures + 1 : 1);
-            _textsLoading = null;
-        }
+        if (GameTextStore.Unavailable is null && GameTextStore.Languages is { Count: > 0 } shipped && !shipped.Contains(lang) && shipped.Contains("en-us"))
+            lang = "en-us";
+        return GameTextStore.Text(tag, lang) is { } s && GameTextData.Plain(s) is { Length: > 0 } p ? p : null;
     }
 
     /// <summary>A game item's name in <see cref="Language"/>, or null (not a game item, not loaded yet, a server).</summary>
@@ -386,5 +312,9 @@ internal static class GameNames
         Data() is { } d && d.Recipes.TryGetValue(recipe, out var r) ? (r.NameTag, new ItemId(r.FirstOutput)) : null;
 
     /// <summary>Starts reading what the names need (the data and this language's texts) in the background.</summary>
-    public static void Preload() => _ = Text(1);
+    public static void Preload()
+    {
+        _ = Data();
+        _ = Text(1);
+    }
 }

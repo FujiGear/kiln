@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The game's texts in a chosen language (0.2.0-dev.31.13, mod API 0.2.22): Kiln.Api's GameTextData readers on loca bytes laid
-// out as client 26430625 lays them out (GameTextLayout.Measured), the per-language store (GameTextStore), and the public
+// The game's texts in a chosen language (0.2.0-dev.31.13, mod API 0.2.22): the Gate's localTexts as GameTextStore reads it (since
+// 0.2.0-dev.32 G3b: pages of a language's table, a fake of kiln.gate's read_json; the table's own rules are localtexts.h's, tested
+// natively in localtexts_test), the per-language store (GameTextStore), and the public
 // members built on it: Content.TextLanguages / TryGetTexts / LoadTextsAsync / TextIn, Items.TextTags / Description /
 // DisplayName(item, language). Invented texts and ids.
 using System.Buffers.Binary;
@@ -54,8 +55,6 @@ internal sealed class ScriptedTexts : IGameTextSource
 [Collection("game names")]
 public sealed class GameTextsTests : IDisposable
 {
-    private static readonly GameTextLayout L = GameTextLayout.Measured;
-
     public GameTextsTests()
     {
         GameTextStore.ResetForTests();
@@ -109,92 +108,170 @@ public sealed class GameTextsTests : IDisposable
 
     // ---- readers -------------------------------------------------------------------------------------------------
 
-    [Fact]
-    public void The_measured_layout_is_the_clients_reflection()
-    {
-        // tools/kfc types on client 26430625: LocaTagCollectionResource.languages @0x20, LocaTagCollectionResourceLanguage 40 B
-        // {language @0, data @8}, LocaTagResource 24 B {id @0, text @4}
-        Assert.Equal(new GameTextLayout(0x20, 40, 0, 8, 24, 0, 4), L);
-        Assert.True(L.Valid);
-        Assert.False((L with { TagText = 20 }).Valid);   // a string header past its row
-    }
+    // ---- the Gate's localTexts, as GameTextStore reads it (dev.32 G3b) ----------------------------------------------
 
-    [Fact]
-    public void A_collection_lists_each_language_with_its_blob_hash()
+    /// <summary>A fake of kiln.gate's read_json over localTexts: the binder's pages (whole rows, at most 60 KiB of JSON each, a row
+    /// larger than that a page of its own), its refusals by code, and a gate a test can hold a page read on.</summary>
+    private sealed class FakeGate : IGateTextReads
     {
-        var c = new TestBlob(40);
-        var langs = c.Array(L.Languages, 3, L.LanguageStride);
-        for (var i = 0; i < 3; i++)
+        public readonly Dictionary<string, List<(uint Tag, string Text)>> Tables = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, int> Refuse = new(StringComparer.Ordinal);   // language -> rc of its count/pages/texts
+        public int LanguagesRc;
+        public int CountDelta;
+        public ManualResetEventSlim? Hold;
+        public readonly List<string> Asked = [];
+
+        private static string Row(uint tag, string text) =>
+            new System.Text.Json.Nodes.JsonObject { ["tag"] = tag, ["text"] = text }.ToJsonString();
+
+        public static List<List<string>> Pages(List<(uint Tag, string Text)> rows)
         {
-            c.I32(langs + i * L.LanguageStride + L.LanguageValue, new[] { 1, 3, 16 }[i]);
-            c.Bytes(langs + i * L.LanguageStride + L.LanguageData, Enumerable.Repeat((byte)(i + 1), 16).ToArray());
+            var pages = new List<List<string>> { new() };
+            var size = 2;
+            foreach (var (tag, text) in rows)
+            {
+                var r = Row(tag, text);
+                var add = Encoding.UTF8.GetByteCount(r) + (size > 2 ? 1 : 0);
+                if (size > 2 && size + add > 60 * 1024)
+                {
+                    pages.Add([]);
+                    size = 2 + Encoding.UTF8.GetByteCount(r);
+                }
+                else size += add;
+                pages[^1].Add(r);
+            }
+            return pages;
         }
-        var list = GameTextData.Languages(c.Done, L)!;
-        Assert.Equal([1L, 3, 16], list.Select(x => x.Value));
-        Assert.Equal(Enumerable.Repeat((byte)2, 16), list[1].Hash);
-        var bad = c.Done;
-        BinaryPrimitives.WriteUInt32LittleEndian(bad.AsSpan(L.Languages + 4), 99);  // more rows than the bytes hold
-        Assert.Null(GameTextData.Languages(bad, L));
-        Assert.Equal("de-de", GameTextData.LanguageKey("De_De"));
-        Assert.Equal("es-419", GameTextData.LanguageKey("Es_419"));
+
+        public int ReadJson(string reference, out string text)
+        {
+            lock (Asked) Asked.Add(reference);
+            text = "";
+            var m = System.Text.RegularExpressions.Regex.Match(reference, @"^localTexts\[([a-z0-9-]+)(?::(\d+))?\]\.(\w+)$");
+            if (!m.Success) return GateGameTextSource.RcNotFound;
+            var (lang, page, field) = (m.Groups[1].Value, m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 0, m.Groups[3].Value);
+            if (field == "languages")
+            {
+                if (LanguagesRc != 0) return LanguagesRc;
+                text = new System.Text.Json.Nodes.JsonArray(Tables.Keys.Select(k => (System.Text.Json.Nodes.JsonNode?)k).ToArray()).ToJsonString();
+                return GateGameTextSource.RcOk;
+            }
+            if (field == "shipped")
+            {
+                text = Tables.ContainsKey(lang) ? "true" : "false";
+                return GateGameTextSource.RcOk;
+            }
+            if (!Tables.TryGetValue(lang, out var rows)) return GateGameTextSource.RcNotFound;
+            if (Refuse.TryGetValue(lang, out var rc)) return rc;
+            var pages = Pages(rows);
+            switch (field)
+            {
+                case "count": text = (rows.Count + CountDelta).ToString(System.Globalization.CultureInfo.InvariantCulture); return GateGameTextSource.RcOk;
+                case "pages": text = pages.Count.ToString(System.Globalization.CultureInfo.InvariantCulture); return GateGameTextSource.RcOk;
+                case "texts":
+                    Hold?.Wait(TimeSpan.FromSeconds(10));
+                    if (page >= pages.Count) return GateGameTextSource.RcNotFound;
+                    text = "[" + string.Join(",", pages[page]) + "]";
+                    return text.Length <= 64 * 1024 - 1 ? GateGameTextSource.RcOk : 5;
+            }
+            return GateGameTextSource.RcNotFound;
+        }
     }
 
-    [Fact]
-    public void A_table_keeps_the_markup_drops_trailing_nuls_and_refuses_bytes_outside_the_blob()
-    {
-        var t = new TestBlob(8);
-        var rows = t.Array(0, 4, L.TagStride);
-        t.U32(rows, 7);
-        t.String(rows + L.TagText, "Holzscheite");
-        t.U32(rows + L.TagStride, 42);
-        t.Raw(rows + L.TagStride + L.TagText, Encoding.UTF8.GetBytes("<b>Kohlenmeiler</b> \0\0"));
-        t.U32(rows + 2 * L.TagStride, 0);                                     // tag 0: left out
-        t.String(rows + 2 * L.TagStride + L.TagText, "ignored");
-        t.U32(rows + 3 * L.TagStride, 43);                                    // an empty text stays (an answer is null for it)
-        var table = GameTextData.Table(t.Done, L)!;
-        Assert.Equal(3, table.Count);
-        Assert.Equal("<b>Kohlenmeiler</b> ", table[42]);                     // markup kept, trailing NULs off
-        Assert.Equal("", table[43]);
-        Assert.Equal("Kohlenmeiler", GameTextData.Plain(table[42]));
-        var bad = t.Done;
-        BinaryPrimitives.WriteInt32LittleEndian(bad.AsSpan(rows + L.TagText), 100_000);
-        Assert.Null(GameTextData.Table(bad, L));                              // never a table with a wrong text
-        Assert.Null(GameTextData.Table(new byte[4], L));
-    }
+    private static GateGameTextSource Source(FakeGate gate, ModSide side = ModSide.Client) => new(() => gate) { Side = () => side };
 
     [Fact]
-    public void A_layout_whose_id_or_language_leaves_its_row_reads_nothing_and_never_throws()
+    public void A_language_is_read_through_the_Gates_pages_whole_with_a_row_at_the_60_KiB_split()
     {
-        // review 31.13: Valid checked the string and data fields against the stride, not the tag id or the language value
-        Assert.False((L with { TagId = 22 }).Valid);
-        Assert.False((L with { LanguageValue = 38 }).Valid);
-        // the readers on their own: the last row's id read past the blob is no table, never an exception (Content.TextIn,
-        // Content.TextLanguages and GameTextStore.Resolve read the collection on the caller's thread)
-        var table = new byte[8 + 24];
-        BinaryPrimitives.WriteInt32LittleEndian(table, 8);
-        BinaryPrimitives.WriteUInt32LittleEndian(table.AsSpan(4), 1);
-        Assert.Null(GameTextData.Table(table, L with { TagId = 22 }));
-        var collection = new byte[0x20 + 8 + 40];
-        BinaryPrimitives.WriteInt32LittleEndian(collection.AsSpan(0x20), 8);
-        BinaryPrimitives.WriteUInt32LittleEndian(collection.AsSpan(0x24), 1);
-        Assert.Null(GameTextData.Languages(collection, L with { LanguageValue = 38 }));
-    }
+        var gate = new FakeGate();
+        // rows of 1 KiB, then one whose row ends exactly at 60 KiB of its page, then the next page's rows
+        var rows = new List<(uint, string)>();
+        var size = 2;
+        uint tag = 1;
+        while (size + 1100 < 60 * 1024 - 2000)
+        {
+            var t = new string((char)('a' + tag % 26), 1000);
+            rows.Add((tag, t));
+            size += Encoding.UTF8.GetByteCount(new System.Text.Json.Nodes.JsonObject { ["tag"] = tag, ["text"] = t }.ToJsonString()) + (rows.Count > 1 ? 1 : 0);
+            tag++;
+        }
+        var empty = Encoding.UTF8.GetByteCount(new System.Text.Json.Nodes.JsonObject { ["tag"] = tag, ["text"] = "" }.ToJsonString()) + 1;
+        rows.Add((tag++, new string('q', 60 * 1024 - size - empty)));
+        rows.Add((tag++, "<b>Gehacktes</b> Holz."));
+        rows.Add((tag++, "Zeile mit \"Anführungszeichen\" und ünïcödé"));
+        gate.Tables["de-de"] = rows;
+        gate.Tables["en-us"] = [(7, "Wood Logs")];
+        var pages = FakeGate.Pages(rows);
+        Assert.Equal(2, pages.Count);
+        Assert.Equal(60 * 1024, Encoding.UTF8.GetByteCount("[" + string.Join(",", pages[0]) + "]"));   // the row at the split stays on page 0
 
-    [Fact]
-    public void A_text_longer_than_the_limit_is_left_out_and_the_others_stay()
-    {
-        // GameTextData.MaxTextBytes says "longer ones are left out, never cut": one long text in the blob must not take the
-        // whole language away (review 31.13)
-        var t = new TestBlob(8);
-        var rows = t.Array(0, 2, L.TagStride);
-        t.U32(rows, 7);
-        t.String(rows + L.TagText, "Holzscheite");
-        t.U32(rows + L.TagStride, 8);
-        t.Raw(rows + L.TagStride + L.TagText, Enumerable.Repeat((byte)'a', GameTextData.MaxTextBytes + 1).ToArray());
-        var table = GameTextData.Table(t.Done, L)!;
+        var table = Source(gate).Read("de-de", out var why);
+
+        Assert.Equal("", why);
         Assert.NotNull(table);
-        Assert.Equal("Holzscheite", table[7]);
-        Assert.False(table.ContainsKey(8));
+        Assert.Equal(rows.Count, table!.Count);
+        foreach (var (t, text) in rows) Assert.Equal(text, table[t]);
+        Assert.Contains("localTexts[de-de:1].texts", gate.Asked);
+        Assert.DoesNotContain("localTexts[de-de:2].texts", gate.Asked);
+        Assert.Equal(["de-de", "en-us"], Source(gate).Languages);
+    }
+
+    [Fact]
+    public void The_Gates_refusals_are_the_stores_reasons_and_a_server_never_asks()
+    {
+        var gate = new FakeGate();
+        gate.Tables["en-us"] = [(1, "One")];
+        gate.Tables["de-de"] = [(1, "Eins")];
+        gate.Tables["fr-fr"] = [(1, "Un")];
+        gate.Refuse["de-de"] = GateGameTextSource.RcUnavailable;
+        gate.Refuse["fr-fr"] = GateGameTextSource.RcInternal;
+
+        Assert.Null(Source(gate).Read("pt-br", out var why));
+        Assert.Equal(GameTextStore.NotShipped("pt-br", ["en-us", "de-de", "fr-fr"]), why);
+        Assert.Null(Source(gate).Read("de-de", out why));
+        Assert.Contains("not readable yet", why);
+        Assert.Null(Source(gate).Read("fr-fr", out why));
+        Assert.Contains("does not read as a text table", why);
+        gate.CountDelta = 1;   // a page changed under the reader
+        Assert.Null(Source(gate).Read("en-us", out why));
+        Assert.Contains("changed while they were read", why);
+
+        // a dedicated server: the store's reason, and the Gate is not asked at all
+        var asked = gate.Asked.Count;
+        var server = Source(gate, ModSide.Server);
+        Assert.Equal(GameTextStore.ServerReason, server.Unavailable);
+        Assert.Empty(server.Languages);
+        Assert.Null(server.Read("en-us", out why));
+        Assert.Equal(GameTextStore.ServerReason, why);
+        Assert.Equal(asked, gate.Asked.Count);
+
+        // no kiln.gate; no localTexts on the Gate (the binder did not attach)
+        Assert.NotNull(new GateGameTextSource(() => null) { Side = () => ModSide.Client }.Unavailable);
+        var none = new FakeGate { LanguagesRc = GateGameTextSource.RcNotFound };
+        var src = Source(none);
+        Assert.Empty(src.Languages);
+        Assert.Contains("localTexts is not on this game's Gate", src.Unavailable);
+    }
+
+    [Fact]
+    public void A_table_being_read_never_holds_up_the_menus_questions()
+    {
+        // GameTextStore reads a table on its worker; the main menu's thread asks Unavailable, Languages and Text meanwhile
+        var gate = new FakeGate { Hold = new ManualResetEventSlim(false) };
+        gate.Tables["en-us"] = [(7, "Wood Logs")];
+        gate.Tables["de-de"] = [(7, "Holzscheite")];
+        var source = Source(gate);
+        Assert.Equal(["en-us", "de-de"], source.Languages);   // read once, before any table
+        GameTextStore.UseSource(source);
+        Assert.Null(GameTextStore.TryGet("de-de"));              // starts the read; it waits in the page read
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Null(GameTextStore.Unavailable);
+        Assert.Equal(["en-us", "de-de"], GameTextStore.Languages);
+        Assert.Null(GameTextStore.Text(7, "de-de"));
+        Assert.Equal("de-de", GameTextStore.Resolve("de"));
+        Assert.True(sw.ElapsedMilliseconds < 1000, $"the menu's questions took {sw.ElapsedMilliseconds} ms");
+        gate.Hold.Set();
+        Assert.Equal("Holzscheite", Eventually(() => GameTextStore.Text(7, "de-de")));
     }
 
     [Fact]
