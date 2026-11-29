@@ -22,6 +22,7 @@
 #include "gate_test_support.h"
 #include "../src/gate_schema.g.h"
 #include "../src/services/client_gate.h"
+#include "../src/services/client_gate_build.h"
 #include "../src/services/gate_actions_store.h"
 #include "../../services/audio/gate_kind.h"
 #include "../../services/camera/gate_kind.h"
@@ -398,6 +399,33 @@ void audio_mapper() {
           "audio: a scene past the game's 7 is refused (the schema)");
 }
 
+void build_mapper() {
+    A::Args a;
+    std::string why;
+    KilnBuildingInput in{};
+    check(args_of(gs::kLocalPlayerActions, gs::kLocalPlayerActBuild, R"({"action": "select", "item": 812, "slot": 3})", &a, &why) &&
+              cg::build_from_args(a, 42, &in, &why) && in.size == sizeof in && in.action == KILN_BUILDING_ACTION_SELECT &&
+              in.player == 42 && in.item_id == 812 && in.slot == 3 && in.scale[0] == 1 && in.rotation[3] == 1,
+          "build: select an item in slot 3 for the local player (scale 1, identity rotation)");
+    check(args_of(gs::kLocalPlayerActions, gs::kLocalPlayerActBuild, R"({"action": "place", "position": [1, 2, 3], "rotation": [0, 0.7071, 0, 0.7071]})", &a, &why) &&
+              cg::build_from_args(a, 42, &in, &why) && in.action == KILN_BUILDING_ACTION_PLACE && in.position[2] == 3 && in.rotation[1] > 0.7,
+          "build: place at a position, rotated");
+    check(args_of(gs::kLocalPlayerActions, gs::kLocalPlayerActBuild, R"({"action": "place"})", &a, &why) &&
+              !cg::build_from_args(a, 42, &in, &why) && has(why, "position"),
+          "build: place without a position is refused");
+    check(args_of(gs::kLocalPlayerActions, gs::kLocalPlayerActBuild, R"({"action": "dismantle", "position": [0, 0, 0]})", &a, &why) &&
+              !cg::build_from_args(a, 42, &in, &why) && has(why, "target"),
+          "build: dismantle without its target is refused");
+    check(args_of(gs::kLocalPlayerActions, gs::kLocalPlayerActBuild, R"({"action": "remove", "position": [0, 0, 0], "scale": [1, 0, 1]})", &a, &why) &&
+              !cg::build_from_args(a, 42, &in, &why) && has(why, "scale"),
+          "build: a scale of 0 is refused");
+    check(!args_of(gs::kLocalPlayerActions, gs::kLocalPlayerActBuild, R"({"action": "jump"})", &a, &why) && has(why, "action"),
+          "build: an action the schema does not name is refused");
+    check(args_of(gs::kLocalPlayerActions, gs::kLocalPlayerActBuild, R"({"action": "undo"})", &a, &why) &&
+              cg::build_from_args(a, 42, &in, &why) && in.action == KILN_BUILDING_ACTION_UNDO,
+          "build: undo needs nothing more");
+}
+
 }  // namespace
 
 int main() {
@@ -407,5 +435,6 @@ int main() {
     screen_mapper();
     camera_mapper();
     audio_mapper();
+    build_mapper();
     return finish("client_gate_test");
 }

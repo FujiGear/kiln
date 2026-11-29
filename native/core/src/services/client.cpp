@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localPlayer (the game client's world session, local player, input writer and game input kiln.client
+// reads and emits through the local player's own input path: the client-owned kind localPlayer,
+// schema/registry/localPlayer.json; DESIGN 8.1 G15)
 // kiln.client: side, session state and the local player for mods; the client world's tick and task queue.
+// The Gate (lane G15): kiln.client is the binder of the client-owned kind localPlayer (client_gate_kinds.cpp); its building
+// requests are recorded with the Gate under their caller.
 // The local player: the client world's "LocalPlayerData" singleton holds the local player's entity id at
 // client.local_player.entity (EMF ENGINE_MAP 1.5: isLocalPlayer(id, lpd) = *(u32*)(lpd+4) == id; re-derived for the
 // client build in docs/re/client.md). Read on the main thread at each client-world Pre and cached for any thread; it is
@@ -22,6 +27,7 @@
 #include "../tick.h"
 #include "../worldinfo.h"
 #include "client_building_input.h"
+#include "client_gate_build.h"
 #include "client_input.h"
 #include "hooks_chain.h"
 #include "hooks_internal.h"
@@ -65,6 +71,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
+    if (ev->kind == KILN_WORLD_CLIENT && ev->event == KILN_WORLD_STARTED) clientgate::client_gate_start();  // the Gate's localPlayer
     if (ev->kind == KILN_WORLD_CLIENT && ev->event == KILN_WORLD_STOPPING) {
         g_local.store(0, std::memory_order_release);
         g_lpd_world = g_lpd = 0;  // main thread: the client world is destroyed there
@@ -273,7 +280,10 @@ building_input::Env env_for(KilnOwner owner) {
 
 KilnResult KILN_CALL c_building_input_submit(KilnOwner owner, uint64_t expected_session, const KilnBuildingInput* input,
                                              uint32_t* request_id) {
-    return building_input::submit(env_for(owner), owner, expected_session, input, request_id);
+    const KilnResult rc = building_input::submit(env_for(owner), owner, expected_session, input, request_id);
+    // the Gate (G15): the request recorded under its caller as localPlayer's build (client_gate_kinds.cpp)
+    if (owner) clientgate::client_gate_noted(owner, 0, "kiln.client building_input_submit", rc, rc == KILN_OK && request_id ? *request_id : 0);
+    return rc;
 }
 KilnResult KILN_CALL c_building_input_status(KilnOwner owner, uint32_t request_id, uint32_t* state) {
     return building_input::status(env_for(owner), owner, request_id, state);
@@ -345,6 +355,7 @@ bool init() {
     }
     client_input::observation_ready(nullptr);
     install_building_input();
+    clientgate::client_gate_start();  // the Gate's localPlayer (again at a client world's start if the Gate came later)
     return true;
 }
 
