@@ -237,12 +237,13 @@ internal sealed class VillagerFights
             f.Options = options;
             _game.Values(v.Entity, LevelFor(f), options.HealthFactor, options.DamageFactor, options.Style, arsenal);
             if (order is VillagerFightOrder.Watch && f.Mode != VillagerCombatMode.Fighting) Civilian(f);
-            else if (!Engage(f, out var why)) return Undo(f, why);
+            else if (!Engage(f, out var why)) return fresh ? Undo(f, why) : Dropped(f, from, why);
         }
         catch (Exception ex) when (Refusal(ex))
         {
             // a native refusal (Creatures.Check throws): nothing of the order stays half done
-            return Undo(f, $"the game refused a part of the order ({ex.Message})");
+            var why = $"the game refused a part of the order ({ex.Message})";
+            return fresh ? Undo(f, why) : Dropped(f, from, why);
         }
         if (from == VillagerCombatMode.Downed)  // his mod ordered him up
             _game.Post(new VillagerRecoveredEvent(f.V, VillagerDownedOutcome.StayDown, _game.Health(v.Entity)?.Current ?? 0, f.Mod?.Info));
@@ -385,6 +386,32 @@ internal sealed class VillagerFights
         return No(VillagerCombatRefusal.Unavailable, why);
     }
 
+    // An order Kiln had taken is refused afterwards (Living Legends #39): undone as Undo, and his mod hears it (a Refused
+    // change back to civilian, the order gone). Undo alone is for a first order, whose refusal the Fight's result says.
+    private VillagerCombatResult Dropped(Entry f, VillagerCombatMode from, string why)
+    {
+        var r = Undo(f, why);
+        _game.Post(new VillagerCombatChangedEvent(f.V, from, VillagerCombatMode.Civilian, null, VillagerCombatChange.Refused,
+            f.Mod?.Info, r.Refusal, r.Reason));
+        return r;
+    }
+
+    // A switch refused after the order was taken, on a later step (a sleeper got up, a recovery): a Watch stays his and he
+    // keeps watching as a civilian (as when the alarm's own switch is refused); any other order is dropped. Either way a
+    // Refused change says it.
+    private void Refused(Entry f, VillagerCombatMode from, string why)
+    {
+        if (f.Order is not VillagerFightOrder.Watch)
+        {
+            Dropped(f, from, why);
+            return;
+        }
+        _game.Warn($"villager {f.V.Entity}: {why}; he stays a civilian and keeps watching");
+        Civilian(f);
+        _game.Post(new VillagerCombatChangedEvent(f.V, from, VillagerCombatMode.Civilian, f.Order, VillagerCombatChange.Refused,
+            f.Mod?.Info, VillagerCombatRefusal.Unavailable, why));
+    }
+
     // His order ends: a civilian of his own again, his body's values back.
     private void End(Entry f, VillagerCombatChange reason)
     {
@@ -487,7 +514,7 @@ internal sealed class VillagerFights
             f.Mode = VillagerCombatMode.Fighting;
             if (!Switch(f, out var why))  // his worker never ran meanwhile; his brain comes back on
             {
-                Undo(f, why);
+                Refused(f, VillagerCombatMode.Downed, why);
                 return;
             }
             Changed(f, VillagerCombatMode.Downed, VillagerCombatChange.Recovered);
@@ -550,7 +577,7 @@ internal sealed class VillagerFights
                 return;
             case VillagerCombatMode.Fighting when f.WakeUntilMs > 0:
                 if (!Wakes(_game.StateOf(e)) || now >= f.WakeUntilMs)
-                    if (!Switch(f, out var refused)) Undo(f, refused);
+                    if (!Switch(f, out var refused)) Refused(f, VillagerCombatMode.Fighting, refused);
                 return;
         }
         switch (f.Order)
