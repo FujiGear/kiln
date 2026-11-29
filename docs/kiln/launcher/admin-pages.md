@@ -117,7 +117,10 @@ web harness) at 1280×800.
 - `tools/launcher/mock-admin.py`: KAP/1 mock server (`serve [--port] [--dir DIR] [--fixture-hello] [--fixture F]`; DIR
   gets `kiln/data/kiln-admin/{endpoint.json,admin-token}`; the default token is the handshake test vector), a client
   (`call`, `watch`), `capture --server <dir>` (a local capture, paths made anonymous), `synthesize [--from capture]`
-  (the committed synthetic fixture) and `selftest`.
+  (the committed synthetic fixture) and `selftest`. `synthesize` keeps Kiln's own results (`KILN_OWNED`) and makes
+  everything game-derived (items, content, creatures, the log, `altars_list`'s altars): a new op's result goes there,
+  not into `synthetic.json` by hand, or the next regeneration drops it. `synthesize --check` writes nothing and exits 1
+  when the committed file is not what `synthesize` writes (its timestamp aside).
 - Screenshots: `node tools/launcher/admin-shots.mjs [--server lab] [--prefix mock-]` → `.out/launcher/admin-shots/`.
 
 ## The @kiln/admin-ui package
