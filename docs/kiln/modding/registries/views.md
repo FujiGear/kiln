@@ -35,7 +35,7 @@ var maxStack = RegistryViews.Find("items")!["game:material_t1_wood_logs"].Get<in
 | `RegistryViews.All`, `Find(name)` | every view, stable ones first; one by its name |
 | `RegistryView.Tier` | `Stable` (a registry) or `Advanced` |
 | `RegistryView.Fields`, `Field(path)` | the fields on this build: Kiln path, type, element type, values, the view an id names (`Ref`), `ReadOnly`, `State` (`Readable`, `Unread`, `Removed`; a registry field `Mapped`, `Unmapped`, `Unproven`), `Reason`, and `CoveredBy` (`"items.maxStack"`: the registry field over the same member; of several, the one that maps it one to one, else the one whose own member it is, never a formula that only reads it), `Exact` when that field holds the same number or true/false (not an enum's own names, a formula or another conversion) |
-| `RegistryView.Select(selector)` | ids by an id, a case-insensitive glob over ids, or an entry's debug name (a stable view reads it as a registry edit does: `Material_T1_Wood_Logs` is `game:material_t1_wood_logs`, `Material_*` `game:material_*`) |
+| `RegistryView.Select(selector)` | ids by an id, a case-insensitive glob over ids, or an entry's debug name (a stable view reads it as a registry edit does: `Material_T1_Wood_Logs` is `game:material_t1_wood_logs`, `Material_*` `game:material_*`); on an advanced view also `guid:<GUID>`, the Kiln id of a GUID a live API gave you (below) |
 | `view[id].Get<T>(field)`, `TryGet<T>(field, out value, out reason)` | one field, typed (`int`, `long`, `double`, `bool`, `string`, `string[]`, `RegistryId`, `TimeSpan`, `JsonNode`) |
 | `view.TryRead(id, field, out JsonNode? value, out string? reason)` | one field as JSON |
 | `view[id].Snapshot()` | every field of one entry, and per field why the others did not read |
@@ -145,9 +145,33 @@ the field's schema type first.
 | What | Stable view | Advanced view |
 |---|---|---|
 | view | the registry's name | the type's name without its namespaces and a `Resource` suffix, lower camel case (`npcDialog`); a name a registry holds, or that two or more types derive, is none of theirs: each gets its namespaced form (`ecsTemplate`) where only it derives that, else `<name>_<8 hex>` (below) |
-| entry ids | the registry's ([README.md](README.md#ids)) | the same rule: `game:<debug name in lower case>`, clash suffixes `~<8 hex>`; an entry without a name `game:<view in lower case>_<first 8 hex of its GUID>` |
+| entry ids | the registry's ([README.md](README.md#ids)) | the same rule: `game:<debug name in lower case>`, clash suffixes `~<8 hex>`; an entry without a name `game:<view in lower case>_<first 8 hex of its GUID>`; a resource in several parts is one entry per part (below). A GUID's text is the game's (`023b8911-d151-4d56-887b-40c0f09da660`, as the registries, the game's data and `Guid.ToString()` write it; before 0.2.0-dev.32 final the views wrote the first three groups' bytes the other way round) |
 | fields | the schema's | each member's name in lower camel case, dotted through structs (`setup.radius`); a list is a field of its own and its elements' fields are `<list>[].<field>`; read one with an index (`rewardItems[2].count`) |
 | values | the schema's | numbers, `true`/`false`, an enum's or flags' values in lower camel case, ids, text, lists |
+
+**The Kiln id of a GUID a live API gave you.** Live APIs name game data by GUID (a spawned entity's `Template`, a boss kill's
+template); `Select("guid:" + guid)` on an advanced view turns it into the entry's Kiln id, which every view and registry read takes:
+
+```csharp
+// template: a GUID a live API gave you (Kiln.Spawn's Template of a spawned entity, a boss kill's template)
+if (!RegistryViews.Available) return;                                                     // the views open after the stage
+if (RegistryViews.Find("template") is { } templates && templates.Select("guid:" + template) is [var id, ..])
+    Log.Info($"{id.Value}: level {templates[id].Get<int>("components[level].dataStorage[0]")}");
+```
+
+The GUID is its usual text in any case (`Guid.ToString()`, braces allowed); a GUID no entry has selects none, and a malformed one
+is `ArgumentException`. A resource in several parts gives part 0's id first, then its parts'. A template's id is its id in the
+impacts, creatures and storage registries too. A registry's own view takes no `guid:` selector (`ArgumentException`): use its
+entry view (`template`). Since 0.2.0-dev.32.
+
+**A resource in several parts** (the world scene: one resource of `sceneEntityChunk`, its 1,601 chunks as parts, part `z * 40 + x`
+for the 40 by 40 chunks of 256 m and part 1600 the global chunk with the map's spires, shrines and wells) is one entry per part,
+each reading that part's own data. Part 0 has the resource's id (the id it always had), part k is `<that id>.p<k>`
+(`game:<scene>.p1600`; a clash suffix stays last: `game:<scene>.p3~1a2b3c4d`, and a part id another entry already holds takes
+its GUID's hex as the suffix). A selector by name, and an id field that names the resource by its GUID, name part 0;
+`Select("game:<scene>.p*")` lists the other parts. The part numbers are the game's: an alias-table pin names a resource by its
+GUID and its parts follow its id, and a game update that changes a resource's parts moves what those ids name (the maintainer's
+check below warns, and the release notes say so). Since 0.2.0-dev.32 (review of J1d); before, a view listed part 0 alone.
 
 The advanced names start as the game's on the first build Kiln maps and are Kiln's from then on: when a game update renames
 a type, a member or an enum's value, Kiln's alias table (`regmap/views.json`, Kiln's part like the rest of `regmap/`) keeps the
@@ -171,9 +195,11 @@ The catalog (`views_json`) lists every name a type derived but did not get (`col
 types got instead) and every advanced view's type hash (an identifier). kiln.content writes it for each game build to
 `<game>/kiln/data/content/registry/views-<side>-<exe sha256>.json`, and again when a Kiln update changes it (the registries and
 the alias table are Kiln's part of it); since 0.2.0-dev.32 the file also lists each view's variant fields' kinds with their type
-hashes. `tools/registrygen/views_check.py --old <proven build's> --new <new build's>` is the maintainer's check before a release (a
-view or kind name that names other data, a name the new build refuses or a registry took), and without arguments it checks the
-alias table (tools/check.sh).
+hashes, and how many parts a view's resources have (`"parts"`, when more than one). `tools/registrygen/views_check.py --old
+<proven build's> --new <new build's>` is the maintainer's check before a release (errors: a view or kind name that names other
+data, a name the new build refuses or a registry took; warnings: a name or kind gone, a view whose resources have other parts
+now), and without arguments it checks the alias table (tools/check.sh; an `ids` row that names a part, `<id>.p<k>`, is an
+error: pin the resource).
 
 ## Refusals
 

@@ -631,6 +631,121 @@ int main() {
         fs::remove_all(dir, ec);
     }
 
+    // ---- review of J1d (G3b): a resource in several parts (the world scene: one GUID, its chunks as parts, the last part the global
+    // chunk) lists one entry per part, each reading its own part: part 0 keeps the resource's id, part k is "<id>.p<k>"; a name
+    // selects part 0, a reference by GUID names part 0; the catalog file says how many parts the view's resources have
+    {
+        Game h;
+        quests(h);
+        static constexpr uint32_t kChunk = 0x4444;
+        const auto part = [](uint8_t n, uint32_t p) {
+            KilnAssetKey k = key(n, kChunk);
+            k.part = p;
+            return k;
+        };
+        h.res[kChunk] = {{part(0x40, 0), json::parse(R"({"debugName": "Scene_World", "markers": 1})")},
+                         {part(0x40, 1), json::parse(R"({"debugName": "Scene_World", "markers": 2})")},
+                         {part(0x40, 2), json::parse(R"({"debugName": "Scene_World", "markers": 70})")},
+                         {part(0x41, 0), json::parse(R"({"debugName": "Scene_Dungeon", "markers": 5})")}};
+        // the quests' rewards name the scene by its GUID
+        h.res[kQuest][0].second["rewardItems"][0]["item"] = guid(0x40);
+        auto e = env(h);
+        auto plain = e.resource_types;
+        e.resource_types = [plain](std::string* why) {
+            auto t = plain(why);
+            t.emplace_back("keen::SceneEntityChunkResource", kChunk);
+            return t;
+        };
+        auto described = e.describe;
+        e.describe = [described](const std::string& type) -> std::optional<TypeDesc> {
+            if (type == "keen::SceneEntityChunkResource") return root(type, kChunk, {{"debugName", leaf(TypeKind::Text)}, {"markers", leaf(TypeKind::Int)}});
+            if (type == "keen::QuestResource")  // its reward names a scene here
+                return root(type, kQuest, {{"debugName", leaf(TypeKind::Text)}, {"rewardItems", list(st({{"item", ref("keen::SceneEntityChunkResource")}}))}});
+            return described(type);
+        };
+        e.member = [&h](const KilnAssetKey& k, const std::string&, const std::string& path, json* out, std::string* why) {
+            for (const auto& [kk, doc] : h.res[k.type])
+                if (std::memcmp(kk.guid, k.guid, 16) == 0 && kk.part == k.part) return path.empty() ? (*out = doc, true) : walk(doc, path, out, why);
+            return *why = "no such resource", false;
+        };
+        e.parts = [&h](uint32_t type) {
+            uint32_t n = 0;
+            for (const auto& [k, _] : h.res[type]) n = std::max(n, k.part + 1);
+            return n;
+        };
+        json file;
+        e.exported = [&file](const json& catalog) { file = catalog; };
+        views::Service p(std::move(e));
+        std::string text;
+        CHECK(p.select("sceneEntityChunk", "*", &text) == KILN_OK &&
+              json::parse(text, nullptr, false) == json::parse(R"(["game:scene_world","game:scene_world.p1","game:scene_world.p2","game:scene_dungeon"])"));
+        CHECK(p.read("sceneEntityChunk", "game:scene_world", "markers", &text) == KILN_OK && text == "1");
+        CHECK(p.read("sceneEntityChunk", "game:scene_world.p2", "markers", &text) == KILN_OK && text == "70");  // the part's own data
+        CHECK(p.read("sceneEntityChunk", "game:scene_world.p1", "markers", &text) == KILN_OK && text == "2");
+        CHECK(p.read("sceneEntityChunk", "game:scene_world.p3", "markers", &text) == KILN_ERR_NOT_FOUND);
+        CHECK(p.select("sceneEntityChunk", "Scene_World", &text) == KILN_OK && json::parse(text, nullptr, false) == json::parse(R"(["game:scene_world"])"));
+        CHECK(p.select("sceneEntityChunk", "game:scene_world.p*", &text) == KILN_OK && json::parse(text, nullptr, false).size() == 2);
+        CHECK(p.entry("sceneEntityChunk", "game:scene_world.p2", &text) == KILN_OK && json::parse(text, nullptr, false)["fields"]["markers"] == 70);
+        CHECK(p.read("quest", "game:quest_main", "rewardItems[0].item", &text) == KILN_OK && text == "\"game:scene_world\"");
+        // review of J1d (G3b): a GUID selects every part of its resource, part 0 (the resource's id) first
+        CHECK(p.select("sceneEntityChunk", "guid:" + guid(0x40), &text) == KILN_OK &&
+              json::parse(text, nullptr, false) == json::parse(R"(["game:scene_world","game:scene_world.p1","game:scene_world.p2"])"));
+        CHECK(p.views(&text) == KILN_OK);
+        {
+            const json j = json::parse(text, nullptr, false);
+            bool counted = false;
+            for (const json& v : j["views"])
+                if (v["name"] == "sceneEntityChunk") counted = v.value("entries", 0) == 4 && !v.contains("parts");  // served as before
+            CHECK(counted);
+            bool parts = false, single = true;
+            for (const json& v : file["views"]) {
+                if (v["name"] == "sceneEntityChunk") parts = v.value("parts", 0) == 3;
+                if (v["name"] == "quest") single = !v.contains("parts");
+            }
+            CHECK(parts && single);
+        }
+    }
+
+    // ---- review of J1d: a GUID's text in the views is the game's (kc::guid_text: the first three groups are numbers stored
+    // little-endian, as the game's members, the registries, the build record and .NET's Guid.ToString() write it), not the key's
+    // bytes in order: an unnamed entry's id and a clash suffix take that text's hex (the registries' rule), an id field that names an
+    // entry by its GUID resolves to it, and an id field naming nothing gives that text. (The fixtures above have GUIDs whose two
+    // texts are the same.)
+    {
+        Game h;
+        quests(h);
+        const auto at = [](const uint8_t (&b)[16], uint32_t type) {
+            KilnAssetKey k{};
+            std::memcpy(k.guid, b, 16);
+            k.type = type;
+            return k;
+        };
+        // 023b8911-d151-4d56-887b-40c0f09da660 and a1b2c3d4-0000-4000-8000-000000000001, in the game's byte order
+        const uint8_t unnamed[16] = {0x11, 0x89, 0x3b, 0x02, 0x51, 0xd1, 0x56, 0x4d, 0x88, 0x7b, 0x40, 0xc0, 0xf0, 0x9d, 0xa6, 0x60};
+        const uint8_t wood2[16] = {0xd4, 0xc3, 0xb2, 0xa1, 0x00, 0x00, 0x00, 0x40, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01};
+        h.res[kItem].push_back({at(unnamed, kItem), json::parse(R"({"debugName": "", "maxStackSize": 3})")});
+        h.res[kItem].push_back({at(wood2, kItem), json::parse(R"({"debugName": "Wood", "maxStackSize": 4})")});  // a second Wood
+        h.res[kQuest][0].second["rewardItems"] = json::parse(R"([{"item": "023b8911-d151-4d56-887b-40c0f09da660", "count": 1},
+                                                                {"item": "11111111-2222-4333-8444-555555555555", "count": 1}])");
+        views::Service p(env(h));
+        std::string text;
+        CHECK(p.select("itemInfo", "*", &text) == KILN_OK &&
+              json::parse(text, nullptr, false) == json::parse(R"(["game:wood","game:stone","game:iteminfo_023b8911","game:wood~a1b2c3d4"])"));
+        CHECK(p.read("quest", "game:quest_main", "rewardItems[0].item", &text) == KILN_OK && text == "\"game:iteminfo_023b8911\"");
+        CHECK(p.read("quest", "game:quest_main", "rewardItems[1].item", &text) == KILN_OK && text == "\"11111111-2222-4333-8444-555555555555\"");
+        CHECK(p.read("itemInfo", "game:wood~a1b2c3d4", "maxStackSize", &text) == KILN_OK && text == "4");
+        // review of J1d (G3b): "guid:<GUID>" selects the entry of the resource with that GUID, the Kiln id of a GUID a live API
+        // gave (Spawn's Template, Guid.ToString(); any case, braces too); a GUID no entry has selects none; anything else after
+        // "guid:" is refused, and so is a registry's view (its ids are the registry's: its entry view or the registry has them)
+        CHECK(p.select("itemInfo", "guid:023b8911-d151-4d56-887b-40c0f09da660", &text) == KILN_OK &&
+              json::parse(text, nullptr, false) == json::parse(R"(["game:iteminfo_023b8911"])"));
+        CHECK(p.select("itemInfo", "guid:{A1B2C3D4-0000-4000-8000-000000000001}", &text) == KILN_OK &&
+              json::parse(text, nullptr, false) == json::parse(R"(["game:wood~a1b2c3d4"])"));
+        CHECK(p.select("itemInfo", "guid:11111111-2222-4333-8444-555555555555", &text) == KILN_OK && json::parse(text, nullptr, false) == json::array());
+        CHECK(p.select("itemInfo", "guid:023b8911", &text) == KILN_ERR_INVALID_ARGUMENT && text.find("guid:<GUID>") != std::string::npos);
+        CHECK(p.select("items", "guid:023b8911-d151-4d56-887b-40c0f09da660", &text) == KILN_ERR_INVALID_ARGUMENT);
+    }
+
     std::printf("registry-view-service-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

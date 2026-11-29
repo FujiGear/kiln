@@ -1130,6 +1130,52 @@ std::vector<std::string> ids(const View& v, const Aliases& aliases, const std::v
     return map::assign_ids(v.name, src, aliases.ids, entries, nullptr, notes);
 }
 
+std::vector<std::string> part_ids(const View& v, const Aliases& aliases, const std::vector<map::GameEntry>& entries,
+                                  const std::vector<uint32_t>& parts, std::vector<std::string>* notes) {
+    if (std::all_of(parts.begin(), parts.end(), [](uint32_t p) { return p == 0; })) return ids(v, aliases, entries, notes);
+    // one game entry per resource: those listed with their part 0 in the listing's order (the ids a listing without parts gives),
+    // then those listed without it, in the order of their first part
+    std::map<std::string, size_t> resource;  // GUID -> its index in `named`
+    std::vector<size_t> named;               // the listing's key that names each resource
+    for (int pass = 0; pass < 2; ++pass)
+        for (size_t i = 0; i < entries.size(); ++i) {
+            const uint32_t p = i < parts.size() ? parts[i] : 0;
+            if ((pass == 0) != (p == 0) || resource.count(lower_text(entries[i].guid))) continue;
+            resource[lower_text(entries[i].guid)] = named.size();
+            named.push_back(i);
+        }
+    std::vector<map::GameEntry> rs;
+    for (size_t i : named) rs.push_back(entries[i]);
+    const std::vector<std::string> rid = ids(v, aliases, rs, notes);
+    std::vector<std::string> out(entries.size());
+    std::set<std::string> taken(rid.begin(), rid.end());
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const size_t r = resource[lower_text(entries[i].guid)];
+        const uint32_t p = i < parts.size() ? parts[i] : 0;
+        if (p == 0) {
+            out[i] = rid[r];
+            continue;
+        }
+        const std::string& id = rid[r];
+        const size_t tilde = id.find('~');
+        const std::string name = tilde == std::string::npos ? id : id.substr(0, tilde), part = ".p" + std::to_string(p);
+        std::string hex;
+        for (char c : lower_text(entries[i].guid))
+            if (c != '-') hex += c;
+        if (hex.empty()) hex = "00000000";
+        std::string m = name + part + (tilde == std::string::npos ? "" : id.substr(tilde));
+        for (size_t n = 8; (taken.count(m) || !map::is_kiln_id(m)) && n <= std::max<size_t>(hex.size(), 8) + 4; n += 4)
+            m = name + part + "~" + hex.substr(0, std::min(n, hex.size()));
+        if (taken.count(m) || !map::is_kiln_id(m)) {  // never in practice: a 32-digit GUID suffix another entry holds
+            m = "game:" + id_name(v.name) + "_" + hex.substr(0, std::min<size_t>(8, hex.size())) + part;
+            for (int k = 2; taken.count(m); ++k) m = "game:" + id_name(v.name) + "_" + hex.substr(0, std::min<size_t>(8, hex.size())) + part + "_" + std::to_string(k);
+        }
+        taken.insert(m);
+        out[i] = m;
+    }
+    return out;
+}
+
 bool selects(const std::string& selector, const std::string& id, const std::string& name) {
     if (selector.empty()) return false;
     if (selector == "*") return true;
@@ -1147,6 +1193,7 @@ json views_json(const Catalog& c, const std::map<std::string, size_t>& entry_cou
         if (v.truncated) o["truncated"] = true;
         const auto it = entry_counts.find(v.name);
         if (it != entry_counts.end()) o["entries"] = it->second;
+        if (with_kinds && v.parts > 1) o["parts"] = v.parts;  // review of J1d (G3b): its resources come in parts (views_check.py)
         if (with_kinds)  // dev.32 J1d: the kinds of its variant fields, by name with their type hashes (views_check.py)
             for (const ViewField& f : v.fields) {
                 if (!f.variant()) continue;

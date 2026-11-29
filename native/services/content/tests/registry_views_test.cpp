@@ -692,6 +692,42 @@ int main() {
     CHECK(!views::selects("game:other", "game:quest_main", "Quest_Main"));
     CHECK(!views::selects("", "game:quest_main", "Quest_Main"));
 
+    // ---- review of J1d (G3b): a resource in several parts (a world scene's chunks: one GUID, part = z * 40 + x, the last part the
+    // global chunk) is one entry per part. Each resource gets the id ids() gives it over the resources' part 0 in the listing's order
+    // (a listing without parts keeps every id it had; a resource listed without its part 0 comes after those, named by its first
+    // part); part k is "<its id>.p<k>", a clash suffix staying last; a part id another entry holds takes its GUID's hex as the suffix
+    {
+        const views::View scene = views::derive(root("keen::SceneEntityChunkResource", {{"debugName", leaf(TypeKind::Text)}}), "sceneEntityChunk", none, nullptr);
+        const std::string g1 = "00000000-0000-0000-0000-0000000000a1", g2 = "00000000-0000-0000-0000-0000000000b2",
+                          g3 = "00000000-0000-0000-0000-0000000000c3", g4 = "00000000-0000-0000-0000-0000000000d4";
+        // no parts: the same ids as ids()
+        const std::vector<map::GameEntry> flat = {{g1, "Scene_World", 0, {}}, {g2, "Scene_World", 0, {}}};
+        CHECK(views::part_ids(scene, none, flat, {0, 0}, nullptr) == views::ids(scene, none, flat, nullptr));
+        // g1 in three parts, listed out of order with g2 (a second resource of the same name: a clash suffix), g3 only in part 3, g4
+        // a real entry named like g1's first part id
+        const std::vector<map::GameEntry> listed = {{g1, "Scene_World", 0, {}}, {g2, "Scene_World", 0, {}}, {g1, "", 0, {}},
+                                                    {g1, "", 0, {}},             {g3, "Orphan", 0, {}},      {g2, "", 0, {}},
+                                                    {g4, "Scene_World.p1", 0, {}}};
+        const std::vector<uint32_t> parts = {0, 0, 2, 1600, 3, 1, 0};
+        const auto ids = views::part_ids(scene, none, listed, parts, nullptr);
+        CHECK(ids.size() == listed.size());
+        if (ids.size() == listed.size()) {
+            CHECK(ids[0] == "game:scene_world" && ids[1] == "game:scene_world~00000000");  // part 0: the ids they always had
+            CHECK(ids[3] == "game:scene_world.p1600");                                     // the global chunk
+            CHECK(ids[5] == "game:scene_world.p1~00000000");                               // the suffix stays last
+            CHECK(ids[4] == "game:orphan.p3");                                             // a resource without its part 0
+            CHECK(ids[6] == "game:scene_world.p1");                                        // a real entry keeps its name
+            CHECK(ids[2] == "game:scene_world.p2");
+            std::set<std::string> distinct(ids.begin(), ids.end());
+            CHECK(distinct.size() == ids.size());
+            for (const auto& id : ids) CHECK(map::is_kiln_id(id));
+        }
+        // a part id a real entry holds: the part takes its GUID's hex as the suffix
+        const auto taken = views::part_ids(scene, none, {{g4, "Scene_World.p1", 0, {}}, {g1, "Scene_World", 0, {}}, {g1, "", 0, {}}}, {0, 0, 1}, nullptr);
+        CHECK(taken.size() == 3 && taken[0] == "game:scene_world.p1" && taken[1] == "game:scene_world" && taken.size() == 3 &&
+              taken[2] == "game:scene_world.p1~00000000");
+    }
+
     std::printf("registry-views-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -18,6 +18,9 @@ the new build refuses or a registry now holds; a malformed alias table. A name w
 Since dev.32 J1d the catalog file also lists each view's variant fields' kinds (a template's components: "lifeTime", ...) with
 their type hashes: a kind name that names another type on the new build, or that the new build refuses, is an error too (pin
 it in regmap/views.json "kinds"); a kind gone is a warning.
+Since the review of J1d a view whose resources come in several parts (the world scene's chunks) lists one entry per part, part k
+"<id>.p<k>", and the catalog file says how many parts ("parts"): a change of that between builds is a warning (those ids name the
+game's part numbers); an alias-table "ids" row that names a part is an error (a part's id follows its resource's).
 """
 import argparse
 import json
@@ -31,6 +34,7 @@ NAME = re.compile(r"^[a-z][A-Za-z0-9]*$")
 SEG = r"[a-z][A-Za-z0-9]*(\[([a-z][A-Za-z0-9_]*)?\])*"
 PATH = re.compile(r"^" + SEG + r"(\." + SEG + r")*$")
 KIND = re.compile(r"^[a-z][A-Za-z0-9_]*$")
+PART = re.compile(r"\.p[0-9]+(~[0-9a-f]{8,32})?$")  # a resource part's id: "<id>.p<k>", a clash suffix last (review of J1d)
 
 
 def fnv1a32(text):
@@ -95,6 +99,17 @@ def compare(old, new, table, registries):
                 elif now[kind] != h and kpins.get((name, field, kind)) != now[kind]:
                     r.errors.append(f"{name}.{field}[{kind}]: names another type on the new build (type {now[kind]}, was {h}); pin it in "
                                     f"regmap/views.json \"kinds\" to the type it named")
+    # review of J1d (G3b): a view whose resources come in several parts has an entry per part, "<id>.p<k>" (a world scene's chunks):
+    # parts that change between builds move what those ids name (part numbers are the game's; the alias table has no rows for them)
+    for name, ov in sorted(old_views.items()):
+        nv = new_views.get(name)
+        if not nv or name not in b:
+            continue
+        was, now = ov.get("parts") or 1, nv.get("parts") or 1
+        if was != now:
+            r.warnings.append(f"{name}: its resources have {now} part(s) on the new build, {was} on the proven one: the ids of its parts "
+                              f"(<id>.p<k>) name the game's part numbers, so a mod reading one may read other data now (say so in the "
+                              f"release notes)")
     return r
 
 
@@ -163,6 +178,17 @@ def check_table(table, registries):
                     errs.append(f"kinds.{view}.{field}: two Kiln names for one kind of the game ({types[t]}, {kind})")
                 else:
                     types[t] = kind
+    # review of J1d (G3b): ids name resources by GUID; a resource's parts follow its id ("<id>.p<k>"), never a row of their own
+    ids = table.get("ids", {})
+    if isinstance(ids, dict):
+        for key in ("pinned", "removed"):
+            rows = ids.get(key, {})
+            for k, val in (rows.items() if isinstance(rows, dict) else []):
+                where = f"ids.{key}.{k}"
+                view, _, rest = str(k).partition("|")
+                if PART.search(rest) or (key == "pinned" and isinstance(val, str) and PART.search(val)):
+                    errs.append(f"{where}: names a part of a resource (<id>.p<k>); a part's id follows its resource's: pin the "
+                                f"resource's id (\"<view>|<guid>\") instead")
     return [f"regmap/views.json: {e}" for e in errs]
 
 

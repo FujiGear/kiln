@@ -141,6 +141,40 @@ class ViewsCheck(unittest.TestCase):
         self.assertTrue(any("two Kiln names" in e for e in errs), errs)
         self.assertTrue(any("kinds.template.components.c" in e for e in errs), errs)
 
+    # review of J1d (G3b): a view whose resources come in several parts (the world scene's chunks) has an entry per part,
+    # "<id>.p<k>": the catalog file says how many parts, and a change of that between builds moves what those ids name
+    @staticmethod
+    def parts_cat(parts):
+        c = cat([("sceneEntityChunk", "00004444"), ("quest", "00000003")])
+        if parts:
+            c["views"][0]["parts"] = parts
+        return c
+
+    def test_the_same_parts_on_both_builds_pass(self):
+        p = ViewsCheck.parts_cat
+        self.assertEqual(vc.compare(p(1601), p(1601), EMPTY, {"items"}).warnings, [])
+        self.assertEqual(vc.compare(p(None), p(None), EMPTY, {"items"}).warnings, [])
+
+    def test_a_change_of_parts_warns(self):
+        p = ViewsCheck.parts_cat
+        for old, new in ((1601, 1700), (1601, None), (None, 4)):
+            r = vc.compare(p(old), p(new), EMPTY, {"items"})
+            self.assertEqual(r.errors, [])
+            self.assertEqual(len(r.warnings), 1, (old, new, r.warnings))
+            self.assertIn("sceneEntityChunk", r.warnings[0])
+            self.assertIn(".p<", r.warnings[0])
+
+    def test_a_pin_of_a_parts_id_fails(self):
+        g = "00000000-0000-0000-0000-0000000000a1"
+        ok = dict(EMPTY, ids={"pinned": {f"sceneEntityChunk|{g}": "game:scene_world"}, "removed": {}})
+        self.assertEqual(vc.check_table(ok, {"items"}), [])
+        for bad in ({"pinned": {f"sceneEntityChunk|{g}": "game:scene_world.p3"}, "removed": {}},
+                    {"pinned": {f"sceneEntityChunk|{g}.p3": "game:scene_world"}, "removed": {}},
+                    {"pinned": {}, "removed": {"sceneEntityChunk|game:scene_world.p3~00000000": "1287369"}}):
+            errs = vc.check_table(dict(EMPTY, ids=bad), {"items"})
+            self.assertEqual(len(errs), 1, (bad, errs))
+            self.assertIn("part", errs[0])
+
 
 if __name__ == "__main__":
     unittest.main()

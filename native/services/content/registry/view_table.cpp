@@ -4,6 +4,7 @@
 // registries through the stage's runner, the alias table from <game>/kiln/regmap/views.json. Registered by bind_service.
 #include <windows.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -46,8 +47,7 @@ bool list_keys(uint32_t type, std::vector<KilnAssetKey>* out) {
     size_t got = 0;
     if (n && a->resource_list(type, keys.data(), keys.size(), &got) != KILN_OK) return false;
     keys.resize(std::min(got, keys.size()));
-    for (const KilnAssetKey& k : keys)
-        if (k.part == 0) out->push_back(k);
+    *out = std::move(keys);  // every part (review of J1d, G3b: a world scene's chunks are its parts; part 0 keeps the resource's id)
     return true;
 }
 
@@ -77,6 +77,13 @@ ServiceEnv make_env() {
     };
     e.describe = &describe_type;
     e.list = &list_keys;
+    e.parts = [](uint32_t type) {
+        std::vector<KilnAssetKey> keys;
+        uint32_t n = 0;
+        if (list_keys(type, &keys))
+            for (const KilnAssetKey& k : keys) n = std::max(n, k.part + 1);
+        return n;
+    };
     e.member = [](const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why) {
         const KilnAssetsApi* a = assets();
         if (!a) return *why = "kiln.assets is not available", false;

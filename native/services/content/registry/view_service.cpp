@@ -7,6 +7,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <set>
 
 #include "live_table.h"
 #include "schema_ir.h"
@@ -15,17 +16,36 @@ namespace kc::registry::views {
 
 namespace {
 
+// The game's text of a GUID (kc::guid_text, game.cpp: the first three groups are numbers stored little-endian), as the game's
+// members, the registries, the build record and .NET's Guid.ToString() write it (review of J1d: the key's bytes in order gave
+// another text, so a reference by GUID never found its entry, and unnamed ids and clash suffixes were not the registries')
 std::string guid_of(const uint8_t g[16]) {
-    static constexpr char hx[] = "0123456789abcdef";
-    std::string s;
-    for (int i = 0; i < 16; ++i) {
-        if (i == 4 || i == 6 || i == 8 || i == 10) s += '-';
-        s += hx[g[i] >> 4], s += hx[g[i] & 15];
-    }
-    return s;
+    const auto le = [&](int at, int n) {
+        uint32_t v = 0;
+        for (int i = n - 1; i >= 0; --i) v = (v << 8) | g[at + i];
+        return v;
+    };
+    char b[40];
+    std::snprintf(b, sizeof b, "%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x", static_cast<unsigned>(le(0, 4)), static_cast<unsigned>(le(4, 2)),
+                  static_cast<unsigned>(le(6, 2)), g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]);
+    return b;
 }
 
 constexpr size_t kMaxNotes = 256;
+
+std::string lower_ascii(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+// 8-4-4-4-12 lower-case hex digits
+bool guid_text_ok(const std::string& g) {
+    if (g.size() != 36) return false;
+    for (size_t i = 0; i < g.size(); ++i) {
+        const bool dash = i == 8 || i == 13 || i == 18 || i == 23;
+        if (dash ? g[i] != '-' : !std::isxdigit(static_cast<unsigned char>(g[i]))) return false;
+    }
+    return true;
+}
 
 }  // namespace
 
@@ -68,7 +88,14 @@ KilnResult Service::prepare(std::string* why) {
     catalog_ = catalog(schema, types, aliases_, have_rm ? &rm : nullptr);
     for (const std::string& n : catalog_.notes) note(n);
     for (const auto& [name, why] : catalog_.refused) note(why + " (a maintainer pins it in the alias table, regmap/views.json)");
-    if (env_.exported) env_.exported(views_json(catalog_, {}, true));
+    if (env_.exported) {
+        // review of J1d (G3b): the catalog file says how many parts the resources of a view have (views_check.py: a change moves what
+        // the "<id>.p<k>" ids name)
+        if (env_.parts)
+            for (View& v : catalog_.views)
+                if (!v.stable) v.parts = env_.parts(v.type_hash);
+        env_.exported(views_json(catalog_, {}, true));
+    }
     built_ = true;  // catalog_, aliases_ and unbuilt_ never change from here on: read without the lock
     return KILN_OK;
 }
@@ -104,23 +131,39 @@ Service::Listing Service::entries(const View& v, std::string* why) {
     }
     auto es = std::make_shared<Entries>();
     es->keys = std::move(keys);
+    // review of J1d (G3b): a resource in several parts (a world scene's chunks) is one entry per part (views.h part_ids). Its name
+    // is read from the key that names it (part 0, or its first part when the listing has no part 0 of it) and given to that
+    // entry alone: a name selects the resource's part 0, and a reference by GUID names that entry.
+    std::set<std::string> whole;  // GUIDs listed with their part 0
+    for (const KilnAssetKey& k : es->keys)
+        if (k.part == 0) whole.insert(guid_of(k.guid));
     std::vector<map::GameEntry> game;
+    std::vector<uint32_t> parts;
+    std::vector<bool> names_it;
     game.reserve(es->keys.size());
+    std::set<std::string> named;
     for (const KilnAssetKey& k : es->keys) {
         map::GameEntry e;
         e.guid = guid_of(k.guid);
-        if (!v.name_member.empty()) {
+        const bool it = (k.part == 0 || !whole.count(e.guid)) && named.insert(e.guid).second;
+        if (it && !v.name_member.empty()) {
             json n;
             std::string ignored;
             if (env_.member && env_.member(k, v.type, v.name_member, &n, &ignored) && n.is_string()) e.name = n.get<std::string>();
         }
         es->names.push_back(e.name);
+        es->guids.push_back(e.guid);
+        parts.push_back(k.part);
+        names_it.push_back(it);
         game.push_back(std::move(e));
     }
     std::vector<std::string> notes;
-    es->ids = ids(v, aliases_, game, &notes);
+    es->ids = part_ids(v, aliases_, game, parts, &notes);
     for (const std::string& n : notes) note(n);
-    for (size_t i = 0; i < es->ids.size(); ++i) es->by_id[es->ids[i]] = i, es->by_guid[game[i].guid] = i;
+    for (size_t i = 0; i < es->ids.size(); ++i) {
+        es->by_id[es->ids[i]] = i;
+        if (names_it[i]) es->by_guid[game[i].guid] = i;
+    }
     Listing done = std::move(es);
     std::lock_guard lock(mu_);
     entries_[v.name] = done;  // a call still holding the previous listing keeps it whole
@@ -364,6 +407,22 @@ KilnResult Service::select(const std::string& view, const std::string& selector,
     const View* v = catalog_.find(view);
     if (!v) return *out = no_view(view), KILN_ERR_NOT_FOUND;
     if (selector.empty()) return *out = "a selector is an id, a glob over ids or a name", KILN_ERR_INVALID_ARGUMENT;
+    // review of J1d (G3b): "guid:<GUID>" selects the entries of the resource with that GUID (the game's text, any case, braces
+    // allowed): the Kiln id of a GUID a live API gave (Spawn's Template, an event's template); a resource in parts gives part 0
+    // first, then its other parts in the view's order
+    const bool by_guid = selector.size() >= 5 && lower_ascii(selector.substr(0, 5)) == "guid:";
+    std::string guid;
+    if (by_guid) {
+        guid = lower_ascii(selector.substr(5));
+        if (guid.size() == 38 && guid.front() == '{' && guid.back() == '}') guid = guid.substr(1, 36);
+        if (!guid_text_ok(guid))
+            return *out = "a GUID selector is guid:<GUID>, its 32 hex digits as 8-4-4-4-12 (guid:023b8911-d151-4d56-887b-40c0f09da660)",
+                   KILN_ERR_INVALID_ARGUMENT;
+        if (v->stable)
+            return *out = view + " is a registry: guid:<GUID> selects an advanced view's entries (a template's: the template view, whose ids "
+                                 "are the template registries' too)",
+                   KILN_ERR_INVALID_ARGUMENT;
+    }
     if (v->stable) {
         if (!env_.registry_select) return *out = "the registry is not available here", KILN_ERR_UNAVAILABLE;
         // the old debug-name forms name game entries, as in a registry edit (D3): "Material_T1_Wood_Logs" is
@@ -378,6 +437,14 @@ KilnResult Service::select(const std::string& view, const std::string& selector,
     const Listing es = entries(*v, &why);
     if (!es) return *out = why, KILN_ERR_UNAVAILABLE;
     json a = json::array();
+    if (by_guid) {
+        const auto first = es->by_guid.find(guid);
+        if (first != es->by_guid.end()) a.push_back(es->ids[first->second]);
+        for (size_t i = 0; i < es->ids.size() && i < es->guids.size(); ++i)
+            if (es->guids[i] == guid && (first == es->by_guid.end() || i != first->second)) a.push_back(es->ids[i]);
+        *out = a.dump();
+        return KILN_OK;
+    }
     for (size_t i = 0; i < es->ids.size(); ++i)
         if (selects(selector, es->ids[i], es->names[i])) a.push_back(es->ids[i]);
     *out = a.dump();
