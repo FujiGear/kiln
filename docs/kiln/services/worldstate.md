@@ -43,7 +43,7 @@ sources added or removed).
 
 | Kind | Fields | Who writes |
 |---|---|---|
-| `event:Gameplay` | `craft`, `interact`, `loot`, `pickup`, `build`, `teleport`, `spawn`, `entity`, `discard` (bool: a subscriber's cancel or allow), `zone` (int: a zone's denials, counted lock-free on the game's threads and flushed at the next Pre) | the subscriber's owner; the zone's owner |
+| `event:Gameplay` | `craft`, `interact`, `loot`, `pickup`, `build`, `teleport`, `spawn`, `entity`, `discard`, `transfer`, `containerOp`, `altar` (bool: a subscriber's cancel or allow; the last three are 31.33's item transfers, container actions and Flame Altar actions), `zone` (int: a zone's denials, counted lock-free on the game's threads and flushed at the next Pre) | the subscriber's owner; the zone's owner |
 | `event:Station` | `craftStock`, `fill`, `respecStock`, `buildStock`, `lockStock` (int: an answer Kiln gave the game's own query that changed what it counts) | kiln.items: each row is the server's sum of the bag, the base, the opted-in stations and every mod's linked sources, no one mod's (Kiln.Blocks sends it to the client); the mods' own part is counted as `craftSource` under each mod |
 
 The decisions are applied exactly as before (D5); the Gate counts them per (event field, mod) and who overrode whom.

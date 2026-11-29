@@ -34,3 +34,7 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined \
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/protect_test.cpp" -o "$out/protect_test"
 "$out/protect_test"
+# event:Gameplay's fields: every cancelable event kind's field (gate_fields.h; review of INT3a: 31.33's protection kinds)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" "$here/gate_fields_test.cpp" -o "$out/gate_fields_test"
+"$out/gate_fields_test"

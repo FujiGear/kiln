@@ -102,6 +102,10 @@ internal static unsafe class GameplayGate
         GameplayNative.Spawn => "spawn",
         GameplayNative.EntityJoined => "entity",
         GameplayNative.Discard => "discard",
+        // 0.2.0-dev.31.33's protection events (review of INT3a: counted for nobody before)
+        GameplayNative.Transfer => "transfer",
+        GameplayNative.ContainerOp => "containerOp",
+        GameplayNative.Altar => "altar",
         _ => null,
     };
 

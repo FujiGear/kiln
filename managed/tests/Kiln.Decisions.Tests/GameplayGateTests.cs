@@ -68,6 +68,28 @@ public sealed unsafe class GameplayGateTests : IDisposable
         Assert.Equal(("event:Gameplay[event].loot", 4802ul, 1.0), Assert.Single(_told));
     }
 
+    // review of INT3a: 31.33's protection events (Kilnwarden's deck-out) are gameplay decisions like the others: a mod's
+    // cancel of an item transfer, a container action or a Flame Altar action is counted for that mod (it was counted for
+    // nobody). Told as Gameplay's Verdict tells it (its subscriptions need kiln.gameplay.protect's rows, which this test has not)
+    [Fact]
+    public void A_mods_cancel_of_31_33s_protection_events_is_counted_for_that_mod()
+    {
+        var events = new (uint Kind, CancelableEvent Event, string Field)[]
+        {
+            (N.Transfer, new ContainerTransferEvent(), "transfer"),
+            (N.ContainerOp, new ContainerActionEvent(), "containerOp"),
+            (N.Altar, new AltarActionEvent(), "altar"),
+        };
+        foreach (var (kind, ev, _) in events)
+        {
+            var e = Native(kind);
+            ev.Canceled = true;
+            ev.CanceledByOwner = 4806;  // the dispatcher's: the mod whose handler canceled it
+            GameplayGate.Canceled(&e, ev);
+        }
+        Assert.Equal([.. events.Select(x => ("event:Gameplay[event]." + x.Field, 4806ul, 1.0))], _told);
+    }
+
     [Fact]
     public void An_event_no_handler_changed_is_not_counted()
     {

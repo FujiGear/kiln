@@ -8,6 +8,7 @@
 #include <cstdarg>
 #include <cstdio>
 
+#include "gate_fields.h"
 #include "internal.h"
 #include "nlohmann/json.hpp"
 #include "services/kiln_ui.h"
@@ -114,28 +115,21 @@ uint32_t subscriber_count() {
 // event:Gameplay: a subscriber's cancel or allow of a cancelable event is a write of that event kind's field under the
 // subscriber's owner (one per cast, from inside this dispatch); a zone's denial (worker threads) is counted for its owner
 // and flushed as a zone write at the next Pre. The Gate counts per (event field, mod) and who overrode whom; the decision
-// itself is applied here exactly as before (D5).
-kiln::gate::events::Kind g_events("event:Gameplay", {{"craft", KILN_REGISTRY_TYPE_BOOL}, {"interact", KILN_REGISTRY_TYPE_BOOL},
-                                                     {"loot", KILN_REGISTRY_TYPE_BOOL}, {"pickup", KILN_REGISTRY_TYPE_BOOL},
-                                                     {"build", KILN_REGISTRY_TYPE_BOOL}, {"teleport", KILN_REGISTRY_TYPE_BOOL},
-                                                     {"spawn", KILN_REGISTRY_TYPE_BOOL}, {"entity", KILN_REGISTRY_TYPE_BOOL},
-                                                     {"discard", KILN_REGISTRY_TYPE_BOOL}, {"zone", KILN_REGISTRY_TYPE_INT}});
-constexpr uint32_t kZoneField = 9;
+// itself is applied here exactly as before (D5). The fields and each event kind's field: gate_fields.h (31.33's item transfers,
+// container actions and Flame Altar actions included: review of INT3a).
+namespace gfs = kg::gatefields;
+kiln::gate::events::Kind g_events("event:Gameplay",
+                                  {{gfs::kFields[0].name, gfs::kFields[0].type}, {gfs::kFields[1].name, gfs::kFields[1].type},
+                                   {gfs::kFields[2].name, gfs::kFields[2].type}, {gfs::kFields[3].name, gfs::kFields[3].type},
+                                   {gfs::kFields[4].name, gfs::kFields[4].type}, {gfs::kFields[5].name, gfs::kFields[5].type},
+                                   {gfs::kFields[6].name, gfs::kFields[6].type}, {gfs::kFields[7].name, gfs::kFields[7].type},
+                                   {gfs::kFields[8].name, gfs::kFields[8].type}, {gfs::kFields[9].name, gfs::kFields[9].type},
+                                   {gfs::kFields[10].name, gfs::kFields[10].type}, {gfs::kFields[11].name, gfs::kFields[11].type},
+                                   {gfs::kFields[12].name, gfs::kFields[12].type}});
+static_assert(gfs::kCount == 13, "event:Gameplay registers every field of gate_fields.h");
+constexpr uint32_t kZoneField = gfs::kZone;
 
-int gate_field_of(uint32_t kind) {
-    switch (kind) {
-        case KILN_GAMEPLAY_CRAFT: return 0;
-        case KILN_GAMEPLAY_INTERACT: return 1;
-        case KILN_GAMEPLAY_LOOT: return 2;
-        case KILN_GAMEPLAY_PICKUP: return 3;
-        case KILN_GAMEPLAY_BUILD: return 4;
-        case KILN_GAMEPLAY_TELEPORT: return 5;
-        case KILN_GAMEPLAY_SPAWN: return 6;
-        case KILN_GAMEPLAY_ENTITY_JOINED: return 7;
-        case KILN_GAMEPLAY_DISCARD: return 8;
-        default: return -1;
-    }
-}
+int gate_field_of(uint32_t kind) { return gfs::field_of(kind); }
 
 // worldState's noted actions of the old owner-taking calls (kiln-time.dll's hub, found lazily)
 const KilnWorldStateApi* ws_hub() {
