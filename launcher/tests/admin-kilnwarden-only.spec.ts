@@ -91,7 +91,7 @@ test.describe("the Players page's session view", () => {
     await page.getByRole("radio", { name: /Everyone seen/ }).click();
     const seen = page.getByRole("table", { name: "Known players" });
     await expect(seen.getByText("Maren")).toBeVisible(LOAD);
-    await expect(seen.getByRole("row", { name: /Maren/ })).toContainText("2 h");
+    await expect(seen.getByRole("row", { name: /Maren/ })).toContainText("2h");
     await expect(seen.getByRole("columnheader", { name: /Joins/ })).toBeVisible();
   });
 
