@@ -151,6 +151,9 @@ public sealed class RegistryStage
     {
         Context.Ensure(); ArgumentException.ThrowIfNullOrEmpty(registry);
         if (!RegistrySchema.Knows(registry)) throw new ArgumentException($"there is no registry {registry} in this Kiln's schema (nor one declared by that name)", nameof(registry));
+        // a declared registry (G13) composes at the stage; after it, its live changes are Registries.ChangeDeclared's (Kiln holds its values)
+        if (registry.Contains(':') && !Context.ReadOnly && Context.EntryPoint != RegistryEntryPoint.GameStart)
+            throw new ArgumentException($"{registry} is a declared registry: OnRegistry edits it at GameStart; after the stage, Registries.ChangeDeclared changes it", nameof(registry));
         return new(this, registry, (id, cells) => new RegistryEntry(registry, id, cells));
     }
     /// <summary>Authors new entries in the add pass. Entry creation is GameStart-only; later native points report RestartRequired.</summary>

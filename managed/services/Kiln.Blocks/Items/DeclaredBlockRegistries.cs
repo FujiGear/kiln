@@ -88,6 +88,11 @@ internal static class RarityRollRegistry
             if (sources == ItemSource.None || weights.Values.All(w => w <= 0)) continue;
             next[id] = (sources, weights);
         }
+        Dictionary<string, (ItemSource Sources, Dictionary<Rarity, double> Weights)> before;
+        lock (Gate) before = _resolved;
+        foreach (var (id, r) in next)
+            if (!before.TryGetValue(id, out var was) || was.Sources != r.Sources || !was.Weights.OrderBy(k => k.Key).SequenceEqual(r.Weights.OrderBy(k => k.Key)))
+                BlocksBridge.Log(LogLevel.Info, $"rarity rolls: {Name} gives {id}: {string.Join(", ", r.Weights.Select(w => $"{w.Key.ToString().ToLowerInvariant()} {w.Value:0.###}"))} ({r.Sources})");
         lock (Gate) _resolved = next;
         Interlocked.Increment(ref _changes);
     }
@@ -186,6 +191,9 @@ internal static class LootTableRegistry
                 if (pick == LootPick.One && entries.All(e => e.Weight <= 0)) continue;
                 var same = rolls == plan.Rolls && pick == plan.Pick && entries.SequenceEqual(plan.Entries);
                 if (!same) next[plan] = new LootPlan { Label = plan.Label, Entries = entries, Rolls = rolls, Pick = pick };
+                if (!same && (!Overrides.TryGetValue(plan, out var was) || was.Rolls != rolls || was.Pick != pick || !was.Entries.SequenceEqual(entries)))
+                    BlocksBridge.Log(LogLevel.Info, $"blocks: {Name} gives {id}: rolls {rolls}, pick {(pick == LootPick.One ? "one" : "each")}, " +
+                        string.Join("; ", entries.Select(e => $"{e.Item} {e.Min}-{e.Max} chance {e.Chance:0.###} weight {e.Weight:0.###}")));
             }
         lock (Gate)
         {
