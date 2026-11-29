@@ -944,6 +944,15 @@ int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, 
             *report = dump(rep);
             return KILN_ERR_UNAVAILABLE;
         }
+        size_t held = 0, bytes = 0;
+        for (const auto& [h, l] : live_) held += l.owner == owner, bytes += l.bytes;
+        if (held >= kMaxLiveChanges || bytes + ir.size() > kMaxLiveBytes) {
+            rep["error"] = held >= kMaxLiveChanges
+                               ? "this owner holds " + std::to_string(kMaxLiveChanges) + " live changes of declared registries: revert one first"
+                               : "the live changes of declared registries would hold more than 64 MiB of IR: revert some first";
+            *report = dump(rep);
+            return KILN_ERR_INVALID_ARGUMENT;
+        }
         const Schema s = schema_locked();
         Batch b;
         std::vector<Refusal> refused;
@@ -971,7 +980,7 @@ int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, 
         const uint64_t h = next_handle_++;
         b.source = "live:" + std::to_string(h);
         if (!b.edits.empty()) {
-            live_[h] = Live{owner, mod, b};
+            live_[h] = Live{owner, mod, b, ir.size()};
             std::vector<Refusal> before = last_refused_;
             if (!recompose_locked(&err, &pushes)) {
                 live_.erase(h);

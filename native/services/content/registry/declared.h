@@ -52,6 +52,9 @@ constexpr size_t kMaxValues = 1u << 20;
 constexpr size_t kMaxEntriesBytes = 16u << 20;   // one entries document
 constexpr size_t kMaxDeclared = 256;             // declared registries in one process
 constexpr size_t kMaxDocBytes = 4096;            // one doc text
+// review-gate-g13 R6: live changes held (as kiln.registry.live bounds its changes: 64 MiB of IR); every recompose composes them
+constexpr size_t kMaxLiveChanges = 256;          // per owner
+constexpr size_t kMaxLiveBytes = 64u << 20;      // their IR, every owner's
 constexpr size_t kMaxDepth = 32;                 // nesting levels of a declaration or an entries document (the IR's bound; Kiln's own use 8)
 
 // One declared registry: its spec (as the IR and composition read it) and what the declaration says beside it.
@@ -188,6 +191,7 @@ class Host {
         uint64_t owner = 0;
         std::string mod;
         Batch batch;
+        size_t bytes = 0;  // its IR's
     };
     struct Sub {
         uint64_t owner = 0;

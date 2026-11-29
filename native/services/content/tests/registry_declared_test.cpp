@@ -674,6 +674,31 @@ static void review_refusals_per_mod() {
 }
 // ==== end R5
 
+// ==== review R6
+// review-gate-g13 R6: live changes are bounded (as kiln.registry.live bounds its changes): an owner holds at most 256 (revert
+// one first), every recompose composes them all.
+static void review_live_bounds() {
+    Host h;
+    std::vector<std::string> errs;
+    CHECK(h.declare_text(kWorkshops, "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs), "declared");
+    h.take(Result{}, {});
+    const std::string ir = R"({"ir": 1, "mod": "faster-saws", "stage": "alter", "edits": [{"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "slots", "op": 3}]})";
+    int ok = 0;
+    for (int i = 0; i < 256; ++i) {
+        uint64_t hd = 0;
+        std::string rep;
+        ok += h.change(42, "faster-saws", ir, &hd, &rep) == KILN_OK && hd;
+    }
+    CHECK(ok == 256, "256 live changes of one owner");
+    uint64_t hd = 0;
+    std::string rep;
+    const int rc = h.change(42, "faster-saws", ir, &hd, &rep);
+    CHECK(rc == KILN_ERR_INVALID_ARGUMENT && hd == 0 && rep.find("256") != std::string::npos, ("the 257th is refused, report: " + rep.substr(0, 200)).c_str());
+    CHECK(h.change(43, "other-mod", R"({"ir": 1, "mod": "other-mod", "stage": "alter", "edits": [{"registry": "busy-hands:workshops", "select": {"id": "busy-hands:anvil"}, "field": "slots", "op": 3}]})", &hd, &rep) == KILN_OK,
+          "another owner's change is taken");
+}
+// ==== end R6
+
 int main(int argc, char** argv) {
     loader();
     refusals();
@@ -688,6 +713,7 @@ int main(int argc, char** argv) {
     review_revert_is_the_owners();  // R3
     review_unknown_refs();  // R4
     review_refusals_per_mod();  // R5
+    review_live_bounds();  // R6
     review_deep_nesting();  // R1 (last)
     std::printf("registry-declared-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
