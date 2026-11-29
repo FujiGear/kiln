@@ -38,5 +38,7 @@
     <!-- world progress (WorldProgress*.cs, WorldIndex.cs): the difficulty, and the game's data read through kiln.assets -->
     <ProjectReference Include="../Kiln.Settings/Kiln.Settings.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Assets/Kiln.Assets.csproj" Private="false" />
+    <!-- Survivors.FindBedAt (since 0.2.0-dev.31.33): the entities at a bed's place -->
+    <ProjectReference Include="../Kiln.Queries/Kiln.Queries.csproj" Private="false" />
   </ItemGroup>
 </Project>
