@@ -100,7 +100,7 @@ public sealed class DisplayNameTests : IDisposable
         Assert.Equal("Holzscheite", logs.DisplayName);
         Assert.Equal(DisplayNameSource.Game, logs.DisplayNameSource);
         Assert.Equal("Item 00001234", new PlayerItem(0x1234).DisplayName);   // no debug name readable here: the id
-        Assert.Equal("", new PlayerItem(0).DisplayName);
+        Assert.Equal("Nothing", new PlayerItem(0).DisplayName);              // never empty (owner): no item is "Nothing"
         Assert.Equal(DisplayNameSource.Derived, new PlayerItem(0).DisplayNameSource);
     }
 }

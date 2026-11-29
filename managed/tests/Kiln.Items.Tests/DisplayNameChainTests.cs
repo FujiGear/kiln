@@ -210,7 +210,7 @@ public sealed class DisplayNameChainTests : IDisposable
         Assert.Equal("Copper Ore", slot.DisplayName);                   // Items.Get has no catalog here: the shipped name by id
         Assert.Equal(DisplayNameSource.Catalog, slot.DisplayNameSource);
         var empty = slot with { Item = ItemId.None, Count = 0 };
-        Assert.Equal("", empty.DisplayName);
+        Assert.Equal("Empty", empty.DisplayName);                       // never empty (owner): an empty slot is "Empty"
         Assert.Equal(DisplayNameSource.Derived, empty.DisplayNameSource);
         Assert.Equal("Item 00001234", (slot with { Item = new ItemId(0x1234) }).DisplayName);
     }

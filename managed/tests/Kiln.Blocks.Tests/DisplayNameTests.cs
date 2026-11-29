@@ -184,7 +184,7 @@ public sealed class DisplayNameTests : IDisposable
 
         Assert.Equal("Wood Logs", new StationStack(Logs, 2).DisplayName);
         Assert.Equal(DisplayNameSource.Catalog, new StationStack(Logs, 2).DisplayNameSource);
-        Assert.Equal("", new StationStack(ItemId.None, 0).DisplayName);
+        Assert.Equal("Nothing", new StationStack(ItemId.None, 0).DisplayName);  // never empty (owner)
     }
 
     [Fact]
