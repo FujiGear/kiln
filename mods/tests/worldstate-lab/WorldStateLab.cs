@@ -180,6 +180,13 @@ public sealed class WorldStateLabMod : Mod
         using var doc = JsonDocument.Parse(File.ReadAllText(Marker));
         if (doc.RootElement.TryGetProperty("only", out _))
         {
+            // the Gate re-arms its saved records when the world's save is loaded (Kiln.Saves' world load), which comes after
+            // the settings are ready: wait for it (at most two minutes)
+            var wait = Stopwatch.StartNew();
+            while (Math.Abs(Convert.ToDouble(Settings.Get("playerStaminaFactor")) - 1.7) > 1e-5 && wait.Elapsed < TimeSpan.FromSeconds(120) &&
+                   !_stop.IsCancellationRequested)
+                await Context.Scheduler.NextTick();
+            Log.Info($"{Id}: waited {wait.ElapsedMilliseconds} ms for the world's load");
             var pinned = Convert.ToDouble(Settings.Get("playerStaminaFactor"));
             Check(Math.Abs(pinned - 1.7) < 1e-5, "restart.gate_hold",
                 $"playerStaminaFactor after the restart: {pinned} (the Gate's saved pin re-armed); journal {Cut(Gate.Journal(WorldState.Settings.PlayerStaminaFactor, W))}");
