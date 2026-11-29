@@ -458,6 +458,10 @@ pub fn status(inst: &Instance) -> Result<i32> {
             Ok(None) => println!("registry  no {} yet", kiln_manage::registry_restart::REPORT_REL),
             Err(e) => println!("registry  {}", e.message),
         }
+        // the Gate (0.2.0-dev.32): holds, old-SDK layers below new ones, drifted values (kilnctl gate status has the rest)
+        if let Some(line) = crate::gate_report::read(&inst.dir).ok().as_ref().and_then(crate::gate_report::status_line) {
+            println!("gate      {line}");
+        }
     } else {
         println!("kiln      not deployed");
     }
