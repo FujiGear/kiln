@@ -341,6 +341,65 @@ or one marker replaced by another in the same Post, at the same count, keeps the
 rebuild; the tooltip follows at once. A fix would have to make the layer rebuild (a count change or one of the game's
 own triggers), which is not a small change for a 31.x patch.
 
+### The pin colour (GitHub #162; client 26430625 `5d9ef2f1…`, data build 1287369) [static] [refl] [data]
+
+Read 2026-11-28 from the client exe (capstone and objdump over `.pdata` and call/rip xrefs, never run) and the client's
+UI bundle (`tools/kfc decode`, read only), for cykel-far's request that a Map marker's icon take one of the game's 8
+custom-marker colours. Pinned by `tools/sigport/tests/test_markers_map_color.py`; sigdb feature `markers.map_pin_color`
+(`sigdb/symbols/client.d/dev31-markers-map-color.json`). All of it runs in the UI frame, on the main thread.
+
+1. **The byte.** MapEntry `+0x80` is a u8 `keen::CustomMapMarkerColorScheme` [refl]: White 0, Red 1, Green 2, Blue 3,
+   Yellow 4, Purple 5, Turquoise 6, Black 7 (Count 8). The game's only writer is `custom_map_markers_ui` `0x3087f0`: for
+   each registry node it writes the type (`+0x1c` to `+0x30`) and the colour (`+0x18` to `+0x80`, `0x30891e`) into the
+   **custom-pin list** (`+0x396a28`), never into the normal list. The append `0x302970` does not clear `+0x80`, and
+   `replicate_map_markers_for_ui` (`0x3161b0` and its slice) never writes it: in the normal list a game row's byte is
+   whatever the slot held.
+2. **The draw.** The map canvas's item draw `0xc34650` (called by the canvas, `0xc36a1f` and four other sites, with the
+   draw item `0xb20a40` makes from a layer item: the entry at `+8`, the type the layer kept at `+0x10`) calls the pin
+   draw **`0xd7a4c0`** `void(canvas, const MapEntry* entry, const ItemDraw* item)` at `0xc34dfc`. There, with the kept
+   type first in the item:
+   - **a custom-pin type** (`MapMarkerType.isCustomMarkerType`, type `+0x19`, `0xd7a5fb`) reads the entry's byte
+     (`movzx edx, byte [r14+0x80]`, `0xd7a619`) and looks it up in the UI bundle's colour schemes: UiApp `0x283f4a8`
+     `+0xc8` is the `FbUiBundle`, its `menu.map.customMarkers.colors` at `+0xef70` (`0xea10 + 0x3b0 + 0x1b0`), 8 rows of
+     20 bytes (`FbUiCustomMarkerColorScheme {colorSchemeType u8 +0, baseColor UiColor +4, iconColor UiColor +0xc}`), a
+     linear search by `colorSchemeType` (`0xd7a683`: compare, stride `0x14`, 8 rows). The pin's base (the bundle's
+     `markerBase` texture, `+0xf010`) is drawn in `baseColor` (`0xd7a6f3`), the type's icon over it in `iconColor`
+     (`0xd7a74c`, its alpha scaled by the item's fade). **A byte not in the table** draws a black base (`0xff000000`,
+     `0xd7a62a`) under a white or the bundle's `+0xef60` icon colour.
+   - **any other type** jumps to `0xd7a7ff` and never reads the byte: it is drawn in its own colours (white, the
+     type's `minimizedColor`) as before. No other access to a map entry's `+0x80` exists in the
+     function (`0xd7a4c0`..`0xd7ae91`, seven unwind chunks); a scan of every byte read at `+0x80` in the UI code found no
+     other reader of a map entry's byte (the compass `0xbe34c0` finds entries by marker id, which never matches Kiln's id-0
+     rows).
+3. **What the layer caches.** The type, at its rebuild (the slot's icon, "The layer keeps a slot's icon" above); **not
+   the colour**: the draw reads `+0x80` through the entry pointer from the slot every frame. A new colour in a slot shows
+   the next frame; a slot whose kept type is not a custom-pin type shows no colour until the next rebuild.
+4. **The palette** [data]. `FbUiBundle` `46e14df6-fb8f-4f66-9463-e23b9e19e48e` (the client's only one), field
+   `menu.map.customMarkers.colors`, as the game draws it (`keen::Color` is `0xAABBGGRR`: red in the low byte; every
+   intensity 1.0). The custom-marker window `0xb84d00` uses the same table; cykel-far's list of the picker's colours has
+   the table's order:
+
+   | Row | Scheme (byte) | Looks | Base (sRGB) | Icon (sRGB) | Rgba for it (0xRRGGBBAA) |
+   |---|---|---|---|---|---|
+   | 0 | White (0) | white | `#E7E7E7` | `#444444` | `0xE7E7E7FF` |
+   | 1 | Green (2) | green | `#8EAF7F` | `#2F4B24` | `0x8EAF7FFF` |
+   | 2 | Red (1) | pink | `#F2C4C4` | `#532828` | `0xF2C4C4FF` |
+   | 3 | Blue (3) | lavender | `#C6CAF5` | `#222543` | `0xC6CAF5FF` |
+   | 4 | Yellow (4) | gold | `#9A732B` | `#F7E1C8` | `0x9A732BFF` |
+   | 5 | Purple (5) | purple | `#6E4B86` | `#DCC7E2` | `0x6E4B86FF` |
+   | 6 | Turquoise (6) | teal | `#4B8683` | `#BDF2EF` | `0x4B8683FF` |
+   | 7 | Black (7) | grey | `#57575B` | `#C3C3CA` | `0x57575BFF` |
+
+   The same bundle holds the map's own player colours (`currentPlayerColor` `#FF5E41`, `otherPlayerColor` `#97DEA0`,
+   `npcColor` `#6AABEC`), which are not the pins'.
+5. **Which types.** 10 of the registry's 49 types are custom-pin types (`isCustomMarkerType`, Kiln's catalog flag
+   `KILN_MARKER_ICON_CUSTOM`, 16: `icon_chest`, `icon_combat` and the other `icon_*` pins); no world template's
+   MapMarker uses one [data], so the normal list's game rows never take the colour path and their stale `+0x80` bytes
+   are never read.
+
+So the colour of a map icon is one byte of the entry, honoured for the custom-pin types only. What kiln.markers makes of
+it is below; for modders: docs/kiln/services/markers.md, "Map colours".
+
 ### Compass, projection and names [static] [refl]
 
 `void doHudCompass(const void* buildInput)` C `0xbe34c0`, sole caller `0xbe510f` in `0xbe4f40`, does not draw all
