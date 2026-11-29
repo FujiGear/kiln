@@ -2355,8 +2355,38 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
             reg_left_out = true;
         }
     }
+    // review-gate-g6b: parents before their child groups. A plain group gets its child groups copied (one more child group holds
+    // the new stacks), and the game reads the copies after this: the jobs of those child groups (new items' stacks "like:" an item)
+    // move onto the copies, which take the game's own headers (before G6b they stayed on the groups the game no longer reads, and
+    // a registry append to a plain root made that happen to every such table)
+    std::map<uintptr_t, uint32_t> depth_of;
+    for (const GroupRef& g : groups) depth_of.emplace(g.addr, g.depth);
+    auto depth = [&](uintptr_t a) {
+        const auto it = depth_of.find(a);
+        return it == depth_of.end() ? 0u : it->second;
+    };
+    std::vector<std::pair<uintptr_t, std::vector<const DropAdd*>>> jobs(want.begin(), want.end());
+    std::stable_sort(jobs.begin(), jobs.end(), [&](const auto& x, const auto& y) { return depth(x.first) < depth(y.first); });
+    std::map<uintptr_t, uintptr_t> moved;  // a child group as walked (or as the game has it) -> its copy made now
+    // a plain group whose child groups Kiln copied before and that has no job now gets the game's list back (below): its child
+    // groups' jobs go back onto the game's groups
+    for (const GroupRef& g : groups) {
+        const uintptr_t h = g.addr + GL.groups;
+        uint8_t ob[8];
+        if (!g_drop_done.count(h) || want.count(g.addr) || !store_original(h, 8, ob)) continue;
+        int32_t ooff = 0;
+        uint32_t ocnt = 0;
+        std::memcpy(&ooff, ob, 4), std::memcpy(&ocnt, ob + 4, 4);
+        const uintptr_t odata = ooff && ocnt ? h + static_cast<intptr_t>(ooff) : 0;
+        const BlobRef cur = blob_at(h);
+        for (uint32_t i = 0; odata && cur.data && i < ocnt && i < cur.count; ++i)
+            moved[cur.data + i * static_cast<uintptr_t>(GL.size)] = odata + i * static_cast<uintptr_t>(GL.size);
+    }
     uint32_t n = 0;
-    for (auto& [gaddr, list] : want) {
+    for (auto& job : jobs) {
+        if (const auto m = moved.find(job.first); m != moved.end()) job.first = m->second;
+        const uintptr_t gaddr = job.first;
+        const std::vector<const DropAdd*>& list = job.second;
         const bool root = gaddr == table.addr;
         uint8_t sel = 0;
         rdv(gaddr + GL.selector, sel);
@@ -2393,6 +2423,7 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
         };
         uintptr_t ndata = 0;
         uint32_t ncount = 0;
+        std::vector<std::pair<uintptr_t, uintptr_t>> moves;  // the child groups this list copies, once it is in place
         if (sel) {  // selector: the stacks copied (from the game's bytes) + the new ones
             const BlobRef og = blob_at(gaddr + GL.groups);
             if (cnt + list.size() + og.count > 64) {
@@ -2430,10 +2461,17 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
             }
             std::memset(p, 0, gbytes + sbytes);
             bool ok = true;
+            const BlobRef walked = blob_at(header);  // the child groups as the walk found them (an earlier copy, or the game's)
             for (uint32_t i = 0; i < cnt && ok; ++i) {
                 const uintptr_t ga = odata + i * static_cast<uintptr_t>(GL.size);
                 ok = rd(ga, p + i * GL.size, GL.size);
+                // review-gate-g6b: a header Kiln extended there before gets the game's bytes (its job moves onto the copy)
+                for (uint32_t o : GL.relocs)
+                    if (uint8_t orig[8]; store_original(ga + o, 8, orig)) std::memcpy(p + i * GL.size + o, orig, 8);
                 for (uint32_t o : GL.relocs) ok = ok && rebase(p + i * GL.size, ga, o);
+                const uintptr_t copy = reinterpret_cast<uintptr_t>(p) + i * static_cast<uintptr_t>(GL.size);
+                moves.emplace_back(ga, copy);
+                if (walked.data && i < walked.count) moves.emplace_back(walked.data + i * static_cast<uintptr_t>(GL.size), copy);
             }
             if (!ok) {
                 if (root) reg_state(false, "the table's groups are not readable", {});
@@ -2460,6 +2498,7 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
         }
         g_drop_done[header] = sig;
         drop_extended_set(header, cnt);  // G6b: the game's elements first, for the walk
+        for (const auto& [from, to] : moves) moved[from] = to;
         if (root && reg_sig && !reg_left_out) {  // where the registry's appended stacks are: the list's last ones
             std::vector<uintptr_t> at;
             const size_t first = list.size() - reg_adds.size();
@@ -2472,11 +2511,13 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
         LOGI("new content: drop table %s: %zu new stack(s) in a %s group (depth %u)", table.name.c_str(), list.size(),
              sel ? "selector" : "plain", 0u);
     }
-    // groups that had additions and no longer do: the original header back
+    // groups that had additions and no longer do (or whose additions moved onto a copy): the original header back
+    std::set<uintptr_t> built;
+    for (const auto& job : jobs) built.insert(job.first);
     for (auto it = g_drop_done.begin(); it != g_drop_done.end();) {
         bool mine = false;
         for (const GroupRef& g : groups) mine = mine || it->first == g.addr + GL.stacks || it->first == g.addr + GL.groups;
-        const bool still = mine && (want.count(it->first - GL.stacks) || want.count(it->first - GL.groups));
+        const bool still = mine && (built.count(it->first - GL.stacks) || built.count(it->first - GL.groups));
         if (mine && !still) {
             store_drop(g_owner, it->first);
             drop_extended_clear(it->first);

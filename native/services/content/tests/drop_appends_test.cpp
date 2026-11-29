@@ -146,7 +146,8 @@ bool self_relative_fields(const char* type, std::vector<uint32_t>* out, std::str
 }
 bool encode(const Field&, const KilnContentValue&, uint8_t*, std::string*) { return false; }
 const Field* Schema::find(const std::string&) const { return nullptr; }
-const Entry* Registry::lookup(const std::string&) const { return nullptr; }
+Entry g_like;  // review-gate-g6b: the item a "like:" drop names (by its name)
+const Entry* Registry::lookup(const std::string& k) const { return !g_like.name.empty() && k == g_like.name ? &g_like : nullptr; }
 Registry& reg(uint32_t) {
     static Registry r;
     return r;
@@ -374,6 +375,58 @@ void selector_full_keeps_new_items() {
     }
 }
 
+// review-gate-g6b: a plain root the registry appends to gets its child groups copied (one more child group holds the appended
+// stack); a new item's stacks an older mod puts "like:" an item into one of those child groups (a selector here) go onto the copy
+// the game reads, so they stay in the table (before: they went onto the child group the game no longer reads, and were gone), and
+// go back onto the game's child group when the append is taken off
+void plain_root_keeps_nested_new_items() {
+    std::printf("a plain root the registry appends to, with a new item's stacks in a child group\n");
+    const kc::DropLayout& L = kc::DL;
+    const kc::Entry t = table(0x5000, false);
+    put<uint8_t>(A(0x5200) + 0x20, 1);  // the child group picks one of its stacks
+    kc::g_like.id = STONE, kc::g_like.name = "stone";
+    struct Unlike { ~Unlike() { kc::g_like = kc::Entry{}; } } unlike;
+    kc::DropAdd axe = new_item(AXE, GAXE);
+    axe.table = "like:stone";
+    const std::vector<kc::DropAdd> adds = {axe};
+    auto run = [&] {
+        std::lock_guard lock(kc::store_mutex());
+        kc::drops_for_table(t, adds);
+        std::string err;
+        kc::store_flush(&err);
+    };
+    auto has_axe = [&](std::vector<kc::DropStackRef>* walk) {
+        kc::drop_walk(t.addr, walk);
+        for (const kc::DropStackRef& r : *walk)
+            if (at<uint32_t>(r.addr + L.s_item) == AXE) return r.added == kc::kDropAddedContent;
+        return false;
+    };
+    std::vector<kc::DropStackRef> walk;
+    run();
+    check(has_axe(&walk) && walk.size() == 4, "the new item's stack is in the child group (" + std::to_string(walk.size()) + " stacks)");
+    g_wanted = {item(SWORD, GSWORD)};
+    run();
+    kc::DropAppendState st;
+    check(kc::nc_drop_appends(t.id, &st) && st.ok && st.stacks.size() == 1, "the registry's append is made");
+    check(at<uint32_t>(t.addr + L.group_groups + 4) == 2, "the root: its child group copied and one more holding the append");
+    check(has_axe(&walk), "the new item's stack an older mod put in the child group is still in the table the game reads");
+    check(walk.size() == 5 && walk[2].addr != A(0x5300) && !walk[2].added && at<uint32_t>(walk[2].addr + L.s_item) == STONE &&
+              at<uint32_t>(walk[4].addr + L.s_item) == SWORD && walk[4].added == kc::kDropAddedRegistry,
+          "the walk: the game's three (the stone in the child's list copy), the new item's, the appended one");
+    g_wanted.clear();
+    run();
+    check(at<uint32_t>(t.addr + L.group_groups + 4) == 1 && has_axe(&walk) && walk.size() == 4,
+          "the append taken off: the game's child group again, the new item's stack in it");
+    {
+        std::lock_guard lock(kc::store_mutex());
+        kc::drops_for_table(t, {});
+        std::string err;
+        kc::store_flush(&err);
+    }
+    kc::drop_walk(t.addr, &walk);
+    check(walk.size() == 3, "nothing added: the game's table");
+}
+
 }  // namespace
 
 int main() {
@@ -383,6 +436,7 @@ int main() {
     plain_root();
     selector_full();
     selector_full_keeps_new_items();
+    plain_root_keeps_nested_new_items();
     std::printf("drop appends: %d failed\n", failures);
     return failures ? 1 : 0;
 }
