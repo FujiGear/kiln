@@ -596,9 +596,17 @@ void test_clamps_and_refusals() {
     check(res(*f.g, t).outcome == KILN_GATE_CLAMPED && f.game.ents[1].attr[KILN_ATTR_STAMINA] == 200,
           "a value past the pair's maximum: the game's own clamp keeps 200 (not a refusal)");
     const uint64_t t2 = f.put(m, "attributes.mana", 1, vi(10));
+    KilnGateHold hm = hd(f.field("attributes.mana"), Fixture::key(1), KILN_GATE_MIN, vi(5));
+    KilnHandle hmh = 0;
+    uint64_t hmt = 0;
+    f.g->hold(f.mod("h"), &hm, &hmh, &hmt);
     f.turn();
-    check(res(*f.g, t2).outcome == KILN_GATE_DROPPED && has(res(*f.g, t2).reason, "cannot be read"),
-          "an entity without the component (no Mana): DROPPED, the field cannot be read on it");
+    // the turn's read before the write failed: a refusal with the binder's reason, never a silent drop (G7's seam in the core)
+    check(res(*f.g, t2).outcome == KILN_GATE_REFUSED && has(res(*f.g, t2).reason, "gate:no_key"),
+          "an entity without the component (no Mana): REFUSED gate:no_key, the field has no value on it (" +
+              std::string(res(*f.g, t2).reason) + ")");
+    check(hmt && res(*f.g, hmt).outcome == KILN_GATE_REFUSED && has(res(*f.g, hmt).reason, "gate:no_key"),
+          "a hold of it: its first application is answered REFUSED gate:no_key (outcome " + std::to_string(res(*f.g, hmt).outcome) + ")");
     const uint64_t t3 = f.put(m, "healthMax", 1, vi(10));
     check(res(*f.g, t3).outcome == KILN_GATE_REFUSED && has(res(*f.g, t3).reason, "gate:read_only"), "healthMax is read only");
     const uint64_t t4 = f.put(m, "health", 1, vi(-5));

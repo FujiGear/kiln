@@ -2095,9 +2095,18 @@ struct Gate::Impl {
             return writes.empty();
         }
         Value current{};
-        if (bread(b, key, &current) != KILN_OK) {
-            for (Entry* w : writes) finish(W.kind, w->ticket, KILN_GATE_DROPPED, nullptr, nullptr, "gate:stale_key: " + ref() + " cannot be read now");
-            if (txn_reason) *txn_reason = "gate:stale_key: " + ref() + " cannot be read now";
+        if (const KilnResult rrc = bread(b, key, &current); rrc != KILN_OK) {
+            // the read before the write failed (a live key without this value, e.g. a creature without Mana): refused with the
+            // reason, never a silent drop; the holds' first application is answered the same (the holds stay armed)
+            const std::string why = rrc == KILN_ERR_UNAVAILABLE ? "gate:unmapped: " + ref() + " cannot be read on this build"
+                                    : rrc == KILN_ERR_INTERNAL  ? "gate:no_binder: the binder of " + b.reg() + " faulted reading " + ref()
+                                    : "gate:no_key: " + ref() + " has no such value now (the binder's read answered " + std::to_string(rrc) + ")";
+            for (Entry* w : writes) {
+                finish(W.kind, w->ticket, KILN_GATE_REFUSED, nullptr, nullptr, why);
+                note_refusal(W, tsnap(W, w->owner).mod, why, b.space);
+            }
+            for (HoldRec* h : c.holds) if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_REFUSED, nullptr, nullptr, why);
+            if (txn_reason) *txn_reason = why;
             return writes.empty();
         }
         if (txn_before) *txn_before = current;
