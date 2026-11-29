@@ -293,7 +293,11 @@ internal sealed class VillagerFollows
                 continue;
             }
             var d = me.DistanceTo(to);
-            if (f.CatchUp > 0 && d > f.CatchUp)
+            // since 0.2.0-dev.31.34 (Living Legends #34): no catch-up while the target is in the air (a glide, a fall, a
+            // flight): the engine's ground search looks only about 10 m around the spot beside it, so the follower would
+            // land in the air, fall, fall behind and be teleported again. He walks after it meanwhile, and the catch-up
+            // goes at the first pump after it landed.
+            if (f.CatchUp > 0 && d > f.CatchUp && !(f.Spot is null && _game.InAir(f.Target)))
             {
                 if (f.Moving is { IsCompleted: false }) continue;
                 if (Reach(f, to) && (f.Moving = _game.Move(f.V, to, f.Spot is null ? f.Target : EntityId.None)) != null) continue;
@@ -349,7 +353,9 @@ internal sealed unsafe class GameVillagers : IVillagerGame
     public long NowMs => Clock.ElapsedMilliseconds;
     public long Session => Lifecycle.ServerSession;
     public bool TryGetPosition(EntityId entity, out WorldPosition position) => World.TryGetPosition(entity, out position);
-    public bool InAir(EntityId entity) => false;
+    // kiln.players' Airborne: DynamicLocomotion's state is Falling, HangGliding or Flying, read in the server world (a
+    // dedicated server or the host); null (not a player, kiln.players unavailable) counts as not in the air.
+    public bool InAir(EntityId entity) => PlayerStates.Check(entity, PlayerStateId.Airborne) == true;
     public void GoTo(Villager villager, WorldPosition at) => Villagers.Send(1, villager.NpcId, at, 0);
     public void Reset(Villager villager, WorldPosition at) => Villagers.Send(0, villager.NpcId, at, 0);
 
