@@ -184,7 +184,10 @@ public sealed class TemplateKindsTestMod : Mod
                 if (c.FavoriteBait is { } b) { (animal, bait) = (c.Id.Value, b.Value); break; }
         });
         var food = animal is null ? null : templates[animal].TryGet<string>("components[wildlife].tamingSetup.favoriteFood", out var f, out var whyFood) ? f : whyFood;
-        Check(animal is not null && food == bait, $"{animal}: components[wildlife].tamingSetup.favoriteFood = {food}, creatures.favoriteBait {bait}");
+        // a component's id field is the game's GUID text (views.md): the bait's Kiln id is the entry that GUID selects (INT3b's lab:
+        // the check compared the GUID text with the Kiln id and failed on the right value)
+        var foodId = food is not null && Guid.TryParse(food, out _) ? templates.Select("guid:" + food) is [var fid, ..] ? fid.Value : null : food;
+        Check(animal is not null && foodId == bait, $"{animal}: components[wildlife].tamingSetup.favoriteFood = {food} ({foodId}), creatures.favoriteBait {bait}");
         var chunks = RegistryViews.Find("sceneEntityChunk");
         var global = chunks?.Select("*.p1600") ?? [];
         var entities = global.Count > 0 ? chunks![global[0]].Get<JsonNode>("entities")?.AsArray().Count ?? 0 : 0;
