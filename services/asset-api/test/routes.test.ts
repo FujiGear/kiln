@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, test } from "bun:test";
-import { etagMatches, limitKey } from "../src/index";
+import { etagMatches, limitKey } from "../src/api";
 import { KINDS } from "../src/kinds";
 import { parseAsset, parseRoute, pathAtBuild } from "../src/routes";
 
@@ -94,4 +94,10 @@ describe("helpers", () => {
     expect(etagMatches('"abd"', '"abc"')).toBe(false);
     expect(etagMatches(null, '"abc"')).toBe(false);
   });
+});
+
+test("the Worker's entry exports only its default (workerd takes every named export for an entrypoint)", async () => {
+  const entry = await import("../src/index");
+  expect(Object.keys(entry)).toEqual(["default"]);
+  expect(typeof entry.default.fetch).toBe("function");
 });

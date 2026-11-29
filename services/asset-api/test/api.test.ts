@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The Worker end to end over the in-memory bindings (test/mock.ts): what a browser gets, what reaches the bucket.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { handle, resetMemo, type Env } from "../src/index";
+import { handle, resetMemo, type Env } from "../src/api";
 import { Limiter, MemBucket, MemCache, Points, WaitCtx, env, publish, sha256 } from "./mock";
 
 const HOST = "https://assets.kiln.nexus";

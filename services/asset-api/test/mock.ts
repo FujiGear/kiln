@@ -2,7 +2,7 @@
 // In-memory stand-ins for the Worker's bindings: an R2 bucket (get/head, counted), the edge cache (by URL, honouring
 // max-age), a rate limiter (a fixed count per key) and Analytics Engine (the data points, kept).
 import { createHash } from "node:crypto";
-import type { AnalyticsLike, CacheLike, Ctx, Env, R2BucketLike, R2ObjectBodyLike, R2ObjectLike, RateLimitLike } from "../src/index";
+import type { AnalyticsLike, CacheLike, Ctx, Env, R2BucketLike, R2ObjectBodyLike, R2ObjectLike, RateLimitLike } from "../src/api";
 
 export class MemBucket implements R2BucketLike {
   objects = new Map<string, { data: Uint8Array<ArrayBuffer>; meta?: Record<string, string> }>();
