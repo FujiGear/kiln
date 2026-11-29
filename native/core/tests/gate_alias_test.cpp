@@ -57,12 +57,13 @@ struct Players {
             return KILN_OK;
         };
     }
-    static KilnResult KILN_CALL map(void* u, const KilnGateKey* k, KilnGateKey* out) {
+    static KilnResult KILN_CALL map(void* u, const KilnGateKey* k, char* buf, size_t cap, size_t* len) {
         auto* p = static_cast<Players*>(u);
         std::lock_guard l(p->mu);
         auto it = p->in_game.find(k->a);
         if (k->kind != KILN_GATE_KEY_CHARACTER || it == p->in_game.end()) return KILN_ERR_NOT_FOUND;
-        *out = Creatures::key(it->second);
+        // the target's own text form: creatureState reads it with its resolve_key (here e:<id>.<generation>)
+        *len = static_cast<size_t>(std::snprintf(buf, cap, "e:%llu.1", static_cast<unsigned long long>(it->second)));
         return KILN_OK;
     }
     bool add(Gate& g, KilnOwner service) {

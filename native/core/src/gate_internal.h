@@ -209,10 +209,11 @@ typedef struct KilnGateFrameBackend {
 } KilnGateFrameBackend;
 
 /* An alias field's key mapping (register_alias, lane G8, appended to v1): the alias kind's key (a character) -> the
- * target kind's key (the character's entity while it is in game). KILN_OK: *out is the target's key; KILN_ERR_NOT_FOUND:
- * the key names nothing of the target now (a character not in game: gate:no_key). Any thread (it runs at the write's
- * enqueue, a read, a resolve); no Gate call, no lock that waits for a turn. */
-typedef KilnResult(KILN_CALL* KilnGateAliasKeyFn)(void* user, const KilnGateKey* key, KilnGateKey* out);
+ * target's key as its text ("e:4711": the character's entity while it is in game), which the Gate reads with the target
+ * kind's own resolve_key, so the target's key rules (an entity's generation) stay its binder's. KILN_OK: buf/out_len hold
+ * the text; KILN_ERR_NOT_FOUND: the key names nothing of the target now (a character not in game: gate:no_key). Any
+ * thread (it runs at the write's enqueue, a read, a resolve); no Gate call, no lock that waits for a turn. */
+typedef KilnResult(KILN_CALL* KilnGateAliasKeyFn)(void* user, const KilnGateKey* key, char* buf, size_t cap, size_t* out_len);
 
 typedef struct KilnGateInternalApi {
     KilnServiceHeader header; /* { sizeof(KilnGateInternalApi), KILN_GATE_INTERNAL_VERSION } */

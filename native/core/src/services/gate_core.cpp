@@ -727,6 +727,7 @@ struct Gate::Impl {
         Alias a;
         std::string name;
         uint32_t kind_index = 0, target = 0;
+        Kind tcopy;  // the target kind (its resolve_key reads the mapped text)
         {
             std::shared_lock l(kmu);
             if (aliases.empty()) return true;
@@ -746,6 +747,7 @@ struct Gate::Impl {
                 const Kind& tk = *kinds[t->second];
                 for (uint32_t i = 0; i < tk.count; ++i)
                     if (fields[tk.first - 1 + i].name == a.target_field) target = tk.first + i;
+                tcopy.desc = tk.desc, tcopy.registry = tk.registry, tcopy.builtin_raw = tk.builtin_raw, tcopy.failed = tk.failed;
             }
         }
         if (!target) {
@@ -756,12 +758,21 @@ struct Gate::Impl {
             *why = "gate:no_key: " + name + " needs a key";
             return false;
         }
-        KilnGateKey out{sizeof(KilnGateKey), 0, 0, 0};
+        char text[160] = {};
+        size_t len = 0;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!guarded(kind_index, [&] { rc = a.map(a.user, key, &out); })) rc = KILN_ERR_INTERNAL;
+        if (!guarded(kind_index, [&] { rc = a.map(a.user, key, text, sizeof text, &len); })) rc = KILN_ERR_INTERNAL;
+        if (rc == KILN_OK && len >= sizeof text) rc = KILN_ERR_INTERNAL;
         if (rc != KILN_OK) {
             *why = "gate:no_key: " + ref_text(*field, *key) + " names no " + a.target_registry + " key now (" +
                    (rc == KILN_ERR_NOT_FOUND ? "not in game" : "the alias's key map failed") + ")";
+            return false;
+        }
+        KilnGateKey out{sizeof(KilnGateKey), 0, 0, 0};
+        std::string kwhy;
+        if (key_of(tcopy, std::string_view(text, len), &out, &kwhy) != KILN_OK) {
+            *why = "gate:no_key: " + ref_text(*field, *key) + " is " + a.target_registry + "[" + std::string(text, len) +
+                   "], which " + a.target_registry + " does not know (" + kwhy + ")";
             return false;
         }
         out.size = sizeof(KilnGateKey);
