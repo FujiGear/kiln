@@ -1,0 +1,324 @@
+# Villager combat: can a villager fight? (Living Legends' Sidekicks and Vanguards)
+
+Lane dev31/ll-combat, 2026-11-29. Asked by Marshall (Living Legends, issue #1): his Sidekicks (7, travel with you) and
+Vanguards (5, guard a base) are the game's own survivors (Gunther Galeforth, Hannah Reed, the assistants...), not Kiln
+NPC blocks, and they must fight on a dedicated server with clients, in a hosted world and solo.
+
+Client Steam 26430625 (`enshrouded.exe` `5d9ef2f1…`), dedicated server Steam 26430253 (`enshrouded_server.exe`
+`f0d824be…`), svn 1287369. RVAs are server RVAs. Sources:
+- the server KFC of a lab copy of the SteamCMD install (graphs, skeletons, sequences, arsenals), read with `tools/kfc`
+  and the client exe's reflection; the 12,269-template decode of dev32/registry-r2a (`out/registry-r2a/kfc/survey`);
+- the program catalog `sigdb/programs/server/f0d824be….json`; capstone on the server exe;
+- five lab sessions on Kiln 0.2.0-dev.31.31's own server package (a dedicated server, **no player, no client**) with a
+  probe mod: a boot resource patch and the `/creature` console commands.
+
+Tags: **[data]** game files, with counts; **[static]** code or the program catalog; **[rt]** seen in the lab, server
+only; **[hyp]** not verified. Nothing here was seen drawn or seen with a player near.
+
+## Short answers
+
+- **A villager can carry the game's own enemy brain and fight with it [rt].** Kiln's existing boot resource patches
+  (`copyComponents`) gave a villager template (`Base_NPC_Townfolk`: villager graph, player skeleton) 21 components of
+  the Vukah and the player. The world booted. The spawned villager got level scaling (119/119 HP), perception and
+  targets, and went into Combat against a Vukah. His own state machine was still there (state Start, as every villager
+  without a player). Nothing in the program catalog keeps the two brains apart.
+- **He can be attacked and hurt once he has Health and combat colliders [rt].** A Vukah took a level-40 villager from
+  3,903 to 2,415 HP in under a minute. A vanilla villager can't be: no Health, and his colliders are only Interaction and
+  Steering. The enemy target gather skips a candidate without Health or a Destructible template [static].
+- **A villager with the enemy brain who dies is deleted by the game [rt]:** "tracked … (Base_NPC_Townfolk, entity 2022)
+  is gone (removed by the game)", 1.6 s after a look that found him dead. For Gunther that would lose him from the world. A death
+  guard is not optional.
+- **A creature's attack set does not work on a villager body [rt]:** with the Vukah's arsenal he went into Combat and
+  never hurt the Vukah (119/119 throughout). The Vukah's sequences name animation states the villager's graph doesn't
+  have, and the Scavenger (the human enemy) is on another skeleton too (`c09e1dfc`, 78 joints) [data].
+- **The player's own moves are the right attack set [data].** 39 of the 58 villager templates use graph `402df515`
+  on the **player's skeleton** `87b29df6` (102 joints): all 10 Townsfolk, the 9 assistants, the fisher, Mei-Yin,
+  Loraine, the Alchemist's 8k copies. The player's graph `21319e83` has every combat state on that skeleton (sword and
+  shield, greatsword, hammer, dual daggers, unarmed, block, hit, die, stun). The player's sword combo spawns **the same
+  impact program (`0c3a7176`) with the same damage config (`0xa1946b32`, 17.5) as the Vukah's swing**, with
+  `copyCombatAttributes`/`copyFaction` and no weapon reference. So those sequences can go into a villager's arsenal as
+  they are, once his graph has their states.
+- **The villager graph needs a merge, as kiln.playeranim does for the player's.** Only 11 of the villager graph's 32
+  state ids are in the player's graph (Talk variants, turns, Inspect, Walk/Run ids are missing). So swapping graphs
+  breaks his routines. `402df515` belongs to villagers alone, so merging the player's combat machines into it at boot
+  changes no template. The 8 crafters (Oswald, Cade, Balthazar, Emily, Athalan, Valory, Elio, the Collector) have
+  skeletons of their own and need retargeted clips: a second phase.
+- **Saves survive both ways [rt].** A villager saved with the patch loads as a plain villager without it (no AI,
+  no Health, FSM Start, no load error). A villager saved without it gets the brain when the patch is back. Per-entity
+  combat values (a level of 40) are not saved: Kiln must put them back after a load.
+- **Recommendation: route (a), the villager himself fights,** through a boot "combat body" patch of the villager
+  templates a mod names, the villager-graph merge, and Kiln switching between his two brains. Death becomes "downed",
+  never deletion. Sizes and the API are in sections 5 and 6.
+
+## 1. How a villager's NPC differs from a creature
+
+### 1.1 Components [data]
+All 58 villager templates (`ActiveNpcState`) against all 538 enemy-AI templates: the enemy common set has **10**
+components the villagers lack: `Enemy01BehaviorState`, `EnemyArsenalReference`, `FleeSensor`, `Health`,
+`HitReactionBehavior`, `Level`, `NetworkEnemy`, `NetworkLevel`, `SpawnTime`, `Stamina`. Villagers already have the
+movement chassis an enemy brain drives (`PathWalker`, `PathFinder`, `Locomotion`, `SteeringAgent`, `Movement`,
+`ActorInput`, `SelectedTargets`, `CombatTargetActor`, `Faction`). The enemy brain's program also needs `Aggro`
+(target gather), `ClearPathToTarget`, and for being hit `CombatFlags`, `DamageSusceptibility`, `DamageMod` and Combat
+collider shapes. The probe copied 20 of these from the Vukah, plus the player's `ColliderResourceComponent`.
+
+### 1.2 The two brains [static] [rt]
+| | Villager | Enemy |
+|---|---|---|
+| Program | `npc_active_behavior` (worker `0x1f7850`, 18 states, decisions) | `enemy01` (30 states × 33 conditions, arsenal) |
+| Off switch | none in the game; Kiln's routines hook already detours the worker per villager | `DynamicEnemy01BehaviorState.enabled +0x498` [rt], or a gate on `Enemy01Entity` (in sigdb) |
+| Pause | worker pauses ≥ 150 m from players; stays in Start without one | none by distance; Spawning until ready (Actor bit 50) |
+| Home | `ActiveNpcStateSaved.spawnPosition`, saved, the bed's anchor | `DynamicEnemy01BehaviorState.homeZonePosition`, not saved |
+
+- Both programs write `Actor`, `ActorInput`, `DynamicPathWalker`, `DynamicLocomotion`, `DynamicNetworkLocomotion`,
+  `SteeringAgent` and the graph input, so only one may act on a step. No program of the catalog has a `without` list
+  that keeps them apart: only the two shelter programs skip `ActiveNpcState` [static].
+- **enemy01 never writes `ActiveNpcStateSaved`** (its write list, [static]): a fighting villager's home and bed stay as
+  they were as long as Kiln moves him with its own teleport, never the game's Reset (`NpcCommandEvent` 0, the cause of
+  Marshall's bed loss, issue #6).
+- With faction Environment both brains ignored each other, but his enemy brain still roamed (`AI Roaming`) [rt]. So a
+  peaceful villager needs the enemy switch off, not just a faction change.
+- With the switch off (`creature aiswitch off`) he dropped his target and was still hit [rt].
+
+### 1.3 Faction [data] [static]
+Villagers are `Faction Player` (7), on the players' side with AutomatedPlayer and PlayerAlly. Hostile (`0x94a0a0`) is
+true against the creature factions, and Friend (`0x94a650`) keeps players and PlayerAlly creatures from fighting him.
+No faction change is needed for him to fight. kiln.npcai can give him relations of his own.
+
+### 1.4 Health and taking damage [data] [static] [rt]
+- **No Health, NetworkHealth, CombatFlags or DamageSusceptibility on any villager.** Colliders: 6 Interaction and 5
+  Steering shapes over 11 modes (Gunther). The Vukah has Combat (10), Solid/BlockCamera (10), Steering, Interaction; the
+  player has Combat (9), Solid/BlockCamera (10), Steering (8), Interaction (2).
+- **The sight gather** `0x13fdf0`: the candidate's `CurrentTransform` (iterator `+0x148`) must exist, then its `Health`
+  (`+0x160`) or a `Destructible` template (`+0x138`), then the hostile test on its `Faction` (`+0x158`, passed to
+  `0x13c9e0` → `0x94a0a0`). The slots follow the program's other-read order; Faction is the one the filter takes,
+  which fixes the rest [static]. So a vanilla villager is never an enemy's target, which matches play.
+- **What Health alone switches on:** every game program that writes Health needs a component of its own besides
+  (`FallDamage`, `Oxygen`, `FogResistance`, `BodyHeat`+`PlayerState`, `HealthRecharge`, `EnemyScaling`...), except
+  `death`, `health_init` and the hit conclusion [static]. So a villager given Health loses it only to hits and to
+  Kiln, unless those components are added too.
+- **Death:** `death` `0x89660` marks the actor dead at Health < 1. With the enemy brain the game then removed the
+  villager entity [rt]. The pre-death MID (S `0x8971a` / C `0x277a1a`, combat.md) and kiln.combat's hit detour are the
+  places to stop it.
+
+### 1.5 Animation set and weapon slots [data]
+| Villagers | Graph | Skeleton | Combat states |
+|---|---|---|---|
+| 39 templates: Townsfolk (10), assistants (9), fisher, Mei-Yin, Loraine, Alchemist 8k ×4, test/base | `402df515`, 269 nodes, used by villagers only | **`87b29df6`, the player's** (102 joints) | none: 32 state ids (idle, walk, run, sit, sleep, talk, greet, inspect, turns, open door, swim idle) |
+| Crafters: Blacksmith, Carpenter, Alchemist, Farmer, Hunter, Bard, Barber, Cryptkeeper (+ their 8k copies: 19) | own graph each, 124 nodes | own skeleton each, 103-168 joints, 79-100 joint names shared with the player's; **Carpenter's shares 1** | none |
+| Player | `21319e83`, 2,944 nodes | `87b29df6` | all: `SM_Attack_Sword_Shield_FullBody`, `_Greatsword_`, `_Hammer_`, `_Dual_Daggers_`, `_Unarmed_`, `_Staff_`, `_Wand_`, `_Ranged_`, `SM_Block_Locomotion`, `SM_Stun_FullBody`, `Hit_FullBody`, `Die_FullBody`, `SM_Die_Idle_Fullbody`, `Idle_Combat` |
+| Scavenger (human enemy) | `89643f29`, 216 nodes | `c09e1dfc`, 78 joints | its own |
+
+- The villager graph's Main machine holds 33 states of the 34 a machine may have: combat machines go in as a nested
+  machine (as kiln.playeranim and animcook already do).
+- Only 11 of the villager's 32 state ids are in the player's graph. So "use the player's graph" breaks talk, turns,
+  inspect and the villager walk/run ids. Merge instead.
+- The player-skeleton villagers carry the player's equipment system: `Inventory` (8 slots, `IsNpc`), `SlotSelection`
+  (armour, shield, ranged weapon, action item), `RenderEquipment`, `EquipmentCheck`. A held weapon or shield is
+  probably an item in those slots [hyp, client check].
+- 19 sequences enter the player's sword-and-shield states. Their `SpawnImpact` (sword 01: HandR, box 1.2 × 1.3 × 0.6 m
+  checking Combat, 0.217 s in, 0.15 s long) uses impact program `0c3a7176-9336-47a3-ae98-d9433ac5ffbb`, the Vukah
+  swing's, with `FloatImpactConfig` `0xa1946b32` = 17.5 and `addWeaponReference false`. Player-ability events
+  (`Enable/DisableAbilityEvent`, `ActivateCombatStanceEvent`, `SetActionOportunity`) are in them too; on an NPC they
+  are expected to do nothing [hyp].
+
+## 2. The lab proof (server only, no player, readiness forced)
+
+Kiln 0.2.0-dev.31.31's server package, a fresh world, one lab at a time. The probe mod is a boot resource patch on
+`Base_NPC_Townfolk` (`8f86c68d-…`, not in the roster, so it lives without an unlock): `copyComponents` of
+`Enemy01BehaviorState`, `EnemyArsenalReference`, `Aggro`, `HitReactionBehavior`, `FleeSensor`, `Health`,
+`NetworkHealth`, `Stamina`, `NetworkStamina`, `NetworkEnemy`, `Level`, `NetworkLevel`, `CombatFlags`,
+`DamageSusceptibility`, `DamageMod`, `ClearPathToTarget`, `EnemyScaling`, `Strength`, `Dexterity`, `Intelligence` from
+`Enemy_Vukah_Melee` and `ColliderResourceComponent` from `1_Player`. Plus three lines of C# that register
+`/creature`. Evidence: `/mnt/Dongus/kiln-wave/dev31/out/ll-combat/lab2..lab5/` (drive.log, kiln.log, server.log).
+
+```
+boot: resource patch ll-combat-probe/villager-fighter: keen::ecs::TemplateResource 8f86c68d-…: 21 component(s) copied
+spawned Base_NPC_Townfolk as 2022 / Enemy_Vukah_Melee as 2023
+2022 Base_NPC_Townfolk (Villager): level 1/105, health 119/119, faction Player | AI Spawning, target 2023
+2023 Enemy_Vukah_Melee (Enemy): level 1/105, health 119/119, faction Vukah   | AI Spawning, target 2022
+-- ready forced on both, 8 s:
+2022 … health 0/119 | AI Dead … dead                                         2023 … AI Combat
+kiln.spawn: tracked #1 (Base_NPC_Townfolk, entity 2022) is gone (removed by the game)
+-- lab 3: level 40, faction Environment, ready:
+villager 2022 (0x0045d8ec) Start   |   2022 … health 3903/3903, faction Environment | AI Roaming, target 0;  2023 AI Roaming, target 0
+-- faction Player, 15 s, 31 s:  2022 AI Combat, target 2023, health 3423, 3135;   2023 AI Combat, target 2022, health 119/119
+-- aiswitch off, 10 s:          2022 AI off, target 0, health 2847 (still hit)
+-- aiswitch on, 12 s:           2022 AI Combat, target 2023, health 2415;  villager 2022 … Start
+-- lab 4, the save loaded without the patch:  1025 Base_NPC_Townfolk (Villager): level 0/0, health 0/0, no AI;  villager 1025 … Start
+-- lab 5, the same save with the patch again: 1025 … level 1/105, health 119/119, AI Spawning;  villager 1025 … Start
+```
+What this does not show: a player near (the villager worker was paused, so the two brains never both moved him), any
+walking, any client, a merged graph, the player's moves on a villager, a hosted world.
+
+## 3. The routes
+
+| | (a) The villager fights | (b) A stand-in fighter | (c) Can be hit, doesn't fight | (d1) Kiln's own brain on the villager |
+|---|---|---|---|---|
+| How | Boot patch: combat body + enemy brain on the named villager templates; villager-graph merge; Kiln switches brains | A Kiln creature (enemy chassis, his CharacterSetup look, player graph, player moves) replaces him while he fights; he is parked | (a)'s body without the brain; creatures guard him | Worker skipped; Kiln C# perceives, walks (broker), plays player-move sequences; Health/hitbox optional |
+| Feasible | **yes** [rt server] | yes [hyp]: pets machinery fits | yes [rt server] | yes [hyp] |
+| Fights like | the game's enemies (aggro, threat, block, hit reactions) | the same | doesn't | what Kiln writes |
+| Clients | `mod` (graph, template patch) | `mod` (new template) | `mod` | `mod` (graph) |
+| Dedicated + clients | server-authoritative; same patch on every client at boot; join check by resource hash | stand-in replicated as a creature | as (a) | as (a) |
+| Hosted, solo | one process, one patch (template memory is shared); hooks at client RVAs (routines, creatures already have both) | same | same | same |
+| Save | the entity is the vanilla one; patch on/off both load [rt]; combat values re-applied | stand-in never saved; **the parked villager is the risk**: a crash or uninstall leaves him wherever he was parked | as (a) | nothing new saved |
+| Beds, home | untouched: enemy01 never writes home [static]; Kiln never uses Reset | parked without Reset: untouched | untouched | untouched |
+| Routines, sleep | suspended while he fights (worker skipped), resumed after; fixes "a follower isn't woken" while he is a fighter | suspended while parked | unchanged | suspended while he fights |
+| Quests, dialogue, roster | same entity, NpcId and dialogue: all keep working, even mid-fight [hyp: a talk mid-fight plays his dialogue sequence over the fight] | split: "talk to Gunther" can't be done while the stand-in is out; two Gunthers if anyone is at home | unchanged | unchanged |
+| Cost | M-L | L | S on top of (a) | L (a combat AI written in Kiln) |
+| Risk | dual brain; deletion at death [rt]; a vanilla template change | identity split, parking, uninstall | death handling as (a) | quality; enemies won't fight back without Health |
+
+(d) also covers:
+- **(d2) companions now.** A Sidekick's or Vanguard's own fighting creatures: `Creatures.Spawn` with faction PlayerAlly
+  and `CreatureCommands.Guard(villager)`. This works on 31.31 with no Kiln change, but the villager himself doesn't
+  fight (and can't be hurt).
+- **(d3) per-entity runtime adds.** `queue_add` can add Health and the other dynamic components to one live villager,
+  and replication carries a component set's added/removed entries (dev.28 chapter 11). It can't add template
+  components (the enemy brain, colliders), so it is only (c) with a hitbox child entity: more parts, less game.
+
+**Why not (b):** it brings the game's AI and dev.32's pet machinery, but Marshall's Sidekicks talk, have quests and
+lines. A double breaks all of that, and the parked original is the worst place for an uninstall or a crash to leave a
+survivor. dev.32 pets also refuse villager creatures (`CreatureUnsupported`) and are records per character, while a
+survivor belongs to the world.
+
+## 4. Recommendation: (a), the villager himself fights
+
+1. **Boot: a combat body for the villagers a mod names** (Kiln's resource patches as the probe used them, built by a
+   typed block): enemy brain components from a Kiln tuning premade (a companion's, with roaming, investigate, flee,
+   alarm and the "guard me" interaction off), `Health`/`NetworkHealth`/`Level`/`NetworkLevel`/`Stamina`/`CombatFlags`/
+   `DamageSusceptibility`/`DamageMod`, Combat and Solid shapes added beside his own Interaction and Steering shapes,
+   the player's `HitReactionBehavior`, and client `HealthBar`. No `EnemyScaling` (Kiln sets health and level), no
+   loot, no XP source, no fall/oxygen components.
+2. **Boot: the villager-graph merge** (kiln.playeranim's merge pointed at `402df515`): the player's melee machines,
+   block, hit overlay, stun, die and combat idle, nested under the villager's Main machine. Villager states stay
+   byte for byte, and the merge fails closed as playeranim does.
+3. **Tick: two brains, one switch.** Civilian: enemy gate off from his first step (creation and load), villager worker
+   on, his colliders not hittable and not a target unless the mod says so (kiln.npcai's sense filter and kiln.combat's
+   hit detour). Fighting: worker skipped (kiln.routines' hook), enemy gate on, the order applied: Kiln.Creatures'
+   `Guarding` keeper for an escort (follow, defend, assist, catch-up by Kiln teleport, never Reset), a home zone and
+   leash for a post, `PreferTarget` for an attack. Back to civilian: gate off, worker on, nothing moved but him.
+4. **Never deleted:** lethal hits clamp at 1 HP (kiln.combat's hit detour; the pre-death MID as a backstop) and he
+   becomes **Downed**. The mod chooses the outcome; Kiln's default is: down for 20 s at 1 HP, then up at a quarter of
+   his health, as a civilian, walking home.
+5. **His attacks are the player's moves:** an arsenal per style from the player's own sequences (sword and shield first,
+   then greatsword, hammer, dual daggers, unarmed). Per villager by Kiln's per-entity arsenal (`cr.Arsenal`, [rt] in
+   creatures.md 11).
+6. **Phase 2:** the 8 crafter bodies, by retargeting the same clips to their skeletons (animcook; Carpenter needs a
+   joint map). **Phase 3:** bows and staffs (projectiles).
+
+The same mechanism lifts `NpcCompiler.cs:981` for Kiln's own NPC blocks on the Fisher chassis: a villager block gets
+`combat` (styles, stats), compiled into its clone's template, instead of the refusal.
+
+## 5. Draft API (not built; lanes add it to PublicAPI.Unshipped.txt)
+
+```csharp
+// Boot (a mod with "boot": true, "side": "both", "clients": "mod"): which villagers can fight in this start.
+public sealed record VillagerCombatBlock                                  // blocks/*.json "villagerCombat": { "<name>": { … } }
+{
+    public IReadOnlyList<string> Villagers { get; init; } = [];          // creatures registry ids ("game:townsfolk_male_villager_01_gunthergaleforth"),
+                                                                         // or Kiln NPC blocks ("<mod>:<name>")
+    public IReadOnlyList<VillagerFightStyle> Styles { get; init; } = [VillagerFightStyle.SwordAndShield];  // moves merged into his graph
+    public string Brain { get; init; } = "companion";                    // tuning premade (AIs.*): aggro, distances, blocking
+}
+public enum VillagerFightStyle { Unarmed, SwordAndShield, Greatsword, Hammer, DualDaggers }   // ranged and magic later
+
+[ServerOnly, TickThreadOnly]
+public static class VillagerCombat
+{
+    public static bool Available { get; }                                // capability villagers.combat
+    public static bool CanFight(Villager villager);                      // his template got a combat body in this start
+    public static VillagerCombatSnapshot? Get(Villager villager);
+    public static IReadOnlyList<VillagerCombatSnapshot> Fighting { get; }
+    public static VillagerCombatResult Fight(Villager villager, VillagerFightOrder order, VillagerFightOptions? options = null);
+    public static VillagerCombatResult Order(Villager villager, VillagerFightOrder order);   // a new order while he fights
+    public static VillagerCombatResult Stand(Villager villager);         // back to civilian; his routine resumes; home untouched
+}
+
+public abstract record VillagerFightOrder
+{
+    public sealed record Escort(EntityId Player, double Distance = 4, double CatchUp = 40) : VillagerFightOrder; // a Sidekick
+    public sealed record Hold(WorldPosition Post, double Radius = 15, double Leash = 30) : VillagerFightOrder;   // a Vanguard
+    public sealed record Watch(WorldPosition Post, double AlertRadius = 25, TimeSpan CalmAfter = default)        // civilian until
+        : VillagerFightOrder;                                                                                    // a hostile comes near
+    public sealed record Attack(EntityId Target) : VillagerFightOrder;
+}
+
+public sealed record VillagerFightOptions
+{
+    public VillagerFightStyle Style { get; init; } = VillagerFightStyle.SwordAndShield;  // one his block merged
+    public int? Level { get; init; }                                     // null: the escorted player's level, else 1
+    public double HealthFactor { get; init; } = 1, DamageFactor { get; init; } = 1;
+    public bool Targetable { get; init; } = true;                        // enemies may attack him while he fights
+    public VillagerDownedPolicy Downed { get; init; } = VillagerDownedPolicy.Default;   // 20 s at 1 HP, up at 25 %, walks home
+}
+
+public enum VillagerCombatMode { Civilian, Fighting, Downed }
+public sealed record VillagerCombatSnapshot(Villager Villager, VillagerCombatMode Mode, VillagerFightOrder? Order,
+    EntityId Target, float Health, float MaxHealth, int Level, VillagerFightStyle Style, ModInfo? Owner);
+public sealed record VillagerCombatResult(bool Ok, VillagerCombatRefusal Refusal, string Reason);
+public enum VillagerCombatRefusal { None, NotCombatReady, Busy, PlayerOffline, Downed, OrderedByAnotherMod, Unavailable, Other }
+
+// Events (server tick, after the change): VillagerCombatChangedEvent (from, to, reason: order, stand, downed, owner left,
+// mod unloaded), VillagerDowningEvent (the mod picks Recover / GoHome / Stay down, per villager), VillagerRecoveredEvent.
+// Hits and kills by and on him are kiln.combat's damage and death events, with him as attacker or victim.
+```
+
+- **Capabilities:** `villagers.combat` (body patch, switch, guard; off when any of kiln.routines' worker hook,
+  kiln.creatures' gate or kiln.combat's hit detour is off), `anim.villager_states` (the merge; `Styles` refused when
+  off). Both reported before mods load, so a manifest can require them.
+- **Safe defaults (mechanism, not policy):** Kiln never makes a villager fight by itself (a `Watch` is the mod's
+  order). He never hits players or PlayerAlly creatures, never dies, and is never a target while civilian. An escort
+  whose player leaves ends in `Stand`. A mod that unloads gets its fighters stood down. One owner per villager: another
+  mod's order is `OrderedByAnotherMod`.
+- **What Marshall writes:** `VillagerCombat.Fight(v, new VillagerFightOrder.Escort(player))` when a Sidekick joins
+  (instead of `Follow`), `Watch(post)` for each Vanguard, `Stand(v)` when they go home.
+
+## 6. Size
+
+Phase 1, the 39 player-skeleton villagers with melee styles, as lanes (agent hours, run in parallel):
+
+| Lane | Work | Estimate |
+|---|---|---|
+| villager-anim | kiln.playeranim's merge on `402df515`: the player's melee, block, hit, stun, die machines nested; host tests byte for byte | 5-6 h |
+| combat-body | `VillagerCombatBlock` → resource patches; the companion tuning premade; collider union; client HealthBar | 4-5 h |
+| brains | native: worker skip in kiln.routines, enemy gate from the first step, mode switches without Reset, both exes | 5-6 h |
+| guard | lethal-hit clamp, Downed and its default, civilian sense filter and hit rule | 4 h |
+| api | `VillagerCombat`, orders on `Guarding`, events, TestKit fake, docs, release notes, the NpcCompiler `combat` key | 5-6 h |
+| moves | arsenals per style from the player's sequences (kiln.content arsenals) | 2-3 h |
+| lab gate | server labs: switch, guard, save both ways, merge hash | 2 h |
+
+About 27-32 agent hours. My best guess is a day of parallel lanes, then the owner's in-game check (hosted, and a client
+joined to a lab). What could make it slip: the merged graph looking wrong in the client, or the two brains fighting
+once a player is near. Phase 2 (the 8 crafters) adds about half a day of lanes. Phase 3 (ranged) is about the same.
+
+## 7. Risks and what only a game can show
+
+1. **Deletion at death [rt].** The guard must be on before any combat-bodied villager can be hit, and the boot patch
+   must not be published when the guard's hooks don't resolve (fail closed: such a start keeps vanilla villagers).
+2. **Two brains with a player near:** unseen (the lab's worker was paused). Every step needs exactly one brain,
+   including the first after a load (lab 5: the loaded villager came up in Spawning with the brain on).
+3. **A vanilla template change for every world on that server:** only the villagers a mod names. Every client
+   needs the same patch and graph (`clients: mod`, already true for Living Legends' chapters); Kiln's join check must
+   cover the template and the villager graph.
+4. **Presentation:** combat states on a CharacterSetup body, the gender variants (the player graph has gender mapping,
+   the villager graph doesn't), hit flinches through the player's overlay, the health bar, a held weapon: all client
+   checks.
+5. **Values not saved [rt]:** level and health factor come back from Kiln's world data after a load.
+6. **Quests mid-fight:** a talk during a fight, quest queries on a villager far from home (shelter, happiness) [hyp].
+7. **Multiplayer orders:** two players and one survivor. Kiln keeps one owner mod and one order. Who may give it is
+   the mod's rule.
+8. **Game updates:** two hooks Kiln already has (worker, enemy gate), the hit detour, the merge (fails closed).
+
+**Client checklist (owner, real game):** C1 hosted world: Gunther escorts you, fights a Vukah with sword moves, flinches,
+goes down at 1 HP and gets up, walks home after `Stand`, keeps his bed. C2 the same with a second player joined to a
+lab. C3 a Vanguard on `Watch` at a base: calm, then fights when Vukahs come, then calm again; talk to him after. C4 a
+female villager's moves. C5 the save with the mod, then without it.
+
+## 8. Reproduce
+
+Scripts in `/mnt/Dongus/kiln-wave/dev31/out/ll-combat/scripts` (not in the repo): `index.py` (component index of the
+template decode), `graphs.py` (every graph's skeleton and state ids), `skel.py` (joint-name overlap), `seqs.py` (the
+sequences entering the player's sword states), `dis.py` (capstone), `drive*.py` and `labrun.sh` (the labs, run under
+`dev31/tools/lab`). The probe mod is in `out/ll-combat/probe/ll-combat-probe` (boot patch) and
+`out/ll-combat/probe-src` (the C# that registers `/creature` and reads a villager's state). The labs ran Kiln
+0.2.0-dev.31.31's server package (`release-3131/…/kiln-server-0.2.0-dev.31.31.zip`), policy any, the force-ready
+switch, a fresh world, spawn at (3845, 900, 1463).
