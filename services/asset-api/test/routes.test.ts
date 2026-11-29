@@ -79,9 +79,9 @@ describe("paths", () => {
 describe("helpers", () => {
   test("a limit counts an IPv4 address, or an IPv6 /64", () => {
     expect(limitKey("203.0.113.7")).toBe("203.0.113.7");
-    expect(limitKey("2a02:4780:2d:197:aaaa:bbbb:cccc:dddd")).toBe("2a02:4780:2d:197::/64");
-    expect(limitKey("2a02:4780:2d:197::1")).toBe("2a02:4780:2d:197::/64");
-    expect(limitKey("2A02:4780:002D::")).toBe("2a02:4780:2d:0::/64");
+    expect(limitKey("2001:db8:2d:197:aaaa:bbbb:cccc:dddd")).toBe("2001:db8:2d:197::/64");
+    expect(limitKey("2001:db8:2d:197::1")).toBe("2001:db8:2d:197::/64");
+    expect(limitKey("2001:0DB8:002D::")).toBe("2001:db8:2d:0::/64");
     expect(limitKey("::1")).toBe("0:0:0:0::/64");
     expect(limitKey(null)).toBe("unknown");
   });
