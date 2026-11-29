@@ -204,7 +204,7 @@ void diff_end(Mod* m, diff::Frame* f, diff::Frame* outer) {
             const std::string src = "emf get_component " + component_name(s.entry->hash) + " e:" + std::to_string(s.entry->entity);
             const uintptr_t at = s.entry->addr + s.off;
             (kcompat::gate::note_write(g_note_hooks, m->owner, at, s.before, s.after, s.len, KILN_GATE_REMOVAL_REVERT, src) ? noted : lost)++;
-            if (outer) outer->refresh(at, s.after, s.len);  // the change is this mod's, not the outer callback's too
+            if (outer) outer->refresh(at, s.before, s.after, s.len);  // the change is this mod's, not the outer callback's too
         });
         if (noted) m->diff_writes.fetch_add(noted, std::memory_order_relaxed);
         if (lost) m->diff_unrecorded.fetch_add(lost, std::memory_order_relaxed);

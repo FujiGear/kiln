@@ -103,12 +103,36 @@ int main() {
         c[8] = 2;  // the inner mod's write
         uint32_t inner_spans = inner.finish(read_plain, [&](const Span& s) {
             check(s.off == 8 && s.len == 1 && s.after[0] == 2, "the inner callback's span is its own write");
-            outer.refresh(s.entry->addr + s.off, s.after, s.len);
+            outer.refresh(s.entry->addr + s.off, s.before, s.after, s.len);
         });
         std::vector<std::pair<uint32_t, uint32_t>> got;
         outer.finish(read_plain, [&](const Span& s) { got.push_back({s.off, s.len}); });
         check(inner_spans == 1 && got.size() == 1 && got[0].first == 0 && got[0].second == 1,
               "the outer callback is attributed only its own write, not the inner one's");
+    }
+    {
+        // review of G5b: the inner span runs from its first changed byte to its last, so it can enclose a byte the OUTER mod
+        // changed before the inner callback (the inner copy already held that write). The outer copy may only take the bytes
+        // the inner callback changed; refreshing the whole span hid the outer mod's own write from it (never attributed,
+        // never reverted)
+        std::vector<uint8_t> c(16, 0);
+        Frame outer, inner;
+        outer.track(at(c), 16, 6, 6, read_plain);
+        c[5] = 1;  // the outer mod's own write before the inner callback
+        inner.track(at(c), 16, 6, 6, read_plain);
+        c[0] = 2, c[10] = 3;  // the inner mod's writes around it: its span is bytes 0..10
+        inner.finish(read_plain, [&](const Span& s) {
+            check(s.off == 0 && s.len == 11, "the inner span encloses the outer mod's byte 5");
+            outer.refresh(s.entry->addr + s.off, s.before, s.after, s.len);
+        });
+        std::vector<std::pair<uint32_t, uint32_t>> got;
+        std::vector<uint8_t> was, now;
+        outer.finish(read_plain, [&](const Span& s) {
+            got.push_back({s.off, s.len});
+            was.assign(s.before, s.before + s.len), now.assign(s.after, s.after + s.len);
+        });
+        check(got.size() == 1 && got[0].first == 5 && got[0].second == 1 && was == std::vector<uint8_t>{0} && now == std::vector<uint8_t>{1},
+              "the outer callback keeps its own write inside the inner span (byte 5, 0 -> 1), and nothing of the inner one's");
     }
     {
         // a component gone (unreadable) at the callback's end: nothing to attribute; reset starts empty

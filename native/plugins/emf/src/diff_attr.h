@@ -10,8 +10,8 @@
 //    goes); an unchanged component costs one compare;
 //  - budget: 256 components and 64 KiB of copies per callback; past it a component is not tracked (counted in `over`, its
 //    writes stay best effort, as before the Gate);
-//  - a callback inside a callback (a command run from on_tick) has its own Frame; what the inner one noted refreshes the
-//    outer one's copies, so a change is never attributed to both.
+//  - a callback inside a callback (a command run from on_tick) has its own Frame; the bytes the inner one changed refresh the
+//    outer one's copies, so a change is never attributed to both (and the outer one keeps its own writes).
 // Shadow copies (the mod writing a copy that Kiln applies afterwards) were rejected in the design: they change EMF's
 // in-place semantics and double the cost. Pure: no Windows, no game; reads go through a ReadFn (a fault guard in kiln-emf,
 // a plain copy in the host test tests/diff_attr_test.cpp).
@@ -104,14 +104,18 @@ public:
         return spans;
     }
 
-    // An inner callback's span [addr, addr + n) with bytes `now`: this frame's copies of those bytes take them, so the
-    // change stays the inner mod's.
-    void refresh(uintptr_t addr, const uint8_t* now, size_t n) {
+    // An inner callback's span [addr, addr + n), its bytes `before` (the inner copy) and `now`: this frame's copies take the
+    // bytes the inner callback changed, so that change stays the inner mod's. Only those: a span runs from the first changed
+    // byte to the last, and a byte inside it the inner callback left alone may hold this frame's own earlier write (review
+    // of G5b: copying the whole span hid it, so it was never attributed nor reverted).
+    void refresh(uintptr_t addr, const uint8_t* before, const uint8_t* now, size_t n) {
         for (const Entry& e : entries_) {
             const uintptr_t a = e.addr > addr ? e.addr : addr;
             const uintptr_t b = (e.addr + e.size < addr + n) ? e.addr + e.size : addr + n;
             if (a >= b) continue;
-            std::memcpy(copy_.data() + e.at + (a - e.addr), now + (a - addr), static_cast<size_t>(b - a));
+            uint8_t* mine = copy_.data() + e.at + (a - e.addr);
+            for (uintptr_t i = 0; i < b - a; ++i)
+                if (before[a - addr + i] != now[a - addr + i]) mine[i] = now[a - addr + i];
         }
     }
 
