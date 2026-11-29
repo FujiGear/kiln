@@ -273,6 +273,18 @@ internal sealed partial class ModManager
         return fps;
     }
 
+    /// <summary>Review of G4 (work-69): a mod built for the Gate that can write Content at run time (code, or blocks files whose rules
+    /// Kiln.Blocks applies under its owner): those writes are its registry edits (native code_frontend.cpp), whose first one needs the
+    /// registry's whole base. A mod built before the Gate writes the code band (false); one of data packs only has them lowered at the
+    /// stage (false).</summary>
+    internal static bool GateWritesContent(Manifest manifest, string directory)
+    {
+        if (GateGeneration.Of(manifest) != 1) return false;
+        if (manifest.HasCode) return true;
+        try { return Directory.Exists(Path.Combine(directory, "blocks")) && Directory.EnumerateFiles(Path.Combine(directory, "blocks"), "*.json").Any(); }
+        catch (Exception) { return false; }  // an unreadable folder: none
+    }
+
     /// <summary>The mods of this start built for the Gate (GateGeneration.Of is 1): the stage's order rows say "gate": 1 for them.</summary>
     internal HashSet<string> GateMods()
     {
@@ -305,7 +317,9 @@ internal sealed partial class ModManager
     }
     /// <summary>The mods whose code references the registry API (OnRegistry, Registries.Change/Read/Ready, or the older name
     /// Registry's), from metadata only: the
-    /// stage prepares the game's base for them at resources-ready instead of at first use (review4 NS1).</summary>
+    /// stage prepares the game's base for them at resources-ready instead of at first use (review4 NS1). Review of G4: also every mod
+    /// built for the Gate with code or blocks files (GateWritesContent): its Content.* writes and block rules are its registry edits
+    /// (the code front-end), so its first one would otherwise prepare the base on the calling thread, the tick.</summary>
     internal HashSet<string> RegistryUsers()
     {
         var users = new HashSet<string>(StringComparer.Ordinal);
@@ -314,7 +328,8 @@ internal sealed partial class ModManager
             var candidates = RegistryCandidates();
             var directories = candidates.Select(c => c.Directory).ToArray();
             foreach (var (manifest, directory) in candidates)
-                if (manifest.HasCode && RegistryDeclarations.UsesRegistry(Path.Combine(directory, manifest.EntryAssembly), directories))
+                if (GateWritesContent(manifest, directory) ||
+                    (manifest.HasCode && RegistryDeclarations.UsesRegistry(Path.Combine(directory, manifest.EntryAssembly), directories)))
                     users.Add(manifest.Id);
         }
         catch (Exception) { /* metadata only: an unreadable folder is no registry user, and the stage stays lazy */ }

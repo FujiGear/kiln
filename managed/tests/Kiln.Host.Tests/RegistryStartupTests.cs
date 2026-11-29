@@ -102,4 +102,40 @@ public sealed class RegistryStartupTests : ModsFixture
         Assert.Equal(1, native.Subscriptions);
         Assert.Equal(2, native.Host.Revoked.Count); // both collectible author owners retired, not the ready owner
     }
+
+    // Review of G4 (work-69): a mod built for the Gate whose code writes Content.* (ContentEntry.Set, Content.Apply, GameDataEntry.Set,
+    // GearStats) or whose blocks files carry rules (applied under its owner) has those writes as its registry edits (the code
+    // front-end, code_frontend.cpp), so its first write prepared the registry's whole base on the calling thread, the tick (G4's
+    // lab: a 12.8 s decode), at a start no registry-API user made eager. Kiln.Host counts each such mod as a registry user: its
+    // order row says "registry": true and the stage reads the base at resources-ready. The same code built before the Gate writes
+    // the code band and is no user; a Gate mod of data packs only is none either (its packs are lowered at the stage).
+    [Fact]
+    public void AGateModThatWritesContentIsARegistryUser()
+    {
+        var hello = InstallHello();
+        using var native = new FakeRegistry { Phase = 0 };
+        using var manager = NewManager(native.Host);
+        Assert.DoesNotContain("hello", manager.RegistryUsers());
+        void Gate(string dir)
+        {
+            var path = Path.Combine(dir, "kiln.mod.json");
+            var m = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            m["gate"] = 1;
+            File.WriteAllText(path, m.ToJsonString());
+        }
+        Gate(hello);
+        Assert.Contains("hello", manager.RegistryUsers());
+        var data = WriteManifest("gate-data", """{"id": "gate-data", "name": "d", "version": "1.0.0", "apiVersion": "0.2", "side": "server", "gate": 1}""");
+        Directory.CreateDirectory(Path.Combine(data, "content"));
+        File.WriteAllText(Path.Combine(data, "content", "items.json"), """{"items": {"Wood": {"maxStackSize": 5}}}""");
+        Assert.DoesNotContain("gate-data", manager.RegistryUsers());
+        var blocks = WriteManifest("gate-blocks", """{"id": "gate-blocks", "name": "b", "version": "1.0.0", "apiVersion": "0.2", "side": "server", "gate": 1}""");
+        Directory.CreateDirectory(Path.Combine(blocks, "blocks"));
+        File.WriteAllText(Path.Combine(blocks, "blocks", "rules.json"), """{"rules": []}""");
+        Assert.Contains("gate-blocks", manager.RegistryUsers());
+        var old = WriteManifest("old-blocks", """{"id": "old-blocks", "name": "o", "version": "1.0.0", "apiVersion": "0.2", "side": "server"}""");
+        Directory.CreateDirectory(Path.Combine(old, "blocks"));
+        File.WriteAllText(Path.Combine(old, "blocks", "rules.json"), """{"rules": []}""");
+        Assert.DoesNotContain("old-blocks", manager.RegistryUsers());
+    }
 }
