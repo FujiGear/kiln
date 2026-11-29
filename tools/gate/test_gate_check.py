@@ -54,13 +54,14 @@ class GateCheck(unittest.TestCase):
         self.assertIn('sigdb 1', out)
 
     # the Gate's switch API (DESIGN 3.3) in its five places: they agree, or gate-check fails naming the one that differs
-    def put_switch(self, v, cs=None):
+    def put_switch(self, v, cs=None, doc=None):
         cs = cs or v
         self.put('native/services/content/tests/gate_generation_cases.json', '{"about": "x", "switchApi": "%s", "cases": []}\n' % v)
         self.put('managed/Kiln.Host/GateGeneration.cs', '    public const string SwitchApi = "%s";\n' % cs)
         self.put('native/services/content/registry/stage_generation.h', 'inline constexpr const char* kSwitchApi = "%s";\n' % v)
         self.put('crates/kiln-manage/src/manifest.rs', 'pub const GATE_SWITCH_API: &str = "%s";\n' % v)
         self.put('schema/kiln.mod.schema.json', '{"d": "At or above the Gate\'s switch API (%s, the mod API of the release that ships the Gate)."}\n' % v)
+        self.put('docs/kiln/modding/manifest.md', "`kilnBuild.api`, or a data-only mod's `apiVersion` lower bound, is at least the Gate's switch API (%s), else 0.\n" % (doc or v))
 
     def test_switch_api_places_agree(self):
         self.put_switch('0.2.32')
@@ -73,6 +74,13 @@ class GateCheck(unittest.TestCase):
         rc, out = self.run_check()
         self.assertEqual(rc, 1, out)
         self.assertIn("managed/Kiln.Host/GateGeneration.cs: the Gate's switch API is 0.2.31", out)
+
+    # review-base3: the manifest page says the switch to mod authors (it said 0.2.29 after the switch had moved twice)
+    def test_switch_api_manifest_page_drift_fails(self):
+        self.put_switch('0.2.32', doc='0.2.29')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("docs/kiln/modding/manifest.md: the Gate's switch API is 0.2.29", out)
 
     def test_switch_api_missing_place_fails(self):
         self.put_switch('0.2.32')

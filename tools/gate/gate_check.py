@@ -17,7 +17,7 @@ A flagged file passes when:
   - or the inventory lists it with its lane's route still to do ("pending"; --strict fails these: the TM3/INT3 gate,
     once every round-3 lane landed).
 Everything else fails: a new file that reads or writes game memory outside the Gate, a tag with a class outside the
-closed set, or the Gate's switch API (DESIGN 3.3) differing between its five places (SWITCH_PLACES). Inventory rows whose file no longer has a hit (or no longer exists) are listed as stale (not a failure).
+closed set, or the Gate's switch API (DESIGN 3.3) differing between its six places (SWITCH_PLACES). Inventory rows whose file no longer has a hit (or no longer exists) are listed as stale (not a failure).
 
   python3 -I tools/gate/gate_check.py [--root <repo>] [--strict] [--list] [--json <out>]
 Exit 0: passed; 1: a finding; 2: could not run. The last line is the result.
@@ -96,9 +96,10 @@ def scan(root, path, names):
     return hits, first, tags
 
 
-# The Gate's switch API (DESIGN 3.3): the mod API of the release that ships the Gate, written in five places that must agree
-# (the generation cases are the reference all three readers' tests compare with). A release before the Gate that takes the
-# switch's mod API first moves it here, in all five at once (docs/kiln/launcher/releasing.md, "The Gate's switch API").
+# The Gate's switch API (DESIGN 3.3): the mod API of the release that ships the Gate, written in six places that must agree
+# (the generation cases are the reference all three readers' tests compare with; the schema text and the manifest page say it
+# to mod authors). A release before the Gate that takes the switch's mod API first moves it here, in all six at once
+# (docs/kiln/launcher/releasing.md, "The Gate's switch API").
 SWITCH_CASES = 'native/services/content/tests/gate_generation_cases.json'
 SWITCH_PLACES = (
     (SWITCH_CASES, re.compile(r'"switchApi":\s*"([^"]+)"')),
@@ -106,6 +107,8 @@ SWITCH_PLACES = (
     ('native/services/content/registry/stage_generation.h', re.compile(r'kSwitchApi = "([^"]+)";')),
     ('crates/kiln-manage/src/manifest.rs', re.compile(r'pub const GATE_SWITCH_API: &str = "([^"]+)";')),
     ('schema/kiln.mod.schema.json', re.compile(r"the Gate's switch API \(([0-9][0-9.]*[0-9])")),
+    # review-base3: what mod authors read (it still said 0.2.29 after the switch had moved to 0.2.31 and 0.2.32)
+    ('docs/kiln/modding/manifest.md', re.compile(r"at least the Gate's switch API \(([0-9][0-9.]*[0-9])\)")),
 )
 
 
@@ -126,7 +129,7 @@ def switch_api(root):
     ref = found.get(SWITCH_CASES)
     for path, v in found.items():
         if ref is not None and v != ref:
-            findings.append('%s: the Gate\'s switch API is %s, %s says %s: the five places move together (DESIGN 3.3)' % (path, v, SWITCH_CASES, ref))
+            findings.append('%s: the Gate\'s switch API is %s, %s says %s: the six places move together (DESIGN 3.3)' % (path, v, SWITCH_CASES, ref))
     return ref, findings
 
 

@@ -611,10 +611,11 @@ release before the Gate keeps its mods at generation 0 only while its mod API st
 
 - **Checklist: the Gate switch API must equal dev.32 final's mod API** (the first release that ships the Gate). When a
   release without the Gate (a 31.x) takes that mod API first, move the switch past it before dev.32 final ships.
-- It is written in five places that move together: `native/services/content/tests/gate_generation_cases.json`
+- It is written in six places that move together: `native/services/content/tests/gate_generation_cases.json`
   (`switchApi`, with the cases at and around it), `managed/Kiln.Host/GateGeneration.cs` (`SwitchApi`),
   `native/services/content/registry/stage_generation.h` (`kSwitchApi`), `crates/kiln-manage/src/manifest.rs`
-  (`GATE_SWITCH_API`) and `schema/kiln.mod.schema.json` (`kilnBuild.api`'s text). `tools/gate/gate_check.py` (check.sh's
+  (`GATE_SWITCH_API`), `schema/kiln.mod.schema.json` (`kilnBuild.api`'s text) and `docs/kiln/modding/manifest.md`
+  ("Built for the Gate"). `tools/gate/gate_check.py` (check.sh's
   gate stage) fails while they disagree and names the switch on its OK line; the three readers' tests run the cases.
 
 ### The agent API index, the doc gate and the drift checks
