@@ -364,8 +364,8 @@ export function MapView({ height }: { height: number }) {
   };
   const placeForm = (pos: Spot, point: { x: number; y: number }) => {
     setMenu({ title: t("kwDeck.map.savePlace"), sub: posTxt(pos), point, items: [], form: <WaypointForm initial="" onCancel={closeMenu} onSave={async (name) => {
-      const y = await heightAt(pos, 1);
-      if (y == null) return toastError({ message: t("admin.map.noHeight") });
+      // without the map's height data (no art) the spot's own height, else 0: a teleport to a place looks for the ground anyway
+      const y = (await heightAt(pos, 1)) ?? pos.y ?? 0;
       placeSet.mutate({ name, x: pos.x, y, z: pos.z }, { onSuccess: () => { toastOk(t("kwDeck.map.placeSaved", { name })); closeMenu(); }, onError: (e) => toastError(e) });
     }} /> });
   };
