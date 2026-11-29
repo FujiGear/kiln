@@ -147,6 +147,40 @@ public sealed class ObjectTests : AdminTest
     }
 
     [Fact]
+    public void Picking_a_locked_object_up_ends_its_lock_so_a_chest_put_on_the_spot_later_is_not_locked()
+    {
+        var r = _locks.Protect(J.O($$"""{"entity":5000,"players":["{{Ann}}"]}"""));
+        _locks.BoundChanged = false;
+        Assert.True(_locks.PickedUp(new EntityId(5000), Ann));
+        Assert.Empty(_locks.All);
+        Assert.True(_world.Made[0].Disposed);
+        Assert.True(_locks.BoundChanged);
+        Assert.True(Backend.Logged($"kiln-admin: protected object {r.Id} (Prop_Chest, entity 5000) was picked up by"));
+        // a stranger's chest of the same template put on the same spot stays theirs
+        _world.Entities.Remove(new EntityId(5000));
+        _world.Entities[new EntityId(5200)] = (Chest, "Prop_Chest", new WorldPosition(10, 2, 10));
+        Assert.Equal(0, _locks.Rebind());
+        Assert.Single(_world.Made);
+        // the leave-level event may come first in the step: the pick-up still ends the lock
+        _locks.Protect(J.O("""{"entity":5001}"""));
+        _locks.Left(new EntityId(5001));
+        Assert.True(_locks.PickedUp(new EntityId(5001), Bo));
+        Assert.Empty(_locks.All);
+        // but not long after: by then the id may be another entity's
+        _locks.Protect(J.O("""{"entity":5002}"""));
+        _locks.Left(new EntityId(5002));
+        _now += ObjectLocks.PickUpMs + 1;
+        Assert.False(_locks.PickedUp(new EntityId(5002), Bo));
+        Assert.Single(_locks.All);
+        // an entity that is no lock's
+        Assert.False(_locks.PickedUp(new EntityId(4242), Bo));
+        // the file keeps only the lock still waiting
+        var back = new ObjectLocks(File, _world, _teams, () => _now, Log);
+        back.Load();
+        Assert.Equal(Door, Assert.Single(back.All).Template);
+    }
+
+    [Fact]
     public void The_file_keeps_locks_and_the_ops_answer_the_list()
     {
         Ops.DataDirectory = Dir;

@@ -42,13 +42,18 @@ internal sealed class ObjectRecord
     public EntityId Entity;
     public IAdminObject? Handle;
     public long? MissingSince;
+    /// <summary>The entity it was bound to before it went (a pick-up reported after the leave-level event).</summary>
+    public EntityId LastEntity;
 }
 
 /// <summary>Protected single objects (spec 1.5: chest locks and any prop), kept in <c>kiln/data/kiln-admin/objects.json</c>
 /// (KAP <c>objects_list</c>, <c>objects_protect</c>, <c>objects_remove</c>). Rebinding: an object is found again by its
 /// template within <see cref="RebindMetres"/> of where it stood, at load and every few seconds while it is not bound
 /// (the world may load after Kiln.Admin); when its entity leaves the level the protection is dropped at once (entity ids
-/// are reused) and the record waits for the same template to stand at the same spot again.</summary>
+/// are reused) and the record waits for the same template to stand at the same spot again. The save does not tell two
+/// props of one template apart, so whatever prop of that template stands there then is locked: by design for a restart,
+/// and the reason a pick-up ends the lock (<see cref="PickedUp"/>), so a chest someone else puts on the spot afterwards
+/// is not locked for the old owners.</summary>
 internal sealed class ObjectLocks(string file, IObjectWorld world, TeamStore teams, Func<long> unixMs, Logger log)
 {
     public const int Max = 256;
@@ -56,6 +61,8 @@ internal sealed class ObjectLocks(string file, IObjectWorld world, TeamStore tea
     /// <summary>objects_protect by template and position: the nearest such entity this close.</summary>
     public const double PickMetres = 2;
     public const int EverySteps = 125;
+    /// <summary>A pick-up reported this long after the entity left the level still ends its lock.</summary>
+    public const long PickUpMs = 10_000;
     public static readonly string[] DenyNames = ["interact", "loot", "transfer", "break", "altar", "craft"];
     public static readonly string[] DefaultDeny = ["interact", "loot", "transfer", "break"];
 
@@ -180,6 +187,26 @@ internal sealed class ObjectLocks(string file, IObjectWorld world, TeamStore tea
         if (BoundTo(e) is { } r) Lost(r, "left the world");
     }
 
+    /// <summary>A player picked the entity up (BuildEvent PickUpProp, Done): a lock is on one object, so it ends with it.
+    /// The record goes (logged): it no longer waits at the spot, where a chest someone else puts later would otherwise be
+    /// locked for the old owners. The leave-level event may come first in the step: a record that lost this entity in the
+    /// last <see cref="PickUpMs"/> counts too. True when a lock ended.</summary>
+    public bool PickedUp(EntityId e, ulong by)
+    {
+        if (e.IsNone) return false;
+        var now = unixMs();
+        var r = BoundTo(e) ?? _records.FirstOrDefault(x => x.Handle is null && x.LastEntity == e && x.MissingSince is { } m && now - m <= PickUpMs);
+        if (r is null) return false;
+        r.Handle?.Dispose();
+        r.Handle = null;
+        _records.Remove(r);
+        BoundChanged = true;
+        Save();
+        log.Info($"kiln-admin: protected object {r.Id} ({r.TemplateName ?? r.Template.ToString()}, entity {e.Value}) was picked up" +
+            (by != 0 ? $" by {teams.NameOf(by)} ({by})" : "") + ": its lock ends with it");
+        return true;
+    }
+
     /// <summary>A team changed: every protection for a team gets its members now.</summary>
     public void Refresh()
     {
@@ -200,7 +227,7 @@ internal sealed class ObjectLocks(string file, IObjectWorld world, TeamStore tea
             {
                 Id = r.Id, Template = r.Template, TemplateName = r.TemplateName, Position = r.Position, Deny = r.Deny, Team = null,
                 Players = r.Players, Slots = r.Slots, Label = r.Label, AllowAdmins = r.AllowAdmins, Entity = r.Entity, Handle = r.Handle,
-                MissingSince = r.MissingSince,
+                MissingSince = r.MissingSince, LastEntity = r.LastEntity,
             };
             _records[i] = n;
             changed.Add(n);
@@ -243,6 +270,7 @@ internal sealed class ObjectLocks(string file, IObjectWorld world, TeamStore tea
         r.Handle?.Dispose();
         r.Handle = null;
         log.Info($"kiln-admin: protected object {r.Id} (entity {r.Entity.Value}) {why}; it is protected again when its template stands at ({r.Position.X:F1}, {r.Position.Y:F1}, {r.Position.Z:F1}) again");
+        r.LastEntity = r.Entity;
         r.Entity = EntityId.None;
         r.MissingSince = unixMs();
         BoundChanged = true;
@@ -318,7 +346,7 @@ internal sealed class ObjectLocks(string file, IObjectWorld world, TeamStore tea
 internal static partial class Ops
 {
     internal static ObjectLocks? Locks { get; private set; }
-    private static EventSubscription? _objectLeaves, _basesChanged, _placements;
+    private static EventSubscription? _objectLeaves, _basesChanged, _placements, _pickups;
     private static Logger? _protectLog;
 
     private sealed class GameObject(ObjectProtectionHandle h) : IAdminObject
@@ -476,6 +504,12 @@ internal static partial class Ops
         RegisterObjects(bridge, log, teams);
         Locks!.Rebind();
         WatchObjectLeaves();
+        // a locked prop picked up: its lock ends (ObjectLocks.PickedUp)
+        _pickups = Events.On<BuildEvent>(e =>
+        {
+            if (e.Kind != BuildKind.PickUpProp || e.Outcome != BuildOutcome.Done || e.Target.IsNone || Locks is not { } l) return;
+            l.PickedUp(e.Target, Players.Available ? PlayerKey(Players.Find(e.Player)) : 0);
+        }, EventPriority.Low);
     }
 
     private static void WatchObjectLeaves()
@@ -539,7 +573,8 @@ internal static partial class Ops
         _objectLeaves?.Dispose();
         _basesChanged?.Dispose();
         _placements?.Dispose();
-        _objectLeaves = _basesChanged = _placements = null;
+        _pickups?.Dispose();
+        _objectLeaves = _basesChanged = _placements = _pickups = null;
         Locks?.Dispose();
         BaseGuard?.Dispose();
         Locks = null;
