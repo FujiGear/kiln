@@ -19,10 +19,14 @@
 //    the J1 views derive from the game's reflection). A registry's first resolved read prepares its values (seconds on a
 //    data-only start): on the tick thread that is never done; the read is refused ("preparing") and Kiln prepares them on
 //    a worker. Off the tick thread a read may wait for the preparation.
+//  - AdvancedMany (fix-views-perf, dev.32): many fields of many entries of an advanced view in one call (kiln.registry.view
+//    read_many_json), its answer parsed once (ViewBatch: JsonElement values, no parse per value). The world progress index read
+//    ~110k fields one call each (31.6 s on INT3b's lab where the byte reader took 0.33 s).
 // Threads: any. Everything here is Kiln-internal; mods read through RegistryViews and Registry.Read.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 // the test projects of the readers that have no friend row in Kiln.Api.csproj (they install RegistryReads.Override)
@@ -144,6 +148,14 @@ internal static unsafe class RegistryReads
         int Read(string view, string id, string field, out string text);
         /// <summary>The ids a selector names in a view (kiln.registry.view select), as a JSON array.</summary>
         int Select(string view, string selector, out string text);
+        /// <summary>Many fields of many entries of a view in one call (kiln.registry.view read_many_json, 0.2.0-dev.32): the request
+        /// and the answer as kiln_registry_view.h describes them. A backend without it (a kiln.registry.view older than its 64-byte
+        /// table, a test's that has none) refuses it.</summary>
+        int ReadMany(string view, string request, out string text)
+        {
+            text = "this kiln.registry.view reads one field a call (no read_many_json: older than 0.2.0-dev.32)";
+            return Unavailable;
+        }
     }
 
     /// <summary>A test's backend instead of the native tables (null: the native ones). With it every read is made at once,
@@ -304,6 +316,74 @@ internal static unsafe class RegistryReads
         catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or FormatException)
         {
             reason = "the view's answer is not a list of ids";
+            return null;
+        }
+    }
+
+    /// <summary>The most ids one AdvancedMany call takes (kiln_registry_view.h: 65536 ids, 256 fields a call).</summary>
+    internal const int MaxManyIds = 65536, MaxManyFields = 256;
+
+    /// <summary>Many fields of many entries of an advanced view in one call (kiln.registry.view read_many_json, 0.2.0-dev.32), any
+    /// thread: <paramref name="ids"/> the entries in the answer's order (Kiln ids or "guid:&lt;GUID&gt;"; null: every entry, in the
+    /// view's order), each value and each refusal as <see cref="Advanced"/> gives it. Null with the reason when the call is refused
+    /// (the views not open here, no such view, a request over the limits, a Kiln without the call).
+    /// <paramref name="reasons"/>: each refusal's reason in the answer (false: only which fields an entry has no value of).</summary>
+    internal static ViewBatch? AdvancedMany(string view, IReadOnlyList<string>? ids, IReadOnlyList<string> fields, out string reason, bool reasons = false)
+    {
+        if (Backend() is not { } b)
+        {
+            reason = "no registry views here";
+            return null;
+        }
+        if (ids is { Count: > MaxManyIds } || fields.Count > MaxManyFields)
+        {
+            reason = $"at most {MaxManyIds} ids and {MaxManyFields} fields a call";
+            return null;
+        }
+        var request = new System.Buffers.ArrayBufferWriter<byte>(64 + (ids?.Count ?? 0) * 40);
+        using (var w = new Utf8JsonWriter(request))
+        {
+            w.WriteStartObject();
+            if (ids is null) w.WriteString("ids", "*");
+            else
+            {
+                w.WriteStartArray("ids");
+                foreach (var id in ids) w.WriteStringValue(id);
+                w.WriteEndArray();
+            }
+            w.WriteStartArray("fields");
+            foreach (var f in fields) w.WriteStringValue(f);
+            w.WriteEndArray();
+            w.WriteBoolean("reasons", reasons);
+            w.WriteEndObject();
+        }
+        int rc;
+        string text = "";
+        ReadOnlyMemory<byte> utf8 = default;
+        try
+        {
+            // the native table's answer is parsed as the UTF-8 it is copied in (a world's batches are tens of megabytes)
+            rc = b is NativeBackend nb ? nb.ReadManyUtf8(view, request.WrittenSpan, out utf8, out text)
+                                       : b.ReadMany(view, Encoding.UTF8.GetString(request.WrittenSpan), out text);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+        {
+            reason = e.Message;
+            return null;
+        }
+        if (rc != Ok)
+        {
+            reason = text.Length > 0 ? text : $"{view}: the batch did not read";
+            return null;
+        }
+        try
+        {
+            reason = "";
+            return utf8.IsEmpty ? ViewBatch.Parse(text, fields.Count) : ViewBatch.Parse(utf8, fields.Count);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or KeyNotFoundException)
+        {
+            reason = $"{view}: the batch's answer is not of its form ({e.Message})";
             return null;
         }
     }
@@ -536,7 +616,8 @@ internal static unsafe class RegistryReads
         public void* SubscribeReady, Unsubscribe;
     }
 
-    /// <summary>KilnRegistryViewApi v1 (kiln_registry_view.h, 48 bytes).</summary>
+    /// <summary>KilnRegistryViewApi v1 (kiln_registry_view.h): 48 bytes (dev.32 beta), 56 (kind_fields_json), 64 (read_many_json,
+    /// fix-views-perf). Only the members a table's header size holds are read.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct ViewTable
     {
@@ -544,8 +625,11 @@ internal static unsafe class RegistryReads
         public void* Views, Fields;
         public delegate* unmanaged[Cdecl]<NativeStr, NativeStr, NativeStr, byte*, nuint, nuint*, int> Read;
         public delegate* unmanaged[Cdecl]<NativeStr, NativeStr, byte*, nuint, nuint*, int> Select;
-        public void* Entry;
+        public void* Entry, KindFields;
+        public delegate* unmanaged[Cdecl]<NativeStr, NativeStr, byte*, nuint, nuint*, int> ReadMany;
     }
+
+    private const uint ViewTableV1 = 48, ViewTableMany = 64;  // the first table; the one with read_many_json
 
     private sealed class NativeBackend : IBackend
     {
@@ -577,7 +661,7 @@ internal static unsafe class RegistryReads
                     var r = (RegistryTable*)current.Service("kiln.registry", 1);
                     if (r == null || r->Header.Size < (uint)sizeof(RegistryTable) || r->Status == null || r->ReportJson == null) return null;
                     var v = (ViewTable*)current.Service("kiln.registry.view", 1);
-                    if (v != null && (v->Header.Size < (uint)sizeof(ViewTable) || v->Read == null || v->Select == null)) v = null;
+                    if (v != null && (v->Header.Size < ViewTableV1 || v->Read == null || v->Select == null)) v = null;
                     return _instance = new NativeBackend(r, v, current);
                 }
             }
@@ -639,7 +723,60 @@ internal static unsafe class RegistryReads
             return rc;
         }
 
-        // An answer and, on a refusal, its reason: copied text that may need a second, larger call.
+        private int _manyBytes = 1 << 16;  // the buffer the last batch needed: the next one's first call is that size
+
+        public int ReadMany(string view, string request, out string text)
+        {
+            var rc = ReadManyUtf8(view, Encoding.UTF8.GetBytes(request), out var utf8, out text);
+            if (rc == Ok) text = Encoding.UTF8.GetString(utf8.Span);
+            return rc;
+        }
+
+        /// <summary>read_many_json with the answer as the UTF-8 it is copied in (<paramref name="answer"/>; a refusal's reason in
+        /// <paramref name="reason"/>).</summary>
+        internal int ReadManyUtf8(string view, ReadOnlySpan<byte> request, out ReadOnlyMemory<byte> answer, out string reason)
+        {
+            answer = default;
+            reason = "";
+            if (_v == null || _v->Header.Size < ViewTableMany || _v->ReadMany == null)
+            {
+                reason = _v == null ? "kiln.registry.view is not loaded"
+                                    : "this kiln.registry.view reads one field a call (no read_many_json: older than 0.2.0-dev.32)";
+                return Unavailable;
+            }
+            var v = Encoding.UTF8.GetBytes(view);
+            var buf = new byte[Math.Max(Volatile.Read(ref _manyBytes), 64)];
+            while (true)
+            {
+                nuint len = 0;
+                int rc;
+                fixed (byte* pv = v)
+                fixed (byte* pr = request)
+                fixed (byte* b = buf)
+                    rc = _v->ReadMany(new NativeStr { Ptr = pv, Len = (nuint)v.Length }, new NativeStr { Ptr = pr, Len = (nuint)request.Length }, b,
+                        (nuint)buf.Length, &len);
+                if ((long)len < buf.Length)
+                {
+                    if (rc != Ok)
+                    {
+                        reason = Encoding.UTF8.GetString(buf, 0, (int)len);
+                        return rc == BufferTooSmall ? Unavailable : rc;
+                    }
+                    answer = buf.AsMemory(0, (int)len);
+                    Volatile.Write(ref _manyBytes, (int)Math.Min(64L << 20, Math.Max(1L << 16, (long)len + 4096)));
+                    return Ok;
+                }
+                if (len > int.MaxValue - 1024)
+                {
+                    reason = "the answer is too large";
+                    return Unavailable;
+                }
+                buf = new byte[(int)len + 1024];  // kiln.registry.view copies the answer it made for the first call again
+            }
+        }
+
+        // An answer and, on a refusal, its reason: copied text that may need a second, larger call (kiln.registry.view copies the
+        // answer it made for the first again, since 0.2.0-dev.32).
         private static int Text(Func<nint, nuint, nint, int> call, out string text, int first = 4096)
         {
             var buf = new byte[Math.Max(first, 64)];
