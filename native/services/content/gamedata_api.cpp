@@ -9,7 +9,9 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <set>
 
+#include "code_frontend.h"
 #include "gamedata.h"
 #include "services/kiln_caps.h"
 
@@ -276,6 +278,18 @@ KilnResult KILN_CALL t_get_json(uint32_t section, uint32_t id, KilnStr path, cha
     return copy_res(out.dump(-1, ' ', false, gjson::error_handler_t::replace), buf, cap, len);
 }
 
+// the Gate (lane G4, code_frontend.h): the registry a section's entries are (a GameDataEntry write of a mod built for the Gate)
+const char* gate_registry(uint32_t section) {
+    switch (section) {
+        case KILN_GD_ITEMS: return "items";
+        case KILN_GD_PERKS: return "perks";
+        case KILN_GD_ARSENALS: return "arsenals";
+        case KILN_GD_BUFFS: return "buffs";
+        case KILN_GD_SKILLS: return "skills";
+        default: return nullptr;  // templates, sequences: no registry holds them yet
+    }
+}
+
 KilnResult KILN_CALL t_set_json(KilnOwner owner, uint32_t section, uint32_t id, KilnStr path, KilnStr value, char* report,
                                 size_t cap, size_t* len) {
     if (len) *len = 0;
@@ -291,6 +305,19 @@ KilnResult KILN_CALL t_set_json(KilnOwner owner, uint32_t section, uint32_t id, 
         std::string ferr;
         store_flush(&ferr);
         const std::string p = str(path);
+        // the Gate: a mod built for it writes its registry edit of the Kiln field the path is one to one (else the code band, said once)
+        std::string mod, why;
+        if (gate_registry(section) && codefront::gate_owner(owner, &mod)) {
+            if (codefront::set(owner, mod, gate_registry(section), e->name, p, v, &why)) {
+                after_changes();
+                copy_out(gjson{{"applied", 1}, {"errors", gjson::array()}}.dump(), report, cap, len);
+                return KILN_OK;
+            }
+            static std::set<std::string> said;  // under store_mutex
+            if (said.insert(mod + "|" + section_name(section) + "." + p).second)
+                LOGI("gamedata: %s (built for the Gate): %s %s.%s stays a GameDataEntry code write (%s)", mod.c_str(), section_name(section), e->name.c_str(),
+                     p.c_str(), why.c_str());
+        }
         n = apply_value(owner, next_code_seq(), section, *e, p, v, owner_label(owner) + ": " + section_name(section) + " " + e->name + "." + p,
                         &errs);
         after_changes();
@@ -321,7 +348,10 @@ KilnResult KILN_CALL t_reset(KilnOwner owner, uint32_t section, uint32_t id, Kil
     std::lock_guard lock(store_mutex());
     const GEntry* e = greg(section).get(id);
     if (!e) return KILN_ERR_NOT_FOUND;
-    const bool had = reset_path(owner, section, *e, str(path));
+    // the Gate: a mod built for it takes its registry edit of the path off too
+    bool gate_had = false;
+    if (std::string mod; gate_registry(section) && codefront::gate_owner(owner, &mod)) gate_had = codefront::reset(owner, gate_registry(section), e->name, str(path));
+    const bool had = reset_path(owner, section, *e, str(path)) || gate_had;
     after_changes();
     return had ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
