@@ -28,9 +28,6 @@ internal static class CreativeStatusText
         new("map reveal", s => s.MapReveal, true),
     ];
 
-    /// <summary>The words of every hook this status knows (tests: none may go missing from the line).</summary>
-    internal static IReadOnlyList<string> All => Hooks.Select(h => h.Words).ToArray();
-
     /// <summary>One line: who is in creative mode, what works here and what does not.</summary>
     public static string Line(IReadOnlyList<string> names, RulesStatus? s)
     {

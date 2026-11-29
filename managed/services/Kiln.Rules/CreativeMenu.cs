@@ -275,6 +275,15 @@ internal static class CreativeMenu
         CreativeNet.Ask(new CreativeRequest(CreativeAsk.Catalog, Count: 0));
     }
 
+    // ------------------------------------------------------------------------------------ what each control asks ----
+
+    internal static CreativeRequest EffectRequest(string effect, bool on) => default;
+    internal static CreativeRequest TimeRequest(double hours) => default;
+    internal static CreativeRequest CycleRequest(TimeCycle cycle) => default;
+    internal static CreativeRequest FlightRequest(int mode) => default;
+    internal static CreativeRequest CreativeModeRequest(bool on) => default;
+    internal static string CategoryName(ItemCategory category) => category.ToString();
+
     // ---------------------------------------------------------------------------------------- drawing ----------
 
     internal static bool SupportsEffects { get { lock (Lock) return _state?.Effects is { Count: > 0 }; } }
