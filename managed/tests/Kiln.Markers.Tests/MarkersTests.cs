@@ -53,6 +53,9 @@ public sealed class WithoutTheServiceTests() : MarkersFixture(table: false)
         // no core in a unit test: the row says why from kiln.markers' own (offline here, service-missing in a game)
         Assert.Contains(Capabilities.Get("markers.map").Reason, new[] { CapabilityReason.ServiceMissing, CapabilityReason.Offline });
         Assert.Contains("kiln.markers", Capabilities.Get("markers.map").ReasonText);
+        // issue 162: the pin colour's row too (it never refuses a call, but it says why map pins stay white)
+        Assert.False(Capabilities.Is("markers.map_color"));
+        Assert.Contains("kiln.markers", Capabilities.Get("markers.map_color").ReasonText);
     }
 
     [Fact]
