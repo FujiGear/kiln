@@ -37,19 +37,62 @@ struct FakeWorld {
     };
     std::vector<Tp> teleports;
     uint32_t game_scale_x_every_step = 0;  // the game's own program sets scale.x of this entity to 1 each step
+    // kiln.world's tracked-write bounds (write_queue.h), 0: unbounded. max_open: requests not yet delivered (more are
+    // refused KILN_ERR_BUFFER_TOO_SMALL, kWriteMaxPending); per_step: requests one update runs (kWritePerUpdate); a request
+    // without an entity generation submitted while per_step or more wait is answered DROPPED at once (write_queue.h submit).
+    // Two queues, as writes.cpp keeps them: the old paths' (old_queued) and the Gate's frame writes' (queued); an update
+    // runs the old ones first and the Gate's with what is left of per_step (write_queue.h take_update)
+    size_t max_open = 0, per_step = 0, open = 0, old_open = 0;
+    std::vector<Job> old_queued;
+    // an old mod's World.Write of a whole CurrentTransform, without a generation (another mod's request in the same queue)
+    std::vector<std::pair<uint64_t, uint32_t>> old_results;  // (ticket, status) delivered to the old path
+    uint64_t old_ticket = 0;
+    uint64_t old_submit(uint32_t e, double scale_x) {
+        if (max_open && old_open >= max_open) return 0;
+        ++old_open;
+        const uint64_t t = ++old_ticket;
+        auto* ctx = new std::pair<FakeWorld*, std::pair<uint64_t, double>>{this, {t, scale_x}};
+        Job j{e,
+              [](KilnEntity, void* data, uint32_t size, void* u) {
+                  auto* c = static_cast<std::pair<FakeWorld*, std::pair<uint64_t, double>>*>(u);
+                  return GF::field_set(static_cast<uint8_t*>(data), size, GF::kScaleX, c->second.second);
+              },
+              [](const KilnWorldWriteResult* r, void* u) {
+                  auto* c = static_cast<std::pair<FakeWorld*, std::pair<uint64_t, double>>*>(u);
+                  c->first->old_results.push_back({c->second.first, r->status});
+                  delete c;
+              },
+              ctx};
+        if (per_step && old_queued.size() >= per_step) {  // behind a full update's share without a generation: DROPPED at once
+            KilnWorldWriteResult r{};
+            r.size = sizeof r;
+            r.status = KILN_WORLD_WRITE_DROPPED;
+            old_results_due.push_back({j, r});
+            return t;
+        }
+        old_queued.push_back(j);
+        return t;
+    }
+    std::vector<std::pair<Job, KilnWorldWriteResult>> old_results_due;  // the old queue's answers, delivered in the next Pre
     uint32_t now_writes = 0;               // hold writes made inside the write program
     const uint8_t* constant = nullptr;     // perf: every component lookup answers this
 
-    // a world that stops: what still waits is answered DROPPED (as kiln.world's drop_waiting)
-    ~FakeWorld() {
+    // a world that stops: what still waits is answered DROPPED (as kiln.world's drop_waiting). The fixture calls it while
+    // the binder still lives (its answers go to the binder); the destructor finds nothing left
+    void stop() {
         pre();
-        for (Job& j : queued) {
+        std::vector<Job> left;
+        left.swap(queued);
+        left.insert(left.end(), old_queued.begin(), old_queued.end());
+        old_queued.clear();
+        for (Job& j : left) {
             KilnWorldWriteResult r{};
             r.size = sizeof r;
             r.status = KILN_WORLD_WRITE_DROPPED;
             j.done(&r, j.ctx);
         }
     }
+    ~FakeWorld() { stop(); }
     void spawn(uint32_t e, double scale = 1.0, uint32_t gen = 1) {
         Ent x;
         x.gen = gen;
@@ -71,8 +114,33 @@ struct FakeWorld {
     void step() {
         if (game_scale_x_every_step && ents.count(game_scale_x_every_step))
             GF::field_set(ents[game_scale_x_every_step].t, GF::kTransformSize, GF::kScaleX, 1.0);
-        std::vector<Job> jobs;
-        jobs.swap(queued);
+        // the old paths' requests first, then the Gate's with what is left of the update's share
+        auto take = [](std::vector<Job>& q, size_t max) {
+            std::vector<Job> out;
+            const size_t n = std::min(max, q.size());
+            out.assign(q.begin(), q.begin() + static_cast<std::ptrdiff_t>(n));
+            q.erase(q.begin(), q.begin() + static_cast<std::ptrdiff_t>(n));
+            return out;
+        };
+        const size_t share = per_step ? per_step : SIZE_MAX;
+        std::vector<Job> old_jobs = take(old_queued, share);
+        for (Job& j : old_jobs) {
+            KilnWorldWriteResult r{};
+            r.size = sizeof r;
+            r.entity = j.entity;
+            auto it = ents.find(j.entity);
+            if (it == ents.end()) {
+                r.status = KILN_WORLD_WRITE_NO_COMPONENT;
+            } else {
+                uint8_t copy[GF::kTransformSize];
+                std::memcpy(copy, it->second.t, sizeof copy);
+                const bool ok = j.change(j.entity, copy, sizeof copy, j.ctx);
+                if (ok) std::memcpy(it->second.t, copy, sizeof copy);
+                r.status = ok ? KILN_WORLD_WRITE_DONE : KILN_WORLD_WRITE_REFUSED;
+            }
+            old_results_due.push_back({j, r});
+        }
+        std::vector<Job> jobs = take(queued, share - std::min(share, old_jobs.size()));
         for (Job& j : jobs) {
             KilnWorldWriteResult r{};
             r.size = sizeof r;
@@ -107,8 +175,15 @@ struct FakeWorld {
         keep.clear();
         size_t at = 0;
         (void)k;
+        auto old_rs = std::move(old_results_due);
+        old_results_due.clear();
+        for (auto& [j, r] : old_rs) {
+            if (old_open) --old_open;
+            j.done(&r, j.ctx);
+        }
         for (auto& [j, r] : rs) {
-            if (r.status != KILN_WORLD_WRITE_NO_COMPONENT && at + 1 < bytes.size() + 1) {
+            if (open) --open;
+            if (r.status != KILN_WORLD_WRITE_NO_COMPONENT && r.status != KILN_WORLD_WRITE_DROPPED && at + 1 < bytes.size() + 1) {
                 r.before = bytes[at].data();
                 r.after = bytes[at + 1].data();
                 at += 2;
@@ -138,7 +213,10 @@ struct FakeWorld {
             return false;
         };
         w.submit = [](void* u, uint32_t e, KilnWorldChangeFn c, KilnWorldWriteFn d, void* ctx) -> KilnResult {
-            static_cast<FakeWorld*>(u)->queued.push_back({e, c, d, ctx});
+            auto* f = static_cast<FakeWorld*>(u);
+            if (f->max_open && f->open >= f->max_open) return KILN_ERR_BUFFER_TOO_SMALL;  // kWriteMaxPending
+            ++f->open;
+            f->queued.push_back({e, c, d, ctx});
             return KILN_OK;
         };
         w.write_now = [](void* u, uint32_t e, KilnWorldChangeFn c, void* ctx, uint32_t* status) -> bool {
@@ -241,12 +319,13 @@ struct Fixture {
         world.spawn(11, 1.0);
         world.spawn(12, 2.0, 5);
     }
+    ~Fixture() { world.stop(); }  // the world's last answers reach the binder while it lives
     KilnOwner mod(const std::string& id) { return core.make("mod:" + id); }
     // one server step as kiln.world runs it: Pre (results, then run_holds), the Gate turn, the step
     void tick() {
         ++steps;
         world.pre();
-        b->pre_holds(steps);
+        b->pre(steps);
         g->turn(KILN_WORLD_SERVER, steps);
         world.step();
     }

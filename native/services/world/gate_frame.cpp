@@ -52,7 +52,7 @@ KilnResult f_submit(void*, uint32_t entity, KilnWorldChangeFn change, KilnWorldW
     r.callback = done;
     r.user = ctx;
     uint64_t ticket = 0;
-    return write_submit(g_owner, &r, &ticket);
+    return gate_write_submit(&r, &ticket);  // the Gate's own queue: old paths keep their places (writes.cpp)
 }
 bool f_write_now(void*, uint32_t entity, KilnWorldChangeFn change, void* ctx, uint32_t* status) {
     return writes_now(entity, kCurrentTransformHash, change, ctx, status);
@@ -156,7 +156,11 @@ void gate_frame_init() {
 }
 
 void gate_frame_pre(uint64_t step) {
-    if (g_binder) g_binder->pre_holds(step);
+    if (g_binder) g_binder->pre(step);
+}
+
+void gate_frame_world_changing() {
+    if (g_binder) g_binder->world_changing();
 }
 
 void gate_frame_after_programs(uint64_t step) {

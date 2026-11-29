@@ -1001,6 +1001,71 @@ void manifest_writes() {
 }
 }  // namespace
 
+// Lane G10's review (coordinator: "an old mod's World.Write must behave exactly as it did before the Gate under a burst"):
+// 5,000 World.Write without an entity generation in one step, alone (the pre-Gate outcome) and beside a burst of the
+// Gate's frame writes in their own queue (take_update): every old request ends the same way, in the same update, and the
+// Gate's writes only use what the old ones left of each update.
+void gen0_burst_beside_the_gate() {
+    constexpr size_t kOld = 5000, kGate = 1024;
+    // per old request: 'r' refused at submit, 'd' answered DROPPED at once, else the update (1, 2, ...) it ran in
+    auto run = [](bool with_gate, size_t* gate_ran_first_update) {
+        WriteQueue old, gate;
+        std::vector<int> outcome(kOld, 0);
+        std::map<uint64_t, size_t> index;
+        auto submit_gate = [&](size_t n) {
+            for (size_t i = 0; i < n; ++i) {
+                WriteJob g = job_of(static_cast<uint32_t>(20000 + i), 1, 0, {1});
+                if (gate.submit(std::move(g), 0, nullptr) != KILN_OK) break;
+            }
+        };
+        if (with_gate) submit_gate(kGate / 2);  // the Gate's turn (Pre) before the mod's handler
+        for (size_t i = 0; i < kOld; ++i) {
+            WriteJob job = job_of(static_cast<uint32_t>(1 + i), 1, 0, {1});
+            job.has_generation = false;  // World.Write without SpawnTime: the no-generation rule applies
+            uint64_t t = 0;
+            if (old.submit(std::move(job), 0, &t) != KILN_OK) {
+                outcome[i] = 'r';
+                continue;
+            }
+            index[t] = i;
+        }
+        if (with_gate) submit_gate(kGate / 2);  // and more after it
+        for (const auto& job : old.drain(kOld)) outcome[index[job.ticket]] = job.status == KILN_WORLD_WRITE_DROPPED ? 'd' : '?';
+        old.end_delivery();
+        for (int update = 1; update <= 16; ++update) {
+            UpdateShare share = take_update(old, gate, kWritePerUpdate);
+            if (update == 1 && gate_ran_first_update) *gate_ran_first_update = share.gate.size();
+            for (auto& job : share.old) {
+                outcome[index[job.ticket]] = update;
+                job.status = KILN_WORLD_WRITE_DONE;
+                old.complete(std::move(job), static_cast<uint64_t>(update));
+            }
+            for (auto& job : share.gate) {
+                job.status = KILN_WORLD_WRITE_DONE;
+                gate.complete(std::move(job), static_cast<uint64_t>(update));
+            }
+            old.end_update();
+            gate.end_update();
+            old.drain(kOld), old.end_delivery();
+            gate.drain(kOld), gate.end_delivery();
+        }
+        return outcome;
+    };
+    size_t gate_first = 99;
+    const std::vector<int> alone = run(false, nullptr), beside = run(true, &gate_first);
+    size_t refused = 0, dropped = 0, ran = 0;
+    for (int o : alone) refused += o == 'r', dropped += o == 'd', ran += o >= 1 && o <= 16;
+    check(ran == kWritePerUpdate && dropped == kWriteMaxPending - kWritePerUpdate && refused == kOld - kWriteMaxPending,
+          "5,000 World.Write without a generation, alone (before the Gate): 512 run in the next update, 3,584 DROPPED at once, 904 refused");
+    check(alone == beside, "beside 1,024 Gate frame writes: every old request ends exactly as it did alone (same outcome, same update)");
+    check(gate_first == 0, "the Gate's frame writes take no place of the old ones' update (they get what is left)");
+    // and with no old burst, the Gate's queue gets the whole update
+    WriteQueue none, gate;
+    for (size_t i = 0; i < kWritePerUpdate + 10; ++i) gate.submit(job_of(static_cast<uint32_t>(1 + i), 1, 0, {1}), 0, nullptr);
+    const UpdateShare s = take_update(none, gate, kWritePerUpdate);
+    check(s.old.empty() && s.gate.size() == kWritePerUpdate, "without old requests the Gate's writes use the whole update (512)");
+}
+
 int main(int argc, char** argv) {
     const char* fixture = argc > 1 ? argv[1] : "parity.json";
     std::ifstream in(fixture);
@@ -1031,6 +1096,7 @@ int main(int argc, char** argv) {
     v2_consumer();
     abi(abi_fx);
     manifest_writes();
+    gen0_burst_beside_the_gate();
     std::printf("world tracked writes: %s %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;
 }

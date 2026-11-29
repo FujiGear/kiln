@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -49,6 +50,14 @@ enum : uint32_t {
 enum : uint32_t { kActTeleport = 0, kActionCount };
 
 inline bool is_value_field(uint32_t f) { return f <= kScaleZ; }
+
+// The binder's share of kiln.world's tracked writes: the frame writes it keeps in the Gate's own tracked-write queue at once
+// (writes.cpp g_gate_queue, run after the old paths' requests with what is left of an update: write_queue.h take_update).
+// One update's worth (kWritePerUpdate, 512): that queue refuses past 4,096 open and answers a request without an entity
+// generation DROPPED when 512 wait, so past the share the writes wait in the binder, in order, and go in as their results
+// come back (carried over, never refused or dropped for room).
+constexpr uint32_t kTrackedShare = 512;
+constexpr size_t kBacklogMax = 65536;  // frame writes waiting in the binder (the Gate's per-world queue bound); past it gate:queue_full
 
 // one field of a CurrentTransform's bytes
 inline bool field_get(const uint8_t* p, uint32_t size, uint32_t f, double* out) {
@@ -234,6 +243,45 @@ public:
     const KilnGateKindDesc& desc() const { return desc_; }
     kiln::gate::actions::Table& table() { return table_; }
 
+    ~Binder() {
+        for (Pending* p : backlog_) delete p;
+    }
+
+    // Pre (kiln.world's, after its tracked writes' results came back, before the Gate's turn): the waiting frame writes
+    // that fit the binder's share go to kiln.world, then the holds when the write program runs off the world's thread.
+    void pre(uint64_t step) {
+        pump();
+        pre_holds(step);
+    }
+    // A new server world (kiln.world's writes_world_changing, on the thread that sets the world up): the waiting writes
+    // name the old world's entities. They are dropped on the world's thread, before the binder touches its backlog again
+    void world_changing() { world_changes_.fetch_add(1, std::memory_order_acq_rel); }
+    size_t waiting() const { return backlog_.size(); }
+    uint32_t inflight() const { return inflight_; }
+
+private:
+    void settle_world() {
+        const uint64_t n = world_changes_.load(std::memory_order_acquire);
+        if (n == seen_world_) return;
+        seen_world_ = n;
+        std::deque<Pending*> gone;
+        gone.swap(backlog_);  // (the ones in kiln.world's queue: its drop_stale answers them, s_done frees their share)
+        for (Pending* p : gone) {
+            if (p->ticket && gate_) {
+                KilnGateResult g{};
+                g.size = sizeof g;
+                g.ticket = p->ticket;
+                g.step = p->step;
+                g.field = field(p->field);
+                refuse(&g, KILN_GATE_DROPPED, "gate:stale_key: " + key_text(p->key) + ": the server world changed before it ran");
+                gate_->complete(p->ticket, &g);
+            }
+            delete p;
+        }
+    }
+
+public:
+
     // The AFTER_PROGRAMS hold point: kiln.world's write program calls it in every update, after the game's programs of
     // the step; each hold that the game moved is written back there and then (write_now). KILN_ERR_WRONG_THREAD: the
     // program runs off the world's thread (a client host's worker): the holds are checked from Pre instead (pre_holds),
@@ -244,7 +292,7 @@ public:
         if (rc == KILN_ERR_WRONG_THREAD) pre_fallback_.store(true, std::memory_order_relaxed);
         return rc;
     }
-    void pre_holds(uint64_t step) {
+    void pre_holds(uint64_t step) {  // (pre() calls it)
         if (gate_ && kind_ && pre_fallback_.load(std::memory_order_relaxed)) gate_->run_holds(kind_, step);
     }
     bool pre_fallback() const { return pre_fallback_.load(std::memory_order_relaxed); }
@@ -385,15 +433,53 @@ private:
             }
         }
         auto* p = new Pending{b, w->field, v, w->ticket, w->step, *k, w->owner, static_cast<uint32_t>(k->b)};
-        const KilnResult rc = b->w_.submit(b->w_.user, static_cast<uint32_t>(k->a), &s_change, &s_done, p);
-        if (rc != KILN_OK) {
+        // in order behind writes that wait for room, and within the binder's share of kiln.world's tracked writes
+        b->settle_world();
+        KilnResult rc = KILN_ERR_BUFFER_TOO_SMALL;
+        if (b->backlog_.empty() && b->inflight_ < kTrackedShare) rc = b->submit(p);
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
+            if (b->backlog_.size() >= kBacklogMax) {
+                delete p;
+                return refuse(out, KILN_GATE_REFUSED, "gate:queue_full: 65,536 frame writes wait for kiln.world's tracked writes"), KILN_OK;
+            }
+            b->backlog_.push_back(p);
+        } else if (rc != KILN_OK) {
             delete p;
             return refuse(out, KILN_GATE_REFUSED, "gate:refused: kiln.world took no tracked write now (rc " + std::to_string(rc) + ")"), KILN_OK;
         }
-        b->writes_.fetch_add(1, std::memory_order_relaxed);
-        // a write with a ticket answers when the write ran (the next Pre); a hold's or a removal's own has none
+        // a write with a ticket answers when the write ran (a later Pre); a hold's or a removal's own has none
         out->outcome = w->ticket ? KILN_GATE_PENDING : KILN_GATE_APPLIED;
         return KILN_OK;
+    }
+    // one tracked write to kiln.world (world thread); KILN_ERR_BUFFER_TOO_SMALL: no room now (it stays the caller's)
+    KilnResult submit(Pending* p) {
+        const KilnResult rc = w_.submit(w_.user, static_cast<uint32_t>(p->key.a), &s_change, &s_done, p);
+        if (rc == KILN_OK) {
+            ++inflight_;
+            writes_.fetch_add(1, std::memory_order_relaxed);
+        }
+        return rc;
+    }
+    // the waiting writes, oldest first, while the share has room (Pre, after the results freed it)
+    void pump() {
+        settle_world();
+        while (!backlog_.empty() && inflight_ < kTrackedShare) {
+            Pending* p = backlog_.front();
+            const KilnResult rc = submit(p);
+            if (rc == KILN_ERR_BUFFER_TOO_SMALL) return;  // kiln.world is full (other writers): the next Pre
+            backlog_.pop_front();
+            if (rc == KILN_OK) continue;
+            if (p->ticket && gate_) {
+                KilnGateResult g{};
+                g.size = sizeof g;
+                g.ticket = p->ticket;
+                g.step = p->step;
+                g.field = field(p->field);
+                refuse(&g, KILN_GATE_REFUSED, "gate:refused: kiln.world took no tracked write now (rc " + std::to_string(rc) + ")");
+                gate_->complete(p->ticket, &g);
+            }
+            delete p;
+        }
     }
     // inside kiln.world's write program (maybe a worker thread): the component's copy only
     static bool KILN_CALL s_change(KilnEntity, void* data, uint32_t size, void* user) {
@@ -407,6 +493,7 @@ private:
     static void KILN_CALL s_done(const KilnWorldWriteResult* r, void* user) {
         auto* p = static_cast<Pending*>(user);
         Binder* b = p->self;
+        if (b->inflight_) --b->inflight_;
         if (p->ticket && b->gate_) {
             KilnGateResult g{};
             g.size = sizeof g;
@@ -420,7 +507,7 @@ private:
                 field_get(static_cast<const uint8_t*>(r->after), r->length, p->field, &va);
                 g.before = fval(vb), g.after = fval(va);
             }
-            const uint32_t st = r ? r->status : KILN_WORLD_WRITE_DROPPED;
+            const uint32_t st = r ? r->status : static_cast<uint32_t>(KILN_WORLD_WRITE_DROPPED);
             const std::string why = r && r->reason.len ? std::string(r->reason.ptr, r->reason.len) : std::string();
             if (st == KILN_WORLD_WRITE_DONE || st == KILN_WORLD_WRITE_UNCHANGED ||
                 (st == KILN_WORLD_WRITE_REFUSED && read && va == p->value)) {
@@ -514,6 +601,10 @@ private:
     std::atomic<uint64_t> notes_{0}, writes_{0};
     std::atomic<bool> pre_fallback_{false};
     uint64_t writable_step_ = 0;  // the world thread's (the turn and the hold point)
+    std::deque<Pending*> backlog_;  // frame writes waiting for room in kiln.world's tracked writes (world thread)
+    uint32_t inflight_ = 0;         // the binder's tracked writes not yet answered (world thread)
+    std::atomic<uint64_t> world_changes_{0};  // new server worlds (any thread); seen_world_: the backlog's (world thread)
+    uint64_t seen_world_ = 0;
     bool writable_ok_ = false;
     std::string writable_why_;
 };

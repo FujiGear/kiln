@@ -26,6 +26,10 @@ using AttrChangedFn = void (*)(void* component, void* registry);
 
 WriteDeclarations g_types;
 WriteQueue g_queue;
+// The Gate's frame writes (gate_frame.cpp, lane G10's review): a queue of their own, run after the old paths' requests with
+// what is left of an update's share (take_update), so an old mod's World.Write keeps its place and bounds exactly
+WriteQueue g_gate_queue;
+WriteWatchdog g_gate_watchdog;  // tick thread
 WriteCatalog g_catalog;                   // every component type of the last server world, for write_info
 std::mutex g_scan_mutex;
 std::map<uint32_t, CatalogEntry> g_scan;  // the game's writers of the last server world (its setup's scan)
@@ -254,7 +258,7 @@ void KILN_CALL writes_update(KilnProgramCtx* c, void*) {
     alignas(16) uint64_t iter[128] = {};
     EngineStore store;
     NowStore now{ctx, c, iter, &store};
-    if (g_queue.waiting() == 0 && g_verified.load(std::memory_order_relaxed)) {  // an idle step costs one lock
+    if (g_queue.waiting() == 0 && g_gate_queue.waiting() == 0 && g_verified.load(std::memory_order_relaxed)) {  // an idle step: two locks
         t_in_writes = true;
         t_now = &now;
         gate_frame_after_programs(g_internal_runs.load(std::memory_order_relaxed));  // the Gate's frame holds
@@ -267,42 +271,51 @@ void KILN_CALL writes_update(KilnProgramCtx* c, void*) {
     t_in_writes = true;
     t_now = &now;
     // The checks first: they compare with what the game's programs of this step left.
-    for (auto& job : g_queue.verify_due()) {
-        WriteType type;
-        uint32_t state = 0;
-        const bool known = g_types.lookup({}, job.component, &type, &state);
-        write_check(job, known ? &type : nullptr, store);
-        g_queue.complete(std::move(job), step);
-    }
-    const uint64_t epoch = g_epoch.load();
-    for (auto& job : g_queue.take(kWritePerUpdate)) {
-        WriteType type;
-        uint32_t state = 0;
-        const bool known = g_types.lookup(job.mod, job.component, &type, &state);
-        if (g_broken.load(std::memory_order_relaxed) || job.epoch != epoch) {
-            job.status = KILN_WORLD_WRITE_DROPPED;
-            job.reason = job.epoch != epoch ? std::string(write_world_changed()) : write_refusal(KILN_WORLD_WRITES_OFF, {}, {});
-            g_queue.complete(std::move(job), step);
-            continue;
-        }
-        store.before_size = 0;
-        const bool hold = write_run(job, known ? &type : nullptr, state, store);
-        if (job.status == KILN_WORLD_WRITE_DONE && known) tell_changes(job, type, store);  // 07 S7: a watch's Kiln origin
-        if (hold) g_queue.hold(std::move(job));
-        else g_queue.complete(std::move(job), step);
-    }
-    // What still waits (more than one update's share): an entity that lacks its component now may be gone, and its id
-    // may name another entity by the time the request runs. Such a request never writes.
-    if (g_queue.not_run() > 0)
-        g_queue.watch([&](const WriteJob& job) {
+    for (WriteQueue* q : {&g_queue, &g_gate_queue})
+        for (auto& job : q->verify_due()) {
             WriteType type;
             uint32_t state = 0;
-            if (!g_types.lookup({}, job.component, &type, &state) || state != KILN_WORLD_WRITES_READY) return true;  // refused when it runs
-            const uint8_t* data = nullptr;
-            uint32_t size = 0;
-            return !store.read(job.entity, type, &data, &size) || (data && size);  // a faulting read is reported by its run
-        });
+            const bool known = g_types.lookup({}, job.component, &type, &state);
+            write_check(job, known ? &type : nullptr, store);
+            q->complete(std::move(job), step);
+        }
+    const uint64_t epoch = g_epoch.load();
+    // the old paths' requests, then the Gate's frame writes with what is left of the update's share
+    UpdateShare share = take_update(g_queue, g_gate_queue, kWritePerUpdate);
+    auto run = [&](WriteQueue& q, std::vector<WriteJob>& batch) {
+        for (auto& job : batch) {
+            WriteType type;
+            uint32_t state = 0;
+            const bool known = g_types.lookup(job.mod, job.component, &type, &state);
+            if (g_broken.load(std::memory_order_relaxed) || job.epoch != epoch) {
+                job.status = KILN_WORLD_WRITE_DROPPED;
+                job.reason = job.epoch != epoch ? std::string(write_world_changed()) : write_refusal(KILN_WORLD_WRITES_OFF, {}, {});
+                q.complete(std::move(job), step);
+                continue;
+            }
+            store.before_size = 0;
+            const bool hold = write_run(job, known ? &type : nullptr, state, store);
+            if (job.status == KILN_WORLD_WRITE_DONE && known) tell_changes(job, type, store);  // 07 S7: a watch's Kiln origin
+            if (hold) q.hold(std::move(job));
+            else q.complete(std::move(job), step);
+        }
+    };
+    run(g_queue, share.old);
+    run(g_gate_queue, share.gate);
+    // What still waits (more than one update's share): an entity that lacks its component now may be gone, and its id
+    // may name another entity by the time the request runs. Such a request never writes.
+    for (WriteQueue* q : {&g_queue, &g_gate_queue})
+        if (q->not_run() > 0)
+            q->watch([&](const WriteJob& job) {
+                WriteType type;
+                uint32_t state = 0;
+                if (!g_types.lookup({}, job.component, &type, &state) || state != KILN_WORLD_WRITES_READY) return true;  // refused when it runs
+                const uint8_t* data = nullptr;
+                uint32_t size = 0;
+                return !store.read(job.entity, type, &data, &size) || (data && size);  // a faulting read is reported by its run
+            });
     g_queue.end_update();
+    g_gate_queue.end_update();
     gate_frame_after_programs(step);  // the Gate's frame holds, after the game's programs and this step's writes
     t_now = nullptr;
     t_in_writes = false;
@@ -537,6 +550,8 @@ std::vector<std::string> writes_declare(const std::string& who, const std::vecto
 void writes_world_changing() {
     const uint64_t epoch = g_epoch.fetch_add(1) + 1;
     g_queue.drop_stale(epoch, g_internal_runs.load());
+    g_gate_queue.drop_stale(epoch, g_internal_runs.load());
+    gate_frame_world_changing();  // the Gate's frame writes that wait for room name the old world's entities too
 }
 
 void writes_refuse_list(const std::string& mod, const std::string& why) { g_types.refuse_list(mod, why); }
@@ -622,7 +637,19 @@ bool writes_now(uint32_t entity, uint32_t component, KilnWorldChangeFn change, v
     return true;
 }
 
+namespace {
+KilnResult submit_into(WriteQueue& queue, KilnOwner owner, const KilnWorldWriteRequest* r, uint64_t* out);
+}
+
 KilnResult KILN_CALL write_submit(KilnOwner owner, const KilnWorldWriteRequest* r, uint64_t* out) {
+    return submit_into(g_queue, owner, r, out);
+}
+
+// The Gate's frame binder (gate_frame.cpp): the same request into the Gate's own queue (run after the old paths')
+KilnResult gate_write_submit(const KilnWorldWriteRequest* r, uint64_t* out) { return submit_into(g_gate_queue, g_owner, r, out); }
+
+namespace {
+KilnResult submit_into(WriteQueue& queue, KilnOwner owner, const KilnWorldWriteRequest* r, uint64_t* out) {
     if (out) *out = 0;
     if (!r || r->size < sizeof(KilnWorldWriteRequest) || !r->entity || !r->component) return KILN_ERR_INVALID_ARGUMENT;
     if ((r->data == nullptr) == (r->change == nullptr)) return KILN_ERR_INVALID_ARGUMENT;
@@ -666,10 +693,11 @@ KilnResult KILN_CALL write_submit(KilnOwner owner, const KilnWorldWriteRequest* 
         job.status = never ? KILN_WORLD_WRITE_DROPPED : KILN_WORLD_WRITE_NOT_DECLARED;
         job.reason = write_refusal(state, known ? std::string_view(type.name) : std::string_view(), job.mod);
         if (state == KILN_WORLD_WRITES_LIST_REFUSED) job.reason += ": " + g_types.list_refusal(job.mod);
-        return g_queue.reject(std::move(job), step, out);
+        return queue.reject(std::move(job), step, out);
     }
-    return g_queue.submit(std::move(job), step, out);
+    return queue.submit(std::move(job), step, out);
 }
+}  // namespace
 
 KilnResult KILN_CALL write_cancel(uint64_t ticket) {
     // Between steps no update of the write program runs, so what is cancelled here is not being run right now.
@@ -763,15 +791,20 @@ void writes_pre(const KilnTickInfo*) {
             if (!alive(owner)) g_queue.drop_owner(owner);
     }
     // Requests that wait for a run or for their check, with no update of the program for 10 s: the world stopped.
-    const bool stalled = g_watchdog.stalled(g_queue, now_ms(), g_last_update_ms.load());
-    if (g_broken.load() || stalled)
-        g_queue.drop_waiting(g_broken.load() ? write_refusal(KILN_WORLD_WRITES_OFF, {}, {})
-                                             : std::string("the write program did not run for 10 s (no server world runs)"),
-                             g_internal_runs.load());
+    const int64_t t = now_ms();
+    const bool stalled = g_watchdog.stalled(g_queue, t, g_last_update_ms.load());
+    const bool gate_stalled = g_gate_watchdog.stalled(g_gate_queue, t, g_last_update_ms.load());
+    const std::string why = g_broken.load() ? write_refusal(KILN_WORLD_WRITES_OFF, {}, {})
+                                            : std::string("the write program did not run for 10 s (no server world runs)");
+    if (g_broken.load() || stalled) g_queue.drop_waiting(why, g_internal_runs.load());
+    if (g_broken.load() || gate_stalled) g_gate_queue.drop_waiting(why, g_internal_runs.load());
     // A result is never delivered into an owner that unloaded since it asked, nor after a callback of this batch
     // cancelled it or unloaded its owner: both are asked again right before each callback.
     auto done = g_queue.drain(kWriteDeliverPerPre);
     write_deliver(g_queue, done, alive, [](WriteJob& job) { deliver(job); });
+    // the Gate's frame writes (kiln.world's own owner: always alive) after the old paths', in their own share of a Pre
+    auto gate_done = g_gate_queue.drain(kWriteDeliverPerPre);
+    write_deliver(g_gate_queue, gate_done, alive, [](WriteJob& job) { deliver(job); });
 }
 
 }  // namespace kw

@@ -6,6 +6,8 @@
 // turn (load order, sameTurn), holds at the after-programs point against the game's own changes, revert on removal,
 // stale keys, unproven position fields, the old write paths noted under their owner, the teleport action with its receipt,
 // and the program slots' read. Run by test-gate-frame.sh (ASan/UBSan).
+#include <algorithm>
+
 #include "gate_frame_fakes.h"
 
 using namespace gfx;
@@ -219,6 +221,85 @@ void test_old_paths_noted_and_teleport() {
           "records: the old teleport noted, the Gate ones counted");
 }
 
+// A burst past kiln.world's tracked-write share (review of G10): kiln.world runs 512 requests per update and keeps at most
+// 4,096 open (write_queue.h); a request without an entity generation that finds 512 or more waiting is answered DROPPED at
+// once. A turn's frame writes must wait in the Gate's binder for room (carried over, FIFO, nothing refused), and leave an
+// old mod's World.Write room in the next update.
+void test_burst_past_the_tracked_share() {
+    Fixture f;
+    f.world.max_open = 4096;
+    f.world.per_step = 512;
+    constexpr uint32_t kBurst = 5000;
+    for (uint32_t e = 1000; e < 1000 + kBurst; ++e) f.world.spawn(e);
+    // two mods (the Gate takes at most 4,096 entries per mod per turn): 5,000 frame writes in one turn
+    const KilnOwner m = f.mod("bulkscaler"), m2 = f.mod("bulkscaler2");
+    std::vector<uint64_t> tickets;
+    for (uint32_t e = 1000; e < 1000 + kBurst; ++e) tickets.push_back(f.put(e < 3500 ? m : m2, GF::kScaleX, e, 1.5));
+    check(std::count(tickets.begin(), tickets.end(), 0u) == 0, "5,000 frame writes asked in one turn");
+    f.tick();  // one turn: the whole burst reaches the binder (the test clock never runs out the turn budget)
+    const uint64_t old = f.world.old_submit(11, 3.0);  // an old mod's World.Write in the same step, after the turn
+    check(old != 0, "an old mod's World.Write is taken by kiln.world while the Gate's burst waits");
+    size_t refused = 0, applied = 0;
+    for (int i = 0; i < 40; ++i) f.tick();
+    for (uint64_t t : tickets) {
+        const KilnGateResult r = res(*f.g, t);
+        refused += r.outcome == KILN_GATE_REFUSED || r.outcome == KILN_GATE_DROPPED;
+        applied += r.outcome == KILN_GATE_APPLIED;
+    }
+    check(refused == 0 && applied == kBurst, "a 5,000-write burst: all applied over the next steps, none refused (" +
+                                                 std::to_string(applied) + " applied, " + std::to_string(refused) + " refused)");
+    bool all = true;
+    for (uint32_t e = 1000; e < 1000 + kBurst; ++e) all = all && f.world.get(e, GF::kScaleX) == 1.5;
+    check(all, "every entity of the burst ends at 1.5");
+    bool old_ran = false;
+    for (const auto& [t, st] : f.world.old_results) old_ran = old_ran || (t == old && st == KILN_WORLD_WRITE_DONE);
+    check(old_ran && f.world.get(11, GF::kScaleX) == 3.0, "the old mod's write ran in the next update (not DROPPED behind the burst)");
+    // a new server world while writes still wait in the binder: they name the old world's entities and are DROPPED
+    std::vector<uint64_t> more;
+    for (uint32_t e = 1000; e < 3000; ++e) more.push_back(f.put(m, GF::kScaleZ, e, 0.5));
+    f.tick();
+    const size_t waiting = f.b->waiting();
+    f.b->world_changing();  // kiln.world's writes_world_changing (the world's setup thread)
+    f.tick();
+    size_t stale = 0;
+    for (uint64_t t : more) stale += res(*f.g, t).outcome == KILN_GATE_DROPPED && has(res(*f.g, t).reason, "the server world changed");
+    check(waiting > 0 && stale == waiting && f.b->waiting() == 0,
+          "a new world: the " + std::to_string(waiting) + " writes still waiting in the binder are DROPPED (" + std::to_string(stale) + ")");
+}
+
+// The coordinator's gen-0 check (review of G10): 5,000 World.Write of an old mod without a generation in one step behave
+// exactly as they did before the Gate, with or without a burst of the Gate's frame writes in the same step
+void test_gen0_burst_beside_the_gate() {
+    auto run = [](bool gate_burst) {
+        Fixture f;
+        f.world.max_open = 4096;
+        f.world.per_step = 512;
+        for (uint32_t e = 1000; e < 7000; ++e) f.world.spawn(e);
+        const KilnOwner m = f.mod("bulkscaler"), m2 = f.mod("bulkscaler2");  // 4,096 entries per mod per turn at most
+        if (gate_burst)
+            for (uint32_t e = 1000; e < 6000; ++e) f.put(e < 3500 ? m : m2, GF::kScaleY, e, 1.5);
+        f.tick();  // the Gate's turn (Pre), then the step
+        std::vector<uint64_t> t;
+        for (uint32_t e = 1000; e < 6000; ++e) t.push_back(f.world.old_submit(e, 3.0));  // the old mod's handler (Post)
+        for (int i = 0; i < 30; ++i) f.tick();
+        std::map<uint64_t, uint32_t> st;
+        for (const auto& [ticket, status] : f.world.old_results) st[ticket] = status;
+        std::vector<int> out;  // per old write: 0 refused at submit, else its status + 1
+        for (uint64_t x : t) out.push_back(x == 0 ? 0 : static_cast<int>(st.count(x) ? st[x] + 1 : 99));
+        return out;
+    };
+    const std::vector<int> alone = run(false), beside = run(true);
+    size_t refused = 0, dropped = 0, done = 0;
+    for (int o : alone) refused += o == 0, dropped += o == KILN_WORLD_WRITE_DROPPED + 1, done += o == KILN_WORLD_WRITE_DONE + 1;
+    check(done == 512 && refused + dropped + done == 5000,
+          "5,000 old World.Write without a generation, alone: " + std::to_string(done) + " written, " + std::to_string(dropped) +
+              " DROPPED, " + std::to_string(refused) + " refused (kiln.world's own bounds, as before the Gate)");
+    size_t diff = 0;
+    for (size_t i = 0; i < alone.size(); ++i) diff += alone[i] != beside[i];
+    check(diff == 0, "beside a 5,000-write Gate burst in the same step: every old write ends exactly as alone (" +
+                         std::to_string(diff) + " differ)");
+}
+
 }  // namespace
 
 int main() {
@@ -226,5 +307,7 @@ int main() {
     test_writes_once_per_step();
     test_holds_after_programs();
     test_old_paths_noted_and_teleport();
+    test_burst_past_the_tracked_share();
+    test_gen0_burst_beside_the_gate();
     return finish("gate_frame_test");
 }
