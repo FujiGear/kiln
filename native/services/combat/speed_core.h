@@ -489,6 +489,19 @@ private:
     std::atomic<uint32_t> last_[kTriggers] = {};
 };
 
+// kiln.log's census line: at most one a minute (by the clock: a client world steps once a frame, and a host has two
+// worlds calling), and only when a counter moved since the last line.
+struct CensusClock {
+    static constexpr uint64_t kEveryMs = 60'000;
+    std::atomic<uint64_t> last_ms{0}, last_total{0};
+    bool due(uint64_t now_ms, uint64_t total) {
+        uint64_t was = last_ms.load(std::memory_order_relaxed);
+        if (was && now_ms - was < kEveryMs) return false;
+        if (!last_ms.compare_exchange_strong(was, now_ms, std::memory_order_relaxed)) return false;  // the other world
+        return last_total.exchange(total, std::memory_order_relaxed) != total;
+    }
+};
+
 inline uintptr_t reg_by_index(const KilnRegisters& r, int i) { return i == 6 ? r.rsi : i == 7 ? r.rdi : 0; }
 
 // Whether the run may scale this entity: authority scales every player; prediction and presentation only the local one.

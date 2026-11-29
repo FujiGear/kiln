@@ -395,11 +395,11 @@ void log_sampler(uint32_t step) {
 
 // What the clock did, about once a minute while it changes (a player's report starts here): the steps scaled per kind,
 // and the player actions the routes left at the game's timing while a rate was set (docs/re/actionspeed-audit.md).
+// By the clock, not the step: a client world steps once a frame, and a host's two worlds both call.
 void log_census(uint64_t step) {
-    static std::atomic<uint64_t> last{0};
-    if ((step & 2047) != 9 || !g_active.load(std::memory_order_relaxed)) return;
-    const uint64_t now = g_counters.total();
-    if (now == last.exchange(now)) return;
+    static CensusClock every;
+    if ((step & 63) != 9 || !g_active.load(std::memory_order_relaxed)) return;
+    if (!every.due(GetTickCount64(), g_counters.total())) return;
     LOGI("%s", g_counters.summary().c_str());
 }
 

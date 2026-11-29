@@ -356,6 +356,15 @@ static void census() {
     SeqFrame again(3, kPrimary, 0xAA);
     seq_clock(again.r, w.L, w.env(kAuthority, kProgSim), w.counters);
     CHECK(w.counters.total() == before + 1);
+    // the line's clock: at most one a minute (a client world steps once a frame, a host has two worlds calling), and only
+    // when a counter moved since the last line
+    CensusClock every;
+    CHECK(!every.due(1'000, 0));        // nothing counted yet
+    CHECK(!every.due(30'000, 5));       // moved, but within the minute
+    CHECK(every.due(61'000, 5));        // a minute on, and it moved
+    CHECK(!every.due(61'500, 9));       // the other world, the same minute
+    CensusClock idle;
+    CHECK(idle.due(5'000, 3) && !idle.due(70'000, 3) && idle.due(140'000, 4));  // a minute with no change: no line
 }
 
 static void graph_hooks() {
