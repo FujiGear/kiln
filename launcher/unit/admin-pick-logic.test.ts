@@ -103,4 +103,12 @@ test("a stepper's buttons: one step inside the range, whole numbers kept whole, 
   expect(stepValue(17, 1, { step: 15, min: 15, max: 1440 })).toBe(30);
   expect(stepValue(17, -1, { step: 15, min: 15, max: 1440 })).toBe(15);
   expect(stepValue(2.5, 1, { integer: true })).toBe(3);
+  // the grid is the step's multiples, not counted from a lower end the step does not divide: a respawn of 300 s steps
+  // to 330 (its range starts at 10), a scan radius of 60 m to 70 (its range starts at 1)
+  expect(stepValue(300, 1, { step: 30, min: 10, max: 86400, integer: true })).toBe(330);
+  expect(stepValue(300, -1, { step: 30, min: 10, max: 86400, integer: true })).toBe(270);
+  expect(stepValue(60, 1, { step: 10, min: 1, max: 2000, integer: true })).toBe(70);
+  expect(stepValue(10, 1, { step: 30, min: 10, max: 86400 })).toBe(30);
+  expect(stepValue(30, -1, { step: 30, min: 10, max: 86400 })).toBe(10);
+  expect(stepValue(1.05, 1, { step: 0.1, min: -10, max: 10 })).toBe(1.1);
 });

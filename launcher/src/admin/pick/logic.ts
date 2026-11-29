@@ -170,18 +170,18 @@ export interface StepRule {
 
 const decimals = (n: number) => { const s = String(n); const i = s.indexOf("."); return s.includes("e") ? 6 : i < 0 ? 0 : s.length - i - 1; };
 
-/** A stepper's value after one press of its minus (-1) or plus (1) button: one step on the grid that starts at the
- *  lower end, inside the range, without float dust. A value between two steps goes to the next one that way. */
+/** A stepper's value after one press of its minus (-1) or plus (1) button: one step on the grid of the step's
+ *  multiples (300 s by 30 goes to 330 even where the range starts at 10), inside the range (a step past an end stops
+ *  at it), without float dust. A value between two steps goes to the next one that way. */
 export function stepValue(value: number | null | undefined, dir: -1 | 1, r: StepRule): number {
   const clamp = (v: number) => Math.min(r.max ?? Infinity, Math.max(r.min ?? -Infinity, v));
   if (value === null || value === undefined || !Number.isFinite(value)) return clamp(r.start ?? r.min ?? 0);
   const step = r.step && r.step > 0 ? r.step : 1;
-  const base = r.min ?? 0;
-  const k = (value - base) / step;
+  const k = value / step;
   const near = Math.round(k);
   const onGrid = Math.abs(k - near) < 1e-6;
-  const next = base + (onGrid ? near + dir : dir > 0 ? Math.ceil(k) : Math.floor(k)) * step;
-  const places = Math.max(decimals(step), decimals(base));
+  const next = (onGrid ? near + dir : dir > 0 ? Math.ceil(k) : Math.floor(k)) * step;
+  const places = Math.max(decimals(step), decimals(r.min ?? 0));
   const rounded = r.integer ? Math.round(next) : Number(next.toFixed(places));
   return clamp(rounded);
 }
