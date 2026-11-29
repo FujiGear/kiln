@@ -452,6 +452,27 @@ typedef struct KilnAssetsApi {
                                                                 KilnMutationReply* reply);
     KilnResult(KILN_CALL* loaded_write_records)(KilnLoadedWriteRecord* out, uint32_t record_size, size_t capacity,
                                                 size_t* required);
+
+    /* ---- since 0.2.0-dev.32 round 3 (check header.size >= offsetof(KilnAssetsApi, ref_remove) + sizeof(void*)): the asset
+     * registry (schema/registry/assets.json, docs/kiln/modding/registries/assets.md; the Gate's KILN_GATE_SPACE_ASSET) ----
+     * Every registration above (a resource, a blob, an icon, a retexture, an assets.json entry, a pin) is a layer of one asset
+     * entry with its owner; which layer is served is decided exactly as before (the last registration of a key or hash). Asset
+     * ids: game:<kind>/<resource id>[/<part>] (or resource.<type hash>/... for a type no kind names), <mod>:... for what a mod
+     * adds, game:blob/<size>-<h0>-<h1>-<h2>, <mod>:<kind>/<name> for a reference a service declared.
+     * registry_json(json, capacity, out_len): {"format": 1, "registry": "assets", "counts": {entries, layers, served, pending,
+     *   conflicts}, "entries": [{id, kind, game, source, winner, layers: [{who, mod, generation, via, origin, source, label,
+     *   served, state}], usedBy}], "conflicts": [{asset, kind: "overridden", winner, losers, certainty, text}]}: every entry
+     *   with a layer, in id order. *out_len is set even when the buffer is too small (KILN_ERR_BUFFER_TOO_SMALL). kiln.content
+     *   writes it into registry.json as its "assets" member. Any thread; a copy under kiln.assets' own lock, then the build.
+     * ref_declare(owner, json): a reference another Kiln service serves (a VFX block, a player animation state, an Impact
+     *   program), an entry of its own: {"id": "<mod>:<kind>/<name>", "kind": "<kind>", "asset": "<the asset it is served as>",
+     *   "mod": "<the mod it is for>", "label": "...", "source": "kiln" | "file:<path>" | "code", "state": "..."}; the asset it
+     *   names lists it in usedBy. A second declaration of the id by the owner replaces the first; the owner's revoke and
+     *   revert_owner take it off. KILN_ERR_INVALID_ARGUMENT: owner 0, not such a document, an id that is no reference id.
+     * ref_remove(owner, id): takes that owner's reference off (KILN_OK when it had none). Any thread. */
+    KilnResult(KILN_CALL* registry_json)(char* json, size_t capacity, size_t* out_len);
+    KilnResult(KILN_CALL* ref_declare)(KilnOwner owner, KilnStr json);
+    KilnResult(KILN_CALL* ref_remove)(KilnOwner owner, KilnStr id);
 } KilnAssetsApi;
 
 #ifdef __cplusplus
@@ -461,8 +482,11 @@ static_assert(offsetof(KilnAssetsApi, loaded_snapshot) == 232 && offsetof(KilnAs
                   offsetof(KilnAssetsApi, loaded_scalar_compare_exchange) == 248,
               "the loaded-resource members are appended at 232 (x64)");
 static_assert(offsetof(KilnAssetsApi, loaded_scalar_compare_exchange_named) == 256 &&
-                  offsetof(KilnAssetsApi, loaded_write_records) == 264 && sizeof(KilnAssetsApi) == 272,
-              "the named loaded writes are appended at 256 (table 272 bytes, x64)");
+                  offsetof(KilnAssetsApi, loaded_write_records) == 264,
+              "the named loaded writes are appended at 256 (x64)");
+static_assert(offsetof(KilnAssetsApi, registry_json) == 272 && offsetof(KilnAssetsApi, ref_declare) == 280 &&
+                  offsetof(KilnAssetsApi, ref_remove) == 288 && sizeof(KilnAssetsApi) == 296,
+              "the asset registry's members are appended at 272 (table 296 bytes, x64)");
 static_assert(sizeof(KilnLoadedInfo) == 24 && offsetof(KilnLoadedInfo, handle) == 12 && offsetof(KilnLoadedInfo, bytes) == 16,
               "KilnLoadedInfo layout");
 static_assert(sizeof(KilnLoadedWriteRecord) == 336 && offsetof(KilnLoadedWriteRecord, key) == 32 &&
@@ -474,8 +498,11 @@ _Static_assert(offsetof(KilnAssetsApi, loaded_snapshot) == 232 && offsetof(KilnA
                    offsetof(KilnAssetsApi, loaded_scalar_compare_exchange) == 248,
                "the loaded-resource members are appended at 232 (x64)");
 _Static_assert(offsetof(KilnAssetsApi, loaded_scalar_compare_exchange_named) == 256 &&
-                   offsetof(KilnAssetsApi, loaded_write_records) == 264 && sizeof(KilnAssetsApi) == 272,
-               "the named loaded writes are appended at 256 (table 272 bytes, x64)");
+                   offsetof(KilnAssetsApi, loaded_write_records) == 264,
+               "the named loaded writes are appended at 256 (x64)");
+_Static_assert(offsetof(KilnAssetsApi, registry_json) == 272 && offsetof(KilnAssetsApi, ref_declare) == 280 &&
+                   offsetof(KilnAssetsApi, ref_remove) == 288 && sizeof(KilnAssetsApi) == 296,
+               "the asset registry's members are appended at 272 (table 296 bytes, x64)");
 _Static_assert(sizeof(KilnLoadedInfo) == 24 && offsetof(KilnLoadedInfo, bytes) == 16, "KilnLoadedInfo layout");
 _Static_assert(sizeof(KilnLoadedWriteRecord) == 336 && offsetof(KilnLoadedWriteRecord, key) == 32 &&
                    offsetof(KilnLoadedWriteRecord, offset) == 56 && offsetof(KilnLoadedWriteRecord, writer) == 80 &&

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (kiln.gamedata's section entries, read in the resources kiln.assets gives: the asset registry's reads)
 // kiln.content gamedata: the game's loaded resources (key -> data) and the section registries.
 //
 // Resources (docs/re/resources.md): every resource is resident in one read-only region from start. kiln.assets'
 // resource_list / resource_data give the keys of a type and a resource's live bytes (an override if one is
-// registered, else the game's copy). Without kiln.assets (or an older one) the same is done through the resource
-// service S itself: S = *(g38_items::ItemRegistry + 8) (ItemRegistry's constructor stores it there and calls
-// ResourceByKey through it, server 0x925747 / 0x925775), slots +svc.by_type / +svc.by_key / +svc.data from the
-// `assets.resources` sigdb feature. Both read the same memory: the data kiln.content writes in place.
+// registered, else the game's copy): the asset registry's reads (the Gate, DESIGN 8.1 G12). Since 0.2.0-dev.32 round 3
+// kiln.content no longer finds the resource service itself when kiln.assets is not there: the sections are off then.
+// The section entries below are read in the resources kiln.assets gives: kiln.gamedata's definitions binder reads.
 #include <windows.h>
 
 #include <algorithm>
@@ -19,26 +19,6 @@ namespace kc::gd {
 
 namespace {
 
-struct DataSpan {
-    const uint8_t* data;
-    uint64_t size;
-    uint64_t flags;
-};
-struct TypeList {
-    uint8_t error;
-    uint8_t pad[3];
-    uint32_t zero;
-    const uint8_t* keys;  // 32-byte ResourceIds {guid, u32 type, u32 part, u64 0}
-    uint64_t count;
-};
-using ByKeyFn = uint32_t*(__fastcall*)(uint32_t* out, uintptr_t S, const uint8_t* key32);
-using DataFn = DataSpan*(__fastcall*)(DataSpan* out, uintptr_t S, uint32_t handle);
-using ByTypeFn = TypeList*(__fastcall*)(TypeList* out, uintptr_t S, uint32_t type, uint32_t* opt);
-
-uintptr_t g_S = 0;
-ByKeyFn g_by_key = nullptr;
-DataFn g_data = nullptr;
-ByTypeFn g_by_type = nullptr;
 const KilnAssetsApi* g_assets = nullptr;
 bool g_ready = false;
 const char* g_via = "none";
@@ -48,116 +28,35 @@ bool assets_has_data(const KilnAssetsApi* a) {
            a->resource_list;
 }
 
-uint32_t call_by_key(const uint8_t* key32) {
-    uint32_t out = 0;
-    __try {
-        g_by_key(&out, g_S, key32);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return 0;
-    }
-    return out;
-}
-bool call_data(uint32_t h, DataSpan* sp) {
-    __try {
-        g_data(sp, g_S, h);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-    return sp->data != nullptr;
-}
-bool call_by_type(uint32_t type, TypeList* tl) {
-    __try {
-        g_by_type(tl, g_S, type, nullptr);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-    return tl->error == 0;
-}
-
-bool init_S(uintptr_t world, std::string* why) {
-    int64_t k = 0, d = 0, t = 0;
-    if (!g_api->feature(KilnStr{"assets.resources", 16}) || g_api->constant(KilnStr{"assets/svc.by_key", 17}, &k) != KILN_OK ||
-        g_api->constant(KilnStr{"assets/svc.data", 15}, &d) != KILN_OK ||
-        g_api->constant(KilnStr{"assets/svc.by_type", 18}, &t) != KILN_OK) {
-        *why = "the resource service symbols (feature assets.resources) are not resolved on this build";
-        return false;
-    }
-    const uintptr_t ireg = g_api->singleton(world, KilnStr{"g38_items::ItemRegistry", 23});
-    uintptr_t S = 0;
-    if (!ireg || !rdv(ireg + 8, S) || !S) {
-        *why = "no resource service behind the item registry";
-        return false;
-    }
-    uintptr_t fk = 0, fd = 0, ft = 0, want = 0;
-    if (!rdv(S + static_cast<uintptr_t>(k), fk) || !rdv(S + static_cast<uintptr_t>(d), fd) ||
-        !rdv(S + static_cast<uintptr_t>(t), ft) || !fk || !fd || !ft) {
-        *why = "the resource service's slots are not readable";
-        return false;
-    }
-    // the slots hold the functions the sigdb resolved (kiln.assets hooks their code, not the slots)
-    if (g_api->symbol(KilnStr{"assets/ResourceByKey", 20}, &want) == KILN_OK && want && want != fk) {
-        *why = "the resource service at ItemRegistry+8 does not hold ResourceByKey";
-        return false;
-    }
-    g_S = S;
-    g_by_key = reinterpret_cast<ByKeyFn>(fk);
-    g_data = reinterpret_cast<DataFn>(fd);
-    g_by_type = reinterpret_cast<ByTypeFn>(ft);
-    return true;
-}
-
 }  // namespace
 
 bool res_ready() { return g_ready; }
 
+// The game's resources by key, through kiln.assets only (the asset registry's reads, DESIGN 8.1 G12): its served bytes (a mod's
+// override or new resource) or the game's own resident copy. kiln.content no longer finds the resource service itself.
 uintptr_t res_data(const uint8_t guid[16], uint32_t type, uint64_t* size) {
-    if (!g_ready) return 0;
-    if (g_assets) {
-        KilnAssetKey k{};
-        std::memcpy(k.guid, guid, 16);
-        k.type = type;
-        const void* p = nullptr;
-        size_t n = 0;
-        if (g_assets->resource_data(&k, &p, &n) != KILN_OK || !p) return 0;
-        if (size) *size = n;
-        return reinterpret_cast<uintptr_t>(p);
-    }
-    alignas(16) uint8_t key[32] = {};
-    std::memcpy(key, guid, 16);
-    std::memcpy(key + 16, &type, 4);
-    const uint32_t h = call_by_key(key);
-    DataSpan sp{};
-    if (!h || !call_data(h, &sp)) return 0;
-    if (size) *size = sp.size;
-    return reinterpret_cast<uintptr_t>(sp.data);
+    if (!g_ready || !g_assets) return 0;
+    KilnAssetKey k{};
+    std::memcpy(k.guid, guid, 16);
+    k.type = type;
+    const void* p = nullptr;
+    size_t n = 0;
+    if (g_assets->resource_data(&k, &p, &n) != KILN_OK || !p) return 0;
+    if (size) *size = n;
+    return reinterpret_cast<uintptr_t>(p);
 }
 
 bool res_list(uint32_t type, std::vector<std::array<uint8_t, 16>>* guids) {
     guids->clear();
-    if (!g_ready) return false;
-    if (g_assets) {
-        size_t n = 0;
-        g_assets->resource_list(type, nullptr, 0, &n);
-        std::vector<KilnAssetKey> keys(n);
-        if (n && g_assets->resource_list(type, keys.data(), keys.size(), &n) != KILN_OK) return false;
-        for (const KilnAssetKey& k : keys) {
-            if (k.part != 0) continue;
-            std::array<uint8_t, 16> g;
-            std::memcpy(g.data(), k.guid, 16);
-            guids->push_back(g);
-        }
-        return true;
-    }
-    TypeList tl{};
-    if (!call_by_type(type, &tl) || !tl.keys || tl.count > 1000000) return false;
-    for (uint64_t i = 0; i < tl.count; ++i) {
-        uint8_t k[32];
-        if (!rd(reinterpret_cast<uintptr_t>(tl.keys) + i * 32, k, 32)) return false;
-        uint32_t part = 0;
-        std::memcpy(&part, k + 20, 4);
-        if (part != 0) continue;
+    if (!g_ready || !g_assets) return false;
+    size_t n = 0;
+    g_assets->resource_list(type, nullptr, 0, &n);
+    std::vector<KilnAssetKey> keys(n);
+    if (n && g_assets->resource_list(type, keys.data(), keys.size(), &n) != KILN_OK) return false;
+    for (const KilnAssetKey& k : keys) {
+        if (k.part != 0) continue;
         std::array<uint8_t, 16> g;
-        std::memcpy(g.data(), k, 16);
+        std::memcpy(g.data(), k.guid, 16);
         guids->push_back(g);
     }
     return true;
@@ -411,16 +310,15 @@ bool build_collection(GRegistry& r, const char* coll, const char* array, const s
 }  // namespace
 
 bool build_sections(uintptr_t world, std::string* why) {
+    (void)world;
     if (!g_ready) {
         const KilnAssetsApi* a = assets_api();
-        if (assets_has_data(a)) {
-            g_assets = a;
-            g_via = "kiln.assets";
-        } else if (init_S(world, why)) {
-            g_via = "the resource service";
-        } else {
+        if (!assets_has_data(a)) {
+            *why = "kiln.assets does not serve the game's resources on this build (the asset registry is kiln.content's one way to them)";
             return false;
         }
+        g_assets = a;
+        g_via = "kiln.assets";
         g_ready = true;
     }
     struct Def {

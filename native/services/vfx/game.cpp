@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder vfx (the game layer of VFX plays: per-call, owned, client-local, D4 and D12; its client Gate kind is G15's)
 // kiln.vfx, the game layer: symbols from sigdb/symbols/client.d/vfx.json, three inline hooks and SEH-guarded calls into the VFX
 // system and the EcsFxController (docs/re/vfx.md section 4, client 26430625 RVAs in brackets).
 //  - VfxCreateInstance [0x197de0] (guard): VfxResolve aborts on a GUID the system did not register. Every VFX of the game reaches

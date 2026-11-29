@@ -43,6 +43,8 @@ HINTS = "managed/Kiln.Analyzers/src/Kiln.Analyzers/RegistryHints.g.cs"
 # The Gate's instance registries ("kind": "instance", DESIGN 2.1): their GateField<T> statics and the binders' field descriptors
 GATE_CS_DIR = "managed/services/Kiln.Gate/Generated"
 GATE_NATIVE = "native/core/src/gate_schema.g.h"
+# The Gate's asset registry ("kind": "assets", DESIGN 6.1): kiln.assets' binder descriptors, apart from the instance kinds'
+GATE_ASSETS_NATIVE = "native/core/src/gate_assets_schema.g.h"
 HAND_PAGES = ("README.md", "views.md")  # pages of the registries' folder that no schema makes
 # A registry page ends with the hand-written part of schema/registry/<registry>.guide.md. Every guide has these sections, in this
 # order, and no other "##" section: every registry page then has the same shape (what it holds, ids and fields from the schema,
@@ -162,6 +164,12 @@ class Registry:
         rows, no stage; its binder is a service's code (DESIGN 2.1)."""
         return self.doc.get("kind") == "instance"
 
+    @property
+    def assets(self):
+        """The Gate's asset registry (references to models, textures, sounds, VFX, ... with owner layers; DESIGN 6.1): keyed by
+        asset ids, no regmap rows, no stage; its binder is kiln.assets (a LAYERED kind)."""
+        return self.doc.get("kind") == "assets"
+
 
 @dataclass
 class Model:
@@ -209,6 +217,10 @@ def load(root):
             errors += check_instance(d, name)
             walk(reg, d.get("fields") or {}, "", "now", None, False, errors, known)
             errors += check_instance_fields(reg)
+        elif reg.assets:
+            errors += check_assets(d, name)
+            walk(reg, d.get("fields") or {}, "", None, None, False, errors, known)
+            errors += check_assets_fields(reg)
         else:
             reg.guide, guide_errs = read_guide(root, name)
             errors += guide_errs
@@ -249,7 +261,7 @@ def read_guide(root, name):
 def missing_guides(model):
     """The registries with no guide file: in a real tree every registry page has the same shape (tests may use bare trees)."""
     return [f"{SCHEMA_DIR}/{name}.guide.md is missing: every registry page ends with the sections {', '.join(GUIDE_SECTIONS)}"
-            for name, reg in sorted(model.registries.items()) if not reg.guide and not reg.instance]
+            for name, reg in sorted(model.registries.items()) if not reg.guide and not reg.instance and not reg.assets]
 
 
 def check_lengths(regs):
@@ -425,8 +437,8 @@ def check_registry(d, name):
         if k not in d:
             errs.append(f"{name}: \"{k}\" is missing")
     allowed = set(need) | {"$schema", "experimentalId", "traits", "typeName", "editsPerCall", "kind"}
-    if d.get("kind", "definitions") not in ("definitions", "instance"):
-        errs.append(f"{name}: kind is definitions or instance")
+    if d.get("kind", "definitions") not in ("definitions", "instance", "assets"):
+        errs.append(f"{name}: kind is definitions or instance, or assets (the Gate's asset registry)")
     for k in d:
         if k not in allowed:
             errs.append(f"{name}: unknown key \"{k}\"")
@@ -564,6 +576,58 @@ def check_instance_fields(reg):
             errs.append(f"{reg.name}.{r.path}: state is proven (a lab showed it) or unproven (writes refused, with a reason)")
         if r.spec.get("reason") is not None and (st != "unproven" or not isinstance(r.spec["reason"], str)):
             errs.append(f"{reg.name}.{r.path}: reason is the text of an unproven field")
+    return errs
+
+
+# ---------------------------------------------------------------- the asset registry (the Gate, DESIGN 6.1)
+
+ASSET_KEYS = {"asset": "KILN_GATE_KEY_ASSET"}
+ASSET_ONLY = ("holds", "cadence", "holdLimit", "save", "replicates", "state", "reason")
+
+
+def check_assets(d, name):
+    """The asset registry's own keys: kind, key (asset), side; no entries, ids, raw paths, traits or actions (the binder's ids)."""
+    errs = []
+    need = ["registrySchema", "registry", "version", "stability", "doc", "kind", "key", "fields"]
+    for k in need:
+        if k not in d:
+            errs.append(f"{name}: \"{k}\" is missing")
+    allowed = set(need) | {"$schema", "experimentalId", "typeName", "side"}
+    for k in d:
+        if k not in allowed:
+            errs.append(f"{name}: unknown key \"{k}\" (an asset registry has no entries, ids, raw paths, traits or actions: kiln.assets names its entries)")
+    if d.get("registrySchema") != 1:
+        errs.append(f"{name}: registrySchema must be 1")
+    if not NAME.match(name or ""):
+        errs.append(f"{name}: a registry name is lower camel case (Kiln names only)")
+    if not re.match(r"^[0-9]+\.[0-9]+\.[0-9]+$", str(d.get("version", ""))):
+        errs.append(f"{name}: version must be <major>.<minor>.<patch>")
+    if d.get("stability") not in ("experimental", "stable"):
+        errs.append(f"{name}: stability is experimental or stable")
+    if d.get("stability") == "experimental" and not re.match(r"^KILNX[0-9]{3}$", str(d.get("experimentalId", ""))):
+        errs.append(f"{name}: an experimental registry needs its experimentalId (KILNX0nn)")
+    if "typeName" in d and not TYPE_NAME.match(str(d["typeName"])):
+        errs.append(f"{name}: typeName must be a C# type name")
+    if d.get("key") not in ASSET_KEYS:
+        errs.append(f"{name}: key is asset (an asset registry's entries are asset ids)")
+    if d.get("side", "both") not in ("both", "server", "client"):
+        errs.append(f"{name}: side is both, server or client")
+    return errs
+
+
+def check_assets_fields(reg):
+    """Each asset field: a layer (writable, set) or read-only; no holds or saves (layers are the mods' own: they come back with
+    them at each start, D14); an applies of its own (restart for what the game reads once, now for what Kiln answers live)."""
+    errs = []
+    for r in reg.rows:
+        q = f"{reg.name}.{r.path}"
+        for k in ASSET_ONLY:
+            if k in r.spec:
+                errs.append(f"{q}: {k} is an instance field's (an asset field is a layer or read-only)")
+        if not r.read_only and r.ops != "set":
+            errs.append(f"{q}: a writable asset field is a layer: ops set")
+        if not r.read_only and r.kind not in ("ref", "enum", "bool", "int", "float"):
+            errs.append(f"{q}: a writable asset field is a plain value or a ref")
     return errs
 
 
@@ -946,6 +1010,8 @@ def update_lock(root):
                                "history": [{"version": reg.version}], "fields": {}, "retired": {}}
         if reg.instance:
             lr["kind"] = "instance"  # the Gate's instance registry (no regmap rows, not the stage's)
+        elif reg.assets:
+            lr["kind"] = "assets"  # the Gate's asset registry (kiln.assets' binder; no regmap rows, not the stage's)
         fields, retired = lr.setdefault("fields", {}), lr.setdefault("retired", {})
         history = lr.setdefault("history", [{"version": lr.get("version", reg.version)}])
         used = [f["id"] for f in fields.values()] + [f["id"] for f in retired.values()]
@@ -1808,6 +1874,8 @@ def render_hints(model, root):
     """RegistryHints.g.cs: every old data path a registry field covers, for KILN124 and its fix, and every game function a
     hooks registry's field covers, for KILN125. Made from the schemas and regmap/common, so a new registry is in it once its
     files are; nothing here is kept by hand."""
+    # the Gate's registries (instance, assets) have no old paths: the table is the definitions registries' (as render passes them)
+    model = Model({n: r for n, r in model.registries.items() if not r.instance and not r.assets}, model.errors, model.root)
     docs = regmap_docs(root)
     aliases = config_aliases(root)
     paths, hooks, sections = [], [], dict(GAMEDATA_SECTIONS)
@@ -1908,7 +1976,7 @@ def render_hints(model, root):
 
 def render(model, lock):
     # the definitions registries (the stage's, data packs', Kiln.Registry's); the Gate's instance registries apart
-    defs = Model({n: r for n, r in model.registries.items() if not r.instance}, model.errors, model.root)
+    defs = Model({n: r for n, r in model.registries.items() if not r.instance and not r.assets}, model.errors, model.root)
     out = {NATIVE: render_native(defs, lock),
            f"{CS_DIR}/RegistrySchema.gen.cs": render_cs_catalog(defs, lock),
            SECTION: render_section(defs, lock),
@@ -1922,6 +1990,12 @@ def render(model, lock):
         for reg in inst:
             out[f"{GATE_CS_DIR}/{reg.type_name}.gen.cs"] = render_gate_cs(reg)
             out[f"{DOCS}/{reg.name}.md"] = render_gate_doc(reg, lock)
+    assets = [r for r in ordered(model, lock) if r.assets]
+    if assets:
+        out[GATE_ASSETS_NATIVE] = render_gate_assets_native(assets, lock)
+        for reg in assets:
+            out[f"{GATE_CS_DIR}/{reg.type_name}.gen.cs"] = render_gate_assets_cs(reg)
+            out[f"{DOCS}/{reg.name}.md"] = render_gate_assets_doc(reg, lock)
     return out
 
 
@@ -2080,6 +2154,90 @@ def render_gate_doc(reg, lock):
         lines += ["", "| Action | Arguments | What it does |", "|---|---|---|"]
         for a, spec in acts.items():
             lines.append(f"| {q}{a}{q} | {', '.join(q + k + q for k in (spec.get('arguments') or {})) or '-'} | {spec.get('doc', '')} |")
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------- the Gate's asset registry: outputs
+
+GATE_APPLIES = {"now": "KILN_REGISTRY_APPLIES_NOW", "worldLoad": "KILN_REGISTRY_APPLIES_WORLDLOAD", "restart": "KILN_REGISTRY_APPLIES_RESTART"}
+
+
+def render_gate_assets_native(regs, lock):
+    out = ["// SPDX-License-Identifier: MIT",
+           "// Generated by tools/registrygen/registrygen.py from the asset registry of schema/registry (\"kind\": \"assets\"). Do not edit.",
+           "// kiln.assets' binder descriptors (kiln.internal.gate register_kind, native/core/src/gate_internal.h): one KilnGateFieldDesc per",
+           "// field, in schema order (the kind-local field index), with its ids.lock id. The kind is LAYERED (kiln.assets keeps each owner's",
+           "// layers) and NO_SAVE (the layers come back with their mods at each start).",
+           "#pragma once",
+           "#include <cstdint>",
+           "",
+           "#include \"gate_internal.h\"",
+           "#include \"services/kiln_registry.h\"",
+           "",
+           "namespace kiln::gate::schema {",
+           ""]
+    for reg in regs:
+        t = reg.type_name
+        side = reg.doc.get("side", "both")
+        out.append(f"// {reg.name} {reg.version}: key {reg.doc['key']}, side {side}")
+        out.append(f"inline constexpr const char k{t}Registry[] = {cstr(reg.name)};")
+        out.append(f"inline constexpr uint32_t k{t}Key = {ASSET_KEYS[reg.doc['key']]};")
+        out.append(f"inline constexpr uint32_t k{t}Space = KILN_GATE_SPACE_ASSET;")
+        out.append(f"inline constexpr KilnGateFieldDesc k{t}Fields[] = {{")
+        for r in gate_fields(reg):
+            flags = ["KILN_GATE_F_READ_ONLY"] if r.read_only else []
+            if r.kind in ("list", "flags"):
+                flags.append("KILN_GATE_F_LIST")
+            if side == "client":
+                flags.append("KILN_GATE_F_CLIENT_OWNED")
+            lo, hi = r.spec.get("min"), r.spec.get("max")
+            lo_t, hi_t = (cnum(lo), cnum(hi)) if lo is not None or hi is not None else ("1.0", "0.0")  # min > max: no range
+            out.append(f"    {{{{{cstr(r.path)}, {len(r.path.encode())}}}, {GATE_TYPE[r.kind]}, {GATE_APPLIES[r.applies]}, 0u, KILN_GATE_CADENCE_DEFAULT,")
+            out.append(f"     {' | '.join(flags) or '0u'}, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, {field_id(lock, r)}u,")
+            out.append(f"     {lo_t}, {hi_t}, {{\"\", 0}}}},")
+        out.append("};")
+        out.append(f"inline constexpr uint32_t k{t}FieldCount = sizeof(k{t}Fields) / sizeof(k{t}Fields[0]);")
+        out.append("")
+    out.append("}  // namespace kiln::gate::schema")
+    return "\n".join(out) + "\n"
+
+
+def render_gate_assets_cs(reg):
+    xid = reg.doc.get("experimentalId")
+    exp = f'[global::System.Diagnostics.CodeAnalysis.Experimental("{xid}")]\n' if reg.doc.get("stability") == "experimental" and xid else ""
+    lines = [CS_HEADER.format(src=reg.src).rstrip("\n"), "#nullable enable", "namespace Kiln;", ""]
+    lines += summary(reg.doc.get("doc", reg.name) + f" The Gate's asset registry {reg.name}: refs assets[<asset id>].<field>.", "")
+    lines.append(f"{exp}public static class {reg.type_name}")
+    lines.append("{")
+    lines.append(f"    /// <summary>The registry's name: <c>{xml(reg.name)}</c>.</summary>")
+    lines.append(f"    public const string Name = {json.dumps(reg.name)};")
+    for r in gate_fields(reg):
+        cs = "long" if r.kind == "int" else GATE_CS_TYPE.get(r.kind, "string")  # an asset's whole numbers are 64-bit (loaded scalars)
+        bits = ["read-only" if r.read_only else "a layer of the writing mod"]
+        if cs == "string":
+            bits.append("read and written as JSON")
+        lines.extend(summary((r.spec.get("doc") or r.path) + f" ({'; '.join(bits)})", "    "))
+        lines.append(f"    public static readonly global::Kiln.GateField<{cs}> {pascal(r.path)} = new({json.dumps(reg.name)}, {json.dumps(r.path)}, global::Kiln.GateSpace.Asset);")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def render_gate_assets_doc(reg, lock):
+    q = "\x60"
+    lines = [f"# {reg.name} (asset registry)", "",
+             f"Generated from schema/registry/{reg.src} by tools/registrygen/registrygen.py: edit the schema, never this page.", "",
+             reg.doc.get("doc", ""), "",
+             f"- Key: an asset id; side: {reg.doc.get('side', 'both')}; version {reg.version}"
+             + (f", experimental ({reg.doc.get('experimentalId')})" if reg.doc.get("stability") == "experimental" else ""),
+             "- A write is a layer of the writing mod (kiln.assets keeps each owner's layers; the last one is served). Removing the mod "
+             "takes its layers off. Kiln.Gate: " + q + f"{reg.type_name}.<Field>" + q + "; refs: " + q + f"{reg.name}[<asset id>].<field>" + q
+             + ". The report: registry.json's " + q + "assets" + q + " member (every entry with a layer, its layers and the conflicts).", "",
+             "| Field | Type | Applies | Notes |", "|---|---|---|---|"]
+    for r in gate_fields(reg):
+        notes = ["read-only" if r.read_only else "a layer"]
+        if r.spec.get("doc"):
+            notes.append(r.spec["doc"])
+        lines.append(f"| {q}{r.path}{q} | {type_text(r)} | {r.applies} | {'; '.join(notes)} |")
     return "\n".join(lines) + "\n"
 
 

@@ -198,3 +198,11 @@
 ~[KILNX032]override Kiln.GateKey.Equals(object obj) -> bool
 ~[KILNX032]override Kiln.GateRawRef.Equals(object obj) -> bool
 ~[KILNX032]override Kiln.GateValue.Equals(object obj) -> bool
+[KILNX032]Kiln.AssetRegistry
+[KILNX032]const Kiln.AssetRegistry.Name = "assets" -> string!
+[KILNX032]static readonly Kiln.AssetRegistry.Kind -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.AssetRegistry.Layers -> Kiln.GateField<long>!
+[KILNX032]static readonly Kiln.AssetRegistry.Loaded -> Kiln.GateField<long>!
+[KILNX032]static readonly Kiln.AssetRegistry.Override -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.AssetRegistry.Source -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.AssetRegistry.UsedBy -> Kiln.GateField<string!>!

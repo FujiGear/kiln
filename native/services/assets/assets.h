@@ -165,6 +165,7 @@ struct Served {
     uint32_t handle = 0;  // synthetic (new) or the game's (override); 0 until known
     bool is_new = false;
     uint64_t registration = 0;  // identifies this put, including replacements by the same owner/key
+    uint32_t generation = 0;    // the put's layer generation (two stacks: a generation-1 put of a key is served over generation 0)
 };
 struct ResourceRegistration {
     Key key;
@@ -291,6 +292,76 @@ private:
     uint32_t prev_;
 };
 uint32_t current_origin();
+
+// ---- the asset registry's provenance (since 0.2.0-dev.32 round 3; registry.h, DESIGN 6.1) ----
+// Every registration on a thread carries that thread's registration context: what it is (via), where it came from (origin),
+// what gave the bytes (source: file:<path in the mod's assets folder>, code, kiln, or a Gate override's asset id), the mod the
+// caller named, its own words (label) and, for a blob or resource made for another asset (an icon's pixels, a retexture), that
+// asset's id. Unset: a call of the API (via resource/blob, origin api or managed, source code).
+struct RegCtx {
+    std::string via, origin, source, mod, label, for_asset;
+    int gen = -1;  // the layer's generation when the caller knows it (a manifest: its folder's kiln.mod.json); -1: its owner's
+};
+class RegScope {
+public:
+    explicit RegScope(RegCtx ctx);
+    ~RegScope();
+    RegScope(const RegScope&) = delete;
+    RegScope& operator=(const RegScope&) = delete;
+    static const RegCtx* current();
+
+private:
+    RegCtx ctx_;
+    const RegCtx* prev_;
+};
+// The asset registry: the entries built from every live registration (cached per store change), registry.json's "assets"
+// member, references other services declare (kiln_assets.h ref_declare / ref_remove), and who an owner is (the Gate's owner
+// table, gate_binder.cpp; host tests set their own).
+struct OwnerNameRec {
+    std::string mod, label;
+    uint32_t generation = 0;
+    bool known = false;
+    bool service = false;  // Kiln acting for itself or for a mod (kiln.vfx's cook): its layers take the mod's generation, else 0
+};
+using OwnerNameFn = OwnerNameRec (*)(KilnOwner owner);
+void set_owner_names(OwnerNameFn fn);
+// Two stacks (owner decision Q1, DESIGN 3.2): every layer has its mod's generation, taken when it is registered (outside the
+// store's lock). A generation-1 layer of an asset is served over every generation-0 one, whatever the order; within one
+// generation the store's order decides as before (the last registration of a key or hash), so old mods keep their bytes.
+// The owner's generation as the Gate composes it (a mod, a native mod, a plugin; a hosted package is 0); a service acting for
+// a mod, or an owner no rule names (a manifest's folder owner), takes that mod's (RegCtx::gen, else mod_generation(mod));
+// Kiln's own layers keep today's place (0).
+using ModGenerationFn = int (*)(const std::string& mod);  // a loaded mod's generation by its id (assets.cpp: its kiln.mod.json)
+void set_mod_generations(ModGenerationFn fn);
+uint32_t layer_generation(KilnOwner owner, const std::string& mod, const RegCtx* ctx);
+std::string store_registry_json();
+std::string store_registry_entry(const std::string& asset_id);  // one entry's JSON, "" when it has no layer
+uint64_t store_registry_generation();                             // moves with every change of a layer
+namespace reg { struct Snapshot; }
+std::shared_ptr<const reg::Snapshot> store_registry_snapshot();  // the built entries (cached per generation)
+// The entries that hold one asset id's (the kept build when current, else that entry alone: what a Gate read needs)
+std::shared_ptr<const reg::Snapshot> store_registry_snapshot_of(const std::string& asset_id);
+KilnResult op_ref_declare(KilnOwner owner, KilnStr json);
+KilnResult op_ref_remove(KilnOwner owner, KilnStr id);
+void store_remove_layer(KilnOwner owner, const KilnAssetKey& key, const std::string& asset_id);
+// The Gate's asset kind (gate_binder.cpp; kiln.internal.gate, DESIGN 6.1): registered at on_ready when the Gate is there.
+void gate_register_assets_kind();
+// A committed loaded-resource write (loaded_prod.cpp): journaled by the Gate as the caller's one-time write of the scalar.
+void gate_note_loaded(KilnOwner owner, const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t before, uint64_t after,
+                      const std::string& writer);
+// assets.cpp's halves the binder uses: a file of a loaded mod's assets folder, and a retexture from a picture.
+KilnResult gate_read_mod_file(const std::string& mod, const std::string& rel, std::vector<uint8_t>* out, std::string* why);
+KilnResult gate_texture_png(KilnOwner owner, const KilnAssetKey* key, const void* png, size_t len, std::string* why);
+// loaded_prod.cpp: one scalar of a loaded resource now (a full checked copy), and its compare-exchange back to `bits` off the
+// world thread (the engine's write gate refuses a world's own thread): retried a few times while busy; the outcome logged and
+// handed to the Gate (gate_revert_done with the revert's ticket: its removal row says reverted, drifted, dropped or kept then).
+bool loaded_scalar_now(const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t* bits);
+void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t expect_bits, uint64_t bits, std::string label,
+                         uint64_t ticket);
+// gate_binder.cpp: what became of a revert the binder answered PENDING (kiln.internal.gate complete). outcome: KILN_GATE_APPLIED
+// (put back), KILN_GATE_DROPPED (the resource is not loaded), KILN_GATE_REFUSED with a gate: reason (gate:drifted: another writer
+// changed it since). Any thread; nothing without a ticket or a Gate.
+void gate_revert_done(uint64_t ticket, uint32_t outcome, const std::string& reason);
 // One live blob registration, as the catalog copies it (the store's own record, without the bytes).
 struct LedgerEntry {
     HashK hash;
@@ -298,8 +369,10 @@ struct LedgerEntry {
     uint32_t origin;    // one KILN_BLOB_ORIGIN_* bit (never GAME)
     uint64_t sequence;  // the registration's number (process-wide, from 1; a re-registration takes a new one)
     bool is_override;
+    uint32_t generation = 0;  // its layer generation: a generation-1 registration of a hash is served over generation 0
 };
-// Every live registration in the store's order (the order that decides which one is served: the last of a hash wins),
+// Every live registration in the store's order (the order that decides which one is served: the last of a hash wins, a
+// generation-1 one over every generation-0 one),
 // copied under the store lock; `generation`: the catalog generation the copy belongs to.
 std::vector<LedgerEntry> blob_ledger(uint64_t* generation);
 // The catalog generation: moves on every blob registration, removal, owner revert and readiness change.

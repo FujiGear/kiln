@@ -146,4 +146,7 @@ pub struct KilnAssetsApi {
     pub loaded_scalar_compare_exchange: Option<unsafe extern "C" fn(KilnOwner, *const KilnAssetKey, u64, *const core::ffi::c_void, usize, usize, *const core::ffi::c_void, u32, *mut KilnMutationReply) -> KilnResult>,
     pub loaded_scalar_compare_exchange_named: Option<unsafe extern "C" fn(KilnOwner, *const KilnAssetKey, u64, *const core::ffi::c_void, usize, usize, *const core::ffi::c_void, u32, KilnStr, KilnStr, *mut KilnMutationReply) -> KilnResult>,
     pub loaded_write_records: Option<unsafe extern "C" fn(*mut KilnLoadedWriteRecord, u32, usize, *mut usize) -> KilnResult>,
+    pub registry_json: Option<unsafe extern "C" fn(*mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
+    pub ref_declare: Option<unsafe extern "C" fn(KilnOwner, KilnStr) -> KilnResult>,
+    pub ref_remove: Option<unsafe extern "C" fn(KilnOwner, KilnStr) -> KilnResult>,
 }

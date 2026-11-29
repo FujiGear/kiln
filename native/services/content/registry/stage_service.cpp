@@ -44,6 +44,8 @@
 #include "boot_hooks.h"
 #include "proof.h"
 #include "stage_generation.h"
+#include "assets_section.h"
+#include "../../assets/kiln_assets_internal.h"
 #include "stage.h"
 #include "stage_owner.h"
 #include "live_table.h"
@@ -348,6 +350,60 @@ std::vector<RuntimeWrite> runtime_writes_now() {
     return {};
 }
 
+// kiln.assets' registry generation (kiln.internal.assets v1, the same build): 0 without one
+uint64_t assets_generation() {
+    static std::atomic<const KilnAssetsInternalApi*> table{nullptr};
+    static std::atomic<bool> looked{false};  // looked up once (the services are loaded before the first tick and report)
+    if (!looked.exchange(true) && g_api) {
+        const auto* x = static_cast<const KilnAssetsInternalApi*>(
+            g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+        if (x && x->header.version == KILN_ASSETS_INTERNAL_VERSION && x->header.size >= sizeof(KilnAssetsInternalApi) && x->registry_generation)
+            table.store(x);
+    }
+    const KilnAssetsInternalApi* t = table.load();
+    return t ? t->registry_generation() : 0;
+}
+
+// The Gate's asset registry (DESIGN 6.1, decision 14; kiln.assets is its binder): kiln.assets' registry_json (every asset with a
+// layer, its layers with their owners, the served one, the conflicts) as registry.json's top-level "assets" member, so the one
+// report names who layers each asset (G14's Conflicts views read it there). Spliced into the stage's text before its last
+// brace, never parsed: the report can be megabytes. An older kiln.assets (no registry_json) or an answer that is no JSON
+// object leaves the report as it is. *generation: the registry's generation the rows are of (read before them).
+std::string with_assets_section(const std::string& text, uint64_t* generation) {
+    *generation = assets_generation();
+    const auto* a = g_api ? static_cast<const KilnAssetsApi*>(g_api->service(KilnStr{KILN_ASSETS_SERVICE, sizeof(KILN_ASSETS_SERVICE) - 1}, 1))
+                          : nullptr;
+    if (!a || a->header.size < offsetof(KilnAssetsApi, registry_json) + sizeof(void*) || !a->registry_json) return text;
+    std::string rows;
+    size_t n = 0;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        rows.resize(n + 1);
+        const KilnResult rc = a->registry_json(rows.data(), rows.size(), &n);
+        if (rc == KILN_OK) {
+            rows.resize(n);
+            break;
+        }
+        if (rc != KILN_ERR_BUFFER_TOO_SMALL || n > (size_t{256} << 20)) return text;
+        rows.clear();
+    }
+    return assets_section::splice(text, rows);
+}
+
+// registry.json, one writer at a time (the stage's reports, under its own write lock, and the asset registry's rewrites below),
+// each with the asset registry spliced in and its generation noted (assets_section.h Refresh)
+std::mutex g_report_file_mu;
+std::mutex g_assets_refresh_mu;
+assets_section::Refresh g_assets_refresh;  // under g_assets_refresh_mu
+bool write_registry_json(const std::string& text) {
+    uint64_t gen = 0;
+    const std::string doc = with_assets_section(text, &gen);
+    std::lock_guard l(g_report_file_mu);
+    if (!write_whole(u8(api_path(KILN_PATH_STATE)) / u8"registry.json", doc)) return false;
+    std::lock_guard r(g_assets_refresh_mu);
+    g_assets_refresh.written(gen);
+    return true;
+}
+
 Env make_env() {
     Env e;
     KilnBuildInfo bi{};
@@ -445,7 +501,7 @@ Env make_env() {
             out.push_back({s.mod, s.version, s.rel, std::move(s.batches), std::move(s.refused), s.error, s.side});
         return out;
     };
-    e.write_report = [](const std::string& text) { return write_whole(u8(api_path(KILN_PATH_STATE)) / u8"registry.json", text); };
+    e.write_report = [](const std::string& text) { return write_registry_json(text); };
     // a live report's JSON and file on a thread of its own, never on the world tick (owner 11-26)
     e.post_report = [](std::function<void()> fn) { report_writer().post(std::move(fn)); };
     e.post_work = [](std::function<void()> fn) { base_worker().post(std::move(fn)); };
@@ -874,7 +930,39 @@ Runner& runner() {
     return r;
 }
 
-void hooks_tick() { look_for_other_hooks(false); }
+// review of G12: an asset layer that changed after the last report (a Gate override, an Assets call in OnLoad, a retexture after
+// resources-ready; in a start where no mod uses the registry no later report comes) reaches registry.json: looked at from the
+// tick at most every 2 s (one generation read, nothing built), written on the report writer's thread (assets_section.h)
+void assets_report_tick() {
+    {
+        std::lock_guard r(g_assets_refresh_mu);
+        if (!g_assets_refresh.look(now_ms())) return;  // every other tick: a clock read and this lock
+    }
+    const Phase ph = runner().phase();
+    const bool started = ph == Phase::Start || ph == Phase::WorldLoad;  // the start's report is written (or being written)
+    const uint64_t gen = started ? assets_generation() : 0;
+    {
+        std::lock_guard r(g_assets_refresh_mu);
+        if (!g_assets_refresh.wanted(started, gen)) return;
+        g_assets_refresh.posted();
+    }
+    report_writer().post([] {
+        std::string text;
+        if (runner().report_json(&text) == KILN_OK) {
+            // the newest report, as the file has it (indented), with the registry now
+            const json doc = json::parse(text, nullptr, false);
+            if (!write_registry_json(doc.is_discarded() ? text : doc.dump(1, ' ', false, json::error_handler_t::replace)))
+                LOGW("registry: state/registry.json could not be written (the asset registry changed)");
+        }
+        std::lock_guard r(g_assets_refresh_mu);
+        g_assets_refresh.done();
+    });
+}
+
+void hooks_tick() {
+    look_for_other_hooks(false);
+    assets_report_tick();
+}
 
 void flush_reports() {
     if (!report_writer().flush(std::chrono::milliseconds(2000)))

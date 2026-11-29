@@ -69,6 +69,12 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `limits` | numbers the game's code holds: the most Flame Altars, the gifting distance (restart) | fields | [limits.md](limits.md) |
 | `lootRules` | the world-wide rarity weights of random loot (one entry, `game:loot`) | fields | [lootRules.md](lootRules.md) |
 | `randomLoot` | every random loot table: its level rules and its own rarity weights | fields | [randomLoot.md](randomLoot.md) |
+| `assets` | the Gate's asset registry (KILNX032, round 3): references to the game's and the mods' models, textures, materials, sounds, VFX, animations, Impact programs, icons and blobs, each with its layers (every mod or Kiln service that serves bytes for it) and the served one; listed in registry.json's `assets` member | `override` through Kiln.Gate (`AssetRegistry.Override`), or the older Kiln.Assets calls and assets.json; no data-pack `registry` section | [assets.md](assets.md) |
+
+**The asset registry on a joined client** (`assets`, a Gate kind of kiln.assets, not the stage's): its fields are
+`joinedClient: localOnly`. Each game serves the layers of the mods it has installed itself: a server's layers (its resources) are
+the server's, a player's game builds its own from its own mods (textures, icons and models are a game client's), and no Gate view
+sends them across. `loaded` is `serverOnly`: the run-time writers' loaded scalars are the server world's.
 
 `items`, `recipes`, `loot`, `drops` and `balance` ship since 0.2.0-dev.31; the other fourteen since 0.2.0-dev.32. `buffs` and `abilities` are kiln.gamedata's data under Kiln names: the data packs'
 older `buffs` and `sequences` sections (the game's paths) keep working, and a registry edit is the later layer and wins (reported).

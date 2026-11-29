@@ -132,6 +132,58 @@ public override void OnLoad()
   this; a mod does not need to.
 - `Assets.Status()` returns JSON (hooks on, counts, container, reads, and the catalog's generation and last change).
 
+## The asset registry (0.2.0-dev.32 round 3, the Gate)
+
+kiln.assets is the binder of the Gate's asset registry ([registries/assets.md](../modding/registries/assets.md),
+`schema/registry/assets.json`; DESIGN 6.1, owner decision 14): a registry of **references** to the game's and the mods'
+assets, never their bytes (they stay in the mods' files and in the blob catalog). Nothing about what is served changes:
+
+- **Every registration is a layer** of one asset entry with its owner: an assets.json entry (its mod, its file), a
+  `Kiln.Assets` call (`Register`, `Override`, `OverrideTexture`, `AddBlob`, `OverrideBlob`, `RegisterIcon`), a native call of
+  `kiln.assets`, kiln.vfx's built VFX and materials, kiln.playeranim's merged graph (the pin), Kiln.Blocks' Impact programs,
+  Kiln.Audio's cue overrides, and a Gate write. The **served layer** is the one the store serves: the last registration of
+  a key or hash (an owner's second registration replaces its first in place), with **two stacks** (owner decision Q1): a
+  layer of a mod built for the Gate (generation 1) is served over every layer of an older mod (generation 0), whatever the
+  load order. Among old mods nothing changes (the last registration, as before the Gate): old mods keep their bytes. A layer
+  takes its mod's generation when it is registered: the mod's owner's as the Gate composes it (Kiln.Host's order,
+  `declare_generation`; a hosted loader's package is 0); an assets.json entry its mod folder's `kiln.mod.json` (or
+  `native.json`); a Kiln service's layer for a mod (kiln.vfx's built VFX) that mod's; Kiln's own layers keep their place (0).
+  The content catalog's served registration and the report's winner follow the same rule, and the conflict line says when a
+  new-SDK layer sits above old-SDK ones.
+- **Ids**: `game:<kind>/<resource id>[/<part>]` for what the game has (kinds: model, texture, material, sound, vfx, animation,
+  impactProgram, icon, uiImage; `game:resource.<type hash>/<id>` for any other resource), `<mod>:...` for what a mod adds,
+  `game:blob/<size>-<h0>-<h1>-<h2>` for a content blob, `<mod>:<kind>/<name>` for a reference a Kiln service declared (a
+  VFX block: `<mod>:vfx/<block>`, used by its VFX resource). The namespace does not make another entry: one resource key is
+  one entry. A retexture's or an icon's pixel blob is a layer of the texture or icon, not an asset of its own.
+- **The report**: `registry_json` (C: `kiln_assets.h`; C#: `Assets.RegistryJson()`, typed `Assets.Registry()` and
+  `Assets.RegistryEntry(id)`, KILNX032) lists every asset with a layer: kind, whether the game has it, where the served bytes
+  come from (game, file, code, kiln), the winner, every layer (who, mod, the layer's generation, via, origin, source, label,
+  served, state: beneath, pending until the game's resources are up, skipped or refused with the reason) and what uses it,
+  plus a conflict line (`overridden`) for each asset two owners layer. These three build the whole registry when a layer
+  changed since the last build (about 0.8 s at 10,000 layers with sanitizers, a fraction of that in a release build) and
+  `RegistryEntry` parses all of it: read them off the world tick, or read one asset through the Gate
+  (`assets[<id>].<field>`), which builds that entry alone. kiln.content writes it into `kiln/state/registry.json`
+  as the top-level `assets` member at every write of that file, and writes the file again within about 2 s when a layer
+  changed after the last report (a Gate override, an `Assets` call in `OnLoad`, a retexture applied after the game's
+  resources came up), also in a start where no mod uses the registry: it reads kiln.assets' registry generation from its
+  tick (nothing is built there) and makes the file on its report writer's thread.
+- **Through the Gate** (`kiln.gate`, Kiln.Gate's `AssetRegistry` fields): `assets[<id>].override` is the one writable field,
+  a layer of the writing mod: `"<mod>:file/<path>"` serves a file of the writing mod's own assets folder (read as an
+  assets.json entry's file is; a picture for a texture, an icon or a UI image is re-encoded to the texture's own format, game
+  client only), another asset id of the same kind serves that asset's bytes, `""` takes the writer's layer off. `kind`,
+  `source`, `layers` and `usedBy` read the registry. Removing the mod takes its layers off (as every registration). The kind
+  is the process's: a game client's on its client world, a server's on its server world.
+- **Run-time writers' loaded scalars** (`loaded_scalar_compare_exchange(_named)`, kiln-sfi's ShroudForge runtime): each
+  committed write is noted to the Gate as the caller's one-time write of `assets[<asset id>@<offset>:<width>].loaded`
+  (journaled with its owner and writer, in the Gate's report). When the writer is removed the Gate puts the scalar back if it
+  still holds the writer's value: kiln.assets does the compare-exchange on a thread of its own (the engine's write gate
+  refuses a world's own thread), retried while a frame runs. The Gate's report says `pending` for that removal until the
+  thread answers, then `reverted` (put back), `drifted` (another writer changed it before the compare-exchange), `dropped`
+  (the resource is not loaded any more) or `kept: <reason>` (the engine never took it); kiln.log says the same. The write
+  itself stays immediate, as before.
+- **References** other services serve (`ref_declare` / `ref_remove`, kiln_assets.h): kiln.vfx declares each mod's VFX block at
+  boot and at `define_vfx_result` (registered or pending for the next start).
+
 ## The content blob catalog
 Since 0.2.0-dev.28. Every content blob the game serves, and where each one comes from: the game's own content index and
 every live registration (`assets.json`, `AddBlob`/`OverrideBlob`, native callers), one entry per hash. It is the C#

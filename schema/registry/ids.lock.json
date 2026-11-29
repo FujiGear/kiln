@@ -3967,6 +3967,92 @@
         }
       },
       "retired": {}
+    },
+    "assets": {
+      "id": 23,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "kind": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "none",
+          "readOnly": true,
+          "values": [
+            "model",
+            "texture",
+            "material",
+            "sound",
+            "vfx",
+            "animation",
+            "impactProgram",
+            "icon",
+            "uiImage",
+            "resource",
+            "blob"
+          ]
+        },
+        "source": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "none",
+          "readOnly": true,
+          "values": [
+            "game",
+            "file",
+            "code",
+            "kiln"
+          ]
+        },
+        "override": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "ref",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false
+        },
+        "layers": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 1000000
+        },
+        "usedBy": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "element": "ref"
+        },
+        "loaded": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": -9223372036854775808,
+          "max": 9223372036854775807
+        }
+      },
+      "retired": {},
+      "kind": "assets"
     }
   },
   "retiredRegistries": {}

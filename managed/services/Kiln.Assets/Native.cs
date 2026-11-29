@@ -81,6 +81,19 @@ internal static unsafe class AssetsNative
         public delegate* unmanaged[Cdecl]<ContentHash*, void*, nuint, nuint*, int> BlobReadResident;
     }
 
+    /// <summary>The table since 0.2.0-dev.32 round 3: <see cref="TableResident"/>, the loaded-resource members (not called by this
+    /// wrapper), then the asset registry: registry_json, ref_declare, ref_remove. Read through the v1 pointer when header.size
+    /// covers it (an older kiln.assets: never).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableRegistry
+    {
+        public TableResident Resident;
+        public void* LoadedSnapshot, LoadedList, LoadedCompareExchange, LoadedCompareExchangeNamed, LoadedWriteRecords;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> RegistryJson;
+        public delegate* unmanaged[Cdecl]<ulong, NativeStr, int> RefDeclare;
+        public delegate* unmanaged[Cdecl]<ulong, NativeStr, int> RefRemove;
+    }
+
     /// <summary>KilnBlobCatalogInfo: 32 bytes.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct CatalogInfo

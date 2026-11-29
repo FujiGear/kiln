@@ -11,7 +11,7 @@ out=$KILN_OUT/assets-host-test
 mkdir -p "$out"
 
 # The service's header is C: it compiles as C11.
-printf '#include <stddef.h>\n#include "services/kiln_assets.h"\n#include "services/kiln_assets_vfx.h"\n_Static_assert(KILN_ASSET_PUT_PIN == 4, "KILN_ASSET_PUT_PIN");\n_Static_assert(sizeof(KilnBlobCatalogInfo) == 32, "info");\n_Static_assert(sizeof(KilnBlobCatalogEntry) == 48, "entry");\n_Static_assert(sizeof(KilnAssetsVfxBudget) == 16, "vfx budget");\n_Static_assert(offsetof(KilnAssetsApi, texture_rgba) == offsetof(KilnAssetsApi, blob_catalog_close) + sizeof(void*), "texture_rgba appended");\n_Static_assert(offsetof(KilnAssetsApi, texture_rgba) == 216 && offsetof(KilnAssetsApi, blob_read_resident) == 224, "x64 layout");\n_Static_assert(sizeof(KilnLoadedInfo) == 24 && offsetof(KilnLoadedInfo, bytes) == 16, "loaded info");\n_Static_assert(offsetof(KilnAssetsApi, loaded_snapshot) == 232 && offsetof(KilnAssetsApi, loaded_list) == 240 && offsetof(KilnAssetsApi, loaded_scalar_compare_exchange) == 248, "x64 layout, loaded resources appended");\n_Static_assert(offsetof(KilnAssetsApi, loaded_scalar_compare_exchange_named) == 256 && offsetof(KilnAssetsApi, loaded_write_records) == 264 && sizeof(KilnAssetsApi) == 272, "x64 layout, named loaded writes appended");\n_Static_assert(sizeof(KilnLoadedWriteRecord) == 336 && offsetof(KilnLoadedWriteRecord, writer) == 80 && offsetof(KilnLoadedWriteRecord, field) == 208 && KILN_LOADED_WRITE_NAME_MAX == 127 && KILN_LOADED_WRITE_PLACES == 16384, "write record");\n' |
+printf '#include <stddef.h>\n#include "services/kiln_assets.h"\n#include "services/kiln_assets_vfx.h"\n_Static_assert(KILN_ASSET_PUT_PIN == 4, "KILN_ASSET_PUT_PIN");\n_Static_assert(sizeof(KilnBlobCatalogInfo) == 32, "info");\n_Static_assert(sizeof(KilnBlobCatalogEntry) == 48, "entry");\n_Static_assert(sizeof(KilnAssetsVfxBudget) == 16, "vfx budget");\n_Static_assert(offsetof(KilnAssetsApi, texture_rgba) == offsetof(KilnAssetsApi, blob_catalog_close) + sizeof(void*), "texture_rgba appended");\n_Static_assert(offsetof(KilnAssetsApi, texture_rgba) == 216 && offsetof(KilnAssetsApi, blob_read_resident) == 224, "x64 layout");\n_Static_assert(sizeof(KilnLoadedInfo) == 24 && offsetof(KilnLoadedInfo, bytes) == 16, "loaded info");\n_Static_assert(offsetof(KilnAssetsApi, loaded_snapshot) == 232 && offsetof(KilnAssetsApi, loaded_list) == 240 && offsetof(KilnAssetsApi, loaded_scalar_compare_exchange) == 248, "x64 layout, loaded resources appended");\n_Static_assert(offsetof(KilnAssetsApi, loaded_scalar_compare_exchange_named) == 256 && offsetof(KilnAssetsApi, loaded_write_records) == 264, "x64 layout, named loaded writes appended");\n_Static_assert(offsetof(KilnAssetsApi, registry_json) == 272 && offsetof(KilnAssetsApi, ref_declare) == 280 && offsetof(KilnAssetsApi, ref_remove) == 288 && sizeof(KilnAssetsApi) == 296, "x64 layout, the asset registry appended");\n_Static_assert(sizeof(KilnLoadedWriteRecord) == 336 && offsetof(KilnLoadedWriteRecord, writer) == 80 && offsetof(KilnLoadedWriteRecord, field) == 208 && KILN_LOADED_WRITE_NAME_MAX == 127 && KILN_LOADED_WRITE_PLACES == 16384, "write record");\n' |
   gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$here/../../../core/abi" -x c -
 echo "PASS kiln_assets.h compiles as C11"
 
@@ -42,9 +42,25 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-  "$here/test_store.cpp" "$here/../store.cpp" "$here/../catalog.cpp" "$here/../util.cpp" -o "$out/test_store" -pthread
+  "$here/test_store.cpp" "$here/../store.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" -o "$out/test_store" -pthread
 # Resource bytes are never freed by design (the game keeps pointers into them): no leak check.
 ASAN_OPTIONS=detect_leaks=0 "$out/test_store"
+
+# The asset registry (registry.cpp over the same store and fakes, DESIGN 6.1): ids, layers with their owners, the served one,
+# conflicts, references, registry.json's "assets" member.
+g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/platform" -I"$here" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+  "$here/test_registry.cpp" "$here/../store.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" \
+  -o "$out/test_registry" -pthread
+ASAN_OPTIONS=detect_leaks=0 "$out/test_registry"
+
+# kiln.assets as the Gate's asset binder (gate_binder.cpp) over the real Gate core (gate_core.cpp): the kind, layer writes,
+# reads and the journal through the Gate, refusals, removal, the loaded scalars' journal and revert.
+g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/platform" -I"$here" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../core/src" -I"$here/../../../core/tests" \
+  -I"$here/../../../third_party" "$here/test_gate_binder.cpp" "$here/../store.cpp" "$here/../catalog.cpp" "$here/../util.cpp" \
+  "$here/../registry.cpp" "$here/../gate_binder.cpp" "$here/../../../core/src/services/gate_core.cpp" -o "$out/test_gate_binder" -pthread
+ASAN_OPTIONS=detect_leaks=0 "$out/test_gate_binder"
 
 KILN_OUT="$KILN_OUT" bash "$here/run_vfx.sh"
 
