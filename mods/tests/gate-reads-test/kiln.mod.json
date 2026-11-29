@@ -1,0 +1,10 @@
+{
+  "id": "gate-reads-test",
+  "name": "Kiln's one reader: lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "GateReadsTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "dev.32 round 3 G3 lab checks (PASS/FAIL lines): Items.Get, WorldProgress.LimitsAt, Gameplay.Recipe and Creatures.Templates read the registries' resolved values (a registry section's edits, a live Registry.Change); without a registry edit every value they read equals the old path's (an old mod's numbers, BigStacks' code included)."
+}

@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "comment": "dev.32 G3 lab: one edit per reader of Kiln's (Items.Get, LimitsAt, Gameplay.Recipe, Creatures.Templates); the lab removes this file for its old-mod boot",
+  "registry": {
+    "alter": [
+      { "registry": "items", "select": { "id": "game:material_t1_wood_logs" }, "field": "maxStack", "op": 777 },
+      { "registry": "balance", "select": { "id": "game:balance" }, "field": "altarsPerFlameLevel[3]", "op": 40 },
+      { "registry": "recipes", "select": { "id": "game:material_t1_factory_string_spinningwheel" }, "field": "duration", "op": 7 },
+      { "registry": "creatures", "select": { "id": "game:enemy_vukah_melee" }, "field": "level", "op": 33 }
+    ]
+  }
+}
