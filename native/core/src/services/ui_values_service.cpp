@@ -280,15 +280,30 @@ bool call_game(uintptr_t fn, uintptr_t a, uintptr_t b, uint64_t* rax) {
 using ChildFrameFn = void*(__fastcall*)(void* frame, uint64_t id);
 using FrameFn = void(__fastcall*)(void* frame);
 using MarginsFn = void(__fastcall*)(void* node, const void* margins);
-bool draw_hud_line(const HudLineDraw* d) {
+// A row's child frame ended after a fault inside the row (its own guard; best effort): a child frame left open would be
+// the game's fatal layout assert at the column's end, an end that faults too changes nothing.
+bool end_hud_frame(uintptr_t fn, void* frame) {
     crash::Capture cap{};
     unsigned long code = 0;
     __try {
-        alignas(16) uint8_t frame[0x80];  // the game's child frame object is 0x28 bytes (0xa3cbd0 writes through +0x22)
-        alignas(16) uint8_t obj[0x200];   // the game's text object is 0x150 bytes (its constructor writes through +0x140)
+        reinterpret_cast<FrameFn>(fn)(frame);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.hudline ending a line's frame after a fault", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+bool draw_hud_line(const HudLineDraw* d) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    alignas(16) uint8_t frame[0x80];  // the game's child frame object is 0x28 bytes (0xa3cbd0 writes through +0x22)
+    alignas(16) uint8_t obj[0x200];   // the game's text object is 0x150 bytes (its constructor writes through +0x140)
+    volatile bool open = false;       // the child frame is begun and not ended
+    __try {
         std::memset(frame, 0, sizeof frame);
         std::memset(obj, 0, sizeof obj);
         reinterpret_cast<ChildFrameFn>(d->child_fn)(frame, 0);
+        open = true;
         reinterpret_cast<TextLineFn>(d->line_fn)(obj, &d->text, reinterpret_cast<const void*>(d->style), 0);
         obj[d->shown] = 1;
         uint16_t flags = 0;
@@ -299,10 +314,12 @@ bool draw_hud_line(const HudLineDraw* d) {
         reinterpret_cast<MarginsFn>(d->margins_fn)(*reinterpret_cast<void**>(obj + d->node), d->margins);
         reinterpret_cast<FrameFn>(d->plate_fn)(frame);
         reinterpret_cast<TextDrawFn>(d->draw_fn)(obj);
+        open = false;  // a fault inside the end itself is not ended twice
         reinterpret_cast<FrameFn>(d->end_fn)(frame);
         return true;
     } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
         crash::report(cap, "kiln.ui.hudline line in the +XP column", reinterpret_cast<const void*>(d->line_fn));
+        if (open) end_hud_frame(d->end_fn, frame);
         return false;
     }
 }

@@ -19,10 +19,11 @@
 // when the menu closes (Living Legends #42).
 //
 // Fail safe: a kind whose feature did not resolve, another client build (ui.values' layout_supported), a site that is not
-// the game's E8 call, or a refused hook leaves that kind off (one kiln.log line, the row off). A draw or a call of the
-// game that faults turns the kinds it serves off for the session; the hooks then leave the game's calls to run as they
-// are. A row's begin and end frame calls are inside one guarded draw: a fault in the middle cannot be balanced afterwards
-// (the game's fatal layout asserts), which is why a fault ends the kind instead of retrying.
+// the game's E8 call, a refused hook, or a hook kiln.hooks wrote as a 14-byte jump (the byte after the call is then inside
+// it) leaves that kind off (one kiln.log line, the row off). A draw or a call of the game that faults turns the kinds it
+// serves off for the session; the hooks then leave the game's calls to run as they are. A row's begin and end frame calls
+// are inside one guarded draw; a fault between them ends the row's child frame under a guard of its own (best effort: an
+// open frame is the game's fatal layout assert at the column's end), and the lines stay off instead of retrying.
 #include <algorithm>
 #include <cstring>
 #include <mutex>
