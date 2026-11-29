@@ -42,6 +42,21 @@ public unsafe class SurvivorsTests
         Assert.Equal(0u, r.Actor);
     }
 
+    // Living Legends #38 (since 0.2.0-dev.31.35): assign only if free is the request's ONLY_IF_FREE flag; the default stays 0
+    [Fact]
+    public void AssignBed_only_if_free_sets_the_flag_and_the_default_does_not()
+    {
+        var plain = Survivors.AssignBedRequest(new SurvivorId(7), new EntityId(3000), SurvivorAssignmentOptions.Trusted, onlyIfFree: false);
+        Assert.Equal(0u, plain.Flags);
+        Assert.Equal(3000u, plain.Bed);
+        Assert.Equal(SurvivorsNative.OpAssignBed, plain.Op);
+        var free = Survivors.AssignBedRequest(new SurvivorId(7), new EntityId(3000), SurvivorAssignmentOptions.Trusted, onlyIfFree: true);
+        Assert.Equal(SurvivorsNative.OnlyIfFree, free.Flags);
+        Assert.Equal(2u, SurvivorsNative.OnlyIfFree);  // KILN_SURV_ONLY_IF_FREE
+        Assert.Throws<ArgumentException>(() => Survivors.AssignBedRequest(new SurvivorId(7), EntityId.None, SurvivorAssignmentOptions.Trusted, true));
+        Assert.Throws<ArgumentNullException>(() => Survivors.AssignBedRequest(new SurvivorId(7), new EntityId(3000), null!, true));
+    }
+
     private static SurvivorsNative.State State(uint flags, uint unlocked = 1)
     {
         var s = new SurvivorsNative.State

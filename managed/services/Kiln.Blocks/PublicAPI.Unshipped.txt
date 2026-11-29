@@ -4,3 +4,33 @@ Kiln.StationStack.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.ClientStationInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.StationInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.StationRecipe.DisplayNameSource.get -> Kiln.DisplayNameSource
+static Kiln.Factions.TryBetween(Kiln.EntityId a, Kiln.EntityId b) -> (bool Fights, bool Friends)?
+Kiln.Place
+Kiln.Place.Category.get -> string!
+Kiln.Place.Contains(Kiln.WorldPosition position) -> bool
+Kiln.Place.DebugName.get -> string!
+Kiln.Place.DisplayName.get -> string!
+Kiln.Place.DisplayNameIn(string? language) -> string!
+Kiln.Place.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.Place.Kind.get -> Kiln.PlaceKind
+Kiln.Place.NameTag.get -> uint
+Kiln.Place.Position.get -> Kiln.WorldPosition
+Kiln.Place.Radius.get -> double
+override Kiln.Place.ToString() -> string!
+Kiln.PlaceChangedEvent
+Kiln.PlaceChangedEvent.From.get -> Kiln.Place?
+Kiln.PlaceChangedEvent.Player.get -> Kiln.EntityId
+Kiln.PlaceChangedEvent.Position.get -> Kiln.WorldPosition
+Kiln.PlaceChangedEvent.To.get -> Kiln.Place?
+override Kiln.PlaceChangedEvent.ToString() -> string!
+Kiln.PlaceKind
+Kiln.PlaceKind.Dungeon = 1 -> Kiln.PlaceKind
+Kiln.PlaceKind.PointOfInterest = 2 -> Kiln.PlaceKind
+Kiln.PlaceKind.Region = 0 -> Kiln.PlaceKind
+Kiln.Places
+const Kiln.Places.Capability = "world.places" -> string!
+static Kiln.Places.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.Place!>!
+static Kiln.Places.AllAt(Kiln.WorldPosition position) -> System.Collections.Generic.IReadOnlyList<Kiln.Place!>!
+static Kiln.Places.At(Kiln.WorldPosition position) -> Kiln.Place?
+static Kiln.Places.Available.get -> bool
+static Kiln.Places.Nearest(Kiln.WorldPosition position, double maxDistance = 1000) -> Kiln.Place?

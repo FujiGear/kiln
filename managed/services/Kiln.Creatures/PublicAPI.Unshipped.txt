@@ -2,3 +2,6 @@
 Kiln.CreatureInfo.DisplayName.get -> string!
 Kiln.CreatureInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.CreatureTemplate.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.VillagerCombatChange.Refused = 10 -> Kiln.VillagerCombatChange
+Kiln.VillagerCombatChangedEvent.Refusal.get -> Kiln.VillagerCombatRefusal
+Kiln.VillagerCombatChangedEvent.RefusalReason.get -> string?

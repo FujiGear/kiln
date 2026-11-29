@@ -105,7 +105,9 @@ public enum VillagerCombatRefusal
     None,
     /// <summary>His template has no combat body in this start (no villager combat block names him), or he is no villager.</summary>
     NotCombatReady,
-    /// <summary>A player is talking with him (the game's dialogue): try again once the talk is over.</summary>
+    /// <summary>A player is talking with him (the game's dialogue): try again once the talk is over. Only
+    /// <see cref="VillagerCombat.Fight"/> and <see cref="VillagerCombat.Order"/> answer it; <see cref="VillagerCombat.Stand"/>
+    /// never does.</summary>
     Busy,
     /// <summary>The escorted player is not in the world.</summary>
     PlayerOffline,
@@ -216,6 +218,9 @@ public static class VillagerCombat
     /// Within his leash (his bed radius + 1 m from home, 51 m for the game's villagers) his routine walks him home; farther out
     /// the game takes him home with its own teleport, as after a Follow. His home and bed are as they were. A downed villager
     /// gets up. Nothing happens for a villager no mod ordered.</summary>
+    /// <returns>Ok (also for a villager no mod ordered), or <see cref="VillagerCombatRefusal.OrderedByAnotherMod"/> when another
+    /// mod's order holds him. It never answers <see cref="VillagerCombatRefusal.Busy"/>: a player talking with him does not stop
+    /// a Stand (only starting a <see cref="Fight"/> or an <see cref="Order"/> can be Busy).</returns>
     /// <exception cref="ArgumentNullException">No villager.</exception>
     public static VillagerCombatResult Stand(Villager villager)
     {

@@ -110,7 +110,7 @@ level write forces that update in the next step. Not seen in a lab with a factor
 |---|---|
 | `Unavailable` | `villagers.combat` is off (the reason says which part), or kiln.routines, kiln.creatures or kiln.combat refused a part of the switch: he stays (or is again) a civilian |
 | `NotCombatReady` | his template has no combat body in this start, or he is no villager, or his style's moves cannot play here ([Styles](#styles)) |
-| `Busy` | a player is talking with him (the game's dialogue): try again after the talk |
+| `Busy` | a player is talking with him (the game's dialogue): try again after the talk. Only `Fight` and `Order` answer it: `Stand` never does |
 | `PlayerOffline` | the escorted player is not in the world |
 | `Downed` | he is down and gets up on his own (his policy's time). A villager who stays down (`StayDown`) takes an order and gets up at his recover health |
 | `OrderedByAnotherMod` | another mod's order holds him: that mod stands him down first (or unloads) |
@@ -122,7 +122,14 @@ Posted on the tick thread after the change:
 
 - `VillagerCombatChangedEvent`: `Villager`, `From`, `To` (`VillagerCombatMode`: `Civilian`, `Fighting`, `Downed`), `Order`
   (null once he has none), `Reason` (`VillagerCombatChange`: `Order`, `Stand`, `Alarm`, `Calm`, `Downed`, `Recovered`,
-  `PlayerLeft`, `TargetGone`, `ModUnloaded`, `Gone`), `Owner`.
+  `PlayerLeft`, `TargetGone`, `ModUnloaded`, `Gone`, `Refused`), `Owner`, and since 0.2.0-dev.31.35 (mod API 0.2.32)
+  `Refusal` and `RefusalReason`.
+  - **`Refused`** (Living Legends #39): Kiln took the order, then the game refused a part of the brain switch: on a later
+    step (a sleeper's or seated villager's switch waits for him to get up; a `Recover` switches him back after a downing),
+    or for a new `Fight`/`Order` that replaced an order he had. He is a civilian again (`To` is `Civilian`). A `Watch`
+    stays his and he keeps watching (`Order` is the watch); any other order is gone (`Order` null). `Refusal` (the
+    `VillagerCombatRefusal`, `Unavailable` today) and `RefusalReason` (words for a log line) say why; for every other
+    change they are `None` and null. A first order the game refuses at once posts no change: the `Fight` result says it.
 - `VillagerDowningEvent`: a lethal hit downed him. `Attacker`, his `Policy`, and `Then`, which a handler may set for him
   alone (`GoHome`, `Recover`, `StayDown`); the policy's time and recover health stay.
 - `VillagerRecoveredEvent`: he is up again (`Outcome`: `GoHome` a civilian, `Recover` fighting on, `StayDown` when his

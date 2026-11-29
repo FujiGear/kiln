@@ -22,3 +22,4 @@ Kiln.Survivor.DisplayNameIn(string? language) -> string!
 Kiln.Survivor.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.SurvivorInfo.DisplayName.get -> string!
 Kiln.SurvivorInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
+static Kiln.Survivors.AssignBedIfFree(Kiln.SurvivorId id, Kiln.EntityId bed, Kiln.SurvivorAssignmentOptions! options) -> System.Threading.Tasks.Task<Kiln.SurvivorResult!>!

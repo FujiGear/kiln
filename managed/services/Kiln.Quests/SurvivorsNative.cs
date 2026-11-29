@@ -10,7 +10,7 @@ internal static unsafe class SurvivorsNative
 {
     public const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4;
     public const uint OpRecruit = 1, OpSummon = 2, OpAssignBed = 3, OpUnassignBed = 4;
-    public const uint GiveTool = 1;
+    public const uint GiveTool = 1, OnlyIfFree = 2;
     public const uint StateInWorld = 1, StateHasHome = 2, StateHasBase = 4;
     public const uint EvRecruited = 1, EvToolGiven = 2, EvSummoned = 3, EvAssignmentChanged = 4;
 

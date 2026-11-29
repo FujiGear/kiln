@@ -60,6 +60,24 @@ static void shapes() {
     r.yaw_degrees = INFINITY;
     CHECK(check_request(&r) != nullptr);
 
+    // ONLY_IF_FREE (Living Legends #38): ASSIGN_BED's only flag
+    r = req(KILN_SURV_OP_ASSIGN_BED);
+    r.authorization = KILN_SURV_AUTH_TRUSTED_SERVER;
+    r.bed = 2033;
+    r.flags = KILN_SURV_ONLY_IF_FREE;
+    CHECK(check_request(&r) == nullptr);
+    r.flags = KILN_SURV_GIVE_TOOL;
+    CHECK(check_request(&r) != nullptr);
+    r.flags = 4;
+    CHECK(check_request(&r) != nullptr);
+    r = req(KILN_SURV_OP_UNASSIGN_BED);
+    r.authorization = KILN_SURV_AUTH_TRUSTED_SERVER;
+    r.flags = KILN_SURV_ONLY_IF_FREE;
+    CHECK(check_request(&r) != nullptr);
+    r = req(KILN_SURV_OP_RECRUIT);
+    r.flags = KILN_SURV_ONLY_IF_FREE;
+    CHECK(check_request(&r) != nullptr);
+
     r = req(KILN_SURV_OP_ASSIGN_BED);
     r.authorization = KILN_SURV_AUTH_PLAYER_PERMISSIONS;
     r.bed = 2033;

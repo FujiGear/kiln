@@ -342,6 +342,64 @@ void bed_deadline_no_deadlock() {
     for (int i = 0; i < 10 && !done(ib, &rb); ++i) step();
     check(done(ib, &rb) && rb.status == KILN_SURV_DONE, "deadline: the next request completes (status " + std::to_string(rb.status) + ": " + rb.reason + ")");
 }
+// Living Legends #38: ONLY_IF_FREE answers BedTaken instead of displacing, checked at the take and again at the write
+void bed_only_if_free() {
+    bed_field(2000) = 0, bed_field(2001) = 3000, beds[3000] = roster[1].npc.npc_id, beds[3001] = 0;
+    KilnSurvivorRequest a = req(KILN_SURV_OP_ASSIGN_BED, 0);
+    a.bed = 3000;
+    a.flags = KILN_SURV_ONLY_IF_FREE;
+    uint64_t ia = 0;
+    check(t_submit(1, &a, &ia) == KILN_OK, "#38: accepted");
+    KilnSurvivorResult ra{};
+    for (int i = 0; i < 10 && !done(ia, &ra); ++i) step();
+    check(done(ia, &ra) && ra.status == KILN_SURV_REFUSED && std::string(ra.reason).rfind("BedTaken", 0) == 0 && ra.displaced_entity == 0 &&
+              ra.committed_effects == 0,
+          "#38: a taken bed is refused BedTaken (status " + std::to_string(ra.status) + ": " + ra.reason + ")");
+    check(beds[3000] == roster[1].npc.npc_id && bed_field(2001) == 3000 && bed_field(2000) == 0, "#38: B keeps the bed, A has none");
+    // a stale link: no bed side, but another NPC's side names it
+    beds[3000] = 0;
+    uint64_t ib = 0;
+    check(t_submit(1, &a, &ib) == KILN_OK, "#38: accepted again");
+    KilnSurvivorResult rb{};
+    for (int i = 0; i < 10 && !done(ib, &rb); ++i) step();
+    check(done(ib, &rb) && rb.status == KILN_SURV_REFUSED && std::string(rb.reason).rfind("BedTaken", 0) == 0,
+          "#38: a bed another NPC names is taken too (status " + std::to_string(rb.status) + ": " + rb.reason + ")");
+    check(bed_field(2001) == 3000, "#38: B's side untouched");
+    // the game gives the free bed to B in the step of the write: BedTaken at the write, nothing written
+    bed_field(2001) = 0, beds[3000] = 0;
+    a.bed = 3001;
+    uint64_t ic = 0;
+    check(t_submit(1, &a, &ic) == KILN_OK, "#38: accepted for a free bed");
+    KilnTickInfo t{};
+    t.size = sizeof t;
+    t.step = t_step;
+    on_pre(&t, nullptr);
+    beds[3001] = roster[1].npc.npc_id, bed_field(2001) = 3001;
+    uint64_t iter[2] = {0, 1};
+    bed_program(nullptr, iter, 0, nullptr);
+    on_post(&t, nullptr);
+    ++t_step, t_ms += 41;
+    KilnSurvivorResult rc{};
+    for (int i = 0; i < 10 && !done(ic, &rc); ++i) step();
+    check(done(ic, &rc) && rc.status == KILN_SURV_REFUSED && std::string(rc.reason).rfind("BedTaken", 0) == 0,
+          "#38: taken in the step of the write: BedTaken (status " + std::to_string(rc.status) + ": " + rc.reason + ")");
+    check(beds[3001] == roster[1].npc.npc_id && bed_field(2001) == 3001 && bed_field(2000) == 0, "#38: B keeps the bed taken at the write");
+    // a free bed: assigned as without the flag
+    bed_field(2001) = 0, beds[3001] = 0;
+    uint64_t id = 0;
+    check(t_submit(1, &a, &id) == KILN_OK, "#38: accepted for a free bed again");
+    KilnSurvivorResult rd{};
+    for (int i = 0; i < 10 && !done(id, &rd); ++i) step();
+    check(done(id, &rd) && rd.status == KILN_SURV_DONE && beds[3001] == roster[0].npc.npc_id && bed_field(2000) == 3001,
+          "#38: a free bed is assigned (status " + std::to_string(rd.status) + ": " + rd.reason + ")");
+    // his own bed already: NoChange, never taken
+    uint64_t ie = 0;
+    check(t_submit(1, &a, &ie) == KILN_OK, "#38: accepted for his own bed");
+    KilnSurvivorResult re{};
+    for (int i = 0; i < 10 && !done(ie, &re); ++i) step();
+    check(done(ie, &re) && re.status == KILN_SURV_NO_CHANGE, "#38: his own bed is no change (status " + std::to_string(re.status) + ": " + re.reason + ")");
+    bed_field(2000) = 0, beds[3001] = 0;
+}
 }  // namespace
 
 int main() {
@@ -351,6 +409,7 @@ int main() {
     beds_one_at_a_time();
     bed_changed_in_step();
     bed_deadline_no_deadlock();
+    bed_only_if_free();
     // N4: the world refused the bed program after on_ready: survivors.assign is no longer advertised
     prog_state = KILN_PROGRAM_REFUSED;
     publish_caps();

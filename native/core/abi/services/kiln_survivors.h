@@ -61,8 +61,10 @@ extern "C" {
 
 /* KilnSurvivorRequest.op */
 enum { KILN_SURV_OP_RECRUIT = 1, KILN_SURV_OP_SUMMON = 2, KILN_SURV_OP_ASSIGN_BED = 3, KILN_SURV_OP_UNASSIGN_BED = 4 };
-/* KilnSurvivorRequest.flags (RECRUIT only; other bits and other ops: INVALID_ARGUMENT) */
-enum { KILN_SURV_GIVE_TOOL = 1u };
+/* KilnSurvivorRequest.flags: GIVE_TOOL for RECRUIT; ONLY_IF_FREE for ASSIGN_BED (since 0.2.0-dev.31.35: refused with
+   BedTaken instead of displacing the bed's survivor, checked when the request is taken and again at the write); other bits
+   and other ops: INVALID_ARGUMENT */
+enum { KILN_SURV_GIVE_TOOL = 1u, KILN_SURV_ONLY_IF_FREE = 2u };
 /* KilnSurvivorRequest.authorization (ASSIGN_BED / UNASSIGN_BED; 0 on other ops) */
 enum { KILN_SURV_AUTH_PLAYER_PERMISSIONS = 0, KILN_SURV_AUTH_TRUSTED_SERVER = 1 };
 /* KilnSurvivorResult.status */
@@ -96,7 +98,7 @@ typedef struct KilnSurvivorRequest {
     uint32_t size;          /* sizeof(KilnSurvivorRequest) */
     uint32_t op;            /* KILN_SURV_OP_* */
     uint32_t npc_id;        /* the survivor (NpcId), not 0 */
-    uint32_t flags;         /* KILN_SURV_GIVE_TOOL (RECRUIT) */
+    uint32_t flags;         /* KILN_SURV_GIVE_TOOL (RECRUIT), KILN_SURV_ONLY_IF_FREE (ASSIGN_BED) */
     uint32_t authorization; /* KILN_SURV_AUTH_* (ASSIGN_BED / UNASSIGN_BED) */
     uint32_t reserved;      /* 0 */
     KilnEntity actor;       /* PLAYER_PERMISSIONS: the player acting (not 0); TRUSTED_SERVER: 0 */

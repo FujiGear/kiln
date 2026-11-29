@@ -118,11 +118,54 @@ runtime side (the language slot, `LanguageId` values).
   map pieces, statues, tapestries, flame mosaics), "Treasure Clues" and "Unique Finds" (item pickups), and the finder
   data (creature spawn points, gatherables, ore volumes, chest loot tables).
 
+## 5b. Places: the named spaces (0.2.0-dev.31.35, `Places`; static, server 26430253 / client 26430625) **[refl] [data]**
+- **What names an area.** The 568 templates with `keen::ecs::Location` (an empty tag component, 1 B) are the
+  `8kMapLabel_*` labels: every one also has `MapMarker`, `LocaTagComponent`, `KnowledgeTriggerRange` (1 B, a tag) and
+  `IsPlayerInRange` (all 542 with a range), most `RuntimeMapMarkerUnlockRequirements`. The world's global chunk (part 1600)
+  places them 803 times (one more in chunk 700). `MapMarker` is `{markerId: LocaTagReference +0, markerType +0x10,
+  dungeonId: LocaTagId +0x20, isInBigDungeon +0x24}` (40 B; `dungeonId` and `isInBigDungeon` are 0 in every placement).
+- **Their space** is each placement's `TriggerRange` spawn value (bits 0-2 of `spawnMask`; the u16 index after the spawn
+  component count and first component, as `spawn_level` walks; docs/re/map.md section 3): `SceneEntitySpawnEntryTriggerRange`
+  (52 B) `{triggerRange +0, triggerRange2 +4, triggerRange3 +8: f32, triggerOffset: ecs::Offset {localOffset float3 +0xc,
+  worldOffset float3 +0x18, orientationOffset Quaternion +0x24}}`. 769 of 804 have one: 531 a radius alone (12-290 m), 238
+  three sizes (a box: Pike's Port 89.2 x 40 x 59.9, the capital Pikemead's Reach 175.7 x 84.3 x 200.7, read as half sizes),
+  174 an offset (the label is not in the middle). `orientationOffset` is the identity in all but one. Answered here: the
+  investigation markers' radius (open question below) is this spawn value. The game's test of it (sphere or cylinder; a
+  box, an ellipsoid or a cylinder for three sizes; the box's frame) was not disassembled: Kiln reads a radius as a sphere
+  and the sizes as a box turned as the placement. The sizes are half sizes: so read, the capital's box holds the markers
+  of its four districts (harbor, slums, market, Highborn) and 235 of the 238 box labels stand inside their own box; read as
+  full sizes, only Highborn and 146 (lane review, 2026-11-29, over the 804 placements).
+- **The placement's turn** (`SceneEntityTransform.orientation0 | orientation1 << 16`, 32 bits) fits a "smallest three"
+  quaternion: the largest component's index in bits 31-30, the other three in order (bits 29-20, 19-10, 9-0), each a
+  **sign bit (bit 9) and a 9-bit magnitude** over 1/√2. `(0, 49152)` is the identity, `(511, 16384)` 90° about the up axis.
+  Evidence (lane review, 2026-11-29): so read, all 804 placements are valid packings (the dropped component is the largest)
+  and 790 are a turn about the up axis alone, the other 14 tilted 1-23° (traversal caves, fog-well plants, dragon
+  skeletons: things on slopes); the packings hold a "-0" (`0x200`, a sign with no magnitude, as float noise gives) 267
+  times. The first reading here, two's complement (`-512..511`), made 106 placements invalid packings, read 90 (the elixir
+  wells' labels, `(1023, 24584)`: really a quarter turn the other way) as standing upside down, and gave every negative
+  component a wrong angle (98 boxes or offsets turned wrong); under it 2 dungeon markers (the Barber's night door, the
+  Blacksmith's soul) also fell outside their dungeon's box. The rotation is applied as a standard (Hamilton) quaternion;
+  its handedness was not cross-checked against a rendered model.
+- **The kind** is the marker type (`MapMarkerTypeId` = FNV-1a of `markerType`'s GUID bytes): the client's
+  `MapMarkerRegistryResource` (no server has it; it is UI data) gives its icon, `sortingCategory` and `showLabel`. The places
+  use 31 types; Kiln ships their ids (`PlaceTable.Types`): no icon and `showLabel` (5 types) = Region, `sortingCategory`
+  Dungeons (`bigDungeon`, `dungeon`, `challenge_chamber`, `tomb`, `fognest`, `well_plant`) = Dungeon, the other icons = point of
+  interest; `investigation` (quest search areas) and `d1b00909` (no icon, no label) are not places.
+- **The big dungeons** are also `SceneResource.resetPlayersOutOfBounds.playableAreas` (+0x88 +0x38): 14
+  `ScenePlayableAreaBox` (56 B: `areaMin`, `areaMax` `WorldPosition` (sint64 32.32), `flags` (`BigDungeon` in all),
+  `mapMarkerId: LocaTagId` +0x34): 13 "Hollow Halls" boxes, one "Event Honor Hall".
+- Result on 26430253: 706 places (enemy-camp 92, elixir-well 76, village 67, flame-shrine 63, area 58, cave 55, camp 43,
+  farm 37, dungeon 37, night-sanctum 30, ancient-vault 26, gem-forge 21, mine 21, hollow-halls 20 (6 markers and 14 boxes),
+  ancient-spire 16, shroud-lair 15, ancient-obelisk 14, balefire 9, tomb 4, fast-travel 2). Names: the marker's tag (else
+  the `LocaTagComponent`'s); a placement without either (104, e.g. `Teleport_Platform_*`, `location_zone_castle`) is no place.
+
 ## 6. Open questions
 - Which spawner/template chain makes a "Fell" boss spawn (for a Bosses category with the game's own names).
 - Lore categories: The map data splits lore into 13 journal categories (`journal_lore_category_*` textures exist); the
   link from a `LoreReading` to its journal category was not looked for (`JournalRegistryResource`).
-- Whether the investigation (search area) markers' radius is the `triggerRanges` spawn value or a component field.
+- Answered in 5b: the investigation (search area) markers' radius is the `triggerRanges` spawn value.
+- The game's own in-range test for a three-size trigger range (box, cylinder or ellipsoid) and whether its box turns with the
+  placement; the handedness of the `SceneEntityTransform.orientation0/1` turn (5b: its packing is settled by the data).
 
 ## 7. Runtime markers, waypoints and compass (dev.28; server 26430253 / client 26430625)
 
