@@ -120,7 +120,7 @@ public sealed class UpgradeStationTests : IDisposable
         Assert.Equal(5, Scraps);
         var told = Assert.Single(_told);
         Assert.True(told.Ok);
-        Assert.StartsWith("Weapon_T1_1H_Sword_Anvil is now Uncommon: unlock its new enhancement at a workbench.", told.Text);
+        Assert.StartsWith("Sword Anvil (T1) is now Uncommon: unlock its new enhancement at a workbench.", told.Text);
         Assert.Equal(0, _offTick);  // told after the upgrade's await, still on the tick thread
     }
 
@@ -149,7 +149,7 @@ public sealed class UpgradeStationTests : IDisposable
         _held = GiveSword(ItemRarity.Epic);
         var top = Wait(() => UpgradeStations.Use(_ada.Entity, _anvil, Station()));
         Assert.Equal(UpgradeStatus.AtMax, top!.Status);
-        Assert.Equal("Weapon_T1_1H_Sword_Anvil is Epic: this station upgrades nothing past that.", _told[^1].Text);
+        Assert.Equal("Sword Anvil (T1) is Epic: this station upgrades nothing past that.", _told[^1].Text);
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class UpgradeStationTests : IDisposable
         Assert.Equal(UpgradeStatus.Failed, r!.Status);
         Assert.Equal(ItemRarity.Rare, RarityOf(_held));
         Assert.Equal(0, Scraps);
-        Assert.Equal("The upgrade of Weapon_T1_1H_Sword_Anvil to Epic failed (50% chance): it stays Rare, and 10 x Material_Scraps_Anvil are spent.", _told[^1].Text);
+        Assert.Equal("The upgrade of Sword Anvil (T1) to Epic failed (50% chance): it stays Rare, and 10 x Scraps Anvil are spent.", _told[^1].Text);
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public sealed class UpgradeStationTests : IDisposable
         var can = Assert.Single(menu.Rows, x => x.Entity == common.Entity.Id.Value);
         Assert.True(can.Can);
         Assert.Equal(((byte)ItemRarity.Common, (byte)ItemRarity.Uncommon), (can.From, can.To));
-        Assert.Equal("10 x Material_Scraps_Anvil", can.Cost);
+        Assert.Equal("10 x Scraps Anvil", can.Cost);   // ItemInfo.Label: never the debug name (0.2.0-dev.31.35)
         var cannot = Assert.Single(menu.Rows, x => x.Entity == epic.Entity.Id.Value);
         Assert.False(cannot.Can);
         Assert.Contains("nothing past that", cannot.Note);
