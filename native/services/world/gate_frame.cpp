@@ -83,9 +83,13 @@ std::string f_slots(void*) {
     }
     return j + "]";
 }
-const void* f_component(void*, uint32_t world_kind, uint32_t entity, uint32_t hash, uint32_t* size) {
+// the frame back-end (registered as it is: a frame read costs the lease's counter and this lookup)
+KilnResult KILN_CALL f_component(void*, uint32_t world_kind, KilnEntity entity, uint32_t hash, const void** out, uint32_t* size) {
     // the server world's components (client-owned kinds are lane G15's)
-    return world_kind == KILN_WORLD_SERVER ? component(entity, hash, size) : nullptr;
+    const void* p = world_kind == KILN_WORLD_SERVER ? component(entity, hash, size) : nullptr;
+    *out = p;
+    if (!p && size) *size = 0;
+    return p ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
 // the old paths' tracked writes per (owner, component), counted in Pre when their results are delivered (DESIGN 4.2:

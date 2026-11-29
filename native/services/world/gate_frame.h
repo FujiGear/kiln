@@ -146,8 +146,11 @@ struct FrameWorld {
     std::string (*slots_json)(void* user) = nullptr;
     // the old paths' tracked writes per (mod, component) as JSON (read_json of trackedWrites); any thread
     std::string (*tracked_json)(void* user) = nullptr;
-    // a component of an entity (the frame back-end); world_kind: KILN_WORLD_*
-    const void* (*component)(void* user, uint32_t world_kind, uint32_t entity, uint32_t hash, uint32_t* size) = nullptr;
+    // a component of an entity: the frame back-end itself (kiln.gate's frame_component calls it straight, with `user`, no
+    // hop through the binder: a frame read is the Gate's lease counter plus this lookup). world_kind: KILN_WORLD_*;
+    // *out the component's memory (NULL and KILN_ERR_NOT_FOUND: none), *size (may be NULL) its bytes
+    KilnResult(KILN_CALL* component)(void* user, uint32_t world_kind, KilnEntity entity, uint32_t hash, const void** out,
+                                     uint32_t* size) = nullptr;
 };
 
 inline const KilnGateActionArg kTeleportArgs[] = {
@@ -214,7 +217,8 @@ public:
         desc_.write = &s_write;
         desc_.action = &s_action;
         table_.on(kActTeleport, &s_teleport, this);
-        backend_ = KilnGateFrameBackend{sizeof(KilnGateFrameBackend), 0, this, &s_component};
+        backend_ = w_.component ? KilnGateFrameBackend{sizeof(KilnGateFrameBackend), 0, w_.user, w_.component}
+                                : KilnGateFrameBackend{sizeof(KilnGateFrameBackend), 0, this, &s_no_component};
     }
 
     // register the kind, the frame back-end and the actions; false (with why) when the Gate is not there
@@ -580,14 +584,10 @@ private:
         delete t;
     }
 
-    static KilnResult KILN_CALL s_component(void* u, uint32_t world_kind, KilnEntity e, uint32_t hash, const void** out, uint32_t* size) {
-        Binder* b = me(u);
-        if (!b->w_.component) return KILN_ERR_UNAVAILABLE;
-        uint32_t n = 0;
-        const void* p = b->w_.component(b->w_.user, world_kind, e, hash, &n);
-        *out = p;
-        if (size) *size = p ? n : 0;
-        return p ? KILN_OK : KILN_ERR_NOT_FOUND;
+    static KilnResult KILN_CALL s_no_component(void*, uint32_t, KilnEntity, uint32_t, const void** out, uint32_t* size) {
+        *out = nullptr;
+        if (size) *size = 0;
+        return KILN_ERR_UNAVAILABLE;
     }
 
     FrameWorld w_;

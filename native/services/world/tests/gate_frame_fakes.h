@@ -241,17 +241,21 @@ struct FakeWorld {
         };
         w.slots_json = [](void* u) { return static_cast<FakeWorld*>(u)->slots; };
         w.tracked_json = [](void*) { return std::string(R"([{"who":"oldscaler","component":"027ac564","writes":3}])"); };
-        w.component = [](void* u, uint32_t wk, uint32_t e, uint32_t hash, uint32_t* size) -> const void* {
+        w.component = [](void* u, uint32_t wk, KilnEntity e, uint32_t hash, const void** out, uint32_t* size) -> KilnResult {
             auto* f = static_cast<FakeWorld*>(u);
+            *out = nullptr;
+            if (size) *size = 0;
             if (f->constant) {  // the perf bench: a lookup that costs nothing, so the difference is the Gate's
-                *size = GF::kTransformSize;
-                return f->constant;
+                *out = f->constant;
+                if (size) *size = GF::kTransformSize;
+                return KILN_OK;
             }
-            if (wk != KILN_WORLD_SERVER || hash != GF::kCurrentTransform) return nullptr;
+            if (wk != KILN_WORLD_SERVER || hash != GF::kCurrentTransform) return KILN_ERR_NOT_FOUND;
             auto it = f->ents.find(e);
-            if (it == f->ents.end()) return nullptr;
-            *size = GF::kTransformSize;
-            return it->second.t;
+            if (it == f->ents.end()) return KILN_ERR_NOT_FOUND;
+            *out = it->second.t;
+            if (size) *size = GF::kTransformSize;
+            return KILN_OK;
         };
         return w;
     }

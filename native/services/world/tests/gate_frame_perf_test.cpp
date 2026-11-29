@@ -68,7 +68,8 @@ int main() {
             for (int o = 0; o < 5; ++o)
                 for (int i = 0; i < 10000; ++i) {
                     uint32_t size = 0;
-                    w.component(w.user, KILN_WORLD_SERVER, 100 + static_cast<uint32_t>(i % 2000), GF::kCurrentTransform, &size);
+                    const void* p = nullptr;
+                    w.component(w.user, KILN_WORLD_SERVER, 100 + static_cast<uint32_t>(i % 2000), GF::kCurrentTransform, &p, &size);
                     sink = sink + size;
                 }
             const double bare = static_cast<double>(now_ns() - t0) / 1000.0;
