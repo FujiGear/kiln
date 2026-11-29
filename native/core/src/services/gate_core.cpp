@@ -1108,7 +1108,7 @@ struct Gate::Impl {
         out->type = f.desc.type;
         out->applies = f.desc.applies ? f.desc.applies : 1;
         out->holds = (k.desc.flags & KILN_GATE_KIND_LAYERED) ? 0 : f.desc.holds;
-        out->cadence = f.desc.cadence ? f.desc.cadence : KILN_GATE_CADENCE_STEP;
+        out->cadence = f.desc.cadence ? f.desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
         out->flags = f.desc.flags | ((k.desc.flags & KILN_GATE_KIND_LAYERED) ? KILN_GATE_F_LAYERED : 0) |
                      (k.desc.side == KILN_SIDE_CLIENT ? KILN_GATE_F_CLIENT_OWNED : 0) |
                      (f.desc.save == KILN_GATE_SAVE_WORLD && !(k.desc.flags & KILN_GATE_KIND_NO_SAVE) &&
@@ -1240,10 +1240,10 @@ struct Gate::Impl {
                 if (raw_key(r, &key, &why) == KILN_OK) field = raw_field;
             }
         }
-        const uint32_t wk = field ? world_index(field) : KILN_WORLD_SERVER;
+        const uint32_t wk = field ? world_index(field) : static_cast<uint32_t>(KILN_WORLD_SERVER);
         Entry e;
         e.op = Op::Write;
-        e.kind = w->kind, e.wop = w->op, e.removal = w->removal ? w->removal : KILN_GATE_REMOVAL_REVERT;
+        e.kind = w->kind, e.wop = w->op, e.removal = w->removal ? w->removal : static_cast<uint32_t>(KILN_GATE_REMOVAL_REVERT);
         e.field = field, e.flags = w->flags, e.owner = owner, e.key = key, e.value = w->value;
         e.json.assign(sv(w->json));
         e.source = src_override.empty() ? std::string(sv(w->source)) : std::string(src_override);
@@ -1469,7 +1469,7 @@ struct Gate::Impl {
                 reason = std::string("gate:no_hold: ") + f->name + " takes no " + hold_name(h->kind) + " hold";
             else if (std::string s = side_reason(*k, *f, &req); !s.empty()) reason = s;
             else {
-                const uint32_t def = f->desc.cadence ? f->desc.cadence : KILN_GATE_CADENCE_STEP;
+                const uint32_t def = f->desc.cadence ? f->desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
                 const uint32_t want = h->cadence ? h->cadence : def;
                 if (want != def && want != KILN_GATE_CADENCE_STEP)
                     reason = "gate:no_hold: " + f->name + " has no such cadence (STEP, or its own)";
@@ -1531,7 +1531,7 @@ struct Gate::Impl {
         e.owner = owner;
         e.value = lo;
         e.hi = hi;
-        e.removal = h->removal ? h->removal : KILN_GATE_REMOVAL_REVERT;
+        e.removal = h->removal ? h->removal : static_cast<uint32_t>(KILN_GATE_REMOVAL_REVERT);
         e.cadence = h->cadence;
         e.flags = h->flags;
         e.handle = handle;
@@ -1586,7 +1586,7 @@ struct Gate::Impl {
         e.field = field;
         e.key = *key;
         e.key.size = sizeof(KilnGateKey);
-        e.removal = removal ? removal : KILN_GATE_REMOVAL_REVERT;
+        e.removal = removal ? removal : static_cast<uint32_t>(KILN_GATE_REMOVAL_REVERT);
         return push(world_for_field(field), std::move(e), false);
     }
 
@@ -1835,7 +1835,7 @@ struct Gate::Impl {
         b.desc = k->desc, b.kind_index = f->kind, b.local = f->index, b.type = f->desc.type, b.flags = f->desc.flags;
         b.hold_point = k->desc.hold_point, b.space = k->desc.space, b.min = f->desc.min, b.max = f->desc.max;
         b.registry_p = &k->registry, b.name_p = &f->name, b.ok = true, b.failed = k->failed, b.raw = k->builtin_raw;
-        b.holds_mask = f->desc.holds, b.cadence = f->desc.cadence ? f->desc.cadence : KILN_GATE_CADENCE_STEP;
+        b.holds_mask = f->desc.holds, b.cadence = f->desc.cadence ? f->desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
         return b;
     }
     // a cell's text ref, made only when something prints it (a refusal's reason, a report row)
@@ -3498,7 +3498,7 @@ KilnResult Gate::txn_commit(KilnOwner owner, uint64_t txn, uint64_t* ticket) {
         t = std::move(it->second);
         impl_->txns.erase(it);
     }
-    const uint32_t wk = t.writes.empty() ? KILN_WORLD_SERVER : impl_->world_index(t.writes.front().field);
+    const uint32_t wk = t.writes.empty() ? static_cast<uint32_t>(KILN_WORLD_SERVER) : impl_->world_index(t.writes.front().field);
     Impl::Entry e;
     e.op = Impl::Op::Txn;
     e.owner = owner;
@@ -3641,7 +3641,7 @@ KilnResult Gate::raw_read(KilnOwner owner, KilnStr ref, uintptr_t address, void*
         if (!impl_->have_raw) return KILN_ERR_UNAVAILABLE;
         rb = impl_->raw;
     }
-    const uint32_t cls = rb.classify ? rb.classify(rb.user, a, len) : KILN_GATE_RAW_UNKNOWN;
+    const uint32_t cls = rb.classify ? rb.classify(rb.user, a, len) : static_cast<uint32_t>(KILN_GATE_RAW_UNKNOWN);
     if (cls == KILN_GATE_RAW_UNMAPPED || cls == KILN_GATE_RAW_UNKNOWN) return KILN_ERR_UNAVAILABLE;  // gate:raw_unsafe
     // counted against the owner's frame budget (world: the caller's world thread, else the server's)
     uint32_t wk = KILN_WORLD_SERVER;
