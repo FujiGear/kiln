@@ -173,12 +173,12 @@ KilnResult equip(KilnOwner owner, const KilnItemsEquipRequest* r, KilnItemsEquip
     s->args = off ? json{{"equipmentSlot", r->equipment_slot}}.dump() : json{{"slot", r->slot}, {"equipmentSlot", r->equipment_slot}}.dump();
     uint64_t t = 0;
     const KilnResult rc = kitems::equip_submit(owner, r, &equip_done, s, &t);
+    if (out) *out = t;
     if (rc != KILN_OK) {
         delete s;
         return rc;
     }
     track(t, owner, s, &free_shim<EquipShim>);
-    if (out) *out = t;
     return rc;
 }
 
@@ -188,12 +188,12 @@ KilnResult give_equip(KilnOwner owner, const KilnItemsGiveEquipRequest* r, KilnI
     s->args = json{{"itemId", r->item}, {"count", r->count}, {"equipmentSlot", r->equipment_slot}}.dump();
     uint64_t t = 0;
     const KilnResult rc = kitems::give_equip_submit(owner, r, &equip_done, s, &t);
+    if (out) *out = t;
     if (rc != KILN_OK) {
         delete s;
         return rc;
     }
     track(t, owner, s, &free_shim<EquipShim>);
-    if (out) *out = t;
     return rc;
 }
 

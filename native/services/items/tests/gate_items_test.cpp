@@ -33,10 +33,14 @@ KilnResult validate_prefix(const Request* r, Callback done) {
     }
     return KILN_ERR_UNAVAILABLE;
 }
-KilnResult equip_submit(KilnOwner, const KilnItemsEquipRequest* r, KilnItemsEquipDoneFn done, void*, uint64_t*) {
+KilnResult equip_submit(KilnOwner, const KilnItemsEquipRequest* r, KilnItemsEquipDoneFn done, void*, uint64_t* ticket) {
+    if (ticket) *ticket = 0;
+    if (r && r->size >= sizeof *r && !r->player) return KILN_ERR_INVALID_ARGUMENT;
     return validate_prefix(r, done);
 }
-KilnResult give_equip_submit(KilnOwner, const KilnItemsGiveEquipRequest* r, KilnItemsEquipDoneFn done, void*, uint64_t*) {
+KilnResult give_equip_submit(KilnOwner, const KilnItemsGiveEquipRequest* r, KilnItemsEquipDoneFn done, void*, uint64_t* ticket) {
+    if (ticket) *ticket = 0;
+    if (r && r->size >= sizeof *r && !r->player) return KILN_ERR_INVALID_ARGUMENT;
     return validate_prefix(r, done);
 }
 KilnResult rename_submit(KilnOwner, const KilnItemsRenameRequest* r, KilnItemsRenameDoneFn done, void*, uint64_t*, KilnItemsRenameResult*) {
@@ -449,6 +453,21 @@ KilnResult submit_answers_at_once(bool, KilnOwner, const KilnItemsRequest* r, Ki
     if (out) *out = 4242;
     return KILN_OK;
 }
+void test_refused_equip_tickets() {
+    namespace front = kiln::gate_items_front;
+    Fixture f;
+    const KilnOwner owner = f.mod("old");
+    KilnItemsEquipRequest equip{};
+    equip.size = sizeof equip;
+    uint64_t ticket = 17;
+    check(front::equip(owner, &equip, nullptr, nullptr, &ticket) == KILN_ERR_INVALID_ARGUMENT && ticket == 0,
+          "refused equip clears the caller's ticket");
+    KilnItemsGiveEquipRequest both{};
+    both.size = sizeof both;
+    ticket = 17;
+    check(front::give_equip(owner, &both, nullptr, nullptr, &ticket) == KILN_ERR_INVALID_ARGUMENT && ticket == 0,
+          "refused give-equip clears the caller's ticket");
+}
 void test_short_legacy_requests() {
     namespace front = kiln::gate_items_front;
     Fixture f;
@@ -749,6 +768,7 @@ int main() {
     test_coalesced_durability_completion();
     test_old_api_and_revert();
     test_inventory();
+    test_refused_equip_tickets();
     test_short_legacy_requests();
     test_front_callback_before_return();
     test_saved_with_the_world();
