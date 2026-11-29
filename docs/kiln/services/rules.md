@@ -67,8 +67,8 @@ Every member is optional (null: no opinion).
 | `KeepBuildsOutsideBases` | switch | placements outside bases kept in the save (Kiln.Build's regions); default: with `BuildOutsideBases` | server |
 | `BuildCost` | multiplier | what placing blocks, terrain and props takes (0 = free, which also lifts "missing materials"); 0 also makes upgrading a storage chest in place free | server (+ client for 0) |
 | `BuildRefund` | multiplier | what dismantling and undo give back | server |
-| `FreeCrafting` | switch | crafting takes nothing and needs nothing: the recipe's payment answers "paid" inside the game's own transaction, the output goes in as usual. This covers every craft made from a crafting menu: in the inventory, at a crafting station and with an NPC crafter. A recipe's water is still taken. A production station's own cycle (smelter, kiln, loom and the others that work over time) still takes its inputs from the station's slots, and filling a station moves real items. In the game's crafting menus Craft and Craft x10 stay enabled without the materials (the menus' own dry run, through kiln.items) | server (+ client for the buttons) |
-| `KeepConsumables` | switch | fired arrows, thrown items (bombs) and staff ammunition are not used up: the game's consume removals remove nothing. Food, drinks, potions and bandages too, where `rules.consume_buff` resolves (`KeptFoodAndPotions`; see "How the hooks decide") | server |
+| `FreeCrafting` | switch | crafting takes no materials and needs none: the recipe's payment answers "paid" inside the game's own transaction, the output goes in as usual. This covers every craft made from a crafting menu: in the inventory, at a crafting station and with an NPC crafter. A recipe's water is still taken. A production station's own cycle (smelter, kiln, loom and the others that work over time) still takes its inputs from the station's slots, and filling a station moves real items. In the game's crafting menus Craft and Craft x10 are enabled without the materials when the game's other checks pass (the menus' own dry run, through kiln.items) | server (+ client for the buttons) |
+| `KeepConsumables` | switch | fired arrows, thrown items (bombs), staff ammunition, health and mana potions and healing food are not used up: the game's consume removals remove nothing (`KeptConsumables`). Food and drink buffs, bandages, lotions, flasks and scrolls too, where `rules.consume_buff` resolves (`KeptFoodAndPotions`; see "How the hooks decide") | server |
 | `DigDamage` | multiplier | the damage the player's tools deal to terrain and blocks; 1000 = one hit | server |
 | `Invulnerable` | switch | no damage from hits | server |
 | `NoFallDamage` | switch | no damage and no hard-landing stagger from falls, from any height (Kiln.Combat's fall event, canceled); `Invulnerable` already covers falls | server |
@@ -341,10 +341,12 @@ the hooked function, turns that one hook off):
   hosting game's own), kiln.items' scoped dry run (`stations.craft_ui`, [docs/re/stations.md](../../re/stations.md) §10.2)
   answers that dry run's material payment "paid", so the game's own checks still decide the rest: the workshop, shelter,
   level, comfort and progress requirements, the water, and room for the output. Nothing is taken (the menu rolls its dry
-  run back); the server pays the real craft as above. `CraftButtons` is on when kiln.items has that dry run; the native
-  creative status's `craft_ui` counts the dry runs answered so. Before this release a hook on the menu's status cache
-  raised its value to the amount asked: that cache holds statuses (1 ready, 2 to 5 refused), not counts, so a refused
-  Craft stayed refused and a ready Craft x10 was switched off. Nothing of the menu is hooked any more.
+  run back); the server pays the real craft as above. `CraftButtons` is on when the client has `stations.craft_ui` and
+  kiln-items.dll's dry-run bridge at the first world (a later stand-down of the dry run is in kiln.log, not in
+  `CraftButtons`); the native creative status's `craft_ui` counts the dry runs answered so. Before this release a hook
+  on the menu's status cache raised its value to the amount asked: that cache holds statuses (1 ready, 2 to 5 refused),
+  not counts, so a refused Craft stayed refused and a ready Craft x10 was switched off. Nothing of the menu is hooked
+  any more.
 - **Map reveal** (client): the fog of war's discover call gets a wider range (its range is a diameter: 200 m = 400), or
   a grid of 512 m circles over the map, four per frame.
 
