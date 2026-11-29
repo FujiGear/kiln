@@ -206,6 +206,7 @@ int32_t key_alive(uint32_t f, const KilnGateKey& k) { return g_gate ? g_gate->ke
 uint32_t field_by_name(std::string_view r, std::string_view f) { return g_gate ? g_gate->field_by_name(r, f) : 0; }
 uint32_t field_by_lock_id(std::string_view r, uint32_t id) { return g_gate ? g_gate->field_by_lock_id(r, id) : 0; }
 ModState mod_state(std::string_view mod) { return g_gate ? g_gate->mod_state(mod) : ModState::Absent; }
+std::optional<ModState> hosted_state(std::string_view mod) { return g_gate ? g_gate->hosted_state(mod) : std::nullopt; }
 KilnResult restore(const Record& r, std::string* why) { return g_gate ? g_gate->restore(r, why) : KILN_ERR_UNAVAILABLE; }
 KilnResult park(const Record& r) { return g_gate ? g_gate->park(r) : KILN_ERR_UNAVAILABLE; }
 KilnResult remove_absent(const Record& r) { return g_gate ? g_gate->remove_absent(r) : KILN_ERR_UNAVAILABLE; }

@@ -11,6 +11,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -75,6 +76,12 @@ uint32_t field_by_lock_id(std::string_view registry, uint32_t lock_id);
 // A mod as the order (set_mod_order) knows it.
 enum class ModState { Loaded, Failed, Absent };
 ModState mod_state(std::string_view mod);
+// G5b: a hosted loader's package ("<loader>:<package>") as its host tells it. A host whose loader binds every installed package
+// before a world loads (kiln-emf: each discovered EMF package at on_ready) says which are there: Loaded when its host bound it
+// this session, Absent when the host bound other packages of that loader but not this one (it was uninstalled: its saved
+// rows revert or are kept as they asked). Unknown (nullopt) for every other loader, or when no package of the loader is bound
+// (nobody can account for it: kept aside, never reverted).
+std::optional<ModState> hosted_state(std::string_view mod);
 // At world load, per saved record whose key matched (G1b decides by mod_state):
 //  - restore: the mod loaded: a hold is re-armed under the mod's live owner (or kept armed until it appears), a ONCE row
 //    (or a list row: last_json) is kept as a journal row (revertible later); on a KILN_GATE_F_RESTORE field (a value its

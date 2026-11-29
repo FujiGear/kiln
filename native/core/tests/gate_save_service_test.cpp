@@ -7,6 +7,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,7 @@ int32_t key_alive(uint32_t, const KilnGateKey&) { return 0; }
 uint32_t field_by_name(std::string_view, std::string_view) { return 0; }
 uint32_t field_by_lock_id(std::string_view, uint32_t) { return 0; }
 ModState mod_state(std::string_view) { return ModState::Absent; }
+std::optional<ModState> hosted_state(std::string_view) { return std::nullopt; }  // G5b
 KilnResult restore(const Record&, std::string*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult remove_absent(const Record&) { return KILN_ERR_UNAVAILABLE; }
 void report_unmatched(std::string_view, std::string_view, std::string_view, std::string_view) {}

@@ -1330,8 +1330,18 @@ void test_g5b_loaders() {
     check(has(r, R"({"loader":"set","how":"hosted","ownCode":"host","packages":["set:myheal"]})"), "loaders: SET's scripts go through Kiln's host");
     check(has(r, R"({"loader":"shroudlink","how":"outside","bestEffort":true,"detail":"shroudlink_client.dll: installed beside Kiln"})"),
           "loaders: a loader installed beside Kiln, best effort");
+    // hosted_state: kiln-emf binds every installed EMF package before a world loads, so the packages it bound are there and
+    // any other emf:<pkg> was uninstalled (its saved rows revert at load); other loaders cannot say
+    using kiln::gate::ModState;
+    check(f.g->hosted_state("emf:big_stacks") == ModState::Loaded && f.g->hosted_state("EMF:Herald") == ModState::Loaded &&
+              f.g->hosted_state("emf:gone") == ModState::Absent,
+          "hosted_state: a bound EMF package is loaded, one kiln-emf did not bind is absent");
+    check(!f.g->hosted_state("set:myheal") && !f.g->hosted_state("shroudtopia:x") && !f.g->hosted_state("hello") &&
+              !f.g->hosted_state(":x"),
+          "hosted_state: other loaders and plain mods: unknown");
     f.core.revoke(emf);
     f.turn();
+    check(!f.g->hosted_state("emf:gone") && !f.g->hosted_state("emf:big_stacks"), "hosted_state: no live EMF host: unknown");
     r = report(*f.g);
     check(!has(r, "emf:big_stacks\"]") && !has(r, R"("loader":"emf")") && has(r, R"("loader":"set")"), "a revoked host's packages leave the list");
 }

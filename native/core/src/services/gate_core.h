@@ -170,6 +170,7 @@ public:
 
     // ---- gate_host.h (G5b: the loaders Kiln hosts and the ones it only sees, report_json "loaders") ----
     static void note_loader(std::string_view loader, std::string_view detail);  // kept before a Gate exists too (boot)
+    std::optional<ModState> hosted_state(std::string_view mod);
     std::string loaders_json();
 
     // ---- tests and tick-stats ----

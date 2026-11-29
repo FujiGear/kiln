@@ -4321,6 +4321,25 @@ std::string Gate::loaders_json() {
     return j + "]";
 }
 
+// gate_host.h hosted_state (G5b): the loaders whose host binds every installed package before a world loads
+std::optional<ModState> Gate::hosted_state(std::string_view mod) {
+    const std::string m = lower(mod);
+    const size_t colon = m.find(':');
+    if (colon == std::string::npos || colon == 0) return std::nullopt;
+    const std::string loader = m.substr(0, colon);
+    if (loader != "emf") return std::nullopt;  // kiln-emf binds each discovered package at on_ready (mods.cpp prepare_mod)
+    bool any = false;
+    std::lock_guard l(impl_->omu);
+    for (const auto& [k, sub] : impl_->foreign_owners) {
+        if (std::get<1>(k) != loader) continue;
+        auto o = impl_->owners.find(sub);
+        if (o == impl_->owners.end() || o->second.revoked) continue;
+        if (o->second.mod == m) return ModState::Loaded;
+        any = true;
+    }
+    return any ? std::optional<ModState>(ModState::Absent) : std::nullopt;
+}
+
 KilnResult Gate::subscribe(KilnOwner owner, uint32_t mask, KilnGateNoticeFn fn, void* user, KilnHandle* out) {
     if (!fn || !out || !mask) return KILN_ERR_INVALID_ARGUMENT;
     if (const KilnResult rc = impl_->owner_ok(owner)) return rc;

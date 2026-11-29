@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,7 @@ int32_t key_alive(uint32_t f, const KilnGateKey& k) { return g_real->key_alive(f
 uint32_t field_by_name(std::string_view r, std::string_view f) { return g_real->field_by_name(r, f); }
 uint32_t field_by_lock_id(std::string_view r, uint32_t id) { return g_real->field_by_lock_id(r, id); }
 ModState mod_state(std::string_view mod) { return g_real->mod_state(mod); }
+std::optional<ModState> hosted_state(std::string_view mod) { return g_real->hosted_state(mod); }  // G5b
 KilnResult restore(const Record& r, std::string* why) { return g_real->restore(r, why); }
 KilnResult remove_absent(const Record& r) { return g_real->remove_absent(r); }
 void report_unmatched(std::string_view r, std::string_view k, std::string_view m, std::string_view why) { g_real->report_unmatched(r, k, m, why); }
