@@ -199,6 +199,7 @@ internal static class NetEngine
         }
         foreach (var (k, v) in WorldTablesGate.Properties()) d[k] = v;
         foreach (var (k, v) in PlayerGraphGate.Properties()) d[k] = v;
+        foreach (var (k, v) in VillagerGraphGate.Properties()) d[k] = v;
         foreach (var (k, v) in NpcBodyGate.Properties()) d[k] = v;
         foreach (var (k, v) in BootGate.Properties()) d[k] = v;  // nothing without a boot generation
         return d;
@@ -525,6 +526,18 @@ internal static class NetEngine
                 refusedFor = [.. refusedFor, graph];
             }
             else Log(LogLevel.Warn, $"{p.Name} joins with another player animation graph (modSync off): {graph}");
+        }
+        // A different villager graph (villager combat's moves merged or not, or merged differently) plays other animations for a fighting
+        // villager's state ids: the same rule.
+        if (VillagerGraphGate.Difference(hello.Properties) is { } villagers)
+        {
+            if (_config.ModSync != ModSyncPolicy.Off)
+            {
+                reason = refuse ? reason + " " + villagers : villagers;
+                refuse = true;
+                refusedFor = [.. refusedFor, villagers];
+            }
+            else Log(LogLevel.Warn, $"{p.Name} joins with another villager animation graph (modSync off): {villagers}");
         }
         // Authored NPC bodies built differently (or one waiting for the client's restart) draw another body: the same rule.
         string? bodyRefusal = null;
