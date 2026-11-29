@@ -374,6 +374,26 @@ void write_base_cache(const Env& env, const std::string& family, model::Source& 
 // needs did not hold (merged in, entry by entry, never replacing what is there). *batches: each (mod, batch), for the kept plan
 // (a start that takes it composes nothing: they are the live back-end's batches then, as a callback's turns are). A start
 // whose documents have no such row is as before. Returns how many documents were taken.
+// Merges what need reads of the model into base, entry by entry, never replacing what is there (a part the stage did not read:
+// G4's Gate documents' edits, review of G4: the old documents' rows of a data-only start).
+void top_up(model::Model& m, const model::Need& need, BaseModel* base) {
+    BaseModel more;
+    m.fill(need, &more);
+    for (auto& [reg, entries] : more.registries) {
+        auto& dst = base->registries[reg];
+        for (BaseModel::Entry& e : entries) {
+            auto at = std::find_if(dst.begin(), dst.end(), [&](const BaseModel::Entry& x) { return x.id == e.id; });
+            if (at == dst.end()) {
+                dst.push_back(std::move(e));
+                continue;
+            }
+            for (auto& [f, v] : e.fields) at->fields.try_emplace(f, std::move(v));
+            at->traits.insert(e.traits.begin(), e.traits.end());
+        }
+    }
+    for (auto& [reg, covers] : more.raw_cover) base->raw_cover[reg].insert(covers.begin(), covers.end());
+}
+
 // One document's batch in its mod's input: after the mod's earlier documents (*placed counts them per mod), before its data files
 // and code edits; the mod placed by the load order when it has no input yet. The composing start and a start on its kept plan
 // (plan_cache.h Plan::docs) both place them here, so both give the live back-end the same inputs.
@@ -415,22 +435,20 @@ size_t take_document_edits(std::vector<OldWrite>* old, std::vector<ModInput>* in
     }
     std::erase_if(*old, [](const OldWrite& w) { return bool(w.batch); });
     if (!n || !m || !base) return n;
-    BaseModel more;
-    m->fill(model::needs_of(schema, taken), &more);
-    for (auto& [reg, entries] : more.registries) {
-        auto& dst = base->registries[reg];
-        for (BaseModel::Entry& e : entries) {
-            auto at = std::find_if(dst.begin(), dst.end(), [&](const BaseModel::Entry& x) { return x.id == e.id; });
-            if (at == dst.end()) {
-                dst.push_back(std::move(e));
-                continue;
-            }
-            for (auto& [f, v] : e.fields) at->fields.try_emplace(f, std::move(v));
-            at->traits.insert(e.traits.begin(), e.traits.end());
-        }
-    }
-    for (auto& [reg, covers] : more.raw_cover) base->raw_cover[reg].insert(covers.begin(), covers.end());
+    top_up(*m, model::needs_of(schema, taken), base);
     return n;
+}
+
+// What the old documents' rows name, as a base read (review of G4): a data-only start beside old boot documents reads only part of
+// the base, and compose gives an old row whose entry or field that part does not hold no place (registry.json would leave it out).
+model::Need needs_of_old(const std::vector<OldWrite>& old) {
+    model::Need need;
+    for (const OldWrite& w : old) {
+        if (w.batch || w.field.registry.empty() || w.field.field.empty() || is_raw_field(w.field.field)) continue;
+        need.fields[w.field.registry].insert(w.field.field);
+        need.registries.insert(w.field.registry);
+    }
+    return need;
 }
 void refuse_unmapped(const map::RegMap& rm, const Schema& schema, Batch* b, std::vector<Refusal>* refused,
                      const std::function<bool(const std::string&, bool, std::string*)>& support = {}) {
@@ -1829,9 +1847,13 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         std::lock_guard lk(d.mu);
         callbacks = !d.stage_subs.empty();
     }
-    // (no old boot document either: its rows resolve over the model, so a partial one would leave some out of registry.json)
+    // Review of G4 (its lab C: 13.8 s, a whole base decode of 12.8 s, for a pack section beside More Flame Altars' and XHL's boot
+    // documents): old boot documents beside the data are no reason for the whole base. Their rows resolve over the model as at any
+    // start, the part read holds what they name (needs_of_old, below) and what the front-end candidates need, and the first use
+    // composes over the whole base from the resources frozen before any boot writer wrote (first_use below), as a front-end-only
+    // start's does.
     const bool data_only_candidate = d.env.prepare_live && eager && !fronts_only && !users && !callbacks && !replay_record && !rolled &&
-                                     !ids_missing && !old_fn && freeze.empty() && d.front_candidates.empty() && (!inputs.empty() || !fallback.empty());
+                                     !ids_missing && (!inputs.empty() || !fallback.empty());
     const bool freeze_old = !eager && d.env.prepare_live && !freeze.empty();
     std::unique_ptr<model::Source> src = !eager && !ids_missing && !freeze_old ? nullptr : d.env.source ? d.env.source(&why) : nullptr;
     if ((!eager || (!want_base && !src)) && d.env.prepare_live) d.lazy_old = old_fn; // production supplies owned document copies
@@ -1976,6 +1998,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             old = old_fn(*m);
             if (const size_t docs = take_document_edits(&old, &inputs, order, d.schema, m.get(), &base, &doc_batches))
                 d.log(0, "registry: " + std::to_string(docs) + " boot document(s) of mods built for the Gate are their mods' registry edits");
+            if (data_only) top_up(*m, needs_of_old(old), &base);  // review of G4: what the old documents' rows name
         }
         if (!plan_key.empty() && !cached) plan_old = old;
         lap(&d.times.old);

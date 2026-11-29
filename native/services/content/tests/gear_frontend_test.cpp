@@ -1211,6 +1211,80 @@ void gate_documents_from_a_kept_plan(const std::string& dir) {
     std::printf("gear-frontend: a kept plan gives a Gate document's edits back as its mod's input (%d checks so far)\n", checks);
 }
 
+// Review of G4 (its lab C: 13.8 s, a whole base decode of 12.8 s, for one data pack section beside older mods' boot documents):
+// a start whose registry work is data (a pack section, a mod built for the Gate's pack) beside old boot documents (More Flame Altars,
+// XHL's world limits) is a data-only start too: the base read is what its edits change, the documents' fields (the front-ends' and
+// what the old rows name), never every registry's resources; registry.json has the old rows and the edits as a whole read gives
+// them; the whole base waits for a first use, over the resources frozen before any boot writer wrote, and composes the same there.
+void data_start_with_old_documents(const std::string& dir) {
+    lists_types();
+    const Game g;
+    const Lists l;
+    TreeView view;
+    view.types["keen::BalancingTable"].push_back(kBalance);
+    view.values[kBalance] = lists_tree(g, l);
+    view.types["keen::GameSettingsPresetsResource"].push_back(kPresets);
+    view.values[kPresets] = presets_tree(4.0f, 2.0f);
+    Files files;
+    {  // the build's id table, as in front_only_start
+        stage::Runner first(env_of(&view, &files, dir));
+        first.run({});
+        first.finish({});
+    }
+    view.listed.clear();
+    stage::Env e = env_of(&view, &files, dir);
+    e.prepare_live = true;
+    const std::string section = R"({"registry": {"alter": [{"registry": "difficulty", "select": {"id": "game:difficulty"}, "field": "playerManaFactor.max", "op": {"mul": 3}}]}})";
+    e.data = [section](const Schema& schema) { return stage::read_sections("bigmod", "2.0.0", {{"content/b.json", section}}, schema); };
+    stage::Runner r(std::move(e));
+    stage::LiveHandoff live;
+    r.set_live([&](const stage::LiveHandoff& h) { live = h; });
+    // More Flame Altars' document (a front-end candidate) and XHL's (with front-ends.off: an old path's rows only)
+    const boothook::OldDoc mfa = doc_on(kBalance, "keen::BalancingTable", {{"altarsPerFlameLevel[*]", {{"add", 2}, {"min", 4}, {"max", 16}, {"raiseOnly", true}}}},
+                                        "more-flame-altars", "altars");
+    const boothook::OldDoc xhl = doc_on(kPresets, "keen::GameSettingsPresetsResource", {{"maxValues.playerHealthFactor", {{"min", 100}, {"raiseOnly", true}}}},
+                                        "xhl-enemy-difficulty-limits", "world-limits");
+    const std::vector<boothook::OldDoc> docs = {mfa, xhl};
+    const std::set<std::string> ids = {"more-flame-altars/altars"};
+    const std::vector<stage::BootResource> boot = r.run([&](model::Model& m) { return boothook::old_writes(docs, m, &ids); },
+                                                        {{mfa.res, mfa.type}, {xhl.res, xhl.type}}, {{"more-flame-altars/altars", mfa.type}}, boothook::docs_key(docs, ids));
+    std::string listed;
+    for (const std::string& t : view.listed) listed += t + " ";
+    check(view.listed == std::set<std::string>{"keen::BalancingTable", "keen::GameSettingsPresetsResource"},
+          "the start reads the documents' and the edits' resources only, not every registry's (it listed: " + listed + ")");
+    bool said = false;
+    for (const std::string& line : files.log) said = said || has(line, "a data-only start");
+    check(said, "kiln.log: a data-only start");
+    const stage::BootResource* presets = nullptr;
+    for (const auto& b : boot)
+        if (std::memcmp(&b.key, &xhl.res, sizeof xhl.res) == 0) presets = &b;
+    std::vector<stage::BootOutcome> out;
+    std::vector<std::string> notes;
+    std::vector<uint8_t> copy = presets_bytes(4.0f, 2.0f);
+    check(presets != nullptr, "the registry's boot back-end writes the presets (bigmod's edit)");
+    if (presets) boothook::write(presets->key, presets->type, &copy, *presets, &out, &notes);
+    float mana = 0;
+    std::memcpy(&mana, copy.data() + 12, 4);
+    check(mana == 6.0f, "bigmod's x3 on the mana factor's 2: 6 (" + std::to_string(mana) + ")");
+    r.finish(out, {{"more-flame-altars", "altars", "registry", "", 0}});
+    const json rep = files.report.empty() ? json() : json::parse(files.report);
+    bool hp_row = false, altars_row = false;
+    for (const auto& f : at(rep, "fields")) {
+        for (const auto& w : at(f, "writers")) {
+            if (at(f, "field") == "playerHealthFactor.max") hp_row = hp_row || has(text(at(w, "who")), "xhl-enemy-difficulty-limits");
+            if (at(f, "field") == "altarsPerFlameLevel") altars_row = altars_row || has(text(at(w, "who")), "more-flame-altars");
+        }
+    }
+    check(hp_row && altars_row, "registry.json names both old documents' rows: " + at(rep, "fields").dump().substr(0, 800));
+    check(bool(live.prepare) && live.partial_base, "the whole base waits for a first use");
+    stage::LiveData data;
+    std::string why;
+    const bool prepared = live.prepare && live.prepare(&data, &why);
+    check(prepared, "a first use prepares the whole base: " + why);
+    const auto f = data.result.fields.find({"difficulty", "game:difficulty", "playerManaFactor.max"});
+    check(f != data.result.fields.end() && f->second.result.as_double() == 6.0, "and composes bigmod's edit the same over it");
+    std::printf("gear-frontend: a data start beside old boot documents reads what they touch (%d checks so far)\n", checks);
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1240,7 +1314,8 @@ int main(int argc, char** argv) {
     for (const auto& [name, fn] : std::vector<std::pair<const char*, void (*)(const std::string&)>>{
              {"gate_document_first_use", gate_document_first_use},
              {"gate_documents_keep_their_order", gate_documents_keep_their_order},
-             {"gate_documents_from_a_kept_plan", gate_documents_from_a_kept_plan}}) {
+             {"gate_documents_from_a_kept_plan", gate_documents_from_a_kept_plan},
+             {"data_start_with_old_documents", data_start_with_old_documents}}) {
         try {
             fn(argv[1]);
         } catch (const std::exception& e) {

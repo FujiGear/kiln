@@ -1092,6 +1092,8 @@ inputs, a rollback request is there, effect replay records or
 replays an archive-writer package that start, an edit names raw member paths (the Advanced tier), or
 `kiln/data/content/registry/plan-cache.off` is there (support and labs: no plan is used or kept while it is). A data-only start
 (no mod's code uses the registry API) reads only the part of the game data its edits change and composes; it needs no plan.
+Older mods' boot documents beside it (More Flame Altars, XHL's world limits) add only what they name to that part (since
+0.2.0-dev.32 round 3; before, they made the stage read the whole game data, 12.8 s on a lab server).
 
 **A `GameStart` callback served from the plan** (a mod built for the Gate): kiln.log says `registry: plan cache: the stage
 callbacks of <mods> (OnRegistry at GameStart) were not called: ...`. The edits the callback made at the kept plan's start are its
