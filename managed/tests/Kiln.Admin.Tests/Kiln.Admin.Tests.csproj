@@ -20,6 +20,8 @@
     <ProjectReference Include="../../services/Kiln.Permissions/Kiln.Permissions.csproj" />
     <ProjectReference Include="../../services/Kiln.Players/Kiln.Players.csproj" />
     <ProjectReference Include="../../services/Kiln.Saves/Kiln.Saves.csproj" />
+    <!-- altars_list (AltarsTests): the zones and sizes it reads are Kiln.Build's records -->
+    <ProjectReference Include="../../services/Kiln.Build/Kiln.Build.csproj" />
     <ProjectReference Include="../../../mods/Kiln.Admin/Kiln.Admin.csproj" />
   </ItemGroup>
 </Project>
