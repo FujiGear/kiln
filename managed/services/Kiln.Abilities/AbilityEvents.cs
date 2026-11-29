@@ -34,6 +34,31 @@ public sealed class ImpactStartingEvent : CancelableEvent
 {
     static ImpactStartingEvent() => AbilitiesDispatch.Ensure();
     internal ImpactStartingEvent(ImpactRef impact, ulong step) { Impact = impact; Step = step; }
+    internal unsafe ImpactStartingEvent(ImpactRef impact, ulong step, void* gateContext) : this(impact, step) => _gate = (nint)gateContext;
+
+    // the event's native record while the listener runs: its writes are told to the Gate from inside the dispatch (G10)
+    private readonly nint _gate;
+    private unsafe bool Told(bool ok, double value)
+    {
+        if (ok && _gate != 0) GateEvents.Write(GateEvents.StartingVariable, (void*)_gate, value);
+        return ok;
+    }
+    // who canceled, as the Gate counts it: the mod whose handler called Cancel (new SDK); else the event's CanceledBy
+    internal ulong CancelOwner { get; private set; }
+
+    /// <summary>Cancels the instance before its first run (the entity is destroyed), told to the Gate as this mod's write of
+    /// <c>event:ImpactStarting.cancel</c>.</summary>
+    public new void Cancel()
+    {
+        Canceled = true;
+        CancelOwner = Services.CallerOwner;
+    }
+
+    internal unsafe void TellCancel()
+    {
+        if (!Canceled || _gate == 0) return;
+        GateEvents.Write(GateEvents.StartingCancel, (void*)_gate, 1, true, CancelOwner);
+    }
 
     /// <summary>The instance that is about to run for the first time.</summary>
     public ImpactRef Impact { get; }
@@ -53,15 +78,27 @@ public sealed class ImpactStartingEvent : CancelableEvent
     public float? GetFloat(string key) => Instance.GetFloat(key);
     /// <summary>Writes a float variable. False when the program has no such variable or the write was
     /// refused.</summary>
-    public bool SetFloat(string key, float value) => Instance.SetFloat(key, value);
+    public bool SetFloat(string key, float value) => Told(Instance.SetFloat(key, value), value);
 
     /// <summary>Multiplies a float variable (e.g. "AttackMod", "NoiseRange"). False when the program has none.</summary>
-    public bool Scale(string key, float factor) => Instance.GetFloat(key) is { } v && Instance.SetFloat(key, v * factor);
+    public bool Scale(string key, float factor) => Instance.GetFloat(key) is { } v && Told(Instance.SetFloat(key, v * factor), v * factor);
 
     /// <summary>Sets a variable from a value (float, int, bool, <see cref="TimeSpan"/>, <see cref="Guid"/>,
     /// <see cref="DamageSetup"/> or byte[]), converted to the variable's type. False when the program has no such
     /// variable or the value does not fit.</summary>
-    public bool Set(string key, object value) => Instance.Set(key, value);
+    public bool Set(string key, object value) => Told(Instance.Set(key, value), value is IConvertible c ? SafeDouble(c) : 0);
+
+    private static double SafeDouble(IConvertible c)
+    {
+        try
+        {
+            return c.ToDouble(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
+        {
+            return 0;
+        }
+    }
 }
 
 /// <summary>An instance reported by <see cref="ImpactStartedEvent"/> or <see cref="ImpactStartingEvent"/> no longer

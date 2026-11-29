@@ -13,6 +13,11 @@ cxx=${CXX:-$(command -v clang++ || command -v g++)}
     -I"$here/../abi" -I"$here/../src" -I"$here/../../third_party" -o "$out/gate_actions_test" "$here/gate_actions_test.cpp" \
     "$here/../src/services/gate_actions_store.cpp" "$here/../src/services/gate_core.cpp"
 "$out/gate_actions_test"
+# the event writers (src/gate_events.h) over the same core
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/../abi" -I"$here/../src" -I"$here/../../third_party" -o "$out/gate_events_test" "$here/gate_events_test.cpp" \
+    "$here/../src/services/gate_core.cpp"
+"$out/gate_events_test"
 # the public header alone, as C11 and C++20, host and Windows x64 layout (its static asserts are the layout)
 for target in "" "--target=x86_64-pc-windows-msvc"; do
     printf '#include "services/kiln_gate_actions.h"\nint main(void) { return 0; }\n' > "$out/gate_actions_abi.c"
