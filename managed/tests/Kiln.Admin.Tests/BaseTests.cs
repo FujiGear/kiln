@@ -35,11 +35,11 @@ public sealed class BaseTests : AdminTest
     {
         Assert.True(_guard.Sync());
         Assert.Empty(_made.Made);
-        var red = _teams.Set(J.O($$"""{"name":"Red","members":["{{Ann}}","{{Bo}}"]}"""));
-        Set($$"""{"altar":"{{A1}}","team":"{{red.Id}}"}""");
+        var red = _teams.Set(J.O($$$"""{"name":"Red","members":["{{{Ann}}}","{{{Bo}}}"]}"""));
+        Set($$$"""{"altar":"{{{A1}}}","team":"{{{red.Id}}}"}""");
         _guard.Sync();
         Assert.Empty(_made.Made);  // an owner alone protects nothing
-        Set($$"""{"altar":"{{A1}}","protect":{"on":true}}""");
+        Set($$$"""{"altar":"{{{A1}}}","protect":{"on":true}}""");
         _guard.Sync();
         var z = Assert.Single(_made.Made).Zone;
         Assert.Equal((ZoneShape.Box, new WorldPosition(0, 0, 0), new WorldPosition(40, 30, 40)), (z.Shape, z.Min, z.Max));
@@ -55,7 +55,7 @@ public sealed class BaseTests : AdminTest
     [Fact]
     public void Each_kind_and_switch_shapes_the_zone()
     {
-        Set($$"""{"altar":"{{A1}}","players":["{{Cy}}"],"protect":{"on":true,"build":false,"kinds":["door"],"transfer":true,"altar":false,"allowAdmins":false}}""");
+        Set($$$"""{"altar":"{{{A1}}}","players":["{{{Cy}}}"],"protect":{"on":true,"build":false,"kinds":["door"],"transfer":true,"altar":false,"allowAdmins":false}}""");
         _guard.Sync();
         var z = Assert.Single(_made.Made).Zone;
         Assert.Equal(GameplayActions.Interact | GameplayActions.Loot, z.Deny);  // no container: transfer has nothing to cover
@@ -63,34 +63,34 @@ public sealed class BaseTests : AdminTest
         Assert.Equal([Cy], z.AllowedSteamIds);
         Assert.False(z.AllowAdmins);
         // chests private: moves and crafts (the base's stock) are refused too
-        Set($$"""{"altar":"{{A1}}","protect":{"kinds":["container"]}}""");
+        Set($$$"""{"altar":"{{{A1}}}","protect":{"kinds":["container"]}}""");
         _guard.Sync();
         Assert.Equal(GameplayActions.Interact | GameplayActions.Loot | GameplayActions.Transfer | GameplayActions.Craft, _made.Made[0].Zone.Deny);
         // nothing refused: no zone
-        Set($$"""{"altar":"{{A1}}","protect":{"kinds":[]}}""");
+        Set($$$"""{"altar":"{{{A1}}}","protect":{"kinds":[]}}""");
         _guard.Sync();
         Assert.Empty(_made.Live);
-        Assert.Throws<AdminError>(() => Set($$"""{"altar":"{{A1}}","protect":{"kinds":["vault"]}}"""));
-        Assert.Throws<AdminError>(() => Set($$"""{"altar":"{{A1}}","team":"t-none"}"""));
+        Assert.Throws<AdminError>(() => Set($$$"""{"altar":"{{{A1}}}","protect":{"kinds":["vault"]}}"""));
+        Assert.Throws<AdminError>(() => Set($$$"""{"altar":"{{{A1}}}","team":"t-none"}"""));
         // players named alone take the base from its team; a team named alone takes it from its players
         var crew = _teams.Set(J.O("""{"name":"Crew"}"""));
-        Set($$"""{"altar":"{{A1}}","team":"{{crew.Id}}"}""");
-        var r = Set($$"""{"altar":"{{A1}}","players":["{{Ann}}"]}""");
+        Set($$$"""{"altar":"{{{A1}}}","team":"{{{crew.Id}}}"}""");
+        var r = Set($$$"""{"altar":"{{{A1}}}","players":["{{{Ann}}}"]}""");
         Assert.Null(r.Team);
         Assert.Equal([Ann], r.Players);
-        r = Set($$"""{"altar":"{{A1}}","team":"{{crew.Id}}"}""");
+        r = Set($$$"""{"altar":"{{{A1}}}","team":"{{{crew.Id}}}"}""");
         Assert.Equal((crew.Id, 0), (r.Team, r.Players.Length));
-        Assert.Contains("not both", Assert.Throws<AdminError>(() => Set($$"""{"altar":"{{A1}}","team":"{{_teams.Set(J.O("""{"name":"X"}""")).Id}}","players":["{{Ann}}"]}""")).Message);
+        Assert.Contains("not both", Assert.Throws<AdminError>(() => Set($$$"""{"altar":"{{{A1}}}","team":"{{_teams.Set(J.O("""{"name":"X"}""")).Id}}","players":["{{Ann}}"]}""")).Message);
     }
 
     [Fact]
     public void The_team_s_members_now_are_allowed()
     {
-        var red = _teams.Set(J.O($$"""{"name":"Red","members":["{{Ann}}"]}"""));
-        Set($$"""{"altar":"{{A1}}","team":"{{red.Id}}","protect":{"on":true}}""");
+        var red = _teams.Set(J.O($$$"""{"name":"Red","members":["{{{Ann}}}"]}"""));
+        Set($$$"""{"altar":"{{{A1}}}","team":"{{{red.Id}}}","protect":{"on":true}}""");
         _guard.Sync();
         var fake = Assert.Single(_made.Made);
-        _teams.Member(J.O($$"""{"team":"Red","steamId":"{{Cy}}","action":"add"}"""));
+        _teams.Member(J.O($$$"""{"team":"Red","steamId":"{{{Cy}}}","action":"add"}"""));
         _guard.Sync();
         Assert.Equal([Ann, Cy], fake.Zone.AllowedSteamIds);
         Assert.Equal(1, fake.Updates);
@@ -107,7 +107,7 @@ public sealed class BaseTests : AdminTest
     [Fact]
     public void The_zone_follows_the_base_keeps_its_record_by_altar_and_goes_with_the_base()
     {
-        Set($$"""{"altar":"{{A1}}","protect":{"on":true}}""");
+        Set($$$"""{"altar":"{{{A1}}}","protect":{"on":true}}""");
         _guard.Sync();
         var fake = Assert.Single(_made.Made);
         // an overlapping altar placed: a new base id (the smaller GUID), a bigger box, the record still found by A1
@@ -135,7 +135,7 @@ public sealed class BaseTests : AdminTest
         Assert.False(again.Disposed);
         // turned off: the zone goes
         _world.Bases = [BaseWorldFake.Base(A1, 300, new WorldPosition(0, 0, 0), new WorldPosition(1, 1, 1))];
-        Set($$"""{"altar":"{{A1}}","protect":{"on":false}}""");
+        Set($$$"""{"altar":"{{{A1}}}","protect":{"on":false}}""");
         _guard.Sync();
         Assert.Empty(_made.Live);
         Assert.Null(_store.Get(A1.ToString()));  // no owner, no protection: no record
@@ -168,15 +168,15 @@ public sealed class BaseTests : AdminTest
         _guard.Sync();
         Assert.Null(_store.FounderOf(a4.ToString()));
         // an admin sets one
-        Set($$"""{"altar":"{{a4}}","founder":"{{Cy}}"}""");
+        Set($$$"""{"altar":"{{{a4}}}","founder":"{{{Cy}}}"}""");
         Assert.Equal(Cy, _store.FounderOf(a4.ToString()));
     }
 
     [Fact]
     public void The_file_keeps_records_and_founders()
     {
-        var red = _teams.Set(J.O($$"""{"name":"Red","members":["{{Ann}}"]}"""));
-        Set($$"""{"altar":"{{A1}}","team":"{{red.Id}}","protect":{"on":true,"kinds":["door","bed"]}}""");
+        var red = _teams.Set(J.O($$$"""{"name":"Red","members":["{{{Ann}}}"]}"""));
+        Set($$$"""{"altar":"{{{A1}}}","team":"{{{red.Id}}}","protect":{"on":true,"kinds":["door","bed"]}}""");
         _store.SetFounder(A2.ToString(), Bo, 5);
         var back = new BaseStore(Path.Combine(Dir, "bases.json"));
         back.Load(Log);
@@ -200,15 +200,15 @@ public sealed class BaseTests : AdminTest
         var b = Assert.Single(r!["data"]!.AsArray())!;
         Assert.Equal(("Hilltop", false), (b["name"]!.GetValue<string>(), b["protect"]!["on"]!.GetValue<bool>()));
         Assert.Equal(300u, b["altars"]![0]!["entity"]!.GetValue<uint>());
-        bridge.Execute(J.O($$"""{"op":"bases_set","altar":"{{Guid.NewGuid()}}","protect":{"on":true}}"""), x => r = x);
+        bridge.Execute(J.O($$$"""{"op":"bases_set","altar":"{{{Guid.NewGuid()}}}","protect":{"on":true}}"""), x => r = x);
         Assert.Contains("no base has", r!["error"]!.GetValue<string>());
-        bridge.Execute(J.O($$"""{"op":"bases_set","altar":"{{A1}}","players":["{{Ann}}"],"protect":{"on":true}}"""), x => r = x);
+        bridge.Execute(J.O($$$"""{"op":"bases_set","altar":"{{{A1}}}","players":["{{{Ann}}}"],"protect":{"on":true}}"""), x => r = x);
         Assert.True(r!["ok"]!.GetValue<bool>(), r.ToJsonString());
         Assert.True(r["data"]![0]!["protect"]!["on"]!.GetValue<bool>());
         Assert.Equal(1, guard.ZoneCount);
         Assert.True(Backend.Logged("kiln-admin: base of altar " + A1));
         // a zones_add zone on this base follows it
-        Ops.ZonesAdd(J.O($$"""{"name":"Hill","base":"{{A1}}","deny":["spawn"]}"""), Log);
+        Ops.ZonesAdd(J.O($$$"""{"name":"Hill","base":"{{{A1}}}","deny":["spawn"]}"""), Log);
         _world.Bases![0] = BaseWorldFake.Base(A1, 300, new WorldPosition(0, 0, 0), new WorldPosition(80, 30, 40));
         guard.Sync();
         Assert.Equal(1, Ops.SyncBaseZones(Log));
