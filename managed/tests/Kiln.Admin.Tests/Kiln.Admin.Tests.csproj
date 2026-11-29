@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Unit tests of Kiln.Admin's own parts (mods/Kiln.Admin, internals visible): the file bridge's I/O thread (no disk
        access on the tick thread), the metrics topic, the one-time login mint, the restart countdown and its exit,
-       command sources with a level cap. KAP itself is spoken over a real loopback socket. The protocol against a lab
+       command sources with a level cap, the per-player powers (god mode ends with the player). KAP itself is spoken over a real loopback socket. The protocol against a lab
        server: tools/nettest/kaptest.py. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
@@ -21,5 +21,9 @@
     <ProjectReference Include="../../services/Kiln.Players/Kiln.Players.csproj" />
     <ProjectReference Include="../../services/Kiln.Saves/Kiln.Saves.csproj" />
     <ProjectReference Include="../../../mods/Kiln.Admin/Kiln.Admin.csproj" />
+    <!-- PowersTests: Kiln.Admin's powers and god op on the kit's fake players and fake kiln.combat -->
+    <ProjectReference Include="../../services/Kiln.Combat/Kiln.Combat.csproj" />
+    <ProjectReference Include="../../services/Kiln.Rules/Kiln.Rules.csproj" />
+    <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
   </ItemGroup>
 </Project>
