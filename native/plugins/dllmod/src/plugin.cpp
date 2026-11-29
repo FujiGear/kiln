@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-dllmod: packages as Gate sub-owners dllmod:<id>; its world-start hooks are behaviour, D7; the packages' own code is best effort: hook map, code_state, drift)
 // kiln-dllmod.dll: a Kiln plugin (<game>/kiln/plugins/) that runs mods made for AndyPimms' Enshrouded ModLoader
 // (github.com/aebischer/Enshrouded-ModLoader; packages of a DLL and a <file>.dll.mod manifest, ABI 1: CarryOn, Belt
 // Lantern) without that loader's dinput8.dll. Kiln's own code, written from the package format and the observable
@@ -25,6 +26,7 @@
 #include <set>
 
 #include "../../compat/compat.h"
+#include "../../compat/gate_owner.h"
 #include "kiln_hook.hpp"
 #include "package.h"
 #include "session.h"
@@ -511,6 +513,10 @@ void KILN_CALL on_ready(void*) {
            g_session.mods.size());
     for (const auto& m : g_session.mods)
         if (m.status != "waiting") H.mod_log(m.status == "rejected" ? KILN_LOG_WARN : KILN_LOG_INFO, m.id, m.status + ": " + m.reason);
+    // G5b (D13): each mod that waits for a world is a Gate sub-owner "dllmod:<id>" (kiln.gate report_json loaders[]); the
+    // packages carry their own code, so what they do in the game is best effort (the hook map, code_state, drift)
+    for (const auto& m : g_session.mods)
+        if (m.status == "waiting") kcompat::gate::sub_owner(H.api, H.owner, "dllmod", m.id);
 
     // no mods at all: nothing to say, nothing is hooked
     if (g_session.mods.empty()) {

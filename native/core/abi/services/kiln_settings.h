@@ -131,10 +131,12 @@ typedef struct KilnSettingsApi {
      * ENUM, F_UNKNOWN settings only with SET_ANY_VALUE. KILN_ERR_INVALID_ARGUMENT when refused: last_error says why
      * ("enemyDamageFactor: not a finite number ..."). A value outside the game's own range (info's min..max) is written as
      * any other; kiln.log says so once per setting, info sets F_OUTSIDE, and when `owner` is a Kiln mod's (Kiln.Host's
-     * "mod:<id>") or a SET mod's (kiln-set's "kiln-set/<folder>", since 0.2.0-dev.32) Kiln widens that bound for the mod in
-     * kiln/state/settings-bounds.json, which Kiln.Host (a Kiln mod's) or kiln-set (a SET mod's) submits at the next start as
-     * the mod's layer in the difficulty registry (source "kiln.settings"), so the game keeps the value; the mod's value
-     * back inside the range drops that widening, and a mod not installed at a start has none.
+     * "mod:<id>"), a SET mod's (kiln-set's "set:<folder>" since dev.32 round 3, "kiln-set/<folder>" before; since
+     * 0.2.0-dev.32) or an EMF package's (kiln-emf's "emf:<id>", since dev.32 round 3) Kiln widens that bound for the mod in
+     * kiln/state/settings-bounds.json, which Kiln.Host (a Kiln mod's), kiln-set (a SET mod's) or kiln-emf (an EMF
+     * package's) submits at the next start as the mod's layer in the difficulty registry (source "kiln.settings"), so the
+     * game keeps the value; the mod's value back inside the range drops that widening, so does kiln.gate removing the
+     * mod's value, and a mod not installed at a start has none.
      * out_before (may be NULL) = the value before. Setting the value it already has is OK and changes nothing. */
     KilnResult(KILN_CALL* set)(KilnOwner owner, uint32_t index, const KilnSettingValue* value, uint32_t flags,
                                KilnSettingValue* out_before);

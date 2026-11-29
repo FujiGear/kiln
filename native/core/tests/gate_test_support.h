@@ -149,6 +149,7 @@ struct Creatures {
         uint64_t a;
         std::string json;    // the bind write's json (list ops, or a saved list)
         uint32_t flags;      // the bind write's flags (KILN_GATE_BIND_F_SAVED)
+        std::string source;  // the bind write's source (a removal's: the removed mod, G5b)
     };
     std::vector<Call> calls;
     bool pending = false;       // writes answer PENDING (ECS-like)
@@ -251,7 +252,8 @@ struct Creatures {
             if (c->fault_next) { c->fault_next = false; throw std::runtime_error("fault"); }
             if (c->record)
                 c->calls.push_back(Call{w->bind, w->field, w->value, w->hi, w->owner, w->generation, k->a,
-                                        w->json.len ? std::string(w->json.ptr, w->json.len) : std::string(), w->flags});
+                                        w->json.len ? std::string(w->json.ptr, w->json.len) : std::string(), w->flags,
+                                        w->source.len ? std::string(w->source.ptr, w->source.len) : std::string()});
             if (c->refuse_writes || (c->refuse_key && c->refuse_key == k->a)) {
                 out->outcome = KILN_GATE_REFUSED;
                 std::snprintf(out->reason, sizeof out->reason, "gate:save_check:test: the binder refused");
@@ -290,7 +292,7 @@ struct Creatures {
             it->second.health += 10;  // "heal": +10
             out->after = vi(it->second.health);
             c->calls.push_back(Call{KILN_GATE_BIND_ACTION, w->field, w->value, w->hi, w->owner, w->generation, k->a,
-                                    w->json.len ? std::string(w->json.ptr, w->json.len) : std::string(), w->flags});
+                                    w->json.len ? std::string(w->json.ptr, w->json.len) : std::string(), w->flags, std::string()});
             return KILN_OK;
         };
         kind.persist_key = [](void*, const KilnGateKey* k, char* buf, size_t cap, size_t* len) -> KilnResult {

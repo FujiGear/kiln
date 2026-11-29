@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,11 @@ uint32_t field_by_lock_id(std::string_view registry, uint32_t lock_id) {
 ModState mod_state(std::string_view mod) {
     auto it = g_mods.find(std::string(mod));
     return it == g_mods.end() ? ModState::Absent : it->second;
+}
+std::map<std::string, ModState> g_hosted;  // G5b: what kiln-emf's bound packages say
+std::optional<ModState> hosted_state(std::string_view mod) {
+    auto it = g_hosted.find(std::string(mod));
+    return it == g_hosted.end() ? std::nullopt : std::optional<ModState>(it->second);
 }
 KilnResult restore(const Record& r, std::string*) {
     g_restored.push_back(r);
@@ -188,6 +194,12 @@ int main() {
               core.owner_state("nobody") == OwnerState::Unknown && core.owner_state("my-mod") == OwnerState::Loaded &&
               core.owner_state("failed-mod") == OwnerState::Installed,
           "adapter: the order rows' loaded and failed count; their silence is no evidence (Kiln.Saves' lists say what is gone)");
+    kiln::gate::g_hosted["emf:big_stacks"] = kiln::gate::ModState::Loaded;
+    kiln::gate::g_hosted["emf:gone"] = kiln::gate::ModState::Absent;
+    check(core.owner_state("emf:big_stacks") == OwnerState::Loaded && core.owner_state("emf:gone") == OwnerState::Absent &&
+              core.owner_state("emf:other") == OwnerState::Unknown,
+          "adapter (G5b): a hosted package kiln-emf bound is loaded, one it did not bind while it bound others is absent");
+    kiln::gate::g_hosted.clear();
     Record unknown;
     unknown.field = 99;
     unknown.name = "x";

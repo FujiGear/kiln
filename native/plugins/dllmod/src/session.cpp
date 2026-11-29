@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-dllmod: starts the packages through their own exports; what their code does is best effort, D13)
 // kiln-dllmod: starting Enshrouded ModLoader packages at a world's start (src/session.h).
 #include "session.h"
 

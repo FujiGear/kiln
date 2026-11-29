@@ -57,7 +57,8 @@ use kiln_abi::services::kiln_world::{
     KILN_ECS_OK, KILN_WORLD_SERVICE, KILN_WORLD_VERSION, KilnEcsContextInfo, KilnObjectRef,
     KilnWorldApi,
 };
-use kiln_abi::{KILN_OK, KILN_WORLD_KINDS, KILN_WORLD_SERVER, KilnEntity, KilnOwner};
+use kiln_abi::services::kiln_gate::{KILN_GATE_SERVICE, KILN_GATE_VERSION, KilnGateApi};
+use kiln_abi::{KILN_OK, KILN_WORLD_KINDS, KILN_WORLD_SERVER, KilnEntity, KilnOwner, KilnStr};
 use mlua::{Lua, Table, Value};
 use registry::{EcsRegistry, Resolved};
 use sfi_core::bindings::runtime::{RuntimeHost, RuntimeOperation as Op};
@@ -128,6 +129,8 @@ pub struct Ecs {
     handles: Handles,
     runtime: RefCell<Option<EcsRuntime>>,
     fields: RefCell<HashMap<(usize, String), Rc<InlineField>>>,
+    /// Each package's kiln.gate sub-owner "shroudforge:<package>" (lane G5b; 0: kiln.gate did not name it), by package id.
+    package_owners: RefCell<HashMap<String, KilnOwner>>,
 }
 
 /// The most inline field plans one VM keeps (ShroudForge's own bound, session/mod.rs:157-173).
@@ -143,6 +146,7 @@ impl Ecs {
             handles: Handles::new(),
             runtime: RefCell::new(None),
             fields: RefCell::new(HashMap::new()),
+            package_owners: RefCell::new(HashMap::new()),
         }
     }
     /// The same, with the runtime-create's part (the entity calls refuse without one: owner 0 is never accepted).
@@ -186,6 +190,46 @@ impl Ecs {
     /// kiln-sfi's owner (0 without the runtime-create's part).
     pub fn owner(&self) -> KilnOwner {
         self.runtime.borrow().as_ref().map_or(0, |r| r.owner)
+    }
+    /// The kiln.gate sub-owner of a ShroudForge package (lane G5b, DESIGN 5.2): `bind_foreign(kiln-sfi's owner,
+    /// "shroudforge", package)`, which reports as "shroudforge:<package>" (generation 0, revoked with kiln-sfi). Asked once
+    /// per package; 0 when kiln.gate is not running or refuses the name (its writes are then kiln-sfi's, as before).
+    pub fn package_owner(&self, package: &str) -> KilnOwner {
+        let host = self.owner();
+        if host == 0 || package.is_empty() {
+            return 0;
+        }
+        if let Some(owner) = self.package_owners.borrow().get(package) {
+            return *owner;
+        }
+        let owner = self.bind_package(host, package);
+        self.package_owners
+            .borrow_mut()
+            .insert(package.to_owned(), owner);
+        owner
+    }
+    fn bind_package(&self, host: KilnOwner, package: &str) -> KilnOwner {
+        let Ok(table) = self.services.bind::<KilnGateApi>(KILN_GATE_SERVICE, KILN_GATE_VERSION) else {
+            return 0;
+        };
+        let Ok(bind) = service_member!(table, KilnGateApi, bind_foreign) else {
+            return 0;
+        };
+        const LOADER: &str = "shroudforge";
+        let mut out: KilnOwner = 0;
+        // SAFETY: kiln_gate.h bind_foreign: two UTF-8 strings (copied by Kiln) and an out owner.
+        let result = unsafe {
+            self.services.call(
+                bind,
+                (
+                    host,
+                    KilnStr { ptr: LOADER.as_ptr().cast(), len: LOADER.len() },
+                    KilnStr { ptr: package.as_ptr().cast(), len: package.len() },
+                    &raw mut out,
+                ),
+            )
+        };
+        if result == KILN_OK { out } else { 0 }
     }
     /// ShroudForge's world session marker now (0 without one, or without the runtime-create's part).
     pub fn world_session(&self) -> u64 {

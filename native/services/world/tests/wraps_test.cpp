@@ -2304,8 +2304,13 @@ void abi(const char* path) {
     }
     {
         // ecs_registration, appended after the named services (since 0.2.0-dev.30.3), and its record.
-        auto& l = list("KilnWorldApiEcsRegistration", sizeof(KilnWorldApi));
+        auto& l = list("KilnWorldApiEcsRegistration", offsetof(KilnWorldApi, ecs_compare_exchange_by));
         F(KilnWorldApi, ecs_registration);
+    }
+    {
+        // ecs_compare_exchange_by, appended after ecs_registration (0.2.0-dev.32 round 3, the Gate, G5b).
+        auto& l = list("KilnWorldApiCompareExchangeBy", sizeof(KilnWorldApi));
+        F(KilnWorldApi, ecs_compare_exchange_by);
     }
     {
         auto& l = list("KilnEcsRegistrationDetail", sizeof(KilnEcsRegistrationDetail));

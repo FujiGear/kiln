@@ -644,4 +644,5 @@ pub struct KilnWorldApi {
     pub named_service_close: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
     pub named_service_compare_exchange: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *const core::ffi::c_void, *const core::ffi::c_void, *const core::ffi::c_void, u32, *mut core::ffi::c_void, *mut KilnMutationReply) -> KilnResult>,
     pub ecs_registration: Option<unsafe extern "C" fn(u32, u32, *mut KilnEcsRegistrationDetail) -> KilnResult>,
+    pub ecs_compare_exchange_by: Option<unsafe extern "C" fn(KilnOwner, KilnOwner, *const KilnObjectRef, u32, *const core::ffi::c_void, *const core::ffi::c_void, *const core::ffi::c_void, u32, *mut core::ffi::c_void, *mut KilnMutationReply) -> KilnResult>,
 }

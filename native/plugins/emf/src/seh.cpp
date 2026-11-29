@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // Structured-exception guards. Every function that holds a __try keeps no C++ object with a destructor in its frame.
 #include <intrin.h>
 

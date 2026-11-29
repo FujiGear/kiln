@@ -283,6 +283,9 @@
   "KilnWorldApiEcsRegistration": { "size": 656, "fields": [
     ["ecs_registration", 648]
   ] },
+  "KilnWorldApiCompareExchangeBy": { "size": 664, "fields": [
+    ["ecs_compare_exchange_by", 656]
+  ] },
   "KilnEcsRegistrationDetail": { "size": 56, "fields": [
     ["size", 0], ["status", 4], ["index", 8], ["component", 12], ["runtime_size", 16], ["flags", 20],
     ["storage_flags", 24], ["storage_hash", 28], ["storage_size", 32], ["template_hash", 36], ["template_size", 40],

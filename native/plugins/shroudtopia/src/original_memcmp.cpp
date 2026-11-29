@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-shroudtopia's memcmp shim for rule-selected mods: compares the exe file's original code; no game data written)
 // Only a rule-selected mod's IAT calls this shim. All state is retained with the pinned host and mod DLLs.
 #include "shroudtopia_internal.h"
 #include "../../compat/original_code_service.h"

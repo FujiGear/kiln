@@ -269,6 +269,22 @@ impl Ecs {
         desired: &[u8],
         depends: &[u8],
     ) -> Result<(), String> {
+        self.compare_exchange_for(None, handle, component, expected, mask, desired, depends)
+    }
+
+    /// The core for `host`'s package (lane G5b, the Gate): the same exchange of kiln-sfi's ref, recorded by kiln.gate
+    /// under the package's sub-owner "shroudforge:<package>" through kiln.world's `ecs_compare_exchange_by` (a core
+    /// without it, or a package kiln.gate does not name: `ecs_compare_exchange`, recorded under kiln-sfi as before).
+    pub(crate) fn compare_exchange_for(
+        &self,
+        host: Option<&dyn RuntimeHost>,
+        handle: u32,
+        component: u32,
+        expected: &[u8],
+        mask: &[u8],
+        desired: &[u8],
+        depends: &[u8],
+    ) -> Result<(), String> {
         if !self.can_write_component(component) {
             return Err(text::NO_WRITE_CONTEXT.into());
         }
@@ -276,6 +292,14 @@ impl Ecs {
             .world()
             .and_then(|table| service_member!(table, KilnWorldApi, ecs_compare_exchange))
             .map_err(|_| text::NO_GUARDED_UPDATES)?;
+        let on_behalf = host.map_or(0, |host| self.package_owner(host.owner_context().id()));
+        let exchange_by = if on_behalf != 0 {
+            self.world()
+                .and_then(|table| service_member!(table, KilnWorldApi, ecs_compare_exchange_by))
+                .ok()
+        } else {
+            None
+        };
         let size = desired.len();
         if expected.len() != size || mask.len() != size || depends.len() != size {
             return Err(text::SIZES.into());
@@ -287,23 +311,40 @@ impl Ecs {
             // SAFETY: an all-zero reply is valid (integers only).
             let mut reply: KilnMutationReply = unsafe { std::mem::zeroed() };
             reply.size = std::mem::size_of::<KilnMutationReply>() as u32;
-            // SAFETY: kiln_world.h ecs_compare_exchange: the caller's ref, four buffers of `size` bytes and a sized
-            // reply record.
+            // SAFETY: kiln_world.h ecs_compare_exchange(_by): the caller's ref, four buffers of `size` bytes and a sized
+            // reply record (and the package's owner, which only names the record).
             let result = unsafe {
-                self.services.call(
-                    exchange,
-                    (
-                        self.owner(),
-                        &raw const object,
-                        component,
-                        expected.as_ptr().cast::<core::ffi::c_void>(),
-                        mask.as_ptr().cast::<core::ffi::c_void>(),
-                        desired.as_ptr().cast::<core::ffi::c_void>(),
-                        size as u32,
-                        confirmed.as_mut_ptr().cast::<core::ffi::c_void>(),
-                        &raw mut reply,
+                match exchange_by {
+                    Some(by) => self.services.call(
+                        by,
+                        (
+                            self.owner(),
+                            on_behalf,
+                            &raw const object,
+                            component,
+                            expected.as_ptr().cast::<core::ffi::c_void>(),
+                            mask.as_ptr().cast::<core::ffi::c_void>(),
+                            desired.as_ptr().cast::<core::ffi::c_void>(),
+                            size as u32,
+                            confirmed.as_mut_ptr().cast::<core::ffi::c_void>(),
+                            &raw mut reply,
+                        ),
                     ),
-                )
+                    None => self.services.call(
+                        exchange,
+                        (
+                            self.owner(),
+                            &raw const object,
+                            component,
+                            expected.as_ptr().cast::<core::ffi::c_void>(),
+                            mask.as_ptr().cast::<core::ffi::c_void>(),
+                            desired.as_ptr().cast::<core::ffi::c_void>(),
+                            size as u32,
+                            confirmed.as_mut_ptr().cast::<core::ffi::c_void>(),
+                            &raw mut reply,
+                        ),
+                    ),
+                }
             };
             if result == KILN_ERR_INVALID_ARGUMENT {
                 return Err(text::FAILED.into());
@@ -452,7 +493,8 @@ pub fn write(
         mask.clone()
     };
     Ok(
-        match ecs.compare_exchange(
+        match ecs.compare_exchange_for(
+            Some(host),
             entity,
             component.component,
             &source,

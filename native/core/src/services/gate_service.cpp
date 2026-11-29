@@ -208,6 +208,7 @@ int32_t key_alive(uint32_t f, const KilnGateKey& k) { return g_gate ? g_gate->ke
 uint32_t field_by_name(std::string_view r, std::string_view f) { return g_gate ? g_gate->field_by_name(r, f) : 0; }
 uint32_t field_by_lock_id(std::string_view r, uint32_t id) { return g_gate ? g_gate->field_by_lock_id(r, id) : 0; }
 ModState mod_state(std::string_view mod) { return g_gate ? g_gate->mod_state(mod) : ModState::Absent; }
+std::optional<ModState> hosted_state(std::string_view mod) { return g_gate ? g_gate->hosted_state(mod) : std::nullopt; }
 KilnResult restore(const Record& r, std::string* why) { return g_gate ? g_gate->restore(r, why) : KILN_ERR_UNAVAILABLE; }
 KilnResult park(const Record& r) { return g_gate ? g_gate->park(r) : KILN_ERR_UNAVAILABLE; }
 KilnResult remove_absent(const Record& r) { return g_gate ? g_gate->remove_absent(r) : KILN_ERR_UNAVAILABLE; }
@@ -233,6 +234,7 @@ void set_view(uint32_t f, const KilnGateKey& k, const std::vector<HoldView>& h) 
 }
 KilnResult note_raw(KilnOwner o, const RawNote& n) { return g_gate ? g_gate->note_raw(o, n) : KILN_ERR_UNAVAILABLE; }
 KilnResult raw_closed(KilnHandle p, std::string_view outcome) { return g_gate ? g_gate->raw_closed(p, outcome) : KILN_ERR_UNAVAILABLE; }
+void note_loader(std::string_view loader, std::string_view detail) { Gate::note_loader(loader, detail); }
 
 // Both tables are in-core services: kiln.gate for every view; kiln.internal.gate only through the services' view (the
 // core's kiln.internal. name rule in api.cpp keeps it from plugins and managed mods).

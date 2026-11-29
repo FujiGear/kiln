@@ -500,7 +500,32 @@ void t_restored(KilnHandle h, const char* outcome) {
     if (g_registered.load(std::memory_order_acquire)) gate::raw_closed(h, outcome);
 }
 
-const NativeTier kTier{&t_read, &t_write, &t_patched, &t_restored, &gate_ready};
+// note_owned (G5b): a write the caller (a hosted loader: SET, Shroudtopia, EMF's in-place component diff) already made with
+// its own copy, recorded as the owner's raw entry like write_owned's: the bytes are not written again, never refused for the
+// memory's class (recorded with it), reverted with compare-before-write when the owner goes unless `removal` keeps them
+KilnResult t_noted(KilnOwner owner, uintptr_t a, const void* before, const void* after, size_t n, uint32_t removal,
+                   KilnStr source) {
+    if (!gate_ready()) return KILN_ERR_UNAVAILABLE;
+    Caller& c = owner_caller(owner);
+    c.writes.fetch_add(1, std::memory_order_relaxed);
+    gate::RawNote note;
+    note.address = a;
+    note.before.assign(n, '\0');
+    note.after.assign(n, '\0');
+    if (!copy_bytes(note.before.data(), reinterpret_cast<uintptr_t>(before), n) ||
+        !copy_bytes(note.after.data(), reinterpret_cast<uintptr_t>(after), n)) {
+        c.unrecorded.fetch_add(1, std::memory_order_relaxed);
+        return KILN_ERR_NOT_FOUND;
+    }
+    note.kind = KILN_GATE_RAW_WRITE;
+    note.removal = removal == KILN_GATE_REMOVAL_KEEP ? KILN_GATE_REMOVAL_KEEP : KILN_GATE_REMOVAL_REVERT;
+    note.source = source.len ? std::string(source.ptr, source.len) : std::string("kiln.hooks note_owned");
+    const KilnResult rc = gate::note_raw(owner, note);
+    if (rc != KILN_OK) c.unrecorded.fetch_add(1, std::memory_order_relaxed);
+    return rc;
+}
+
+const NativeTier kTier{&t_read, &t_write, &t_patched, &t_restored, &gate_ready, &t_noted};
 
 // hooks.json "nativeTier": who used the Native tier, and how much
 void map_section(void* json, const char* /*phase*/) {

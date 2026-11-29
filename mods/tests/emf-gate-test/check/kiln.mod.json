@@ -1,0 +1,8 @@
+{
+  "id": "emf-gate-check",
+  "name": "kiln-emf through the Gate: lab check (G5b)",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "entryAssembly": "EmfGateCheck.dll",
+  "side": "server"
+}

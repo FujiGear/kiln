@@ -239,4 +239,5 @@ pub struct KilnHooksApi {
     pub module_scan: Option<unsafe extern "C" fn(usize, KilnStr, *mut usize, u32, *mut u32) -> KilnResult>,
     pub write_owned: Option<unsafe extern "C" fn(KilnOwner, usize, *const core::ffi::c_void, usize) -> KilnResult>,
     pub read_owned: Option<unsafe extern "C" fn(KilnOwner, usize, *mut core::ffi::c_void, usize) -> KilnResult>,
+    pub note_owned: Option<unsafe extern "C" fn(KilnOwner, usize, *const core::ffi::c_void, *const core::ffi::c_void, usize, u32, KilnStr) -> KilnResult>,
 }

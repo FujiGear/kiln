@@ -3522,6 +3522,7 @@ struct Gate::Impl {
                     // there); an answer now drops the ticket.
                     bw.ticket = new_ticket(r.owner, c.key.field, W.kind, 0, &c.gkey);
                     pend(W, bw.ticket, cur, target, 0);
+                    bw.source = KilnStr{r.mod.data(), r.mod.size()};  // G5b: the removed mod, for what the binder keeps per mod
                     KilnGateResult res{};
                     bwrite(W, b, c.gkey, bw, &res, cur);
                     if (res.outcome == KILN_GATE_PENDING) {
@@ -3616,6 +3617,7 @@ struct Gate::Impl {
             KilnGateBindWrite bw{};
             bw.bind = KILN_GATE_BIND_REVERT;
             bw.value = r.base, bw.hi = r.base;
+            bw.source = KilnStr{r.mod.data(), r.mod.size()};  // G5b: the removed mod, for what the binder keeps per mod
             KilnGateResult res{};
             bwrite(W, b, c.gkey, bw, &res, cur);
             removed_row(W, r.mod, ref, res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted", {});
@@ -4390,8 +4392,76 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
             }
         }
     }
-    j += "]}";
+    j += "],\"loaders\":" + loaders_json();  // G5b
+    j += "}";
     return copy_out(j, buf, cap, out_len);
+}
+
+// ---- G5b: the loaders (D13, DESIGN 5.2) ----
+// The hosted ones are the hosts' bind_foreign packages (their sub-owners, by loader); "ownCode" says what of a package
+// kiln.gate does not see: a loader whose packages run their own native code beside the host APIs Kiln implements (EMF DLL
+// mods, Greeneye, Shroudtopia, Enshwick, Flame, DllMod, Ember) is "bestEffort" there (code_state, the hook map, drift name
+// what they did); a script loader whose every write goes through Kiln's host (SET, ShroudForge, EML) is "host". A separately
+// installed loader (note_loader: another loader's DLL in the process, seen after the fact) is a row with "how": "outside".
+namespace {
+std::mutex g_loaders_mu;
+std::vector<std::pair<std::string, std::string>> g_outside;  // loader, detail (at most 64)
+bool script_loader(const std::string& l) { return l == "set" || l == "shroudforge" || l == "eml" || l == "sfi"; }
+}  // namespace
+
+void Gate::note_loader(std::string_view loader, std::string_view detail) {
+    std::lock_guard l(g_loaders_mu);
+    for (auto& [n, d] : g_outside)
+        if (n == loader) return void(d.assign(detail.substr(0, 512)));
+    if (g_outside.size() < 64) g_outside.emplace_back(std::string(loader.substr(0, 64)), std::string(detail.substr(0, 512)));
+}
+
+std::string Gate::loaders_json() {
+    std::map<std::string, std::vector<std::string>> hosted;  // loader -> "<loader>:<package>" (live sub-owners)
+    {
+        std::lock_guard l(impl_->omu);
+        for (const auto& [k, sub] : impl_->foreign_owners) {
+            auto o = impl_->owners.find(sub);
+            if (o == impl_->owners.end() || o->second.revoked) continue;
+            hosted[std::get<1>(k)].push_back(o->second.mod);
+        }
+    }
+    std::string j = "[";
+    bool first = true;
+    for (auto& [loader, pkgs] : hosted) {
+        std::sort(pkgs.begin(), pkgs.end());
+        pkgs.erase(std::unique(pkgs.begin(), pkgs.end()), pkgs.end());
+        j += std::string(first ? "" : ",") + "{\"loader\":" + jesc(loader) + ",\"how\":\"hosted\",\"ownCode\":\"" +
+             (script_loader(loader) ? "host" : "bestEffort") + "\",\"packages\":[";
+        first = false;
+        for (size_t i = 0; i < pkgs.size(); ++i) j += (i ? "," : "") + jesc(pkgs[i]);
+        j += "]}";
+    }
+    std::lock_guard l(g_loaders_mu);
+    for (const auto& [n, d] : g_outside) {
+        j += std::string(first ? "" : ",") + "{\"loader\":" + jesc(n) + ",\"how\":\"outside\",\"bestEffort\":true,\"detail\":" + jesc(d) + "}";
+        first = false;
+    }
+    return j + "]";
+}
+
+// gate_host.h hosted_state (G5b): the loaders whose host binds every installed package before a world loads
+std::optional<ModState> Gate::hosted_state(std::string_view mod) {
+    const std::string m = lower(mod);
+    const size_t colon = m.find(':');
+    if (colon == std::string::npos || colon == 0) return std::nullopt;
+    const std::string loader = m.substr(0, colon);
+    if (loader != "emf") return std::nullopt;  // kiln-emf binds each discovered package at on_ready (mods.cpp prepare_mod)
+    bool any = false;
+    std::lock_guard l(impl_->omu);
+    for (const auto& [k, sub] : impl_->foreign_owners) {
+        if (std::get<1>(k) != loader) continue;
+        auto o = impl_->owners.find(sub);
+        if (o == impl_->owners.end() || o->second.revoked) continue;
+        if (o->second.mod == m) return ModState::Loaded;
+        any = true;
+    }
+    return any ? std::optional<ModState>(ModState::Absent) : std::nullopt;
 }
 
 KilnResult Gate::subscribe(KilnOwner owner, uint32_t mask, KilnGateNoticeFn fn, void* user, KilnHandle* out) {

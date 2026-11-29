@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // kiln-emf: loads unmodified EMF (Enshrouded Modding Framework 0.6.22, API v49, MIT) mods on Kiln. Shared state.
 //
 // Layout of the plugin:
@@ -140,6 +141,9 @@ struct Mod {
     std::atomic<uint64_t> api_scans{0};          // for_each_entity
     std::atomic<uint64_t> api_scan_entities{0};  // the ids those gave
     std::atomic<uint64_t> api_scan_ns{0};        // kiln-emf's time reading the entity map for them
+    // Its in-place component writes through get_component, attributed by diff (G5b, diff_attr.h): noted as raw entries of
+    // its sub-owner, not tracked (over the per-callback budget), or not recorded (kiln.gate's queue full, no Gate)
+    std::atomic<uint64_t> diff_writes{0}, diff_over{0}, diff_unrecorded{0};
 };
 // Adds one callback's time to its mod (plugin.cpp writes the totals into state/emf.json).
 void account(Mod* m, uint64_t ns);
@@ -156,6 +160,7 @@ const char* mod_name(const Mod* m);         // "?" for none
 void discover_mods();
 // While kiln-emf stands aside for the real EMF: lists the profile's EMF entries with what happens to each.
 void aside_mods();
+void prepare_mods();  // each discovered package's switch and owner (package_owner.h), before settings_bounds_on_ready
 void load_mods(const EmfApi* table);
 bool valid_mod_id(std::string_view id);
 
@@ -164,6 +169,7 @@ bool valid_mod_id(std::string_view id);
 // read by API functions that EMF allows only inside world callbacks (spawn, destroy, give_item) and by the command
 // functions (command_reply, command_sender).
 struct CommandRun;
+namespace diff { class Frame; }  // diff_attr.h
 // Plain per-thread counters: get_component runs tens of thousands of times a step for some mods, so it counts here and
 // the mod's atomics get the sum once, when the callback's ContextScope ends.
 struct ApiCounts {
@@ -175,8 +181,15 @@ struct Context {
     bool world_cb = false;      // inside on_tick / run_on_world / on_event / a command / a result callback
     std::shared_ptr<CommandRun> cmd;
     ApiCounts api;  // this scope's calls (an inner scope's calls go to its own mod)
+    diff::Frame* diff = nullptr;  // the callback's in-place write attribution (diff_attr.h), null outside world callbacks
 };
 extern thread_local Context t_ctx;
+
+// diff attribution (G5b, owner answer Q5; diff_attr.h): api_core.cpp sets these when kiln-emf runs with kiln.hooks'
+// note_owned; null (the host tests, an older core): no attribution, EMF exactly as before. begin: a frame for a world callback
+// of `m`; end: compares, notes the changes under m's sub-owner and refreshes the outer frame, then frees the frame.
+inline diff::Frame* (*g_diff_begin)() = nullptr;
+inline void (*g_diff_end)(Mod* m, diff::Frame* frame, diff::Frame* outer) = nullptr;
 
 struct ContextScope {
     Context saved;
@@ -186,8 +199,10 @@ struct ContextScope {
         t_ctx.world_cb = world_cb;
         t_ctx.cmd = std::move(cmd);
         t_ctx.api = {};
+        t_ctx.diff = world_cb && m && w && g_diff_begin ? g_diff_begin() : nullptr;
     }
     ~ContextScope() {
+        if (t_ctx.diff && g_diff_end) g_diff_end(t_ctx.mod, t_ctx.diff, saved.diff);
         if (Mod* m = t_ctx.mod) {
             const ApiCounts& a = t_ctx.api;
             if (a.reads) m->api_reads.fetch_add(a.reads, std::memory_order_relaxed);
@@ -200,6 +215,23 @@ struct ContextScope {
         t_ctx = saved;
     }
 };
+
+// ---------------------------------------------------------------------------------------------- owned calls ----
+// G5b: the calls kiln-emf makes for a mod go to the services' owner-taking members with the mod's sub-owner "emf:<mod>"
+// (the Gate's records then name the package: kiln.spawn spawn_by/destroy_by, kiln.combat attribute_add_by, kiln.build
+// break_box_by); a core without them, or no mod, takes the old member (counted under the service, as before the Gate).
+// Same call, same point, same results.
+inline KilnOwner owner_for(const Mod* m) { return m && m->owner ? m->owner : 0; }
+inline KilnResult spawn_as(const Mod* m, const KilnSpawnRequest* req, KilnEntity* out) {
+    if (owner_for(m) && S.spawn->header.size >= offsetof(KilnSpawnApi, spawn_by) + sizeof(void*) && S.spawn->spawn_by)
+        return S.spawn->spawn_by(owner_for(m), req, out);
+    return S.spawn->spawn(req, out);
+}
+inline KilnResult destroy_as(const Mod* m, KilnEntity e) {
+    if (owner_for(m) && S.spawn->header.size >= offsetof(KilnSpawnApi, destroy_by) + sizeof(void*) && S.spawn->destroy_by)
+        return S.spawn->destroy_by(owner_for(m), e);
+    return S.spawn->destroy(e);
+}
 
 // ---------------------------------------------------------------------------------------------- logging ---------
 void logf(int level, const char* fmt, ...);                       // kiln-emf's own lines
@@ -240,6 +272,8 @@ uint32_t fnv1a(std::string_view s);
 void dispatch_after_step(EmfWorld* w, uint8_t kind);  // run_on_world, events, commands, on_tick, setting changes
 void dispatch_server_pre();                            // saves events, world-setting writes, timers, commands.txt
 void install_ticks();
+void diff_on_ready();  // api_core.cpp: switches the diff attribution on when kiln.hooks has note_owned (G5b)
+void settings_bounds_on_ready();  // settings_bounds.cpp: the EMF packages' widened settings bounds as their layers (G5b)
 
 // ---------------------------------------------------------------------------------------------- the table -------
 const EmfApi* api_table();

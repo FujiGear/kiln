@@ -426,6 +426,11 @@ void test_removal() {
     f.turn();  // revoke noted; grace (1 turn)
     f.turn();
     check(f.cr.get(1).health == 100, "removal: a ONCE reverts when the field is still the mod's (300 -> 100)");
+    {
+        bool named = false;
+        for (const auto& c : f.cr.calls) named = named || (c.bind == KILN_GATE_BIND_REVERT && c.a == 1 && c.source == "a");
+        check(named, "removal: the binder's revert names the removed mod in source (G5b: kiln.settings drops its widened bound)");
+    }
     check(has(report(*f.g), R"("mod":"a","ref":"creatureState[e:1.1].health","outcome":"reverted")"), "report: removed[] says reverted");
     // keep
     const KilnOwner k = f.mod("k");
@@ -932,6 +937,11 @@ void test_persistence_seams() {
     f.turn();
     check(f.cr.get(1).stamina == 80, "restore: a loaded mod's hold is re-armed at load");
     check(f.cr.get(2).health == 100, "remove_absent: an absent mod's ONCE reverts (compare-before-write against last)");
+    {
+        bool named = false;
+        for (const auto& c : f.cr.calls) named = named || (c.bind == KILN_GATE_BIND_REVERT && c.a == 2 && c.source == "gone");
+        check(named, "remove_absent: the binder's revert names the absent mod in source (G5b)");
+    }
     check(f.cr.get(4).stamina == 50 && f.g->parked(0).size() == 1, "park: a failed mod's hold is parked (inactive, kept for the next save)");
     const std::string rep = report(*f.g);
     check(has(rep, R"("mod":"broken","ref":"creatureState.stamina","outcome":"parked")") && has(rep, R"("mod":"gone","ref":"creatureState[e:2.1].health","outcome":"reverted")"),
@@ -1321,9 +1331,45 @@ void test_review_saved_hold_base() {
     check(base2 == 40, "a saved hold that clamps: its base is the value beneath it (the game's 40, was 100)");
 }
 
+// G5b: report_json "loaders": the hosted loaders' packages from bind_foreign (by loader, live sub-owners only, own code best
+// effort for native-code loaders), and a loader installed beside Kiln (note_loader) as an outside, best-effort row
+void test_g5b_loaders() {
+    Fixture f;
+    const KilnOwner emf = f.core.make("plugin:kiln-emf"), set = f.core.make("plugin:kiln-set");
+    KilnOwner a = 0, b = 0, c = 0, again = 0;
+    auto bind = [&](KilnOwner host, const char* l, const char* p, KilnOwner* out) {
+        return f.g->bind_foreign(host, KilnStr{l, std::strlen(l)}, KilnStr{p, std::strlen(p)}, out);
+    };
+    check(bind(emf, "emf", "big_stacks", &a) == KILN_OK && bind(emf, "emf", "Herald", &b) == KILN_OK && bind(set, "set", "MyHeal", &c) == KILN_OK &&
+              bind(emf, "emf", "BIG_STACKS", &again) == KILN_OK && again == a,
+          "bind_foreign: sub-owners per package, one per name in any case");
+    kiln::gate::Gate::note_loader("shroudlink", "shroudlink_client.dll: installed beside Kiln");
+    std::string r = report(*f.g);
+    check(has(r, R"("loaders":[{"loader":"emf","how":"hosted","ownCode":"bestEffort","packages":["emf:big_stacks","emf:herald"]})"),
+          "loaders: EMF hosted, its packages, their own native code best effort: " + r.substr(r.find("\"loaders\""), 300));
+    check(has(r, R"({"loader":"set","how":"hosted","ownCode":"host","packages":["set:myheal"]})"), "loaders: SET's scripts go through Kiln's host");
+    check(has(r, R"({"loader":"shroudlink","how":"outside","bestEffort":true,"detail":"shroudlink_client.dll: installed beside Kiln"})"),
+          "loaders: a loader installed beside Kiln, best effort");
+    // hosted_state: kiln-emf binds every installed EMF package before a world loads, so the packages it bound are there and
+    // any other emf:<pkg> was uninstalled (its saved rows revert at load); other loaders cannot say
+    using kiln::gate::ModState;
+    check(f.g->hosted_state("emf:big_stacks") == ModState::Loaded && f.g->hosted_state("EMF:Herald") == ModState::Loaded &&
+              f.g->hosted_state("emf:gone") == ModState::Absent,
+          "hosted_state: a bound EMF package is loaded, one kiln-emf did not bind is absent");
+    check(!f.g->hosted_state("set:myheal") && !f.g->hosted_state("shroudtopia:x") && !f.g->hosted_state("hello") &&
+              !f.g->hosted_state(":x"),
+          "hosted_state: other loaders and plain mods: unknown");
+    f.core.revoke(emf);
+    f.turn();
+    check(!f.g->hosted_state("emf:gone") && !f.g->hosted_state("emf:big_stacks"), "hosted_state: no live EMF host: unknown");
+    r = report(*f.g);
+    check(!has(r, "emf:big_stacks\"]") && !has(r, R"("loader":"emf")") && has(r, R"("loader":"set")"), "a revoked host's packages leave the list");
+}
+
 }  // namespace
 
 int main() {
+    test_g5b_loaders();
     test_review_hold_value_beneath();
     test_review_release_fifo();
     test_review_same_turn_revert();

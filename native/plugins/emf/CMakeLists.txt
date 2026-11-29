@@ -5,6 +5,9 @@ kiln_plugin(emf
     src/plugin.cpp
     src/mods.cpp
     src/settings.cpp
+    src/settings_bounds.cpp
+    # kiln.settings' store of the widened bounds (G5b: the EMF packages' layers): pure, no Windows
+    "${CMAKE_SOURCE_DIR}/services/settings/bounds.cpp"
     src/api_core.cpp
     src/api_game.cpp
     src/api_spawn.cpp
@@ -45,6 +48,10 @@ target_include_directories(kiln-emf PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include
 add_library(emf-probe SHARED "${CMAKE_SOURCE_DIR}/../mods/tests/emf-test/probe/emf_probe.cpp")
 target_include_directories(emf-probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 set_target_properties(emf-probe PROPERTIES OUTPUT_NAME emf_probe RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")
+# G5b's Gate probe (mods/tests/emf-gate-test/probe): bin/emf-test/emf_gate_probe.dll, for the lab only
+add_library(emf-gate-probe SHARED "${CMAKE_SOURCE_DIR}/../mods/tests/emf-gate-test/probe/emf_gate_probe.cpp")
+target_include_directories(emf-gate-probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+set_target_properties(emf-gate-probe PROPERTIES OUTPUT_NAME emf_gate_probe RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")
 
 # Client-world probe (mods/tests/emf-client-test, since 0.2.0-dev.29): the client pass's programs.client-emf check, never
 # packaged as a player mod. Installed by hand into <game>/emf/mods/emf_client_probe/ with its mod.json.

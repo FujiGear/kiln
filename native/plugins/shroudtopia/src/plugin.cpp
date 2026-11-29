@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-shroudtopia: loads Shroudtopia mods; their ModContext writes are raw entries of shroudtopia:<mod>, their own code best effort)
 // kiln-shroudtopia.dll: a Kiln plugin (<game>/kiln/plugins/) that loads unmodified Shroudtopia mods (Shroudtopia 0.1.1
 // and its 1.0 compatibility release; C++ mods exporting CreateModInstance) without Shroudtopia's winmm.dll. It runs
 // them the way Shroudtopia's loader does (shroudtopia/dllmain.cpp, mod_loader.h upstream):

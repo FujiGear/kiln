@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-set: SET's game interface on Kiln's services; resource writes of a mod recorded as its set:<folder> raw entries, lua_api.cpp put)
 // kiln-set: SET's game interface (game.h) on Kiln's services. The refl:: helpers that walk type descriptors and the
 // res:: blob/label/GUID helpers are adapted from Shrouded Engine Tweaks runtime/game.cpp, Copyright (c) 2026 Cacaida,
 // MIT (licenses/ShroudedEngineTweaks-LICENSE.txt). Table lookups, systems, entities, events and resources go through
@@ -610,6 +611,7 @@ bool copyGuarded(void* dst, const void* src, size_t n) {
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 }
+bool res::read(void* dst, const void* src, size_t n) { return dst && src && n && copyGuarded(dst, src, n); }
 bool res::write(void* dst, const void* src, size_t n, uint32_t& prot) {
     std::lock_guard lock(g_write_mx);
     uintptr_t at = reinterpret_cast<uintptr_t>(dst);

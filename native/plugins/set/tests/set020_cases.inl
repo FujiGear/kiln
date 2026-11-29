@@ -278,7 +278,11 @@
   setValue(100);resourcePtr=data;resourceSize=20;
   lua_rawgeti(L,LUA_REGISTRYINDEX,one);pushRes(L,entry);lua_setfield(L,-2,"resource");lua_pop(L,1);
   logs.clear();
+  noted.clear();
   mustAs(L,one,"one","resource.value=150");assert(value()==150&&wlog::records()==1);
+  // G5b: the mod's resource write is its Gate raw entry too, KEEP: the write log puts it back when the mod stops (below)
+  assert(!noted.empty()&&noted.back().at==reinterpret_cast<uintptr_t>(data)&&noted.back().before[0]==100&&noted.back().after[0]==150&&
+         noted.back().removal==KILN_GATE_REMOVAL_KEEP);
   mustAs(L,two,"two","resource.value=160;resource.floating=2.5");assert(value()==160&&wlog::records()==2);
   wlog::leave("one",sink);                                            // two changed it too: it stays until two leaves
   assert(value()==160&&logged("stays changed: two changed it too")&&wlog::records()==2);

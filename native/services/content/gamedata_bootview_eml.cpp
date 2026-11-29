@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the EML archive view: kiln-eml's committed archive and its journal, which names each package's writes, archiveWriter rows)
 // kiln.content's kiln-backend inputs in kiln-content.dll (gamedata_bootview_eml.h): whether this start runs
 // the kiln backend (kiln.launch), kiln.eml.archive from kiln-eml's early export, the identity of the generation kiln-eml
 // committed for this launch, kiln.caps' rows and kiln.content's owner. Registered as the resource patches' base view

@@ -3524,6 +3524,7 @@
             "mid2": 184,
             "mid2_checked": 256,
             "module_scan": 320,
+            "note_owned": 344,
             "open_module": 312,
             "patch": 88,
             "raw_detour": 152,
@@ -3547,7 +3548,7 @@
             "write": 80,
             "write_owned": 328
           },
-          "size": 344
+          "size": 352
         },
         "KilnHooksModule": {
           "align": 8,
@@ -3667,7 +3668,7 @@
           "size": 16
         }
       },
-      "sha256": "713e39a6b29fbd603b2d0bc250ebe36da5950f4fc6dd4f3fb6fb7c0d0fe38b39"
+      "sha256": "0f645444fcf25656cd29d69557cf8cd065ca537658560d2b1217f331bc3aede6"
     },
     "native/core/abi/services/kiln_item_costs.h": {
       "function_macros": [],
@@ -7314,7 +7315,7 @@
           "size": 104
         }
       },
-      "sha256": "4ae98f7063ea9cfd9ffb81bdc29d138ba72c04da4da9213e0fa06ca00b2b839d"
+      "sha256": "0991501296daedc9947d3064326c754f9eb2352cbbdca21f0c6c4ea67b333094"
     },
     "native/core/abi/services/kiln_skills_client.h": {
       "function_macros": [],
@@ -10587,6 +10588,7 @@
             "component_hash": 104,
             "current_entity": 48,
             "ecs_compare_exchange": 592,
+            "ecs_compare_exchange_by": 656,
             "ecs_context_snapshot": 544,
             "ecs_query": 552,
             "ecs_registration": 648,
@@ -10662,7 +10664,7 @@
             "write_status": 264,
             "write_submit": 240
           },
-          "size": 656
+          "size": 664
         },
         "KilnWorldProgramInfo": {
           "align": 8,
@@ -10764,7 +10766,7 @@
           "size": 72
         }
       },
-      "sha256": "ea38dcc04a58e569f3c3b566b106e3f614c47c9d37ef1bd2b6817d8446c3b038"
+      "sha256": "534e553e11916d0e5b6c4b0b493cb2b049a7cbe1604e80acf21a0d78bcbb8f76"
     },
     "native/core/abi/services/kiln_world_budget.h": {
       "function_macros": [],
@@ -11159,7 +11161,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "3cade71f56ca436d78d9e7328b0a2dc135f86df9d29c0621173d143d70a20cae",
+    "src/layout.rs": "3d54c70982562edd7ac33ae95a19a19402a4f1266ba70ad87e0b6f0fb4fd852e",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -11192,7 +11194,7 @@
     "src/services/kiln_gate.rs": "1d9360b674cad67f27f6866a2ffeea18ed79e2fa4f48cf52018061991b97e7ad",
     "src/services/kiln_gate_actions.rs": "84d9d285174c4a4f5ca8c18636c1472e7057c882adad72d42422b3005b2b1ce5",
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
-    "src/services/kiln_hooks.rs": "cccad39416d314111ef53f6b8f2654b9a44710183b8bc780d56705016c706e06",
+    "src/services/kiln_hooks.rs": "e753bb3c895c620ba747dfd33fe44b666ad763d160f356cbc9ea696e2cb3634d",
     "src/services/kiln_item_costs.rs": "03ee279dcc3e9f4d9ac01b84bc12943d37cfa7bdbf2c0a8b03b20e780582e43e",
     "src/services/kiln_items.rs": "bbc31b2c66da92f6ef4afbced01011daceacf21fba72232e5b06b3b4d3721975",
     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",
@@ -11253,7 +11255,7 @@
     "src/services/kiln_ui_values.rs": "a13a3afbfb1ec443322ba4ae250fe499d13ce599a438ba0b9652f8e572073627",
     "src/services/kiln_vfx.rs": "046191c4ab30f4ccd99a52f7fc654e7fb53d74aaa4acaa072c8f86a36f0037a0",
     "src/services/kiln_window_clock.rs": "0fedf0f1d97e6aa1959ec46a483181fb930a6f83025a813c31b77bd820a8fa71",
-    "src/services/kiln_world.rs": "3cb0272179db9c198f154ce6c008837e4bb95245a2ec62993be78879c4b330b8",
+    "src/services/kiln_world.rs": "44098b84c8f7fb60fa61c35cb71aab364cfe9006efd6d760eae72b3a3cfacabd",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
     "src/services/mod.rs": "5d062a79ffeb1afacd6e8b34123058295c9b1d5fa73f6abd0a63e3585f9f9bc8"

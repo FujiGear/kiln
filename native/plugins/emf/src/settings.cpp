@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // EMF mod settings (API v13). Each mod's values live in <configDir>/emf/<id>.ini, section [<id>] (configDir =
 // KILN_PATH_CONFIG: the active profile's configDir, else <game>/kiln/config). The same section is mirrored into
 // <game>/emf/config/<id>.ini, the file EMF uses, because shipped mods read their switch and values there directly

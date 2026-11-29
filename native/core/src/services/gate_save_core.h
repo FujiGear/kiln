@@ -57,6 +57,8 @@ public:
     // any mod loads) say loaded or failed; their silence is no evidence (plugins and hosted packages are in no row).
     // Kiln.Saves' answer (managed mods, kiln-core's native mods) wins over them in the engine: it knows which failed.
     OwnerState owner_state(const std::string& mod) override {
+        // G5b: a hosted package whose host tells which of its packages are installed (kiln-emf)
+        if (const auto h = gate::hosted_state(mod)) return *h == gate::ModState::Loaded ? OwnerState::Loaded : OwnerState::Absent;
         switch (gate::mod_state(mod)) {
             case gate::ModState::Loaded: return OwnerState::Loaded;
             case gate::ModState::Failed: return OwnerState::Installed;

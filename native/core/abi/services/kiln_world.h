@@ -1379,6 +1379,18 @@ typedef struct KilnWorldApi {
      * KILN_ECS_ERR_UNREADABLE (the catalog moved during the read: read again); KILN_ERR_INVALID_ARGUMENT (out NULL or
      * short, world_kind out of range), out untouched. */
     KilnResult(KILN_CALL* ecs_registration)(uint32_t world_kind, uint32_t component, KilnEcsRegistrationDetail* out);
+
+    /* ---- since 0.2.0-dev.32 round 3 (the Gate, lane G5b; check header.size >= offsetof(KilnWorldApi, ecs_compare_exchange_by)
+     * + sizeof(void*); the table is 664 bytes with it) ----
+     * ecs_compare_exchange for `owner` on behalf of `on_behalf`: every check, the write, the results and the threads are
+     * ecs_compare_exchange's for `owner` (the ref must be owner's: another owner's ref is STALE, as there), and kiln.gate
+     * records a committed write under `on_behalf` instead (a hosted loader's package: kiln-sfi passes the package's kiln.gate
+     * sub-owner "shroudforge:<package>", so Conflicts names the package; CurrentTransform's frame fields are journaled as
+     * ecs_compare_exchange's are for its owner, other components are not journaled, as before). on_behalf 0: owner. */
+    KilnResult(KILN_CALL* ecs_compare_exchange_by)(KilnOwner owner, KilnOwner on_behalf, const KilnObjectRef* ref,
+                                                   uint32_t component, const void* expected, const void* mask,
+                                                   const void* desired, uint32_t bytes, void* confirmed,
+                                                   KilnMutationReply* reply);
 } KilnWorldApi;
 
 enum {
@@ -1443,7 +1455,9 @@ static_assert(offsetof(KilnWorldApi, named_service_open) == 616 && offsetof(Kiln
 static_assert(sizeof(KilnEcsRegistrationDetail) == 56 && offsetof(KilnEcsRegistrationDetail, template_hash) == 36 &&
                   offsetof(KilnEcsRegistrationDetail, layout_stamp) == 48,
               "KilnEcsRegistrationDetail layout");
-static_assert(offsetof(KilnWorldApi, ecs_registration) == 648 && sizeof(KilnWorldApi) == 656,
+static_assert(offsetof(KilnWorldApi, ecs_registration) == 648,
               "kiln.world ecs_registration appends at 648 (table 656 bytes, x64)");
+static_assert(offsetof(KilnWorldApi, ecs_compare_exchange_by) == 656 && sizeof(KilnWorldApi) == 664,
+              "kiln.world ecs_compare_exchange_by appends at 656 (table 664 bytes, x64; G5b)");
 #endif
 #endif

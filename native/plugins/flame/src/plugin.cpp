@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-flame: Flame mods as Gate sub-owners flame:<id>; a mod carries its whole runtime, best effort, D13; the exe's PE header for the build key)
 // kiln-flame.dll: a Kiln plugin (<game>/kiln/plugins/) that starts Flame mods, the format of Creative Mode (Nexus 146):
 // a folder with mod.json, flame.json {"dll": "<file>"}, and the mod's own data (sigs/, symbols/, settings). The mod
 // DLL carries its whole runtime; the contract between a Flame loader and a mod is one export, FlameStartRuntime,
@@ -20,6 +21,7 @@
 #include <set>
 
 #include "../../compat/compat.h"
+#include "../../compat/gate_owner.h"
 #include "kiln_flame.h"
 
 #include <psapi.h>
@@ -492,6 +494,10 @@ void KILN_CALL on_ready(void*) {
     // 3. start, on one worker thread (the way Flame's loader starts its mods: from a thread, not the loader lock)
     bool any = false;
     for (const auto& m : g_mods) any |= m->status.load() == KILN_FLAME_PENDING;
+    // G5b (D13): each mod Kiln starts is a Gate sub-owner "flame:<id>" (kiln.gate report_json loaders[]); a Flame mod
+    // carries its whole runtime, so what it does in the game is best effort (the hook map, code_state, drift name its DLL)
+    for (const auto& m : g_mods)
+        if (m->status.load() == KILN_FLAME_PENDING) kcompat::gate::sub_owner(H.api, H.owner, "flame", m->id);
     if (any) {
         if (HANDLE t = CreateThread(nullptr, 0, &worker, nullptr, 0, nullptr)) {
             CloseHandle(t);

@@ -597,7 +597,8 @@ pub fn set_scale(
     mask[SCALE].fill(1);
     // the whole component is depended on: one compare-exchange, a conflict anywhere is not tried again
     let depends = vec![1u8; before.len()];
-    match ecs.compare_exchange(
+    match ecs.compare_exchange_for(
+        Some(host),
         handle,
         transform.component,
         &before,

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-greeneye: Greeneye mods as Gate sub-owners greeneye:<id>; their hook-site jumps as raw entries; their own code best effort, D13)
 // kiln-greeneye.dll: a Kiln plugin (<game>/kiln/plugins/) that loads unmodified Greeneye Loader mods (GreeneyeHost
 // API 2, Greeneye Loader 1.2.2) without Greeneye's own dbgcore.dll. In on_ready, after every service is up and before
 // the game's entry point (the moment Greeneye Loader starts its mods):
@@ -22,6 +23,7 @@
 #include <set>
 
 #include "../../compat/compat.h"
+#include "../../compat/gate_owner.h"
 #include "kiln_hook.hpp"
 #include "greeneye_internal.h"
 #include "greeneye_json.h"
@@ -43,6 +45,23 @@ std::mutex g_mod_ids_mu;
 std::vector<std::string> g_mod_ids;  // ModLog index -> id
 std::string g_stepped_aside;
 bool g_hot = false;
+
+// G5b: each Greeneye mod's Gate sub-owner "greeneye:<id>" (kiln.gate bind_foreign under kiln-greeneye's owner), and the hook
+// sites' jumps the hook owner wrote for it as its raw entries (KEEP: code is behaviour, D7; the hook map still shows the
+// detours). The mods' own code beyond the host API is best effort (code_state, the hook map, drift), as before the Gate.
+std::mutex g_gate_mu;
+std::map<std::string, KilnOwner> g_gate_owners;
+KilnOwner gate_owner_of(const std::string& id) {
+    std::lock_guard lock(g_gate_mu);
+    auto it = g_gate_owners.find(id);
+    if (it == g_gate_owners.end()) it = g_gate_owners.emplace(id, kcompat::gate::sub_owner(H.api, H.owner, "greeneye", id)).first;
+    return it->second;
+}
+void note_jump(const std::string& id, uintptr_t at, const uint8_t* before, const uint8_t* after, size_t n) {
+    static const KilnHooksApi* hooks = kcompat::gate::hooks_with_note(H.api);
+    if (const KilnOwner o = hooks ? gate_owner_of(id) : 0)
+        kcompat::gate::note_write(hooks, o, at, before, after, n, KILN_GATE_REMOVAL_KEEP, "greeneye hook site");
+}
 fs::path g_state;
 
 struct Entry {
@@ -350,6 +369,7 @@ void KILN_CALL on_ready(void*) {
         plan.note.c_str(), g_entries.size(), g_hot ? "; hot reload on (greeneye\\hotreload.enable)" : "");
     hot::Init(g_side == KILN_SIDE_SERVER ? kGreeneyeServer : kGreeneyeClient, with_slash(game), g_hot, kiln_code_reader(),
               KILN_HOOKS_CODE_RANGE_MAX);
+    hot::SetNote(&note_jump);  // G5b
     size_t started = 0;
     for (auto& e : g_entries) {
         if (e.status != "candidate") {

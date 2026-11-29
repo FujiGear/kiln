@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-shroudtopia: ModContext memory.* writes as raw entries of the mod's sub-owner shroudtopia:<mod>; detours through kiln.hooks; the mods' own code best effort)
 // The ModContext of Shroudtopia's mod API (include/shroudtopia/shroudtopia.h), built on Kiln:
 //  - config.*: typed getters over shroudtopia.json "mods.<modKey>.<key>", with nlohmann::json's conversions (the
 //    library Shroudtopia itself uses), so a value reads the same as under Shroudtopia;
@@ -16,6 +17,7 @@
 #include <map>
 #include <mutex>
 
+#include "../../compat/gate_owner.h"
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"
 #include "shroudtopia_internal.h"
@@ -413,20 +415,47 @@ std::string link_name(const std::string& mod) {
     return s.empty() ? "?" : s;
 }
 
-// The owner a mod's hooks are filed under (g_detour_mu held): its own, so hooks.json and kiln.log name the mod.
+// The owner a mod's hooks and memory writes are filed under (g_detour_mu held): its own, so hooks.json, kiln.log and kiln.gate
+// name the mod. G5b: the Gate sub-owner "shroudtopia:<mod>" (kiln.gate bind_foreign under kiln-shroudtopia's owner,
+// generation 0, revoked with it; a plain owner of that name on a core without kiln.gate).
+std::mutex g_owners_mu;  // g_mod_owners: a leaf lock (owner_of runs under g_detour_mu and under g_memory_mu)
 KilnOwner owner_of(const std::string& mod) {
     if (mod.empty() || !H.api || !H.api->owner_create) return H.owner;
+    std::lock_guard owners(g_owners_mu);
     auto it = g_mod_owners.find(mod);
-    if (it == g_mod_owners.end())
-        it = g_mod_owners.emplace(mod, H.api->owner_create(kcompat::kstr("shroudtopia:" + link_name(mod)))).first;
+    if (it == g_mod_owners.end()) {
+        KilnOwner o = kcompat::gate::sub_owner(H.api, H.owner, "shroudtopia", link_name(mod));
+        it = g_mod_owners.emplace(mod, o ? o : H.owner).first;
+    }
     return it->second;
+}
+
+// G5b: a mod's ModContext memory write (Write, WriteToReadOnlyMemory, WriteJump, ApplyPatch) lands exactly as before
+// (write_any's own copy), then is the mod's raw entry in kiln.gate (kiln.hooks note_owned: the bytes before and after,
+// journaled, in Conflicts). A data Write is reverted with compare-before-write when the mod's owner goes (D11); code
+// (WriteJump, ApplyPatch, WriteToReadOnlyMemory) is KEEP: it is behaviour (D7), never rewritten under running threads by the
+// Gate, and ApplyPatch's originals come back at unload as before. The bytes before are read first; when they cannot be read
+// the write is not recorded (best effort).
+bool owned_write(uintptr_t address, const void* data, size_t size, const char* what, uint32_t removal) {
+    static const KilnHooksApi* hooks = kcompat::gate::hooks_with_note(H.api);
+    std::vector<uint8_t> before;
+    if (hooks && size && size <= 64 * 1024) {
+        before.resize(size);
+        if (!read_any(address, before.data(), size)) before.clear();
+    }
+    if (!write_any(address, data, size)) return false;
+    if (!before.empty()) {
+        const KilnOwner o = owner_of(current_mod());
+        if (o != H.owner) kcompat::gate::note_write(hooks, o, address, before.data(), data, size, removal, what);
+    }
+    return true;
 }
 
 // ---- the ModContext functions, as Shroudtopia's loader passes them ----
 void ctx_log(const char* msg) { log_line(current_mod(), msg ? msg : ""); }
 
 bool ctx_write_ro(LPVOID target, LPVOID data, SIZE_T size) {
-    const bool ok = write_any(reinterpret_cast<uintptr_t>(target), data, size);
+    const bool ok = owned_write(reinterpret_cast<uintptr_t>(target), data, size, "shroudtopia WriteToReadOnlyMemory", KILN_GATE_REMOVAL_KEEP);
     if (!ok) ctx_log("Failed to write to read-only memory");
     return ok;
 }
@@ -435,7 +464,7 @@ uintptr_t ctx_find_pattern(const char* pattern, const char* mask, uintptr_t star
     return find_pattern(pattern, mask, start, length);
 }
 
-bool ctx_write(uintptr_t address, const void* buffer, size_t size) { return write_any(address, buffer, size); }
+bool ctx_write(uintptr_t address, const void* buffer, size_t size) { return owned_write(address, buffer, size, "shroudtopia Write", KILN_GATE_REMOVAL_REVERT); }
 bool ctx_read(uintptr_t address, void* buffer, size_t size) { return read_any(address, buffer, size); }
 
 void ctx_write_jump(LPVOID target, LPVOID destination) {
@@ -449,7 +478,7 @@ void ctx_write_jump(LPVOID target, LPVOID destination) {
     uint8_t jmp[5] = {0xE9};
     const int32_t rel = static_cast<int32_t>(static_cast<uint32_t>(to - next));
     std::memcpy(jmp + 1, &rel, 4);
-    if (!write_any(reinterpret_cast<uintptr_t>(target), jmp, sizeof jmp)) ctx_log("Failed to write jump");
+    if (!owned_write(reinterpret_cast<uintptr_t>(target), jmp, sizeof jmp, "shroudtopia WriteJump", KILN_GATE_REMOVAL_KEEP)) ctx_log("Failed to write jump");
 }
 
 LPVOID ctx_alloc_near(LPVOID address, SIZE_T size) {
@@ -483,7 +512,7 @@ bool ctx_apply_patch(uintptr_t address, uint8_t* opcode, size_t size) {
     if (!read_any(address, patch.original.data(), size)) return false;
     // Reserve the record before writing: an allocation failure must not leave an untracked patch.
     g_patches.push_back(std::move(patch));
-    if (write_any(address, opcode, size)) return true;
+    if (owned_write(address, opcode, size, "shroudtopia ApplyPatch", KILN_GATE_REMOVAL_KEEP)) return true;
     if (write_any(address, g_patches.back().original.data(), size)) g_patches.pop_back();
     // If a concurrent mapping change defeated the rollback, retain its snapshot for shutdown to retry.
     return false;

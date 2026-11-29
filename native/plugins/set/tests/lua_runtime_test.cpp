@@ -15,6 +15,7 @@
 #include "../src/inspector.h"
 #include <memory>
 
+#include "services/kiln_gate.h"
 #include "services/kiln_hooks.h"
 #include "imgui/imgui.h"  // the vendored ImGui kiln.ui passes input_text flags to: the mock honours its real values
 namespace kset { void bindHooks(const KilnApi* api, KilnOwner owner); }
@@ -50,7 +51,13 @@ KilnHooksApi hooksApi{};
 std::map<std::string,uintptr_t> hookScans;
 std::map<uintptr_t,std::pair<KilnMidFn,void*>> hookMids;
 bool hooksOn=true;
+// G5b: the SET mods' writes noted to kiln.gate through kiln.hooks note_owned (lua_api.cpp put)
+struct Noted{KilnOwner owner;uintptr_t at;std::vector<uint8_t> before,after;uint32_t removal;std::string source;};
+std::vector<Noted> noted;
 void initHooks(){
+ hooksApi.note_owned=[](KilnOwner o,uintptr_t at,const void* b,const void* a,size_t n,uint32_t removal,KilnStr src)->KilnResult{
+  noted.push_back({o,at,std::vector<uint8_t>(static_cast<const uint8_t*>(b),static_cast<const uint8_t*>(b)+n),
+                   std::vector<uint8_t>(static_cast<const uint8_t*>(a),static_cast<const uint8_t*>(a)+n),removal,std::string(src.ptr,src.len)});return KILN_OK;};
  hooksApi.header={sizeof(hooksApi),2};
  hooksApi.read=[](uintptr_t at,void* dst,size_t n)->KilnResult{if(!at)return KILN_ERR_INVALID_ARGUMENT;memcpy(dst,reinterpret_cast<const void*>(at),n);return KILN_OK;};
  hooksApi.scan=[](KilnStr p,uintptr_t* out,uint32_t,uint32_t* count)->KilnResult{auto it=hookScans.find(std::string(p.ptr,p.len));if(it==hookScans.end()){*count=0;return KILN_ERR_NOT_FOUND;}*count=1;out[0]=it->second;return KILN_OK;};
@@ -240,6 +247,16 @@ auto root=std::filesystem::path(argv[1])/"mods";std::filesystem::remove_all(root
  gWorld=1;gInWorld=true;
  must(L,two,"h=Ecs.get(1,'Health');assert(getmetatable(h)==false);h.value=7;h.choice='Negative';assert(h.choice==-1)");
  uint32_t old=0;memcpy(&old,component,4);assert(old==7);
+ {  // G5b: a chunk that is no mod's code (the console's) is no mod's write: nothing noted; the mod's own write is its Gate raw
+    // entry, under its own owner, with the bytes before and after (reverted at its removal)
+  assert(noted.empty());
+  mustAs(L,two,"two","h.value=9");
+  const KilnOwner twoGate=gSystemOwners.count("two")?static_cast<KilnOwner>(gSystemOwners.at("two")):0;bool found=false;
+  for(const auto& n:noted) found=found||(n.owner==twoGate&&n.at==reinterpret_cast<uintptr_t>(component)&&n.after.size()==4&&n.after[0]==9&&
+                                        n.before[0]==7&&n.removal==KILN_GATE_REMOVAL_REVERT&&n.source=="set");
+  assert(twoGate&&found);
+  must(L,two,"h.value=7");
+ }
  actual=4;assert(!run(L,two,"h.floating=1"));assert(component[4]==0);actual=20;
  assert(!run(L,two,"h.floating=math.huge"));assert(!run(L,two,"h.floating=0/0"));assert(!run(L,two,"h.floating=1e100"));
  auto fields=ts[3].fields;ts[3].fields={{"loop",3,0}};
@@ -257,6 +274,7 @@ auto root=std::filesystem::path(argv[1])/"mods";std::filesystem::remove_all(root
  must(L,two,"assert(resource.value==11)");
  uint8_t nextResource[20]{};uint32_t second=22;memcpy(nextResource,&second,4);resourcePtr=nextResource;previousResource.reset();
  must(L,two,"assert(resource.value==22);resource.value=23");memcpy(&second,nextResource,4);assert(second==23);
+
  resourceSize=4;assert(!run(L,two,"resource.floating=2"));resourceSize=20;
  tickThread=false;assert(!run(L,two,"local x=resource.value"));tickThread=true;
  resourcePtr=nullptr;assert(!run(L,two,"local x=resource.value"));

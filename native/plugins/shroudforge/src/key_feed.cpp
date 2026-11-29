@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (hosted ShroudForge's key state: reads of the game's input, no game data written)
 // kiln-shroudforge: the key state behind ShroudForge's mod shortcuts (shroudforge.input.is_keybind_down,
 // was_keybind_pressed). ShroudForge's runtime reads it from a hidden helper, <game>/shroudforge/shroudforge.exe
 // --keyboard-input, which Kiln's bundled component does not ship. A runtime built from Kiln's fork has seven optional

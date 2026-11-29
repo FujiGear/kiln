@@ -58,6 +58,11 @@ void StartWatcher();
 // A safe point offered from outside (Kiln's client-world tick): pending reloads may happen here.
 void PollFromKiln();
 
+// G5b: a hook site's jump the hook owner wrote for a mod (told after the stopped threads resumed, never while they are
+// stopped): plugin.cpp records it as the mod's raw entry in kiln.gate (greeneye:<mod>, KEEP: code is behaviour, D7).
+using NoteFn = void (*)(const std::string& mod_id, uintptr_t at, const uint8_t* before, const uint8_t* after, size_t n);
+void SetNote(NoteFn fn);
+
 void Stop(); // stop reload work; code and generated trampolines remain pinned for live mod threads
 std::vector<ModState> Describe();
 

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Windows adapter for foreign_scan.h. No foreign code is called, and no module or game bytes are written.
+// gate: binder hooks (a separately installed loader, read after the fact: shroudlink's client addon scans live code before Kiln
+// hooks; Kiln reads its module's own code and log to wait, never game data, and names it in kiln.gate's report as an outside
+// loader, best effort: D13)
 #include "foreign_scan.h"
 
 #include <windows.h>
@@ -9,6 +12,7 @@
 
 #include "common.h"
 #include "log.h"
+#include "services/gate_host.h"
 #include "sigdb.h"
 
 namespace kiln::foreign {
@@ -124,6 +128,9 @@ void wait_for_scanners(uint64_t log_from) {
         const uint64_t elapsed = static_cast<uint64_t>(now_ms()) - started;
         const WaitResult r = wait_for_addon(env, elapsed >= kWaitMs ? 0 : kWaitMs - elapsed);
         g_waits.push_back({name, r.end, r.waited_ms, r.line});
+        // G5b (D13): a loader installed beside Kiln, seen after the fact: its writes are best effort (the hook map, drift)
+        gate::note_loader("shroudlink", name + ": shroudlink's client addon, installed beside Kiln (not hosted); its hooks and writes "
+                                               "are seen after the fact (state/hooks.json foreign rows, the drift probe)");
         if (r.end == WaitEnd::Ready || r.end == WaitEnd::Hooked)
             KLOG_I("foreign: %s finished scanning (%s after %llu ms); Kiln goes on", name.c_str(), wait_end_name(r.end),
                    static_cast<unsigned long long>(r.waited_ms));

@@ -7,7 +7,9 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "kiln_api.h"
 #include "services/kiln_hooks.h"
@@ -30,6 +32,15 @@ bool seh_call(void (*fn)(void*), void* ctx, unsigned long*) {
     return true;
 }
 uint64_t KILN_CALL game_world_session(uint32_t) { return 0; }
+// the Gate's frame binder (gate_frame.cpp): what a committed compare-exchange recorded, and for whom (G5b)
+KilnOwner g_noted_owner = 0;
+uint32_t g_noted_entity = 0, g_noted_length = 0;
+std::vector<uint8_t> g_noted_after;
+void gate_frame_note_write(KilnOwner owner, uint32_t entity, uint32_t, const uint8_t*, const uint8_t* after, uint32_t length,
+                           const std::string&) {
+    g_noted_owner = owner, g_noted_entity = entity, g_noted_length = length;
+    g_noted_after.assign(after, after + length);
+}
 }  // namespace kw
 
 namespace {
@@ -108,6 +119,29 @@ int main() {
     check(kw::t_ecs_registration(KILN_WORLD_SERVER, 1, &d) == KILN_ERR_UNAVAILABLE && d.status != KILN_ECS_OK &&
               d.template_hash == 0,
           "ecs_registration: without entity reads it is unavailable and names no type");
+    // G5b: ecs_compare_exchange_by is in the table at 656 (664 bytes), answers as ecs_compare_exchange where writes are off,
+    // and a committed CurrentTransform exchange is recorded under the package it was made for (on_behalf), not the ref's owner
+    check(offsetof(KilnWorldApi, ecs_compare_exchange_by) == 656 && sizeof(KilnWorldApi) == 664, "ecs_compare_exchange_by appends at 656");
+    {
+        KilnObjectRef ref{};
+        ref.entity = 4711;
+        std::vector<uint8_t> was(56, 1), want(56, 2), mask(56, 0), confirmed(56, 0);
+        for (int i = 0; i < 4; ++i) mask[i] = 1;
+        KilnMutationReply a{}, b{};
+        a.size = b.size = sizeof a;
+        const KilnResult ra = kw::t_ecs_compare_exchange(other, &ref, 0x027ac564u, was.data(), mask.data(), want.data(), 56, confirmed.data(), &a);
+        const KilnResult rb = kw::t_ecs_compare_exchange_by(other, 99, &ref, 0x027ac564u, was.data(), mask.data(), want.data(), 56, confirmed.data(), &b);
+        std::printf("     (writes off: rc %d / %d, status %u / %u)\n", ra, rb, a.status, b.status);
+        check(ra == rb && a.status == b.status && ra != KILN_OK && kw::g_noted_owner == 0,
+              "ecs_compare_exchange_by: where writes are off it answers what ecs_compare_exchange answers, and records nothing");
+        kw::cas_noted(99, &ref, 0x027ac564u, was.data(), mask.data(), want.data(), 56);
+        check(kw::g_noted_owner == 99 && kw::g_noted_entity == 4711 && kw::g_noted_length == 56 && kw::g_noted_after[0] == 2 &&
+                  kw::g_noted_after[3] == 2 && kw::g_noted_after[4] == 1,
+              "a committed exchange's record: under on_behalf, the masked bytes after it");
+        kw::g_noted_owner = 0;
+        kw::cas_noted(99, &ref, 0x1234u, was.data(), mask.data(), want.data(), 56);
+        check(kw::g_noted_owner == 0, "another component's exchange is not journaled (as before)");
+    }
     std::printf(g_failed ? "ecs_prod_test: %d FAILED\n" : "ecs_prod_test: all passed\n", g_failed);
     return g_failed ? 1 : 0;
 }

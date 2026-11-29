@@ -521,6 +521,22 @@ typedef struct KilnHooksApi {
      * 1 MiB. Any thread. */
     KilnResult(KILN_CALL* write_owned)(KilnOwner owner, uintptr_t addr, const void* src, size_t n);
     KilnResult(KILN_CALL* read_owned)(KilnOwner owner, uintptr_t addr, void* dst, size_t n);
+
+    /* note_owned (since 0.2.0-dev.32 round 3, lane G5b): n bytes the caller ALREADY wrote at addr for `owner`, recorded as
+     * kiln.gate's raw entry of that owner with the bytes before and after, as write_owned's write would be; nothing is
+     * written. For a host whose own writes must stay its own (a hosted loader that never lifts page protection, SET; one
+     * that copies with its own guard, Shroudtopia's memory helpers; an in-place write found afterwards by comparing,
+     * EMF's get_component pointers): the value lands exactly as before, and the Gate names, journals and reports it.
+     * removal: KILN_GATE_REMOVAL_REVERT (or DEFAULT): when the owner goes the bytes before come back if the memory still
+     * holds `after` (compare-before-write; else kept, reported "drifted"); KILN_GATE_REMOVAL_KEEP: they stay (the host
+     * puts them back itself). Repeated notes of one owner at one address make one row (the first `before`, the last
+     * `after`, a count). source: the report's label for the row ("emf get_component CurrentTransform"), may be empty.
+     * KILN_OK: recorded at the raw world's next Gate turn. KILN_ERR_INVALID_ARGUMENT: owner 0, before or after NULL, n 0
+     * or over 4096, a bad removal; KILN_ERR_REVOKED: an owner the Gate cannot name; KILN_ERR_BUFFER_TOO_SMALL: the
+     * Gate's queue is full; KILN_ERR_UNAVAILABLE: kiln.gate is not running (nothing recorded). The bytes are copied
+     * under a fault guard (KILN_ERR_NOT_FOUND when before or after cannot be read). Any thread, never waits for a turn. */
+    KilnResult(KILN_CALL* note_owned)(KilnOwner owner, uintptr_t addr, const void* before, const void* after, size_t n,
+                                      uint32_t removal, KilnStr source);
 } KilnHooksApi;
 
 #ifdef __cplusplus
@@ -536,7 +552,8 @@ static_assert(offsetof(KilnHooksApi, open_module) == 312, "open_module is append
 static_assert(offsetof(KilnHooksApi, module_scan) == 320, "module_scan is appended at 320");
 static_assert(offsetof(KilnHooksApi, write_owned) == 328, "write_owned is appended at 328");
 static_assert(offsetof(KilnHooksApi, read_owned) == 336, "read_owned is appended at 336");
-static_assert(sizeof(KilnHooksApi) == 344, "KilnHooksApi is 344 bytes");
+static_assert(offsetof(KilnHooksApi, note_owned) == 344, "note_owned is appended at 344");
+static_assert(sizeof(KilnHooksApi) == 352, "KilnHooksApi is 352 bytes");
 static_assert(sizeof(KilnHooksModule) == 48, "KilnHooksModule is 48 bytes");
 #else
 _Static_assert(offsetof(KilnHooksApi, read_original) == 296, "read_original is appended at 296");
@@ -545,7 +562,8 @@ _Static_assert(offsetof(KilnHooksApi, open_module) == 312, "open_module is appen
 _Static_assert(offsetof(KilnHooksApi, module_scan) == 320, "module_scan is appended at 320");
 _Static_assert(offsetof(KilnHooksApi, write_owned) == 328, "write_owned is appended at 328");
 _Static_assert(offsetof(KilnHooksApi, read_owned) == 336, "read_owned is appended at 336");
-_Static_assert(sizeof(KilnHooksApi) == 344, "KilnHooksApi is 344 bytes");
+_Static_assert(offsetof(KilnHooksApi, note_owned) == 344, "note_owned is appended at 344");
+_Static_assert(sizeof(KilnHooksApi) == 352, "KilnHooksApi is 352 bytes");
 _Static_assert(sizeof(KilnHooksModule) == 48, "KilnHooksModule is 48 bytes");
 #endif
 

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt process plumbing (whether a loaded module is the DLL file its path names: PE headers of modules, no game data)
 // kcompat::module_is_file: whether a loaded module is the DLL file its path names. Header-only; used by the
 // compatibility plugins' own-loader checks (compat.h module_in_dir, kiln-flame, kiln-shroudtopia, kiln-ember,
 // kiln-enshwick, kiln-greeneye) and by kiln-set's coexist.h.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // EMF mods: where they are (the legacy <game>/emf/mods folder and the active Kiln profile's "emf" entries), their
 // mod.json, version ranges in "depends", the load order, and the load itself (LoadLibraryExW + emf_mod_load under a
 // fault guard; never FreeLibrary). Rules follow EMF 0.3.3's docs/modding/reference.md ("Where mods live", "mod.json",
@@ -13,6 +14,8 @@
 #include "compat_ticks.h"
 #include "emf_internal.h"
 #include "../../compat/compat.h"
+#include "../../compat/gate_owner.h"
+#include "package_owner.h"
 #include "v26_model.h"
 #include "nlohmann/json.hpp"
 
@@ -770,11 +773,16 @@ void load_thunk(void* p) {
 namespace {
 
 void prepare_mod(Mod* m) {
-    m->owner = g_api->owner_create(kstr("emf:" + m->id));
     if (m->status == EMF_MOD_PENDING || m->status == EMF_MOD_DISABLED) {
         settings_load_mod(m);  // reads the switch: enabled=0 in the ini disables it
         if (m->status == EMF_MOD_PENDING) m->enabled = settings_enabled(m, m->enabled_default);
     }
+    // the package's Gate sub-owner "emf:<id>" (bind_foreign under kiln-emf's owner, generation 0, revoked with kiln-emf;
+    // a plain owner of that name on a core without kiln.gate): log lines, content layers and every write made for it.
+    // Review of G5b: a package switched off (in the profile, or enabled=0) gets the plain owner instead, so kiln.gate counts
+    // it absent as a .disabled Kiln mod: its saved rows revert at the world's load (package_owner.h). After the switch is
+    // read, so settings_load_mod's own lines name the package by its id under kiln-emf.
+    m->owner = package_owner(g_api, g_owner, m->id, switched_off(m->status, m->enabled));
 }
 
 Mod* add_bundled_lua() {
@@ -806,12 +814,18 @@ Mod* add_bundled_lua() {
 
 }  // namespace
 
+// Review of G5b: each discovered package's switch and owner, before settings_bounds_on_ready (which leaves the switched-off
+// packages' widened bounds out) and load_mods
+void prepare_mods() {
+    std::lock_guard lock(g_mods_mutex);
+    for (const auto& up : g_mods) prepare_mod(up.get());
+}
+
 void load_mods(const EmfApi* table) {
     std::vector<Mod*> order;
     {
         std::lock_guard lock(g_mods_mutex);
-        for (const auto& up : g_mods) prepare_mod(up.get());
-        Mod* bundled = add_bundled_lua();
+        Mod* bundled = add_bundled_lua();  // prepare_mods prepared the discovered ones
         order = resolve_order();
         if (bundled && bundled->status == EMF_MOD_PENDING &&
             std::ranges::none_of(g_mods, [](const auto& m) {

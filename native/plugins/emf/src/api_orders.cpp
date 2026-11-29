@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // The EmfApi table, v39 enemy orders (enemy_order, enemy_order_cancel, enemy_target) and v40 move orders (enemy_move,
 // enemy_move_cancel, enemy_moving), since 0.2.0-dev.31.13. The rules are orders_model.* (no game); this file gives it
 // Kiln's services:

@@ -11,6 +11,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -75,6 +76,14 @@ uint32_t field_by_lock_id(std::string_view registry, uint32_t lock_id);
 // A mod as the order (set_mod_order) knows it.
 enum class ModState { Loaded, Failed, Absent };
 ModState mod_state(std::string_view mod);
+// G5b: a hosted loader's package ("<loader>:<package>") as its host tells it. A host whose loader binds every installed package
+// before a world loads (kiln-emf: each discovered EMF package at on_ready) says which are there: Loaded when its host bound it
+// this session, Absent when the host bound other packages of that loader but not this one (it was uninstalled, or it is switched
+// off: kiln-emf gives a package switched off in the profile or by enabled=0 a plain owner, as Kiln.Saves counts a .disabled
+// Kiln mod absent; its saved rows revert or are kept as they asked). A package that failed to load is bound, so Loaded (its
+// rows are adopted, not parked as Q2 asks: the live value is the same, the report says "adopted"). Unknown (nullopt) for every
+// other loader, or when no package of the loader is bound (nobody can account for it: kept aside, never reverted).
+std::optional<ModState> hosted_state(std::string_view mod);
 // At world load, per saved record whose key matched (G1b decides by mod_state):
 //  - restore: the mod loaded: a hold is re-armed under the mod's live owner (or kept armed until it appears), a ONCE row
 //    (or a list row: last_json) is kept as a journal row (revertible later); on a KILN_GATE_F_RESTORE field (a value its
@@ -140,5 +149,12 @@ KilnResult note_raw(KilnOwner owner, const RawNote& note);
 // The back-end restored a patch itself (an old unpatch, revoke or revoke_owner): its row closes with `outcome`
 // ("restored", "unpatched") at the raw world's next turn. Any thread, a queue push only.
 KilnResult raw_closed(KilnHandle patch, std::string_view outcome);
+
+// ---- loaders (G5b, owner decision D13: other loaders are read after the fact and labelled best effort) ----
+// A loader installed beside Kiln, not hosted by it (foreign_scan.cpp: shroudlink's client addon), seen in this process:
+// report_json "loaders" lists it with "how": "outside", "bestEffort": true and `detail` (one row per loader; a later
+// note replaces its detail). The hosted loaders' rows come from bind_foreign's sub-owners. Any thread, also before kiln.gate
+// starts (boot's foreign scan runs at the game's entry point).
+void note_loader(std::string_view loader, std::string_view detail);
 
 }  // namespace kiln::gate

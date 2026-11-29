@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-enshwick: Enshwick mods as Gate sub-owners enshwick:<folder>; Enshwick's own loader runs them, their code is best effort, D13)
 // kiln-enshwick.dll: a Kiln plugin (<game>/kiln/plugins/) that hosts Enshwick's own loader (enshwick.dll, MIT, built
 // from source) in place of Enshwick's powrprof.dll stub, so every Enshwick mod (DLL, Luau, data pack) runs unchanged
 // next to Kiln. In on_ready (main thread, before the game's entry point, the moment the stub would start the loader):
@@ -23,6 +24,7 @@
 #include <thread>
 
 #include "../../compat/compat.h"
+#include "../../compat/gate_owner.h"
 #include "../../compat/set_marker.h"
 #include "logic.h"
 #include "tree.h"
@@ -713,6 +715,10 @@ void run_flow(const char* phase) {
         for (const auto& m : g_mods)
             Log(KILN_LOG_INFO, "kiln-enshwick: mods/%s (%s, %s): %s%s%s", m.folder.c_str(), m.form.c_str(), m.origin.c_str(),
                 m.action.c_str(), m.note.empty() ? "" : ": ", m.note.c_str());
+        // G5b (D13): each Enshwick mod the loader will run is a Gate sub-owner "enshwick:<folder>" (kiln.gate report_json
+        // loaders[]); Enshwick's own loader runs them, so what they do in the game is best effort (the hook map, drift)
+        for (const auto& m : g_mods)
+            if (m.action != "off") kcompat::gate::sub_owner(H.api, H.owner, "enshwick", m.folder);
 
         // 4. the loader
         const nlohmann::json cfg = read_config();

@@ -56,7 +56,10 @@ enum {
     KILN_GATE_BIND_ONCE = 1,   /* the turn's composed result of ONCE writes and holds: write value (absolute) */
     KILN_GATE_BIND_HOLD = 2,   /* a hold re-applied (step / change cadence), or the turn's result when only holds changed
                                   it (a hold armed, released or restored): write value (absolute) */
-    KILN_GATE_BIND_REVERT = 3, /* a removal: put back value (compare-before-write was done by the Gate just before).
+    KILN_GATE_BIND_REVERT = 3, /* a removal: put back value (compare-before-write was done by the Gate just before). A
+                                  scalar field's removal names the removed mod in `source` (its Gate mod id: "<manifest
+                                  id>", "emf:<package>", "set:<folder>"; G5b), for what the binder keeps per mod (kiln.settings'
+                                  widened bounds); a rollback of a transaction names none.
                                   A KILN_GATE_F_LIST field (D11): put back what owner's list ops changed (value and
                                   json empty; the binder keeps each owner's list ops as its own layers); REFUSED with a
                                   gate: reason when it cannot (reported "kept: <reason>") */

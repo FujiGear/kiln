@@ -64,6 +64,10 @@ struct NativeTier {
     void (*restored)(KilnHandle h, const char* outcome);
     // kiln.hooks' init and boot end: registers the back-end with kiln.gate once it runs (false: not yet)
     bool (*start)();
+    // note_owned (G5b): bytes the caller already wrote, the owner's raw entry (nothing is written); before/after are the
+    // caller's buffers (copied guarded), n 1..4096, removal checked by the caller
+    KilnResult (*noted)(KilnOwner owner, uintptr_t addr, const void* before, const void* after, size_t n, uint32_t removal,
+                        KilnStr source);
 };
 void set_native_tier(const NativeTier* tier);
 
