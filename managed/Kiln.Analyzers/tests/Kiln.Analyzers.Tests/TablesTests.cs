@@ -127,6 +127,11 @@ public sealed class TablesTests
         ["P:Kiln.ActionSpeed.Available"] = "a native status read (kiln.combat.speed's parts: sequence, graph, wraps), no row",
         ["P:Kiln.Attributes.Available"] = "reads from a table (Ids(...) is not null), not the table",
         ["P:Kiln.Arsenals.Available"] = "its code asks no row the scan can show",
+        // 0.2.0-dev.31.33's (INT3: merged under dev.32's rule): each answers its row through its own code, not a row lookup
+        ["P:Kiln.Biomes.Available"] = "the map read (Map() is not null), behind terrain.biome_map; no row the scan can show",
+        ["P:Kiln.PlayerHostility.Available"] = "kiln.combat.hostility's table and its wraps (combat.pvp), read from the table",
+        ["P:Kiln.ServerUi.Available"] = "the server channel's own state (ui.server_windows), no row lookup",
+        ["P:Kiln.VillagerCombat.Available"] = "three services' parts asked in its code (villagers.combat's reason), no single row",
         ["P:Kiln.Bases.Available"] = "its code asks no row the scan can show",
         ["P:Kiln.ClientSkills.Available"] = "its code asks no row the scan can show",
         ["P:Kiln.ClientStations.Available"] = "a status read, no row",
