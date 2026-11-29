@@ -2758,6 +2758,53 @@ void skills_links_live() {
     check(list_at(SKILL_AT + 0x7c) == std::vector<uint32_t>{L2} && list_at(X_AT + 0x74) == std::vector<uint32_t>({L2, L3}), "the mods gone: the game's lists are back");
 }
 
+// review-gate-g6b: two mods' rows on one node's links are judged one row at a time, in chain order: the row whose removal cuts a
+// node off (or whose added link waits for the start) is refused and named, the other's harmless removal applies. On the root:
+// "bad" takes Y's only link away (Y cut off), "good" X's link with the root (X stays reached through SKILL). On SKILL: "linker" adds
+// Y (RestartRequired), "cutter" takes X away (X stays reached from the root).
+bool refused_for(const std::string& mod, const std::string& needle) {
+    for (const registry::Refusal& r : g_last_report.refused)
+        if (r.mod == mod && r.reason.find(needle) != std::string::npos) return true;
+    return false;
+}
+bool refused_any(const std::string& mod) {
+    for (const registry::Refusal& r : g_last_report.refused)
+        if (r.mod == mod) return true;
+    return false;
+}
+void skills_links_one_row_at_a_time() {
+    world();
+    gd_skill_lists = &fake_skill_lists;
+    struct Unhook { ~Unhook() { gd_skill_lists = nullptr; } } unhook;
+    link_tree();
+    g_files = {{"bad/content/a.json", R"({"registry": {"alter": [
+        {"registry": "skills", "select": {"id": "game:skill_8efcc472"}, "field": "links", "list": {"remove": ["game:skill_00000def"]}}]}})"},
+               {"good/content/a.json", R"({"registry": {"alter": [
+        {"registry": "skills", "select": {"id": "game:skill_8efcc472"}, "field": "links", "list": {"remove": ["game:skill_00000abc"]}}]}})"}};
+    auto files = files_of({{"bad", "bad/content/a.json"}, {"good", "good/content/a.json"}});
+    stage(files);
+    apply_registry_files(files);
+    check(refused_for("bad", "saves: skills.links of game:skill_8efcc472: taking away its link with game:skill_00000def cuts game:skill_00000def off"),
+          "the removal that cuts Y off is refused, and its own mod is named");
+    check(!refused_any("good"), "the other mod's harmless removal is no refusal");
+    check(list_at(ROOT_AT + 0x7c) == std::vector<uint32_t>({L1, L4}) && list_at(X_AT + 0x74) == std::vector<uint32_t>{L2} &&
+              list_at(Y_AT + 0x74) == std::vector<uint32_t>{L4},
+          "the root's link with X is taken away, its link with Y kept");
+    g_files = {{"linker/content/a.json", R"({"registry": {"alter": [
+        {"registry": "skills", "select": {"id": "game:skill_4475e8dd"}, "field": "links", "list": {"append": ["game:skill_00000def"]}}]}})"},
+               {"cutter/content/a.json", R"({"registry": {"alter": [
+        {"registry": "skills", "select": {"id": "game:skill_4475e8dd"}, "field": "links", "list": {"remove": ["game:skill_00000abc"]}}]}})"}};
+    files = files_of({{"linker", "linker/content/a.json"}, {"cutter", "cutter/content/a.json"}});
+    stage(files);
+    apply_registry_files(files);
+    check(refused_for("linker", "RestartRequired: skills.links of game:skill_4475e8dd"), "the added link waits for the start, its mod named");
+    check(!refused_any("cutter"), "the other mod's removal on the same node is no refusal");
+    check(list_at(SKILL_AT + 0x7c).empty() && list_at(X_AT + 0x74) == std::vector<uint32_t>{L3} && list_at(ROOT_AT + 0x7c) == std::vector<uint32_t>({L1, L3, L4}),
+          "its removal applies (and the first pair's mods gone, the root's lists are the game's)");
+    apply_registry_files({});
+    check(list_at(SKILL_AT + 0x7c) == std::vector<uint32_t>{L2} && list_at(X_AT + 0x74) == std::vector<uint32_t>({L2, L3}), "the mods gone: the game's lists are back");
+}
+
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;  // the host has no game code to patch: the guard as on a build that has it
@@ -2817,6 +2864,7 @@ int main() {
         {"G6b drop_stacks_appended", drop_stacks_appended},
         {"G6b skills_links_live", skills_links_live},
         {"review-gate-g6b old_wildcards_reach_new_item_stacks", old_wildcards_reach_new_item_stacks},
+        {"review-gate-g6b skills_links_one_row_at_a_time", skills_links_one_row_at_a_time},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {

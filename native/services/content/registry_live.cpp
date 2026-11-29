@@ -1850,41 +1850,75 @@ void bind_links(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr)
     const bool added_node = std::find(g.in->result.added.begin(), g.in->result.added.end(), registry::EntryRef{fr.registry, fr.id}) != g.in->result.added.end();
     if (added_node && std::all_of(b->rows.begin(), b->rows.end(), [](const ChainRow& r) { return r.stage == registry::Stage::Add; })) return track();
     const Value below = link_value(gr, now);
-    const Value v = registry::evaluate(b->rows, below, b->spec);
-    if (v.kind != Value::List) {
-        if (g.reading) return track();  // a read's placeholder row: the value as it is
-        return (void)fail(b, "skills.links is a list of nodes");
+    // What `rows` make of the node's links: the nodes they take away from it (false + *why: refused, an added link RestartRequired)
+    auto judge = [&](const std::vector<ChainRow>& rows, std::set<size_t>* removed, std::string* why) {
+        const Value v = registry::evaluate(rows, below, b->spec);
+        if (v.kind != Value::List) return *why = "skills.links is a list of nodes", false;
+        std::set<size_t> want;
+        for (const Value& x : v.list) {
+            uint32_t num = 0;
+            if (!id_num("skills", x, &num) || !gr.index.count(num)) return *why = "skills.links: " + x.text_of() + " is no node of this world's skill tree", false;
+            if (num == mine.id) return *why = "skills.links: a node is not linked with itself", false;
+            want.insert(gr.index.at(num));
+        }
+        std::set<size_t> added;
+        for (size_t o : want) if (!now.count(o)) added.insert(o);
+        if (!added.empty())
+            return *why = "RestartRequired: skills.links of " + fr.id + ": a link added between two nodes goes into the skill tree when the game starts "
+                          "(kiln.skills builds it); " + node_names(gr, added) + (added.size() == 1 ? " is" : " are") + " not linked with it in this world's tree",
+                   false;
+        removed->clear();
+        for (const auto& [o, _] : now) if (!want.count(o)) removed->insert(o);
+        return true;
+    };
+    std::set<size_t> removed;
+    std::set<uint32_t> drop;  // the link ids the kept rows take away
+    if (g.reading) {  // a read: every row at once, nothing judged against saves
+        if (registry::evaluate(b->rows, below, b->spec).kind != Value::List) return track();  // a read's placeholder row: the value as it is
+        std::string why;
+        if (!judge(b->rows, &removed, &why)) return (void)fail(b, why);
+        return track();
     }
-    std::set<size_t> want;
-    for (const Value& x : v.list) {
-        uint32_t num = 0;
-        if (!id_num("skills", x, &num) || !gr.index.count(num)) return (void)fail(b, "skills.links: " + x.text_of() + " is no node of this world's skill tree");
-        if (num == mine.id) return (void)fail(b, "skills.links: a node is not linked with itself");
-        want.insert(gr.index.at(num));
+    // review-gate-g6b: one row at a time, in chain order (each over the rows kept before it): a row refused (its added link waits for
+    // the start, or its removal cuts a node off every root) is refused and named alone; the others' removals apply
+    std::vector<ChainRow> kept;
+    for (const ChainRow& r : b->rows) {
+        std::vector<ChainRow> trial = kept;
+        trial.push_back(r);
+        std::set<size_t> rem;
+        std::string why;
+        if (!judge(trial, &rem, &why)) {
+            refuse_rows(b->ref, r.mod, r.source, r.stage, r.n, why);
+            continue;
+        }
+        std::set<uint32_t> d;
+        for (size_t o : rem) d.insert(now.at(o).begin(), now.at(o).end());
+        if (!g.planning && !rem.empty()) {
+            std::set<uint32_t> after = g.link_removed;
+            after.insert(d.begin(), d.end());
+            const std::set<size_t> before_reach = link_reach(gr, g.link_removed), after_reach = link_reach(gr, after);
+            std::set<size_t> cut;
+            for (size_t k : before_reach) if (!after_reach.count(k)) cut.insert(k);
+            if (!cut.empty()) {
+                std::set<size_t> its;  // what this row takes away
+                for (size_t o : rem) if (!removed.count(o)) its.insert(o);
+                refuse_rows(b->ref, r.mod, r.source, r.stage, r.n,
+                            "saves: skills.links of " + fr.id + ": taking away its link with " + node_names(gr, its.empty() ? rem : its) + " cuts " +
+                                node_names(gr, cut) + " off every root of the skill tree: a character in a save with " + (cut.size() == 1 ? "it" : "one of them") +
+                                " unlocked would get the game's free reset of the whole tree at the next join; this edit was not applied");
+                continue;
+            }
+        }
+        kept.push_back(r);
+        removed = std::move(rem), drop = std::move(d);
     }
-    std::set<size_t> added, removed;
-    for (size_t o : want) if (!now.count(o)) added.insert(o);
-    for (const auto& [o, _] : now) if (!want.count(o)) removed.insert(o);
-    if (!added.empty())
-        return (void)fail(b, "RestartRequired: skills.links of " + fr.id + ": a link added between two nodes goes into the skill tree when the game starts "
-                             "(kiln.skills builds it); " + node_names(gr, added) + (added.size() == 1 ? " is" : " are") + " not linked with it in this world's tree");
-    if (g.reading || removed.empty()) return track();
+    if (removed.empty()) return track();
+    b->rows = std::move(kept);  // the layers are the kept rows' (their last mod names them)
     if (g.planning) {  // its layers read every binding's removals: the turn lands the classic way, which binds it again
         g.planning->dependent = true;
         return track();
     }
-    std::set<uint32_t> drop;
-    for (size_t o : removed) drop.insert(now.at(o).begin(), now.at(o).end());
-    std::set<uint32_t> after = g.link_removed;
-    after.insert(drop.begin(), drop.end());
-    const std::set<size_t> before_reach = link_reach(gr, g.link_removed), after_reach = link_reach(gr, after);
-    std::set<size_t> cut;
-    for (size_t k : before_reach) if (!after_reach.count(k)) cut.insert(k);
-    if (!cut.empty())
-        return (void)fail(b, "saves: skills.links of " + fr.id + ": taking away its link with " + node_names(gr, removed) + " cuts " + node_names(gr, cut) +
-                             " off every root of the skill tree: a character in a save with " + (cut.size() == 1 ? "it" : "one of them") +
-                             " unlocked would get the game's free reset of the whole tree at the next join; this edit was not applied");
-    g.link_removed = std::move(after);
+    g.link_removed.insert(drop.begin(), drop.end());
     std::vector<size_t> lists = {i};
     lists.insert(lists.end(), removed.begin(), removed.end());
     for (size_t o : lists)
