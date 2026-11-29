@@ -1082,6 +1082,22 @@ int main(int argc, char** argv) {
         CHECK(lines == 1);
     }
 
+    // ---- Codex R2-09: a stable batch looks each id up in the registry on its own, as an advanced view's (an unknown id was an entry
+    // unless every field asked said the registry has no such entry: with no fields, or only fields it has not or cannot read)
+    {
+        Game h;
+        quests(h);
+        h.registry["items|game:wood|maxStack"] = "500";
+        views::Service t(env(h));
+        std::string out;
+        for (const char* fields : {"[]", R"(["nope"])", R"(["fuel.burnTime"])", R"(["maxStack"])"}) {
+            CHECK(t.read_many("items", std::string(R"({"ids": ["game:wood", "game:none"], "fields": )") + fields + "}", &out) == KILN_OK);
+            const json a = json::parse(out, nullptr, false);
+            CHECK(a["entries"].size() == 2 && a["entries"][0]["id"] == "game:wood" && !a["entries"][0].contains("missing") &&
+                  a["entries"][1].value("missing", "") == "items has no entry game:none");  // as read words it
+        }
+    }
+
     // ---- Codex R2-08: an index of more digits than a path takes is refused whether or not a plan of the path's shape is kept (a
     // warm shape read "[0000000000]" as element 0; the shape took any run of digits)
     {

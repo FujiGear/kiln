@@ -849,13 +849,27 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
             if (a.is_array())
                 for (const json& x : a)
                     if (x.is_string()) stable_ids.push_back(x.get<std::string>());
+            for (size_t k = 0; k < stable_ids.size(); ++k) asked.emplace_back(stable_ids[k], static_cast<long>(k));
         } else {
             for (const json& id : *iit) {
                 if (!id.is_string()) return *out = std::string(kManyForm) + ": each id is text", KILN_ERR_INVALID_ARGUMENT;
                 stable_ids.push_back(id.get<std::string>());
             }
+            // Codex R2-09: each id looked up in the registry on its own (its every entry, one select), as an advanced view's ids are in
+            // its listing: an unknown id was an entry unless every field asked said the registry has none (no fields, or only fields
+            // the registry has not or cannot read). A registry entry's id is its Kiln id in lower case, as read takes it.
+            std::set<std::string> have;
+            if (!stable_ids.empty()) {
+                if (!env_.registry_select) return *out = "the registry is not available here", KILN_ERR_UNAVAILABLE;
+                std::string text;
+                if (const KilnResult rc = env_.registry_select(view, "\"*\"", &text); rc != KILN_OK) return *out = view + ": the registry cannot select now", rc;
+                const json all = json::parse(text, nullptr, false);
+                if (all.is_array())
+                    for (const json& x : all)
+                        if (x.is_string()) have.insert(x.get<std::string>());
+            }
+            for (size_t k = 0; k < stable_ids.size(); ++k) asked.emplace_back(stable_ids[k], have.count(lower_ascii(stable_ids[k])) ? static_cast<long>(k) : -1L);
         }
-        for (size_t k = 0; k < stable_ids.size(); ++k) asked.emplace_back(stable_ids[k], static_cast<long>(k));
     } else {
         es = entries(*v, &why);
         if (!es) return *out = why, KILN_ERR_UNAVAILABLE;
@@ -921,17 +935,17 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
         const auto& [id, at] = asked[n];
         if (n) o += ',';
         if (at < 0) {
-            o += "{\"id\":" + json(id).dump() + ",\"missing\":" + json(view + " has no entry " + id + " on this game build").dump() + "}";
+            // as read words it: a registry "has no entry <id>", an advanced view "... on this game build"
+            o += "{\"id\":" + json(id).dump() + ",\"missing\":" + json(view + " has no entry " + id + (v->stable ? "" : " on this game build")).dump() + "}";
             if (o.size() > max_bytes) return too_long();
             continue;
         }
-        const size_t i = static_cast<size_t>(at), start = o.size();
+        const size_t i = static_cast<size_t>(at);
         o += "{\"id\":" + json(v->stable ? id : es->ids[i]).dump();
         if (!v->stable) o += ",\"guid\":\"" + es->guids[i] + "\"";
         o += ",\"values\":[";
         std::vector<size_t> refused;
         json said = json::object();
-        size_t missing = 0;
         std::map<std::string, std::pair<bool, std::unordered_map<std::string, uint32_t>>> held;  // list -> (read, kinds held: how many of each)
         for (size_t k = 0; k < fields.size(); ++k) {
             if (k) o += ',';
@@ -949,7 +963,6 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
                     }
                     rc = KILN_ERR_UNAVAILABLE, text = view + "[" + id + "]." + fields[k] + ": the registry's answer is not JSON";
                 }
-                missing += rc == KILN_ERR_NOT_FOUND && text == view + " has no entry " + id;
                 r = std::move(text);
             } else {
                 if (plans[k]->rc != KILN_OK) {
@@ -983,12 +996,6 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
             log(k, r);
         }
         o += "]";
-        if (v->stable && !fields.empty() && missing == fields.size()) {  // the registry has no such entry: as an advanced view says it
-            o.resize(start);
-            o += "{\"id\":" + json(id).dump() + ",\"missing\":" + json(view + " has no entry " + id).dump() + "}";
-            if (o.size() > max_bytes) return too_long();
-            continue;
-        }
         if (!refused.empty()) o += ",\"refused\":" + json(refused).dump();
         if (!said.empty()) o += ",\"reasons\":" + said.dump();
         o += "}";
