@@ -59,11 +59,21 @@ struct Strength {
     bool any() const { return hardness || health || breaks || items_per_blocks || drops; }
 };
 
+// What the materials registries decided for one strength field of a tweak (yield_to_registry, review-gate-g11b): left out (the
+// registry's value stands) or stacked (a Gate mod's relative edit on the tweak's value: `value` is what the merge writes, where
+// registry.json's result, written by kiln.content before this merge, is computed on the game's value). status.json lists them.
+struct RegistryDecision {
+    std::string field, by;  // "health"; "materials[game:building_0000001b].health (mod newdig2)"
+    bool stacked = false;
+    double value = 0;
+};
+
 struct Tweak {
     std::string mod, dir, block, material, definition;
     Strength strength;
     // after resolving
     int cell = -1;
+    std::vector<RegistryDecision> registry;  // after yield_to_registry
 };
 
 struct Material {
@@ -241,8 +251,17 @@ bool merge_registry(const Bytes& game, const Layouts& L, const std::vector<Tweak
 // (docs/kiln/adding-a-registry.md 1), so a MaterialTweakBlock leaves out each strength field the registry wrote for that
 // material, and says so; the rest of the tweak applies. The registries' fields and a strength's: hardness, health, breaks
 // (the same names), blocksPerLoot (a strength's itemsPerBlocks), loot (its drops).
+// G11b, decision 5: the relative op of a mod built for the Gate (a registry row of generation 1), as registry.json writes it.
+struct StackOp {
+    std::optional<double> mul, add, min, max;
+    bool raise_only = false, lower_only = false;
+};
 struct RegistryWrite {
     std::string registry, id, field, mod;  // "materials", "game:woodrough", "hardness", the mod whose edit decided it
+    // decision 5: when every registry row of the field is a Gate mod's relative op (no older mod's registry edit, no absolute value,
+    // no "base": "game"), they stack on the value beneath, a tweak's of that field included: their ops in chain order. Empty:
+    // the registry's value stands (computed on the game's value), and the tweak leaves the field out.
+    std::vector<StackOp> stacks;
 };
 inline const char* const kMaterialRegistries[] = {"materials", "terrainMaterials"};
 // From the body of state/registry.json (kiln.registry report_json): every field of the two materials registries whose writers
@@ -252,8 +271,10 @@ inline const char* const kMaterialRegistries[] = {"materials", "terrainMaterials
 std::vector<RegistryWrite> registry_material_writes(const std::string& report, std::string* why);
 // Leaves out of `tweaks` every strength field a registry edit wrote for that tweak's material (cell_of: a write's Kiln id ->
 // its cell, -1 when it names no game material; a write of the wrong registry for the cell, terrain against building, names no
-// such material either). A tweak with no strength field left stays: its surface is no registry field. One line per field left
-// out goes in *notes. Returns how many.
+// such material either). A tweak with no strength field left stays: its surface is no registry field. Decision 5 (G11b): where
+// the field's registry rows are only a Gate mod's relative ops (RegistryWrite::stacks), they apply over the tweak's value instead
+// (health, blocksPerLoot; a result outside the field's range leaves the field out as before). One line per field goes in *notes.
+// Returns how many fields the registry decided.
 size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryWrite>& written,
                          const std::function<int(const RegistryWrite&)>& cell_of, std::vector<std::string>* notes);
 // A game material's Kiln id in the materials registries (their id rule, regmap/common/materials.json and terrainMaterials.json):

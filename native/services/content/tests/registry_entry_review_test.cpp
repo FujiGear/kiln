@@ -197,6 +197,43 @@ registry::Schema with_declared(registry::Schema sc) {
     sc.registries[ws.name] = ws;
     return sc;
 }
+// review-gate-g11b: items.toolWear is Kiln's value (no game member: kiln.items holds it, G11b), so it is no part of an added item's
+// constructor (the clone's bytes, its registryFields). Every item's base has the game's 1 (model.cpp decodes conv toolWear as 1),
+// so an added item inherited it, and binding it while the clone is still private (kiln.items knows no such item yet; here no
+// kiln.items at all) refused the whole entry: no registry-added item registered once the row is proven. The add's own rows still
+// bind live, over the published item (the alter edit below: refused for that field only, the item stays).
+void tool_wear_case() {
+    world(); g_files.clear();
+    const auto files = files_of({{"a", "a/content/entries.json"}});
+    g_files["a/content/entries.json"] =
+        R"({"registry":{"add":[{"registry":"items","entry":"add","id":"a:logs","like":"game:material_t1_wood_logs"}],)"
+        R"("alter":[{"registry":"items","select":"a:logs","field":"toolWear","op":3}]}})";
+    g_stage_extra = [](RegistryLive& in) {
+        for (auto& e : in.base.registries["items"]) e.fields["toolWear"] = registry::Value::integer(1);
+        in.decoded.insert("items.toolWear");
+    };
+    stage(files);
+    {
+        RegistryLive in = *g.in;
+        in.added_guid = [](const auto&, const auto&) { return "12345678-1234-5678-9123-123456789abc"; };
+        in.pin_definition = [](const auto&, const auto&, auto*) { return true; };
+        in.define_entry = [](const auto&, const auto&, auto*) { return true; };
+        registry_entries_prepare(&in);
+        const auto fields = in.entry_bodies.at({"items", "a:logs"}).at("registryFields");
+        expect(fields.contains("maxStack") && !fields.contains("toolWear"), "an added item's constructor carries its bytes' fields, not Kiln's tool wear");
+        if (fields.contains("toolWear")) std::printf("  registryFields: %s\n", fields.dump().c_str());
+    }
+    std::string why;
+    try { publish_clone(files); } catch (const std::exception& e) { why = e.what(); }
+    expect(why.empty(), "an added item registers with the game's tool wear inherited");
+    if (!why.empty()) std::printf("  the clone's initialization: %s\n", why.c_str());
+    if (why.empty()) {
+        registry_live_world_begin(); apply_registry_files(files);
+        expect(reported("items[a:logs].toolWear: tool wear per use is not available here") && at<uint32_t>(0x41000) == 10,
+               "the add's tool wear edit binds live: refused for that field alone, the item stays");
+    }
+    g_stage_extra = {};
+}
 void declared_case() {
     world(); g_files.clear(); stage({});
     RegistryLive in = *g.in;
@@ -242,6 +279,7 @@ int main(int argc, char** argv) {
     if (which == "all" || which == "lazy") lazy_case();
     if (which == "all" || which == "drop") drop_case();
     if (which == "all" || which == "declared") declared_case();  // review-gate-g13 R9, R10
+    if (which == "all" || which == "toolwear") tool_wear_case();  // review-gate-g11b
     std::printf("registry-entry-review: %d checks, %d failed\n", review_checks, review_failures);
     return review_failures ? 1 : 0;
 }

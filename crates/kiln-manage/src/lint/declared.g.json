@@ -56,6 +56,76 @@
    },
    "version": "0.1.0"
   },
+  "kiln:gemSockets": {
+   "backend": "kiln",
+   "fields": {
+    "armour.allowed": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "armour.rollChance": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "otherGear.allowed": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "otherGear.rollChance": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "rings.allowed": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "rings.rollChance": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "shields.allowed": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "shields.rollChance": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    }
+   },
+   "version": "0.1.0"
+  },
   "kiln:itemCosts": {
    "backend": "binder",
    "fields": {

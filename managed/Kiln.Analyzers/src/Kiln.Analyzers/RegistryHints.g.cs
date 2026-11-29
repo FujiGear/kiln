@@ -17,7 +17,7 @@ internal static class RegistryHints
         ("difficulty", "0.1.1"),
         ("drops", "0.1.0"),
         ("impacts", "0.1.1"),
-        ("items", "0.1.6"),
+        ("items", "0.1.7"),
         ("limits", "0.1.0"),
         ("loot", "0.1.0"),
         ("lootRules", "0.1.0"),

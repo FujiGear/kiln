@@ -271,6 +271,70 @@ void registry_yield_test() {
                                 material_cell("materials", "game:building_0000000f") == 143 && material_cell("terrainMaterials", "game:terrain_00000002") == 2 &&
                                 material_cell("terrainMaterials", "game:building_0000000f") == -1 && material_cell("materials", "game:building_00000080") == -1 &&
                                 material_cell("materials", "game:building_0000000F") == -1 && material_cell("items", "game:building_0000000f") == -1);
+
+    // G11b, decision 5: a relative edit (mul, add) of a mod built for the Gate stacks on the value beneath it, the tweak's, not
+    // the game's; an older mod's registry edit keeps computing on the game's value (the tweak yields, as above), and so does a
+    // Gate mod's absolute value or its "base": "game"
+    why.clear();
+    const auto g1 = registry_material_writes(R"({"fields": [
+      {"registry": "materials", "id": "game:building_0000001b", "field": "health",
+       "writers": [{"kind": "registry", "mod": "newdig", "generation": 1, "op": {"mul": 2}}, {"kind": "registry", "mod": "newdig2", "generation": 1, "op": {"add": 10}}],
+       "winner": "newdig2"},
+      {"registry": "materials", "id": "game:building_0000001b", "field": "blocksPerLoot",
+       "writers": [{"kind": "registry", "mod": "olddig", "op": {"mul": 2}}, {"kind": "registry", "mod": "newdig", "generation": 1, "op": {"mul": 3}}],
+       "winner": "newdig"},
+      {"registry": "materials", "id": "game:building_0000000f", "field": "health",
+       "writers": [{"kind": "registry", "mod": "newdig", "generation": 1, "op": 400}], "winner": "newdig"},
+      {"registry": "terrainMaterials", "id": "game:terrain_00000002", "field": "health",
+       "writers": [{"kind": "registry", "mod": "newdig", "generation": 1, "op": {"mul": 2, "base": "game"}}], "winner": "newdig"},
+      {"registry": "terrainMaterials", "id": "game:terrain_00000003", "field": "health",
+       "writers": [{"kind": "registry", "mod": "newdig", "generation": 1, "op": {"mul": 1000000}}], "winner": "newdig"}]})", &why);
+    check("stack.reads-the-gate-rows", g1.size() == 5 && g1[0].stacks.size() == 2 && g1[1].stacks.empty() && g1[2].stacks.empty() && g1[3].stacks.empty(),
+          std::to_string(g1.size()) + " " + why);
+    Tweak s1;  // health 500 and 4 items per blocks on the stone, a look of the wood, health 9 on two terrains
+    s1.mod = "old", s1.block = "sturdy", s1.material = "StoneRough", s1.cell = 155;
+    s1.strength.health = 500, s1.strength.items_per_blocks = 4;
+    Tweak s2;
+    s2.mod = "old", s2.block = "wood", s2.material = "WoodRough", s2.cell = 143;
+    s2.strength.health = 600;
+    Tweak s3;
+    s3.mod = "old", s3.block = "soil", s3.material = "TerrainStone", s3.cell = 2;
+    s3.strength.health = 9;
+    Tweak s4 = s3;
+    s4.block = "loam", s4.cell = 3;
+    std::vector<Tweak> st{s1, s2, s3, s4};
+    std::vector<std::string> st_notes;
+    yield_to_registry(&st, g1, cell_of, &st_notes);
+    check("stack.a-gate-mul-and-add-on-the-tweaks-value", st[0].strength.health && *st[0].strength.health == 1010,
+          st[0].strength.health ? std::to_string(*st[0].strength.health) : "left out");
+    check("stack.an-older-mods-edit-keeps-the-game-value", !st[0].strength.items_per_blocks, "blocksPerLoot: an older mod's x2 below the Gate row");
+    check("stack.a-gate-set-is-no-stack", !st[1].strength.health && !st[2].strength.health, "an absolute value and a game base: the tweak yields");
+    check("stack.out-of-range-yields", !st[3].strength.health, "9 x 1000000 is past the field's range: the registry's value stays");
+    check("stack.names-it", std::any_of(st_notes.begin(), st_notes.end(), [](const std::string& n) {
+              return n.find("sturdy") != std::string::npos && n.find("health") != std::string::npos && n.find("stacks on") != std::string::npos;
+          }), st_notes.empty() ? "" : st_notes[0]);
+
+    // review-gate-g11b: registry.json's result for a stacked field is computed on the game's value (kiln.content writes it before this
+    // merge stacks), so the tweak keeps what the registries decided for each field, for status.json: the value in effect when stacked
+    const auto decided = [](const Tweak& t, const char* field) -> const RegistryDecision* {
+        for (const RegistryDecision& d : t.registry)
+            if (d.field == field) return &d;
+        return nullptr;
+    };
+    const RegistryDecision* hp = decided(st[0], "health");
+    const RegistryDecision* bpl = decided(st[0], "blocksPerLoot");
+    check("stack.status-has-the-value-in-effect", hp && hp->stacked && hp->value == 1010 && hp->by.find("newdig2") != std::string::npos &&
+                                                      bpl && !bpl->stacked && st[0].registry.size() == 2 && st[1].registry.size() == 1 && !st[1].registry[0].stacked,
+          hp ? hp->by : "no health decision");
+
+    // review-gate-g11b: a field row whose earlier writers the report left out ("writersLeftOut": more than 64 on the field) cannot
+    // say every registry row is a Gate mod's relative op (an older mod's edit among the cut ones keeps the game's value as its base),
+    // so it does not stack: the tweak yields, the registry's value stands, as before the Gate
+    why.clear();
+    const auto partial = registry_material_writes(R"({"fields": [
+      {"registry": "materials", "id": "game:building_0000001b", "field": "health", "writersLeftOut": 3,
+       "writers": [{"kind": "registry", "mod": "newdig", "generation": 1, "op": {"mul": 2}}], "winner": "newdig"}]})", &why);
+    check("stack.a-cut-chain-does-not-stack", partial.size() == 1 && partial[0].stacks.empty(), std::to_string(partial.size()) + " " + why);
 }
 
 void crafting_props_test() {

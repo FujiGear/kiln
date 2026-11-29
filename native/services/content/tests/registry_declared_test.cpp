@@ -359,7 +359,8 @@ static void declarations_over_time() {
 // Kiln's own schemas (schema/registry/kiln/*.json) load with the loader and Kiln's built-in names.
 static void kiln_schemas(const char* dir) {
     if (!dir) return;
-    const char* names[] = {"rarityRolls", "lootTables", "itemCosts", "playerRules", "modValues", "toolFamilies", "clearance", "stationMenus"};
+    const char* names[] = {"rarityRolls", "lootTables", "itemCosts", "playerRules", "modValues", "toolFamilies", "clearance", "stationMenus",
+                           "gemSockets"};
     for (const char* n : names) {
         const std::string path = std::string(dir) + "/" + n + ".json";
         std::ifstream f(path);
@@ -378,6 +379,48 @@ static void kiln_schemas(const char* dir) {
         for (const std::string& e : errs) std::printf("  %s: %s\n", n, e.c_str());
         CHECK(ok && d.name == std::string("kiln:") + n, n);
     }
+
+    // G11b: kiln:gemSockets, Kiln's own values (backend kiln): one entry kiln:sockets whose defaults keep the game's behaviour
+    // (no kind allowed, no roll); a Gate mod's layer and a data pack compose as for any registry, the highest roll chance by
+    // {"min": c} (at least c: the chance an older mod's call asks for composes the same way)
+    std::ifstream f(std::string(dir) + "/gemSockets.json");
+    std::stringstream ss;
+    ss << f.rdbuf();
+    Host h;
+    std::vector<std::string> errs;
+    CHECK(h.declare_text(ss.str(), "kiln", "kiln:schema/registry/kiln/gemSockets.json", 0, true, builtin(), &errs), "gemSockets declares");
+    for (const std::string& e : errs) std::printf("  gemSockets: %s\n", e.c_str());
+    Schema schema = builtin();
+    h.merge_into(&schema);
+    BaseModel base;
+    h.base_into(&base);
+    const auto& es = base.registries["kiln:gemSockets"];
+    CHECK(es.size() == 1 && es[0].id == "kiln:sockets", "one entry, kiln:sockets");
+    if (es.size() == 1) {
+        bool off = true;
+        for (const char* k : {"rings", "armour", "shields", "otherGear"}) {
+            const auto a = es[0].fields.find(std::string(k) + ".allowed"), c = es[0].fields.find(std::string(k) + ".rollChance");
+            off = off && a != es[0].fields.end() && a->second == Value::boolean(false) && c != es[0].fields.end() && c->second.as_double() == 0;
+        }
+        CHECK(off, "the defaults: no kind allowed, no roll");
+    }
+    Batch b;
+    std::vector<Refusal> refused;
+    std::string err;
+    CHECK(parse_batch(std::string(R"({"ir": 1, "mod": "ring-sockets", "stage": "alter", "source": "content/gems.json", "edits": [
+        {"registry": "kiln:gemSockets", "select": {"id": "kiln:sockets"}, "field": "rings.allowed", "op": true},
+        {"registry": "kiln:gemSockets", "select": {"id": "kiln:sockets"}, "field": "rings.rollChance", "op": {"min": 0.25}}]})"), schema, &b, &refused, &err) &&
+              refused.empty(),
+          ("a pack edit of kiln:gemSockets: " + err).c_str());
+    ModInput m;
+    m.id = "ring-sockets";
+    m.batches.push_back(b);
+    const Result r = compose(schema, base, {}, {m});
+    h.take(r, {m});
+    std::string out;
+    CHECK(h.read(2, "kiln:gemSockets", "kiln:sockets", "rings.allowed", &out) == KILN_OK && out == "true", ("rings allowed: " + out).c_str());
+    CHECK(h.read(2, "kiln:gemSockets", "kiln:sockets", "rings.rollChance", &out) == KILN_OK && out == "0.25", ("at least 0.25: " + out).c_str());
+    CHECK(h.read(2, "kiln:gemSockets", "kiln:sockets", "armour.allowed", &out) == KILN_OK && out == "false", ("armour stays off: " + out).c_str());
 }
 
 

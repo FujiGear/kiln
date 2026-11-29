@@ -54,6 +54,8 @@
 [KILNX031]Kiln.Registry.ItemEntry.Category.get -> Kiln.Registry.RegistryItemCategory
 [KILNX031]Kiln.Registry.ItemEntry.EquipSlot.get -> Kiln.Registry.RegistryEquipSlot
 [KILNX031]Kiln.Registry.ItemEntry.PlacedTemplate.get -> Kiln.Registry.RegistryId?
+[KILNX031]Kiln.Registry.ItemEntry.ToolWear.get -> int
+[KILNX031]Kiln.Registry.ItemEntry.ToolWear.set -> void
 [KILNX031]Kiln.Registry.ItemEntry.VisualTemplate.get -> Kiln.Registry.RegistryId?
 [KILNX031]Kiln.Registry.RegistryArsenalAttack
 [KILNX031]Kiln.Registry.RegistryArsenalAttack.Chance.get -> double

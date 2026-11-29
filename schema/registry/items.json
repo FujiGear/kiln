@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "items",
   "typeName": "Item",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "doc": "Every item the game or a mod defines: stack sizes, rarity, levels, the gear numbers a tooltip shows (power, speed, damage, armour), costs, perks and sockets.",
@@ -370,6 +370,15 @@
       "ops": "number",
       "doc": "The comfort the item gives while a player plays it (the game's instruments). The game reads it at every pass, so an edit applies at once.",
       "joinedClient": "now"
+    },
+    "toolWear": {
+      "type": "int",
+      "min": 0,
+      "max": 32767,
+      "applies": "now",
+      "ops": "number",
+      "doc": "What one of the game's durability debits costs a tool, in durability points: the game's own is 1, 0 keeps the tool from wearing. Per debit, not per swing (two hits spend twice). For tools with an item entity and durability of their own (axes, pickaxes); other items are refused, a torch included (it burns down another way). Above the older tool wear rules (Items.SetToolWearPerDebit, a ToolBlock's wearPerDebit): a relative edit of a mod built for the Gate computes on such a rule's cost, one of an older mod on the game's 1. Kiln keeps a value for up to 256 items per game process.",
+      "joinedClient": "serverOnly"
     },
     "launch": {
       "type": "struct",

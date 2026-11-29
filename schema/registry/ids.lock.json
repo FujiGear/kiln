@@ -4,7 +4,7 @@
   "registries": {
     "items": {
       "id": 1,
-      "version": "0.1.6",
+      "version": "0.1.7",
       "since": "0.1.0",
       "history": [
         {
@@ -27,6 +27,9 @@
         },
         {
           "version": "0.1.6"
+        },
+        {
+          "version": "0.1.7"
         }
       ],
       "fields": {
@@ -720,6 +723,16 @@
           "ops": "none",
           "readOnly": true,
           "optional": true
+        },
+        "toolWear": {
+          "id": 65,
+          "since": "0.1.7",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 32767
         }
       },
       "retired": {}

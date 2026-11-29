@@ -793,6 +793,11 @@ fn diff_one(name: &str, f: &RegFile, old: &TypeDb, new: &TypeDb) -> ReflDiff {
             if !row.has_mapping() {
                 continue;
             }
+            if row.kiln_valued() {
+                // G11b: no game member: nothing of the game's reflection to diff (the round trip reads the Kiln service)
+                out.rows.insert(format!("{name}.{field}"), RowDiff::of(vec![], vec![], vec![]));
+                continue;
+            }
             let mut d = row_diff(old, new, f, field, row, &oroot, &nroot);
             if ent_changed {
                 d.changes.push(Change::Entries { what: format!("the registry's entries changed (see {name}.(entries))") });

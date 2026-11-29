@@ -27,6 +27,7 @@
 #include "services/kiln_hooks.h"
 #include "services/kiln_items.h"
 #include "services/kiln_toolwear.h"
+#include "toolwear_internal.h"
 #include "xfer.h"
 
 namespace kitems {
@@ -264,7 +265,13 @@ KilnResult KILN_CALL t_status(uint32_t item, KilnToolWearState* out) {
     {
         std::lock_guard lock(g_mu);
         s.generation = g_generation;
-        if (const Layer* w = item ? winner_locked(item) : nullptr) {
+        uint64_t reg_owner = 0;
+        if (const int32_t rc = item ? registry_cost(item, &reg_owner) : -1; rc >= 0) {
+            // G11b: an items.toolWear value (the registry band, above the rules) is the cost in effect, under its writer's mod
+            s.has_rule = 1;
+            s.per_debit = static_cast<uint32_t>(rc);
+            std::snprintf(s.owner_mod_id, sizeof s.owner_mod_id, "%s", owner_mod(reg_owner).c_str());
+        } else if (const Layer* w = item ? winner_locked(item) : nullptr) {
             s.has_rule = 1;
             s.per_debit = static_cast<uint32_t>(w->cost);
             std::snprintf(s.owner_mod_id, sizeof s.owner_mod_id, "%s", w->mod.c_str());
@@ -307,9 +314,39 @@ void KILN_CALL on_owner_retiring(KilnOwner retiring, void*) {
     remove_locked([retiring](const Layer& l) { return l.owner == retiring; }, KILN_TOOLWEAR_RULE_RETIRED);
 }
 
+// kiln.internal.toolwear v1 (toolwear_internal.h): the per-use back-end (toolwear.cpp's registry band) for G11's items.toolWear in
+// kiln-content. Beside define, whose hook placement set_registry_cost shares (review-gate-g11b: here its host test covers it).
+KilnResult KILN_CALL i_set_registry_cost(uint32_t item, int32_t cost, KilnOwner owner) {
+    if (!item || cost < -1 || cost > kMaxCost) return KILN_ERR_INVALID_ARGUMENT;
+    if (g_api && !g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    // G11b: a registry value places the hooks as a rule's first define does (activate: once, on the tick); with none placed the
+    // per-use point never runs, so the value is refused rather than kept for nothing
+    if (cost >= 0 && !activate()) return KILN_ERR_UNAVAILABLE;
+    return set_registry_cost(item, cost, owner) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
+}
+int32_t KILN_CALL i_effective_cost(uint32_t item, KilnOwner* owner) {
+    uint64_t o = 0;
+    const int32_t c = effective_cost(item, &o);
+    if (owner) *owner = o;
+    return c;
+}
+int32_t KILN_CALL i_rules_cost(uint32_t item, KilnOwner* owner) {
+    uint64_t o = 0;
+    const int32_t c = rules_cost(item, &o);
+    if (owner) *owner = o;
+    return c;
+}
+const KilnToolWearInternalApi kInternal = {
+    {sizeof(KilnToolWearInternalApi), KILN_TOOLWEAR_INTERNAL_VERSION}, &i_set_registry_cost, &i_effective_cost, &i_rules_cost};
+
 const KilnToolWearApi kTable = {{sizeof(KilnToolWearApi), KILN_TOOLWEAR_VERSION}, &t_define, &t_remove, &t_changes, &t_status, &t_rule_changes};
 
 }  // namespace
+
+bool publish_internal(const KilnApi* api, uint64_t owner) {
+    return api->register_service(owner, KilnStr{KILN_TOOLWEAR_INTERNAL_SERVICE, sizeof(KILN_TOOLWEAR_INTERNAL_SERVICE) - 1},
+                                 &kInternal) == KILN_OK;
+}
 
 bool publish(const KilnApi* api, uint64_t owner) {
     g_api = api;

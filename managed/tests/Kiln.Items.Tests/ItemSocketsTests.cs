@@ -3,6 +3,7 @@
 // classifies them, the allowance per mod, the re-creating request of Gems.AddSocket and the v7 mirrors' sizes. What the
 // game does is the lab test (mods/tests/gems-sockets-test); the native logic is native/services/items/tests (pide_test,
 // move_test replace).
+#pragma warning disable KILNX031 // Kiln.Registry's declared registries (G11b: kiln:gemSockets' binder)
 using System.Runtime.InteropServices;
 using Kiln;
 using Xunit;
@@ -51,6 +52,101 @@ public sealed unsafe class ItemSocketsTests
             Assert.Equal(ItemSockets.AllKinds, ItemSockets.AllowedKinds);  // unknown bits never reach the union
         }
         finally { ItemSockets.SetAllowed(null, 0); }
+    }
+
+    // G11b: kiln:gemSockets is one more owner: its allowed kinds are OR'd with the mods' own calls; its values decode per kind
+    // (the defaults allow nothing and roll nothing); a Gate mod's AllowSockets edits each kind's allowed and an at-least chance
+    [Fact]
+    public void TheRegistrysKindsAreOneMoreOwnerOfTheUnion()
+    {
+        try
+        {
+            ItemSockets.SetRegistryAllowed(ItemSockets.Rings);
+            ItemSockets.SetAllowed(null, ItemSockets.Shields);
+            Assert.Equal(ItemSockets.Rings | ItemSockets.Shields, ItemSockets.AllowedKinds);
+            ItemSockets.SetRegistryAllowed(0);
+            Assert.Equal(ItemSockets.Shields, ItemSockets.AllowedKinds);
+            ItemSockets.SetRegistryAllowed(0xFF);
+            Assert.Equal(ItemSockets.AllKinds, ItemSockets.AllowedKinds);
+        }
+        finally
+        {
+            ItemSockets.SetRegistryAllowed(0);
+            ItemSockets.SetAllowed(null, 0);
+        }
+    }
+
+    [Fact]
+    public void TheRegistrysValuesDecodePerKind()
+    {
+        var v = Kiln.Registry.DeclaredRegistryValues.Parse("""
+            {"registry": "kiln:gemSockets", "generation": 2, "staged": true, "entries": {"kiln:sockets": {
+              "rings.allowed": true, "rings.rollChance": 0.25, "armour.allowed": false, "armour.rollChance": 0,
+              "shields.allowed": false, "shields.rollChance": 0.5, "otherGear.allowed": true, "otherGear.rollChance": 0}}}
+            """)!;
+        var (allowed, chances) = GemSocketRegistry.Decode(v);
+        Assert.Equal(ItemSockets.Rings | ItemSockets.Other, allowed);
+        Assert.Equal(new[] { 0.25f, 0f, 0.5f, 0f }, chances);
+        var none = Kiln.Registry.DeclaredRegistryValues.Parse("""
+            {"registry": "kiln:gemSockets", "staged": true, "entries": {"kiln:sockets": {"rings.allowed": false, "rings.rollChance": 0}}}
+            """)!;
+        var (noneAllowed, noneChances) = GemSocketRegistry.Decode(none);
+        Assert.Equal(0u, noneAllowed);
+        Assert.Equal(new[] { 0f, 0f, 0f, 0f }, noneChances);
+    }
+
+    [Fact]
+    public void AGateModsCallIsEachKindsAllowedAndAnAtLeastChance()
+    {
+        var e = GemSocketRegistry.Edits(ItemSockets.Rings | ItemSockets.Shields, 0.25f);
+        Assert.Equal(4, e.Count);
+        Assert.Equal("""{"registry":"kiln:gemSockets","select":{"id":"kiln:sockets"},"field":"rings.allowed","op":true}""", e[0]!.ToJsonString());
+        Assert.Equal("""{"registry":"kiln:gemSockets","select":{"id":"kiln:sockets"},"field":"rings.rollChance","op":{"min":0.25}}""", e[1]!.ToJsonString());
+        Assert.Equal("shields.rollChance", (string?)e[3]!["field"]);
+        Assert.Single(GemSocketRegistry.Edits(ItemSockets.Armour, 0));  // no chance: the allowance alone
+        Assert.Empty(GemSocketRegistry.Edits(0, 0.5f));
+    }
+
+    private sealed class FakeDeclared : Kiln.Registry.DeclaredNative.IBackend
+    {
+        public readonly List<string> Calls = [];
+        public (int Rc, string Text) Declare(ulong owner, string schema) => (0, "{}");
+        public (int Rc, string Text) Entries(ulong owner, string registry, string entries) => (0, "{}");
+        public (int Rc, string Text) Resolved(string registry) => (2, "");
+        public (int Rc, ulong Handle, string Text) Change(ulong owner, string ir) { Calls.Add($"change {owner} {ir}"); return (0, 9, """{"accepted": 2, "refused": [], "handle": 9}"""); }
+        public int Revert(ulong owner, ulong handle) { Calls.Add($"revert {owner} {handle}"); return 0; }
+        public bool SubscribeAll(Action<string, string> fn) => true;
+        public (int Rc, string Text) List() => (0, "[]");
+    }
+
+    [Fact]
+    public void AGateModsLayerIsItsLiveChangeReplacedAtItsNextCall()
+    {
+        var fake = new FakeDeclared();
+        Kiln.Registry.DeclaredNative.TestBackend = fake;
+        var mod = HostAccess.CreateContext(new ModInfo("gate-rings", "gate-rings", "1.0.0", Path.GetTempPath()), 41, Path.GetTempPath());
+        var was = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try
+        {
+            Assert.Null(GemSocketRegistry.Allow(mod, ItemSockets.Rings, 0.25f));
+            Assert.Single(fake.Calls);
+            Assert.StartsWith("change 41 ", fake.Calls[0]);
+            Assert.Contains("\"field\":\"rings.rollChance\",\"op\":{\"min\":0.25}", fake.Calls[0]);
+            Assert.Contains("\"mod\":\"gate-rings\"", fake.Calls[0]);
+            // the next call replaces it; None takes it back alone
+            Assert.Null(GemSocketRegistry.Allow(mod, ItemSockets.Shields, 0));
+            Assert.Equal(["revert 41 9"], fake.Calls.Skip(1).Take(1));
+            Assert.Null(GemSocketRegistry.Allow(mod, 0, 0));
+            Assert.Equal("revert 41 9", fake.Calls[^1]);
+            Assert.Equal(4, fake.Calls.Count);
+        }
+        finally
+        {
+            ModContext.CurrentMod = was;
+            Kiln.Registry.DeclaredNative.TestBackend = null;
+            GemSocketRegistry.ResetForTests();
+        }
     }
 
     // Review: Gear.GemSlot on an allowed kind asks kiln.items for GEM_SLOT_ANY only when the server part works here. Else

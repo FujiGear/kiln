@@ -24,5 +24,8 @@
     <InternalsVisibleTo Include="Kiln.ModValues.Tests" />
     <InternalsVisibleTo Include="Kiln.ModValues" />
     <InternalsVisibleTo Include="Kiln.Pets" />
+    <!-- G11b: kiln:gemSockets' binder (Kiln.Items GemSocketRegistry) -->
+    <InternalsVisibleTo Include="Kiln.Items" />
+    <InternalsVisibleTo Include="Kiln.Items.Tests" />
   </ItemGroup>
 </Project>

@@ -178,6 +178,13 @@
       "clientNeeds": true,
       "evidence": "docs/re/content.md section 11: the instruments' comfort program looks the played item up and reads comfortSetup at every pass (server 0x6679a, client 0x253b3a)"
     },
+    "toolWear": {
+      "conv": "toolWear",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": false,
+      "evidence": "Kiln's value, no game member: kiln.items' per-use debit (kiln.internal.toolwear, G10: the weapon hit's WearItem and the projectile spawn's debit, docs/re/items.md section 18) applies the item's resolved value at each debit, above the tool wear rules; kiln.toolwear status reads it back"
+    },
     "damage.cut": {
       "paths": [
         "damageSetup.distribution.physicalCutDamage"

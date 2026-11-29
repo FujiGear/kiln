@@ -128,21 +128,36 @@ public static partial class Gems
         if (!(rollChance >= 0 && rollChance <= 1)) throw new ArgumentOutOfRangeException(nameof(rollChance), rollChance, "a chance is 0..1");
         var mod = ModContext.CurrentMod;
         var owner = Services.CallerOwner;
-        ItemSockets.SetAllowed(mod, (uint)kinds);
-        Track(mod, owner);
-        // the server part: the kinds above, the rolls in kiln.items
-        var serverWhy = ItemSockets.WhyOff;
-        if (serverWhy == null)
+        string? serverWhy;
+        if (UsesRegistry(mod))
         {
-            var c = kinds == GemSocketKinds.None ? 0f : (float)rollChance;
-            var rc = ItemSockets.SetRoll(owner, Has(kinds, GemSocketKinds.Rings) ? c : 0, Has(kinds, GemSocketKinds.Armour) ? c : 0,
-                Has(kinds, GemSocketKinds.Shields) ? c : 0, Has(kinds, GemSocketKinds.OtherGear) ? c : 0);
-            if (rc != 0) serverWhy = $"kiln.items refused the socket rolls ({rc})";
+            // G11b: a mod built for the Gate writes its layer of kiln:gemSockets (Conflicts shows it, its removal takes it back);
+            // Kiln.Items' binder composes the registry's values with the older mods' calls
+            serverWhy = ItemSockets.WhyOff ?? GemSocketRegistry.Allow(mod!, (uint)kinds, kinds == GemSocketKinds.None ? 0f : (float)rollChance);
+        }
+        else
+        {
+            // an older mod (and Kiln's own call): its own allowance and rolls, as before the Gate
+            ItemSockets.SetAllowed(mod, (uint)kinds);
+            Track(mod, owner);
+            // the server part: the kinds above, the rolls in kiln.items
+            serverWhy = ItemSockets.WhyOff;
+            if (serverWhy == null)
+            {
+                var c = kinds == GemSocketKinds.None ? 0f : (float)rollChance;
+                var rc = ItemSockets.SetRoll(owner, Has(kinds, GemSocketKinds.Rings) ? c : 0, Has(kinds, GemSocketKinds.Armour) ? c : 0,
+                    Has(kinds, GemSocketKinds.Shields) ? c : 0, Has(kinds, GemSocketKinds.OtherGear) ? c : 0);
+                if (rc != 0) serverWhy = $"kiln.items refused the socket rolls ({rc})";
+            }
         }
         // the client part: the forge's lists (this mod's kinds; kiln.ui.values ORs every mod's and drops a mod's at unload)
         var (forge, forgeWhy) = GemForgeSockets.Widen(ForgeCategoryMask(kinds));
         return new GemSocketsSetup(kinds, serverWhy == null, serverWhy, forge, forge ? null : forgeWhy);
     }
+
+    /// <summary>G11b: whether a call of <paramref name="mod"/> goes to the registry (kiln:gemSockets): a mod built for the Gate
+    /// (ModContext.GateGeneration 1) on a side with a server part. An older mod's call and Kiln's own keep their own path.</summary>
+    internal static bool UsesRegistry(ModContext? mod) => mod is { GateGeneration: 1 };
 
     /// <summary>The capability row of sockets on other gear: on a server the createPide hook's
     /// (sigdb/symbols/server.d/gems-sockets.json), on a client the forge lists' (client.d/gems-sockets.json).</summary>

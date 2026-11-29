@@ -456,6 +456,8 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
     };
     const std::string& c = row.conv;
     json a, b;
+    // G11b: a Kiln-valued row (items.toolWear) names no game member: its base is the game's own one-point debit
+    if (c == "toolWear") return Value::integer(1);
     // eventTime: the first event of a kind ("<list>[<Type>#0].time"), read as a time; the live back-end moves every event of
     // that kind at the same time with it (regmap/README.md)
     if (c == "int" || c == "float" || c == "bool" || c == "time" || c == "eventTime") {

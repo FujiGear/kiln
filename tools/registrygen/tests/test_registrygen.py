@@ -830,11 +830,11 @@ class Repository(unittest.TestCase):
         # since dev.32 round 2 (magnitude, tick.interval, length), buffs 0.1.2 since R2d (configs, the raw map: an added field);
         # skills 0.1.1 since dev.32 R3c (amount, amountPerLevel and links added), 0.1.2 since G6b (links writable); difficulty 0.1.1 since OWNER-CALLS (bounds reach
         # their value type's own limits: a wider range); round 3 (the Gate, G11): balance 0.1.2 (salvage, unlockCost.item), items
-        # 0.1.6 (category, equipSlot, placedTemplate, visualTemplate: read-only fields added)
+        # 0.1.6 (category, equipSlot, placedTemplate, visualTemplate: read-only fields added); G11b: items 0.1.7 (toolWear added)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.2", "drops": "0.1.0", "items": "0.1.6", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
+                         {"balance": "0.1.2", "drops": "0.1.0", "items": "0.1.7", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
                           "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
@@ -945,7 +945,7 @@ class Repository(unittest.TestCase):
                 "bonus.fellDamage": "float"}  # TM2 (owner): the Fog Elixir's damage against the Fell, items 0.1.5
         self.assertEqual({k: items[k].kind for k in want}, want)
         self.assertTrue(all(items[k].applies == "now" and not items[k].read_only for k in want))
-        self.assertEqual(m.registries["items"].version, "0.1.6")
+        self.assertEqual(m.registries["items"].version, "0.1.7")
 
     def test_round3_g11_registries_and_fields(self):
         """Round 3 (the Gate, G11): the spawns registry; the materials registries (building and terrain materials: hardness, health, breaks and

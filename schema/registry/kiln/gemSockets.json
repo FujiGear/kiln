@@ -1,0 +1,119 @@
+{
+  "registrySchema": 1,
+  "registry": "kiln:gemSockets",
+  "declaredBy": "kiln",
+  "typeName": "KilnGemSockets",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "backend": "kiln",
+  "doc": "Gem sockets on gear besides weapons (the gem system, docs/kiln/services/gems-sockets.md): which kinds may hold a gem and how likely a new item of each kind rolls an empty socket. One entry, kiln:sockets. Kiln's own mechanism, not game data: kiln.items' item creation reads it, together with every older mod's Gems.AllowSockets call (allowed: any of them; roll chance: the highest). The defaults keep the game's behaviour: no socket on other gear, no rolls. The Gem Forge lists of a game client stay with Gems.AllowSockets on that client.",
+  "ids": {
+    "game": "(none)",
+    "mod": "kiln:sockets",
+    "rule": "One entry, kiln:sockets."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
+  "raw": "refused",
+  "applies": "now",
+  "fields": {
+    "rings": {
+      "type": "struct",
+      "typeName": "KilnGemSocketKind",
+      "doc": "Sockets on rings.",
+      "fields": {
+        "allowed": {
+          "type": "bool",
+          "ops": "set",
+          "default": false,
+          "doc": "Rings may hold a gem: Gear.GemSlot on a give and Gems.AddSocket give them a socket (weapons always may). False, the default: only an item whose game data sets its socket gets one.",
+          "joinedClient": "serverOnly"
+        },
+        "rollChance": {
+          "type": "float",
+          "min": 0,
+          "max": 1,
+          "ops": "number",
+          "default": 0,
+          "doc": "The chance a new item of rings rolls an empty socket when the game creates it (loot, crafting), with or without allowed. 0, the default: none roll. The highest chance of this and every older mod's Gems.AllowSockets call wins.",
+          "joinedClient": "serverOnly"
+        }
+      }
+    },
+    "armour": {
+      "type": "struct",
+      "typeName": "KilnGemSocketKind",
+      "doc": "Sockets on head, chest, hands, legs and feet armour.",
+      "fields": {
+        "allowed": {
+          "type": "bool",
+          "ops": "set",
+          "default": false,
+          "doc": "Head, chest, hands, legs and feet armour may hold a gem: Gear.GemSlot on a give and Gems.AddSocket give them a socket (weapons always may). False, the default: only an item whose game data sets its socket gets one.",
+          "joinedClient": "serverOnly"
+        },
+        "rollChance": {
+          "type": "float",
+          "min": 0,
+          "max": 1,
+          "ops": "number",
+          "default": 0,
+          "doc": "The chance a new item of head, chest, hands, legs and feet armour rolls an empty socket when the game creates it (loot, crafting), with or without allowed. 0, the default: none roll. The highest chance of this and every older mod's Gems.AllowSockets call wins.",
+          "joinedClient": "serverOnly"
+        }
+      }
+    },
+    "shields": {
+      "type": "struct",
+      "typeName": "KilnGemSocketKind",
+      "doc": "Sockets on shields.",
+      "fields": {
+        "allowed": {
+          "type": "bool",
+          "ops": "set",
+          "default": false,
+          "doc": "Shields may hold a gem: Gear.GemSlot on a give and Gems.AddSocket give them a socket (weapons always may). False, the default: only an item whose game data sets its socket gets one.",
+          "joinedClient": "serverOnly"
+        },
+        "rollChance": {
+          "type": "float",
+          "min": 0,
+          "max": 1,
+          "ops": "number",
+          "default": 0,
+          "doc": "The chance a new item of shields rolls an empty socket when the game creates it (loot, crafting), with or without allowed. 0, the default: none roll. The highest chance of this and every older mod's Gems.AllowSockets call wins.",
+          "joinedClient": "serverOnly"
+        }
+      }
+    },
+    "otherGear": {
+      "type": "struct",
+      "typeName": "KilnGemSocketKind",
+      "doc": "Sockets on other gear with an item entity of its own (tools, backpacks, gliders, instruments).",
+      "fields": {
+        "allowed": {
+          "type": "bool",
+          "ops": "set",
+          "default": false,
+          "doc": "Other gear with an item entity of its own (tools, backpacks, gliders, instruments) may hold a gem: Gear.GemSlot on a give and Gems.AddSocket give them a socket (weapons always may). False, the default: only an item whose game data sets its socket gets one.",
+          "joinedClient": "serverOnly"
+        },
+        "rollChance": {
+          "type": "float",
+          "min": 0,
+          "max": 1,
+          "ops": "number",
+          "default": 0,
+          "doc": "The chance a new item of other gear with an item entity of its own (tools, backpacks, gliders, instruments) rolls an empty socket when the game creates it (loot, crafting), with or without allowed. 0, the default: none roll. The highest chance of this and every older mod's Gems.AllowSockets call wins.",
+          "joinedClient": "serverOnly"
+        }
+      }
+    }
+  },
+  "entries": {
+    "kiln:sockets": {}
+  }
+}

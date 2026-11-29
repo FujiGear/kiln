@@ -81,6 +81,10 @@ public sealed partial class ItemEntry : IRegistryEntry
     [RegistryField("items.comfort", RegistryApplies.Now, JoinedClient = "now")]
     public int Comfort { get => RegistryCells.Int(_c, ItemFields.Comfort, _i); set => RegistryCells.Set(_c, ItemFields.Comfort, _i, value); }
 
+    /// <summary>What one of the game's durability debits costs a tool, in durability points: the game's own is 1, 0 keeps the tool from wearing. Per debit, not per swing (two hits spend twice). For tools with an item entity and durability of their own (axes, pickaxes); other items are refused, a torch included (it burns down another way). Above the older tool wear rules (Items.SetToolWearPerDebit, a ToolBlock's wearPerDebit): a relative edit of a mod built for the Gate computes on such a rule's cost, one of an older mod on the game's 1. Kiln keeps a value for up to 256 items per game process.</summary>
+    [RegistryField("items.toolWear", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public int ToolWear { get => RegistryCells.Int(_c, ItemFields.ToolWear, _i); set => RegistryCells.Set(_c, ItemFields.ToolWear, _i, value); }
+
     /// <summary>What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it. A cast whose spawn sets a speed of its own ignores the item's (the Lightning Ball spells' cast): an edit changes nothing there.</summary>
     public ItemLaunch Launch => new(_c, _i);
 
@@ -577,6 +581,7 @@ internal static class ItemFields
     internal const int ManaCost = 0x00010024;
     internal const int FuelBurnTime = 0x00010025;
     internal const int Comfort = 0x00010026;
+    internal const int ToolWear = 0x00010041;
     internal const int LaunchSpeed = 0x00010027;
     internal const int LaunchLift = 0x00010028;
     internal const int GemDamage = 0x00010029;

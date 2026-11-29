@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <iterator>
 #include <optional>
 #include <string_view>
@@ -24,6 +25,7 @@
 #include <unordered_map>
 
 #include "../../core/src/gate_internal.h"
+#include "../items/toolwear_internal.h"  // G11b: items.toolWear's back-end (kiln.internal.toolwear, lane G10)
 #include "registry/drift.h"
 #include "registry/live_table.h"
 #include "registry/formulas.h"
@@ -31,6 +33,7 @@
 #include "registry/unmapped.h"
 #include "services/kiln_gamedata.h"
 #include "services/kiln_registry_live.h"
+#include "services/kiln_toolwear.h"
 
 namespace kc {
 
@@ -2125,6 +2128,158 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
 }
 
 // One generation's rows of a field (DESIGN 3.2): band 0 in the registry band, band 1 in the stack band.
+// ---- items.toolWear (dev.32 round 3, G11b): Kiln's own value, held by kiln.items (lane G10's kiln.internal.toolwear) ----
+// No game member holds what a tool's durability debit costs: kiln.items' per-use point (the weapon hit, the projectile spawn) applies
+// the item's resolved registry value, above the older tool wear rules (Items.SetToolWearPerDebit, ToolBlock.WearPerDebit: gen-0
+// owned layers there). The field's store slot is one Kiln-memory int32 cell per item, kept for the process: -1 while no registry
+// layer is on it (a cell no store slot holds is set back to -1: a world's store reset forgets the slot). A layer evaluates over the
+// game's own 1 in the registry band (generation 0: an older mod's relative op keeps the game's value as its base, decision 5) and,
+// in the stack band (generation 1), over the value beneath: the band below, else the older rules' cost for the item (rules_cost),
+// else the game's 1. After each flush tool_wear_written() gives every changed cell to set_registry_cost under the owner of the mod
+// whose layer is on top (-1 when the layers went); kiln.items' full table (256 items in this process) refuses that entry. Items
+// that are no tool with an item entity and durability of their own are refused per entry (kiln.toolwear status says so).
+struct ToolWearCell {
+    int32_t* cell = nullptr;
+    int32_t sent = -1;       // what kiln.items has from the registry for the item
+    KilnOwner sent_owner = 0;
+    registry::FieldRef ref;  // the field the cell was last bound for (a refusal at the hand-over names it)
+};
+std::map<uint32_t, ToolWearCell> g_tool_wear;  // item id -> its cell (store_mutex)
+bool g_tool_wear_due = false;                  // a hand-over waits for the tick thread (registry_live_publish)
+int32_t* heap_tool_wear_cell() {
+    static std::deque<int32_t> cells;  // a deque keeps every cell's address
+    cells.push_back(-1);
+    return &cells.back();
+}
+int32_t* (*g_tool_wear_cell)() = &heap_tool_wear_cell;  // host tests: cells in their made-up memory
+const KilnToolWearInternalApi* tool_wear_service() {
+    if (!g_api) return nullptr;
+    const auto* t = static_cast<const KilnToolWearInternalApi*>(
+        g_api->service(KilnStr{KILN_TOOLWEAR_INTERNAL_SERVICE, sizeof KILN_TOOLWEAR_INTERNAL_SERVICE - 1}, KILN_TOOLWEAR_INTERNAL_VERSION));
+    return t && t->header.version == KILN_TOOLWEAR_INTERNAL_VERSION && t->header.size >= sizeof(KilnToolWearInternalApi) ? t : nullptr;
+}
+const KilnToolWearInternalApi* (*g_tool_wear_api)() = &tool_wear_service;
+// Why kiln.items' per-use debit takes no value for the item (kiln.toolwear status, Kiln words); "" when it does, or when its
+// catalog is not read yet (the value is taken, and applies once it is).
+std::string tool_wear_status_refusal(uint32_t item) {
+    const auto* t = g_api ? static_cast<const KilnToolWearApi*>(g_api->service(KilnStr{KILN_TOOLWEAR_SERVICE, sizeof KILN_TOOLWEAR_SERVICE - 1}, KILN_TOOLWEAR_VERSION))
+                          : nullptr;
+    if (!t || !t->status) return "tool wear per use is not available here (kiln.items' tool wear is not running)";
+    KilnToolWearState st{};
+    st.size = sizeof st;
+    if (t->status(item, &st) != KILN_OK) return "tool wear per use is not available here (kiln.items did not answer)";
+    if (st.ok || st.pending || std::strncmp(st.reason, "NoAuthoritativeWorld", 20) == 0) return "";
+    if (std::strncmp(st.reason, "UnsupportedTool", 15) == 0)
+        return "this item is no tool with an item entity and durability of its own: the game debits it no wear per use (a torch burns down "
+               "another way)";
+    if (std::strncmp(st.reason, "UnknownItem", 11) == 0) return "kiln.items does not know this item";
+    return "tool wear per use is off on this game build (kiln.log says why)";
+}
+std::string (*g_tool_wear_refusal)(uint32_t item) = &tool_wear_status_refusal;
+
+void bind_tool_wear(const std::shared_ptr<Binding>& b) {
+    const uint32_t item = b->entry.id;
+    if (!g.reading || g.initializing_entry) {
+        if (!g_tool_wear_api()) return void(fail(b, "tool wear per use is not available here (kiln.items' per-use debit is not running)"));
+        if (const std::string why = g_tool_wear_refusal(item); !why.empty()) return void(fail(b, why));
+    }
+    ToolWearCell& c = g_tool_wear[item];
+    if (!c.cell) c.cell = g_tool_wear_cell();
+    if (!c.cell) return void(fail(b, "Kiln has no memory left for the value"));
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(c.cell);
+    if (!store_has(addr)) *c.cell = -1;
+    c.ref = b->ref;
+    LayerEval ev = [b, item](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+        int32_t v = -1;
+        std::memcpy(&v, below, 4);
+        int64_t base = v;
+        if (v < 0) {
+            base = 1;  // the game's own one-point debit
+            if (b->band)
+                if (const auto* t = g_tool_wear_api()) {
+                    KilnOwner o = 0;
+                    if (const int32_t r = t->rules_cost(item, &o); r >= 0) base = r;  // the older rules' cost, the value beneath
+                }
+        }
+        const Value r = registry::evaluate(b->rows, Value::integer(base), b->spec);
+        if (!r.numeric()) return fail(b, *why = "the result is not a number");
+        if (!in_range(b->spec, r, why)) return fail(b, *why);
+        const int32_t x = static_cast<int32_t>(r.kind == Value::Int ? r.i : std::llround(r.as_double()));
+        std::memcpy(out, &x, 4);
+        return true;
+    };
+    if (!put(b, -1, -1, addr, 4, std::move(ev))) return void(fail(b, "the field is not readable"));
+    fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{addr, 4}}, [](const std::vector<SlotBytes>& bytes, std::vector<double>*) {
+        int32_t v = -1;
+        std::memcpy(&v, bytes[0].data(), 4);
+        return std::optional<Value>(Value::integer(v < 0 ? 1 : v));
+    }});
+}
+
+// The owner kiln.items counts a value's uses under: the live change of the mod whose layer is on top (its Gate write or
+// kiln.registry.live change), else the registry's own (a data pack's edit).
+KilnOwner tool_wear_owner(const std::string& mod) {
+    KilnOwner best = 0;
+    uint64_t order = 0;
+    for (const auto& [h, c] : g.changes)
+        if (!mod.empty() && c.mod == mod && c.order && !inactive_now(c) && !g.dead.count(c.owner) && c.order >= order) best = c.owner, order = c.order;
+    return best ? best : registry_owner();
+}
+
+// After a flush: every cell whose value (or owner) changed goes to kiln.items. Tick thread only (set_registry_cost's rule):
+// elsewhere it waits for registry_live_publish on the tick.
+void tool_wear_written() {
+    if (g_tool_wear.empty()) return;
+    const auto* t = g_tool_wear_api();
+    if (!t) return;
+    if (g_api && g_api->on_tick_thread && !g_api->on_tick_thread()) return void(g_tool_wear_due = true);
+    g_tool_wear_due = false;
+    for (auto& [item, c] : g_tool_wear) {
+        const uintptr_t addr = reinterpret_cast<uintptr_t>(c.cell);
+        if (!store_has(addr)) *c.cell = -1;  // a slot the store forgot: no registry value
+        int32_t v = -1;
+        std::memcpy(&v, c.cell, 4);
+        if (v < 0) v = -1;
+        KilnOwner owner = 0;
+        if (v >= 0) {
+            Slot slot;
+            std::string mod;
+            if (store_slot_copy(addr, &slot))
+                for (const Layer& l : slot.layers)
+                    if (is_registry_layer_seq(l.seq)) mod = l.mod;  // the last is the one on top
+            owner = tool_wear_owner(mod);
+        }
+        if (v == c.sent && owner == c.sent_owner) continue;
+        const KilnResult rc = t->set_registry_cost(item, v, owner);
+        if (rc == KILN_OK) {
+            c.sent = v, c.sent_owner = owner;
+            continue;
+        }
+        if (rc == KILN_ERR_WRONG_THREAD) {
+            g_tool_wear_due = true;
+            continue;
+        }
+        const std::string why = rc == KILN_ERR_BUFFER_TOO_SMALL
+                                    ? "kiln.items keeps tool wear values for 256 items per game process and has no room left: this item keeps the wear it had"
+                                    : rc == KILN_ERR_UNAVAILABLE ? "tool wear per use is off on this game build (kiln.log says why)"
+                                                                 : "kiln.items did not take the value (" + std::to_string(rc) + ")";
+        if (g.in)
+            if (const auto fo = g.in->result.fields.find(c.ref); fo != g.in->result.fields.end()) refuse(c.ref, registry_rows(fo->second), why);
+    }
+}
+// A world ends: kiln.items forgets the registry's values (the next world's bindings give them again).
+void tool_wear_world_stop() {
+    const auto* t = g_tool_wear_api();
+    for (auto& [item, c] : g_tool_wear) {
+        if (c.sent < 0) continue;
+        if (t && (!g_api || !g_api->on_tick_thread || g_api->on_tick_thread())) {
+            if (t->set_registry_cost(item, -1, 0) == KILN_OK) c.sent = -1, c.sent_owner = 0;
+        } else {
+            g_tool_wear_due = true;
+        }
+    }
+}
+
 void bind_band(const registry::FieldRef& fr, const registry::FieldOutcome& fo, const std::vector<const ChainRow*>& rows, uint8_t band) {
     if (rows.empty()) return;  // only older writers, or no row of this generation: nothing of the registry's here
     if (registry::declared::is_declared_name(fr.registry)) return;  // G13: a declared registry: Kiln holds its values (declared.h), no game memory
@@ -2252,6 +2407,7 @@ void bind_band(const registry::FieldRef& fr, const registry::FieldOutcome& fo, c
     if (conv == "refList" && b->kind == KILN_CONTENT_ITEMS && fr.field == "perks") return bind_perks(b);
     if (conv == "impactConfig" && b->kind == KILN_CONTENT_ITEMS && !rw.paths.empty()) return bind_impact(b, rw.paths[0] + "." + config_path(rw.config));
     if (conv == "unlock" && b->kind == KILN_CONTENT_RECIPES) return bind_unlock(b);
+    if (conv == "toolWear" && b->kind == KILN_CONTENT_ITEMS) return bind_tool_wear(b);  // G11b: Kiln's value, kiln.items holds it
     refuse(fr, rows, "the live back-end does not write " + conv + " fields yet");
 }
 
@@ -3270,6 +3426,7 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
         std::string ignored;  // store_flush's text names a process address; reasons name Kiln places instead
         store_flush_checked(&ignored, &missed);
         gd_section_written();  // kiln.gamedata's slots: events re-sorted, the buff mirror follows (dev.32 buffs, abilities)
+        tool_wear_written();   // G11b: items.toolWear's cells to kiln.items
         unwritten = {missed.begin(), missed.end()};
         if (refuse_removals(failed_drop_exclusions(true))) continue;
         const std::string visibility_error = g.in->verify_visibility ? g.in->verify_visibility(missed) : std::string();
@@ -3780,6 +3937,7 @@ void registry_live_publish() {
             queue_change_report();
         }
         late_check();  // writes made after the last report (registry-followups 1): a look every 2-10 s, a batch of slots a tick
+        if (g_tool_wear_due) tool_wear_written();  // G11b: a hand-over to kiln.items that waited for the tick thread
         if (!g.in || !g.pending_set) return;
         r = std::move(g.pending);
         seq = g.pending_seq;
@@ -4866,6 +5024,7 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     // review-int: kiln.gamedata is told after this flush as after apply_changes' (its events lists sorted again, the buff
     // mirror following the game's records): a re-authored pass may move an ability's moment or change a buff
     gd_section_written();
+    tool_wear_written();  // G11b: items.toolWear's cells to kiln.items, as after apply_changes' flush
     const auto foreign = store_skipped_since(skipped_before);
     bool own = false;  // a call's own slot not written, or another writer's (registry_live_replace rolls such a turn back)
     for (const PlanCall& c : p->calls)
@@ -5089,6 +5248,7 @@ void registry_live_world_begin(uint32_t kind) {
 void registry_live_world_stop() {
     std::lock_guard lock(store_mutex());
     g.world = 0; g.world_kind = KILN_WORLD_KINDS; ++g.epoch, ++g.bind_epoch;
+    tool_wear_world_stop();  // G11b: kiln.items forgets the ended world's items.toolWear values
     std::erase_if(g.changes, [](const auto& item) { return item.second.world != 0; });
     g.fields.clear(); g.pending_tables.clear(); g.table_addrs.clear(); g.table_fields.clear();
     g.standin_fields.clear(); g.standin_tables.clear(); g.standin_out.clear();  // J3c: the next world's begin puts them again

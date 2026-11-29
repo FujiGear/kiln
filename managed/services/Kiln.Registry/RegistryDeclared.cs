@@ -5,7 +5,8 @@
 // (data packs' "registry" sections, OnRegistry through RegistryStage.Entries("<mod>:<name>"), Registry.ChangeDeclared after
 // the stage), Conflicts shows every writer, and the declaring mod reads the resolved values (Registries.Declared, WatchDeclared, or the
 // typed class its build generates from registries/*.json). Kiln's own data is declared the same way: kiln:rarityRolls,
-// kiln:lootTables, kiln:itemCosts, kiln:playerRules, kiln:modValues, kiln:toolFamilies, kiln:clearance, kiln:stationMenus.
+// kiln:lootTables, kiln:itemCosts, kiln:playerRules, kiln:modValues, kiln:toolFamilies, kiln:clearance, kiln:stationMenus,
+// kiln:gemSockets (G11b).
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;

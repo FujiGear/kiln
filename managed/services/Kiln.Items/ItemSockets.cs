@@ -34,10 +34,11 @@ internal static unsafe class ItemSockets
 
     private static readonly object Gate = new();
     private static readonly Dictionary<ModContext, uint> Allowed = new();
-    private static uint _kiln;  // Kiln's own (no mod on the thread: a test, the host)
+    private static uint _kiln;      // Kiln's own (no mod on the thread: a test, the host)
+    private static uint _registry;  // G11b: kiln:gemSockets' allowed kinds (GemSocketRegistry), one more owner of the union
     private static uint _union;
 
-    /// <summary>The kinds any mod allows now.</summary>
+    /// <summary>The kinds any mod allows now (the registry's kiln:gemSockets among them).</summary>
     internal static uint AllowedKinds => Volatile.Read(ref _union);
 
     /// <summary>Sets the calling mod's allowed kinds (0 = none: that mod's allowance ends). Ends with the mod.</summary>
@@ -52,10 +53,26 @@ internal static unsafe class ItemSockets
                 if (!Allowed.ContainsKey(mod)) mod.Retiring += () => SetAllowed(mod, 0);
                 Allowed[mod] = kinds;
             }
-            var u = _kiln;
-            foreach (var k in Allowed.Values) u |= k;
-            Volatile.Write(ref _union, u & AllKinds);
+            Union();
         }
+    }
+
+    /// <summary>G11b: the kinds kiln:gemSockets allows (its resolved values: every data pack's and Gate mod's layer), OR'd with
+    /// the mods' own calls.</summary>
+    internal static void SetRegistryAllowed(uint kinds)
+    {
+        lock (Gate)
+        {
+            _registry = kinds & AllKinds;
+            Union();
+        }
+    }
+
+    private static void Union()
+    {
+        var u = _kiln | _registry;
+        foreach (var k in Allowed.Values) u |= k;
+        Volatile.Write(ref _union, u & AllKinds);
     }
 
     /// <summary>Items.Give's Gear.GemSlot on a non-weapon: true when the item's kind is allowed and the server part works

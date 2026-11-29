@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <set>
+#include <type_traits>
 
 namespace kwt {
 
@@ -1805,6 +1806,28 @@ std::vector<RegistryWrite> registry_material_writes(const std::string& report, s
         RegistryWrite w;
         w.registry = reg, w.id = f["id"].get<std::string>(), w.field = f["field"].get<std::string>();
         if (f.contains("winner") && f["winner"].is_string()) w.mod = f["winner"].get<std::string>();
+        // decision 5 (G11b): a Gate mod's relative ops stack on the value beneath, when every registry row of the field is one; a
+        // row whose earlier writers the report left out (writersLeftOut) cannot say so (review-gate-g11b): the registry's value stands
+        bool stacks = !(f.contains("writersLeftOut") && f["writersLeftOut"].is_number() && f["writersLeftOut"].get<double>() > 0);
+        for (const ojson& r : *writers) {
+            if (!stacks) break;
+            if (!r.is_object() || !r.contains("kind") || !r["kind"].is_string() || r["kind"].get<std::string>() != "registry") continue;
+            if (r.contains("standIn") && r["standIn"].is_boolean() && r["standIn"].get<bool>()) continue;
+            const bool gate = r.contains("generation") && r["generation"].is_number_integer() && r["generation"].get<int64_t>() == 1;
+            const auto op = r.find("op");
+            if (!gate || op == r.end() || !op->is_object() || op->empty() || op->contains("base") || op->contains("set")) { stacks = false; break; }
+            StackOp s;
+            bool known = true;
+            for (const auto& [k, v] : op->items()) {
+                if ((k == "raiseOnly" || k == "lowerOnly") && v.is_boolean()) (k == "raiseOnly" ? s.raise_only : s.lower_only) = v.get<bool>();
+                else if (v.is_number() && (k == "mul" || k == "add" || k == "min" || k == "max"))
+                    (k == "mul" ? s.mul : k == "add" ? s.add : k == "min" ? s.min : s.max) = v.get<double>();
+                else known = false;
+            }
+            if (!known) { stacks = false; break; }
+            w.stacks.push_back(s);
+        }
+        if (!stacks) w.stacks.clear();
         out.push_back(std::move(w));
     }
     return out;
@@ -1819,26 +1842,60 @@ size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryW
         if (cell < 1 || cell > 255 || (w.registry == "materials") != (cell >= 128)) continue;  // the cell decides the registry
         by.emplace(std::make_pair(cell, w.field), &w);
     }
+    // decision 5 (G11b): a Gate mod's relative ops over the tweak's value (the value beneath them), as the registry composes an op
+    // (ir.cpp op_result: value x mul + add, clamped to min and max, raiseOnly / lowerOnly, a whole number rounded); a result outside
+    // the field's range (materials.json, terrainMaterials.json: health 1..1000000, blocksPerLoot 1..100000) is not taken
+    const auto stacked = [](const RegistryWrite& w, double v, double hi, double* out) {
+        for (const StackOp& op : w.stacks) {
+            double r = v * op.mul.value_or(1.0) + op.add.value_or(0.0);
+            if (op.min && r < *op.min) r = *op.min;
+            if (op.max && r > *op.max) r = *op.max;
+            if (op.raise_only) r = std::max(r, v);
+            if (op.lower_only) r = std::min(r, v);
+            if (!std::isfinite(r)) return false;
+            v = std::round(r);
+        }
+        if (v < 1 || v > hi) return false;
+        return *out = v, true;
+    };
     size_t n = 0;
     // every tweak stays, also one with no strength field left: its surface (a client's look, kiln.surfaces through tweak_at) is
     // no field of these registries, and the merge writes no strength of a tweak without one
     for (Tweak& t : *tweaks) {
-        const auto leave = [&](auto& member, const char* field) {
+        t.registry.clear();
+        // hi: the field's top for a whole-number field a Gate mod's relative op can stack on; 0 for one it cannot (an enum, the loot item)
+        const auto decide = [&](auto& member, const char* field, double hi) {
             if (!member) return;
             const auto it = by.find({t.cell, field});
             if (it == by.end()) return;
+            const RegistryWrite& w = *it->second;
+            const std::string by_whom = w.registry + "[" + w.id + "]." + field + (w.mod.empty() ? "" : " (mod " + w.mod + ")");
+            using V = std::remove_reference_t<decltype(*member)>;
+            if constexpr (std::is_arithmetic_v<V>) {
+                double v = 0;
+                if (hi > 0 && !w.stacks.empty() && stacked(w, static_cast<double>(*member), hi, &v)) {
+                    const V was = *member;
+                    member = static_cast<V>(v);
+                    ++n;
+                    t.registry.push_back({field, by_whom, true, static_cast<double>(*member)});
+                    if (notes)
+                        notes->push_back("tweak " + t.block + " (mod " + t.mod + "): " + t.material + " " + field + " " + std::to_string(was) + " -> " +
+                                         std::to_string(*member) + ": " + by_whom + " stacks on this block (a mod built for the Gate)");
+                    return;
+                }
+            }
             member.reset();
             ++n;
+            t.registry.push_back({field, by_whom, false, 0});
             if (notes)
-                notes->push_back("tweak " + t.block + " (mod " + t.mod + "): " + t.material + " " + field + " is left as the registry has it: " +
-                                 it->second->registry + "[" + it->second->id + "]." + field + (it->second->mod.empty() ? "" : " (mod " + it->second->mod + ")") +
+                notes->push_back("tweak " + t.block + " (mod " + t.mod + "): " + t.material + " " + field + " is left as the registry has it: " + by_whom +
                                  " sits above this block");
         };
-        leave(t.strength.hardness, "hardness");
-        leave(t.strength.health, "health");
-        leave(t.strength.breaks, "breaks");
-        leave(t.strength.items_per_blocks, "blocksPerLoot");  // a block's itemsPerBlocks
-        leave(t.strength.drops, "loot");  // a block's drops
+        decide(t.strength.hardness, "hardness", 0);
+        decide(t.strength.health, "health", 1000000);
+        decide(t.strength.breaks, "breaks", 0);
+        decide(t.strength.items_per_blocks, "blocksPerLoot", 100000);  // a block's itemsPerBlocks
+        decide(t.strength.drops, "loot", 0);  // a block's drops
     }
     return n;
 }

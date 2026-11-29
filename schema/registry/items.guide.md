@@ -109,5 +109,11 @@ and `mod` for assets of your own ([choosing clients](README.md#registry-only-pac
 - `perks` and `socket` reach new copies only; a copy that exists keeps its rarity, perks and socket. A lower `maxStack`
   is guarded (stacks a save holds stay whole), a lower `levels.max` or a higher `levels.min` is refused for that entry
   ([edits that change existing saves](README.md#edits-that-change-existing-saves)).
+- `toolWear` is Kiln's own value (no game member holds it): kiln.items' per-use debit applies it to axes, pickaxes and the
+  other tools with an item entity of their own; other items are refused per entry, and kiln.items keeps values for 256 items
+  per game process (past that the entry is refused). It sits above `Items.SetToolWearPerDebit` and a ToolBlock's
+  `wearPerDebit`; a relative edit of a mod built for the Gate computes on such a rule's cost (taken when the edit applies: a rule
+  set later is not seen until the next application), an older mod's on the game's 1. Not yet seen in a real game: a pickaxe's hits
+  spending the edited wear.
 - Not yet seen in a real game: a joined client's tooltips after a server edit, equipped copies after an item is removed,
   and an item added here on a vanilla client (it has no look for it).

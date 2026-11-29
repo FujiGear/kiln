@@ -2438,6 +2438,9 @@ void generation_one_rows_stack_above_code() {
     check(row["result"] == 160 && row["winner"] == "bigstacks" && w.size() >= 3 && w[w.size() - 1]["mod"] == "bigstacks" &&
               w[w.size() - 2]["who"] == "bigstacks x4 max 9999: items *",
           "the report: the code row, then the generation-1 row over it: " + row.dump());
+    // G11b: registry.json names a generation-1 row's generation (kiln.worldtables stacks a Gate mod's relative materials edit on a
+    // tweak by it); a generation-0 row says nothing (the report as before the Gate)
+    check(w[w.size() - 1].value("generation", 0) == 1 && !w[0].contains("generation"), "the writers' generations: " + w.dump());
     bool code_wins = false;
     for (const registry::Line& l : g_last_report.lines) code_wins = code_wins || (l.field == logs && l.winner == "bigstacks x4 max 9999: items *");
     check(!code_wins, "no \"code wins\" line: code no longer has the last word");
@@ -2805,6 +2808,108 @@ void skills_links_one_row_at_a_time() {
     check(list_at(SKILL_AT + 0x7c) == std::vector<uint32_t>{L2} && list_at(X_AT + 0x74) == std::vector<uint32_t>({L2, L3}), "the mods gone: the game's lists are back");
 }
 
+// G11b: items.toolWear, Kiln's own value (no game member). Its store slot is a Kiln cell per item, handed to kiln.items' per-use
+// debit (a made-up kiln.internal.toolwear here) after each flush, under the owner of the mod whose layer is on top; a generation-0
+// relative op computes on the game's 1, a generation-1 one on the older rules' cost; a non-tool and a full table refuse the entry;
+// a revert and a world's end give kiln.items -1 (the older rules, else the game's own debit, apply again).
+struct FakeToolWear {
+    std::map<uint32_t, std::pair<int32_t, KilnOwner>> set;  // what kiln.items holds from the registry
+    std::map<uint32_t, int32_t> rules;                      // the older rules' costs
+    std::set<uint32_t> full;                                // items the table has no room for
+} g_tw;
+KilnResult KILN_CALL tw_set(uint32_t item, int32_t cost, KilnOwner owner) {
+    if (cost >= 0 && g_tw.full.count(item)) return KILN_ERR_BUFFER_TOO_SMALL;
+    if (cost < 0) g_tw.set.erase(item);
+    else g_tw.set[item] = {cost, owner};
+    return KILN_OK;
+}
+int32_t KILN_CALL tw_rules(uint32_t item, KilnOwner* owner) {
+    if (owner) *owner = 0;
+    const auto it = g_tw.rules.find(item);
+    return it == g_tw.rules.end() ? -1 : it->second;
+}
+int32_t KILN_CALL tw_effective(uint32_t item, KilnOwner* owner) {
+    const auto it = g_tw.set.find(item);
+    if (it != g_tw.set.end()) return (owner ? *owner = it->second.second : 0), it->second.first;
+    return tw_rules(item, owner);
+}
+const KilnToolWearInternalApi kFakeToolWear = {{sizeof(KilnToolWearInternalApi), KILN_TOOLWEAR_INTERNAL_VERSION}, &tw_set, &tw_effective, &tw_rules};
+size_t g_tw_cells = 0;
+int32_t* arena_tool_wear_cell() { return reinterpret_cast<int32_t*>(g_arena + 0x7F000 + 4 * g_tw_cells++); }
+void tool_wear_cells() {
+    g_tool_wear.clear();
+    g_tw = {};
+    g_tw_cells = 0;
+    g_tool_wear_api = [] { return &kFakeToolWear; };
+    g_tool_wear_cell = &arena_tool_wear_cell;
+    g_tool_wear_refusal = [](uint32_t item) { return item == WOOD ? std::string("this item is no tool with an item entity") : std::string(); };
+    const registry::FieldRef sword{"items", "game:sword_t2", "toolWear"};
+    auto run = [&](const std::string& mod, const std::string& text, uint8_t generation = 0) {
+        world();  // (clears the generations)
+        if (generation) g_generations = {{mod, generation}};
+        g_stage_extra = [](RegistryLive& in) {
+            for (auto& e : in.base.registries["items"]) e.fields["toolWear"] = registry::Value::integer(1);
+            in.decoded.insert("items.toolWear");
+        };
+        g_files.clear();
+        std::vector<PackFile> files;
+        if (!text.empty()) g_files = {{mod + "/content/a.json", text}}, files = files_of({{mod, mod + "/content/a.json"}});
+        stage(files);
+        registry_live_world_begin();
+        apply_registry_files(files);
+    };
+    auto edit = [](const std::string& id, const std::string& op) {
+        return R"({"registry": {"alter": [{"registry": "items", "select": {"id": ")" + id + R"("}, "field": "toolWear", "op": )" + op + "}]}}";
+    };
+    // a data pack's value: in kiln.items under the registry's own owner, the report's result
+    run("wearpack", edit("game:sword_t2", "3"));
+    check(g_tw.set.count(SWORD) && g_tw.set[SWORD].first == 3 && g_tw.set[SWORD].second == registry_owner(), "a pack's 3 in kiln.items, the registry's owner");
+    check(json_field(sword)["result"] == 3, "the report: 3: " + json_field(sword).dump());
+    std::string text;
+    check(registry_live_read("items", "game:sword_t2", "toolWear", &text) == KILN_OK && text == "3", "read: 3, not " + text);
+    // the pack gone: -1 in kiln.items (the older rules again)
+    run("", "");
+    check(!g_tw.set.count(SWORD), "the pack gone: kiln.items holds nothing of the registry's");
+    // not a tool: refused for that entry, nothing in kiln.items
+    run("wearpack", edit("game:material_t1_wood_logs", "2"));
+    check(!g_tw.set.count(WOOD) && reported("no tool"), "a non-tool is refused per entry");
+    // relative: an older mod's x4 on the game's 1; a Gate mod's x4 on the older rule's 7
+    g_tw.rules[SWORD] = 7;
+    run("wearpack", edit("game:sword_t2", R"({"mul": 4})"));
+    check(g_tw.set.count(SWORD) && g_tw.set[SWORD].first == 4, "generation 0: x4 on the game's 1");
+    run("newwear", edit("game:sword_t2", R"({"mul": 4})"), 1);
+    check(g_tw.set.count(SWORD) && g_tw.set[SWORD].first == 28, "generation 1: x4 on the rule's 7: " + std::to_string(g_tw.set.count(SWORD) ? g_tw.set[SWORD].first : -9));
+    g_generations.clear();
+    g_tw.rules.clear();
+    // a live change of owner 77 (mod "change"): its value, counted under its owner; its revert gives the pack's back
+    run("wearpack", edit("game:sword_t2", "3"));
+    uint64_t h = 0;
+    RegistryLiveReply reply;
+    check(registry_live_begin(77, "change", 4, &h) == KILN_OK && h, "begin a live change");
+    const std::string ir = R"({"ir":1,"mod":"change","stage":"alter","edits":[{"registry":"items","select":"game:sword_t2","field":"toolWear","op":5}]})";
+    check(registry_live_submit(77, h, ir, &reply, nullptr) == KILN_OK && registry_live_commit(77, h, &reply) == KILN_OK &&
+              reply.outcome == RegistryLiveOutcome::Applied,
+          "commit the live change");
+    check(g_tw.set.count(SWORD) && g_tw.set[SWORD].first == 5 && g_tw.set[SWORD].second == 77, "the live change's 5 under its owner 77");
+    check(registry_live_revert(77, h, &reply) == KILN_OK && g_tw.set.count(SWORD) && g_tw.set[SWORD].first == 3 &&
+              g_tw.set[SWORD].second == registry_owner(),
+          "reverted: the pack's 3 again, the registry's owner");
+    // kiln.items' table is full: the entry is refused, kiln.items keeps what it had
+    g_tw.full = {SWORD};
+    g_tw.set.erase(SWORD);
+    run("wearpack", edit("game:sword_t2", "9"));
+    check(!g_tw.set.count(SWORD) && reported("256 items"), "a full table refuses the entry");
+    g_tw.full.clear();
+    run("wearpack", edit("game:sword_t2", "9"));
+    check(g_tw.set.count(SWORD) && g_tw.set[SWORD].first == 9, "room again: 9");
+    // the world ends: kiln.items forgets the registry's values
+    registry_live_world_stop();
+    check(!g_tw.set.count(SWORD), "a world's end gives kiln.items -1");
+    g_tool_wear_refusal = &tool_wear_status_refusal;
+    g_tool_wear_api = &tool_wear_service;
+    g_tool_wear_cell = &heap_tool_wear_cell;
+    g_tool_wear.clear();
+}
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;  // the host has no game code to patch: the guard as on a build that has it
@@ -2865,6 +2970,7 @@ int main() {
         {"G6b skills_links_live", skills_links_live},
         {"review-gate-g6b old_wildcards_reach_new_item_stacks", old_wildcards_reach_new_item_stacks},
         {"review-gate-g6b skills_links_one_row_at_a_time", skills_links_one_row_at_a_time},
+        {"G11b tool_wear_cells", tool_wear_cells},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {

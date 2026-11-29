@@ -135,6 +135,8 @@ pub enum Raw {
     Formula,
     /// a list, reference or other structured value: proven through the schema, the revert and the bytes only
     SchemaOnly,
+    /// a Kiln-valued row (G11b, items.toolWear): no game member; the one raw value is the Kiln service's own reading, compared
+    Kiln,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -284,6 +286,7 @@ fn raw_kind(conv: &str) -> Raw {
     match conv {
         "int" | "float" | "impactConfig" | "bool" | "time" | "eventTime" | "enum" | "flags" | "optionalEnum" | "position" | "flag" | "configMap" | "hasComponent" => Raw::Compared,
         "formula" => Raw::Formula,
+        "toolWear" => Raw::Kiln,
         _ => Raw::SchemaOnly,
     }
 }
@@ -344,6 +347,8 @@ fn raw_mismatch(row: &Row, raw: &[Value], kiln: &Value, config_kind: Option<&str
     };
     let agree = match conv {
         "int" => num(first).is_some() && num(first) == num(kiln),
+        // G11b: kiln.toolwear status's cost in effect; -1 is the game's own one-point debit (the Kiln value 1)
+        "toolWear" => num(first).map(|v| if v < 0.0 { 1.0 } else { v }).is_some_and(|v| Some(v) == num(kiln)),
         "float" | "impactConfig" => num(first).zip(num(kiln)).is_some_and(|(a, b)| close(a, b)),
         "bool" => truthy(first).is_some() && truthy(first) == kiln.as_bool(),
         // dev.32 R3c: whether the template holds the component (storage.craftingStock, water), the Kiln bool
@@ -426,12 +431,12 @@ fn sample_problems(row: &Row, x: &Sample, raw: Raw) -> Vec<String> {
         p.push(format!("{e}: no value was read through the schema"));
         return p;
     };
-    let n = row.paths.len();
+    let n = if raw == Raw::Kiln { 1 } else { row.paths.len() };  // a Kiln-valued row: the service's one reading
     let raw_check = |what: &str, v: &Option<Vec<Value>>, kiln: &Value, p: &mut Vec<String>| match v {
         None => p.push(format!("{e}: no raw values were read {what} the write")),
         Some(v) if v.len() != n => p.push(format!("{e}: {} raw values {what} the write, the row has {n} paths", v.len())),
         Some(v) => {
-            if raw == Raw::Compared {
+            if raw == Raw::Compared || raw == Raw::Kiln {
                 if let Some(m) = raw_mismatch(row, v, kiln, x.config_kind.as_deref()) {
                     p.push(format!("{e}: {what} the write the raw member {m}"));
                 }
@@ -546,7 +551,7 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
             for x in s.samples.iter().filter(|x| x.field == q) {
                 // a member the lab could not read raw: no evidence for the comparison (missing), not a wrong value
                 let null = |v: &Option<Vec<Value>>| v.as_ref().is_some_and(|v| v.iter().any(Value::is_null));
-                let incomplete = raw == Raw::Compared && (null(&x.raw_before) || null(&x.raw_after));
+                let incomplete = (raw == Raw::Compared || raw == Raw::Kiln) && (null(&x.raw_before) || null(&x.raw_after));
                 unread |= incomplete;
                 samples += 1;
                 let p = sample_problems(row, x, raw); // still judge read-back, revert, bytes, and readable members
@@ -1459,6 +1464,26 @@ pub(crate) mod tests {
         let r2 = check(&map, "server", SHA, DIGEST, &[mk(false, false)]);
         assert!(!r2.fields["box.stock"].ok, "a write the template does not show must fail: {:?}", r2.fields["box.stock"]);
         assert!(!r2.fields["box.water"].ok, "a read of true over a template without it must fail: {:?}", r2.fields["box.water"]);
+    }
+
+    // G11b (items.toolWear): a Kiln-valued row names no game member; its one raw value is what the Kiln service applies (the
+    // producer reads kiln.toolwear status: the cost in effect, -1 for the game's own debit, which is the Kiln value 1)
+    #[test]
+    fn a_kiln_valued_row_compares_the_services_own_reading() {
+        let rows = r#"{"regmap": 1, "registry": "items", "entries": {"kind": "resource", "resourceType": "demo::Item"},
+            "rows": {"toolWear": {"conv": "toolWear", "read": "now", "backend": "live"}}}"#;
+        let mut map = RegMap::new();
+        map.insert("items".into(), crate::regproof::regmap::parse(rows, "items").unwrap());
+        assert!(map["items"].rows["toolWear"].has_mapping(), "a Kiln-valued row has a mapping without paths");
+        assert_eq!(raw_kind("toolWear"), Raw::Kiln);
+        let b = "cd".repeat(32);
+        let mk = |after: i64| parse(&json!({"format": 1, "kind": KIND, "side": "server", "exeSha256": SHA, "generation": "live", "regmapDigest": DIGEST,
+            "samples": [{"field": "items.toolWear", "entry": "game:pickaxe", "read": 1, "probe": 2, "readBack": 2,
+                         "rawBefore": [-1], "rawAfter": [after], "reverted": true, "bytesBefore": b, "bytesAfter": b}]}).to_string()).unwrap();
+        let r = check(&map, "server", SHA, DIGEST, &[mk(2)]);
+        assert!(r.fields["items.toolWear"].ok, "{:?}", r.fields["items.toolWear"]);
+        let r2 = check(&map, "server", SHA, DIGEST, &[mk(-1)]);  // kiln.items did not take the value: a disproof
+        assert!(!r2.fields["items.toolWear"].ok, "{:?}", r2.fields["items.toolWear"]);
     }
 
     #[test]

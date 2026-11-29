@@ -1898,6 +1898,10 @@
           "const": true,
           "description": "Effect replay (next release): this registry row is a replayed ShroudForge or EML package's recorded value (mod replay.sf.<id> or replay.eml.<id>), standing in for the write its Lua no longer makes; see the top-level replay list."
         },
+        "generation": {
+          "const": 1,
+          "description": "0.2.0-dev.32 (the Gate): this registry row is a mod's built for the Gate: its relative op stacks on the value beneath (a MaterialTweakBlock's included). Absent for a mod built before the Gate (its relative op keeps the game's value as its base)."
+        },
         "raw": {
           "type": "string",
           "description": "The raw member path, when the row came from an Advanced-tier edit."

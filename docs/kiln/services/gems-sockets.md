@@ -92,6 +92,24 @@ This is the game's own flag: on weapons the game honours it, on other gear kiln.
 (`gems.sockets`). It does not open the client's forge lists: the mod (or another one) still calls
 `Gems.AllowSockets(GemSocketKinds.Rings)` on clients for players to use the forge on it.
 
+### The registry: kiln:gemSockets (since 0.2.0-dev.32)
+
+Which kinds may hold a gem and the roll chances are also Kiln's own declared registry `kiln:gemSockets`
+([declared registries](../modding/registries/declared.md)), one entry `kiln:sockets` with `rings`, `armour`, `shields` and
+`otherGear`, each `allowed` (default false) and `rollChance` (0..1, default 0). A data pack allows ring sockets and a 25 %
+roll without code (the server's part; the client's forge lists still need `Gems.AllowSockets` on clients):
+
+```json
+{ "registry": { "alter": [
+  { "registry": "kiln:gemSockets", "select": { "id": "kiln:sockets" }, "field": "rings.allowed", "op": true },
+  { "registry": "kiln:gemSockets", "select": { "id": "kiln:sockets" }, "field": "rings.rollChance", "op": { "min": 0.25 } } ] } }
+```
+
+The registry's values count as one more owner of what `Gems.AllowSockets` composes: a kind is allowed when the registry or
+any mod's call allows it, and the highest roll chance wins (`{ "min": 0.25 }` is "at least 25 %", so edits compose the same
+way). A mod built for the Gate that calls `Gems.AllowSockets` writes its layer of `kiln:gemSockets` (Conflicts shows it, a
+later call replaces it, its removal takes it back); a mod built before the Gate keeps its own allowance and rolls, as before.
+
 ## The forge (game clients with Kiln)
 
 The forge's two lists come from the local player's backpack pages and action bars only, and only weapons pass their

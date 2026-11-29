@@ -40,6 +40,9 @@ json writer_json(const ChainRow& r, size_t list_cap, const Value& beneath, const
         w["n"] = r.n;
         if (r.exclusive) w["exclusive"] = true;
         if (r.stand_in) w["standIn"] = true;  // a replayed package's recorded value (effect replay, replay.h)
+        // the Gate (decision 5): a row of a mod built for the Gate; its relative op stacks on the value beneath (kiln.worldtables
+        // applies such an op over a MaterialTweakBlock's value by it, G11b). A generation-0 row says nothing, as before the Gate
+        if (r.generation) w["generation"] = r.generation;
     }
     if (r.front) w["frontEnd"] = true;  // an old path's value the registry's back-end wrote (compose.h OldWrite::front)
     if (!r.raw.empty()) w["raw"] = r.raw;
