@@ -209,6 +209,7 @@ internal static partial class Ops
     // The heal aura, every AuraEverySteps.
     private static void PowersPre(in TickInfo tick)
     {
+        if (tick.Step < _auraStep) _auraStep = tick.Step;  // another world's steps start again from 0
         if (tick.Step < _auraStep + AuraEverySteps || PowersOf.Count == 0) return;
         _auraStep = tick.Step;
         if (!Combat.Available) return;

@@ -178,23 +178,26 @@ internal static partial class Ops
         SyncPack(_editsLog, atLoad: false);
     }
 
-    /// <summary>The data pack the registry stage reads at start: the kept edits as a registry section.</summary>
+    /// <summary>The data pack the registry stage reads at start: the kept edits as a registry section, in its <c>final</c>
+    /// stage, so an admin's edit wins over every mod's <c>alter</c> of the same field whatever the load order (Kiln.Admin
+    /// loads early: in <c>alter</c>, any later mod's edit replaced it at every start while the panel listed it as kept). A
+    /// later mod's own <c>final</c> and <c>Content.*</c> code still sit above it, and registry.json names them.</summary>
     internal static JsonObject PackOf(RegistryEdits e)
     {
-        var alter = new JsonArray();
+        var edits = new JsonArray();
         foreach (var i in e.Items)
-            alter.Add(new JsonObject
+            edits.Add(new JsonObject
             {
                 ["registry"] = "items", ["select"] = new JsonObject { ["id"] = i.Item }, ["field"] = i.Field, ["op"] = i.Value?.DeepClone(),
             });
         if (e.LevelCap is { } cap)
-            alter.Add(new JsonObject { ["registry"] = "balance", ["select"] = new JsonObject { ["id"] = "game:balance" }, ["field"] = "levelCap", ["op"] = cap });
+            edits.Add(new JsonObject { ["registry"] = "balance", ["select"] = new JsonObject { ["id"] = "game:balance" }, ["field"] = "levelCap", ["op"] = cap });
         if (e.SkillPointsPerLevel is { } pts)
-            alter.Add(new JsonObject
+            edits.Add(new JsonObject
             {
                 ["registry"] = "balance", ["select"] = new JsonObject { ["id"] = "game:balance" }, ["field"] = "skillPointsPerLevel", ["op"] = pts,
             });
-        return new JsonObject { ["registry"] = new JsonObject { ["alter"] = alter } };
+        return new JsonObject { ["registry"] = new JsonObject { ["final"] = edits } };
     }
 
     // Writes (or removes) the pack. At load, a pack that differs from the kept edits (a Kiln update replaced this folder)

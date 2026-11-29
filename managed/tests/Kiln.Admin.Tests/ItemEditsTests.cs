@@ -83,8 +83,8 @@ public static class ItemEditsScenarios
         var kept = JsonNode.Parse(File.ReadAllText(Path.Combine(s.Data, "registry-edits.json")))!;
         Assert.Equal(1, kept["format"]!.GetValue<int>());
         Assert.Equal(2, kept["items"]!.AsArray().Count);
-        var alter = PackJson(s)["registry"]!["alter"]!.AsArray();
-        Assert.Contains(alter, a => a!["registry"]!.GetValue<string>() == "items" && a["select"]!["id"]!.GetValue<string>() == Logs &&
+        var final = PackJson(s)["registry"]!["final"]!.AsArray();
+        Assert.Contains(final, a => a!["registry"]!.GetValue<string>() == "items" && a["select"]!["id"]!.GetValue<string>() == Logs &&
                                     a["field"]!.GetValue<string>() == "maxStack" && a["op"]!.GetValue<long>() == 999);
         Assert.True(s.K.HasLog("kiln-admin: item edit game:material_t1_wood_logs maxStack = 999"), s.K.DumpLogs());
 
@@ -134,9 +134,9 @@ public static class ItemEditsScenarios
         var set = s.K.Run(() => Assert.Single(Rules.Active, x => x.Label == "kiln-admin:progression"));
         Assert.Equal(0, set.Rules.SkillCost);
         Assert.Equal(RuleScope.Everyone, set.Scope);
-        var alter = PackJson(s)["registry"]!["alter"]!.AsArray();
-        Assert.Contains(alter, a => a!["registry"]!.GetValue<string>() == "balance" && a["field"]!.GetValue<string>() == "levelCap" && a["op"]!.GetValue<int>() == 60);
-        Assert.Contains(alter, a => a!["field"]!.GetValue<string>() == "skillPointsPerLevel" && a["op"]!.GetValue<int>() == 3);
+        var final = PackJson(s)["registry"]!["final"]!.AsArray();
+        Assert.Contains(final, a => a!["registry"]!.GetValue<string>() == "balance" && a["field"]!.GetValue<string>() == "levelCap" && a["op"]!.GetValue<int>() == 60);
+        Assert.Contains(final, a => a!["field"]!.GetValue<string>() == "skillPointsPerLevel" && a["op"]!.GetValue<int>() == 3);
 
         foreach (var (args, error) in new (JsonObject, string)[]
         {
@@ -159,7 +159,7 @@ public static class ItemEditsScenarios
         r = s.Ok("progression_rules_set", new JsonObject { ["skillCost"] = 1, ["levelCap"] = null });
         Assert.DoesNotContain(s.K.Run(() => Rules.Active), x => x.Label == "kiln-admin:progression");
         Assert.Null(r["levelCap"]);
-        Assert.Equal(1, PackJson(s)["registry"]!["alter"]!.AsArray().Count);  // skill points per level stays
+        Assert.Equal(1, PackJson(s)["registry"]!["final"]!.AsArray().Count);  // skill points per level stays
     }
 
     public static void ReadAtLoad()
@@ -179,8 +179,8 @@ public static class ItemEditsScenarios
         Assert.Equal(70, s.Ok("progression_rules_get", new JsonObject())["levelCap"]!.GetValue<int>());
         Assert.Equal(0.5, s.K.Run(() => Assert.Single(Rules.Active, x => x.Label == "kiln-admin:progression")).Rules.SkillCost);
         // the pack was not there (a Kiln update replaced Kiln.Admin's folder): written again at load, with a warning
-        var alter = PackJson(s)["registry"]!["alter"]!.AsArray();
-        Assert.Equal(2, alter.Count);
+        var final = PackJson(s)["registry"]!["final"]!.AsArray();
+        Assert.Equal(2, final.Count);
         Assert.True(s.K.HasLog("was missing or different from the kept edits"), s.K.DumpLogs());
     }
 }
