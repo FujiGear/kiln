@@ -1,1 +1,8 @@
 #nullable enable
+Kiln.DisplayNames
+Kiln.DisplayNameSource
+Kiln.DisplayNameSource.Catalog = 2 -> Kiln.DisplayNameSource
+Kiln.DisplayNameSource.Derived = 0 -> Kiln.DisplayNameSource
+Kiln.DisplayNameSource.Game = 1 -> Kiln.DisplayNameSource
+Kiln.DisplayNameSource.Mod = 3 -> Kiln.DisplayNameSource
+static Kiln.DisplayNames.FromDebugName(string? debugName) -> string!
