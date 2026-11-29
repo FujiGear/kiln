@@ -2563,7 +2563,8 @@
       "kilnctl": "kilnctl (Wine)",
       "steam": "Steam",
       "windows": "Windows",
-      "remote": "Remote (SSH)"
+      "remote": "Remote (SSH)",
+      "rented": "Rented (file access)"
     },
     "overview": {
       "fileBridge": "File bridge",
@@ -2853,7 +2854,9 @@
         "updateAll": "Update all {count}",
         "running": "Updating {name}, step {n} of {count}: {step}.",
         "failed": "The Kiln update of {name} failed: {reason}"
-      }
+      },
+      "rented": "Rented: host's panel",
+      "rentedState": "Started from its host's panel"
     },
     "modpackOffer": {
       "thisServer": "this server",
@@ -3233,6 +3236,155 @@
       "flowTitle": "Adding mods to {name}",
       "stepMods": "Install the mods",
       "flowDone": "Mods added, server running."
+    },
+    "rented": {
+      "link": {
+        "open": "Link a rented server",
+        "title": "Link a rented server",
+        "editTitle": "Connection of {name}",
+        "intro": "A server at a game host (GTXGaming and the like): the launcher reaches its files through the access your host gives, installs and updates Kiln and its mods there, and shows every change before it writes anything. Start and restart it from your host's panel.",
+        "test": "Test connection",
+        "testOk": "The connection works",
+        "noGameShort": "No enshrouded_server.exe in that folder",
+        "link": "Link",
+        "linked": "Linked {name}",
+        "memoryNote": "The password is kept until the launcher closes: there is no keyring to keep it in.",
+        "saved": "Saved the connection of {name}",
+        "failed": "Could not connect",
+        "noGameTitle": "This folder has no enshrouded_server.exe",
+        "noGameText": "{connection} does not look like the game server's folder. Check the game folder, or link it anyway.",
+        "linkAnyway": "Link anyway",
+        "name": "Name",
+        "nameBad": "1 to 64 characters",
+        "protocol": "Connection",
+        "protocolHint": "Your host's control panel says which one it offers, usually under FTP or SFTP access.",
+        "plainTitle": "Plain FTP is not encrypted",
+        "plainText": "The password and every file travel readable on the way. Use SFTP or FTPS if your host has either.",
+        "plainOk": "I understand: use plain FTP for this server",
+        "host": "Host",
+        "hostHint": "The address your host gives for file access, without ftp:// or sftp://.",
+        "hostBad": "A host name or IP address",
+        "port": "Port",
+        "portBad": "1 to 65535",
+        "user": "User name",
+        "userBad": "Enter the user name",
+        "useKey": "Sign in with a key file",
+        "useKeyHint": "An OpenSSH private key on this PC instead of the password.",
+        "keyFile": "Key file",
+        "keyBad": "Choose the key file",
+        "passphrase": "Key passphrase (if it has one)",
+        "password": "Password",
+        "passwordKeep": "Leave it empty to keep the one the launcher has.",
+        "passwordBad": "Enter the password",
+        "remember": "Keep the password in the system keyring",
+        "rememberHint": "Off: the launcher asks again after it restarts. It never writes the password to a file.",
+        "dir": "Game folder",
+        "dirHint": "The folder with enshrouded_server.exe, as your host's file manager shows it (often /).",
+        "dirBad": "A folder path with / between folders, without .. or a drive letter",
+        "panel": "Host panel link (optional)",
+        "panelHint": "Where you start and restart the server: the launcher shows it as a button.",
+        "panelBad": "An http or https address",
+        "limit": "Speed limit (KiB/s, 0: none)",
+        "limitHint": "For hosts that share their line: the launcher sends and reads no faster.",
+        "pinned": "Trusted key: {fingerprint}",
+        "port22Hint": "Port 22 is usually SFTP: check the connection type."
+      },
+      "protocol": {
+        "sftp": "SFTP (SSH)",
+        "ftpsExplicit": "FTPS (explicit TLS)",
+        "ftpsImplicit": "FTPS (implicit TLS)",
+        "ftp": "FTP (not encrypted)"
+      },
+      "trust": {
+        "sshKey": "SSH host key",
+        "tlsCert": "TLS certificate",
+        "newTitle": "Check the server's {kind}",
+        "changedTitle": "The server's {kind} changed",
+        "newText": "The launcher has not seen this server before, and nobody vouches for its key. If your host shows this fingerprint, trust it: the launcher then refuses any other.",
+        "changedText": "This is not the key you trusted. The host may have been reinstalled, or someone is in between. Ask your host before you trust the new one.",
+        "reason": "Why it is not trusted: {reason}",
+        "was": "Trusted before: {fingerprint}",
+        "trust": "Trust this key",
+        "trusted": "Key trusted",
+        "again": "Press the button again to connect with it."
+      },
+      "plan": {
+        "op": {
+          "add": "New",
+          "replace": "Replaced",
+          "remove": "Removed",
+          "move": "Moved",
+          "switchOff": "Switched off",
+          "switchOn": "Switched on"
+        },
+        "summary": "{add} new, {replace} replaced, {remove} removed, {move} moved, {switch} switched; {bytes} to upload.",
+        "changes": "What changes on the server",
+        "backup": "A backup of everything this replaces or removes is kept on this PC first.",
+        "stopped": "The server is stopped in my host's panel",
+        "stoppedHint": "A running server holds these files open: stop it first, and start it again afterwards.",
+        "write": "Write to the server",
+        "written": "Written to the server",
+        "restartHost": "Restart the server from your host's panel to load the change."
+      },
+      "drop": {
+        "title": "Add mods to the server",
+        "next": "Plan the upload ({count})",
+        "new": "New",
+        "update": "Update",
+        "same": "There already",
+        "refused": "Can't go there"
+      },
+      "secret": {
+        "title": "The server's password",
+        "text": "The launcher does not have the password for this server (it was not kept, or it changed).",
+        "use": "Connect",
+        "failed": "Could not keep the password",
+        "noKeyring": "This system has no keyring: the launcher keeps it until it closes."
+      },
+      "failed": "Could not reach the server",
+      "refresh": "Read again",
+      "edit": "Connection",
+      "hostTitle": "Your host runs this server",
+      "hostText": "The launcher reaches its files only: start, stop and restart it from your host's panel, and restart it there after a change.",
+      "openPanel": "Open the host panel",
+      "kilnwarden": "Kilnwarden {version} is installed: open its web panel for live control (players, console, restarts).",
+      "kilnwardenAt": "Kilnwarden {version} is installed, with live control in its web panel.",
+      "openKilnwarden": "Open Kilnwarden",
+      "removeText": "The launcher forgets this server and its kept password. Nothing on the server changes; the backups of earlier changes stay on this PC.",
+      "removedNote": "The server's files are as they were.",
+      "kiln": {
+        "title": "Kiln",
+        "installed": "Kiln {version}",
+        "byHand": "Kiln's loader {version}, put there by hand (no receipt)",
+        "none": "Not installed",
+        "otherText": "The launcher does not replace another loader's dinput8.dll: install Kiln there by hand, as the server pack's KILN-SERVER-README.txt says.",
+        "noBundle": "Import a runtime bundle on the Runtime page to install Kiln here.",
+        "lastBoot": "Last boot: {when}",
+        "install": "Install Kiln {version}",
+        "update": "Update to {version}",
+        "repair": "Repair",
+        "otherLoader": "Another loader's dinput8.dll ({loader})"
+      },
+      "mods": {
+        "title": "Mods",
+        "sub": "{count} on the server",
+        "add": "Add mods",
+        "none": "No mods on the server yet",
+        "dropHint": "Drop mod archives, folders or DLLs here: you see where each goes before anything is written.",
+        "switch": "{name} on or off",
+        "synced": "from the launcher",
+        "byHand": "put there by hand",
+        "leftovers": "Files the host kept in use: {count} (deleted at the next change)",
+        "removeTitle": "Remove {folder} from the server?",
+        "removeText": "You see the plan first. A copy is kept on this PC, so the backup can put it back.",
+        "planRemove": "Plan the removal"
+      },
+      "backups": {
+        "title": "Backups of changes",
+        "sub": "What each change replaced or removed, kept on this PC",
+        "none": "None yet: each change keeps one.",
+        "putBack": "Put back"
+      }
     }
   },
   "play": {

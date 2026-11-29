@@ -54,7 +54,11 @@ pub async fn server_import(dir: String, name: String) -> Result<ServerInstance, 
 #[tauri::command]
 pub async fn server_remove(server_id: String, delete_files: bool) -> Result<(), Error> {
     blocking(move || {
+        let rented = instance::get(&server_id).is_ok_and(|s| s.runner == instance::ServerRunner::Rented);
         instance::remove(&server_id, delete_files)?;
+        if rented {
+            super::rented::forget_secret(&server_id);
+        }
         crate::supervise::forget(&server_id);
         Ok(())
     })

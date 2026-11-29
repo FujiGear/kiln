@@ -341,23 +341,8 @@ fn sync_impl(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], ex
                 let Some(player) = engine_player_files(&server, &d, kind, &copies, Some(dirs))? else { continue };
                 player
             } else { Vec::new() };
-            if let Some(said) = crate::engine_mods::keep_player_files(&server, &d, kind, &m.library.id, &player)? {
-                progress.report(None, &said);
-            }
-            if kind == ModKind::Kiln {
-                op(&live, "mod_unload", "id", &m.library.id, progress);
-            }
             progress.report(None, &format!("removing {} (synced {}, not in the list)", d.display(), m.library.version));
-            if kind.is_engine() {
-                let parked = d.with_file_name(format!(".kiln-remove-{}", crate::hash::hex(&crate::util::random_bytes::<6>()?)));
-                std::fs::rename(&d, &parked).map_err(crate::util::io_at(&d, "removing"))?;
-                copies.remove(&d);
-                if let Err(error) = save_engine_copies(&server, &copies) {
-                    let _ = std::fs::rename(&parked, &d);
-                    return Err(error);
-                }
-                std::fs::remove_dir_all(&parked).map_err(crate::util::io_at(&parked, "deleting"))?;
-            } else { std::fs::remove_dir_all(&d).map_err(crate::util::io_at(&d, "deleting"))?; }
+            remove_one(&server, &d, kind, &m.library.id, &player, &mut copies, &live, progress)?;
         }
     }
     // 2. installs and updates
@@ -503,6 +488,95 @@ fn sync_impl(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], ex
     }
     progress.report(Some(1.0), "synced");
     Ok((mods_of(instance)?, answered))
+}
+
+/// Removes one mod folder `d` of `kind`: a synced engine copy's player files (`player`) are kept first
+/// (engine_mods::keep_player_files) and its receipt entry goes with it; a running server unloads a Kiln mod first.
+#[allow(clippy::too_many_arguments)]
+fn remove_one(server: &Path, d: &Path, kind: ModKind, id: &str, player: &[String], copies: &mut EngineCopies,
+              live: &Option<crate::admin::client::AdminClient>, progress: &mut dyn Progress) -> Result<()> {
+    if let Some(said) = crate::engine_mods::keep_player_files(server, d, kind, id, player)? {
+        progress.report(None, &said);
+    }
+    if kind == ModKind::Kiln {
+        op(live, "mod_unload", "id", id, progress);
+    }
+    if kind.is_engine() {
+        let parked = d.with_file_name(format!(".kiln-remove-{}", crate::hash::hex(&crate::util::random_bytes::<6>()?)));
+        std::fs::rename(d, &parked).map_err(crate::util::io_at(d, "removing"))?;
+        if copies.remove(d).is_some()
+            && let Err(error) = save_engine_copies(server, copies)
+        {
+            let _ = std::fs::rename(&parked, d);
+            return Err(error);
+        }
+        std::fs::remove_dir_all(&parked).map_err(crate::util::io_at(&parked, "deleting"))?;
+    } else {
+        std::fs::remove_dir_all(d).map_err(crate::util::io_at(d, "deleting"))?;
+    }
+    Ok(())
+}
+
+/// (0.2.0-dev.31.33, rented servers) Removes one mod folder, whoever put it there: `folder` under kiln/mods or
+/// kiln/native, or in an engine's folder or its switched-off folder. A synced engine copy keeps its player files as
+/// [`sync`]'s removal does. Refused: the Enshwick loader's folder, a folder Kiln's own receipt lists (it goes with
+/// Kiln), and a running server's engine mods. The rented-server flow calls it on its mirror, after the backup is
+/// planned: a folder put there by hand is removed only where a copy of it is kept.
+pub fn remove_folder(dirs: &DataDirs, instance: &ServerInstance, folder: &str, progress: &mut dyn Progress) -> Result<Vec<ServerMod>> {
+    if !folder_ok(folder) && !hand_placed_ok(folder) {
+        return Err(Error::invalid(format!("{folder:?} is not a mod folder name")));
+    }
+    let server = instance.local_dir()?.to_path_buf();
+    let _lock = server_library_lock(&server)?;
+    let mut copies = engine_copies(&server)?;
+    let mut found: Vec<(PathBuf, ModKind)> = Vec::new();
+    for kind in server_kinds() {
+        let mut places = vec![root(&server, kind)?];
+        if kind.is_engine() {
+            places.push(crate::engine_mods::server_disabled_root(kind, &server));
+        }
+        for place in places {
+            let d = place.join(folder);
+            crate::engine_mods::refuse_symlink_path(&server, &d)?;
+            if !d.is_dir() || loader_folder(&server, &d) {
+                continue;
+            }
+            let ours = !kind.is_engine() || read_marker(&d).is_some_and(|m| m.library.kind == kind) || crate::engine_mods::folder_is(kind, &d);
+            if ours && !found.iter().any(|(p, _)| *p == d) {
+                found.push((d, kind));
+            }
+        }
+    }
+    if found.len() > 1 {
+        return Err(Error::new(ErrorCode::Conflict, format!("more than one mod has the folder {folder}")));
+    }
+    let Some((d, kind)) = found.pop() else { return Err(Error::not_found(format!("no mod folder {folder}"))) };
+    if loader_folder(&server, &d) {
+        return Err(Error::new(ErrorCode::Refused, "mods/enshwick is the loader's own folder"));
+    }
+    let rel = d.strip_prefix(&server).unwrap_or(&d).components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+    if let Some(r) = crate::install::read_receipt(&server)?
+        && r.files.iter().any(|f| f.path.to_ascii_lowercase().starts_with(&format!("{}/", rel.to_ascii_lowercase())))
+    {
+        return Err(Error::new(ErrorCode::Refused, format!("{rel} is part of Kiln: it is updated and removed with Kiln")));
+    }
+    if kind.is_engine() {
+        refuse_running_engine(super::run::pid(instance).is_some() || engine_running(&server)?)?;
+    }
+    let (id, player) = match read_marker(&d) {
+        Some(m) if kind.is_engine() => (m.library.id.clone(), engine_player_files(&server, &d, kind, &copies, Some(dirs))?.unwrap_or_default()),
+        Some(m) => (m.library.id.clone(), Vec::new()),
+        None if kind == ModKind::Kiln => (crate::manifest::read_kiln(&d).map(|m| m.id).unwrap_or_else(|_| folder.to_string()), Vec::new()),
+        None => (folder.to_string(), Vec::new()),
+    };
+    let live = admin(instance);
+    progress.report(None, &format!("removing {rel}"));
+    let r = remove_one(&server, &d, kind, &id, &player, &mut copies, &live, progress);
+    if let Some(c) = live {
+        c.shutdown();
+    }
+    r?;
+    mods(instance)
 }
 
 /// An engine mod: moved between the engine's folder and `kiln/disabled/<kind>/` (a folder the launcher synced, or

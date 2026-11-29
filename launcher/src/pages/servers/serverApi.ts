@@ -11,7 +11,7 @@ import type { ServerId, ServerInstance, ServerMod, ServerSettings, ServerSpec, S
 import { t } from "../../i18n";
 import { flowRunning } from "./serverActions";
 
-export type ServerRunner = "kilnctl" | "steam" | "windows" | "remote";
+export type ServerRunner = "kilnctl" | "steam" | "windows" | "remote" | "rented";
 
 export interface ServerInstanceX extends ServerInstance {
   runner?: ServerRunner;
@@ -128,6 +128,7 @@ export function runnerLabel(runner: ServerRunner): string {
     case "steam": return t("servers.runner.steam");
     case "windows": return t("servers.runner.windows");
     case "remote": return t("servers.runner.remote");
+    case "rented": return t("servers.runner.rented");
     default: return runner;
   }
 }

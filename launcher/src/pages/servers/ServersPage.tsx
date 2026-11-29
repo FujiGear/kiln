@@ -23,6 +23,7 @@ import { kilnUpdateFor, newestServerBundle } from "./kilnUpdate";
 import { stoppedSince, useActivity } from "./activityLog";
 import { RecentActivity } from "./RecentActivity";
 import { NewServerWizard } from "./NewServerWizard";
+import { RentedLinkDialog } from "./RentedLink";
 import { ActionsCell, HealthCell, KilnCell, OnlineCell, RunsOnCell, StateCell, type RowActions, type ServerRow } from "./serverListCells";
 import { listSentence } from "./listSay";
 import "./servers-list.css";
@@ -129,6 +130,7 @@ export default function ServersPage() {
   const q = useServers();
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [linking, setLinking] = useState(false);
   const [removing, setRemoving] = useState<ServerInstanceX | null>(null);
   const list = useMemo(() => q.data ?? [], [q.data]);
   const flows = useServerFlows((s) => s.flows);
@@ -208,7 +210,7 @@ export default function ServersPage() {
   return (
     <Page fill className="k-servers">
       <PageHeader title={t("servers.list.title")} sub={say}
-        actions={<><Button onClick={() => setImporting(true)}>{t("servers.list.import")}</Button><Button variant="primary" onClick={() => setCreating(true)}>{t("servers.list.newServer")}</Button></>} />
+        actions={<><Button onClick={() => setLinking(true)} data-testid="rented-open">{t("servers.rented.link.open")}</Button><Button onClick={() => setImporting(true)}>{t("servers.list.import")}</Button><Button variant="primary" onClick={() => setCreating(true)}>{t("servers.list.newServer")}</Button></>} />
       {!!list.length && <UpdateBanner rows={rows} newest={newest} onUpdate={(need) => void updateAll(need)} onRetry={(r) => void retryFlow(qc, r.srv.id)} />}
       {q.isLoading ? <Skeleton lines={3} /> : q.error ? null : !list.length ? (
         <EmptyState page title={t("servers.list.noServers")} hint={t("servers.list.noServersHint")} action={<Button onClick={() => setCreating(true)}>{t("servers.list.newServer")}</Button>} />
@@ -219,6 +221,7 @@ export default function ServersPage() {
       {!q.isLoading && !q.error && (!!list.length || !!entries.length) && <RecentActivity entries={entries} names={names} now={now} />}
       <NewServerWizard open={creating} onClose={() => setCreating(false)} servers={list} bundles={bundles.data} />
       <ImportServer open={importing} onClose={() => setImporting(false)} />
+      <RentedLinkDialog open={linking} onClose={() => setLinking(false)} />
       <ConfirmDanger open={!!removing} onClose={() => setRemoving(null)} title={t("servers.head.removeTitle")} message={t("servers.head.removeText")}
         word={removing?.id ?? ""} action={t("common.remove")} onConfirm={async () => {
           const s = removing;

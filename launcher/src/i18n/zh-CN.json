@@ -2000,7 +2000,8 @@
       "kilnctl": "kilnctl（Wine）",
       "steam": "Steam",
       "windows": "Windows",
-      "remote": "远程（SSH）"
+      "remote": "远程（SSH）",
+      "rented": "租用（文件访问）"
     },
     "overview": {
       "fileBridge": "文件桥接",
@@ -2263,7 +2264,9 @@
         "updateAll": "全部更新（{count} 台）",
         "running": "正在更新 {name}。{step}（{n}/{count}）",
         "failed": "{name} 的 Kiln 更新失败。{reason}"
-      }
+      },
+      "rented": "租用：服务商面板",
+      "rentedState": "在服务商面板中启动"
     },
     "modpackOffer": {
       "thisServer": "此服务器",
@@ -2640,6 +2643,155 @@
       "flowTitle": "正在向 {name} 添加模组",
       "stepMods": "安装模组",
       "flowDone": "模组已添加，服务器正在运行。"
+    },
+    "rented": {
+      "link": {
+        "open": "关联租用服务器",
+        "title": "关联租用服务器",
+        "editTitle": "{name} 的连接",
+        "intro": "游戏服务商（如 GTXGaming）的服务器：启动器通过服务商提供的访问方式读写它的文件，在那里安装和更新 Kiln 及其模组，并在写入任何内容之前显示每项更改。请在服务商面板中启动和重启它。",
+        "test": "测试连接",
+        "testOk": "连接正常",
+        "noGameShort": "该文件夹中没有 enshrouded_server.exe",
+        "link": "关联",
+        "linked": "已关联 {name}",
+        "memoryNote": "密码会保留到启动器关闭：没有可用的密钥环来保存它。",
+        "saved": "已保存 {name} 的连接",
+        "failed": "无法连接",
+        "noGameTitle": "此文件夹中没有 enshrouded_server.exe",
+        "noGameText": "{connection} 看起来不像游戏服务器的文件夹。请检查游戏文件夹，或仍然关联。",
+        "linkAnyway": "仍然关联",
+        "name": "名称",
+        "nameBad": "1 到 64 个字符",
+        "protocol": "连接方式",
+        "protocolHint": "服务商面板会注明提供哪一种，通常在 FTP 或 SFTP 访问中。",
+        "plainTitle": "普通 FTP 不加密",
+        "plainText": "密码和所有文件在传输途中都可被读取。服务商支持时请使用 SFTP 或 FTPS。",
+        "plainOk": "我明白：此服务器使用普通 FTP",
+        "host": "主机",
+        "hostHint": "服务商提供的文件访问地址，不带 ftp:// 或 sftp://。",
+        "hostBad": "主机名或 IP 地址",
+        "port": "端口",
+        "portBad": "1 到 65535",
+        "user": "用户名",
+        "userBad": "请输入用户名",
+        "useKey": "使用密钥文件登录",
+        "useKeyHint": "使用本机上的 OpenSSH 私钥代替密码。",
+        "keyFile": "密钥文件",
+        "keyBad": "请选择密钥文件",
+        "passphrase": "密钥口令（如有）",
+        "password": "密码",
+        "passwordKeep": "留空则继续使用启动器已有的密码。",
+        "passwordBad": "请输入密码",
+        "remember": "将密码保存在系统密钥环中",
+        "rememberHint": "关闭：启动器重启后会再次询问。它从不把密码写入文件。",
+        "dir": "游戏文件夹",
+        "dirHint": "包含 enshrouded_server.exe 的文件夹，以服务商文件管理器中的显示为准（通常是 /）。",
+        "dirBad": "用 / 分隔文件夹的路径，不含 .. 或盘符",
+        "panel": "服务商面板链接（可选）",
+        "panelHint": "你启动和重启服务器的地方：启动器会显示为一个按钮。",
+        "panelBad": "http 或 https 地址",
+        "limit": "速度上限（KiB/s，0：不限）",
+        "limitHint": "适用于共享线路的服务商：启动器的收发速度不会超过此值。",
+        "pinned": "已信任的密钥：{fingerprint}",
+        "port22Hint": "端口 22 通常是 SFTP：请检查连接方式。"
+      },
+      "protocol": {
+        "sftp": "SFTP（SSH）",
+        "ftpsExplicit": "FTPS（显式 TLS）",
+        "ftpsImplicit": "FTPS（隐式 TLS）",
+        "ftp": "FTP（不加密）"
+      },
+      "trust": {
+        "sshKey": "SSH 主机密钥",
+        "tlsCert": "TLS 证书",
+        "newTitle": "请核对服务器的{kind}",
+        "changedTitle": "服务器的{kind}已更改",
+        "newText": "启动器从未见过此服务器，也没有机构为其密钥担保。如果服务商显示的是这个指纹，请信任它：之后启动器会拒绝任何其他密钥。",
+        "changedText": "这不是你信任过的密钥。主机可能被重装，或有人在中间拦截。信任新密钥之前请先询问服务商。",
+        "reason": "不被信任的原因：{reason}",
+        "was": "之前信任的：{fingerprint}",
+        "trust": "信任此密钥",
+        "trusted": "已信任密钥",
+        "again": "再次点击按钮即可用它连接。"
+      },
+      "plan": {
+        "op": {
+          "add": "新增",
+          "replace": "替换",
+          "remove": "移除",
+          "move": "移动",
+          "switchOff": "关闭",
+          "switchOn": "开启"
+        },
+        "summary": "新增 {add}，替换 {replace}，移除 {remove}，移动 {move}，切换 {switch}；需上传 {bytes}。",
+        "changes": "服务器上的变化",
+        "backup": "此操作替换或移除的所有内容会先备份到本机。",
+        "stopped": "服务器已在服务商面板中停止",
+        "stoppedHint": "运行中的服务器会占用这些文件：请先停止，完成后再启动。",
+        "write": "写入服务器",
+        "written": "已写入服务器",
+        "restartHost": "请在服务商面板中重启服务器以载入更改。"
+      },
+      "drop": {
+        "title": "向服务器添加模组",
+        "next": "规划上传（{count}）",
+        "new": "新增",
+        "update": "更新",
+        "same": "已存在",
+        "refused": "不能放在那里"
+      },
+      "secret": {
+        "title": "服务器密码",
+        "text": "启动器没有此服务器的密码（未保存或已更改）。",
+        "use": "连接",
+        "failed": "无法保存密码",
+        "noKeyring": "此系统没有密钥环：启动器会保留到关闭为止。"
+      },
+      "failed": "无法连接到服务器",
+      "refresh": "重新读取",
+      "edit": "连接",
+      "hostTitle": "此服务器由你的服务商运行",
+      "hostText": "启动器只能访问它的文件：请在服务商面板中启动、停止和重启它，更改后也在那里重启。",
+      "openPanel": "打开服务商面板",
+      "kilnwarden": "已安装 Kilnwarden {version}：打开它的网页面板即可实时控制（玩家、控制台、重启）。",
+      "kilnwardenAt": "已安装 Kilnwarden {version}，可在其网页面板中实时控制。",
+      "openKilnwarden": "打开 Kilnwarden",
+      "removeText": "启动器会忘记此服务器及其保存的密码。服务器上不会有任何变化；之前更改的备份仍保留在本机。",
+      "removedNote": "服务器的文件保持原样。",
+      "kiln": {
+        "title": "Kiln",
+        "installed": "Kiln {version}",
+        "byHand": "Kiln 加载器 {version}，手动放置（无安装记录）",
+        "none": "未安装",
+        "otherText": "启动器不会替换其他加载器的 dinput8.dll：请按服务器包中 KILN-SERVER-README.txt 的说明手动安装 Kiln。",
+        "noBundle": "在 Runtime 页面导入运行时包后即可在此安装 Kiln。",
+        "lastBoot": "上次启动：{when}",
+        "install": "安装 Kiln {version}",
+        "update": "更新到 {version}",
+        "repair": "修复",
+        "otherLoader": "其他加载器的 dinput8.dll（{loader}）"
+      },
+      "mods": {
+        "title": "模组",
+        "sub": "服务器上有 {count} 个",
+        "add": "添加模组",
+        "none": "服务器上还没有模组",
+        "dropHint": "将模组压缩包、文件夹或 DLL 拖放到这里：写入前会先显示每一项的去处。",
+        "switch": "开启或关闭 {name}",
+        "synced": "来自启动器",
+        "byHand": "手动放置",
+        "leftovers": "主机仍在使用的文件：{count}（下次更改时删除）",
+        "removeTitle": "从服务器移除 {folder}？",
+        "removeText": "你会先看到计划。本机会保留一份副本，可用备份放回。",
+        "planRemove": "规划移除"
+      },
+      "backups": {
+        "title": "更改的备份",
+        "sub": "每次更改替换或移除的内容，保存在本机",
+        "none": "暂无：每次更改都会保留一份。",
+        "putBack": "放回"
+      }
     }
   },
   "play": {

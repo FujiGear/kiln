@@ -17,12 +17,16 @@ import { flowPhase, runFlow, useServerFlow } from "./serverActions";
 import { flowWord } from "./serverListCells";
 import { kilnFlow, restartFlow, startFlow, stepStart, stepStop, stopServer } from "./serverFlows";
 import { ServerActivity } from "./ServerActivity";
+import RentedServer from "./RentedServer";
 import { rich, t, useT } from "../../i18n";
 
 export default function ServerLayout() {
   const { id = "" } = useParams();
   useServerEvents();
   const st = useServerStatus(id);
+  const srv = useServer(id);
+  // a rented server has one page of its own: what its host's file access shows, every change planned first
+  if (srv.data?.runner === "rented") return <RentedServer id={id} />;
   const live = st.data?.state === "running" || st.data?.state === "starting";
   const body = <ServerFrame id={id} live={live} />;
   // the shared admin session only while the server runs (no reconnect loop for a stopped one)
