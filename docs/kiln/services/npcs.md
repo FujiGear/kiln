@@ -352,8 +352,10 @@ Unchanged game paths, driven by the roster entry:
 Since 0.2.0-dev.31.33 a Follow also holds him (he stands at his decisions, stays awake, and a sleeper is woken), and
 `HoldAt(spot, hold)` sends him to a spot and keeps him there with his routine off: see "Holding a villager" and
 "Following" below. A Follow or Stay also ends with `GoTo`, `Teleport`, another `Follow` or `Stay`, `HoldAt`,
-`Release`, his or the target's despawn, and the calling mod's unload. None of it is saved: after a reload the villager's routine and leash are the game's again (a
-follower saved far from home goes home when a player comes near), and his home and bed are what they were. Before
+`Release`, his or the target's despawn, and the calling mod's unload (a mod that only calls `Stay` too). None of it is
+saved: after a reload the villager's routine and leash are the game's again (a follower saved far from home goes home
+when a player comes near), and his home and bed are what they were; a hosted world loaded again in the same game starts
+without Kiln's wider leash too. Before
 0.2.0-dev.31.32, Follow's catch-up and `Stay()` were a Reset, so they **moved the home**, and a bed more than 50 m
 from it was lost (Living Legends, Marshall).
 

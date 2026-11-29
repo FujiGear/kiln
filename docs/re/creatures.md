@@ -152,6 +152,18 @@ EMF flags for the relevant components:
   test matched A by that pointer.
 - Nothing of this is saved: templates are reloaded from the game files at every start (EMF; the save keeps template
   GUID + transform + a few components, docs/re/spawn.md).
+- **A copy must keep the template's arrays [dis] [refl].** `BlobArray` and `BlobString` fields are `{s32 offset from
+  the field to its data, u32 count}`, like every offset in a TemplateResource (7.8). A byte copy elsewhere reads its
+  arrays from wherever that offset lands next to the copy. Of the components a creature copies, `ActiveNpcState`
+  (`socializingSetup.sequences.greetings/talking/reactions` at `+0x1b0/+0x1b8/+0x1c0`), `FleeSensor` (`tags` `+0`) and
+  `SubEntities` (`+0`) have them; `Enemy01BehaviorState` has none. The villager's NpcSocializing handler (`0x1fcd80`,
+  dispatch `0x1ef600` state 11) reads them through the slot: `rbx = [ctx+0x450] + 0x1b0` (`0x1fd228`), `movsxd rax,
+  [rbx]`, count `[rbx+4]`, data `rbx + rax`, a random entry × 16, then the 16-byte ActorSequenceReference
+  (`0x1fd310`). Since 0.2.0-dev.31.32 kiln.creatures re-points those fields at the template's data in every copy
+  (refl.cpp `copy_component`, walking the reflection through structs, bases, typedefs and fixed arrays), and places
+  such a copy within 1 GB of the template data so the s32 reaches (the heap can be far more than 2 GB away under the exes'
+  high-entropy ASLR). A type with a reflection kind it cannot walk, or arrays out of reach, gets no copy
+  (`KILN_ERR_UNAVAILABLE`). Linux test: `native/services/creatures/tests/copy_relative_test.cpp`.
 
 ### 1.5 Stats and scaling
 - **Attributes [data].** `AttributeContainerResource` `8f1fd455-…` defines 40+ attribute structures with debug names and
@@ -1031,7 +1043,14 @@ and the bed, and after a reload the leash is the game's again.
 Side effects of the widened radius, while a follow or stay needs it: npc_bed compares the bed with a larger radius
 (harmless: the home did not move), FindBed's query around the home is as wide (it finds his own bed; at night the game
 still sends a follower to bed, Follow sends him back: the "Follow vs. routines" item), and kiln.survivors'
-`BedOutOfHomeRange` check reads the same copy.
+`BedOutOfHomeRange` check reads the same copy. The copy keeps the template's socializing sequences (self-relative
+arrays, §1.4: before the review fix of this lane it read them from the bytes next to the copy, in NpcSocializing).
+
+Kiln's layer never outlives its world: kiln.creatures keeps a copy until its villager is gone, and re-points it on an
+entity of the next world with the same id and template (a hosted world loaded again in the same game). A narrow that
+kiln.creatures refuses (a mod unloading off the tick thread as a hosted world closes) is done again at the next pump;
+the layers of an older world go with a release of Kiln's own owner (`kiln.villagers:leash`) at the next world's first
+pump, before its follows widen anything.
 
 **[lab] Dedicated server 26430253, no player** (the published 0.2.0-dev.31.31 server pack with this branch's
 Kiln.Creatures, `mods/tests/villager-home-test`, two starts): **23 PASS, then 6 PASS, 0 FAIL**:

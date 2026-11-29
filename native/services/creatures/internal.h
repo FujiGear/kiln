@@ -153,6 +153,22 @@ std::string format_value(const FieldRef& f, const uint8_t* src);
 std::string fields_json(const TypeInfo& t);
 // A field of any kind by name, base structs included: its offset and size.
 bool field_layout(const TypeInfo& t, std::string_view name, uint32_t* offset, uint32_t* size);
+// Private template copies (layers.cpp). A BlobArray or BlobString field is {s32 offset from the field to its data,
+// u32 count}: copied to another address as it is, it would read its data from wherever that offset lands next to the
+// copy (ActiveNpcState.socializingSetup.sequences: the greetings a villager picks in NpcSocializing).
+// The offsets of those fields in a type, through structs, their bases, typedefs and fixed arrays. False (err set) for
+// a kind whose layout this does not know: no copy is made of such a type.
+bool relative_fields(const TypeInfo& t, std::vector<uint32_t>* out, std::string* err);
+// Re-points the self-relative fields of `copy` (a copy of `original`'s bytes) at the original's data. False, with
+// `copy` untouched, when one cannot reach it (more than 2 GB apart) or lies outside `size`.
+bool rebase_relative(uint8_t* copy, const void* original, uint32_t size, const std::vector<uint32_t>& offsets);
+// Empties those fields (offset and count 0: the game reads no data).
+void blank_relative(uint8_t* copy, uint32_t size, const std::vector<uint32_t>& offsets);
+// `dst` (t.size bytes) becomes a private copy of `original`, its self-relative fields re-pointed (`relative` gets
+// their offsets). KILN_ERR_INTERNAL: the original is unreadable; KILN_ERR_UNAVAILABLE (err set): the copy would not
+// read the original's arrays, so it must not be used.
+KilnResult copy_component(const TypeInfo& t, const void* original, uint8_t* dst, std::vector<uint32_t>* relative,
+                          std::string* err);
 // Enum helpers used by the catalog and commands.
 bool enum_value(uintptr_t enum_type, std::string_view name, int64_t* out);
 std::string enum_name(uintptr_t enum_type, int64_t v);
