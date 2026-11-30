@@ -1,0 +1,673 @@
+// SPDX-License-Identifier: MIT
+// The Kiln shell's Keys page (lane C4, plate 03): every key binding grouped by its owner (Kiln first, with the menu's own
+// key), a Keyboard and a Controller column, the actions that share a key marked "Shared binding" and listed in the
+// inspector, rebinding by press (the column says which device it listens for), reset per binding and per owner (asked
+// first), unbind. The model and the capture's rules are PageKeysModel.cs; the bindings and keybinds.json are KeyBindings'
+// (unchanged). Without kiln.ui.widgets today's Keys tab shows instead. Render thread only (the capture's presses arrive on
+// the window thread through UiEngine's capture box).
+#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
+
+namespace Kiln;
+
+internal static partial class KilnShell
+{
+    static partial void KeysPage(ref IKilnPage? page) => page = new PageKeys();
+}
+
+/// <summary>The Keys page.</summary>
+internal sealed class PageKeys : IKilnPage
+{
+    internal const string BoxId = "keys.page\n";  // UiEngine's capture box while a binding waits for its key
+
+    private readonly SystemDraw _d = new();
+    internal readonly KeyCapture Capture = new();
+    private IReadOnlyList<KeyGroup> _groups = [];
+    private IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> _clashes = new Dictionary<KeyChord, IReadOnlyList<KeyAction>>();
+    private string? _selected;         // the action the inspector shows (follows the focus, or a click)
+    private string? _confirmGroup;     // "reset this owner's keys?" is asked
+    private bool _raw;                 // the raw-ID view
+    private bool _focusConfirm, _restoreCell;
+    private string? _captureCell;      // the cell that started the capture (focus goes back to it)
+    private int _builtCount = -1;
+    private long _builtStamp;
+
+    public ShellSection Section => ShellSection.Keys;
+
+    public int Badge => 0;
+
+    // ---- the model ----
+
+    private void Refresh()
+    {
+        var all = KeyBindings.All;
+        var stamp = 0L;
+        foreach (var b in all) stamp = stamp * 31 + b.Key.GetHashCode() + (b.Enabled ? 1 : 0) + b.Description.GetHashCode();
+        stamp = stamp * 31 + KeyBindings.MenuKey.GetHashCode() + KilnText.Generation;
+        if (all.Count == _builtCount && stamp == _builtStamp) return;
+        _builtCount = all.Count;
+        _builtStamp = stamp;
+        _groups = KeysModel.Build(all, KeyBindings.MenuKey, KilnText.T("keyspage.kiln"), KilnText.T("keyspage.menu"));
+        _clashes = KeysModel.Clashes(_groups);
+    }
+
+    private KeyAction? Find(string? id)
+    {
+        if (id is null) return null;
+        foreach (var g in _groups)
+            foreach (var a in g.Actions)
+                if (a.Id == id) return a;
+        return null;
+    }
+
+    private KeyGroup? GroupOf(string? id) => id is null ? null : _groups.FirstOrDefault(g => g.Actions.Any(a => a.Id == id));
+
+    // ---- the shell's calls ----
+
+    public void Draw(UiDraw ui, ShellPageContext ctx)
+    {
+        if (!UiWidgets.Available)
+        {
+            ShellLegacyPages.For(Section).Draw(ui, ctx);
+            return;
+        }
+        var d = _d.Begin(ui, ctx);
+        Refresh();
+        Tick(ctx);
+        var split = SystemSplit.Of(ctx.Content, d.S);
+        DrawBook(d, split.Book);
+        DrawInfo(d, split.Info);
+    }
+
+    public bool Back(ShellPageContext ctx)
+    {
+        if (!UiWidgets.Available) return false;
+        if (Capture.Armed)
+        {
+            StopCapture();
+            UiGameLook.PlaySound(UiSound.Cancel);
+            return true;
+        }
+        if (_confirmGroup is not null)
+        {
+            _confirmGroup = null;
+            _restoreCell = true;
+            return true;
+        }
+        if (_raw)
+        {
+            _raw = false;
+            return true;
+        }
+        return false;
+    }
+
+    public void Hints(ShellHintList hints, ShellPageContext ctx)
+    {
+        if (!UiWidgets.Available) return;
+        if (Capture.Armed)
+        {
+            hints.Add(ShellHintAction.Back, KilnText.T("keyspage.hint.cancel"));
+            return;
+        }
+        hints.Add(ShellHintAction.Scroll, KilnText.T("shell.hints.scroll"));
+        hints.Add(ShellHintAction.Confirm, KilnText.T("keyspage.hint.rebind"));
+    }
+
+    public bool Open(string target, ShellPageContext ctx)
+    {
+        // "binding:<id>": that action selected and focused
+        if (!target.StartsWith("binding:", StringComparison.Ordinal)) return false;
+        Refresh();
+        var id = target["binding:".Length..];
+        if (Find(id) is null) return false;
+        _selected = id;
+        _pendingFocus = CellKey(id, KeyDevice.Keyboard);
+        return true;
+    }
+
+    private string? _pendingFocus;
+
+    // ---- capture ----
+
+    internal void StartCapture(KeyAction a, KeyDevice device)
+    {
+        if (!a.Accepts(device)) return;
+        Capture.Arm(a.Id, device);
+        _captureName = a.Name;
+        _captureMenu = a.Menu;
+        _captureCell = CellKey(a.Id, device);
+        UiEngine.ArmCapture(new UiEngine.CaptureBox(BoxId, Take));
+        UiGameLook.PlaySound(UiSound.Click);
+    }
+
+    private volatile string _captureName = "";
+    private volatile bool _captureMenu;
+
+    private void StopCapture()
+    {
+        Capture.Cancel();
+        if (UiEngine.CaptureId == BoxId) UiEngine.ArmCapture(null);
+        _restoreCell = true;
+    }
+
+    // The window thread: a press while the capture box is armed.
+    private UiEngine.CaptureResult Take(uint vk, uint scan, KeyMods mods)
+    {
+        var id = Capture.Id;
+        if (id is null) return UiEngine.CaptureResult.Done;
+        // the menu's key is never the wheel (it would close the menu while you scroll it): refused, keep waiting
+        if (_captureMenu && MouseKeys.IsWheel(vk)) return UiEngine.CaptureResult.Pass;
+        switch (Capture.Take(vk, scan, mods, out var chord))
+        {
+            case CaptureStep.Cancel:
+                return UiEngine.CaptureResult.Done;
+            case CaptureStep.Bind:
+                Apply(id, chord);
+                return UiEngine.CaptureResult.Done;
+            case CaptureStep.Pass:
+                return UiEngine.CaptureResult.Pass;
+            default:
+                return UiEngine.CaptureResult.Refused;
+        }
+    }
+
+    private void Apply(string id, KeyChord chord)
+    {
+        var shown = chord.IsPad ? KeysModel.PadWords(chord) : KeyLayout.Show(chord);
+        if (KeyBindings.Rebind(id, chord))
+            Hud.Toast(KilnText.T("keyspage.toast.bound", ("action", _captureName), ("key", shown)), ToastKind.Success, 2.5);
+        else
+            Hud.Toast(KilnText.T(chord.IsPad ? "keys.toast.pad_menu" : "keys.toast.wheel_menu", ("key", shown)), ToastKind.Warning, 4);
+    }
+
+    private int _holdFrames;  // frames the page still holds the shell's keys after a capture ended
+
+    /// <summary>Each frame the page draws (also the tests' frame): the capture box stays armed while this page draws
+    /// (UiEngine drops it otherwise), a shoulder button let go alone binds it, and the page holds the shell's keys while it
+    /// listens and for two frames after: kiln.ui hands every Escape (and the pad's B) to ImGui too, even the one that
+    /// cancelled the capture, so the shell must not also go Back on it, nor Q / E switch sections.</summary>
+    internal void Tick(ShellPageContext ctx)
+    {
+        if (Capture.Armed && UiEngine.CaptureId != BoxId)
+        {
+            // the box went (the menu closed, a text field took the keyboard) or a press ended it
+            Capture.Cancel();
+            _restoreCell = true;
+        }
+        else if (!Capture.Armed && UiEngine.CaptureId == BoxId) UiEngine.ArmCapture(null);
+        if (Capture.Armed)
+        {
+            UiEngine.CaptureDrawn(BoxId);
+            if (Capture.Held != 0 && Capture.Id is { } id && Capture.Released(PadHeld(), out var chord))
+            {
+                Apply(id, chord);
+                UiEngine.ArmCapture(null);
+                _restoreCell = true;
+            }
+        }
+        if (Capture.Armed) _holdFrames = 2;
+        else if (_holdFrames > 0) _holdFrames--;
+        else return;
+        ctx.HoldKeys();
+    }
+
+    // The controller buttons held now (kiln.ui's input snapshot, else the game's poll).
+    private static PadButtons PadHeld()
+    {
+        var input = UiWidgets.Input;
+        if (input.Live) return input.PadHeld;
+        var held = PadButtons.None;
+        if (!PadInput.Available) return held;
+        for (var i = 0; i < 4; i++)
+        {
+            var st = PadInput.Read(i);
+            if (st.Connected) held |= st.Buttons;
+        }
+        return held;
+    }
+
+    private static string CellKey(string id, KeyDevice device) => "keys:" + id + (device == KeyDevice.Keyboard ? ":k" : ":c");
+
+    // ---- the book: the bindings ----
+
+    private void DrawBook(SystemDraw d, PageRect b)
+    {
+        var ui = d.Ui;
+        var clashCount = _clashes.Values.Sum(l => l.Count);
+        d.At(b.X, b.Y);
+        ui.PlaceNextWidget(b.X, b.Y, b.Right, b.Bottom);
+        if (!ui.BeginGamePanel("##kiln.keys.book", UiPanelStyle.Book)) return;
+        try
+        {
+            var headBottom = d.Head(b, KilnText.T("keyspage.title"),
+                clashCount > 0 ? KilnText.Plural("keyspage.clashes", _clashes.Count) : null, clashCount > 0 ? UiTone.Warn : null);
+            var footH = d.U(58);
+            var footTop = b.Bottom - footH;
+            Body(d, new PageRect(b.X + d.U(1), headBottom, b.Width - d.U(2), Math.Max(d.U(40), footTop - headBottom)));
+            d.Rule(b.X + d.U(30), b.Right - d.U(30), footTop, UiToken.Rule, 0.8f);
+            var foot = Capture.Armed ? KilnText.T(Capture.Device == KeyDevice.Keyboard ? "keyspage.foot.listening_keys" : "keyspage.foot.listening_pad")
+                                     : KilnText.T("keyspage.foot.idle");
+            var (_, fh) = d.Measure(foot, GameTextStyle.UiSecondary, 17);
+            d.Text(b.X + d.U(30), footTop + (footH - fh) / 2, foot, GameTextStyle.UiSecondary, 17, UiToken.Muted);
+        }
+        finally
+        {
+            ui.EndGamePanel();
+        }
+    }
+
+    // The scrolled body: the caption, the column heads, each owner's caption and its rows.
+    private void Body(SystemDraw d, PageRect r)
+    {
+        var ui = d.Ui;
+        d.At(r.X, r.Y);
+        var open = ui.BeginChild("##kiln.keys.body", r.Width, r.Height, UiChildFlags.NavFlattened, UiWindowFlags.NoScrollbar | UiWindowFlags.NoBackground);
+        try
+        {
+            if (!open) return;
+            var c = ui.Cursor;
+            var top = c.WindowY - c.ScrollY;  // content space -> screen
+            float x0 = c.WindowX + d.U(31), x1 = c.WindowX + c.WindowWidth - d.U(31);
+            var y = d.Divider(x0, x1, top, KilnText.T("keyspage.caption")) - d.U(4);
+            // the column heads (style.css .bindrow.columns: 40 units, muted capitals)
+            var (ctrl0, ctrl1, key0, key1) = Columns(d, x1);
+            var (_, hh) = d.Measure("A", GameTextStyle.UiCaption, 14);
+            var hy = y + (d.U(40) - hh) / 2;
+            d.Text(x0 + d.U(10), hy, KilnText.T("keyspage.col.action").ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 14, UiToken.Muted);
+            d.Text(key0, hy, KilnText.T("keyspage.col.keyboard").ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 14, UiToken.Muted);
+            d.Text(ctrl0, hy, KilnText.T("keyspage.col.controller").ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 14, UiToken.Muted);
+            y += d.U(40);
+            d.Rule(x0, x1, y - d.U(1), UiToken.Rule, 0.6f);
+            var view0 = c.WindowY;
+            var view1 = c.WindowY + c.WindowHeight;
+            var first = true;
+            foreach (var g in _groups)
+            {
+                // the owner's caption (style.css .groupcap: 20 units over, 7 under)
+                y += d.U(20);
+                var cap = g.Name.ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+                var (_, ch) = d.Measure(cap, GameTextStyle.UiCaption, 16);
+                if (y + ch > view0 && y < view1) d.Text(x0, y, d.Fit(cap, GameTextStyle.UiCaption, 16, x1 - x0), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
+                y += ch + d.U(7);
+                foreach (var a in g.Actions)
+                {
+                    y = Row(d, a, x0, x1, y, view0, view1, key0, key1, ctrl0, ctrl1, first);
+                    first = false;
+                }
+            }
+            // the content's end, so ImGui scrolls to it
+            d.At(x0, y + d.U(24));
+            ui.Selectable("##kiln.keys.end", false, 1, 1, UiSelectableFlags.Disabled);
+            var after = ui.Cursor;
+            d.ScrollRail(c.WindowX + c.WindowWidth - d.U(12), c.WindowY + d.U(6), c.WindowY + c.WindowHeight - d.U(6), after.ScrollY, after.ScrollMaxY);
+        }
+        finally
+        {
+            ui.EndChild();
+        }
+    }
+
+    // style.css .bindrow: columns minmax(0, 1fr) 146 135, 12-unit gaps, 10-unit padding
+    private static (float Ctrl0, float Ctrl1, float Key0, float Key1) Columns(SystemDraw d, float x1)
+    {
+        var ctrl1 = x1 - d.U(10);
+        var ctrl0 = ctrl1 - d.U(135);
+        var key1 = ctrl0 - d.U(12);
+        return (ctrl0, ctrl1, key1 - d.U(146), key1);
+    }
+
+    private float Row(SystemDraw d, KeyAction a, float x0, float x1, float y, float view0, float view1, float key0, float key1,
+        float ctrl0, float ctrl1, bool first)
+    {
+        var h = d.U(76);
+        var shared = KeysModel.SharedWith(a, _clashes);
+        var visible = y + h > view0 && y < view1;
+        var selected = a.Id == _selected;
+        if (visible)
+        {
+            if (shared.Count > 0)
+            {
+                d.Rect(x0, y, x1, y + h, d.C(UiToken.Ember, 0.14f));
+                d.Rect(x0, y, x0 + d.U(2), y + h, d.C(UiToken.Ember, 0.85f));
+            }
+            if (selected) d.Rect(x0, y, x1, y + h, d.C(UiToken.Selected, 0.55f));
+            d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.6f);
+            var nameRoom = key0 - d.U(12) - (x0 + d.U(10));
+            var (_, nh) = d.Measure(a.Name, GameTextStyle.UiBody, 23);
+            var cy = y + h / 2;
+            var ink = a.Enabled ? UiToken.Ink : UiToken.Muted;
+            if (shared.Count > 0)
+            {
+                d.Text(x0 + d.U(10), cy - nh + d.U(2), d.Fit(a.Name, GameTextStyle.UiBody, 23, nameRoom), GameTextStyle.UiBody, 23, ink);
+                var sy = cy + d.U(4);
+                var (_, sh) = d.Measure("A", GameTextStyle.UiSecondary, 16);
+                DiamondOutline(d, x0 + d.U(17), sy + sh / 2, d.U(9), d.C(UiToken.Warn));
+                d.Text(x0 + d.U(26), sy, KilnText.T("keyspage.shared"), GameTextStyle.UiSecondary, 16, UiToken.Warn);
+            }
+            else d.Text(x0 + d.U(10), cy - nh / 2, d.Fit(a.Name, GameTextStyle.UiBody, 23, nameRoom), GameTextStyle.UiBody, 23, ink);
+        }
+        var cellH = d.U(44);
+        var cy0 = y + (h - cellH) / 2;
+        Cell(d, a, KeyDevice.Keyboard, key0, cy0, key1, cy0 + cellH, visible, first);
+        Cell(d, a, KeyDevice.Controller, ctrl0, cy0, ctrl1, cy0 + cellH, visible, false);
+        return y + h;
+    }
+
+    private static void DiamondOutline(SystemDraw d, float cx, float cy, float size, Color c)
+    {
+        d.Diamond(cx, cy, size, c);
+        d.Diamond(cx, cy, size - d.U(3), d.C(UiToken.Panel));
+    }
+
+    // One binding cell (style.css .binding): the key cap or the controller glyph, "Unbound", or "Listening…" while it waits.
+    private void Cell(SystemDraw d, KeyAction a, KeyDevice device, float x0, float y0, float x1, float y1, bool visible, bool first)
+    {
+        var key = CellKey(a.Id, device);
+        var accepts = a.Accepts(device);
+        var focusNow = _pendingFocus == key || d.Ctx.WantsFocus(key) || (_restoreCell && _captureCell == key) ||
+                       (first && device == KeyDevice.Keyboard && d.Ctx.WantsDefaultFocus());
+        if (_pendingFocus == key) _pendingFocus = null;
+        if (_restoreCell && _captureCell == key && !Capture.Armed) _restoreCell = false;
+        var (clicked, item) = d.Hit("##kiln.keys." + a.Id + (device == KeyDevice.Keyboard ? ".k" : ".c"), x0, y0, x1, y1, focusNow, !accepts);
+        if (item.Focused)
+        {
+            d.Ctx.Focused(key);
+            if (_selected != a.Id)
+            {
+                _selected = a.Id;
+                if (_confirmGroup is not null && GroupOf(a.Id)?.Name != _confirmGroup) _confirmGroup = null;
+                UiGameLook.PlaySound(UiSound.Focus);
+            }
+        }
+        var listening = Capture.Armed && Capture.Id == a.Id && Capture.Device == device;
+        if (clicked && accepts && !UiEngine.CaptureJustEnded(BoxId))
+        {
+            _selected = a.Id;
+            if (listening) StopCapture();
+            else StartCapture(a, device);
+        }
+        if (!visible) return;
+        var hovered = item.Hovered && accepts;
+        d.Rect(x0, y0, x1, y1, d.C(hovered ? UiToken.HoverControl : UiToken.Field));
+        if (listening) DashedBox(d, x0, y0, x1, y1, d.C(UiToken.Gold));
+        else d.Rect(x0, y0, x1, y1, d.C(UiToken.FieldEdge), d.U(1));
+        if (item.Focused) d.Focus(x0, y0, x1, y1);
+        var cx = (x0 + x1) / 2;
+        var cy = (y0 + y1) / 2;
+        if (listening)
+        {
+            var t = KilnText.T("keyspage.listening");
+            var (_, th) = d.Measure(t, GameTextStyle.UiControl, 19);
+            d.Text(cx, cy - th / 2, t, GameTextStyle.UiControl, 19, UiToken.Gold, TextAlign.Center);
+            return;
+        }
+        if (!accepts)
+        {
+            // the menu opens from the pause menu on a controller
+            var t = KilnText.T("keyspage.pause_menu");
+            var (_, th) = d.Measure(t, GameTextStyle.UiControl, 19);
+            d.Text(cx, cy - th / 2, d.Fit(t, GameTextStyle.UiControl, 19, x1 - x0 - d.U(12)), GameTextStyle.UiControl, 19, UiToken.Muted, TextAlign.Center);
+            return;
+        }
+        KeyFace(d, a.On(device), cx, cy, x1 - x0 - d.U(12));
+    }
+
+    // The face of a key: a key cap, a controller glyph, words for a combination, or "Unbound".
+    private static void KeyFace(SystemDraw d, KeyChord k, float cx, float cy, float room)
+    {
+        if (k.IsNone)
+        {
+            var t = KilnText.T("keyspage.unbound");
+            var (_, th) = d.Measure(t, GameTextStyle.UiControl, 19);
+            d.Text(cx, cy - th / 2, t, GameTextStyle.UiControl, 19, UiToken.Sub, TextAlign.Center);
+            return;
+        }
+        if (k.IsPad)
+        {
+            if (KeysModel.Glyph(k) is { } g && PadGlyph(d, g, cx - d.U(16), cy - d.U(16), d.U(32))) return;
+            var w = KeysModel.PadWords(k);
+            var (_, th) = d.Measure(w, GameTextStyle.UiControl, 19);
+            d.Text(cx, cy - th / 2, d.Fit(w, GameTextStyle.UiControl, 19, room), GameTextStyle.UiControl, 19, UiToken.Ink, TextAlign.Center);
+            return;
+        }
+        Keycap(d, KeyLayout.Show(k), cx, cy, room);
+    }
+
+    /// <summary>A keyboard key cap centred on (cx, cy) (style.css kbd: the cream cap, its darker lower edge); answers its width.</summary>
+    internal static float Keycap(SystemDraw d, string cap, float cx, float cy, float room)
+    {
+        var text = d.Fit(cap, GameTextStyle.UiKeycap, 0, Math.Max(d.U(20), room - d.U(12)));
+        var (tw, th) = d.Measure(text, GameTextStyle.UiKeycap);
+        var w = Math.Max(d.U(27), tw + d.U(12));
+        float h = d.U(23), x = cx - w / 2, y = cy - h / 2, rad = d.T.Metric(UiMetric.KeycapRadius) * d.S;
+        d.Ui.DrawRect(UiLayer.Window, x, y, x + w, y + h, d.C(UiToken.KeycapShade), rad);
+        d.Ui.DrawRect(UiLayer.Window, x, y, x + w, y + h - d.U(2), d.C(UiToken.Keycap), rad);
+        d.Text(x + (w - tw) / 2, y + (h - d.U(2) - th) / 2, text, GameTextStyle.UiKeycap);
+        return w;
+    }
+
+    /// <summary>A controller button's glyph from the game's input art for the family in use; false when it is not there.</summary>
+    internal static bool PadGlyph(SystemDraw d, UiHintAction a, float x, float y, float size)
+    {
+        var field = a switch
+        {
+            UiHintAction.Confirm => "faceBottom",
+            UiHintAction.Back => "faceRight",
+            UiHintAction.Alt => "faceLeft",
+            UiHintAction.Search => "faceTop",
+            UiHintAction.Previous => "shoulderLeftUpper",
+            UiHintAction.Next => "shoulderRightUpper",
+            UiHintAction.LeftTrigger => "shoulderLeftLower",
+            UiHintAction.RightTrigger => "shoulderRightLower",
+            _ => null,
+        };
+        return field is not null &&
+               d.Icon("inputAssets.gamepadButtons." + KilnShell.GlyphField(UiWidgets.Input.Glyphs) + "." + field, x, y, size, Color.White);
+    }
+
+    private static void DashedBox(SystemDraw d, float x0, float y0, float x1, float y1, Color c)
+    {
+        var t = Math.Max(1, d.U(1));
+        float dash = d.U(4), gap = d.U(3);
+        for (var x = x0; x < x1; x += dash + gap)
+        {
+            var e = Math.Min(x + dash, x1);
+            d.Rect(x, y0, e, y0 + t, c);
+            d.Rect(x, y1 - t, e, y1, c);
+        }
+        for (var y = y0; y < y1; y += dash + gap)
+        {
+            var e = Math.Min(y + dash, y1);
+            d.Rect(x0, y, x0 + t, e, c);
+            d.Rect(x1 - t, y, x1, e, c);
+        }
+    }
+
+    // ---- the inspector ----
+
+    private void DrawInfo(SystemDraw d, PageRect r)
+    {
+        var ui = d.Ui;
+        ui.PlaceNextWidget(r.X, r.Y, r.Right, r.Bottom);
+        if (!ui.BeginGamePanel("##kiln.keys.info", UiPanelStyle.Framed)) return;
+        try
+        {
+            InfoBody(d, r);
+        }
+        finally
+        {
+            ui.EndGamePanel();
+        }
+    }
+
+    private void InfoBody(SystemDraw d, PageRect r)
+    {
+        float x0 = r.X + d.U(35), x1 = r.Right - d.U(35);
+        var a = Find(_selected);
+        var listening = Capture.Armed ? Find(Capture.Id) : null;
+        string heading, text;
+        if (listening is not null)
+        {
+            heading = KilnText.T("keyspage.info.rebind");
+            text = KilnText.T(Capture.Device == KeyDevice.Keyboard ? "keyspage.info.press_key" : "keyspage.info.press_pad", ("action", listening.Name));
+        }
+        else if (a is not null)
+        {
+            heading = a.Name;
+            var def = a.Default.IsNone ? KilnText.T("keyspage.unbound") : a.Default.IsPad ? KeysModel.PadWords(a.Default) : KeyLayout.Show(a.Default);
+            text = KilnText.T(a.Menu ? "keyspage.info.menu_line" : "keyspage.info.line", ("owner", a.Group), ("default", def));
+        }
+        else
+        {
+            heading = KilnText.T("keyspage.info.shared");
+            text = KilnText.T("keyspage.info.shared_text");
+        }
+        var y = d.InfoTop(r, "icons.genericIcons.edit", KilnText.T("keyspage.info.caption"), heading);
+        y += d.Paragraph(x0, y, x1 - x0, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 4, lineGap: 1.36f) + d.U(12);
+        if (listening is not null && Capture.Refusal is { } why)
+        {
+            y += d.Paragraph(x0, y, x1 - x0, KilnText.T(why), GameTextStyle.UiSecondary, 19, UiToken.Warn, maxLines: 2) + d.U(8);
+        }
+        if (_raw && (listening ?? a) is { } shown)
+        {
+            var (_, rh) = d.Measure("A", GameTextStyle.UiSecondary, 17);
+            d.Text(x0, y, "# " + shown.Id, GameTextStyle.UiSecondary, 17, UiToken.Muted);
+            y += rh + d.U(8);
+        }
+        // the clashes: of the action shown, or all of them
+        y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
+        var bottomRoom = r.Bottom - d.U(30) - Buttons(a, listening is not null) * d.U(49 + 15);
+        var rows = (listening ?? a) is { } one
+            ? (IReadOnlyList<KeyAction>)(KeysModel.SharedWith(one, _clashes) is { Count: > 0 } s ? [one, .. s] : [])
+            : _clashes.Values.SelectMany(l => l).ToArray();
+        if (rows.Count == 0) d.Badge(x0 + Math.Min(x1 - x0, d.U(200)) - (x1 - x0 < d.U(200) ? 0 : 0), y + d.U(22), KilnText.T("keyspage.no_clash"), UiTone.Ok);
+        foreach (var x in rows)
+        {
+            if (y + d.U(42) > bottomRoom) break;
+            y = ClashLine(d, x0, x1, y, x);
+        }
+        DrawButtons(d, r, x0, a, listening);
+    }
+
+    private float ClashLine(SystemDraw d, float x0, float x1, float y, KeyAction a)
+    {
+        var h = d.U(42);
+        var cy = y + h / 2;
+        var right = x1;
+        if (a.Key.IsPad)
+        {
+            if (KeysModel.Glyph(a.Key) is { } g && PadGlyph(d, g, right - d.U(30), cy - d.U(15), d.U(30))) right -= d.U(34);
+            else
+            {
+                var w = KeysModel.PadWords(a.Key);
+                var (ww, wh) = d.Measure(w, GameTextStyle.UiControl, 19);
+                d.Text(right, cy - wh / 2, w, GameTextStyle.UiControl, 19, UiToken.Ink, TextAlign.Right);
+                right -= ww + d.U(8);
+            }
+        }
+        else if (!a.Key.IsNone)
+        {
+            var cap = KeyLayout.Show(a.Key);
+            var (tw, _) = d.Measure(cap, GameTextStyle.UiKeycap);
+            var cw = Math.Max(d.U(27), tw + d.U(12));
+            Keycap(d, cap, right - cw / 2, cy, d.U(140));
+            right -= cw + d.U(8);
+        }
+        var (_, nh) = d.Measure(a.Name, GameTextStyle.UiControl, 22);
+        d.Text(x0, cy - nh / 2, d.Fit(a.Name, GameTextStyle.UiControl, 22, right - x0 - d.U(8)), GameTextStyle.UiControl, 22, UiToken.Sub);
+        d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.4f);
+        return y + h;
+    }
+
+    // How many buttons the inspector's foot shows (for the room the list above them has).
+    private int Buttons(KeyAction? a, bool listening)
+    {
+        if (listening) return Capture.Id is { } id && Find(id) is { Menu: false } ? 2 : 1;
+        if (_confirmGroup is not null) return 2;
+        if (a is null) return 0;
+        var n = 1;  // the raw-ID view
+        if (a.Changed) n++;
+        if (!a.Menu && !a.Key.IsNone) n++;
+        if (GroupOf(a.Id) is { AnyChanged: true }) n++;
+        return n;
+    }
+
+    private void DrawButtons(SystemDraw d, PageRect r, float x0, KeyAction? a, KeyAction? listening)
+    {
+        var ui = d.Ui;
+        var step = d.U(49 + 15);
+        var list = new List<(string Label, UiButtonKind Kind, Action Do, bool Focus)>();
+        if (listening is not null)
+        {
+            list.Add((KilnText.T("keyspage.cancel") + "##kiln.keys.cancel", UiButtonKind.Secondary, () =>
+            {
+                StopCapture();
+                UiGameLook.PlaySound(UiSound.Cancel);
+            }, false));
+            if (!listening.Menu)
+                list.Add((KilnText.T("keyspage.unbind") + "##kiln.keys.unbind", UiButtonKind.Secondary, () => Unbind(listening), false));
+        }
+        else if (_confirmGroup is { } group)
+        {
+            var (_, th) = d.Measure("A", GameTextStyle.UiBody, 22);
+            var ask = KilnText.T("keyspage.reset_group_ask", ("owner", group));
+            var lines = d.Wrap(ask, GameTextStyle.UiBody, 22, r.Right - d.U(35) - x0);
+            var ty = r.Bottom - d.U(30) - 2 * step - lines.Length * th * 1.3f;
+            d.Paragraph(x0, ty, r.Right - d.U(35) - x0, ask, GameTextStyle.UiBody, 22, UiToken.Ink);
+            var focus = _focusConfirm;
+            _focusConfirm = false;
+            list.Add((KilnText.T("keyspage.keep") + "##kiln.keys.keep", UiButtonKind.Secondary, () =>
+            {
+                _confirmGroup = null;
+                _restoreCell = true;
+            }, focus));
+            list.Add((KilnText.T("keyspage.reset_group") + "##kiln.keys.resetgroup", UiButtonKind.Destructive, () => ResetGroup(group), false));
+        }
+        else if (a is not null)
+        {
+            if (a.Changed)
+                list.Add((KilnText.T("keyspage.reset") + "##kiln.keys.reset", UiButtonKind.Secondary, () =>
+                {
+                    KeyBindings.Reset(a.Id);
+                    UiGameLook.PlaySound(UiSound.Confirm);
+                }, false));
+            if (!a.Menu && !a.Key.IsNone)
+                list.Add((KilnText.T("keyspage.unbind") + "##kiln.keys.unbind", UiButtonKind.Secondary, () => Unbind(a), false));
+            if (GroupOf(a.Id) is { AnyChanged: true } g)
+                list.Add((KilnText.T("keyspage.reset_owner", ("owner", g.Name)) + "##kiln.keys.resetowner", UiButtonKind.Secondary, () =>
+                {
+                    _confirmGroup = g.Name;
+                    _focusConfirm = true;
+                }, false));
+            list.Add(((_raw ? KilnText.T("keyspage.hide_raw") : KilnText.T("keyspage.show_raw")) + "##kiln.keys.raw", UiButtonKind.Secondary,
+                () => _raw = !_raw, false));
+        }
+        var y = r.Bottom - d.U(30) - list.Count * step + d.U(15);
+        foreach (var (label, kind, act, focus) in list)
+        {
+            d.At(x0, y);
+            if (ui.ActionButton(label, kind, new UiWidgetOptions { DefaultFocus = focus })) act();
+            if (focus) ui.FocusKeyboardHere(-1);
+            y += step;
+        }
+    }
+
+    private void Unbind(KeyAction a)
+    {
+        if (a.Menu) return;
+        if (Capture.Armed) StopCapture();
+        KeyBindings.Rebind(a.Id, KeyChord.None);
+        UiGameLook.PlaySound(UiSound.Confirm);
+    }
+
+    private void ResetGroup(string group)
+    {
+        _confirmGroup = null;
+        _restoreCell = true;
+        if (_groups.FirstOrDefault(g => g.Name == group) is not { } g) return;
+        foreach (var a in g.Actions)
+            if (a.Changed) KeyBindings.Reset(a.Id);
+        UiGameLook.PlaySound(UiSound.Confirm);
+        Hud.Toast(KilnText.T("keyspage.toast.reset", ("owner", group)), ToastKind.Success, 2.5);
+    }
+}

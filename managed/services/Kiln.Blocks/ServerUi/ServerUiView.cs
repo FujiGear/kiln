@@ -38,6 +38,67 @@ internal static class ServerUiView
     {
         ServerSection.Draw = Draw;
         ServerSection.Typing = frame => _typing && frame - _typingFrame <= 1;
+        // the Kiln shell's Server page (0.2.0-dev.32.2): its own switches, and the window in a dialog drawn by Page below
+        ServerSection.State = State;
+        ServerSection.SetAll = on => ServerUiSettings.Enabled = on;
+        ServerSection.SetHere = here =>
+        {
+            if (ServerUiSettings.CurrentServer() is { } id) ServerUiSettings.SetOffFor(id, !here);
+        };
+        ServerSection.Pick = Pick;
+        ServerSection.DrawPicked = DrawPicked;
+    }
+
+    // What blocks a window now (the old section's empty states), or null.
+    private static string? Blocked(ServerUiClient client)
+    {
+        if (!ServerUiSettings.Enabled) return "server_windows.off_all";
+        if (!client.ServerOffers) return "server_windows.none_server";
+        if (!ServerUiSettings.AllowedHere()) return "server_windows.off_here";
+        if (!UiDraw.PasswordFieldsSupported) return "server_windows.no_masked";
+        return client.Windows.Count == 0 ? "server_windows.none_offered" : null;
+    }
+
+    private static ServerWindowsState State()
+    {
+        var client = ServerUiClient.Shared;
+        var id = ServerUiSettings.CurrentServer();
+        var blocked = Blocked(client);
+        var windows = blocked is null ? client.Windows.Select(w => (w.Key, w.Title)).ToArray() : [];
+        return new ServerWindowsState(ServerUiSettings.Enabled, id is not null, id is not null && !ServerUiSettings.OffFor(id), blocked, windows,
+            blocked is null ? _selected : null);
+    }
+
+    private static void Pick(UiDraw ui, string? key)
+    {
+        Close();
+        if (key is null || Blocked(ServerUiClient.Shared) is not null || ServerUiClient.Shared.Windows.All(w => w.Key != key)) return;
+        _selected = key;
+        _lastFrame = ui.FrameNumber;
+        ServerUiClient.Shared.Open(key);
+    }
+
+    // The open window's page for the Server page's dialog: the old section's rules (a frame without it closes the window, the
+    // switches close it, a window the server took back closes), its page drawn as there.
+    private static bool DrawPicked(UiDraw ui)
+    {
+        if (ui.FrameNumber > _lastFrame + 1) Close();
+        _lastFrame = ui.FrameNumber;
+        _typing = false;
+        var client = ServerUiClient.Shared;
+        if (_selected is null) return false;
+        if (Blocked(client) is not null || client.Windows.All(w => w.Key != _selected))
+        {
+            Close();
+            return false;
+        }
+        if (client.Get(_selected) is not { } shown)
+        {
+            ui.TextDisabled(KilnText.T("server_windows.opening"));
+            return true;
+        }
+        Page(ui, client, shown);
+        return true;
     }
 
     internal static void Draw(UiDraw ui)
