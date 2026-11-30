@@ -225,9 +225,9 @@ public sealed class ZoneEffectsTests : AdminTest
     }
 
     [Fact]
-    public void The_game_s_shelter_is_off_until_combat_shelter_is_in_the_tree()
+    public void The_game_s_shelter_is_off_without_the_combat_shelter_row()
     {
-        // at dev32/int3f there is no combat.shelter row: calm reports why (the merge seam in Ops.ZoneShelter.cs)
+        // no native host in the tests, so no combat.shelter row: calm reports why (GameShelter in Ops.ZoneShelter.cs)
         Ops.StartZoneEffects(heal: _heal);
         Ops.ZonesAdd(J.O("""{"name":"Haven","x":0,"y":0,"z":0,"radius":10,"deny":[],"calm":true}"""), Log);
         Ops.CalmStep([P(A, Ann, 0)]);
