@@ -72,11 +72,26 @@ public struct LootRoll
     public void SetFloor(float level)
     {
         Finite(level, nameof(level));
-        var required = (double)level - _levelOffset - Math.Min(_rangeMin, _rangeMax);
-        if (required <= _baseLevel) return;
+        // Add largest magnitudes first so cancellation cannot discard the smaller floor. Keep the round-off
+        // residual too: even a subnormal negative offset can require the next float above an exact boundary.
+        double a = level, b = -(double)_levelOffset, c = -(double)Math.Min(_rangeMin, _rangeMax);
+        if (Math.Abs(a) < Math.Abs(b)) (a, b) = (b, a);
+        if (Math.Abs(a) < Math.Abs(c)) (a, c) = (c, a);
+        if (Math.Abs(b) < Math.Abs(c)) (b, c) = (c, b);
+        var (sum, error) = Add(a, b);
+        var (required, tail) = Add(sum, c);
+        error += tail;
+        if (required < _baseLevel || required == _baseLevel && error <= 0) return;
         var candidate = (float)required;
-        if (candidate < required) candidate = MathF.BitIncrement(candidate);
+        if (candidate < required || candidate == required && error > 0) candidate = MathF.BitIncrement(candidate);
         _baseLevel = Finite(candidate, nameof(level));
+
+        static (double Sum, double Error) Add(double x, double y)
+        {
+            var sum = x + y;
+            var recovered = sum - x;
+            return (sum, (x - (sum - recovered)) + (y - recovered));
+        }
     }
 
     private static float Finite(float value, string name) => float.IsFinite(value)

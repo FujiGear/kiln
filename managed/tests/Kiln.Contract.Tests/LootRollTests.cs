@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -222,6 +223,72 @@ public sealed unsafe class LootRollTests : IDisposable
         Assert.Equal((-5f, 0f, 0f, 0f), Values(roll));
     }
 
+    [Theory]
+    [InlineData(1e20f, -1e20f, 25f, 25f)]
+    [InlineData(-1e20f, 1e20f, 25f, 25f)]
+    [InlineData(-float.Epsilon, 0f, 1f, 1.0000001f)]
+    public void FloorPreservesSmallTermsAndRoundsUp(float offset, float min, float floor, float want)
+    {
+        var roll = default(LootRoll);
+        roll.LevelOffset = offset;
+        roll.RangeMin = roll.RangeMax = min;
+        roll.SetFloor(floor);
+        Assert.Equal(want, roll.BaseLevel);
+        Assert.Equal((want, offset, min, min), Values(roll));
+    }
+
+    [Fact]
+    public void FloorMatchesExactArithmeticAcrossFiniteFloatInputs()
+    {
+        // Every finite float is an integer multiple of 2^-149. Keep that exact integer in the test oracle,
+        // independently of the helper's floating-point evaluation and its order of additions.
+        static BigInteger Exact(float value)
+        {
+            var bits = BitConverter.SingleToInt32Bits(value);
+            var exponent = (bits >> 23) & 255;
+            var mantissa = (bits & 0x7fffff) | (exponent == 0 ? 0 : 0x800000);
+            var scaled = new BigInteger(mantissa) << Math.Max(0, exponent - 1);
+            return bits < 0 ? -scaled : scaled;
+        }
+        var random = new Random(13);
+        float Next() => BitConverter.Int32BitsToSingle((int)random.NextInt64(int.MinValue, int.MaxValue + 1L));
+        var cases = new List<(float Base, float Offset, float Min, float Floor)>
+        {
+            (float.MaxValue, -float.Epsilon, 0, float.MaxValue),
+            (30, 1e20f, -1e20f, 25),
+            (0, -1e20f, 25, -1e20f),
+        };
+        while (cases.Count < 2000)
+        {
+            var entry = (Base: Next(), Offset: Next(), Min: Next(), Floor: Next());
+            if (float.IsFinite(entry.Base) && float.IsFinite(entry.Offset) &&
+                float.IsFinite(entry.Min) && float.IsFinite(entry.Floor)) cases.Add(entry);
+        }
+        foreach (var (level, offset, min, floor) in cases)
+        {
+            var roll = default(LootRoll);
+            roll.BaseLevel = level;
+            roll.LevelOffset = offset;
+            roll.RangeMin = roll.RangeMax = min;
+            var required = Exact(floor) - Exact(offset) - Exact(min);
+            var before = Values(roll);
+            if (required > Exact(float.MaxValue))
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => roll.SetFloor(floor));
+                Assert.Equal(before, Values(roll));
+                continue;
+            }
+            roll.SetFloor(floor);
+            if (required <= Exact(level)) Assert.Equal(before, Values(roll));
+            else
+            {
+                Assert.True(Exact(roll.BaseLevel) >= required, $"base {level}, offset {offset}, range {min}, floor {floor}");
+                var previous = MathF.BitDecrement(roll.BaseLevel);
+                Assert.True(float.IsNegativeInfinity(previous) || Exact(previous) < required);
+            }
+        }
+    }
+
     [Fact]
     public void DisposeClosesAdmissionBeforeNativeUnlistenAndStaleCallbacksDoNothing()
     {
@@ -346,7 +413,12 @@ public sealed unsafe class LootRollTests : IDisposable
     [Fact]
     public void SuccessfulDispatchDoesNotAllocate()
     {
-        using var sub = Subscribe(Mod(82), (ref LootRoll roll) => roll.SetExactLevel(25));
+        using var sub = Subscribe(Mod(82), (ref LootRoll roll) =>
+        {
+            roll.SetExactLevel(0);
+            roll.LevelOffset = -0.3f;
+            roll.SetFloor(25);
+        });
         var listener = Assert.Single(_listeners);
         var fn = (delegate* unmanaged[Cdecl]<LootNative.Roll*, void*, void>)listener.Fn;
         var roll = new LootNative.Roll { Size = 36, Kind = 1, BaseLevel = 12 };
