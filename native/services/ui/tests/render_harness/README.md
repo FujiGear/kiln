@@ -22,7 +22,10 @@ Scenes (`harness.cpp`, `kScenes`): `window` (a plain ImGui window under `push_lo
 `push_tokens`), `type` (the `KILN_TEXT_STYLE_UI_*` type scale, the four faces, the text-scale steps), `panel` (the
 ornamented frame, panel body and pattern by nine-slice; primary, secondary and destructive buttons with and without the
 hover glow and at two widths; toggles, slider knob, scroll rail; one frame at three sizes), `masks` (the game's white masks
-tinted with the colour tokens). Add one by writing a `scene_*` function and listing it.
+tinted with the colour tokens); kiln.ui.chrome's (`scenes_chrome.inl`): `flame-altars` (plate 09: a mod window in the game
+look's frame and title row), `notices` (plate 10: the HUD line, the server notice and the four toasts, frozen), `mod-window`
+(an existing mod's plain ImGui window in the player's game look, a window without a title row, a wrapped toast, a HUD
+line at the right). Add one by writing a `scene_*` function and listing it.
 
 Game data: when the game is installed, `game_ui_data.py` reads what kiln.ui would read at run time with `tools/kfc` (the
 UI configuration `keen::FbUiBundle`, the reflection of its types, the texture resources and pixel blobs of the art the

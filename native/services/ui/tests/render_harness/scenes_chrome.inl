@@ -32,8 +32,8 @@ void scene_flame_altars() {
         nine(KILN_UI_ART_SOFT_GLOW, x0 + 8 * s, y + 4 * s, x0 + 110 * s, y + 100 * s, (t.colors[KILN_UI_TOKEN_EMBER] & 0xffffff00u) | 0x50u, 0,
              KILN_UI_NINE_STRETCH, L);
         nine(KILN_UI_ART_DIAMOND, x0 + 42 * s, y + 30 * s, x0 + 76 * s, y + 70 * s, t.colors[KILN_UI_TOKEN_TRIM], 0, KILN_UI_NINE_STRETCH, L);
-        text(KILN_TEXT_STYLE_UI_SCREEN_TITLE, x0 + 137 * s, y + 21 * s, "Flame Altars", 42, 0, L);
-        text(KILN_TEXT_STYLE_UI_SECONDARY, x0 + 137 * s, y + 70 * s, "Embervale \xC2\xB7 Altar ledger", 22, 0, L);
+        text(KILN_TEXT_STYLE_UI_SCREEN_TITLE, x0 + 137 * s, y + 33 * s, "Flame Altars", 42, KILN_RENDER_TEXT_CENTER_Y, L);
+        text(KILN_TEXT_STYLE_UI_SECONDARY, x0 + 137 * s, y + 75 * s, "Embervale \xC2\xB7 Altar ledger", 22, KILN_RENDER_TEXT_CENTER_Y, L);
         y += 106 * s + 15 * s;  // .wintitle (106 tall) and its margin
         // the section caption, its rule and the count
         text(KILN_TEXT_STYLE_UI_CAPTION, x0, y, "Your altars", 0, 0, L);
@@ -168,7 +168,7 @@ void lantern_contents() {
 void scene_mod_window() {
     const float s = S(), W = kui::g_w, H = kui::g_h;
     kui::style_push(KILN_UI_STYLE_GAME);
-    ImGui::SetNextWindowPos(ImVec2(W * 0.5f - 860 * s, H * 0.5f - 420 * s), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(W * 0.5f - 860 * s, 50 * s), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(760 * s, 0), ImGuiCond_Always);  // as tall as its contents
     KilnUiChromeWindow cw{};
     cw.size = sizeof cw;
@@ -178,7 +178,7 @@ void scene_mod_window() {
     if (C()->begin(ks("Lantern Keeper###lantern"), &cw) & KILN_UI_CHROME_VISIBLE) lantern_contents();
     C()->end();
     // a panel the player only looks at: no title row, no close button
-    ImGui::SetNextWindowPos(ImVec2(W * 0.5f + 60 * s, H * 0.5f - 420 * s), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(W * 0.5f + 60 * s, 50 * s), ImGuiCond_Always);
     cw.flags = KILN_UI_CHROME_NO_MOTION;
     cw.caption = KilnStr{};
     cw.window_flags = ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs;
