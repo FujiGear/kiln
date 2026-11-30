@@ -400,6 +400,25 @@ public sealed class HintTests
     }
 
     [Fact]
+    public void TheWidgetSetsHintsPairSectionsAndJoinCaps()
+    {
+        var page = new ShellHintList().Add(ShellHintAction.Search, "Search").Add(ShellHintAction.Alt, "Settings", "S");
+        var bar = ShellHints.Compose(ShellDevice.Keyboard, page, Words);
+        var list = new List<UiHint>();
+        var owner = ShellHints.ToWidgets(bar, list);
+        Assert.Equal(6, list.Count);  // Sections takes two
+        Assert.Equal(new UiHint(UiHintAction.Previous, "", null), list[0]);
+        Assert.Equal(new UiHint(UiHintAction.Next, "Sections", null), list[1]);
+        Assert.Equal(new UiHint(UiHintAction.Search, "Search", null), list[2]);
+        Assert.Equal(new UiHint(UiHintAction.Alt, "Settings", "S"), list[3]);
+        Assert.Equal(UiHintAction.Back, list[5].Action);
+        Assert.Equal([0, 0, 1, 2, 3, 4], owner);
+        var custom = new List<UiHint>();
+        ShellHints.ToWidgets([new ShellHint(ShellHintAction.Search, "Find", "Ctrl Shift F")], custom);
+        Assert.Equal("Ctrl+Shift+F", custom[0].Key);
+    }
+
+    [Fact]
     public void TheLastDeviceUsedWins()
     {
         var d = new ShellDeviceTracker();
