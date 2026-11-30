@@ -516,6 +516,11 @@ void gd_section_written();
 // rows do not notify.
 bool gd_balance_progression_field(int32_t field);
 void gd_section_written(uint32_t section);
+// live-balance 4c: effective writes of the seven leaves the game's maximum-durability getter reads (durabilityStart,
+// durabilityGrowth, rarityDurabilityMod.<rarity>: items_internal.h balance_durability_field), likewise once after a store batch
+// (including restoration and sync): kiln.items (kiln.internal.items) refreshes the loaded items' maximum durability.
+bool gd_balance_items_field(int32_t field);
+void gd_balance_items_written();
 bool gd_ui_scale(uint8_t format, double v, int64_t* out);  // a config value as its tooltip row shows it
 constexpr int32_t kSubUnlock = 101;  // Slot.sub of a recipe's knowledgeRequirement (registry recipes.unlock)
 

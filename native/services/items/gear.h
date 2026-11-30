@@ -23,6 +23,10 @@ void gear_world_closed();
 bool gear_cancel(uint64_t ticket);
 void gear_cancel_owner(KilnOwner owner);
 
+// live-balance 4c: publishes kiln.internal.items v1 (items_internal.h): kiln-content's store says when a durability balance row
+// changed, and the loaded items' maximum durability is refreshed through this queue (durability_refresh.h, gear.cpp sweep_pre).
+bool gear_publish_internal(const KilnApi* api, KilnOwner owner);
+
 KilnResult gear_write(KilnOwner owner, const KilnItemsGearRequest* request, KilnItemsGearDoneFn done, void* user,
                       uint64_t* out_ticket, bool* caller_pending = nullptr);
 KilnResult gear_read(KilnEntity entity, uint32_t stamp, KilnItemsGearState* out);
