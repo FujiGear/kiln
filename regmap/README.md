@@ -147,8 +147,21 @@ game's member and type names go in `evidence` only. regmap_check.py refuses a re
                                  "notInWorld": "3 entries not in the lab's world (no edit reaches them on this build)" } },
   "regmapDigest": "<sha256>",                              // the regmap/common it was proven on (rows enabled only on it)
   "provenBy": "lab",                                       // lab (kilnctl regproof on lab evidence) | mirror (client, --mirror)
+  "provenance": { "looks.fog.density": "client-boot" },    // client records only: a client-local row the client boot proof proved
   "aliases": { "renames": [], "removals": [], "suffixes": [] } }
 ```
+
+**Each side's record holds the rows that apply on it** (client-only step 3). A registry whose entry source says
+`"side": "client"` (or `"server"`; a kind arrays source its own), or a field whose schema side (inherited from the registry's
+default through structs and lists) is the other process's, is not applicable on that side: kiln.content refuses an edit of it
+there as "Unavailable" before it looks at the record, the proof producer names it in its suite's `notApplicable` instead of
+sampling it, and kilnctl judges and writes only the rows that apply on the record's side (the server record has no row of a
+client-only field, never even `unmapped`). A **client-local** row (schema `side` client and `joinedClient` localOnly: each
+player's own game authors the value, it is never sent or compared at the join) has no server row to mirror: `--mirror` never
+marks it ok, whatever a server record says, and it stays `unproven` until the client's offline boot proof proves it on that
+client build; the record then names it in `"provenance"` with `client-boot`. regmap_check.py (`record_problems`, tools/check.sh)
+accepts `client-boot` only on a client record, only for a client-local row the record has `ok`; `provenBy` stays `lab` for a
+server record and `mirror` or `lab` for a client one.
 
 Row states: `ok` (proven on this build), `changed` (the build changed what the row maps, or a lab step disproved it: a
 Kiln update is needed), `unproven` (nothing is wrong that kilnctl can see, but the lab gave no evidence for it yet, for
@@ -176,9 +189,10 @@ build folder; at run time kiln.content keeps the id table of the running build i
 
 **Client records mirror the server proof** (owner ruling, 2026-11-23): no game client is ever run for a proof. `kilnctl
 regproof --side client --tree <tree> --new-exe <client exe> --mirror regmap/server/<server sha>.json --server-exe <server
-exe> --game-build <b> --out <dir>` (both exes read as data) writes the client record into `<dir>`: a client row is `ok` only
-when the same row is `ok` in the verified server record AND the client exe's reflection gives the row the same layout as the
-server exe's (the members its paths walk, their types and offsets, the enum values it maps, and the registry's entry
+exe> --game-build <b> --out <dir>` (both exes read as data) writes the client record into `<dir>`: a shared client row is
+`ok` only when the same row is `ok` in the verified server record AND the client exe's reflection gives the row the same layout
+as the server exe's (a client-local row never: above; a client-only row that is not client-local stays unproven, "only the game
+client reads it") (the members its paths walk, their types and offsets, the enum values it maps, and the registry's entry
 members). Every other mapped row is `unproven`: with the server's reason where the server proof left it unproven, else
 "layout differs from the proven server build". The mirror is `verified` only when the server record is verified, lab-proven
 (`"provenBy": "lab"`, which kilnctl regproof writes only when it judged fresh lab evidence: the gate copy's reflection-only
@@ -270,6 +284,7 @@ not this tree's, so such an edit cannot pass the checks unproven.
   "kinds": { "items.manaCost": { "sint32": 138, "float": 0, "uint32": 0, "unknown": 0, "notInWorld": 55 } },   // live: impact config kinds per row
   "notInWorld": { "items.manaCost": ["game:...", ...] },             // live: the entries counted notInWorld
   "unsampled": { "drops.entries": "the game loaded no drop table for the loot containers the lab spawned" },  // live: why
+  "notApplicable": { "recipes.unlock": "client-only: not on this side" },   // boot: rows of the other process, never sampled
   "effects": [ { "field": "loot.fixedRarity", "setting": "legendary for every entry", "observed": "...", "result": "followed" } ],
   "samples": [ { "field": "items.maxStack", "entry": "game:...", "element": null,     // element: a list element's index
                  "read": 20, "probe": 21, "readBack": 21,                            // through the schema

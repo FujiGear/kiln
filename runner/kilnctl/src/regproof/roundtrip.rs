@@ -66,6 +66,10 @@ pub struct Suite {
     /// drop tables the lab's world had not loaded
     #[serde(default)]
     pub unsampled: BTreeMap<String, String>,
+    /// client-only step 3: the rows the producer found not applicable on its side (the other process's source or field), with
+    /// the stage's words ("client-only: not on this side"); never sampled there
+    #[serde(default)]
+    pub not_applicable: BTreeMap<String, String>,
     #[serde(default)]
     pub samples: Vec<Sample>,
 }
@@ -523,9 +527,18 @@ fn sample_problems(row: &Row, x: &Sample, raw: Raw) -> Vec<String> {
 ///
 /// impactConfig rows are judged against the producer's kind counts, which must account for every entry `values` (the new
 /// build's values export) holds the config for (review3 S1).
-pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, suites: &[Suite], values: Option<&values::Export>) -> Report {
+pub fn check(all: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, suites: &[Suite], values: Option<&values::Export>) -> Report {
     let mut r = Report::default();
     let good = usable(side, exe_sha256, regmap_digest, suites, &mut r.problems);
+    // client-only step 3: the rows that apply on this side; a lab sample of another side's row is set aside (named), never judged
+    let map = &super::regmap::on_side(all, side);
+    let here: std::collections::BTreeSet<String> = super::regmap::qualified(map).into_iter().map(|(q, ..)| q).collect();
+    let known: std::collections::BTreeSet<String> = super::regmap::qualified(all).into_iter().map(|(q, ..)| q).collect();
+    let aside: std::collections::BTreeSet<&str> = good.iter().flat_map(|s| s.samples.iter())
+        .map(|x| x.field.as_str()).filter(|q| known.contains(*q) && !here.contains(*q)).collect();
+    for q in aside {
+        r.problems.push(format!("a sample of {q} was set aside: the field is not applicable on the {side} side"));
+    }
     let rows: Vec<(String, &Row)> = super::regmap::qualified(map).into_iter().filter(|(_, _, _, row)| row.has_mapping()).map(|(q, _, _, row)| (q, row)).collect();
     let needs_boot = rows.iter().any(|(_, row)| row.backend == "boot" || row.backend == "hook");
     for g in ["live", "boot"] {
@@ -589,6 +602,10 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
         } else if samples == 0 {
             missing.push(format!("no round-trip sample{where_}: the field is not proven on this build"));
             lab_reason = good.iter().filter(|s| want.is_none_or(|g| g == s.generation)).find_map(|s| s.unsampled.get(&q)).cloned();
+            // the producer's view of the field's side is not kilnctl's (another schema): it stays unproven, with the producer's why
+            if let Some(w) = good.iter().find_map(|s| s.not_applicable.get(&q)) {
+                missing.push(format!("the lab's producer found it not applicable on the {side} side ({w}), the tree's schema does not"));
+            }
         } else if !in_generation && problems.is_empty() {
             missing.push(format!("no round-trip sample{where_} (only in another generation): the field is not proven on this build"));
         }

@@ -2,6 +2,13 @@
 //! Kiln's regmap rows as the registry proof reads them: `regmap/common/<registry>.json` of a Kiln tree (the format is
 //! regmap/README.md's; tools/registrygen/regmap_check.py checks it against the schema). Only what the proof needs: where a
 //! registry's entries come from, and per Kiln field the game's member paths, the conversion, the back-end and the state.
+//!
+//! Applicability (client-only step 3): which process each row applies on. An entry source says its `side` in regmap/common
+//! (`entries.side`, a kind arrays source's own; default both); a field's effective `side` and `joinedClient` are the schema's
+//! (`schema/registry/<registry>.json`, inherited from the registry's default through structs and lists as registrygen.py's
+//! `walk` inherits them; a test compares every field with the generated native schema). The proof judges each side's
+//! applicable rows only ([`on_side`]); a client-local row ([`Row::client_local`]: side client, joinedClient localOnly) is the
+//! client's own and never proven from the server's record.
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -43,6 +50,13 @@ pub struct Entries {
     /// a source of kind arrays without an id member: the array whose elements point at the entries and name them
     #[serde(default)]
     pub used_by: Option<UsedBy>,
+    /// the process the entries exist on: both (default), server or client (client-only step 1)
+    #[serde(default = "both")]
+    pub side: String,
+}
+
+fn both() -> String {
+    "both".into()
 }
 
 /// One game source of a kind arrays registry (`entries.sources[]`).
@@ -57,6 +71,9 @@ pub struct Source {
     pub id: String,
     #[serde(default)]
     pub used_by: Option<UsedBy>,
+    /// the process this source exists on (both, server, client)
+    #[serde(default = "both")]
+    pub side: String,
 }
 
 /// `usedBy`: the elements of `array` (a member of the source's resource) point at an entry by `index` and name it by `id`.
@@ -88,6 +105,7 @@ impl RegFile {
                     array: s.array.clone(),
                     id: s.id.clone(),
                     used_by: s.used_by.clone(),
+                    side: s.side.clone(),
                     ..Default::default()
                 },
                 rows: self.rows.clone(),
@@ -125,9 +143,21 @@ pub struct Row {
     /// skills.amountPerLevel, whose reflection walk follows that member of the scaled kinds' types)
     #[serde(default)]
     pub config: String,
+    /// the field's effective side in the schema (both, server, client; "" when the tree has no schema for it: both)
+    #[serde(skip)]
+    pub side: String,
+    /// the field's effective joinedClient in the schema ("" when the tree has no schema for it: unknown)
+    #[serde(skip)]
+    pub joined_client: String,
 }
 
 impl Row {
+    /// A client-local row: a field each player's own game authors (schema side client, joinedClient localOnly). It applies on
+    /// the client only and is never compared at the join, so no server proof covers it: the mirror never marks it ok.
+    pub fn client_local(&self) -> bool {
+        self.side == "client" && self.joined_client == "localOnly"
+    }
+
     /// The row maps the field onto members (mapped or unproven); an unmapped row has nothing to prove.
     pub fn has_mapping(&self) -> bool {
         self.state.as_deref() != Some("unmapped") && (!self.paths.is_empty() || self.kiln_valued())
@@ -159,6 +189,93 @@ pub struct RegFile {
 
 /// Every registry by name.
 pub type RegMap = BTreeMap<String, RegFile>;
+
+/// The stage's availability rule (native ir.h `side_available`): a source or field of `availability` applies on process
+/// `process`; "" (no schema, or an offline caller without a side) and both apply everywhere.
+pub fn available(availability: &str, process: &str) -> bool {
+    process.is_empty() || availability.is_empty() || availability == "both" || availability == process
+}
+
+impl RegFile {
+    /// The registry's entries exist on `side` (its source there; kind arrays: one of its sources).
+    pub fn source_on(&self, side: &str) -> bool {
+        available(&self.entries.side, side) && (self.entries.kind != "arrays" || self.entries.sources.iter().any(|s| available(&s.side, side)))
+    }
+
+    /// Row `field` applies on `side`: the source is there, the field is that side's (a list's leaf: its list too).
+    pub fn applies_on(&self, field: &str, side: &str) -> bool {
+        let Some(row) = self.rows.get(field) else { return false };
+        self.source_on(side) && available(&row.side, side)
+            && list_of(field).and_then(|l| self.rows.get(l)).is_none_or(|parent| available(&parent.side, side))
+    }
+}
+
+/// What applies on `side`: the registries whose entries exist there, their sources there, and the rows whose fields are that
+/// side's. Everything else is not applicable there (never judged, never a row of that side's record).
+pub fn on_side(map: &RegMap, side: &str) -> RegMap {
+    let mut out = RegMap::new();
+    for (name, f) in map.iter().filter(|(_, f)| f.source_on(side)) {
+        let mut g = f.clone();
+        g.entries.sources.retain(|s| available(&s.side, side));
+        g.rows.retain(|field, _| f.applies_on(field, side));
+        out.insert(name.clone(), g);
+    }
+    out
+}
+
+/// Each field's effective (side, joinedClient) in one registry schema, as registrygen.py's `walk` gives them: a definitions
+/// registry's `side` default (an instance or asset registry: both), a field's own else its parent's, a struct's fields and a
+/// list's `of` (and its fields) inheriting both.
+pub fn schema_applicability(doc: &serde_json::Value) -> BTreeMap<String, (String, String)> {
+    use serde_json::Value;
+    fn walk(fields: &Value, prefix: &str, side: &str, joined: Option<&str>, out: &mut BTreeMap<String, (String, String)>) {
+        let Some(fields) = fields.as_object() else { return };
+        for (key, spec) in fields {
+            let path = format!("{prefix}{key}");
+            let side = spec.get("side").and_then(Value::as_str).unwrap_or(side);
+            let joined = spec.get("joinedClient").and_then(Value::as_str).or(joined);
+            out.insert(path.clone(), (side.to_string(), joined.unwrap_or("unknown").to_string()));
+            match spec.get("type").and_then(Value::as_str) {
+                Some("struct") => walk(spec.get("fields").unwrap_or(&Value::Null), &format!("{path}."), side, joined, out),
+                Some("list") => {
+                    let of = spec.get("of").unwrap_or(&Value::Null);
+                    let element_side = of.get("side").and_then(Value::as_str).unwrap_or(side);
+                    let element_joined = of.get("joinedClient").and_then(Value::as_str).or(joined);
+                    if of.get("type").and_then(Value::as_str) == Some("struct") {
+                        walk(of.get("fields").unwrap_or(&Value::Null), &format!("{path}[]."), element_side, element_joined, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let definitions = doc.get("kind").and_then(Value::as_str).is_none_or(|k| k == "definitions");
+    let root = if definitions { doc.get("side").and_then(Value::as_str).unwrap_or("both") } else { "both" };
+    let mut out = BTreeMap::new();
+    walk(doc.get("fields").unwrap_or(&Value::Null), "", root, None, &mut out);
+    out
+}
+
+/// Each row's field side and joinedClient from the tree's schema (`<root>/schema/registry/<registry>.json`); a registry
+/// without a schema file keeps "" (both, unknown).
+pub fn apply_schema(map: &mut RegMap, root: &Path) -> Result<()> {
+    for (name, f) in map.iter_mut() {
+        let p = root.join("schema/registry").join(format!("{name}.json"));
+        if !p.is_file() {
+            continue;
+        }
+        let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?)
+            .with_context(|| format!("{} is not JSON", p.display()))?;
+        let a = schema_applicability(&doc);
+        for (field, row) in f.rows.iter_mut() {
+            if let Some((side, joined)) = a.get(field) {
+                row.side = side.clone();
+                row.joined_client = joined.clone();
+            }
+        }
+    }
+    Ok(())
+}
 
 /// The list a field of list elements belongs to: `inputs[].count` -> `inputs`.
 pub fn list_of(field: &str) -> Option<&str> {
@@ -218,7 +335,7 @@ pub fn differences(a: &Path, b: &Path) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// `<tree>/regmap/common/*.json`, by registry.
+/// `<tree>/regmap/common/*.json`, by registry, each row with its field's side and joinedClient from `<tree>/schema`.
 pub fn load(tree: &Path) -> Result<RegMap> {
     let files = common_files(tree)?;
     let mut out = RegMap::new();
@@ -228,6 +345,7 @@ pub fn load(tree: &Path) -> Result<RegMap> {
         let f = parse(&text, &stem).with_context(|| format!("{} is not a regmap file", p.display()))?;
         out.insert(f.registry.clone(), f);
     }
+    apply_schema(&mut out, tree)?;
     Ok(out)
 }
 
@@ -298,6 +416,86 @@ pub(crate) mod tests {
         m.insert("gadgets".into(), parse(gadgets, "gadgets").unwrap());
         m.insert("plans".into(), parse(plans, "plans").unwrap());
         m
+    }
+
+    /// client-only step 3: registrygen.py's inheritance of side and joinedClient: the registry's default through structs and
+    /// lists, a field's own and a list's `of` overriding it, an instance registry without the default.
+    #[test]
+    fn applicability_is_inherited_as_registrygen_walks_it() {
+        let doc = serde_json::json!({"registry": "looks", "side": "client", "fields": {
+            "fog": {"type": "struct", "joinedClient": "localOnly", "fields": {"density": {"type": "float"}, "shared": {"type": "float", "side": "both", "joinedClient": "restart"}}},
+            "levels": {"type": "list", "joinedClient": "localOnly", "of": {"type": "struct", "fields": {"scale": {"type": "float"}}}},
+            "marks": {"type": "list", "of": {"type": "struct", "side": "both", "joinedClient": "unknown", "fields": {"on": {"type": "bool"}}}},
+            "plain": {"type": "int"}}});
+        let a = schema_applicability(&doc);
+        let at = |f: &str| a.get(f).map(|(s, j)| (s.as_str(), j.as_str())).unwrap_or_else(|| panic!("{f}: {a:?}"));
+        assert_eq!(at("fog.density"), ("client", "localOnly"));
+        assert_eq!(at("fog.shared"), ("both", "restart"));
+        assert_eq!(at("levels"), ("client", "localOnly"));
+        assert_eq!(at("levels[].scale"), ("client", "localOnly"), "a list's element leaves inherit through the list");
+        assert_eq!(at("marks"), ("client", "unknown"));
+        assert_eq!(at("marks[].on"), ("both", "unknown"), "a list's `of` overrides for its elements");
+        assert_eq!(at("plain"), ("client", "unknown"), "the registry's default reaches every field");
+        let mut inst = doc.clone();
+        inst["kind"] = serde_json::json!("instance");
+        assert_eq!(schema_applicability(&inst)["plain"].0, "both", "an instance registry's side is not a field default");
+    }
+
+    /// The Rust inheritance against registrygen's own output: every field of the generated native schema (schema.g.h) has the
+    /// side and joinedClient kilnctl computes from schema/registry (a drift guard: registrygen.py is the one definition).
+    #[test]
+    fn applicability_matches_the_generated_schema_for_every_field() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let header = std::fs::read_to_string(root.join("native/services/content/registry/schema.g.h")).unwrap();
+        let quoted = |s: &str| -> Vec<String> { s.split('"').skip(1).step_by(2).map(str::to_string).collect() };
+        let mut docs: BTreeMap<String, BTreeMap<String, (String, String)>> = BTreeMap::new();
+        let mut n = 0;
+        for line in header.lines().map(str::trim).filter(|l| l.starts_with("{0x") && l.contains("Side::")) {
+            let q = quoted(line);
+            let (registry, path, joined) = (&q[0], &q[1], q.last().unwrap());
+            let side = line.split("Side::").nth(1).unwrap().split(|c: char| !c.is_alphanumeric()).next().unwrap().to_ascii_lowercase();
+            let a = docs.entry(registry.clone()).or_insert_with(|| {
+                let text = std::fs::read_to_string(root.join(format!("schema/registry/{registry}.json"))).unwrap();
+                schema_applicability(&serde_json::from_str(&text).unwrap())
+            });
+            assert_eq!(a.get(path), Some(&(side.clone(), joined.clone())), "{registry}.{path}: schema.g.h says side {side}, joinedClient {joined}");
+            n += 1;
+        }
+        assert!(n > 300, "the generated schema's fields were read ({n})");
+        assert_eq!(docs["recipes"]["unlock"], ("client".to_string(), "localOnly".to_string()), "a client-local field of the shipped schema");
+    }
+
+    /// on_side keeps what applies on a process: a client-only source's registry, a client field's row, a kind arrays source and a
+    /// list leaf whose list is the other side's are left out on the server; the client keeps them.
+    #[test]
+    fn on_side_keeps_the_rows_that_apply_there() {
+        let mut m = sample();
+        m.get_mut("plans").unwrap().entries.side = "client".into();
+        let g = m.get_mut("gadgets").unwrap();
+        g.rows.get_mut("size").unwrap().side = "client".into();
+        g.rows.get_mut("size").unwrap().joined_client = "localOnly".into();
+        g.rows.get_mut("tier").unwrap().side = "server".into();
+        assert!(g.rows["size"].client_local() && !g.rows["tier"].client_local());
+        let s = on_side(&m, "server");
+        assert!(!s.contains_key("plans"), "a client-only source's registry");
+        assert!(!s["gadgets"].rows.contains_key("size") && s["gadgets"].rows.contains_key("tier") && s["gadgets"].rows.contains_key("power"));
+        let c = on_side(&m, "client");
+        assert!(c.contains_key("plans") && c["plans"].rows.contains_key("parts[].count"));
+        assert!(c["gadgets"].rows.contains_key("size") && !c["gadgets"].rows.contains_key("tier"));
+        assert_eq!(on_side(&m, "").len(), 2, "an offline caller without a side keeps everything");
+        // a list's leaf goes with its list; a kind arrays registry keeps the sources of its side
+        let mut m = sample();
+        m.get_mut("plans").unwrap().rows.get_mut("parts").unwrap().side = "client".into();
+        assert!(!on_side(&m, "server")["plans"].rows.contains_key("parts[].count"));
+        let arrays = parse(r#"{"registry": "drops", "entries": {"kind": "arrays", "sources": [
+            {"resourceType": "demo::A", "array": "x", "id": "i", "side": "client"}, {"resourceType": "demo::B", "array": "y", "id": "i"}]},
+            "rows": {"n": {"paths": ["n"], "conv": "int", "backend": "none"}}}"#, "drops").unwrap();
+        let mut m = RegMap::new();
+        m.insert("drops".into(), arrays);
+        assert_eq!(on_side(&m, "server")["drops"].per_source().len(), 1);
+        assert_eq!(on_side(&m, "client")["drops"].per_source().len(), 2);
+        m.get_mut("drops").unwrap().entries.sources[1].side = "client".into();
+        assert!(on_side(&m, "server").is_empty(), "no source of a kind arrays registry on the server");
     }
 
     #[test]

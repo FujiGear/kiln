@@ -15,6 +15,11 @@ use std::collections::BTreeMap;
 
 /// The reason of a client row the server proved whose layout on the client is not the server build's.
 pub const LAYOUT_DIFFERS: &str = "layout differs from the proven server build";
+/// The reason of a client-local row (client-only step 3: schema side client, joinedClient localOnly) no client boot proof proved:
+/// each player's own game applies it, so the server's proof never covers it and the mirror never marks it ok.
+pub const CLIENT_LOCAL: &str = "each player's own game applies it: only the offline client boot proof proves it, and none proved it on this build";
+/// The reason of a row that applies on the client alone but is not client-local (side client, joinedClient unknown): no server row.
+pub const CLIENT_ONLY: &str = "only the game client reads it: the server's proof does not cover it";
 
 /// What a mirror judges, already read.
 #[derive(Debug, Clone, Default)]
@@ -106,16 +111,28 @@ pub fn mirror(inp: &MirrorInputs, when: &str) -> Proof {
             }
         }
     }
+    // client-only step 3: the client record holds the rows that apply on the client; only the rows that apply on both sides are
+    // the server's to mirror (and compared between the two exes), a client-local row never (it is no server row)
+    let client = regmap::on_side(&inp.map, "client");
+    let shared = regmap::on_side(&client, "server");
     if let (Some(a), Some(b)) = (&inp.server_refl, &inp.client_refl) {
-        p.refl = Some(refl::diff(&inp.map, a, b));
+        p.refl = Some(refl::diff(&shared, a, b));
     }
     let server_rows = server.get("rows").and_then(Value::as_object);
     let server_reasons = server.get("reasons").and_then(Value::as_object);
-    for (q, f, _, row) in regmap::qualified(&inp.map) {
+    for (q, f, field, row) in regmap::qualified(&client) {
         let mut why = Vec::new();
         let mut reason = None;
         let state = if !row.has_mapping() {
             "unmapped"
+        } else if row.client_local() {
+            why.push("client-local: each player's own game applies it; the server's record never proves it".to_string());
+            reason = Some(CLIENT_LOCAL.to_string());
+            "unproven"
+        } else if !shared.get(&f.registry).is_some_and(|g| g.rows.contains_key(field)) {
+            why.push("client only: no server row to mirror".to_string());
+            reason = Some(CLIENT_ONLY.to_string());
+            "unproven"
         } else {
             match server_rows.and_then(|r| r.get(&q)).and_then(Value::as_str) {
                 Some("ok") => {
@@ -164,7 +181,7 @@ pub fn mirror(inp: &MirrorInputs, when: &str) -> Proof {
         p.rows.insert(q, RowVerdict { state: state.into(), why, reason });
     }
     // an element row needs its list row ok (as in the proof)
-    for (q, f, field, _) in regmap::qualified(&inp.map) {
+    for (q, f, field, _) in regmap::qualified(&client) {
         let Some(list) = regmap::list_of(field) else { continue };
         let parent = format!("{}.{}", f.registry, list);
         if p.rows.get(&parent).is_none_or(|r| r.state != "ok") {
@@ -298,6 +315,38 @@ mod tests {
         inp.candidate.as_mut().unwrap()["rows"]["caps.most"] = json!("unmapped");
         let p = mirror(&inp, "T");
         assert_eq!((p.rows["caps.most"].state.as_str(), p.rows["caps.most"].reason.as_deref()), ("unproven", Some(LAYOUT_DIFFERS)));
+    }
+
+    /// client-only step 3: a client-local row (schema side client, joinedClient localOnly) is never ok from the mirror, even where
+    /// the server record says ok and the layouts agree (it is never a server row); a client-only row is not taken from the server
+    /// record either; a server-only row is no row of the client's record; the shared rows mirror exactly as before.
+    #[test]
+    fn a_client_local_row_is_never_ok_from_the_mirror() {
+        let mut inp = inputs();
+        {
+            let g = inp.map.get_mut("gadgets").unwrap();
+            let size = g.rows.get_mut("size").unwrap();
+            size.side = "client".into();
+            size.joined_client = "localOnly".into();
+            g.rows.get_mut("tier").unwrap().side = "client".into();
+            g.rows.get_mut("label").unwrap().side = "server".into();
+        }
+        let p = mirror(&inp, "T");
+        assert!(p.verified, "{:?}", p.blockers);
+        assert_eq!(p.rows["gadgets.size"].state, "unproven", "{:?}", p.rows["gadgets.size"]);
+        assert_eq!(p.rows["gadgets.size"].reason.as_deref(), Some(CLIENT_LOCAL));
+        assert_eq!(p.rows["gadgets.tier"].state, "unproven", "{:?}", p.rows["gadgets.tier"]);
+        assert_eq!(p.rows["gadgets.tier"].reason.as_deref(), Some(CLIENT_ONLY));
+        assert!(!p.rows.contains_key("gadgets.label"), "a server-only field is no row of the client's record: {:?}", p.rows.keys());
+        assert!(!p.refl.as_ref().unwrap().rows.contains_key("gadgets.size"), "a client-local row is never compared with a server layout");
+        for q in ["plans.parts", "plans.parts[].count"] {
+            assert_eq!(p.rows[q].state, "ok", "{q}: shared rows mirror as before");
+        }
+        let rec = record(&p, &client_candidate());
+        assert_eq!(rec["rows"]["gadgets.size"], "unproven");
+        assert_eq!(rec["reasons"]["gadgets.size"], CLIENT_LOCAL);
+        assert!(rec["rows"].get("gadgets.label").is_none());
+        assert!(rec.get("provenance").is_none(), "nothing proved by a client boot proof: {rec}");
     }
 
     #[test]

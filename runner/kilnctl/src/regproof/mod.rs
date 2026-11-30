@@ -128,6 +128,9 @@ pub fn prove(inp: &Inputs, when: &str) -> Proof {
     };
     p.blockers.extend(inp.problems.iter().cloned());
     p.notes.extend(inp.notes.iter().cloned());
+    // client-only step 3: the rows that apply on this side only (regmap::on_side): a row of the other side's source or field is
+    // never judged, never a row of this side's record (the round trip filters the same way and sets aside a lab sample of one)
+    let map = regmap::on_side(&inp.map, &inp.side);
     // the candidate record
     let mut cand_rows = BTreeMap::new();
     match &inp.candidate {
@@ -155,7 +158,7 @@ pub fn prove(inp: &Inputs, when: &str) -> Proof {
         p.blockers.push("no reflection dump of the new exe".into());
     }
     match (&inp.old_refl, &inp.new_refl) {
-        (Some(o), Some(n)) => p.refl = Some(refl::diff(&inp.map, o, n)),
+        (Some(o), Some(n)) => p.refl = Some(refl::diff(&map, o, n)),
         (None, _) if inp.first_build => p.notes.push("first build: no previous build's reflection to compare with; each row is proven by the lab alone".into()),
         (None, _) => p.blockers.push("no reflection dump of the old exe (the build the regmap was last proven on)".into()),
         _ => {}
@@ -170,7 +173,7 @@ pub fn prove(inp: &Inputs, when: &str) -> Proof {
     // 2. formulas
     let mut set_aside = Vec::new();
     let usable = roundtrip::usable(&inp.side, &inp.new_exe_sha, &inp.regmap_digest, &inp.suites, &mut set_aside);
-    let formula_rows: Vec<(String, &regmap::Row)> = regmap::qualified(&inp.map)
+    let formula_rows: Vec<(String, &regmap::Row)> = regmap::qualified(&map)
         .into_iter()
         .filter(|(_, _, _, row)| row.has_mapping() && row.conv == "formula")
         .map(|(q, _, _, row)| (q, row))
@@ -245,7 +248,7 @@ pub fn prove(inp: &Inputs, when: &str) -> Proof {
     }
     // 6. each row
     let accepted: BTreeSet<&String> = inp.accepted.iter().collect();
-    for (q, _, _, row) in regmap::qualified(&inp.map) {
+    for (q, _, _, row) in regmap::qualified(&map) {
         let mut why = Vec::new();
         let mut reason = None;
         let state = if !row.has_mapping() {
@@ -324,7 +327,7 @@ pub fn prove(inp: &Inputs, when: &str) -> Proof {
         p.rows.insert(q, RowVerdict { state: state.into(), why, reason });
     }
     // Reading an element recurses through its list row at run time. Proving the leaf alone cannot enable it.
-    for (q, registry, field, _) in regmap::qualified(&inp.map) {
+    for (q, registry, field, _) in regmap::qualified(&map) {
         let Some(list) = regmap::list_of(field) else { continue; };
         let parent = format!("{}.{}", registry.registry, list);
         if p.rows.get(&parent).is_none_or(|r| r.state != "ok") {
@@ -337,7 +340,7 @@ pub fn prove(inp: &Inputs, when: &str) -> Proof {
         }
     }
     for a in &accepted {
-        if !regmap::qualified(&inp.map).iter().any(|(q, ..)| q == *a) {
+        if !regmap::qualified(&map).iter().any(|(q, ..)| q == *a) {
             p.notes.push(format!("--accept {a}: no such row"));
         } else if p.refl.as_ref().and_then(|r| r.rows.get(*a)).is_none_or(|d| d.status != refl::Status::Changed) {
             p.notes.push(format!("--accept {a}: its reflection did not change; nothing to accept"));
@@ -713,10 +716,11 @@ pub fn roots(map: &regmap::RegMap) -> Vec<String> {
     v.into_iter().collect()
 }
 
-/// The reflection of an exe (tools/kfc/kfc.py types --closure; the exe is read as data).
-fn dump_refl(g: &Gather, map: &regmap::RegMap, exe: &Path, which: &str) -> Result<refl::TypeDb> {
+/// The reflection of an exe (tools/kfc/kfc.py types --closure; the exe is read as data): the root types of the registries that
+/// apply on its side (client-only step 3: a client-only source's types are not asked of the server exe).
+fn dump_refl(g: &Gather, map: &regmap::RegMap, exe: &Path, which: &str, side: &str) -> Result<refl::TypeDb> {
     let out = g.out.join(format!("refl-{which}.json"));
-    let closure = roots(map).join(",");
+    let closure = roots(&regmap::on_side(map, side)).join(",");
     let st = python(&g.tree, "tools/kfc/kfc.py",
                     &["--exe".as_ref(), exe.as_os_str(), "types".as_ref(), "--closure".as_ref(), closure.as_ref(), "--json-out".as_ref(), out.as_os_str()],
                     &g.out, &format!("refl-{which}.log"))?;
@@ -906,7 +910,7 @@ pub fn gather(g: &Gather) -> Result<Inputs> {
         let db = match (dump, exe) {
             (Some(p), _) => Some(std::fs::read_to_string(p).map_err(anyhow::Error::from).and_then(|t| refl::TypeDb::parse(&t))
                 .with_context(|| format!("{}", p.display()))),
-            (None, Some(e)) => Some(dump_refl(g, &inp.map, e, which)),
+            (None, Some(e)) => Some(dump_refl(g, &inp.map, e, which, &g.side)),
             _ => None,
         };
         if let (Some(p), Some(Ok(d))) = (dump, &db) {
@@ -1052,7 +1056,7 @@ pub fn gather_mirror(g: &Gather) -> Result<mirror::MirrorInputs> {
     let mut dump = |dump: &Option<PathBuf>, exe: &Option<PathBuf>, which: &str| -> Option<refl::TypeDb> {
         let r = match (dump, exe) {
             (Some(p), _) => std::fs::read_to_string(p).map_err(anyhow::Error::from).and_then(|t| refl::TypeDb::parse(&t)).with_context(|| format!("{}", p.display())),
-            (None, Some(e)) => dump_refl(g, &map, e, which),
+            (None, Some(e)) => dump_refl(g, &map, e, which, which),
             _ => return None,
         };
         r.map_err(|e| inp.problems.push(format!("the {which} reflection: {e:#}"))).ok()
@@ -1440,6 +1444,38 @@ mod tests {
         assert!(s.contains("rows ok 7/7"), "{s}");
         assert!(s.contains("values 1 changed"), "{s}");
         assert!(next_text(&p).starts_with("nothing left to do"));
+    }
+
+    /// client-only step 3: the server's proof judges the rows that apply on the server only. A client-local row is never judged,
+    /// sampled or written as a server row (not even "unmapped"), a lab sample of it is set aside, and a client-only source's
+    /// registry is not part of the server's reflection diff.
+    #[test]
+    fn the_server_proof_judges_only_the_rows_that_apply_on_the_server() {
+        let mut inp = with_power_samples(inputs());
+        {
+            let size = inp.map.get_mut("gadgets").unwrap().rows.get_mut("size").unwrap();
+            size.side = "client".into();
+            size.joined_client = "localOnly".into();
+        }
+        inp.map.get_mut("plans").unwrap().entries.side = "client".into();
+        if let Some(rows) = inp.candidate.as_mut().unwrap()["rows"].as_object_mut() {
+            rows.retain(|q, _| q != "gadgets.size" && !q.starts_with("plans."));  // regmap_check.py --record leaves them out on S
+        }
+        let p = prove(&inp, "T");
+        assert!(p.verified, "{:?}", p.blockers);
+        for q in ["gadgets.size", "plans.parts", "plans.parts[].count", "plans.cap"] {
+            assert!(!p.rows.contains_key(q), "{q} is not a server row: {:?}", p.rows.get(q));
+            assert!(!p.roundtrip.fields.contains_key(q), "{q} is not judged on the server");
+            assert!(!p.refl.as_ref().unwrap().rows.contains_key(q), "{q} is not diffed on the server");
+        }
+        assert!(!p.refl.as_ref().unwrap().rows.contains_key("plans.(entries)"), "a client-only source is not diffed on the server");
+        assert!(p.notes.iter().any(|n| n.contains("gadgets.size") && n.contains("not applicable on the server")),
+                "the lab's sample of a client-local row is set aside, named: {:?}", p.notes);
+        assert_eq!(p.rows["gadgets.tier"].state, "ok", "the shared rows are judged as before");
+        let rec = record(&p, inp.candidate.as_ref().unwrap());
+        assert!(rec["rows"].get("gadgets.size").is_none(), "{rec}");
+        assert!(!roots(&regmap::on_side(&inp.map, "server")).contains(&"demo::PlanBook".to_string()), "the server dump leaves out client-only roots");
+        assert!(roots(&regmap::on_side(&inp.map, "client")).contains(&"demo::PlanBook".to_string()));
     }
 
     #[test]

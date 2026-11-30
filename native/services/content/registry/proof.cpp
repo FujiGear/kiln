@@ -45,6 +45,7 @@ void read_only(model::Model& m, model::Source& src, const Env& e, const map::Reg
     for (const auto& [f, row] : reg.rows) {
         if (!mapped(row) || row.backend != map::Backend::None || !rs.field(f)) continue;
         if (refs_only && row.conv != "ref" && row.conv != "refList") continue;
+        if (!not_applicable(reg, rs, f, e.side).empty()) continue;  // run() names it in notApplicable
         const auto [list, leaf] = element_of(f);
         const std::string field = list.empty() ? f : list;
         const auto wit = reg.rows.find(field);
@@ -92,9 +93,11 @@ void read_only(model::Model& m, model::Source& src, const Env& e, const map::Reg
     }
 }
 
-json roundtrip_doc(const Env& e, const std::string& generation, const std::string& digest, json samples) {
-    return {{"format", 1}, {"kind", "registry-roundtrip"}, {"side", e.side}, {"exeSha256", e.exe_sha256}, {"generation", generation},
-            {"regmapDigest", digest}, {"samples", std::move(samples)}};
+json roundtrip_doc(const Env& e, const std::string& generation, const std::string& digest, json samples, json not_here) {
+    json doc = {{"format", 1}, {"kind", "registry-roundtrip"}, {"side", e.side}, {"exeSha256", e.exe_sha256}, {"generation", generation},
+                {"regmapDigest", digest}, {"samples", std::move(samples)}};
+    if (!not_here.empty()) doc["notApplicable"] = std::move(not_here);
+    return doc;
 }
 
 }  // namespace
@@ -153,14 +156,34 @@ std::optional<Value> probe_for(const FieldSpec& spec, const Value& v) {
     }
 }
 
+std::string not_applicable(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& side) {
+    const map::EntrySource& s = reg.entries;
+    const bool source = side_available(s.side, side) &&
+                        (s.kind != map::EntryKind::Arrays ||
+                         std::any_of(s.sources.begin(), s.sources.end(), [&](const map::EntrySource& one) { return side_available(one.side, side); }));
+    // the model's words for the same skip (model.cpp Model::entries, Model::value)
+    if (!source) return side == "server" ? "client-only: not on this side" : "server-only: not on this side";
+    const auto [list, leaf] = element_of(field);
+    for (const std::string& f : {field, list}) {
+        const FieldSpec* spec = f.empty() ? nullptr : rs.field(f);
+        if (spec && !side_available(spec->side, side)) return spec->side + "-only: not on this side";
+    }
+    return {};
+}
+
 bool disagreement(const std::string& why) {
     return why.find("is not a scalar member") != std::string::npos || why.find("no such member") != std::string::npos ||
            why.find("has no member") != std::string::npos;
 }
 
 json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& id, const KilnAssetKey& key,
-                 const std::string& type, const std::vector<uint8_t>& base, int32_t entry_element) {
+                 const std::string& type, const std::vector<uint8_t>& base, int32_t entry_element, const std::string& side) {
     json s = {{"field", reg.registry + "." + field}, {"entry", id}, {"element", nullptr}};
+    // client-only step 3: the stage's rule (side_available): a field of the other process is not applicable here, never a sample
+    if (std::string why = not_applicable(reg, rs, field, side); !why.empty()) {
+        s["notApplicable"] = why;
+        return s;
+    }
     // G4: an array entry (entries kind array) is one element of its resource's list: its paths are the element's
     const std::string at = entry_element >= 0 ? reg.entries.array + "[" + std::to_string(entry_element) + "]." : std::string();
     auto missing = [&](const std::string&) -> json { return nullptr; };
@@ -312,16 +335,29 @@ std::vector<std::string> run(const Env& e) {
         else log(2, "could not write " + rel);
     };
     // the boot generation, in memory
-    json samples = json::array();
+    json samples = json::array(), not_here = json::object();
+    // client-only step 3: a row of the other process (its source or its field) is named, never sampled (kilnctl judges each
+    // side's applicable rows); the rest of its registry is sampled as before
+    auto here = [&](const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& f) {
+        const std::string w = not_applicable(reg, rs, f, e.side);
+        if (w.empty()) return true;
+        if (!not_here.contains(reg.registry + "." + f)) log(0, reg.registry + "." + f + ": not applicable here (" + w + ")");
+        not_here[reg.registry + "." + f] = w;
+        return false;
+    };
     for (const auto& [name, reg] : rm.registries) {
         const RegistrySpec* rs = e.schema->registry(name);
-        const bool boot = std::any_of(reg.rows.begin(), reg.rows.end(), [](const auto& r) { return mapped(r.second) && r.second.backend == map::Backend::Boot; });
         if (!rs) continue;
+        for (const auto& [f, row] : reg.rows)
+            if (mapped(row)) here(reg, *rs, f);
+        const bool boot = std::any_of(reg.rows.begin(), reg.rows.end(), [&](const auto& r) {
+            return mapped(r.second) && r.second.backend == map::Backend::Boot && !not_here.contains(name + "." + r.first);
+        });
         if (reg.entries.kind == map::EntryKind::Hooks) {
             const std::vector<model::Entry>* es = m.entries(name, &why);
             const std::string id = es && !es->empty() ? (*es)[0].id : "game:" + reg.entries.unnamed;
             for (const auto& [f, row] : reg.rows) {
-                if (!mapped(row)) continue;
+                if (!mapped(row) || not_here.contains(name + "." + f)) continue;
                 std::string w;
                 json sample = hook_sample(reg, *rs, f, id, &w);
                 if (sample.is_null()) log(1, name + "." + f + ": unproven (" + w + ")");
@@ -337,8 +373,8 @@ std::vector<std::string> run(const Env& e) {
         read_only(m, *src, e, reg, *rs, &samples, true);
         auto each = [&](auto fn) {
             for (const auto& [f, row] : reg.rows)
-                if (mapped(row) && (row.backend == map::Backend::Boot ||
-                                    (row.backend == map::Backend::None && row.conv != "ref" && row.conv != "refList")))
+                if (mapped(row) && !not_here.contains(name + "." + f) &&
+                    (row.backend == map::Backend::Boot || (row.backend == map::Backend::None && row.conv != "ref" && row.conv != "refList")))
                     fn(f);
         };
         const std::vector<model::Entry>* es = m.entries(name, &why);
@@ -366,7 +402,7 @@ std::vector<std::string> run(const Env& e) {
                     if (i == 0) bytes = base;
                     else if (!e.bytes(en.place.key, &bytes, &w)) continue;
                     json s = boot_sample(reg, *rs, f, en.id, en.place.key, en.place.type, bytes,
-                                         reg.entries.kind == map::EntryKind::Array ? en.place.element : -1);
+                                         reg.entries.kind == map::EntryKind::Array ? en.place.element : -1, e.side);
                     if (s.is_null() || (prefer_true && pass == 0 && s.value("read", json()) != true)) continue;
                     sample = std::move(s);
                 }
@@ -374,7 +410,7 @@ std::vector<std::string> run(const Env& e) {
             else samples.push_back(std::move(sample));
         });
     }
-    put("proof/roundtrip-" + e.side + "-boot.json", roundtrip_doc(e, "boot", digest, std::move(samples)));
+    put("proof/roundtrip-" + e.side + "-boot.json", roundtrip_doc(e, "boot", digest, std::move(samples), std::move(not_here)));
     // every entry of every registry through the schema, from the base
     json regs = json::object();
     for (const auto& [name, reg] : rm.registries) {

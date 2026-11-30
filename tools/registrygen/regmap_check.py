@@ -340,12 +340,53 @@ def common_digest(root):
     return hashlib.sha256("".join(f"{p.name}\n{hashlib.sha256(p.read_bytes()).hexdigest()}\n" for p in files).encode()).hexdigest()
 
 
+# client-only step 3: a client record's row proven by the client's own offline boot proof (kilnctl regproof, client_boot.rs), the
+# record's "provenance": {"<registry>.<field>": "client-boot"}; the record's provenBy is unchanged (server lab, client mirror or lab)
+CLIENT_BOOT = "client-boot"
+
+
+def client_local_rows(root):
+    """The client-local rows (schema side client, joinedClient localOnly, as registrygen walks them): each player's own game
+    authors them, they are never compared at the join and no server proof covers them."""
+    model = rg.load(root)
+    return {r.qualified for reg in model.registries.values() if not (reg.instance or reg.assets) for r in reg.rows
+            if r.spec.get("side", "both") == "client" and r.spec.get("joinedClient") == "localOnly"}
+
+
+def provenance_problems(name, side, rec, local):
+    """A record's per-row provenance: client-boot only, only on a client record, only for a client-local row it has ok."""
+    prov = rec.get("provenance")
+    if prov is None:
+        return []
+    if not isinstance(prov, dict):
+        return [f"{name}: provenance is an object of \"<registry>.<field>\": \"{CLIENT_BOOT}\""]
+    out = []
+    for q, word in sorted(prov.items()):
+        if side != "client":
+            out.append(f"{name}: {q}: provenance {word!r} on a server record: a server row is proven by the lab alone")
+        elif word != CLIENT_BOOT:
+            out.append(f"{name}: {q}: provenance {word!r} is not known ({CLIENT_BOOT}: the client's offline boot proof)")
+        elif q not in local():
+            out.append(f"{name}: {q}: provenance {CLIENT_BOOT} proves client-local fields only (schema side client, joinedClient "
+                       "localOnly): a shared row is proven by the server lab and mirrored")
+        elif (rec.get("rows") or {}).get(q) != "ok":
+            out.append(f"{name}: {q}: provenance {CLIENT_BOOT} names a row the record does not have ok")
+    return out
+
+
 def record_problems(root):
     """The committed build records that kiln.content would not enable (review3 S3): a verified record whose regmapDigest is
     missing or is not this tree's regmap/common's. Such a record turns every registry edit off on its build, so an edit of
-    regmap/common needs a new proof (kilnctl regproof) and a new client mirror before it ships."""
+    regmap/common needs a new proof (kilnctl regproof) and a new client mirror before it ships. A row's provenance
+    (client-only step 3) is client-boot, for a client-local row of a client record only."""
     out = []
     digest = common_digest(root)
+    cache = {}
+
+    def local():
+        if "rows" not in cache:
+            cache["rows"] = client_local_rows(root)
+        return cache["rows"]
     for side in ("server", "client"):
         for p in sorted((Path(root) / "regmap" / side).glob("*.json")):
             name = f"regmap/{side}/{p.name}"
@@ -357,6 +398,7 @@ def record_problems(root):
             if "markedLocally" in rec:
                 out.append(f"{name}: an instance's copy (markedLocally) was committed; commit kilnctl regproof's --out copy "
                            "(verified-regmap-*.json), or kiln.content tells every player to re-prove their own server")
+            out += provenance_problems(name, side, rec, local)
             if rec.get("verified") is not True:
                 continue
             want = {"server": ("lab",), "client": ("mirror", "lab")}[side]

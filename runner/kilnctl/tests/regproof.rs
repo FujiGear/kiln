@@ -192,6 +192,62 @@ fn outputs_inside_the_kiln_tree_are_refused() {
     let _ = std::fs::remove_dir_all(&t);
 }
 
+const CLIENT: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+
+/// A client mirror's inputs (client-only step 3): the tree's schema makes gadgets.cap a client-local field (side client,
+/// joinedClient localOnly), its server record (lab-proven) still says ok, and both exes have the same layout.
+fn mirror_setup(t: &Path) -> (PathBuf, Vec<String>) {
+    let tree = t.join("kiln");
+    std::fs::create_dir_all(tree.join(".git")).unwrap();
+    put(&tree.join("regmap/common/gadgets.json"), &json!({"regmap": 1, "registry": "gadgets",
+        "entries": {"kind": "resource", "resourceType": "demo::Gadget", "guid": "uid", "id": "num"},
+        "rows": {"size": {"paths": ["stackLimit"], "conv": "int", "read": "now", "backend": "live"},
+                 "cap": {"paths": ["limit"], "conv": "float", "read": "restart", "backend": "boot", "clientNeeds": true},
+                 "label": {"paths": ["isSet"], "conv": "bool", "read": "now", "backend": "none"}}}));
+    put(&tree.join("schema/registry/gadgets.json"), &json!({"registrySchema": 1, "registry": "gadgets", "fields": {
+        "size": {"type": "int", "applies": "now"},
+        "cap": {"type": "float", "applies": "restart", "side": "client", "joinedClient": "localOnly"},
+        "label": {"type": "bool", "readOnly": true, "applies": "now"}}}));
+    let d = digest(&tree);
+    let i = t.join("inputs");
+    put(&i.join("server-record.json"), &json!({"regmap": 1, "side": "server", "exeSha256": NEW, "gameBuild": "101", "verified": true,
+        "provenBy": "lab", "regmapDigest": d, "proof": "kilnctl regproof (lab)",
+        "rows": {"gadgets.size": "ok", "gadgets.cap": "ok", "gadgets.label": "ok"}, "aliases": {"renames": [], "removals": [], "suffixes": []}}));
+    put(&i.join("client-record.json"), &json!({"regmap": 1, "side": "client", "exeSha256": CLIENT, "gameBuild": "101", "verified": true,
+        "proof": "regmap_check.py --exe", "layouts": {"demo::Gadget": "0x00000007"},
+        "rows": {"gadgets.size": "ok", "gadgets.cap": "ok", "gadgets.label": "ok"}, "aliases": {"renames": [], "removals": [], "suffixes": []}}));
+    put(&i.join("refl-server.json"), &types(NEW));
+    put(&i.join("refl-client.json"), &types(CLIENT));
+    let s = |p: PathBuf| p.to_string_lossy().into_owned();
+    let a = vec!["regproof".into(), "--side".into(), "client".into(), "--tree".into(), s(tree.clone()), "--mirror".into(), s(i.join("server-record.json")),
+                 "--server-refl".into(), s(i.join("refl-server.json")), "--new-refl".into(), s(i.join("refl-client.json")),
+                 "--record".into(), s(i.join("client-record.json")), "--out".into(), s(t.join("out"))];
+    (tree, a)
+}
+
+fn client_record(t: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(t.join(format!("out/regmap-client-{CLIENT}.json"))).unwrap()).unwrap()
+}
+
+/// client-only step 3: the mirror never marks a client-local row ok, even where the server record says ok and the layouts
+/// agree: a field each player's own game applies is no server row. The shared rows mirror as before.
+#[test]
+fn the_mirror_never_oks_a_client_local_row() {
+    let t = scratch("mirror-local");
+    let (_, a) = mirror_setup(&t);
+    let o = kilnctl(&t, &a.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(o.status.success(), "{}", text(&o));
+    let rec = client_record(&t);
+    assert_eq!(rec["verified"], true, "{rec}");
+    assert_eq!(rec["provenBy"], "mirror");
+    assert_eq!(rec["rows"]["gadgets.size"], "ok", "{rec}");
+    assert_eq!(rec["rows"]["gadgets.label"], "ok");
+    assert_eq!(rec["rows"]["gadgets.cap"], "unproven", "{rec}");
+    assert!(rec["reasons"]["gadgets.cap"].as_str().is_some_and(|r| r.contains("own game")), "{rec}");
+    assert!(rec.get("provenance").is_none(), "{rec}");
+    let _ = std::fs::remove_dir_all(&t);
+}
+
 /// The maintainers' guide names the command, the maintainer folder, the statuses and both lab file contracts.
 #[test]
 fn the_docs_describe_regproof_and_its_contracts() {
