@@ -699,7 +699,9 @@ public sealed class VillagerHoldTests
         Assert.Equal([Spot], g2.Returns);
     }
 
-    // ---- fix-hold-walk (dev.32, INT3g's lab): a HoldAt villager stood idle at home, 7 m from his spot, for 2 min ----
+    // ---- fix-hold-walk (dev.32): INT3g's lab saw a HoldAt villager idle at home, 7 m from his spot, for 2 min. Its cause was
+    // the lab's set-up (the spot 46 m up in the air in a new world; out/fix-hold-walk); these pin Kiln's side of it, and
+    // the unstuck step near a home, which shows the same symptom in a real game ----
 
     // INT3g's lab: his home, the spot 7 m off it (home + 5, 0, +5), a second villager of the same pump held by a Follow
     private static readonly WorldPosition LabHome = new(3806, 835, 1504), LabSpot = new(3811, 835, 1509);

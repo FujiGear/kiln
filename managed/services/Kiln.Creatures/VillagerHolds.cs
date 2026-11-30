@@ -126,8 +126,10 @@ internal sealed class VillagerHolds
     /// <summary>Since 0.2.0-dev.32 (fix-hold-walk): this many of the game's teleports off the spot since he last stood on it,
     /// each less than <see cref="MovedMetres"/>, are a move too. The unstuck step acts only on a walk that makes no headway,
     /// and its steps (in place, home, his bed) go back to the start only when a walk arrives: a spot near his home makes
-    /// its "home" a few metres or centimetres, so none moved him 4 m and he stood at home for the whole hold (INT3g's
-    /// lab). One alone stays no move: a walk held up a moment goes on and arrives.</summary>
+    /// its "home" a few metres or centimetres, so none moved him 4 m and he would stand at home for the whole hold, every
+    /// resent GoTo feeding the steps. One alone stays no move: a walk held up a moment goes on and arrives. (A spot with
+    /// no path node near it, in the air or in rock, is another thing: the game's walk ends at once where he stands, no
+    /// teleport, nothing for Kiln to see; fix-hold-walk's lab, out/fix-hold-walk.)</summary>
     public const int StuckTeleports = 2;
     /// <summary>Without his TeleportCount: more than this between two looks at most <see cref="JumpMs"/> apart is a
     /// teleport (a villager walks a few metres a second, also with a speed factor).</summary>
