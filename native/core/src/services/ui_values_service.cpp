@@ -663,8 +663,8 @@ KILN_SERVICE(ui_chest, KILN_UI_CHEST_SERVICE, KILN_UI_CHEST_VERSION, kiln::uival
 // kiln.map v1 (GitHub issue 154): the world map's view; shares kiln.ui.values' environment and installers.
 KILN_SERVICE(map, KILN_MAP_SERVICE, KILN_MAP_VERSION, kiln::uivalues::map_table(), &inventory_init);
 
-// kiln.ui.confirm v1 (0.2.0-dev.32.2, EMBER #14c): a mod's question in the game's confirmation dialog; its hooks go in at
-// the first status or request.
+// kiln.ui.confirm v1 (0.2.0-dev.32.2, EMBER #14c): a mod's question in the game's confirmation dialog; first status or
+// request schedules its hooks for the next post-frame UI tick (never patches on a calling worker).
 KILN_SERVICE(ui_confirm, KILN_UI_CONFIRM_SERVICE, KILN_UI_CONFIRM_VERSION, kiln::uivalues::confirm_table(),
              &inventory_init);
 

@@ -80,8 +80,9 @@ State* g = new State;  // never destroyed: the UI thread may draw while the proc
 
 std::mutex g_install_mu;  // the hooks go in once
 bool g_tick = false;      // subscribed to kiln.ui's UI tick (g_install_mu)
+bool g_install_requested = false;  // first use schedules installation on that post-frame UI tick (g_install_mu)
 std::atomic<bool> g_on{false};
-uintptr_t g_renderer = 0, g_ui_app = 0;  // written before g_on's release
+uintptr_t g_renderer = 0, g_insert = 0, g_ui_app = 0;  // written before g_on's release
 RendererFn g_next = nullptr;             // the renderer after Kiln's entry detour (kiln.hooks' continuation)
 // The game's own calls of the renderer since the last insertion point (UI thread; atomic for the hook's sake), and
 // whether the frame before had one.
@@ -202,8 +203,11 @@ void KILN_CALL on_insert(KilnRegisters*, void*) {
     g->has_active = false;
 }
 
-// kiln.ui's UI tick, after the game's UI frame: the ends of questions, each once, outside the game's drawing.
+void install_on_tick();
+
+// kiln.ui's UI tick, after the game's UI frame: installation and the ends of questions, outside the game's drawing.
 void on_tick(uint64_t, void*) {
+    install_on_tick();
     std::vector<Ended> out;
     {
         std::lock_guard lk(g->mu);
@@ -219,9 +223,9 @@ void on_tick(uint64_t, void*) {
     }
 }
 
-// ---- the hooks, once ----
+// ---- the hooks, once, on a post-frame UI tick ----
 
-// True when the dialog is on; else *why says why not (and a decided "no" stays for the session).
+// True when requests can queue (hooks installed or scheduled); else *why says why not. Any thread: no patching here.
 bool ensure(std::string* why) {
     if (g_on.load(std::memory_order_acquire)) return true;
     std::lock_guard ik(g_install_mu);
@@ -230,6 +234,7 @@ bool ensure(std::string* why) {
         if (g->ready < 0) return *why = g->reason, false;
         if (g->ready > 0 && g_on.load(std::memory_order_acquire)) return true;
     }
+    if (g_install_requested) return true;
     if (!env().client_side || !env().client_side())
         return *why = "a dedicated server has no game UI", refuse(*why, false);
     if (!env().image_is || !env().image_is(kMeasuredClient))
@@ -251,26 +256,50 @@ bool ensure(std::string* why) {
         g_tick = true;
     }
     g_renderer = renderer;
+    g_insert = insert;
     g_ui_app = app;
-    // The hook engine writes the continuation before publishing the detour. Give it the storage the handler actually
-    // reads, not a local copied after install returns: a vanilla UI call can enter on another thread before then.
-    if (!env().hook_raw ||
-        env().hook_raw(renderer, kRendererLabel, 0, reinterpret_cast<void*>(&hk_renderer),
-                       reinterpret_cast<void**>(&g_next)) != KILN_OK || !g_next)
-        return *why = "kiln.hooks refused the hook on the game's confirmation renderer (kiln.log says why)",
-               refuse(*why, true);
-    // the counting detour is in (and harmless) before anything draws
-    if (!env().hook_mid || env().hook_mid(insert, kInsertLabel, &on_insert) != KILN_OK)
-        return *why = "kiln.hooks refused the hook inside the game's UI frame (kiln.log says why)", refuse(*why, true);
+    g_install_requested = true;
+    return true;
+}
+
+void install_on_tick() {
+    std::lock_guard ik(g_install_mu);
+    if (!g_install_requested) return;
+    g_install_requested = false;
     {
         std::lock_guard lk(g->mu);
+        if (g->ready < 0) return;
+    }
+    // First hooks must be installed on a tick/load thread (kiln_hooks.h). In particular, a 14-byte insertion jump
+    // overwrites an EndScope call: the engine can relocate a RIP in the patch, not a callee's stacked return address.
+    // Here GameUiFrame has returned, so no UI call can still return into those overwritten bytes.
+    // The engine writes the continuation before publishing the detour; give it the handler's actual storage.
+    try {
+        if (!env().hook_raw ||
+            env().hook_raw(g_renderer, kRendererLabel, 0, reinterpret_cast<void*>(&hk_renderer),
+                           reinterpret_cast<void**>(&g_next)) != KILN_OK || !g_next) {
+            off(KILN_UI_CONFIRM_UNAVAILABLE, "kiln.hooks refused the hook on the game's confirmation renderer (kiln.log says why)");
+            return;
+        }
+        // The counting detour is in (and harmless) before anything draws.
+        if (!env().hook_mid || env().hook_mid(g_insert, kInsertLabel, &on_insert) != KILN_OK) {
+            off(KILN_UI_CONFIRM_UNAVAILABLE, "kiln.hooks refused the hook inside the game's UI frame (kiln.log says why)");
+            return;
+        }
+    } catch (...) {
+        off(KILN_UI_CONFIRM_UNAVAILABLE, "installing the game's confirmation hooks threw an exception");
+        return;
+    }
+    g_vanilla_before = true;  // the just-ended frame's vanilla calls predate our hook: yield the first observed frame
+    {
+        std::lock_guard lk(g->mu);
+        if (g->ready < 0) return;
         g->ready = 1;
         g->reason.clear();
+        g_on.store(true, std::memory_order_release);
     }
-    g_on.store(true, std::memory_order_release);
     logf(KILN_LOG_INFO, "ui.confirm: kiln-core hooks the game's confirmation renderer (its entry: counts the game's own "
                         "questions) and its UI frame (draws a mod's question, one at a time)");
-    return true;
 }
 
 // ---- the table ----
@@ -281,7 +310,7 @@ KilnResult KILN_CALL status(KilnUiConfirmStatus* out) {
         std::string why;
         const bool on = ensure(&why);
         std::lock_guard lk(g->mu);
-        out->available = on && g_on.load(std::memory_order_acquire) ? 1 : 0;
+        out->available = on && g->ready >= 0 ? 1 : 0;  // a queued installation accepts requests too
         out->waiting = static_cast<uint32_t>(g->waiting.size());
         out->showing = g->has_active && g->active.shown ? 1 : 0;
         copy_reason(out->reason, out->available ? std::string_view() : std::string_view(why.empty() ? g->reason : why));
@@ -324,7 +353,7 @@ KilnResult KILN_CALL request(KilnOwner owner, KilnStr title, KilnStr body, KilnS
         q.done = done;
         q.user = user;
         std::lock_guard lk(g->mu);
-        if (g->ready < 0 || !g_on.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;  // off meanwhile
+        if (g->ready < 0) return KILN_ERR_UNAVAILABLE;  // off meanwhile; a queued installation still accepts requests
         if (g->waiting.size() >= KILN_UI_CONFIRM_WAITING) return KILN_ERR_BUFFER_TOO_SMALL;
         // under the lock: an owner retired after this check has its question removed by confirm_owner_retired
         if (!env().owner_alive(owner)) return KILN_ERR_REVOKED;
@@ -387,8 +416,9 @@ void confirm_reset_for_tests() {
     delete confirm::g;
     confirm::g = new confirm::State;
     confirm::g_tick = false;
+    confirm::g_install_requested = false;
     confirm::g_on.store(false);
-    confirm::g_renderer = confirm::g_ui_app = 0;
+    confirm::g_renderer = confirm::g_insert = confirm::g_ui_app = 0;
     confirm::g_next = nullptr;
     confirm::g_vanilla.store(0);
     confirm::g_vanilla_before = false;

@@ -18,7 +18,8 @@ public static partial class Ui
 
     /// <summary>The game's own confirmation dialog can ask the player now (capability <c>ui.confirm</c>): a game client
     /// on the build Kiln measured the dialog on, every signature resolved, kiln.ui's game-UI integration on, Kiln's two
-    /// hooks in (the first read puts them in) and no fault since. <see cref="ConfirmUnavailableReason"/> says why not.
+    /// hooks installed or queued for the next post-frame UI tick, and no fault since. The first read only schedules
+    /// installation; it never patches on the caller's thread. <see cref="ConfirmUnavailableReason"/> says why not.
     /// Any thread. Since 0.2.0-dev.32.2.</summary>
     // its true answer is kiln-core's: the native status needs the row ui.confirm available (the analyzers' guard table)
     [AnyThread, CapabilityGuard(ConfirmCapability)]
@@ -119,7 +120,7 @@ internal static unsafe class UiConfirm
 
     internal const string NoService = "kiln.ui.confirm is not here: a dedicated server, or a kiln-core older than 0.2.0-dev.32.2";
 
-    /// <summary>The native status (it puts the hooks in once): available, else why not.</summary>
+    /// <summary>The native status (schedules hooks on the next post-frame UI tick): available, else why not.</summary>
     internal static bool Status(out string why)
     {
         var t = T;

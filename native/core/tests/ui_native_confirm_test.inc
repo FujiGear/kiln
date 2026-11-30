@@ -213,11 +213,13 @@ void setup() {
     };
 }
 
-// The hooks in (status), with the fake renderer behind the entry's detour.
+// First use schedules; the post-frame tick installs, then one empty frame establishes observed vanilla history.
 bool prepared() {
     const KilnUiConfirmStatus s = status_now();
+    tick();
     confirm::g_next = &fake_renderer;
-    return s.available == 1;
+    ui_frame();
+    return s.available == 1 && confirm::g_on.load();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -241,6 +243,9 @@ void confirm_table_and_install() {
     s.size = sizeof s;
     CHECK(T()->status(&s) == KILN_OK && s.available == 1 && s.reason[0] == 0 && s.waiting == 0 && s.showing == 0,
           "confirm: on the measured build with every symbol: available, no reason (%u '%.40s')", s.available, s.reason);
+    CHECK(fake::raws.empty() && fake::mids.empty() && tick_subscriptions == 1,
+          "confirm: first status schedules installation without patching on the caller");
+    tick();
     size_t raw_on = 0, mid_on = 0;
     for (const auto& r : fake::raws) raw_on += r.target == addr(renderer_code) && r.label == kRendererLabel;
     for (const auto& m : fake::mids) mid_on += m.target == addr(insert_code) && m.label == kInsertLabel;
@@ -252,6 +257,29 @@ void confirm_table_and_install() {
     ask_rc(fake::owner("mod:install"), "Q", &id);
     CHECK(fake::raws.size() == 1 && fake::mids.size() == 1 && tick_subscriptions == 1 && fake::writes == 0,
           "confirm: later calls install nothing again and write no game memory");
+}
+
+void confirm_install_on_ui_tick() {
+    setup();
+    const KilnOwner o = fake::owner("mod:worker-install");
+    uint64_t id = 0;
+    bool available = false;
+    std::thread first([&] {
+        available = status_now().available != 0;
+        id = ask(o, "Worker question");
+    });
+    first.join();
+    CHECK(available && id != 0 && fake::raws.empty() && fake::mids.empty() && tick_subscriptions == 1,
+          "confirm lazy install: worker status/request queue work but never patch game code");
+    tick();  // the first post-frame UI tick is the safe installation point
+    confirm::g_next = &fake_renderer;
+    CHECK(fake::raws.size() == 1 && fake::mids.size() == 1 && got.empty(),
+          "confirm lazy install: the post-frame UI tick installs once without answering queued questions");
+    ui_frame();
+    CHECK(kiln_draws() == 0, "confirm lazy install: defer the first observed frame (previous vanilla calls were unobserved)");
+    ui_frame();
+    CHECK(kiln_draws() == 1 && last_title() == "Worker question",
+          "confirm lazy install: after a fully observed previous frame the queued question draws");
 }
 
 void confirm_install_publication() {
@@ -272,6 +300,7 @@ void confirm_install_publication() {
     };
     std::thread first([] { status_now(); });
     first.join();
+    tick();  // the chain's publication can be observed before the post-frame install call returns too
     env().hook_raw = saved_hook_raw;
     CHECK(confirm::g_vanilla.load() == 1, "confirm install: a call racing first status forwards and counts vanilla");
 }
@@ -325,7 +354,6 @@ void confirm_unavailable() {
         {"another client build", [] { image_sha = std::string(64, '0'); }, "measured", true},
         {"the feature did not resolve", [] { open.clear(); }, "ui.confirm", true},
         {"a symbol is missing", [] { fake::symbols.erase("ui/ConfirmFrameInsert"); }, "ConfirmFrameInsert", true},
-        {"kiln.hooks refuses", [] { fake::hook_result = KILN_ERR_UNAVAILABLE; }, "hook", true},
         {"the capability row is off", [] { fake::rows.erase("ui.confirm"); }, "ui.confirm", false},
     };
     for (const auto& c : cases) {
@@ -359,8 +387,24 @@ void confirm_unavailable() {
     const bool before = s.available == 0 && std::strstr(s.reason, "UI tick") && fake::raws.empty() && fake::mids.empty();
     ticks_ok = true;
     s = status_now();
+    tick();
     CHECK(before && s.available == 1 && tick_subscriptions == 2 && fake::raws.size() == 1,
-          "confirm unavailable: without kiln.ui's UI tick nothing is hooked; once it is there the hooks go in");
+          "confirm unavailable: without kiln.ui's UI tick nothing is hooked; once it is there the next tick installs");
+    setup();
+    fake::hook_result = KILN_ERR_UNAVAILABLE;
+    const KilnOwner o = fake::owner("mod:install-refused");
+    const uint64_t queued = ask(o, "Before install");
+    CHECK(queued != 0 && got.empty() && fake::raws.empty(),
+          "confirm unavailable: a question can queue before the deferred install");
+    tick();
+    uint64_t id = 9;
+    CHECK(status_now().available == 0 && result_of(queued) &&
+              result_of(queued)->status == KILN_UI_CONFIRM_UNAVAILABLE &&
+              std::strstr(result_of(queued)->reason.c_str(), "hook") &&
+              ask_rc(o, "After refusal", &id) == KILN_ERR_UNAVAILABLE && id == 0 && kiln_calls == 0,
+          "confirm unavailable: a refused deferred install ends queued requests UNAVAILABLE once, later calls refuse");
+    tick();
+    CHECK(results_of(queued) == 1, "confirm unavailable: deferred install refusal is delivered exactly once");
 }
 
 void confirm_yes_no_back() {
@@ -725,6 +769,7 @@ void confirm_texts() {
 static void native_confirm_tests() {
     cftest::confirm_table_and_install();
     cftest::confirm_install_publication();
+    cftest::confirm_install_on_ui_tick();
     cftest::confirm_arguments();
     cftest::confirm_unavailable();
     cftest::confirm_yes_no_back();
