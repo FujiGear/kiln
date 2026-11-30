@@ -647,6 +647,34 @@ void widgets_look_check(Req&& req) {
         }
     }
     ImGui::ClosePopupsOverWindow(nullptr, false);
+    // a page that places its last widgets inside the panel's bottom padding (the Mods detail's actions, 24 units from the frame
+    // in a 32-unit padding) does not make the panel scroll: no scrollbar, nothing hidden; past the panel's edge it scrolls
+    bool fits_bar = true, past_bar = false;
+    for (int round = 0; round < 2; ++round) {
+        for (int f = 0; f < 4; ++f) {
+            frame([&] {
+                const float s = S();
+                ImGui::SetNextWindowPos(ImVec2(0, 0));
+                ImGui::SetNextWindowSize(ImVec2(kui::g_w, kui::g_h));
+                ImGui::Begin("looks.pad", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings);
+                const float x = 120 * s, y = 100 * s, h = 500 * s;
+                ImGui::SetCursorScreenPos(ImVec2(x, y));
+                if (w->panel_begin(ks(round ? "looks.pad.past" : "looks.pad.fits"), KILN_UI_PANEL_FRAMED, 600, 500)) {
+                    const float bottom = round ? y + h + 40 * s : y + h - 24 * s;  // the last widget's bottom
+                    w->place(x + 32 * s, bottom - 47 * s, x + 200 * s, bottom);
+                    w->button(ks("act"), ks("Act"), KILN_UI_BUTTON_PRIMARY, 0, 0, KilnStr{});
+                    ImGui::SetCursorScreenPos(ImVec2(x + 32 * s, bottom - 47 * s));
+                    ImGui::Dummy(ImVec2(168 * s, 47 * s));  // as a page laid out by the cursor (SetCursor, then the widget)
+                    ImGuiWindow* pw = ImGui::GetCurrentWindow();
+                    w->panel_end();
+                    (round ? past_bar : fits_bar) = pw->ScrollbarY;
+                }
+                ImGui::End();
+            });
+        }
+    }
+    req(!fits_bar, "a panel whose last widget ends inside its bottom padding does not scroll (no scrollbar)");
+    req(past_bar, "a panel whose contents pass its edge scrolls");
     for (size_t k = 1; k < pics.size(); ++k) {
         size_t diff = 0;
         for (size_t i = 0; i < pics[0].size() && i < pics[k].size(); ++i) diff += pics[0][i] != pics[k][i];

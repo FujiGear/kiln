@@ -1289,6 +1289,14 @@ void KILN_CALL t_panel_end() {
     // child, or the window itself)
     if (g_panels.empty() || g_panels.back().window != GImGui->CurrentWindow) return;
     g_panels.pop_back();
+    // contents that end inside the panel's bottom padding (a page placing its actions near the frame, as the design's pages
+    // do: the Mods detail's sit 24 units from it in a 32-unit padding) do not make it scroll: ImGui would count the padding
+    // under them and show a scrollbar for those few pixels. They stay fully drawn (the child's clip reaches its edge);
+    // contents past the edge scroll as before.
+    ImGuiWindow* win = GImGui->CurrentWindow;
+    const float box = win->Size.y - 2 * win->WindowPadding.y;  // the padded content box's height
+    const float content = win->DC.CursorMaxPos.y - win->DC.CursorStartPos.y;
+    if (content > box && content <= box + win->WindowPadding.y) win->DC.CursorMaxPos.y = win->DC.CursorStartPos.y + box;
     ImGui::EndChild();
 }
 
