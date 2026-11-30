@@ -441,6 +441,33 @@ struct Gate::Impl {
             if (o.frame_earlier[i].world == w && o.frame_earlier[i].step == at) return &o.frame_earlier[i].reads;
         return nullptr;
     }
+    // One count rule for every path that counts reads (leases, raw reads, query charges; Codex R4-06): a step's reads past
+    // the budget are max(0, count - budget), so each change of a count moves the owner's and the world's overage by what it
+    // changes of that, never by a step of one per call. The world's frameReads/frameOver are the sums of its owners'.
+    static uint64_t past(uint64_t n, uint64_t budget) { return n > budget ? n - budget : 0; }
+    // (under omu) `reads` more in the count `n` of an owner's step of world w
+    void count_reads(OwnerRec& o, uint32_t w, uint64_t& n, uint64_t reads) {
+        const uint64_t over = past(n + reads, cfg.frame_reads) - past(n, cfg.frame_reads);
+        n += reads;
+        o.frame_total += reads, o.frame_over += over;
+        worlds[w].frame_reads += reads, worlds[w].frame_over += over;
+    }
+    // (under omu) one read counted in `n` before its copy, given back because the copy refused it: exactly what it added to
+    // the count and to the reads past the budget, never what another call's reads added
+    void uncount_read(OwnerRec& o, uint32_t w, uint64_t& n) {
+        if (!n) return;
+        const uint64_t over = past(n, cfg.frame_reads) - past(n - 1, cfg.frame_reads);
+        --n;
+        o.frame_total -= std::min<uint64_t>(o.frame_total, 1), o.frame_over -= std::min(o.frame_over, over);
+        World& W = worlds[w];
+        W.frame_reads -= std::min<uint64_t>(W.frame_reads, 1), W.frame_over -= std::min<uint64_t>(W.frame_over, over);
+    }
+    // (under omu) a strict charge of `reads` refused for the room left: in no count (it holds no slot), counted past the
+    // budget only
+    void refuse_reads(OwnerRec& o, uint32_t w, uint64_t reads) {
+        o.frame_over += reads;
+        worlds[w].frame_over += reads;
+    }
     std::map<std::tuple<KilnOwner, std::string, std::string>, KilnOwner> foreign_owners;
     struct ModRow {
         std::string mod;
@@ -4541,18 +4568,15 @@ KilnResult Gate::frame_component(KilnGateFrame* frame, KilnEntity entity, uint32
             Impl::frame_at(*o, wk, W.step);
             // the lease's reads so far are made; this one, strict, only with room (Codex R4-01: a refused read takes no
             // slot, it is counted past the budget only)
-            const uint64_t made = lease_used(frame);
-            const bool refused = impl_->cfg.frame_hard && o->frame_reads[wk] + made >= impl_->cfg.frame_reads;
-            o->frame_reads[wk] += made + !refused;
-            o->frame_total += made + !refused;
-            W.frame_reads += made + !refused;
+            impl_->count_reads(*o, wk, o->frame_reads[wk], lease_used(frame));
+            const bool refused = impl_->cfg.frame_hard && o->frame_reads[wk] >= impl_->cfg.frame_reads;
+            if (refused)
+                impl_->refuse_reads(*o, wk, 1);
+            else
+                impl_->count_reads(*o, wk, o->frame_reads[wk], 1);
             frame->reserved[0] = owner;  // share 0 from here: every further read comes this way
             over = refused || o->frame_reads[wk] > impl_->cfg.frame_reads;
-            if (over) {
-                ++o->frame_over;
-                ++W.frame_over;
-                if (!o->frame_warned[wk]) o->frame_warned[wk] = warn = true;
-            }
+            if (over && !o->frame_warned[wk]) o->frame_warned[wk] = warn = true;
         }
         if (warn)
             impl_->log(KILN_LOG_WARN, "gate: " + impl_->snap(owner).label + " read more than " +
@@ -4575,10 +4599,8 @@ void Gate::frame_close(KilnGateFrame* frame) {
         if (it != impl_->owners.end()) {
             Impl::World& W = impl_->worlds[wk];
             Impl::frame_at(it->second, wk, W.step);
-            it->second.frame_reads[wk] += used;
-            it->second.frame_total += used;
+            impl_->count_reads(it->second, wk, it->second.frame_reads[wk], used);
         }
-        impl_->worlds[wk].frame_reads += used;
     }
     frame->reserved[0] = frame->reserved[1] = 0;
     frame->reads_left = 0;
@@ -4641,17 +4663,11 @@ KilnResult Gate::raw_read(KilnOwner owner, KilnStr ref, uintptr_t address, void*
     uint64_t charged_step = 0;
     {
         std::lock_guard l(impl_->omu);
-        // `reads` more in the count `n` of an owner's step, with the reads past the budget
-        auto count = [budget](Impl::OwnerRec& o, uint64_t& n, uint64_t reads) {
-            const uint64_t before = n, after = before + reads;
-            n = after;
-            if (after > budget) o.frame_over += after - std::max(before, budget);
-        };
         // the batch this thread began (its Gate's: a batch of another Gate is dropped, its Gate may be gone), settled into the
         // count of its step: the owner's step now, or a kept earlier one (a step older than the 8 kept: dropped)
         if (batch.gate == impl_->id && batch.owner && batch.reads)
             if (Impl::OwnerRec* b = impl_->owner_locked(batch.owner))
-                if (uint64_t* n = Impl::step_count(*b, batch.world, batch.step)) count(*b, *n, batch.reads);
+                if (uint64_t* n = Impl::step_count(*b, batch.world, batch.step)) impl_->count_reads(*b, batch.world, *n, batch.reads);
         batch = ReadBatch{};
         Impl::OwnerRec* o = impl_->owner_locked(owner);
         if (!o || o->revoked) return KILN_ERR_REVOKED;
@@ -4661,17 +4677,17 @@ KilnResult Gate::raw_read(KilnOwner owner, KilnStr ref, uintptr_t address, void*
             // a free slot first (Codex R3-02): a refused try takes none, it is counted past the budget only. It took one,
             // so a read whose copy failed while another was refused gave back a slot and left the count with none answered
             if (o->frame_reads[wk] >= budget) {
-                ++o->frame_over;
+                impl_->refuse_reads(*o, wk, 1);
                 return KILN_ERR_UNAVAILABLE;
             }
-            ++o->frame_reads[wk];
+            impl_->count_reads(*o, wk, o->frame_reads[wk], 1);
             charged = true, charged_step = o->frame_step[wk];
         } else {
             // the batch begins in the world's step now (the turn may have begun another one since `step` was read), and this
             // read, its first, counts there now (Codex R3-05)
             const uint64_t now = impl_->worlds[wk].step.load(std::memory_order_relaxed);
             Impl::frame_at(*o, wk, now);
-            count(*o, o->frame_reads[wk], 1);
+            impl_->count_reads(*o, wk, o->frame_reads[wk], 1);
             charged = true, charged_step = now;
             batch.gate = impl_->id, batch.owner = owner, batch.world = wk, batch.step = now;
             batch.revokes = impl_->revokes.load(std::memory_order_acquire);
@@ -4684,10 +4700,7 @@ KilnResult Gate::raw_read(KilnOwner owner, KilnStr ref, uintptr_t address, void*
         if (soft) batch = ReadBatch{};
         std::lock_guard l(impl_->omu);
         if (Impl::OwnerRec* o = impl_->owner_locked(owner))
-            if (uint64_t* n = Impl::step_count(*o, wk, charged_step); n && *n) {
-                if (soft && *n > budget && o->frame_over) --o->frame_over;
-                --*n;
-            }
+            if (uint64_t* n = Impl::step_count(*o, wk, charged_step)) impl_->uncount_read(*o, wk, *n);
     }
     return rc;
 }
@@ -4706,17 +4719,12 @@ KilnResult Gate::frame_charge(KilnOwner owner, uint32_t world_kind, uint32_t rea
         // strict: room first (Codex R4-01). A refused charge takes no slot, it is counted past the budget only: a ray it
         // refused took one and kept it, so a raw read's refund in the same step left the count with none answered
         const bool refused = impl_->cfg.frame_hard && o->frame_reads[world_kind] + reads > impl_->cfg.frame_reads;
-        if (!refused) {
-            o->frame_reads[world_kind] += reads;
-            o->frame_total += reads;
-            W.frame_reads += reads;
-        }
+        if (refused)
+            impl_->refuse_reads(*o, world_kind, reads);
+        else
+            impl_->count_reads(*o, world_kind, o->frame_reads[world_kind], reads);
         over = refused || o->frame_reads[world_kind] > impl_->cfg.frame_reads;
-        if (over) {
-            ++o->frame_over;
-            ++W.frame_over;
-            if (!o->frame_warned[world_kind]) o->frame_warned[world_kind] = warn = true;
-        }
+        if (over && !o->frame_warned[world_kind]) o->frame_warned[world_kind] = warn = true;
     }
     if (warn)
         impl_->log(KILN_LOG_WARN, "gate: " + impl_->snap(owner).label + " read more than " + std::to_string(impl_->cfg.frame_reads) +

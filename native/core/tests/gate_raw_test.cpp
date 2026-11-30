@@ -1070,6 +1070,59 @@ void test_strict_refused_query() {
           "strict budget 4: 3 origins counted, the next 3 refused whole, 1 more still fits");
 }
 
+// the server world's frame counters in the report (gate.server.frameReads / frameOver)
+uint64_t world_frame(Gate& g, const std::string& key) {
+    const std::string rep = report(g);
+    const size_t at = rep.find("\"server\":{");
+    const size_t k = at == std::string::npos ? at : rep.find("\"" + key + "\":", at);
+    return k == std::string::npos ? ~0ull : std::stoull(rep.substr(k + key.size() + 3));
+}
+
+// Codex R4-06: one count rule for raw reads and query charges, soft budget: the reads past the budget are
+// max(0, answered - budget) of the step, and a refund takes back only what its own read added. Budget 1: worker A's first
+// raw read is held in its copy; an entity query charges 2 origins that answered; A's copy then fails. One read past the
+// budget stays (the query's 2 against 1): it was 0, the refund took back the overage the query had recorded
+void test_soft_refund_keeps_others() {
+    Fixture f;
+    auto pages = std::make_unique<Pages>();
+    Pages& p = *pages;
+    p.build();
+    f.g->register_raw(f.svc, &p.backend);
+    const KilnOwner o = f.core.make("mod:old");
+    f.g->config().frame_reads = 1;  // soft (the default)
+    f.turn();
+    const uint64_t over0 = frame_over(*f.g, "old"), wreads0 = world_frame(*f.g, "frameReads"), wover0 = world_frame(*f.g, "frameOver");
+    std::promise<void> in_copy, release;
+    std::shared_future<void> released = release.get_future().share();
+    p.between = [&] {
+        in_copy.set_value();
+        released.wait();
+        p.page[0].readable = false;
+    };
+    KilnResult ra = KILN_ERR_INTERNAL;
+    uint64_t va = 0;
+    std::thread wa([&] { ra = f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(0, 8), &va, 8); });
+    in_copy.get_future().wait();
+    const KilnResult q = f.g->frame_charge(o, KILN_WORLD_SERVER, 2);
+    release.set_value();
+    wa.join();
+    p.page[0].readable = true;
+    check(ra == KILN_ERR_UNAVAILABLE && q == KILN_OK, "soft budget 1: worker A's held first read failed; the query's 2 origins counted meanwhile");
+    check(frame_over(*f.g, "old") - over0 == 1, "...one read past the budget stays (2 answered against 1)");
+    check(world_frame(*f.g, "frameReads") - wreads0 == 2 && world_frame(*f.g, "frameOver") - wover0 == 1,
+          "...and the server world's counters say the same (2 reads, 1 past)");
+    // the other way round: the failed read was the one past the budget, so its refund takes it back
+    f.turn();
+    const uint64_t over1 = frame_over(*f.g, "old");
+    check(f.g->frame_charge(o, KILN_WORLD_SERVER, 1) == KILN_OK, "the next step: the query's one origin first");
+    p.between = [&] { p.page[0].readable = false; };
+    uint64_t vb = 0;
+    std::thread wb([&] { f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(0, 8), &vb, 8); });
+    wb.join();
+    p.page[0].readable = true;
+    check(frame_over(*f.g, "old") - over1 == 0, "...then a read whose copy failed: nothing past the budget");
+}
+
 // Codex R3-05: a worker's first soft-budget read counts in the owner's step at once (as before fix-r2-raw), so a worker that
 // ends after one read loses nothing: two one-read workers in a step with a budget of 1 leave one read past it (it was 0:
 // each read waited in its thread's batch and went with the thread). A first read whose copy fails gives its count back
@@ -1119,6 +1172,7 @@ int main() {
     test_read_scratch_and_destination();
     test_strict_slot_refund();
     test_strict_refused_query();
+    test_soft_refund_keeps_others();
     test_short_workers();
     test_batches_across_steps();
     test_note_raw_bound();
