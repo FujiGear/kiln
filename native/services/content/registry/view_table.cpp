@@ -52,6 +52,21 @@ bool list_keys(uint32_t type, std::vector<KilnAssetKey>* out) {
     return true;
 }
 
+// Codex R4-02: a resource's bytes copied under the store lock, for a read that hands each value over as it is made (column,
+// elements): a batch converts and charges each value before the next is read, and a conversion may list another view (its own
+// reads take the store lock after a listing's lock) or derive a kind's catalog, so none runs under the store lock. Every offset in
+// the bytes is self-relative: rbytes reads the copy as it reads the resident resource (the registry's model reads copies too).
+bool copy_of(const KilnAssetKey& key, std::vector<uint8_t>* out, std::string* why) {
+    const KilnAssetsApi* a = assets();
+    if (!a) return *why = "kiln.assets is not available", false;
+    std::lock_guard lock(store_mutex());  // never a half-written slot of a pack application
+    const void* p = nullptr;
+    size_t n = 0;
+    if (a->resource_data(&key, &p, &n) != KILN_OK || !p) return *why = "the resource is not resident", false;
+    out->assign(static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n);
+    return true;
+}
+
 ServiceEnv make_env() {
     ServiceEnv e;
     e.ready = [](std::string* why) {
@@ -105,7 +120,7 @@ ServiceEnv make_env() {
             for (const KilnAssetKey& k : keys) n = std::max(n, k.part + 1);
         return n;
     };
-    // Codex R3-03: each read decodes no more than its budget (what a batch's answer has left), the store lock held only that long
+    // Codex R3-03: each read decodes no more than its budget (a batch's guard), the store lock held only that long
     e.member = [](const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why, Budget* budget) {
         const KilnAssetsApi* a = assets();
         if (!a) return *why = "kiln.assets is not available", false;
@@ -128,9 +143,27 @@ ServiceEnv make_env() {
         if (!rbytes::root(p, n, type, &root, why)) return false;
         return rbytes::member_typed(root, path, out, why, true, budget);
     };
-    // fix-views-perf: one member of every element of a list, each as the list read whole holds it (rbytes::column)
-    e.column = [](const KilnAssetKey& key, const std::string& type, const std::string& list, const std::string& rest, json* out, std::string* why,
-                  Budget* budget) {
+    // fix-views-perf: one member of every element of a list, each as the list read whole holds it (rbytes::column). Codex R4-02: each
+    // handed over as it is made (a batch converts and charges it before the next is read)
+    e.column = [](const KilnAssetKey& key, const std::string& type, const std::string& list, const std::string& rest, const Each& each,
+                  std::string* why, Budget* budget) {
+        std::vector<uint8_t> bytes;
+        rbytes::Node root;
+        if (!copy_of(key, &bytes, why) || !rbytes::root(bytes.data(), bytes.size(), type, &root, why)) return false;
+        return rbytes::column(root, list, rest, each, why, budget);  // the copy: each value converted with the store lock released
+    };
+    // Codex R4-02: a list read whole, one element at a time (rbytes::elements), from a copy as the column's
+    e.elements = [](const KilnAssetKey& key, const std::string& type, const std::string& path, const Each& each, json* out, bool* listed,
+                    std::string* why, Budget* budget) {
+        *listed = false;
+        std::vector<uint8_t> bytes;
+        rbytes::Node root;
+        if (!copy_of(key, &bytes, why) || !rbytes::root(bytes.data(), bytes.size(), type, &root, why)) return false;
+        return rbytes::elements(root, path, each, out, listed, why, budget);
+    };
+    // Codex R4-02: the kinds a member holds, from the variants' tags (rbytes::kinds)
+    e.kinds = [](const KilnAssetKey& key, const std::string& type, const std::string& path, std::unordered_map<std::string, uint32_t>* held,
+                 std::string* why) {
         const KilnAssetsApi* a = assets();
         if (!a) return *why = "kiln.assets is not available", false;
         std::lock_guard lock(store_mutex());
@@ -139,7 +172,7 @@ ServiceEnv make_env() {
         if (a->resource_data(&key, &p, &n) != KILN_OK || !p) return *why = "the resource is not resident", false;
         rbytes::Node root;
         if (!rbytes::root(p, n, type, &root, why)) return false;
-        return rbytes::column(root, list, rest, out, why, budget);
+        return rbytes::kinds(root, path, held, why);
     };
     e.regmap = [](map::RegMap* out) {
         KilnBuildInfo bi{};
@@ -159,8 +192,8 @@ ServiceEnv make_env() {
         const json doc = json::parse(ss.str(), nullptr, false);
         return load_aliases(doc, out, errs);
     };
-    e.registry_read = [](const std::string& r, const std::string& id, const std::string& f, std::string* out) {
-        return stage::runner().read(KILN_REGISTRY_VIEW_RESOLVED, r, id, f, out);
+    e.registry_read = [](const std::string& r, const std::string& id, const std::string& f, std::string* out, size_t limit) {
+        return stage::runner().read(KILN_REGISTRY_VIEW_RESOLVED, r, id, f, out, limit);  // Codex R4-02: measured before it is written
     };
     e.registry_select = [](const std::string& r, const std::string& sel, std::string* out) {
         return stage::runner().select(KILN_REGISTRY_VIEW_RESOLVED, r, sel, out);

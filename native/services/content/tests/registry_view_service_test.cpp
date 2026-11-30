@@ -18,6 +18,8 @@
 #include <thread>
 #include <unistd.h>
 
+#include "../registry/compose.h"
+#include "../registry/declared.h"
 #include "../registry/schema_ir.h"
 #include "../registry/view_service.h"
 
@@ -92,6 +94,9 @@ struct Game {
     bool story = false;                           // the build also has keen::story::QuestResource (dev.32 J1b: "quest" is contested)
     std::function<void(uint32_t type)> on_list;   // runs before a listing (another thread's mod changing the resources)
     std::function<void(uint32_t type, const std::string& path)> on_member;  // runs before a member read
+    size_t handed = 0;                            // Codex R4-02: elements the streaming reads handed over (streams below)
+    int kind_reads = 0;                           // ... and kinds' reads (the tags of a member)
+    size_t registry_limit = SIZE_MAX;             // ... and the limit the last registry read was given
 };
 
 views::ServiceEnv env(Game& g, std::optional<Schema> schema = std::nullopt) {
@@ -159,9 +164,11 @@ views::ServiceEnv env(Game& g, std::optional<Schema> schema = std::nullopt) {
     };
     e.aliases = [](views::Aliases* a, std::vector<std::string>*) { *a = {}; return true; };
     e.schema = std::move(schema);
-    e.registry_read = [&g](const std::string& r, const std::string& id, const std::string& f, std::string* out) -> KilnResult {
+    e.registry_read = [&g](const std::string& r, const std::string& id, const std::string& f, std::string* out, size_t limit) -> KilnResult {
+        g.registry_limit = limit;
         const auto it = g.registry.find(r + "|" + id + "|" + f);
         if (it == g.registry.end()) return KILN_ERR_NOT_FOUND;
+        if (it->second.size() > limit) return KILN_ERR_BUFFER_TOO_SMALL;  // as the stage's: measured, nothing made
         *out = it->second;
         return KILN_OK;
     };
@@ -299,6 +306,61 @@ views::ServiceEnv template_env(Game& g, int* describes = nullptr) {
         return true;
     };
     return e;
+}
+
+// Codex R4-02: the streaming reads (rbytes::column, elements, kinds) over a fake game's member read as it is now: each element handed
+// over one at a time as the game's read makes it (counted in g.handed; the guard charged each element's text, no brackets), the read
+// stopping when the service says so; the kinds of a member from its elements' "$type" (g.kind_reads)
+void streams(views::ServiceEnv& e, Game& g) {
+    const auto member = e.member;
+    const auto pick = [](const json& x, const std::string& rest) {
+        if (rest == "$type") return x.is_object() && x.contains("$type") ? x["$type"] : json(nullptr);
+        const json* cur = &x;
+        for (size_t start = 0; cur && !rest.empty();) {
+            const size_t dot = rest.find('.', start);
+            const std::string seg = rest.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
+            cur = cur->is_object() && cur->contains(seg) ? &(*cur)[seg] : nullptr;
+            if (dot == std::string::npos) break;
+            start = dot + 1;
+        }
+        return cur ? *cur : json(nullptr);
+    };
+    const auto hand = [&g](json&& v, const views::Each& each, std::string* why, views::Budget* b) {
+        if (b && !b->take(v.dump().size())) return *why = "more than the read may make", false;
+        ++g.handed;
+        return each(std::move(v)) || (why->clear(), false);
+    };
+    e.elements = [member, hand](const KilnAssetKey& k, const std::string& type, const std::string& path, const views::Each& each, json* out,
+                                bool* listed, std::string* why, views::Budget* b) {
+        json whole;
+        *listed = false;
+        if (!member(k, type, path, &whole, why, nullptr)) return false;
+        if (!whole.is_array()) return *out = std::move(whole), true;
+        for (json& x : whole)
+            if (!hand(std::move(x), each, why, b)) return false;
+        return *listed = true;
+    };
+    e.column = [member, pick, hand](const KilnAssetKey& k, const std::string& type, const std::string& list, const std::string& rest,
+                                    const views::Each& each, std::string* why, views::Budget* b) {
+        json whole;
+        if (!member(k, type, list, &whole, why, nullptr)) return false;
+        if (!whole.is_array()) return *why = list + " is not a list", false;
+        for (const json& x : whole)
+            if (!hand(pick(x, rest), each, why, b)) return false;
+        return true;
+    };
+    e.kinds = [member, &g](const KilnAssetKey& k, const std::string& type, const std::string& path, std::unordered_map<std::string, uint32_t>* held,
+                           std::string* why) {
+        ++g.kind_reads;
+        held->clear();
+        json whole;
+        if (!member(k, type, path, &whole, why, nullptr)) return false;
+        if (whole.is_object()) whole = json::array({whole});  // one variant member: its own kind
+        if (!whole.is_array()) return whole.is_null() || (*why = path + " holds no kinds of value", false);
+        for (const json& x : whole)
+            if (x.is_object() && x.contains("$type") && x["$type"].is_string()) ++(*held)[x["$type"].get<std::string>()];
+        return true;
+    };
 }
 
 bool has(const std::vector<std::string>& v, const std::string& part) {
@@ -1242,22 +1304,18 @@ int main(int argc, char** argv) {
         auto e = env(h);
         e.many_bytes = 400;
         size_t made = 0, given = SIZE_MAX;
-        e.column = [&h, &made, &given](const KilnAssetKey& k, const std::string&, const std::string& list, const std::string& rest, json* out,
-                                       std::string* why, views::Budget* b) {
-            given = b ? b->left : SIZE_MAX;  // as rbytes::column: the brackets and commas first, then each value as it is made
+        e.column = [&h, &made, &given](const KilnAssetKey& k, const std::string&, const std::string& list, const std::string& rest,
+                                       const views::Each& each, std::string* why, views::Budget* b) {
+            given = b ? b->left : SIZE_MAX;  // as rbytes::column: each value charged and handed over as it is made
             for (const auto& [kk, doc] : h.res[k.type]) {
                 if (std::memcmp(kk.guid, k.guid, 16) != 0) continue;
                 if (!doc.contains(list) || !doc[list].is_array()) return *why = list + ": nothing there", false;
-                const json& l = doc[list];
-                if (b && !b->take(l.size() + 1)) return *why = list + ": more than the answer may still take", false;
-                json a = json::array();
-                for (const json& x : l) {
+                for (const json& x : doc[list]) {
                     json v = x.is_object() && x.contains(rest) ? x[rest] : json(nullptr);
                     if (b && !b->take(v.dump().size())) return *why = list + ": more than the answer may still take", false;
                     ++made;
-                    a.push_back(std::move(v));
+                    if (!each(std::move(v))) return why->clear(), false;  // Codex R4-02: the batch stops it at the value that goes over
                 }
-                *out = std::move(a);
                 return true;
             }
             return *why = "no such resource", false;
@@ -1266,7 +1324,7 @@ int main(int argc, char** argv) {
         std::string out;
         CHECK(t.read_many("quest", R"({"ids": ["game:quest_main"], "fields": ["rewardItems[].count"]})", &out) == KILN_ERR_INVALID_ARGUMENT &&
               out.find("at most 400 bytes") != std::string::npos);
-        CHECK(given > 0 && given < 400);  // the column's read got what the answer had left (its start is written)
+        CHECK(given == 64u << 20);        // Codex R4-04: the column's read got the decode guard, never what the answer had left
         CHECK(made > 0 && made < 150);    // and stopped at the element that went over: never the whole column
         made = 0;
         CHECK(t.read_many("quest", R"({"ids": ["game:quest_side"], "fields": ["rewardItems[].count", "xpReward"]})", &out) == KILN_OK &&
@@ -1300,7 +1358,231 @@ int main(int argc, char** argv) {
         CHECK(l.read_many("quest", R"({"ids": ["game:quest_main"], "fields": ["rewardItems[].count"]})", &out) == KILN_ERR_INVALID_ARGUMENT &&
               out.find("at most 400 bytes") != std::string::npos);  // its conversion stops where the converted text goes over
     }
+
+    // ---- Codex R4-02: a batch's allowance is charged on the Kiln text as the conversion makes it: inside the conversion, a list read
+    // one element at a time (each converted and charged before the next is read), so a list whose references grow into longer Kiln ids
+    // stops at the element that goes over instead of being read and converted whole; the kind checks read the tags (no list of every
+    // element's type name); a registry measures its value against what the answer has left before it writes its text
+    {
+        Game h;
+        quests(h);
+        // an item whose Kiln id is longer than the GUID text the references to it hold
+        h.res[kItem].push_back({key(0x20, kItem), json{{"debugName", "Item_With_A_Rather_Long_Debug_Name_For_Expansion"}, {"maxStackSize", 1}}});
+        json many = json::array();
+        for (int k = 0; k < 2000; ++k) many.push_back({{"item", guid(0x20)}, {"count", k % 10}});
+        h.res[kQuest][0].second["rewardItems"] = many;
+        const std::string whole_req = R"({"ids": ["game:quest_main"], "fields": ["rewardItems"]})";
+        const std::string column_req = R"({"ids": ["game:quest_main"], "fields": ["rewardItems[].item"]})";
+        // a cell's place in its unbounded answer, its Kiln elements, and its game form's text
+        const auto cell = [&](const std::string& req, size_t* at, json* values) {
+            views::Service u(env(h));
+            std::string text;
+            CHECK(u.read_many("quest", req, &text) == KILN_OK);
+            *at = text.find("\"values\":[") + 10;
+            *values = json::parse(text)["entries"][0]["values"][0];
+        };
+        // the element a read stops at: the first whose text (after the list's bracket and the commas before it) goes over left
+        const auto stop = [](const json& values, size_t left) {
+            size_t n = 2;
+            for (size_t k = 0; k < values.size(); ++k)
+                if ((n += values[k].dump().size() + (k ? 1 : 0)) > left) return k + 1;
+            return values.size() + 1;
+        };
+        for (const std::string& req : {whole_req, column_req}) {
+            size_t at = 0;
+            json values;
+            cell(req, &at, &values);
+            const bool column = req == column_req;
+            size_t game = 0;  // the game's form of the cell's values: GUID text, every member
+            for (const json& x : many) game += (column ? x["item"] : x).dump().size() + 1;
+            const size_t kiln = values.dump().size();
+            CHECK(values.size() == 2000 && kiln > game + 2000);  // each reference grows as it is converted
+            auto e = env(h);
+            e.many_bytes = at + (game + kiln) / 2;  // the game's form fits in what is left, the Kiln text does not
+            streams(e, h);
+            views::Service t(std::move(e));
+            std::string out;
+            h.handed = 0;
+            CHECK(t.read_many("quest", req, &out) == KILN_ERR_INVALID_ARGUMENT && out.find("at most " + std::to_string(at + (game + kiln) / 2) + " bytes") != std::string::npos);
+            const size_t expected = stop(values, (game + kiln) / 2);
+            CHECK(h.handed == expected && expected < 2000);  // read up to the element that went over, never the rest
+            if (h.handed != expected) std::printf("  %s: %zu elements read, %zu expected\n", column ? "column" : "whole list", h.handed, expected);
+            // a game without the streaming reads (the list read whole) refuses it too, from its conversion
+            auto plain = env(h);
+            plain.many_bytes = at + (game + kiln) / 2;
+            views::Service p(std::move(plain));
+            CHECK(p.read_many("quest", req, &out) == KILN_ERR_INVALID_ARGUMENT && out.find("at most") != std::string::npos);
+        }
+        // the stable path: the registry is told what the answer has left and measures its value first; a value that fits it is given
+        h.registry["items|game:wood|maxStack"] = "\"" + std::string(500, 'w') + "\"";
+        auto e = env(h);
+        e.many_bytes = 400;
+        views::Service t(std::move(e));
+        std::string out;
+        CHECK(t.read_many("items", R"({"ids": ["game:wood"], "fields": ["maxStack"]})", &out) == KILN_ERR_INVALID_ARGUMENT &&
+              out.find("at most 400 bytes") != std::string::npos);
+        const size_t left = h.registry_limit;
+        CHECK(left > 6 && left < 400);
+        if (left > 6 && left < 400) {
+            h.registry["items|game:wood|maxStack"] = "\"" + std::string(left - 2, 'w') + "\"";  // exactly what is left
+            CHECK(t.read_many("items", R"({"ids": ["game:wood"], "fields": ["maxStack"]})", &out) == KILN_ERR_INVALID_ARGUMENT);  // its closing goes over
+            h.registry["items|game:wood|maxStack"] = "\"" + std::string(left - 2 - 4, 'w') + "\"";  // with "]}]}" after it: the whole answer
+            CHECK(t.read_many("items", R"({"ids": ["game:wood"], "fields": ["maxStack"]})", &out) == KILN_OK && out.size() == 400);
+        }
+        CHECK(t.read("items", "game:wood", "maxStack", &out) == KILN_OK && h.registry_limit == SIZE_MAX);  // one read is no batch
+    }
+    // ---- Codex R4-02: a kind of the root's list of kinds and a variant member's kind are looked at by their tags (kinds), never a list of
+    // every element's type name nor the member made whole; the values are as before
+    {
+        Game h;
+        quests(h);
+        templates(h);
+        auto e = template_env(h);
+        streams(e, h);
+        views::Service t(std::move(e));
+        std::string out;
+        const json fields = {"components[lifeTime].lifeTime", "components[level].dataStorage[0]", "shape[sphereColliderData].shape"};
+        h.handed = 0, h.kind_reads = 0;
+        CHECK(t.read_many("template", json{{"ids", "*"}, {"fields", fields}}.dump(), &out) == KILN_OK);
+        const json a = json::parse(out);
+        CHECK(a["entries"][0]["values"] == json::parse("[5.0, 7, 0.25]") && a["entries"][1]["values"] == json::parse("[null, 1, null]") &&
+              a["entries"][1]["refused"] == json::parse("[0, 2]"));
+        CHECK(h.kind_reads == 4 && h.handed == 0);  // each entry's components once and its shape once; no element handed over
+    }
+    // ---- Codex R4-02: the streaming reads give what the list read whole gives (views=raw parity): every field of both fixtures, one
+    // read at a time and in one batch, through a game with them and one without
+    {
+        Game h;
+        quests(h);
+        templates(h);
+        h.res[kItem].push_back({key(0x20, kItem), json{{"debugName", "Item_Twenty"}, {"maxStackSize", 3}}});
+        auto with = template_env(h);
+        streams(with, h);
+        views::Service a(std::move(with)), b(template_env(h));
+        const std::vector<std::pair<std::string, std::vector<std::string>>> asked = {
+            {"template", {"name", "shape", "components", "components[lifeTime].lifeTime", "components[lifeTime#1].lifeTime", "components[level].dataStorage",
+                          "components[level].dataStorage[0]", "components[lifeTime]", "components[1]", "components[].$kind",
+                          "components[colliderResourceComponent].colliders", "components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape",
+                          "shape[sphereColliderData].shape", "components[lifeTime#2].lifeTime"}},
+            {"quest", {"debugName", "xpReward", "kind", "bonus", "rewardItems", "rewardItems[].item", "rewardItems[].count", "rewardItems[0]", "events"}}};
+        for (const auto& [view, fields] : asked) {
+            std::string x, y;
+            CHECK(a.read_many(view, json{{"ids", "*"}, {"fields", fields}}.dump(), &x) == KILN_OK && b.read_many(view, json{{"ids", "*"}, {"fields", fields}}.dump(), &y) == KILN_OK);
+            CHECK(x == y);
+            const json batch = json::parse(x);
+            for (const json& entry : batch.at("entries"))
+                for (const std::string& f : fields) {
+                    const KilnResult ra = a.read(view, entry["id"], f, &x), rb = b.read(view, entry["id"], f, &y);
+                    CHECK(ra == rb && x == y);
+                }
+        }
+        CHECK(h.handed > 0);  // the lists were read through the streaming reads
+    }
 #endif
+
+    // ---- Codex R4-04: a batch charges the text its answer holds, never the game's form its values are read from: twenty item references
+    // whose game form (GUID text, member names) is longer than the whole answer, alone or after another cell, are answered byte for
+    // byte at the answer's own length, and refused one byte less; through a game with the streaming reads and one without. The reads
+    // decode within their own guard: a value whose game form alone is more refuses the batch, saying so.
+    {
+        Game h;
+        quests(h);
+        json refs = json::array();
+        for (int k = 0; k < 20; ++k) refs.push_back({{"item", guid(10)}, {"count", k}});
+        h.res[kQuest][0].second["rewardItems"] = refs;
+        for (const char* req : {R"({"ids": ["game:quest_main"], "fields": ["rewardItems"]})", R"({"ids": ["game:quest_main"], "fields": ["debugName", "rewardItems"]})",
+                                R"({"ids": ["game:quest_main"], "fields": ["rewardItems[].item"]})"}) {
+            std::string whole;
+            {
+                views::Service u(env(h));
+                CHECK(u.read_many("quest", req, &whole) == KILN_OK);
+            }
+            if (std::string(req).find("[]") == std::string::npos) CHECK(refs.dump().size() > whole.size());  // the game's form alone is more
+            for (const bool streamed : {false, true})
+                for (const size_t limit : {whole.size(), whole.size() - 1}) {
+                    auto e = env(h);
+                    e.many_bytes = limit;
+                    if (streamed) streams(e, h);
+                    views::Service t(std::move(e));
+                    std::string out;
+                    const KilnResult rc = t.read_many("quest", req, &out);
+                    if (limit == whole.size()) CHECK(rc == KILN_OK && out == whole);  // byte for byte
+                    else CHECK(rc == KILN_ERR_INVALID_ARGUMENT && out.find("at most " + std::to_string(limit) + " bytes") != std::string::npos);
+                    if (limit == whole.size() && (rc != KILN_OK || out != whole)) std::printf("  %s at %zu (%s): %s\n", req, limit, streamed ? "streamed" : "whole", out.c_str());
+                }
+        }
+        for (const bool streamed : {false, true}) {
+            auto e = env(h);
+            e.many_decode = 300;  // the game's form of the list is 1,161 bytes
+            if (streamed) streams(e, h);
+            views::Service t(std::move(e));
+            std::string out;
+            CHECK(t.read_many("quest", R"({"ids": ["game:quest_main"], "fields": ["rewardItems"]})", &out) == KILN_ERR_INVALID_ARGUMENT &&
+                  out.find("quest[game:quest_main].rewardItems: the game's data of it is more than a batch reads of one value") != std::string::npos &&
+                  out.find("at most 300 bytes of its text; read it alone") != std::string::npos);
+            CHECK(t.read_many("quest", R"({"ids": ["game:quest_main"], "fields": ["xpReward"]})", &out) == KILN_OK);  // its other values read
+            CHECK(t.read("quest", "game:quest_main", "rewardItems", &out) == KILN_OK && json::parse(out).size() == 20);  // and it alone
+        }
+    }
+
+    // ---- Codex R4-03: a kept answer of a mod's declared registry serves no retry once the registry's change is committed. The change
+    // installs its values under the Host's lock and calls the registry's subscribers before the stage republishes: the report number,
+    // the world and the live epoch have not moved, so a subscriber's retry copied the value made before the change while it was told
+    // the new one. The declared registries' generation moves with the values.
+    {
+        declared::Host& host = declared::host();
+        std::vector<std::string> errs;
+        const char* doc = R"({"registrySchema": 1, "registry": "r4lab:knobs", "declaredBy": "r4lab", "version": "0.1.0", "doc": "A lab's knobs.", "applies": "now",
+            "fields": {"speed": {"type": "float", "min": 0, "max": 100, "ops": "number", "default": 1}},
+            "entries": {"r4lab:saw": {"speed": 2}}})";
+        CHECK(host.declare_text(doc, "r4lab", "registries/knobs.json", 0, false, generated_schema(), &errs));
+        for (const std::string& x : errs) std::printf("  r4lab:knobs: %s\n", x.c_str());
+        Schema schema = generated_schema();
+        host.merge_into(&schema);
+        BaseModel base;
+        host.base_into(&base);
+        host.take(compose(schema, base, {}, {}), {});
+        Game h;
+        quests(h);
+        const uint64_t content = 3, world = 1, live = 9;  // none of them moves: the stage has not published the change yet
+        auto e = env(h);
+        e.revision = [&](uint64_t* c, uint64_t* w, uint64_t* l) { *c = content, *w = world, *l = live; };
+        e.registry_read = [](const std::string& r, const std::string& id, const std::string& f, std::string* out, size_t limit) {
+            return static_cast<KilnResult>(declared::host().read(2, r, id, f, out, limit));  // as the stage's read routes a declared one
+        };
+        views::Service t(std::move(e));
+        const KilnRegistryViewApi* api = views::view_table(&t);
+        const auto S = [](const char* x) { return KilnStr{x, std::strlen(x)}; };
+        char small[2], big[64];
+        size_t len = 0;
+        const auto speed = [&](char* b, size_t cap) { return api->read(S("r4lab:knobs"), S("r4lab:saw"), S("speed"), b, cap, &len); };
+        CHECK(speed(big, sizeof big) == KILN_OK && std::string(big) == "2.0");
+        bool armed = false;
+        std::string told, retried;
+        KilnResult retry = KILN_ERR_INTERNAL;
+        const uint64_t sub = host.subscribe(0, "r4lab:knobs", [&](const std::string&, const std::string& text, uint64_t) {
+            if (!armed) return;  // the call at once with the values it resolved to
+            told = json::parse(text)["entries"]["r4lab:saw"]["speed"].dump();
+            retry = speed(big, sizeof big);  // the subscriber reads the registry again, with room enough
+            retried = big;
+        });
+        CHECK(speed(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL && len == 3);  // "2.0", kept for the retry
+        armed = true;
+        uint64_t handle = 0;
+        std::string rep;
+        CHECK(host.change(7, "r4lab", R"({"ir": 1, "mod": "r4lab", "stage": "alter", "source": "code:r4lab", "edits": [
+            {"registry": "r4lab:knobs", "select": {"id": "r4lab:saw"}, "field": "speed", "op": 7}]})", &handle, &rep) == KILN_OK && handle);
+        CHECK(told == "7.0" && retry == KILN_OK && retried == told);  // the retry agrees with what the subscriber was told
+        if (retried != told) std::printf("  the retry read %s, the subscriber was told %s\n", retried.c_str(), told.c_str());
+        CHECK(speed(big, sizeof big) == KILN_OK && std::string(big) == "7.0");
+        // nothing moved since: a short read's retry is the kept answer, copied
+        CHECK(speed(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL);
+        const KilnResult copied = speed(big, sizeof big);
+        CHECK(copied == KILN_OK && std::string(big) == "7.0");
+        host.unsubscribe(sub);
+        CHECK(host.revert(7, handle) == KILN_OK);
+        host.reset();
+    }
 
     std::printf("registry-view-service-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

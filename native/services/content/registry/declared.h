@@ -158,8 +158,15 @@ class Host {
     // ---- reads (any thread) ----
     // view 0: the declared base (declaration + binder entries); 2: resolved (the base before the stage ran). Results as
     // kiln.registry's read: KILN_OK, KILN_ERR_NOT_FOUND (no entry), KILN_ERR_INVALID_ARGUMENT (no registry or field),
-    // KILN_ERR_UNAVAILABLE (the entry has no value of the field).
-    int read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out) const;
+    // KILN_ERR_UNAVAILABLE (the entry has no value of the field). Codex R4-02: limit, the bytes the value's text may take; longer:
+    // KILN_ERR_BUFFER_TOO_SMALL, measured before any of it is written.
+    int read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out,
+             size_t limit = SIZE_MAX) const;
+    // Codex R4-03: the declared registries' committed generation, one more at every change of what a read gives (a declaration, a
+    // binder's entries, the stage's or a recompose's resolved values that differ), moved under the Host's lock with the values: a
+    // registry view's kept answer serves no retry once it moved (its subscribers are called after the change, before the stage
+    // publishes its report).
+    uint64_t revision() const;
     int select(uint32_t view, const std::string& registry, const std::string& glob, std::string* out) const;
     // {"registry", "generation", "backend", "entries": {"<id>": {"<field>": value}}}; nullopt: no such registry.
     std::optional<std::string> resolved_text(const std::string& registry) const;

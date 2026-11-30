@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <map>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace kc {
 void logf(int, const char*, ...) {}
@@ -223,6 +224,46 @@ int main() {
               "variants and floats: at most their text (a float's shortest digits): " + std::to_string(SIZE_MAX - room.left) + " for " + list.dump());
         kc::rbytes::Budget res{50};
         CHECK(!kc::rbytes::member(lr, "", &kept, &why, &res) && res.over && kept == json::parse("[1]"), "the whole resource over its budget: " + why);
+
+        // Codex R4-02: the streaming reads hand each value over as it is made, the same values as the list read whole, and stop when
+        // the caller says so (a batch: at the value whose Kiln text goes over), never reading the rest
+        json got = json::array();
+        const kc::rbytes::Each keep = [&got](json&& v) {
+            got.push_back(std::move(v));
+            return true;
+        };
+        CHECK(kc::rbytes::column(root, "levels", "max", keep, &why) && got == json::parse("[9, 2]"), "a streamed column: " + got.dump());
+        got = json::array();
+        CHECK(kc::rbytes::column(root, "components", "$type", keep, &why) && got == json::parse(R"(["keen::ecs::LifeTime", "keen::ecs::Level", null])"),
+              "a streamed column of kinds: " + got.dump());
+        bool listed = false;
+        json other;
+        for (const char* path : {"components", "levels"}) {
+            got = json::array();
+            CHECK(kc::rbytes::elements(root, path, keep, &other, &listed, &why) && listed && kc::rbytes::member_typed(root, path, &list, &why) && got == list,
+                  std::string("a list read one element at a time, as the list read whole: ") + path + " " + got.dump());
+        }
+        CHECK(kc::rbytes::elements(root, "shape", keep, &other, &listed, &why) && !listed && kc::rbytes::member_typed(root, "shape", &j, &why) && other == j,
+              "no list: the member as member_typed reads it: " + other.dump());
+        CHECK(!kc::rbytes::elements(root, "nope", keep, &other, &listed, &why) && !listed && !why.empty(), "nothing there: " + why);
+        size_t handed = 0;
+        const kc::rbytes::Each stop = [&handed](json&&) { return ++handed < 10; };
+        kc::g_reads = 0;
+        CHECK(!kc::rbytes::elements(lr, "levels", stop, &other, &listed, &why) && why.empty() && handed == 10 && kc::g_reads < 40,
+              "stopped by its caller at the 10th element: " + std::to_string(kc::g_reads) + " reads for 2000 elements");
+        handed = 0, kc::g_reads = 0;
+        CHECK(!kc::rbytes::column(lr, "levels", "max", stop, &why) && why.empty() && handed == 10 && kc::g_reads < 40,
+              "a column stopped by its caller: " + std::to_string(kc::g_reads) + " reads");
+        kc::rbytes::Budget guard{300};  // the values' text in all, no brackets: about 30 elements of {"current":i,"max":1000+i}
+        CHECK(!kc::rbytes::elements(lr, "levels", keep, &other, &listed, &why, &guard) && guard.over && why.find("more than") != std::string::npos,
+              "a streamed list over its guard: " + why);
+        // the kinds a member holds, from the variants' tags: an empty variant none, a single variant member its own
+        std::unordered_map<std::string, uint32_t> held;
+        CHECK(kc::rbytes::kinds(root, "components", &held, &why) && held.size() == 2 && held["keen::ecs::LifeTime"] == 1 && held["keen::ecs::Level"] == 1,
+              "the kinds of a list of variants: " + why);
+        CHECK(kc::rbytes::kinds(root, "shape", &held, &why) && held.size() == 1 && held.count("keen::ecs::LifeTime"), "one variant member's kind: " + why);
+        CHECK(!kc::rbytes::kinds(root, "levels", &held, &why) && why.find("not a list of kinds") != std::string::npos, "a list of structs: " + why);
+        CHECK(!kc::rbytes::kinds(root, "nope", &held, &why) && !why.empty(), "nothing there: " + why);
     } catch (const std::exception& e) {
         std::printf("rbytes-typed-test: FAIL %s (after %d checks)\n", e.what(), checks);
         return 1;

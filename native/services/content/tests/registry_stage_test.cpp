@@ -453,6 +453,13 @@ void one_start(const std::string& dir) {
     std::string out;
     check(r.read(2, "balance", "game:balance", "levelCap", &out) == KILN_OK && out == "60", "read resolved");
     check(r.read(0, "items", "game:plank", "maxStack", &out) == KILN_OK && out == "20", "read base");
+    // Codex R4-02: given a limit (a registry view batch's: what its answer has left), the value is measured before any of its text
+    // is written: one byte short refuses it, nothing written; its length exactly reads it
+    out = "kept";
+    check(r.read(2, "balance", "game:balance", "levelCap", &out, 1) == KILN_ERR_BUFFER_TOO_SMALL && out == "kept", "a resolved value over its limit");
+    check(r.read(2, "balance", "game:balance", "levelCap", &out, 2) == KILN_OK && out == "60", "a resolved value of its limit exactly");
+    check(r.read(0, "items", "game:plank", "maxStack", &out, 1) == KILN_ERR_BUFFER_TOO_SMALL && r.read(0, "items", "game:plank", "maxStack", &out, 2) == KILN_OK,
+          "a base value: measured too");
     check(r.select(2, "items", "\"game:*\"", &out) == KILN_OK && out == "[\"game:material_t1_wood_logs\",\"game:plank\"]", "select resolved: the item whose removal was refused is still there: " + out);
     uint32_t a = 0, b = 0;
     std::string rp;

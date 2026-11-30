@@ -8,27 +8,24 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
+#include "json_text.h"
 #include "nlohmann/json.hpp"
 
 namespace kc::rbytes {
 
-// Codex R3-03: what a read may still make of a registry view batch's answer (kiln.registry.view read_many_json, 64 MiB). left: the
-// bytes of compact JSON text the value may take, each value charged as it is made (its text as json::dump writes it; a float its
-// shortest digits, never more than dump's), a list's brackets and commas before its first element; over: the read stopped because
-// the value would take more (it then returns false and *why says so; nothing more of the value is made). A read given none is
-// unbounded.
-struct Budget {
-    size_t left = SIZE_MAX;
-    bool over = false;
-    bool take(size_t n) {  // false (and over, nothing left) when n is more than is left
-        if (over || n > left) return over = true, left = 0, false;
-        left -= n;
-        return true;
-    }
-};
+// Codex R3-03: what a read may still make of the value it decodes (a registry view batch's guard: kiln.registry.view read_many_json).
+// left: the bytes of compact JSON text the value may take, each value charged as it is made (its text as json::dump writes it; a
+// float its shortest digits, never more than dump's), a list's brackets and commas before its first element; over: the read stopped
+// because the value would take more (it then returns false and *why says so; nothing more of the value is made). A read given none
+// is unbounded. Codex R4-04: what the game's form takes is the read's own guard, never the batch's answer (charged on its Kiln text).
+using Budget = registry::text::Budget;
+// Codex R4-02: a list's elements handed over one at a time as they are made (column, elements): false stops the read.
+using Each = std::function<bool(nlohmann::json&& value)>;
 
 struct Node {
     const void* type = nullptr;  // gd::TType of the node
@@ -53,6 +50,20 @@ bool member_typed(const Node& at, const std::string& path, nlohmann::json* out, 
 // the list read whole: *out an array, one value per element (null where an element has no such member). rest: a dotted member
 // path below each element ("" the element itself; "$type" each variant element's qualified type, null for an empty one).
 bool column(const Node& at, const std::string& list, const std::string& rest, nlohmann::json* out, std::string* why, Budget* budget = nullptr);
+// Codex R4-02: the same column, each value handed to each as it is made (in the list's order) instead of a list of them: nothing
+// holds the column whole. false from each stops the read: false, *why "". budget: what the values may take in all (no brackets).
+bool column(const Node& at, const std::string& list, const std::string& rest, const Each& each, std::string* why, Budget* budget = nullptr);
+// Codex R4-02: the member at path as member_typed gives it, a list's elements handed to each one at a time as they are made, each as
+// the list read whole holds it (never the list whole): *listed true. A member that is no list here (or that member_typed makes no
+// list of: more than 65,536 elements, outside the resource) is *out, as member_typed gives it: *listed false. false from each stops
+// the read: false, *why "". budget: as member_typed's, the elements' values in all (no brackets).
+bool elements(const Node& at, const std::string& path, const Each& each, nlohmann::json* out, bool* listed, std::string* why,
+              Budget* budget = nullptr);
+// Codex R4-02: the kinds of value the member at path holds, by qualified type, from each variant's tag, without making a value or a
+// name per element: a list of variants each element's, as column's "$type" gives it (one whose tag names a type); one variant member
+// (or struct) its own, as an object read gives its "$type" (a variant with its data). An empty variant holds none. false + *why:
+// nothing there, or no variant nor a list of them.
+bool kinds(const Node& at, const std::string& path, std::unordered_map<std::string, uint32_t>* held, std::string* why);
 // A member name that identifies things (ids, GUIDs): read-only (gd::identity_field).
 bool identity(const std::string& name);
 

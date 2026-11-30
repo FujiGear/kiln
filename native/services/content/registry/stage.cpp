@@ -3265,8 +3265,15 @@ bool Runner::field_info(const std::string& q, FieldInfo* out) {
     return true;
 }
 
-KilnResult Runner::read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out) {
-    if (view != 1 && declared::is_declared_name(registry)) return static_cast<KilnResult>(d_->decl().read(view, registry, id, field, out));  // G13
+KilnResult Runner::read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out,
+                        size_t limit) {
+    if (view != 1 && declared::is_declared_name(registry)) return static_cast<KilnResult>(d_->decl().read(view, registry, id, field, out, limit));  // G13
+    // Codex R4-02: a value's text over limit is refused before any of it is made (the whole field was written, then measured)
+    const auto give = [&](const Value& v) -> KilnResult {
+        if (limit != SIZE_MAX && text_size(v, limit) > limit) return KILN_ERR_BUFFER_TOO_SMALL;
+        *out = v.to_json().dump();
+        return KILN_OK;
+    };
     if (view != 1 && phase_.load() >= Phase::Start && d_->env.prepare_live) {
         std::string why; if (!prepare_live(nullptr, &why)) return KILN_ERR_UNAVAILABLE;
     }
@@ -3279,7 +3286,8 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
         if (!d_->turn || !d_->turn->view) return KILN_ERR_UNAVAILABLE;
         if (!d_->turn->view->exists(registry, ref.id)) return KILN_ERR_NOT_FOUND;
         const auto v = d_->turn->view->get(ref);
-        *out = v ? v->to_json().dump() : "null";
+        if (v) return give(*v);
+        *out = "null";
         return KILN_OK;
     }
     const Phase ph = phase_.load();
@@ -3305,19 +3313,20 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
                     return it == d_->result.fields.end() ? nullptr : &it->second.result;
                 });
                 Value v;
-                if (!keyed) return *out = m.to_json().dump(), KILN_OK;
-                return *out = map_cell(m, key, nullptr, &v) ? v.to_json().dump() : "null", KILN_OK;
+                if (!keyed) return give(m);
+                if (map_cell(m, key, nullptr, &v)) return give(v);
+                return *out = "null", KILN_OK;
             }
         return KILN_ERR_NOT_FOUND;
     }
     if (view == 2) {
         for (const EntryRef& e : d_->result.removed)
             if (e.registry == registry && e.id == ref.id) return KILN_ERR_NOT_FOUND;
-        if (const auto it = d_->result.fields.find(ref); it != d_->result.fields.end()) return *out = it->second.result.to_json().dump(), KILN_OK;
+        if (const auto it = d_->result.fields.find(ref); it != d_->result.fields.end()) return give(it->second.result);
         if (const auto entry = d_->result.definitions.find({registry, ref.id}); entry != d_->result.definitions.end()) {
             const auto value = entry->second.values.find(field);
             if (value == entry->second.values.end()) return KILN_ERR_UNAVAILABLE;
-            return *out = value->second.to_json().dump(), KILN_OK;
+            return give(value->second);
         }
     }
     const auto reg = d_->base.registries.find(registry);
@@ -3326,7 +3335,7 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
             if (e.id != ref.id || !e.removed_in.empty()) continue;
             const auto f = e.fields.find(field);
             if (f == e.fields.end()) return KILN_ERR_UNAVAILABLE;  // not read in this start
-            return *out = f->second.to_json().dump(), KILN_OK;
+            return give(f->second);
         }
     return KILN_ERR_NOT_FOUND;
 }

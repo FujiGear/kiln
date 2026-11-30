@@ -479,6 +479,26 @@ int main() {
         CHECK(plain.size() == 1 && plain[0].reason == "balance: entries are not added to this registry", "without a reason the refusal is as before");
     }
 
+    // Codex R4-02: a value's text as to_json().dump() writes it, counted without making it (a registry's read refuses a value longer
+    // than its caller may take before it writes any of it), exactly, and no further than its limit: a long list stops at the element
+    // that goes over
+    {
+        std::vector<Value> items;
+        for (int k = 0; k < 100000; ++k) items.push_back(Value::integer(k));
+        Value inner;
+        inner.kind = Value::Struct, inner.keys = {"a \"key\"", "b"}, inner.list = {Value::number(2.0), Value::text("t\u00e9\n")};
+        const std::vector<Value> values = {Value::integer(-42), Value::number(1.5), Value::number(2.0), Value::number(1e+20), Value::number(0.1),
+                                           Value::number(-0.0), Value::boolean(true), Value::boolean(false), Value::text("a \"q\"\t\u0001"), Value{},
+                                           Value::of_list({Value::integer(1), inner, Value::of_list({})}), inner, Value::of_list(items)};
+        for (const Value& v : values) {
+            const size_t n = v.to_json().dump().size();
+            CHECK(text_size(v) == n, ("text_size is dump's: " + std::to_string(text_size(v)) + " for " + std::to_string(n)).c_str());
+            CHECK(text_size(v, n) == n && text_size(v, n - 1) == n, "within its limit, and one more than a limit it goes over");
+        }
+        size_t visited = 0;
+        CHECK(text_size(Value::of_list(items), 1000, &visited) == 1001 && visited < 300, ("a long list stops where it goes over: " + std::to_string(visited) + " values").c_str());
+    }
+
     std::printf("registry-ir-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
