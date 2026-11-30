@@ -501,6 +501,15 @@ bool fail(const std::shared_ptr<Binding>& b, const std::string& why) {
     return false;
 }
 
+// A live re-evaluation can fail over a value the stage did not see. Name the row that failed, not the chain's last row.
+bool evaluate_binding(const std::shared_ptr<Binding>& b, const Value& below, Value* out, std::string* why) {
+    const ChainRow* refused = nullptr;
+    if (registry::evaluate(b->rows, below, b->spec, out, why, &refused)) return true;
+    if (refused) refuse_rows(b->ref, refused->mod, refused->source, refused->stage, refused->n, *why);
+    else fail(b, *why);
+    return false;
+}
+
 std::string source_of(const Binding& b) {
     const ChainRow& r = b.rows.back();
     return (r.mod.empty() ? r.who : r.mod) + ": " + r.source + " (registry " + b.ref.registry + "[" + b.ref.id + "]." + b.ref.field + ")";
@@ -615,7 +624,8 @@ void bind_scalar(const std::shared_ptr<Binding>& b, const Field* f) {
     LayerEval ev = [b, fc](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
         const rmap::Row* row = b->row ? &*b->row : nullptr;
         const Value under = to_kiln(fc, row, b->spec, below);
-        const Value v = registry::evaluate(b->rows, under, b->spec);
+        Value v;
+        if (!evaluate_binding(b, under, &v, why)) return false;
         if (!in_range(b->spec, v, why) || !save_check(b, under, v, why) || !to_game(fc, row, b->spec, v, out, why, kiln_field_name(b->ref))) return fail(b, *why);
         return true;
     };
@@ -662,7 +672,8 @@ void bind_flags(const std::shared_ptr<Binding>& b, const Field* f) {
     const Field fc = *f;
     LayerEval ev = [b, fc](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
         const rmap::Row* row = b->row ? &*b->row : nullptr;
-        const Value v = registry::evaluate(b->rows, flags_kiln(fc, row, b->spec, below), b->spec);
+        Value v;
+        if (!evaluate_binding(b, flags_kiln(fc, row, b->spec, below), &v, why)) return false;
         if (!flags_game(fc, row, b->spec, v, below, out, why, kiln_field_name(b->ref))) return fail(b, *why);
         return true;
     };
@@ -689,7 +700,8 @@ void bind_flag(const std::shared_ptr<Binding>& b, uint32_t kind, uint32_t id, in
         if (bit < 0) return fail(b, *why = "\"" + kiln + "\" is not a bit of " + kiln_field_name(b->ref) + " on this game build");
         const uint64_t mask = static_cast<uint64_t>(decode(fc, below).i);
         const bool was = (mask >> bit) & 1;
-        const Value v = registry::evaluate(b->rows, Value::boolean(was), b->spec);
+        Value v;
+        if (!evaluate_binding(b, Value::boolean(was), &v, why)) return false;
         if (v.kind != Value::Bool) return fail(b, *why = kiln_field_name(b->ref) + " is true or false");
         if (v.b && !was && req) {
             uint8_t rb[kSlotBytes] = {};
@@ -743,7 +755,8 @@ void bind_ref(const std::shared_ptr<Binding>& b, uint32_t kind, uint32_t id, int
     const std::string reg = b->spec.ref;
     LayerEval ev = [b, fc, reg, check](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
         const Value under = ref_kiln(reg, below);
-        const Value v = registry::evaluate(b->rows, under, b->spec);
+        Value v;
+        if (!evaluate_binding(b, under, &v, why)) return false;
         if (v == under) {  // nothing to change: the game's bytes stay as they are
             std::memcpy(out, below, fc.bytes);
             return true;
@@ -799,7 +812,8 @@ void bind_optional_enum(const std::shared_ptr<Binding>& b, const Field* swf, con
         if (mine == 0) std::memcpy(swb, below, sw.bytes); else below_band(b->band, base + sw.offset, sw.bytes, swb);
         if (mine == 1) std::memcpy(enb, below, en.bytes); else below_band(b->band, base + en.offset, en.bytes, enb);
         const rmap::Row* row = b->row ? &*b->row : nullptr;
-        const Value v = registry::evaluate(b->rows, optional_kiln(sw, en, row, swb, enb), b->spec);
+        Value v;
+        if (!evaluate_binding(b, optional_kiln(sw, en, row, swb, enb), &v, why)) return std::nullopt;
         if (v.kind != Value::Text) return *why = "an optional enum's value is one name", std::nullopt;
         if (v.t != "none" && !optional_game(en, row, v.t)) return *why = "\"" + v.t + "\" is not a value of " + kiln_field_name(b->ref) + " on this game build", std::nullopt;
         return v;
@@ -860,7 +874,8 @@ void bind_formula(const std::shared_ptr<Binding>& b, const std::vector<const Fie
         const gear::Constants c = constants();
         double kiln = 0, game = 0;
         if (!registry::formulas::read(b->row->formula, in, c, &kiln)) return fail(b, *why = "the formula " + b->row->formula + " has no value for this entry");
-        const Value v = registry::evaluate(b->rows, Value::integer(std::llround(kiln)), b->spec);
+        Value v;
+        if (!evaluate_binding(b, Value::integer(std::llround(kiln)), &v, why)) return false;
         if (!in_range(b->spec, v, why)) return fail(b, *why);
         if (!registry::formulas::write(b->row->formula, v.as_double(), in, c, &game))
             return fail(b, *why = "the formula " + b->row->formula + " gives no game value for " + v.text_of());
@@ -981,7 +996,8 @@ void bind_recipe_list(const std::shared_ptr<Binding>& b, uint32_t which) {
         std::vector<KilnContentStack> now;
         if (!read_list(header, below, which, &now)) return fail(b, *why = "the list below is not readable");
         const bool inputs = which == KILN_CONTENT_INPUTS;
-        const Value v = registry::evaluate(b->rows, list_value(now, inputs), b->spec);
+        Value v;
+        if (!evaluate_binding(b, list_value(now, inputs), &v, why)) return false;
         std::vector<KilnContentStack> want;
         if (!stacks_of(v, inputs, &want, why)) return fail(b, *why);
         if (same_stacks(want, now)) {  // nothing changes over this value: the value below stays
@@ -1089,9 +1105,10 @@ bool drop_tail(const registry::FieldOutcome& fo, const FieldSpec& spec, const Va
     std::vector<ChainRow> rows[2];
     for (const ChainRow* r : registry_rows(fo)) rows[r->generation ? 1 : 0].push_back(*r);
     const size_t n = game.list.size();
-    t->v0 = rows[0].empty() ? game : registry::evaluate(rows[0], game, spec);
+    if (!registry::evaluate(rows[0], game, spec, &t->v0, why)) return false;
     if (t->v0.kind != Value::List || t->v0.list.size() < n || !keeps_stacks(t->v0, game, n, t->v0.list.size(), why)) return *why = kDropKeeps, false;
-    const Value v1 = rows[1].empty() ? t->v0 : registry::evaluate(rows[1], t->v0, spec);
+    Value v1;
+    if (!registry::evaluate(rows[1], t->v0, spec, &v1, why)) return false;
     if (v1.kind != Value::List || !keeps_stacks(v1, t->v0, t->v0.list.size(), v1.list.size(), why)) return *why = kDropKeeps, false;
     t->band0 = t->v0.list.size() - n;
     t->items.clear();
@@ -1219,7 +1236,8 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
             const Field fk = fs[k];
             LayerEval ev = [b, list_at, i, k, fk, lspec, n, m, size](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
                 const Value before = list_at(i, k, below);
-                const Value v = registry::evaluate(b->rows, before, b->spec);
+                Value v;
+                if (!evaluate_binding(b, before, &v, why)) return false;
                 if (!keeps_stacks(v, before, m, size, why)) return fail(b, *why);
                 const Value* given = v.list[i].leaf(kDropLeaves[k].leaf);
                 if (!given && i < n) return fail(b, *why = std::string("no ") + kDropLeaves[k].leaf);
@@ -1262,7 +1280,8 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
                         else below_band(0, c.addr + fs[j].offset, fs[j].bytes, bytes.data());
                         return bytes;
                     });
-                    const Value v = registry::evaluate(every, Value::of_list({element}), b->spec);
+                    Value v;
+                    if (!registry::evaluate(every, Value::of_list({element}), b->spec, &v, why)) return fail(b, *why);
                     const Value* x = v.kind == Value::List && v.list.size() == 1 ? v.list[0].leaf(kDropLeaves[k].leaf) : nullptr;
                     if (!x) return std::memcpy(out, below, fk.bytes), true;
                     if (!in_range(lspec, *x, why)) return fail(b, *why);
@@ -1339,7 +1358,8 @@ void bind_perks(const std::shared_ptr<Binding>& b) {
             else below_band(b->band, base + refs[i].offset, 16, gb);
             if (!zero_bytes(gb, 16)) l.push_back(perk_value(gb));
         }
-        const Value v = registry::evaluate(b->rows, Value::of_list(std::move(l)), b->spec);
+        Value v;
+        if (!evaluate_binding(b, Value::of_list(std::move(l)), &v, why)) return false;
         if (v.kind != Value::List || v.list.size() > 5) return *why = "an item has 5 perk slots", false;
         *out = v.list;
         return true;
@@ -1412,7 +1432,8 @@ void bind_impact(const std::shared_ptr<Binding>& b, const std::string& path) {
     }
     const Field vf = s.f;
     LayerEval ev = [b, vf](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
-        const Value v = registry::evaluate(b->rows, to_kiln(vf, nullptr, b->spec, below), b->spec);
+        Value v;
+        if (!evaluate_binding(b, to_kiln(vf, nullptr, b->spec, below), &v, why)) return false;
         if (vf.vt == KILN_CV_INT && v.numeric() && std::isfinite(v.as_double()) && std::trunc(v.as_double()) != v.as_double())
             return fail(b, *why = std::string(kNotExact) + b->ref.registry + "." + b->ref.field + " of " + b->ref.id +
                 " is a whole number on this build; " + v.text_of() + " was not written");
@@ -1453,7 +1474,8 @@ void bind_unlock(const std::shared_ptr<Binding>& b) {
     LayerEval ev = [b, at](const uint8_t* below, uint8_t n, uint8_t* out, std::string* why) {
         uint8_t orig[kSlotBytes] = {};
         if (!store_original(at, n, orig)) std::memcpy(orig, below, n);
-        const Value v = registry::evaluate(b->rows, Value::text(zero_bytes(below, n) ? "always" : "game"), b->spec);
+        Value v;
+        if (!evaluate_binding(b, Value::text(zero_bytes(below, n) ? "always" : "game"), &v, why)) return false;
         if (v.kind != Value::Text || (v.t != "always" && v.t != "game")) return fail(b, *why = "unlock is game or always");
         if (v.t == "always") std::memset(out, 0, n);
         else std::memcpy(out, zero_bytes(below, n) ? orig : below, n);
@@ -1558,7 +1580,8 @@ void bind_section_scalar(const std::shared_ptr<Binding>& b, const GdValueSlot& s
     LayerEval ev = [b, fc](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
         const rmap::Row* row = b->row ? &*b->row : nullptr;
         const Value under = to_kiln(fc, row, b->spec, below);
-        const Value v = registry::evaluate(b->rows, under, b->spec);
+        Value v;
+        if (!evaluate_binding(b, under, &v, why)) return false;
         if (!in_range(b->spec, v, why) || !save_check(b, under, v, why) || !to_game(fc, row, b->spec, v, out, why, kiln_field_name(b->ref))) return fail(b, *why);
         return true;
     };
@@ -1571,7 +1594,8 @@ void bind_section_scalar(const std::shared_ptr<Binding>& b, const GdValueSlot& s
 void bind_section_impact(const std::shared_ptr<Binding>& b, const GdValueSlot& s) {
     const Field vf = s.f;
     LayerEval ev = [b, vf](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
-        const Value v = registry::evaluate(b->rows, to_kiln(vf, nullptr, b->spec, below), b->spec);
+        Value v;
+        if (!evaluate_binding(b, to_kiln(vf, nullptr, b->spec, below), &v, why)) return false;
         if (vf.vt == KILN_CV_INT && v.numeric() && std::isfinite(v.as_double()) && std::trunc(v.as_double()) != v.as_double())
             return fail(b, *why = std::string(kNotExact) + b->ref.registry + "." + b->ref.field + " of " + b->ref.id +
                 " is a whole number on this build; " + v.text_of() + " was not written");
@@ -1650,7 +1674,8 @@ void bind_section_list(const std::shared_ptr<Binding>& b, uint32_t section, cons
             const Leaf lf = leaves[k];
             LayerEval ev = [b, list_at, i, k, s, lf](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
                 const Value before = list_at(i, k, below);
-                const Value v = registry::evaluate(b->rows, before, b->spec);
+                Value v;
+                if (!evaluate_binding(b, before, &v, why)) return false;
                 if (v.kind != Value::List || v.list.size() != before.list.size())
                     return fail(b, *why = std::string("an ") + entry_word(b->ref.registry) + " keeps its " + b->ref.field + " (only their values change)");
                 const Value* x = v.list[i].leaf(lf.name);
@@ -1692,7 +1717,8 @@ void bind_event_time(const std::shared_ptr<Binding>& b, const std::vector<GdValu
             if (i == 0) std::memcpy(under_b, below, fa.bytes);
             else if (!below_band(b->band, anchor, fa.bytes, under_b)) return fail(b, *why = "the ability's first such moment is not readable");
             const Value under = to_kiln(fa, nullptr, b->spec, under_b);
-            const Value v = registry::evaluate(b->rows, under, b->spec);
+            Value v;
+            if (!evaluate_binding(b, under, &v, why)) return false;
             if (!in_range(b->spec, v, why) || !to_game(s.f, nullptr, b->spec, v, out, why, kiln_field_name(b->ref))) return fail(b, *why);
             return true;
         };
@@ -1860,7 +1886,8 @@ void bind_links(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr)
     const Value below = link_value(gr, now);
     // What `rows` make of the node's links: the nodes they take away from it (false + *why: refused, an added link RestartRequired)
     auto judge = [&](const std::vector<ChainRow>& rows, std::set<size_t>* removed, std::string* why) {
-        const Value v = registry::evaluate(rows, below, b->spec);
+        Value v;
+        if (!registry::evaluate(rows, below, b->spec, &v, why)) return false;
         if (v.kind != Value::List) return *why = "skills.links is a list of nodes", false;
         std::set<size_t> want;
         for (const Value& x : v.list) {
@@ -1882,8 +1909,10 @@ void bind_links(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr)
     std::set<size_t> removed;
     std::set<uint32_t> drop;  // the link ids the kept rows take away
     if (g.reading) {  // a read: every row at once, nothing judged against saves
-        if (registry::evaluate(b->rows, below, b->spec).kind != Value::List) return track();  // a read's placeholder row: the value as it is
+        Value v;
         std::string why;
+        if (!evaluate_binding(b, below, &v, &why)) return;
+        if (v.kind != Value::List) return track();  // a read's placeholder row: the value as it is
         if (!judge(b->rows, &removed, &why)) return (void)fail(b, why);
         return track();
     }
@@ -2206,7 +2235,8 @@ void bind_tool_wear(const std::shared_ptr<Binding>& b) {
                     if (const int32_t r = t->rules_cost(item, &o); r >= 0) base = r;  // the older rules' cost, the value beneath
                 }
         }
-        const Value r = registry::evaluate(b->rows, Value::integer(base), b->spec);
+        Value r;
+        if (!evaluate_binding(b, Value::integer(base), &r, why)) return false;
         if (!r.numeric()) return fail(b, *why = "the result is not a number");
         if (!in_range(b->spec, r, why)) return fail(b, *why);
         const int32_t x = static_cast<int32_t>(r.kind == Value::Int ? r.i : std::llround(r.as_double()));
@@ -2491,7 +2521,9 @@ bool withdrawal_safe(const std::string& mod, const std::vector<registry::FieldRe
             if (c.kind == registry::WriterKind::Registry && c.stand_in && c.mod == mod) st.push_back(c);
         if (st.empty()) continue;
         const Value under = registry::saves::before_registry(fo->second);
-        const auto v = registry::saves::judge(ref.registry, ref.field, registry::evaluate(st, under, field.spec), under);
+        Value written;
+        if (!registry::evaluate(st, under, field.spec, &written, why)) return false;
+        const auto v = registry::saves::judge(ref.registry, ref.field, written, under);
         if (!v) continue;
         if (v->decision == registry::saves::Decision::Refuse) return *why = ref.text() + " " + v->text, false;
         if (v->decision != registry::saves::Decision::Guard) continue;
@@ -2824,8 +2856,14 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
         Value v = *below;
         for (const ChainRow& c : fo.chain)
             if ((c.kind == registry::WriterKind::Registry || c.kind == registry::WriterKind::Check) && c.generation == 0 && !c.stand_in) {
+                Value next;
+                std::string why;
+                if (!registry::evaluate({c}, v, field.spec, &next, &why)) {
+                    refuse_rows(ref, c.mod, c.source, c.stage, c.n, why);
+                    continue;
+                }
+                v = std::move(next);
                 if (!first_reg) first_reg = &c;
-                v = registry::evaluate({c}, v, field.spec);
                 chain.push_back(c);
                 chain.back().after = v;
             }
@@ -2893,7 +2931,13 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
             Value v = *beneath;
             for (const ChainRow& c : fo.chain)
                 if ((c.kind == registry::WriterKind::Registry || c.kind == registry::WriterKind::Check) && c.generation != 0 && !c.stand_in) {
-                    v = registry::evaluate({c}, v, field.spec);
+                    Value next;
+                    std::string why;
+                    if (!registry::evaluate({c}, v, field.spec, &next, &why)) {
+                        refuse_rows(ref, c.mod, c.source, c.stage, c.n, why);
+                        continue;
+                    }
+                    v = std::move(next);
                     chain.push_back(c);
                     chain.back().after = v;
                     any_new = true;
@@ -5399,7 +5443,12 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
     if (own && (!g.world || spec->applies == registry::Applies::Restart || unloaded)) {
         Value v = own->base;
         for (const ChainRow& r : own->chain)
-            if (others(r)) v = registry::evaluate({r}, v, vspec);
+            if (others(r)) {
+                Value next;
+                std::string why;
+                if (!registry::evaluate({r}, v, vspec, &next, &why)) return *out = why, KILN_ERR_UNAVAILABLE;
+                v = std::move(next);
+            }
         *out = v.to_json().dump();
         return KILN_OK;
     }

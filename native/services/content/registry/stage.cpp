@@ -2162,7 +2162,15 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
                     if (c.kind == WriterKind::Registry && c.stand_in) st.push_back(c);
                 if (st.empty() || !f) continue;
                 const Value under = saves::before_registry(fo);
-                const auto v = saves::judge(ref.registry, ref.field, under, evaluate(st, under, *f));
+                Value written;
+                std::string why;
+                const ChainRow* refused = nullptr;
+                if (!evaluate(st, under, *f, &written, &why, &refused)) {
+                    if (refused) save_refused.push_back({refused->mod, refused->source, refused->stage, refused->n,
+                                                       ref.text() + ": " + why, "", ref.registry, ref.id, ref.field});
+                    continue;
+                }
+                const auto v = saves::judge(ref.registry, ref.field, under, written);
                 if (v && v->decision == saves::Decision::Refuse)
                     for (const ChainRow& c : st)
                         save_refused.push_back({c.mod, c.source, c.stage, c.n, "saves: " + ref.text() + " " + v->text, "", ref.registry, ref.id, ref.field});

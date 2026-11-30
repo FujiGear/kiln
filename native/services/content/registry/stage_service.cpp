@@ -1159,6 +1159,7 @@ static std::vector<FrontEnd>& applied_fronts() {
 
 void bind_service() {
     if (!g_api) return;
+    set_op_warning_log([](const std::string& why) { LOGW("registry: %s; this operation was not applied", why.c_str()); });
     const auto* owner_hooks = static_cast<const KilnHooksApi*>(g_api->service(
         KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 1));
     const KilnResult cleanup = bind_owner_cleanup(owner_hooks, g_owner, &runner());

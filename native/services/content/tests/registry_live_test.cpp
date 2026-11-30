@@ -699,6 +699,27 @@ void report_caps_lists() {
     check(row["writers"][1]["op"].size() == 64 && row["writers"][1]["opEntriesLeftOut"] == 6, "long list passed to op is capped");
 }
 
+void overflowing_live_operation_is_refused() {
+    for (const auto& [mul, text] : std::vector<std::pair<const char*, const char*>>{
+             {"1e18", "more than a whole-number field holds"}, {"1e308", "not a finite number"}}) {
+        world();
+        // The stage saw zero; the world's actual stack is ten. The edit fits at composition, not over the live value.
+        g_stage_extra = [](RegistryLive& in) { in.base.registries["items"][0].fields["maxStack"] = registry::Value::integer(0); };
+        g_files = {{"overflow/content/a.json", std::string(R"({"registry":{"alter":[{"registry":"items","select":{"id":"game:material_t1_wood_logs"},"field":"maxStack","op":{"mul":)") +
+                     mul + R"(,"add":1}}]}})"}};
+        const auto files = files_of({{"overflow", "overflow/content/a.json"}});
+        stage(files);
+        check(g.in->result.refused.empty(), "the overflow edit fits over the composition base");
+        apply_registry_files(files);
+        const auto refused = std::find_if(g_last_report.refused.begin(), g_last_report.refused.end(), [&](const auto& r) {
+            return r.mod == "overflow" && r.id == "game:material_t1_wood_logs" && r.field == "maxStack" &&
+                   r.reason.find(text) != std::string::npos;
+        });
+        check(refused != g_last_report.refused.end(), std::string("live overflow is refused with its reason: ") + text);
+        check(at<uint32_t>(WOOD_AT) == 10, "a refused overflow leaves the live value unchanged");
+    }
+}
+
 // a relative registry edit over the game's value, over a pack's value, re-evaluated when the pack is applied again
 void relative_over_packs_and_reload() {
     world();
@@ -2931,6 +2952,7 @@ int main() {
         {"live_recipe_report", live_recipe_report},
         {"live_formula_report", live_formula_report},
         {"report_caps_lists", report_caps_lists},
+        {"overflowing_live_operation_is_refused", overflowing_live_operation_is_refused},
         {"every_live_kind", every_live_kind},
         {"enum_refusal_names_the_kiln_field", enum_refusal_names_the_kiln_field},
         {"perks_costs_unlock_loot", perks_costs_unlock_loot},

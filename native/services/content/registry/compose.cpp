@@ -184,6 +184,35 @@ Value map_overlay(const Value& base_map, const std::string& map_field, const std
     return out;
 }
 
+bool evaluate(const std::vector<ChainRow>& rows, const Value& below, const FieldSpec& f, Value* out, std::string* why,
+              const ChainRow** refused) {
+    Value v = below;
+    if (refused) *refused = nullptr;
+    for (const ChainRow& r : rows) {
+        Value next;
+        bool ok;
+        if (r.element.on) {
+            if (!r.element_spec) {
+                *why = f.name + ": the element's field specification is missing";
+                ok = false;
+            } else ok = element_step(r.element, r.op, *r.element_spec, v, &next, why);
+        } else if (r.list != ListOp::None) {
+            next = list_step(r.list, r.list_values, v, &f);
+            ok = true;
+        } else {
+            const Value& base = r.op.base_game && r.game_base.kind != Value::None ? r.game_base : v;
+            ok = op_result(r.op, base, f, &next, why);
+        }
+        if (!ok) {
+            if (refused) *refused = &r;
+            return false;
+        }
+        v = std::move(next);
+    }
+    *out = std::move(v);
+    return true;
+}
+
 Value evaluate(const std::vector<ChainRow>& rows, const Value& below, const FieldSpec& f) {
     Value v = below;
     for (const ChainRow& r : rows) {
@@ -1769,7 +1798,15 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
             if (!element_step(el, w.op, es, from, &next, &why)) continue;
             r.element = el, r.element_spec = std::make_shared<const FieldSpec>(es), r.after = next;
         } else {
-            r.after = w.list == ListOp::None ? apply_op(w.op, from, *f) : list_step(w.list, w.list_values, from, f);
+            if (w.list == ListOp::None) {
+                std::string why;
+                if (!op_result(w.op, from, *f, &r.after, &why)) {
+                    const bool raw = is_raw_field(w.field.field);
+                    out.refused.push_back({w.mod, w.who, Stage::Alter, 0, w.field.text() + ": " + why, "",
+                                           w.field.registry, w.field.id, raw ? w.field.field.substr(4) : w.field.field, raw});
+                    continue;
+                }
+            } else r.after = list_step(w.list, w.list_values, from, f);
         }
         fo.result = r.after;
         fo.winner = w.who;
