@@ -14,9 +14,10 @@
 //! (`APPDIR`, `APPIMAGE`, `ARGV0`, `OWD`) do not go along. Outside an AppImage (`APPDIR` unset) nothing changes.
 //!
 //! An entry is the AppImage's when it lies under `$APPDIR` (as written, or as the file system resolves it), or inside
-//! a folder an AppImage runtime makes (a mount `.mount_<name><random>`, an extraction `appimage_extracted_<md5>`),
-//! whichever AppImage's that is (kiln#164 on 0.2.0-dev.32, [`AppImage`]): after an update in place the launcher
-//! restarts with the previous launcher's environment, whose mount stays, and `$APPDIR` names only the new one.
+//! a folder an AppImage runtime makes in the temporary folder (`$TMPDIR` or `/tmp`: a mount `.mount_<name><random>`,
+//! an extraction `appimage_extracted_<md5>`), whichever AppImage's that is (kiln#164 on 0.2.0-dev.32, [`AppImage`]):
+//! after an update in place the launcher restarts with the previous launcher's environment, whose mount stays, and
+//! `$APPDIR` names only the new one. A folder of the player's own named like that elsewhere stays.
 //!
 //! The desktop's opener (xdg-open, kde-open, gio, gdbus: the launcher's "Open folder", "Open", links) goes through
 //! [`desktop_command`]: the session's environment as it was before the AppImage started, as far as it can be told
@@ -83,10 +84,17 @@ fn launcher_only_removals(vars: &[(OsString, OsString)]) -> Vec<(OsString, Optio
 /// new mount and AppRun.wrapped puts the new mount's entries in front of the old one's, which stays mounted (the new
 /// launcher inherited the old runtime's keepalive pipe). So `$APPDIR` alone misses entries: the system's `gdbus`
 /// loaded the old mount's libglib 2.72 (kiln#164: "undefined symbol: g_string_free_and_steal").
+///
+/// A runtime makes its folders ([`runtime_folder`]) directly in its temporary folder, `$TMPDIR` or `/tmp`, and nowhere
+/// else: a folder of the player's own with a name of that form elsewhere (`~/.mount_nas001`, an AppImage they extracted
+/// and installed on purpose) is the host's.
 #[cfg(unix)]
 struct AppImage {
     /// `$APPDIR` tidied ([`tidy`]), and as the file system resolves it when that differs.
     roots: Vec<Vec<u8>>,
+    /// Where a runtime makes its folders, absolute and tidied, as written and as resolved: `$TMPDIR` (when set), `/tmp`,
+    /// and the folder `$APPDIR` is in.
+    temp: Vec<Vec<u8>>,
 }
 
 #[cfg(unix)]
@@ -94,32 +102,52 @@ impl AppImage {
     /// None outside an AppImage: `APPDIR` unset, empty or `/`. `real` resolves a path (links, `.`, `..`) when it exists.
     fn of(vars: &[(OsString, OsString)], real: &dyn Fn(&std::path::Path) -> Option<std::path::PathBuf>) -> Option<Self> {
         use std::os::unix::ffi::OsStrExt;
-        let v = vars.iter().find(|(k, _)| k == "APPDIR")?.1.as_os_str();
-        let mut roots: Vec<Vec<u8>> = Vec::new();
-        let written = tidy(v.as_bytes());
-        if written.len() > 1 {
-            roots.push(written);
+        let get = |name: &str| vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_os_str()).filter(|v| !v.is_empty());
+        // `p` tidied and as `real` resolves it (when it does), each once
+        let forms = |p: &OsStr| -> Vec<Vec<u8>> {
+            let mut out = vec![tidy(p.as_bytes())];
+            if let Some(r) = real(std::path::Path::new(p)) {
+                let r = tidy(r.as_os_str().as_bytes());
+                if !out.contains(&r) {
+                    out.push(r);
+                }
+            }
+            out
+        };
+        let roots: Vec<Vec<u8>> = forms(get("APPDIR")?).into_iter().filter(|r| r.len() > 1).collect();
+        if roots.is_empty() {
+            return None;
         }
-        if !v.is_empty()
-            && let Some(r) = real(std::path::Path::new(v))
-        {
-            let r = tidy(r.as_os_str().as_bytes());
-            if r.len() > 1 && !roots.contains(&r) {
-                roots.push(r);
+        let mut temp: Vec<Vec<u8>> = Vec::new();
+        let mut add = |p: Vec<u8>| {
+            if p.first() == Some(&b'/') && !temp.contains(&p) {
+                temp.push(p);
+            }
+        };
+        for t in get("TMPDIR").into_iter().chain([OsStr::new("/tmp")]) {
+            forms(t).into_iter().for_each(&mut add);
+        }
+        for r in &roots {
+            if let Some(i) = r.iter().rposition(|b| *b == b'/') {
+                add(if i == 0 { b"/".to_vec() } else { r[..i].to_vec() });
             }
         }
-        (!roots.is_empty()).then_some(Self { roots })
+        Some(Self { roots, temp })
     }
 
-    /// `entry` (an entry of a list, or a path) is the AppImage's: under one of [`Self::roots`], or an absolute path
-    /// through a folder an AppImage runtime makes ([`runtime_folder`]).
+    /// `entry` (an entry of a list, or a path) is the AppImage's: under one of [`Self::roots`], or inside a folder an
+    /// AppImage runtime makes ([`runtime_folder`]) in one of [`Self::temp`], whichever AppImage's it is.
     fn owns(&self, entry: &[u8]) -> bool {
         let e = tidy(entry);
-        self.roots.iter().any(|r| under(&e, r)) || (e.first() == Some(&b'/') && e.split(|b| *b == b'/').any(runtime_folder))
+        self.roots.iter().any(|r| under(&e, r))
+            || self.temp.iter().any(|t| {
+                let rest = if t == b"/" { e.strip_prefix(b"/") } else { e.strip_prefix(t.as_slice()).and_then(|r| r.strip_prefix(b"/")) };
+                rest.and_then(|r| r.split(|b| *b == b'/').next()).is_some_and(runtime_folder)
+            })
     }
 }
 
-/// A folder an AppImage runtime makes for a running AppImage, by its name:
+/// A folder an AppImage runtime makes for a running AppImage in its temporary folder, by its name:
 /// - its mount, `.mount_` + up to 6 bytes of the AppImage file's name + 6 letters or digits (mkdtemp's): the type 2
 ///   runtime and AppImageKit's (whose type 1 mount had no name part: `.mount_` + 6);
 /// - `--appimage-extract-and-run`'s folder, `appimage_extracted_` + the file's MD5 in hex.
@@ -344,8 +372,15 @@ where
 /// `cwd` is the host's, nothing changes.
 #[cfg(unix)]
 pub fn desktop_dir(cwd: &std::path::Path, vars: &[(OsString, OsString)]) -> Option<std::path::PathBuf> {
+    desktop_dir_with(cwd, vars, &real_path)
+}
+
+/// [`desktop_dir`], with `real` resolving `$APPDIR` and the temporary folders.
+#[cfg(unix)]
+fn desktop_dir_with(cwd: &std::path::Path, vars: &[(OsString, OsString)], real: &dyn Fn(&std::path::Path) -> Option<std::path::PathBuf>)
+    -> Option<std::path::PathBuf> {
     use std::os::unix::ffi::OsStrExt;
-    let image = AppImage::of(vars, &real_path)?;
+    let image = AppImage::of(vars, real)?;
     if !image.owns(cwd.as_os_str().as_bytes()) {
         return None;
     }
@@ -797,25 +832,43 @@ mod tests {
         assert_eq!(after(&fresh, &c, "XDG_DATA_DIRS"), after(&plasma(), &[], "XDG_DATA_DIRS"));
     }
 
+    /// The file system of a Fedora Atomic system (Bazzite): `/home` is a link to `/var/home`; what [`real_path`] gives
+    /// there for any path (the launcher's $APPDIR, $TMPDIR and /tmp exist while it runs).
+    fn bazzite(p: &Path) -> Option<PathBuf> {
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        let t = tidy(p.as_os_str().as_bytes());
+        let t = if t == b"/home" || t.starts_with(b"/home/") { [b"/var".as_slice(), &t].concat() } else { t };
+        Some(PathBuf::from(OsString::from_vec(t)))
+    }
+
     /// The runtime writes APPDIR from TMPDIR as it is written; AppRun.wrapped's entries start with the resolved folder.
     /// TMPDIR=/tmp/ gives APPDIR /tmp//.mount_..., a TMPDIR under /home (a link to /var/home on Bazzite and other
-    /// Fedora Atomic systems) gives APPDIR /home/... and entries /var/home/...: no entry started with APPDIR.
+    /// Fedora Atomic systems) gives APPDIR /home/... and entries /var/home/...: no entry started with APPDIR. A restart
+    /// after an update in place adds the old mount's entries, written and resolved the same way.
     #[test]
     fn appdir_written_otherwise_than_apprun_resolved_it() {
-        for (mount, real) in [
-            ("/tmp//.mount_kiln_lKoobjE", "/tmp/.mount_kiln_lKoobjE"),
-            ("/home/player/tmp/.mount_kiln_lKoobjE", "/var/home/player/tmp/.mount_kiln_lKoobjE"),
-            ("/run/user/1000/./.mount_Kiln LMJEMBn", "/run/user/1000/.mount_Kiln LMJEMBn"),
+        for (tmpdir, mount, real) in [
+            ("/tmp/", "/tmp//.mount_kiln_lKoobjE", "/tmp/.mount_kiln_lKoobjE"),
+            ("/home/player/tmp", "/home/player/tmp/.mount_kiln_lKoobjE", "/var/home/player/tmp/.mount_kiln_lKoobjE"),
+            ("/home/player/tmp/", "/home/player/tmp//.mount_kiln_lKoobjE", "/var/home/player/tmp/.mount_kiln_lKoobjE"),
+            ("/run/user/1000/.", "/run/user/1000/./.mount_Kiln LMJEMBn", "/run/user/1000/.mount_Kiln LMJEMBn"),
         ] {
-            let env = shipped_start(&plasma(), mount, real);
-            for c in [changes(env.clone()), desktop_changes(env.clone())] {
-                nothing_of_a_mount(&env, &c);
-                assert_eq!(after(&env, &c, "LD_LIBRARY_PATH"), None, "{mount}");
-                assert_eq!(after(&env, &c, "PATH").as_deref(), Some("/home/player/.local/bin:/usr/local/bin:/usr/bin"), "{mount}");
+            let mut before = plasma();
+            before.push(("TMPDIR".into(), tmpdir.into()));
+            let fresh = shipped_start(&before, mount, real);
+            let (old, old_real) = (mount.replace("lKoobjE", "lQ7fXwa"), real.replace("lKoobjE", "lQ7fXwa"));
+            let restarted = shipped_start(&shipped_start(&before, &old, &old_real), mount, real);
+            for env in [fresh, restarted] {
+                for c in [changes_with(env.clone(), &bazzite), desktop_changes_with(env.clone(), &bazzite)] {
+                    nothing_of_a_mount(&env, &c);
+                    assert_eq!(after(&env, &c, "LD_LIBRARY_PATH"), None, "{mount}");
+                    assert_eq!(after(&env, &c, "PATH").as_deref(), Some("/home/player/.local/bin:/usr/local/bin:/usr/bin"), "{mount}");
+                    assert_eq!(after(&env, &c, "TMPDIR").as_deref(), Some(tmpdir), "the session's own");
+                }
+                assert_eq!(after(&env, &desktop_changes_with(env.clone(), &bazzite), "XDG_DATA_DIRS"), after(&plasma(), &[], "XDG_DATA_DIRS"), "{mount}");
+                // the opener's working folder: AppRun.wrapped's chdir("<real>/usr"), as getcwd gives it
+                assert_eq!(desktop_dir_with(Path::new(&format!("{real}/usr")), &env, &bazzite), Some(PathBuf::from("/home/player")), "{mount}");
             }
-            assert_eq!(after(&env, &desktop_changes(env.clone()), "XDG_DATA_DIRS"), after(&plasma(), &[], "XDG_DATA_DIRS"), "{mount}");
-            // the opener's working folder: AppRun.wrapped's chdir("<real>/usr"), as getcwd gives it
-            assert_eq!(desktop_dir(Path::new(&format!("{real}/usr")), &env), Some(PathBuf::from("/home/player")), "{mount}");
         }
     }
 
@@ -825,8 +878,16 @@ mod tests {
     #[test]
     fn extracted_appimages_and_lookalikes() {
         let x = "tmp/appimage_extracted_0123456789abcdef0123456789abcdef";
-        let env = shipped_start(&plasma(), &format!("/home/player/{x}"), &format!("/var/home/player/{x}"));
-        let c = changes(env.clone());
+        let mut before = plasma();
+        before.push(("TMPDIR".into(), "/home/player/tmp".into()));
+        let env = shipped_start(&before, &format!("/home/player/{x}"), &format!("/var/home/player/{x}"));
+        let c = changes_with(env.clone(), &bazzite);
+        nothing_of_a_mount(&env, &c);
+        assert_eq!(after(&env, &c, "LD_LIBRARY_PATH"), None);
+        // an update in place restarted it from a mounted one: the old mount's entries go too
+        let env = shipped_start(&shipped_start(&before, "/home/player/tmp/.mount_kiln_lQ7fXwa", "/var/home/player/tmp/.mount_kiln_lQ7fXwa"),
+                                &format!("/home/player/{x}"), &format!("/var/home/player/{x}"));
+        let c = changes_with(env.clone(), &bazzite);
         nothing_of_a_mount(&env, &c);
         assert_eq!(after(&env, &c, "LD_LIBRARY_PATH"), None);
         // a folder extracted by hand, reached through a link: APPDIR is the link's path, AppRun.wrapped's the real one
@@ -847,6 +908,29 @@ mod tests {
             ("LD_LIBRARY_PATH", "/opt/.mount_point/lib:/opt/x/.mount_/lib:/data/appimage_extracted_notahash/lib:/usr/lib/.mount_kiln_lKoobjE_and_more/lib"),
         ]));
         assert_eq!(of(&c, "LD_LIBRARY_PATH"), None, "nothing to change: {c:?}");
+    }
+
+    /// Folders of the player's own whose names only look like a runtime's (a NAS mounted at ~/.mount_nas001, a backup
+    /// folder /srv/.mount_backups, an AppImage the player extracted and installed on purpose in a folder named as the
+    /// runtime names its extractions) are the host's: a runtime makes its folders in the temporary folder ($TMPDIR, /tmp)
+    /// and nowhere else, so only one there is an AppImage's. Every program the launcher starts keeps the player's entries.
+    #[test]
+    fn the_players_own_folders_that_only_look_like_a_runtime_folder_stay() {
+        let own = "/srv/.mount_backups/bin:/home/player/.mount_nas001/bin:\
+                   /home/player/Apps/appimage_extracted_0123456789abcdef0123456789abcdef/usr/bin";
+        let mut before = plasma();
+        before.retain(|(k, _)| k != "PATH");
+        before.extend(vars(&[
+            ("PATH", &format!("{own}:/home/player/.local/bin:/usr/local/bin:/usr/bin")),
+            ("LD_LIBRARY_PATH", "/home/player/.mount_nas001/lib:/opt/x/lib"),
+        ]));
+        let env = shipped_start(&shipped_start(&before, M1, M1), M2, M2);
+        for c in [changes(env.clone()), desktop_changes(env.clone())] {
+            assert_eq!(after(&env, &c, "PATH").as_deref(), Some(format!("{own}:/home/player/.local/bin:/usr/local/bin:/usr/bin").as_str()));
+            assert_eq!(after(&env, &c, "LD_LIBRARY_PATH").as_deref(), Some("/home/player/.mount_nas001/lib:/opt/x/lib"));
+        }
+        // the opener's working folder in one of them is the host's too
+        assert_eq!(desktop_dir(Path::new("/home/player/.mount_nas001/photos"), &env), None);
     }
 
     /// A real start of a host program from the shipped chain's environment (the restart after an update): the child
