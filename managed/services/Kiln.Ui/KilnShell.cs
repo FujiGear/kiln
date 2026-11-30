@@ -13,6 +13,9 @@
 // The bounded work area: 72-unit outer insets, centred at most 1992 units wide (ultrawide: the world shows at the sides).
 // Open 220 ms rising 6 units, close 150 ms easing in, the page settling 6 units sideways on a section change, all from the
 // tokens (immediate with reduced motion); the game's sounds for open, close, section change, back, hover and focus.
+// Back (B / Esc / the Back hint) unwinds: the modal, the page's own layer, the page's route, the focus to the rail, then
+// closes. The shell claims Back from kiln.ui every frame it is open (UiNative.ClaimBack, a 500 ms lease); on an older
+// kiln-ui.dll without the claim kiln.ui closes the menu on Escape and the shell opens it again when the press only unwound.
 // The world behind: kiln.screen's backdrop (lane backdrop, requested by UiEngine while the shell shows); where it does not draw
 // (the player's "Off", no kiln.screen) the shell dims the world itself (FlatDim).
 // Render thread, apart from Request and Key (any thread / the window thread).
@@ -78,15 +81,9 @@ internal static partial class KilnShell
     // lane C5: the confirmation drawn inside the shell (PLAN.md 5.2)
     static partial void ShellModal(ref IShellModal? modal);
 
-    // ---- integration seams (one switch each; nothing implements them on this branch) ----
-    // Lane D1's native "the host handles Back" flag (kiln.ui): while claimed, Escape and the pad's B no longer close the menu
-    // natively; they reach Kiln.Ui's key hook (Key) as Escape presses and the shell unwinds or closes itself. Unclaimed (an
-    // older kiln.ui): kiln.ui closes the menu on them and the shell opens it again when the press only unwound a level.
-    static partial void ClaimNativeBack(bool claim, ref bool claimed);
+    // ---- integration seams (nothing implements them on this branch) ----
     // Lane backdrop's UiBackdrop.FlatDim: true when kiln.screen draws no backdrop this frame and the shell dims the world itself.
     static partial void BackdropFlat(ref bool flat);
-    // Lane D1's input snapshot: the device used last and the pad glyph family ("xbox", "playstation", "nintendoSwitch").
-    static partial void InputFacts(ref ShellDevice? device, ref string glyphFamily);
     // The world's name for the header (the Server page's lane may know it), or null.
     static partial void WorldName(ref string? name);
 
@@ -107,12 +104,12 @@ internal static partial class KilnShell
     private sealed record Want(ShellSection Section, string? Target);
     private static Want? _request;          // any thread -> render thread
     private static int _steps;              // Q / E from the window thread
-    private static int _backs;              // Escape from the window thread (with the native Back claim)
     private static int _letters;            // A-Z pressed (bit per letter) for the pages, from the window thread
     private static volatile bool _holdKeys; // the page held the keys last frame (a text field, a capture)
     private static volatile bool _open;     // the model is open (the window thread's view)
 
-    private static bool _started, _nativeBack, _closeAsked, _appearing, _navVisible, _disabled, _visibleWas;
+    private static bool _padBack, _heldKeysBefore;  // this frame's B press; the page held the keys last frame (a text field)
+    private static bool _started, _claimed, _closeAsked, _appearing, _navVisible, _disabled, _visibleWas;
     private static MenuHost _lastHost = MenuHost.Standalone;
     private static string _glyphs = "xbox";
     private static uint _padHeld;
@@ -177,41 +174,30 @@ internal static partial class KilnShell
 
     // ---- the window thread ----
 
-    /// <summary>Kiln.Ui's key hook (UiEngine.Key, outside text fields): Q / E step the sections, Escape is Back (with the
-    /// native Back claim), letters are noted for the pages. True: the press is the shell's.</summary>
+    /// <summary>Kiln.Ui's key hook (UiEngine.Key, outside text fields): Q / E step the sections, letters are noted for the
+    /// pages. True: the press is the shell's. (Escape and the pad's B are read from ImGui each frame: Input.)</summary>
     internal static bool Key(uint vk, KeyMods mods, bool down, bool repeat, bool pad)
     {
-        if (!_open || !down || pad) return false;
-        if (vk == 0x1B)
-        {
-            if (!_nativeBack || repeat) return false;
-            Interlocked.Increment(ref _backs);
-            return true;
-        }
-        if (repeat || mods != KeyMods.None || _holdKeys) return false;
-        if (vk is >= 0x41 and <= 0x5A)
-        {
-            Interlocked.Or(ref _letters, 1 << (int)(vk - 0x41));
-            if (vk == 0x51) { Interlocked.Decrement(ref _steps); return true; }  // Q
-            if (vk == 0x45) { Interlocked.Increment(ref _steps); return true; }  // E
-        }
+        if (!_open || !down || pad || repeat || mods != KeyMods.None || _holdKeys) return false;
+        if (vk is < 0x41 or > 0x5A) return false;
+        Interlocked.Or(ref _letters, 1 << (int)(vk - 0x41));
+        if (vk == 0x51) { Interlocked.Decrement(ref _steps); return true; }  // Q
+        if (vk == 0x45) { Interlocked.Increment(ref _steps); return true; }  // E
         return false;
     }
 
-    /// <summary>Tests: the window thread's view of an open shell, the native Back claim, the page holding the keys.</summary>
-    internal static void SetForTests(bool open, bool nativeBack, bool holdKeys = false)
+    /// <summary>Tests: the window thread's view of an open shell and of the page holding the keys.</summary>
+    internal static void SetForTests(bool open, bool holdKeys = false)
     {
         _open = open;
-        _nativeBack = nativeBack;
         _holdKeys = holdKeys;
         Interlocked.Exchange(ref _steps, 0);
-        Interlocked.Exchange(ref _backs, 0);
         Interlocked.Exchange(ref _letters, 0);
     }
 
-    /// <summary>Tests: what the window thread queued (section steps, Back presses, letters) since the last call.</summary>
-    internal static (int Steps, int Backs, int Letters) TakeQueuedForTests() =>
-        (Interlocked.Exchange(ref _steps, 0), Interlocked.Exchange(ref _backs, 0), Interlocked.Exchange(ref _letters, 0));
+    /// <summary>Tests: what the window thread queued (section steps, letters) since the last call.</summary>
+    internal static (int Steps, int Letters) TakeQueuedForTests() =>
+        (Interlocked.Exchange(ref _steps, 0), Interlocked.Exchange(ref _letters, 0));
 
     // ---- the render thread ----
 
@@ -240,22 +226,20 @@ internal static partial class KilnShell
         {
             _started = true;
             UiGameLook.Preload();  // the game's art and sounds read now (the main menu), not at the first open
-            var claimed = false;
-            ClaimNativeBack(true, ref claimed);
-            _nativeBack = claimed;
         }
-        ShellDevice? reported = null;
-        InputFacts(ref reported, ref _glyphs);
+        var input = UiWidgets.Input;
         if (host != MenuHost.GamePage) GamePageHost.NotShown();
         var nativeOpen = host != MenuHost.None;
         if (nativeOpen) _lastHost = host;
-        var padBack = PadBackPressed();
+        var padBack = _padBack = PadBackPressed(ui, input);
+        _heldKeysBefore = _holdKeys;
         if (nativeOpen && !Nav.IsOpen) OpenNow(now, host);
         else if (!nativeOpen && Nav.IsOpen)
         {
-            // kiln.ui closed the menu: its key, code, the game page left, or Escape / B before the host can claim Back. A
-            // press that only unwound a level (a modal, the page's own layer, a route, focus to the rail) opens it again.
-            if (!_closeAsked && !_nativeBack && _lastHost == MenuHost.Standalone && (ui.KeyPressed(UiKey.Escape) || padBack) &&
+            // kiln.ui closed the menu: its key, code, the game page left; or, on a kiln-ui.dll without the Back claim (or
+            // after a hitch longer than its lease), Escape / B. A press that only unwound a level (a modal, the page's own
+            // layer, a route, focus to the rail) opens it again there.
+            if (!_closeAsked && !_claimed && _lastHost == MenuHost.Standalone && (ui.KeyPressed(UiKey.Escape) || padBack) &&
                 ShellNav.Unwound(DoBack(now)))
             {
                 Ui.MenuOpen = true;
@@ -263,6 +247,8 @@ internal static partial class KilnShell
             }
             else CloseNow(now, asked: false);
         }
+        // Back is the shell's while it is open (the lease lapses 500 ms after the last claim)
+        _claimed = Nav.IsOpen && UiNative.ClaimBack();
         if (Nav.IsOpen) TakeRequests(now);
         var visible = Motion.Visible;
         if (visible != _visibleWas)
@@ -281,7 +267,7 @@ internal static partial class KilnShell
             if (first) _appearing = true;
             return;  // the game's error popup is on top: the player uses it
         }
-        Observe(ui, reported, padBack);
+        Observe(ui, input, padBack);
         Draw(ui, now, alpha, drop);
     }
 
@@ -307,7 +293,6 @@ internal static partial class KilnShell
         _open = false;
         Volatile.Write(ref _request, null);
         Interlocked.Exchange(ref _steps, 0);
-        Interlocked.Exchange(ref _backs, 0);
         if (_lastHost != MenuHost.GamePage) UiGameLook.PlaySound(UiSound.Close);
         if (asked)
         {
@@ -376,41 +361,59 @@ internal static partial class KilnShell
         UiGameLook.PlaySound(UiSound.Tab);
     }
 
-    // The device used last, and whether keyboard / controller navigation shows (a mouse player's moves hide it).
-    private static void Observe(UiDraw ui, ShellDevice? reported, bool padBack)
+    // The device used last (kiln.ui's input snapshot when it is live, else what this frame saw), the controller glyph family,
+    // and whether keyboard / controller navigation shows (a mouse player's moves hide it).
+    private static void Observe(UiDraw ui, in UiWidgetInput input, bool padBack)
     {
         var pad = padBack || _padHeld != 0;
         var keys = ui.KeyPressed(UiKey.Up, true) || ui.KeyPressed(UiKey.Down, true) || ui.KeyPressed(UiKey.Left, true) ||
                    ui.KeyPressed(UiKey.Right, true) || ui.KeyPressed(UiKey.Tab) || ui.KeyPressed(UiKey.Enter) ||
                    Volatile.Read(ref _letters) != 0;
-        var mouse = false;
+        var mouse = input.Live && input.PointerMoved;
         if (ui.Pointer is { } p)
         {
             if (_pointerWas is { } was && (MathF.Abs(p.X - was.X) > 3 || MathF.Abs(p.Y - was.Y) > 3)) mouse = true;
             _pointerWas = (p.X, p.Y);
         }
         if (ui.ButtonHeld(UiMouseButton.Left) || ui.ButtonHeld(UiMouseButton.Right)) mouse = true;
+        ShellDevice? reported = input.Live ? input.Device == UiInputDevice.Gamepad ? ShellDevice.Gamepad : ShellDevice.Keyboard : null;
         Devices.Observe(pad, keys || mouse, reported);
+        _glyphs = GlyphField(input.Glyphs);
         if (pad || keys) _navVisible = true;
         else if (mouse) _navVisible = false;
     }
 
-    // The B button went down on any controller since the last frame (kiln.ui.input's view of the game's poll).
-    private static bool PadBackPressed()
+    /// <summary>The game's input art folder of a glyph family ("inputAssets.gamepadButtons.&lt;this&gt;.faceBottom").</summary>
+    internal static string GlyphField(UiGlyphFamily f) => f switch
     {
-        if (!PadInput.Available) return false;
+        UiGlyphFamily.PlayStation => "playstation",
+        UiGlyphFamily.Switch => "nintendoSwitch",
+        _ => "xbox",
+    };
+
+    // The B button went down since the last frame (ImGui's GamepadB; else kiln.ui.input's view of the game's poll), and
+    // which controller buttons are held now (the snapshot's, else the poll's).
+    private static bool PadBackPressed(UiDraw ui, in UiWidgetInput input)
+    {
+        if (input.Live)
+        {
+            var heldNow = (uint)input.PadHeld | (input.RightStick.Length() > 0.5f ? 1u << 31 : 0);
+            var b = ui.KeyPressed(UiKey.GamepadB) || (input.PadHeld.HasFlag(PadButtons.B) && (_padHeld & (uint)PadButtons.B) == 0);
+            _padHeld = heldNow;
+            return b;
+        }
+        if (!PadInput.Available) return ui.KeyPressed(UiKey.GamepadB);
         uint held = 0;
-        var b = false;
+        var down = false;
         for (var i = 0; i < 4; i++)
         {
             var st = PadInput.Read(i);
             if (!st.Connected) continue;
-            var bits = (uint)st.Buttons | (st.LeftStick.Length() > 0.5f || st.RightStick.Length() > 0.5f ? 1u << 31 : 0);
-            held |= bits;
-            if (st.IsDown(PadButtons.B) && (_padHeld & (uint)PadButtons.B) == 0) b = true;
+            held |= (uint)st.Buttons | (st.LeftStick.Length() > 0.5f || st.RightStick.Length() > 0.5f ? 1u << 31 : 0);
+            if (st.IsDown(PadButtons.B) && (_padHeld & (uint)PadButtons.B) == 0) down = true;
         }
         _padHeld = held;
-        return b;
+        return down || ui.KeyPressed(UiKey.GamepadB);
     }
 
     // ---- drawing ----
@@ -517,8 +520,9 @@ internal static partial class KilnShell
             steps += (rb ? 1 : 0) - (lb ? 1 : 0) + (stepClicked ? 1 : 0);
             if (steps != 0 && Nav.Step(steps)) SectionChanged(now);
         }
-        var backs = Interlocked.Exchange(ref _backs, 0) + (backClicked ? 1 : 0);
-        if (backs > 0 && DoBack(now) == ShellBackStep.Close) CloseNow(now, asked: true);
+        // B / Esc while the shell holds the claim (kiln.ui leaves them to it), not when a text field took Escape
+        var back = backClicked || (_claimed && !_heldKeysBefore && (ui.KeyPressed(UiKey.Escape) || _padBack));
+        if (back && DoBack(now) == ShellBackStep.Close) CloseNow(now, asked: true);
         if (Ctx.Requested is { } go) Navigate(go.Section, go.Target, now);
         if (Ctx.CloseRequested && Nav.IsOpen) CloseNow(now, asked: true);
     }
@@ -822,8 +826,12 @@ internal static partial class KilnShell
         else if (hovered) ui.DrawRect(UiLayer.Window, x, y, x + w, y + h, C(UiToken.Hover));
         if (focused && _navVisible)
         {
-            var o = (_t.Metric(UiMetric.FocusOffset) + _t.Metric(UiMetric.FocusWidth) / 2) * s;
-            ui.DrawRect(UiLayer.Window, x - o, y - o, x + w + o, y + h + o, C(UiToken.Gold), 0, _t.Metric(UiMetric.FocusWidth) * s);
+            if (UiWidgets.Available) ui.FocusRing(x, y, x + w, y + h);  // the widget set's outline
+            else
+            {
+                var o = (_t.Metric(UiMetric.FocusOffset) + _t.Metric(UiMetric.FocusWidth) / 2) * s;
+                ui.DrawRect(UiLayer.Window, x - o, y - o, x + w + o, y + h + o, C(UiToken.Gold), 0, _t.Metric(UiMetric.FocusWidth) * s);
+            }
         }
         var ink = selected || hovered ? UiToken.Ink : UiToken.Sub;
         var cy = y + h / 2;
@@ -894,8 +902,22 @@ internal static partial class KilnShell
         var words = new ShellHintWords(KilnText.T("shell.hints.sections"), KilnText.T("shell.hints.move"), KilnText.T("shell.hints.choose"),
             KilnText.T("shell.hints.back"));
         var bar = ShellHints.Compose(Devices.Device, PageHints, words, modal);
-        var x = w - L.Inset;
         bool back = false, step = false;
+        if (UiWidgets.Available)
+        {
+            // kiln.ui.widgets' hint bar, right-aligned in the bar's free part: the last device's key caps or glyphs
+            var owner = ShellHints.ToWidgets(bar, WidgetHints);
+            ui.PlaceNextWidget(L.Inset + 360 * s, y0, w - L.Inset, y1);
+            var hit = ui.HintBar(WidgetHints);
+            if (interactive && hit >= 0 && owner[hit] is var k && k >= 0)
+            {
+                back = bar[k].Action == ShellHintAction.Back;
+                step = bar[k].With == ShellHintAction.Next;
+            }
+            return (back, step);
+        }
+        // until kiln.ui.widgets is here: the same bar drawn by the shell
+        var x = w - L.Inset;
         for (var i = bar.Count - 1; i >= 0; i--)
         {
             var h = bar[i];
@@ -908,6 +930,8 @@ internal static partial class KilnShell
         }
         return (back, step);
     }
+
+    private static readonly List<UiHint> WidgetHints = [];
 
     private static bool Pad => Devices.Device == ShellDevice.Gamepad;
 

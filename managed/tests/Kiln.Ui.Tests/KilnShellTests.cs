@@ -69,23 +69,22 @@ public sealed class LayoutTests
 
 public sealed class KeyTests : IDisposable
 {
-    public void Dispose() => KilnShell.SetForTests(false, false);
+    public void Dispose() => KilnShell.SetForTests(false);
 
     private const uint Q = 0x51, E = 0x45, S = 0x53, Esc = 0x1B;
 
     [Fact]
     public void QAndEStepTheSectionsAndAreTheShells()
     {
-        KilnShell.SetForTests(open: true, nativeBack: false);
+        KilnShell.SetForTests(open: true);
         Assert.True(KilnShell.Key(E, KeyMods.None, down: true, repeat: false, pad: false));
         Assert.True(KilnShell.Key(E, KeyMods.None, true, false, false));
         Assert.True(KilnShell.Key(Q, KeyMods.None, true, false, false));
         Assert.False(KilnShell.Key(E, KeyMods.None, down: false, repeat: false, pad: false));  // a release
         Assert.False(KilnShell.Key(E, KeyMods.None, true, repeat: true, pad: false));           // a held key's repeat
         Assert.False(KilnShell.Key(E, KeyMods.Ctrl, true, false, false));                       // Ctrl+E is not E
-        var (steps, backs, letters) = KilnShell.TakeQueuedForTests();
+        var (steps, letters) = KilnShell.TakeQueuedForTests();
         Assert.Equal(1, steps);
-        Assert.Equal(0, backs);
         Assert.NotEqual(0, letters & (1 << ('E' - 'A')));
         Assert.NotEqual(0, letters & (1 << ('Q' - 'A')));
     }
@@ -93,29 +92,28 @@ public sealed class KeyTests : IDisposable
     [Fact]
     public void NothingIsTakenWhileClosedOrWhileThePageHoldsTheKeys()
     {
-        KilnShell.SetForTests(open: false, nativeBack: true);
+        KilnShell.SetForTests(open: false);
         Assert.False(KilnShell.Key(E, KeyMods.None, true, false, false));
-        Assert.False(KilnShell.Key(Esc, KeyMods.None, true, false, false));
-        KilnShell.SetForTests(open: true, nativeBack: false, holdKeys: true);
+        KilnShell.SetForTests(open: true, holdKeys: true);
         Assert.False(KilnShell.Key(Q, KeyMods.None, true, false, false));
-        Assert.Equal((0, 0, 0), KilnShell.TakeQueuedForTests());
+        Assert.Equal((0, 0), KilnShell.TakeQueuedForTests());
     }
 
     [Fact]
-    public void EscapeIsBackOnlyWhenTheHostClaimedIt()
+    public void EscapeAndThePadAreReadFromImGuiNotTakenHere()
     {
-        KilnShell.SetForTests(open: true, nativeBack: false);
-        Assert.False(KilnShell.Key(Esc, KeyMods.None, true, false, false));  // kiln.ui closes the menu itself then
-        KilnShell.SetForTests(open: true, nativeBack: true);
-        Assert.True(KilnShell.Key(Esc, KeyMods.None, true, false, false));
-        Assert.False(KilnShell.Key(Esc, KeyMods.None, true, repeat: true, pad: false));
-        Assert.Equal(1, KilnShell.TakeQueuedForTests().Backs);
+        // kiln.ui leaves Escape and B to the shell while it claims Back; the hook must not take them (UiEngine closes the top
+        // screen on Escape only while the menu is closed), so nothing acts twice
+        KilnShell.SetForTests(open: true);
+        Assert.False(KilnShell.Key(Esc, KeyMods.None, true, false, false));
+        Assert.False(KilnShell.Key(E, KeyMods.None, true, false, pad: true));
+        Assert.Equal((0, 0), KilnShell.TakeQueuedForTests());
     }
 
     [Fact]
     public void OtherLettersReachThePagesWithoutBeingTaken()
     {
-        KilnShell.SetForTests(open: true, nativeBack: false);
+        KilnShell.SetForTests(open: true);
         Assert.False(KilnShell.Key(S, KeyMods.None, true, false, false));
         Assert.False(KilnShell.Key(0x70 /* F1 */, KeyMods.None, true, false, false));
         var letters = KilnShell.TakeQueuedForTests().Letters;
@@ -127,13 +125,13 @@ public sealed class KeyTests : IDisposable
         Assert.False(ctx.Letter('1'));
     }
 
-    [Fact]
-    public void APadButtonIsNeverAShellKey()
-    {
-        KilnShell.SetForTests(open: true, nativeBack: true);
-        Assert.False(KilnShell.Key(Esc, KeyMods.None, true, false, pad: true));
-        Assert.Equal((0, 0, 0), KilnShell.TakeQueuedForTests());
-    }
+    [Theory]
+    [InlineData(0, "xbox")]
+    [InlineData(1, "xbox")]
+    [InlineData(2, "playstation")]
+    [InlineData(3, "nintendoSwitch")]
+    public void TheGlyphFamilyNamesTheGamesInputArt(int family, string field) =>
+        Assert.Equal(field, KilnShell.GlyphField((UiGlyphFamily)family));
 }
 
 public sealed class PageTests

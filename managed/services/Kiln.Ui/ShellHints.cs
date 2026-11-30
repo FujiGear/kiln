@@ -4,6 +4,8 @@
 // and feedback"; the mock's ui.js footer()). The actions are kiln.ui.widgets' KILN_UI_HINT_* (kiln_ui_widgets.h), so a
 // hint maps 1:1 onto the widget set's hint bar. Also the last-device rule until lane D1's input snapshot lands.
 // Render thread only.
+#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (UiHint)
+
 namespace Kiln;
 
 /// <summary>A hint's action: the same numbers as kiln.ui.widgets' <c>KILN_UI_HINT_*</c>.</summary>
@@ -116,6 +118,32 @@ internal static class ShellHints
         bar.Add(confirm ?? new ShellHint(ShellHintAction.Confirm, words.Choose));
         bar.Add(back ?? new ShellHint(ShellHintAction.Back, words.Back));
         return bar;
+    }
+
+    /// <summary>The bar as kiln.ui.widgets' hints (<see cref="UiDraw.HintBar"/>) into <paramref name="into"/> (cleared first):
+    /// a paired hint (Sections) is its first action with no words, then its second with the words; key legends join their
+    /// caps with "+" ("Ctrl F" -> "Ctrl+F"), the action's own key when empty. Returns, per widget hint, the index of the
+    /// shell hint it came from.</summary>
+    public static int[] ToWidgets(IReadOnlyList<ShellHint> bar, List<UiHint> into)
+    {
+        into.Clear();
+        var owner = new List<int>(bar.Count + 1);
+        for (var i = 0; i < bar.Count; i++)
+        {
+            var h = bar[i];
+            if (h.With is { } with)
+            {
+                var caps = h.Caps;
+                into.Add(new UiHint((UiHintAction)h.Action, "", h.Key.Length > 0 && caps.Length > 0 ? caps[0] : null, h.Disabled));
+                owner.Add(i);
+                into.Add(new UiHint((UiHintAction)with, h.Label, h.Key.Length > 0 && caps.Length > 1 ? caps[1] : null, h.Disabled));
+                owner.Add(i);
+                continue;
+            }
+            into.Add(new UiHint((UiHintAction)h.Action, h.Label, h.Key.Length > 0 ? string.Join('+', h.Caps) : null, h.Disabled));
+            owner.Add(i);
+        }
+        return owner.ToArray();
     }
 }
 
