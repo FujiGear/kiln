@@ -910,12 +910,13 @@ class Repository(unittest.TestCase):
         # 0.1.6 (category, equipSlot, placedTemplate, visualTemplate: read-only fields added); G11b: items 0.1.7 (toolWear added);
         # EMBER Q2: balance 0.1.3 (aliases playerLevelMax and shroudTime: other names, additive); EMBER Q1a: items 0.1.8 (glider,
         # altarSlot, placedMaterial, placedTerrain added), balance 0.1.4 (gemSalvage, fishing added); EMBER #10: items 0.1.9 (ammunition);
-        # dev.32.2 (reg-abilities): abilities 0.1.2 (each event of a kind as a list: releases ... impulses, added fields)
+        # dev.32.2 (reg-abilities): abilities 0.1.2 (each event of a kind as a list: releases ... impulses, added fields); abil-range:
+        # abilities 0.1.3 (timing.* and length up to the keen::Time range: a wider range)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
                          {"balance": "0.1.4", "drops": "0.1.0", "items": "0.1.9", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
-                          "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.2", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
+                          "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.3", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
     def test_dev32_r3c_storage_and_skill_values(self):
@@ -980,7 +981,7 @@ class Repository(unittest.TestCase):
         """dev.32's gamedata registries: experimental (KILNX031), 0.1.1 since round 2's added fields (buffs 0.1.2 since R2d's raw
         map), no raw paths, no entry add or remove, every field now."""
         m = rg.load(REPO)
-        for name, version in (("buffs", "0.1.2"), ("abilities", "0.1.2")):
+        for name, version in (("buffs", "0.1.2"), ("abilities", "0.1.3")):
             r = m.registries[name]
             # buffs 0.1.2 and abilities 0.1.1 (dev.32 round 2): J1b's sound, visual effect, camera shake and noise moments, R2c's
             # length, magnitude and tick interval, R2d's raw map
@@ -1041,6 +1042,32 @@ class Repository(unittest.TestCase):
         self.assertTrue(all(row.get("clientNeeds") for p, row in regmap.items()))
         # KILN124's table names paths a mod writes: a list of every event of a kind is none (a mod names one event, "#1")
         self.assertNotIn("#*", (REPO / rg.HINTS).read_text(encoding="utf-8"))
+
+    def test_dev32_2_ability_timing_full_range(self):
+        """abil-range (owner: no arbitrary caps): timing.<kind> and length take any duration the game's keen::Time holds, as the
+        event lists' times do: 0 to 9223372036 s (signed 64-bit nanoseconds in whole seconds; was 600). abilities 0.1.3 records it
+        in ids.lock.json as a widened range (additive, no breaking step); negative times stay refused (min 0)."""
+        m = rg.load(REPO)
+        self.assertEqual(m.errors, [])
+        r = m.registries["abilities"]
+        rows = {f.path: f for f in r.rows}
+        tmax = 9223372036
+        # the top value converts without overflow: tmax s in nanoseconds fits int64, one second more does not
+        self.assertLessEqual(tmax * 10**9, 2**63 - 1)
+        self.assertGreater((tmax + 1) * 10**9, 2**63 - 1)
+        scalars = ["length"] + [f"timing.{k}" for k in ("release", "hit", "cost", "buff", "sound", "effect", "shake", "noise")]
+        for p in scalars:
+            f = rows[p]
+            self.assertEqual((f.kind, f.spec["min"], f.spec["max"], f.spec["unit"], f.ops), ("time", 0, tmax, "s", "number"), p)
+        self.assertEqual(r.version, "0.1.3")
+        lock = rg.read_lock(REPO)["registries"]["abilities"]
+        self.assertEqual(lock["version"], "0.1.3")
+        self.assertEqual(lock["history"][-1], {"version": "0.1.3"})  # not a breaking step
+        for p in scalars:
+            self.assertEqual((lock["fields"][p]["min"], lock["fields"][p]["max"]), (0, tmax), p)
+        add, brk = rg.contract_change({"kind": "time", "min": 0, "max": 600}, {"kind": "time", "min": 0, "max": tmax})
+        self.assertEqual((add, brk), ([f"max 600 -> {tmax}"], []))
+        self.assertEqual(rg.lock_errors(m, rg.read_lock(REPO)), [])
 
     def test_dev32_impacts_and_launch(self):
         """dev.32 round 2: impacts (projectiles and areas, over templates), experimental 0.1.0, its kind read-only and its trait;

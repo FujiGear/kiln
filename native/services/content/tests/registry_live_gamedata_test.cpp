@@ -808,6 +808,60 @@ bool ability_leaf_is(const AbilityLeafCase& leaf, double want) {
 std::string ability_edit(const char* field, const std::string& op) {
     return "[{" + cast + "\"field\":\"" + field + "\",\"op\":" + op + "}]";
 }
+// abil-range (owner: no arbitrary caps): timing.<kind> and length take any duration the game's keen::Time holds, 0 to
+// 9223372036 s (signed 64-bit nanoseconds in whole seconds; was 600): above 600 s is written, reads back and reverts, set and
+// relative (the eventTime binder's own range check over the value below); the top value converts without overflow; a negative
+// time and one past the top are refused and write nothing.
+void ability_timing_and_length_take_any_game_duration() {
+    constexpr int64_t kTopNs = 9'223'372'036'000'000'000ll;  // 9223372036 s, below INT64_MAX (9223372036.854775807 s)
+    struct Case {
+        const char* field;
+        const char* op;
+        size_t at;
+        int64_t ns;
+        double reads;
+    };
+    const Case ok[] = {
+        {"timing.release", "3600", SPAWN0, 3'600'000'000'000ll, 3600},
+        {"timing.release", "{\"mul\":1000}", SPAWN0, 650'000'000'000ll, 650},
+        {"timing.release", "9223372036", SPAWN0, kTopNs, 9223372036.0},
+        {"length", "86400", CAST_LENGTH, 86'400'000'000'000ll, 86400},
+        {"length", "{\"add\":3600}", CAST_LENGTH, 3'602'083'000'000ll, 3602.083},
+        {"length", "9223372036", CAST_LENGTH, kTopNs, 9223372036.0},
+    };
+    int n = 90;
+    for (const auto& c : ok) {
+        gd_fresh();
+        const int64_t was = at<int64_t>(c.at);
+        RegistryLiveReply reply;
+        const auto h = begin_change(n, "a", ability_edit(c.field, c.op));
+        registry_live_commit(n, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(c.at) == c.ns,
+              std::string(c.field) + " " + c.op + " is written in the game's nanoseconds: " + reply.reason);
+        if (c.at == SPAWN0) check(at<int64_t>(SPAWN1) == c.ns && at<int64_t>(SPAWN2) == 900'000'000ll, "the moment moves whole, a later spawn stays");
+        check(num(read("abilities", "game:fire_cast", c.field)) == c.reads, std::string(c.field) + " reads back: " + read("abilities", "game:fire_cast", c.field));
+        registry_live_revert(n, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Reverted && at<int64_t>(c.at) == was, std::string(c.field) + " " + c.op + " reverts");
+        ++n;
+    }
+    const std::pair<const char*, const char*> refused[] = {
+        {"timing.release", "-0.5"}, {"length", "-1"}, {"timing.release", "9223372037"}, {"length", "9223372037"}, {"length", "{\"mul\":1e10}"},
+    };
+    for (const auto& [field, op] : refused) {
+        gd_fresh();
+        uint64_t h = 0;
+        RegistryLiveReply sub, reply;
+        check(registry_live_begin(n, "b", 4, &h) == KILN_OK, "begin");
+        registry_live_submit(n, h, doc_of("b", ability_edit(field, op)), &sub, nullptr);
+        registry_live_commit(n, h, &reply);
+        check((sub.accepted == 0 || reply.outcome == RegistryLiveOutcome::Refused) && at<int64_t>(SPAWN0) == 650'000'000ll &&
+                  at<int64_t>(SPAWN1) == 650'000'000ll && at<int64_t>(CAST_LENGTH) == 2'083'000'000ll,
+              std::string(field) + " " + op + " is refused and writes nothing: " + reply.reason);
+        registry_live_revert(n, h, &reply);
+        ++n;
+    }
+}
+
 void ability_list_leaf_write_read_revert() {
     for (const auto& leaf : ability_leaves) {
         gd_fresh();
@@ -1138,6 +1192,7 @@ int main() {
         {"buff_magnitude_read_write_revert", buff_magnitude_read_write_revert},
         {"buff_tick_interval_by_program", buff_tick_interval_by_program},
         {"ability_length_read_write_revert", ability_length_read_write_revert},
+        {"ability_timing_and_length_take_any_game_duration", ability_timing_and_length_take_any_game_duration},
         {"buff_raw_map_key_read_write_revert", buff_raw_map_key_read_write_revert},
         {"buff_raw_map_key_is_its_named_field", buff_raw_map_key_is_its_named_field},
         {"buff_raw_map_key_after_a_pack_moved_the_named_field", buff_raw_map_key_after_a_pack_moved_the_named_field},

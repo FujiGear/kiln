@@ -4,7 +4,7 @@
 
 Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied, and how long the ability lasts; since 0.1.2 each of its events of these kinds by its place (hits[2].time), and what some of them do: an impulse's push, a hit's lifetime, a buff's duration, the costs an event pays itself or skips. Costs are otherwise the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.
 
-Schema version 0.1.2, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.AbilityEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.3, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.AbilityEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -26,15 +26,15 @@ Groups of fields:
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
-| `timing.release` | time s 0..600 | now | number | 0.1.0 | mapped | now | When the ability releases what it spawns: a spell's projectile, a thrown item, a summon. |
-| `timing.hit` | time s 0..600 | now | number | 0.1.0 | mapped | now | When the ability's first hit or area effect starts (a weapon swing's hit, a slam's area). |
-| `timing.cost` | time s 0..600 | now | number | 0.1.0 | mapped | now | When the ability pays its cost (mana, stamina, a charge of the item). |
-| `timing.buff` | time s 0..600 | now | number | 0.1.0 | mapped | now | When the ability applies its first buff. |
-| `timing.sound` | time s 0..600 | now | number | 0.1.1 | mapped | now | When the ability's first sound plays (a cast's whoosh, a swing's sound). |
-| `timing.effect` | time s 0..600 | now | number | 0.1.1 | mapped | now | When the ability's first visual effect plays (a cast's flash at the hand). Only clients show it: a dedicated server has no use of it, Kiln clients take the server's value, a vanilla client keeps the game's. |
-| `timing.shake` | time s 0..600 | now | number | 0.1.1 | mapped | now | When the ability first shakes the camera. |
-| `timing.noise` | time s 0..600 | now | number | 0.1.1 | mapped | now | When the ability first makes a noise creatures can hear (a cast's or a swing's noise that draws enemies). |
-| `length` | time s 0..600 | now | number | 0.1.1 | mapped | now | How long the ability plays, in seconds from its start: when it ends, the character can act again (as far as the ability's own timing has not let it act earlier). The next time the ability plays takes the new length; one already playing keeps the end it started with. A moment set after the new end never comes. A looping ability or one kept going by its input (a held bow or staff) ends by its own rules, not at its length. |
+| `timing.release` | time s 0..9223372036 | now | number | 0.1.0 | mapped | now | When the ability releases what it spawns: a spell's projectile, a thrown item, a summon. |
+| `timing.hit` | time s 0..9223372036 | now | number | 0.1.0 | mapped | now | When the ability's first hit or area effect starts (a weapon swing's hit, a slam's area). |
+| `timing.cost` | time s 0..9223372036 | now | number | 0.1.0 | mapped | now | When the ability pays its cost (mana, stamina, a charge of the item). |
+| `timing.buff` | time s 0..9223372036 | now | number | 0.1.0 | mapped | now | When the ability applies its first buff. |
+| `timing.sound` | time s 0..9223372036 | now | number | 0.1.1 | mapped | now | When the ability's first sound plays (a cast's whoosh, a swing's sound). |
+| `timing.effect` | time s 0..9223372036 | now | number | 0.1.1 | mapped | now | When the ability's first visual effect plays (a cast's flash at the hand). Only clients show it: a dedicated server has no use of it, Kiln clients take the server's value, a vanilla client keeps the game's. |
+| `timing.shake` | time s 0..9223372036 | now | number | 0.1.1 | mapped | now | When the ability first shakes the camera. |
+| `timing.noise` | time s 0..9223372036 | now | number | 0.1.1 | mapped | now | When the ability first makes a noise creatures can hear (a cast's or a swing's noise that draws enemies). |
+| `length` | time s 0..9223372036 | now | number | 0.1.1 | mapped | now | How long the ability plays, in seconds from its start: when it ends, the character can act again (as far as the ability's own timing has not let it act earlier). The next time the ability plays takes the new length; one already playing keeps the end it started with. A moment set after the new end never comes. A looping ability or one kept going by its input (a held bow or staff) ends by its own rules, not at its length. |
 | `releases` | list of entries, at most 4096 | now | list | 0.1.2 | mapped | now | The ability's releases (what it spawns: a projectile, a thrown item, a summon) in the game's order: index i in a field path (releases[1].time) is the i-th release, and releases[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2. |
 | `releases[].time` | time s 0..9223372036 | now | number | 0.1.2 | mapped | now | When this event happens, in seconds from the ability's start. An edit moves this event alone; when timing.release is edited too, an event with a time of its own keeps it and timing.release moves the others of its moment. A time after the ability ends never comes. |
 | `hits` | list of entries, at most 4096 | now | list | 0.1.2 | mapped | now | The ability's hits and area effects in the game's order: index i in a field path (hits[1].time) is the i-th hit, and hits[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2. |
@@ -94,7 +94,9 @@ is Fireball I's quick cast). Times are seconds from the ability's start. The exi
 | `timing.noise` | it first makes a noise creatures can hear, which draws enemies (abilities 0.1.1) |
 
 `length` (abilities 0.1.1) is how long the ability plays, in seconds: the next playback takes a change (one already playing keeps
-its end), and a moment after the new end never comes. The existing `timing.*` and `length` ranges remain 0..600 seconds.
+its end), and a moment after the new end never comes. Since abilities 0.1.3 (0.2.0-dev.32.2) `timing.*` and `length` take any
+duration the game's time type holds, 0 to 9223372036 seconds, as the event lists' times do (they were 0..600 seconds); a negative
+time is refused.
 
 - `"field": "timing.release", "op": 0.45`, or `{"mul": 0.8}`. Each field is the **first** such moment: every event of the same kind
   at that moment moves with it, except events with their own list time edit (below). Every other event stays: later moments of
