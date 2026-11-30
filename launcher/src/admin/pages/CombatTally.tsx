@@ -66,6 +66,8 @@ export default function CombatTally() {
           </Stats>
         ) : null}
         {fetched.error && !rows.length ? <div className="k-error-text">{fetched.error.message}</div> : null}
+        {/* made to fit a phone (the narrow column set): .ka-table-fit skips the admin pages' 560 px phone minimum */}
+        <div className="ka-table-fit">
         <Table
           aria-label={t("kwDeck.tally.title")}
           rows={rows}
@@ -89,6 +91,7 @@ export default function CombatTally() {
           ]}
           empty={<EmptyState title={t("kwDeck.tally.empty")} hint={t("kwDeck.tally.emptyHint")} />}
         />
+        </div>
         <div className="k-hint">{t("kwDeck.tally.foot")}</div>
       </div>
     </Card>
