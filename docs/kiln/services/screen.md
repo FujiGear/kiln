@@ -117,21 +117,20 @@ GPU time per frame (`tests/test_gpu.py --bench`: frames back to back, the pass's
 
 | GPU | | 1920x1080 | 2560x1440 | 3840x2160 |
 |---|---|---|---|---|
-| NVIDIA RTX 3080 Ti | blurred | 0.13 ms | 0.23 ms | 0.47 ms |
-| | dimmed | 0.09 ms | 0.15 ms | 0.37 ms |
-| | one screen effect, for scale | 0.10 ms | 0.17 ms | 0.37 ms |
-| AMD Raphael iGPU (RADV, 2 CUs) | blurred | 1.2 ms | 2.2 ms | 4.7 ms |
+| NVIDIA RTX 3080 Ti | blurred | 0.08 ms | 0.13 ms | 0.27 ms |
+| | dimmed | 0.05 ms | 0.09 ms | 0.18 ms |
+| | one screen effect, for scale | 0.07 ms | 0.10 ms | 0.22 ms |
+| AMD Raphael iGPU (RADV, 2 CUs) | blurred | 1.2 ms | 2.1 ms | 4.7 ms |
 | | dimmed | 1.2 ms | 2.1 ms | 4.7 ms |
 | | one screen effect | 1.7 ms | 3.1 ms | 7.0 ms |
 
 The CPU, in the present: in the runner under the validation layer about 0.4 ms a frame blurred (eight steps recorded) and 0.25 ms
-dimmed, against 0.2 ms for an effect. The effect rows are the pass of the table above,
-timed the same way as the backdrop's (a desktop GPU sharing its clocks with the desktop): compare the rows, not the two tables.
+dimmed, against 0.2 ms for an effect.
 
 On an integrated GPU the cost is the frame's memory traffic and the full-size colour maths, not the blur: the blur does its sums at half
 size and less, and its full-size step is a filtered read, so it costs less than one screen effect and no more than the dim. At 4K the
 weakest iGPU (AMD Raphael, 2 CUs) is over the 3 ms budget, so there the backdrop steps aside to Kiln's plain dim; at 1920x1080 and
-2560x1440 it blurs. A stronger iGPU (a Steam Deck's 8 CUs at 1280x800, a Radeon 780M's 12) is far under it.
+2560x1440 it blurs. A stronger iGPU (a Steam Deck's 8 CUs at 1280x800, a Radeon 780M's 12) should be well under it (not measured).
 
 C, for a native plugin with a full-screen UI of its own:
 ```c

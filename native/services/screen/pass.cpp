@@ -42,7 +42,7 @@ constexpr uint32_t kMaxImages = 16;
 constexpr uint32_t kMaxWaits = 16;
 // Low end: the backdrop's fastest frame of a window of 31 (copy and steps, no effects in the frame) over this, and the blur is drawn dimmed
 // only; dimmed frames over it too, and the backdrop steps aside (Kiln's menus dim the game themselves). An AMD Raphael iGPU (2 CUs) needs
-// about 1.3 ms at 1920x1080 and 4.2 ms at 3840x2160 (docs/kiln/services/screen.md "The backdrop"), a discrete GPU a tenth of that or less.
+// about 1.2 ms at 1920x1080 and 4.7 ms at 3840x2160 (docs/kiln/services/screen.md "The backdrop"), a discrete GPU a fifteenth of that.
 constexpr float kBackdropBudgetMs = 3.0f;
 
 #define KSCREEN_DEVICE_FNS(X)                                                                                                       \
