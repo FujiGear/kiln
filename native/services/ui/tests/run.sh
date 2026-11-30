@@ -202,3 +202,10 @@ PYTHONDONTWRITEBYTECODE=1 python3 "$here/render_sigdb_test.py"
 # chat history's sigdb names are all gated by chat.ui.input; with the client exe installed, its layout resolves (read only)
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/chat_sigdb_test.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/per_caller_test.py"
+# Confirmation qualification reads static PE copies only; never launch these paths.
+echo "== ui_confirm_sigdb_test.py"
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+    python3 -I "$here/ui_confirm_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
+else
+    echo "SKIP confirmation signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
