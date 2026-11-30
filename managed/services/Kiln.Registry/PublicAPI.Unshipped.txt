@@ -44,3 +44,4 @@
 [KILNX031]Kiln.Registry.MovementStepHeight.Props.set -> void
 [KILNX031]Kiln.Registry.MovementStepHeight.Voxels.get -> double
 [KILNX031]Kiln.Registry.MovementStepHeight.Voxels.set -> void
+[KILNX031]Kiln.Registry.RegistryStage.Movement.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.MovementEntry!>!
