@@ -1616,6 +1616,9 @@ pub struct PackPreview {
     /// This file is the instance's installed version: [`repair`] can take the missing mods from it.
     #[serde(default)]
     pub installed_version: bool,
+    /// The player made this pack here: its Studio source and own profile ([super::studio::own_of]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<super::studio::OwnPack>,
 }
 
 /// What the install preview shows (nothing is imported).
@@ -1634,7 +1637,9 @@ pub fn inspect(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>) -> Result
     let instance = instances(dirs)?.into_iter().find(|(_, i)| i.pack == r.index.id).map(|(p, _)| p);
     let repair = instance.as_deref().and_then(|pid| lacking_of(dirs, pid).ok());
     let installed_version = instance.as_deref().and_then(|pid| read_base(dirs, pid).ok()).is_some_and(|(base, _)| same_version(&base, &r.index));
-    Ok(PackPreview { index: r.index, sha256: r.sha256, size: r.size, missing, present, code, optional, instance, repair, installed_version })
+    // never in the way of the preview: a Studio folder that cannot be read is no pack of the player's
+    let own = super::studio::own_of(dirs, None, &r.index).ok().flatten();
+    Ok(PackPreview { index: r.index, sha256: r.sha256, size: r.size, missing, present, code, optional, instance, repair, installed_version, own })
 }
 
 // ================================================================================================= instances
@@ -1917,6 +1922,131 @@ pub fn install(dirs: &DataDirs, game: Option<&GameInstall>, req: &InstallRequest
     }
     progress.report(Some(1.0), &format!("pack {} {} installed as profile {}", r.index.name, r.index.version, profile.name));
     Ok(InstallResult { profile, instance, imported, overrides, backup, activation })
+}
+
+/// What [update_own] did.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnUpdate {
+    pub profile: Profile,
+    /// The copy of the profile taken first (`<data>/backups/own-pack-<profile>-<time>/`: meta.json and config/).
+    pub backup: PathBuf,
+    /// Save backups taken first (one per game the profile is loaded on).
+    #[serde(default)]
+    pub saves: Vec<crate::saves::SaveBackup>,
+    pub imported: Vec<LibraryRef>,
+    /// Mod ids the profile now has from the pack: new to it, at the pack's version, gone from it.
+    pub added: Vec<String>,
+    pub updated: Vec<String>,
+    pub removed: Vec<String>,
+    /// Server-only mods of the pack this PC has no file of (a pack put together for game clients leaves them out): the
+    /// profile keeps its own entry, or goes without one it never had.
+    pub left: Vec<String>,
+}
+
+/// A copy of a profile's meta.json and config folder in a new `<data>/backups/own-pack-<pid>-<time>[-n]/`.
+fn backup_profile(dirs: &DataDirs, pid: &str) -> Result<PathBuf> {
+    let root = dirs.backups();
+    std::fs::create_dir_all(&root).map_err(crate::util::io_at(&root, "creating"))?;
+    let base = format!("own-pack-{pid}-{}", crate::util::ts_compact(crate::util::now_unix()));
+    let mut dest = root.join(&base);
+    for n in 2u32.. {
+        match std::fs::create_dir(&dest) {
+            Ok(()) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => dest = root.join(format!("{base}-{n}")),
+            Err(e) => return Err(crate::util::io_at(&dest, "creating")(e)),
+        }
+    }
+    let meta = dirs.profile(pid).join(crate::profile::META);
+    std::fs::copy(&meta, dest.join(crate::profile::META)).map_err(crate::util::io_at(&meta, "copying"))?;
+    let config = dirs.profile(pid).join("config");
+    if config.is_dir() {
+        crate::util::copy_tree(&config, &dest.join("config"))?;
+    }
+    // the copy of meta.json (all the update changes) on disk before the profile changes; config/, which the update
+    // never touches, is not flushed file by file (Windows cannot open a read-only settings file to flush it)
+    crate::durable::flush_file(&dest.join(crate::profile::META))?;
+    crate::durable::flush_tree(&dest)?;
+    crate::durable::flush_dir(&root)?;
+    Ok(dest)
+}
+
+/// Gives a creator's own profile the mods of a version of their pack ("Update your profile from the pack"): refused
+/// while a game the profile is loaded on runs; a save backup of each game it is loaded on and a copy of the profile
+/// (flushed to disk) first ([OwnUpdate::backup]), then the pack's client mods into the Library and the profile's mod
+/// lists as the pack's (its order, its late DLLs; a mod the profile had keeps its switch, a new one takes the pack's
+/// default), mods the pack does not have taken out. The pack layer
+/// stays out (the Studio builds it from its own folder) and so do the settings: the profile's config folder is the
+/// pack's source of them. The profile stays what it is (no instance record), nothing is activated or started.
+pub fn update_own(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&str>, progress: &mut dyn Progress) -> Result<OwnUpdate> {
+    let mut finder = crate::proc::Finder::default();
+    update_own_with(dirs, pid, zip_file, sha256, &mut |dir, exe| finder.find(dir, exe), progress)
+}
+
+/// [update_own] with the process lookup given (`find(game folder, exe name)`), for tests.
+pub(crate) fn update_own_with(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&str>,
+    find: &mut dyn FnMut(&Path, &str) -> Result<Option<crate::proc::ProcessInfo>>, progress: &mut dyn Progress) -> Result<OwnUpdate> {
+    let mut profile = crate::profile::get(dirs, pid)?;
+    if instance(dirs, pid)?.is_some() {
+        return Err(err(ErrorCode::Refused, format!("{} is an installed copy of a pack, not the pack's own profile", profile.name)));
+    }
+    // a game running with the profile loaded: its saves would be copied while it writes them, its mods changed under it
+    let active: Vec<String> = crate::profile::list(dirs)?.into_iter().find(|p| p.id == pid).map(|p| p.active).unwrap_or_default();
+    if !active.is_empty() {
+        for g in crate::game::known(dirs)?.into_iter().filter(|g| active.contains(&g.id)) {
+            if crate::profile::running_process_with(&g.path, &g.exe, &mut *find)?.is_some() {
+                return Err(err(ErrorCode::GameRunning, format!("Close the game first: {} is loaded in it.", profile.name)));
+            }
+        }
+    }
+    progress.report(Some(0.0), "backing up");
+    let saves = backup_active(dirs, pid, &format!("before updating profile {} from its pack", profile.name))?;
+    let backup = backup_profile(dirs, pid)?;
+    progress.report(Some(0.1), "checking the pack");
+    let (r, imported) = import_pack(dirs, zip_file, sha256, &|m| m.env().client != Need::Unsupported, &mut Scaled { inner: progress, from: 0.1, to: 0.9 })?;
+    let have: BTreeSet<(ModKind, String, String)> = crate::library::list(dirs, None)?.into_iter()
+        .flat_map(|e| e.versions.into_iter().map(move |v| (e.kind, e.id.clone(), v.hash))).collect();
+    let mut old: BTreeMap<(ModKind, String), ProfileMod> = BTreeMap::new();
+    for kind in ModKind::ALL {
+        for m in profile.mods.list(kind) {
+            old.insert((kind, m.id.clone()), m.clone());
+        }
+    }
+    let rank = |id: &str| r.index.order.kiln.iter().position(|x| x == id).unwrap_or(usize::MAX);
+    let mut list: Vec<&PackMod> = r.index.mods.iter().collect();
+    list.sort_by_key(|m| if m.kind == ModKind::Kiln { rank(&m.id) } else { 0 });
+    let (mut added, mut updated, mut left) = (Vec::new(), Vec::new(), Vec::new());
+    let mut mods = crate::profile::ProfileMods::default();
+    for m in list {
+        let mine = old.remove(&(m.kind, m.id.clone()));
+        if !have.contains(&(m.kind, m.id.clone(), m.hash.clone())) {
+            // a server-only mod this PC has no file of
+            if mine.as_ref().is_none_or(|p| p.hash != m.hash) {
+                left.push(m.id.clone());
+            }
+            if let Some(p) = mine {
+                mods.list_mut(m.kind).push(p);
+            }
+            continue;
+        }
+        match &mine {
+            None => added.push(m.id.clone()),
+            Some(p) if p.hash != m.hash => updated.push(m.id.clone()),
+            Some(_) => {}
+        }
+        let enabled = mine.as_ref().map(|p| p.enabled).unwrap_or_else(|| m.on(&BTreeMap::new()));
+        mods.list_mut(m.kind).push(ProfileMod { id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone(), enabled });
+    }
+    // the pack's layer in the profile (by hand; the Studio never puts it there) stays as it is
+    if let Some(l) = old.remove(&(ModKind::Kiln, r.index.layer_id())) {
+        mods.kiln.push(l);
+    }
+    let removed: Vec<String> = old.into_keys().map(|(_, id)| id).collect();
+    profile.mods = mods;
+    profile.late = r.index.order.late.clone();
+    let profile = crate::profile::save(dirs, &profile)?;
+    progress.report(Some(1.0), &format!("profile {} has the mods of {} {}", profile.name, r.index.name, r.index.version));
+    Ok(OwnUpdate { profile, backup, saves, imported, added, updated, removed, left })
 }
 
 // ================================================================================================= updates

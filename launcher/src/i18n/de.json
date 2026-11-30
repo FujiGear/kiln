@@ -5565,6 +5565,26 @@
       "untick": "Haken entfernen",
       "turnOn": "Einschalten",
       "turnOff": "Ausschalten"
+    },
+    "own": {
+      "title": "Du hast dieses Pack erstellt.",
+      "lead": "Spiele dein Profil „{name}“: Dort sind deine Einstellungen. Eine Kopie hätte eigene Einstellungen.",
+      "same": "Dein Profil hat dieselben Mods wie Version {version}.",
+      "differs.one": "Dein Profil weicht bei {count} Mod von Version {version} ab:",
+      "differs.other": "Dein Profil weicht bei {count} Mods von Version {version} ab:",
+      "diffBoth": "{name}: deine {mine}, die des Packs {theirs}",
+      "diffMine": "{name} {mine}: nur in deinem Profil",
+      "diffPack": "{name} {theirs}: nur im Pack",
+      "play": "Dein Profil spielen",
+      "playTip": "Lädt {name} und startet das Spiel.",
+      "update": "Dein Profil aus dem Pack aktualisieren",
+      "updateTip": "Dein Profil übernimmt die Mods des Packs. Kiln sichert vorher das Profil und deine Spielstände. Deine Einstellungen bleiben, wie sie sind.",
+      "copy": "Trotzdem eine Kopie installieren",
+      "copyTip": "Ein neues Profil mit den Mods des Packs und eigenen Einstellungen.",
+      "back": "Du hast dieses Pack erstellt: stattdessen dein Profil „{name}“ spielen",
+      "updated": "{name} hat jetzt die Mods des Packs",
+      "updatedDetail": "Eine Kopie des Profils, wie es war, liegt in {path}.",
+      "updateFailed": "{name} konnte nicht aktualisiert werden"
     }
   },
   "studio": {
@@ -5948,7 +5968,8 @@
       "problems": {
         "one": "{count} Fehler oder Warnung",
         "other": "{count} Fehler oder Warnungen"
-      }
+      },
+      "ownProfile": "Spiele und ändere Einstellungen in deinem Profil „{name}“: Die Einstellungen des Packs kommen von dort. Eine Testkopie hat eigene Einstellungen."
     },
     "credits": {
       "lead": "Öffentliche Packs nennen jede Mod: ihren Autor und einen https-Link, woher sie stammt. Kiln füllt aus, was es erkennt; prüf jede Zeile.",

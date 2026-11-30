@@ -5565,6 +5565,26 @@
       "untick": "Décocher",
       "turnOn": "Activer",
       "turnOff": "Désactiver"
+    },
+    "own": {
+      "title": "Vous avez créé ce pack.",
+      "lead": "Jouez votre profil « {name} » : vos réglages y sont. Une copie aurait ses propres réglages.",
+      "same": "Votre profil a les mêmes mods que la version {version}.",
+      "differs.one": "Votre profil diffère de la version {version} pour {count} mod :",
+      "differs.other": "Votre profil diffère de la version {version} pour {count} mods :",
+      "diffBoth": "{name} : le vôtre {mine}, celui du pack {theirs}",
+      "diffMine": "{name} {mine} : seulement dans votre profil",
+      "diffPack": "{name} {theirs} : seulement dans le pack",
+      "play": "Jouer votre profil",
+      "playTip": "Charge {name} et lance le jeu.",
+      "update": "Mettre à jour votre profil depuis le pack",
+      "updateTip": "Votre profil prend les mods du pack. Kiln sauvegarde d'abord le profil et vos parties. Vos réglages restent tels quels.",
+      "copy": "Installer une copie quand même",
+      "copyTip": "Un nouveau profil avec les mods du pack et ses propres réglages.",
+      "back": "Vous avez créé ce pack : jouer plutôt votre profil « {name} »",
+      "updated": "{name} a maintenant les mods du pack",
+      "updatedDetail": "Une copie du profil tel qu'il était se trouve dans {path}.",
+      "updateFailed": "Impossible de mettre à jour {name}"
     }
   },
   "studio": {
@@ -5948,7 +5968,8 @@
       "problems": {
         "one": "{count} erreur ou avertissement",
         "other": "{count} erreurs ou avertissements"
-      }
+      },
+      "ownProfile": "Jouez et changez les réglages dans votre profil « {name} » : les réglages du pack viennent de lui. Une copie de test a ses propres réglages."
     },
     "credits": {
       "lead": "Les packs publics créditent chaque mod : son auteur et un lien https vers son origine. Kiln remplit ce qu'il reconnaît ; vérifie chaque ligne.",

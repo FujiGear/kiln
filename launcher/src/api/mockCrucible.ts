@@ -10,6 +10,8 @@
 //                       is not read
 //   ?crucible=waiting   the first start after a pack page's Get Kiln whose name lost its code: the clipboard is read once
 //   ?crucible=resume    the download carried a pack code (Cinder Trails, K4TW-9XRB): its preview opens at start
+//   ?crucible=own       the player made "Ember run" (H7QK-3MZP, Pack Studio's ember-run from the profile of that name):
+//                       its preview leads with "You made this pack"; the published 1.0.0 has More Hotbars one version on
 // Tests and the console: __kilnCrucibleMock.link(url) (a kiln://crucible link arrives), .setOnline(bool),
 // .dropFromLibrary(kind, id) (a mod's versions leave the Library, as Library > Remove past the profiles that list it),
 // .requests() (every crucible/pack call with its arguments), .state(), .setChecks(versionId, checks) (Crucible's check
@@ -18,7 +20,7 @@ import type {
   Activation, BuiltPack, CrucibleInstallRequest, CrucibleInstallResult, CruciblePack, CruciblePreview, CrucibleShareRequest, CrucibleShareResult,
   CrucibleChecks, CrucibleShared, CrucibleStatus, CrucibleTrust, CrucibleUpdate, CrucibleUpdatePlan, CrucibleUpdateRequest, CrucibleUpdateResult, CrucibleVersion,
   ImportReport, KilnError, LibraryEntry, LibraryRef, ModKind, PackIndex, PackInstallRequest, PackInstallResult, PackInstance, PackLacking, PackMod, PackPreview,
-  PackRepairResult, PackUpdatePlan, Profile, SaveBackup,
+  PackRepairResult, PackUpdatePlan, OwnPack, OwnUpdateResult, Profile, SaveBackup,
 } from "./commands";
 import { MOD_KINDS, emptyMods } from "./kinds";
 
@@ -242,6 +244,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       game: { builds: p.builds, current: cur, fits: !p.builds.length || cur === null || p.builds.includes(cur) },
       kiln: { needs: p.kiln ?? null, ok: p.kilnOk !== false },
       trusted: !!p.pack.owner && trust.some((x) => x.id === p.pack.owner!.id),
+      own: ownOf(p, v),
     };
     return r;
   };
@@ -370,6 +373,33 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
     ] }] };
   };
 
+  // ?crucible=own: the player's own Studio pack on Crucible, its version made from the profile with one mod a version on
+  const OWN = { packId: "pck_ember", studio: "ember-run", profile: "ember-run" };
+  const bump = (v: string) => v.replace(/(\d+)\.(\d+)\.(\d+)$/, (_, a, b) => a + "." + (Number(b) + 1) + ".0");
+  if (d.seeded && FLAGS.has("own") && d.profiles.has(OWN.profile) && !packs.some((x) => x.pack.id === OWN.packId)) {
+    const prof = d.profiles.get(OWN.profile)!;
+    const mods = MOD_KINDS.flatMap((k) => (prof.mods[k] ?? []).map((x) => m(k, x.id, k === "kiln" && x.id === "more-hotbars" ? bump(x.version) : x.version,
+      d.library.find((e) => e.kind === k && e.id === x.id)?.name ?? x.id, 4, ME.name, SITE, x.enabled ? {} : { optional: true, on: false })));
+    packs.push({ pack: { ...pack(OWN.packId, "ember-run", "H7QK-3MZP", "Ember run", "A cosy loot run with friends", ME, 3, [26404966]), mods: mods.length },
+      builds: [26404966], description: "A cosy loot run with friends",
+      versions: [{ id: "pv_ember1", number: 1, version: "1.0.0", changes: null, status: "ready", published: ago(3), mods }] });
+  }
+  /** The player made this pack (studio::own_of): its profile and how that profile's mods differ from the version. */
+  const ownOf = (p: MockPack, v: MockVersion): OwnPack | null => {
+    const prof = FLAGS.has("own") && p.pack.id === OWN.packId ? d.profiles.get(OWN.profile) : undefined;
+    if (!prof) return null;
+    const mine = new Map(MOD_KINDS.flatMap((k) => (prof.mods[k] ?? []).map((x) => [k + "/" + x.id, x.version] as const)));
+    const differs: OwnPack["differs"] = [];
+    for (const x of v.mods) {
+      const have = mine.get(x.kind + "/" + x.id);
+      mine.delete(x.kind + "/" + x.id);
+      if (have === undefined) differs.push({ kind: x.kind, id: x.id, name: x.name, pack: x.version });
+      else if (have !== x.version) differs.push({ kind: x.kind, id: x.id, name: x.name, profile: have, pack: x.version });
+    }
+    for (const [key, ver] of mine) { const [kind, id] = key.split("/") as [ModKind, string]; differs.push({ kind, id, name: id, profile: ver }); }
+    return { studio: OWN.studio, profile: prof.id, profileName: prof.name, differs };
+  };
+
   // seeds (only with a flag: other tests count the Library's entries): the instance with an update waiting
   // (?crucible=packs, or =instance to load it), and (?crucible=shared) Ember run shared before
   if (d.seeded && (FLAGS.has("packs") || FLAGS.has("instance"))) {
@@ -478,6 +508,37 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
         const backups = Object.entries(d.activations).filter(([, act]) => act?.profileId === pid).map(([g]) => d.makeBackup(g, "modpack", "before updating pack " + p.pack.title, pid));
         return { plan, profile: clone(prof), instance: clone(next), imported: rep.imported, backups };
       }, 300);
+    },
+    // Update your profile from the pack (kiln_manage::crucible::own_update, studio::update_own_from): a copy of the
+    // profile first, then the version's mods (switches kept); never an instance, nothing activated
+    crucible_own_update: (a) => {
+      const req = a.request as { studio: string; target?: string; path?: string };
+      if (req.studio !== OWN.studio || !FLAGS.has("own")) err("not_found", "No pack '" + req.studio + "' in Pack Studio.");
+      if (!req.path && !online) err("network", "Kiln can't reach Crucible.");
+      const { p, v } = req.path ? { p: fromFile(req.path), v: latest(fromFile(req.path)) } : find(req.target ?? "");
+      if (p.pack.id !== OWN.packId) err("refused", "That version belongs to another pack.");
+      return d.startTask("crucible_own_update", "Update your profile from " + p.pack.title, ["Backing up your profile", "Downloading what changed", "Updating the profile"], (): OwnUpdateResult => {
+        const prof = clone(d.profiles.get(OWN.profile)!);
+        const before = new Map(MOD_KINDS.flatMap((k) => (prof.mods[k] ?? []).map((x) => [k + "/" + x.id, x] as const)));
+        const fresh = v.mods.filter((x) => !inLibrary(x.kind, x.id, x.version));
+        const rep = fresh.length ? d.importPaths(fresh.map(fileName)) : { imported: [] as LibraryRef[] };
+        indexHashes(fresh);
+        const added: string[] = [], updated: string[] = [];
+        for (const k of MOD_KINDS) prof.mods[k] = [];
+        for (const x of v.mods) {
+          const was = before.get(x.kind + "/" + x.id);
+          before.delete(x.kind + "/" + x.id);
+          if (!was) added.push(x.id); else if (was.version !== x.version) updated.push(x.id);
+          const hash = d.library.find((l) => l.kind === x.kind && l.id === x.id)?.versions.find((y) => y.version === x.version)?.hash ?? kdh(x.kind, x.id, x.version);
+          prof.mods[x.kind].push({ id: x.id, version: x.version, hash, enabled: was ? was.enabled : !(x.optional && !x.on) });
+        }
+        prof.generation++;
+        prof.updated = now();
+        d.profiles.set(prof.id, prof);
+        const stamp = now().replace(/[-:]/g, "").replace(/\.\d+/, "");
+        return { profile: clone(prof), backup: "/home/player/.local/share/kiln/backups/own-pack-" + prof.id + "-" + stamp, saves: [], imported: rep.imported,
+          added, updated, removed: [...before.values()].map((x) => x.id), left: [] };
+      }, 250);
     },
     pack_lacking: (a): PackLacking => lackingOf(String(a.profileId)),
     // Download missing mods: writes only the Library (allowed while the game runs); the profile, the instance and its
@@ -601,7 +662,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       const pv = preview(p, latest(p));
       const installed = pv.instance ? instances.get(pv.instance) : undefined;
       return { index: { ...pv.index, crucible: undefined }, sha256: hex("file" + path), size: pv.size, missing: pv.missing, present: pv.present, code: pv.code, optional: pv.optional, instance: pv.instance,
-        ...(pv.instance ? { repair: pv.repair, installedVersion: installed?.version === latest(p).version } : {}) };
+        ...(pv.instance ? { repair: pv.repair, installedVersion: installed?.version === latest(p).version } : {}), own: pv.own ?? null };
     },
     pack_install: (a) => {
       const gameId = String(a.gameId);

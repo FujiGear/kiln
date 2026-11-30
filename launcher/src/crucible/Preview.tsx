@@ -9,6 +9,8 @@
 // missing mods (crucible_repair: only those mods, into the Library; the profile, its version and settings stay, nothing
 // is loaded or started, so it may run while the game does). Load it alone would start the game without them: with direct
 // paths the activation names their missing Library folders, and only Copy mode refuses ("not in the library").
+// A pack the player made in Pack Studio here (`own`) leads with "You made this pack: play your profile" (./OwnPack.tsx):
+// Play your profile, Update your profile from the pack when its mods differ from the version shown, Install a copy anyway.
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -24,6 +26,8 @@ import { missingCount, missingLine, repairLabel } from "./repair";
 export { missingCount, missingLine, repairLabel } from "./repair";
 import { usePlayControl } from "../shell/play";
 import { crk, crucibleError, refreshCrucible, useCrucibleUi, useUpdates, type PreviewSource } from "./state";
+import { leadsWithOwn } from "./own";
+import { OwnPackBody, OwnPackButtons } from "./OwnPack";
 
 /** One mod of a pack as the preview lists it. */
 export interface PreviewMod {
@@ -46,6 +50,8 @@ export interface PreviewModel {
   repair: api.PackLacking | null;
   /** Where Download missing mods takes them from: Crucible, this file (it is the installed version), or nowhere here. */
   repairFrom: "crucible" | "file" | null;
+  /** The player made this pack in Pack Studio here: the dialog leads with playing its own profile (null: not theirs). */
+  own: api.OwnPack | null;
 }
 
 const has = (list: LibraryRef[], m: { kind: api.ModKind; id: string; version: string }) => list.some((r) => r.kind === m.kind && r.id === m.id && r.version === m.version);
@@ -64,7 +70,7 @@ export function fromCrucible(p: CruciblePreview, target: string): PreviewModel {
     link: p.pack.url || null, mods: modsOf(p.index, p.missing, p.code), size: p.size, download: p.download, fresh: p.missing.filter((r) => !r.id.startsWith("pack.")).length,
     present: p.present.length, optional: p.optional, fits: p.game.fits, builds: p.game.builds, current: p.game.current, kiln: p.kiln, trusted: p.trusted,
     uploading: null, instance: p.instance, target: p.version.id, changes: p.version.changes, checks: p.version.checks ?? null,
-    repair: p.instance ? p.repair ?? null : null, repairFrom: p.instance ? "crucible" : null,
+    repair: p.instance ? p.repair ?? null : null, repairFrom: p.instance ? "crucible" : null, own: p.own ?? null,
   };
 }
 
@@ -76,7 +82,7 @@ export function fromUploading(u: api.CrucibleUploading, target: string): Preview
     version: "", number: null, upvotes: p.upvotes, comments: p.comments, cover: coverFor(p.id, p.icon), code: p.code || null, link: p.url || null,
     mods: [], size: 0, download: 0, fresh: 0, present: 0, optional: {}, fits: true, builds: p.builds, current: null, kiln: { needs: null, ok: true },
     trusted: false, uploading: Math.round(u.uploading.progress * 100), instance: null, target: null, changes: null, checks: null,
-    repair: null, repairFrom: null,
+    repair: null, repairFrom: null, own: null,
   };
 }
 
@@ -100,7 +106,7 @@ export function fromFile(p: PackPreview, path: string, game: GameInstall | null)
     mods: modsOf(p.index, p.missing, p.code), size: p.size, download: p.missing.reduce((s, r) => s + sizeOf(r), 0), fresh: p.missing.filter((r) => !r.id.startsWith("pack.")).length,
     present: p.present.length, optional: p.optional, fits: !builds.length || current === null || builds.includes(current), builds, current,
     kiln: { needs: null, ok: true }, trusted: false, uploading: null, instance: p.instance ?? null, target: null, changes: p.index.changes ?? null, checks: null,
-    repair: p.instance ? p.repair ?? null : null, repairFrom: p.instance && p.installedVersion ? "file" : null,
+    repair: p.instance ? p.repair ?? null : null, repairFrom: p.instance && p.installedVersion ? "file" : null, own: p.own ?? null,
   };
 }
 
@@ -249,6 +255,9 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
   const [showMods, setShowMods] = useState(false);
   const [busy, setBusy] = useState<"install" | "play" | "repair" | null>(null);
   const [repairTask, setRepairTask] = useState<string | null>(null);
+  // a pack the player made here: "Play your profile" first; Install a copy anyway shows the install as for anyone
+  const [copy, setCopy] = useState(false);
+  const [ownBusy, setOwnBusy] = useState<"play" | "update" | null>(null);
   const task = useTasks((s) => (repairTask ? s.tasks[repairTask] : undefined));
   const install = useInstallPack();
   const repairPack = useRepairPack();
@@ -312,7 +321,42 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
       close();
     } catch (e) { toast.error(e); }
   };
-  const footer = (
+  const own = leadsWithOwn(m, copy) ? m!.own : null;
+  const ownBlock = !game ? t("crucible.preview.noGame") : status.data?.running ? t("crucible.err.gameRunning") : null;
+  // Play your profile: the pack's own profile is loaded (and the game started when it can be): never another copy
+  const playOwn = async () => {
+    if (!m?.own || !game) return;
+    const o = m.own;
+    setOwnBusy("play");
+    try {
+      await api.profileActivate(o.profile, game.id);
+      refreshCrucible(qc, game.id);
+      close();
+      if (ctl.canPlay) ctl.play("profile", o.profile); else toast.ok(t("crucible.preview.loaded", { name: o.profileName }));
+    } catch (e) { toast.error(e); } finally { setOwnBusy(null); }
+  };
+  // Update your profile from the pack: the version shown (or the dropped file) gives the profile its mods, after a copy
+  // of the profile and a save backup (crucible_own_update); the settings stay the profile's
+  const updateOwn = async () => {
+    if (!m?.own) return;
+    const o = m.own;
+    setOwnBusy("update");
+    try {
+      const req = source.kind === "file" ? { studio: o.studio, path: source.path } : { studio: o.studio, target: m.target ?? undefined };
+      const r = await runTask<api.OwnUpdateResult>(() => api.crucibleOwnUpdate(game?.id ?? null, req), { quiet: true });
+      refreshCrucible(qc, game?.id);
+      toast.ok(t("crucible.own.updated", { name: r.profile.name }), t("crucible.own.updatedDetail", { path: r.backup }));
+      await q.refetch();
+    } catch (e) { toast.error(crucibleError(e), t("crucible.own.updateFailed", { name: o.profileName })); }
+    finally { setOwnBusy(null); }
+  };
+  const footer = own ? (
+    <>
+      <Button variant="ghost" onClick={close} disabled={!!ownBusy}>{t("common.cancel")}</Button>
+      <OwnPackButtons own={own} busy={ownBusy} block={ownBlock} updateBlock={status.data?.running ? t("crucible.err.gameRunning") : null}
+        onPlay={() => void playOwn()} onUpdate={() => void updateOwn()} onCopy={() => setCopy(true)} />
+    </>
+  ) : (
     <>
       <Button variant="ghost" onClick={close} disabled={!!busy}>{t("common.cancel")}</Button>
       {/* missing mods: Download missing mods next to See changes or Load it (the update is never taken silently) */}
@@ -334,7 +378,7 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
     </>
   );
   return (
-    <Modal open onClose={close} locked={!!busy} width={640} title={m ? m.title : t("crucible.preview.title")} footer={footer}>
+    <Modal open onClose={close} locked={!!busy || !!ownBusy} width={640} title={m ? m.title : t("crucible.preview.title")} footer={footer}>
       <div className="kcr-preview" data-testid="crucible-preview">
         {q.isLoading ? <Skeleton lines={5} /> : q.error ? (
           <div data-testid="crucible-preview-error"><Banner tone="err" title={t("crucible.preview.cantOpen")}>{crucibleError(q.error)}</Banner></div>
@@ -371,6 +415,10 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
               </Banner></div>
             )}
             {source.kind === "file" && <Checks q={checks} />}
+            {own ? <OwnPackBody own={own} version={m.version} hint={ownBlock} /> : <>
+            {m.own && copy && (
+              <p className="kcr-p" data-testid="crucible-own-back"><button type="button" className="k-link" disabled={!!busy} onClick={() => setCopy(false)}>{t("crucible.own.back", { name: m.own.profileName })}</button></p>
+            )}
             {m.instance ? (
               <p className="kcr-p" data-testid="crucible-has-instance">{update ? t("crucible.preview.haveUpdate", { version: update.to.version }) : t("crucible.preview.have")}</p>
             ) : <p className="kcr-p">{t("crucible.preview.ownProfile")}</p>}
@@ -424,6 +472,7 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
                 {!hint && !trusted && !trust && <p className="k-hint kcr-tick-hint" data-testid="crucible-tick-first">{t("crucible.preview.tickFirst")}</p>}
               </div>
             )}
+            </>}
           </>
         )}
       </div>

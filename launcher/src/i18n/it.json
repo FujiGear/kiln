@@ -5565,6 +5565,26 @@
       "untick": "Togli la spunta",
       "turnOn": "Accendi",
       "turnOff": "Spegni"
+    },
+    "own": {
+      "title": "Hai creato tu questo pack.",
+      "lead": "Gioca il tuo profilo \"{name}\": le tue impostazioni sono lì. Una copia avrebbe impostazioni proprie.",
+      "same": "Il tuo profilo ha le stesse mod della versione {version}.",
+      "differs.one": "Il tuo profilo differisce dalla versione {version} per {count} mod:",
+      "differs.other": "Il tuo profilo differisce dalla versione {version} per {count} mod:",
+      "diffBoth": "{name}: la tua {mine}, quella del pack {theirs}",
+      "diffMine": "{name} {mine}: solo nel tuo profilo",
+      "diffPack": "{name} {theirs}: solo nel pack",
+      "play": "Gioca il tuo profilo",
+      "playTip": "Carica {name} e avvia il gioco.",
+      "update": "Aggiorna il tuo profilo dal pack",
+      "updateTip": "Il tuo profilo prende le mod del pack. Kiln fa prima un backup del profilo e dei tuoi salvataggi. Le tue impostazioni restano come sono.",
+      "copy": "Installa comunque una copia",
+      "copyTip": "Un nuovo profilo con le mod del pack e impostazioni proprie.",
+      "back": "Hai creato tu questo pack: gioca invece il tuo profilo \"{name}\"",
+      "updated": "{name} ora ha le mod del pack",
+      "updatedDetail": "Una copia del profilo com'era si trova in {path}.",
+      "updateFailed": "Impossibile aggiornare {name}"
     }
   },
   "studio": {
@@ -5948,7 +5968,8 @@
       "problems": {
         "one": "{count} errore o avviso",
         "other": "{count} errori o avvisi"
-      }
+      },
+      "ownProfile": "Gioca e cambia le impostazioni nel tuo profilo \"{name}\": le impostazioni del pack vengono da lì. Una copia di prova ha impostazioni proprie."
     },
     "credits": {
       "lead": "I pack pubblici danno credito a ogni mod: il suo autore e un link https alla sua origine. Kiln compila ciò che riconosce; controlla ogni riga.",

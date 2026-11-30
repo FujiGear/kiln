@@ -5926,6 +5926,25 @@
       "untick": "取消勾选",
       "turnOn": "开启",
       "turnOff": "关闭"
+    },
+    "own": {
+      "title": "这是你制作的整合包。",
+      "lead": "使用你的配置“{name}”游玩：你的设置都在那里。副本会有自己的设置。",
+      "same": "你的配置与版本 {version} 的模组相同。",
+      "differs.other": "你的配置与版本 {version} 有 {count} 个模组不同：",
+      "diffBoth": "{name}：你的 {mine}，整合包的 {theirs}",
+      "diffMine": "{name} {mine}：仅在你的配置中",
+      "diffPack": "{name} {theirs}：仅在整合包中",
+      "play": "使用你的配置游玩",
+      "playTip": "加载 {name} 并启动游戏。",
+      "update": "从整合包更新你的配置",
+      "updateTip": "你的配置将使用整合包的模组。Kiln 会先备份配置和你的存档。你的设置保持不变。",
+      "copy": "仍然安装副本",
+      "copyTip": "一个带有整合包模组和独立设置的新配置。",
+      "back": "这是你制作的整合包：改为使用你的配置“{name}”游玩",
+      "updated": "{name} 现在使用整合包的模组",
+      "updatedDetail": "配置原样的副本位于 {path}。",
+      "updateFailed": "无法更新 {name}"
     }
   },
   "studio": {
@@ -6295,7 +6314,8 @@
       },
       "problems": {
         "other": "{count} 个错误或警告"
-      }
+      },
+      "ownProfile": "在你的配置“{name}”中游玩并更改设置：整合包的设置来自那里。测试副本有自己的设置。"
     },
     "credits": {
       "lead": "公开整合包要为每个模组署名：作者和来源的 https 链接。Kiln 会填好它识别出的内容；请逐行核对。",

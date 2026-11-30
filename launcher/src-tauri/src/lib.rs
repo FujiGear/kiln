@@ -379,6 +379,7 @@ pub fn run() {
             commands::crucible::crucible_update_plan,
             commands::crucible::crucible_update,
             commands::crucible::crucible_repair,
+            commands::crucible::crucible_own_update,
             commands::crucible::crucible_share,
             commands::crucible::crucible_shared,
             commands::crucible::crucible_trust,

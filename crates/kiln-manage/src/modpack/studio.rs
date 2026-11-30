@@ -468,6 +468,115 @@ pub fn list(dirs: &DataDirs) -> Result<Vec<StudioSummary>> {
     Ok(out)
 }
 
+// ================================================================================================= your own pack
+
+/// A pack the player is about to install that they made here: its Studio source and the profile it is built from. The
+/// install and join dialogs lead with "You made this pack: play your profile" instead of another copy, whose settings
+/// would be its own (AlphaNovaLight: a copy of his own pack split his settings between two profiles).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnPack {
+    /// The Studio pack's id (<data>/studio/<id>).
+    pub studio: String,
+    /// The pack's own profile.
+    pub profile: String,
+    pub profile_name: String,
+    /// Where the profile's mods differ from the version shown (empty: the same mods at the same versions).
+    pub differs: Vec<OwnModDiff>,
+}
+
+/// One mod that differs between the pack's own profile and a version of the pack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnModDiff {
+    pub kind: ModKind,
+    pub id: String,
+    /// The version's name for it (the mod id when it has none or the version lacks it).
+    pub name: String,
+    /// In the profile (None: only the version has it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    /// In the version (None: only the profile has it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack: Option<String>,
+}
+
+/// How a profile's mods differ from a version of its pack: by kind and id, a mod only one side has or the two at another
+/// build (kdh1). The switches are not compared (a mod switched off in the profile is an optional mod of the pack), nor
+/// the pack layer (built from the Studio's own folder) or the settings.
+pub fn own_diff(profile: &crate::profile::Profile, ix: &pack::PackIndex) -> Vec<OwnModDiff> {
+    let mut mine: BTreeMap<(ModKind, String), (String, String)> = BTreeMap::new();
+    for kind in ModKind::ALL {
+        for m in profile.mods.list(kind) {
+            mine.insert((kind, m.id.clone()), (m.version.clone(), m.hash.clone()));
+        }
+    }
+    let layer = ix.layer_id();
+    mine.retain(|(_, id), _| *id != layer);
+    let mut out = Vec::new();
+    for m in &ix.mods {
+        let name = m.name.clone().unwrap_or_else(|| m.id.clone());
+        match mine.remove(&(m.kind, m.id.clone())) {
+            None => out.push(OwnModDiff { kind: m.kind, id: m.id.clone(), name, profile: None, pack: Some(m.version.clone()) }),
+            Some((v, h)) if h != m.hash => out.push(OwnModDiff { kind: m.kind, id: m.id.clone(), name, profile: Some(v), pack: Some(m.version.clone()) }),
+            Some(_) => {}
+        }
+    }
+    for ((kind, id), (v, _)) in mine {
+        out.push(OwnModDiff { kind, name: id.clone(), id, profile: Some(v), pack: None });
+    }
+    out
+}
+
+/// The Studio source a version of a pack was made from on this PC, with its profile (None: the player did not make it
+/// here, or its profile is gone). A Crucible pack (`crucible_pack`: the pack Crucible answered with) is matched by the
+/// Crucible pack the source published to, never by the index id alone (another creator may use the same one). A pack
+/// file (`crucible_pack` None) names any pack it likes, its id and its own Crucible reference alike: it is matched by
+/// its Crucible reference, else its id, and only while the Library already has every mod a game client takes from it
+/// ([brings_nothing_new]), so another creator's pack with the same id never skips the install's question.
+pub fn own_of(dirs: &DataDirs, crucible_pack: Option<&str>, ix: &pack::PackIndex) -> Result<Option<OwnPack>> {
+    let on_crucible = crucible_pack.or_else(|| ix.crucible.as_ref().and_then(|c| c.pack.as_deref()));
+    for s in list(dirs)? {
+        let hit = match on_crucible {
+            Some(p) => s.published.as_ref().is_some_and(|x| x.pack == p),
+            None => s.id == ix.id,
+        };
+        if !hit || (crucible_pack.is_none() && !brings_nothing_new(dirs, ix)?) {
+            continue;
+        }
+        let Ok(p) = crate::profile::get(dirs, &s.profile) else { continue };
+        return Ok(Some(OwnPack { studio: s.id, differs: own_diff(&p, ix), profile: p.id, profile_name: p.name }));
+    }
+    Ok(None)
+}
+
+/// True when the Library has every mod of a pack a game client takes (by kind, id and build): the pack brings no code
+/// this PC does not have yet. What a pack file of the player's own pack is, whatever it names.
+fn brings_nothing_new(dirs: &DataDirs, ix: &pack::PackIndex) -> Result<bool> {
+    let have: std::collections::BTreeSet<(ModKind, String, String)> = crate::library::list(dirs, None)?.into_iter()
+        .flat_map(|e| e.versions.into_iter().map(move |v| (e.kind, e.id.clone(), v.hash))).collect();
+    Ok(ix.mods.iter().filter(|m| m.env().client != Need::Unsupported).all(|m| have.contains(&(m.kind, m.id.clone(), m.hash.clone()))))
+}
+
+/// "Update your profile from the pack" from a pack file: the pack's own profile takes the file's mods, after a copy of
+/// the profile and a save backup of each game it is loaded on ([pack::update_own]). The file must name this pack and
+/// bring no mod the Library lacks ([own_of]'s rule for files: a file can name any pack). A Crucible version goes
+/// through [crate::crucible::own_update] (its signed index names its pack).
+pub fn update_own_from(dirs: &DataDirs, studio_id: &str, zip_file: &Path, sha256: Option<&str>, progress: &mut dyn Progress) -> Result<pack::OwnUpdate> {
+    let s = read_source(&dir_of(dirs, studio_id)?)?;
+    // a pack put together for game clients lacks the server-only mods' files
+    let ix = pack::read_partial(zip_file, sha256, None, &pack::client_skips)?.index;
+    let theirs = ix.crucible.as_ref().and_then(|c| c.pack.as_deref());
+    let mine = s.published.as_ref().map(|p| p.pack.as_str());
+    if ix.id != s.id || (theirs.is_some() && theirs != mine) {
+        return Err(err(ErrorCode::Refused, format!("That version belongs to another pack than {}.", s.name)));
+    }
+    if !brings_nothing_new(dirs, &ix)? {
+        return Err(err(ErrorCode::Refused, format!("That file has mods your Library does not have, so it may be another creator's pack named like {}: install it as a copy instead.", s.name)));
+    }
+    pack::update_own(dirs, &s.profile, zip_file, sha256, progress)
+}
+
 /// Saves what the creator changed. The id, the profile, when it was made, what was published and the test instance
 /// stay as stored; mod choices of mods the profile no longer has are dropped.
 pub fn save(dirs: &DataDirs, dir: &Path, mut next: PackSource) -> Result<Studio> {

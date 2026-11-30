@@ -5811,6 +5811,28 @@
       "untick": "Odznacz",
       "turnOn": "Włącz",
       "turnOff": "Wyłącz"
+    },
+    "own": {
+      "title": "To Twoja paczka.",
+      "lead": "Graj na swoim profilu „{name}”: tam są Twoje ustawienia. Kopia miałaby własne ustawienia.",
+      "same": "Twój profil ma te same mody co wersja {version}.",
+      "differs.one": "Twój profil różni się od wersji {version} w {count} modzie:",
+      "differs.few": "Twój profil różni się od wersji {version} w {count} modach:",
+      "differs.many": "Twój profil różni się od wersji {version} w {count} modach:",
+      "differs.other": "Twój profil różni się od wersji {version} w {count} moda:",
+      "diffBoth": "{name}: Twoja {mine}, paczki {theirs}",
+      "diffMine": "{name} {mine}: tylko w Twoim profilu",
+      "diffPack": "{name} {theirs}: tylko w paczce",
+      "play": "Graj na swoim profilu",
+      "playTip": "Wczytuje {name} i uruchamia grę.",
+      "update": "Zaktualizuj swój profil z paczki",
+      "updateTip": "Twój profil dostaje mody paczki. Kiln najpierw robi kopię profilu i Twoich zapisów. Twoje ustawienia zostają bez zmian.",
+      "copy": "Mimo to zainstaluj kopię",
+      "copyTip": "Nowy profil z modami paczki i własnymi ustawieniami.",
+      "back": "To Twoja paczka: zamiast tego graj na profilu „{name}”",
+      "updated": "{name} ma teraz mody paczki",
+      "updatedDetail": "Kopia profilu sprzed zmiany jest w {path}.",
+      "updateFailed": "Nie udało się zaktualizować {name}"
     }
   },
   "studio": {
@@ -6222,7 +6244,8 @@
         "few": "{count} błędy lub ostrzeżenia",
         "many": "{count} błędów lub ostrzeżeń",
         "other": "{count} błędów lub ostrzeżeń"
-      }
+      },
+      "ownProfile": "Graj i zmieniaj ustawienia na swoim profilu „{name}”: to z niego pochodzą ustawienia paczki. Kopia testowa ma własne ustawienia."
     },
     "credits": {
       "lead": "Paczki publiczne podają każdy mod: autora i link https do źródła. Kiln wypełnia to, co rozpoznaje; sprawdź każdy wiersz.",

@@ -5565,6 +5565,26 @@
       "untick": "Desmarcar",
       "turnOn": "Ligar",
       "turnOff": "Desligar"
+    },
+    "own": {
+      "title": "Você criou este pacote.",
+      "lead": "Jogue com seu perfil \"{name}\": suas configurações estão lá. Uma cópia teria configurações próprias.",
+      "same": "Seu perfil tem os mesmos mods da versão {version}.",
+      "differs.one": "Seu perfil difere da versão {version} em {count} mod:",
+      "differs.other": "Seu perfil difere da versão {version} em {count} mods:",
+      "diffBoth": "{name}: o seu {mine}, o do pacote {theirs}",
+      "diffMine": "{name} {mine}: só no seu perfil",
+      "diffPack": "{name} {theirs}: só no pacote",
+      "play": "Jogar com seu perfil",
+      "playTip": "Carrega {name} e inicia o jogo.",
+      "update": "Atualizar seu perfil a partir do pacote",
+      "updateTip": "Seu perfil recebe os mods do pacote. O Kiln faz antes um backup do perfil e dos seus saves. Suas configurações ficam como estão.",
+      "copy": "Instalar uma cópia mesmo assim",
+      "copyTip": "Um perfil novo com os mods do pacote e configurações próprias.",
+      "back": "Você criou este pacote: jogue com seu perfil \"{name}\" em vez disso",
+      "updated": "{name} agora tem os mods do pacote",
+      "updatedDetail": "Uma cópia do perfil como estava fica em {path}.",
+      "updateFailed": "Não foi possível atualizar {name}"
     }
   },
   "studio": {
@@ -5948,7 +5968,8 @@
       "problems": {
         "one": "{count} erro ou aviso",
         "other": "{count} erros ou avisos"
-      }
+      },
+      "ownProfile": "Jogue e mude configurações no seu perfil \"{name}\": as configurações do pacote vêm dele. Uma cópia de teste tem configurações próprias."
     },
     "credits": {
       "lead": "Packs públicos dão crédito a cada mod: o autor e um link https de onde ele vem. O Kiln preenche o que reconhece; confira cada linha.",

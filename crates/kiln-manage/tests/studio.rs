@@ -569,3 +569,76 @@ fn take_settings_streams_large_private_files() {
     assert_eq!(taken.len(), SIZE + 1);
     assert_eq!(taken.permissions().mode() & 0o777, 0o600);
 }
+
+/// A .kilnpack the creator built from their own Studio source, dropped on the launcher: the preview names the pack's own
+/// profile and how it differs; "Update your profile from the pack" takes the file's mods after a copy of the profile;
+/// an installed copy and another pack's file are refused.
+#[test]
+fn a_pack_file_of_your_own_pack_offers_your_own_profile() {
+    let t = tmp("own-file");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let own = st.source.profile.clone();
+    let built = studio::build(&dirs, &st.dir, None, &mut NoProgress).unwrap();
+    let p = pack::inspect(&dirs, &built.file, Some(&built.sha256)).unwrap();
+    let o = p.own.expect("the creator's own pack");
+    assert_eq!((o.studio.as_str(), o.profile.as_str(), o.profile_name.as_str()), ("ember-run", own.as_str(), "Ember run"));
+    assert!(o.differs.is_empty(), "{:?}", o.differs);
+
+    // the profile drops beta after the build: the file's preview says so
+    let mut prof = profile::get(&dirs, &own).unwrap();
+    prof.mods.kiln.retain(|m| m.id != "beta");
+    std::fs::write(dirs.profile(&own).join("config/alpha.json"), br#"{ "range": 44 }"#).unwrap();
+    profile::save(&dirs, &prof).unwrap();
+    let o = pack::inspect(&dirs, &built.file, None).unwrap().own.unwrap();
+    assert_eq!(o.differs.iter().map(|d| (d.id.as_str(), d.profile.as_deref(), d.pack.as_deref(), d.name.as_str())).collect::<Vec<_>>(), [("beta", None, Some("1.0.0"), "Mod beta")]);
+
+    let up = studio::update_own_from(&dirs, "ember-run", &built.file, Some(&built.sha256), &mut NoProgress).unwrap();
+    assert_eq!(up.added, ["beta"]);
+    assert!(up.updated.is_empty() && up.removed.is_empty() && up.left.is_empty());
+    // beta was off in the profile the pack was built from: optional, off by default, so off again
+    let kiln: Vec<(&str, bool)> = up.profile.mods.kiln.iter().map(|m| (m.id.as_str(), m.enabled)).collect();
+    assert_eq!(kiln, [("alpha", true), ("beta", false)]);
+    assert!(up.backup.join(profile::META).is_file() && up.backup.join("config/alpha.json").is_file());
+    assert!(std::fs::read_to_string(dirs.profile(&own).join("config/alpha.json")).unwrap().contains("44"), "the settings stay the profile's");
+    assert!(pack::inspect(&dirs, &built.file, None).unwrap().own.unwrap().differs.is_empty());
+
+    // an installed copy is not the pack's own profile; another pack's file is not this pack's
+    let copy = pack::install(&dirs, None, &pack::InstallRequest {
+        source: kiln_manage::modpack::ModpackSource::Path { path: built.file.clone(), sha256: Some(built.sha256.clone()) },
+        consent: true, allow_http: false, name: None, optional: BTreeMap::new(), activate: Some(false),
+    }, &mut NoProgress).unwrap().profile.id;
+    assert_eq!(pack::update_own(&dirs, &copy, &built.file, None, &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
+    let other = studio::create(&dirs, &NewPack { name: "Other run".into(), from: None, id: None }).unwrap();
+    assert!(pack::inspect(&dirs, &built.file, None).unwrap().own.is_some_and(|o| o.studio == "ember-run"));
+    assert_eq!(studio::update_own_from(&dirs, &other.source.id, &built.file, None, &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
+}
+
+/// A pack file names any pack it likes (its id, a Crucible reference): another creator's "Ember run" built on their PC,
+/// with a mod this Library has never seen, is not the player's own pack, and Update your profile from the pack refuses
+/// it. Its mods would come in without the install's "runs code from other people" question.
+#[test]
+fn a_pack_file_with_your_packs_id_and_mods_you_lack_is_not_yours() {
+    let t = tmp("own-other");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let own = st.source.profile.clone();
+    let before = profile::get(&dirs, &own).unwrap();
+    // the friend's pack: the same name, so the same id, and a mod of their own
+    let friend = DataDirs::at(t.0.join("friend"));
+    let refs = import(&friend, &[kiln_mod(&t.0.join("f"), "alpha", "1.0.0"), kiln_mod(&t.0.join("f"), "delta", "1.0.0")]);
+    let mut fp = profile::create(&friend, "Ember run", None).unwrap();
+    fp.mods.kiln = vec![pm(&refs, "alpha", true), pm(&refs, "delta", true)];
+    profile::save(&friend, &fp).unwrap();
+    let fst = studio::create(&friend, &NewPack { name: "Ember run".into(), from: Some(fp.id.clone()), id: None }).unwrap();
+    assert_eq!(fst.source.id, st.source.id);
+    let theirs = studio::build(&friend, &fst.dir, None, &mut NoProgress).unwrap();
+
+    let p = pack::inspect(&dirs, &theirs.file, Some(&theirs.sha256)).unwrap();
+    assert!(p.own.is_none(), "{:?}", p.own);
+    assert!(p.missing.iter().any(|m| m.id == "delta"));
+    assert_eq!(studio::update_own_from(&dirs, "ember-run", &theirs.file, Some(&theirs.sha256), &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
+    let after = profile::get(&dirs, &own).unwrap();
+    assert_eq!((after.generation, after.mods), (before.generation, before.mods), "the profile is as it was");
+    assert!(!library::list(&dirs, None).unwrap().iter().any(|e| e.id == "delta"), "nothing of the file came in");
+}

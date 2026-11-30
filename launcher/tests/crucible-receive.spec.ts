@@ -231,3 +231,34 @@ test("the new profile's name: a friend's pack named like a profile of mine gets 
   await code(page, "H7QK-3MZP");
   await expect(page.getByTestId("crucible-checks")).toContainText("Checks: still running on Crucible");
 });
+
+test("your own pack: Play your profile first, Update your profile from the pack, Install a copy anyway second", async ({ page }) => {
+  // AlphaNovaLight: joining his own pack made a copy whose settings were its own (dev.32)
+  await open(page, "/?mock=1&crucible=own#/");
+  await code(page, "H7QK-3MZP");
+  await expect(dialogOf(page)).toContainText("Ember run");
+  await expect(page.getByTestId("crucible-own-lead")).toHaveText('You made this pack. Play your profile “Ember run”: your settings are there. A copy would keep settings of its own.');
+  await expect(page.getByTestId("crucible-own-summary")).toHaveText("Your profile differs from version 1.0.0 in 1 mod:");
+  await expect(page.getByTestId("crucible-own-differs")).toContainText("More Hotbars: yours");
+  // the copy's install is not what the dialog leads with
+  await expect(page.getByTestId("crucible-install")).toHaveCount(0);
+  await expect(page.getByTestId("crucible-trust")).toHaveCount(0);
+  await shot(page, "desktop-own-pack");
+  // Install a copy anyway: the install as for anyone, with the way back
+  await page.getByTestId("crucible-own-copy").click();
+  await expect(page.getByTestId("crucible-install")).toBeVisible();
+  await expect(page.getByTestId("crucible-profile-name")).toHaveValue("Ember run (emberfox's pack)");
+  await page.getByTestId("crucible-own-back").getByRole("button").click();
+  await expect(page.getByTestId("crucible-own-play")).toBeVisible();
+  // Update your profile from the pack: the version's mods, a copy of the profile first; then the same mods
+  await page.getByTestId("crucible-own-update").click();
+  await expect(page.locator(".k-toast").filter({ hasText: "Ember run has the pack's mods now" })).toContainText("A copy of the profile as it was is in", { timeout: 15_000 });
+  await expect(page.getByTestId("crucible-own-summary")).toHaveText("Your profile has the same mods as version 1.0.0.");
+  await expect(page.getByTestId("crucible-own-update")).toHaveCount(0);
+  const reqs = await crucible(page, (h) => h.requests());
+  expect(reqs.filter((r) => r.cmd === "crucible_own_update").map((r) => r.args.request)).toEqual([{ studio: "ember-run", target: "pv_ember1" }]);
+  // Play your profile: the dialog closes, no copy is installed
+  await page.getByTestId("crucible-own-play").click();
+  await expect(dialogOf(page)).toHaveCount(0);
+  expect((await crucible(page, (h) => h.requests())).some((r) => r.cmd === "crucible_install" || r.cmd === "pack_install")).toBe(false);
+});
