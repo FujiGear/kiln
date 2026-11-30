@@ -313,6 +313,23 @@ fn client_offline_rows_are_accepted_only_for_client_local_rows() {
     let _ = std::fs::remove_dir_all(&t);
 }
 
+#[test]
+fn client_offline_outputs_inside_the_game_folder_are_refused_before_writing() {
+    let t = scratch("client-offline-game-output");
+    let (tree, a) = mirror_setup(&t);
+    let (game, id) = archive(&t);
+    let (proof, _) = client_offline_proof(&t, &tree, &id);
+    let mut a = with_client_offline(&a, &proof, &game);
+    let out = game.join("copies");
+    let i = a.iter().position(|x| x == "--out").unwrap();
+    a[i + 1] = out.to_string_lossy().into_owned();
+    let o = kilnctl(&t, &a.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(!out.exists(), "the game folder must remain read-only: {}", text(&o));
+    assert!(!o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("read-only"), "{}", text(&o));
+    let _ = std::fs::remove_dir_all(&t);
+}
+
 /// client-only step 3: a client offline proof is tied to the exact client exe, regmap/common and archive (the `.bak` pair a loader
 /// kept: the game's own); one of another refuses it, and its rows stay unproven.
 #[test]
