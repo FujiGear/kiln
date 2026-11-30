@@ -356,6 +356,14 @@ input.ka-name-guess { cursor: text; }
   .ka-page .k-grid-2, .ka-page .k-grid-3, .ka-page .k-grid-main { grid-template-columns: minmax(0, 1fr); }
   .ka-page .k-table { overflow-x: auto; overscroll-behavior-x: contain; }
   .ka-page .k-table > .k-table-head, .ka-page .k-table > .k-table-scroll, .ka-page .k-table > .k-table-empty { min-width: 560px; }
+  /* a table made to fit a phone (its own narrow column set) opts out with .ka-table-fit around it: its columns' own
+     minimums decide, nothing is pushed off the screen behind a wide first column (the combat tally). Its head and rows
+     share one grid column as wide as the head's columns need (the rows add nothing to it: the virtualizer places them),
+     so a window narrower than that (320 px) scrolls the table as one, its rows under their heads, not each on its own */
+  .ka-page .ka-table-fit > .k-table { display: grid; grid-template-columns: minmax(min-content, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .ka-page .ka-table-fit > .k-table > .k-table-head, .ka-page .ka-table-fit > .k-table > .k-table-scroll,
+  .ka-page .ka-table-fit > .k-table > .k-table-empty { min-width: 0; }
+  .ka-page .ka-table-fit { min-width: 0; }
   .ka-page .k-card-titles { justify-content: flex-start; }
   .ka-stats { gap: 10px 22px; }
   .ka-inline > .k-field { min-width: 0; max-width: 100%; }
