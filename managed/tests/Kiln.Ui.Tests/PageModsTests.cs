@@ -805,3 +805,21 @@ public sealed class ShroudForgeKeyTests : IDisposable
         Assert.True(PageMods.Shows("eml"));
     }
 }
+
+/// <summary>The Mods page's Settings button asks the Settings page's one definition (UiEngine.HasSettingsFor): a mod with only
+/// an action row (Ui.AddSettingsActions) has settings too, not only a mod with a typed config.</summary>
+[Collection(UiSerial.Name)]
+public sealed class SettingsButtonTests
+{
+    [Fact]
+    public void AnActionRowAloneGivesTheModItsSettingsButton()
+    {
+        const string id = "mods-page-actions-only";
+        var page = new PageMods();
+        Assert.False(page.HasSettings(id));
+        using (Kiln.SettingsPageTests.UiApi.AddSettingsActions(id, new UiSettingsActions { Buttons = [new("Apply", () => { })] }))
+            Assert.True(page.HasSettings(id));
+        Assert.False(page.HasSettings(id));
+        Assert.True(page.HasSettings("kiln"));  // Kiln's own settings always
+    }
+}

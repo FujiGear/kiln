@@ -242,7 +242,7 @@ internal sealed partial class PageMods : IKilnPage
     private bool _settingsAnswer;
     private ulong _settingsFrame;
 
-    // ConfigScreens.HasConfigs walks the registered configs: asked again every 30 frames, not every call
+    // UiEngine.HasSettingsFor walks the registered configs and pages: asked again every 30 frames, not every call
     private bool SafeHasSettings(string id)
     {
         var frame = _facts.Frame;
@@ -256,9 +256,8 @@ internal sealed partial class PageMods : IKilnPage
 
     private static void OpenSettings(ShellPageContext ctx, string owner) => ctx.Go(ShellSection.Settings, "owner:" + owner);
 
-    // TODO(integration): UiEngine.HasSettingsFor(modId) (lane C3, dev32/ui-c3 a3eef459: typed configs, Ui.AddConfigPage
-    // pages and settings action rows); until it is in the tree, the typed configs alone.
-    private static bool HasSettingsFor(string modId) => ConfigScreens.HasConfigs(modId);
+    // the Settings page's one definition (typed configs, Ui.AddConfigPage pages and settings action rows: SettingsOwners.Has)
+    private static bool HasSettingsFor(string modId) => UiEngine.HasSettingsFor(modId);
 
     // ---- the library ----
 
