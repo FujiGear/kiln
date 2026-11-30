@@ -9,6 +9,8 @@
 using System.Security.Cryptography;
 using System.Text;
 
+#pragma warning disable KILNX033 // the Kiln shell's dialog draws the rows with kiln.ui.widgets (the redesign, 0.2.0-dev.32.2)
+
 namespace Kiln;
 
 internal static class ServerUiView
@@ -30,6 +32,8 @@ internal static class ServerUiView
     private static readonly Dictionary<string, byte[]> Secrets = new(StringComparer.Ordinal);  // row id → pinned, NUL-terminated
     private static readonly HashSet<string> ShownLinks = new(StringComparer.Ordinal);
     private static string? _confirming;  // a button waiting for its Confirm
+    private static bool _look;           // the Kiln shell's dialog: fields, choices, switches and buttons in the game's look
+    private static bool _foot;           // ... and the server's buttons in the dialog's foot (they fit on its line)
     private static int _pageVersion = -1;
     private static ulong _pageRevision;
 
@@ -38,6 +42,134 @@ internal static class ServerUiView
     {
         ServerSection.Draw = Draw;
         ServerSection.Typing = frame => _typing && frame - _typingFrame <= 1;
+        // the Kiln shell's Server page (0.2.0-dev.32.2): its own switches, and the window in a dialog drawn by Page below
+        ServerSection.State = State;
+        ServerSection.SetAll = on => ServerUiSettings.Enabled = on;
+        ServerSection.SetHere = here =>
+        {
+            if (ServerUiSettings.CurrentServer() is { } id) ServerUiSettings.SetOffFor(id, !here);
+        };
+        ServerSection.Pick = Pick;
+        ServerSection.DrawPicked = DrawPicked;
+        ServerSection.DrawPickedFoot = DrawPickedFoot;
+    }
+
+    // What blocks a window now (the old section's empty states), or null.
+    private static string? Blocked(ServerUiClient client)
+    {
+        if (!ServerUiSettings.Enabled) return "server_windows.off_all";
+        if (!client.ServerOffers) return "server_windows.none_server";
+        if (!ServerUiSettings.AllowedHere()) return "server_windows.off_here";
+        if (!UiDraw.PasswordFieldsSupported) return "server_windows.no_masked";
+        return client.Windows.Count == 0 ? "server_windows.none_offered" : null;
+    }
+
+    private static ServerWindowsState State()
+    {
+        var client = ServerUiClient.Shared;
+        var id = ServerUiSettings.CurrentServer();
+        var blocked = Blocked(client);
+        var windows = blocked is null ? client.Windows.Select(w => (w.Key, w.Title)).ToArray() : [];
+        return new ServerWindowsState(ServerUiSettings.Enabled, id is not null, id is not null && !ServerUiSettings.OffFor(id), blocked, windows,
+            blocked is null ? _selected : null);
+    }
+
+    private static void Pick(UiDraw ui, string? key)
+    {
+        Close();
+        if (key is null || Blocked(ServerUiClient.Shared) is not null || ServerUiClient.Shared.Windows.All(w => w.Key != key)) return;
+        _selected = key;
+        _lastFrame = ui.FrameNumber;
+        ServerUiClient.Shared.Open(key);
+    }
+
+    // The open window's page for the Server page's dialog: the old section's rules (a frame without it closes the window, the
+    // switches close it, a window the server took back closes), its page drawn as there.
+    private static bool DrawPicked(UiDraw ui)
+    {
+        if (ui.FrameNumber > _lastFrame + 1) Close();
+        _lastFrame = ui.FrameNumber;
+        _typing = false;
+        var client = ServerUiClient.Shared;
+        if (_selected is null) return false;
+        if (Blocked(client) is not null || client.Windows.All(w => w.Key != _selected))
+        {
+            Close();
+            return false;
+        }
+        if (client.Get(_selected) is not { } shown)
+        {
+            ui.TextDisabled(KilnText.T("server_windows.opening"));
+            return true;
+        }
+        _look = UiWidgets.Available;
+        // the server's buttons go to the dialog's foot when they fit on its line (a window may send up to 200, labels up to
+        // 64 characters): else they stay in the rows, full width
+        _foot = _look && FootFits(ui, shown);
+        Foot.Clear();
+        _footShown = shown;
+        try
+        {
+            Page(ui, client, shown, title: false);
+            // a button of the foot waits for its Confirm: its question under the rows, its answers in the foot
+            if (_foot && _confirming is { } c && Foot.FirstOrDefault(b => b.Id == c) is { } asked) ui.TextWrapped(asked.Confirm ?? "");
+        }
+        finally
+        {
+            _look = _foot = false;
+        }
+        return true;
+    }
+
+    private static bool FootFits(UiDraw ui, ServerUiClient.Shown shown)
+    {
+        if (shown.Closed is not null) return false;
+        var labels = new List<string>();
+        foreach (var r in shown.Rows)
+            if (r.Type == "button") labels.Add(r.Label ?? r.Id);
+        return ServerDialogLook.FootFits(ui, labels, ui.Cursor.AvailWidth);
+    }
+
+    private static readonly List<ServerUiWire.Row> Foot = [];
+
+    private static ServerUiClient.Shown? _footShown;
+
+    // The shell's dialog foot (ServerSection.DrawPickedFoot): the server's buttons of this frame's page (ServerDialogLook.Foot:
+    // right-aligned from `right` on the line centred at `cy`, screen pixels), in their order with the last one the main
+    // action (gold; red when it is dangerous) and the first one focused when the dialog appears (the safe choice comes first
+    // in a window's rows); a button waiting for its Confirm shows No and Yes instead. False: the page has no buttons there.
+    private static bool DrawPickedFoot(UiDraw ui, float right, float cy, bool appearing)
+    {
+        if (Foot.Count == 0 || _footShown is not { } shown) return false;
+        var client = ServerUiClient.Shared;
+        var asked = _confirming is { } c ? Foot.FirstOrDefault(b => b.Id == c) : null;
+        if (asked is not null)
+        {
+            var answer = ServerDialogLook.Foot(ui, right, cy,
+            [
+                (KilnText.T("server_windows.confirm_no") + "###kiln.sui.r." + asked.Id + ".no", UiButtonKind.Secondary),
+                (KilnText.T("server_windows.confirm_yes") + "###kiln.sui.r." + asked.Id + ".yes", asked.Danger == true ? UiButtonKind.Destructive : UiButtonKind.Primary),
+            ], appearing, disabled: false);
+            if (answer >= 0) _confirming = null;
+            if (answer == 1) Send(client, shown, asked);
+            return true;
+        }
+        var buttons = new (string Label, UiButtonKind Kind)[Foot.Count];
+        for (var i = 0; i < Foot.Count; i++)
+        {
+            var r = Foot[i];
+            var main = i == Foot.Count - 1;
+            buttons[i] = ((r.Label ?? r.Id) + "###kiln.sui.r." + r.Id, r.Danger == true ? main ? UiButtonKind.Destructive : UiButtonKind.DestructivePlain
+                                                                                        : main ? UiButtonKind.Primary : UiButtonKind.Secondary);
+        }
+        var pressed = ServerDialogLook.Foot(ui, right, cy, buttons, appearing, disabled: shown.Waiting);
+        if (pressed >= 0 && !shown.Waiting)
+        {
+            var r = Foot[pressed];
+            if (r.Confirm is { Length: > 0 }) _confirming = r.Id;
+            else Send(client, shown, r);
+        }
+        return true;
     }
 
     internal static void Draw(UiDraw ui)
@@ -77,9 +209,9 @@ internal static class ServerUiView
         Page(ui, client, shown);
     }
 
-    private static void Page(UiDraw ui, ServerUiClient client, ServerUiClient.Shown shown)
+    private static void Page(UiDraw ui, ServerUiClient client, ServerUiClient.Shown shown, bool title = true)
     {
-        ui.Text(shown.Title);
+        if (title) ui.Text(shown.Title);  // the shell's dialog has the title in its own head
         if (shown.Closed is { } why)
         {
             ui.TextWrapped(why);
@@ -98,7 +230,11 @@ internal static class ServerUiView
             _pageVersion = shown.Version;
             _pageRevision = shown.Revision;
         }
-        if (shown.Notice is { } notice) ui.TextWrapped(notice);
+        if (shown.Notice is { } notice)
+        {
+            if (_look) ServerDialogLook.Notice(ui, notice);  // plate 14: the notice in the dialog's paragraph type
+            else ui.TextWrapped(notice);
+        }
         if (shown.Rows.Any(r => r is { Type: "field", Kind: "secret" })) ui.Text(Color.Orange, KilnText.T("server_windows.never_password"));
         if (shown.Waiting) ui.TextDisabled(KilnText.T("server_windows.sending"));
         else if (shown.LastReply is { } reply) ui.Text(shown.LastOk ? Color.Green : Color.Red, reply);
@@ -141,32 +277,57 @@ internal static class ServerUiView
                 if (r.Kind == "secret")
                 {
                     var buf = SecretOf(r.Id, max);
+                    if (_look)
+                    {
+                        // the dialog's look: the label over the masked field (ImGui's own), as wide as the dialog
+                        ServerDialogLook.FieldLabel(ui, r.Label ?? r.Id);
+                        ui.SecretField(id, buf, ui.Cursor.AvailWidth, out var ls);
+                        if ((ls & UiItemState.Active) != 0) Typing(ui);
+                        break;
+                    }
                     ui.SecretField((r.Label ?? r.Id) + id, buf, 0, out var st);
                     if ((st & UiItemState.Active) != 0) Typing(ui);
                     break;
                 }
                 var dr = DraftOf(r);
                 var value = dr.Text;
-                ui.TextField((r.Label ?? r.Id) + id, ref value, max);
-                if ((ui.LastItemState & UiItemState.Active) != 0) Typing(ui);
+                if (_look)
+                {
+                    // the game's field under its label (plate 14), as wide as the dialog, its text at the label's size
+                    ServerDialogLook.FieldLabel(ui, r.Label ?? r.Id);
+                    using (ServerDialogLook.FieldType(ui)) ui.TextBox(id, ref value, r.Hint ?? "", max, new UiWidgetOptions { Width = -1 });
+                    if (ui.LastWidget.Active) Typing(ui);
+                }
+                else
+                {
+                    ui.TextField((r.Label ?? r.Id) + id, ref value, max);
+                    if ((ui.LastItemState & UiItemState.Active) != 0) Typing(ui);
+                }
                 if (r.Kind == "number") value = new string(value.Where(ch => ch is '-' or (>= '0' and <= '9')).ToArray());
                 dr.Text = value;
-                if (r.Hint is { Length: > 0 } hint && value.Length == 0) ui.TextDisabled("  " + hint);
+                if (!_look && r.Hint is { Length: > 0 } hint && value.Length == 0) ui.TextDisabled("  " + hint);
                 break;
             case "choice":
                 var opts = r.Options ?? [];
                 if (opts.Length == 0) break;
                 var dc = DraftOf(r);
                 var index = Math.Clamp(dc.Choice, 0, opts.Length - 1);
-                ui.Combo((r.Label ?? r.Id) + id, ref index, opts.Select(o => o.Label).ToList());
+                if (_look)
+                {
+                    ServerDialogLook.FieldLabel(ui, r.Label ?? r.Id);
+                    ui.Dropdown(id, ref index, opts.Select(o => o.Label).ToList(), new UiWidgetOptions { Width = -1 });
+                }
+                else ui.Combo((r.Label ?? r.Id) + id, ref index, opts.Select(o => o.Label).ToList());
                 dc.Choice = index;
                 break;
             case "toggle":
                 var dt = DraftOf(r);
-                ui.Checkbox((r.Label ?? r.Id) + id, ref dt.On);
+                if (_look) ui.Toggle((r.Label ?? r.Id) + id, ref dt.On);
+                else ui.Checkbox((r.Label ?? r.Id) + id, ref dt.On);
                 break;
             case "button":
-                Button(ui, client, shown, r, id);
+                if (_foot) Foot.Add(r);  // the shell's dialog: the server's buttons go in its foot (DrawPickedFoot)
+                else Button(ui, client, shown, r, id);
                 break;
             case "link":
                 Link(ui, shown, r, id);
@@ -188,13 +349,29 @@ internal static class ServerUiView
         if (_confirming == r.Id)
         {
             ui.TextWrapped(r.Confirm ?? "");
+            if (_look)
+            {
+                // the safe choice first and focused, the asked one red when it is dangerous
+                if (ui.ActionButton(KilnText.T("server_windows.confirm_no") + id + ".no", UiButtonKind.Secondary, new UiWidgetOptions { DefaultFocus = true }))
+                    _confirming = null;
+                ui.SameLine();
+                if (ui.ActionButton(KilnText.T("server_windows.confirm_yes") + id + ".yes", r.Danger == true ? UiButtonKind.Destructive : UiButtonKind.Primary))
+                {
+                    _confirming = null;
+                    Send(client, shown, r);
+                }
+                return;
+            }
             if (ui.Button(KilnText.T("server_windows.confirm_yes") + id + ".yes")) { _confirming = null; Send(client, shown, r); }
             ui.SameLine();
             if (ui.Button(KilnText.T("server_windows.confirm_no") + id + ".no")) _confirming = null;
             return;
         }
         bool pressed;
-        if (r.Danger == true)
+        if (_look)  // more buttons than the dialog's foot holds: each on its own line, full width
+            pressed = ui.ActionButton((r.Label ?? r.Id) + id, r.Danger == true ? UiButtonKind.Destructive : UiButtonKind.Secondary,
+                new UiWidgetOptions { Disabled = shown.Waiting, Width = -1 });
+        else if (r.Danger == true)
             using (ui.PushColor(UiColorSlot.Button, Color.Red.WithAlpha(170)))
                 pressed = ui.Button((r.Label ?? r.Id) + id);
         else pressed = ui.Button((r.Label ?? r.Id) + id);

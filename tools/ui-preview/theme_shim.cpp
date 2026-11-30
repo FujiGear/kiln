@@ -172,7 +172,7 @@ std::vector<std::string> sound_paths() { return {std::begin(kui::art::kSoundPath
 // The folders of the configuration whose every texture game_ui_data.py extracts ("prefix" lines), so art the code asks for
 // by path (art_path: the shell's rail and header icons, the pages' pictures, the pad glyphs of every family) is there to
 // serve, not only the names listed above: the game's icons and its input art.
-const char* const kArtPrefixes[] = {"icons", "inputAssets"};
+const char* const kArtPrefixes[] = {"icons", "inputAssets", "menu.menuTiles"};  // menu.menuTiles: the Server page's world picture (C4)
 
 // Every path the drawn code asked for through the table's art_path, with the last state it answered: what never became
 // READY is listed in each plate's status.json ("art_unresolved"), so a missed request is never silent.

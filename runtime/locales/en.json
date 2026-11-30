@@ -37,6 +37,97 @@
     "copied": "Copied.",
     "copy_failed": "Could not copy the link."
   },
+  "serverpage": {
+    "title": "Server",
+    "connected": "Connected world",
+    "players": "Players",
+    "online": {
+      "one": "{count} online",
+      "other": "{count} online"
+    },
+    "warnings": "Warnings",
+    "mods": "Server mods",
+    "sync_caption": "Mod sync",
+    "menus": {
+      "caption": "Server menus",
+      "text": "This server offers menus of its own (its shroudlink addon).",
+      "open": "Open server menus"
+    },
+    "sync": {
+      "hosting": "Hosting",
+      "vanilla": "No Kiln",
+      "errors": "With errors",
+      "up_to_date": "Up to date",
+      "waiting": "Waiting",
+      "failed": "Not synced",
+      "content": "Content",
+      "content_applied": {
+        "one": "{count} change from the server",
+        "other": "{count} changes from the server"
+      },
+      "content_errors": "Errors",
+      "content_none": "Nothing to sync",
+      "why": "Why",
+      "configs": "Configs",
+      "configs_line": "{count} from the server, {used} in use",
+      "configs_none": "None from the server"
+    },
+    "local": "Local",
+    "ms": "{ms} ms",
+    "someone": "A player",
+    "unnamed": "Unnamed server",
+    "your_world": "Your world",
+    "none_title": "No server",
+    "kind": {
+      "hosting": "Hosting",
+      "joined": "Dedicated server",
+      "none": "Not connected"
+    },
+    "caption": {
+      "hosting": "Your world",
+      "joined": "Dedicated server",
+      "none": "Server"
+    },
+    "sub": {
+      "kiln": "Kiln {version}",
+      "none": "Join a server or host a world to see it here.",
+      "network_off": "Kiln's network is not running in this session."
+    },
+    "state": {
+      "hosting": "Hosting",
+      "online": "Online",
+      "vanilla": "No Kiln",
+      "refused": "Refused",
+      "joining": "Joining",
+      "offline": "Offline"
+    },
+    "stat": {
+      "players": "Players",
+      "kiln": "Kiln",
+      "round_trip": "Round trip",
+      "sync": "Mod sync"
+    },
+    "role": {
+      "host": "Host",
+      "member": "Member",
+      "joining": "Joining",
+      "vanilla": "No Kiln"
+    },
+    "windows": {
+      "caption": "Server windows",
+      "title": "Server windows",
+      "offers": "{server} offers this window. Open it to see what it asks.",
+      "permissions": "Permissions",
+      "all_worlds": "All worlds",
+      "offered": "Offered",
+      "open": "Open window",
+      "open_named": "Open {window}"
+    },
+    "dialog": {
+      "kicker": "{server} · Server window",
+      "kicker_plain": "Server window"
+    }
+  },
   "link": {
     "prompt": {
       "window": "Open a link",
@@ -813,6 +904,68 @@
       "pad_menu": "The Kiln menu's key can't be a controller button ({key}): the menu is opened from the keyboard or a mouse button"
     }
   },
+  "keyspage": {
+    "title": "Key bindings",
+    "caption": "Action bindings",
+    "kiln": "Kiln",
+    "menu": "Open Kiln menu",
+    "col": {
+      "action": "Action",
+      "keyboard": "Keyboard",
+      "controller": "Controller"
+    },
+    "shared": "Shared binding",
+    "unbound": "Unbound",
+    "listening": "Listening…",
+    "pause_menu": "Pause menu",
+    "foot": {
+      "idle": "Select a binding to change it."
+    },
+    "hint": {
+      "cancel": "Cancel",
+      "rebind": "Rebind"
+    },
+    "info": {
+      "caption": "Binding inspector",
+      "rebind": "Rebind action",
+      "press_key": "Press a keyboard key to bind “{action}”.",
+      "press_pad": "Press a controller button to bind “{action}”.",
+      "replaces": "An action has one key: the new one replaces {key}.",
+      "line": "{owner} · Default: {default}",
+      "menu_line": "{owner} · Default: {default}. On a controller the Kiln menu opens from the pause menu.",
+      "shared": "Shared bindings",
+      "shared_text": "Actions that share a key fire together. Pick one to change it.",
+      "conflict": "Conflict"
+    },
+    "no_clash": "No clashes",
+    "refused": {
+      "want_keyboard": "That was a controller button: this column takes a keyboard key or a mouse button.",
+      "want_pad": "That was a key: this column takes a controller button."
+    },
+    "cancel": "Cancel rebind",
+    "unbind": "Unbind action",
+    "reset": "Reset to default",
+    "reset_owner": "Reset {owner} keys",
+    "reset_group_ask": "Put every key of {owner} back to its default?",
+    "keep": "Keep keys",
+    "reset_group": "Reset keys",
+    "show_raw": "# Show raw ID",
+    "hide_raw": "Hide raw ID",
+    "toast": {
+      "bound": "{action}: {key}",
+      "reset": "{owner}: keys back to their defaults"
+    },
+    "pad": {
+      "up": "D-pad up",
+      "down": "D-pad down",
+      "left": "D-pad left",
+      "right": "D-pad right",
+      "ls": "Left stick press",
+      "rs": "Right stick press",
+      "start": "Menu",
+      "back": "View"
+    }
+  },
   "network": {
     "on": "Kiln's network is on: mods can talk between this game and a Kiln server.",
     "off": "Kiln's network is not running in this session.",
@@ -883,6 +1036,157 @@
     "panels_off": "screens open {screens}, crafting panels {panels}, menu extension off",
     "test_toast": "Test toast",
     "test_toast_text": "Kiln overlay works"
+  },
+  "conflictspage": {
+    "title": "Conflicts",
+    "overlaps": {
+      "one": "{count} overlap",
+      "other": "{count} overlaps"
+    },
+    "gate": "The Gate",
+    "intro": "Inspect changes that two mods make to the same setting. Load order determines which value is used.",
+    "reading": "Reading the Gate's report…",
+    "unavailable": "The Gate's report is not here",
+    "none": "No two mods change the same setting",
+    "effective": "Effective changes",
+    "records": "Records with overlapping edits",
+    "resolution": "Resolution",
+    "by_order": "By load order",
+    "history": "Change history",
+    "none_title": "No conflicts",
+    "none_text": "When two mods change the same game record, both changes and the one in effect show here.",
+    "changes": {
+      "one": "{area} · {count} mod change",
+      "other": "{area} · {count} mod changes"
+    },
+    "holders": {
+      "one": "{area} · held by {count} mod",
+      "other": "{area} · held by {count} mods"
+    },
+    "order": "Applied order",
+    "holding": "Held by",
+    "earlier": "Earlier change",
+    "last": "Last change",
+    "holds": "Holds",
+    "effective_badge": "Effective",
+    "more": {
+      "one": "{count} more change",
+      "other": "{count} more changes"
+    },
+    "why": {
+      "order": "{mod} applies last in the load order, so its value is used.",
+      "base": "The game's own value is used.",
+      "live": "Live values: the mods' holds apply together, in load order."
+    },
+    "live_area": "{area} (live)",
+    "game": "The game",
+    "package": "{name} ({loader})",
+    "kiln_service": "Kiln ({name})",
+    "on": "On",
+    "off": "Off",
+    "none_value": "None",
+    "empty_list": "Empty",
+    "list_from": "{first} … ({count} values)",
+    "list": {
+      "one": "{count} value",
+      "other": "{count} values"
+    },
+    "record": {
+      "one": "{count} field",
+      "other": "{count} fields"
+    },
+    "show_raw": "# Show raw ID",
+    "hide_raw": "Hide raw ID"
+  },
+  "toolspage": {
+    "title": "Developer tools",
+    "tab": {
+      "log": "Log",
+      "hooks": "Hooks",
+      "status": "Status"
+    },
+    "kiln": "Kiln",
+    "session_log": "Session log",
+    "log_empty": "kiln.log has no lines yet.",
+    "log_none_level": "No lines of that level.",
+    "level": {
+      "all": "All levels",
+      "info": "Info",
+      "warning": "Warning",
+      "error": "Error"
+    },
+    "source": {
+      "plugin": "{name} plugin",
+      "native": "{name} (native)",
+      "service": "{name} service"
+    },
+    "unknown_owner": "Unknown",
+    "ready": "Ready",
+    "off": "Off",
+    "overlay_hooks": "Overlay hooks",
+    "hook": {
+      "present": "Overlay drawing",
+      "device": "Graphics device",
+      "swapchain": "Swap chain",
+      "window": "Game window",
+      "game_menus": "Game menus",
+      "menu_entry": "Menu entry",
+      "controller": "Controller input",
+      "mouse_keys": "Mouse bindings"
+    },
+    "game_hooks": "Game functions",
+    "hooks_none": "The hooks report (kiln/state/hooks.json) is not here yet.",
+    "hooks": {
+      "targets": "Hooked functions",
+      "links": "Hooks",
+      "patches": "Code patches",
+      "foreign": "Hooks by other tools",
+      "overlaps": "Overlapping patches",
+      "by_owner": "Hooks by owner"
+    },
+    "status": {
+      "overlay": "Overlay",
+      "surface": "Surface",
+      "size": "{w} × {h}",
+      "output": "Output",
+      "hdr10": "HDR10",
+      "scrgb": "scRGB (HDR)",
+      "sdr": "SDR",
+      "frame": "Overlay frame",
+      "ms": "{ms} ms",
+      "frames": "Frames drawn / presented",
+      "scale": "Scale (window · UI)",
+      "windows": "Kiln windows",
+      "mod_windows": "Mod windows open",
+      "screens": "Mod screens open",
+      "handlers": "Frame handlers",
+      "game_screen": "Game screen",
+      "network": "Network",
+      "dev_windows": "Developer windows",
+      "dev_text": "Kiln's inspectors open in their own windows.",
+      "dev_none": "Kiln's developer tools are not loaded."
+    },
+    "net": {
+      "state": "Kiln network",
+      "role": "Role",
+      "messages": "Messages in / out",
+      "dropped": "Dropped",
+      "channels": "Channels",
+      "largest": "Largest message",
+      "bytes": "{n} bytes",
+      "synced": "Synced"
+    },
+    "info": {
+      "caption": "Overlay status",
+      "title": "Runtime",
+      "text": "Current overlay and service health for this session.",
+      "services": "Services",
+      "overlay": "Overlay",
+      "network": "Network",
+      "hooks": "Active hooks",
+      "failed": "Failed mods"
+    },
+    "test_notice": "Send test toast"
   },
   "classic": {
     "tab": {
