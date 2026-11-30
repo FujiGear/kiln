@@ -6,6 +6,8 @@
 //
 //   - a hit on a sheltered player does not land when the creature behind it (the hit's root source, else its direct
 //     source) is not a player, not the target itself, and has a Faction that is not on the players' side; heals land;
+//     traps and hazards are no creatures (their factions Environment, HitAll and HitOthers, without an enemy's brain):
+//     their hits land;
 //   - an enemy (a creature with DynamicAggro that is not on the players' side) loses every aggro slot that names a
 //     sheltered player, and its current target when that is one, unless a mod holds that target (kiln.creatures'
 //     target_prefer writes the next target change as "never").
@@ -26,6 +28,11 @@ inline bool player_id(uint32_t e) { return e >= 1 && e <= kMaxPlayer; }
 // keen::FactionType of the players' side (kiln.creatures' catalog order; villager_guard.h has the same three)
 constexpr uint8_t kFactionPlayer = 7, kFactionAutomatedPlayer = 8, kFactionPlayerAlly = 11;
 inline bool player_side(uint8_t f) { return f == kFactionPlayer || f == kFactionAutomatedPlayer || f == kFactionPlayerAlly; }
+// keen::FactionType of traps, hazards and the environment, not of creatures (game data: spike, wall and pendulum traps,
+// proximity mines and fog barrels are HitAll, saw blades HitOthers, moving platforms and props Environment). A source of
+// one of these is a creature only with an enemy's brain (DynamicAggro: the HitOthers plant spitters, the Environment fish).
+constexpr uint8_t kFactionEnvironment = 0, kFactionHitAll = 1, kFactionHitOthers = 9;
+inline bool hazard_faction(uint8_t f) { return f == kFactionEnvironment || f == kFactionHitAll || f == kFactionHitOthers; }
 
 constexpr uint64_t kScanEvery = 5;   // Pre runs between aggro scans (about 0.2 s on a server)
 constexpr uint32_t kSlots = 6;       // DynamicAggro.targets: StaticArray<AggroTarget, 6>
@@ -151,6 +158,7 @@ struct HitFacts {
     int32_t change = 0;          // the hit's health change: < 0 damage, > 0 a heal
     bool faction_known = false;  // the Faction of who() was read
     uint8_t faction = 0;
+    bool brain = false;          // who() has DynamicAggro (an enemy's brain); read only for a hazard faction
 };
 
 // The creature behind the hit: its root source, else its direct source (0: none).
@@ -172,9 +180,16 @@ inline bool needs_faction(const HitFacts& f, const Bits& b) {
     return s && w && w != s && !player_id(w);
 }
 
-// The rule for one hit: true = it does not land (no health or stamina change, no reaction, no HitEvent).
+// The hook reads whether who() has an enemy's brain only when its Faction is a trap's or the environment's.
+inline bool needs_brain(const HitFacts& f, const Bits& b) {
+    return needs_faction(f, b) && f.faction_known && hazard_faction(f.faction);
+}
+
+// The rule for one hit: true = it does not land (no health or stamina change, no reaction, no HitEvent). A creature not on
+// the players' side: a creature faction, or a trap's or the environment's faction with an enemy's brain.
 inline bool drops(const HitFacts& f, const Bits& b) {
-    return needs_faction(f, b) && f.faction_known && !player_side(f.faction);
+    if (!needs_faction(f, b) || !f.faction_known || player_side(f.faction)) return false;
+    return !hazard_faction(f.faction) || f.brain;
 }
 
 // One enemy's aggro as the Pre scan reads it.

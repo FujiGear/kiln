@@ -2,7 +2,8 @@
 // Lab only. /sht commands, typed by a lab bot (tools/labbot: bot.command("sht ...")), check Combat.Shelter on a dedicated lab
 // server: a Vukah next to the bot hurts it and takes it as its target before, not while the bot is sheltered (its own
 // attacks, and Combat.Damage with the Vukah as attacker, through the same applyHitToEntity hook), and does again after;
-// a hit with no creature behind it still lands; a hold ends with the bot's leave.
+// a hit with no creature behind it still lands, so do a trap's and a prop's (HitAll, Environment), while the Vukah made
+// HitOthers (an enemy's brain) still does not; a hold ends with the bot's leave.
 //   sht run      the whole run for the calling bot (about 90 s); "shelter-test: summary: N PASS, M FAIL" at its end
 //   sht hold     a hold for the calling bot, kept: its leave must end it ("PASS the hold ended with the leave")
 //   sht status   the row and whether each player is sheltered
@@ -149,6 +150,46 @@ public sealed class ShelterTestMod : Mod
             r = await Combat.Damage(bot, 10);
             Check(r.Applied, $"sheltered: a hit with no creature behind it still lands ({r.State}, {r.HealthBefore} -> {r.HealthAfter})");
             Combat.SetHealth(bot, max);
+            // traps and hazards are no creatures: a wall trap (HitAll) and a training doll (Environment) as attackers land;
+            // spawned 12 m away and gone at once
+            foreach (var tpl in new[] { "Trap_Wall_Fireball", "Prop_Castle_TargetDummy_TrainingDoll_01" })
+            {
+                var trap = EntityId.None;
+                try
+                {
+                    trap = await Spawn.Entity(tpl, new WorldPosition(at.X + 12, at.Y, at.Z));
+                    await Wait(0.5);
+                    r = await Combat.Damage(bot, 10, trap);
+                    Check(r.Applied, $"sheltered: a hit with {tpl} ({trap}) as attacker still lands ({r.State}, {r.HealthBefore} -> {r.HealthAfter})");
+                }
+                catch (Exception e)
+                {
+                    Check(false, $"sheltered: {tpl} as attacker: {e.Message}");
+                }
+                finally
+                {
+                    if (!trap.IsNone) Spawn.Destroy(trap);
+                    Combat.SetHealth(bot, max);
+                }
+            }
+            // a creature of a trap's faction with an enemy's brain (as the HitOthers plant spitters): the Vukah made HitOthers
+            // for a moment still does not land
+            var cr = Creatures.Of(vukah);
+            var was = cr.Faction;
+            try
+            {
+                cr.Faction = Faction.HitOthers;
+                await Wait(0.2);
+                r = await Combat.Damage(bot, 10, vukah);
+                Check(r.State == HitState.Dropped && Hp(bot) == max,
+                      $"sheltered: the Vukah as HitOthers (faction now {cr.Faction}, it has DynamicAggro) does not land ({r.State}, {Hp(bot)}/{max})");
+            }
+            finally
+            {
+                cr.Faction = was;
+                Combat.SetHealth(bot, max);
+            }
+            Info($"the Vukah's faction is {cr.Faction} again");
             r = await Combat.Damage(vukah, 10, bot);
             Check(r.Applied, $"sheltered: the bot's own hit on the Vukah lands ({r.State}, {r.HealthBefore} -> {r.HealthAfter})");
             Info($"{Row()}");

@@ -3,8 +3,9 @@
 // kiln_combat_shelter.h; the rules: shelter_core.h (host-tested); evidence: docs/re/npc-internals.md 3.7. Published by
 // kiln-combat.dll beside kiln.combat.villagers, whose civilian path this extends to players:
 //  - hits: combat.cpp's applyHitToEntity hook asks drops() for every damage hit while any player is sheltered (a bit
-//    test; for a hit on a sheltered player one Faction read of the creature behind it) and drops the hit as for a
-//    civilian villager: no health or stamina change, no reaction, no HitEvent;
+//    test; for a hit on a sheltered player one Faction read of the creature behind it, and for a trap's or the
+//    environment's faction one DynamicAggro lookup: a trap's hit lands, a plant spitter's does not) and drops the hit as
+//    for a civilian villager: no health or stamina change, no reaction, no HitEvent;
 //  - aggro: kiln.npcai shields the sheltered players in the game's Hostile leaf (its Pre reads list()), so no enemy
 //    gathers them as a candidate; and every kScanEvery Pre this file clears what an enemy already had: the aggro slots
 //    that name a sheltered player (as the game resets a slot: 0x167e80 zeroes the 0x1b0-byte AggroTarget and its path
@@ -390,9 +391,12 @@ bool drops_hit(uintptr_t world, const uint8_t* hit, int32_t change) {
     f.target = rt ? rt : t, f.part = t, f.attacker = rs, f.source = s, f.change = change;
     if (!needs_faction(f, b)) return false;
     if (const void* fc = component(world, kFactionHash, who(f))) f.faction_known = read_u8(fc, &f.faction);
+    // a trap's or the environment's faction: a creature only with an enemy's brain (a trap, a fog barrel: the hit lands)
+    if (needs_brain(f, b)) f.brain = component(world, kAggroHash, who(f)) != nullptr;
     if (!drops(f, b)) return false;
     if (c_hits.fetch_add(1, std::memory_order_relaxed) == 0)
-        LOGI("a hit of %u (faction %u) on sheltered player %u did not land", who(f), f.faction, on_sheltered(f, b));
+        LOGI("a hit of %u (faction %u%s) on sheltered player %u did not land", who(f), f.faction, f.brain ? ", an enemy's brain" : "",
+             on_sheltered(f, b));
     return true;
 }
 

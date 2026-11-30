@@ -20,8 +20,9 @@ static int g_fail = 0, g_checks = 0;
         }                                                               \
     } while (0)
 
-constexpr uint32_t kAlice = 1, kBob = 2, kVukah = 2023, kArrow = 2900, kBarrel = 2901, kWolf = 2050, kGunther = 2022, kProp = 3000;
-constexpr uint8_t kVukahFaction = 3, kHitAll = 1, kEnvironment = 0;
+constexpr uint32_t kAlice = 1, kBob = 2, kVukah = 2023, kArrow = 2900, kBarrel = 2901, kWolf = 2050, kGunther = 2022, kProp = 3000,
+                   kTrap = 3001, kSpitter = 3002, kAcid = 3003;
+constexpr uint8_t kVukahFaction = 3, kHitAll = 1, kEnvironment = 0, kHitOthers = 9, kSkeleton = 10, kModFaction = 20;
 constexpr uint64_t kAdmin = 77, kOther = 78;
 
 static HitFacts hit(uint32_t target, uint32_t attacker, uint32_t source, int32_t change, bool known, uint8_t faction) {
@@ -88,9 +89,29 @@ static void hits_on_a_sheltered_player() {
     CHECK(drops(hit(kAlice, kVukah, kVukah, -30, true, kVukahFaction), b));
     // its projectile: the arrow is the direct source, the Vukah the root
     CHECK(drops(hit(kAlice, kVukah, kArrow, -30, true, kVukahFaction), b));
-    // an area hit without a root: the explosion's own faction decides (HitAll, Environment: not the players' side)
-    CHECK(drops(hit(kAlice, 0, kBarrel, -50, true, kHitAll), b));
-    CHECK(drops(hit(kAlice, 0, kBarrel, -50, true, kEnvironment), b));
+    // an enemy's area hit without a root: the zone's own creature faction decides (a boss's acid pool, Skeleton)
+    CHECK(drops(hit(kAlice, 0, kAcid, -50, true, kSkeleton), b));
+    CHECK(!needs_brain(hit(kAlice, 0, kAcid, -50, true, kSkeleton), b));
+    // a mod creature of a faction of its own (above the game's 15) is a creature too
+    CHECK(drops(hit(kAlice, kVukah, kVukah, -30, true, kModFaction), b));
+    // traps and hazards are no creatures: their factions (HitAll, HitOthers, Environment) land unless that source has an
+    // enemy's brain (DynamicAggro); a spike trap's own hit, a trap's fireball, a barrel's explosion without a root
+    for (uint8_t f : {kHitAll, kHitOthers, kEnvironment}) {
+        CHECK(needs_brain(hit(kAlice, kTrap, kTrap, -40, true, f), b));
+        CHECK(!drops(hit(kAlice, kTrap, kTrap, -40, true, f), b));
+        CHECK(!drops(hit(kAlice, kTrap, kArrow, -40, true, f), b));
+        CHECK(!drops(hit(kAlice, 0, kBarrel, -50, true, f), b));
+    }
+    // a creature of one of those factions with an enemy's brain (the HitOthers plant spitters): an enemy, dropped
+    HitFacts spit = hit(kAlice, kSpitter, kArrow, -25, true, kHitOthers);
+    spit.brain = true;
+    CHECK(drops(spit, b));
+    spit.faction = kHitAll;
+    CHECK(drops(spit, b));
+    // the brain is read for hazard factions only, and never for the players' side
+    CHECK(!needs_brain(hit(kAlice, kVukah, kVukah, -30, true, kVukahFaction), b));
+    CHECK(!needs_brain(hit(kAlice, kWolf, kWolf, -30, true, kFactionPlayerAlly), b));
+    CHECK(!needs_brain(hit(kAlice, kTrap, kTrap, -30, false, 0), b));
     // a push or stagger without damage neither, and a hit on the part he landed on (root target someone else) too
     CHECK(drops(hit(kAlice, kVukah, kVukah, 0, true, kVukahFaction), b));
     HitFacts part = hit(kAlice, kVukah, kVukah, -10, true, kVukahFaction);

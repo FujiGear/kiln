@@ -555,12 +555,15 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
 
 - **Hits.** While a player is sheltered, no hit of a creature that is not on the players' side lands on them: the hit's
   root source (else its direct source) is not a player, not the target, and has a Faction other than Player,
-  AutomatedPlayer and PlayerAlly. Melee, projectiles and area hits are dropped in kiln.combat's applyHitToEntity hook
+  AutomatedPlayer and PlayerAlly. Traps and hazards are no creatures: a source whose Faction is Environment, HitAll or
+  HitOthers lands unless it has an enemy's brain (DynamicAggro), so spike, wall and pendulum traps, saw blades, mines and
+  fog barrels still hurt, and the HitOthers plant spitters don't. Melee, projectiles and area hits are dropped in kiln.combat's applyHitToEntity hook
   before they apply, as a hit on a civilian villager: no health or stamina change, no reaction, no hit number, no kill
   credit; `Combat.Damage` with such an attacker answers `Dropped`. Unchanged: heals, hits of players (player against
-  player is `PlayerHostility`'s), of pets, allies and villagers, a hit without a creature behind it, the player's own
-  hits on creatures, and damage that is no hit (falls, drowning, the Shroud). Cost while any player is sheltered: a bit
-  test per hit, and for a hit on a sheltered player one Faction read of its attacker; nothing at all otherwise.
+  player is `PlayerHostility`'s), of pets, allies and villagers, a hit without a creature behind it (no Faction, or a
+  trap's), the player's own hits on creatures, and damage that is no hit (falls, drowning, the Shroud). Cost while any
+  player is sheltered: a bit test per hit, and for a hit on a sheltered player one Faction read of its attacker (and one
+  DynamicAggro lookup for a trap's faction); nothing at all otherwise.
 - **Aggro.** Enemies don't pick a sheltered player as a target, and let go of one they have: kiln.npcai answers "not
   hostile" for the player in the game's `Hostile(Faction*, Faction*)` leaf (the shield it keeps for civilian villagers),
   so the enemies' target gather by sight and their alarm events skip the player; and about every 5th Pre (0.2 s)

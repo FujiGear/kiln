@@ -9,8 +9,10 @@
  *    villager guard's civilian path): the hit's root source (else its direct source) has a Faction that is not Player,
  *    AutomatedPlayer or PlayerAlly, and is not a player. Melee, projectiles and area hits alike; heals land; a player's,
  *    a pet's, an ally's or a villager's hit is unchanged (player against player is kiln.combat.hostility's), and so is
- *    a hit without a creature behind it. Fall, drowning and Shroud damage are no hits: not covered. Cost per hit while
- *    any player is sheltered: a bit test, and for a sheltered target one Faction read of the attacker;
+ *    a hit without a creature behind it: a source without a Faction, or a trap's or hazard's (Faction Environment,
+ *    HitAll or HitOthers without an enemy's DynamicAggro: spike and wall traps, saw blades, mines, fog barrels). Fall,
+ *    drowning and Shroud damage are no hits: not covered. Cost per hit while any player is sheltered: a bit test, and
+ *    for a sheltered target one Faction read of the attacker (and for a trap's faction one DynamicAggro lookup);
  *  - aggro (status.aggro): kiln.npcai answers "not hostile" for the player in the game's Hostile(Faction*, Faction*)
  *    leaf, so enemies' target gather and alarm events skip them (the villager shield), and about every 5th Pre
  *    kiln.combat clears every aggro slot of an enemy (a creature with DynamicAggro, not on the players' side) that

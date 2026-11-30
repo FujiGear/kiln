@@ -20,8 +20,8 @@ public static unsafe partial class Combat
     /// every hold on a player ends when the player leaves, and all of them when the server world stops; shelter the
     /// player again after <c>Players.Joined</c> if you still want it.</para>
     /// <para>Unchanged: hits of players (player against player is <see cref="PlayerHostility"/>'s), of pets, allies and
-    /// villagers (the players' side), the player's own hits on creatures, heals, and damage that is no hit (falls,
-    /// drowning, the Shroud). Kiln provides the mechanism; where it applies (a safe zone, a cutscene, an AFK rule) is the
+    /// villagers (the players' side), of traps and hazards (spikes, mines, saw blades, fog barrels: no creature behind
+    /// them), the player's own hits on creatures, heals, and damage that is no hit (falls, drowning, the Shroud). Kiln provides the mechanism; where it applies (a safe zone, a cutscene, an AFK rule) is the
     /// mod's choice.</para>
     /// <para>Capability <c>combat.shelter</c>: on when the hits part works here. Its text says whether the aggro part does
     /// too (<c>aggro: true</c>; <c>aggro: false (why)</c> when kiln.npcai's faction hooks or the reflected aggro layout are
