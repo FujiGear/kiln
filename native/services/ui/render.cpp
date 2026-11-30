@@ -415,8 +415,10 @@ KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char*
     ImFont* font = ImGui::GetFont();
     textstyle::Input input{x, y, size_units, static_cast<float>(viewport.width), static_cast<float>(viewport.height),
                            ImGui::GetFontSize(), flags};
-    // Kiln's styles are sized by the em, as the game and the design (font_metrics.h); ImGui sizes by the font's height
-    input.unit_pixels = unit_pixels > 0 ? unit_pixels * font_em(font) : 0;
+    // every style is sized by the em, as the game sizes its text (font_metrics.h); ImGui sizes by the font's height. Kiln's
+    // styles use kiln.ui.theme's UI scale, the game's styles min(width / 1920, height / 1080)
+    const float base = unit_pixels > 0 ? unit_pixels : std::min(viewport.width / 1920.0f, viewport.height / 1080.0f);
+    input.unit_pixels = base > 0 ? base * font_em(font) : 0;
     const auto plan = textstyle::build(id, style, input, {text, len}, [&](uint32_t, float pixels, const char* glyph, size_t bytes) {
         const float bake = text_bake_pixels(pixels);
         return font->CalcTextSizeA(bake, FLT_MAX, 0.0f, glyph, glyph + bytes).x * (pixels / bake);
