@@ -9,7 +9,12 @@ public sealed class RegistryEntryTests
 {
     private static RegistryContext Frame(RegistryPhase phase, RegistryEntryPoint point = RegistryEntryPoint.GameStart, bool readOnly = false)
         => new(HostAccess.CreateContext(new ModInfo("test", "Test", "1", "."), 77, "."), point, phase, null, "entries",
-            (_, _, field) => field is "inputs" or "outputs" ? "[{\"item\":\"game:wood\",\"count\":1}]" : field == "perks" ? "[]" : "10", (_, _) => ["game:wood"]) { ReadOnly = readOnly };
+            (_, _, field) => field switch
+            {
+                "inputs" or "outputs" => "[{\"item\":\"game:wood\",\"count\":1}]", "perks" => "[]",
+                "impulses" => """[{"time":0.25,"duration":0.5,"upright.y":2},{"time":0.75,"duration":0.2,"upright.y":7}]""",
+                "releases" => """[{"time":0.65},{"time":0.9}]""", _ => "10",
+            }, (_, _) => ["game:wood"]) { ReadOnly = readOnly };
     [Fact]
     public void AddLikeBuffersOneStableDefinitionAndProjectsItsOwnTypedFields()
     {
@@ -109,6 +114,44 @@ public sealed class RegistryEntryTests
         view.Items.Remove("game:wood");
         Assert.Equal(2, JsonNode.Parse(context.CaptureIr()!)!["edits"]!.AsArray().Count); context.Close();
     }
+    // Abilities 0.1.2: nested impulse leaves and later events retain their index and serialize times as seconds.
+    [Fact]
+    public void AbilityEventListsReadAndWriteTypedLeavesThroughTheStage()
+    {
+        var context = Frame(RegistryPhase.Alter);
+        using var scope = context.Enter();
+        RegistryAbilityPushUpright? retained = null;
+        DataRegistry.For(context).Alter(stage =>
+        {
+            var cast = stage.Abilities["game:test_ability"];
+            Assert.Equal(2, cast.Impulses.Count);
+            Assert.Equal(2, cast.Releases.Count);
+            retained = cast.Impulses[0].Upright;
+            Assert.Equal(2.0, retained.Y);
+            Assert.Equal(TimeSpan.FromSeconds(0.25), cast.Impulses[0].Time);
+            Assert.Equal(TimeSpan.FromSeconds(0.9), cast.Releases[1].Time);
+            retained.Y = 4.5;
+            cast.Impulses[1].Duration = TimeSpan.FromSeconds(0.8);
+            cast.Releases[1].Time = TimeSpan.FromSeconds(0.8);
+            Assert.Equal(4.5, cast.Impulses[0].Upright.Y);
+            Assert.Equal(7.0, cast.Impulses[1].Upright.Y);
+            Assert.Equal(TimeSpan.FromSeconds(0.8), cast.Impulses[1].Duration);
+            Assert.Equal(TimeSpan.FromSeconds(0.8), cast.Releases[1].Time);
+            Assert.Equal(TimeSpan.FromSeconds(0.65), cast.Releases[0].Time);
+        });
+        var edits = JsonNode.Parse(context.CaptureIr()!)!["edits"]!.AsArray();
+        Assert.Equal(new[] { "impulses[0].upright.y", "impulses[1].duration", "releases[1].time" },
+            edits.Select(e => e!["field"]!.GetValue<string>()));
+        Assert.Equal(new[] { 4.5, 0.8, 0.8 }, edits.Select(e => e!["op"]!.GetValue<double>()));
+        Assert.All(edits, e =>
+        {
+            Assert.Equal("abilities", e!["registry"]!.GetValue<string>());
+            Assert.Equal("game:test_ability", e["select"]!.GetValue<string>());
+        });
+        context.Close();
+        Assert.Equal(RegistryContextError.Closed, Assert.Throws<RegistryContextException>(() => retained!.Y).Code);
+    }
+
     // dev.32: the buffs and abilities registries through the stage: typed entries, a time as seconds, an enum as its Kiln name,
     // read-only fields without a setter.
     [Fact]
