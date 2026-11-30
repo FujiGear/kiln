@@ -51,6 +51,10 @@ public sealed partial class Villager
     /// <see cref="VillagerHoldMovedEvent"/> and then takes him back to the spot with the engine's teleport (at most once
     /// every 10 s), unless a handler set <see cref="VillagerHoldMovedEvent.Return"/> to false; the hold goes on either
     /// way. Where that teleport lands (the game's ground search) counts as the spot from then on.</para>
+    /// <para>Since 0.2.0-dev.32.2: three consecutive walks that end where he stands, still off the spot, post
+    /// <see cref="VillagerHoldUnreachableEvent"/> once. The hold stays and retries continue: the holding mod may release
+    /// him, give him another spot or do nothing. Renewing at the same spot does not repeat the event; reaching the spot
+    /// or changing it arms it again. The reason comes from one ground ray after the failed walks, not a path query.</para>
     /// <para>Server side (a dedicated server, or a game that hosts its world). A joined player's game, with or without
     /// Kiln, sees the villager as the server moves it.</para></summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="hold"/> is zero, negative (other than
@@ -129,7 +133,7 @@ internal sealed class VillagerHolds
     /// its "home" a few metres or centimetres, so none moved him 4 m and he would stand at home for the whole hold, every
     /// resent GoTo feeding the steps. One alone stays no move: a walk held up a moment goes on and arrives. (A spot with
     /// no path node near it, in the air or in rock, is another thing: the game's walk ends at once where he stands, no
-    /// teleport, nothing for Kiln to see; fix-hold-walk's lab, out/fix-hold-walk.)</summary>
+    /// teleport; since 0.2.0-dev.32.2 that is observed by the failed-walk attempts below.)</summary>
     public const int StuckTeleports = 2;
     /// <summary>Without his TeleportCount: more than this between two looks at most <see cref="JumpMs"/> apart is a
     /// teleport (a villager walks a few metres a second, also with a speed factor).</summary>
@@ -139,12 +143,18 @@ internal sealed class VillagerHolds
     public const long ReturnMs = 10_000;
     /// <summary>Within this of his home, the move was home (<see cref="VillagerHoldMove.Home"/>).</summary>
     public const double HomeMetres = 4;
+    // Since 0.2.0-dev.32.2: a walk can end at once at the nearest path node, off the spot, with no unstuck teleport.
+    // Use the villager's own walks as evidence, then a single ground ray for the reason: no path query or helper spawn.
+    public const int UnreachableAttempts = 3;
+    public const long StallMs = ResendMs;
+    public const double StoodMetres = 1, HeadroomMetres = 2, InsideMetres = 0.5;
 
     // HoldAt's own leash layer (since review 0.2.0-dev.31.33): an owner of its own on the villager's private ActiveNpcState
     // copy, apart from Follow's and Stay's ("kiln.villagers:leash"), so neither one's NarrowAll drops the other's.
     private static readonly GameVillagers Leash = new("kiln.villagers:hold");
 
     // ---- seams (the defaults are the game) ----
+    internal Func<WorldPosition, double, VoxelRayResult> GroundBelow = static (from, down) => Queries.GroundBelow(from, down);
     internal Func<long> Clock = static () => Environment.TickCount64;
     internal Func<long> Session = static () => Lifecycle.ServerSession;
     internal Func<EntityId, WorldPosition?> PositionOf = static e => World.TryGetPosition(e, out var p) ? p : null;
@@ -204,6 +214,12 @@ internal sealed class VillagerHolds
         public bool ReturnDue;         // a move Kiln takes him back from, waiting for ReturnMs
         public long NextReturnMs;
         public int Stuck;              // since fix-hold-walk: the game's small teleports off the spot since he stood on it
+        // since 0.2.0-dev.32.2: one observed attempt, even across frequent same-spot renewals
+        public WorldPosition? TryFrom;
+        public long TryMs;
+        public int Stalls;
+        public bool Told;             // armed again only by arrival or a new spot
+        public int TellTries;          // a budget-refused ground ray is tried at most three times
     }
 
     private sealed class Held
@@ -263,6 +279,9 @@ internal sealed class VillagerHolds
             Teleports = again is null ? TeleportsOf(v.Entity) : again.Teleports,
             Landing = again?.Landing, NextReturnMs = again?.NextReturnMs ?? 0, Moving = again?.Moving,
             ReturnDue = again?.ReturnDue ?? false, Stuck = again?.Stuck ?? 0,
+            TryFrom = again?.TryFrom, TryMs = again?.TryMs ?? 0,
+            Stalls = again?.Stalls ?? 0, Told = again?.Told ?? false,
+            TellTries = again?.TellTries ?? 0,
         };
         Retain(v.Entity, v.NpcId, ForSpot);
         _held[v.Entity].Spot = spot;
@@ -271,8 +290,7 @@ internal sealed class VillagerHolds
         if (spot.Moving is null && !spot.ReturnDue &&
             !(spot.Landing is { } landing && at is { } current && On(current, landing)))
         {
-            SendGoTo(v.NpcId, target);
-            spot.ResendAtMs = now + ResendMs;  // a GoTo sent here starts the resend pace again, as a first hold's does
+            SendToSpot(_held[v.Entity], spot, at, now);
         }
     }
 
@@ -441,6 +459,8 @@ internal sealed class VillagerHolds
             {
                 s.ReturnDue = false;
                 s.Stuck = 0;  // there: as the game's steps start again once a walk arrives
+                ResetAttempts(s);
+                s.Told = false;
                 if (On(at, s.At)) s.Landing = null;
                 continue;
             }
@@ -457,10 +477,70 @@ internal sealed class VillagerHolds
             }
             // off the spot and not walking (the game's GoTo walks in Roam: one still on its way is left to it), at most
             // every ResendMs; one the game ignored in Start is taken once it leaves Start
-            if (now < s.ResendAtMs || StateOf(e) == VillagerState.Roam) continue;
-            s.ResendAtMs = now + ResendMs;
-            SendGoTo(h.NpcId, s.At);
+            VillagerState? state = null;
+            if (!CheckAttempt(e, h, s, at, now, ref state)) continue;  // a handler ended or replaced it
+            if (now < s.ResendAtMs || (state ??= StateOf(e)) == VillagerState.Roam) continue;
+            SendToSpot(h, s, at, now, state);
         }
+    }
+
+    private static bool CanObserveWalk(VillagerState state) => state is not (VillagerState.Invalid or VillagerState.Start
+        or VillagerState.WaitingCloseToPlayer or VillagerState.AvoidBuildingCursor or VillagerState.AvoidWater or VillagerState.InsideWater);
+
+    private static void ResetAttempts(Spot s)
+    {
+        s.TryFrom = null;
+        s.Stalls = 0;
+        s.TellTries = 0;
+    }
+
+    private void SendToSpot(Held h, Spot s, WorldPosition? at, long now, VillagerState? state = null)
+    {
+        if (!s.Told && s.TryFrom is null && at is { } from && !On(from, s.At) &&
+            !(s.Landing is { } l && On(from, l)) && CanObserveWalk(state ?? StateOf(s.V.Entity)))
+        {
+            s.TryFrom = from;
+            s.TryMs = now;
+        }
+        SendGoTo(h.NpcId, s.At);
+        s.ResendAtMs = now + ResendMs;  // a renewal that sends its GoTo starts the resend pace again too
+    }
+
+    // Judge a walk only after StallMs: Roam is still walking, Idle/DecideTask is done, any other state interrupted it.
+    // State is read only when a window or a resend is due, at most once at that look. Renewals keep an open window.
+    private bool CheckAttempt(EntityId e, Held h, Spot s, WorldPosition at, long now, ref VillagerState? state)
+    {
+        if (s.TryFrom is { } from && now - s.TryMs >= StallMs)
+        {
+            state = StateOf(e);
+            if (state is VillagerState.Idle or VillagerState.DecideTask)
+            {
+                s.Stalls = at.DistanceTo(from) < StoodMetres ? s.Stalls + 1 : 0;
+                s.TryFrom = null;
+            }
+            else if (state != VillagerState.Roam) s.TryFrom = null;  // unjudged: an interruption ate the GoTo
+        }
+        if (s.Told || s.Stalls < UnreachableAttempts) return true;
+        var reason = UnreachableReason(s);
+        if (reason is null) return true;  // a spent ray budget: the next look, not a ray on every step
+        s.Told = true;  // before posting: a handler may renew the same spot
+        Post(new VillagerHoldUnreachableEvent(s.V, s.At, at, reason.Value, s.Stalls, s.Mod?.Info));
+        return _held.TryGetValue(e, out var still) && still == h && h.Spot == s;
+    }
+
+    private VillagerHoldUnreachableReason? UnreachableReason(Spot s)
+    {
+        s.TellTries++;
+        VoxelRayResult ray;
+        try { ray = GroundBelow(s.At with { Y = s.At.Y + HeadroomMetres }, HeadroomMetres + Villagers.HoldRadius); }
+        catch (Exception) { return VillagerHoldUnreachableReason.NoPath; }  // unavailable query/service: the stalls still count
+        if (!ray.Ok)
+        {
+            if (ray.Reason is "BudgetExceeded" or "FrameBudget" && s.TellTries < 3) return null;
+            return VillagerHoldUnreachableReason.NoPath;
+        }
+        if (ray.Hit is not { } hit) return VillagerHoldUnreachableReason.NoGround;
+        return hit.Position.Y > s.At.Y + InsideMetres ? VillagerHoldUnreachableReason.InsideGround : VillagerHoldUnreachableReason.NoPath;
     }
 
     private static bool On(WorldPosition at, WorldPosition spot)
@@ -475,6 +555,7 @@ internal sealed class VillagerHolds
     {
         if (s.Moving is { } moving)
         {
+            ResetAttempts(s);  // Kiln's own teleport is not a failed walk either
             if (!moving.IsCompleted)
             {
                 s.Last = at;
@@ -497,6 +578,7 @@ internal sealed class VillagerHolds
         s.Teleports = count;
         s.Last = at;
         s.LastMs = now;
+        if (teleports != 0) ResetAttempts(s);  // even the unstuck step's first, in-place teleport breaks a walk attempt
         // a teleport that left him on the spot (or where Kiln's landed him) is none of this
         if (teleports == 0 || last is not { } from || On(at, s.At) || (s.Landing is { } l && On(at, l))) return true;
         // one that barely moved him (the unstuck step's teleport where he stands, or to a home or bed a few metres off) is

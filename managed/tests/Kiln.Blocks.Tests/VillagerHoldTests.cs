@@ -34,6 +34,12 @@ public sealed class VillagerHoldTests
         public TaskCompletionSource<TeleportResult>? Returning;
         public readonly List<VillagerHoldMovedEvent> Moved = [];
         public Action<VillagerHoldMovedEvent>? OnMoved;
+        public readonly List<VillagerHoldUnreachableEvent> Unreachable = [];
+        public Action<VillagerHoldUnreachableEvent>? OnUnreachable;
+        public int StateReads;
+        public VoxelRayResult Ray = new(false, "NotLoaded", null);
+        public Func<VoxelRayResult>? RayAnswer;
+        public readonly List<(WorldPosition From, double Down)> Rays = [];
 
         /// <summary>The game's teleport (its unstuck step, its leash): he is there, his counter goes up.</summary>
         public void GameTeleports(WorldPosition to)
@@ -52,6 +58,11 @@ public sealed class VillagerHoldTests
 
         public VillagerHolds Holds() => new()
         {
+            GroundBelow = (from, down) =>
+            {
+                Rays.Add((from, down));
+                return RayAnswer?.Invoke() ?? Ray;
+            },
             TeleportsOf = e => Teleports.TryGetValue(e, out var c) ? c : null,
             MoveTo = (_, at) =>
             {
@@ -62,13 +73,24 @@ public sealed class VillagerHoldTests
             },
             Post = ev =>
             {
-                if (ev is not VillagerHoldMovedEvent m) return;
-                Moved.Add(m);
-                OnMoved?.Invoke(m);
+                if (ev is VillagerHoldMovedEvent m)
+                {
+                    Moved.Add(m);
+                    OnMoved?.Invoke(m);
+                }
+                if (ev is VillagerHoldUnreachableEvent u)
+                {
+                    Unreachable.Add(u);
+                    OnUnreachable?.Invoke(u);
+                }
             },
             Clock = () => Now,
             PositionOf = e => Positions.TryGetValue(e, out var p) ? p : null,
-            StateOf = e => States.TryGetValue(e, out var s) ? s : VillagerState.Invalid,
+            StateOf = e =>
+            {
+                StateReads++;
+                return States.TryGetValue(e, out var s) ? s : VillagerState.Invalid;
+            },
             SendGoTo = (npc, at) => GoTos.Add((npc, at)),
             NativeHold = npc =>
             {
@@ -840,5 +862,272 @@ public sealed class VillagerHoldTests
         Look(g, h);
         Assert.Single(g.Moved);
         Assert.Equal([LabSpot], g.Returns);
+    }
+
+    // ---- dev.32.2: failed walks with no unstuck teleport, then one ground ray for the reason ----
+
+    private static (Game G, VillagerHolds H) CannotWalk(WorldPosition target)
+    {
+        var g = new Game { Ray = new VoxelRayResult(true, null, null) };
+        g.Positions[E] = LabHome;
+        g.States[E] = VillagerState.Idle;
+        g.Teleports[E] = 3;
+        var h = g.Holds();
+        h.Start(V(), target, Timeout.InfiniteTimeSpan);
+        return (g, h);
+    }
+
+    [Fact]
+    public void ASpotInTheAirPostsOnceAfterThreeStallsAndTheHoldStays()
+    {
+        var target = LabSpot with { Y = LabSpot.Y + 46 };
+        var (g, h) = CannotWalk(target);
+        Look(g, h, 11);
+        Assert.Empty(g.Unreachable);
+        Assert.Empty(g.Rays);  // never queried per tick or resend
+        Look(g, h);
+        var ev = Assert.Single(g.Unreachable);
+        Assert.Equal(E, ev.Villager.Entity);
+        Assert.Equal(target, ev.Spot);
+        Assert.Equal(LabHome, ev.At);
+        Assert.Equal(VillagerHoldUnreachableReason.NoGround, ev.Reason);
+        Assert.Equal(3, ev.Attempts);
+        Assert.Null(ev.Owner);
+        Assert.Equal((target with { Y = target.Y + 2 }, 6.0), Assert.Single(g.Rays));
+        Assert.True(h.IsHeld(E));
+        Assert.Empty(g.Returns);
+        Assert.Empty(g.Moved);
+        Assert.Empty(g.Released);
+        Look(g, h, 40);
+        Assert.Single(g.Unreachable);
+        Assert.Single(g.Rays);
+        Assert.Equal(14, g.GoTos.Count);  // the existing send pace is unchanged
+    }
+
+    [Fact]
+    public void AReachableSpotAndAWalkStillInRoamGiveNoEventOrGroundRay()
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        g.States[E] = VillagerState.Roam;
+        Look(g, h, 60);  // a long walk is not a failed walk
+        Assert.Empty(g.Unreachable);
+        Assert.Single(g.GoTos);
+        g.Positions[E] = LabSpot;
+        g.States[E] = VillagerState.Idle;
+        Look(g, h, 20);
+        Assert.Empty(g.Unreachable);
+        Assert.Empty(g.Rays);
+    }
+
+    [Fact]
+    public void RenewingTheSameSpotFrequentlyDoesNotRepeatOrPreventTheEvent()
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        for (var i = 0; i < 100; i++)
+        {
+            g.Now += 500;
+            h.Start(V(), LabSpot, TimeSpan.FromMinutes(1));
+            h.Pump();
+        }
+        Assert.Equal(3, Assert.Single(g.Unreachable).Attempts);
+        Assert.Single(g.Rays);
+        h.Start(V(), LabSpot with { X = LabSpot.X + 0.2 }, Timeout.InfiniteTimeSpan);
+        Look(g, h, 20);  // within the same-spot renewal tolerance too
+        Assert.Single(g.Unreachable);
+        Assert.Single(g.Rays);
+    }
+
+    [Fact]
+    public void ANewSpotCanPostANewEvent()
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        Look(g, h, 12);
+        Assert.Single(g.Unreachable);
+        var another = LabSpot with { X = LabSpot.X + 10 };
+        h.Start(V(), another, Timeout.InfiniteTimeSpan);
+        Look(g, h, 12);
+        Assert.Equal(2, g.Unreachable.Count);
+        Assert.Equal(another, g.Unreachable[1].Spot);
+        Assert.Equal(2, g.Rays.Count);
+    }
+
+    [Theory]
+    [InlineData(2.0, VillagerHoldUnreachableReason.InsideGround)]  // solid rock above the spot
+    [InlineData(0.51, VillagerHoldUnreachableReason.InsideGround)]
+    [InlineData(0.5, VillagerHoldUnreachableReason.NoPath)]
+    [InlineData(0, VillagerHoldUnreachableReason.NoPath)]        // ground, but his walk cannot get there
+    public void TheGroundRayClassifiesRockAndAnOtherwiseBlockedRoute(double hitAboveSpot, VillagerHoldUnreachableReason reason)
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        g.Ray = new VoxelRayResult(true, null, new VoxelRayHit(LabSpot with { Y = LabSpot.Y + hitAboveSpot }, 1, 0, 0));
+        Look(g, h, 12);
+        Assert.Equal(reason, Assert.Single(g.Unreachable).Reason);
+        Assert.Single(g.Rays);
+    }
+
+    [Theory]
+    [InlineData("BudgetExceeded")]
+    [InlineData("FrameBudget")]
+    public void ABudgetRefusalRetriesAtTheNextLookBeforePosting(string refusal)
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        g.Ray = new VoxelRayResult(false, refusal, null);
+        Look(g, h, 12);
+        Assert.Empty(g.Unreachable);
+        Assert.Single(g.Rays);
+        g.Ray = new VoxelRayResult(true, null, null);
+        Look(g, h);
+        Assert.Equal(VillagerHoldUnreachableReason.NoGround, Assert.Single(g.Unreachable).Reason);
+        Assert.Equal(3, g.Unreachable[0].Attempts);
+        Assert.Equal(2, g.Rays.Count);
+    }
+
+    [Theory]
+    [InlineData("BudgetExceeded")]
+    [InlineData("FrameBudget")]
+    public void ThreeBudgetRefusalsFallBackToNoPathAndDoNotQueryAgain(string refusal)
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        g.Ray = new VoxelRayResult(false, refusal, null);
+        Look(g, h, 14);
+        Assert.Equal(VillagerHoldUnreachableReason.NoPath, Assert.Single(g.Unreachable).Reason);
+        Assert.Equal(3, g.Rays.Count);
+        Look(g, h, 20);
+        Assert.Equal(3, g.Rays.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUnavailableRayOrAnExceptionStillGivesTheEventWithNoPath(bool throws)
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        g.Ray = new VoxelRayResult(false, "NotLoaded", null);
+        if (throws) g.RayAnswer = () => throw new InvalidOperationException("query unavailable");
+        Look(g, h, 12);
+        Assert.Equal(VillagerHoldUnreachableReason.NoPath, Assert.Single(g.Unreachable).Reason);
+        Assert.Single(g.Rays);
+    }
+
+    [Fact]
+    public void ReachingTheSpotArmsAnotherEventWhenHeCannotGetBack()
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        Look(g, h, 12);
+        Assert.Single(g.Unreachable);
+        g.Positions[E] = LabSpot;
+        Look(g, h);
+        g.Positions[E] = LabHome;
+        Look(g, h, 16);
+        Assert.Equal(2, g.Unreachable.Count);
+    }
+
+    [Fact]
+    public void ProgressBreaksTwoStallsBeforeAnotherThreeCanTriggerTheEvent()
+    {
+        var (g, h) = CannotWalk(LabSpot with { X = LabSpot.X + 50 });
+        Look(g, h, 8);
+        g.Positions[E] = LabHome with { X = LabHome.X + 1 };  // exactly the progress threshold
+        Look(g, h, 12);  // one progress attempt, then only two stalls
+        Assert.Empty(g.Unreachable);
+        Look(g, h, 4);
+        Assert.Single(g.Unreachable);
+    }
+
+    [Theory]
+    [InlineData(VillagerState.Invalid)]
+    [InlineData(VillagerState.Start)]
+    [InlineData(VillagerState.WaitingCloseToPlayer)]
+    [InlineData(VillagerState.AvoidBuildingCursor)]
+    [InlineData(VillagerState.AvoidWater)]
+    [InlineData(VillagerState.InsideWater)]
+    public void AGoToSentDuringAnInterruptionDoesNotOpenAnAttempt(VillagerState state)
+    {
+        var g = new Game();
+        g.Positions[E] = LabHome;
+        g.States[E] = state;
+        var h = g.Holds();
+        h.Start(V(), LabSpot, Timeout.InfiniteTimeSpan);
+        Look(g, h, 20);
+        Assert.Empty(g.Unreachable);
+        Assert.Empty(g.Rays);
+    }
+
+    [Fact]
+    public void ADialogueAtJudgementDropsTheAttemptWithoutCountingIt()
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        Look(g, h, 8);  // two stalls
+        g.States[E] = VillagerState.WaitingCloseToPlayer;
+        Look(g, h, 4);
+        Assert.Empty(g.Unreachable);
+        g.States[E] = VillagerState.Idle;
+        Look(g, h, 7);  // no newly completed attempt yet
+        Assert.Empty(g.Unreachable);
+        Look(g, h);
+        Assert.Single(g.Unreachable);  // the third completed failed attempt, not the dialogue
+    }
+
+    [Fact]
+    public void AnUnstuckTeleportResetsTheStallsEvenWhenItBarelyMovesHim()
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        Look(g, h, 8);
+        g.GameTeleports(LabHome with { X = LabHome.X + 0.1 });
+        Look(g, h, 11);
+        Assert.Empty(g.Unreachable);
+        Assert.Empty(g.Moved);
+        Look(g, h, 5);
+        Assert.Single(g.Unreachable);
+    }
+
+    [Fact]
+    public void AnUnreachableHandlerCanReleaseWithoutAnotherSend()
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        g.OnUnreachable = ev => h.End(ev.Villager.Entity);
+        Look(g, h, 12);
+        Assert.Single(g.Unreachable);
+        Assert.False(h.IsHeld(E));
+        Assert.Equal(3, g.GoTos.Count);
+        Look(g, h, 20);
+        Assert.Single(g.Unreachable);
+        Assert.Equal(3, g.GoTos.Count);
+    }
+
+    [Fact]
+    public void AnUnreachableHandlerCanReplaceTheHoldWithoutASendToTheOldSpot()
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        var another = LabSpot with { X = LabSpot.X + 20 };
+        g.OnUnreachable = _ => h.Start(V(), another, Timeout.InfiniteTimeSpan);
+        Look(g, h, 12);
+        Assert.Single(g.Unreachable);
+        Assert.Equal([LabSpot, LabSpot, LabSpot, another], g.GoTos.Select(x => x.At));
+        Assert.True(h.IsHeld(E));
+        g.Positions[E] = another;
+        Look(g, h, 20);
+        Assert.Single(g.Unreachable);
+    }
+
+    [Fact]
+    public void TheEventNamesTheHoldingModAndUnloadEndsItsObservation()
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        var mod = HostAccess.CreateContext(new ModInfo("test.holder", "Holder", "1.0.0", "no-such-folder"), 0, "no-such-folder");
+        try
+        {
+            h.CurrentMod = () => mod;
+            h.Start(V(), LabSpot, Timeout.InfiniteTimeSpan);
+            Look(g, h, 12);
+            Assert.Same(mod.Info, Assert.Single(g.Unreachable).Owner);
+            h.Start(V(), LabSpot with { X = LabSpot.X + 20 }, Timeout.InfiniteTimeSpan);
+            Look(g, h, 8);
+            mod.Retire();
+            Look(g, h, 20);
+            Assert.Single(g.Unreachable);
+            Assert.False(h.IsHeld(E));
+        }
+        finally { mod.Retire(); }
     }
 }

@@ -59,3 +59,61 @@ public sealed class VillagerHoldMovedEvent : KilnEvent
     /// <summary>The villager and the move, for a log line.</summary>
     public override string ToString() => $"{Villager}: moved off his spot {Spot} from {From} to {To} ({Reason})";
 }
+
+/// <summary>Why a held villager's spot appears unreachable, after repeated walks ended without progress.
+/// Since 0.2.0-dev.32.2.</summary>
+public enum VillagerHoldUnreachableReason
+{
+    /// <summary>A loaded voxel ray from 2 m above the spot found no surface down to 4 m below it. The spot may be in
+    /// the air. This is the ray's answer, not proof that no ground exists farther down or beside it.</summary>
+    NoGround,
+    /// <summary>The ray hit voxels more than 0.5 m above the spot: rock, a wall, or a ceiling too low to stand under.
+    /// A ray starting deep inside solid voxels is not guaranteed to identify this case.</summary>
+    InsideGround,
+    /// <summary>The walks ended without progress despite nearby ground, or the ground ray was unavailable or refused.
+    /// This is a fallback, not a separate path-query result or proof that no route can ever exist.</summary>
+    NoPath,
+}
+
+/// <summary>A villager's walks to his <see cref="Villager.HoldAt"/> spot repeatedly ended where he stood, still off
+/// the spot. Posted on the server's tick thread after three consecutive failed attempts, each observed for at least
+/// 4 s; a walk still in Roam is not counted. A ground ray then supplies <see cref="Reason"/> (not a path-query result).
+/// Posted once for that spot, armed again only when he reaches it (including Kiln's accepted return-teleport landing)
+/// or the spot changes. Renewing the hold at the same spot (less than 0.5 m away) neither repeats the event nor restarts
+/// an attempt already being observed.
+/// <para>The hold stays and its GoTo retries continue. Kiln neither releases nor teleports him because of this event.
+/// The holding mod decides: <see cref="Villager.Release"/>, another <see cref="Villager.HoldAt"/>, or no action. All
+/// subscribers see the event: check <see cref="Owner"/> before changing another mod's hold. Unlike
+/// <see cref="VillagerHoldMovedEvent"/>, this event needs no teleport and has no Return switch.
+/// Since 0.2.0-dev.32.2.</para></summary>
+[ServerOnly, TickThreadOnly]
+public sealed class VillagerHoldUnreachableEvent : KilnEvent
+{
+    internal VillagerHoldUnreachableEvent(Villager villager, WorldPosition spot, WorldPosition at,
+        VillagerHoldUnreachableReason reason, int attempts, ModInfo? owner)
+    {
+        Villager = villager;
+        Spot = spot;
+        At = at;
+        Reason = reason;
+        Attempts = attempts;
+        Owner = owner;
+    }
+
+    /// <summary>The villager whose hold is still active.</summary>
+    public Villager Villager { get; }
+    /// <summary>The requested hold spot, not the villager's current position.</summary>
+    public WorldPosition Spot { get; }
+    /// <summary>Where he stands when Kiln posts the event.</summary>
+    public WorldPosition At { get; }
+    /// <summary>The ground-ray classification after repeated failed walks; NoPath is also the fallback when the ray
+    /// cannot answer. Not a proof that no path exists.</summary>
+    public VillagerHoldUnreachableReason Reason { get; }
+    /// <summary>The consecutive failed attempts that triggered this event (currently 3), not every GoTo a renewing mod
+    /// sent. Each attempt is observed for at least 4 s; renewals during it do not count as extra attempts.</summary>
+    public int Attempts { get; }
+    /// <summary>The mod whose hold it is (null: none, Kiln's own).</summary>
+    public ModInfo? Owner { get; }
+    /// <summary>The villager, spot and failed attempts, for a log line (no live world read).</summary>
+    public override string ToString() => $"villager {Villager.Entity}: cannot reach his spot {Spot} from {At} ({Reason}, {Attempts} attempts)";
+}
