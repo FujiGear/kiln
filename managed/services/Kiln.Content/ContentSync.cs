@@ -795,12 +795,29 @@ public static unsafe class ContentSync
     private static string WithoutBalance(string json, out int fields)
     {
         fields = 0;
-        if (JsonNode.Parse(json) is not JsonObject doc || doc["balance"] is not JsonObject balance) return json;
-        foreach (var (_, entry) in balance)
-            if (entry is JsonObject body) fields += body.Count(kv => !kv.Key.StartsWith('@'));
-        doc.Remove("balance");
-        doc["@fields"] = Math.Max(0, (doc["@fields"]?.GetValue<int>() ?? 0) - fields);
-        return doc.ToJsonString();
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("balance", out var balance) ||
+            balance.ValueKind != JsonValueKind.Object) return json;
+        foreach (var entry in balance.EnumerateObject())
+            if (entry.Value.ValueKind == JsonValueKind.Object)
+                fields += entry.Value.EnumerateObject().Count(p => !p.Name.StartsWith('@'));
+        // Native export and WithDefinitions/WithPrograms produce compact JSON. Keep every other property's raw value:
+        // reserializing it would escape UTF-8 names/HTML and change unsupported peers' hashes on balance-only edits.
+        using var bytes = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(bytes))
+        {
+            writer.WriteStartObject();
+            foreach (var property in root.EnumerateObject())
+            {
+                if (property.NameEquals("balance")) continue;
+                writer.WritePropertyName(property.Name);
+                if (property.NameEquals("@fields")) writer.WriteNumberValue(Math.Max(0, property.Value.GetInt32() - fields));
+                else writer.WriteRawValue(property.Value.GetRawText(), skipInputValidation: true);
+            }
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(bytes.GetBuffer(), 0, (int)bytes.Length);
     }
 
     // ---- machine-local fields: a clone's fields only the machine that draws reads ----

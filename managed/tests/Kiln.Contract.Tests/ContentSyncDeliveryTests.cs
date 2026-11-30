@@ -265,7 +265,9 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         return list;
     }
 
-    private List<JsonNode> SentDocuments()
+    private List<JsonNode> SentDocuments() => SentDocumentBytes().Select(b => JsonNode.Parse(b)!).ToList();
+
+    private List<byte[]> SentDocumentBytes()
     {
         var parts = new List<ContentSync.PartMsg>();
         lock (_loop.Sent)
@@ -275,12 +277,12 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
                     var part = ContentSync.PartMsg.Decode(ref reader);
                     if (part.Parts > 0) parts.Add(part);
                 }
-        var documents = new List<JsonNode>();
+        var documents = new List<byte[]>();
         foreach (var state in parts.GroupBy(p => p.StateId))
         {
             var complete = state.GroupBy(p => p.Part).Select(g => g.First()).OrderBy(p => p.Part).ToArray();
             Assert.Equal(complete[0].Parts, complete.Length);
-            documents.Add(JsonNode.Parse(ContentSync.Decompress(complete.SelectMany(p => p.Data).ToArray(), (int)complete[0].RawLength))!);
+            documents.Add(ContentSync.Decompress(complete.SelectMany(p => p.Data).ToArray(), (int)complete[0].RawLength));
         }
         return documents;
     }
@@ -424,6 +426,34 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         Assert.Empty(BalanceNotSynchronizedPeers());
         Assert.Equal(ContentSync.Serving!.Value.StateId, ContentSync.AckedStateOf(peer.Id));
         Assert.Equal(count, _applies);
+    }
+
+    [Fact]
+    public void Balance_only_changes_preserve_the_exact_document_served_to_an_unsupported_peer()
+    {
+        _balanceReady = false;
+        Join();
+        // Native json::dump emits UTF-8 names, literal HTML characters and floating-point spellings unchanged.
+        const string original = """{"@fields":1,"format":1,"items":{"0x00000111":{"@name":"Épée <rare>","damageSetup.dmgMod":1.0}}}""";
+        _registryExport = original;
+        Round(25);
+        Assert.Equal(Encoding.UTF8.GetBytes(original), Assert.Single(SentDocumentBytes()));
+        var applies = _applies;
+        var parts = PartsSent();
+
+        _registryExport = original.Replace("\"@fields\":1", "\"@fields\":2,\"balance\":{\"" + BalanceGuid + "\":{\"playerLevelCap\":60}}");
+        Swap(typeof(ContentSync), "_exportAt", DateTime.MinValue);  // do not change the shared client-native generation
+        Round(50);
+        Assert.Equal(Encoding.UTF8.GetBytes(original), SentDocumentBytes().Last());
+        Assert.Equal(parts, PartsSent());
+        Assert.Equal(applies, _applies);
+
+        _registryExport = original;
+        Swap(typeof(ContentSync), "_exportAt", DateTime.MinValue);
+        Round(75);
+        Assert.Equal(Encoding.UTF8.GetBytes(original), Assert.Single(SentDocumentBytes()));
+        Assert.Equal(parts, PartsSent());
+        Assert.Equal(applies, _applies);
     }
 
     [Fact]
