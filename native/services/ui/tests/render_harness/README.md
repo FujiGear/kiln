@@ -10,13 +10,13 @@ stand-in for the game's picture. Later lanes add their scenes here and compare t
 ```sh
 native/services/ui/tests/render_harness/run.sh                      # every scene at 1920x1080
 native/services/ui/tests/render_harness/run.sh --size 3440x1440 --size 3840x2160 --scene window
-native/services/ui/tests/render_harness/run.sh --check              # asserts what the pictures rely on (exit 1 otherwise)
+native/services/ui/tests/render_harness/run.sh --check              # what the pictures rely on (exit 1 otherwise)
 native/services/ui/tests/render_harness/run.sh --no-game            # the placeholders even when the game is installed
 native/services/ui/tests/render_harness/run.sh --text-scale 1.4 --player-scale 1.25 --game-ui-scale 0.8
 ```
 
-Output: `$KILN_OUT/ui-harness/<scene>-<W>x<H>[-placeholders].png` (`KILN_OUT` default `native/build`). Needs g++ and zlib;
-python3 for the game data. `tests/run.sh` runs `--check --no-game`.
+Output: `$KILN_OUT/ui-harness/<scene>-<W>x<H>[-placeholders].png` (`KILN_OUT` default `native/build`). Needs g++; zlib's
+header, when there, compresses the PNGs; python3 for the game data. `tests/run.sh` runs `--check --no-game`.
 
 Scenes (`harness.cpp`, `kScenes`): `window` (a plain ImGui window under `push_look`, and the same window under a mod's
 `push_tokens`), `type` (the `KILN_TEXT_STYLE_UI_*` type scale, the four faces, the text-scale steps), `panel` (the

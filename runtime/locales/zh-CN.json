@@ -987,6 +987,10 @@
     },
     "keys": "快捷键：列表 {open} · 通过 {pass} · 失败 {fail} · 跳过 {skip}（Kiln 菜单 > 按键）"
   },
+  "widgets": {
+    "on": "开",
+    "off": "关"
+  },
   "talents": {
     "key": {
       "category": "天赋",

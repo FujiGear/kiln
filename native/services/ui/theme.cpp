@@ -35,6 +35,7 @@ namespace {
 std::atomic<float> g_text_scale{1.0f};
 std::atomic<bool> g_sounds{true}, g_reduced{false};
 std::atomic<uint32_t> g_revision{1};
+std::atomic<uint32_t> g_pad_family{KILN_UI_PAD_XBOX};  // KILN_UI_PAD_CURRENT's family (theme_set_pad_family)
 
 KilnUiTokens base_tokens() {
     theme::Player p;
@@ -314,15 +315,28 @@ KilnResult KILN_CALL t_status(KilnUiThemeStatus* out) {
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_pad_glyph(uint32_t family, uint32_t button, KilnUiArt* out) {
+    if (family == KILN_UI_PAD_CURRENT) family = g_pad_family.load(std::memory_order_relaxed);
+    const std::string_view p = art::pad_path(family, button);
+    if (p.empty()) return KILN_ERR_NOT_FOUND;
+    if (!overlay_draws()) return KILN_ERR_UNAVAILABLE;
+    return art_lookup(p.data(), p.size(), out);
+}
+
 const KilnUiThemeApi kTable = {
     {sizeof(KilnUiThemeApi), KILN_UI_THEME_VERSION},
     &t_tokens, &t_push_tokens, &t_push_look, &t_pop, &t_set_player, &t_scale, &t_text, &t_text_size, &t_art, &t_art_path,
-    &t_nine_slice, &t_preload, &t_sound, &t_status,
+    &t_nine_slice, &t_preload, &t_sound, &t_status, &t_pad_glyph,
 };
+static_assert(sizeof(KilnUiThemeApi) == 8 + 15 * sizeof(void*), "every slot is set");
 
 }  // namespace
 
 const KilnUiThemeApi* theme_table() { return &kTable; }
+
+void theme_set_pad_family(uint32_t family) {
+    if (family >= KILN_UI_PAD_XBOX && family <= KILN_UI_PAD_FAMILY_COUNT) g_pad_family.store(family, std::memory_order_relaxed);
+}
 
 KilnUiTokens theme_tokens_now() { return current(); }
 

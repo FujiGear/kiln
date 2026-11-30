@@ -44,8 +44,13 @@ struct Entry {
     uint8_t guid[16] = {};
 };
 
+// Paths looked up without making a string (a widget asks every frame)
+struct PathHash {
+    using is_transparent = void;
+    size_t operator()(std::string_view s) const { return std::hash<std::string_view>{}(s); }
+};
 std::mutex g_mu;
-std::unordered_map<std::string, Entry> g_entries;
+std::unordered_map<std::string, Entry, PathHash, std::equal_to<>> g_entries;
 std::deque<std::string> g_queue;
 bool g_worker = false;          // a worker runs (under g_mu)
 int g_data = 0;                 // 0 not asked, 1 reading, 2 read, 3 not available (under g_mu)
@@ -53,6 +58,12 @@ int g_tries = 0;
 uint64_t g_retry_at = 0;
 std::string g_note;
 std::atomic<uint32_t> g_logged_missing{0};
+// Images by texture and variant: fields that share a picture (the pad families' d-pad and sticks) load it once
+struct Loaded {
+    KilnHandle image;
+    uint32_t w, h;
+};
+std::unordered_map<std::string, Loaded> g_by_texture;  // under g_mu
 
 // the worker's copy of the bundle and its reflection (worker only once read)
 std::vector<uint8_t> g_bundle;
@@ -127,6 +138,16 @@ Entry resolve(const std::string& asked, Kind kind) {
         e.state = KILN_UI_ART_FAILED;
         return e;
     }
+    const std::string texture_key = art::guid_text(e.guid) + (variant == art::Variant::grey ? "#grey" : "");
+    {
+        std::lock_guard lk(g_mu);
+        auto it = g_by_texture.find(texture_key);
+        if (it != g_by_texture.end()) {
+            e.image = it->second.image, e.w = it->second.w, e.h = it->second.h;
+            e.state = KILN_UI_ART_READY;
+            return e;
+        }
+    }
     KilnAssetKey key{};
     std::memcpy(key.guid, e.guid, 16);
     key.type = KILN_ASSET_TYPE_UI_TEXTURE;
@@ -156,6 +177,10 @@ Entry resolve(const std::string& asked, Kind kind) {
     e.w = w;
     e.h = h;
     e.state = e.image ? KILN_UI_ART_READY : KILN_UI_ART_FAILED;
+    if (e.image) {
+        std::lock_guard lk(g_mu);
+        g_by_texture[texture_key] = {e.image, w, h};
+    }
     if (!e.image) logf(KILN_LOG_WARN, "ui: the game's UI art %s was not taken as an overlay image (the image budget)", path.c_str());
     return e;
 }
@@ -175,7 +200,8 @@ void work() {
                 return;
             }
             path = g_queue.front();
-            kind = g_entries[path].kind;
+            auto it = g_entries.find(path);
+            kind = it != g_entries.end() ? it->second.kind : kArt;
         }
         if (g_bundle.empty()) {
             std::string why;
@@ -217,13 +243,14 @@ void work() {
     }
 }
 
-// Asks for a path (under g_mu): queues it and makes sure a worker runs.
-Entry& ask_locked(const std::string& path, Kind kind) {
-    auto [it, fresh] = g_entries.try_emplace(path);
-    if (fresh) {
+// Asks for a path (under g_mu): queues it and makes sure a worker runs. A path asked before costs no allocation.
+Entry& ask_locked(std::string_view path, Kind kind) {
+    auto it = g_entries.find(path);
+    if (it == g_entries.end()) {
+        it = g_entries.emplace(std::string(path), Entry{}).first;
         it->second.kind = kind;
         if (g_data == 3) it->second.state = KILN_UI_ART_MISSING;
-        else g_queue.push_back(path);
+        else g_queue.emplace_back(path);
     }
     if (!g_worker && !g_queue.empty() && g_data != 3 && now_ms() >= g_retry_at && g_api) {
         g_worker = true;
@@ -236,7 +263,7 @@ Entry& ask_locked(const std::string& path, Kind kind) {
 
 KilnResult art_lookup(const char* path, size_t len, KilnUiArt* out) {
     if (!out || out->size < sizeof(KilnUiArt) || !path) return KILN_ERR_INVALID_ARGUMENT;
-    const std::string p(path, len);
+    const std::string_view p(path, len);
     if (!art::valid_path(p)) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof(KilnUiArt));

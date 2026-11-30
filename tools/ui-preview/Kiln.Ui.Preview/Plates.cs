@@ -146,9 +146,9 @@ internal static unsafe class Plates
     private static string ThemeStatus()
     {
         var f = (delegate* unmanaged[Cdecl]<byte*, int, int>)Export("kiln_preview_theme_status");
-        var buf = stackalloc byte[512];
-        var n = f(buf, 512);
-        return System.Text.Encoding.UTF8.GetString(buf, Math.Clamp(n, 0, 511));
+        var buf = stackalloc byte[16384];  // with the art paths asked and not resolved (art_unresolved)
+        var n = f(buf, 16384);
+        return System.Text.Encoding.UTF8.GetString(buf, Math.Clamp(n, 0, 16383));
     }
 
     /// <summary>A plate id names files and the plate's work folder (deleted and rewritten each run): a plain name only.</summary>
