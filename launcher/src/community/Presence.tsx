@@ -117,7 +117,7 @@ function FactsPush({ count }: { count: number | null }) {
     getKiln: t("community.presence.getKiln"), joinDiscord: t("community.presence.joinDiscord"),
     packStateOne: t("community.presence.pack.state.one"), packStateOther: t("community.presence.pack.state.other"), getPack: t("community.presence.pack.getPack"),
   };
-  const notify: api.NotifyTexts = { title: t("community.notify.title"), detail: t("community.notify.detail"), open: t("community.posts.open") };
+  const notify: api.NotifyTexts = { title: t("community.notify.title"), detail: t("community.notify.detail"), open: t("community.posts.open"), show: t("community.notify.show") };
   const key = JSON.stringify([count, texts, notify]);
   useEffect(() => { api.communityPresenceFacts(count, texts, notify).catch(() => {}); }, [key]);
   return null;

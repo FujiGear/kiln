@@ -456,6 +456,7 @@ export function communityMockHooks(emit: Emit) {
     },
     /** The relay forgets the newest report sent without Discord (deleted by the team, or gone after its time). */
     anonGone: () => { const r = anonReports.find((x) => !x.gone); if (r) anonReports = anonReports.map((x) => (x === r ? { ...x, gone: true } : x)); emit("kiln://community", { kind: "changed" }); },
+    showReport: (id: string) => emit("kiln://community", { kind: "show", post: id }),
     setAnonOff: (on: boolean) => { anonOff = on; },
     setAnonLimit: (l: "hour" | "anonymous" | null) => { anonLimit = l; },
     approve: () => { for (const p of pending.values()) p.done = "approved"; },
@@ -465,6 +466,8 @@ export function communityMockHooks(emit: Emit) {
     setRateLimited: (on: boolean | "hour" | "day" | "network") => { rateLimited = on === true ? "hour" : on || null; },
     /** "I've joined": the next membership check finds the player in the server. */
     join: () => { joined = true; },
+    // Server-side membership changes without a window event (the next send gets not_member).
+    leave: () => { if (account) account = { ...account, member: false }; joined = false; },
     readResults: () => { if (testPlan?.sent) testPlan = { ...testPlan, sent: { ...testPlan.sent, read: { by: "Rowan", at: new Date().toISOString() } } }; emit("kiln://community", { kind: "changed" }); },
     requests: () => [...requests],
     /** The prepared reports run out (the backend keeps one 30 minutes). */

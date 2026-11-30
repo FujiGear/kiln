@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 type Hooks = {
-  community: { requests: () => string[]; approve: () => void; setOnline: (on: boolean) => void; setRelay: (up: boolean) => void; join: () => void; forgetPrepared: () => void; setDiscord: (mode: "refused" | "limited" | null) => void };
+  community: { requests: () => string[]; approve: () => void; setOnline: (on: boolean) => void; setRelay: (up: boolean) => void; join: () => void; leave: () => void; forgetPrepared: () => void; setDiscord: (mode: "refused" | "limited" | null) => void };
   opened: () => string[]; setNoProxy: (on: boolean) => void; crash: () => void; externalStart: (id: string, at?: number) => void;
 };
 const mock = <T,>(page: Page, f: (h: Hooks) => T) => page.evaluate((src) => (new Function("h", `return (${src})(h)`))((window as unknown as { __kilnMock: Hooks }).__kilnMock), f.toString()) as Promise<T>;
@@ -66,7 +66,7 @@ test.describe("desktop", () => {
     await open(page, "/?mock=1#/community");
     await page.getByTestId("kc-send").click();
     await writeAndCheck(page, "Mods don't load since the game update");
-    await expect(page.getByTestId("kc-send-state")).toContainText("Sending needs a Discord sign-in. Your draft stays here while you sign in.");
+    await expect(page.getByTestId("kc-send-state")).toContainText("Your post won't name you. Kiln support's replies show here in the launcher.");
     // nothing reached the relay while writing and checking
     expect((await requests(page)).filter((r) => r === "reports")).toEqual([]);
     await page.getByTestId("kc-send-signin").click();
@@ -135,10 +135,11 @@ test.describe("desktop", () => {
     await expect(page).toHaveURL(/#\/logs$/);
   });
 
-  test("not in the server: Join, then I've joined", async ({ page }) => {
-    await open(page, "/?mock=1&discord=notmember#/community");
+  test("membership lost after checking: Join, then I've joined", async ({ page }) => {
+    await open(page, "/?mock=1&discord=in#/community");
     await page.getByTestId("kc-send").click();
     await writeAndCheck(page);
+    await mock(page, (h) => h.community.leave());
     await page.getByTestId("kc-send-now").click();
     const state = page.getByTestId("kc-send-state");
     await expect(state).toContainText("You're not in the Kiln Discord yet");
@@ -279,10 +280,9 @@ test.describe("Steam Deck", () => {
     await page.locator('[data-deck-id="when-load"]').click();
     const check = page.getByTestId("deck-send-check");
     await expect(check.locator('[data-deck-id="title"]')).toContainText("The game crashes when I load a world");
-    // the zip's audience: team, everyone, nobody
+    // Without Discord the zip is team-only or omitted, never public.
     const zip = check.locator('[data-deck-id="zip"]');
     await expect(zip).toContainText("The Kiln team only");
-    await zip.click(); await expect(zip).toContainText("Everyone in #support");
     await zip.click(); await expect(zip).toContainText("Nobody");
     await zip.click(); await expect(zip).toContainText("The Kiln team only");
     // words are optional; Type opens the field
@@ -290,7 +290,7 @@ test.describe("Steam Deck", () => {
     await page.getByTestId("deck-type").fill("Only on my big base world");
     await page.locator('[data-deck-dialog="send-type"]').getByRole("button", { name: "Done" }).click();
     await expect(check.locator('[data-deck-id="words"]')).toContainText("Only on my big base world");
-    await page.locator('[data-deck-dialog="send-check"]').getByRole("button", { name: "Sign in with Discord to send" }).click();
+    await page.locator('[data-deck-dialog="send-check"]').getByRole("button", { name: "Sign in with Discord instead" }).click();
     await expect(page.getByTestId("deck-qr")).toBeVisible();
     await mock(page, (h) => h.community.approve());
     await expect(check).toBeVisible({ timeout: 10_000 });

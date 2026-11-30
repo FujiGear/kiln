@@ -23,7 +23,7 @@ test("signed out: send, read the team's reply, notification Show, and no back an
   await expect(page.locator('input[name="kc-zip"][value="public"]')).toHaveCount(0);
   await expect(page.getByTestId("kc-anon-notify")).toBeChecked();
   await page.getByTestId("kc-send-anon").click();
-  await expect(page.getByTestId("kc-sent")).toContainText("without Discord");
+  await expect(page.getByTestId("kc-sent")).toContainText("without your name");
   await page.getByRole("button", { name: "Show my reports" }).click();
   const row = page.getByTestId("kc-report");
   await expect(row).toContainText("The game crashes when I open the map");
@@ -61,7 +61,7 @@ test("the exact anonymous-off answer is clear, offered once, and remembered", as
   expect((await requests(page)).filter((x) => x === "reports-anonymous")).toHaveLength(1);
 });
 
-for (const [flag, words] of [["anonlimit", "2 reports without Discord"], ["anonall", "Many reports without Discord"]]) {
+for (const [flag, words] of [["anonlimit", "2 reports were sent from your network"], ["anonall", "Kiln support has taken all the reports without a sign-in"]]) {
   test(`${flag}: uses the anonymous sending limit`, async ({ page }) => {
     await open(page, flag);
     await check(page);
@@ -76,7 +76,7 @@ test("reports refresh once, read replies, switch notifications, remove locally, 
   const rows = page.getByTestId("kc-report");
   await expect(rows).toHaveCount(2);
   await expect.poll(async () => (await requests(page)).filter((x) => x === "anonymous-posts").length).toBe(1);
-  await rows.nth(1).getByRole("button", { name: "Read replies" }).click();
+  await rows.nth(1).getByRole("button", { name: "Read the replies" }).click();
   await expect(rows.nth(1)).toContainText("Night Sky 0.4 is out now");
   await expect(rows.nth(1)).toContainText("attachment");
   await rows.first().getByRole("button", { name: /More/ }).click();
@@ -87,18 +87,18 @@ test("reports refresh once, read replies, switch notifications, remove locally, 
   expect(await requests(page)).not.toContain("anonymous-delete");
   await rows.first().getByRole("button", { name: /More/ }).click();
   await page.getByRole("menuitem", { name: "Delete my post" }).click();
-  await page.getByRole("dialog").getByRole("textbox").fill("DELETE");
+  await page.getByRole("dialog").getByRole("textbox").fill("delete");
   await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect(rows).toHaveCount(0);
   expect(await requests(page)).toContain("anonymous-delete");
 });
 
 test("gone reports and off polling keep saved replies readable", async ({ page }) => {
-  await open(page, "anon+anonoff");
-  await expect(page.getByTestId("kc-reports")).toContainText("Reports without Discord aren't available yet");
+  await open(page, "anon,anonoff");
+  await expect(page.getByTestId("kc-reports")).toContainText("Kiln support isn't passing on replies");
   await mock(page, (h) => h.community.anonGone());
-  await expect(page.getByTestId("kc-report").first()).toContainText("No longer available");
-  await page.getByTestId("kc-report").nth(1).getByRole("button", { name: "Read replies" }).click();
+  await expect(page.getByTestId("kc-report").first()).toContainText("No longer followed");
+  await page.getByTestId("kc-report").nth(1).getByRole("button", { name: "Read the replies" }).click();
   await expect(page.getByTestId("kc-report").nth(1)).toContainText("Night Sky 0.4 is out now");
   expect((await requests(page)).filter((x) => x === "anonymous-posts")).toHaveLength(1);
 });
@@ -116,7 +116,7 @@ test("Deck sends without Discord and reads the report's replies", async ({ page 
   await page.locator('[data-deck-id="kind-crash"]').click();
   await page.locator('[data-deck-id="when-load"]').click();
   await page.getByRole("button", { name: "Send without Discord", exact: true }).click();
-  await expect(page.getByTestId("deck-sent")).toContainText("without Discord");
+  await expect(page.getByTestId("deck-sent")).toContainText("without your name");
   await page.getByRole("button", { name: "Show my reports" }).click();
   await expect(page.getByTestId("deck-report")).toBeVisible();
   await mock(page, (h) => h.community.anonReply("Rowan", "Try again after updating."));

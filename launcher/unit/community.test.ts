@@ -111,9 +111,9 @@ test("the relay's sending limits are worded for the limit: the hour, the 24 hour
 
 
 test("reports without Discord use their own limits and never suggest answering here", () => {
-  expect(rateText({ limit: "hour", waitMin: 38 }, true)).toContain("2 reports without Discord");
-  expect(rateText({ limit: "day", waitMin: 300 }, true)).toContain("5 reports without Discord");
-  expect(rateText({ limit: "anonymous", waitMin: 300 }, true)).toContain("Many reports without Discord");
+  expect(rateText({ limit: "hour", waitMin: 38 }, true)).toContain("2 reports were sent from your network");
+  expect(rateText({ limit: "day", waitMin: 300 }, true)).toContain("5 reports were sent from your network");
+  expect(rateText({ limit: "anonymous", waitMin: 300 }, true)).toContain("Kiln support has taken all the reports without a sign-in");
   expect(rateText({ limit: "network", waitMin: 61 }, true)).toBe(rateText({ limit: "network", waitMin: 61 }));
   expect(sendsAnonymously(null)).toBe(true);
   expect(sendsAnonymously({ ...me, member: false })).toBe(true);
