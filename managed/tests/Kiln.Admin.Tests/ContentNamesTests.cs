@@ -82,16 +82,24 @@ public sealed class ContentNamesTests
     }
 
     [Fact]
-    public void A_recipe_is_found_by_what_it_makes()
+    public void Recipe_search_tracks_edits_and_reverts_in_one_pack_generation()
     {
-        // recipe id -> its first result's item, as the recipes registry lists them (0: a recipe that makes no one item)
-        var r = new Ops.RecipeResults([(0x10u, 7u), (0x11u, 328060575u), (0x12u, 7u), (0x13u, 0u)]);
-        Assert.Equal(new uint[] { 0x10, 0x12 }, r.Making(7));
-        Assert.Equal(new uint[] { 0x11 }, r.Making(328060575));
-        Assert.Empty(r.Making(9));
-        Assert.Equal(7u, r.ResultOf(0x12));
-        Assert.Null(r.ResultOf(0x13));
-        Assert.Null(r.ResultOf(0x99));
+        var index = new Ops.RecipeResults();
+        uint output = 7;
+        var reads = 0;
+        uint Read() { reads++; return output; }
+
+        Assert.Equal(7u, index.ResultOf(0x12, false, Read));
+        Assert.Equal(7u, index.ResultOf(0x12, false, Read));
+        Assert.Equal(1, reads); // ordinary searches reuse the unmodified recipe
+        output = 9;
+        Assert.Equal(9u, index.ResultOf(0x12, true, Read));
+        output = 10;
+        Assert.Equal(10u, index.ResultOf(0x12, true, Read));
+        output = 7;
+        Assert.Equal(7u, index.ResultOf(0x12, false, Read)); // reverted with the same recipe count
+        Assert.Equal(4, reads);
+        Assert.Equal(0u, index.ResultOf(0x13, false, () => 0));
     }
 
     [Fact]

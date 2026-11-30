@@ -50,6 +50,8 @@ internal static partial class Ops
             var named = (kind is ContentKind.Items or ContentKind.Loot or ContentKind.Recipes) && Items.Available;
             var mod = named ? ModItemNames() : NoNames;
             var recipes = named && kind == ContentKind.Recipes ? RecipeResultsOf(reg) : null;
+            var matchingItems = named ? ItemsCalled(q, mod) : [];
+            var outputs = recipes is null ? null : matchingItems.Select(i => i.Id.Value).ToHashSet();
             var hits = new List<ContentEntry>();
             var seen = new HashSet<uint>();
             void Add(ContentEntry e) { if (hits.Count < 400 && seen.Add(e.Id)) hits.Add(e); }
@@ -58,20 +60,16 @@ internal static partial class Ops
             for (var i = 0; i < n && hits.Count < 400; i++)
             {
                 var e = reg[i];
-                if (e.Name.Contains(q, StringComparison.OrdinalIgnoreCase)) Add(e);
+                if (e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    (outputs is { Count: > 0 } && outputs.Contains(recipes!.ResultOf(e)))) Add(e);
             }
-            // found by the name players see too ("copper ore" finds Material_T2_Ore_Copper; "iron sword" its recipes), as
-            // item_search finds the item: an item's registry entry (and its loot data) has the item's id
-            if (named)
-                foreach (var item in ItemsCalled(q, mod))
+            if (recipes is null)
+                foreach (var item in matchingItems)
                 {
                     if (hits.Count >= 400) break;
-                    if (recipes is null) { if (reg.Get(item.Id.Value) is { } e) Add(e); }
-                    else foreach (var id in recipes.Making(item.Id.Value)) if (!seen.Contains(id) && reg.Get(id) is { } e) Add(e);
+                    if (reg.Get(item.Id.Value) is { } e) Add(e);
                 }
-            // what each hit stands for: an item's (or its loot data's) own item, a recipe's result from the index; read once per
-            // hit, before the ranking, so no recipe's results are read here
-            ItemInfo? Subject(ContentEntry e) => !named ? null : recipes is null ? ContentSubject(kind, e) : recipes.ResultOf(e.Id) is { } made ? ItemOf(new ItemId(made)) : null;
+            ItemInfo? Subject(ContentEntry e) => !named ? null : recipes is null ? ContentSubject(kind, e) : ItemOf(new ItemId(recipes.ResultOf(e)));
             return new JsonArray([.. hits
                 .Select(e => (Entry: e, Item: Subject(e)))
                 .OrderBy(x => ContentSearchRank(x.Entry.Name, x.Item is { } i ? ItemShownName(i, mod) : null, q))
@@ -256,30 +254,31 @@ internal static partial class Ops
         return Math.Min(Of(debug, q), Of(shown, q));
     }
 
-    /// <summary>The recipes by what they make (their first result's item, as <see cref="ContentSubject"/> names a recipe),
-    /// for content_search: a recipe is found by that item's display name, and named after it, without reading every
-    /// recipe's results on each search.</summary>
+    /// <summary>First outputs of unmodified recipes. Code and registry edits can replace an output without changing
+    /// the pack generation or recipe count. While the entry is marked modified, read its current stacks.</summary>
     internal sealed class RecipeResults
     {
-        private readonly Dictionary<uint, uint> _result = [];
-        private readonly Dictionary<uint, List<uint>> _making = [];
+        private readonly Dictionary<uint, uint> _original = [];
 
-        /// <param name="recipes">Each recipe's id and its first result's item (0: none: it makes no one item).</param>
-        public RecipeResults(IEnumerable<(uint Recipe, uint Item)> recipes)
+        public uint ResultOf(ContentEntry e)
         {
-            foreach (var (recipe, item) in recipes)
+            try { return ResultOf(e.Id, e.Modified, () => e.Outputs.FirstOrDefault().Item.Value); }
+            catch (Exception x) when (x is ArgumentException or KeyNotFoundException or InvalidOperationException)
             {
-                if (item == 0 || !_result.TryAdd(recipe, item)) continue;
-                if (!_making.TryGetValue(item, out var list)) _making[item] = list = [];
-                list.Add(recipe);
+                return 0; // a recipe whose results cannot be read is still found by its debug name
             }
         }
 
-        /// <summary>The recipes whose first result is this item, in the registry's order.</summary>
-        public IReadOnlyList<uint> Making(uint item) => _making.TryGetValue(item, out var list) ? list : [];
-
-        /// <summary>The item a recipe makes (its first result), or null.</summary>
-        public uint? ResultOf(uint recipe) => _result.TryGetValue(recipe, out var item) ? item : null;
+        internal uint ResultOf(uint recipe, bool modified, Func<uint> read)
+        {
+            if (modified)
+            {
+                _original.Remove(recipe);
+                return read();
+            }
+            if (!_original.TryGetValue(recipe, out var item)) _original[recipe] = item = read();
+            return item;
+        }
     }
 
     // tick thread only (the bridge's ops run there); read again when the registries were applied again (a world load, a
@@ -291,20 +290,7 @@ internal static partial class Ops
         var generation = Content.Status()?.Generation ?? 0;
         var count = recipes.Count;
         if (_recipeResults is { } c && c.Generation == generation && c.Count == count) return c.Results;
-        var pairs = new List<(uint, uint)>(count);
-        for (var i = 0; i < count; i++)
-        {
-            try
-            {
-                var e = recipes[i];
-                pairs.Add((e.Id, e.Outputs.FirstOrDefault() is { Item.IsNone: false } first ? first.Item.Value : 0));
-            }
-            catch (Exception x) when (x is ArgumentException or KeyNotFoundException or InvalidOperationException)
-            {
-                // a recipe whose results cannot be read is still found by its debug name
-            }
-        }
-        var results = new RecipeResults(pairs);
+        var results = new RecipeResults();
         _recipeResults = (generation, count, results);
         return results;
     }
