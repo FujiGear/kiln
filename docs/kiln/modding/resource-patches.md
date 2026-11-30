@@ -59,10 +59,17 @@ by the client does not mean it is unused by the server. A personal patch that ch
 will desync the player. Do not mark shared simulation changes personal. This marker is only for `resourcePatches`;
 `baseRules`, `villagerCombat`, `gearRules` and other collectors remain shared and unchanged.
 
-**Join checks have not changed in this step.** Until the next Kiln step, the join check still counts personal patches.
-A player whose personal patch differs from the server's copy may still receive a boot-content warning (or be refused
-under the server's refusal policy). Skipping application on a dedicated server does not exclude a document from that
-check.
+**At the join, personal patches are left out when both sides run Kiln 0.2.0-dev.32.2 or newer.** Such a client offers
+the server its boot content fingerprint without personal patches, and the server compares that one instead
+([network.md](../network.md#personal-resource-patches-at-the-join)). Two players with the same shared patches and
+different personal ones join without a boot-content warning; a different shared patch is still a difference, handled by
+the server's `modSync` policy. With an older Kiln on either side, the join compares boot content with personal patches
+counted. A server of 0.2.0-dev.32.2 or newer then names the reason when the mod's content differs and either side's copy
+has a personal patch: its warning (or, under `refuse`, its refusal) says `personal resource patches need Kiln
+0.2.0-dev.32.2 or newer on both sides`. A client whose server does not leave them out says so once in its `kiln.log`. A mod that uses the marker should ask for
+`"kiln": ">=0.2.0-dev.32.2"` in its manifest, so an older Kiln does not load it at all. For a mod built for the Gate,
+a personal patch that the registry stage takes over can still count in the registry part of the join
+(`kiln.registry.boot`) until a later Kiln step.
 
 ## Paths
 

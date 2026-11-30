@@ -54,6 +54,7 @@ public sealed class BootGateTests : IDisposable
         NetNative.TestTransport = null;
         NetEngine.TestServerRole = null;
         BootGate.TestSource = null;
+        BootGate.TestSharedSource = null;
         global::Kiln.Host.BootFingerprint.RegistrySource = null;
         ModsBackend.Current = null;
         Backend.Current = _previousBackend;
@@ -380,6 +381,8 @@ public sealed class BootGateTests : IDisposable
     private Wire.Welcome? LastWelcome() => _net.Sent.Where(s => s.Peer == P && Wire.TryHeader(s.Frame, out var t) && t == Wire.Type.Welcome)
         .Select(s => Wire.DecodeWelcome(s.Frame)).LastOrDefault();
 
+    private byte[] LastWelcomeFrame() => _net.Sent.Last(s => s.Peer == P && Wire.TryHeader(s.Frame, out var t) && t == Wire.Type.Welcome).Frame;
+
     private string Log() { lock (_log.Lines) return string.Join("\n", _log.Lines); }
 
     // ------------------------------------------------------------------------------------------------ the property
@@ -698,6 +701,368 @@ public sealed class BootGateTests : IDisposable
         Assert.Contains("of A, B and C on your game", BootGate.Reason(["A", "B", "C"]));
         Assert.Contains("their settings", BootGate.Reason(["A", "B"]));
         Assert.Contains("of A, B, C and D (and 2 more)", BootGate.Reason(["A", "B", "C", "D", "E", "F"]));
+    }
+
+    // ------------------------------------------------------------------------------------------------ personal resource patches (EMBER #11)
+    // A HELLO of 0.2.0-dev.32.2 offers kiln.boot.personal=1 and kiln.boot.shared (each mod's fingerprint without its personal resource
+    // patches, "+p" when it has one); a server that can selects that comparison instead of kiln.boot and says so in WELCOME.
+
+    private const string SharedFp = "5555555555555555666666666666666677777777777777778888888888888888";
+    private const string SharedSame = "5555555555555555";
+    private const string PersonalText = "personal resource patches need Kiln 0.2.0-dev.32.2 or newer on both sides";
+
+    // This process's shared fingerprint of more-flame-altars and whether its copy has a personal patch (Kiln.Host's SharedCurrent and
+    // PersonalCurrent); its legacy one stays ServerFp.
+    private void Shares(bool personal, string shared = SharedFp)
+    {
+        _serverBoot = new(StringComparer.Ordinal) { [Altars] = ServerFp };
+        BootGate.TestSharedSource = () => (new Dictionary<string, string>(StringComparer.Ordinal) { [Altars] = shared },
+            new Dictionary<string, bool>(StringComparer.Ordinal) { [Altars] = personal });
+    }
+
+    // A HELLO of a client with more-flame-altars 1.0.0: its legacy fingerprint, and its offer (null: not sent).
+    private void OfferHello(string? legacy, string? shared, string? capability = "1")
+    {
+        var props = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (legacy != null) props[BootGate.Key] = legacy;
+        if (capability != null) props[BootGate.PersonalKey] = capability;
+        if (shared != null) props[BootGate.SharedKey] = shared;
+        NetEngine.OnFrame(P, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, "0.2.0-dev.32.2", 7, [new(Altars, "1.0.0", ModSide.Both)], [], props)));
+    }
+
+    [Theory]
+    [InlineData(ModSyncPolicy.Refuse)]
+    [InlineData(ModSyncPolicy.Warn)]
+    [InlineData(null)]
+    public void New_peers_with_the_same_shared_content_and_other_personal_patches_join_without_a_boot_warning(ModSyncPolicy? policy)
+    {
+        NetEngine.UseConfigForTests(Policy(policy));
+        Shares(personal: true);
+        var p = Up();
+        OfferHello($"{Altars}={Other}", $"{Altars}={SharedSame}+p");  // the legacy fingerprints differ: only the personal patch does
+        Assert.Equal(NetPeerState.Ready, p.State);
+        var welcome = LastWelcome()!;
+        Assert.Empty(welcome.Warnings);
+        Assert.Equal(BootGate.Selected, welcome.Properties[BootGate.SharedKey]);
+        Assert.Equal("selected", BootGate.Selected);
+    }
+
+    [Theory]
+    [InlineData(ModSyncPolicy.Refuse)]
+    [InlineData(ModSyncPolicy.Warn)]
+    [InlineData(null)]
+    [InlineData(ModSyncPolicy.Off)]
+    public void With_the_shared_comparison_selected_a_shared_difference_follows_modSync_and_the_legacy_one_is_not_compared(ModSyncPolicy? policy)
+    {
+        NetEngine.UseConfigForTests(Policy(policy));
+        Shares(personal: true);
+        var p = Up();
+        OfferHello($"{Altars}={Same}", $"{Altars}={Other}+p");  // legacy equal, shared different: the shared comparison decides
+        if (policy == ModSyncPolicy.Refuse)
+        {
+            Assert.Equal(NetPeerState.Rejected, p.State);
+            var reject = LastReject()!;
+            Assert.StartsWith("The boot content of More Flame Altars on your game differs from this server's: its settings", reject.Reason);
+            Assert.DoesNotContain(PersonalText, reject.Reason);
+            Assert.StartsWith($"{Altars} 1.0.0 (boot content differs: its settings or files differ", Assert.Single(reject.Details));
+            return;
+        }
+        Assert.Equal(NetPeerState.Ready, p.State);
+        var welcome = LastWelcome()!;
+        Assert.Equal(BootGate.Selected, welcome.Properties[BootGate.SharedKey]);
+        if (policy == ModSyncPolicy.Off) Assert.Empty(welcome.Warnings);
+        else Assert.StartsWith("boot content of More Flame Altars (more-flame-altars 1.0.0) differs from the server's: its settings", Assert.Single(welcome.Warnings));
+    }
+
+    [Fact]
+    public void An_older_client_without_the_offer_is_compared_as_before()
+    {
+        NetEngine.UseConfigForTests(Policy(ModSyncPolicy.Refuse));
+        _serverBoot = new(StringComparer.Ordinal) { [Altars] = ServerFp };
+        var p = Up();
+        Hello($"{Altars}={Other}");
+        var before = LastReject()!;  // a server without the shared comparison
+        NetEngine.OnPeer(P, false);
+        Shares(personal: false);
+        p = Up();
+        Hello($"{Altars}={Other}");
+        Assert.Equal(NetPeerState.Rejected, p.State);
+        Assert.Equal(before.Reason, LastReject()!.Reason);
+        Assert.Equal(before.Details, LastReject()!.Details);
+        NetEngine.OnPeer(P, false);
+        p = Up();
+        Hello($"{Altars}={Same}");
+        Assert.Equal(NetPeerState.Ready, p.State);
+        Assert.Empty(LastWelcome()!.Warnings);
+        Assert.False(LastWelcome()!.Properties.ContainsKey(BootGate.SharedKey));  // nothing selected for a client that offered nothing
+    }
+
+    [Theory]
+    [InlineData(ModSyncPolicy.Refuse, "server")]
+    [InlineData(ModSyncPolicy.Warn, "server")]
+    [InlineData(null, "server")]
+    [InlineData(ModSyncPolicy.Off, "server")]
+    [InlineData(ModSyncPolicy.Refuse, "client")]
+    [InlineData(ModSyncPolicy.Warn, "client")]
+    public void Personal_patches_compared_with_a_peer_that_cannot_leave_them_out_are_named_under_each_policy(ModSyncPolicy? policy, string personalOn)
+    {
+        NetEngine.UseConfigForTests(Policy(policy));
+        if (personalOn == "server")
+        {
+            Shares(personal: true);  // an older client: no offer
+            Up();
+            Hello($"{Altars}={Other}");
+        }
+        else
+        {
+            _serverBoot = new(StringComparer.Ordinal) { [Altars] = ServerFp };  // this server cannot select (no shared fingerprints)
+            Up();
+            OfferHello($"{Altars}={Other}", $"{Altars}={SharedSame}+p");
+        }
+        var p = NetEngine.ServerPeers().Single(x => x.Id == P);
+        var detail = $"{Altars} 1.0.0 (boot content differs: {PersonalText})";
+        if (policy == ModSyncPolicy.Refuse)
+        {
+            Assert.Equal(NetPeerState.Rejected, p.State);
+            var reject = LastReject()!;
+            Assert.Equal(detail, Assert.Single(reject.Details));
+            Assert.Contains("More Flame Altars", reject.Reason);
+            Assert.Contains(PersonalText, reject.Reason);
+            Assert.DoesNotContain("its settings (or its files)", reject.Reason);
+            Assert.Empty(NetRefusal.NamedMods(reject.Details));  // not a mod to install
+            Assert.Contains(detail, Log());
+            return;
+        }
+        Assert.Equal(NetPeerState.Ready, p.State);
+        var welcome = LastWelcome()!;
+        Assert.False(welcome.Properties.ContainsKey(BootGate.SharedKey));
+        if (policy == ModSyncPolicy.Off) { Assert.Empty(welcome.Warnings); return; }
+        var warning = Assert.Single(welcome.Warnings);
+        Assert.StartsWith("boot content of More Flame Altars (more-flame-altars 1.0.0) differs from the server's: " + PersonalText, warning);
+    }
+
+    [Fact]
+    public void A_handshake_handler_still_decides_a_personal_patch_incompatibility()
+    {
+        NetEngine.UseConfigForTests(Policy(ModSyncPolicy.Refuse));
+        Shares(personal: true);
+        IReadOnlyList<string>? missing = null;
+        using var sub = Events.On<NetClientHandshakeEvent>(e => { missing = e.Missing; e.Refuse = false; });
+        var p = Up();
+        Hello($"{Altars}={Other}");
+        Assert.Equal(new[] { $"{Altars} 1.0.0 (boot content differs: {PersonalText})" }, missing!);
+        Assert.Equal(NetPeerState.Ready, p.State);  // the handler let it in: no new kick rule
+    }
+
+    [Fact]
+    public void Equal_legacy_content_with_a_peer_that_cannot_leave_personal_patches_out_is_no_difference()
+    {
+        // every committed document is the same on both sides, personal ones included: nothing to name
+        NetEngine.UseConfigForTests(Policy(ModSyncPolicy.Refuse));
+        Shares(personal: true);
+        var p = Up();
+        Hello($"{Altars}={Same}");
+        Assert.Equal(NetPeerState.Ready, p.State);
+        Assert.Empty(LastWelcome()!.Warnings);
+    }
+
+    [Theory]
+    [InlineData("1", null)]                                        // the capability without the fingerprints
+    [InlineData("1", "garbage")]
+    [InlineData("1", "more-flame-altars=zzzzzzzzzzzzzzzz")]
+    [InlineData("1", "more-flame-altars=5555555555555555+x")]
+    [InlineData("1", "another-mod=5555555555555555")]                // not the mods of its kiln.boot
+    [InlineData("1", "more-flame-altars=out")]                       // out in one property and not in the other
+    [InlineData("1", "more-flame-altars=5555555555555555,more-flame-altars=5555555555555555")]
+    [InlineData("1", "")]
+    [InlineData("2", "more-flame-altars=5555555555555555")]          // a capability this server does not know
+    [InlineData(null, "more-flame-altars=5555555555555555")]         // fingerprints without the capability
+    public void A_malformed_offer_is_compared_as_before_with_one_warning(string? capability, string? shared)
+    {
+        NetEngine.UseConfigForTests(Policy(ModSyncPolicy.Refuse));
+        Shares(personal: false);
+        var p = Up();
+        OfferHello($"{Altars}={Other}", shared, capability);  // selected, the equal shared fingerprint would let it in
+        Assert.Equal(NetPeerState.Rejected, p.State);
+        Assert.StartsWith("The boot content of More Flame Altars on your game differs from this server's: its settings", LastReject()!.Reason);
+        Assert.Single(Log().Split('\n'), l => l.StartsWith("[Warn]", StringComparison.Ordinal) && l.Contains("not understood", StringComparison.Ordinal));
+    }
+
+    // ---- the client's side
+
+    private Wire.Welcome ServerWelcome(string? selected) => new(Wire.Protocol, "0.2.0-dev.32.1", 7, "warn", 262144,
+        [new(Altars, "1.0.0", ModSide.Both)], [], [],
+        selected is null ? new Dictionary<string, string>() : new Dictionary<string, string> { [BootGate.SharedKey] = selected });
+
+    private int ClientWarnings(Wire.Welcome welcome)
+    {
+        NetEngine.OnPeer(NetNative.PeerServer, true);
+        try
+        {
+            lock (_log.Lines) _log.Lines.Clear();
+            NetEngine.OnFrame(NetNative.PeerServer, Wire.EncodeWelcome(welcome));
+            Assert.Equal(NetPeerState.Ready, NetEngine.ServerLink!.State);
+            lock (_log.Lines) return _log.Lines.Count(l => l.StartsWith("[Warn] net: boot content:", StringComparison.Ordinal));
+        }
+        finally { NetEngine.OnPeer(NetNative.PeerServer, false); }
+    }
+
+    [Fact]
+    public void A_client_whose_mod_has_a_personal_patch_warns_once_when_the_server_does_not_select()
+    {
+        Shares(personal: true);
+        Assert.Equal(1, ClientWarnings(ServerWelcome(null)));  // an older server: it counts the personal patch too
+        Assert.Contains("more-flame-altars", Log());
+        Assert.Contains("personal resource patches", Log());
+        Assert.Equal(0, ClientWarnings(ServerWelcome(BootGate.Selected)));
+        Shares(personal: false);
+        Assert.Equal(0, ClientWarnings(ServerWelcome(null)));  // nothing personal here: nothing to say
+    }
+
+    [Fact]
+    public void A_malformed_selection_from_the_server_is_not_selected_with_one_warning()
+    {
+        Shares(personal: false);
+        Assert.Equal(1, ClientWarnings(ServerWelcome("yes")));
+        Assert.Contains("not understood", Log());
+        Shares(personal: true);
+        Assert.Equal(2, ClientWarnings(ServerWelcome("yes")));  // and the personal patch is counted there
+    }
+
+    // ---- the offer
+
+    [Fact]
+    public void A_hello_offers_the_shared_fingerprints_with_the_personal_flag_and_a_welcome_does_not()
+    {
+        _serverBoot = new(StringComparer.Ordinal) { [Altars] = ServerFp, ["broken"] = BootGate.Out, ["zz-mod"] = ServerFp };
+        BootGate.TestSharedSource = () => (
+            new Dictionary<string, string>(StringComparer.Ordinal) { [Altars] = SharedFp, ["broken"] = BootGate.Out, ["zz-mod"] = ServerFp },
+            new Dictionary<string, bool>(StringComparer.Ordinal) { [Altars] = true, ["broken"] = false, ["zz-mod"] = false });
+        var hello = BootGate.Properties(hello: true);
+        Assert.Equal("1", hello[BootGate.PersonalKey]);
+        Assert.Equal($"broken=out,{Altars}={SharedSame}+p,zz-mod={Same}", hello[BootGate.SharedKey]);
+        Assert.Equal($"broken=out,{Altars}={Same},zz-mod={Same}", hello[BootGate.Key]);  // kiln.boot as before
+        var welcome = BootGate.Properties();
+        Assert.False(welcome.ContainsKey(BootGate.PersonalKey));
+        Assert.False(welcome.ContainsKey(BootGate.SharedKey));
+    }
+
+    [Fact]
+    public void Without_shared_fingerprints_for_every_mod_nothing_is_offered()
+    {
+        // an older Kiln.Host, or one that has no shared fingerprint for a mod of kiln.boot: never a partial map
+        _serverBoot = new(StringComparer.Ordinal) { [Altars] = ServerFp, ["zz-mod"] = ServerFp };
+        var without = BootGate.Properties(hello: true);
+        Assert.False(without.ContainsKey(BootGate.SharedKey));
+        BootGate.TestSharedSource = () => (new Dictionary<string, string> { [Altars] = SharedFp }, new Dictionary<string, bool> { [Altars] = true });
+        var partial = BootGate.Properties(hello: true);
+        Assert.False(partial.ContainsKey(BootGate.PersonalKey));
+        Assert.False(partial.ContainsKey(BootGate.SharedKey));
+        Assert.Equal(without, partial);
+    }
+
+    [Fact]
+    public void Legacy_joins_keep_their_frames_apart_from_the_added_properties()
+    {
+        // the hello: kiln.boot and every other property as before; the offer adds its two
+        _serverBoot = new(StringComparer.Ordinal) { [Altars] = ServerFp };
+        var before = BootGate.Properties(hello: true);
+        Shares(personal: true);
+        var after = BootGate.Properties(hello: true);
+        Assert.Equal(before.Keys.Append(BootGate.PersonalKey).Append(BootGate.SharedKey).Order(StringComparer.Ordinal), after.Keys.Order(StringComparer.Ordinal));
+        Assert.All(before, kv => Assert.Equal(kv.Value, after[kv.Key]));
+        // the welcome: byte for byte the older client's, plus kiln.boot.shared when selected
+        NetEngine.UseConfigForTests(Policy(ModSyncPolicy.Warn));
+        Up();
+        Hello($"{Altars}={Same}");
+        var older = LastWelcomeFrame();
+        NetEngine.OnPeer(P, false);
+        Up();
+        OfferHello($"{Altars}={Same}", $"{Altars}={SharedSame}+p");
+        var selected = Wire.DecodeWelcome(LastWelcomeFrame());
+        Assert.Equal(BootGate.Selected, selected.Properties[BootGate.SharedKey]);
+        ((Dictionary<string, string>)selected.Properties).Remove(BootGate.SharedKey);
+        Assert.Equal(older, Wire.EncodeWelcome(selected));
+    }
+
+    [Fact]
+    public void Shared_fingerprints_that_do_not_fit_the_property_are_not_offered_at_all()
+    {
+        // the "+p" flags make the offer longer than kiln.boot: kiln.boot fits whole, the offer does not, so neither key goes
+        // 58 ids of 17 characters: 58 x 35 - 1 = 2029 bytes in kiln.boot, 58 x 37 - 1 = 2145 in the offer (over MaxValueBytes)
+        var ids = Enumerable.Range(0, 58).Select(i => $"mod-{i:D2}-" + new string('x', 10)).ToList();
+        _serverBoot = ids.ToDictionary(id => id, _ => ServerFp, StringComparer.Ordinal);
+        BootGate.TestSharedSource = () => (ids.ToDictionary(id => id, _ => SharedFp, StringComparer.Ordinal), ids.ToDictionary(id => id, _ => true, StringComparer.Ordinal));
+        BootGate.OfferCutLogged = 0;
+        var p = BootGate.Properties(hello: true);
+        Assert.Equal(ids.Count, BootGate.Decode(p[BootGate.Key]).Count);
+        Assert.True(BootGate.Encode(_serverBoot.ToDictionary(kv => kv.Key, kv => kv.Value[..16]), out _).Length <= BootGate.MaxValueBytes);
+        Assert.False(p.ContainsKey(BootGate.PersonalKey));
+        Assert.False(p.ContainsKey(BootGate.SharedKey));
+        Assert.Contains("not offered", Log());
+    }
+
+    [Theory]
+    [InlineData("fits")]          // fits whole: the offer goes
+    [InlineData("only-without")]  // fits without the offer only: it is left out, whole
+    [InlineData("too-big")]       // too big without it too: it adds nothing
+    public void The_offer_never_pushes_a_hello_past_the_frame_and_goes_whole_or_not_at_all(string size)
+    {
+        const int max = 8000;
+        var props = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [BootGate.Key] = $"{Altars}={Same}",
+            [BootGate.PersonalKey] = "1",
+            [BootGate.SharedKey] = $"{Altars}={SharedSame}+p",
+        };
+        var legacyOnly = new Dictionary<string, string>(StringComparer.Ordinal) { [BootGate.Key] = props[BootGate.Key] };
+        Wire.Hello Of(int n) => new(Wire.Protocol, "0.2.0-dev.32.2", 7,
+            Enumerable.Range(0, n).Select(i => new Wire.ModEntry($"some-community-mod-{i:D3}", "1.2.3", ModSide.Both)).ToList(), [], props);
+        var modCount = size switch
+        {
+            "fits" => 5,
+            "too-big" => 300,
+            _ => Enumerable.Range(200, 100).First(n => Wire.EncodeHello(Of(n)).Length > max && Wire.EncodeHello(Of(n) with { Properties = legacyOnly }).Length <= max),
+        };
+        var hello = Of(modCount);
+        var whole = Wire.EncodeHello(hello);
+        var plain = Wire.EncodeHello(hello with { Properties = legacyOnly });
+
+        var frame = NetEngine.HelloFrame(hello, max, out var leftOut);
+
+        var back = Wire.DecodeHello(frame);
+        Assert.Equal(props[BootGate.Key], back.Properties[BootGate.Key]);
+        Assert.Equal(modCount, back.Mods.Count);
+        Assert.Equal(size != "fits", leftOut);  // SendHello warns once per connection
+        if (size == "fits")
+        {
+            Assert.Equal(whole, frame);
+            return;
+        }
+        Assert.Equal(plain, frame);  // both keys left out together
+        Assert.Equal(size == "too-big", plain.Length > max);
+    }
+
+    [Fact]
+    public void Kiln_Hosts_shared_fingerprints_reach_the_hello_through_the_seam()
+    {
+        BootGate.TestSource = null;  // the game's path: Kiln.Host's BootFingerprint.Current, SharedCurrent and PersonalCurrent by reflection
+        try
+        {
+            BootGeneration.Record(4, [new BootModReport(Altars, 4, BootModState.Committed, [], []), new BootModReport("broken", 4, BootModState.ExcludedCallback, [], [])],
+                new Dictionary<string, IReadOnlyList<BootStaged>>());
+            global::Kiln.Host.BootFingerprint.Publish(4, new Dictionary<string, string?> { [Altars] = ServerFp, ["broken"] = null },
+                new Dictionary<string, global::Kiln.Host.BootFingerprint.SharedFingerprint?> { [Altars] = new(SharedFp, true), ["broken"] = null });
+            var hello = BootGate.Properties(hello: true);
+            Assert.Equal($"broken=out,{Altars}={Same}", hello[BootGate.Key]);
+            Assert.Equal("1", hello[BootGate.PersonalKey]);
+            Assert.Equal($"broken=out,{Altars}={SharedSame}+p", hello[BootGate.SharedKey]);
+        }
+        finally
+        {
+            global::Kiln.Host.BootFingerprint.Publish(0, new Dictionary<string, string?>());
+            BootGeneration.Record(0, [], new Dictionary<string, IReadOnlyList<BootStaged>>());
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ effect replay (J3c)
