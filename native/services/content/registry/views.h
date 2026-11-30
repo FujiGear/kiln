@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "ir.h"
+#include "json_text.h"
 #include "nlohmann/json.hpp"
 #include "regmap.h"
 
@@ -252,14 +253,25 @@ class Conv {
 const Kind* kind_typed(Conv* conv, const ViewField& f, const std::string& type);
 // A variant's value in the member JSON is an object with "$type", its qualified type (rbytes::member_typed): the view gives an
 // object of the kind's fields with "$kind", its Kiln name. kinds may be empty (no variant is read).
+// Codex R4-02: budget, what the value's text may take (a batch's answer: what it has left); each value the conversion makes is
+// charged as it is made, exactly the text json::dump writes of it (text::value_text; a list's brackets and commas, an object's keys,
+// "$kind"), so a value that fits is made whole and one that would not stops where it goes over: nullopt and budget->over (*why is
+// not set then). nullptr: unbounded.
+using Budget = text::Budget;
 std::optional<json> kiln_value(const View& v, const ViewField& f, const json& game, const RefFn& refs, std::string* why,
-                               const KindFn& kinds = {}, Conv* conv = nullptr);
+                               const KindFn& kinds = {}, Conv* conv = nullptr, Budget* budget = nullptr);
 // One field of a kind's catalog (a leaf, a list, or a variant inside it) as kiln_value gives it; `kv` names the catalog.
 std::optional<json> kind_value(const View& v, const KindView& kv, const ViewField& f, const json& game, const RefFn& refs,
-                               std::string* why, const KindFn& kinds, Conv* conv = nullptr);
+                               std::string* why, const KindFn& kinds, Conv* conv = nullptr, Budget* budget = nullptr);
 // A kind of a variant read whole (the element "components[lifeTime]" names): an object of its fields with "$kind".
 std::optional<json> kind_object(const View& v, const KindView& kv, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds,
-                                Conv* conv = nullptr);
+                                Conv* conv = nullptr, Budget* budget = nullptr);
+// Codex R4-02: one element of a list field f (of the view, or of the kind catalog kv) as kiln_value or kind_value gives it inside the
+// list: a list read one element at a time (each converted and charged as it is read, the list's brackets and commas the caller's).
+std::optional<json> kiln_element(const View& v, const ViewField& f, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds,
+                                 Conv* conv, Budget* budget);
+std::optional<json> kind_element(const View& v, const KindView& kv, const ViewField& f, const json& game, const RefFn& refs, std::string* why,
+                                 const KindFn& kinds, Conv* conv, Budget* budget);
 // The member path of a Kiln path with indices ("rewardItems[2].count" -> its member path with [2]); nullopt + *why.
 std::optional<std::string> game_path(const View& v, const std::string& kiln_path, const ViewField** field, std::string* why);
 // dev.32 J1d: the member path of a concrete Kiln path over a field of a kind's catalog (or of the view: kv nullptr), its kind

@@ -543,6 +543,64 @@ int main() {
         CHECK(val && val->size() == 4);
     }
 
+    // ---- Codex R4-02/R4-04: a conversion given a budget (a batch's answer: what it has left) charges each value as it makes it, exactly
+    // the text dump writes of it (a list's brackets and commas, an element's braces, keys and members, a reference's Kiln id, a
+    // float's digits): a value that fits is made whole with nothing left over, one byte less refuses it, and a long list stops at the
+    // element that goes over (its references looked up no further)
+    {
+        const views::Catalog c = views::catalog(generated_schema(), {quest(), root("keen::ItemInfo", {{"maxStackSize", leaf(TypeKind::Int)}}, 9)}, none, nullptr);
+        const views::View* found = c.find("quest");
+        CHECK(found != nullptr);
+        const views::View& v = found ? *found : kNoView;
+        size_t looked = 0;
+        const views::RefFn refs = [&looked](const std::string&, const std::string&) -> std::optional<std::string> {
+            ++looked;
+            return std::string("game:an_item_whose_kiln_id_is_longer_than_its_guid_text");
+        };
+        views::json game = views::json::array();
+        for (int k = 0; k < 2000; ++k) game.push_back({{"item", "00000000-0000-0000-0000-00000000000a"}, {"count", k}});
+        std::string why;
+        const auto whole = views::kiln_value(v, at(&v, "rewardItems"), game, refs, &why);
+        CHECK(whole && whole->size() == 2000 && looked == 2000 && whole->dump().size() > game.dump().size());  // the references grew
+        const size_t text = whole ? whole->dump().size() : 0;
+        views::Budget exact{text}, less{text - 1}, short_{4000};
+        looked = 0;
+        const auto fits = views::kiln_value(v, at(&v, "rewardItems"), game, refs, &why, {}, nullptr, &exact);
+        CHECK(fits && *fits == *whole && exact.left == 0 && !exact.over && looked == 2000);
+        CHECK(!views::kiln_value(v, at(&v, "rewardItems"), game, refs, &why, {}, nullptr, &less) && less.over);
+        looked = 0;
+        CHECK(!views::kiln_value(v, at(&v, "rewardItems"), game, refs, &why, {}, nullptr, &short_) && short_.over);
+        const size_t one = (*whole)[0].dump().size();  // elements 0-9 are one byte shorter (their count's digits)
+        CHECK(looked > 0 && looked <= 4000 / one + 2 && looked < 100);  // stopped at the element that went over
+        // every kind of leaf, charged exactly
+        const std::vector<std::pair<std::string, views::json>> leaves = {
+            {"duration", 2.5}, {"duration", 2.0}, {"duration", 1e+20}, {"duration", 0.1}, {"duration", -0.0}, {"duration", 123456789.125},
+            {"duration", 1e-7}, {"weight", 3.0}, {"xpReward", -12}, {"xpReward", 18446744073709551615ull}, {"repeatable", true},
+            {"repeatable", 0}, {"kind", "Side_Quest"}, {"tags", views::json::parse(R"(["Combat", "Gather"])")}, {"stageXp", views::json::parse("[1, 22, 333, 4]")},
+            {"debugName", "a \"quoted\" name\twith\\ escapes \u0001 and \u00e9"}, {"debugName", ""}, {"rewardItems", views::json::array()},
+            {"setup.giver", "none"}};
+        for (const auto& [f, g] : leaves) {
+            const views::ViewField* row = v.field(f);
+            CHECK(row != nullptr);
+            if (!row) continue;
+            const auto val = views::kiln_value(v, *row, g, refs, &why);
+            CHECK(val.has_value());
+            if (!val) continue;
+            const size_t n = val->dump().size();
+            views::Budget b{n}, b1{n - 1};
+            const auto got = views::kiln_value(v, *row, g, refs, &why, {}, nullptr, &b);
+            CHECK(got && *got == *val && b.left == 0);
+            CHECK(!views::kiln_value(v, *row, g, refs, &why, {}, nullptr, &b1) && b1.over);
+            if (!got || b.left) std::printf("  %s %s: charged %zu of %zu\n", f.c_str(), g.dump().c_str(), n - b.left, n);
+        }
+        // one element of a list at a time, as the list gives it
+        views::Conv conv;
+        views::Budget each{SIZE_MAX};
+        const auto first = views::kiln_element(v, at(&v, "rewardItems"), game[0], refs, &why, {}, &conv, &each);
+        CHECK(first && *first == (*whole)[0] && SIZE_MAX - each.left == (*whole)[0].dump().size());
+        CHECK(!views::kiln_element(v, at(&v, "xpReward"), views::json(1), refs, &why, {}, &conv, &each));  // not a list
+    }
+
     // ---- dev.32 J1d: a member that holds one of several kinds of value (a template's components): a variant field with its kinds'
     // Kiln names, a catalog per kind, nested variants, covers through the template's component rows, member paths, values
     {

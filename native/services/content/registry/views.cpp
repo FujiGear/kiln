@@ -973,6 +973,7 @@ struct Conv::Impl {
     std::map<std::pair<const std::vector<ViewField>*, std::string>, std::vector<Member>> rows;
     std::unordered_map<const ViewField*, std::unordered_map<std::string, const Kind*>> kinds;  // a variant field's kinds by type
     std::map<const Kind*, const KindView*> catalogs;                                     // ... and their catalogs
+    std::unordered_map<const ViewField*, const std::vector<Member>*> lists;               // a list of structs' element rows (by its row)
 
     // the rows below kiln_prefix / game_prefix that an element's object holds: a member the view can read, no element rows of
     // its own (a list's elements are their own rows)
@@ -995,6 +996,12 @@ struct Conv::Impl {
             it->second.push_back(std::move(m));
         }
         return it->second;
+    }
+    // the element rows of a list of structs f (Codex R4-02: a list read one element at a time finds them once, not per element)
+    const std::vector<Member>& list_members(const std::vector<ViewField>& fields, const ViewField& f) {
+        auto [it, fresh] = lists.try_emplace(&f, nullptr);
+        if (fresh) it->second = &members(fields, f.path + "[].", f.game + "[].");
+        return *it->second;
     }
     const Kind* kind_typed(const ViewField& f, const std::string& type) {
         auto [it, fresh] = kinds.try_emplace(&f);
@@ -1079,14 +1086,22 @@ struct Rows {
     const std::vector<ViewField>& fields;
 };
 
-std::optional<json> element(const Rows& rows, const std::string& kiln_prefix, const std::string& game_prefix, const json& g,
-                            const RefFn& refs, std::string* why, const KindFn& kinds, CI* cv);
+// Codex R4-02: each value a conversion makes is charged to the budget as it is made, exactly the text json::dump writes of it
+bool take(Budget* b, size_t n) { return !b || b->take(n); }
+std::optional<json> charged(Budget* b, std::optional<json> v) {
+    if (v && !take(b, text::value_text(*v, b ? b->left : SIZE_MAX))) return std::nullopt;
+    return v;
+}
+const size_t kKindKey = text::string_text("$kind") + 1;  // "$kind":
+
+std::optional<json> element(const Rows& rows, const std::vector<CI::Member>& members, const json& g, const RefFn& refs, std::string* why,
+                            const KindFn& kinds, CI* cv, Budget* b);
 
 // One variant's value (dev.32 J1d): the member JSON is {"$type": <qualified type>, members...} (null: an empty variant); the view
 // gives the kind's fields as an object with "$kind", its Kiln name.
 std::optional<json> variant(const std::string& view, const ViewField& f, const json& g, const RefFn& refs, std::string* why,
-                            const KindFn& kinds, CI* cv) {
-    if (g.is_null()) return json(nullptr);
+                            const KindFn& kinds, CI* cv, Budget* b) {
+    if (g.is_null()) return take(b, 4) ? std::optional<json>(json(nullptr)) : std::nullopt;
     const auto type = g.is_object() ? g.find("$type") : g.end();
     if (!g.is_object() || type == g.end() || !type->is_string())
         return *why = view + "." + f.path + ": the game's value is not one of its kinds on this build", std::nullopt;
@@ -1099,26 +1114,35 @@ std::optional<json> variant(const std::string& view, const ViewField& f, const j
         if (why->empty()) *why = view + "." + f.path + "[" + k->name + "]: its fields cannot be listed here";
         return std::nullopt;
     }
-    auto o = element(Rows{view, kv->fields}, kv->prefix + ".", kv->game_prefix + ".", g, refs, why, kinds, cv);
-    if (!o) return std::nullopt;
+    auto o = element(Rows{view, kv->fields}, cv->members(kv->fields, kv->prefix + ".", kv->game_prefix + "."), g, refs, why, kinds, cv, b);
+    if (!o || !take(b, (o->empty() ? 0 : 1) + kKindKey + text::string_text(k->name))) return std::nullopt;
     (*o)["$kind"] = k->name;
     return o;
 }
 
+std::optional<json> value_of(const Rows& rows, const ViewField& f, const json& g, const RefFn& refs, std::string* why, const KindFn& kinds,
+                             CI* cv, Budget* b);
+
+// One element of a list field f (a struct as an element object, a variant, or a scalar).
+std::optional<json> item_of(const Rows& rows, const ViewField& f, const json& x, const RefFn& refs, std::string* why, const KindFn& kinds, CI* cv,
+                            Budget* b) {
+    if (f.element == FieldKind::Struct) return element(rows, cv->list_members(rows.fields, f), x, refs, why, kinds, cv, b);
+    if (f.element == FieldKind::Variant) return variant(rows.view, f, x, refs, why, kinds, cv, b);
+    return charged(b, scalar(rows.view, f, f.element, x, refs, why));
+}
+
 // One value of a field: a leaf, a variant, or a list of either (a list of structs: element objects).
 std::optional<json> value_of(const Rows& rows, const ViewField& f, const json& g, const RefFn& refs, std::string* why, const KindFn& kinds,
-                             CI* cv) {
-    if (f.kind == FieldKind::Variant) return variant(rows.view, f, g, refs, why, kinds, cv);
-    if (f.kind != FieldKind::List) return scalar(rows.view, f, f.kind, g, refs, why);
+                             CI* cv, Budget* b) {
+    if (f.kind == FieldKind::Variant) return variant(rows.view, f, g, refs, why, kinds, cv, b);
+    if (f.kind != FieldKind::List) return charged(b, scalar(rows.view, f, f.kind, g, refs, why));
     if (!g.is_array()) return *why = rows.view + "." + f.path + ": the game's value is not a list on this build", std::nullopt;
+    if (!take(b, 2)) return std::nullopt;  // its brackets, then each element and the comma before it as it is made
     json a = json::array();
-    a.get_ref<json::array_t&>().reserve(g.size());
-    const std::string kp = f.element == FieldKind::Struct ? f.path + "[]." : std::string();
-    const std::string gp = f.element == FieldKind::Struct ? f.game + "[]." : std::string();
+    if (!b || g.size() <= b->left) a.get_ref<json::array_t&>().reserve(g.size());
     for (const json& x : g) {
-        auto e = f.element == FieldKind::Struct    ? element(rows, kp, gp, x, refs, why, kinds, cv)
-                 : f.element == FieldKind::Variant ? variant(rows.view, f, x, refs, why, kinds, cv)
-                                                   : scalar(rows.view, f, f.element, x, refs, why);
+        if (!a.empty() && !take(b, 1)) return std::nullopt;
+        auto e = item_of(rows, f, x, refs, why, kinds, cv, b);
         if (!e) return std::nullopt;
         a.push_back(std::move(*e));
     }
@@ -1127,10 +1151,11 @@ std::optional<json> value_of(const Rows& rows, const ViewField& f, const json& g
 
 // A struct element (game member names) as an object with flat dotted Kiln keys, through the rows below prefix. A member the view
 // cannot read (an optional, a configuration list, a list of lists) is left out of the object; the other members read.
-std::optional<json> element(const Rows& rows, const std::string& kiln_prefix, const std::string& game_prefix, const json& g,
-                            const RefFn& refs, std::string* why, const KindFn& kinds, CI* cv) {
+std::optional<json> element(const Rows& rows, const std::vector<CI::Member>& members, const json& g, const RefFn& refs, std::string* why,
+                            const KindFn& kinds, CI* cv, Budget* b) {
+    if (!take(b, 2)) return std::nullopt;  // its braces, then each member, its key and the comma before it as it is made
     json o = json::object();
-    for (const CI::Member& m : cv->members(rows.fields, kiln_prefix, game_prefix)) {
+    for (const CI::Member& m : members) {
         // walk the element's members
         const json* cur = &g;
         bool ok = true;
@@ -1143,7 +1168,8 @@ std::optional<json> element(const Rows& rows, const std::string& kiln_prefix, co
             cur = &*it;
         }
         if (!ok) continue;
-        auto val = value_of(rows, *m.f, *cur, refs, why, kinds, cv);
+        if (!take(b, (o.empty() ? 0 : 1) + text::string_text(m.key) + 1)) return std::nullopt;
+        auto val = value_of(rows, *m.f, *cur, refs, why, kinds, cv, b);
         if (!val) return std::nullopt;
         o[m.key] = std::move(*val);
     }
@@ -1153,31 +1179,44 @@ std::optional<json> element(const Rows& rows, const std::string& kiln_prefix, co
 }  // namespace
 
 std::optional<json> kiln_value(const View& v, const ViewField& f, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds,
-                               Conv* conv) {
+                               Conv* conv, Budget* budget) {
     if (f.removed || f.kind == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
     if (f.kind == FieldKind::List && f.element == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
-    if (conv) return value_of(Rows{v.name, v.fields}, f, game, refs, why, kinds, conv->impl());
+    if (conv) return value_of(Rows{v.name, v.fields}, f, game, refs, why, kinds, conv->impl(), budget);
     Conv own;
-    return value_of(Rows{v.name, v.fields}, f, game, refs, why, kinds, own.impl());
+    return value_of(Rows{v.name, v.fields}, f, game, refs, why, kinds, own.impl(), budget);
 }
 
 std::optional<json> kind_value(const View& v, const KindView& kv, const ViewField& f, const json& game, const RefFn& refs,
-                               std::string* why, const KindFn& kinds, Conv* conv) {
+                               std::string* why, const KindFn& kinds, Conv* conv, Budget* budget) {
     if (f.removed || f.kind == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
     if (f.kind == FieldKind::List && f.element == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
-    if (conv) return value_of(Rows{v.name, kv.fields}, f, game, refs, why, kinds, conv->impl());
+    if (conv) return value_of(Rows{v.name, kv.fields}, f, game, refs, why, kinds, conv->impl(), budget);
     Conv own;
-    return value_of(Rows{v.name, kv.fields}, f, game, refs, why, kinds, own.impl());
+    return value_of(Rows{v.name, kv.fields}, f, game, refs, why, kinds, own.impl(), budget);
 }
 
 std::optional<json> kind_object(const View& v, const KindView& kv, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds,
-                                Conv* conv) {
+                                Conv* conv, Budget* budget) {
     if (!game.is_object()) return *why = v.name + "." + kv.prefix + ": the game's value is not one of its kinds on this build", std::nullopt;
     std::optional<Conv> own;
-    auto o = element(Rows{v.name, kv.fields}, kv.prefix + ".", kv.game_prefix + ".", game, refs, why, kinds, (conv ? conv : &own.emplace())->impl());
-    if (!o) return std::nullopt;
+    CI* cv = (conv ? conv : &own.emplace())->impl();
+    auto o = element(Rows{v.name, kv.fields}, cv->members(kv.fields, kv.prefix + ".", kv.game_prefix + "."), game, refs, why, kinds, cv, budget);
+    if (!o || !take(budget, (o->empty() ? 0 : 1) + kKindKey + text::string_text(kv.kind.name))) return std::nullopt;
     (*o)["$kind"] = kv.kind.name;
     return o;
+}
+
+std::optional<json> kiln_element(const View& v, const ViewField& f, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds,
+                                 Conv* conv, Budget* budget) {
+    if (f.removed || f.kind != FieldKind::List || f.element == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
+    return item_of(Rows{v.name, v.fields}, f, game, refs, why, kinds, conv->impl(), budget);
+}
+
+std::optional<json> kind_element(const View& v, const KindView& kv, const ViewField& f, const json& game, const RefFn& refs, std::string* why,
+                                 const KindFn& kinds, Conv* conv, Budget* budget) {
+    if (f.removed || f.kind != FieldKind::List || f.element == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
+    return item_of(Rows{v.name, kv.fields}, f, game, refs, why, kinds, conv->impl(), budget);
 }
 
 std::optional<std::string> game_path(const View& v, const std::string& kiln_path, const ViewField** field, std::string* why) {

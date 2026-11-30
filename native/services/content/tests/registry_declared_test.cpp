@@ -286,6 +286,17 @@ static void stage_composes_and_reports() {
     CHECK(h.read(2, "busy-hands:workshops", "busy-hands:nope", "speed", &out) == KILN_ERR_NOT_FOUND, "no such entry");
     CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "colour", &out) == KILN_ERR_INVALID_ARGUMENT, "no such field");
     CHECK(h.select(2, "busy-hands:workshops", "*saw*", &out) == KILN_OK && out == R"(["busy-hands:sawmill","faster-saws:kiln-saw"])", "select by glob");
+    // Codex R4-02: a read given a limit (a registry view batch's: what its answer has left) measures the value before it writes any of it
+    out = "kept";
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "speed", &out, 2) == KILN_ERR_BUFFER_TOO_SMALL && out == "kept",
+          "a value longer than its limit: refused, nothing written");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "speed", &out, 3) == KILN_OK && out == "4.0", "a value of its limit exactly");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs", &out) == KILN_OK, "a list read whole");
+    const size_t list_text = out.size();
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs", &out, list_text - 1) == KILN_ERR_BUFFER_TOO_SMALL &&
+              h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs", &out, list_text) == KILN_OK && out.size() == list_text,
+          "a list: one byte short is refused, its length exactly is read");
+    CHECK(h.read(2, "busy-hands:workshops", "faster-saws:kiln-saw", "slots", &out, 0) == KILN_ERR_BUFFER_TOO_SMALL, "a default value measured too");
 
     // a live change of the second mod after the stage, then its revert
     uint64_t handle = 0;

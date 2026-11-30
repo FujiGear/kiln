@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.content registry stage: the edit IR's reader and checks (ir.h).
 #include "ir.h"
+#include "json_text.h"
 
 #include <algorithm>
 #include <cctype>
@@ -118,6 +119,28 @@ json Value::to_json() const {
             return o;
         }
         default: return nullptr;
+    }
+}
+
+size_t text_size(const Value& v, size_t limit, size_t* visited) {
+    if (visited) ++*visited;
+    switch (v.kind) {
+        case Value::Int: return text::int_text(v.i);
+        case Value::Num: return text::float_text(v.d);
+        case Value::Bool: return v.b ? 4 : 5;
+        case Value::Text: return text::string_text(v.t);
+        case Value::List:
+        case Value::Struct: {
+            const bool st = v.kind == Value::Struct;
+            const size_t count = st ? std::min(v.keys.size(), v.list.size()) : v.list.size();
+            size_t n = 2 + (count ? count - 1 : 0);
+            for (size_t k = 0; k < count && n <= limit; ++k) {
+                if (st) n += text::string_text(v.keys[k]) + 1;
+                if (n <= limit) n += text_size(v.list[k], limit - n, visited);
+            }
+            return n > limit ? limit + 1 : n;
+        }
+        default: return 4;  // null
     }
 }
 

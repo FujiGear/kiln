@@ -284,7 +284,10 @@ class Runner {
     };
     bool field_info(const std::string& qualified, FieldInfo* out);
     // view 0 base, 1 stage (inside the caller's callback only), 2 resolved. Results: KILN_OK, NOT_FOUND, UNAVAILABLE, WRONG_THREAD.
-    KilnResult read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out);
+    // Codex R4-02: limit, the bytes the value's text may take (a registry view batch's: what its answer has left); longer:
+    // KILN_ERR_BUFFER_TOO_SMALL, the value measured (text_size) before any of its text is made.
+    KilnResult read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out,
+                    size_t limit = SIZE_MAX);
     KilnResult select(uint32_t view, const std::string& registry, const std::string& selector, std::string* out);
     KilnResult report_json(std::string* out);
     bool on_stage_thread() const;

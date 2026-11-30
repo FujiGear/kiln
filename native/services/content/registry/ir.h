@@ -171,6 +171,9 @@ struct Value {
 
 // A value in JSON for a field (or a list's element): checked against its type and range. false + *err: why not.
 bool value_of(const json& j, const FieldSpec& f, bool element, Value* out, std::string* err);
+// Codex R4-02: the bytes of compact text v.to_json().dump() writes, counted without making it, no further than limit (more: limit + 1;
+// a registry's read refuses a value longer than its caller may take before it writes any of it). visited: the values looked at.
+size_t text_size(const Value& v, size_t limit = SIZE_MAX, size_t* visited = nullptr);
 
 // ---- edits ----
 enum class Stage : uint8_t { Add = 0, Alter = 1, Final = 2 };
