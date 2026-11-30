@@ -128,8 +128,12 @@ bool g_preloaded = false;
 // The configuration fields the theme reads: Kiln's art names, and every controller glyph of every family (pad_glyph; the
 // hint bars draw them), as the harness asks them. Without the glyphs here, a no-game run's placeholder configuration
 // lacked the shoulders, the d-pad and the sticks, and the hint bar drew its art-missing circles for them.
+// ... and the pictures the plate scenes ask for by path (plate 13's card: the mock's tile_bases)
+const char* const kSceneArt[] = {"menu.menuTiles.bases.texture"};
+
 std::vector<std::string> art_paths() {
     std::vector<std::string> v(std::begin(kui::art::kArtPaths), std::end(kui::art::kArtPaths));
+    v.insert(v.end(), std::begin(kSceneArt), std::end(kSceneArt));
     for (uint32_t f = KILN_UI_PAD_XBOX; f <= KILN_UI_PAD_FAMILY_COUNT; ++f)
         for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b) v.emplace_back(kui::art::pad_path(f, b));
     return v;
@@ -241,6 +245,11 @@ __attribute__((visibility("default"))) void kiln_preview_theme_frame() {
             a.size = sizeof a;
             kui::theme_table()->pad_glyph(KILN_UI_PAD_CURRENT, b, &a);
         }
+        for (const char* p : kSceneArt) {
+            KilnUiArt a{};
+            a.size = sizeof a;
+            kui::theme_table()->art_path(KilnStr{p, std::strlen(p)}, &a);
+        }
     }
     const ImVec2 s = ImGui::GetIO().DisplaySize;
     const float w = s.x, h = s.y;
@@ -268,6 +277,12 @@ __attribute__((visibility("default"))) int kiln_preview_theme_ready() {
         KilnUiArt a{};
         a.size = sizeof a;
         art = kui::theme_table()->pad_glyph(KILN_UI_PAD_CURRENT, b, &a) != KILN_OK || a.state != KILN_UI_ART_LOADING;
+    }
+    for (const char* p : kSceneArt) {
+        KilnUiArt a{};
+        a.size = sizeof a;
+        art = art && (st.data_state == 3 || kui::theme_table()->art_path(KilnStr{p, std::strlen(p)}, &a) != KILN_OK ||
+                      a.state != KILN_UI_ART_LOADING);
     }
     return fonts && art ? 1 : 0;
 }

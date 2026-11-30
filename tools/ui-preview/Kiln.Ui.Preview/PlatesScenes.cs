@@ -207,7 +207,15 @@ internal static unsafe class PlateScenes
     private static readonly float[] ColX = [346, 679, 1012, 1345, 1678, 2011, 2344];
     private static readonly string[] ColName = ["NORMAL", "HOVER", "PRESSED", "FOCUSED", "DISABLED", "ERROR"];
 
-    private sealed record Cell(string Region, string Label, float Width, float Height, string Member, Func<int, nint> Draw);
+    private sealed record Cell(string Region, string Label, float Width, float Height, string Member, Func<int, nint> Draw)
+    {
+        /// <summary>The error cell's box when its content differs (a longer label); 0: Width.</summary>
+        public float ErrorWidth { get; init; }
+    }
+
+    // Passive widgets show the state of their owner (the sheet's foot: "Passive components inherit their owner's state"):
+    // they take no pointer or keys, so their hover, pressed and focused cells are kiln.ui.widgets' specimens.
+    private static bool Passive(Cell row) => row.Region is "badge" or "progress";
 
     /// <summary>The sheet's rows: the region (plates.json), the label, the widget's box in units, the table member it needs,
     /// and the call for a column (0..5).</summary>
@@ -271,7 +279,7 @@ internal static unsafe class PlateScenes
             }),
             new("text-field", "Text field", 198, 34, nameof(PlatesWidgets.Table.TextField), c => Text("tf", c, c == 5 ? "" : "Cinderwatch", false, "Name required")),
             new("search", "Search", 198, 34, nameof(PlatesWidgets.Table.Search), c => Text("se", c, c == 5 ? "No matches" : "Altar", true, "Try another name")),
-            new("tabs", "Tabs", 130, 34, nameof(PlatesWidgets.Table.Tabs), c =>
+            new("tabs", "Tabs", 146, 34, nameof(PlatesWidgets.Table.Tabs), c =>  // MODS and KEYS: 146 units (130 cut KEYS off)
             {
                 var sel = 0;
                 var labels = stackalloc NativeStr[2];
@@ -293,7 +301,7 @@ internal static unsafe class PlateScenes
                 var card = new PlatesWidgets.Card
                 {
                     Size = (uint)sizeof(PlatesWidgets.Card), Caption = PlatesWidgets.S("World"), Title = PlatesWidgets.S("Embervale"),
-                    Error = E(c, "World unavailable"),
+                    Error = E(c, "World unavailable"), Image = CardImage(),
                 };
                 return (nint)T()->CardOne(Id("cd", c), &card, F(c) | (c == 5 ? PlatesWidgets.Error : 0));
             }),
@@ -304,8 +312,13 @@ internal static unsafe class PlateScenes
             new("scrollbar", "Scrollbar", 28, 73, nameof(PlatesWidgets.Table.ListBegin), _ => 0),
             new("badge", "Badge", 90, 26, nameof(PlatesWidgets.Table.Badge),
                 c => (nint)T()->Badge(PlatesWidgets.S(c == 5 ? "Failed" : "Ready"), c == 5 ? PlatesWidgets.ToneBad : PlatesWidgets.ToneOk, F(c) | (c == 5 ? PlatesWidgets.Error : 0))),
-            new("progress", "Progress", 172, 24, nameof(PlatesWidgets.Table.Meter),
-                c => (nint)T()->Meter(Id("pg", c), 0.5f, PlatesWidgets.S(c == 5 ? "Paused" : "3 / 6"), F(c), E(c, "Sync interrupted"))),
+            // the plate's box: the meter's own content (9 + the 118-unit track + 14 + its label + 9) and 42 units tall,
+            // wider in the error cell ("Paused")
+            new("progress", "Progress", 188, 42, nameof(PlatesWidgets.Table.Meter),
+                c => (nint)T()->Meter(Id("pg", c), 0.5f, PlatesWidgets.S(c == 5 ? "Paused" : "3 / 6"), F(c), E(c, "Sync interrupted")))
+            {
+                ErrorWidth = 220,
+            },
             new("item-slot", "Item slot · rare", 56, 56, nameof(PlatesWidgets.Table.ItemSlot),
                 c => (nint)T()->ItemSlot(Id("is", c), 0, 0x3a7bd5ffu, F(c), E(c, "Item unavailable"))),
         ];
@@ -374,6 +387,7 @@ internal static unsafe class PlateScenes
                         state.Focus = null;
                     }
                     t->Place(x0, y0, x1, y1);
+                    if (Passive(row) && c is >= 1 and <= 3 && Plates.Specimen != null) Plates.Specimen(c, 0);
                     row.Draw(c);
                 }
             }
@@ -394,8 +408,8 @@ internal static unsafe class PlateScenes
         {
             if (!have[i]) continue;
             var rect = region[rows[i].Region].Rect;
-            // drawn by column in the sheet's own frame: the scrollbar specimen, and the open drop-down's specimens
-            if (rows[i].Region == "scrollbar" || (rows[i].Region == "dropdown-open" && Plates.Specimen != null)) continue;
+            // drawn by column in the sheet's own frame: the scrollbar, the open drop-down's and the passive rows' specimens
+            if (rows[i].Region == "scrollbar" || ((rows[i].Region == "dropdown-open" || Passive(rows[i])) && Plates.Specimen != null)) continue;
             var open = rows[i].Region == "dropdown-open";
             foreach (var c in open ? new[] { 0, 1, 2, 3, 5 } : [1, 2, 3])
             {
@@ -440,6 +454,14 @@ internal static unsafe class PlateScenes
     }
 
     /// <summary>The widget's box in a cell: centred, a little higher in the error column (its message goes under it).</summary>
+    /// <summary>The card's picture as plate 13 has it (the mock's tile_bases: the game's menu tile of the bases), a kiln.ui
+    /// image from the game's art (a placeholder without the game); 0 while it loads.</summary>
+    private static ulong CardImage()
+    {
+        var art = UiGameLook.ArtAt("menu.menuTiles.bases.texture");
+        return art is { State: UiArtState.Ready } ? art.Handle : 0;
+    }
+
     /// <summary>
     /// Plate 13's scrollbar: the scroll list's rail and gold thumb as a component of their own (components.css
     /// .scroll-demo: 28 x 73, the thumb from 10 % to 54 %, 1 unit in), in the six states of the sheet. The list widget
@@ -483,7 +505,8 @@ internal static unsafe class PlateScenes
         // the open drop-down: its list's bottom where the plate's is (rect + 138; in error + 126): the box and its two
         // choices then sit on the plate's rows (the mock's box is taller than the widget's control height)
         if (row.Region == "dropdown-open") cy = rect[1] + (col == 5 ? 45 : 57);
-        return (cx - row.Width / 2, cy - row.Height / 2, cx + row.Width / 2, cy + row.Height / 2);
+        var w = col == 5 && row.ErrorWidth > 0 ? row.ErrorWidth : row.Width;
+        return (cx - w / 2, cy - row.Height / 2, cx + w / 2, cy + row.Height / 2);
     }
 
     private static void CopyCell(PlateRun r, byte[] sheet, float fx0, float fy0, float fx1, float fy1)
