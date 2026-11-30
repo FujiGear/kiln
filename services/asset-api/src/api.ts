@@ -275,6 +275,10 @@ async function route(req: Request, env: Env, ctx: Ctx, cache: CacheLike | null):
   const url = new URL(req.url);
   const r = parseRoute(url.pathname);
   const plain = (res: Response): Outcome => ({ res, cache: "none", route: r });
+  const who = limitKey(req.headers.get("CF-Connecting-IP"));
+  const period = env.LIMIT_PERIOD ?? "60";
+  const limited = () => plain(fail(429, "rate_limited", `Too many requests from this address. Try again in ${period} s.`, "no-store", { "Retry-After": period }));
+  if (env.LIMIT_ALL && !(await env.LIMIT_ALL.limit({ key: who })).success) return limited();
   if (req.method === "OPTIONS") {
     const h = baseHeaders(new Headers({
       "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
@@ -289,10 +293,6 @@ async function route(req: Request, env: Env, ctx: Ctx, cache: CacheLike | null):
     url.protocol = "https:";
     return plain(redirect(url.toString(), "public, max-age=86400"));
   }
-  const who = limitKey(req.headers.get("CF-Connecting-IP"));
-  const period = env.LIMIT_PERIOD ?? "60";
-  const limited = () => plain(fail(429, "rate_limited", `Too many requests from this address. Try again in ${period} s.`, "no-store", { "Retry-After": period }));
-  if (env.LIMIT_ALL && !(await env.LIMIT_ALL.limit({ key: who })).success) return limited();
   if (r.t === "none") return plain(fail(404, "not_found", "No such path. See / for what this API serves."));
   if (r.t === "health") {
     if (env.LIMIT_MISS && !(await env.LIMIT_MISS.limit({ key: who })).success) return limited();

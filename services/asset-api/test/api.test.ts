@@ -158,6 +158,15 @@ describe("the service", () => {
     expect(r.headers.get("Location")).toBe("https://assets.kiln.nexus/v1/items");
   });
 
+  test("preflight, method refusals and redirects share the address budget", async () => {
+    const e = env(bucket, { LIMIT_ALL: new Limiter(3) });
+    expect((await get("/", { method: "OPTIONS" }, e)).status).toBe(204);
+    expect((await get("/", { method: "POST" }, e)).status).toBe(405);
+    expect((await get("http://assets.kiln.nexus/", {}, { ...e, ALLOW_HTTP: "0" })).status).toBe(302);
+    expect((await get("/", {}, e)).status).toBe(429);
+    expect(bucket.gets).toBe(0);
+  });
+
   test("per-address limits: 429 with Retry-After; cache hits do not count against the bucket's limit", async () => {
     const e = env(bucket, { LIMIT_ALL: new Limiter(5), LIMIT_MISS: new Limiter(1) });
     expect((await get("/v1/items/1287369/Weapon_Sword_T1.webp", {}, e)).status).toBe(200);
