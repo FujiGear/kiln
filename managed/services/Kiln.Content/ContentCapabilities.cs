@@ -46,6 +46,9 @@ internal static unsafe class ContentCaps
     /// <summary>Why the row is off with a kiln.content from before the game-text slots.</summary>
     public const string TextOlder = "this kiln.content has no game-text lookup (0.2.0-dev.29.18; update Kiln)";
 
+    /// <summary>Installed synchronous server-world loot-roll hook (kiln.loot v1, since 0.2.0-dev.32.2).</summary>
+    public const string LootRoll = "content.loot_roll";
+
     /// <summary>The server-side sigdb features kiln.content serves.</summary>
     public static readonly string[] Features =
     [
@@ -57,6 +60,7 @@ internal static unsafe class ContentCaps
 
     private static void Report()
     {
+        LootNative.ReportCapability();  // installed native hook, not just the sigdb feature
         var t = Content.T;
         if (t == null) ServiceCaps.LowerFeatures(Service, Features);
         if (Content.GD == null) ServiceCaps.LowerFeatures(GameData, Clones, "gamedata.buff_lookup");

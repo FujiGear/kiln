@@ -157,6 +157,103 @@ A mod's packs apply whole from one version, never half:
 - Inside one application the layers change under one store lock: no reader that takes it (a drop table being acquired,
   the content sync's export) sees a mix of the old and the new layer.
 
+## Changing the level of a loot roll
+
+Since 0.2.0-dev.32.2, `Content.OnRoll(LootRollHandler)` lets a mod change the four level inputs of **new random
+loot generated when a container or body is opened**. It is not an ordinary delayed event: the handler runs
+synchronously on a game **job thread**, after the randomLoot registry's table modifiers have been composed and
+before the game consumes the context. Dedicated servers and a host's **server world** only; no client or prediction
+world dispatch. Reopening an already-generated inventory does not reroll it. Destruction loot, autonomous pickup
+spawners and fixed/default-inventory drops are outside this callback.
+
+- Guard registration with capability `content.loot_roll`. It is true only when the native kiln.loot hook is installed;
+  otherwise registration throws `NotSupportedException` with the reason. Register in OnLoad, not a registry pass.
+- `LootRoll.Source` is the actual rolling container/body, not necessarily the original dead enemy. `LootRoll.Opener`
+  is the actual guest: it can be `EntityId.None` or a villager. Check Players before treating it as a player, preferably
+  by capturing player identities and levels on the tick as in the example below. Never substitute a nearby player or killer.
+- `LootRoll.SceneNode` is the incoming scene-node id, **not** the randomLoot registry's world-table id. More than one
+  label/scene table may have contributed to the final context. `LootRoll.Kind` is `LootRollKind.Container`.
+- Only `BaseLevel`, `LevelOffset`, `RangeMin` and `RangeMax` are writable. NaN and infinity throw
+  `ArgumentOutOfRangeException`. Handlers see accepted values in registration order; an exception keeps all values
+  from before that handler, is logged once per mod, and does not stop later handlers.
+- Handlers must be fast and deterministic: no blocking, awaiting, tick-thread APIs or retained call state. Use a
+  captured scalar or immutable snapshot for player levels and other live state. Dispose the subscription to stop
+  admissions; unload does so automatically and defers the mod's OnUnload while a handler is still in flight.
+- These are **pre-item-clamp** inputs. The item's own minimum/maximum level still clamps the resulting item later.
+  Kiln provides the framework for a mod's policy; it does not change vanilla loot by itself.
+
+### Fixed roll level
+
+`SetExactLevel(25)` sets base to 25 and offset/range to zero. On a fresh roll it requests level 25 before the
+item definition's later clamp. A negative level is allowed as an input; the game's own rounding/clamping remains.
+
+```csharp
+public sealed class FixedLootLevel : Mod
+{
+    private IDisposable? _roll;
+
+    public override void OnLoad()
+    {
+        if (!Capabilities.Is("content.loot_roll")) return;
+        _roll = Content.OnRoll((ref LootRoll roll) => roll.SetExactLevel(25));
+    }
+
+    public override void OnUnload() => _roll?.Dispose();
+}
+```
+
+### Opener-level floor from captured scalars
+
+Raising base alone is not a floor: base 25, offset -3 and range -2..4 can still roll below 25.
+`SetFloor(25)` raises base enough that `base + offset + min(rangeMin, rangeMax) >= 25`, leaving the other three
+inputs alone and doing nothing when the floor is already satisfied. The helper rounds the required base upward
+when needed; a floor that cannot be represented by a finite base throws without changing the record.
+
+This example gathers **scalar levels for verified players in Pre**, then publishes a dictionary it never mutates
+again. The job callback only reads that snapshot and uses the actual opener key. No player/registry API is called
+from the loot handler, and unknown or villager openers leave the roll unchanged. The snapshot is from the most recent
+Pre, not a live opener-level query inside the generation chain.
+
+```csharp
+using System.Threading;
+
+public sealed class OpenerLevelLootFloor : Mod
+{
+    private IDisposable? _roll;
+    private Dictionary<EntityId, float> _levels = new();
+
+    public override void OnLoad()
+    {
+        if (!Capabilities.Is("content.loot_roll")) return;
+        Context.Tick.Pre += CaptureLevels;
+        _roll = Content.OnRoll((ref LootRoll roll) =>
+        {
+            var levels = Volatile.Read(ref _levels);
+            if (!roll.Opener.IsNone && levels.TryGetValue(roll.Opener, out var floor))
+                roll.SetFloor(floor);
+        });
+    }
+
+    private void CaptureLevels(in TickInfo tick)
+    {
+        var next = new Dictionary<EntityId, float>();
+        if (Capabilities.Is("kiln.players") && Capabilities.Is("kiln.progression"))
+        {
+            foreach (var player in Players.All)
+                if (Progression.Get(player.Entity) is { HasLevel: true } snapshot)
+                    next[player.Entity] = snapshot.Level;
+        }
+        Volatile.Write(ref _levels, next);
+    }
+
+    public override void OnUnload() => _roll?.Dispose();
+}
+```
+
+The native seam/layout is statically checked on both pinned game builds; the listener and unload behavior is tested
+with native host fixtures and managed fake tables. A live game has not yet verified changed chest/body item levels,
+replication/UI results, or job scheduling. See [the RE notes](../../re/content.md#loot-roll-context-ember-13-dev322).
+
 ## Gear values
 A typed face over the item fields of gear, in the numbers the game's own tooltip shows: a server owner writes "power 30" or
 "physical armour 45" instead of solving `damageSetup.dmgMod` or `armorSetup.distribution.physical` by hand. The `gear`
@@ -1395,7 +1492,9 @@ Kiln.Content follows [the API contract](../modding/contract.md).
   cannot loop ([contract](../modding/contract.md#3-change-events)). Data packs that load without a call keep
   reporting through `ContentReadyEvent`. Not covered yet: `GameDataEntry.Set` and `NewContent.Register` (kiln.gamedata
   has `GameDataEvent` for its own animation events only).
-- **Threads.** `[TickThreadOnly]` on every call that reads or writes a registry (also `RecipeStack.ToString`, which
+- **Threads.** `Content.OnRoll` registration is any-thread; its handlers run synchronously on a game job thread in the
+  server world only. Registry access remains tick-thread-only, not usable from that handler. `[TickThreadOnly]` on every
+  call that reads or writes a registry (also `RecipeStack.ToString`, which
   looks its item's name up); `Content.Ready` and `Status()` read kiln.content's own bookkeeping on any thread.
 - Tested offline: rows, exceptions, attributes, the service's start (`ServiceStartTests`), and the writes with
   subscribers on a fake kiln.content table (`ChangeEventTests`: a handler that writes again, refused writes, a
