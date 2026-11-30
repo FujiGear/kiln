@@ -633,8 +633,8 @@ void test_note_raw_bound() {
 
 // fix-step-perf: with the soft budget a thread counts an owner's raw reads itself and settles them under the owner lock every
 // 32 reads, at another owner, world or step, and after a revoke: the counts and the reads past the budget are the per-read
-// ones once settled, a revoked owner's next read is REVOKED, and many threads reading at once lose nothing but what a thread
-// had not settled when it ended (at most 32 reads each)
+// ones once settled, a revoked owner's next read is REVOKED, and many threads reading at once lose nothing (Codex R4-05:
+// the report settles what each thread's slot holds; it lost up to 32 reads a thread, those not settled when it ended)
 uint64_t frame_over(Gate& g, const std::string& who) {
     const std::string rep = report(g);
     const std::string key = "{\"who\":\"" + who + "\"";
@@ -690,12 +690,12 @@ void test_read_batches() {
         });
     for (auto& t : ts) t.join();
     const double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / (kThreads * kReads);
-    f.g->raw_read(a, KilnStr{nullptr, 0}, at, &v, 4);  // settles this thread's batch (it read nothing since the turn)
+    f.g->raw_read(a, KilnStr{nullptr, 0}, at, &v, 4);  // one more read on this thread (it read nothing since the turn)
     const uint64_t counted = frame_over(*f.g, "new") - before;
     std::printf("bench: raw_read from %d threads at once: %.0f ns per read (wall over all reads)\n", kThreads, ns);
     check(answered == kThreads * kReads, "eight threads at once: every read answers");
-    check(counted <= static_cast<uint64_t>(kThreads * kReads) + 1 && counted + kThreads * 32 + 1 >= static_cast<uint64_t>(kThreads * kReads),
-          "eight threads at once: every read is counted but at most 32 a thread (not settled when it ended)");
+    check(counted == static_cast<uint64_t>(kThreads * kReads) + 1, "eight threads at once, then one: every read is counted (" +
+                                                                         std::to_string(counted) + ")");
 }
 
 // a thread that keeps its raw_read batch between the tasks it is given (run returns when the task has run)
@@ -731,8 +731,9 @@ struct Worker {
 };
 
 // Codex R2-07: two workers' batches across a step boundary. Both read 8 in a step; in the next one, worker A's first read
-// settles its batch and moves the owner's count to the new step before worker B settles its own batch of the step before:
-// that step's reads past the budget are all counted (16 against 10: 6), and the new step counts its own reads (2)
+// moves the owner's count to the new step, then worker B reads: that step's reads past the budget are all counted (16
+// against 10: 6), and the new step counts its own reads (2). Codex R4-05: the turn that began the new step settled both
+// batches already, in their own step (it was A's read, then B's)
 void test_batches_across_steps() {
     Fixture f;
     const KilnOwner o = f.core.make("mod:old"), other = f.core.make("mod:new");
@@ -746,12 +747,12 @@ void test_batches_across_steps() {
         });
     };
     f.turn();
+    const uint64_t over0 = frame_over(*f.g, "old");
     reads(wa, o, 8);
     reads(wb, o, 8);
     f.turn();
-    const uint64_t over0 = frame_over(*f.g, "old");
-    reads(wa, o, 1);  // settles A's 8 and begins its batch of this step
-    reads(wb, o, 1);  // settles B's 8 into the step before
+    reads(wa, o, 1);  // begins A's batch of this step (and settles its 8, if the turn had not)
+    reads(wb, o, 1);  // ...and B's (its 8 in the step before)
     check(frame_over(*f.g, "old") - over0 == 6, "worker B's batch of the step before, settled after A began the next: 16 reads, 6 past the budget");
     reads(wa, other, 1);  // each worker's read of another owner settles its batch of this step
     reads(wb, other, 1);
@@ -1123,9 +1124,110 @@ void test_soft_refund_keeps_others() {
     check(frame_over(*f.g, "old") - over1 == 0, "...then a read whose copy failed: nothing past the budget");
 }
 
-// Codex R3-05: a worker's first soft-budget read counts in the owner's step at once (as before fix-r2-raw), so a worker that
-// ends after one read loses nothing: two one-read workers in a step with a budget of 1 leave one read past it (it was 0:
-// each read waited in its thread's batch and went with the thread). A first read whose copy fails gives its count back
+// Codex R4-05: what a thread read counts in its own step however long the thread waits. The Gate settles every thread's
+// batch at the world's next step (and before a report), and keeps an earlier step's count while a read of it is in flight.
+// Soft budget 1, one read for the owner on the world thread in each newer step:
+//  (a) a worker reads twice and stays idle across nine newer steps: its step has 2 reads, 1 past (it was 0: the second
+//      read waited in the worker's batch, and its step had left the 8 kept);
+//  (b) a step's one read, then a second worker's read of it stalls in its copy across nine newer steps and fails: nothing
+//      past (it was 1: its count, taken before the copy, found no step to give it back to);
+//  (c) the same, the copy answers: 1 past, in its own step;
+//  (d) a worker that ends after 3 reads: 2 past (it was 0: only a batch's first read counted at once);
+//  (e) a lease's 3 reads, the lease closed after the next step began: counted in the lease's step (it counted them in the
+//      next one, whose lease then had 3 fewer).
+void test_reads_survive_steps() {
+    Fixture f;
+    auto pages = std::make_unique<Pages>();
+    Pages& p = *pages;
+    p.build();
+    f.g->register_raw(f.svc, &p.backend);
+    const KilnOwner o = f.core.make("mod:old"), other = f.core.make("mod:new");
+    f.g->config().frame_reads = 1;  // soft (the default)
+    auto read = [&](KilnOwner who, size_t page) {
+        uint64_t v = 0;
+        return f.g->raw_read(who, KilnStr{nullptr, 0}, p.at(page, 8), &v, 8);
+    };
+    auto nine_steps = [&] {
+        for (int i = 0; i < 9; ++i) {
+            f.turn();
+            read(o, 1);
+        }
+    };
+    // (a)
+    f.turn();
+    const uint64_t over_a = frame_over(*f.g, "old");
+    Worker w;
+    w.run([&] {
+        read(o, 1);
+        read(o, 1);
+    });
+    nine_steps();
+    w.run([&] { read(other, 1); });  // the worker's next read (another owner's) settles its batch, if nothing did before
+    check(frame_over(*f.g, "old") - over_a == 1, "(a) a worker's two reads, idle across nine newer steps: 1 past the budget in its step");
+    // (b) and (c)
+    for (const bool answers : {false, true}) {
+        f.turn();
+        const uint64_t over0 = frame_over(*f.g, "old");
+        read(o, 1);  // the step's one read
+        std::promise<void> in_copy, release;
+        std::shared_future<void> released = release.get_future().share();
+        p.between = [&] {
+            in_copy.set_value();
+            released.wait();
+            if (!answers) p.page[0].readable = false;
+        };
+        KilnResult rs = KILN_ERR_INTERNAL;
+        std::thread ws([&] { rs = read(o, 0); });
+        in_copy.get_future().wait();
+        nine_steps();
+        release.set_value();
+        ws.join();
+        p.page[0].readable = true;
+        if (!answers)
+            check(rs == KILN_ERR_UNAVAILABLE && frame_over(*f.g, "old") - over0 == 0,
+                  "(b) a read stalled in its copy across nine newer steps, then failed: nothing past the budget");
+        else
+            check(rs == KILN_OK && frame_over(*f.g, "old") - over0 == 1,
+                  "(c) ...the same read answering: 1 past the budget (2 reads in its own step)");
+    }
+    // (d)
+    f.turn();
+    const uint64_t over_d = frame_over(*f.g, "old");
+    std::thread t([&] {
+        for (int i = 0; i < 3; ++i) read(o, 1);
+    });
+    t.join();
+    check(frame_over(*f.g, "old") - over_d == 2, "(d) a worker that ended after 3 reads: 2 past the budget");
+    // (e)
+    static int comp = 7;
+    KilnGateFrameBackend fb{};
+    fb.size = sizeof fb;
+    fb.component = [](void*, uint32_t, KilnEntity, uint32_t, const void** out, uint32_t* size) -> KilnResult {
+        *out = &comp;
+        *size = sizeof comp;
+        return KILN_OK;
+    };
+    f.g->register_frame(f.svc, &fb);
+    f.g->config().frame_reads = 5;
+    f.turn();
+    KilnGateFrame fr{};
+    fr.size = sizeof fr;
+    const void* ptr = nullptr;
+    uint32_t sz = 0;
+    f.g->frame_open(o, KILN_WORLD_SERVER, &fr);
+    for (int i = 0; i < 3; ++i) f.g->frame_component(&fr, 11, 99, &ptr, &sz);
+    f.turn();
+    f.g->frame_close(&fr);
+    KilnGateFrame next{};
+    next.size = sizeof next;
+    check(f.g->frame_open(o, KILN_WORLD_SERVER, &next) == KILN_OK && next.reads_left == 5,
+          "(e) a lease closed after the next step began: its 3 reads in its own step (the next step's lease has all 5)");
+    f.g->frame_close(&next);
+}
+
+// Codex R3-05: a worker that ends after one read loses nothing: two one-read workers in a step with a budget of 1 leave one
+// read past it (it was 0: each read waited in its thread's batch and went with the thread). Since Codex R4-05 the read
+// waits in the thread's slot, which outlives the thread, and the report settles it. A read whose copy fails counts nothing
 // (Codex R2-01: only a read that answers counts)
 void test_short_workers() {
     Fixture f;
@@ -1173,6 +1275,7 @@ int main() {
     test_strict_slot_refund();
     test_strict_refused_query();
     test_soft_refund_keeps_others();
+    test_reads_survive_steps();
     test_short_workers();
     test_batches_across_steps();
     test_note_raw_bound();
