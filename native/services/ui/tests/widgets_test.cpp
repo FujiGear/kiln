@@ -147,6 +147,16 @@ static void slider() {
     CHECK(ok("%.0f m") && ok("%g") && ok("%5.2f%%") && ok("x %+08.3e y") && ok("%%%f"));
     CHECK(!ok("%d") && !ok("%s") && !ok("%n") && !ok("%f %f") && !ok("no number") && !ok("%*f") && !ok("%") && !ok("%.f%"));
     CHECK(!ws::format_ok(nullptr, 3));
+    // a NUL inside a conversion is refused (strchr matches the terminator: "%5\0" would reach snprintf as "%5", an invalid
+    // format that ends the game's process through the CRT's invalid parameter handler), anywhere else too
+    CHECK(!ws::format_ok("%5\0", 3) && !ws::format_ok("%\0", 2) && !ws::format_ok("%.\0f", 4) && !ws::format_ok("%-\0f", 4));
+    CHECK(!ws::format_ok("%f\0", 3) && !ws::format_ok("%f m\0x", 6));
+    // width and precision: at most two digits each (a "%999999999f" pads a frame away); bounded length
+    CHECK(ok("%99.99f") && ok("%12.3f m") && ok("%.f"));
+    CHECK(!ok("%100f") && !ok("%.100f") && !ok("%999999999f") && !ok("%.999999999f") && !ok("%0999f"));
+    CHECK(!ok("%lf") && !ok("%Lf") && !ok("%'f") && !ok("%hf"));
+    const std::string long_fmt = std::string(70, 'x') + "%f";
+    CHECK(!ws::format_ok(long_fmt.data(), long_fmt.size()));
     char buf[64];
     ws::format_value(buf, sizeof buf, "%.0f m", 6, 160, 10);
     CHECK(std::string(buf) == "160 m");
@@ -156,6 +166,12 @@ static void slider() {
     CHECK(std::string(buf) == "0.25");
     ws::format_value(buf, sizeof buf, "", 0, 1.5f, 0);
     CHECK(std::string(buf) == "1.50");
+    ws::format_value(buf, sizeof buf, "%5\0", 3, 160, 10);  // refused: the number at the step's decimals, never "%5"
+    CHECK(std::string(buf) == "160");
+    ws::format_value(buf, sizeof buf, "%.999999999f", 12, 160, 10);
+    CHECK(std::string(buf) == "160");
+    // a value that is not a number is still a slider position (the knob at the start), never NaN coordinates
+    CHECK(ws::fraction(NAN, 0, 1) == 0 && ws::fraction(INFINITY, 0, 1) == 1 && ws::fraction(-INFINITY, 0, 1) == 0);
     char tiny[4];
     CHECK(ws::format_value(tiny, sizeof tiny, "%.0f metres", 11, 160, 1) == 3 && std::string(tiny) == "160");
     // typed values: the number at the start, a decimal comma, units after it; clamped and snapped
@@ -172,6 +188,13 @@ static void slider() {
     CHECK(ws::commit_typed("1000", 4, 160, 20, 300, 10, &parsed) == 300 && parsed);
     CHECK(ws::commit_typed("163 m", 5, 160, 20, 300, 10, &parsed) == 160 && parsed);
     CHECK(ws::commit_typed("abc", 3, 160, 20, 300, 10, &parsed) == 160 && !parsed);
+    // past a float's range: the end of the slider's range, not its start (a double beyond FLT_MAX is not cast to float)
+    CHECK(ws::commit_typed("1e39", 4, 160, 20, 300, 10, &parsed) == 300 && parsed);
+    CHECK(ws::commit_typed("-1e300", 6, 160, 20, 300, 10, &parsed) == 20 && parsed);
+    CHECK(ws::parse_number("1e39", 4, &v) && std::isfinite(v));
+    // a long run of digits is read as far as the buffer holds it, never past it
+    const std::string digits(500, '9');
+    CHECK(ws::parse_number(digits.data(), digits.size(), &v) && std::isfinite(v));
     ws::edit_text(buf, sizeof buf, 160, 10);
     CHECK(std::string(buf) == "160");
     ws::edit_text(buf, sizeof buf, 0.6f, 0.05f);
