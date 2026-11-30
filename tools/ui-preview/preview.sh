@@ -114,7 +114,9 @@ if ! g++ -shared -pthread -Wl,--no-undefined "$b/shim.o" "$b/theme_shim.o" "$b/b
 fi
 # theme_shim.cpp asks for kui::widgets_table() weakly (null = no widget set): when the tree has widgets*.cpp, one of them
 # must define it, or every widget region would quietly read "not implemented"
-if ((${#drawn[@]} > 5)) && ! nm -D --defined-only "$b/libkiln_ui_preview.so" | grep -q ' _ZN3kui13widgets_tableEv$'; then
+# (nm's whole output read first: grep -q would close the pipe early and pipefail would read nm's SIGPIPE as "absent")
+syms=$(nm -D --defined-only "$b/libkiln_ui_preview.so")
+if ((${#drawn[@]} > 5)) && [[ $'\n'$syms$'\n' != *" _ZN3kui13widgets_tableEv"$'\n'* ]]; then
   echo "preview: the tree has ${drawn[*]:5} but none defines kui::widgets_table() (kiln.ui.widgets would read as absent)" >&2
   exit 1
 fi
