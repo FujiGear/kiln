@@ -333,6 +333,114 @@ public class ProducerTests
     private static object? Call(string name, params object?[] args) =>
         typeof(RegistryProofTestMod).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, args);
 
+    // Ability event leaves live inside the parent list; their raw paths start at the selected event, not the sequence resource.
+    [Fact]
+    public void Gamedata_event_places_keep_indices_and_resolve_relative_raw_paths()
+    {
+        var rows = JsonNode.Parse("""{"costs":{"paths":["subSequences[0].events[keen::actor::PayUsageCost#*]"]}}""")!.AsObject();
+        var read = JsonNode.Parse("""[{"mana":100},{"mana":null},{"mana":0}]""");
+        var places = ((string Place, int? Element, List<string> Paths, JsonNode? Read)[])Call(
+            "GameDataPlaces", "abilities", "costs[].mana", rows, new List<string> { "impactValues" }, read)!;
+        Assert.Equal("costs", (string?)Call("GameDataRoot", "costs[].mana"));
+        Assert.Equal(new[] { "costs[0].mana", "costs[1].mana", "costs[2].mana" }, places.Select(p => p.Place));
+        Assert.Equal(new int?[] { 0, 1, 2 }, places.Select(p => p.Element));
+        Assert.Equal("events[keen::actor::PayUsageCost#0].impactValues", places[0].Paths.Single());
+        Assert.Equal("events[keen::actor::PayUsageCost#2].impactValues", places[2].Paths.Single());
+        Assert.Equal(100, places[0].Read!.GetValue<int>());
+        Assert.Null(places[1].Read);
+        Assert.Equal(0, places[2].Read!.GetValue<int>());
+        Assert.Null(Call("GameDataPlaces", "abilities", "costs[].mana", rows, new List<string> { "impactValues" }, null));
+    }
+
+    [Fact]
+    public void Gamedata_event_places_read_flat_or_nested_leaves_and_leave_scalar_rows_alone()
+    {
+        var rows = JsonNode.Parse("""{"impulses":{"paths":["subSequences[0].events[keen::actor::ImpulseEvent#*]"]}}""")!.AsObject();
+        var read = JsonNode.Parse("""[{"upright.y":1},{"upright":{"y":2}}]""");
+        var places = ((string Place, int? Element, List<string> Paths, JsonNode? Read)[])Call(
+            "GameDataPlaces", "abilities", "impulses[].upright.y", rows, new List<string> { "impulse.upright.y" }, read)!;
+        Assert.Equal(new[] { 1, 2 }, places.Select(p => p.Read!.GetValue<int>()));
+        Assert.Equal("events[keen::actor::ImpulseEvent#1].impulse.upright.y", places[1].Paths.Single());
+        var scalar = ((string Place, int? Element, List<string> Paths, JsonNode? Read)[])Call(
+            "GameDataPlaces", "abilities", "length", rows, new List<string> { "subSequences[0].length" }, JsonNode.Parse("2"))!;
+        Assert.Equal("length", scalar.Single().Place);
+        Assert.Null(scalar[0].Element);
+        Assert.Equal("length", scalar[0].Paths.Single());
+    }
+
+    [Fact]
+    public void Gamedata_config_kinds_count_each_present_element_including_zero_and_unknown()
+    {
+        var seen = new List<int>();
+        Func<int, string?> kind = i => { seen.Add(i); return i == 0 ? "sint32" : i == 2 ? "time" : null; };
+        var read = JsonNode.Parse("""[{"duration":5},{"duration":null},{"duration":0},{"duration":3},{"duration":4}]""");
+        var counts = (Dictionary<string, int>)Call("GameDataKindCounts", read, "buffs[].duration", true, kind)!;
+        Assert.Equal(1, counts["sint32"]);
+        Assert.Equal(1, counts["time"]);
+        Assert.Equal(2, counts["unknown"]);
+        Assert.Equal(4, counts.Values.Sum());
+        Assert.Equal(new[] { 0, 2, 3, 4 }, seen);
+        Assert.Empty((Dictionary<string, int>)Call("GameDataKindCounts", JsonNode.Parse("[]"), "buffs[].duration", true, kind)!);
+        Assert.Empty((Dictionary<string, int>)Call("GameDataKindCounts", JsonNode.Parse("""[{"duration":null}]"""), "buffs[].duration", true, kind)!);
+    }
+
+    [Fact]
+    public void Gamedata_config_counts_fail_closed_and_not_in_world_counts_parent_entries()
+    {
+        Func<int, string?> none = _ => throw new Exception("No raw kind may be guessed outside the world");
+        var outside = (Dictionary<string, int>)Call("GameDataKindCounts", null, "buffs[].duration", false, none)!;
+        Assert.Equal(1, outside["notInWorld"]);
+        var unreadable = (Dictionary<string, int>)Call("GameDataKindCounts", null, "buffs[].duration", true, none)!;
+        Assert.Equal(1, unreadable["unknown"]);
+        var cached = (Dictionary<string, int>)Call("GameDataKindCounts", JsonNode.Parse("""[{"duration":2},{"duration":3}]"""), "buffs[].duration", false, none)!;
+        Assert.Equal(2, cached["unknown"]);
+        Func<int, string?> sint32 = _ => "sint32";
+        Assert.Equal(1, ((Dictionary<string, int>)Call("GameDataKindCounts", JsonNode.Parse("4"), "magnitude", true, sint32)!)["sint32"]);
+    }
+
+    [Theory]
+    [InlineData("releases[].time", "time", 0, "[{\"time\":0.65}]", 0.4875)]
+    [InlineData("releases[].time", "time", 1, "[{\"time\":0.6},{\"time\":0.65}]", 0.6375)]
+    [InlineData("releases[].time", "time", 1, "[{\"time\":0.65},{\"time\":0.65}]", null)]
+    [InlineData("releases[].time", "time", 0, "[{\"time\":0}]", null)]
+    [InlineData("hits[].duration", "time", 0, "[{\"duration\":2}]", 1.5)]
+    public void Gamedata_time_probes_go_earlier_without_passing_the_previous_event(string field, string conv, int index, string json, double? expected)
+    {
+        var elements = JsonNode.Parse(json)!.AsArray();
+        var leaf = field.Split("[].")[1];
+        var probe = (JsonNode?)Call("GameDataProbe", field, new JsonObject { ["conv"] = conv }, elements[index]![leaf], null, "", elements, index);
+        Assert.Equal(expected, probe?.GetValue<double>());
+    }
+
+    [Fact]
+    public void Gamedata_parent_list_probe_changes_one_time_without_replacing_absent_configs()
+    {
+        var read = JsonNode.Parse("""[{"time":0,"mana":null},{"time":0.65,"mana":100}]""")!.AsArray();
+        var probe = (JsonArray)Call("GameDataProbe", "costs", new JsonObject { ["conv"] = "list" }, read, null, "", null, null)!;
+        Assert.Equal(read.Count, probe.Count);
+        Assert.Equal(0.4875, probe[1]!["time"]!.GetValue<double>());
+        Assert.Equal(0.65, read[1]!["time"]!.GetValue<double>());
+        Assert.True(JsonNode.DeepEquals(read[0], probe[0]));
+        Assert.Equal(100, probe[1]!["mana"]!.GetValue<int>());
+        var edits = (JsonArray)Call("GameDataProbeEdits", "abilities", "game:cast", "costs", read, probe)!;
+        var edit = Assert.Single(edits)!.AsObject();
+        Assert.Equal("costs[1].time", (string?)edit["field"]);
+        Assert.Equal(0.4875, edit["op"]!.GetValue<double>());
+        Assert.Equal("game:cast", (string?)edit["select"]);
+    }
+
+    [Fact]
+    public void Gamedata_scalar_element_probe_preserves_modes_and_the_concrete_edit_place()
+    {
+        var row = new JsonObject { ["conv"] = "impactConfig" };
+        var probe = (JsonNode)Call("GameDataProbe", "costs[].mana", row, JsonNode.Parse("100"), null, "sint32", null, 0)!;
+        Assert.Equal(101.0, probe.GetValue<double>());
+        var refusal = (JsonNode)Call("GameDataProbe", "costs[].mana", row, JsonNode.Parse("100"), null, "sint32-refusal", null, 0)!;
+        Assert.Equal(100.5, refusal.GetValue<double>());
+        var edits = (JsonArray)Call("GameDataProbeEdits", "abilities", "game:cast", "costs[0].mana", JsonNode.Parse("100"), probe)!;
+        Assert.Equal("costs[0].mana", (string?)edits[0]!["field"]);
+    }
+
     // A drop entry's leaves are flat keys with dots ({"count.min": 1}, kiln.registry.live's struct), nested ones are read too.
     [Fact]
     public void Element_leaves_read_and_write_flat_dotted_keys()
