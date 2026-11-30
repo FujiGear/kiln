@@ -9,8 +9,10 @@
 //    texts: docs/re/world-status.md section 12).
 // This file holds the pieces every service shares: the derived name, the choice between the sources, the game's text of a
 // loca tag, and the name tags of the game's buffs and skill nodes (read from its resources, as Kiln.Items' GameNames reads
-// workshops and recipes). Nothing here waits on the caller's thread or throws: a table not read yet answers null (the
-// next source answers) and starts the read in the background.
+// workshops and recipes), and (since 0.2.0-dev.32, displayname-reg) the table of resolvers that name registry entries and
+// view entries by their Kiln ids (Entry: the services that know the things register at their start). Nothing here waits on
+// the caller's thread or throws: a table not read yet answers null (the next source answers) and starts the read in the
+// background.
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -422,6 +424,198 @@ public static class DisplayNames
         }
     }
 
+    // ---- registry entries and views (since 0.2.0-dev.32) -------------------------------------------------------------
+
+    /// <summary>What a service knows of one entry of a registry or a view, by its Kiln id (<c>game:material_t1_wood_logs</c>):
+    /// the first of the game's text, Kiln's catalog and the mod's name it has, or a name derived from the thing's own debug
+    /// name (its case and its words, which a Kiln id lost); null when the service does not know the id (the next step, a
+    /// name made from the id, answers). Any thread; it must never wait (a table not read yet answers null and starts the
+    /// read). A resolver that throws is caught: that read answers the name made from the id and nothing is remembered.</summary>
+    internal delegate (string Name, DisplayNameSource Source)? EntryResolver(string id);
+
+    // the resolvers, by registry or view name (one namespace: a view never has a registry's name unless it is that registry's)
+    private static readonly Dictionary<string, EntryResolver> EntryResolvers = new(StringComparer.Ordinal);
+
+    // The services whose start registers a registry's resolver (ServiceTick.AutoStart starts them at the first service tick):
+    // asked once for a registry that has none yet (a read before that tick: a GameStart registry callback), so a name never
+    // depends on which service a mod happened to load. Each type has a static Register() that only registers resolvers.
+    private static readonly Dictionary<string, (string Assembly, string Type)> EntryProviders = new(StringComparer.Ordinal)
+    {
+        ["items"] = ("Kiln.Items", "Kiln.ItemRegistryNames"),
+        ["loot"] = ("Kiln.Items", "Kiln.ItemRegistryNames"),
+        ["stations"] = ("Kiln.Items", "Kiln.ItemRegistryNames"),
+        ["itemInfo"] = ("Kiln.Items", "Kiln.ItemRegistryNames"),
+        ["creatures"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
+        ["impacts"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
+        ["storage"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
+        ["spawns"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
+        ["arsenals"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
+        ["drops"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
+        ["template"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
+        ["recipes"] = ("Kiln.Content", "Kiln.ContentRegistryNames"),
+        ["perks"] = ("Kiln.Content", "Kiln.ContentRegistryNames"),
+        ["perk"] = ("Kiln.Content", "Kiln.ContentRegistryNames"),
+        ["buffs"] = ("Kiln.Content", "Kiln.ContentRegistryNames"),
+        ["materials"] = ("Kiln.Content", "Kiln.ContentRegistryNames"),
+        ["terrainMaterials"] = ("Kiln.Content", "Kiln.ContentRegistryNames"),
+    };
+
+    private static readonly HashSet<string> EntryProvidersTried = new(StringComparer.Ordinal);
+
+    // one answer per (registry, id): a known source's for good, a derived one for EntryRetryMs (a table not read yet, a
+    // service not started yet: asked again then); nothing is kept of a resolver that threw
+    private static readonly Dictionary<(string Registry, string Id), (string Name, DisplayNameSource Source, long At)> EntryCache = new();
+    internal const int MaxEntryCache = 16_384;
+    internal const long EntryRetryMs = 10_000;
+
+    /// <summary>Tests: the clock of the cache (Environment.TickCount64).</summary>
+    internal static Func<long> EntryClock = static () => Environment.TickCount64;
+
+    /// <summary>Tests: false keeps the service providers from being started by reflection.</summary>
+    internal static bool EntryProvidersEnabled = true;
+
+    /// <summary>A service's start: <paramref name="resolver"/> answers for the entries of <paramref name="registry"/> (a
+    /// registry's or a view's name) from now on. Forgets what was answered for that registry before. Any thread.</summary>
+    internal static void RegisterEntries(string registry, EntryResolver resolver)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(registry);
+        ArgumentNullException.ThrowIfNull(resolver);
+        lock (EntryCache)
+        {
+            EntryResolvers[registry] = resolver;
+            foreach (var key in EntryCache.Keys.Where(k => k.Registry == registry).ToArray()) EntryCache.Remove(key);
+        }
+    }
+
+    /// <summary>The name of an entry of a registry or a view (Kiln.Registry's entries' and views' <c>DisplayName</c>, since
+    /// 0.2.0-dev.32): what the registry's resolver knows (<see cref="EntryResolver"/>: the service of the thing, or the skill
+    /// tree's names), else a name made from the id (<see cref="FromId"/>). Never null or empty, never throws, never waits;
+    /// one dictionary read for an id answered before.</summary>
+    internal static (string Name, DisplayNameSource Source) Entry(string? registry, string? id)
+    {
+        if (string.IsNullOrEmpty(id)) return (Unnamed, DisplayNameSource.Derived);
+        registry ??= "";
+        var now = EntryClock();
+        EntryResolver? resolver;
+        lock (EntryCache)
+        {
+            if (EntryCache.TryGetValue((registry, id), out var known) &&
+                (known.Source != DisplayNameSource.Derived || now - known.At < EntryRetryMs))
+                return (known.Name, known.Source);
+            EntryResolvers.TryGetValue(registry, out resolver);
+        }
+        if (resolver is null && StartProvider(registry))
+            lock (EntryCache) EntryResolvers.TryGetValue(registry, out resolver);
+        resolver ??= BuiltIn(registry);
+        (string Name, DisplayNameSource Source)? found = null;
+        if (resolver is not null)
+        {
+            try
+            {
+                found = resolver(id);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // the lookup guard (displayname32): the name made from the id, and nothing remembered
+                return (FromId(id), DisplayNameSource.Derived);
+            }
+        }
+        var answer = found is { } f && Clean(f.Name) is { } name ? (name, f.Source) : (FromId(id), DisplayNameSource.Derived);
+        lock (EntryCache)
+        {
+            if (EntryCache.Count >= MaxEntryCache) EntryCache.Clear();
+            EntryCache[(registry, id)] = (answer.Item1, answer.Item2, now);
+        }
+        return answer;
+    }
+
+    /// <summary>The name of a registry's one entry (balance, world, difficulty, limits, lootRules: <c>game:balance</c>), made
+    /// from the registry's name ("lootRules" is "Loot Rules"): there is no game thing to name. Derived.</summary>
+    internal static (string Name, DisplayNameSource Source) Singleton(string? registry) => (FromKilnName(registry), DisplayNameSource.Derived);
+
+    /// <summary>A Kiln name (a registry's or a view's, lower camel case: <c>lootRules</c>, <c>terrainMaterials</c>,
+    /// <c>npcDialog</c>) as words: "Loot Rules", "Terrain Materials", "Npc Dialog". The Derived step for a thing whose only
+    /// name is Kiln's own: <see cref="FromDebugName"/>'s designer markers are the game's ("Loot" is one there), never a Kiln
+    /// word. "Unnamed" for none.</summary>
+    internal static string FromKilnName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return Unnamed;
+        var s = name.Trim();
+        if (s.Length > MaxDebugName) s = s[..MaxDebugName];
+        var sb = new StringBuilder(s.Length + 8);
+        var start = true;
+        for (var i = 0; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (c is '_' or '-' or '.' or ':' or ' ' or '/')
+            {
+                start = true;
+                continue;
+            }
+            // a word starts after a separator and at an upper-case letter after a lower-case one or a digit (a hex id stays whole)
+            if (!start && i > 0 && char.IsAsciiLetterUpper(c) && (char.IsAsciiLetterLower(s[i - 1]) || char.IsAsciiDigit(s[i - 1])))
+                start = true;
+            if (start && sb.Length > 0) sb.Append(' ');
+            sb.Append(start ? char.ToUpperInvariant(c) : c);
+            start = false;
+        }
+        return sb.Length > 0 ? sb.ToString() : Unnamed;
+    }
+
+    /// <summary>A readable name made from a Kiln id: its name after the namespace, without a clash suffix
+    /// (<c>game:enemy_vukah_melee~1a2b3c4d</c> is "Vukah Melee", <c>my-mod:stout_logs</c> "Stout Logs"); "Unnamed" for none.</summary>
+    internal static string FromId(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return Unnamed;
+        var name = id.AsSpan();
+        var colon = name.IndexOf(':');
+        if (colon >= 0) name = name[(colon + 1)..];
+        var tilde = name.IndexOf('~');
+        if (tilde > 0) name = name[..tilde];
+        return Derived(name.ToString(), id);
+    }
+
+    /// <summary>The 32-bit hex id of a Kiln id <c>game:&lt;prefix&gt;&lt;8 hex digits&gt;</c> (<c>game:skill_4475e8dd</c>),
+    /// or null when the id is not of that form.</summary>
+    internal static uint? HexId(string id, string prefix)
+    {
+        var at = "game:".Length + prefix.Length;
+        if (id.Length != at + 8 || !id.StartsWith("game:", StringComparison.Ordinal) ||
+            string.CompareOrdinal(id, 5, prefix, 0, prefix.Length) != 0) return null;
+        return uint.TryParse(id.AsSpan(at), System.Globalization.NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var v) ? v : null;
+    }
+
+    // the names Kiln.Api has itself: the skill tree's nodes (game:skill_<node id>, the game's text of their name tag)
+    private static EntryResolver? BuiltIn(string registry) => registry switch
+    {
+        "skills" => static id => HexId(id, "skill_") is { } node ? SkillNode(node) : null,
+        _ => null,
+    };
+
+    // the provider of a registry, started once by reflection (its static Register()); true when one ran
+    private static bool StartProvider(string registry)
+    {
+        if (!EntryProvidersEnabled || !EntryProviders.TryGetValue(registry, out var p)) return false;
+        lock (EntryCache)
+            if (!EntryProvidersTried.Add(p.Type)) return false;
+        try
+        {
+            var type = Type.GetType($"{p.Type}, {p.Assembly}");
+            var register = type?.GetMethod("Register", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public |
+                                                       System.Reflection.BindingFlags.NonPublic, Type.EmptyTypes);
+            if (register is null) return false;
+            register.Invoke(null, null);
+            return true;
+        }
+        catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
+                                       or MemberAccessException or BadImageFormatException or System.Reflection.TargetInvocationException
+                                       or TypeInitializationException)
+        {
+            Backend.Current.Log(0, LogLevel.Debug, $"display names: the names of {registry} are not available: {e.Message}");
+            return false;
+        }
+    }
+
     /// <summary>Tests: forget what was read and what the tests set.</summary>
     internal static void ResetForTests()
     {
@@ -431,6 +625,14 @@ public static class DisplayNames
         lock (ResourceTags) ResourceTags.Clear();
         GameNameTags.Buffs.ResetForTests();
         GameNameTags.Skills.ResetForTests();
+        lock (EntryCache)
+        {
+            EntryCache.Clear();
+            EntryResolvers.Clear();
+            EntryProvidersTried.Clear();
+        }
+        EntryClock = static () => Environment.TickCount64;
+        EntryProvidersEnabled = true;
     }
 }
 
