@@ -2,7 +2,7 @@
  * kiln.combat.shelter v1 (Kiln 0.2.0-dev.32 next patch): a player who is no one's target. Published by kiln-combat.dll.
  * Managed face: Kiln.Combat's Combat.Shelter / Combat.IsSheltered. Usage: docs/kiln/services/combat.md ("Shelter");
  * evidence: docs/re/npc-internals.md 3.7 (enemy_combat_targets' aggro slots), docs/re/villager-combat.md (the civilian path
- * this extends to players).
+ * this extends to players), docs/re/abilities.md 12 (applyBuff and who applies a buff).
  *
  * While a player (entity 1..1023) has at least one hold:
  *  - hits: no hit of a creature that is not on the players' side lands on them (kiln.combat's applyHitToEntity hook, the
@@ -11,10 +11,23 @@
  *    a pet's, an ally's or a villager's hit is unchanged (player against player is kiln.combat.hostility's), and so is
  *    a hit without a creature behind it: a source without a Faction, or a trap's or hazard's (Faction Environment,
  *    HitAll or HitOthers without an enemy's DynamicAggro: spike and wall traps, saw blades, mines, fog barrels). Fall,
- *    drowning and Shroud damage are no hits: not covered. Neither are the status effects (poison, fire, acid, frost) an
- *    enemy's attack applies beside its hit (its impact program's applyBuff, not a hit). Cost per hit while any player is
- *    sheltered: a bit test, and for a sheltered target one Faction read of the attacker (and for a trap's faction one
- *    DynamicAggro lookup);
+ *    drowning and Shroud damage are no hits: not covered. Cost per hit while any player is sheltered: a bit test, and for
+ *    a sheltered target one Faction read of the attacker (and for a trap's faction one DynamicAggro lookup);
+ *  - buffs (status.buffs): no buff the game's applyBuff native gives a sheltered player is applied when the creature
+ *    behind it is one whose hit would not land by the rule above: the applying impact's ImpactHierarchy root (an enemy's
+ *    attack, its projectile, its explosion and the pool it leaves all have the enemy as root), else that impact itself;
+ *    when the root's Faction does not read (its enemy gone), the impact's own Faction decides. So an enemy's poison,
+ *    burning, acid, frost, tar, Shroud debuff and the like never reach the player, area attacks aimed at someone else and
+ *    lingering acid, fire and fog pools included; the call is answered as the game answers a buff it does not apply
+ *    (error 0, value 0). Unchanged: heals and buffs of players (the player's own, food, potions), of pets, allies and
+ *    villagers, of traps and hazards (a fire trap's burn, a fog barrel's Shroud), and environmental ones (a campfire's
+ *    burn, a jump pad: no creature behind them; ground, water, cold, hunger and rest: the game applies those itself,
+ *    not through applyBuff). A kiln.abilities Before attachment on applyBuff (sigdb feature combat.shelter.buffs; no
+ *    hook of its own), attached while anyone is sheltered; cost per applyBuff call then: a bit test, and for a sheltered
+ *    target the source, its root and one or two Faction reads. Not covered: an enemy's buff already running when the
+ *    hold starts (its damage ticks are hits of the enemy, dropped above; its other effects run out), and what an
+ *    enemy's impact does to a player's attributes directly (the fog zones' Shroud-time drain, a shock wave's mana drain,
+ *    a dragon spore's stamina drain: setAttribute / changeAttributeValue, no buff). Evidence: docs/re/abilities.md 12;
  *  - aggro (status.aggro): kiln.npcai answers "not hostile" for the player in the game's Hostile(Faction*, Faction*)
  *    leaf, so enemies' target gather and alarm events skip them (the villager shield), and about every 5th Pre
  *    kiln.combat clears every aggro slot of an enemy (a creature with DynamicAggro, not on the players' side) that
@@ -30,7 +43,8 @@
  * leaving (kiln.players' LEFT; or the entity gone at a scan), and the server world stopping.
  *
  * Capability row combat.shelter (kiln-combat.dll at its load): available when the hit hook is in (combat.hits);
- * its text reads "hits: true; aggro: true|false (why)", aggro decided at the server world's Pre (pending until then).
+ * its text reads "hits: true; aggro: true|false (why); buffs: true|false (why)", aggro decided at the server world's Pre
+ * (pending until then), buffs at the plugin's ready (and false when kiln.abilities refuses the attachment later).
  *
  * Threads: hold on the tick thread (KILN_ERR_WRONG_THREAD otherwise); release, release_owner, sheltered, list and
  * status on any thread. The table only grows at the end; check header.size before using a member added later. */
@@ -52,13 +66,15 @@ typedef struct KilnShelterStatus {
                                  the aggro clear both work); 0: hits only, detail says why */
     uint32_t players;         /* sheltered players now */
     uint32_t holds;           /* holds now, all owners */
-    uint32_t reserved;
+    uint32_t buffs;           /* 1: enemies' buffs on a sheltered player are not applied (the applyBuff attachment can run
+                                 here); 0: they still land, detail says why */
     uint64_t dropped_hits;    /* hits on a sheltered player that did not land */
     uint64_t cleared_slots;   /* enemies' aggro slots naming a sheltered player cleared */
     uint64_t dropped_targets; /* enemies' current targets let go */
     uint64_t kept_targets;    /* scans that kept a current target a mod holds (kiln.creatures target_prefer) */
     uint64_t ended;           /* holds ended by a player leaving, the world stopping or release_owner */
-    char detail[192];         /* why aggro is 0 ("" otherwise), NUL-terminated */
+    uint64_t dropped_buffs;   /* enemies' buffs on a sheltered player not applied */
+    char detail[184];         /* why aggro is 0, then "buffs: " and why buffs is 0 ("" when both work), NUL-terminated */
 } KilnShelterStatus;
 
 typedef struct KilnCombatShelterApi {

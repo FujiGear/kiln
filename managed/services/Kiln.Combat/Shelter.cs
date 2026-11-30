@@ -21,14 +21,20 @@ public static unsafe partial class Combat
     /// player again after <c>Players.Joined</c> if you still want it.</para>
     /// <para>Unchanged: hits of players (player against player is <see cref="PlayerHostility"/>'s), of pets, allies and
     /// villagers (the players' side), of traps and hazards (spikes, mines, saw blades, fog barrels: no creature behind
-    /// them), the player's own hits on creatures, heals, and damage that is no hit (falls, drowning, the Shroud). Not
-    /// covered either: the status effects (poison, fire, acid, frost) an enemy's attack puts on its targets beside the hit,
-    /// for example an area attack aimed at someone else; with the aggro part on, enemies don't attack the player
-    /// themselves. Kiln provides the mechanism; where it applies (a safe zone, a cutscene, an AFK rule) is the mod's
-    /// choice.</para>
+    /// them), the player's own hits on creatures, heals, and damage that is no hit (falls, drowning, the Shroud).</para>
+    /// <para>Status effects: an enemy's buffs and debuffs (poison, burning, acid, frost, tar, its Shroud) are not applied to
+    /// a sheltered player either, whoever its attack was aimed at, and a lingering acid, fire or fog pool it left gives
+    /// them none. Applied as before: the player's own buffs (food, potions, spells), those of other players, pets, allies
+    /// and villagers, a trap's or hazard's (a fire trap's burn, a fog barrel's Shroud), and environmental ones (a campfire,
+    /// a jump pad, the ground, water, cold, hunger). Not covered: an enemy's debuff already running when the hold starts
+    /// (its damage ticks are the enemy's hits, so they drop; its other effects run out), and an enemy's area that changes
+    /// an attribute directly instead of with a buff (a fog zone's Shroud time, a shock wave's mana).</para>
+    /// <para>Kiln provides the mechanism; where it applies (a safe zone, a cutscene, an AFK rule) is the mod's choice.</para>
     /// <para>Capability <c>combat.shelter</c>: on when the hits part works here. Its text says whether the aggro part does
     /// too (<c>aggro: true</c>; <c>aggro: false (why)</c> when kiln.npcai's faction hooks or the reflected aggro layout are
-    /// not there: then hits are still dropped, but enemies may keep chasing and swinging). A target another mod holds with
+    /// not there: then hits are still dropped, but enemies may keep chasing and swinging), and the buffs part
+    /// (<c>buffs: true</c>; <c>buffs: false (why)</c> when the game's applyBuff does not match on this build or
+    /// kiln.abilities has no native attachments: then enemies' debuffs still land). A target another mod holds with
     /// <c>CreatureRef.PreferTarget</c> is kept (its hits still drop). Server world only (a dedicated server or the host of a
     /// local game).</para>
     /// </remarks>
@@ -127,10 +133,13 @@ internal static unsafe class ShelterNative
     [StructLayout(LayoutKind.Sequential)]
     public struct Status
     {
-        public uint Size, Hits, Aggro, Players, Holds, Reserved;
-        public ulong DroppedHits, ClearedSlots, DroppedTargets, KeptTargets, Ended;
-        public fixed byte Detail[192];
+        public uint Size, Hits, Aggro, Players, Holds, Buffs;
+        public ulong DroppedHits, ClearedSlots, DroppedTargets, KeptTargets, Ended, DroppedBuffs;
+        public fixed byte Detail[DetailSize];
     }
+
+    /// <summary>KilnShelterStatus.detail's bytes.</summary>
+    public const int DetailSize = 184;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
@@ -166,7 +175,7 @@ internal static unsafe class ShelterNative
     {
         var p = s.Detail;
         var n = 0;
-        while (n < 192 && p[n] != 0) n++;
+        while (n < DetailSize && p[n] != 0) n++;
         return System.Text.Encoding.UTF8.GetString(p, n);
     }
 
@@ -181,7 +190,7 @@ internal static unsafe class ShelterNative
 }
 
 /// <summary>combat.shelter in the capability registry: kiln-combat.dll reports it at its load (on with the hit hook; the
-/// text says whether the aggro part runs). Kiln.Combat lowers it only when that table is missing (an older or no
+/// text says whether the aggro and buffs parts run). Kiln.Combat lowers it only when that table is missing (an older or no
 /// kiln-combat.dll), so the row names the cause instead of not being there.</summary>
 internal static unsafe class ShelterCaps
 {

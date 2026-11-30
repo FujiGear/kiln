@@ -10,12 +10,15 @@
 //     their hits land;
 //   - an enemy (a creature with DynamicAggro that is not on the players' side) loses every aggro slot that names a
 //     sheltered player, and its current target when that is one, unless a mod holds that target (kiln.creatures'
-//     target_prefer writes the next target change as "never").
+//     target_prefer writes the next target change as "never");
+//   - a buff the game's applyBuff native would give a sheltered player is not applied when the creature behind it (the
+//     applying impact's ImpactHierarchy root, else that impact itself) is one whose hit would not land: the same rule.
 #pragma once
 #include <array>
 #include <atomic>
 #include <bit>
 #include <cstdint>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -192,6 +195,86 @@ inline bool drops(const HitFacts& f, const Bits& b) {
     return !hazard_faction(f.faction) || f.brain;
 }
 
+// ---- buffs: the game's applyBuff native (kiln.abilities' Before attachment; sigdb combat-shelter.json) ----
+// applyBuff(buffType, target, damage, item, lifetime) (server 0x17cb50, client 0x3db990): an argument is 0 when not
+// connected, else a handle whose low 16 bits index the program's ImpactVariable layout (24 bytes each, the u16 offset
+// at +0x0e into the instance's data). The native answers error 0x18 when the buff or the target is not connected, value 0
+// for target 0, else calls applyBuffCore(target, source = the iterator's entity, ...) and answers value 1 when it applied
+// and 0 when it did not. Kiln's "not applied" is that last answer: error 0, value 0.
+struct BuffCall {
+    const uint32_t* args = nullptr;
+    uint32_t argc = 0;
+    const uint8_t* layout = nullptr;  // ImpactVariable[layout_count]
+    uint64_t layout_count = 0;
+    const uint8_t* data = nullptr;    // the instance's variables
+    uint64_t data_size = 0;
+};
+constexpr uint32_t kBuffArgTarget = 1;   // args[1] (sigdb combat/shelter.target_arg: its byte offset 4)
+constexpr uint32_t kVarStride = 24, kVarOffset = 0x0e;  // ImpactVariable size, its u16 offsetInBytes (combat/shelter.var_offset)
+
+// The buff's target as the native reads it. false: not connected, or a variable outside the layout or the instance's
+// data (the game's native then answers as it does).
+inline bool buff_target(const BuffCall& c, uint32_t* out) {
+    if (!c.args || c.argc <= kBuffArgTarget || !c.layout || !c.data) return false;
+    const uint32_t h = c.args[kBuffArgTarget];
+    if (!h) return false;
+    const uint32_t idx = h & 0xFFFFu;  // the native's movzx of the low word
+    if (idx >= c.layout_count) return false;
+    uint16_t off = 0;
+    std::memcpy(&off, c.layout + static_cast<size_t>(idx) * kVarStride + kVarOffset, 2);
+    if (static_cast<uint64_t>(off) + 4 > c.data_size) return false;
+    std::memcpy(out, c.data + off, 4);
+    return true;
+}
+
+// What the attachment learned about one applyBuff call on a sheltered player (for the log and the tests).
+struct BuffSeen {
+    uint32_t target = 0, source = 0, root = 0;
+    uint32_t judged = 0;  // whose Faction decided (the root, else the source; the source when the root's did not read)
+    HitFacts facts;
+};
+
+// One applyBuff call: true = the buff is not applied. The same rule as a hit (drops()): the buff's target is a sheltered
+// player, and the creature behind it is not a player, not the target, not on the players' side, and not a trap or a
+// hazard (Environment, HitAll, HitOthers without an enemy's DynamicAggro). The creature behind it is the applying
+// impact's ImpactHierarchy root (applyBuffCore gives the buff entity that root: an enemy's attack, its projectile, its
+// explosion and the pool it leaves all have the enemy as root), else the impact itself; when the root's Faction does not
+// read (an enemy gone while its pool lingers), the impact's own Faction decides. Nothing is read for a call whose target is
+// not a sheltered player. G: uint32_t source() (the iterator's entity, the source the game passes on), uint32_t root(e)
+// (0: none), bool faction(e, uint8_t*), bool brain(e) (has DynamicAggro).
+template <class G>
+inline bool buff_drops(const BuffCall& c, const Bits& b, G& g, BuffSeen* seen = nullptr) {
+    if (!b.count()) return false;
+    uint32_t target = 0;
+    if (!buff_target(c, &target) || !b.test(target)) return false;
+    const uint32_t source = g.source();
+    const uint32_t root = source ? g.root(source) : 0;
+    HitFacts f;
+    f.target = f.part = target, f.attacker = root, f.source = source, f.change = 0;
+    if (!needs_faction(f, b)) return false;  // no creature behind it, a player's, or the target's own
+    uint32_t judged = who(f);
+    f.faction_known = g.faction(judged, &f.faction);
+    if (!f.faction_known && judged != source && source && source != target && !player_id(source)) {
+        judged = source;
+        f.faction_known = g.faction(judged, &f.faction);
+    }
+    if (needs_brain(f, b)) f.brain = g.brain(judged);
+    if (seen) *seen = BuffSeen{target, source, root, judged, f};
+    return drops(f, b);
+}
+
+// Why buffs are not dropped here ("" when they are). feature: sigdb combat.shelter.buffs; layout: its captured constants
+// are the ones the attachment reads by (target args[1], ImpactVariable offset +0x0e, data at NativeCtx+0x10, the iterator
+// at NativeCtx+0x30, value 1 = applied); attach: kiln.abilities with native attachments; types: the reflected
+// ImpactHierarchy.rootImpactId.
+inline std::string buffs_why(bool feature, bool layout, bool attach, bool types) {
+    if (!feature) return "sigdb feature combat.shelter.buffs did not resolve on this build";
+    if (!layout) return "the game's applyBuff reads its arguments differently on this build (sigdb combat/shelter constants)";
+    if (!attach) return "kiln.abilities with native attachments is not here";
+    if (!types) return "the reflected ImpactHierarchy.rootImpactId was not found on this build";
+    return "";
+}
+
 // One enemy's aggro as the Pre scan reads it.
 struct AggroView {
     bool faction_known = false;
@@ -237,12 +320,16 @@ inline std::string aggro_why(bool layout, bool npcai, bool npcai_failed) {
     return "";
 }
 
-// The capability row's text. aggro: -1 not decided yet (no server world so far), 0 off (why), 1 on.
-inline std::string row_text(bool hits, int aggro, const std::string& why) {
+// The capability row's text. aggro: -1 not decided yet (no server world so far), 0 off (why), 1 on. buffs_off: why
+// enemies' buffs still land ("" when they don't).
+inline std::string row_text(bool hits, int aggro, const std::string& why, const std::string& buffs_off = "") {
     if (!hits) return "the shelter needs the hit hook: combat.hits did not resolve on this build";
-    if (aggro > 0) return "hits: true; aggro: true";
-    if (aggro < 0) return "hits: true; aggro: decided once a server world runs";
-    return "hits: true; aggro: false (" + why + ")";
+    std::string t = "hits: true; aggro: ";
+    if (aggro > 0) t += "true";
+    else if (aggro < 0) t += "decided once a server world runs";
+    else t += "false (" + why + ")";
+    t += buffs_off.empty() ? "; buffs: true" : "; buffs: false (" + buffs_off + ")";
+    return t;
 }
 
 }  // namespace kc::shelter
