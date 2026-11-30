@@ -577,8 +577,14 @@ client's store, the table on the core's seams). Not shown in a real game yet.
 - Per client, server side: token buckets of `messagesPerSecond` (default 200) and `bytesPerSecond` (default 512 KiB),
   each with a 2 s burst. Excess is dropped. `floodKickDrops` (default 2000) drops within 10 s kick the client.
   kiln.net adds its own per-peer cap underneath (2000 frames/s, 4 MiB/s) and bounded queues.
-- A frame the game refuses for now (its bandwidth budget) waits in kiln.net's retry queue, in order, for at most 2 s;
-  at most 8192 frames wait in all. Then `Send` reports it as not sent.
+- A frame the game refuses for now (its bandwidth budget) waits in the server's retry queue, in order behind that
+  peer's earlier frames, for at most 2 s; at most 8192 frames wait in all. `SendTo` has already returned true for a frame
+  that waits. If the game still refuses it after 2 s, or the peer is gone, the frame is dropped and the sender is not
+  told: it only counts in `NetworkStatus.SendFailures` and in the peer's "refused by the game" in kiln.log's traffic
+  line. `SendTo` returns false when the queue is full. On a client, `SendToServer`'s frames wait in its outbox (8192
+  frames, 32 MiB) until the game takes them, and are dropped at a disconnect; a full outbox makes it return false. So a
+  true result means queued, not delivered: a message that must arrive needs an answer from the other side and a resend
+  until it comes, as the server windows' hello does (`services/server-ui.md`).
 - Kiln pings Ready peers every 10 s (`NetPeer.RoundTrip`).
 - Shutdown (since 0.2.0-dev.31.13): once the game's shutdown begins (its `Trigger gameflow shutdown` line: Ctrl+C,
   the console's quit, a game client quitting), kiln.net sends nothing more, to any peer, and drops what waits; from the
