@@ -5,7 +5,9 @@
 //! The rules every part keeps:
 //! - **Off unless asked.** With the page hidden ([`settings::CommunitySettings::shown`] false) nothing here sends a
 //!   request. Shown but signed out, the only requests are the public news feed and the known-problems list, and only
-//!   when the page is opened. Rich Presence talks to the Discord app on this PC only, and only while it is switched on.
+//!   when the page is opened, and after a report sent without a sign-in, that report's replies (by its key, every 5
+//!   minutes while it is open: [`followed`]). Rich Presence talks to the Discord app on this PC only, and only while it
+//!   is switched on.
 //! - **Nothing leaves without a click** on a screen that shows what goes: a report is prepared first
 //!   ([`post::PublicPost`], the zip's file list) and sent as prepared.
 //! - **No secret in the launcher.** The only key it holds is the Kiln session key the relay gave it ([`session`]), in
@@ -19,12 +21,14 @@
 //! | [`session`] | the session key and the account it belongs to: keyring, or an owner-only file |
 //! | [`signin`] | the desktop sign-in (a one-time loopback listener) and the Deck's QR pairing, both through the relay |
 //! | [`post`] | the public post built from a support report: versions, system, mod count, only the mods a finding names |
+//! | [`followed`] | reports sent without a sign-in, followed on this PC: their keys, the Kiln team's replies, seen, notify |
 //! | [`known`] | the known-problems list: its format and the match against a report's findings |
 //! | [`hardware`] | what a tester shares: graphics card, driver, video memory, system, how the game runs; what it can test |
 //! | [`testers`] | test plans, the steps for this hardware, results kept until sent |
 //! | [`presence`] | Rich Presence over the Discord app's local IPC socket: where it is, the frames, the lines |
 //! | [`open`] | "Open in Discord": the Discord app's `discord:` link when the app is there, else the web link |
 
+pub mod followed;
 pub mod hardware;
 pub mod known;
 pub mod open;
@@ -146,6 +150,80 @@ impl SupportPost {
             return Err(crate::Error::new(crate::ErrorCode::Parse, "Kiln support sent a post the launcher cannot show."));
         }
         Ok(())
+    }
+}
+
+/// Most team replies a report sent without Discord shows (the relay's own limit).
+pub const TEAM_REPLIES_MAX: usize = 50;
+/// The longest team reply the launcher shows (the relay cuts there).
+pub const TEAM_REPLY_MAX: usize = 4000;
+
+/// A Kiln team reply to a report sent without a Discord sign-in: the relay passes on the words of replies by the Kiln
+/// Team role and the Kiln app in that post, never other players'.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamReply {
+    /// The message's id on Discord.
+    pub id: String,
+    /// The team member's display name, or "Kiln support" for the Kiln app.
+    pub name: String,
+    pub at: String,
+    #[serde(default)]
+    pub edited: Option<String>,
+    /// Plain text (mentions as @name). Empty: only attachments. None: the relay could not read the words, so the
+    /// player opens the post in Discord.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// How many files the reply has (not passed on).
+    #[serde(default)]
+    pub attachments: u32,
+}
+
+impl TeamReply {
+    fn ok(&self) -> bool {
+        let short = |s: &str, n: usize| s.chars().count() <= n && !s.chars().any(char::is_control);
+        let digits = !self.id.is_empty() && self.id.len() <= 24 && self.id.bytes().all(|b| b.is_ascii_digit());
+        digits && !self.name.trim().is_empty() && short(&self.name, 64) && short(&self.at, 40) && self.edited.as_deref().is_none_or(|e| short(e, 40))
+            && self.text.as_deref().is_none_or(|t| t.chars().count() <= TEAM_REPLY_MAX && !t.chars().any(|c| c.is_control() && c != '\n' && c != '\t'))
+    }
+}
+
+/// A report sent without a Discord sign-in, as the relay describes it: the post (it names nobody) and the Kiln team's
+/// replies in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnonPost {
+    /// The post's thread id.
+    pub id: String,
+    pub title: String,
+    /// `https://discord.com/channels/<guild>/<thread>`
+    pub url: String,
+    pub created: String,
+    pub status: PostStatus,
+    /// `KR-XXXX`, named in the post.
+    pub report_id: String,
+    #[serde(default)]
+    pub zip: ZipAudience,
+    /// Oldest first.
+    #[serde(default)]
+    pub replies: Vec<TeamReply>,
+    /// Messages by other players in the post (not passed on).
+    #[serde(default)]
+    pub others: u32,
+}
+
+impl AnonPost {
+    /// Checks what came from the relay: a post that can't be shown is refused, a reply that can't be shown is left out.
+    pub fn cleaned(mut self) -> crate::Result<AnonPost> {
+        let short = |s: &str, n: usize| s.chars().count() <= n && !s.chars().any(char::is_control);
+        let rid = self.report_id.len() <= 16 && self.report_id.starts_with("KR-") && self.report_id[3..].bytes().all(|b| b.is_ascii_alphanumeric());
+        let id_ok = !self.id.is_empty() && self.id.len() <= 24 && self.id.bytes().all(|b| b.is_ascii_digit());
+        if !id_ok || !short(&self.title, 120) || !is_discord_url(&self.url) || !short(&self.created, 40) || !rid {
+            return Err(crate::Error::new(crate::ErrorCode::Parse, "Kiln support sent a report the launcher cannot show."));
+        }
+        self.replies.retain(TeamReply::ok);
+        self.replies.truncate(TEAM_REPLIES_MAX);
+        Ok(self)
     }
 }
 

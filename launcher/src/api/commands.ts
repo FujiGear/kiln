@@ -2593,6 +2593,7 @@ export const COMMANDS = [
   "vendor_status", "vendor_license", "vendor_download", "vendor_remove",
   "community_settings_get", "community_settings_set", "community_status", "community_feed", "community_check_member", "community_signout", "community_signin_start", "community_signin_poll", "community_signin_cancel",
   "community_posts", "community_post_seen", "community_post_solved", "community_post_delete", "community_presence_facts", "community_report_prepare", "community_report_send",
+  "community_report_send_anonymous", "community_reports", "community_reports_refresh", "community_report_seen", "community_report_notify", "community_report_delete", "community_report_forget",
   "tester_status", "tester_join", "tester_leave", "tester_result_set", "tester_results_send", "community_steam_keyboard",
   "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_own_update", "crucible_share", "crucible_shared", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
   "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_take_settings", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_server_pack",
@@ -2622,8 +2623,9 @@ export interface KilnEvents {
   /** A profile was written again without profile_activate and its notices wait: take them with activation_notices. */
   "kiln://activation": { gameId: GameId };
   /** The Discord features (community_*): something the Community page shows changed (`changed`: a sign-in, a post's
-   *  state, the settings), or Kiln support replied (`reply`: the post, its title and link, who replied). */
-  "kiln://community": { kind: "changed" | "reply"; post?: string; title?: string; url?: string; by?: string };
+   *  state, the settings), or Kiln support replied (`reply`: the post, its title and link, who replied; `anonymous` for
+   *  a report sent without Discord, with its own `notify`), or a notification's Show asks for a report (`show`). */
+  "kiln://community": { kind: "changed" | "reply" | "show"; post?: string; title?: string; url?: string; by?: string; anonymous?: boolean; notify?: boolean };
   /** A kiln://crucible/... link arrived: `count` wait in crucible_links (src/crucible/). */
   "kiln://crucible-link": { count: number };
 }
@@ -2694,6 +2696,8 @@ export interface CommunityStatus {
   unread: number;
   /** When the posts were last read (offline: the time they show as of). */
   postsAsOf: string | null;
+  /** Kiln support said within the last hour that it takes no reports without a Discord sign-in yet (anonymous-off). */
+  anonOff?: boolean;
 }
 export interface FeedRelease { title: string; date: string; line: string; url: string }
 export interface FeedEvent { title: string; start: string; end?: string | null; where?: string | null; url: string }
@@ -2821,13 +2825,59 @@ export const communitySignOut = (forget: boolean, posts = false) => call<null>("
 /** The account and membership again (the page opens, "I've joined"). */
 export const communityCheckMember = () => call<CommunityAccount | null>("community_check_member");
 /** The reply notification's words in the launcher's language. */
-export interface NotifyTexts { title: string; detail: string; open: string }
+export interface NotifyTexts { title: string; detail: string; open: string; show?: string }
 /** What only the window knows: the mods on (the Play page's count; null when Rich Presence is off) and the words of
  *  Rich Presence and of the reply notification. */
 export const communityPresenceFacts = (mods: number | null, texts: PresenceTexts, notify?: NotifyTexts) => call<null>("community_presence_facts", { mods, texts, notify });
 /** `exclude`: other mods' files the player left out ("What's in this report"); each change prepares a new report. */
 export const communityReportPrepare = (target: LogTarget | null, from: SendFrom, exclude: string[] = []) => call<ReportPreview>("community_report_prepare", { target, from, exclude });
 export const communityReportSend = (prepared: string, draft: ReportDraft) => call<SupportPost>("community_report_send", { prepared, draft });
+/** A Kiln team reply to a report sent without Discord (the relay passes on the Kiln Team role's and the Kiln app's). */
+export interface TeamReply {
+  id: string;
+  /** The team member's display name, or "Kiln support" for the Kiln app. */
+  name: string;
+  at: string;
+  edited: string | null;
+  /** Plain text. "": only attachments. null: the relay could not read the words (open the post in Discord). */
+  text: string | null;
+  attachments: number;
+}
+/** A report sent without a Discord sign-in, followed on this PC (its key stays in the backend). Since 0.2.0-dev.32.2. */
+export interface AnonReport {
+  id: string;
+  title: string;
+  /** https://discord.com/channels/<guild>/<thread> */
+  url: string;
+  created: string;
+  status: PostStatus;
+  /** KR-XXXX, named in the post. */
+  reportId: string;
+  zip: ZipAudience;
+  /** Oldest first. */
+  replies: TeamReply[];
+  /** Messages by other players in the post (not passed on). */
+  others: number;
+  unread: number;
+  /** A new reply shows a desktop notification. */
+  notify: boolean;
+  /** Kiln support no longer knows it (deleted, or gone after its time): what it said last. */
+  gone: boolean;
+  checked: string | null;
+}
+/** Sends a prepared report without a Discord sign-in: the post names nobody; the Kiln team's replies come back here.
+ *  `draft.zip`: "team" or "none". Since 0.2.0-dev.32.2. */
+export const communityReportSendAnonymous = (prepared: string, draft: ReportDraft, notify: boolean) => call<AnonReport>("community_report_send_anonymous", { prepared, draft, notify });
+/** The reports sent without Discord, as last read (no request). */
+export const communityReports = () => call<AnonReport[]>("community_reports");
+/** The same, fresh from Kiln support (the reports still open). */
+export const communityReportsRefresh = () => call<AnonReport[]>("community_reports_refresh");
+export const communityReportSeen = (id: string) => call<AnonReport[]>("community_report_seen", { id });
+export const communityReportNotify = (id: string, on: boolean) => call<AnonReport[]>("community_report_notify", { id, on });
+/** "Delete my post": Kiln support deletes the post on Discord, then it leaves the list. */
+export const communityReportDelete = (id: string) => call<AnonReport[]>("community_report_delete", { id });
+/** "Remove from this list": no request; the post stays on Discord. */
+export const communityReportForget = (id: string) => call<AnonReport[]>("community_report_forget", { id });
 export const testerStatus = () => call<TesterStatus>("tester_status");
 /** Sends the hardware tester_status showed and asks for the Tester role. */
 export const testerJoin = (beta: boolean) => call<null>("tester_join", { beta });
