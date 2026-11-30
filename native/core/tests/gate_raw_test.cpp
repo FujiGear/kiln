@@ -1005,6 +1005,71 @@ void test_strict_slot_refund() {
     check(rd == KILN_ERR_UNAVAILABLE && frame_over(*f.g, "old") - over0 == 2, "...then the step's one slot is spent: the next read refused");
 }
 
+// Codex R4-01: a strict charge is checked for room before it counts, on every path. Budget 1: worker A's raw read holds the
+// slot and its copy is held, then fails. A ray (kiln.queries' frame_charge(owner, server, 1)) and a lease read, tried
+// meanwhile, are refused and counted only past the budget: neither takes a slot (each took one and kept it, so A's refund
+// left the count at 1 with no read answered, and the next valid read was refused)
+void test_strict_refused_query() {
+    Fixture f;
+    auto pages = std::make_unique<Pages>();
+    Pages& p = *pages;
+    p.build();
+    f.g->register_raw(f.svc, &p.backend);
+    static int comp = 7;
+    KilnGateFrameBackend fb{};
+    fb.size = sizeof fb;
+    fb.component = [](void*, uint32_t, KilnEntity, uint32_t, const void** out, uint32_t* size) -> KilnResult {
+        *out = &comp;
+        *size = sizeof comp;
+        return KILN_OK;
+    };
+    f.g->register_frame(f.svc, &fb);
+    const KilnOwner o = f.core.make("mod:old");
+    f.g->config().frame_hard = true;
+    f.g->config().frame_reads = 1;
+    f.turn();
+    const uint64_t over0 = frame_over(*f.g, "old");
+    std::promise<void> in_copy, release;
+    std::shared_future<void> released = release.get_future().share();
+    p.between = [&] {
+        in_copy.set_value();
+        released.wait();
+        p.page[0].readable = false;  // A's copy fails: the page changed after its class was asked
+    };
+    KilnResult ra = KILN_ERR_INTERNAL;
+    uint64_t va = 0;
+    std::thread wa([&] { ra = f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(0, 8), &va, 8); });
+    in_copy.get_future().wait();
+    // this thread is the server world's: the ray's charge and the lease are its
+    const KilnResult ray = f.g->frame_charge(o, KILN_WORLD_SERVER, 1);
+    KilnGateFrame fr{};
+    fr.size = sizeof fr;
+    const void* ptr = nullptr;
+    uint32_t sz = 0;
+    const bool opened = f.g->frame_open(o, KILN_WORLD_SERVER, &fr) == KILN_OK && fr.reads_left == 0;
+    const KilnResult lease = f.g->frame_component(&fr, 11, 99, &ptr, &sz);
+    f.g->frame_close(&fr);
+    release.set_value();
+    wa.join();
+    p.page[0].readable = true;
+    check(ra == KILN_ERR_UNAVAILABLE, "strict budget 1: worker A's held copy failed: refused");
+    check(ray == KILN_ERR_UNAVAILABLE, "...a ray, tried while A held the one slot: refused");
+    check(opened && lease == KILN_ERR_UNAVAILABLE && !ptr, "...a lease read too (a lease with no share; its read refused)");
+    check(frame_over(*f.g, "old") - over0 == 2, "...the refused ray and lease read counted past the budget, once each");
+    uint64_t vc = 0, vd = 0;
+    const KilnResult rc = f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(1, 8), &vc, 8);
+    check(rc == KILN_OK && std::memcmp(&vc, reinterpret_cast<const void*>(p.at(1, 8)), 8) == 0,
+          "...A's failed copy gave its slot back: a valid read answers (none had in this step)");
+    check(f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(1, 8), &vd, 8) == KILN_ERR_UNAVAILABLE && frame_over(*f.g, "old") - over0 == 3,
+          "...then the step's one slot is spent: the next read refused");
+    // a charge bigger than the room left is refused whole: nothing of it counts (an entity query of 3 origins, budget 4)
+    f.g->config().frame_reads = 4;
+    f.turn();
+    check(f.g->frame_charge(o, KILN_WORLD_SERVER, 3) == KILN_OK && f.g->frame_charge(o, KILN_WORLD_SERVER, 3) == KILN_ERR_UNAVAILABLE &&
+              f.g->frame_charge(o, KILN_WORLD_SERVER, 1) == KILN_OK,
+          "strict budget 4: 3 origins counted, the next 3 refused whole, 1 more still fits");
+}
+
 // Codex R3-05: a worker's first soft-budget read counts in the owner's step at once (as before fix-r2-raw), so a worker that
 // ends after one read loses nothing: two one-read workers in a step with a budget of 1 leave one read past it (it was 0:
 // each read waited in its thread's batch and went with the thread). A first read whose copy fails gives its count back
@@ -1053,6 +1118,7 @@ int main() {
     test_read_page_changes();
     test_read_scratch_and_destination();
     test_strict_slot_refund();
+    test_strict_refused_query();
     test_short_workers();
     test_batches_across_steps();
     test_note_raw_bound();

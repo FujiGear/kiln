@@ -4539,11 +4539,15 @@ KilnResult Gate::frame_component(KilnGateFrame* frame, KilnEntity entity, uint32
             Impl::OwnerRec* o = impl_->owner_locked(owner);
             if (!o || o->revoked) return KILN_ERR_REVOKED;
             Impl::frame_at(*o, wk, W.step);
-            o->frame_reads[wk] += lease_used(frame) + 1;
-            o->frame_total += lease_used(frame) + 1;
-            W.frame_reads += lease_used(frame) + 1;
+            // the lease's reads so far are made; this one, strict, only with room (Codex R4-01: a refused read takes no
+            // slot, it is counted past the budget only)
+            const uint64_t made = lease_used(frame);
+            const bool refused = impl_->cfg.frame_hard && o->frame_reads[wk] + made >= impl_->cfg.frame_reads;
+            o->frame_reads[wk] += made + !refused;
+            o->frame_total += made + !refused;
+            W.frame_reads += made + !refused;
             frame->reserved[0] = owner;  // share 0 from here: every further read comes this way
-            over = o->frame_reads[wk] > impl_->cfg.frame_reads;
+            over = refused || o->frame_reads[wk] > impl_->cfg.frame_reads;
             if (over) {
                 ++o->frame_over;
                 ++W.frame_over;
@@ -4699,10 +4703,15 @@ KilnResult Gate::frame_charge(KilnOwner owner, uint32_t world_kind, uint32_t rea
         if (!o || o->revoked) return KILN_ERR_REVOKED;
         Impl::World& W = impl_->worlds[world_kind];
         Impl::frame_at(*o, world_kind, W.step);
-        o->frame_reads[world_kind] += reads;
-        o->frame_total += reads;
-        W.frame_reads += reads;
-        over = o->frame_reads[world_kind] > impl_->cfg.frame_reads;
+        // strict: room first (Codex R4-01). A refused charge takes no slot, it is counted past the budget only: a ray it
+        // refused took one and kept it, so a raw read's refund in the same step left the count with none answered
+        const bool refused = impl_->cfg.frame_hard && o->frame_reads[world_kind] + reads > impl_->cfg.frame_reads;
+        if (!refused) {
+            o->frame_reads[world_kind] += reads;
+            o->frame_total += reads;
+            W.frame_reads += reads;
+        }
+        over = refused || o->frame_reads[world_kind] > impl_->cfg.frame_reads;
         if (over) {
             ++o->frame_over;
             ++W.frame_over;
