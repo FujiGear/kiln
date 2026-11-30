@@ -9,6 +9,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$KILN_OUT/content-tests
 mkdir -p "$out"
 echo "== registry-stage-generation-test (host)"
-g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/../../../third_party" \
+g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/../../../core/abi" -I"$here/../../../third_party" \
     "$here/registry_stage_generation_test.cpp" "$here/../registry/ir.cpp" "$here/../registry/compose.cpp" -o "$out/registry-stage-generation-test"
 "$out/registry-stage-generation-test" "$here/gate_generation_cases.json"

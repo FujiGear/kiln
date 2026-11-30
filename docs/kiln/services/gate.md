@@ -208,8 +208,8 @@ the reasons, is the header of `gate_core.cpp`).
 - **What is counted.** A *charge* is what one call reads for an owner in a world: a raw read is 1, a lease read 1, a ray 1
   (once it is cast), an entity query 1 per origin it read. It counts in the step the world was in when the call began, per
   owner and world.
-- **A step's count** = the reads of that step that answered, plus (strict) the raw reads of it still in their copy. A raw
-  read answers when its copy does; a lease read and a query's reads when they are made. A refused or failed read never
+- **A step's count** = the reads of that step that answered, plus (strict) raw reads and shared-count lease reads still in flight. A raw
+  read answers when its copy does, and a lease read answers when the component is found. A refused or failed read never
   counts.
 - **Strict** (`"hard": true`): a charge of n reads is admitted only when the count plus n fits the budget. A refused charge
   is in no count, so it never holds a slot: it only adds its n reads to the reads past the budget. A raw read counted

@@ -274,6 +274,12 @@ it: the same call next on the same thread, within 2 s, copies it instead of maki
 declared registry changing, before its report is published) or published and no world started or stopped meanwhile; else the
 call reads the game's values again.
 
+Advanced list and column reads decode the requested values under the content store lock and convert each value with
+the lock released. The reader verifies the decoded values together before returning them. If the resource changes
+during conversion, the reader discards the partial result and retries once. A resource that changes again is reported
+as unavailable for that field. An unreadable byte encountered during a streamed list read also refuses the field.
+A pack callback running under the content store lock can read views after the lock is released.
+
 ## Not in this release
 
 - Writing an advanced view other than through the registry field that covers a path one to one (`RegistryStage.View`, above).

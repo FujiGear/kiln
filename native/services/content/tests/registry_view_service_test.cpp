@@ -25,6 +25,7 @@
 
 using namespace kc::registry;
 using views::json;
+using views::StreamResult;
 using views::TypeDesc;
 using views::TypeKind;
 
@@ -334,20 +335,20 @@ void streams(views::ServiceEnv& e, Game& g) {
                                 bool* listed, std::string* why, views::Budget* b) {
         json whole;
         *listed = false;
-        if (!member(k, type, path, &whole, why, nullptr)) return false;
-        if (!whole.is_array()) return *out = std::move(whole), true;
+        if (!member(k, type, path, &whole, why, nullptr)) return StreamResult::Failed;
+        if (!whole.is_array()) return *out = std::move(whole), StreamResult::Ok;
         for (json& x : whole)
-            if (!hand(std::move(x), each, why, b)) return false;
-        return *listed = true;
+            if (!hand(std::move(x), each, why, b)) return StreamResult::Failed;
+        return *listed = true, StreamResult::Ok;
     };
     e.column = [member, pick, hand](const KilnAssetKey& k, const std::string& type, const std::string& list, const std::string& rest,
                                     const views::Each& each, std::string* why, views::Budget* b) {
         json whole;
-        if (!member(k, type, list, &whole, why, nullptr)) return false;
-        if (!whole.is_array()) return *why = list + " is not a list", false;
+        if (!member(k, type, list, &whole, why, nullptr)) return StreamResult::Failed;
+        if (!whole.is_array()) return *why = list + " is not a list", StreamResult::Failed;
         for (const json& x : whole)
-            if (!hand(pick(x, rest), each, why, b)) return false;
-        return true;
+            if (!hand(pick(x, rest), each, why, b)) return StreamResult::Failed;
+        return StreamResult::Ok;
     };
     e.kinds = [member, &g](const KilnAssetKey& k, const std::string& type, const std::string& path, std::unordered_map<std::string, uint32_t>* held,
                            std::string* why) {
@@ -1309,16 +1310,16 @@ int main(int argc, char** argv) {
             given = b ? b->left : SIZE_MAX;  // as rbytes::column: each value charged and handed over as it is made
             for (const auto& [kk, doc] : h.res[k.type]) {
                 if (std::memcmp(kk.guid, k.guid, 16) != 0) continue;
-                if (!doc.contains(list) || !doc[list].is_array()) return *why = list + ": nothing there", false;
+                if (!doc.contains(list) || !doc[list].is_array()) return *why = list + ": nothing there", StreamResult::Failed;
                 for (const json& x : doc[list]) {
                     json v = x.is_object() && x.contains(rest) ? x[rest] : json(nullptr);
-                    if (b && !b->take(v.dump().size())) return *why = list + ": more than the answer may still take", false;
+                    if (b && !b->take(v.dump().size())) return *why = list + ": more than the answer may still take", StreamResult::Failed;
                     ++made;
-                    if (!each(std::move(v))) return why->clear(), false;  // Codex R4-02: the batch stops it at the value that goes over
+                    if (!each(std::move(v))) return why->clear(), StreamResult::Failed;  // Codex R4-02: the batch stops it at the value that goes over
                 }
-                return true;
+                return StreamResult::Ok;
             }
-            return *why = "no such resource", false;
+            return *why = "no such resource", StreamResult::Failed;
         };
         views::Service t(std::move(e));
         std::string out;
@@ -1523,6 +1524,91 @@ int main(int argc, char** argv) {
             CHECK(t.read_many("quest", R"({"ids": ["game:quest_main"], "fields": ["xpReward"]})", &out) == KILN_OK);  // its other values read
             CHECK(t.read("quest", "game:quest_main", "rewardItems", &out) == KILN_OK && json::parse(out).size() == 20);  // and it alone
         }
+    }
+
+    // Codex R5-08: a tentative stream can spend the answer budget while its resource is changing.
+    // Retry at the original budget and discard tentative converted values and refusals.
+    {
+        Game h;
+        quests(h);
+        const char* request = R"({"ids":["game:quest_main"],"fields":["rewardItems[].count"],"reasons":true})";
+        for (const bool stays_contended : {false, true}) {
+            auto e = env(h);
+            e.many_bytes = 400;
+            size_t attempts = 0;
+            e.column = [&](const KilnAssetKey&, const std::string&, const std::string&, const std::string&, const views::Each& each,
+                           std::string*, views::Budget*) {
+                ++attempts;
+                if (attempts == 1 || stays_contended) {
+                    size_t tried = 0;
+                    while (tried++ < 240 && each(json(9000))) {}
+                    // The single-read API has no answer budget.
+                    return StreamResult::Changed;
+                }
+                CHECK(each(json(7)));
+                return StreamResult::Ok;
+            };
+            views::Service service(std::move(e));
+            std::string out;
+            if (stays_contended) {
+                CHECK(service.read("quest", "game:quest_main", "rewardItems[].count", &out) == KILN_ERR_UNAVAILABLE &&
+                      out.find("the resource changed while being read") != std::string::npos);
+                CHECK(attempts == 2);
+                attempts = 0;
+            }
+            const KilnResult rc = service.read_many("quest", request, &out);
+            CHECK(rc == KILN_OK && attempts == 2);
+            if (rc != KILN_OK) {
+                std::printf("R5-08 contended batch: %s\n", out.c_str());
+                continue;
+            }
+            const auto entry = json::parse(out).at("entries").at(0);
+            if (stays_contended) {
+                CHECK(entry.at("values") == json::array({nullptr}) && entry.at("refused") == json::array({0}) &&
+                      entry.at("reasons").at("0").get<std::string>().find("the resource changed while being read") != std::string::npos);
+            } else {
+                CHECK(entry.at("values") == json::parse("[[7]]") && !entry.contains("refused"));
+            }
+        }
+    }
+
+    // A pack callback that already owns the store must refuse before it waits for a view lock.
+    {
+        Game h;
+        quests(h);
+        auto e = env(h);
+        std::promise<void> building;
+        std::promise<void> release;
+        const auto unblock = release.get_future().share();
+        std::atomic<bool> holds_store = false;
+        e.resource_types = [&, list = e.resource_types](std::string* why) {
+            building.set_value();
+            unblock.wait();
+            return list(why);
+        };
+        e.ready = [&, ready = e.ready](std::string* why) {
+            if (holds_store) return *why = "content store is locked on this thread", false;
+            return ready(why);
+        };
+        views::Service service(std::move(e));
+        auto build = std::async(std::launch::async, [&] {
+            std::string out;
+            return service.views(&out);
+        });
+        building.get_future().wait();
+        holds_store = true;
+        auto callback = std::async(std::launch::async, [&] {
+            std::string out;
+            return service.read("quest", "game:quest_main", "rewardItems[].count", &out) == KILN_ERR_UNAVAILABLE &&
+                   out == "content store is locked on this thread";
+        });
+        const bool refused_while_locked = callback.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+        release.set_value();
+        CHECK(refused_while_locked && callback.get());
+        CHECK(build.get() == KILN_OK);
+        holds_store = false;
+        std::string out;
+        CHECK(service.read("quest", "game:quest_main", "rewardItems[].count", &out) == KILN_OK);
     }
 
     // ---- Codex R4-03: a kept answer of a mod's declared registry serves no retry once the registry's change is committed. The change

@@ -6,6 +6,7 @@
 // (the registry's reads) is unchanged. No game, no Wine.
 #include "../gamedata_walk.cpp"
 #include "../registry/model_bytes.cpp"
+#include "../registry/view_snapshot.h"
 
 #include <cstdio>
 #include <map>
@@ -14,13 +15,23 @@
 
 namespace kc {
 void logf(int, const char*, ...) {}
+size_t g_read_bytes = 0;
+uintptr_t g_unreadable = 0;
 size_t g_reads = 0;  // guarded reads of the game's bytes (Codex R3-03: a read over its budget stops reading)
 bool rd(uintptr_t address, void* out, size_t n) {
+    g_read_bytes += n;
     ++g_reads;
+    if (g_unreadable >= address && g_unreadable - address < n) return false;
     std::memcpy(out, reinterpret_cast<const void*>(address), n);
     return true;
 }
-std::string read_blob_string(uintptr_t) { return {}; }
+std::string read_blob_string(uintptr_t address) {
+    int32_t relative = 0;
+    uint32_t length = 0;
+    if (!rdv(address, relative) || !rdv(address + 4, length) || !relative || !length || length > 512) return {};
+    std::string text(length, 0);
+    return rd(address + relative, text.data(), length) ? text : std::string{};
+}
 std::string lower(std::string s) {
     for (char& c : s)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
@@ -69,8 +80,18 @@ const TType* type_named(const std::string& n) {
         if (t->name == n) return t;
     return nullptr;
 }
-bool res_list(uint32_t, std::vector<std::array<uint8_t, 16>>*) { return false; }
-uintptr_t res_data(const uint8_t[16], uint32_t, uint64_t*) { return 0; }
+constexpr uint32_t kTestImpactProgram = 0x104;
+std::array<uint8_t, 26> g_program{};
+bool res_list(uint32_t type, std::vector<std::array<uint8_t, 16>>* out) {
+    if (type != kTestImpactProgram) return false;
+    out->assign(1, {});
+    return true;
+}
+uintptr_t res_data(const uint8_t[16], uint32_t type, uint64_t* len) {
+    if (type != kTestImpactProgram) return 0;
+    if (len) *len = g_program.size();
+    return reinterpret_cast<uintptr_t>(g_program.data());
+}
 }  // namespace gd
 }  // namespace kc
 
@@ -136,6 +157,175 @@ std::vector<uint8_t> bytes() {
     u(192, 7), u(196, 9), u(200, 1), u(204, 2);
     return b;
 }
+// A small column in a large resource. The streaming reader must walk the borrowed source through guarded reads,
+// release the store for conversion and stop at the first value the caller refuses.
+void snapshot_tests() {
+    using namespace kc::registry::views;
+    auto resource = long_levels(2000);
+    resource.resize(8u << 20);
+    struct TestMutex {
+        bool held = false;
+        void lock() {
+            CHECK(!held, "store lock was held across conversion");
+            held = true;
+        }
+        void unlock() { held = false; }
+    } store;
+    std::string why;
+    json out;
+    bool listed = false;
+    const auto borrow = [&](std::string*) { return ResourceSpan{resource.data(), resource.size()}; };
+    const auto column = [&](const kc::rbytes::Node& root, const kc::rbytes::Each& emit, json*, bool*, std::string* err,
+                            kc::rbytes::Budget* guard) {
+        CHECK(root.begin == reinterpret_cast<uintptr_t>(resource.data()), "snapshot copied the entire 8 MiB resource before reading one value");
+        return kc::rbytes::column(root, "levels", "max", emit, err, guard);
+    };
+    size_t handed = 0;
+    const kc::rbytes::Each stop = [&](json&& x) {
+        std::lock_guard writer(store);
+        CHECK(!kc::gd::ResourceReadScope::bounded() && x == 1000, "converter must see one owned value outside the source's read scope");
+        ++handed;
+        return false;
+    };
+    kc::g_read_bytes = 0;
+    CHECK(stream_resource(store, borrow, tmpl.name, column, stop, &out, &listed, &why, nullptr) == StreamResult::Failed &&
+              handed == 1 && why.empty() && kc::g_read_bytes <= 24,
+          "a small refused prefix must not read the rest of the resource");
+
+    // A same-address edit during conversion invalidates even a stopped prefix, without committing
+    // the decode guard. Restore the data and prove that an exact-fit decode guard still succeeds.
+    resource = long_levels(2);
+    Budget limit{8};
+    out = "untouched";
+    const Each rewrite = [&](json&& x) {
+        const std::lock_guard writer(store);
+        CHECK(x == 1000, "the first conversion saw the old pack value");
+        const uint32_t new_max = 2000;
+        std::memcpy(resource.data() + 68, &new_max, sizeof new_max);
+        return false;
+    };
+    CHECK(stream_resource(store, borrow, tmpl.name, column, rewrite, &out, &listed, &why, &limit) == StreamResult::Changed &&
+              limit.left == 8 && !limit.over && out == "untouched",
+          "an edit cannot publish a stopped stale prefix or commit its guard");
+    json got = json::array();
+    const Each keep = [&](json&& x) {
+        CHECK(!store.held && !kc::gd::ResourceReadScope::bounded(), "conversion inherited the store or read scope");
+        got.push_back(std::move(x));
+        return true;
+    };
+    CHECK(stream_resource(store, borrow, tmpl.name, column, keep, &out, &listed, &why, &limit) == StreamResult::Ok &&
+              got == json::array({2000, 1001}) && limit.left == 0 && !limit.over,
+          "the coherent updated column fits the original guard exactly");
+    limit = Budget{7};
+    got.clear();
+    CHECK(stream_resource(store, borrow, tmpl.name, column, keep, &out, &listed, &why, &limit) == StreamResult::Failed &&
+              got == json::array({2000}) && limit.over,
+          "the coherent column uses its original guard and stops when its next value would exceed it");
+
+    got.clear();
+    const Each interleave = [&](json&& x) {
+        const std::lock_guard writer(store);
+        if (got.empty()) {
+            const uint32_t new_max = 3000;
+            std::memcpy(resource.data() + 68, &new_max, sizeof new_max);
+            std::memcpy(resource.data() + 76, &new_max, sizeof new_max);
+        }
+        got.push_back(std::move(x));
+        return true;
+    };
+    out = "untouched";
+    CHECK(stream_resource(store, borrow, tmpl.name, column, interleave, &out, &listed, &why, nullptr) == StreamResult::Changed &&
+              got == json::array({2000, 3000}) && out == "untouched",
+          "a complete walk spanning an edit must not certify its mixed output");
+    got.clear();
+    CHECK(stream_resource(store, borrow, tmpl.name, column, keep, &out, &listed, &why, nullptr) == StreamResult::Ok &&
+              got == json::array({3000, 3000}),
+          "a fresh attempt must certify the complete edited result");
+
+    // Moving the backing allocation must stop before the old decoder can touch the old cursor.
+    size_t reads_before_move = 0;
+    const Each move = [&](json&&) {
+        const std::lock_guard writer(store);
+        reads_before_move = kc::g_reads;
+        auto replacement = long_levels(2);
+        resource.swap(replacement);
+        return true;
+    };
+    CHECK(stream_resource(store, borrow, tmpl.name, column, move, &out, &listed, &why, nullptr) == StreamResult::Changed &&
+              kc::g_reads == reads_before_move,
+          "a relocated resource must not resume the old cursor");
+
+    // A whole byte list must let the first converted byte stop the guarded reader. Also check a
+    // scalar fallback in that resource cannot follow its BlobString beyond the borrowed extent.
+    TType u8, bytes_type, string_type, byte_resource;
+    u8.kind = K_U8, u8.size = 1;
+    bytes_type.kind = K_BLOBARRAY, bytes_type.size = 8, bytes_type.inner_rec = rec(u8);
+    string_type.kind = K_BLOBSTRING, string_type.size = 8;
+    byte_resource.kind = K_STRUCT, byte_resource.size = 16, byte_resource.name = "test::ByteResource", byte_resource.hash = 0x103;
+    byte_resource.fields = {{"bytes", rec(bytes_type), 0}, {"label", rec(string_type), 8}};
+    g_types[byte_resource.hash] = &byte_resource;
+    constexpr uint32_t byte_count = 65536;
+    constexpr uint32_t span_size = 16 + byte_count;
+    resource.assign(span_size + 6, 0);
+    const auto word = [&](size_t off, uint32_t n) { std::memcpy(resource.data() + off, &n, sizeof n); };
+    word(0, 16);
+    word(4, byte_count);
+    word(8, span_size - 8);
+    word(12, 6);
+    std::memcpy(resource.data() + span_size, "secret", 6);
+    const auto borrow_bytes = [&](std::string*) { return ResourceSpan{resource.data(), span_size}; };
+    std::string path = "bytes";
+    const auto elements = [&](const kc::rbytes::Node& root, const Each& emit, json* value, bool* is_list, std::string* err, Budget* guard) {
+        return kc::rbytes::elements(root, path, emit, value, is_list, err, guard);
+    };
+    handed = 0;
+    kc::g_read_bytes = 0;
+    const Each stop_byte = [&](json&& x) {
+        CHECK(!store.held && x == 0, "the byte must be owned and converted outside the store lock");
+        ++handed;
+        return false;
+    };
+    CHECK(stream_resource(store, borrow_bytes, byte_resource.name, elements, stop_byte, &out, &listed, &why, nullptr) ==
+              StreamResult::Failed && handed == 1 && kc::g_read_bytes <= 18,
+          "a byte-list stop must leave all later bytes untouched");
+    got.clear();
+    kc::g_unreadable = reinterpret_cast<uintptr_t>(resource.data() + 17);
+    CHECK(stream_resource(store, borrow_bytes, byte_resource.name, elements, keep, &out, &listed, &why, nullptr) ==
+              StreamResult::Failed && !listed && got == json::array({0}) && why == "bytes is not readable",
+          "an unreadable byte must fail the stream without publishing a partial list");
+    kc::g_unreadable = 0;
+    path = "label";
+    kc::g_read_bytes = 0;
+    CHECK(stream_resource(store, borrow_bytes, byte_resource.name, elements, keep, &out, &listed, &why, nullptr) ==
+              StreamResult::Ok && !listed && out == "" && kc::g_read_bytes == 8,
+          "a string with an out-of-span payload must not read beyond the resource");
+    // Resolve a name inside a bounded read while the independent config vocabulary is cold.
+    TType variables, variable, program;
+    variable.name = "keen::ImpactVariable", variable.kind = K_STRUCT, variable.size = 12, variable.hash = 0x105;
+    variable.fields = {{"dbgName", rec(string_type), 0}, {"configId", rec(u32), 8}};
+    variables.kind = K_BLOBARRAY, variables.size = 8, variables.inner_rec = rec(variable);
+    program.name = "keen::ImpactProgram", program.kind = K_STRUCT, program.size = 8, program.hash = kTestImpactProgram;
+    program.fields = {{"dataLayout", rec(variables), 0}};
+    g_types[variable.hash] = &variable;
+    g_types[program.hash] = &program;
+    const auto program_word = [](size_t off, uint32_t n) { std::memcpy(g_program.data() + off, &n, sizeof n); };
+    program_word(0, 8);
+    program_word(4, 1);
+    program_word(8, 12);
+    program_word(12, 6);
+    program_word(16, 0x12345678);
+    std::memcpy(g_program.data() + 20, "Radius", 6);
+    const auto resolve_config = [&](const kc::rbytes::Node& root, const Each& emit, json* value, bool* is_list, std::string* err, Budget* guard) {
+        CHECK(config_ids("Radius") == std::vector<uint32_t>{0x12345678}, "bounded walk must not interfere with independent config discovery");
+        return elements(root, emit, value, is_list, err, guard);
+    };
+    CHECK(stream_resource(store, borrow_bytes, byte_resource.name, resolve_config, keep, &out, &listed, &why, nullptr) ==
+              StreamResult::Ok && out == "",
+          "the reflected walk must restore its resource bound after config discovery");
+    g_types.erase(program.hash);
+    g_types.erase(variable.hash);
+    g_types.erase(byte_resource.hash);
+}
 }  // namespace
 
 int main() {
@@ -144,6 +334,7 @@ int main() {
     kc::rbytes::Node root;
     std::string why;
     try {
+        snapshot_tests();
         CHECK(kc::rbytes::root(b.data(), b.size(), "keen::ecs::TemplateResource", &root, &why), "the root: " + why);
         json j;
         CHECK(kc::rbytes::member_typed(root, "components", &j, &why), "components: " + why);
