@@ -244,6 +244,176 @@ public sealed class ConfirmPanelTests : IDisposable
         }
     }
 
+    [Fact]
+    public void AnEscapeForOneQuestionNeverAnswersTheNextOne()
+    {
+        ConfirmPanel.Observe(ConfirmHost.Screens);
+        var (a, answersA) = Req();
+        var (b, answersB) = Req();
+        ConfirmPanel.TryPresent(a);
+        Assert.Same(a, ConfirmPanel.Current);
+        Assert.True(ConfirmPanel.KeyBack());  // Escape over a ...
+        Assert.True(a.Withdraw());            // ... which its mod takes away before the next frame
+        ConfirmPanel.Observe(ConfirmHost.Screens);
+        Assert.Null(ConfirmPanel.Current);
+        ConfirmPanel.TryPresent(b);           // minutes later, another question
+        Assert.Same(b, ConfirmPanel.Current);
+        Assert.False(ConfirmPanel.TakeBack());  // that press was a's: b was never seen
+        Assert.Empty(answersA);
+        Assert.Empty(answersB);
+
+        // the same when the question the press was for got its answer from a click in that frame
+        var (c, answersC) = Req();
+        ConfirmPanel.TryPresent(c);
+        Assert.True(ConfirmPanel.KeyBack());  // over b
+        ConfirmPanel.Choose(true);            // b's action was clicked in the same frame
+        Assert.Same(c, ConfirmPanel.Current);
+        Assert.False(ConfirmPanel.TakeBack());
+        Assert.Equal([true], answersB);
+        Assert.Empty(answersC);
+    }
+
+    [Fact]
+    public void KilnsOwnQuestionComesBeforeTheModsWaitingOnes()
+    {
+        ConfirmPanel.Observe(ConfirmHost.Shell);
+        var (m1, _) = Req();
+        var (m2, _) = Req();
+        ConfirmPanel.TryPresent(m1);
+        ConfirmPanel.TryPresent(m2);
+        Assert.Same(m1, ConfirmPanel.Current);
+        var own = ConfirmPanel.Ask(Q("Remove Busy Hands?"), _ => { });  // the player's own click (Mods: Remove)
+        Assert.NotNull(own);
+        ConfirmPanel.Choose(false);
+        Assert.Same(own, ConfirmPanel.Current);  // not behind every question the mods queued
+        ConfirmPanel.Choose(false);
+        Assert.Same(m2, ConfirmPanel.Current);
+    }
+
+    [Fact]
+    public void AtMost64ModQuestionsWaitAndWithdrawnOnesDoNotCount()
+    {
+        ConfirmPanel.Observe(ConfirmHost.Shell);
+        var made = Enumerable.Range(0, 64).Select(_ => Req().Request).ToList();
+        foreach (var r in made) Assert.True(ConfirmPanel.TryPresent(r));
+        var (over, answers) = Req();
+        Assert.Throws<InvalidOperationException>(() => ConfirmPanel.TryPresent(over));  // as the game's dialog refuses
+        Assert.False(over.Done);
+        Assert.Equal(64, ConfirmPanel.WaitingForTests);
+        made[10].Withdraw();
+        made[20].Withdraw();
+        Assert.True(ConfirmPanel.TryPresent(over));  // a withdrawn question holds no place
+        Assert.True(ConfirmPanel.TryPresent(Req().Request));
+        Assert.Throws<InvalidOperationException>(() => ConfirmPanel.TryPresent(Req().Request));
+        Assert.Equal(64, ConfirmPanel.WaitingForTests);
+        Assert.NotNull(ConfirmPanel.Ask(Q(), _ => { }));  // Kiln's own question still gets in
+        ConfirmPanel.Observe(ConfirmHost.None);
+        Assert.Equal([false], answers);
+    }
+
+    [Fact]
+    public void OverAFullScreenScreenOnTheShellTheShellsBackAnswersAndThePressCountsOnce()
+    {
+        var modal = KilnShell.Modal!;
+        ConfirmPanel.Observe(ConfirmHost.Screens, shellOpen: true);
+        var (a, answersA) = Req();
+        var (b, answersB) = Req();
+        ConfirmPanel.TryPresent(a);
+        ConfirmPanel.TryPresent(b);
+        Assert.True(modal.Active);              // the shell gives it Back (it does not draw it: the screens' panel does)
+        Assert.True(ConfirmPanel.KeyBack());    // the window thread saw that Escape too
+        Assert.True(modal.Back());              // the shell's Back: a answered, nothing unwinds or closes
+        Assert.Equal([false], answersA);
+        Assert.Same(b, ConfirmPanel.Current);
+        Assert.False(ConfirmPanel.ScreenBack(padB: true));  // neither that Escape nor that B answers b as well
+        Assert.Empty(answersB);
+        ConfirmPanel.Observe(ConfirmHost.Screens);  // the shell closed under the screen
+        Assert.False(modal.Active);
+        Assert.True(ConfirmPanel.ScreenBack(padB: true));   // now B over the screen is the panel's own
+    }
+
+    [Fact]
+    public void KilnKeepsFramesComingWhileAQuestionIsHeld()
+    {
+        Assert.Equal(0u, ConfirmPanel.Demand);
+        ConfirmPanel.Observe(ConfirmHost.Screens);
+        var (r, answers) = Req();
+        ConfirmPanel.TryPresent(r);
+        Assert.Equal(1u, ConfirmPanel.Demand);  // the screen may close with nothing else on screen: a frame must still come
+        ConfirmPanel.Observe(ConfirmHost.None);
+        Assert.Equal([false], answers);
+        Assert.Equal(0u, ConfirmPanel.Demand);
+        Assert.False(ConfirmPanel.TryPresent(Req().Request));
+        Assert.Equal(0u, ConfirmPanel.Demand);
+    }
+
+    [Theory]
+    [InlineData("Burn##it", "Burn#​#it")]
+    [InlineData("Burn###it", "Burn#​#​#it")]   // an odd run leaves no "##" either
+    [InlineData("####", "#​#​#​#")]
+    [InlineData("100% sure", "100% sure")]
+    public void DearImGuisButtonShowsTheWordsWithoutAnIdMarker(string words, string shown)
+    {
+        Assert.Equal(shown, ConfirmPanel.VisibleText(words));
+        Assert.DoesNotContain("##", ConfirmPanel.VisibleText(words), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Busy Hands asks", 100, "Busy Hands asks")]
+    [InlineData("Kiln Equipment Weapons Armor asks", 20, "Kiln Equipment We...")]
+    [InlineData("Kiln asks", 2, "...")]
+    [InlineData("éééé", 6, "é...")]  // never between a letter and its accent
+    public void TheCaptionIsCutToItsRoom(string text, float width, string shown) =>
+        Assert.Equal(shown, ConfirmPanel.Fit(text, width, x => x.Length));
+
+    [Fact]
+    public void TheChoicesShowTheModsWordsExactlyWithAStableId()
+    {
+        using var widgets = new FakeButtons();
+        FakeButtons.Answer = 1;  // clicked
+        Assert.True(ConfirmPanel.ActionButton("kiln.confirm.act", "Burn ### 100%##x", UiButtonKind.Destructive,
+            new UiWidgetOptions { DefaultFocus = true, Width = 170 }));
+        Assert.Equal(("kiln.confirm.act", "Burn ### 100%##x", (uint)UiButtonKind.Destructive), FakeButtons.Last);
+        FakeButtons.Answer = 0;
+        Assert.False(ConfirmPanel.ActionButton("kiln.confirm.safe", "Keep", UiButtonKind.Secondary, default));
+    }
+
+    // kiln.ui.widgets with only its button (its other slots unused here)
+    private sealed unsafe class FakeButtons : IDisposable
+    {
+        public static uint Answer;
+        public static (string Id, string Label, uint Kind) Last;
+        private readonly IKilnBackend _previous = Backend.Current;
+        private readonly WidgetsNative.Table* _table;
+
+        public FakeButtons()
+        {
+            FakeUi.FakeUiTable.Install();
+            _table = (WidgetsNative.Table*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table));
+            _table->Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table), Version = 1 };
+            _table->Button = &Button;
+            FakeUi.FakeUiTable.Other[WidgetsNative.Service] = (nint)_table;
+            Backend.Current = new FakeUi.FakeUiTable.Backend();
+            WidgetsNative.ResetForTests();
+        }
+
+        [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+        private static uint Button(NativeStr id, NativeStr label, uint kind, float width, uint flags, NativeStr error)
+        {
+            Last = (id.ToString(), label.ToString(), kind);
+            return Answer;
+        }
+
+        public void Dispose()
+        {
+            Backend.Current = _previous;
+            FakeUi.FakeUiTable.Other.Remove(WidgetsNative.Service);
+            WidgetsNative.ResetForTests();
+            FakeUi.FakeUiTable.Free();
+            System.Runtime.InteropServices.NativeMemory.Free(_table);
+        }
+    }
+
     [Theory]
     [InlineData(200, 500, 800, 200, false)]   // fits
     [InlineData(600, 900, 800, 500, true)]    // 100 too tall: the words' view gives it up and scrolls

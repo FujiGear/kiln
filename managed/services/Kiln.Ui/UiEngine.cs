@@ -331,6 +331,7 @@ internal static unsafe class UiEngine
         demand += (uint)FrameHandlers.Count;
         demand += SfiSafetyNotice.Demand;
         demand += KilnShell.Demand;  // the shell's closing motion, and its re-open after kiln.ui closed the menu on Escape
+        demand += ConfirmPanel.Demand;  // a question held by Kiln's confirmation: a frame answers it when its surface is gone
         demand += (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
         var hover = (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
         if (hover != _lastHover && UiNative.HasGameUi)

@@ -12,9 +12,10 @@
 //     internal static ConfirmRequest? ConfirmPanel.Ask(ConfirmQuestion question, Action<bool> answered)
 //
 //   answered(true): the player chose the action; answered(false): the safe choice, Esc / B, the close box, or the shell closed
-//   while it was up. Called exactly once, on the render thread, after the shell's frame (never inside the caller's draw);
-//   null when no Kiln surface is open (then nothing is asked and answered is never called). The returned request's
-//   Withdraw() takes the question away without an answer (the page that asked went away).
+//   while it was up. Called exactly once, on the render thread, after the page drew (from the panel's own drawing or the
+//   shell's Back, never inside the page's Draw); null when no Kiln surface is open (then nothing is asked and answered is
+//   never called). Kiln's own question is shown before the mods' waiting ones (the player's own click). The returned
+//   request's Withdraw() takes the question away without an answer (the page that asked went away).
 //   Ready-made questions (Kiln's own words, localized): ConfirmQuestion.ResetSettings(ownerName),
 //   ConfirmQuestion.DisableMod(modName), ConfirmQuestion.RemoveMod(modName); or new ConfirmQuestion(title, body, safe, act, tone).
 //   Example (Settings "Reset to defaults"):
@@ -23,9 +24,11 @@
 //
 // For Ui.Confirm (UiConfirm.cs, work-69's; its routing branch: out/ui-c5/uiconfirm-routing.patch): TryPresent(request) hands
 // a mod's question to this panel when a Kiln surface is open at that moment, else returns false and the caller asks the
-// game's dialog. One presenter per request, decided once; a request handed here is answered here exactly once.
-// Threads: Ask, TryPresent, SurfaceOpen and ConfirmRequest.Withdraw on any thread; KeyBack on the window thread; the rest on
-// the render thread.
+// game's dialog. One presenter per request, decided once; a request handed here is answered here exactly once. At most
+// MaxWaiting mods' questions wait (the one shown not counted), as kiln.ui.confirm: one more throws InvalidOperationException.
+// While a question is held here kiln.ui keeps building frames (Demand), so the surface closing always answers it.
+// Threads: Ask, TryPresent, SurfaceOpen, Demand and ConfirmRequest.Withdraw on any thread; KeyBack on the window thread; the
+// rest on the render thread.
 #pragma warning disable KILNX033 // the redesign's own use of its experimental surface (widgets, tokens, art, styled text)
 
 namespace Kiln;
@@ -118,14 +121,23 @@ internal enum ConfirmHost
 /// <summary>The redesign's confirmation (plate 11) and the presenter seam of <c>Ui.Confirm</c>.</summary>
 internal static class ConfirmPanel
 {
+    /// <summary>The most mods' questions that wait here (the one shown not counted), every mod together: kiln.ui.confirm's
+    /// KILN_UI_CONFIRM_WAITING, so a question refused there is refused here too.</summary>
+    internal const int MaxWaiting = 64;
+
     private static readonly object Lock = new();
-    private static readonly Queue<ConfirmRequest> Waiting = new();
-    private static ConfirmRequest? _current;    // render thread
+    private static readonly Queue<ConfirmRequest> Own = new();      // Kiln's own (Ask): the player's own click, shown first
+    private static readonly Queue<ConfirmRequest> Waiting = new();  // the mods' (TryPresent), in order
+    private static ConfirmRequest? _current;    // written under Lock; the render thread's
     private static volatile ConfirmHost _host;  // written under Lock by the render thread
-    private static volatile bool _backKey;      // Escape from the window thread (the screens host)
+    private static volatile bool _shellOpen;    // Kiln's shell is open (maybe under a full-screen screen): its Back answers
     private static volatile bool _showing;      // a question is on screen (the window thread's view)
-    private static int _shown;                  // questions shown: alternates the window, so each one appears (default focus)
+    private static volatile bool _demand;       // a question is held here (kiln.ui's frame demand); written under Lock
+    private static int _shown;                  // questions shown: the current one's number (0: none yet); alternates the
+                                                // window, so each one appears (default focus)
+    private static int _backFor;                // the number of the question Escape was pressed over (window thread), 0: none
     private static bool _scrolls;               // the current question's words scroll (the Scroll hint)
+    private static bool _fresh;                 // the current question's first frame (its words start at the top)
 
     /// <summary>A Kiln surface that shows confirmations is open: <c>Ui.Confirm</c> goes to this panel now. Any thread.</summary>
     internal static bool SurfaceOpen => _host != ConfirmHost.None;
@@ -133,49 +145,99 @@ internal static class ConfirmPanel
     /// <summary>The surface showing confirmations (tests, the drawing).</summary>
     internal static ConfirmHost Host => _host;
 
-    /// <summary>Hands <paramref name="request"/> to this panel when a Kiln surface is open now; it is then answered here exactly
-    /// once (the shell closing first answers it with the safe choice) unless it is withdrawn. False: no Kiln surface, the
-    /// caller presents it (the game's dialog); nothing of it stays here. Any thread.</summary>
-    internal static bool TryPresent(ConfirmRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        lock (Lock)
-        {
-            if (_host == ConfirmHost.None || request.Done) return false;
-            Waiting.Enqueue(request);
-            return true;
-        }
-    }
+    /// <summary>1 while a question waits or shows here (UiEngine.Recount: kiln.ui keeps building frames, so a surface that
+    /// closes with nothing else on screen still has a frame that answers it), else 0. Any thread.</summary>
+    internal static uint Demand => _demand ? 1u : 0u;
 
-    /// <summary>Kiln's own question in the shell (the helper of the page lanes; the file's header). Null when no Kiln surface
-    /// is open: nothing is asked. Any thread.</summary>
+    /// <summary>Hands <paramref name="request"/> to this panel when a Kiln surface is open now; it is then answered here exactly
+    /// once (the shell closing first answers it with the safe choice) unless it is withdrawn. False: no Kiln surface (or the
+    /// request is already withdrawn), the caller presents it (the game's dialog); nothing of it stays here. Any thread.</summary>
+    /// <exception cref="InvalidOperationException"><see cref="MaxWaiting"/> questions wait already (nothing of it stays here).</exception>
+    internal static bool TryPresent(ConfirmRequest request) => Present(request, own: false) ?? throw new InvalidOperationException(
+        $"Ui.Confirm refused: {MaxWaiting} questions wait already in Kiln's confirmation");
+
+    /// <summary>Kiln's own question in the shell (the helper of the page lanes; the file's header), shown before the mods'
+    /// waiting questions. Null when no Kiln surface is open (or, never in practice, MaxWaiting of Kiln's own wait): nothing
+    /// is asked. Any thread.</summary>
     internal static ConfirmRequest? Ask(ConfirmQuestion question, Action<bool> answered)
     {
         var r = new ConfirmRequest(question, answered);
-        return TryPresent(r) ? r : null;
+        return Present(r, own: true) == true ? r : null;
     }
 
-    /// <summary>The render thread's view of the Kiln surfaces this frame. When none is open any more, every question waiting
-    /// or shown is answered with the safe choice (as the game's dialog's back / close answers).</summary>
-    internal static void Observe(ConfirmHost host)
+    // true: queued here; false: no surface (or withdrawn); null: full
+    private static bool? Present(ConfirmRequest request, bool own)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        PresentingForTests?.Invoke(request);
+        bool changed;
+        lock (Lock)
+        {
+            if (_host == ConfirmHost.None || request.Done) return false;
+            var q = own ? Own : Waiting;
+            if (q.Count >= MaxWaiting) Compact(q);
+            if (q.Count >= MaxWaiting) return null;
+            q.Enqueue(request);
+            changed = SetDemandLocked();
+        }
+        if (changed) UiEngine.Recount();
+        return true;
+    }
+
+    /// <summary>Tests: runs at the start of every hand-over (a race with unload, withdrawal or the surface closing).</summary>
+    internal static Action<ConfirmRequest>? PresentingForTests;
+
+    // withdrawn questions hold no place
+    private static void Compact(Queue<ConfirmRequest> q)
+    {
+        for (var n = q.Count; n > 0; n--)
+        {
+            var r = q.Dequeue();
+            if (!r.Done) q.Enqueue(r);
+        }
+    }
+
+    // under Lock: true when the demand changed (the caller recounts after the lock)
+    private static bool SetDemandLocked()
+    {
+        var held = _current is not null || Own.Count > 0 || Waiting.Count > 0;
+        if (held == _demand) return false;
+        _demand = held;
+        return true;
+    }
+
+    private static void SyncDemand()
+    {
+        bool changed;
+        lock (Lock) changed = SetDemandLocked();
+        if (changed) UiEngine.Recount();
+    }
+
+    /// <summary>The render thread's view of the Kiln surfaces this frame (<paramref name="shellOpen"/>: Kiln's shell is open,
+    /// also under a full-screen screen, so its Back answers). When none is open any more, every question waiting or shown is
+    /// answered with the safe choice (as the game's dialog's back / close answers).</summary>
+    internal static void Observe(ConfirmHost host, bool shellOpen = false)
     {
         List<ConfirmRequest>? gone = null;
         lock (Lock)
         {
             _host = host;
+            _shellOpen = host == ConfirmHost.Shell || (shellOpen && host != ConfirmHost.None);
             if (host == ConfirmHost.None)
             {
                 if (_current is { } c) (gone ??= []).Add(c);
                 _current = null;
+                while (Own.TryDequeue(out var r)) (gone ??= []).Add(r);
                 while (Waiting.TryDequeue(out var r)) (gone ??= []).Add(r);
+                _showing = false;
             }
         }
-        if (host == ConfirmHost.None) _showing = _backKey = false;
         if (gone is null) return;
         foreach (var r in gone) r.Answer(false);
+        SyncDemand();
     }
 
-    /// <summary>The question shown now (render thread): the current one, else the next waiting one not withdrawn.</summary>
+    /// <summary>The question shown now (render thread): the current one, else the next one not withdrawn (Kiln's own first).</summary>
     internal static ConfirmRequest? Current
     {
         get
@@ -185,50 +247,60 @@ internal static class ConfirmPanel
                 _showing = true;
                 return c;
             }
+            ConfirmRequest? next = null;
             lock (Lock)
             {
-                _current = null;
-                while (Waiting.TryDequeue(out var r))
+                while (next is null && (Own.TryDequeue(out var r) || Waiting.TryDequeue(out r)))
+                    if (!r.Done) next = r;
+                _current = next;
+                if (next is not null)
                 {
-                    if (r.Done) continue;
-                    _current = r;
-                    _shown++;
+                    Interlocked.Increment(ref _shown);
                     _scrolls = false;
-                    UiGameLook.PlaySound(UiSound.Pane);
-                    break;
+                    _fresh = true;
                 }
-                _showing = _current is not null;
-                return _current;
+                _showing = next is not null;
             }
+            if (next is not null) UiGameLook.PlaySound(UiSound.Pane);
+            return next;
         }
     }
 
     /// <summary>The shown question's answer from the panel (a choice, Back, the close box). Render thread.</summary>
     internal static void Choose(bool act)
     {
-        var c = _current;
+        ConfirmRequest? c;
+        lock (Lock)
+        {
+            c = _current;
+            _current = null;
+        }
         if (c is null) return;
-        _current = null;
         _showing = false;
         c.Answer(act);
     }
 
     /// <summary>Escape on the window thread: true when it is the confirmation's (shown over a full-screen Kiln screen); the
-    /// render thread answers with the safe choice. (In the shell Esc / B reach the panel through the shell's Back.)</summary>
+    /// render thread answers that question (and only that one) with the safe choice. (In the shell Esc / B reach the panel
+    /// through the shell's Back.)</summary>
     internal static bool KeyBack()
     {
         if (_host != ConfirmHost.Screens || !_showing) return false;
-        _backKey = true;
+        Volatile.Write(ref _backFor, Volatile.Read(ref _shown));
         return true;
     }
 
-    /// <summary>The Escape <see cref="KeyBack"/> took since the last frame, once (render thread).</summary>
+    /// <summary>True once when <see cref="KeyBack"/> took an Escape over the question shown now (render thread): a press over
+    /// a question since answered or withdrawn never answers the next one.</summary>
     internal static bool TakeBack()
     {
-        var b = _backKey;
-        _backKey = false;
-        return b;
+        var b = Interlocked.Exchange(ref _backFor, 0);
+        return b != 0 && b == Volatile.Read(ref _shown) && _current is not null;
     }
+
+    /// <summary>Back over a full-screen screen this frame: an Escape <see cref="KeyBack"/> took, or the pad's B unless the
+    /// shell is open (then the shell's Back has B and gives it to <see cref="ShellLayer.Back"/>: one press, one answer).</summary>
+    internal static bool ScreenBack(bool padB) => TakeBack() | (padB && !_shellOpen);
 
     /// <summary>The buttons of a question, left to right: the safe choice first, focused when it appears; the action in its
     /// tone's stone.</summary>
@@ -254,16 +326,20 @@ internal static class ConfirmPanel
     {
         lock (Lock)
         {
+            Own.Clear();
             Waiting.Clear();
             _current = null;
             _host = ConfirmHost.None;
+            _shellOpen = _demand = false;
         }
-        _showing = _backKey = _scrolls = false;
-        _shown = 0;
+        _showing = _scrolls = _fresh = false;
+        _shown = _backFor = 0;
+        _laid = null;
+        PresentingForTests = null;
     }
 
     /// <summary>Tests: the number of questions waiting (not yet shown).</summary>
-    internal static int WaitingForTests { get { lock (Lock) return Waiting.Count; } }
+    internal static int WaitingForTests { get { lock (Lock) return Own.Count + Waiting.Count; } }
 
     // ---- the render thread: the hosts ----
 
@@ -276,7 +352,7 @@ internal static class ConfirmPanel
             var screens = false;
             foreach (var s in UiEngine.OpenScreens()) screens |= s.Options.FullScreen;
             var shell = KilnShell.Usable(ui) && KilnShell.Nav.IsOpen;
-            Observe(screens ? ConfirmHost.Screens : shell ? ConfirmHost.Shell : ConfirmHost.None);
+            Observe(screens ? ConfirmHost.Screens : shell ? ConfirmHost.Shell : ConfirmHost.None, shell);
             if (!screens || Current is not { } r) return;
             var s0 = ShellLayout.Fit(ui.Width, ui.Height, UiGameLook.Scale.Scale);
             ui.PushStyleRaw(UiStyle.Player);
@@ -284,8 +360,7 @@ internal static class ConfirmPanel
             {
                 using var pad = ui.PushVar(UiStyleVar.WindowPadding, 0, 0);
                 using var border = ui.PushVar(UiStyleVar.WindowBorderSize, 0);
-                var back = TakeBack() | ui.KeyPressed(UiKey.GamepadB);
-                if (back)
+                if (ScreenBack(ui.KeyPressed(UiKey.GamepadB)))
                 {
                     UiGameLook.PlaySound(UiSound.Back);
                     Choose(false);
@@ -300,16 +375,22 @@ internal static class ConfirmPanel
             UiEngine.Log(LogLevel.Error, "the confirmation failed: " + e.Message);
             Choose(false);  // never a question nobody can answer
         }
+        finally
+        {
+            SyncDemand();  // nothing held any more: kiln.ui may stop building frames
+        }
     }
 
-    /// <summary>The shell's modal layer (KilnShell's ShellModal hook).</summary>
+    /// <summary>The shell's modal layer (KilnShell's ShellModal hook). Active whenever the shell is open and a question is
+    /// shown, also while a full-screen screen over the shell draws it (then this layer draws nothing but still takes the
+    /// shell's Back, so one Esc / B answers the question and never also unwinds or closes the shell).</summary>
     internal sealed class ShellLayer : IShellModal
     {
-        public bool Active => _host == ConfirmHost.Shell && Current is not null;
+        public bool Active => _shellOpen && _host != ConfirmHost.None && Current is not null;
 
         public void Draw(UiDraw ui, ShellPageContext ctx)
         {
-            if (Current is not { } r) return;
+            if (_host != ConfirmHost.Shell || Current is not { } r) return;  // over a full-screen screen: Frame draws it
             // the scrim and the panel cover everything but the hint bar (its Back hint answers through the shell's Back)
             var footer = ShellLayout.Compute(ui.Width, ui.Height, UiGameLook.Scale.Scale, UiGameLook.Tokens).Footer;
             ConfirmPanel.Draw(ui, r, ctx.Scale, footer.Y, hintBar: false);
@@ -365,19 +446,17 @@ internal static class ConfirmPanel
         var pw = Math.Min(PanelW, w / s - 2 * Margin);
         var innerW = (pw - 2 * PadX) * s;
         var crest = q.Tone == ConfirmTone.Destructive;
-        // the words, wrapped to the panel
-        var titleLines = Wrap(ui, q.Title, GameTextStyle.UiWindowTitle, TitleSize, innerW);
-        var bodyLines = Wrap(ui, q.Body, GameTextStyle.UiBody, BodySize, innerW);
+        // the words, wrapped to the panel (once per question and size: a 4096-byte text is hundreds of measurements)
         var titleLh = LineHeight(ui, GameTextStyle.UiWindowTitle, TitleSize, 1.1f);
         var bodyLh = LineHeight(ui, GameTextStyle.UiBody, BodySize, 1.39f);
+        var laid = LayOut(ui, q, innerW, s, titleLh, bodyLh);
+        var (titleLines, bodyLines) = (laid.Title, laid.Body);
         var titleH = titleLines.Count * titleLh;
         var bodyH = bodyLines.Count * bodyLh;
         var wordsH = titleH + (bodyLines.Count > 0 ? BodyGap * s + bodyH : 0);
         // the buttons: side by side when they fit, else one under the other
         var buttons = Buttons(q);
-        var bw = new float[buttons.Length];
-        for (var i = 0; i < buttons.Length; i++)
-            bw[i] = Math.Max(ButtonMinW * s, ui.MeasureStyledText(VisibleText(buttons[i].Label), GameTextStyle.UiButton).Width + 2 * ButtonPadX * s);
+        var bw = laid.ButtonWidths;
         var rowW = bw.Sum() + ButtonGap * s * (bw.Length - 1);
         var stacked = rowW > innerW;
         var buttonsH = stacked ? buttons.Length * ButtonH * s + (buttons.Length - 1) * ButtonGap * s : ButtonH * s;
@@ -391,9 +470,9 @@ internal static class ConfirmPanel
         PanelBack(ui, x0, y0, x1, y1, s, t);
         var lx = x0 + PadX * s;
         var y = y0 + PadTop * s;
-        // the head: Kiln's mark, the caption, the close box
+        // the head: Kiln's mark, the caption (cut to the room before the close box), the close box
         Mark(ui, lx, y + 4 * s, 26 * s);
-        var kicker = q.Kicker ?? KilnText.T("shell.confirm.kicker");  // the caption style sets it in letter-spaced caps
+        var kicker = laid.Kicker;
         var (_, kh) = ui.MeasureStyledText(kicker, GameTextStyle.UiCaption, 14);
         ui.StyledText(lx + 37 * s, y + (HeadH * s - kh) / 2, kicker, GameTextStyle.UiCaption, 14);
         if (CloseBox(ui, x1 - PadX * s - HeadH * s, y, HeadH * s, s, t))
@@ -417,6 +496,7 @@ internal static class ConfirmPanel
             ui.SetCursor(lx - c.WindowX, y - c.WindowY);
             if (ui.BeginChild("##kiln.confirm.words", innerW, view, UiChildFlags.None, UiWindowFlags.NoBackground))
             {
+                if (_fresh) ui.ScrollHere(0);  // a new question's words start at the top (the window may be reused)
                 var cc = ui.Cursor;
                 Words(ui, cc.ScreenX, cc.ScreenY, titleLines, titleLh, bodyLines, bodyLh, s);
                 ui.Space(innerW, wordsH);
@@ -424,6 +504,7 @@ internal static class ConfirmPanel
             ui.EndChild();
         }
         else Words(ui, lx, y, titleLines, titleLh, bodyLines, bodyLh, s);
+        _fresh = false;
         y += view + ActionsGap * s;
         ui.DrawRect(UiLayer.Window, lx, y, x1 - PadX * s, y + 1 * s, t[UiToken.Rule]);
         y += (1 + ActionsPad) * s;
@@ -433,7 +514,7 @@ internal static class ConfirmPanel
         {
             var (label, kind, act, focus) = buttons[i];
             var width = stacked ? innerW : bw[i];
-            if (Button(ui, label + (act ? "###kiln.confirm.act" : "###kiln.confirm.safe"), kind, focus, bx, y, width, ButtonH * s, s))
+            if (Button(ui, act ? "kiln.confirm.act" : "kiln.confirm.safe", label, kind, focus, bx, y, width, ButtonH * s, s))
             {
                 Choose(act);
                 return;
@@ -466,30 +547,83 @@ internal static class ConfirmPanel
         return UiTooltipWrap.Wrap(lines, width, x => ui.MeasureStyledText(x, style, size).Width);
     }
 
+    private sealed record Laid(ConfirmQuestion Question, float Width, float Scale, float TitleLh, float BodyLh, List<string> Title,
+        List<string> Body, string Kicker, float[] ButtonWidths);
+
+    private static Laid? _laid;  // render thread
+
+    // The question's measured words for a panel innerW pixels wide at s pixels per unit (the line heights stand for the
+    // player's text scale): made again only when one of them changes.
+    private static Laid LayOut(UiDraw ui, ConfirmQuestion q, float innerW, float s, float titleLh, float bodyLh)
+    {
+        if (_laid is { } l && ReferenceEquals(l.Question, q) && l.Width == innerW && l.Scale == s && l.TitleLh == titleLh && l.BodyLh == bodyLh)
+            return l;
+        var buttons = Buttons(q);
+        var bw = new float[buttons.Length];
+        for (var i = 0; i < buttons.Length; i++)
+            bw[i] = Math.Max(ButtonMinW * s, ui.MeasureStyledText(buttons[i].Label, GameTextStyle.UiButton).Width + 2 * ButtonPadX * s);
+        // the caption: right of the mark (37 units), left of the close box with a gap
+        var kicker = Fit(q.Kicker ?? KilnText.T("shell.confirm.kicker"), innerW - (37 + HeadH + 12) * s,
+            x => ui.MeasureStyledText(x, GameTextStyle.UiCaption, 14).Width);
+        return _laid = new Laid(q, innerW, s, titleLh, bodyLh, Wrap(ui, q.Title, GameTextStyle.UiWindowTitle, TitleSize, innerW),
+            Wrap(ui, q.Body, GameTextStyle.UiBody, BodySize, innerW), kicker, bw);
+    }
+
+    /// <summary><paramref name="text"/> as it fits in <paramref name="width"/> by <paramref name="measure"/>: whole, or cut
+    /// between text elements with "..." after it (one line: the caption naming a mod).</summary>
+    internal static string Fit(string text, float width, Func<string, float> measure)
+    {
+        if (text.Length == 0 || measure(text) <= width) return text;
+        const string More = "...";
+        var starts = System.Globalization.StringInfo.ParseCombiningCharacters(text);
+        int lo = 0, hi = starts.Length - 1;  // text elements kept
+        while (lo < hi)
+        {
+            var mid = (lo + hi + 1) / 2;
+            if (measure(text[..starts[mid]].TrimEnd() + More) <= width) lo = mid;
+            else hi = mid - 1;
+        }
+        return text[..starts[lo]].TrimEnd() + More;
+    }
+
     private static float LineHeight(UiDraw ui, GameTextStyle style, float size, float leading)
     {
         var (_, h) = ui.MeasureStyledText("Ag", style, size);
         return h > 0 ? h * leading : size * leading * UiGameLook.Scale.Scale;
     }
 
-    // A button label follows Dear ImGui's id rules: a "##" in the question's own words must show as written.
-    private static string VisibleText(string label) => label.Replace("##", "#​#", StringComparison.Ordinal);
-
-    private static bool Button(UiDraw ui, string id, UiButtonKind kind, bool focus, float x, float y, float w, float h, float s)
+    /// <summary>A label for Dear ImGui's own button (an older kiln.ui without the widget set), whose "##" starts the hidden id
+    /// part: every "##" in the question's own words gets a zero-width space between the two marks (odd runs too).</summary>
+    internal static string VisibleText(string label)
     {
-        var cut = id.IndexOf("###", StringComparison.Ordinal);
-        var label = VisibleText(id[..cut]) + id[cut..];
+        while (label.Contains("##", StringComparison.Ordinal)) label = label.Replace("##", "#​#", StringComparison.Ordinal);
+        return label;
+    }
+
+    // One choice: `id` names it (stable for focus), `label` is the question's own words, shown exactly as written.
+    private static bool Button(UiDraw ui, string id, string label, UiButtonKind kind, bool focus, float x, float y, float w, float h, float s)
+    {
         if (UiWidgets.Available)
         {
             ui.PlaceNextWidget(x, y, x + w, y + h);
-            return ui.ActionButton(label, kind, new UiWidgetOptions { DefaultFocus = focus, Width = w / s });
+            return ActionButton(id, label, kind, new UiWidgetOptions { DefaultFocus = focus, Width = w / s });
         }
         // an older kiln.ui without the widget set: Dear ImGui's button
         var c = ui.Cursor;
         ui.SetCursor(x - c.WindowX, y - c.WindowY);
-        var clicked = ui.Button(label, w, h);
+        var clicked = ui.Button(VisibleText(label) + "###" + id, w, h);
         if (focus) ui.DefaultFocus();
         return clicked;
+    }
+
+    /// <summary>The widget set's button with its id and its words apart (UiDraw.ActionButton takes both from one label, where a
+    /// mod's "##" would cut the words): true when clicked.</summary>
+    internal static unsafe bool ActionButton(string id, string label, UiButtonKind kind, in UiWidgetOptions options)
+    {
+        var w = WidgetsNative.T;
+        if (w == null) return false;
+        var r = w->Button(Utf8.Of(id), Utf8.Of(label), (uint)kind, options.Width, options.Flags, Utf8.Of(options.Error));
+        return (r & WidgetsNative.Clicked) != 0;
     }
 
     private static bool CloseBox(UiDraw ui, float x, float y, float size, float s, UiTokens t)
