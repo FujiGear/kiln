@@ -27,7 +27,7 @@ test("the dialog leads with the own profile until Install a copy anyway, never w
 test("the same mods: play your profile or install a copy, nothing to update", () => {
   const body = renderToStaticMarkup(<OwnPackBody own={own()} version="1.0.0" />);
   expect(body).toContain("You made this pack.");
-  expect(body).toContain("Play your profile &quot;ShroudScrappersModded&quot;: your settings are there. A copy would keep settings of its own.");
+  expect(body).toContain("Play your profile “ShroudScrappersModded”: your settings are there. A copy would keep settings of its own.");
   expect(body).toContain("Your profile has the same mods as version 1.0.0.");
   expect(testids(body)).toEqual(["crucible-own", "crucible-own-lead", "crucible-own-summary"]);
   const buttons = renderToStaticMarkup(<OwnPackButtons own={own()} busy={null} block={null} onPlay={noop} onUpdate={noop} onCopy={noop} />);

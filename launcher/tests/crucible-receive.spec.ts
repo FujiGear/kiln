@@ -237,7 +237,7 @@ test("your own pack: Play your profile first, Update your profile from the pack,
   await open(page, "/?mock=1&crucible=own#/");
   await code(page, "H7QK-3MZP");
   await expect(dialogOf(page)).toContainText("Ember run");
-  await expect(page.getByTestId("crucible-own-lead")).toHaveText('You made this pack. Play your profile "Ember run": your settings are there. A copy would keep settings of its own.');
+  await expect(page.getByTestId("crucible-own-lead")).toHaveText('You made this pack. Play your profile “Ember run”: your settings are there. A copy would keep settings of its own.');
   await expect(page.getByTestId("crucible-own-summary")).toHaveText("Your profile differs from version 1.0.0 in 1 mod:");
   await expect(page.getByTestId("crucible-own-differs")).toContainText("More Hotbars: yours");
   // the copy's install is not what the dialog leads with
