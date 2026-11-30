@@ -98,7 +98,7 @@ public sealed unsafe class GlideSteerTests
         Assert.Contains("steer limit 70", part.ToString());
         var native = RulesNative.Of(part);
         Assert.Equal(70f, native.GlideSteerLimit);
-        Assert.Equal(56, Marshal.SizeOf<RulesNative.Player>());
+        Assert.Equal(68, Marshal.SizeOf<RulesNative.Player>());
         Assert.Equal(256, Marshal.SizeOf<RulesNative.Status>());
         Assert.Equal(52, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.GlideSteerLimit)));
         Assert.Equal(248, (int)Marshal.OffsetOf<RulesNative.Status>(nameof(RulesNative.Status.GlideSteered)));
@@ -132,7 +132,7 @@ public sealed unsafe class GlideSteerTests
     public void AnOlderClientDecodesTheNewRulesMessage()
     {
         var body = Body(w => RulesNet.WriteRules(RulesNet.MessageOf(Creative), w));
-        Assert.Equal(56, body.Length);  // 48 + the skill cost factor and the paid count (0.2.0-dev.31.33)
+        Assert.Equal(68, body.Length);  // 56 + the three view distances (0.2.0-dev.32.2)
         var old = OldRead(body);  // the trailing fields are left unread, as NetChannel's decoder does with any body
         Assert.Equal(Creative with { GlideSteerLimit = 0 }, old);
     }

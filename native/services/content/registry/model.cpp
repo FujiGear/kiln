@@ -65,6 +65,24 @@ bool jwalk(const json& root, const std::string& path, bool tmpl, json* out, std:
             if (e == std::string::npos) return *why = "\"[\" without \"]\" in " + path, false;
             const std::string in = path.substr(i + 1, e - i - 1);
             if (!cur->is_array()) return *why = path.substr(0, i) + " is not a list", false;
+            if (!in.empty() && !std::isdigit(static_cast<unsigned char>(in[0])) && in.size() > 2 && in.compare(in.size() - 2, 2, "#*") == 0) {
+                // dev.32.2 (abilities' event lists): [<Type>#*] is every element of that variant type, in the list's order, as a
+                // list; it ends a path (regmap_check.py). A qualified type matches a qualified "$type" whole (the live source's;
+                // another namespace's type of the same last name is not it), else by last names (a tree's briefs)
+                if (e + 1 != path.size()) return *why = "\"[" + in + "]\" ends a path", false;
+                const std::string want = lc(in.substr(0, in.size() - 2));
+                const std::string want_last = want.rfind("::") == std::string::npos ? want : want.substr(want.rfind("::") + 2);
+                json all = json::array();
+                for (const auto& el : *cur) {
+                    if (!el.is_object() || !el.contains("$type") || !el["$type"].is_string()) continue;
+                    const std::string t = lc(el["$type"].get<std::string>());
+                    const bool both = t.find("::") != std::string::npos && want.find("::") != std::string::npos;
+                    const std::string t_last = t.rfind("::") == std::string::npos ? t : t.substr(t.rfind("::") + 2);
+                    if (both ? t == want : t_last == want_last) all.push_back(el);
+                }
+                *out = std::move(all);
+                return true;
+            }
             if (!in.empty() && !std::isdigit(static_cast<unsigned char>(in[0]))) {
                 // [<Type>#<k>] / [<Type>]: the k-th element of that variant type (a tree gives a variant as {"$type": <its name>,
                 // ...}; the type is named qualified or by its last part, kiln.gamedata's grammar)
@@ -178,6 +196,15 @@ class LiveSource final : public Source {
         if (p.element >= 0) {
             if (!els || static_cast<size_t>(p.element) >= els->size()) return *why = p.array + "[" + std::to_string(p.element) + "] is not there", false;
             root = (*els)[static_cast<size_t>(p.element)];
+        }
+        // dev.32.2: "<list>[<Type>#*]" (every event of a kind): the list read typed (each variant {"$type": <qualified>, members...}),
+        // then jwalk's selector over it, so an element's rows read its members as a tree's do
+        if (path.size() > 3 && path.compare(path.size() - 3, 3, "#*]") == 0) {
+            const size_t open = path.rfind('[');
+            json list;
+            if (open == std::string::npos || !rbytes::member_typed(root, path.substr(0, open), &list, why)) return false;
+            if (!list.is_array()) return *why = path.substr(0, open) + " is not a list here", false;
+            return jwalk(list, path.substr(open), false, out, why);
         }
         return rbytes::member(root, path, out, why);
     }

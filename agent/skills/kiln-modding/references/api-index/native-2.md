@@ -136,7 +136,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items_inventory_kinds.h `KilnItemsInventoryKindsApi.find` @8 `0.2.17`
 
 ## services/kiln_items_layout.h — service `kiln.items.layout`
-### KilnItemsLayoutApiV1 — 24 bytes
+### KilnItemsLayoutApiV1 — 32 bytes
 - kiln_items_layout.h `KilnItemsLayoutApiV1.status` @8 `0.2.34` — Whether layouts can run now (available: equipment sets can, the game's selection removal and slot transfer...
 - kiln_items_layout.h `KilnItemsLayoutApiV1.apply` @16 `0.2.34` — Checks the request now (tick thread, Pre or Post: KILN_ERR_WRONG_THREAD otherwise) against the player's...
 
@@ -158,6 +158,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items_storage.h `KilnItemsStorageApi.park` @112 `0.2.16` — Parks the player's storage 'key' in the next sim step: its holder's contents are frozen into a PARKED...
 - kiln_items_storage.h `KilnItemsStorageApi.unpark` @120 `0.2.16` — Puts the player's parked records of 'key' (any reason) back into its holder in the next sim step: each...
 
+## services/kiln_jump.h — service `kiln.jump`
+### KilnJumpApi — 32 bytes
+- kiln_jump.h `KilnJumpApi.listen` @8 `upcoming` — fn and out are required.
+- kiln_jump.h `KilnJumpApi.unlisten` @16 `upcoming` — NOT_FOUND for a removed/unknown handle
+- kiln_jump.h `KilnJumpApi.status` @24 `upcoming`
+
 ## services/kiln_labbot.h — service `kiln.labbot`
 ### KilnLabBotApi — 56 bytes
 - kiln_labbot.h `KilnLabBotApi.status` @8 `0.2.33` — Any thread.
@@ -175,6 +181,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ## services/kiln_log.h — service `kiln.log`
 ### KilnLogApi — 16 bytes
 - kiln_log.h `KilnLogApi.line_time` @8 `0.2.4` — In a KilnLogLineFn callback, on Kiln's log thread: when the game logged the line being delivered (see above).
+
+## services/kiln_loot.h — service `kiln.loot`
+### KilnLootApi — 32 bytes
+- kiln_loot.h `KilnLootApi.listen` @8 `upcoming` — fn and out required.
+- kiln_loot.h `KilnLootApi.unlisten` @16 `upcoming` — NOT_FOUND for a removed/unknown handle
+- kiln_loot.h `KilnLootApi.status` @24 `upcoming`
 
 ## services/kiln_map.h — service `kiln.map`
 ### KilnMapApi — 16 bytes
@@ -304,6 +316,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pets.h `KilnPetsApi.withdraw` @88 `0.2.33` — Two-phase protection loss, phase 1: every row is marked ProtectionLost at once (and stays guarded); new...
 - kiln_pets.h `KilnPetsApi.state_publish` @96 `0.2.33` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnPetsApi, state_noted) +...
 - kiln_pets.h `KilnPetsApi.state_noted` @104 `0.2.33`
+
+## services/kiln_pins.h — service `kiln.pins`
+### KilnPinsApi — 56 bytes
+- kiln_pins.h `KilnPinsApi.status` @8 `upcoming` — UNAVAILABLE on a dedicated server or with no supported personal-pin capability; fills diagnostics for a...
+- kiln_pins.h `KilnPinsApi.snapshot` @16 `upcoming` — Copies one consistent published snapshot. *count is the total required, not the number copied.
+- kiln_pins.h `KilnPinsApi.subscribe` @24 `upcoming` — No initial replay: obtain the initial state from snapshot.
+- kiln_pins.h `KilnPinsApi.unsubscribe` @32 `upcoming` — Waits for a callback running elsewhere; inside its own callback, removes it without waiting on itself.
+- kiln_pins.h `KilnPinsApi.create` @40 `upcoming` — Both queue calls copy their inputs and return immediately.
+- kiln_pins.h `KilnPinsApi.remove` @48 `upcoming`
 
 ## services/kiln_playeranim.h — service `kiln.playeranim`
 ### KilnPlayerAnimApi — 128 bytes
@@ -441,7 +462,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry_view.h `KilnRegistryViewApi.read_many_json` @56 `0.2.33` — (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each...
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 152 bytes
+### KilnRenderApi — 160 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -460,6 +481,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.outline_remove` @128 `0.2.13`
 - kiln_render.h `KilnRenderApi.outline_clear` @136 `0.2.13`
 - kiln_render.h `KilnRenderApi.outline_status` @144 `0.2.13`
+- kiln_render.h `KilnRenderApi.text_styled` @152 `upcoming` — styled text (v4, since 0.2.0-dev.32.2; inside a frame callback) ---- Check header.size >=...
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes
@@ -536,12 +558,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_saves.h `KilnSavesApi.set_pump_interval` @48 — Also call the pump every 'steps' server-world steps in Pre, with kind 0 (0 = only for events).
 - kiln_saves.h `KilnSavesApi.stage_progress` @56 `0.2.4` — Appended v1 (0.2.0-dev.29.3; check header.size, and KILN_SAVES_CAN_STAGE_BARRIER in status.features).
 - kiln_saves.h `KilnSavesApi.gate_table` @64 `0.2.33` — Appended (0.2.0-dev.32, the Gate; check header.size).
-
-## services/kiln_screen.h — service `kiln.screen`
-### KilnScreenApi — 56 bytes
-- kiln_screen.h `KilnScreenApi.status` @8
-- kiln_screen.h `KilnScreenApi.play` @16 — 0: refused (off, or KILN_SCREEN_MAX_EFFECTS already playing).
-- kiln_screen.h `KilnScreenApi.stop` @24 — immediate: gone from the next frame.
-- kiln_screen.h `KilnScreenApi.set_strength` @32 — Changes 'strength' while it plays: for what follows a value (health, depth).
-- kiln_screen.h `KilnScreenApi.is_playing` @40 — 1 while it plays (fading out counts), else 0.
-- kiln_screen.h `KilnScreenApi.stop_owner` @48 — Stops all of an owner's effects, fading unless immediate.

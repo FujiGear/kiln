@@ -79,7 +79,10 @@ json writer_json(const ChainRow& r, size_t list_cap, const Value& beneath, const
             if (spec) {
                 Op stacked = r.op;
                 stacked.base_game = false;
-                w["stacked"] = apply_op(stacked, beneath, *spec).to_json();
+                Value value;
+                std::string why;
+                if (op_result(stacked, beneath, *spec, &value, &why)) w["stacked"] = value.to_json();
+                else w["stacked"] = "refused: " + why;
             }
         }
     }

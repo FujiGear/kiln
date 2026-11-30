@@ -5125,7 +5125,13 @@
       },
       "offline": "Jesteś offline. Twoje posty wyglądają tak, jak o {time}.",
       "offlineOut": "Jesteś offline. Ta strona wymaga internetu.",
-      "relay": "Wsparcie Kiln teraz nie odpowiada. Twoje posty wyglądają tak, jak o {time}."
+      "relay": "Wsparcie Kiln teraz nie odpowiada. Twoje posty wyglądają tak, jak o {time}.",
+      "unreadOut": {
+        "one": "{count} nowa odpowiedź od wsparcia Kiln.",
+        "few": "{count} nowe odpowiedzi od wsparcia Kiln.",
+        "many": "{count} nowych odpowiedzi od wsparcia Kiln.",
+        "other": "{count} nowych odpowiedzi od wsparcia Kiln."
+      }
     },
     "join": "Dołącz do Discorda Kiln",
     "openDiscord": "Otwórz Discorda Kiln",
@@ -5135,7 +5141,7 @@
       "text": "Wyślij raport, a launcher napisze za ciebie posta: twoje słowa, co znalazł raport i twoje logi dla zespołu Kiln.",
       "send": "Wyślij raport",
       "save": "Zamiast tego zapisz raport",
-      "needsSignIn": "Wysyłanie wymaga zalogowania przez Discord. Raport możesz napisać wcześniej."
+      "noSignIn": "Logowanie nie jest potrzebne: odpowiedzi wsparcia Kiln pojawią się tutaj."
     },
     "posts": {
       "title": "Twoje posty do wsparcia",
@@ -5205,7 +5211,8 @@
       "label": "Powiadom mnie, gdy wsparcie Kiln odpowie",
       "hint": "Powiadomienie systemowe, także gdy launcher działa w tle.",
       "title": "Wsparcie Kiln odpowiedziało",
-      "detail": "{by} odpowiada na „{title}”."
+      "detail": "{by} odpowiada na „{title}”.",
+      "show": "Pokaż"
     },
     "presence": {
       "title": "Rich Presence",
@@ -5341,7 +5348,14 @@
         "send": "Wyślij do wsparcia Kiln",
         "signInToSend": "Zaloguj się przez Discord, aby wysłać",
         "signInHint": "Wysyłanie wymaga zalogowania przez Discord. Twój szkic zostaje tutaj na czas logowania.",
-        "sending": "Wysyłanie"
+        "sending": "Wysyłanie",
+        "sendAnon": "Wyślij bez Discorda",
+        "signInInstead": "Zamiast tego zaloguj się przez Discorda",
+        "anonTitle": "Wysyłanie bez Discorda",
+        "anonText": "Twój post nie podaje Twojego imienia. Odpowiedzi wsparcia Kiln pojawią się tutaj, w launcherze. Nie możesz na nie odpowiedzieć stąd: po więcej pomocy dołącz do Discorda Kiln.",
+        "anonMember": "Nie jesteś na Discordzie Kiln, więc ten raport pójdzie bez Twojego imienia. Odpowiedzi wsparcia Kiln pojawią się tutaj, w launcherze. Nie możesz na nie odpowiedzieć stąd: po więcej pomocy dołącz do Discorda Kiln.",
+        "anonPublicHint": "Publikowane przez aplikację Kiln bez Twojego imienia.",
+        "notify": "Pokaż powiadomienie na pulpicie, gdy wsparcie Kiln odpowie"
       },
       "err": {
         "offlineTitle": "Jesteś offline",
@@ -5349,7 +5363,7 @@
         "relayTitle": "Nie można połączyć się ze wsparciem Kiln",
         "relay": "frostdev.io nie odpowiada. Twój szkic jest zachowany. Spróbuj ponownie za kilka minut.",
         "notMemberTitle": "Nie jesteś jeszcze na Discordzie Kiln",
-        "notMember": "Odpowiedzi pojawiają się na Discordzie, więc najpierw dołącz do serwera. Potem wróć i naciśnij Wyślij.",
+        "notMember": "Wsparcie Kiln publikuje w Twoim imieniu tylko dla członków Discorda Kiln. Dołącz i naciśnij „Dołączyłem”, albo wyślij ten raport bez Discorda.",
         "joined": "Dołączyłem",
         "rateTitle": "To dużo raportów",
         "rate": "W ostatniej godzinie wysłałeś {sent} raportów. Poczekaj na odpowiedź albo dopisz się do ostatniego posta na Discordzie. Znowu wyślesz za {wait}.",
@@ -5370,7 +5384,12 @@
         "discord": "Discord podaje: {reason}. Problem leży po stronie Kiln, nie Twojego połączenia. Twój raport jest zachowany: spróbuj ponownie później albo zapisz raport i opublikuj go sam.",
         "discordNoReason": "Problem leży po stronie Kiln, nie Twojego połączenia. Twój raport jest zachowany: spróbuj ponownie później albo zapisz raport i opublikuj go sam.",
         "discordLimitTitle": "Discord prosi wsparcie Kiln o chwilę cierpliwości",
-        "discordLimit": "Discord ogranicza, jak często wsparcie Kiln może publikować, i ten limit jest teraz osiągnięty. To nie Twoje połączenie. Twój raport jest zachowany: spróbuj ponownie za {wait}."
+        "discordLimit": "Discord ogranicza, jak często wsparcie Kiln może publikować, i ten limit jest teraz osiągnięty. To nie Twoje połączenie. Twój raport jest zachowany: spróbuj ponownie za {wait}.",
+        "anonOffTitle": "Raporty bez Discorda nie są jeszcze dostępne",
+        "anonOff": "Wsparcie Kiln nie przyjmuje jeszcze raportów bez logowania przez Discorda. Szkic zostaje: zaloguj się przez Discorda, aby go wysłać, albo zapisz raport i opublikuj go sam.",
+        "rateAnon": "W ostatniej godzinie z Twojej sieci wysłano bez logowania {sent} raporty. Możesz wysłać ponownie za {wait} albo zalogować się przez Discorda i wysłać teraz.",
+        "rateAnonDay": "W ostatnich 24 godzinach z Twojej sieci wysłano bez logowania {sent} raportów. Możesz wysłać ponownie za {wait} albo zalogować się przez Discorda i wysłać teraz.",
+        "rateAnonAll": "Wsparcie Kiln przyjęło już na dziś wszystkie raporty bez logowania, jakie może. Zaloguj się przez Discorda, aby wysłać teraz, albo spróbuj ponownie za {wait}."
       },
       "sent": {
         "title": "Wysłano",
@@ -5379,7 +5398,11 @@
         "public": "Plik zip raportu jest dołączony do twojego posta.",
         "none": "Post poszedł bez pliku zip.",
         "replies": "Odpowiedzi pojawią się na stronie Społeczność, a Discord też cię powiadomi.",
-        "open": "Otwórz w Discordzie"
+        "open": "Otwórz w Discordzie",
+        "anonText": "Twój raport jest w #support bez Twojego imienia: „{title}”.",
+        "anonReplies": "Odpowiedzi wsparcia Kiln pojawią się na stronie Społeczność, w sekcji Twoje raporty.",
+        "anonNotify": "Powiadomienie na pulpicie da znać, gdy odpowiedzą.",
+        "showReports": "Pokaż moje raporty"
       }
     },
     "privacy": {
@@ -5408,7 +5431,9 @@
       "ai": "Zespół Kiln korzysta z asystentów AI. Pomagają czytać posty i raporty do wsparcia i piszą wiele odpowiedzi. Strona prywatności podaje ich nazwy.",
       "page": "Pełna strona prywatności",
       "terms": "Warunki",
-      "pageUrl": "frostdev.io/kiln/privacy"
+      "pageUrl": "frostdev.io/kiln/privacy",
+      "anonTitle": "Gdy wysyłasz bez Discorda",
+      "anon": "Post nikogo nie nazywa, a zip raportu trafia do zespołu Kiln albo nigdzie. frostdev.io przechowuje odcisk losowego klucza, który ma ten launcher, tytuł i stan posta oraz odpowiedzi zespołu Kiln z ich treścią, żeby launcher mógł je pokazać: do usunięcia posta, 90 dni po rozwiązaniu lub zamknięciu albo 30 dni po ostatnim zapytaniu launchera."
     },
     "banner": {
       "send": "Wyślij do wsparcia Kiln",
@@ -5579,6 +5604,36 @@
     "settings": {
       "show": "Pokazuj stronę Społeczność",
       "showHint": "Discord Kiln w launcherze. Wyłączenie ukrywa stronę, jej kartę na Decku i każde Wyślij do wsparcia Kiln, a launcher przestaje robić cokolwiek z Discordem."
+    },
+    "reports": {
+      "title": "Twoje raporty",
+      "sub": "Wysłane bez Discorda. Odpowiedzi wsparcia Kiln pojawiają się tutaj.",
+      "empty": "Wysłane raporty pojawią się tutaj razem z odpowiedziami wsparcia Kiln.",
+      "read": "Czytaj odpowiedzi",
+      "hide": "Ukryj odpowiedzi",
+      "team": "Zespół Kiln",
+      "unreadable": "Przeczytaj tę odpowiedź na Discordzie.",
+      "attachments": {
+        "one": "Z {count} załącznikiem: otwórz post na Discordzie, aby go zobaczyć.",
+        "few": "Z {count} załącznikami: otwórz post na Discordzie, aby je zobaczyć.",
+        "many": "Z {count} załącznikami: otwórz post na Discordzie, aby je zobaczyć.",
+        "other": "Z {count} załącznikami: otwórz post na Discordzie, aby je zobaczyć."
+      },
+      "edited": "edytowano",
+      "others": {
+        "one": "W poście na Discordzie jest {count} wiadomość od innego gracza.",
+        "few": "W poście na Discordzie są {count} wiadomości od innych graczy.",
+        "many": "W poście na Discordzie jest {count} wiadomości od innych graczy.",
+        "other": "W poście na Discordzie jest {count} wiadomości od innych graczy."
+      },
+      "noAnswer": "Nie możesz tu odpowiedzieć. Po więcej pomocy dołącz do Discorda Kiln.",
+      "notifyOn": "Włącz powiadomienia",
+      "notifyOff": "Wyłącz powiadomienia",
+      "remove": "Usuń z tej listy",
+      "removed": "Usunięto z listy. Post zostaje w #support.",
+      "gone": "Już nie śledzony",
+      "goneText": "Wsparcie Kiln nie przekazuje już odpowiedzi do tego raportu: został usunięty albo launcher nie pytał przez 30 dni.",
+      "off": "Wsparcie Kiln nie przekazuje teraz odpowiedzi na raporty wysłane bez Discorda."
     }
   },
   "crucible": {

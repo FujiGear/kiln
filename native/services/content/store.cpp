@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder definitions (the layer store under the definitions kinds: slots, originals, bands, compare-before-write)
+// gate: binder definitions (the layer store under the definitions kinds: slots, originals, bands, compare-before-write, checked stack / level code-byte guards)
 // kiln.content: the layer store. Every changed field (or recipe list header) is a slot keyed by its address in game
 // memory; the slot keeps the game's original bytes and one layer per owner. The newest layer (highest seq) wins;
 // with no layer left the original comes back. Writes go out in batches (store_flush).
@@ -25,6 +25,8 @@ std::map<uintptr_t, Slot> g_slots;
 std::vector<uintptr_t> g_dirty;  // the slots a flush writes, so that it costs what changed and not what the store holds
 uint64_t g_gen = 0;              // +1 per change of any slot (store_generation)
 uint64_t g_below_gen = 0;        // +1 per change of what a registry layer is computed over (store_below_generation)
+// live-balance 4d: +1 per flush that changed a balance value (store_balance_revision); read without the lock, on any thread
+std::atomic<uint64_t> g_balance_revision{0};
 
 // The slot at addr or the first after it, from `from` (a slot at or before addr): a few steps forward when addresses come in
 // order and close together (a turn's slots: a table's fields side by side), else the map's own search.
@@ -128,6 +130,7 @@ bool has_registry_layer(const Slot& s) {
 std::unordered_map<KilnOwner, std::string> g_labels;
 std::atomic<uint64_t> g_code_seq{0};
 bool g_guard = false;
+bool g_level_guard = false;
 
 // Open content transactions (store_txn_*): every layer one owner had when it began, and the slot it was in.
 struct TxnSlot {
@@ -901,15 +904,31 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
         *error = b;
     }
     // What is in memory now, whatever happened.
+#if KC_GAMEDATA
+    bool balance_changed = false, durability_changed = false;  // kiln.progression's leaves, kiln.items' (live-balance 4c)
+    bool balance_moved = false;  // any balance leaf (live-balance 4d: content sync's revision)
+#endif
     const Registry& items = reg(KILN_CONTENT_ITEMS);
     const Field* max_stack = items.schema.find("maxStackSize");
+    const Field* max_level = items.schema.find("itemLevelRange.maxLevel");
     for (auto& it : dirty) {
         Slot& s = it->second;
         uint8_t now[kSlotBytes] = {};
-        if (rd(it->first, now, s.n)) std::memcpy(s.current, now, s.n);
+        if (rd(it->first, now, s.n)) {
+#if KC_GAMEDATA
+            if (s.kind == GD_KIND_BASE + KILN_GD_BALANCE && std::memcmp(s.current, now, s.n) != 0) {
+                balance_moved = true;
+                if (gd_balance_progression_field(s.field)) balance_changed = true;
+                if (gd_balance_items_field(s.field)) durability_changed = true;
+            }
+#endif
+            std::memcpy(s.current, now, s.n);
+        }
         s.dirty = false;
         if (max_stack && s.kind == KILN_CONTENT_ITEMS && s.field >= 0 && &items.schema.fields[static_cast<size_t>(s.field)] == max_stack)
             guard_maybe(*max_stack, s.kind, s.original, s.current);
+        if (max_level && s.kind == KILN_CONTENT_ITEMS && s.field >= 0 && &items.schema.fields[static_cast<size_t>(s.field)] == max_level)
+            level_guard_maybe(*max_level, s.original, s.current);
         // a slot that is clean and back to the original goes (only a written slot can have become so)
         if (s.layers.empty() && std::memcmp(s.current, s.original, s.n) == 0) {
             pristine_erase(it->first);
@@ -917,6 +936,12 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
         }
     }
     if (!dirty.empty()) ++g_gen;
+#if KC_GAMEDATA
+    // All leaves have landed before consumers re-read the pair. No-op, failed and unrelated writes never notify.
+    if (balance_moved) g_balance_revision.fetch_add(1, std::memory_order_acq_rel);  // once per batch, every leaf landed
+    if (balance_changed) gd_section_written(KILN_GD_BALANCE);
+    if (durability_changed) gd_balance_items_written();  // once per batch, after all of it, as above
+#endif
     return done;
 }
 
@@ -924,6 +949,8 @@ uint64_t store_generation() {
     std::lock_guard lock(g_mu);
     return g_gen;
 }
+
+uint64_t store_balance_revision() { return g_balance_revision.load(std::memory_order_acquire); }
 
 uint32_t store_changed() {
     std::lock_guard lock(g_mu);
@@ -1366,6 +1393,34 @@ bool guard_set(bool on, std::string* why) {
     LOGI("stack guard %s: the game %s cut stacks down to their item's max stack size", on ? "on" : "off",
          on ? "no longer" : "again");
     return true;
+}
+
+bool level_guard_on() { return g_level_guard; }
+
+bool level_guard_set(bool on, std::string* why) {
+    if (!E.level_guard || !E.level_clamp) {
+        if (why) *why = "the item-level guard is not available on this build";
+        return false;
+    }
+    if (on == g_level_guard) return true;
+    // cmova ecx,eax -> cmova ecx,ecx: only the upper clamp changes, not perk migration or PideRebalanced.
+    const bool ok = on ? patch_code_byte(E.level_clamp, 0xC8, 0xC9) : patch_code_byte(E.level_clamp, 0xC9, 0xC8);
+    if (!ok) {
+        if (why) *why = "the item-level clamp's code is not what kiln.content expects";
+        return false;
+    }
+    g_level_guard = on;
+    LOGI("level guard %s: the game %s cut existing item levels down to their item's max level", on ? "on" : "off",
+         on ? "no longer" : "again");
+    return true;
+}
+
+void level_guard_maybe(const Field& f, const uint8_t* orig, const uint8_t* now) {
+    if (g_level_guard || !E.level_guard) return;
+    if (decode(f, now).i > decode(f, orig).i) {
+        std::string why;
+        if (!level_guard_set(true, &why)) LOGW("level guard: %s (reverting a raised maximum item level later lowers saved items)", why.c_str());
+    }
 }
 
 void guard_maybe(const Field& f, uint32_t kind, const uint8_t* orig, const uint8_t* now) {

@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/player-jump.json",
+  "comment": "Client 26430625: the chooser's register setup and guarded return tail match the server; JumpTypeChosen is 0x4258d0 (chooser 0x425570 + 0x360). Independently checked on the pinned read-only client copy by native/services/players/tests/jump_sigdb_test.py. Static qualification only."
+}

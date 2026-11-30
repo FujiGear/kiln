@@ -4933,7 +4933,11 @@
       },
       "offline": "Estás sin conexión. Tus publicaciones se muestran como estaban a las {time}.",
       "offlineOut": "Estás sin conexión. Esta página necesita internet.",
-      "relay": "El soporte de Kiln no responde ahora mismo. Tus publicaciones se muestran como estaban a las {time}."
+      "relay": "El soporte de Kiln no responde ahora mismo. Tus publicaciones se muestran como estaban a las {time}.",
+      "unreadOut": {
+        "one": "{count} respuesta nueva del soporte de Kiln.",
+        "other": "{count} respuestas nuevas del soporte de Kiln."
+      }
     },
     "join": "Únete al Discord de Kiln",
     "openDiscord": "Abrir el Discord de Kiln",
@@ -4943,7 +4947,7 @@
       "text": "Envía un informe y el launcher escribe la publicación por ti: tus palabras, lo que encontró el informe y tus registros para el equipo de Kiln.",
       "send": "Enviar un informe",
       "save": "Guardar el informe",
-      "needsSignIn": "Para enviar hay que iniciar sesión en Discord. Puedes escribir el informe primero."
+      "noSignIn": "No hace falta iniciar sesión: las respuestas del soporte de Kiln aparecen aquí."
     },
     "posts": {
       "title": "Tus publicaciones de soporte",
@@ -5011,7 +5015,8 @@
       "label": "Avisarme cuando responda el soporte de Kiln",
       "hint": "Una notificación del sistema, también con el launcher en segundo plano.",
       "title": "El soporte de Kiln respondió",
-      "detail": "{by} respondió a “{title}”."
+      "detail": "{by} respondió a “{title}”.",
+      "show": "Mostrar"
     },
     "presence": {
       "title": "Rich Presence",
@@ -5143,7 +5148,14 @@
         "send": "Enviar al soporte de Kiln",
         "signInToSend": "Inicia sesión con Discord para enviar",
         "signInHint": "Para enviar hay que iniciar sesión en Discord. Tu borrador se queda aquí mientras inicias sesión.",
-        "sending": "Enviando"
+        "sending": "Enviando",
+        "sendAnon": "Enviar sin Discord",
+        "signInInstead": "Mejor iniciar sesión con Discord",
+        "anonTitle": "Envío sin Discord",
+        "anonText": "Tu publicación no te nombra. Las respuestas del soporte de Kiln aparecen aquí, en el launcher. No puedes contestarlas aquí: para más ayuda, únete al Discord de Kiln.",
+        "anonMember": "No estás en el Discord de Kiln, así que este informe se envía sin tu nombre. Las respuestas del soporte de Kiln aparecen aquí, en el launcher. No puedes contestarlas aquí: para más ayuda, únete al Discord de Kiln.",
+        "anonPublicHint": "Lo publica la app de Kiln sin tu nombre.",
+        "notify": "Mostrar una notificación de escritorio cuando responda el soporte de Kiln"
       },
       "err": {
         "offlineTitle": "Estás sin conexión",
@@ -5151,7 +5163,7 @@
         "relayTitle": "No se puede contactar con el soporte de Kiln",
         "relay": "frostdev.io no responde. Tu borrador se guarda. Vuelve a intentarlo en unos minutos.",
         "notMemberTitle": "Aún no estás en el Discord de Kiln",
-        "notMember": "Las respuestas llegan por Discord, así que únete primero al servidor. Luego vuelve y pulsa Enviar.",
+        "notMember": "El soporte de Kiln publica con tu nombre solo para miembros del Discord de Kiln. Únete y pulsa «Ya me uní», o envía este informe sin Discord.",
         "joined": "Ya me uní",
         "rateTitle": "Son muchos informes",
         "rate": "Enviaste {sent} informes en la última hora. Espera una respuesta o añade algo a tu última publicación en Discord. Puedes volver a enviar en {wait}.",
@@ -5172,7 +5184,12 @@
         "discord": "Discord dice: {reason}. El problema está del lado de Kiln, no en tu conexión. Tu informe se guarda: vuelve a intentarlo más tarde, o guarda el informe y publícalo tú.",
         "discordNoReason": "El problema está del lado de Kiln, no en tu conexión. Tu informe se guarda: vuelve a intentarlo más tarde, o guarda el informe y publícalo tú.",
         "discordLimitTitle": "Discord pide al soporte de Kiln que espere",
-        "discordLimit": "Discord limita la frecuencia con la que el soporte de Kiln puede publicar, y ahora mismo se alcanzó el límite. No es tu conexión. Tu informe se guarda: vuelve a intentarlo en {wait}."
+        "discordLimit": "Discord limita la frecuencia con la que el soporte de Kiln puede publicar, y ahora mismo se alcanzó el límite. No es tu conexión. Tu informe se guarda: vuelve a intentarlo en {wait}.",
+        "anonOffTitle": "Aún no se pueden enviar informes sin Discord",
+        "anonOff": "El soporte de Kiln aún no acepta informes sin iniciar sesión en Discord. Tu borrador se guarda: inicia sesión con Discord para enviarlo, o guarda el informe y publícalo tú.",
+        "rateAnon": "Desde tu red se enviaron {sent} informes sin iniciar sesión en la última hora. Puedes volver a enviar en {wait}, o iniciar sesión con Discord para enviarlo ahora.",
+        "rateAnonDay": "Desde tu red se enviaron {sent} informes sin iniciar sesión en las últimas 24 horas. Puedes volver a enviar en {wait}, o iniciar sesión con Discord para enviarlo ahora.",
+        "rateAnonAll": "El soporte de Kiln ya recibió hoy todos los informes sin inicio de sesión que puede aceptar. Inicia sesión con Discord para enviarlo ahora, o inténtalo de nuevo en {wait}."
       },
       "sent": {
         "title": "Enviado",
@@ -5181,7 +5198,11 @@
         "public": "El zip del informe está adjunto a tu publicación.",
         "none": "La publicación se envió sin el zip.",
         "replies": "Las respuestas aparecen en la página Comunidad, y Discord también te avisa.",
-        "open": "Abrir en Discord"
+        "open": "Abrir en Discord",
+        "anonText": "Tu informe ya está en #support, sin tu nombre: “{title}”.",
+        "anonReplies": "Las respuestas del soporte de Kiln aparecen en la página Comunidad, en Tus informes.",
+        "anonNotify": "Una notificación de escritorio te avisa cuando respondan.",
+        "showReports": "Ver mis informes"
       }
     },
     "privacy": {
@@ -5210,7 +5231,9 @@
       "ai": "El equipo de Kiln usa asistentes de IA. Ayudan a leer las publicaciones de soporte y los informes, y escriben muchas de las respuestas. La página de privacidad indica cuáles.",
       "page": "La página de privacidad completa",
       "terms": "Términos",
-      "pageUrl": "frostdev.io/kiln/privacy"
+      "pageUrl": "frostdev.io/kiln/privacy",
+      "anonTitle": "Cuando envías sin Discord",
+      "anon": "La publicación no nombra a nadie, y el zip del informe va al equipo de Kiln o a ningún sitio. frostdev.io guarda una huella de una clave aleatoria que tiene este launcher, el título y el estado de la publicación, y las respuestas del equipo de Kiln con su texto, para que el launcher las muestre: hasta que borres la publicación, 90 días después de resolverse o cerrarse, o 30 días después de la última consulta del launcher."
     },
     "banner": {
       "send": "Enviar al soporte de Kiln",
@@ -5373,6 +5396,32 @@
     "settings": {
       "show": "Mostrar la página Comunidad",
       "showHint": "El Discord de Kiln en el launcher. Desactivado oculta la página, su pestaña del Deck y cada Enviar al soporte de Kiln, y el launcher deja de hacer todo lo relacionado con Discord."
+    },
+    "reports": {
+      "title": "Tus informes",
+      "sub": "Enviados sin Discord. Las respuestas del soporte de Kiln aparecen aquí.",
+      "empty": "Los informes que envíes aparecen aquí con las respuestas del soporte de Kiln.",
+      "read": "Leer las respuestas",
+      "hide": "Ocultar las respuestas",
+      "team": "Equipo de Kiln",
+      "unreadable": "Lee esta respuesta en Discord.",
+      "attachments": {
+        "one": "Con {count} archivo adjunto: abre la publicación en Discord para verlo.",
+        "other": "Con {count} archivos adjuntos: abre la publicación en Discord para verlos."
+      },
+      "edited": "editado",
+      "others": {
+        "one": "Hay {count} mensaje de otro jugador en la publicación de Discord.",
+        "other": "Hay {count} mensajes de otros jugadores en la publicación de Discord."
+      },
+      "noAnswer": "No puedes contestar aquí. Para más ayuda, únete al Discord de Kiln.",
+      "notifyOn": "Activar notificaciones",
+      "notifyOff": "Desactivar notificaciones",
+      "remove": "Quitar de esta lista",
+      "removed": "Quitado de la lista. La publicación sigue en #support.",
+      "gone": "Ya sin seguimiento",
+      "goneText": "El soporte de Kiln ya no reenvía respuestas de este informe: se eliminó, o el launcher no preguntó en 30 días.",
+      "off": "El soporte de Kiln no está reenviando ahora respuestas a informes enviados sin Discord."
     }
   },
   "crucible": {

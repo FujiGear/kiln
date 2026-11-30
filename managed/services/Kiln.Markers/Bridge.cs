@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 namespace Kiln;
 
 /// <summary>A connection as the bridge sees it (Kiln.Network's NetPeer in a game; a fake in tests).</summary>
-internal readonly record struct MarkerPeerView(object Key, uint Id, NetPeerState State, uint Player, bool HasChannel, bool IsLab, bool IsLocalMachine);
+internal readonly record struct MarkerPeerView(object Key, uint Id, NetPeerState State, uint Player, bool HasChannel, bool IsLab, bool IsLocalMachine, uint RecordSchema = 1);
 
 internal delegate void MarkerRawHandler(object peer, bool toServer, ushort message, ReadOnlySpan<byte> body);
 
@@ -51,6 +51,10 @@ internal static unsafe class MarkersBridge
 {
     internal const string ChannelName = "kiln:markers";
     internal const string ChannelVersion = "1";
+    internal const string SchemaProperty = "markersSchema";
+    internal static uint SchemaOf(IReadOnlyDictionary<string, string> properties) =>
+        properties.TryGetValue(SchemaProperty, out var value) &&
+        uint.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var schema) && schema >= 2 ? 2u : 1u;
     internal const int MaxBody = 16384;
     private const uint RoleServer = 0, RoleClient = 1, RouteNetwork = 1, RouteLoopback = 2;
     private const uint ServerPeer = 0xFFFFFFFF, LoopbackPeer = 0;
@@ -64,6 +68,7 @@ internal static unsafe class MarkersBridge
         public ulong Gen;
         public uint Flags = uint.MaxValue;
         public uint Entity;
+        public uint RecordSchema;
     }
 
     private static readonly object Lock = new();
@@ -189,12 +194,12 @@ internal static unsafe class MarkersBridge
         return f;
     }
 
-    private static void PeerUp(MarkersNative.BridgeTable* b, uint role, uint id, uint route, uint entity, uint flags, ulong gen)
+    private static void PeerUp(MarkersNative.BridgeTable* b, uint role, uint id, uint route, uint entity, uint flags, ulong gen, uint schema = 1)
     {
         var p = new MarkersNative.Peer
         {
             Size = (uint)sizeof(MarkersNative.Peer), Role = role, Id = id, Route = route, Entity = entity, MaxMessageBytes = MaxBody,
-            Flags = flags, Generation = gen,
+            Flags = flags, Generation = gen, RecordSchema = schema,
         };
         b->PeerUp(&p);
     }
@@ -279,10 +284,11 @@ internal static unsafe class MarkersBridge
                     ServerByGen[up.Gen] = up;
                 }
                 var flags = Flags(p);
-                if (up.Flags == flags && up.Entity == p.Player) continue;
+                if (up.Flags == flags && up.Entity == p.Player && up.RecordSchema == p.RecordSchema) continue;
                 up.Flags = flags;
                 up.Entity = p.Player;
-                PeerUp(b, RoleServer, up.Id, RouteNetwork, p.Player, flags, up.Gen);
+                up.RecordSchema = p.RecordSchema;
+                PeerUp(b, RoleServer, up.Id, RouteNetwork, p.Player, flags, up.Gen, p.RecordSchema);
             }
             if (ServerUp.Count != seen.Count)
                 foreach (var gone in ServerUp.Values.Where(u => !seen.Contains(u.Key)).ToList())
@@ -294,7 +300,7 @@ internal static unsafe class MarkersBridge
             if (_serverLoop != loop)
             {
                 if (_serverLoop != 0) b->PeerDown(RoleServer, LoopbackPeer, _serverLoop);
-                if (loop != 0) PeerUp(b, RoleServer, LoopbackPeer, RouteLoopback, local, HasPlayer | NetworkReady | HasChannel, loop);
+                if (loop != 0) PeerUp(b, RoleServer, LoopbackPeer, RouteLoopback, local, HasPlayer | NetworkReady | HasChannel, loop, 2);
                 _serverLoop = loop;
             }
         }
@@ -345,7 +351,7 @@ internal static unsafe class MarkersBridge
             if (_clientLoop != loop)
             {
                 if (_clientLoop != 0) b->PeerDown(RoleClient, ServerPeer, _clientLoop);
-                if (loop != 0) PeerUp(b, RoleClient, ServerPeer, RouteLoopback, 0, NetworkReady | HasChannel, loop);
+                if (loop != 0) PeerUp(b, RoleClient, ServerPeer, RouteLoopback, 0, NetworkReady | HasChannel, loop, 2);
                 _clientLoop = loop;
             }
         }
@@ -421,6 +427,7 @@ internal sealed class NetworkMarkersTransport : IMarkersTransport
 
     public int Open(MarkerRawHandler onRaw)
     {
+        Network.SetHandshakeProperty(MarkersBridge.SchemaProperty, static () => "2");
         _channel = Network.Channel(MarkersBridge.ChannelName, MarkersBridge.ChannelVersion, required: false, maxMessageBytes: MarkersBridge.MaxBody);
         _channel.OnRaw((ctx, message, body) => onRaw(ctx.Sender, ctx.Direction == NetDirection.ToServer, message, body));
         return _channel.MaxMessageBytes;
@@ -433,7 +440,7 @@ internal sealed class NetworkMarkersTransport : IMarkersTransport
     }
 
     private static MarkerPeerView View(NetPeer p) =>
-        new(p, p.Id, p.State, p.Player.Value, p.HasChannel(MarkersBridge.ChannelName), p.IsLab, !p.IsServer && !p.IsLab && (p.Id & 0x7F) == 0);
+        new(p, p.Id, p.State, p.Player.Value, p.HasChannel(MarkersBridge.ChannelName), p.IsLab, !p.IsServer && !p.IsLab && (p.Id & 0x7F) == 0, MarkersBridge.SchemaOf(p.Properties));
 
     public IReadOnlyList<MarkerPeerView> ServerPeers()
     {

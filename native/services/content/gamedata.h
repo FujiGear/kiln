@@ -3,7 +3,8 @@
 //
 //   gamedata_types.cpp  the game's reflection as a type graph (struct bases, blob arrays, variants, enums)
 //   gamedata_walk.cpp   paths over live game memory: resolve, enumerate, read, parse values, config aliases
-//   gamedata_res.cpp    the resource service (key -> data) and the section registries (templates, sequences, ...)
+//   gamedata_res.cpp    resource sections (templates, arsenals, sequences, buffs, perks, skills, items) and the
+//                       balance section (8): the resident BalancingTable of the world's BalancingRegistry, store kind 24
 //   gamedata_packs.cpp  pack sections, item config paths, layers in kiln.content's store, tooltips, event order,
 //                       config adds, export (content sync), external sections (other services' pack sections)
 //   gamedata_api.cpp    boot, world hooks, the kiln.gamedata C table, dump
@@ -282,7 +283,7 @@ struct GRegistry {
     const GEntry* lookup(const std::string& key) const;          // name, ci name, 0x id, GUID ("guid#k" for subs)
     std::vector<const GEntry*> select(const std::string& sel) const;  // + globs; a GUID selects every sub of it
 };
-GRegistry& greg(uint32_t section);  // KILN_GD_TEMPLATES .. KILN_GD_ITEMS
+GRegistry& greg(uint32_t section);  // KILN_GD_TEMPLATES .. KILN_GD_BALANCE
 bool valid_section(uint32_t section);
 const char* section_name(uint32_t section);
 uint32_t section_of(const std::string& name);  // 0 = not a gamedata section

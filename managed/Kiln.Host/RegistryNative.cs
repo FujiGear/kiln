@@ -77,8 +77,16 @@ internal sealed unsafe class RegistryNative(IHostServices host)
     private nint _stage, _live, _internal;
     private RegistryStageTable* Stage => (RegistryStageTable*)(_stage != 0 ? _stage : _stage = host.Service("kiln.registry", 1));
     private RegistryLiveTable* Live => (RegistryLiveTable*)(_live != 0 ? _live : _live = host.Service("kiln.registry.live", 1));
-    private KilnRegistryHostApi* Internal => (KilnRegistryHostApi*)(_internal != 0 ? _internal
-        : _internal = host.Service(KilnRegistryHostApi.Name, KilnRegistryHostApi.Version2));
+    private KilnRegistryHostApi* Internal
+    {
+        get
+        {
+            var t = (KilnRegistryHostApi*)(_internal != 0 ? _internal
+                : _internal = host.Service(KilnRegistryHostApi.Name, KilnRegistryHostApi.Version2));
+            // Kiln-internal, not a public additive ABI: an unknown version cannot supply runtime pass callbacks either.
+            return t != null && t->Version >= KilnRegistryHostApi.Version2 && t->Version <= KilnRegistryHostApi.Version5 ? t : null;
+        }
+    }
     internal bool Available => Stage != null && Stage->Size >= 88 && Stage->Version >= 1 && Stage->Status != null &&
         Stage->Subscribe != null && Stage->Submit != null && Stage->Read != null && Stage->Select != null &&
         Stage->Ready != null && Stage->Unsubscribe != null;

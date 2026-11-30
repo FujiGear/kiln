@@ -100,6 +100,29 @@ admin_player (0xbc0b0) set-level block (PlayerInput +0x4a4 version vs ServerCons
 level +0x4ac): writes through other-write accessors of the target: level, granted 0, experience 0, needed
 `XpForLevel(level + 1)` **[dis]**. Set-flame-level (+0x49c/+0x4a0) writes the Level of `ServerProgressSystem.progressEntity`.
 
+### 2a. A live balance change and player_level's step (live-balance 4b) **[static]**
+Read from the bytes of server 26430253 (`f0d824be…`) and client 26430625 (`5d9ef2f1…`), nothing run:
+- **The copied maximum.** The Level block's slot 1 is `Level_Max`, attribute `0x638a979a`: the character load (S `0x7a98b0`,
+  C `0xe4dd60`) calls LevelCap and writes the result to it (S `0x7a9a3c..0x7a9a54`, C `0xe4deec..0xe4df04`: `call LevelCap;
+  mov r9d,0x638a979a; call SetU32`), then the saved Level with the same setter. UnlockPerk's own AttrFind captures the same id
+  (`items/attr.level_max`, both builds). The Level formula clamps slot 0 to slot 1 at every recompute (0xab970).
+- **player_level reads the cap from the table, not the copy.** S `0xd3eec` / C `0x2e7f4c` (`PL+0x2fc`) call LevelCap on the
+  resident table; `PL+0x612` compares experience with the need; `PL+0x697` increments Level and recomputes it (the clamp to the
+  copy); `PL+0x720` subtracts the need either way. A raised table cap with an old copy: the level-up is clamped back and the
+  need is still taken.
+- **Its place in the step.** Descriptor S `0x1375de0` / C `0x1e1caf0`: update S `0xd3bf0` / C `0x2e7c50`, write `Experience`,
+  `Level`, `PlayerTracking`, flags `0x10`, interval 1 (every step). The game registers it in RegisterAllPrograms (S `0x245960`,
+  RegisterProgram call at `0x249704`; C `0x4acf80`, call at `0x4b0d24`). kiln.world registers Kiln's programs after
+  RegisterAllPrograms returns (`hk_register_all`), and FinalizePrograms (S `0x6c2728..0x6c27f4`) makes program i depend on every
+  earlier-registered j < i whose access conflicts (or either has flag 0x800). So `kiln_players_progression` (writes Experience,
+  Level) always runs after player_level in the same step. A balance batch is applied on the tick thread (Pre, Post, the task
+  hops), never during the step, so the first player_level after it always runs before Kiln's program.
+- **Before it, in its own slot.** A kiln.world Before stage on player_level runs before the update of each slice. Its marks
+  (`game_slice_mark`) call `world/MarkWritten` (S `0x66f040`, C `0x9d3150`) with player_level's own write record and job tracker
+  — the call player_level itself makes before its Level and Experience writes (S `0xd4235`, `0xd42c3`). MarkWritten's two
+  parts: replication (connected-peer gate, the component's bit at registry `+0x190`, then `0x66f2c0`) and the save (bit at
+  `+0x230`, then `0x66f360`).
+
 ## 3. Skill tree and points **[dis] [data]**
 - `SkillPointsTotal` 0xaa810 `(out{u8 err; u32 value@8}, G38Knowledge, BalancingRegistry, level, entity)` = 
   `KnowledgePoints(entity) + SkillPointsPerLevel (0x944aa0: BalancingTable.skillPointsPerLevel +0xb4 = 2) × (level −

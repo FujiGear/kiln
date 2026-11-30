@@ -24,6 +24,7 @@
 - `static LoadVoxelMaterialsAsync(string? language = null, CancellationToken cancellationToken = default(CancellationToken)) -> Task<VoxelMaterialCatalog>` `0.2.22` — Reads the game's voxel materials and `language`'s texts (see `Content.TryGetVoxelMaterials`) and completes with the...
 - `static Loot { get; } -> ContentRegistry` — Random loot per item (`keen::LootableItemInfo`): id = the item's ItemId.
 - `static OnReady(Action<ContentReadyEvent> handler) -> void` — Runs `handler` as the calling mod every time the registries are (re)applied: at world load after the data packs, and...
+- `static OnRoll(LootRollHandler handler) -> IDisposable` `upcoming` — Changes a NEW random-loot context for an opened container/body, in the server world (including a host's server...
 - `static PackReport() -> string` — The last data-pack application as JSON...
 - `static Perks { get; } -> GameDataRegistry` — Perks: `damageModifier.distribution.magicalIceDamage`, `impactValues.*`.
 - `static Ready { get; } -> bool` — The registries are loaded and the data packs applied: the question for the row `content.ready`, true only when...
@@ -233,6 +234,7 @@ enum: Off, Waiting, Applied, Hosting, Failed
 - `ContentSyncStatus(ContentSyncState State, uint StateId, int ServerFields, int Applied, int Reset, int Errors, int Bytes, int CompressedBytes, DateTime? AppliedAt, string Detail)`
 - `Applied { get; init; } -> int` — How many of them were applied to this game's registries.
 - `AppliedAt { get; init; } -> DateTime?` — When the changes were applied (UTC); null when they have not been.
+- `BalanceNotSynchronizedPeers { get; init; } -> IReadOnlyList<uint>` `upcoming` — Server side: connected peers whose balance is not synchronized because they have not announced native balance support.
 - `Bytes { get; init; } -> int` — The size of the server's document, uncompressed.
 - `CompressedBytes { get; init; } -> int` — The size of the server's document as it was sent.
 - `Detail { get; init; } -> string` — A short text: how many changes came from the server, or why it failed.
@@ -629,7 +631,7 @@ enum: None, Bool, Int, Float, Time, Guid
 - `this[int index] { get; } -> GameDataEntry` — The entry at `index`, 0 to `GameDataRegistry.Count` - 1.
 
 ## GameDataSection — The game-data registries of kiln.gamedata.
-enum: Templates, Arsenals, Sequences, Buffs, Perks, Skills, Items
+enum: Templates, Arsenals, Sequences, Buffs, Perks, Skills, Items, Balance `upcoming`
 
 ## GameDataTexts — Texts of a perk or buff clone in one language.
 - `GameDataTexts(string? Name = null, string? Description = null)`
@@ -726,6 +728,24 @@ enum: Cut, Pierce, Blunt, Fire, Ice, Shroud, Lightning, Poison, Healing, Wood, S
 - `PrimaryAction { get; init; } -> string?` — The action hints (e.g. "Attack", "Block").
 - `SecondaryAction { get; init; } -> string?` — The hint for the secondary action.
 - `TertiaryAction { get; init; } -> string?` — The hint for the tertiary action.
+
+## LootRoll `upcoming` — A copied final random-loot context, after the randomLoot registry's table modifiers.
+- `BaseLevel { get; set; } -> float` — Base level after table composition.
+- `Kind { get; } -> LootRollKind` — The generation path, currently `LootRollKind.Container`.
+- `LevelOffset { get; set; } -> float` — Offset added to base.
+- `Opener { get; } -> EntityId` — The actual guest: `EntityId.None` when unknown, or possibly a villager.
+- `RangeMax { get; set; } -> float` — The other endpoint of the random offset range.
+- `RangeMin { get; set; } -> float` — One endpoint of the random offset range.
+- `SceneNode { get; } -> uint` — The incoming scene-node id, not a randomLoot registry world-table id.
+- `SetExactLevel(float level) -> void` — Sets base to `level` and offset/range to zero, before the item's later clamp.
+- `SetFloor(float level) -> void` — Raises base so base + offset + min(range endpoints) is at least `level`.
+- `Source { get; } -> EntityId` — The actual rolling container/body; not necessarily the original dead enemy.
+
+## LootRollHandler `upcoming` — A synchronous server-world game-job-thread callback.
+- `Invoke(ref LootRoll roll) -> void`
+
+## LootRollKind `upcoming` — The generation path reported by a loot callback.
+enum: Container
 
 ## NewContent — New items and recipes: `Content.Items.Register(new ItemDefinition { ... })`, `Content.Recipes.Register(new RecipeDefinition { ... })`, `NewContent.Definitions`.
 - `static Available { get; } -> bool` — The service supports new content (kiln.content v3 on a build with feature `content.new`).

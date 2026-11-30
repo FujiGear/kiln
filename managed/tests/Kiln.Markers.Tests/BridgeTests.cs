@@ -31,6 +31,36 @@ public sealed class BridgeTests : MarkersFixture, IDisposable
 
     private static MarkersNative.Peer LastUp(uint role, uint id) => FakeBridge.Ups.Last(p => p.Role == role && p.Id == id);
 
+    [Theory]
+    [InlineData(null, 1u)]
+    [InlineData("1", 1u)]
+    [InlineData("2", 2u)]
+    [InlineData("3", 2u)]
+    [InlineData("oops", 1u)]
+    [InlineData("-2", 1u)]
+    public void Schema_property_negotiates_only_announced_support(string? value, uint expected)
+    {
+        var properties = new Dictionary<string, string>();
+        if (value != null) properties[MarkersBridge.SchemaProperty] = value;
+        Assert.Equal("markersSchema", MarkersBridge.SchemaProperty);
+        Assert.Equal(expected, MarkersBridge.SchemaOf(properties));
+    }
+
+    [Fact]
+    public void Peer_schema_reaches_the_native_tail_and_updates_with_the_handshake()
+    {
+        MarkersBridge.Start(_t);
+        object key = new();
+        var peer = Peer(key, 0x81, NetPeerState.Ready, player: 11);
+        _t.Peers.Add(peer);
+        MarkersBridge.ServerPump();
+        Assert.Equal(1u, LastUp(0, 0x81).RecordSchema);
+        _t.Peers[0] = peer with { RecordSchema = 2 };
+        MarkersBridge.ServerPump();
+        Assert.Equal(2u, LastUp(0, 0x81).RecordSchema);
+        Assert.Equal(48u, LastUp(0, 0x81).Size);
+    }
+
     [Fact]
     public void It_attaches_once_under_no_mod_and_opens_the_channel()
     {
@@ -180,6 +210,8 @@ public sealed class BridgeTests : MarkersFixture, IDisposable
         var c = LastUp(1, 0xFFFFFFFF);
         Assert.Equal(2u, s.Route);
         Assert.Equal(2u, c.Route);
+        Assert.Equal(2u, s.RecordSchema);
+        Assert.Equal(2u, c.RecordSchema);
         Assert.Equal(s.Generation, c.Generation);  // one generation for the epoch pair
         Assert.Equal(100u, s.Entity);
         Assert.Equal(1u | 2u | 4u, s.Flags);

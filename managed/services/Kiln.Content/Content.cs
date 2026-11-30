@@ -18,8 +18,9 @@ namespace Kiln;
 /// <para>Data packs: a mod ships <c>content/*.json</c> in its folder; kiln.content applies them when the world's
 /// registries have loaded (before the save is read and players can join), in mod load order, reports conflicts, and
 /// re-applies them when a file changes or the mod is loaded, unloaded or reloaded.</para>
-/// <para>Call everything on the tick thread (mod code runs there). Before <see cref="Ready"/> the registries are
-/// empty.</para>
+/// <para>Call registry APIs on the tick thread (mod code runs there). Before <see cref="Ready"/> the registries are
+/// empty. <see cref="OnRoll"/> registration is any-thread; its synchronous callback runs on a game job thread and must
+/// not call tick-thread APIs.</para>
 /// </remarks>
 public static unsafe partial class Content
 {

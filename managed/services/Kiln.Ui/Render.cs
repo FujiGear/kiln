@@ -17,7 +17,8 @@ namespace Kiln;
 /// projection (<see cref="WorldDraw.ToScreen"/>, <see cref="WorldDraw.Ready"/>) and return values stay as they were, so a mod's
 /// own logic does not change. On the HUD, in the text chat, on a screen Kiln does not know and while the game's screen is not
 /// known it draws as before. <see cref="WorldOverMenus"/> draws over the menus too, and <see cref="Draw"/> (pixels) is never
-/// hidden.</para>
+/// hidden. <see cref="PlayHud"/> (since 0.2.0-dev.32.2) is pixel drawing with <see cref="World"/>'s rule: drawn only on the
+/// play HUD, nothing while one of those menus is open; <see cref="PlayHudShown"/> says which this frame is.</para>
 /// </remarks>
 /// <remarks>
 /// <para><b>Thread:</b> the game's render thread (the thread presenting frames), not the tick thread. Read only what your
@@ -39,6 +40,7 @@ public sealed class RenderFrameEvent : KilnEvent
     internal RenderFrameEvent()
     {
         Draw = new RenderDraw();
+        PlayHud = new RenderDraw(this);
         World = new WorldDraw(this, overMenus: false);
         WorldOverMenus = new WorldDraw(this, overMenus: true);
     }
@@ -81,8 +83,22 @@ public sealed class RenderFrameEvent : KilnEvent
     /// <summary>A known game menu covers the world this frame: <see cref="World"/> submits nothing.</summary>
     internal bool OverGameMenu => ScreenSnapshot is { } s && WorldDraw.HiddenOn(s.Kind);
 
-    /// <summary>Drawing in pixels, under Kiln's windows and over the game's picture.</summary>
+    /// <summary>Drawing in pixels, under Kiln's windows and over the game's picture, the game's menus included.</summary>
     public RenderDraw Draw { get; }
+
+    /// <summary>Drawing in pixels like <see cref="Draw"/>, but only on the game's play HUD: it draws nothing while one of the
+    /// game's menus covers the world (the screens <see cref="World"/> leaves out: map, inventory, crafting, storage, character,
+    /// journal, skill tree, NPC dialog, pause and settings, and the main menu, loading and cinematic screens), so a mod's HUD
+    /// does not sit over the game's menus. In the text chat, on a screen Kiln does not know and while the game's screen is
+    /// not known it draws as <see cref="Draw"/>. <see cref="RenderDraw.MeasureText"/> measures the same either way.
+    /// Since 0.2.0-dev.32.2.</summary>
+    public RenderDraw PlayHud { get; }
+
+    /// <summary>True when the game's play HUD shows this frame: no known game menu covers the world, so <see cref="PlayHud"/>
+    /// and <see cref="World"/> draw (also true in the text chat, on a screen Kiln does not know and while the game's screen is
+    /// not known). The same test as <see cref="GameScreen.CoversWorld"/> on <see cref="Screen"/>, negated. Since
+    /// 0.2.0-dev.32.2.</summary>
+    public bool PlayHudShown => !OverGameMenu;
 
     /// <summary>Drawing at world positions with <see cref="Camera"/>. Draws nothing while a game menu (map, inventory, crafting,
     /// ...) is open; see <see cref="WorldOverMenus"/>.</summary>
@@ -318,7 +334,8 @@ internal static class RenderMath
     private static float Clamp(double v) => double.IsFinite(v) ? (float)Math.Clamp(v, -1e7, 1e7) : (v < 0 ? -1e7f : 1e7f);
 }
 
-/// <summary>Text alignment for <see cref="RenderDraw.Text"/>.</summary>
+/// <summary>Text alignment for <see cref="RenderDraw.Text(float, float, string, Color?, float, TextAlign, TextStyle, bool)"/>
+/// and its game-style overload.</summary>
 public enum TextAlign
 {
     /// <summary>The text starts at x.</summary>
@@ -329,15 +346,40 @@ public enum TextAlign
     Right,
 }
 
-/// <summary>Text look for <see cref="RenderDraw.Text"/>.</summary>
+/// <summary>Text look for <see cref="RenderDraw.Text(float, float, string, Color?, float, TextAlign, TextStyle, bool)"/>.</summary>
 public enum TextStyle
 {
     /// <summary>Plain text.</summary>
     Plain,
-    /// <summary>Text with a drop shadow. The default of <see cref="RenderDraw.Text"/>.</summary>
+    /// <summary>Text with a drop shadow. The default of
+    /// <see cref="RenderDraw.Text(float, float, string, Color?, float, TextAlign, TextStyle, bool)"/>.</summary>
     Shadow,
     /// <summary>Text with an outline.</summary>
     Outline,
+}
+
+/// <summary>Named game text appearances for <see cref="RenderDraw.GameText(float, float, string, GameTextStyle, float, TextAlign)"/>.
+/// Since 0.2.0-dev.32.2.</summary>
+public enum GameTextStyle : uint
+{
+    /// <summary>The existing overlay text: white with its default shadow, not a game style.</summary>
+    None = 0,
+    /// <summary>HUD player names: small regular text with a dark outline.</summary>
+    PlayerName = 1,
+    /// <summary>Player names on the map: bold text with a dark outline.</summary>
+    MapPlayerName = 2,
+    /// <summary>Map marker labels: plain regular white text.</summary>
+    MapLabel = 3,
+    /// <summary>Map location names: spaced uppercase text in muted warm grey with an outline.</summary>
+    PlaceName = 4,
+    /// <summary>HUD boss names: bold, spaced uppercase text with a dark outline.</summary>
+    BossName = 5,
+    /// <summary>Menu titles: large bold, spaced uppercase text.</summary>
+    Title = 6,
+    /// <summary>HUD celebration headlines: bold, spaced uppercase text with an outline.</summary>
+    Notice = 7,
+    /// <summary>Menu button hints: small regular white text.</summary>
+    Hint = 8,
 }
 
 /// <summary>Marker shapes for <see cref="WorldDraw.Marker"/>.</summary>
@@ -356,17 +398,24 @@ public enum MarkerShape
 }
 
 /// <summary>Immediate-mode drawing in pixels (origin top left, y down) for a <see cref="RenderFrameEvent"/> handler. Drawn
-/// under every Kiln window, screen, HUD line and toast, over the game's picture. Only valid during the handler.</summary>
+/// under every Kiln window, screen, HUD line and toast, over the game's picture (<see cref="RenderFrameEvent.Draw"/>), or only
+/// on the play HUD (<see cref="RenderFrameEvent.PlayHud"/>). Only valid during the handler.</summary>
 [ClientOnly]
 public sealed unsafe class RenderDraw
 {
     internal RenderDraw() { }
 
+    // RenderFrameEvent.PlayHud: valid when the frame's Draw is (the same handler), and draws nothing over a game menu
+    internal RenderDraw(RenderFrameEvent playHudOf) => _playHudOf = playHudOf;
+
+    private readonly RenderFrameEvent? _playHudOf;
     private int _thread;
-    internal bool Active => Volatile.Read(ref _thread) == Environment.CurrentManagedThreadId;
+    internal bool Active => _playHudOf is { } f ? f.Draw.Active : Volatile.Read(ref _thread) == Environment.CurrentManagedThreadId;
     internal void Begin() => Volatile.Write(ref _thread, Environment.CurrentManagedThreadId);
     internal void End() => Volatile.Write(ref _thread, 0);
-    private RenderNative.Table* T => Active ? RenderNative.T : null;
+    // drawing: nothing over a game menu for PlayHud; measuring (M) is the same either way
+    private RenderNative.Table* T => Active && (_playHudOf is null || _playHudOf.PlayHudShown) ? RenderNative.T : null;
+    private RenderNative.Table* M => Active ? RenderNative.T : null;
 
     /// <summary>A line from (x0, y0) to (x1, y1) in pixels.</summary>
     public void Line(float x0, float y0, float x1, float y1, Color color, float thickness = 1)
@@ -449,12 +498,39 @@ public sealed unsafe class RenderDraw
         T->Text(x, y, (color ?? Color.White).Rgba, size, flags, Utf8.Of(text));
     }
 
+    /// <summary>Text at (x, y) in a named game style. Since 0.2.0-dev.32.2.</summary>
+    /// <remarks>
+    /// <para>Positions are pixels. Size is in UI units: pixels = units * min(viewport width / 1920, viewport height / 1080),
+    /// without multiplying by Kiln's UI scale. A non-positive size selects the style's default. Alignment places the text's
+    /// left edge, centre or right edge at x. The style supplies the game face, colours, uppercase, tracking and effects;
+    /// outlines approximate the game's shader with eight copies at one pixel, and italic is not supported.</para>
+    /// <para>Only valid inside the frame callback, on its render thread, like the other drawing calls.
+    /// With <see cref="GameTextStyle.None"/> or an older native table (no <c>ui.text_styles</c> capability), calls the existing
+    /// <see cref="Text(float, float, string, Color?, float, TextAlign, TextStyle, bool)"/> with its default white colour and
+    /// shadow, preserving size and alignment. In that fallback, size is pixels (0 = the overlay's font size), not UI units.</para>
+    /// </remarks>
+    public void GameText(float x, float y, string text, GameTextStyle style, float size = 0, TextAlign align = TextAlign.Left)
+    {
+        if (T == null || string.IsNullOrEmpty(text)) return;
+        var t = RenderNative.T4;
+        if (style == GameTextStyle.None || t == null)
+        {
+            Text(x, y, text, size: size, align: align);
+            return;
+        }
+        var utf8 = Utf8.Of(text);
+        // Utf8.Of's pinned buffer uses GetMaxByteCount, leaving room for this C-string terminator.
+        utf8.Ptr[utf8.Len] = 0;
+        uint flags = align switch { TextAlign.Center => 4u, TextAlign.Right => 16u, _ => 0u };
+        t->TextStyled((uint)style, x, y, utf8.Ptr, size, flags);
+    }
+
     /// <summary>The size in pixels of <paramref name="text"/> at <paramref name="size"/> (0 = the overlay's font size); (0, 0) outside the handler.</summary>
     public (float Width, float Height) MeasureText(string text, float size = 0)
     {
-        if (T == null) return (0, 0);
+        if (M == null) return (0, 0);
         float w, h;
-        T->TextSize(Utf8.Of(text), size, &w, &h);
+        M->TextSize(Utf8.Of(text), size, &w, &h);
         return (w, h);
     }
 

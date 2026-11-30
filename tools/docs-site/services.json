@@ -557,6 +557,10 @@
           "members": 24
         },
         {
+          "name": "content.loot_roll",
+          "members": 1
+        },
+        {
           "name": "content.new",
           "members": 8
         },
@@ -1115,6 +1119,10 @@
         {
           "name": "players.bans",
           "members": 3
+        },
+        {
+          "name": "players.jump_selection",
+          "members": 1
         },
         {
           "name": "players.kick",
@@ -1695,6 +1703,10 @@
         },
         {
           "name": "ui.chest.buttons",
+          "members": 1
+        },
+        {
+          "name": "ui.confirm",
           "members": 1
         },
         {

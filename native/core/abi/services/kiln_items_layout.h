@@ -13,7 +13,8 @@
  * (explicit empties). Every cell is one of the player's own: a backpack cell (a Generic page of the player's inventory
  * tree, the worn bag's pages included; not an equipment page, not an action bar) or a cell of one of the player's own
  * storages (kiln.items.storage), never one an equipment selection names (an item selected where it lies, or a spent
- * stack's empty cell: refusal NOT_HERE). A return cell must be empty now, or be the source cell of an item the layout
+ * stack's empty cell: refusal NOT_HERE), except the explicit ranged tail's expected slot-12 cell. A return cell must be
+ * empty now, or be the source cell of an item the layout
  * equips.
  *
  * One request is ONE inventory transaction inside kiln_items_equip, in the same queue, decision and checks as an
@@ -75,6 +76,21 @@ typedef struct KilnLayoutSlotV1 {
 } KilnLayoutSlotV1;          /* 56 */
 
 #define KILN_LAYOUT_REQUEST_DRY_RUN 1u /* run the transaction and roll it back, never commit */
+#define KILN_LAYOUT_REQUEST_RANGED (1u << 1) /* since dev.32.2: the request's ranged tail is present */
+#define KILN_LAYOUT_REQUEST_V1_SIZE 112u /* the original prefix, accepted unchanged */
+
+/* Since 0.2.0-dev.32.2: staff/bow selection (slot 12), separate from the gear slots above. Wands are MainHand (25),
+ * not covered. Entity 0 means nothing (its item/stamp/cell fields are 0); otherwise use a kiln.items-stamped identity.
+ * expect_cell is the current raw selection. The incoming item is in source_cell or already in final_cell. final_cell
+ * must be a linked backpack cell, never PlayerStorage; 0 clears the selection. old_return is optional (0 leaves the old
+ * weapon in place). An exchange uses a named empty scratch cell. Deselect first, moves, select last: one transaction. */
+typedef struct KilnLayoutRangedV1 {
+    uint32_t size, reserved;
+    uint32_t expect_entity, expect_item;
+    uint64_t expect_stamp, expect_cell;
+    uint32_t want_entity, want_item;
+    uint64_t want_stamp, source_cell, final_cell, old_return;
+} KilnLayoutRangedV1; /* 72 */
 
 /* A request. The scope binds it to one session: this process (process_session), the server world (world_epoch) and the
  * player's life (identity, kiln.decisions' KilnEventEntityKey as Kiln.Items' EquipmentSetScope carries it): any other is
@@ -84,7 +100,7 @@ typedef struct KilnLayoutRequestV1 {
     uint32_t size;          /* sizeof(KilnLayoutRequestV1) */
     uint32_t player;
     uint32_t flags;         /* KILN_LAYOUT_REQUEST_*; other bits are refused */
-    uint32_t slot_count;    /* 1..20 */
+    uint32_t slot_count;    /* 1..20, or 0 when ranged is present */
     const KilnLayoutSlotV1* slots;
     const uint64_t* empty_cells; /* empty_count KilnSlotIds that must be empty now */
     uint32_t empty_count;   /* 0..32 */
@@ -93,7 +109,9 @@ typedef struct KilnLayoutRequestV1 {
     uint64_t world_epoch;
     uint8_t process_session[16];
     KilnEventEntityKey identity;
-} KilnLayoutRequestV1;       /* 112 */
+    /* Read only when size >= 120 AND KILN_LAYOUT_REQUEST_RANGED is set; otherwise this tail is never read. */
+    const KilnLayoutRangedV1* ranged;
+} KilnLayoutRequestV1;       /* 120; the original 112-byte prefix is unchanged */
 
 /* One cell a committed layout changed (a return, source or explicit empty cell), before and after. */
 typedef struct KilnLayoutCellChangeV1 {
@@ -132,6 +150,9 @@ typedef struct KilnItemsLayoutApiV1 {
      * KILN_ERR_UNAVAILABLE: see status. cancel_owner / set_cancel of kiln.items apply to its ticket as to a set's. */
     KilnResult(KILN_CALL* apply)(KilnOwner owner, const KilnLayoutRequestV1* request, KilnLayoutDoneV1 done, void* user,
                                  uint64_t* ticket);
+    /* Since dev.32.2, at offset 24: largest supported request size (120 for the ranged tail). Check header.size first.
+     * The original status/apply prefix stays 24 bytes; an older table does not support KILN_LAYOUT_REQUEST_RANGED. */
+    uint32_t request_size;
     /* Append new rows here. */
 } KilnItemsLayoutApiV1;
 
@@ -139,9 +160,10 @@ typedef struct KilnItemsLayoutApiV1 {
 }
 
 static_assert(sizeof(KilnLayoutSlotV1) == 56, "KilnLayoutSlotV1 is 56 bytes");
-static_assert(sizeof(KilnLayoutRequestV1) == 112, "KilnLayoutRequestV1 is 112 bytes");
+static_assert(sizeof(KilnLayoutRangedV1) == 72, "KilnLayoutRangedV1 is 72 bytes");
+static_assert(sizeof(KilnLayoutRequestV1) == 120 && offsetof(KilnLayoutRequestV1, ranged) == 112, "KilnLayoutRequestV1 keeps its 112-byte prefix");
 static_assert(sizeof(KilnLayoutCellChangeV1) == 72, "KilnLayoutCellChangeV1 is 72 bytes");
 static_assert(sizeof(KilnLayoutResultV1) == sizeof(KilnSetResultV1) + 8 + 72 * KILN_LAYOUT_MAX_CELLS, "KilnLayoutResultV1 layout");
-static_assert(sizeof(KilnItemsLayoutApiV1) == 24, "KilnItemsLayoutApiV1 is 24 bytes");
+static_assert(sizeof(KilnItemsLayoutApiV1) == 32 && offsetof(KilnItemsLayoutApiV1, request_size) == 24, "KilnItemsLayoutApiV1 keeps its 24-byte prefix");
 #endif
 #endif /* KILN_ITEMS_LAYOUT_H */

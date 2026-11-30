@@ -1751,13 +1751,18 @@ class CsWriter:
                   f"    public string Registry => \"{reg.name}\";"]
         # dev.32 displayname-reg (owner 11-29): every entry has the name players see; a registry's one entry is named after it
         of = "Singleton(Registry)" if singleton(reg) else "Of(Registry, Id)"
+        # The shared name properties arrived in dev.32; on a later registry they arrived with that registry instead.
+        names_since = "0.2.0-dev.32"
+        introduced = re.search(r"\bSince (0\.2\.0-dev\.(\d+(?:\.\d+)*))\.", reg.doc.get("doc", ""))
+        if introduced and tuple(map(int, introduced[2].split("."))) >= (32,):
+            names_since = introduced[1]
         lines += ["",
-                  "    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): "
+                  f"    /// <summary>The name players see for this entry, never null or empty (since {names_since}): "
                   + xml(lower_first(entry_names(reg))) + " <see cref=\"DisplayNameSource\"/> says where it comes from "
                   "(docs/kiln/modding/display-names.md). Any thread; never waits.</summary>",
                   f"    public string DisplayName => RegistryDisplayNames.{of}.Name;",
                   "",
-                  "    /// <summary>Where <see cref=\"DisplayName\"/> comes from. Since 0.2.0-dev.32.</summary>",
+                  f"    /// <summary>Where <see cref=\"DisplayName\"/> comes from. Since {names_since}.</summary>",
                   f"    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.{of}.Source;"]
         if template_entries(self.model.root, reg.name):  # dev.32 J1d: the entry's template in the template view
             lines += ["",
@@ -2268,6 +2273,10 @@ def render_hints(model, root):
             if field not in fields or "[]" in field or not isinstance(row, dict) or row.get("state") == "unmapped":
                 continue
             ps = [p for p in row.get("paths") or [] if isinstance(p, str)]
+            # dev.32.2: a list of every event of a kind ("events[<Type>#*]") is no path a mod writes (it names one event, "#1"), and
+            # its element fields are not hinted (as no list's are): no hint for it
+            if any("#*]" in p for p in ps):
+                continue
             if entries.get("kind") == "hooks":
                 for fn in re.findall(r"\bsigdb [a-z][a-z0-9_.-]*/([A-Za-z_][A-Za-z0-9_]*)", str(row.get("evidence", ""))):
                     hooks.append((fn.lower(), f"{name}.{field}"))

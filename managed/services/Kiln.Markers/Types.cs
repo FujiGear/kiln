@@ -30,6 +30,29 @@ public enum MarkerMapLabel
     NativeTooltip = 1,
 }
 
+/// <summary>Named game text appearances for a marker's world label. Since 0.2.0-dev.32.2.</summary>
+public enum MarkerTextStyle : uint
+{
+    /// <summary>The existing marker label: its Rgba, Kiln-scaled size and outline, not a game style.</summary>
+    None = 0,
+    /// <summary>HUD player names: small regular text with a dark outline.</summary>
+    PlayerName = 1,
+    /// <summary>Player names on the map: bold text with a dark outline.</summary>
+    MapPlayerName = 2,
+    /// <summary>Map marker labels: plain regular white text.</summary>
+    MapLabel = 3,
+    /// <summary>Map location names: spaced uppercase text in muted warm grey with an outline.</summary>
+    PlaceName = 4,
+    /// <summary>HUD boss names: bold, spaced uppercase text with a dark outline.</summary>
+    BossName = 5,
+    /// <summary>Menu titles: large bold, spaced uppercase text.</summary>
+    Title = 6,
+    /// <summary>HUD celebration headlines: bold, spaced uppercase text with an outline.</summary>
+    Notice = 7,
+    /// <summary>Menu button hints: small regular white text.</summary>
+    Hint = 8,
+}
+
 /// <summary>Whose record a marker is.</summary>
 public enum MarkerSource
 {
@@ -92,7 +115,16 @@ public readonly record struct MarkerIcon(uint Id)
 /// the game's own map tooltip. <see cref="MarkerMapLabel.None"/> by default.</param>
 public sealed partial record MarkerSpec(string Id, WorldPosition Position, string Text, MarkerIcon Icon,
     MarkerSurface Surfaces = MarkerSurface.Map | MarkerSurface.Compass, MarkerAnchor? Follow = null, float Height = 0,
-    float MaxDistance = 0, int Priority = 0, uint Rgba = 0xffffffff, MarkerMapLabel MapLabel = MarkerMapLabel.None);
+    float MaxDistance = 0, int Priority = 0, uint Rgba = 0xffffffff, MarkerMapLabel MapLabel = MarkerMapLabel.None)
+{
+    /// <summary>The world label's named game text style. None keeps the existing colour, size and outline.
+    /// Map and compass are unchanged. Since 0.2.0-dev.32.2.</summary>
+    public MarkerTextStyle TextStyle { get; init; } = MarkerTextStyle.None;
+
+    /// <summary>Whether the world label draws its diamond (default true). Map and compass are unchanged.
+    /// Since 0.2.0-dev.32.2.</summary>
+    public bool ShowIcon { get; init; } = true;
+}
 
 /// <summary>What became of a marker request, by Kiln's error rule: a bad argument throws <see cref="ArgumentException"/>, a
 /// capability that is off throws <see cref="KilnUnavailableException"/> naming it, and a refusal by the current state comes

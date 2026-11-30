@@ -125,6 +125,14 @@
         }
       ]
     },
+    "content/LevelClamp": {
+      "find": [
+        {
+          "pattern": "41 8B 8E {content/clamp.min_level:d32} 40 0F B6 D6 41 8B F4 2B F2 3B F1 72 0E 41 8B 86 {content/clamp.max_level:d32} 8B CE 3B F0 0F 47 C8 44 8D 3C 0A",
+          "offset": 33
+        }
+      ]
+    },
     "@content/RecipeFinishLoading.workshops": {
       "find": [
         {
@@ -260,6 +268,12 @@
     "content/clamp.max_stack": {
       "min_votes": 1
     },
+    "content/clamp.min_level": {
+      "min_votes": 1
+    },
+    "content/clamp.max_level": {
+      "min_votes": 1
+    },
     "content/hmap.bits": {
       "value": 8
     },
@@ -378,6 +392,15 @@
       ],
       "constants": [
         "content/clamp.max_stack"
+      ]
+    },
+    "content.level_guard": {
+      "symbols": [
+        "content/LevelClamp"
+      ],
+      "constants": [
+        "content/clamp.min_level",
+        "content/clamp.max_level"
       ]
     },
     "content.new": {

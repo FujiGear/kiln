@@ -33,12 +33,15 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "costs.h"
 #include "callbacks.h"
+#include "durability_refresh.h"
 #include "engine.h"
 #include "gear_logic.h"
+#include "items_internal.h"
 #include "upgrade_logic.h"
 #include "instances.h"
 #include "services/kiln_caps.h"
@@ -112,6 +115,7 @@ struct Callback {
     void* user;
     KilnOwner owner;
     bool* caller_pending = nullptr;
+    bool quiet = false;  // live-balance 4c: the durability refresh's own requests (no line per ticket; one per pass)
 };
 std::deque<Req> g_pending;
 std::vector<KilnItemsGearResult> g_done;
@@ -1031,6 +1035,145 @@ bool usable() {
                                              s == KILN_ITEMS_PROGRAM_RUNNING);
 }
 
+// The queue itself, gear_write's and the durability refresh's below. KILN_ERR_BUFFER_TOO_SMALL: it holds kMaxPending now.
+KilnResult enqueue(KilnOwner owner, const KilnItemsGearRequest& request, const Callback& cb, uint64_t* out_ticket) {
+    Req q{};
+    q.ticket = items_next_ticket();
+    q.owner = owner;
+    q.r = request;
+    q.r.size = sizeof(KilnItemsGearRequest);
+    q.submitted = current_step();
+    {
+        std::lock_guard lock(g_mu);
+        if (g_pending.size() >= kMaxPending) return KILN_ERR_BUFFER_TOO_SMALL;
+        g_pending.push_back(q);
+        if (cb.fn) g_callbacks[q.ticket] = cb;
+        count_pending();
+    }
+    if (out_ticket) *out_ticket = q.ticket;
+    return KILN_OK;
+}
+
+// ---- live-balance 4c: the loaded items' maximum durability follows the durability balance rows ----
+// The game computes an item's maximum durability once (item_durability_init, while ItemState lacks DurabilityInitialized) from
+// the resident table's durabilityStart, durabilityGrowth and rarityDurabilityMod.<rarity>. kiln-content's store calls
+// kiln.internal.items (items_internal.h) once after a batch that changed one of those seven leaves in memory (restoration and
+// sync included, identical values never). The sweep (durability_refresh.h) then works in Pre on the tick thread, server world
+// only: every loaded entity with ItemState (kiln.world find, asked again with the size it reports), those item_durability_init
+// computes (UsedItem, a Durability with values), and a stamped DURABILITY_REFRESH through the queue above for each it computed
+// already (DurabilityInitialized set; one with the bit clear is computed by the game at the current table anyway). Its plan
+// clears only that bit (gear_logic.h: no REPAIR, durability values and other bits untouched), run_impl's recheck skips a stale
+// entity or stamp, and the game recomputes the maximum keeping current at its share (rbal4 section 3). At most
+// refresh::kInFlight of its requests wait at once, so the queue stays open to the mods' writes; their results are quiet: one
+// line per pass. docs/kiln/services/content.md "Durability changes reach the loaded items".
+refresh::Sweep g_sweep;
+uintptr_t g_sweep_world = 0;  // tick thread: notifications before this server world's first Pre belong to no loaded session
+struct SweepNotes {
+    bool waits = false, find = false, unavailable = false, faulted = false;
+} g_sweep_notes;  // tick thread: each said once per world
+static_assert(refresh::kItemStateHash == kHashItemState && refresh::kUsedItemHash == fnv("keen::ecs::UsedItem"));
+
+struct SweepRead {
+    const Reader* reader;
+    KilnEntity e;
+    KilnItemsGearState s;
+    bool found, used;
+};
+void sweep_read_impl(void* p) {
+    auto* c = static_cast<SweepRead*>(p);
+    Blocks b;
+    c->found = read_state(*c->reader, c->e, &c->s, &b);
+    PtrSize ps{};
+    if (c->found) E.get_component(&ps, c->reader->world, refresh::kUsedItemHash, c->e);
+    c->used = ps.ptr != nullptr;
+}
+
+void KILN_CALL sweep_done(const KilnItemsGearResult* r, void*) { g_sweep.done(r->ticket, r->status, r->changed); }
+
+// durability_refresh.h's Env over this world (tick thread, Pre: no world job runs).
+struct SweepEnv {
+    Reader reader;
+    uint32_t faults = 0;
+    unsigned long code = 0;
+    KilnEntity faulted = 0;
+    KilnResult find(KilnEntity* out, uint32_t capacity, uint32_t* count) {
+        return g_w->find(refresh::kItemStateHash, out, capacity, count);
+    }
+    refresh::Seen read(KilnEntity e, refresh::Candidate* c) {
+        SweepRead x{&reader, e, {}, false, false};
+        if (!guard(&sweep_read_impl, &x, &code)) {
+            ++faults, faulted = e;
+            return refresh::Seen::Other;
+        }
+        if (!refresh::recomputable(x.found, x.s, x.used)) return refresh::Seen::Other;  // no stamp handed out for these
+        *c = refresh::Candidate{e, stamp_for(e, x.s.item), x.s.item};
+        return refresh::classify(x.found, x.s, x.used, c->stamp);
+    }
+    uint32_t room() const {
+        std::lock_guard lock(g_mu);
+        return g_pending.size() >= kMaxPending ? 0u : kMaxPending - static_cast<uint32_t>(g_pending.size());
+    }
+    refresh::Admit submit(const refresh::Candidate& c, uint64_t* ticket) {
+        if (!usable()) return refresh::Admit::Unavailable;
+        Callback cb{&sweep_done, nullptr, items_owner()};
+        cb.quiet = true;
+        const KilnResult rc = enqueue(items_owner(), refresh::request(c), cb, ticket);
+        return rc == KILN_OK                     ? refresh::Admit::Queued
+               : rc == KILN_ERR_BUFFER_TOO_SMALL ? refresh::Admit::Full
+                                                 : refresh::Admit::Unavailable;
+    }
+};
+
+std::string detail_now() {
+    std::lock_guard lock(g_mu);
+    return g_detail;
+}
+
+void sweep_pre(uint64_t step) {
+    const uintptr_t world = items_server_world();
+    if (world != g_sweep_world) {
+        // There are no server Pres in the menu or on a joined client. Discard their notifications when hosting starts,
+        // rather than carrying them into the new session's periodic census. Its items initialize at the current table.
+        g_sweep.world_end();
+        g_sweep_notes = SweepNotes{};
+        g_sweep_world = world;
+    }
+    if (!world) return g_sweep.idle();  // the menu, a joined client: no item of a server world is loaded here
+    if (!g_sweep.busy(step)) return;    // no durability change in this world session, or nothing to do in this step
+    if (!F.sym || !F.layout || !E.read_ok || !g_w) {
+        if (!std::exchange(g_sweep_notes.waits, true))
+            LOGW("live balance: the durability refresh waits: gear writes are not available here (%s)", detail_now().c_str());
+        return;
+    }
+    SweepEnv env{};
+    env.reader.world = world;
+    env.reader.attributes = reinterpret_cast<void*>(items_api()->singleton(world, str("impact::AttributeRegistry")));
+    env.reader.items = reinterpret_cast<void*>(items_api()->singleton(world, str("g38_items::ItemRegistry")));
+    if (!env.reader.attributes || !env.reader.items) return;  // not this world's registries yet: the next Pre
+    const refresh::StepReport r = g_sweep.step(step, env);
+    if (r.started)
+        LOGI("live balance: durability rows changed (revision %llu): refreshing the loaded items' maximum durability",
+             static_cast<unsigned long long>(r.revision));
+    if (r.find != KILN_OK && !std::exchange(g_sweep_notes.find, true))
+        LOGW("live balance: the durability refresh cannot list the loaded items yet (kiln.world find: %d); it tries again each step",
+             r.find);
+    if (r.unavailable && !std::exchange(g_sweep_notes.unavailable, true))
+        LOGW("live balance: the durability refresh waits: gear writes are unavailable (%s)", detail_now().c_str());
+    if (env.faults && !std::exchange(g_sweep_notes.faulted, true))
+        LOGW("live balance: the durability refresh could not read %u entit%s (last %u, fault 0x%08lx): skipped", env.faults,
+             env.faults == 1 ? "y" : "ies", env.faulted, env.code);
+    if (r.finished)
+        LOGI("live balance: durability refresh %llu: %u %sitem(s) queued: %u recomputed by the game at the new balance (current kept "
+             "at its share), %u already waiting for the game's own computation; %u stale (gone or another item), %u dropped (queued "
+             "again at the next check), %u refused; %u more were still to be computed by the game (nothing queued)",
+             static_cast<unsigned long long>(r.revision), r.pass.queued, r.first_pass ? "" : "later-loaded ", r.pass.refreshed,
+             r.pass.unchanged, r.pass.stale, r.pass.dropped, r.pass.failed, r.pass.computing);
+}
+
+// kiln.internal.items v1: kiln-content's store, any thread, its lock held: only a revision is counted here.
+void KILN_CALL internal_balance_changed() { g_sweep.notify(); }
+const KilnItemsInternalApi kInternal = {{sizeof(KilnItemsInternalApi), KILN_ITEMS_INTERNAL_VERSION}, &internal_balance_changed};
+
 }  // namespace
 
 
@@ -1523,10 +1666,9 @@ void upgrades_pre(uint64_t step) {
 
 }  // namespace
 
-void gear_pre(uint64_t step) {
-    poll_program();
-    st::step(step);
-    upgrades_pre(step);
+namespace {
+// Tick thread, Pre: the gear writes' results (g_mu not held).
+void results_pre(uint64_t step) {
     std::vector<KilnItemsGearResult> done;
     std::vector<Callback> cbs;
     {
@@ -1558,18 +1700,31 @@ void gear_pre(uint64_t step) {
     for (size_t i = 0; i < done.size(); ++i) {
         const KilnItemsGearResult& r = done[i];
         if (r.status != KILN_ITEMS_GEAR_DONE) g_refused.fetch_add(1, std::memory_order_relaxed);
-        LOGI("gear ticket %llu%s: entity %u (stamp %u) flags 0x%x -> status %d, changed 0x%x: perks %u/%u -> %u/%u, level %u -> %u, "
-             "durability %d/%d -> %d/%d%s%s",
-             static_cast<unsigned long long>(r.ticket), (r.flags & KILN_ITEMS_GEAR_DRY_RUN) ? " (dry run)" : "", r.entity, r.stamp,
-             r.flags, r.status, r.changed, r.before.unlocked, r.before.available, r.after.unlocked, r.after.available, r.before.level,
-             r.after.level, r.before.durability, r.before.durability_max, r.after.durability, r.after.durability_max,
-             r.message[0] ? ": " : "", r.message);
+        if (!cbs[i].quiet)  // the durability refresh's requests: one line per pass (sweep_pre), not one per item
+            LOGI("gear ticket %llu%s: entity %u (stamp %u) flags 0x%x -> status %d, changed 0x%x: perks %u/%u -> %u/%u, level %u -> %u, "
+                 "durability %d/%d -> %d/%d%s%s",
+                 static_cast<unsigned long long>(r.ticket), (r.flags & KILN_ITEMS_GEAR_DRY_RUN) ? " (dry run)" : "", r.entity, r.stamp,
+                 r.flags, r.status, r.changed, r.before.unlocked, r.before.available, r.after.unlocked, r.after.available, r.before.level,
+                 r.after.level, r.before.durability, r.before.durability_max, r.after.durability, r.after.durability_max,
+                 r.message[0] ? ": " : "", r.message);
         if (cbs[i].fn && !guarded_done(cbs[i].fn, &r, cbs[i].user))
             LOGE("a gear result callback (owner %llu) faulted; ignored", static_cast<unsigned long long>(cbs[i].owner));
     }
 }
+}  // namespace
+
+void gear_pre(uint64_t step) {
+    poll_program();
+    st::step(step);
+    upgrades_pre(step);
+    results_pre(step);
+    sweep_pre(step);  // live-balance 4c: after the results, so the sweep sees which of its requests came back
+}
 
 void gear_world_closed() {
+    g_sweep.world_end();  // live-balance 4c: the next world session starts without a durability change
+    g_sweep_world = 0;
+    g_sweep_notes = SweepNotes{};
     std::lock_guard lock(g_mu);
     while (!g_pending.empty()) {
         g_done.push_back(dropped(g_pending.front(), KILN_ITEMS_GEAR_DROPPED, "the server world closed"));
@@ -1599,21 +1754,13 @@ KilnResult gear_write(KilnOwner owner, const KilnItemsGearRequest* request, Kiln
                       uint64_t* out_ticket, bool* caller_pending) {
     if (!request || !gear::request_valid(*request)) return KILN_ERR_INVALID_ARGUMENT;
     if (!usable()) return KILN_ERR_UNAVAILABLE;
-    Req q{};
-    q.ticket = items_next_ticket();
-    q.owner = owner;
-    q.r = *request;
-    q.r.size = sizeof(KilnItemsGearRequest);
-    q.submitted = current_step();
-    {
-        std::lock_guard lock(g_mu);
-        if (g_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
-        g_pending.push_back(q);
-        if (done) g_callbacks[q.ticket] = Callback{done, user, owner, caller_pending};
-        count_pending();
-    }
-    if (out_ticket) *out_ticket = q.ticket;
-    return KILN_OK;
+    const KilnResult rc = enqueue(owner, *request, Callback{done, user, owner, caller_pending}, out_ticket);
+    return rc == KILN_ERR_BUFFER_TOO_SMALL ? KILN_ERR_UNAVAILABLE : rc;  // a full queue, as before
+}
+
+bool gear_publish_internal(const KilnApi* api, KilnOwner owner) {
+    return api->register_service(owner, KilnStr{KILN_ITEMS_INTERNAL_SERVICE, sizeof(KILN_ITEMS_INTERNAL_SERVICE) - 1}, &kInternal) ==
+           KILN_OK;
 }
 
 KilnResult gear_upgrade(KilnOwner owner, const KilnItemsUpgradeRequest* request, KilnItemsUpgradeDoneFn done, void* user,

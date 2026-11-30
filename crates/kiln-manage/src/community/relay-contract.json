@@ -18,8 +18,10 @@
   },
   "types": {
     "Account": { "id": "<snowflake>", "name": "display name, else user name", "username": "string or null", "avatar": "avatar hash or null", "avatarUrl": "<url> or null", "member": "boolean: in the Kiln Discord", "tester": "boolean" },
-    "Post": { "id": "<snowflake> (the thread)", "title": "string", "url": "https://discord.com/channels/<guild>/<thread>", "created": "<time>", "status": "waiting | replied | solved | closed", "replies": "number of replies (not the app's own messages)", "unread": "replies by others since the player last opened it", "lastReply": "{ name, team (boolean: of the Kiln team), at: <time> } or null", "zip": "team | public | none" },
+    "Post": { "id": "<snowflake> (the thread)", "title": "string", "url": "https://discord.com/channels/<guild>/<thread>", "created": "<time>", "status": "waiting | replied | solved | closed", "replies": "number of replies (not the relay's own messages: the post and the known problem's answer; the Kiln app's other messages, a support session answering through KilnBot, are the team's, named Kiln support)", "unread": "replies by others since the player last opened it", "lastReply": "{ name, team (boolean: of the Kiln team), at: <time> } or null", "zip": "team | public | none" },
     "Result": { "build": "the test build (a Kiln version)", "sentAt": "<time>", "url": "the result message on Discord", "read": "{ by: team member's name, at: <time> } or null", "replied": "boolean: a team member replied to it or mentioned the tester" },
+    "AnonymousPost": { "id": "<snowflake> (the thread)", "title": "string", "url": "https://discord.com/channels/<guild>/<thread>", "created": "<time>", "status": "waiting | replied (the Kiln team replied) | solved | closed", "reportId": "<report>", "zip": "team | none", "replies": "the Kiln team's replies, oldest first, at most 50: [Reply]", "others": "number of other players' messages in the post (not passed on)" },
+    "Reply": { "id": "<snowflake> (the message)", "name": "the team member's display name, or Kiln support for the Kiln app", "at": "<time>", "edited": "<time> or null", "text": "their words as plain text (mentions as @name, at most 4000 characters); empty: only attachments; null: the relay could not read them (open the post in Discord)", "attachments": "number of attachments (not passed on)" },
     "Error": { "error": "a stable code", "message": "<text>", "...": "more fields for some codes (below)" }
   },
   "errors": {
@@ -36,7 +38,8 @@
     "expired": [410, "the sign-in expired or was used"],
     "too-big": [413, "has limit (bytes) and, for a zip part, size"],
     "bad-zip": [422, "not one of our report zips; has problem"],
-    "rate-limited": [429, "has retryAt and limit (hour, day or network); reports also lastPost"],
+    "anonymous-off": [403, "reports without a Discord sign-in are off on the relay (RELAY_ANON_REPORTS); sign in, or save the report"],
+    "rate-limited": [429, "has retryAt and limit (hour, day, network, or anonymous: everyone's reports without a sign-in); reports also lastPost; reports without a sign-in also sent"],
     "slow-down": [429, "has retryAfter (seconds); also the Retry-After header"],
     "internal": [500, "a bug on the relay"],
     "discord-refused": [502, "Discord refused the relay's request (a 4xx but 429); has discordStatus, discordCode (or null) and discordMessage (Discord's reason in one line, or null). On our side, not the player's connection"],
@@ -269,6 +272,47 @@
       "method": "DELETE", "path": "/me?posts=1", "auth": true,
       "answer": { "status": 200, "body": { "ok": true, "forgotten": { "posts": 1, "results": 0 } } },
       "notes": "Without posts=1 the posts stay on Discord (their zips are still deleted at once). Ends every session of the player."
+    },
+    {
+      "name": "without Discord: send a report (zip to the team)",
+      "method": "POST", "path": "/reports/anonymous",
+      "request": "multipart/form-data: draft (JSON) {\"title\":\"Mods don't load since the game update\",\"kind\":\"noload\",\"text\":\"It worked yesterday.\",\"zip\":\"team\"}, zip (file, the report zip)",
+      "answer": { "status": 201, "body": { "post": { "id": "<snowflake>", "title": "Mods don't load since the game update", "url": "<url>", "created": "<time>", "status": "waiting", "reportId": "<report>", "zip": "team", "replies": [], "others": 0 }, "key": "<token>", "reportId": "<report>", "known": null, "tags": ["Mods", "Linux"] } },
+      "notes": "No Authorization header: nothing ties the report to an account and the post names nobody. The draft as for /reports, but zip is team (the default) or none (public: 400). key (43 base64url characters) is the only way to the post's replies and to deleting it: keep it with the report; the relay keeps its SHA-256 only. Limits: 2 an hour and 5 a day per network, 100 a day from everyone, and the network's 20 a day shared with signed-in reports. Off unless the relay's RELAY_ANON_REPORTS is on."
+    },
+    {
+      "name": "without Discord: sending is off",
+      "method": "POST", "path": "/reports/anonymous",
+      "request": "multipart/form-data: draft, zip",
+      "answer": { "status": 403, "body": { "error": "anonymous-off", "message": "<text>" } },
+      "notes": "The two /anonymous endpoints answer the same while it is off."
+    },
+    {
+      "name": "without Discord: too many from this network this hour",
+      "method": "POST", "path": "/reports/anonymous",
+      "request": "multipart/form-data: draft, zip",
+      "answer": { "status": 429, "body": { "error": "rate-limited", "message": "<text>", "retryAt": "<time>", "limit": "hour", "sent": 2, "lastPost": null } },
+      "notes": "limit hour (2) or day (5) per network, network (20 a day, with signed-in reports), anonymous (100 a day from everyone); sent: how many that limit takes."
+    },
+    {
+      "name": "without Discord: the replies",
+      "method": "POST", "path": "/anonymous/posts",
+      "request": { "keys": ["<token>", "<token>"] },
+      "answer": { "status": 200, "body": { "posts": [{ "id": "<snowflake>", "title": "Mods don't load since the game update", "url": "<url>", "created": "<time>", "status": "replied", "reportId": "<report>", "zip": "team", "replies": [{ "id": "<snowflake>", "name": "Rowan", "at": "<time>", "edited": null, "text": "Turn off Night Sky until 0.4 is out.", "attachments": 0 }], "others": 1 }, null] } },
+      "notes": "1 to 20 keys; each key's post in the same order, null for a key the relay doesn't know (deleted, or gone after its time: 90 days after Solved or Closed, or 30 days without this call). Ask when the page opens and every 5 minutes; answered from the relay's database, nothing reaches Discord. Only the Kiln team's replies (the Kiln Team role, or the Kiln app) are passed on, never other players'."
+    },
+    {
+      "name": "without Discord: Delete my post",
+      "method": "POST", "path": "/anonymous/delete",
+      "request": { "key": "<token>" },
+      "answer": { "status": 200, "body": { "ok": true } },
+      "notes": "Deletes the post on Discord, the team's copy of its zip and what the relay keeps of it."
+    },
+    {
+      "name": "without Discord: Delete my post, unknown key",
+      "method": "POST", "path": "/anonymous/delete",
+      "request": { "key": "<token>" },
+      "answer": { "status": 404, "body": { "error": "not-found", "message": "<text>" } }
     },
     {
       "name": "health",

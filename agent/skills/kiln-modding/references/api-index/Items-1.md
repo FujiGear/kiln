@@ -301,6 +301,7 @@ enum: Code, Upgrade, Game
 ## GearLayout `0.2.34` — A player's gear and the player's own backpack and storage cells, changed together: up to 20 gear slots (`GearLayoutSlot`) and up to 32 cells that must be empty now...
 - `GearLayout(EquipmentSetScope Scope, IReadOnlyList<GearLayoutSlot> Slots, IReadOnlyList<SlotId>? ExpectEmpty = null)`
 - `ExpectEmpty { get; init; } -> IReadOnlyList<SlotId>` — The cells that must be empty now (a copy; empty when none were given).
+- `Ranged { get; init; } -> RangedLayout?` `upcoming` — Optional staff/bow selection in the same transaction.
 - `Scope { get; init; } -> EquipmentSetScope` — This process, this server world and this session of the player.
 - `Slots { get; init; } -> IReadOnlyList<GearLayoutSlot>` — The gear slots (a copy of the list it was made with).
 
@@ -321,6 +322,7 @@ enum: Code, Upgrade, Game
 - `Indeterminate { get; } -> bool` — True for `GearLayoutStatus.Indeterminate`: something may have changed; read the gear and the storages back before...
 - `Ok { get; } -> bool` — True for Done, NoChange and Simulated.
 - `Player { get; init; } -> EntityId` — The player.
+- `RangedCell { get; init; } -> SlotId` `upcoming` — The selected ranged cell after the layout; guaranteed by the executor's final check on Done.
 - `Reason { get; init; } -> string?` — Why, for anything but Done, NoChange and Simulated; it starts with its code (`Stale: ...`, `NoRoom: ...`...
 - `Slots { get; init; } -> IReadOnlyList<EquipmentSlotChange>` — The equipment slots a commit changed (a copy).
 - `Status { get; init; } -> GearLayoutStatus` — The outcome.
@@ -339,7 +341,7 @@ enum: Code, Upgrade, Game
 - `Worn { get; init; } -> ItemInstanceRef` — The item the slot holds now (with its kiln.items stamp), or none.
 
 ## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
-enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable
+enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `upcoming`
 
 ## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
 - `From { get; } -> ItemRarity` — The rarity before.
@@ -584,3 +586,6 @@ enum: Transaction, Transfer, Observed
 - `Item { get; } -> ItemInstanceRef` — The item (the same entity and stamp before and after).
 - `Step { get; } -> ulong` — The step it was reported in.
 - `To { get; } -> ItemLocation` — Where it is now.
+
+## ItemRarity — The rarity of an item, from Common (the lowest) to Legendary (the highest).
+enum: Common, Uncommon, Rare, Epic, Legendary

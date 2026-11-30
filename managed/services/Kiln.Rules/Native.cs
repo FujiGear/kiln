@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Mirror of native/core/abi/services/kiln_rules.h (kiln.rules v1, the 56-byte player struct). Blittable only; the native side static_asserts the sizes.
+// Mirror of native/core/abi/services/kiln_rules.h (kiln.rules v1, the 68-byte player struct). Blittable only; the native side static_asserts the sizes.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -14,11 +14,16 @@ internal static unsafe class RulesNative
         IgnoreShroud = 0x10, IgnoreBasePermissions = 0x20, ShroudFreeze = 0x40, GlideUnlimited = 0x80, GlideBoost = 0x100,
         FreeCrafting = 0x200, KeepConsumables = 0x400, CharacterFlight = 0x800, FlightBaseOnly = 0x1000, GlideSteer = 0x2000,
         NoClip = 0x4000;  // since 0.2.0-dev.27
+    // since 0.2.0-dev.32.2: more build-cursor refusals (EMBER #12)
+    public const uint IgnoreTooFar = 0x8000, IgnoreOccupied = 0x10000, IgnoreSurfaceAngle = 0x20000, IgnoreTerrainMaterial = 0x40000,
+        IgnoreWater = 0x80000;
 
     // KilnRulesStatus.hooks
     public const uint HookFly = 0x01, HookCursor = 0x02, HookCosts = 0x04, HookDig = 0x08, HookZone = 0x10, HookShroud = 0x20,
         HookGlide = 0x40, HookMap = 0x80, HookCraft = 0x100, HookCraftUi = 0x200, HookConsume = 0x400, HookConsumeBuff = 0x800, HookFlight = 0x1000,
-        HookGlideSteer = 0x2000, HookNoClip = 0x4000;
+        HookGlideSteer = 0x2000, HookNoClip = 0x4000,
+        HookCursorOccupied = 0x10000, HookCursorReported = 0x20000,
+        HookPlayerCompass = 0x40000, HookPlayerNameplate = 0x80000, HookPlayerNear = 0x100000, HookPlayerNearExtra = 0x200000;  // since 0.2.0-dev.32.2
 
     // map_reveal modes
     public const uint MapDefault = 0, MapRadius = 1, MapWhole = 2;
@@ -57,6 +62,9 @@ internal static unsafe class RulesNative
         public float GlideCoast;
         public float GlideClimb;
         public float GlideSteerLimit;  // since 0.2.0-dev.24 (was reserved, 0): degrees
+        public float PlayerCompassDistance;  // since 0.2.0-dev.32.2; metres, 0 = vanilla
+        public float PlayerNameplateDistance;
+        public float PlayerNearDistance;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -159,6 +167,8 @@ internal static unsafe class RulesNative
         Size = (uint)sizeof(Player), Flags = p.Flags, BuildCost = p.BuildCost, BuildRefund = p.BuildRefund, DigDamage = p.DigDamage,
         ShroudFloor = p.ShroudFloor, GlideSink = p.GlideSink, GlideThrust = p.GlideThrust, GlideMaxSpeed = p.GlideMaxSpeed,
         GlideLift = p.GlideLift, GlideCoast = p.GlideCoast, GlideClimb = p.GlideClimb, GlideSteerLimit = p.GlideSteerLimit,
+        PlayerCompassDistance = p.PlayerCompassDistance ?? 0, PlayerNameplateDistance = p.PlayerNameplateDistance ?? 0,
+        PlayerNearDistance = p.PlayerNearDistance ?? 0,
     };
 
     public static string Text(byte* p, int max)
@@ -172,7 +182,8 @@ internal static unsafe class RulesNative
 /// <summary>The part of a player's rules the native hooks apply (and a Kiln client gets).</summary>
 internal readonly record struct RulesNativePart(uint Flags, float BuildCost, float BuildRefund, float DigDamage,
     float ShroudFloor = 0f, float GlideSink = 1f, float GlideThrust = 0f, float GlideMaxSpeed = 0f, float GlideLift = 0f,
-    float GlideCoast = 0f, float GlideClimb = 0f, float GlideSteerLimit = 0f, float SkillCost = 1f, int SkillDiscount = 0)
+    float GlideCoast = 0f, float GlideClimb = 0f, float GlideSteerLimit = 0f, float SkillCost = 1f, int SkillDiscount = 0,
+    float? PlayerCompassDistance = null, float? PlayerNameplateDistance = null, float? PlayerNearDistance = null)
 {
     public static readonly RulesNativePart Default = new(0, 1f, 1f, 1f);
     public bool IsDefault => this == Default;

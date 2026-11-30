@@ -21,8 +21,9 @@
 //   Move(from, to)    the game's slot transfer of a worn item that had to pass through an explicit empty cell (it
 //                     returns into the cell its replacement came from: an exchange), after its replacement left that cell.
 // Every cell a step reads or writes is one the layout names (a source, a return cell, an explicit empty), each read again
-// in the staged transaction before the step runs. No named cell is one an equipment selection names (an arrow, spell, bait
-// or ranged weapon the game selects where it lies, an empty one too): what lands there would be what that slot holds.
+// in the staged transaction before the step runs. A gear-only request never names a cell an equipment selection names
+// (an arrow, spell, bait or ranged weapon selected where it lies, an empty one too). Internal RangedIntent releases only
+// its expected slot-12 cell: Deselect first, the cell moves, Select last; the v1 ABI remains gear-only.
 #pragma once
 #include <algorithm>
 #include <cstdint>
@@ -35,14 +36,36 @@
 
 namespace kitems::sets {
 
-enum class LayoutOp : uint8_t { Remove = 1, Fill = 2, Move = 3 };
+struct RangedIntent {
+    bool present = false;
+    uint64_t expect_cell = 0;
+    uint32_t expect_pide = 0;
+    uint64_t source_cell = 0;
+    uint32_t want_pide = 0;
+    uint32_t want_item = 0;
+    uint64_t final_cell = 0;
+    uint64_t old_return = 0;
+    uint32_t expect_item = 0, expect_stamp = 0, want_stamp = 0;  // populated by the stamped ABI request
+};
+
+inline RangedIntent ranged_intent(const KilnLayoutRangedV1& r) {
+    RangedIntent out;
+    out.present = r.size != 0;
+    out.expect_cell = r.expect_cell, out.expect_pide = r.expect_entity;
+    out.source_cell = r.source_cell, out.want_pide = r.want_entity, out.want_item = r.want_item;
+    out.final_cell = r.final_cell, out.old_return = r.old_return;
+    out.expect_item = r.expect_item, out.expect_stamp = static_cast<uint32_t>(r.expect_stamp), out.want_stamp = static_cast<uint32_t>(r.want_stamp);
+    return out;
+}
+
+enum class LayoutOp : uint8_t { Remove = 1, Fill = 2, Move = 3, Deselect = 4, Select = 5 };
 
 struct LayoutStep {
     LayoutOp op = LayoutOp::Remove;
-    uint8_t game_slot = 0;  // Remove, Fill: keen::EquipmentSlot
+    uint8_t game_slot = 0;  // Remove, Fill, Deselect, Select: keen::EquipmentSlot
     uint8_t entry = 0xFF;   // the layout entry it serves
     uint32_t item = 0, pide = 0, stamp = 0;
-    uint64_t from = 0, to = 0;  // Remove: the slot's equipment cell -> to; Fill: from -> the slot; Move: from -> to
+    uint64_t from = 0, to = 0;  // Remove/Move: from -> to; Fill: from -> the slot; Deselect/Select: the old/final cell in from
 };
 
 struct LayoutPlan {
@@ -73,8 +96,10 @@ inline bool layout_slot(uint8_t game_slot) { return game_slot <= 11 || game_slot
 inline bool layout_cell(uint64_t c) { return c != 0 && (c >> 40) == 0 && KILN_SLOT_INDEX(c) < kSlotsPerPage && KILN_SLOT_INVENTORY(c) != 0; }
 
 // The request as the C ABI allows it (kiln_items_layout.h). False with the reason.
-inline bool valid_layout(const KilnLayoutSlotV1* e, uint32_t count, const uint64_t* empties, uint32_t empty_count, char* why, size_t cap) {
-    if (count == 0 || count > KILN_LAYOUT_MAX_SLOTS || !e) return std::snprintf(why, cap, "a layout names 1 to 20 slots"), false;
+inline bool valid_layout(const KilnLayoutSlotV1* e, uint32_t count, const uint64_t* empties, uint32_t empty_count, char* why, size_t cap,
+                         bool has_ranged = false) {
+    if ((!count && !has_ranged) || count > KILN_LAYOUT_MAX_SLOTS || (count && !e))
+        return std::snprintf(why, cap, "%s", has_ranged ? "a layout names 1 to 20 slots, or a ranged change" : "a layout names 1 to 20 slots"), false;
     if (empty_count > KILN_LAYOUT_MAX_EMPTIES || (empty_count && !empties)) return std::snprintf(why, cap, "a layout names at most 32 empty cells"), false;
     bool seen[kSelectionSlots] = {};
     for (uint32_t i = 0; i < count; ++i) {
@@ -132,6 +157,31 @@ inline bool valid_layout(const KilnLayoutSlotV1* e, uint32_t count, const uint64
     return true;
 }
 
+// Read a ranged tail only after both opt-in checks. V1 callers may allocate exactly 112 bytes.
+inline bool valid_layout_request(const KilnLayoutRequestV1* r, KilnLayoutRangedV1* ranged, char* why, size_t cap) {
+    *ranged = {};
+    if (!r || r->size < KILN_LAYOUT_REQUEST_V1_SIZE || !r->player || r->reserved ||
+        (r->flags & ~(KILN_LAYOUT_REQUEST_DRY_RUN | KILN_LAYOUT_REQUEST_RANGED)))
+        return std::snprintf(why, cap, "bad layout request size, player, flags or reserved field"), false;
+    const bool has = (r->flags & KILN_LAYOUT_REQUEST_RANGED) != 0;
+    if (has) {
+        if (r->size < sizeof(KilnLayoutRequestV1) || !r->ranged)
+            return std::snprintf(why, cap, "the ranged flag needs a 120-byte request and a ranged pointer"), false;
+        const KilnLayoutRangedV1& v = *r->ranged;
+        auto identity = [](uint32_t entity, uint32_t item, uint64_t stamp) {
+            return entity ? entity >= 1024 && entity <= 0x7FFFFFFFu && item && stamp && stamp <= UINT32_MAX : item == 0 && stamp == 0;
+        };
+        if (v.size != sizeof v || v.reserved || !identity(v.expect_entity, v.expect_item, v.expect_stamp) ||
+            !identity(v.want_entity, v.want_item, v.want_stamp) ||
+            (v.expect_entity ? !layout_cell(v.expect_cell) : v.expect_cell != 0 || v.old_return != 0) ||
+            (v.want_entity ? !layout_cell(v.source_cell) || !layout_cell(v.final_cell) : v.source_cell != 0 || v.final_cell != 0) ||
+            (v.old_return && !layout_cell(v.old_return)))
+            return std::snprintf(why, cap, "bad ranged size, reserved field, stamped identity or cell"), false;
+        *ranged = v;
+    }
+    return valid_layout(r->slots, r->slot_count, r->empty_cells, r->empty_count, why, cap, has);
+}
+
 namespace layout_detail {
 
 // Where a cell of the model lies.
@@ -186,7 +236,7 @@ inline Tok tok(const Stack* s) {
 // Kiln does not run (a cell that is not the player's own, an item that does not fit, a storage filter, no cell to pass
 // through). NoChange: every entry is an expectation only.
 inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint32_t count, const uint64_t* empties, uint32_t empty_count,
-                              const LayoutRules& rules) {
+                              const LayoutRules& rules, const RangedIntent& ranged = {}) {
     using namespace layout_detail;
     LayoutPlan p;
 #define KLAY_END(st, code, entry, ...)                          \
@@ -210,8 +260,10 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
     auto writable = [&](uint64_t c) { return dom.of(c) != Where::Storage || !rules.writable || rules.writable(rules.ctx, c); };
     // the equipment slot whose selection names cell `c` (an item selected where it lies, or a spent stack's empty cell), or -1
     auto selected_by = [&](uint64_t c) -> int {
-        for (uint32_t y = 0; y < kSelectionSlots; ++y)
+        for (uint32_t y = 0; y < kSelectionSlots; ++y) {
+            if (ranged.present && y == static_cast<uint32_t>(selection_index(12)) && c == ranged.expect_cell) continue;
             if (m.equipment[y] == c) return game_slot_of(static_cast<int>(y));
+        }
         return -1;
     };
 #define KLAY_CELL(c, entry, role)                                                                                                         \
@@ -224,6 +276,52 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
                      "the storage of %s %u:%u cannot be changed now (player storage persistence is unavailable, or the storage is going "  \
                      "away): nothing changed", role, KILN_SLOT_INVENTORY(c), KILN_SLOT_INDEX(c));                                        \
     } while (0)
+    // The ranged selection is independent of equipment-page cells. Release only its own protection, then put its
+    // ordinary cell moves in the same graph as the gear moves; deselection brackets the graph before final selection.
+    const uint64_t ranged_cell = ranged.present ? m.equipment[selection_index(12)] : 0;
+    const Stack* old_ranged = ranged_cell ? stack(ranged_cell) : nullptr;
+    uint64_t ranged_source = ranged.source_cell;
+    if (ranged.present) {
+        const uint32_t old_pide = old_ranged && !is_empty(*old_ranged) ? pide_of(*old_ranged) : 0;
+        if (ranged_cell != ranged.expect_cell || old_pide != ranged.expect_pide ||
+            (ranged.expect_item && (!old_ranged || old_ranged->item != ranged.expect_item)) ||
+            (ranged.expect_stamp && stamp_of(old_pide) != ranged.expect_stamp))
+            KLAY_STALE(UINT32_MAX, "the ranged selection cell or item entity is not what the layout expects");
+        if (ranged_cell && (!old_ranged || is_empty(*old_ranged) || !old_pide || old_ranged->count != 1))
+            KLAY_REFUSE(KILN_SET_REFUSAL_SHAPE, UINT32_MAX, "the selected ranged cell does not hold one item entity that can be deselected");
+        if (ranged_cell) KLAY_CELL(ranged_cell, UINT32_MAX, "selected ranged cell");
+        if (ranged.old_return) {
+            if (!old_ranged || !layout_cell(ranged.old_return) || !own(ranged.old_return))
+                KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, UINT32_MAX, "the ranged old_return must be a cell of the player's backpack or own storages");
+            KLAY_CELL(ranged.old_return, UINT32_MAX, "ranged return cell");
+            if (!accepts(ranged.old_return, old_ranged->item))
+                KLAY_REFUSE(KILN_SET_REFUSAL_FILTERED, UINT32_MAX, "the ranged return cell's storage filter refuses the old weapon");
+        }
+        if (ranged.final_cell) {
+            if (!layout_cell(ranged.final_cell) || dom.of(ranged.final_cell) != Where::Backpack)
+                KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, UINT32_MAX, "the ranged final_cell must be in the player's linked backpack, not PlayerStorage");
+            KLAY_CELL(ranged.final_cell, UINT32_MAX, "ranged final cell");
+            const Stack* final = stack(ranged.final_cell);
+            if (final && !is_empty(*final) && final->pide == ranged.want_pide && final->item == ranged.want_item) ranged_source = ranged.final_cell;
+            const Stack* incoming = stack(ranged_source);
+            if (!ranged.want_pide || !incoming || is_empty(*incoming) || incoming->pide != ranged.want_pide || incoming->item != ranged.want_item || incoming->count != 1 ||
+                (ranged.want_stamp && stamp_of(ranged.want_pide) != ranged.want_stamp))
+                KLAY_STALE(UINT32_MAX, "the wanted ranged item entity is not in source_cell or already in final_cell");
+            if (!layout_cell(ranged_source) || !own(ranged_source))
+                KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, UINT32_MAX, "the ranged source must be in the player's backpack or own storages");
+            KLAY_CELL(ranged_source, UINT32_MAX, "ranged source cell");
+            if (const uint8_t t = rules.slot_type ? rules.slot_type(ranged.want_item, rules.ctx) : 0; t && t != slot_type_of(12))
+                KLAY_REFUSE(KILN_SET_REFUSAL_SLOT_TYPE, UINT32_MAX, "the incoming item is not a ranged weapon (staff or bow)");
+            if (ranged.want_pide == ranged.expect_pide && ranged.old_return && ranged.old_return != ranged.final_cell)
+                KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, UINT32_MAX, "one ranged weapon cannot finish in both old_return and a different final_cell");
+        } else if (ranged.want_pide || ranged.want_item || ranged.source_cell) {
+            KLAY_REFUSE(KILN_SET_REFUSAL_SHAPE, UINT32_MAX, "a ranged clear carries no incoming item or source cell");
+        }
+        for (uint32_t i = 0; i < count; ++i)
+            if ((e[i].incoming_kind && (e[i].incoming_entity == ranged.expect_pide || e[i].incoming_entity == ranged.want_pide)) ||
+                (e[i].worn_kind && (e[i].worn_entity == ranged.expect_pide || e[i].worn_entity == ranged.want_pide)))
+                KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, i, "one item entity cannot be both a ranged weapon and a worn-gear change");
+    }
     // ---- the expectations, and that every cell is the player's own ----
     for (uint32_t i = 0; i < count; ++i) {
         const KilnLayoutSlotV1& s = e[i];
@@ -248,7 +346,8 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
                 KLAY_REFUSE(KILN_SET_REFUSAL_FILTERED, i, "the storage of return cell %u:%u does not take item 0x%08x (its filter)",
                             KILN_SLOT_INVENTORY(s.return_cell), KILN_SLOT_INDEX(s.return_cell), s.worn_item);
             const Stack* r = stack(s.return_cell);
-            bool vacated = false;  // the source cell of an item the layout equips
+            bool vacated = ranged.present && ((ranged.final_cell && ranged_source == s.return_cell && ranged_source != ranged.final_cell) ||
+                                              (ranged.old_return && ranged_cell == s.return_cell && ranged.old_return != ranged_cell));
             for (uint32_t j = 0; j < count; ++j) vacated = vacated || (e[j].incoming_kind && e[j].source_cell == s.return_cell);
             if (r && !is_empty(*r) && !vacated)
                 KLAY_STALE(i, "return cell %u:%u of equipment slot %u holds item 0x%08x, and nothing in the layout moves it out",
@@ -287,6 +386,7 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
         bool worn = false, done = false;
         uint32_t e = 0;
         uint64_t from = 0, to = 0;  // locations: a cell, or kEq | the selection index of a slot
+        bool ranged = false;       // a cell-to-cell move, not a gear slot's remove/fill
     };
     constexpr uint64_t kEq = 1ull << 62;
     std::vector<Mv> mv;
@@ -295,7 +395,29 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
         if (e[i].worn_kind) mv.push_back(Mv{true, false, i, loc, e[i].return_cell});
         if (e[i].incoming_kind) mv.push_back(Mv{false, false, i, e[i].source_cell, loc});
     }
-    if (mv.empty()) return p;  // expectations only: NoChange
+    if (ranged.present) {
+        if (old_ranged) {
+            LayoutStep s;
+            s.op = LayoutOp::Deselect, s.game_slot = 12;
+            s.from = ranged_cell, s.item = old_ranged->item, s.pide = old_ranged->pide, s.stamp = stamp_of(s.pide);
+            p.steps.push_back(s);
+            if (ranged.old_return && ranged.old_return != ranged_cell && (!ranged.final_cell || ranged.want_pide != ranged.expect_pide))
+                mv.push_back(Mv{true, false, UINT32_MAX, ranged_cell, ranged.old_return, true});
+        }
+        if (ranged.final_cell && ranged_source != ranged.final_cell)
+            mv.push_back(Mv{false, false, UINT32_MAX, ranged_source, ranged.final_cell, true});
+    }
+    if (mv.empty() && !ranged.present) return p;  // expectations only: NoChange
+    for (size_t i = 0; i < mv.size(); ++i) {
+        for (size_t j = 0; j < i; ++j)
+            if (mv[i].from == mv[j].from || mv[i].to == mv[j].to)
+                KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, mv[i].e, "two layout moves use the same source or destination");
+        if (!(mv[i].to & kEq) && stack(mv[i].to) && !is_empty(*stack(mv[i].to))) {
+            bool vacated = false;
+            for (const Mv& other : mv) vacated = vacated || other.from == mv[i].to;
+            if (!vacated) KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, mv[i].e, "a layout destination is occupied and no layout move vacates it");
+        }
+    }
     std::vector<std::pair<uint64_t, bool>> occ;  // location -> holds something now
     auto held = [&](uint64_t loc) -> bool& {
         for (auto& o : occ)
@@ -312,6 +434,13 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
     };
     auto step_of = [&](const Mv& x, uint64_t to) {
         LayoutStep s;
+        if (x.ranged) {
+            const Stack* moving = stack(x.from);
+            s.op = LayoutOp::Move, s.game_slot = 12;
+            s.item = moving->item, s.pide = moving->pide, s.stamp = stamp_of(s.pide);
+            s.from = x.from, s.to = to;
+            return s;
+        }
         s.game_slot = e[x.e].equipment_slot;
         s.entry = static_cast<uint8_t>(x.e);
         if (x.worn) {
@@ -375,34 +504,43 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
             if (mv[r].worn && (w == SIZE_MAX || mv[r].e < mv[w].e)) w = r;
         if (w == SIZE_MAX) KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, UINT32_MAX, "the layout cannot be planned (a cycle without a worn item)");
         const uint32_t x = mv[w].e;
+        const LayoutStep opening = step_of(mv[w], 0);
         uint64_t through = 0;
-        for (uint64_t c : named)
-            if (!through && !held(c) && accepts(c, e[x].worn_item)) through = c;
+        const bool ranged_cycle = std::any_of(ring.begin(), ring.end(), [&](size_t r) { return mv[r].ranged; });
+        for (size_t n = 0; n < named.size(); ++n) {
+            if (ranged_cycle && n >= empty_count) break;  // every cycle involving ranged moves uses an expressly named empty scratch cell
+            const uint64_t c = named[n];
+            if (!through && !held(c) && accepts(c, opening.item)) through = c;
+        }
         if (!through)
             KLAY_REFUSE(KILN_SET_REFUSAL_NO_ROOM, x,
                         "equipment slot %u's item returns into a cell an incoming item still occupies (an exchange): it passes through one empty cell, and "
-                        "the layout names none that is free then (an explicit empty, or a return cell) and takes the item", e[x].equipment_slot);
-        p.steps.push_back(step_of(mv[w], through));  // the removal into the cell it passes through
+                        "the layout names none that is free then (an explicit empty, or a return cell) and takes the item", opening.game_slot);
+        p.steps.push_back(step_of(mv[w], through));  // the removal or ordinary move into the cell it passes through
         held(through) = true;
         held(mv[w].from) = false;
         mv[w].done = true;
         std::vector<size_t> rest(ring.begin(), ring.end());
         drain(&rest);
-        if (held(e[x].return_cell)) KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, x, "the layout cannot be planned (an exchange does not close)");
-        LayoutStep s;
+        if (held(mv[w].to)) KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, x, "the layout cannot be planned (an exchange does not close)");
+        LayoutStep s = opening;
         s.op = LayoutOp::Move;
-        s.game_slot = e[x].equipment_slot;
-        s.entry = static_cast<uint8_t>(x);
-        s.item = e[x].worn_item, s.pide = e[x].worn_entity, s.stamp = static_cast<uint32_t>(e[x].worn_stamp);
-        s.from = through, s.to = e[x].return_cell;
+        s.from = through, s.to = mv[w].to;
         p.steps.push_back(s);
         held(through) = false;
-        held(e[x].return_cell) = true;
+        held(mv[w].to) = true;
     }
     // P: the paths, back to front
     drain(nullptr);
     for (const Mv& x : mv)
         if (!x.done) KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, x.e, "the layout cannot be planned");
+    if (ranged.present && ranged.final_cell) {
+        LayoutStep s;
+        s.op = LayoutOp::Select, s.game_slot = 12;
+        s.from = ranged.final_cell, s.item = ranged.want_item, s.pide = ranged.want_pide, s.stamp = stamp_of(s.pide);
+        p.steps.push_back(s);
+    }
+    if (p.steps.empty()) return p;
     if (p.steps.size() > kMaxSteps) KLAY_REFUSE(KILN_SET_REFUSAL_TOO_MANY_STEPS, UINT32_MAX, "the layout needs more than %u steps", kMaxSteps);
     p.status = LayoutPlan::Planned;
     return p;
@@ -413,7 +551,7 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
 }
 
 // The layout as a set's entries, for the decision (PlayerEquippingEvent): what each slot gets.
-inline uint32_t layout_set_ops(const KilnLayoutSlotV1* e, uint32_t count, KilnSetOpV1* out) {
+inline uint32_t layout_set_ops(const KilnLayoutSlotV1* e, uint32_t count, KilnSetOpV1* out, const KilnLayoutRangedV1* ranged = nullptr) {
     for (uint32_t i = 0; i < count; ++i) {
         KilnSetOpV1 o{};
         o.size = sizeof o;
@@ -426,6 +564,13 @@ inline uint32_t layout_set_ops(const KilnLayoutSlotV1* e, uint32_t count, KilnSe
         }
         out[i] = o;
     }
+    if (ranged && ranged->size) {
+        KilnSetOpV1 o{};
+        o.size = sizeof o, o.equipment_slot = 12;
+        o.kind = ranged->want_entity ? 1 : 0;
+        o.item_entity = ranged->want_entity, o.item_id = ranged->want_item, o.instance_stamp = ranged->want_stamp;
+        out[count++] = o;
+    }
     return count;
 }
 
@@ -434,6 +579,9 @@ class LayoutEngine : public SetEngine {
 public:
     // the staged stack of one cell (all zero when empty); false: the call faulted
     virtual bool peek(uint64_t cell, Stack* out) = 0;
+    // the game's selection removal of game_slot (cell none) for item entity pide of item, queued in the open
+    // transaction, no move: *error 0 when it took
+    virtual bool deselect(uint8_t game_slot, uint32_t pide, uint32_t item, uint8_t* error) = 0;
     // the game's selection removal of `game_slot` (cell none, item entity `pide` of `item`), then its slot transfer from
     // `equipped` into `to`: *error 0 when both took
     virtual bool remove_to(uint8_t game_slot, uint64_t equipped, uint64_t to, uint32_t pide, uint32_t item, uint8_t* error) = 0;
@@ -471,7 +619,7 @@ inline std::vector<CellChange> cell_deltas(const SetModel& before, const SetMode
 // Whether `after` is what the layout asks: each named slot holds its incoming item (or nothing), each worn item lies in
 // its return cell, each source and explicit empty cell is empty (unless it is a return cell), every other slot and cell
 // of the model is as before, and the stacks, item entities, owners, the trees and the action bars are conserved.
-inline bool layout_desired(const SetModel& before, const SetModel& after, const SetJob& j, char* why, size_t cap) {
+inline bool layout_desired(const SetModel& before, const SetModel& after, const SetJob& j, char* why, size_t cap, const RangedIntent& ranged = {}) {
     bool named[kSelectionSlots] = {};
     std::vector<uint64_t> touched;
     for (const KilnLayoutSlotV1& s : j.layout) {
@@ -492,15 +640,39 @@ inline bool layout_desired(const SetModel& before, const SetModel& after, const 
         }
         if (s.incoming_kind) touched.push_back(s.source_cell);
     }
+    uint64_t old_ranged_end = 0;
+    if (ranged.present) {
+        named[selection_index(12)] = true;
+        const SlotValue selected = cell_value(after, ranged.final_cell);
+        if (after.equipment[selection_index(12)] != ranged.final_cell || selected.pide != ranged.want_pide || selected.item != ranged.want_item)
+            return std::snprintf(why, cap, "the ranged selection is not final_cell with the wanted item entity (or raw zero for a clear)"), false;
+        if (ranged.expect_pide) {
+            old_ranged_end = ranged.old_return ? ranged.old_return
+                            : ranged.final_cell && ranged.want_pide == ranged.expect_pide ? ranged.final_cell : ranged.expect_cell;
+            const SlotValue old = cell_value(after, old_ranged_end), was = cell_value(before, ranged.expect_cell);
+            if (old.pide != ranged.expect_pide || old.item != was.item || old.stamp != was.stamp)
+                return std::snprintf(why, cap, "the old ranged weapon is not in old_return, its unchanged cell, or its requested final_cell"), false;
+            touched.push_back(ranged.expect_cell);
+            touched.push_back(old_ranged_end);
+        }
+        if (ranged.final_cell) {
+            const SlotValue already = cell_value(before, ranged.final_cell);
+            const uint64_t source = already.pide == ranged.want_pide && already.item == ranged.want_item ? ranged.final_cell : ranged.source_cell;
+            touched.push_back(source);
+            touched.push_back(ranged.final_cell);
+        }
+    }
     for (uint64_t c : j.empties) touched.push_back(c);
     for (uint64_t c : touched) {
         bool is_return = false;
         for (const KilnLayoutSlotV1& s : j.layout) is_return = is_return || (s.worn_kind && s.return_cell == c);
-        if (!is_return && cell_value(after, c).item != 0)
+        const bool ranged_occupied = ranged.present && ((ranged.final_cell && c == ranged.final_cell) || (old_ranged_end && c == old_ranged_end));
+        if (!is_return && !ranged_occupied && cell_value(after, c).item != 0)
             return std::snprintf(why, cap, "cell %u:%u is not empty after the layout", KILN_SLOT_INVENTORY(c), KILN_SLOT_INDEX(c)), false;
     }
     for (uint32_t x = 0; x < kSelectionSlots; ++x)
-        if (!named[x] && !(exec_detail::value_at(before, x) == exec_detail::value_at(after, x)))
+        if (!named[x] && ((ranged.present && before.equipment[x] != after.equipment[x]) ||
+                          !(exec_detail::value_at(before, x) == exec_detail::value_at(after, x))))
             return std::snprintf(why, cap, "equipment slot %u changed although the layout leaves it out", game_slot_of(static_cast<int>(x))), false;
     for (const LeafRec& l : before.leaves)
         for (const Stack& s : l.s) {
@@ -522,7 +694,7 @@ inline bool layout_desired(const SetModel& before, const SetModel& after, const 
 // (setexec.h execute): stale -> no transaction; refusal or dry run -> rollback once and compare (the canonical model with
 // the storages, and every byte of the program's seven components of every entity of it); commit once, never a rollback
 // after it; a fault: InvariantFailure, nothing repaired.
-inline SetOutcome execute_layout(LayoutEngine& g, const SetJob& job, const LayoutRules& rules) {
+inline SetOutcome execute_layout(LayoutEngine& g, const SetJob& job, const LayoutRules& rules, const RangedIntent& ranged = {}) {
     using namespace exec_detail;
     using namespace layout_detail;
     SetOutcome o;
@@ -572,7 +744,7 @@ inline SetOutcome execute_layout(LayoutEngine& g, const SetJob& job, const Layou
         else std::snprintf(o.reason, sizeof o.reason, "the player's inventory, storages, equipment or item ownership changed since the layout was checked");
         return o;
     }
-    const LayoutPlan plan = plan_layout(now, job.layout.data(), n, job.empties.data(), ne, rules);
+    const LayoutPlan plan = plan_layout(now, job.layout.data(), n, job.empties.data(), ne, rules, ranged);
     o.steps = 0;
     if (plan.status == LayoutPlan::NoChange) return o.status = SetStatus::NoChange, o;
     if (plan.status != LayoutPlan::Planned) {
@@ -618,15 +790,20 @@ inline SetOutcome execute_layout(LayoutEngine& g, const SetJob& job, const Layou
             case LayoutOp::Remove: called = g.remove_to(s.game_slot, from, to, s.pide, s.item, &err); break;
             case LayoutOp::Fill: called = g.equip(from, s.game_slot, &err); break;
             case LayoutOp::Move: called = g.move(from, to, &err); break;
+            case LayoutOp::Deselect: called = g.deselect(12, s.pide, s.item, &err); break;
+            case LayoutOp::Select: called = g.equip(from, 12, &err); break;
         }
-        if (!called) return fault(s.op == LayoutOp::Remove ? "in its removal" : s.op == LayoutOp::Fill ? "in its equip" : "in its slot transfer", true, false);
+        if (!called)
+            return fault(s.op == LayoutOp::Remove ? "in its removal" : s.op == LayoutOp::Fill || s.op == LayoutOp::Select ? "in its equip"
+                         : s.op == LayoutOp::Deselect ? "in its deselection" : "in its slot transfer", true, false);
         ++o.steps;
         if (err != 0) {
             refused = true;
             o.failed_operation = i;
             o.game_error = err;
             std::snprintf(o.reason, sizeof o.reason, "step %u (%s equipment slot %u): the game refused it (error 0x%02x)", i,
-                          s.op == LayoutOp::Remove ? "remove from" : s.op == LayoutOp::Fill ? "equip into" : "pass through a cell for", s.game_slot, err);
+                          s.op == LayoutOp::Remove ? "remove from" : s.op == LayoutOp::Fill ? "equip into" : s.op == LayoutOp::Deselect ? "deselect"
+                          : s.op == LayoutOp::Select ? "select into" : "pass through a cell for", s.game_slot, err);
         }
     }
     at_step = UINT32_MAX;
@@ -676,7 +853,7 @@ inline SetOutcome execute_layout(LayoutEngine& g, const SetJob& job, const Layou
     SnapStatus dst = SnapStatus::Ok;
     if (!g.read(&done, &dst)) return fault("reading the inventory after the commit", true, true);
     char why[160] = "";
-    if (dst == SnapStatus::Ok && layout_desired(now, done, job, why, sizeof why)) {
+    if (dst == SnapStatus::Ok && layout_desired(now, done, job, why, sizeof why, ranged)) {
         o.status = SetStatus::Done;
         o.flags |= kResultCommitted;
         o.changes = deltas(now, done);

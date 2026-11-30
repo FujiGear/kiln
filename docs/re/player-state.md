@@ -182,6 +182,55 @@ real input InputEvade: actions [Ability_Movement_Dodge ActionEvade item (none)],
 ```
 The glider comes from the equipment slot, as the code says (`0x1444a0` with `EquipmentSlot.Glider`). Item use from the main action and quick use keys did not start on this character: a gate in `0xb1410` stays closed, and which one was not traced. Consumption after the trigger was run instead by writing the used item into the trigger context as the game does: 5 mushrooms to 4 through `actor_apply_buff`, the buff in the food slot.
 
+## Jump-type selection (0.2.0-dev.32.2) **[dis] [refl]**
+
+Both pinned copies (server 26430253 / client 26430625) have the same chooser at **S `0x1c4d50` / C `0x425570`**,
+size `0x37e`. Its shared epilogue begins at **S `0x1c50b0` / C `0x4258d0`**, chooser `+0x360`, before
+`movaps xmm6,[rsp+0x40]`; the only `ret` is `+0x37d`, and every return path passes the site. `rbx` still holds the result
+pointer: type byte at `result+8`, status at `result+0`. `rdi` holds the choice context, `rbp` the DynamicLocomotion pointer,
+and `r12` SlopeConfig. **[dis]**
+
+The caller S `0xb4590` / C `0x2c9040` stores its iterator's ProgramContext into the choice context's first slot
+(`+0xa7/+0xaa`), passes that block as `rdx` (`+0x31c`) and calls the chooser (`+0x34c`). Entity comes from resolved
+`world/CurrentEntityId` (S `0x65b870` / C `0x9bf9e0`). World comes from the ProgramContext's job, resolved
+`items/JobStorage` (S `0x65ba10` / C `0x9bfb80`) and `storage.kind` (8 on these copies): 0 authority, 1 prediction.
+The process side is not a substitute: a host runs both. The native path refuses an unreadable context or another
+storage kind rather than guessing. **[dis]**
+
+`keen::actor::JumpType` is a one-byte `keen::uint8` enum, hash `0x6c948603`, with 20 values 0..19; `Default=1`,
+`Mountain=14`. `PlayerStateId.JumpMountain` is the observation id `0x090e`, **not** the raw type byte.
+Both hash-qualified records in `sigdb/types/{server,client}` agree. **[refl]**
+
+The ordinary steep-ground branch chooses Mountain for `45 degrees < slope < SlopeConfig.slopeDefinition.slidingAngle`
+after its earlier water/climb/hook/double-jump/sliding branches. The lower bound is a literal pi/4, not
+`steepFloorAngle`; the Mountain store is chooser `+0x33c`. Other sliding-jump branches can choose Mountain too.
+The height dispatch S `0x1c4100` / C `0x424920` supplies 2.0 for Default, 1.25 for Mountain/DoubleMountain;
+these are calculation inputs, not measured achieved heights. **[dis]**
+
+### Candidate to applied jump
+
+1. The chooser writes `result+8`; Kiln's synchronous `kiln.jump` callback can replace that candidate at the shared
+   return without changing its status. The caller still performs cost lookup, validation and a later Sprint-to-Default fallback.
+2. A surviving choice goes into `ActorInput.externalTriggerJumpType +0x179`, at caller `+0x735`.
+   `externalTriggerJumpTime +0x180` schedules it.
+3. `actor_jump` S `0x7d550` / C `0x26ad70` reads the pending type at `+0x6e6` and calls the executor at `+0x7a6`.
+   The executor S `0x1c2040` / C `0x422860` **applies velocity before** its `+0x44f` store into
+   `DynamicLocomotion.jumpType +0x154` (count `+0x155` is incremented at `+0x449`). **[dis]**
+
+A later write to DynamicLocomotion changes bookkeeping, not the already-selected impulse. `PlayerJumpEvent` arrives
+in the next Pre, so it is observation, not an equivalent writable callback. Changing a slope threshold is not equivalent
+either: it also changes sliding behavior. Both builds have the selection/execution paths, and the scheduler permits
+`player_control_action_sequence` and `actor_jump` in authority and prediction storage. A prediction-changing mod must
+run the same deterministic policy on server and clients; prediction may replay it. **[dis]**
+
+`native/services/players/tests/jump_sigdb_test.py` checks unique resolution, the full chooser control-flow/register
+contract, both reflected enums and rejection of mutated guards/epilogues. The signature in
+`sigdb/symbols/server.d/player-jump.json` (extended by the client file) scopes the complete return tail to the chooser's
+entry register setup and pins the Mountain, Default and result/status writes: no bare-epilogue fallback.
+The native loop and managed fake-table tests cover ordering, rollback, ownership and passthrough. These are static and
+host checks, **not** observations of live hook execution. Joined-client correction with a deliberately missing mod,
+matched server/client prediction and hosted authority/prediction separation remain unverified in game.
+
 ## Signatures
 `sigdb/symbols/server.d/players.json`, unique on server 26430253 and 26404334 and client 26430625:
 

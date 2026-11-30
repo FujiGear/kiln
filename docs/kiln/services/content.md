@@ -157,6 +157,103 @@ A mod's packs apply whole from one version, never half:
 - Inside one application the layers change under one store lock: no reader that takes it (a drop table being acquired,
   the content sync's export) sees a mix of the old and the new layer.
 
+## Changing the level of a loot roll
+
+Since 0.2.0-dev.32.2, `Content.OnRoll(LootRollHandler)` lets a mod change the four level inputs of **new random
+loot generated when a container or body is opened**. It is not an ordinary delayed event: the handler runs
+synchronously on a game **job thread**, after the randomLoot registry's table modifiers have been composed and
+before the game consumes the context. Dedicated servers and a host's **server world** only; no client or prediction
+world dispatch. Reopening an already-generated inventory does not reroll it. Destruction loot, autonomous pickup
+spawners and fixed/default-inventory drops are outside this callback.
+
+- Guard registration with capability `content.loot_roll`. It is true only when the native kiln.loot hook is installed;
+  otherwise registration throws `NotSupportedException` with the reason. Register in OnLoad, not a registry pass.
+- `LootRoll.Source` is the actual rolling container/body, not necessarily the original dead enemy. `LootRoll.Opener`
+  is the actual guest: it can be `EntityId.None` or a villager. Check Players before treating it as a player, preferably
+  by capturing player identities and levels on the tick as in the example below. Never substitute a nearby player or killer.
+- `LootRoll.SceneNode` is the incoming scene-node id, **not** the randomLoot registry's world-table id. More than one
+  label/scene table may have contributed to the final context. `LootRoll.Kind` is `LootRollKind.Container`.
+- Only `BaseLevel`, `LevelOffset`, `RangeMin` and `RangeMax` are writable. NaN and infinity throw
+  `ArgumentOutOfRangeException`. Handlers see accepted values in registration order; an exception keeps all values
+  from before that handler, is logged once per mod, and does not stop later handlers.
+- Handlers must be fast and deterministic: no blocking, awaiting, tick-thread APIs or retained call state. Use a
+  captured scalar or immutable snapshot for player levels and other live state. Dispose the subscription to stop
+  admissions; unload does so automatically and defers the mod's OnUnload while a handler is still in flight.
+- These are **pre-item-clamp** inputs. The item's own minimum/maximum level still clamps the resulting item later.
+  Kiln provides the framework for a mod's policy; it does not change vanilla loot by itself.
+
+### Fixed roll level
+
+`SetExactLevel(25)` sets base to 25 and offset/range to zero. On a fresh roll it requests level 25 before the
+item definition's later clamp. A negative level is allowed as an input; the game's own rounding/clamping remains.
+
+```csharp
+public sealed class FixedLootLevel : Mod
+{
+    private IDisposable? _roll;
+
+    public override void OnLoad()
+    {
+        if (!Capabilities.Is("content.loot_roll")) return;
+        _roll = Content.OnRoll((ref LootRoll roll) => roll.SetExactLevel(25));
+    }
+
+    public override void OnUnload() => _roll?.Dispose();
+}
+```
+
+### Opener-level floor from captured scalars
+
+Raising base alone is not a floor: base 25, offset -3 and range -2..4 can still roll below 25.
+`SetFloor(25)` raises base enough that `base + offset + min(rangeMin, rangeMax) >= 25`, leaving the other three
+inputs alone and doing nothing when the floor is already satisfied. The helper rounds the required base upward
+when needed; a floor that cannot be represented by a finite base throws without changing the record.
+
+This example gathers **scalar levels for verified players in Pre**, then publishes a dictionary it never mutates
+again. The job callback only reads that snapshot and uses the actual opener key. No player/registry API is called
+from the loot handler, and unknown or villager openers leave the roll unchanged. The snapshot is from the most recent
+Pre, not a live opener-level query inside the generation chain.
+
+```csharp
+using System.Threading;
+
+public sealed class OpenerLevelLootFloor : Mod
+{
+    private IDisposable? _roll;
+    private Dictionary<EntityId, float> _levels = new();
+
+    public override void OnLoad()
+    {
+        if (!Capabilities.Is("content.loot_roll")) return;
+        Context.Tick.Pre += CaptureLevels;
+        _roll = Content.OnRoll((ref LootRoll roll) =>
+        {
+            var levels = Volatile.Read(ref _levels);
+            if (!roll.Opener.IsNone && levels.TryGetValue(roll.Opener, out var floor))
+                roll.SetFloor(floor);
+        });
+    }
+
+    private void CaptureLevels(in TickInfo tick)
+    {
+        var next = new Dictionary<EntityId, float>();
+        if (Capabilities.Is("kiln.players") && Capabilities.Is("kiln.progression"))
+        {
+            foreach (var player in Players.All)
+                if (Progression.Get(player.Entity) is { HasLevel: true } snapshot)
+                    next[player.Entity] = snapshot.Level;
+        }
+        Volatile.Write(ref _levels, next);
+    }
+
+    public override void OnUnload() => _roll?.Dispose();
+}
+```
+
+The native seam/layout is statically checked on both pinned game builds; the listener and unload behavior is tested
+with native host fixtures and managed fake tables. A live game has not yet verified changed chest/body item levels,
+replication/UI results, or job scheduling. See [the RE notes](../../re/content.md#loot-roll-context-ember-13-dev322).
+
 ## Gear values
 A typed face over the item fields of gear, in the numbers the game's own tooltip shows: a server owner writes "power 30" or
 "physical armour 45" instead of solving `damageSetup.dmgMod` or `armorSetup.distribution.physical` by hand. The `gear`
@@ -1287,6 +1384,106 @@ the client (restart too if its boot data was already committed). Rejoining witho
 mechanism. Use `clients: "mod"`, with the matching pack on both sides; `clients: "kiln"` alone does not supply a new tree.
 Shadow-node unlock-state messages are separate from rebuilding that tree. See [skills](skills.md).
 
+## Resident balance synchronization
+
+Since 0.2.0-dev.32.2, content sync can carry changed leaves of gamedata section 8, `balance`. They use the existing
+format-1 document, deflate, parts, ACK and resend protocol, under the balancing resource GUID
+`82706b40-61b1-4b8f-8b23-dcec6971bda1`. Paths on this advanced gamedata wire are game member paths such as
+`playerLevelCap` and `experienceNeedPerLevel[2]`, not the registry names `levelCap` and `xpPerLevel[2]`.
+The receiving native section targets the table its world's BalancingRegistry already holds, never a newer asset override.
+
+The client announces handshake property **`contentBalance: 1` only after native section 8 is discovered and available**.
+The managed assembly alone is not support. Discovery may happen after the join: content sync checks readiness at most once
+a second and reuses the existing HELLO update to announce the change without reconnecting.
+
+A server sends balance leaves only to peers that announced support. Other peers still receive the remaining content,
+but when the server has balance changes they are **not counted as synchronized**: Kiln logs one warning per connection and
+lists their ids in `ContentSync.Status.BalanceNotSynchronizedPeers`. An older receiver's success ACK cannot certify balance
+application. No player is kicked for this flag; a mod chooses its own policy, for example by checking
+`ContentSync.Status.BalanceNotSynchronizedPeers.Contains(peer.Id)` for a `Network.Peers` entry. When the server has no balance
+changes, missing balance support creates no mismatch flag.
+
+With `matchServer` enabled, client-local balance leaves absent from the server's snapshot are reset to the game's original
+values under the server-sync owner. Each new snapshot first removes the previous owner layer; leaving removes it too and
+restores the client's own layers.
+
+**When a balance change reaches joined clients (since 0.2.0-dev.32.2).** Every effective change of a balance leaf (any row, a
+restoration, an owner's removal and sync included; identical values and failed writes are not changes) moves a revision in
+kiln-content, and the server's content sync reads it once per step. When it moved, the server exports and sends at that step
+instead of waiting for its periodic export, so a capable joined client receives and applies the change **within about a step**,
+plus transport time and retries. Several changes inside one step make one export. At most one such prompt export goes per second:
+under rapid changes (a mod changing balance every step) the later changes of that second ride the next one, so a client is at most
+about **1 second** behind. Every other kind of change keeps its timing: a value-only change of items, recipes or other gamedata
+sections, with an unchanged generation/count, still goes at the periodic export (up to about 10 seconds). Peers without
+`contentBalance: 1` still get nothing of balance, and the wire format is unchanged. Without this build's kiln-content.dll (an
+older one does not publish the revision) balance falls back to the periodic export. This is prompt delivery, not a same-step
+activation barrier.
+
+This synchronization backend does **not** activate live balance registry rows: their schema/regmap timing remains restart/boot
+until the separate activation work. Effective cap/per-level-point changes (including restoration and sync) refresh Kiln's own
+progression cache pair immediately and make its next snapshot sample recompute the breakdown. Identical values do not trigger
+refresh work. Loaded characters and loaded items follow too (the two sections below).
+
+### Level cap and XP changes reach the loaded characters (since 0.2.0-dev.32.2, server/host only)
+After an effective change of the level cap (`levelCap`) or of any row the game's XP requirement reads (`xpPerLevel[0..4]`,
+`xpCurve.start`, `.end`, `.levelMax`, `.seed`, `.fromKnowledge`), including a restoration, kiln.progression refreshes every loaded
+player character. A whole batch notifies once; identical values do no work.
+
+- **What changes.** First the character's copied Level maximum becomes the table's current cap, then its XP requirement becomes
+  the game's own value for its resulting level (Kiln calls the game's requirement getter; there is no second formula). Both are
+  marked writes (save and replication), followed by the game's recompute. Earned and pending XP are not touched, and a value that
+  is already right is not written.
+- **Lowering the cap below a character's level clamps the level** to the new cap: the game's own Level formula, the same result
+  its character load gives for a saved level above the cap. Kiln does not grandfather levels; a mod that wants to keep them keeps
+  the cap where it is.
+- **When.** The refresh runs in the server step that follows the change, in a Before stage on the game's `player_level`, so the
+  next level-up already sees the new maximum and requirement. A character at the old cap with enough XP levels up normally.
+- **When the stage cannot run** (native SET is loaded, `systems.wraps` is off, kiln.world refused or disabled the stage, or it is
+  not applied yet at a world's start), Kiln's own progression program does the same refresh **one step late**, right after
+  `player_level`. kiln.log says so once per world: `level cap refresh runs one step late (wrap unavailable: <reason>); a character
+  at the old cap may lose one level's XP in that step`. In that one step, a character sitting at the old cap with at least its
+  requirement in XP has the level-up clamped back by the old maximum and still pays the requirement.
+- **Not covered.** A zero or faulting requirement for a level is not written (kiln.log counts them and names the last
+  character and level). A host client's server world is a server world here; a joined client never runs this (it receives the
+  server's values). Unloaded characters get the cap from the game's own load path when they join.
+- **Not yet seen in a real game**: the order is proven from the game's binaries and Kiln's code (docs/re/progression.md, 2a),
+  the joined client's display and a save/rejoin are not.
+
+### Durability changes reach the loaded items (since 0.2.0-dev.32.2, server/host only)
+The game computes an item's maximum durability once, when the item is set up (`item_durability_init`), from `durability.start`,
+`durability.growth` and the rarity's `rarityDurability` factor, and keeps it on the item. After an effective change of any of those
+seven rows (`durability.start`, `durability.growth`, `rarityDurability.common`, `.uncommon`, `.rare`, `.epic`, `.legendary`),
+including a restoration, kiln.items has the game compute every loaded item's maximum again. A whole batch notifies once; identical
+values do no work.
+
+- **What refreshes.** Every loaded item entity the game computes durability for (it has `Durability` and `UsedItem`), wherever it
+  is: worn, in a backpack, in storage or dropped on the ground. Kiln clears the item's "durability initialized" flag through
+  kiln.items' gear queue (the `DURABILITY_REFRESH` gear write: a marked write, nothing else on the item changes, never a repair),
+  and the game computes the maximum again in the next step with the table as it is then. An item whose flag is already clear is
+  left to the game, which computes it anyway.
+- **Damaged gear keeps its percentage.** The game's own computation keeps current durability at the same share of the new
+  maximum: a sword at 37/120 becomes 46/150. A broken item stays broken (0), a full one stays full, and an item whose old maximum
+  was 0 comes out full. The game rounds to the nearest unit, so a very small share can become 0. An item that still carries its
+  creation percentage (`DurabilityPercentageInit`) is computed from that percentage, as the game does.
+- **When.** The refresh starts in kiln.items' next server step. At most 64 of its requests wait at once in the gear queue (32 run
+  per step, and mods' gear writes still fit), so a world with thousands of loaded items takes a few seconds; kiln.log has one
+  line when it starts and one when it is done (with counts), not one per item. A newer change while it runs starts it again from
+  the beginning; an item refreshed twice ends the same as once.
+- **Items that load later.** Items in unloaded areas or on characters not in the world are not touched: the game computes them
+  with the current table when they load (the flag is not saved). Once any durability row changed in the current world session,
+  kiln.items also looks at the loaded items every 64 steps and refreshes, once per change, an item it has not refreshed yet.
+- **Joined clients** get the server's values through the game's own network copy of an item's durability, which holds at most
+  **65,535**: a larger maximum or current durability shows as 65,535 there. Content sync sends the changed balance to capable
+  clients within about a step (at most about 1 second under rapid changes, see "When a balance change reaches joined clients"
+  above). The server's durability refresh may still reach a client a moment before its balance copy does: for that moment the
+  client's own prediction uses the old coefficients, and the server's values correct it. This brief mismatch is not verified in
+  a real game.
+- **Not covered.** Without kiln.items' gear writes (feature `items.gear`, kiln.world, the program) the refresh waits and kiln.log
+  says so once per world. A joined client never runs it.
+- **Not yet seen in a real game**: the flag and the game's recomputation are proven from the game's binaries and Kiln's own gear
+  writes (docs/re/items.md section 19); the sweep is tested against a model of the world. The joined client's display, and what
+  a client predicts in between, are not verified.
+
 ## Kiln clients get definitions (`"clients": "kiln"`, A5)
 A mod whose manifest says `"clients": "kiln"` does not have to be installed on players' games: the server's content
 state (docs/kiln/sync.md) carries `"@definitions": [{kind, mod, definition}]` with every registered definition of
@@ -1395,7 +1592,9 @@ Kiln.Content follows [the API contract](../modding/contract.md).
   cannot loop ([contract](../modding/contract.md#3-change-events)). Data packs that load without a call keep
   reporting through `ContentReadyEvent`. Not covered yet: `GameDataEntry.Set` and `NewContent.Register` (kiln.gamedata
   has `GameDataEvent` for its own animation events only).
-- **Threads.** `[TickThreadOnly]` on every call that reads or writes a registry (also `RecipeStack.ToString`, which
+- **Threads.** `Content.OnRoll` registration is any-thread; its handlers run synchronously on a game job thread in the
+  server world only. Registry access remains tick-thread-only, not usable from that handler. `[TickThreadOnly]` on every
+  call that reads or writes a registry (also `RecipeStack.ToString`, which
   looks its item's name up); `Content.Ready` and `Status()` read kiln.content's own bookkeeping on any thread.
 - Tested offline: rows, exceptions, attributes, the service's start (`ServiceStartTests`), and the writes with
   subscribers on a fake kiln.content table (`ChangeEventTests`: a handler that writes again, refused writes, a

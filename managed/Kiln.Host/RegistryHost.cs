@@ -13,10 +13,11 @@ using System.Text.Json.Nodes;
 
 namespace Kiln.Host;
 
-/// <summary>kiln.internal.registry v4 (kiln_registry_host.h), 88 bytes: field order is the table's. v1 (24 bytes) ends
+/// <summary>kiln.internal.registry v5 (kiln_registry_host.h), 96 bytes: field order is the table's. v1 (24 bytes) ends
 /// after SetMode; ReadPass (v2, 32 bytes) is a runtime pass's read without the reading mod's own layers (review4 NS5); v3
 /// (dev.32 LOOT-2, 80 bytes) prepares a Registries.Reauthor turn off the world thread and lands it on the tick; v4 (dev.32 round 3,
-/// the Gate) tells the Gate where a hot reload begins and ends (GateReload, which kiln-content passes on to kiln.internal.gate).</summary>
+/// the Gate, 88 bytes) tells the Gate where a hot reload begins and ends (GateReload, which kiln-content passes on to
+/// kiln.internal.gate); v5 (0.2.0-dev.32.2) appends BalanceRevision, which Kiln.Content's content sync reads (Kiln.Host does not).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct KilnRegistryHostApi
 {
@@ -31,11 +32,12 @@ internal unsafe struct KilnRegistryHostApi
     public delegate* unmanaged[Cdecl]<ulong, int> Discard;
     public delegate* unmanaged[Cdecl]<int> BuildReport;
     public delegate* unmanaged[Cdecl]<KilnStr, uint, int> GateReload;
+    public delegate* unmanaged[Cdecl]<ulong> BalanceRevision;
 
     public const string Name = "kiln.internal.registry";
-    public const uint Version1 = 1, Version2 = 2, Version3 = 3, Version4 = 4;
+    public const uint Version1 = 1, Version2 = 2, Version3 = 3, Version4 = 4, Version5 = 5;
     public const uint ModeResourcesReady = 0, ModeOnBoot = 1;
-    public const uint SizeV2 = 32, SizeV3 = 80;
+    public const uint SizeV2 = 32, SizeV3 = 80, SizeV4 = 88;
     public const uint GateReloadBegin = 1, GateReloadEnd = 2;
     public const uint InstallAnyway = 1;
 }
@@ -116,13 +118,14 @@ internal static unsafe class RegistryHost
                 log(LogLevel.Info, "registry: no kiln.internal.registry table (kiln-content.dll does not run the registry stage): nothing to hand over");
                 return;
             }
-            if (t->Version < KilnRegistryHostApi.Version1 || t->Version > KilnRegistryHostApi.Version4 || t->Size < 24 ||
+            if (t->Version < KilnRegistryHostApi.Version1 || t->Version > KilnRegistryHostApi.Version5 || t->Size < 24 ||
                 (t->Version == KilnRegistryHostApi.Version2 && t->Size != KilnRegistryHostApi.SizeV2) ||
                 (t->Version == KilnRegistryHostApi.Version3 && t->Size != KilnRegistryHostApi.SizeV3) ||
-                (t->Version == KilnRegistryHostApi.Version4 && t->Size != (uint)sizeof(KilnRegistryHostApi)))
+                (t->Version == KilnRegistryHostApi.Version4 && t->Size != KilnRegistryHostApi.SizeV4) ||
+                (t->Version == KilnRegistryHostApi.Version5 && t->Size != (uint)sizeof(KilnRegistryHostApi)))
             {
                 log(LogLevel.Warn, $"registry: kiln.internal.registry is v{t->Version}, {t->Size} bytes, not v1, v2 of {KilnRegistryHostApi.SizeV2}, v3 of " +
-                                   $"{KilnRegistryHostApi.SizeV3} or v4 of {sizeof(KilnRegistryHostApi)}: the stage runs in the mod folders' order");
+                                   $"{KilnRegistryHostApi.SizeV3}, v4 of {KilnRegistryHostApi.SizeV4} or v5 of {sizeof(KilnRegistryHostApi)}: the stage runs in the mod folders' order");
                 return;
             }
             var order = mods.RegistryOrder();
@@ -191,7 +194,8 @@ internal static unsafe class RegistryHost
         try
         {
             var t = (KilnRegistryHostApi*)service(KilnRegistryHostApi.Name, KilnRegistryHostApi.Version4);
-            if (t == null || t->Version < KilnRegistryHostApi.Version4 || t->Size < (uint)sizeof(KilnRegistryHostApi) || t->GateReload == null) return;
+            if (t == null || t->Version < KilnRegistryHostApi.Version4 || t->Version > KilnRegistryHostApi.Version5 ||
+                t->Size < KilnRegistryHostApi.SizeV4 || t->GateReload == null) return;
             foreach (var id in mods.Distinct(StringComparer.Ordinal))
             {
                 var rc = NativeCalls.WithUtf8(id, s => t->GateReload(s, phase));

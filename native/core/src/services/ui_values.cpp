@@ -473,6 +473,7 @@ void owner_retired(KilnOwner owner) {
     stage_owner_retired(owner);
     sockets_owner_retired(owner);
     sources_owner_retired(owner);
+    confirm_owner_retired(owner);  // kiln.ui.confirm: its questions go without a call
 }
 
 size_t active(std::string_view mod) {

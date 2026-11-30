@@ -19,8 +19,10 @@ internal static class PlayerRulesRegistry
     private static readonly string[] Fields =
     [
         "flyAnywhere", "flightCarriesBody", "buildOutsideBases", "ignoreNoBuildZones", "ignoreEnemiesNearby", "buildInShroud",
-        "ignoreBasePermissions", "keepBuildsOutsideBases", "buildCost", "buildRefund", "keepConsumables", "digDamage", "invulnerable",
+        "ignoreBasePermissions", "ignoreTooFarAway", "ignoreAreaOccupied", "ignoreSurfaceAngle", "ignoreTerrainMaterial", "buildInWater",
+        "keepBuildsOutsideBases", "buildCost", "buildRefund", "keepConsumables", "digDamage", "invulnerable",
         "noFallDamage", "minHealth", "minStamina", "minMana", "freezeShroudTimer", "minShroudTime", "unlimitedGliding", "glideSink", "noClip",
+        "playerCompassDistance", "playerNameplateDistance", "playerNearDistance",
     ];
     private static readonly object Gate = new();
     private static string _given = "";

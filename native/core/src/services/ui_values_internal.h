@@ -37,6 +37,7 @@
 #include "services/kiln_ui_chest.h"
 #include "services/kiln_map.h"
 #include "services/kiln_ui_hudline.h"
+#include "services/kiln_ui_confirm.h"
 #include "services/kiln_ui_values.h"
 
 namespace kiln::uivalues {
@@ -137,6 +138,18 @@ struct Env {
     bool (*call_game)(uintptr_t fn, uintptr_t a, uintptr_t b, uint64_t* rax) = nullptr;
     // One of Kiln's rows in the +XP column, drawn as HudLineDraw says, under a structured-exception guard: false = it faulted.
     bool (*draw_hud_line)(const struct HudLineDraw* d) = nullptr;
+    // ---- kiln.ui.confirm (ui_native_confirm.cpp, 0.2.0-dev.32.2) ----
+    // The game's confirmation renderer fn(answer, title, body, yes, no) under a structured-exception guard, *keep its
+    // answer (true: still open); false = it faulted.
+    bool (*call_confirm)(uintptr_t fn, uint8_t* answer, const text::GameText* title, const text::GameText* body,
+                         const text::GameText* yes, const text::GameText* no, bool* keep) = nullptr;
+    // A question's done callback under a structured-exception guard: false = it faulted.
+    bool (*call_confirm_done)(KilnUiConfirmDoneFn fn, const KilnUiConfirmResult* result, void* user) = nullptr;
+    // fn(frame, user) on the UI thread after every completed game UI frame: a subscription of its own on kiln.ui's
+    // subscribe_ui_tick, never removed; false = kiln.ui is not there (yet), too old, or refused.
+    bool (*subscribe_ui_tick)(void (*fn)(uint64_t frame, void* user), void* user) = nullptr;
+    // The running executable's SHA-256 is this one (lowercase hex).
+    bool (*image_is)(const char* sha256) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();
@@ -147,6 +160,11 @@ const KilnUiHudLineApi* hudline_table();
 void KILN_CALL hudline_world_event(const KilnWorldEvent* event, void*);
 void hudline_reset_for_tests();
 size_t hudline_texts_for_tests();  // the texts kiln.ui.hudline keeps for the game now
+// kiln.ui.confirm v1 (ui_native_confirm.cpp, 0.2.0-dev.32.2): the game's confirmation dialog for a mod's question
+const KilnUiConfirmApi* confirm_table();
+void confirm_boot();                         // init: the row off where the dialog cannot be (a build not measured)
+void confirm_owner_retired(KilnOwner owner);  // its questions go without a call
+void confirm_reset_for_tests();
 Env& env();
 void logf(int level, const char* fmt, ...);
 

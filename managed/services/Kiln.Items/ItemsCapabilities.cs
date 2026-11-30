@@ -63,6 +63,9 @@ public static unsafe partial class Items
         /// steps.</summary>
         public const string EquipLayouts = "items.equip_layouts";
 
+        /// <summary>Staff/bow layouts, only when the native table advertises its 120-byte request tail. Since 0.2.0-dev.32.2.</summary>
+        public const string EquipLayoutsRanged = "items.equip_layouts.ranged";
+
         /// <summary>sigdb: what one of the game's wear debits costs a tool (<see cref="Items.SetToolWearPerDebit"/>); kiln.items lowers it when
         /// its guards do not pass, Kiln.Items when the kiln.toolwear table is not here.</summary>
         public const string ToolWear = "items.tool_wear_debit";
@@ -137,7 +140,7 @@ public static unsafe partial class Items
             Capabilities.Report(Caps.ResultPeek, CapabilityState.Unavailable, reason, text);
             foreach (var name in (string[])[Caps.Fuel, Caps.Move, Caps.Names, Caps.Transfer, Caps.Moves, Caps.Instances, Caps.Equip, Caps.EquipSets, Caps.GearOptions, Caps.ToolWear,
                          Caps.GearPower, Caps.GearArmor, Caps.Rename]) Lower(name, reason, text);
-            foreach (var name in (string[])[Caps.GearRead, Caps.GearWrite, Caps.GearDurability, Caps.GearUpgrade, Caps.EquipLayouts]) Capabilities.Report(name, CapabilityState.Unavailable, reason, text);
+            foreach (var name in (string[])[Caps.GearRead, Caps.GearWrite, Caps.GearDurability, Caps.GearUpgrade, Caps.EquipLayouts, Caps.EquipLayoutsRanged]) Capabilities.Report(name, CapabilityState.Unavailable, reason, text);
             return;
         }
         // equip (v5): kiln.items decides it at its start (the symbols, kiln.world, the program's registration)

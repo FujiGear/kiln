@@ -4837,7 +4837,10 @@
       },
       "offline": "오프라인 상태입니다. 게시글은 {time} 기준으로 표시됩니다.",
       "offlineOut": "오프라인 상태입니다. 이 페이지는 인터넷이 필요합니다.",
-      "relay": "지금 Kiln 지원이 응답하지 않습니다. 게시글은 {time} 기준으로 표시됩니다."
+      "relay": "지금 Kiln 지원이 응답하지 않습니다. 게시글은 {time} 기준으로 표시됩니다.",
+      "unreadOut": {
+        "other": "Kiln 지원팀의 새 답변 {count}개."
+      }
     },
     "join": "Kiln Discord 참가",
     "openDiscord": "Kiln Discord 열기",
@@ -4847,7 +4850,7 @@
       "text": "보고서를 보내면 런처가 게시글을 대신 써 줍니다. 내가 쓴 말, 보고서가 찾은 것, 그리고 Kiln 팀을 위한 로그가 들어갑니다.",
       "send": "보고서 보내기",
       "save": "대신 보고서 저장",
-      "needsSignIn": "보내려면 Discord 로그인이 필요합니다. 보고서는 먼저 써 둘 수 있습니다."
+      "noSignIn": "로그인하지 않아도 됩니다. Kiln 지원팀의 답변은 여기에 표시됩니다."
     },
     "posts": {
       "title": "내 지원 게시글",
@@ -4914,7 +4917,8 @@
       "label": "Kiln 지원팀이 답변하면 알림",
       "hint": "런처가 백그라운드에 있을 때도 시스템 알림을 보냅니다.",
       "title": "Kiln 지원팀이 답변했습니다",
-      "detail": "{by} 님이 “{title}”에 답변했습니다."
+      "detail": "{by} 님이 “{title}”에 답변했습니다.",
+      "show": "보기"
     },
     "presence": {
       "title": "Rich Presence",
@@ -5044,7 +5048,14 @@
         "send": "Kiln 지원팀에 보내기",
         "signInToSend": "Discord로 로그인해서 보내기",
         "signInHint": "보내려면 Discord 로그인이 필요합니다. 로그인하는 동안 초안은 여기에 남아 있습니다.",
-        "sending": "보내는 중"
+        "sending": "보내는 중",
+        "sendAnon": "Discord 없이 보내기",
+        "signInInstead": "대신 Discord로 로그인",
+        "anonTitle": "Discord 없이 보내기",
+        "anonText": "게시글에 내 이름이 나오지 않습니다. Kiln 지원팀의 답변은 이 런처에 표시됩니다. 여기서 답장할 수는 없습니다. 더 도움이 필요하면 Kiln Discord에 참가하세요.",
+        "anonMember": "Kiln Discord에 참가하지 않았으므로 이 보고서는 이름 없이 보내집니다. Kiln 지원팀의 답변은 이 런처에 표시됩니다. 여기서 답장할 수는 없습니다. 더 도움이 필요하면 Kiln Discord에 참가하세요.",
+        "anonPublicHint": "Kiln 앱이 이름 없이 게시합니다.",
+        "notify": "Kiln 지원팀이 답변하면 바탕 화면 알림 표시"
       },
       "err": {
         "offlineTitle": "오프라인 상태입니다",
@@ -5052,7 +5063,7 @@
         "relayTitle": "Kiln 지원에 연결할 수 없습니다",
         "relay": "frostdev.io가 응답하지 않습니다. 초안은 보관됩니다. 몇 분 뒤에 다시 시도하세요.",
         "notMemberTitle": "아직 Kiln Discord에 참가하지 않았습니다",
-        "notMember": "답변은 Discord에서 오므로 먼저 서버에 참가하세요. 그다음 돌아와서 보내기를 누르세요.",
+        "notMember": "Kiln 지원팀은 Kiln Discord 멤버의 이름으로만 게시합니다. 참가한 뒤 '참가했습니다'를 누르거나, 이 보고서를 Discord 없이 보내세요.",
         "joined": "참가했습니다",
         "rateTitle": "보고서가 많습니다",
         "rate": "지난 1시간 동안 보고서를 {sent}개 보냈습니다. 답변을 기다리거나 Discord의 마지막 게시글에 덧붙여 주세요. {wait} 뒤에 다시 보낼 수 있습니다.",
@@ -5073,7 +5084,12 @@
         "discord": "Discord가 알려 준 이유: {reason}. 문제는 Kiln 쪽에 있으며, 연결 문제가 아닙니다. 보고서는 보관됩니다. 나중에 다시 시도하거나, 보고서를 저장해서 직접 올리세요.",
         "discordNoReason": "문제는 Kiln 쪽에 있으며, 연결 문제가 아닙니다. 보고서는 보관됩니다. 나중에 다시 시도하거나, 보고서를 저장해서 직접 올리세요.",
         "discordLimitTitle": "Discord가 Kiln 지원에 기다려 달라고 합니다",
-        "discordLimit": "Discord는 Kiln 지원이 게시할 수 있는 횟수를 제한하며, 지금은 그 한도에 도달했습니다. 연결 문제가 아닙니다. 보고서는 보관됩니다. {wait} 뒤에 다시 시도하세요."
+        "discordLimit": "Discord는 Kiln 지원이 게시할 수 있는 횟수를 제한하며, 지금은 그 한도에 도달했습니다. 연결 문제가 아닙니다. 보고서는 보관됩니다. {wait} 뒤에 다시 시도하세요.",
+        "anonOffTitle": "Discord 없는 보고서는 아직 사용할 수 없습니다",
+        "anonOff": "Kiln 지원팀은 아직 Discord 로그인 없는 보고서를 받지 않습니다. 초안은 남아 있습니다. Discord로 로그인해 보내거나, 보고서를 저장해 직접 올리세요.",
+        "rateAnon": "지난 1시간 동안 내 네트워크에서 로그인 없이 보고서 {sent}개가 보내졌습니다. {wait} 뒤에 다시 보내거나, Discord로 로그인하면 지금 보낼 수 있습니다.",
+        "rateAnonDay": "지난 24시간 동안 내 네트워크에서 로그인 없이 보고서 {sent}개가 보내졌습니다. {wait} 뒤에 다시 보내거나, Discord로 로그인하면 지금 보낼 수 있습니다.",
+        "rateAnonAll": "Kiln 지원팀이 오늘 받을 수 있는 로그인 없는 보고서가 모두 찼습니다. Discord로 로그인하면 지금 보낼 수 있고, 아니면 {wait} 뒤에 다시 시도하세요."
       },
       "sent": {
         "title": "보냄",
@@ -5082,7 +5098,11 @@
         "public": "보고서 zip이 게시글에 첨부되었습니다.",
         "none": "zip 없이 게시글만 보냈습니다.",
         "replies": "답변은 커뮤니티 페이지에 표시되고 Discord도 알려 줍니다.",
-        "open": "Discord에서 열기"
+        "open": "Discord에서 열기",
+        "anonText": "보고서가 이름 없이 #support에 올라갔습니다: “{title}”.",
+        "anonReplies": "Kiln 지원팀의 답변은 커뮤니티 페이지의 '내 보고서'에 표시됩니다.",
+        "anonNotify": "답변이 오면 바탕 화면 알림으로 알려 드립니다.",
+        "showReports": "내 보고서 보기"
       }
     },
     "privacy": {
@@ -5111,7 +5131,9 @@
       "ai": "Kiln 팀은 AI 어시스턴트를 씁니다. 지원 게시글과 보고서를 읽는 것을 돕고, 많은 답변을 씁니다. 개인정보 페이지에 어떤 것인지 적혀 있습니다.",
       "page": "개인정보 페이지 전체",
       "terms": "약관",
-      "pageUrl": "frostdev.io/kiln/privacy"
+      "pageUrl": "frostdev.io/kiln/privacy",
+      "anonTitle": "Discord 없이 보낼 때",
+      "anon": "게시글에는 누구의 이름도 나오지 않으며, 보고서 zip은 Kiln 팀에게 가거나 아무 데도 가지 않습니다. frostdev.io는 이 런처가 가진 무작위 키의 지문, 게시글의 제목과 상태, Kiln 팀의 답변과 그 내용을 보관해 런처가 보여 줄 수 있게 합니다. 게시글을 삭제할 때까지, 해결되거나 닫힌 뒤 90일, 또는 런처가 마지막으로 확인한 뒤 30일 동안 보관합니다."
     },
     "banner": {
       "send": "Kiln 지원팀에 보내기",
@@ -5270,6 +5292,30 @@
     "settings": {
       "show": "커뮤니티 페이지 표시",
       "showHint": "런처 안의 Kiln Discord입니다. 끄면 이 페이지, 덱 탭, 모든 Kiln 지원팀에 보내기가 숨겨지고, 런처가 Discord와 관련된 모든 동작을 멈춥니다."
+    },
+    "reports": {
+      "title": "내 보고서",
+      "sub": "Discord 없이 보낸 보고서입니다. Kiln 지원팀의 답변이 여기에 표시됩니다.",
+      "empty": "보낸 보고서는 Kiln 지원팀의 답변과 함께 여기에 표시됩니다.",
+      "read": "답변 읽기",
+      "hide": "답변 숨기기",
+      "team": "Kiln 팀",
+      "unreadable": "이 답변은 Discord에서 읽어 주세요.",
+      "attachments": {
+        "other": "첨부 파일 {count}개: 보려면 Discord에서 게시글을 여세요."
+      },
+      "edited": "수정됨",
+      "others": {
+        "other": "Discord 게시글에 다른 플레이어의 메시지가 {count}개 있습니다."
+      },
+      "noAnswer": "여기서 답장할 수는 없습니다. 더 도움이 필요하면 Kiln Discord에 참가하세요.",
+      "notifyOn": "알림 켜기",
+      "notifyOff": "알림 끄기",
+      "remove": "이 목록에서 빼기",
+      "removed": "목록에서 뺐습니다. 게시글은 #support에 남습니다.",
+      "gone": "더 이상 확인 안 함",
+      "goneText": "Kiln 지원팀이 이 보고서의 답변을 더 이상 전달하지 않습니다. 삭제되었거나 런처가 30일 동안 확인하지 않았습니다.",
+      "off": "지금은 Kiln 지원팀이 Discord 없이 보낸 보고서의 답변을 전달하지 않습니다."
     }
   },
   "crucible": {

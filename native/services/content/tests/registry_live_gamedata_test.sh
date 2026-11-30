@@ -12,7 +12,7 @@ regmap=$(regmap_fixture "$out")  # every row ok: the back-end, not the proof
 echo '== registry-live-gamedata-test (host)'
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -D__fastcall= -ffunction-sections -fdata-sections \
     -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-    -DKILN_REGMAP_DIR="\"$regmap\"" \
+    -DKILN_CONTENT_GAMEDATA -DKILN_REGMAP_DIR="\"$regmap\"" \
     "$here/registry_live_gamedata_test.cpp" "$here/../refl.cpp" "$here/../gear.cpp" "$here/../registry/ir.cpp" "$here/../registry/compose.cpp" "$here/../registry/saves.cpp" \
     "$here/../registry/formulas.cpp" "$here/../registry/regmap.cpp" "$here/../registry/report.cpp" "$here/../registry/live_table.cpp" \
     -Wl,--gc-sections -o "$out/registry-live-gamedata-test"

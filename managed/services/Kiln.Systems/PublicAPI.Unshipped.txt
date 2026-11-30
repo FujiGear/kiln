@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.EntityView.WriteUnmarked<T>(string! component) -> T

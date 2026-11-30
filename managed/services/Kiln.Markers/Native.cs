@@ -40,6 +40,8 @@ internal static unsafe class MarkersNative
         public int Priority;
         public uint MapLabelMode;
         public NativeStr Text;
+        public uint TextStyle;
+        public byte ShowIcon;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -131,6 +133,7 @@ internal static unsafe class MarkersNative
     {
         public uint Size, Role, Id, Route, Entity, MaxMessageBytes, Flags, Reserved;  // Id: the header's `peer`
         public ulong Generation;
+        public uint RecordSchema;
     }
 
     [StructLayout(LayoutKind.Sequential)]

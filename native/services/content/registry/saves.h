@@ -22,7 +22,7 @@
 // `after` does to existing saves, and what Kiln does (the stage also judges a start against the plan the last world ran on, as
 // `before`: a Refuse or a Warn verdict there is a warning where this start's value has none of its own, stage.cpp):
 //   Refuse  the edit is refused for that entry, the value stays `before` (nothing a save holds is lost or left dangling);
-//   Guard   applied, and Kiln protects the saves: the stack guard keeps a bigger saved stack whole (refused where the guard is
+//   Guard   applied, and Kiln protects the saves: the matching stack or level guard preserves saved copies (refused where the guard is
 //           not available);
 //   Warn    applied, with a warning: saves keep their data, but what it means changes, or what the game does is not traced;
 //   Report  applied, with a line: saves follow the new value and nothing is lost.
@@ -40,6 +40,7 @@
 namespace kc::registry::saves {
 
 enum class Decision : uint8_t { Refuse, Guard, Warn, Report };
+enum class GuardKind : uint8_t { Stack, Level };
 const char* decision_name(Decision d);  // "refuse", "guard", "warn", "report"
 
 struct Verdict {
@@ -48,6 +49,7 @@ struct Verdict {
     Decision decision = Decision::Warn;
     std::string text;  // what it does to saves, in Kiln words, for registry.json and kiln.log (no game names)
     std::string unguarded;  // Guard: the refusal when the protection is not available ("...; this edit was not applied")
+    GuardKind guard = GuardKind::Stack;
 };
 
 // registry.json "saves": one row per field whose registry edit changes what saves hold (decision guard, warn or report;
@@ -60,6 +62,9 @@ struct SaveNote {
 // registry and field as the schema names them ("items", "levels.max"; a list's whole value for list fields). nullopt: the edit
 // changes nothing a save holds.
 std::optional<Verdict> judge(const std::string& registry, const std::string& field, const Value& before, const Value& after);
+
+// Both resulting bounds of one item; a fixed range is valid, an inverted range is not.
+std::optional<Verdict> level_range(const Value& minimum, const Value& maximum);
 
 // The value a field's registry rows start from: after the chain's last row that is not the registry's, else its base.
 Value before_registry(const FieldOutcome& fo);

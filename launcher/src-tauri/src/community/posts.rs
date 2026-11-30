@@ -1,6 +1,8 @@
 //! The player's support posts while the launcher runs: read every 5 minutes while signed in and the Community page is
 //! shown (the page reads them itself when it opens), and, only with "Tell me when Kiln support replies" on, a system
-//! notification for a new reply, with "Open in Discord".
+//! notification for a new reply, with "Open in Discord". The reports sent without Discord (community/anon.rs) are read
+//! on the same beat while one is open, and each asks for its own notification (on by default), with "Show" (the
+//! launcher comes to the front at the report) where the system has buttons.
 //!
 //! The notification uses what the system already has, without a new library: Linux `notify-send` (its action button
 //! opens the post; `gdbus` and the notification service without a button when notify-send is missing), Windows a toast
@@ -43,6 +45,10 @@ pub fn start(app: &tauri::AppHandle) {
                 if crate::commands::community::signed_in() {
                     let _ = crate::commands::community::refresh_posts(&app);
                 }
+                // reports sent without Discord: only while one is open, with the page shown (refused otherwise)
+                if crate::community::anon::any_due() {
+                    let _ = crate::community::anon::refresh(&app);
+                }
             }
         });
     });
@@ -65,11 +71,18 @@ pub struct NotifyTexts {
     pub detail: String,
     /// "Open in Discord"
     pub open: String,
+    /// "Show": a reply to a report sent without Discord brings the launcher to the front at it.
+    #[serde(default = "show_word")]
+    pub show: String,
+}
+
+fn show_word() -> String {
+    "Show".into()
 }
 
 impl Default for NotifyTexts {
     fn default() -> Self {
-        NotifyTexts { title: "Kiln support replied".into(), detail: "{by} replied to “{title}”.".into(), open: "Open in Discord".into() }
+        NotifyTexts { title: "Kiln support replied".into(), detail: "{by} replied to “{title}”.".into(), open: "Open in Discord".into(), show: show_word() }
     }
 }
 
@@ -82,8 +95,76 @@ pub fn set_texts(t: NotifyTexts) {
 /// The notification's two lines for a post.
 pub fn lines(t: &NotifyTexts, p: &SupportPost) -> (String, String) {
     let by = p.last_reply.as_ref().map(|r| r.name.as_str()).unwrap_or("Kiln support");
+    said(t, by, &p.title)
+}
+
+/// Who replied to which post, nothing else (never the reply's words: a notification can show on a locked screen).
+fn said(t: &NotifyTexts, by: &str, title: &str) -> (String, String) {
     let clean = |s: &str| s.chars().filter(|c| !c.is_control()).take(120).collect::<String>();
-    (clean(&t.title), clean(&t.detail.replace("{by}", by).replace("{title}", &p.title)))
+    (clean(&t.title), clean(&t.detail.replace("{by}", by).replace("{title}", title)))
+}
+
+/// The notification for a Kiln team reply to a report sent without Discord: who and which report. Its button (Linux)
+/// brings the launcher to the front at the report; Windows' toast opens the post in Discord, as for a signed-in post
+/// (the launcher registers no link of its own to come back through).
+pub fn notify_report(app: &tauri::AppHandle, n: &kiln_manage::community::followed::NewReply) {
+    if !kiln_manage::community::is_discord_url(&n.url) {
+        return;
+    }
+    let t = TEXTS.lock().unwrap().clone();
+    let (title, body) = said(&t, &n.reply.name, &n.title);
+    let (app, post, url) = (app.clone(), n.post.clone(), n.url.clone());
+    std::thread::spawn(move || {
+        #[cfg(target_os = "linux")]
+        {
+            let _ = url;
+            show_then(&title, &body, &t.show, move || to_report(&app, &post));
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (app, post);
+            show(&title, &body, &t.open, &url);
+        }
+    });
+}
+
+/// The launcher to the front at a report (a notification's Show).
+#[cfg(target_os = "linux")]
+fn to_report(app: &tauri::AppHandle, post: &str) {
+    use tauri::{Emitter, Manager};
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    let _ = app.emit(crate::commands::community::EVENT, crate::commands::community::CommunityEvent {
+        kind: "show", post: Some(post.to_string()), title: None, url: None, by: None, anonymous: true, notify: false });
+}
+
+/// A notification whose one button runs `then`: notify-send waits and prints the action's key when it is pressed;
+/// an older notify-send without actions, a plain one; without notify-send, the notification service without a button.
+#[cfg(target_os = "linux")]
+fn show_then(title: &str, body: &str, label: &str, then: impl FnOnce()) {
+    use std::process::Stdio;
+    if let Some(exe) = kiln_manage::util::which("notify-send") {
+        let out = kiln_manage::hostenv::command(&exe)
+            .args(["--app-name=Kiln Launcher", "--icon=kiln-launcher", &format!("--action=go={label}"), "--wait", "--", title, body])
+            .stdin(Stdio::null()).stderr(Stdio::null()).output();
+        match out {
+            Ok(o) if o.status.success() => {
+                if String::from_utf8_lossy(&o.stdout).trim() == "go" {
+                    then();
+                }
+                return;
+            }
+            _ => {
+                if kiln_manage::hostenv::command(&exe).args(["--app-name=Kiln Launcher", "--", title, body]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) {
+                    return;
+                }
+            }
+        }
+    }
+    show_plain(title, body);
 }
 
 /// A system notification for a new reply (only called with the switch on). Runs apart: it never holds anything up.
@@ -99,27 +180,16 @@ pub fn notify(_app: &tauri::AppHandle, p: &SupportPost) {
 
 #[cfg(target_os = "linux")]
 fn show(title: &str, body: &str, open: &str, url: &str) {
+    let url = url.to_string();
+    show_then(title, body, open, move || {
+        let _ = crate::commands::app::open_discord_link(&url, None);
+    });
+}
+
+/// The notification service without a button (no notify-send).
+#[cfg(target_os = "linux")]
+fn show_plain(title: &str, body: &str) {
     use std::process::Stdio;
-    if let Some(exe) = kiln_manage::util::which("notify-send") {
-        // with the button: notify-send waits and prints the action's key when it is pressed
-        let out = kiln_manage::hostenv::command(&exe)
-            .args(["--app-name=Kiln Launcher", "--icon=kiln-launcher", &format!("--action=open={open}"), "--wait", "--", title, body])
-            .stdin(Stdio::null()).stderr(Stdio::null()).output();
-        match out {
-            Ok(o) if o.status.success() => {
-                if String::from_utf8_lossy(&o.stdout).trim() == "open" {
-                    let _ = crate::commands::app::open_discord_link(url, None);
-                }
-                return;
-            }
-            _ => {
-                // an older notify-send without actions
-                if kiln_manage::hostenv::command(&exe).args(["--app-name=Kiln Launcher", "--", title, body]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) {
-                    return;
-                }
-            }
-        }
-    }
     if let Some(exe) = kiln_manage::util::which("gdbus") {
         let q = |s: &str| format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"));
         let _ = kiln_manage::hostenv::command(&exe)
@@ -189,5 +259,15 @@ mod tests {
         assert_eq!(en["community"]["notify"]["title"], d.title.as_str());
         assert_eq!(en["community"]["notify"]["detail"], d.detail.as_str());
         assert_eq!(en["community"]["posts"]["open"], d.open.as_str());
+        assert_eq!(en["community"]["notify"]["show"], d.show.as_str());
+        // a window from before Show keeps working: its words without it
+        let old: NotifyTexts = serde_json::from_value(serde_json::json!({ "title": "a", "detail": "b", "open": "c" })).unwrap();
+        assert_eq!(old.show, "Show");
+    }
+
+    #[test]
+    fn a_reply_to_a_report_sent_without_discord_says_who_and_which_report_never_its_words() {
+        let (t, b) = said(&NotifyTexts::default(), "Rowan", "Mods don't load\u{7}");
+        assert_eq!((t.as_str(), b.as_str()), ("Kiln support replied", "Rowan replied to “Mods don't load”."));
     }
 }

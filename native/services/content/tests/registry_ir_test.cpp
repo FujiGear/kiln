@@ -11,6 +11,7 @@
 using namespace kc::registry;
 
 static int g_fail = 0, g_pass = 0;
+static std::vector<std::string> g_op_warnings;
 #define CHECK(cond, what)                                                       \
     do {                                                                        \
         if (cond) ++g_pass;                                                     \
@@ -142,6 +143,44 @@ static std::string alter(const std::string& reg, const std::string& id, const st
 int main() {
     const Schema s = schema();
     const BaseModel b = base();
+
+    // An older path's numeric overflow is a per-entry/field refusal, not an unchanged successful writer.
+    {
+        OldWrite old;
+        old.mod = "old", old.who = "old/content/a.json", old.field = {"recipes", "game:arrow", "duration"};
+        old.op.mul = 1e308, old.op.add = 1e308;
+        const Result r = compose(s, b, {old}, {});
+        CHECK(r.refused.size() == 1 && r.refused[0].mod == "old" && r.refused[0].id == "game:arrow" &&
+                  r.refused[0].field == "duration" && r.refused[0].reason.find("not a finite number") != std::string::npos,
+              "an old write's overflow names its entry, field and reason");
+    }
+
+    // Value-only callers retain the base, but log an overflow once per field; reporting callers identify the failed row.
+    {
+        FieldSpec f = spec("overflow", FieldType::Int);
+        Op op;
+        op.mul = 1e18;
+        set_op_warning_log([](const std::string& why) { g_op_warnings.push_back(why); });
+        CHECK(apply_op(op, Value::integer(1), f) == Value::integer(1000000000000000000LL) && g_op_warnings.empty(),
+              "a valid operation is unchanged and emits no warning");
+        CHECK(apply_op(op, Value::integer(10), f) == Value::integer(10) && apply_op(op, Value::integer(20), f) == Value::integer(20),
+              "a value-only overflow retains each base");
+        CHECK(g_op_warnings.size() == 1 && g_op_warnings[0].find("more than a whole-number field holds") != std::string::npos,
+              "a value-only overflow logs its reason once per field, not once per value");
+        f.name = "another";
+        apply_op(op, Value::integer(10), f);
+        CHECK(g_op_warnings.size() == 2 && g_op_warnings[1].find("another") != std::string::npos, "another field has its own warning");
+        set_op_warning_log(nullptr);
+        std::vector<ChainRow> rows(2);
+        rows[0].op = op, rows[0].mod = "overflow";
+        rows[1].op.set = true, rows[1].op.value = Value::integer(1), rows[1].mod = "later";
+        Value out = Value::integer(42);
+        std::string why;
+        const ChainRow* refused = nullptr;
+        CHECK(!evaluate(rows, Value::integer(10), f, &out, &why, &refused) && refused == &rows[0] &&
+                  why.find("more than a whole-number field holds") != std::string::npos && out == Value::integer(42),
+              "checked evaluation names the overflowing row, not a later row, and leaves its output untouched");
+    }
 
     // ---- field(): an element's index reads as [] ----
     {

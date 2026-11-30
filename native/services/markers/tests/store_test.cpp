@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "check.h"
+#include <memory>
 #include "store.h"
 #include "text.h"
 
@@ -514,7 +515,7 @@ void validation() {
     { Spec s("k", std::string("\xed\xa0\x80")); bad(s, "code point"); }
     { Spec s("k", std::string("\xe2\x82")); bad(s, "cut"); }
     { Spec s("k"); s.s.icon_type = 5; bad(s, "icon_type must be 0"); }
-    { Spec s("k"); s.s.size = sizeof(KilnMarkerSpec) - 8; bad(s, "size"); }
+    { Spec s("k"); s.s.size = offsetof(KilnMarkerSpec, text_style) - 8; bad(s, "size"); }
     // limits that are allowed
     { Spec s("k", std::string(128, 'a')); s.s.position = {12000, 5000, -1000}; s.s.height = -128; s.s.max_distance = 100000;
       s.s.priority = -32768; CHECK_EQ(try_set(h, s, &r), KILN_OK); CHECK_EQ(r.status, KILN_MARKER_ACCEPTED); }
@@ -738,9 +739,47 @@ void threads() {
     kmk_test::end("threads: writers on four threads, a dispatching thread, every accepted change once and in order");
 }
 
+void spec_style_tail() {
+    kmk_test::begin();
+    H h;
+    CHECK_EQ(h.bind(5, "styles"), KILN_OK);
+    Spec s("label");
+    s.s.text_style = 1;
+    s.s.show_icon = 0;
+    CHECK(h.set(5, s).committed);
+    std::vector<ClientRow> rows;
+    h.store.snapshot_client(&rows);
+    CHECK(rows.size() == 1 && rows[0].rec.text_style == 1 && rows[0].rec.show_icon == 0);
+    s.s.show_icon = 1;
+    CHECK_EQ(h.set(5, s).affected, 1u);
+    s.s.text_style = 8;
+    CHECK_EQ(h.set(5, s).affected, 1u);
+    // A truly old allocation: no readable bytes beyond v1's 96-byte prefix (ASan checks this).
+    s.sync();
+    auto old = std::make_unique<uint8_t[]>(96);
+    std::memcpy(old.get(), &s.s, 96);
+    auto* legacy = reinterpret_cast<KilnMarkerSpec*>(old.get());
+    legacy->size = 96;
+    KilnMarkerResult r{}; r.size = sizeof r;
+    CHECK_EQ(h.store.set_local(5, legacy, &r), KILN_OK);
+    CHECK(r.committed);
+    h.store.snapshot_client(&rows);
+    CHECK(rows[0].rec.text_style == 0 && rows[0].rec.show_icon == 1);
+    s.s.size = 100; // complete style, but no show_icon: independently size-checked
+    CHECK(h.set(5, s).committed);
+    h.store.snapshot_client(&rows);
+    CHECK(rows[0].rec.text_style == 8 && rows[0].rec.show_icon == 1);
+    s.s.size = sizeof s.s; s.s.text_style = 9;
+    CHECK_EQ(h.set(5, s, &r), KILN_ERR_INVALID_ARGUMENT);
+    s.s.text_style = 1; s.s.show_icon = 2;
+    CHECK_EQ(h.set(5, s, &r), KILN_ERR_INVALID_ARGUMENT);
+    kmk_test::end("spec.additive_style_tail_and_old_producer_defaults");
+}
+
 }  // namespace
 
 int main() {
+    spec_style_tail();
     m01_local_lifecycle();
     m02_limits_and_ownership();
     text_budget();

@@ -11,7 +11,7 @@ static_assert(sizeof(void*) == 8, "64-bit host");
 #define SIZE(t, n) static_assert(sizeof(t) == (n), #t)
 #define AT(t, f, n) static_assert(offsetof(t, f) == (n), #t "." #f)
 
-SIZE(KilnMarkerSpec, 96);
+SIZE(KilnMarkerSpec, 104);
 SIZE(KilnMarkerResult, 280);
 SIZE(KilnMarkerAnchorResult, 320);
 SIZE(KilnMarkerIcon, 304);
@@ -19,7 +19,7 @@ SIZE(KilnMarkerChange, 192);
 SIZE(KilnMarkerVisibility, 208);
 SIZE(KilnMarkerCatalogChange, 280);
 SIZE(KilnMarkersApi, 144);
-SIZE(KilnMarkerPeer, 40);
+SIZE(KilnMarkerPeer, 48);
 SIZE(KilnMarkerEnvelope, 40);
 SIZE(KilnMarkersBridgeApi, 48);
 
@@ -31,6 +31,8 @@ AT(KilnMarkerSpec, icon_type, 64);
 AT(KilnMarkerSpec, priority, 72);
 AT(KilnMarkerSpec, map_label_mode, 76);
 AT(KilnMarkerSpec, text, 80);
+AT(KilnMarkerSpec, text_style, 96);
+AT(KilnMarkerSpec, show_icon, 100);
 AT(KilnMarkerResult, affected, 20);
 AT(KilnMarkerResult, reason, 24);
 AT(KilnMarkerAnchorResult, anchor, 8);
@@ -58,11 +60,12 @@ AT(KilnMarkersApi, set_local, 72);
 AT(KilnMarkersApi, subscribe, 128);
 AT(KilnMarkersApi, unsubscribe, 136);
 AT(KilnMarkerPeer, generation, 32);
+AT(KilnMarkerPeer, record_schema, 40);
 AT(KilnMarkerEnvelope, bytes, 24);
 AT(KilnMarkerEnvelope, length, 32);
 AT(KilnMarkersBridgeApi, pump, 40);
 
 int main() {
-    std::puts("PASS kiln_markers.h: 11 v1 struct and table sizes, 38 field offsets (64-bit host)");
+    std::puts("PASS kiln_markers.h: 11 struct and table sizes (v1 prefixes preserved), 41 field offsets (64-bit host)");
     return 0;
 }

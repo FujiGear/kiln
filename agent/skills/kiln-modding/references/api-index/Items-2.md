@@ -1,8 +1,5 @@
 # Items (Kiln.Items): part 2 of 2
 
-## ItemRarity — The rarity of an item, from Common (the lowest) to Legendary (the highest).
-enum: Common, Uncommon, Rare, Epic, Legendary
-
 ## Items — Items in inventories: give and take (stacks and gear with a level and rarity), read an entity's inventory, and the game's item catalog.
 - `static All { get; } -> IReadOnlyList<ItemInfo>` — Every item of the server world's registry, sorted by debug name; empty until the world has loaded its items (a few...
 - `static ArmorAvailable { get; } -> bool` `0.2.12` — True when `Items.SetArmor` can act (capability `items.gear.armor`).
@@ -340,6 +337,17 @@ enum: None, Waiting, Ready, Parked, Locked
 - `Source { get; init; } -> PlayerStorageSource` — The copy it was restored from.
 - `Stacks { get; init; } -> int` — Stacks in the storage now.
 - `State { get; init; } -> PlayerStorageState` — Where it stands.
+
+## RangedLayout `upcoming` — A staff/bow selection (slot 12) inside a layout, not a worn-gear slot.
+- `RangedLayout(ItemInstanceRef Selected, SlotId SelectedCell, ItemInstanceRef Incoming, SlotId Source, SlotId FinalCell, SlotId ReturnTo)`
+- `static Clear(ItemInstanceRef selected, SlotId selectedCell, SlotId returnTo = default(SlotId)) -> RangedLayout` — Clears the selection, optionally returning the old weapon to returnTo.
+- `FinalCell { get; init; } -> SlotId` — A linked backpack cell, never PlayerStorage; none clears the selection.
+- `Incoming { get; init; } -> ItemInstanceRef` — The desired stamped item, or none to clear.
+- `ReturnTo { get; init; } -> SlotId` — Optional return cell for the old weapon; none leaves it in place.
+- `static Select(ItemInstanceRef selected, SlotId selectedCell, ItemInstanceRef incoming, SlotId source, SlotId finalCell, SlotId returnTo = default(SlotId)) -> RangedLayout` — Selects the incoming item at finalCell, returning the old item when returnTo is given.
+- `Selected { get; init; } -> ItemInstanceRef` — The currently selected stamped item, or none.
+- `SelectedCell { get; init; } -> SlotId` — Its raw selection cell, or none when nothing is selected.
+- `Source { get; init; } -> SlotId` — The incoming item's cell (or its final cell when already there).
 
 ## RarityUpgradeRule `0.2.12` — The rule of a rarity upgrade: which items it takes, up to which rarity, and what each step costs.
 - `AllowEmptySlot { get; init; } -> bool` — Give a rarity whose enhancement slot the item's type has no perk for (the slot exists and can be unlocked for a...

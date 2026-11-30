@@ -627,6 +627,7 @@ Env make_env() {
     };
     e.entry_support = &nc_registry_supports;
     e.stack_guard = [](std::string* why) { return guard_set(true, why); };
+    e.level_guard = [](std::string* why) { return level_guard_set(true, why); };
     e.log = [](int level, const std::string& line) {
         if (level >= 2) LOGE("%s", line.c_str());
         else if (level == 1) LOGW("%s", line.c_str());
@@ -992,8 +993,10 @@ KilnResult KILN_CALL h_install(uint64_t ticket, uint32_t flags, KilnRegistryLive
 }
 KilnResult KILN_CALL h_discard(uint64_t ticket) { registry_live_discard(ticket); return KILN_OK; }
 KilnResult KILN_CALL h_build_report() { return registry_live_build_report() ? KILN_OK : KILN_ERR_UNAVAILABLE; }
+uint64_t KILN_CALL h_balance_revision() { return store_balance_revision(); }  // v5, live-balance 4d: content sync's per-step read
 const KilnRegistryHostApi kHostTable = {{sizeof(KilnRegistryHostApi), KILN_REGISTRY_HOST_VERSION}, &h_set_order, &h_set_mode, &h_read_pass,
-                                        &h_epoch, &h_read_pass_in, &h_prepare, &h_install, &h_discard, &h_build_report, &h_gate_reload};
+                                        &h_epoch, &h_read_pass_in, &h_prepare, &h_install, &h_discard, &h_build_report, &h_gate_reload,
+                                        &h_balance_revision};
 
 // ---- the limits registry's hooks (limits.h): installed only when a registry value is not the game's ----
 kiln::RawHook g_altar_hook, g_gift_hook;
@@ -1159,6 +1162,7 @@ static std::vector<FrontEnd>& applied_fronts() {
 
 void bind_service() {
     if (!g_api) return;
+    set_op_warning_log([](const std::string& why) { LOGW("registry: %s; this operation was not applied", why.c_str()); });
     const auto* owner_hooks = static_cast<const KilnHooksApi*>(g_api->service(
         KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 1));
     const KilnResult cleanup = bind_owner_cleanup(owner_hooks, g_owner, &runner());

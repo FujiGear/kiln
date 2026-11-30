@@ -93,6 +93,14 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<OutlineStatus*, int> GetOutlineStatus;
     }
 
+    /// <summary>v4 (0.2.0-dev.32.2): styled text appended at offset 152, after the v2/v3 table.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV4
+    {
+        public TableV2 Base;
+        public delegate* unmanaged[Cdecl]<uint, float, float, byte*, float, uint, int> TextStyled;
+    }
+
     // Publish the completed lookup once; another thread must never observe "tried" before the pointer. A new Lazy (tests
     // only) looks again.
     private static Lazy<nint> _tableAddress = new(Lookup);
@@ -116,6 +124,19 @@ internal static unsafe class RenderNative
     public static bool HasOutlines => T2 != null;
     /// <summary>kiln.render v3 (0.2.0-dev.30.5): through-walls requests and outline_info's position.</summary>
     public static bool HasThroughWalls => T2 != null && T->Header.Version >= 3;
+
+    /// <summary>The v4 table (game text styles), or null without its complete, non-null tail.</summary>
+    public static TableV4* T4
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(TableV4) && ((TableV4*)t)->TextStyled != null ? (TableV4*)t : null;
+        }
+    }
+
+    /// <summary>kiln.render has the styled-text tail (since 0.2.0-dev.32.2).</summary>
+    public static bool HasTextStyles => T4 != null;
 
     /// <summary>outline_status, or null without the v2 table or when it fails.</summary>
     public static OutlineStatus? ReadOutlineStatus()

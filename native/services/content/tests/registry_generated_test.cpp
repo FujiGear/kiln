@@ -117,9 +117,10 @@ int main() {
         // paths (raw: refused), and limits are Kiln's hooks (no raw game path)
         // round 3 (the Gate, G11): items 0.1.6, balance and creatures 0.1.2, perks 0.1.1 (added and traced fields); the materials
         // registries take no raw game paths; G11b: items 0.1.7 (toolWear); G6b (37749683): skills 0.1.2 (skills.links of game
-        // nodes writable); EMBER Q2: balance 0.1.3 (its aliases); EMBER Q1a: items 0.1.8, balance 0.1.4 (added fields)
+        // nodes writable); EMBER Q2: balance 0.1.3 (its aliases); EMBER Q1a: items 0.1.8, balance 0.1.4 (added fields);
+        // reg-abilities: abilities 0.1.2 (event lists); abil-range: abilities 0.1.3 (timing.* and length up to the keen::Time range)
         CHECK(r.version == (n == "items" ? "0.1.9" : n == "balance" ? "0.1.4" : n == "buffs" || n == "creatures" || n == "skills" ? "0.1.2"
-                            : n == "abilities" || n == "impacts" || n == "difficulty" || n == "perks" ? "0.1.1" : "0.1.0") &&
+                            : n == "abilities" ? "0.1.3" : n == "impacts" || n == "difficulty" || n == "perks" ? "0.1.1" : "0.1.0") &&
               r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&
                         n != "terrainMaterials"));
     }
@@ -180,9 +181,11 @@ int main() {
         for (const auto& [rn, rr] : s.registries)
             for (const auto& [fn, ff] : rr.fields) raw_tier += ff.raw_tier;
         CHECK(raw_tier == 1);  // the only raw-tier field
-        for (const char* t : {"timing.release", "timing.hit", "timing.cost", "timing.buff"}) {
+        // abil-range (abilities 0.1.3): every first moment and the length take the keen::Time range in whole seconds (was 600)
+        for (const char* t : {"timing.release", "timing.hit", "timing.cost", "timing.buff", "timing.sound", "timing.effect", "timing.shake",
+                              "timing.noise", "length"}) {
             const FieldSpec* f = abil ? abil->field(t) : nullptr;
-            CHECK(f && f->type == FieldType::Float && f->applies == Applies::Now && f->min == 0 && f->max == 600);
+            CHECK(f && f->type == FieldType::Float && f->applies == Applies::Now && f->min == 0 && f->max == 9223372036.0);
         }
         BaseModel b = base();
         BaseModel::Entry poison, fireball;
@@ -209,16 +212,24 @@ int main() {
         const FieldOutcome* cost = field(r, "abilities", "game:attack_player_staff_fixedanim_fireball_fast", "timing.cost");
         CHECK(d && d->result.as_double() == 20 && k && k->result.t == "replace");
         CHECK(rel && rel->result.as_double() == 0.45 && cost && cost->result.as_double() > 0.449 && cost->result.as_double() < 0.451);
-        // refused: a value the enum lacks, a read-only field, a duration past the range, a raw path, an entry add
+        // refused: a value the enum lacks, a read-only field, a duration past the range, a time past the keen::Time range and a
+        // negative one (abil-range: 601 s is a valid moment since abilities 0.1.3), a raw path
         std::vector<Refusal> bad;
         batch(s, "bad", "alter", R"([
             {"registry": "buffs", "select": {"id": "game:buff_5f425faf"}, "field": "stacking", "op": "stack"},
             {"registry": "buffs", "select": {"id": "game:buff_5f425faf"}, "field": "kind", "op": "food"},
             {"registry": "buffs", "select": {"id": "game:buff_5f425faf"}, "field": "duration", "op": 100000},
-            {"registry": "abilities", "select": {"id": "game:attack_player_staff_fixedanim_fireball_fast"}, "field": "timing.release", "op": 601},
+            {"registry": "abilities", "select": {"id": "game:attack_player_staff_fixedanim_fireball_fast"}, "field": "timing.release", "op": 9223372037},
+            {"registry": "abilities", "select": {"id": "game:attack_player_staff_fixedanim_fireball_fast"}, "field": "length", "op": -1},
             {"registry": "buffs", "select": {"id": "game:buff_5f425faf"}, "raw": {"defaultLifeTime": 5}}
         ])", &bad);
-        CHECK(bad.size() == 5);
+        CHECK(bad.size() == 6);
+        std::vector<Refusal> fine;
+        batch(s, "long", "alter", R"([
+            {"registry": "abilities", "select": {"id": "game:attack_player_staff_fixedanim_fireball_fast"}, "field": "timing.release", "op": 601},
+            {"registry": "abilities", "select": {"id": "game:attack_player_staff_fixedanim_fireball_fast"}, "field": "length", "op": 9223372036}
+        ])", &fine);
+        CHECK(fine.empty());
     }
 
     // ---- what the generated schema refuses

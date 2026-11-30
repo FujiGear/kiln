@@ -19,7 +19,8 @@
 // and layout hold: each path is resolved per entry on this game build (S5's model) and an edit naming one that does not resolve
 // there is refused, never written blind. The IR checks only the shape here (a member path, a plain value or an op); the type and
 // range checks are the member's own, at composition (compose.h).
-// Nothing here touches the game, a service table or a lock: plain data in, plain data out.
+// Nothing here touches the game or a service table: plain data in, plain data out. The total numeric fallback alone
+// rate-limits its warnings under a lock, through the service's log sink (stderr in standalone host use).
 #pragma once
 #include <cstdint>
 #include <map>
@@ -319,8 +320,10 @@ json batch_json(const Batch& b);
 // Today's numeric operation on a value (packs.cpp parse_value's order): the base for a relative op. Integer fields round.
 // false + *why: the result is not finite, or past what a whole-number field holds (checked before any rounding).
 bool op_result(const Op& op, const Value& base, const FieldSpec& f, Value* out, std::string* why);
-// The same, total: a result op_result refuses leaves the value as it was (for back-ends re-evaluating a chain over another
-// value; the stage itself refuses such an edit through op_result).
+// The same, total, only for callers without a refusal path: a refused result leaves the value as it was and logs its
+// reason once per field. Install the service's process-lifetime log sink at boot (nullptr: standalone stderr).
+using OpWarningLog = void (*)(const std::string&);
+void set_op_warning_log(OpWarningLog log);
 Value apply_op(const Op& op, const Value& base, const FieldSpec& f);
 
 // Whether a field's schema ops take this edit (op / list / element path). false + *err: why not. The IR reader asks it for

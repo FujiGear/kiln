@@ -269,6 +269,9 @@ Result compose_after(const Schema& schema, const BaseModel& base, const Prepared
 
 // The registry rows of a chain over another value below them (the live back-end: a pack's value under a relative layer).
 Value evaluate(const std::vector<ChainRow>& rows, const Value& below, const FieldSpec& f);
+// A back-end with a refusal path must use this overload: false + *why names the failed row (when requested).
+bool evaluate(const std::vector<ChainRow>& rows, const Value& below, const FieldSpec& f, Value* out, std::string* why,
+              const ChainRow** refused = nullptr);
 
 // ---- raw maps (dev.32 R2d) ----
 // A key's cell of an entry's raw map value (a Struct of keys, each {kind, value[, values]}): its kind, value and, for an enum

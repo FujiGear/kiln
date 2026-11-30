@@ -21,6 +21,8 @@ internal static class MarkersCaps
     public const string Compass = "markers.compass";
     /// <summary>Drawn world labels (the World surface).</summary>
     public const string World = "markers.world";
+    /// <summary>Named game text styles for world labels (kiln.render v4). Since 0.2.0-dev.32.2.</summary>
+    public const string TextStyles = "markers.text_styles";
     /// <summary>A world label that follows an entity.</summary>
     public const string Nameplates = "markers.nameplates";
     /// <summary>Anchors on a client's world (sigdb feature, lowered by the service).</summary>
@@ -39,7 +41,7 @@ internal static class MarkersCaps
     /// <summary>sigdb: the guards of the native map list.</summary>
     public const string ClientMap = "markers.client_map";
 
-    private static readonly string[] ServiceRows = [Local, Catalog, Map, Compass, World, Nameplates, Send, MapText, MapColor];
+    private static readonly string[] ServiceRows = [Local, Catalog, Map, Compass, World, Nameplates, Send, MapText, MapColor, TextStyles];
     private static readonly string[] Features = [ClientMap, AnchorsServer, AnchorsClient];
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);
@@ -50,6 +52,9 @@ internal static class MarkersCaps
         if (!here) ServiceCaps.LowerFeatures(Service, Features);
         foreach (var row in ServiceRows)
         {
+            // The optional style row is native-owned: do not infer it from the unchanged v1 table, or leave a
+            // managed negative claim masking a native service that starts late. An unknown row is unavailable.
+            if (row == TextStyles) continue;
             // the built-in receiver could not open its channel (a network limit below 16384, no kiln.net): it says why
             if (row == Send && here && MarkersBridge.Off is { } off) ServiceCaps.Report(row, CapabilityState.Unavailable, off.Reason, off.Text);
             else ServiceCaps.Static(row, here, CapabilityReason.ServiceMissing, "kiln.markers is not loaded", Service);

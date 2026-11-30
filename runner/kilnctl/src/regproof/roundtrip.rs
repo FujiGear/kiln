@@ -54,7 +54,8 @@ pub struct Suite {
     pub constants: BTreeMap<String, f64>,
     /// impactConfig rows: how many of the build's entries hold the config in each kind (`sint32`, `float`, `uint32`), how many hold
     /// it in a kind the lab could not read (`unknown`), and how many of the build's id table the lab's world does not hold
-    /// (`notInWorld`: nothing reads them there); only the kinds the build has need evidence (coordinator ruling,
+    /// (`notInWorld`: nothing reads them there). A list leaf counts present elements per kind; notInWorld still names and
+    /// counts parent entries (an absent ability covers all its events). Only the kinds the build has need evidence (coordinator ruling,
     /// 2026-11-23 ~1:20 PM). kilnctl compares the counts with the values export (review3 S1).
     #[serde(default)]
     pub kinds: BTreeMap<String, BTreeMap<String, u64>>,
@@ -668,7 +669,9 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
                         Some(holders) => {
                             let listed: std::collections::BTreeSet<&str> =
                                 suite.not_in_world.get(&q).map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default();
-                            let off_world = holders.iter().filter(|h| listed.contains(h.as_str())).count() as u64;
+                            // A list leaf's holders are indexed; a parent entry named outside the world covers all its elements.
+                            let off_world = holders.iter().filter(|h| listed.contains(h.as_str()) ||
+                                (q.contains("[].") && h.rsplit_once('[').is_some_and(|(entry, _)| listed.contains(entry)))).count() as u64;
                             let in_world = holders.len() as u64 - off_world;
                             let counted = CONFIG_KINDS.iter().map(|k| n(k)).sum::<u64>() + n("unknown");
                             if listed.len() as u64 != n(NOT_IN_WORLD) {
@@ -767,6 +770,66 @@ pub(crate) mod tests {
         assert_eq!(raw_kind("eventTime"), Raw::Compared);
         assert!(raw_mismatch(&row, &[json!(650000000)], &json!(0.65), None).is_none());
         assert!(raw_mismatch(&row, &[json!(900000000)], &json!(0.65), None).is_some(), "another event's time does not give the field's");
+    }
+
+    #[test]
+    fn gamedata_list_scalar_samples_compare_the_element() {
+        let map = RegMap::from([("abilities".into(), crate::regproof::regmap::parse(&json!({
+            "regmap": 1, "registry": "abilities", "entries": {"kind": "resource", "resourceType": "keen::actor::ActorSequenceResource"},
+            "rows": {
+                "releases[].time": {"paths": ["time"], "conv": "time", "read": "now", "backend": "live"},
+                "impulses[].upright.y": {"paths": ["uprightImpulse.y"], "conv": "float", "read": "now", "backend": "live"},
+                "costs[].ignore": {"paths": ["ignoreCostMask"], "conv": "flags", "read": "now", "backend": "live", "values": {"fuel": "FuelAmount", "mana": "Mana"}}
+            }}).to_string(), "abilities").unwrap())]);
+        let bytes = "ab".repeat(32);
+        let mk = |field: &str, extra: Value| {
+            let mut x = json!({"field": field, "entry": "game:cast", "element": 1, "reverted": true, "bytesBefore": bytes, "bytesAfter": bytes});
+            x.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            x
+        };
+        let suite = from_value(json!({"format": 1, "kind": KIND, "side": "server", "exeSha256": SHA, "regmapDigest": DIGEST,
+            "generation": "live", "samples": [
+                mk("abilities.releases[].time", json!({"read": 0.65, "probe": 0.4, "readBack": 0.4, "rawBefore": [650000000], "rawAfter": [400000000]})),
+                mk("abilities.impulses[].upright.y", json!({"read": 2.0, "probe": 2.5, "readBack": 2.5, "rawBefore": [2.0], "rawAfter": [2.5]})),
+                mk("abilities.costs[].ignore", json!({"read": ["fuel"], "probe": ["mana"], "readBack": ["mana"], "rawBefore": [["FuelAmount"]], "rawAfter": [["Mana"]]}))
+            ]})).unwrap();
+        let r = check(&map, "server", SHA, DIGEST, &[suite.clone()]);
+        assert!(r.complete && r.fields.values().all(|f| f.ok), "{r:?}");
+        let mut bad = suite;
+        bad.samples[0].raw_after = Some(vec![json!(900000000)]);
+        let r = check(&map, "server", SHA, DIGEST, &[bad]);
+        assert!(!r.fields["abilities.releases[].time"].ok);
+        assert!(r.fields["abilities.releases[].time"].problems.iter().any(|p| p.contains("game:cast[1]")), "{r:?}");
+    }
+
+    #[test]
+    fn gamedata_list_config_samples_account_for_all_elements() {
+        let map = RegMap::from([("abilities".into(), crate::regproof::regmap::parse(&json!({
+            "regmap": 1, "registry": "abilities", "entries": {"kind": "resource", "resourceType": "keen::actor::ActorSequenceResource"},
+            "rows": {"buffs[].duration": {"paths": ["impactValues"], "conv": "impactConfig", "config": "0xbee6d4a9", "read": "now", "backend": "live"}}
+        }).to_string(), "abilities").unwrap())]);
+        // The native values exporter stores list elements inside the parent list, never at a literal "buffs[].duration" key.
+        let values = super::super::values::tests::export(SHA, "1", "none", json!({"abilities": {
+            "game:cast": {"buffs": [{"duration": 2.0}, {"duration": null}, {"duration": 3.0}]},
+            "game:empty": {"buffs": [{"duration": null}]},
+            "game:outside": {"buffs": [{"duration": 4.0}, {"duration": 5.0}]}
+        }}));
+        let bytes = "ab".repeat(32);
+        let mut suite = from_value(json!({"format": 1, "kind": KIND, "side": "server", "exeSha256": SHA, "regmapDigest": DIGEST,
+            "generation": "live", "kinds": {"abilities.buffs[].duration": {"time": 2, "unknown": 0, "notInWorld": 1}},
+            "notInWorld": {"abilities.buffs[].duration": ["game:outside"]},
+            "samples": [{"field": "abilities.buffs[].duration", "entry": "game:cast", "element": 2, "configKind": "time",
+                "read": 3.0, "probe": 2.25, "readBack": 2.25, "rawBefore": [3000000000u64], "rawAfter": [2250000000u64],
+                "reverted": true, "bytesBefore": bytes, "bytesAfter": bytes}]})).unwrap();
+        let r = super::check(&map, "server", SHA, DIGEST, &[suite.clone()], Some(&values));
+        let f = &r.fields["abilities.buffs[].duration"];
+        assert!(f.ok && f.samples == 1 && f.passed == 1, "{f:?}");
+        assert!(f.kinds["notInWorld"].starts_with("2 entries"), "both events of an absent ability are outside: {f:?}");
+        // Counting only one of an ability's two present configs must leave the row unproven, not declare another kind absent.
+        suite.kinds.get_mut("abilities.buffs[].duration").unwrap().insert("time".into(), 1);
+        let r = super::check(&map, "server", SHA, DIGEST, &[suite], Some(&values));
+        let f = &r.fields["abilities.buffs[].duration"];
+        assert!(!f.ok && f.missing.iter().any(|s| s.starts_with(MISSING_UNKNOWN)), "{f:?}");
     }
 
     /// The check without a values export (the rows these tests judge have no kind counts).
