@@ -35,6 +35,10 @@
     <EmbeddedResource Include="../../../launcher/src/assets/mod-icons/default-*.png" LogicalName="Kiln.mod-icons.%(Filename)%(Extension)" Link="mod-icons/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
+    <!-- the Kiln shell's header mark (KilnShell.cs): the launcher's own icon, Kiln's art -->
+    <EmbeddedResource Include="../../../launcher/src-tauri/icons/128x128.png" LogicalName="Kiln.shell.kiln-mark.png" Link="shell/kiln-mark.png" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Network/Kiln.Network.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Chat/Kiln.Chat.csproj" Private="false" />

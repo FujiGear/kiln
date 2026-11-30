@@ -34,6 +34,7 @@
 #include "draw_slots.h"
 #include "ui_text.h"
 #include "theme.h"
+#include "back_key.h"
 
 namespace kui {
 
@@ -47,6 +48,7 @@ std::atomic<bool> g_text_input{false}, g_want_mouse{false};
 std::atomic<uint32_t> g_hover_panels{0};
 namespace {
 std::atomic<KilnHandle> g_handles{1};
+back::Lease g_back;  // the Kiln shell handles Escape and B itself while it renews this (claim_back, back_key.h)
 }
 KilnHandle next_handle() { return g_handles.fetch_add(1); }
 thread_local CallbackLifetime* t_callback = nullptr;
@@ -357,9 +359,11 @@ bool dispatch_key(const KilnUiKey& key, bool mouse) {
         return true;
     }
     // Escape (and gamepad B, which input.cpp turns into Escape) on the game page: back to the game's main menu. In a
-    // text field it goes to ImGui first (it leaves the field).
-    if (key.down && key.vk == VK_ESCAPE && !key.text_input && page_escape()) return true;
-    if (key.down && key.vk == VK_ESCAPE && g_menu_open.load() && !key.text_input) {
+    // text field it goes to ImGui first (it leaves the field). A host that claims Back (claim_back) gets it instead.
+    const bool kiln_back = back::route(key.down && key.vk == VK_ESCAPE, key.text_input != 0, g_back.held(now_ms()),
+                                       page_active() || g_menu_open.load()) == back::Taker::kiln;
+    if (kiln_back && page_escape()) return true;
+    if (kiln_back && g_menu_open.load()) {
         g_menu_open = false;
         return true;
     }
@@ -641,6 +645,12 @@ KilnResult KILN_CALL t_chat_search(KilnUiChatSearch* io) {
     if (caller_is_plugin(_ReturnAddress())) return KILN_ERR_UNAVAILABLE;
     return chat_search_io(io);
 }
+// The Kiln shell's Back stack (0.2.0-dev.32.2, back_key.h): Kiln.Ui's call only, renewed each frame.
+KilnResult KILN_CALL t_claim_back() {
+    if (caller_is_plugin(_ReturnAddress())) return KILN_ERR_UNAVAILABLE;
+    g_back.claim(now_ms());
+    return KILN_OK;
+}
 KilnHandle KILN_CALL t_font_load(KilnOwner o, const void* data, size_t len) {
     if (!overlay_drawing_on()) return 0;
     return font_load(o, data, len);
@@ -718,7 +728,9 @@ static_assert(offsetof(KilnUiApi, pointer) == 1056 && offsetof(KilnUiApi, drag_s
 static_assert(offsetof(KilnUiApi, popups) == 1080 && sizeof(KilnUiPopups) == 88 &&
                   offsetof(KilnUiPopups, frame) == 16 && offsetof(KilnUiPopups, rect) == 24 && sizeof(KilnUiPopupRect) == 16,
               "kiln.ui appends popups after drop_target (0.2.0-dev.31.9, issue 117; UiNative.TablePopups)");
-static_assert(offsetof(KilnUiApi, window_state) == 1088 && sizeof(KilnUiApi) == 1096 && sizeof(KilnUiWindowState) == 24 &&
+static_assert(offsetof(KilnUiApi, claim_back) == 1096 && sizeof(KilnUiApi) == 1104,
+              "kiln.ui appends claim_back after window_state (0.2.0-dev.32.2; UiNative.TableBack)");
+static_assert(offsetof(KilnUiApi, window_state) == 1088 && sizeof(KilnUiWindowState) == 24 &&
                   offsetof(KilnUiWindowState, x) == 8 && offsetof(KilnUiWindowState, height) == 20,
               "kiln.ui appends window_state after popups (issue 149; UiNative.TableWindowState)");
 static_assert(offsetof(KilnUiChatCompletion, text) == 60 &&
@@ -800,6 +812,7 @@ const KilnUiApi kTable = {
     &t_pointer, &t_drag_source, &t_drop_target,  // the pointer, held buttons, drag and drop (0.2.0-dev.30.3, issue 113)
     &t_popups,  // the game's popup panels (0.2.0-dev.31.9, issue 117)
     &t_window_state,  // a window's place, dragged or resized by the player: window docking (issue 149)
+    &t_claim_back,  // the Kiln shell handles Escape and B itself (0.2.0-dev.32.2)
 };
 
 // kiln.ui.blocks (kiln_ui_blocks.h, 0.2.0-dev.31): the richer UI blocks' slots, a table of its own while kiln.ui is frozen.

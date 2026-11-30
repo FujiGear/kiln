@@ -267,6 +267,10 @@ internal sealed class ShellNav
         return ShellBackStep.Close;
     }
 
+    /// <summary>The step kept the shell open: something was unwound (the sound is Back).</summary>
+    public static bool Unwound(ShellBackStep step) =>
+        step is ShellBackStep.Modal or ShellBackStep.Page or ShellBackStep.Popped or ShellBackStep.ToRail;
+
     private void AskFocus()
     {
         _focusWant = Remembered(Section, Route) ?? "";

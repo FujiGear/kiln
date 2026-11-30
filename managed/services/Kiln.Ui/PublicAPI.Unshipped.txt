@@ -173,6 +173,9 @@ Kiln.RenderFrameEvent.PlayHudShown.get -> bool
 [KILNX033]Kiln.UiMotion.PressTravel = 11 -> Kiln.UiMotion
 [KILNX033]Kiln.UiMotion.SectionMs = 2 -> Kiln.UiMotion
 [KILNX033]Kiln.UiMotion.SectionTravel = 10 -> Kiln.UiMotion
+[KILNX033]Kiln.UiKey.GamepadB = 22 -> Kiln.UiKey
+[KILNX033]Kiln.UiKey.GamepadLT = 20 -> Kiln.UiKey
+[KILNX033]Kiln.UiKey.GamepadRT = 21 -> Kiln.UiKey
 [KILNX033]Kiln.UiNineSliceOptions
 [KILNX033]Kiln.UiNineSliceOptions.Border.get -> (float Left, float Top, float Right, float Bottom)
 [KILNX033]Kiln.UiNineSliceOptions.Border.init -> void

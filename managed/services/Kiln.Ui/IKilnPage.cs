@@ -145,6 +145,18 @@ internal sealed class ShellPageContext
     /// <summary>Milliseconds since the shell started (a monotonic clock for a page's own motion).</summary>
     public double NowMs { get; internal set; }
 
+    /// <summary>True when the letter key <paramref name="letter"/> (A to Z, no modifier) was pressed since the last frame,
+    /// outside a text field and while the page did not hold the keys (Mods' S for a mod's settings). Q and E are the shell's.</summary>
+    public bool Letter(char letter)
+    {
+        var i = char.ToUpperInvariant(letter) - 'A';
+        return i is >= 0 and < 26 && (_letters & (1 << i)) != 0;
+    }
+
+    private int _letters;
+
+    internal void SetLetters(int mask) => _letters = mask;
+
     // ---- the page tells the shell (this frame) ----
 
     /// <summary>A text field or a key capture has the keyboard this frame: the shell leaves Q / E, LB / RB and its other

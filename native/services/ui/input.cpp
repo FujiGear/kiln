@@ -43,6 +43,7 @@
 
 #include "backends/imgui_impl_win32.h"
 #include "imgui.h"
+#include "input_device.h"
 #include "key_hold.h"
 #include "pad_slots.h"
 #include "pad_view.h"
@@ -96,6 +97,70 @@ textkeep::Field g_text_field;
 std::atomic<const ChatInputSink*> g_chat_sink{nullptr};
 std::atomic<uint32_t> g_pressed_vk{0}, g_pressed_mods{0};
 bool g_was_capturing = false;
+
+// ---- the device the player used last (input_device.h, 0.2.0-dev.32.2): kiln.ui.widgets' hints show its glyphs ----
+// Pad polls (the game's polling threads) and key and mouse input (the window thread) report use; the render thread
+// latches it into kiln.ui.widgets' input snapshot once per overlay frame (input_replay).
+std::mutex g_dev_mu;
+kui::device::LastDevice g_dev;                             // protected by g_dev_mu
+std::atomic<uint32_t> g_dev_now{KILN_UI_DEVICE_KEYBOARD};  // g_dev's device, read without the lock
+bool g_raw_motion_seen = false;                            // window thread: raw relative mouse motion arrives
+bool g_move_seen = false;                                  // window thread: the last WM_MOUSEMOVE's place (the fallback)
+int32_t g_move_x = 0, g_move_y = 0;
+
+// A key press (not an auto-repeat), a mouse button or a wheel turn: keyboard and mouse are in use.
+void device_press() {
+    if (g_dev_now.load(std::memory_order_relaxed) == KILN_UI_DEVICE_KEYBOARD) return;
+    std::lock_guard lk(g_dev_mu);
+    if (g_dev.press()) g_dev_now.store(g_dev.device(), std::memory_order_relaxed);
+}
+
+// Relative mouse travel (pixels or raw counts).
+void device_motion(int32_t dx, int32_t dy) {
+    if (g_dev_now.load(std::memory_order_relaxed) == KILN_UI_DEVICE_KEYBOARD) return;
+    std::lock_guard lk(g_dev_mu);
+    if (g_dev.motion(dx, dy, now_ms())) g_dev_now.store(g_dev.device(), std::memory_order_relaxed);
+}
+
+// One poll of controller `user` as the pad reads (before Kiln hides anything); null: its poll failed (unplugged).
+void device_pad(unsigned user, const kiln::ui::PadState* s) {
+    std::lock_guard lk(g_dev_mu);
+    if (!s) g_dev.pad_lost(user);
+    else if (g_dev.pad_poll(user, *s)) g_dev_now.store(g_dev.device(), std::memory_order_relaxed);
+}
+
+// A raw mouse record (physical input, never the game's cursor warps): its presses, the wheel and relative motion.
+void device_raw_mouse(const RAWMOUSE& ms) {
+    constexpr USHORT kPresses = RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_DOWN |
+                                RI_MOUSE_BUTTON_4_DOWN | RI_MOUSE_BUTTON_5_DOWN | RI_MOUSE_WHEEL | RI_MOUSE_HWHEEL;
+    if (ms.usButtonFlags & kPresses) device_press();
+    if (!(ms.usFlags & MOUSE_MOVE_ABSOLUTE) && (ms.lLastX || ms.lLastY)) {
+        g_raw_motion_seen = true;
+        device_motion(ms.lLastX, ms.lLastY);
+    }
+}
+
+// A window mouse message: a button press or the wheel. The pointer's motion only when no raw motion ever came, and only
+// while Kiln captures input (in play the game moves the cursor itself for mouse look).
+void device_mouse_message(UINT m, LPARAM l) {
+    switch (m) {
+        case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_XBUTTONDOWN:
+        case WM_LBUTTONDBLCLK: case WM_RBUTTONDBLCLK: case WM_MBUTTONDBLCLK: case WM_XBUTTONDBLCLK:
+        case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL:
+            device_press();
+            return;
+        case WM_MOUSEMOVE: {
+            const int32_t x = GET_X_LPARAM(l), y = GET_Y_LPARAM(l);
+            if (g_move_seen && !g_raw_motion_seen && capturing()) device_motion(x - g_move_x, y - g_move_y);
+            g_move_seen = true;
+            g_move_x = x;
+            g_move_y = y;
+            return;
+        }
+        default:
+            return;
+    }
+}
 
 // Raw mouse input as a fallback pointer: while the game has the pointer locked (mouse look), Wine may deliver only
 // relative raw motion and no WM_MOUSEMOVE; Kiln then moves its own cursor by the raw deltas.
@@ -205,6 +270,7 @@ bool on_key(uint32_t vk, uint32_t scan, bool down, bool from_mouse = false, hold
         const hold::Down d = g_keys.down(vk, from_mouse ? hold::Prev::unknown : prev, now_ms());
         repeat = !from_mouse && d.repeat;
         if (!repeat && !from_mouse) say_repress(vk, d, prev == hold::Prev::unknown);
+        if (!repeat && !from_mouse) device_press();  // the keyboard in use (input_device.h; mouse presses: wndproc)
     } else {
         g_keys.up(vk, now_ms());
     }
@@ -746,6 +812,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 GetRawInputData(reinterpret_cast<HRAWINPUT>(l), RID_INPUT, buf, &size, sizeof(RAWINPUTHEADER)) == size) {
                 const RAWINPUT* ri = reinterpret_cast<const RAWINPUT*>(buf);
                 if (fed) feed_raw(*ri, m, w, l);
+                if (ri->header.dwType == RIM_TYPEMOUSE) device_raw_mouse(ri->data.mouse);  // input_device.h
                 const bool mouse_record = ri->header.dwType == RIM_TYPEMOUSE;
                 // a left/right press a pointer subscriber took (subscribe_pointer_press): kept from the game like a key
                 // binding's press; its release and the record's other input still reach it. One an owner took
@@ -1005,6 +1072,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         default:
             if (is_mouse_msg(m)) {
                 if (fed) feed_button_message(m, w, l);
+                device_mouse_message(m, l);  // input_device.h
                 if (m == WM_MOUSEMOVE) g_n_move.fetch_add(1, std::memory_order_relaxed);
                 else if (m != WM_MOUSELEAVE && m != WM_NCMOUSEMOVE) g_n_buttons.fetch_add(1, std::memory_order_relaxed);
                 // middle and side buttons and wheel notches as key presses (once with their raw records)
@@ -1102,6 +1170,15 @@ kui::pad::View g_pad_views[4];          // kiln.ui.input pad_state: the game's l
 std::atomic<bool> g_xinput_hooked{false};
 PadState g_pad_fed{};
 bool g_pad_fed_any = false;
+kui::device::NavStick g_nav_stick;  // render thread: the left stick as the D-pad for ImGui (input_device.h)
+
+// kiln.ui.widgets' input snapshot (kiln_ui_widgets.h input, input_device.h): latched once per overlay frame.
+std::atomic<uint32_t> g_glyph_setting{KILN_UI_PAD_GLYPHS_AUTO};  // the player's choice (set_glyphs)
+kui::device::Latch g_dev_latch;   // render thread
+uint64_t g_input_frame = 0;       // render thread: overlay frames built (input_replay runs once in each, before ui.cpp
+                                  // numbers it: the same count as KilnUiFrame.frame)
+std::mutex g_snap_mu;
+KilnUiWidgetsInput g_snap{};      // protected by g_snap_mu; size 0 before the first frame
 
 }  // namespace
 
@@ -1154,6 +1231,34 @@ KilnResult input_pad_state(uint32_t controller, KilnUiPadState* out) {
     return g_xinput_hooked.load(std::memory_order_acquire) ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 
+// kiln.ui.widgets input (kiln_ui_widgets.h): this overlay frame's snapshot. Before the first frame: the defaults (the
+// keyboard, nothing held, not KILN_UI_INPUT_LIVE) with the setting's glyphs. Any thread.
+KilnResult input_widgets_input(KilnUiWidgetsInput* out) {
+    if (!out || out->size < sizeof(KilnUiWidgetsInput)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard<std::mutex> lk(g_snap_mu);
+    if (g_snap.size == 0) {
+        kui::device::Facts f;
+        f.glyph_setting = g_glyph_setting.load(std::memory_order_relaxed);
+        kui::device::fill(f, out);
+        return KILN_OK;
+    }
+    std::memcpy(out, &g_snap, sizeof g_snap);
+    return KILN_OK;
+}
+
+// kiln.ui.widgets set_glyphs: the player's controller glyph setting (KILN_UI_PAD_GLYPHS_*), shown from this frame's snapshot
+// on. Any thread.
+KilnResult input_set_glyphs(uint32_t family) {
+    if (!kui::device::valid_setting(family)) return KILN_ERR_INVALID_ARGUMENT;
+    g_glyph_setting.store(family, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lk(g_snap_mu);
+    if (g_snap.size) {
+        g_snap.glyph_setting = family;
+        g_snap.glyphs = kui::device::resolve(family, KILN_UI_PAD_GLYPHS_AUTO);  // nothing detected yet (latch_snapshot)
+    }
+    return KILN_OK;
+}
+
 namespace {
 
 // The pad's buttons as key presses (0.2.0-dev.30.5, pad_keys.h) for the subscribers with KILN_UI_KEYS_PAD, on the thread
@@ -1176,6 +1281,7 @@ DWORD WINAPI hk_xinput_get_state(DWORD user, XState* st) {
     const DWORD r = g_xinput_hook.call<DWORD>(user, st);
     if (user >= 4) return r;
     if (r != ERROR_SUCCESS || !st) {
+        device_pad(user, nullptr);
         bool ignored = false;
         pad_presses(user, {}, false, &ignored, false); // disconnect is a release, not a permanently held binding
         std::lock_guard<std::mutex> lk(g_pad_mu);
@@ -1186,6 +1292,7 @@ DWORD WINAPI hk_xinput_get_state(DWORD user, XState* st) {
         return r;
     }
     const PadState polled = st->pad;  // what the pad does, before Kiln hides anything (kiln.ui.input pad_state)
+    device_pad(user, &polled);        // the controller in use (input_device.h)
     const bool cap = capturing();
     bool b_kept = false;
     const uint32_t kept = pad_presses(user, st->pad, cap, &b_kept);
@@ -1226,7 +1333,9 @@ void feed_pad(ImGuiIO& io) {
     if (g_pad_fed_any && std::memcmp(&p, &g_pad_fed, sizeof p) == 0) return;
     g_pad_fed = p;
     g_pad_fed_any = true;
-    auto key = [&](ImGuiKey k, WORD mask) { io.AddKeyEvent(k, (p.buttons & mask) != 0); };
+    // the left stick moves the focus like the D-pad (the design's controller rules; input_device.h NavStick)
+    const uint16_t nav = g_nav_stick.step(p.lx, p.ly);
+    auto key = [&](ImGuiKey k, WORD mask) { io.AddKeyEvent(k, ((p.buttons | nav) & mask) != 0); };
     key(ImGuiKey_GamepadDpadUp, 0x0001);
     key(ImGuiKey_GamepadDpadDown, 0x0002);
     key(ImGuiKey_GamepadDpadLeft, 0x0004);
@@ -1239,18 +1348,46 @@ void feed_pad(ImGuiIO& io) {
     key(ImGuiKey_GamepadFaceRight, 0x2000);
     key(ImGuiKey_GamepadFaceLeft, 0x4000);
     key(ImGuiKey_GamepadFaceUp, 0x8000);
-    auto axis = [&](ImGuiKey k, float v) {
-        const float dz = static_cast<float>(kiln::ui::kLeftDeadZone) / 32767.0f;  // the state is settled: 0 inside it
-        const float a = v < dz ? 0.0f : std::min(1.0f, (v - dz) / (1.0f - dz));
-        io.AddKeyAnalogEvent(k, a > 0.1f, a);
-    };
-    const float lx = p.lx / 32767.0f, ly = p.ly / 32767.0f;
-    axis(ImGuiKey_GamepadLStickLeft, -lx);
-    axis(ImGuiKey_GamepadLStickRight, lx);
-    axis(ImGuiKey_GamepadLStickUp, ly);
-    axis(ImGuiKey_GamepadLStickDown, -ly);
-    io.AddKeyAnalogEvent(ImGuiKey_GamepadL2, p.lt > 30, p.lt / 255.0f);
-    io.AddKeyAnalogEvent(ImGuiKey_GamepadR2, p.rt > 30, p.rt / 255.0f);
+    key(ImGuiKey_GamepadL3, 0x0040);
+    key(ImGuiKey_GamepadR3, 0x0080);
+    // Dear ImGui 1.93 scrolls the focused window by its left-stick keys (imgui.cpp NavUpdate, "Manual scroll with
+    // LStick"): the right stick goes there, squared for fine control (input_device.h scroll_of), so the right stick
+    // scrolls and the left one moves the focus. The right stick's own keys get its tilt as it is.
+    auto analog = [&](ImGuiKey k, float v) { io.AddKeyAnalogEvent(k, v > 0.1f, v); };
+    const kui::device::Scroll sc = kui::device::scroll_of(p.rx, p.ry);
+    analog(ImGuiKey_GamepadLStickLeft, sc.left);
+    analog(ImGuiKey_GamepadLStickRight, sc.right);
+    analog(ImGuiKey_GamepadLStickUp, sc.up);
+    analog(ImGuiKey_GamepadLStickDown, sc.down);
+    float rx = 0, ry = 0;
+    kui::pad::stick(p.rx, p.ry, kiln::ui::kRightDeadZone, &rx, &ry);
+    analog(ImGuiKey_GamepadRStickLeft, rx < 0 ? -rx : 0.0f);
+    analog(ImGuiKey_GamepadRStickRight, rx > 0 ? rx : 0.0f);
+    analog(ImGuiKey_GamepadRStickUp, ry > 0 ? ry : 0.0f);
+    analog(ImGuiKey_GamepadRStickDown, ry < 0 ? -ry : 0.0f);
+    // down from a pull of 30, as the key bindings and KILN_UI_KEY_GAMEPAD_LT / RT count it (pad_keys.h)
+    io.AddKeyAnalogEvent(ImGuiKey_GamepadL2, p.lt >= kiln::ui::kTriggerThreshold, p.lt / 255.0f);
+    io.AddKeyAnalogEvent(ImGuiKey_GamepadR2, p.rt >= kiln::ui::kTriggerThreshold, p.rt / 255.0f);
+}
+
+// kiln.ui.widgets' input snapshot of this overlay frame (input_device.h). Render thread, once per frame after feed_pad.
+void latch_snapshot(bool pointer_moved) {
+    kui::device::Facts f;
+    f.frame = ++g_input_frame;
+    bool connected = false;
+    {
+        std::lock_guard<std::mutex> lk(g_pad_mu);
+        if (capturing() && g_pads.seen()) f.pad = g_pads.followed();  // as ImGui is fed it: settled, kept presses hidden
+        for (const auto& v : g_pad_views) connected = connected || v.connected;
+    }
+    f.device = g_dev_now.load(std::memory_order_relaxed);
+    f.device_frame = g_dev_latch.frame(f.frame, f.device);
+    f.glyph_setting = g_glyph_setting.load(std::memory_order_relaxed);
+    f.detected = KILN_UI_PAD_GLYPHS_AUTO;  // the game's own controllerButtonStyle is not read yet (input_device.h)
+    f.flags = KILN_UI_INPUT_LIVE | (connected ? KILN_UI_INPUT_PAD_CONNECTED : 0u) |
+              (pointer_moved ? KILN_UI_INPUT_POINTER_MOVED : 0u) | (g_text_input.load() ? KILN_UI_INPUT_TEXT_ACTIVE : 0u);
+    std::lock_guard<std::mutex> lk(g_snap_mu);
+    kui::device::fill(f, &g_snap);
 }
 
 }  // namespace
@@ -1516,13 +1653,16 @@ void input_replay() {
             g_last_legacy_move = t;
             break;
         }
+    bool pointer_moved = false;  // kiln.ui.widgets' input snapshot: KILN_UI_INPUT_POINTER_MOVED
     for (const auto& m : q) {
         if (m.msg == WM_MOUSEMOVE) g_last_legacy_move = t;
         if (m.msg != kRawMouseMsg) {
             ImGui_ImplWin32_WndProcHandler(m.hwnd, m.msg, m.w, m.l);
             if (m.msg == WM_MOUSEMOVE) {
-                g_vx = static_cast<float>(GET_X_LPARAM(m.l));
-                g_vy = static_cast<float>(GET_Y_LPARAM(m.l));
+                const float x = static_cast<float>(GET_X_LPARAM(m.l)), y = static_cast<float>(GET_Y_LPARAM(m.l));
+                pointer_moved = pointer_moved || x != g_vx || y != g_vy;
+                g_vx = x;
+                g_vy = y;
             }
             continue;
         }
@@ -1549,6 +1689,7 @@ void input_replay() {
                 g_vy = std::clamp(g_vy + static_cast<float>(dy), 0.0f, H - 1);
             }
             io.AddMousePosEvent(g_vx, g_vy);
+            pointer_moved = true;
         }
         if (!g_legacy_buttons_seen) {
             if (buttons & RI_MOUSE_LEFT_BUTTON_DOWN) io.AddMouseButtonEvent(0, true);
@@ -1561,6 +1702,7 @@ void input_replay() {
         if ((buttons & RI_MOUSE_WHEEL) && !g_legacy_wheel_seen) io.AddMouseWheelEvent(0, static_cast<float>(data) / WHEEL_DELTA);
     }
     if (capturing()) feed_pad(io);
+    latch_snapshot(pointer_moved);
     // one line per capture, 2 s in: which input reaches the overlay (was every 2 s while open)
     static bool capture_was = false, stats_done = false;
     const bool cap = capturing();
@@ -1598,6 +1740,7 @@ void input_capture_changed() {
         if (!cap) {
             io.ClearInputKeys();
             g_pad_fed_any = false;
+            g_nav_stick.reset();
             // the next screen starts from what the pads do then, not from the press that closed this one
             std::lock_guard<std::mutex> lk(g_pad_mu);
             g_pads.reset();
