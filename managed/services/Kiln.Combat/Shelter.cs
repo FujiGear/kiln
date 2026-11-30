@@ -41,7 +41,7 @@ public static unsafe partial class Combat
     /// else if (!inside) { calm?.Dispose(); calm = null; }
     /// </code></example>
     [TickThreadOnly]
-    [RequiresCapability(ShelterNative.Row)]
+    [RequiresCapability("combat.shelter")]
     public static IDisposable Shelter(EntityId player)
     {
         Used();
