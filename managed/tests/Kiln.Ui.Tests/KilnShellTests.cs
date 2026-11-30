@@ -204,6 +204,26 @@ public sealed class PageTests
     }
 
     [Fact]
+    public void ThePagesAreMadeOnceWhateverThreadAsksFirst()
+    {
+        // ShroudForge's key asks PageMods.Shows (so Provided) from its own thread while the render thread draws
+        const int threads = 8;
+        var seen = new IKilnPage?[threads][];
+        using var start = new Barrier(threads);
+        var workers = Enumerable.Range(0, threads).Select(t => new Thread(() =>
+        {
+            start.SignalAndWait();
+            seen[t] = Enumerable.Range(0, ShellNav.Count).Select(i => KilnShell.Provided((ShellSection)i)).ToArray();
+        })).ToArray();
+        foreach (var w in workers) w.Start();
+        foreach (var w in workers) w.Join();
+        for (var i = 0; i < ShellNav.Count; i++)
+            foreach (var row in seen)
+                Assert.Same(KilnShell.Provided((ShellSection)i), row[i]);
+        Assert.IsType<PageMods>(KilnShell.Provided(ShellSection.Mods));
+    }
+
+    [Fact]
     public void TodaysPagesLeaveBackToTheShellAndKnowNoTargets()
     {
         var ctx = new ShellPageContext(new ShellNav());

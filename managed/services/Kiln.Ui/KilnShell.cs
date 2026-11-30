@@ -209,11 +209,17 @@ internal static partial class KilnShell
         if (!Ui.MenuOpen) Ui.MenuOpen = true;
     }
 
-    /// <summary>The page lanes' pages, made once; null for a section none implements yet.</summary>
-    internal static IKilnPage? Provided(ShellSection s)
+    /// <summary>The page lanes' pages, made once; null for a section none implements yet. Any thread (ShroudForge's key asks
+    /// PageMods.Shows from its own): the first caller makes them under a lock, every later read is the published array.</summary>
+    internal static IKilnPage? Provided(ShellSection s) => (Volatile.Read(ref _pages) ?? MakePages())[(int)s];
+
+    private static readonly Lock PagesLock = new();
+
+    private static IKilnPage?[] MakePages()
     {
-        if (_pages is null)
+        lock (PagesLock)
         {
+            if (_pages is { } made) return made;
             IKilnPage? mods = null, settings = null, keys = null, server = null, conflicts = null, tools = null;
             ModsPage(ref mods);
             SettingsPage(ref settings);
@@ -221,9 +227,10 @@ internal static partial class KilnShell
             ServerPage(ref server);
             ConflictsPage(ref conflicts);
             ToolsPage(ref tools);
-            _pages = [mods, settings, keys, server, conflicts, tools];
+            IKilnPage?[] pages = [mods, settings, keys, server, conflicts, tools];
+            Volatile.Write(ref _pages, pages);
+            return pages;
         }
-        return _pages[(int)s];
     }
 
     /// <summary>The page that draws a section: the page lane's, or today's (until it lands or after it faulted).</summary>
