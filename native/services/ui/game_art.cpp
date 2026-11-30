@@ -53,6 +53,12 @@ int g_tries = 0;
 uint64_t g_retry_at = 0;
 std::string g_note;
 std::atomic<uint32_t> g_logged_missing{0};
+// Images by texture and variant: fields that share a picture (the pad families' d-pad and sticks) load it once
+struct Loaded {
+    KilnHandle image;
+    uint32_t w, h;
+};
+std::unordered_map<std::string, Loaded> g_by_texture;  // under g_mu
 
 // the worker's copy of the bundle and its reflection (worker only once read)
 std::vector<uint8_t> g_bundle;
@@ -127,6 +133,16 @@ Entry resolve(const std::string& asked, Kind kind) {
         e.state = KILN_UI_ART_FAILED;
         return e;
     }
+    const std::string texture_key = art::guid_text(e.guid) + (variant == art::Variant::grey ? "#grey" : "");
+    {
+        std::lock_guard lk(g_mu);
+        auto it = g_by_texture.find(texture_key);
+        if (it != g_by_texture.end()) {
+            e.image = it->second.image, e.w = it->second.w, e.h = it->second.h;
+            e.state = KILN_UI_ART_READY;
+            return e;
+        }
+    }
     KilnAssetKey key{};
     std::memcpy(key.guid, e.guid, 16);
     key.type = KILN_ASSET_TYPE_UI_TEXTURE;
@@ -156,6 +172,10 @@ Entry resolve(const std::string& asked, Kind kind) {
     e.w = w;
     e.h = h;
     e.state = e.image ? KILN_UI_ART_READY : KILN_UI_ART_FAILED;
+    if (e.image) {
+        std::lock_guard lk(g_mu);
+        g_by_texture[texture_key] = {e.image, w, h};
+    }
     if (!e.image) logf(KILN_LOG_WARN, "ui: the game's UI art %s was not taken as an overlay image (the image budget)", path.c_str());
     return e;
 }

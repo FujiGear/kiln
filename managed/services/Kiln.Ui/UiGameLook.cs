@@ -613,6 +613,74 @@ public enum UiSound
     SideOut = 17,
 }
 
+/// <summary>A controller family whose button pictures <see cref="UiGameLook.PadGlyph"/> draws.</summary>
+[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+public enum UiPadFamily
+{
+    /// <summary>Xbox: A, B, X, Y, LB, RB.</summary>
+    Xbox = 0,
+    /// <summary>PlayStation: Cross, Circle, Square, Triangle, L1, R1.</summary>
+    PlayStation = 1,
+    /// <summary>Nintendo Switch.</summary>
+    Switch = 2,
+}
+
+/// <summary>A controller button by its position, as the game names them (<see cref="UiGameLook.PadGlyph"/>).</summary>
+[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+public enum UiPadButton
+{
+    /// <summary>A / Cross: confirm.</summary>
+    FaceBottom = 0,
+    /// <summary>B / Circle: back.</summary>
+    FaceRight = 1,
+    /// <summary>X / Square: the alternate action.</summary>
+    FaceLeft = 2,
+    /// <summary>Y / Triangle: search.</summary>
+    FaceTop = 3,
+    /// <summary>LB / L1: the previous section.</summary>
+    ShoulderLeft = 4,
+    /// <summary>RB / R1: the next section.</summary>
+    ShoulderRight = 5,
+    /// <summary>LT / L2.</summary>
+    TriggerLeft = 6,
+    /// <summary>RT / R2.</summary>
+    TriggerRight = 7,
+    /// <summary>View / Create.</summary>
+    View = 8,
+    /// <summary>Menu / Options.</summary>
+    Menu = 9,
+    /// <summary>The d-pad.</summary>
+    Dpad = 10,
+    /// <summary>The d-pad, up.</summary>
+    DpadUp = 11,
+    /// <summary>The d-pad, down.</summary>
+    DpadDown = 12,
+    /// <summary>The d-pad, left.</summary>
+    DpadLeft = 13,
+    /// <summary>The d-pad, right.</summary>
+    DpadRight = 14,
+    /// <summary>The d-pad, up and down: moving through a list.</summary>
+    DpadVertical = 15,
+    /// <summary>The d-pad, left and right.</summary>
+    DpadHorizontal = 16,
+    /// <summary>The left stick.</summary>
+    LeftStick = 17,
+    /// <summary>The left stick, pressed.</summary>
+    LeftStickPress = 18,
+    /// <summary>The left stick, up and down.</summary>
+    LeftStickVertical = 19,
+    /// <summary>The left stick, left and right.</summary>
+    LeftStickHorizontal = 20,
+    /// <summary>The right stick.</summary>
+    RightStick = 21,
+    /// <summary>The right stick, pressed.</summary>
+    RightStickPress = 22,
+    /// <summary>The right stick, up and down: scrolling.</summary>
+    RightStickVertical = 23,
+    /// <summary>The right stick, left and right.</summary>
+    RightStickHorizontal = 24,
+}
+
 /// <summary>The foundation of Kiln's game-look UI: tokens, the one UI scale, the game's UI art and sounds. Everything
 /// of the game's is read from the player's own files at run time; where it cannot be read the UI stays usable (flat,
 /// the system font, silent).</summary>
@@ -675,6 +743,17 @@ public static unsafe class UiGameLook
         if (table == null) return null;
         var a = new ThemeNative.Art { Size = (uint)sizeof(ThemeNative.Art) };
         return table->GetArtPath(Utf8.Of(path), &a) == 0 ? Wrap(a, path) : null;
+    }
+
+    /// <summary>The game's own picture of a controller button for a family: what its hint bars show. Every button
+    /// exists for every family. Null where kiln.ui.theme is not here.</summary>
+    [AnyThread]
+    public static UiGameArt? PadGlyph(UiPadFamily family, UiPadButton button)
+    {
+        var table = ThemeNative.T;
+        if (table == null || table->Header.Size < (uint)sizeof(ThemeNative.Table) || table->GetPadGlyph == null) return null;
+        var a = new ThemeNative.Art { Size = (uint)sizeof(ThemeNative.Art) };
+        return table->GetPadGlyph((uint)family, (uint)button, &a) == 0 ? Wrap(a, $"{family}.{button}") : null;
     }
 
     /// <summary>Plays one of the game's own UI sounds on its Ui scene (the player's UI volume applies). False when the

@@ -306,6 +306,19 @@ static void tables() {
     CHECK(static_cast<int>(sounds.size()) == KILN_UI_SOUND_COUNT);
     CHECK(std::string(art::kArtPaths[KILN_UI_ART_FRAME_FULL]) == "menu.fancyBox.frameFull");
     CHECK(std::string(art::kSoundPaths[KILN_UI_SOUND_HOVER]) == "sounds.menu.mouseHover");
+    // the pad glyphs: every button of every family is a path, distinct per family and button
+    std::set<std::string> pads;
+    for (uint32_t f = 0; f < KILN_UI_PAD_FAMILY_COUNT; ++f)
+        for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b) {
+            const std::string p = art::pad_path(f, b);
+            CHECK(art::valid_path(p));
+            pads.insert(p);
+        }
+    CHECK(pads.size() == size_t(KILN_UI_PAD_FAMILY_COUNT) * size_t(KILN_UI_PAD_BUTTON_COUNT));
+    CHECK(art::pad_path(KILN_UI_PAD_PLAYSTATION, KILN_UI_PAD_SHOULDER_LEFT) == "inputAssets.gamepadButtons.playstation.shoulderLeftUpper");
+    CHECK(art::pad_path(KILN_UI_PAD_SWITCH, KILN_UI_PAD_TRIGGER_RIGHT) == "inputAssets.gamepadButtons.nintendoSwitch.shoulderRightLower");
+    CHECK(art::pad_path(KILN_UI_PAD_XBOX, KILN_UI_PAD_RSTICK_VERTICAL) == "inputAssets.gamepadButtons.xbox.rightStickDirectionalVertical");
+    CHECK(art::pad_path(KILN_UI_PAD_FAMILY_COUNT, 0).empty() && art::pad_path(0, KILN_UI_PAD_BUTTON_COUNT).empty());
     // paths a caller may give
     CHECK(art::valid_path("inputAssets.gamepadButtons.xbox.faceBottom"));
     CHECK(!art::valid_path("") && !art::valid_path(".menu") && !art::valid_path("menu.") && !art::valid_path("menu..x"));

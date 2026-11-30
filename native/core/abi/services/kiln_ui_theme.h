@@ -365,6 +365,47 @@ enum {
     KILN_UI_SOUND_COUNT = 18,
 };
 
+/* ---- the game's controller glyphs (pad_glyph): its own button pictures, per family ----
+ * inputAssets.gamepadButtons.<family>.<button> of the UI configuration. Every button exists for every family (the d-pad and
+ * stick pictures are shared). Buttons are named by position, as the game names them: FACE_BOTTOM is A on Xbox, Cross on
+ * PlayStation. Kiln's hint actions map: confirm FACE_BOTTOM, back FACE_RIGHT, alternate FACE_LEFT, search FACE_TOP,
+ * previous section SHOULDER_LEFT, next SHOULDER_RIGHT, the triggers TRIGGER_*, move DPAD (or LSTICK), scroll
+ * RSTICK_VERTICAL, menu MENU, view VIEW. */
+enum {
+    KILN_UI_PAD_XBOX = 0,           /* xbox */
+    KILN_UI_PAD_PLAYSTATION = 1,    /* playstation */
+    KILN_UI_PAD_SWITCH = 2,         /* nintendoSwitch */
+    KILN_UI_PAD_FAMILY_COUNT = 3,
+};
+enum {
+    KILN_UI_PAD_FACE_BOTTOM = 0,    /* A / Cross */
+    KILN_UI_PAD_FACE_RIGHT = 1,     /* B / Circle */
+    KILN_UI_PAD_FACE_LEFT = 2,      /* X / Square */
+    KILN_UI_PAD_FACE_TOP = 3,       /* Y / Triangle */
+    KILN_UI_PAD_SHOULDER_LEFT = 4,  /* LB / L1 / L */
+    KILN_UI_PAD_SHOULDER_RIGHT = 5, /* RB / R1 / R */
+    KILN_UI_PAD_TRIGGER_LEFT = 6,   /* LT / L2 / ZL */
+    KILN_UI_PAD_TRIGGER_RIGHT = 7,  /* RT / R2 / ZR */
+    KILN_UI_PAD_VIEW = 8,           /* View / Create / Minus (systemLeft) */
+    KILN_UI_PAD_MENU = 9,           /* Menu / Options / Plus (systemRight) */
+    KILN_UI_PAD_DPAD = 10,
+    KILN_UI_PAD_DPAD_UP = 11,
+    KILN_UI_PAD_DPAD_DOWN = 12,
+    KILN_UI_PAD_DPAD_LEFT = 13,
+    KILN_UI_PAD_DPAD_RIGHT = 14,
+    KILN_UI_PAD_DPAD_VERTICAL = 15,
+    KILN_UI_PAD_DPAD_HORIZONTAL = 16,
+    KILN_UI_PAD_LSTICK = 17,
+    KILN_UI_PAD_LSTICK_PRESS = 18,
+    KILN_UI_PAD_LSTICK_VERTICAL = 19,
+    KILN_UI_PAD_LSTICK_HORIZONTAL = 20,
+    KILN_UI_PAD_RSTICK = 21,
+    KILN_UI_PAD_RSTICK_PRESS = 22,
+    KILN_UI_PAD_RSTICK_VERTICAL = 23,
+    KILN_UI_PAD_RSTICK_HORIZONTAL = 24,
+    KILN_UI_PAD_BUTTON_COUNT = 25,
+};
+
 /* KilnUiThemeStatus */
 typedef struct KilnUiThemeStatus {
     uint32_t size;          /* sizeof(KilnUiThemeStatus) */
@@ -430,6 +471,10 @@ typedef struct KilnUiThemeApi {
 
     /* status: what was read (KilnUiThemeStatus; set out->size first). Any thread. */
     KilnResult(KILN_CALL* status)(KilnUiThemeStatus* out);
+
+    /* pad_glyph: the game's picture of a controller button (KILN_UI_PAD_*) for a family (KILN_UI_PAD_XBOX...), as art
+     *   answers. Pictures several fields share are loaded once. Any thread. NOT_FOUND: no such family or button. */
+    KilnResult(KILN_CALL* pad_glyph)(uint32_t family, uint32_t button, KilnUiArt* out);
 } KilnUiThemeApi;
 
 #ifdef __cplusplus

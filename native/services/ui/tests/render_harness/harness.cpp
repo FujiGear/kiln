@@ -141,9 +141,12 @@ const std::vector<std::string> kExtraArt = {
     "menu.button.standaloneSmall.background#grey",
 };
 
-// The configuration fields the scenes read (a variant reads its field), each once.
+// The configuration fields the scenes read (a variant reads its field), each once: Kiln's art names, every controller
+// glyph of every family, the extras.
 std::vector<std::string> art_paths() {
     std::vector<std::string> v(std::begin(kui::art::kArtPaths), std::end(kui::art::kArtPaths));
+    for (uint32_t f = 0; f < KILN_UI_PAD_FAMILY_COUNT; ++f)
+        for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b) v.push_back(kui::art::pad_path(f, b));
     for (const std::string& p : kExtraArt) {
         const std::string field = p.substr(0, p.find('#'));
         if (std::find(v.begin(), v.end(), field) == v.end()) v.push_back(field);
@@ -643,6 +646,38 @@ int check() {
     for (const std::string& p : kExtraArt) req(art_path(p).state == KILN_UI_ART_READY, ("art_path " + p).c_str());
     req(art_path("menu.noSuchField").state == KILN_UI_ART_MISSING || art_path("menu.noSuchField").state == KILN_UI_ART_LOADING,
         "an unknown field is not drawn");
+    // every controller glyph of every family resolves (a hint bar never falls back to its circle): ask each, then wait
+    {
+        auto pad = [](uint32_t f, uint32_t b) {
+            KilnUiArt a{};
+            a.size = sizeof a;
+            T()->pad_glyph(f, b, &a);
+            return a;
+        };
+        int missing = 0, loading = 1;
+        for (int i = 0; i < 800 && loading; ++i) {
+            loading = missing = 0;
+            for (uint32_t f = 0; f < KILN_UI_PAD_FAMILY_COUNT; ++f)
+                for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b) {
+                    const uint32_t st = pad(f, b).state;
+                    loading += st == KILN_UI_ART_LOADING;
+                    missing += st == KILN_UI_ART_MISSING || st == KILN_UI_ART_FAILED;
+                }
+            frame([] {});
+            if (loading) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        char b[160];
+        std::snprintf(b, sizeof b, "every pad glyph (%d families x %d buttons) is the game's picture: %d missing, %d loading",
+                      KILN_UI_PAD_FAMILY_COUNT, KILN_UI_PAD_BUTTON_COUNT, missing, loading);
+        req(missing == 0 && loading == 0, b);
+        KilnUiArt bad{};
+        bad.size = sizeof bad;
+        req(T()->pad_glyph(KILN_UI_PAD_FAMILY_COUNT, 0, &bad) == KILN_ERR_NOT_FOUND, "no fourth pad family");
+        // shared pictures load once: Xbox's and PlayStation's d-pad are one image
+        if (G().source == "game")
+            req(pad(KILN_UI_PAD_XBOX, KILN_UI_PAD_DPAD).image == pad(KILN_UI_PAD_PLAYSTATION, KILN_UI_PAD_DPAD).image,
+                "a picture two fields share is one image");
+    }
     const KilnUiArt framed = art(KILN_UI_ART_FRAME_FULL);
     req(framed.border[0] > 0.2f && framed.border[0] < 0.3f, "the frame's nine-slice border from the configuration");
     // sounds through kiln.audio: each once, hover held back by its cooldown
@@ -771,6 +806,7 @@ int main(int argc, char** argv) {
     if (paths) {
         for (const auto& p : art_paths()) std::printf("art %s\n", p.c_str());
         for (const auto& p : sound_paths()) std::printf("sound %s\n", p.c_str());
+        std::printf("prefix inputAssets\n");  // the extractor takes every texture below it (mouse hints, key legends too)
         return 0;
     }
     if (game_data.empty() || !load_game(game_data)) load_placeholders(art_paths(), sound_paths());

@@ -46,6 +46,7 @@ public sealed unsafe class ThemeTests : IDisposable
         _table->Preload = &Preload;
         _table->PlaySound = &Sound;
         _table->GetStatus = &Status;
+        _table->GetPadGlyph = &PadGlyph;
         Calls.Clear();
         _pushOk = true;
         Backend.Current = new ThemeBackend(present);
@@ -173,6 +174,17 @@ public sealed unsafe class ThemeTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Status(ThemeNative.Status* s) => 0;
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PadGlyph(uint family, uint button, ThemeNative.Art* a)
+    {
+        Calls.Add($"pad {family} {button}");
+        if (family >= 3 || button >= 25) return 2;
+        a->State = 2;
+        a->Image = 7000 + family * 100 + button;
+        a->Width = a->Height = 64;
+        return 0;
+    }
+
     [Fact]
     public void Layouts_match_the_c_header()
     {
@@ -185,7 +197,7 @@ public sealed unsafe class ThemeTests : IDisposable
         Assert.Equal(56, sizeof(ThemeNative.Art));
         Assert.Equal(84, sizeof(ThemeNative.NineSlice));
         Assert.Equal(128, sizeof(ThemeNative.Status));
-        Assert.Equal(8 + 14 * 8, sizeof(ThemeNative.Table));
+        Assert.Equal(8 + 15 * 8, sizeof(ThemeNative.Table));
         Assert.Equal((nint)712, Marshal.OffsetOf<ThemeNative.Tokens>(nameof(ThemeNative.Tokens.TextScale)));
         Assert.Equal((nint)56, Marshal.OffsetOf<ThemeNative.Scale>(nameof(ThemeNative.Scale.UiFrame)));
         Assert.Equal((nint)8, Marshal.OffsetOf<ThemeNative.Art>(nameof(ThemeNative.Art.Image)));
@@ -202,6 +214,9 @@ public sealed unsafe class ThemeTests : IDisposable
         Assert.Equal(50, Enum.GetValues<UiArt>().Length);
         Assert.Equal(49, (int)UiArt.Attention);
         Assert.Equal(18, Enum.GetValues<UiSound>().Length);
+        Assert.Equal(3, Enum.GetValues<UiPadFamily>().Length);
+        Assert.Equal(25, Enum.GetValues<UiPadButton>().Length);
+        Assert.Equal(24, (int)UiPadButton.RightStickHorizontal);
         Assert.Equal(32u, (uint)GameTextStyle.UiScreenTitle);
         Assert.Equal(44u, (uint)GameTextStyle.UiPlaceholder);
         Assert.Equal(3u, (uint)UiFont.GameItalic);
@@ -357,6 +372,11 @@ public sealed unsafe class ThemeTests : IDisposable
         Assert.Contains("set_player 1.4 0 1", Calls);
         var s = UiGameLook.Scale;
         Assert.Equal(new UiScaleInfo(2.5f, 2, 1, 1.25f, 1, 1920, 1080, true), s);
+        var lb = UiGameLook.PadGlyph(UiPadFamily.PlayStation, UiPadButton.ShoulderLeft)!;
+        Assert.Equal(UiArtState.Ready, lb.State);
+        Assert.Equal((64, 64), (lb.Width, lb.Height));
+        Assert.Contains("pad 1 4", Calls);
+        Assert.Null(UiGameLook.PadGlyph((UiPadFamily)3, UiPadButton.FaceBottom));
     }
 
     private static string? FindHeader()
