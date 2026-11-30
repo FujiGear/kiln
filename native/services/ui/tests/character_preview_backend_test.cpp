@@ -106,7 +106,7 @@ static void pure_rules() {
 // ---------------- part 1: the backend over a fake engine ----------------
 struct FakeEngine final : Engine {
     unsigned creates = 0, destroys = 0, allocs = 0, releases = 0, updates = 0, renders = 0;
-    bool fail_create = false, fault_render = false, pending = false, fault_alloc = false;
+    bool fail_create = false, fault_render = false, pending = false, fault_alloc = false, skip_render = false;
     uint64_t next_ref = 0x5000;
     std::set<uint64_t> live_refs;
     std::set<uintptr_t> live_previews;
@@ -150,6 +150,7 @@ struct FakeEngine final : Engine {
     }
     Call render(uintptr_t, const ImageRef& target, uintptr_t ctx, const Options& o) override {
         if (fault_render) return Call::faulted;
+        if (skip_render) return Call::failed;  // resources unresolved: Render returns without recording
         ++renders;
         rendered.push_back(target.lo);
         context = ctx;
@@ -339,6 +340,28 @@ static void backend_lifetime() {
     core.revoke_owner(8);
 }
 
+static void backend_publication() {
+    FakeEngine e;
+    Backend b(e, DescriptionConstants{});
+    Core core(&b, false);
+    core.bind(3, 17, 1);
+    KilnHandle h = 0;
+    CHECK(core.create(1, 64, 48, &h) == KILN_OK);
+    e.skip_render = true;
+    run(core, b, frame_at(1, 1));
+    PublishedTarget p;
+    CHECK(info(core, h).state == KILN_PREVIEW_WAITING && core.published(h, &p) == KILN_ERR_UNAVAILABLE);
+    e.skip_render = false;
+    run(core, b, frame_at(2, 2));
+    CHECK(info(core, h).state == KILN_PREVIEW_READY && info(core, h).frame == 2);
+    e.skip_render = true;
+    run(core, b, frame_at(3, 3));
+    CHECK(info(core, h).frame == 2 && core.published(h, &p) == KILN_OK && p.frame == 2);
+    core.release(h);
+    run(core, b, frame_at(5, 5));
+    CHECK(e.live_refs.empty() && e.live_previews.empty());
+}
+
 static void backend_fault() {
     FakeEngine e;
     Backend b(e, DescriptionConstants{});
@@ -391,7 +414,7 @@ static void backend_fault() {
 namespace game {
 struct Calls {
     unsigned factory = 0, destroy = 0, update = 0, render = 0, allocate = 0, release = 0, pending = 0;
-    bool fault_render = false;
+    bool fault_render = false, skip_render = false;
     uint64_t next = 0x9000;
     std::vector<std::vector<uint8_t>> descs;
     std::vector<uint64_t> rendered;
@@ -410,7 +433,9 @@ void* factory(void* result, void* allocator, const void* config) {
     calls.config.assign(static_cast<const uint8_t*>(config), static_cast<const uint8_t*>(config) + 0x30);
     auto* r = static_cast<uint8_t*>(result);
     r[0] = 0;
-    const uintptr_t preview = 0x77000 + calls.factory;
+    static uint8_t storage[32][0x510] = {};  // real memory for the instance's recording-status byte
+    const uintptr_t preview = reinterpret_cast<uintptr_t>(storage[calls.factory % 32]);
+    std::memset(reinterpret_cast<void*>(preview), 0, 0x510);
     std::memcpy(r + 8, &preview, 8);
     calls.previews.insert(preview);
     return result;
@@ -425,8 +450,10 @@ void update(void*, const void* options, int64_t now, int64_t elapsed) {
     calls.options.assign(static_cast<const uint8_t*>(options), static_cast<const uint8_t*>(options) + 0x8d4);
     calls.now = now; calls.elapsed = elapsed;
 }
-void render(void*, void* target, uint64_t optional, void* context, const void*) {
+void render(void* preview, void* target, uint64_t optional, void* context, const void*) {
     if (calls.fault_render) throw 1;  // the host Windows shim turns __except into catch(...)
+    if (calls.skip_render) return;  // matches Render's resource/revision early exits; leaves +0x508 untouched
+    static_cast<uint8_t*>(preview)[0x508] = 1;  // Render+0x6f9: inner recording returned all readiness bits (0x7ff)
     ++calls.render;
     uint64_t lo = 0;
     std::memcpy(&lo, target, 8);
@@ -528,7 +555,8 @@ static void glue() {
         {"preview/client_host.client", 0x1b8}, {"preview/client.ready", 0x188}, {"preview/client.started", 0x47d4e0},
         {"preview/client.preview", 0x466b00}, {"preview/client.time", 0x47d4c8}, {"preview/client.time_prev", 0x47d4d0},
         {"preview/client.resources", 0x58}, {"preview/client.renderer", 0x50}, {"preview/client.shared", 0x10},
-        {"preview/client.color_helper", 0x466af8}, {"preview/app.target_renderer", 0x5a0}, {"preview/ui.bundle", 0xc8},
+        {"preview/client.color_helper", 0x466af8}, {"preview/instance.recorded", 0x508},
+        {"preview/app.target_renderer", 0x5a0}, {"preview/ui.bundle", 0xc8},
         {"preview/bundle.full", 0xd168}, {"preview/ui.resource_slot", 0xd0}, {"preview/resources.directory", 0x48},
         {"preview/resources.scene", 0x8d0}, {"preview/resources.post", 0x910}, {"preview/target.desc_flags", 0x1010001},
         {"preview/target.usage", 0x4c}, {"preview/options.valid", 0x8d0}, {"preview/options.snapshot_bytes", 0x8d4},
@@ -694,6 +722,25 @@ static void glue() {
     CHECK(game::calls.refs.empty() && game::calls.destroy == destroys + 1);  // targets released, nothing destroyed twice
     CHECK(api->release(h) == KILN_OK);
     put(client, 0x466b00, 0x570C);
+    // ImagePending can be false while the scene/model is still unresolved: a skipped Render is NOT a new frame.
+    CHECK(api->create(8, 64, 64, &h) == KILN_OK);
+    refresh();
+    game::calls.skip_render = true;
+    frame(a, r14, rbp);
+    CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING && i.frame == 0);
+    CHECK(!kui::preview_published(h, &p));
+    game::calls.skip_render = false;
+    frame(a, r14, rbp);
+    CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_READY);
+    const uint64_t recorded = i.frame;
+    game::calls.skip_render = true;
+    frame(a, r14, rbp);  // +0x508 still contains the previous success unless the wrapper resets it
+    CHECK(api->info(h, &i) == KILN_OK && i.frame == recorded);
+    CHECK(kui::preview_published(h, &p) && p.frame == recorded);
+    game::calls.skip_render = false;
+    CHECK(api->release(h) == KILN_OK);
+    frame(a, r14, rbp); frame(a, r14, rbp); frame(a, r14, rbp);
+    CHECK(game::calls.previews.empty() && game::calls.refs.empty());
     // a fault: that preview FAILS, the backend is off for the session, the game's frame goes on
     state.client_session = 5;
     CHECK(api->create(4, 64, 64, &h) == KILN_OK);
@@ -721,6 +768,7 @@ int main() {
     backend_contract();
     backend_zero_presents();
     backend_lifetime();
+    backend_publication();
     backend_fault();
     glue();
     std::printf("character_preview_backend_test: %d checks, %d failures\n", checks, failures);

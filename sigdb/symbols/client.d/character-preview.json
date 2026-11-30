@@ -49,6 +49,13 @@
             "size": 1281
           },
           "pattern": "4D 89 74 24 08 49 89 86 98 00 00 00 41 C6 04 24 00 4C 8D 9C 24 00 0A 00 00 41 89 5C 24 04 49 8B 5B 30 49 8B C4"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Factory",
+            "size": 1281
+          },
+          "pattern": "41 88 9E {preview/instance.recorded:d32} 4D 89 3E"
         }
       ]
     },
@@ -758,7 +765,7 @@
             "symbol": "preview/Render",
             "size": 1852
           },
-          "pattern": "C6 45 B4 {preview/render.layout:d8} 48 C7 45 B8 {preview/render.final_use:d32} E8 {preview/InnerRender:rel32} 48 8B BC 24 48 07 00 00 81 38 FF 07 00 00"
+          "pattern": "C6 45 B4 {preview/render.layout:d8} 48 C7 45 B8 {preview/render.final_use:d32} E8 {preview/InnerRender:rel32} 48 8B BC 24 48 07 00 00 81 38 FF 07 00 00 0F 94 C0 88 86 {preview/instance.recorded:d32}"
         }
       ]
     },
@@ -905,6 +912,10 @@
     },
     "preview/instance.align": {
       "value": 8
+    },
+    "preview/instance.recorded": {
+      "value": 1288,
+      "comment": "Output-only byte: Factory clears it; Render writes inner recorder status == 0x7ff, but early exits leave it unchanged. Reset only Kiln's instance before each Render; never publish a skipped call."
     },
     "preview/options.valid": {
       "value": 2256
@@ -1214,6 +1225,7 @@
         "preview/image_ref.bytes",
         "preview/instance.align",
         "preview/instance.bytes",
+        "preview/instance.recorded",
         "preview/options.snapshot_bytes",
         "preview/options.valid",
         "preview/play.beard_color",

@@ -147,6 +147,7 @@ struct Engine {
     virtual Call allocate(uintptr_t app, uint32_t width, uint32_t height, ImageRef* out) = 0;  // 0x14102cc50
     virtual Call release(uintptr_t app, ImageRef* ref) = 0;                   // 0x14102ed30 (clears ref)
     virtual Call update(uintptr_t preview, const Options& options, int64_t now, int64_t elapsed) = 0;  // 0x140243ed0
+    // ok only when this call's inner recording completed; failed while scene/model resources are unresolved.
     virtual Call render(uintptr_t preview, const ImageRef& target, uintptr_t context, const Options& options) = 0;
     // the stock publication check: failed while ImagePending(&target); ok fills the live width/height/format
     virtual Call published(const ImageRef& target, PublishedTarget* out) = 0;
@@ -333,8 +334,9 @@ public:
         // From here the target is (or may be) in this frame's commands, whatever the outcome.
         t.fence = fence_of(frame_.clock);
         r.fence = t.fence;
-        if (engine_.update(i.preview, options_, frame_.now, elapsed) == Call::faulted ||
-            engine_.render(i.preview, t.ref, frame_.context, options_) == Call::faulted) {
+        const Call updated = engine_.update(i.preview, options_, frame_.now, elapsed);
+        const Call rendered = updated == Call::ok ? engine_.render(i.preview, t.ref, frame_.context, options_) : updated;
+        if (rendered == Call::faulted) {
             // The instance and its targets are abandoned (a half-recorded engine object is never touched again).
             for (auto& s : i.slot) { targets_.erase(s); s = 0; }
             i.destroyed = true;
@@ -342,6 +344,10 @@ public:
         }
         const uint32_t used = i.next;
         i.next = (i.next + 1) % kSlots;
+        if (rendered != Call::ok) {
+            r.detail = "waiting for the character preview's scene and model resources";
+            return r;  // an allocated target is not evidence that this frame was recorded
+        }
         PublishedTarget p;
         const Call c = engine_.published(t.ref, &p);
         if (c == Call::faulted) return failed(r, "reading a preview target");

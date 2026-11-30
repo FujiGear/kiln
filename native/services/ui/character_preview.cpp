@@ -150,7 +150,7 @@ struct PreviewSites {
              client_preview = 0, client_time = 0, client_time_prev = 0, client_resources = 0, client_renderer = 0,
              client_shared = 0, client_color_helper = 0, app_target_renderer = 0, ui_bundle = 0, bundle_full = 0,
              ui_resource_slot = 0, resources_directory = 0, resources_scene = 0, resources_post = 0, target_flags = 0,
-             target_usage = 0;
+             target_usage = 0, instance_recorded = 0;
     float degrees_to_radians = 0.0f;
 };
 PreviewSites g_sites;
@@ -217,9 +217,16 @@ bool seh_update(uintptr_t fn, uintptr_t preview, const void* options, int64_t no
         return false;
     }
 }
-bool seh_render(uintptr_t fn, uintptr_t preview, void* target, uintptr_t context, const void* options) {
+bool seh_render(uintptr_t fn, uintptr_t preview, void* target, uintptr_t context, const void* options,
+                uint32_t recorded_offset, bool* recorded) {
     __try {
+        // Render's resource/revision early exits leave this byte unchanged. It is only an output (Factory clears it;
+        // Render+0x6f0..+0x6f9 sets it iff the inner recorder returned 0x7ff). Reset Kiln's OWN instance so a previous
+        // success cannot certify a skipped render, then inspect this call's result. ImagePending is allocation only.
+        auto* done = reinterpret_cast<uint8_t*>(preview + recorded_offset);
+        *done = 0;
         reinterpret_cast<RenderFn>(fn)(reinterpret_cast<void*>(preview), target, 0, reinterpret_cast<void*>(context), options);
+        *recorded = *done == 1;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -327,7 +334,9 @@ struct GameEngine final : kpreview::Engine {
     }
     Call render(uintptr_t preview, const kpreview::ImageRef& target, uintptr_t context, const kpreview::Options& options) override {
         kpreview::ImageRef copy = target;  // the stock caller passes a copy of its reference (RecordFrame+0x462)
-        return seh_render(g_sites.render, preview, &copy, context, options.data()) ? Call::ok : Call::faulted;
+        bool recorded = false;
+        if (!seh_render(g_sites.render, preview, &copy, context, options.data(), g_sites.instance_recorded, &recorded)) return Call::faulted;
+        return recorded ? Call::ok : Call::failed;
     }
     Call published(const kpreview::ImageRef& target, kpreview::PublishedTarget* out) override {
         bool pending = true;
@@ -462,6 +471,7 @@ bool preview_backend_resolve(const KilnApi* api, kpreview::DescriptionConstants*
         !cst("preview/ui.resource_slot", &s.ui_resource_slot) || !cst("preview/resources.directory", &s.resources_directory) ||
         !cst("preview/resources.scene", &s.resources_scene) || !cst("preview/resources.post", &s.resources_post) ||
         !cst("preview/target.desc_flags", &s.target_flags) || !cst("preview/target.usage", &s.target_usage) || s.target_usage > 0xffff ||
+        !cst("preview/instance.recorded", &s.instance_recorded) || s.instance_recorded != 0x508 ||
         !cst("preview/options.valid", &valid) || !cst("preview/options.snapshot_bytes", &snapshot) ||
         !cst("preview/description.bytes", &payload)) return false;
     // Kiln's options record has the proven layout of this build, or the backend stays off.

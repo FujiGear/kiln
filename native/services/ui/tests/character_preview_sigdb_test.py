@@ -603,6 +603,22 @@ def cases(client, server):
             self.assertEqual([update[at].operands[1].mem.disp - 0x160 for at in camera],
                              [OPTIONS_LAYOUT["camera"] + 4 * n for n in range(7)])
 
+        def test_2c_recording_status_does_not_mean_image_allocation(self):
+            # Factory initializes +0x508 to false. Render may return before its inner call while resources/revisions
+            # are unresolved; ImagePending only tests backing allocation, so it cannot certify those paths rendered.
+            self.assertEqual(self.constants["preview/instance.recorded"]["value"], 0x508)
+            factory, render, update = self.decode("Factory"), self.decode("Render"), self.decode("Update")
+            self.assertEqual((factory[0x14B].mnemonic, factory[0x14B].op_str), ("mov", "byte ptr [r14 + 0x508], bl"))
+            for off in (0xED, 0xFF, 0x113):
+                self.assertEqual(render[off].operands[0].imm, self.client.base + ENTRIES["Render"] + 0x6FF)
+            self.assertEqual((render[0x6F0].mnemonic, render[0x6F0].op_str), ("cmp", "dword ptr [rax], 0x7ff"))
+            self.assertEqual((render[0x6F6].mnemonic, render[0x6F6].op_str), ("sete", "al"))
+            self.assertEqual((render[0x6F9].mnemonic, render[0x6F9].op_str), ("mov", "byte ptr [rsi + 0x508], al"))
+            for code, size, expected in ((factory, 0x501, [0x14B]), (update, 0x12CF, []), (render, 0x73C, [0x6F9])):
+                actual = [off for off, ins in code.items() if off < size and any(
+                    op.type == X86_OP_MEM and op.mem.disp == 0x508 for op in ins.operands)]
+                self.assertEqual(actual, expected)  # never read as an input: resetting Kiln's own status is safe
+
         def test_2c_unused_rectangle_and_render_option_reads(self):
             update = self.decode("Update")
             local = [(off, i) for off, i in update.items() if off < 0x12CF for o in i.operands
