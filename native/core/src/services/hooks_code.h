@@ -169,25 +169,21 @@ public:
     // Diagnostics only (hooks_foreign.h; lock() held): the offset of the first byte of [address, address + size) that
     // differs from the file's and is not Kiln's own doing, or `size` when every difference is. A byte is Kiln's own doing
     // when unwinding the detours and patches recorded over it (newest first, as classify does) gives the file's byte back;
-    // under a record whose written bytes are not known (a detour of a shape make_patch does not know) it counts as Kiln's.
+    // an unknown or incomplete record cannot explain a byte, so it must not hide a foreign patch overlapping it.
     // A neighbouring call-site hook (the game's `call` at X, Kiln's detour at X + 5) leaves no foreign byte at X.
     size_t first_foreign_locked(uintptr_t address, const uint8_t* file, const uint8_t* live, size_t size) const {
         for (size_t i = 0; i < size; ++i) {
             if (live[i] == file[i]) continue;
             const uintptr_t at = address + i;
             uint8_t value = live[i];
-            bool unknown = false;
             for (auto it = replacements_.rbegin(); it != replacements_.rend(); ++it) {
                 if (at < it->address || at - it->address >= it->installed.size()) continue;
-                if (!it->continuation || it->original.size() != it->installed.size()) {
-                    unknown = true;
-                    break;
-                }
+                if (!it->continuation || it->original.size() != it->installed.size()) return i;
                 const size_t offset = at - it->address;
                 if (value != it->installed[offset]) break;
                 value = it->original[offset];
             }
-            if (!unknown && value != file[i]) return i;
+            if (value != file[i]) return i;
         }
         return size;
     }

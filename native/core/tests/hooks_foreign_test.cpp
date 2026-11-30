@@ -233,6 +233,37 @@ void test_foreign_patch_names_its_destination() {
           "beside Kiln's own hook, another module's in-place change at X + 13 is still foreign (at its instruction)", text(d));
 }
 
+void test_overlapping_records_do_not_hide_foreign_bytes() {
+    std::puts("-- overlapping records explain only the bytes Kiln actually wrote");
+    const uint8_t file[]{0x10, 0x20, 0x30, 0x40};
+    const std::vector<uint8_t> original(file, file + sizeof file), first{0x11, 0x21, 0x31, 0x41};
+    const std::vector<uint8_t> second{0x22, 0x32};
+    code::Registry reg;
+    auto guard = reg.lock();
+    reg.add_locked(kSite, original, first, true);
+    reg.add_locked(kSite + 1, {first[1], first[2]}, second, true);
+    uint8_t live[]{first[0], second[0], second[1], first[3]};
+    check(reg.first_foreign_locked(kSite, file, live, sizeof live) == sizeof live,
+          "two overlapping Kiln layers unwind to the file byte by byte");
+    live[2] = 0x99;
+    check(reg.first_foreign_locked(kSite, file, live, sizeof live) == 2,
+          "a foreign byte over both Kiln layers is not hidden by their ranges");
+    code::Registry chained;
+    auto chain_guard = chained.lock();
+    chained.add_locked(kSite, {0x90, file[1], file[2], file[3]}, first, true);
+    check(chained.first_foreign_locked(kSite, file, first.data(), first.size()) == 0,
+          "a foreign byte Kiln chained over is still foreign after unwinding");
+    for (bool mismatched_size : {false, true}) {
+        code::Registry unknown;
+        auto unknown_guard = unknown.lock();
+        unknown.add_locked(kSite, mismatched_size ? std::vector<uint8_t>{file[0]} : original,
+                           first, mismatched_size);
+        check(unknown.first_foreign_locked(kSite, file, live, sizeof live) < sizeof live,
+              mismatched_size ? "an incomplete record cannot hide a foreign patch overlapping it"
+                              : "an unknown detour cannot hide a foreign patch overlapping it");
+    }
+}
+
 void test_foreign_patch_into_the_game() {
     std::puts("-- (3) a foreign patch into the game's own code");
     reset();
@@ -275,6 +306,7 @@ int main() {
     test_static_site();
     test_kiln_neighbour_is_not_foreign();
     test_foreign_patch_names_its_destination();
+    test_overlapping_records_do_not_hide_foreign_bytes();
     test_foreign_patch_into_the_game();
     std::printf("hooks_foreign_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
