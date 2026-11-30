@@ -63,6 +63,12 @@
         {"scope": {"symbol": "net/ServerReceive", "size": 512}, "pattern": "49 8B 55 {net/gs.sockets:d8} 85 C0 74 ?? 45 8B C1 41 83 E0 7F 49 C1 E0 05 4C 03 42 {net/sockets.machines:d8} 41 39 00 75 ?? 4D 85 C0 74 ?? 4D 8B 40 {net/machine.sockets:d8} 48 8D 4D ?? 48 8B 12 4F 8B 04 30 E8 {net/SessionRead:rel32}"}
       ]
     },
+    "net/ServerMachineRead": {
+      "comment": "ServerReceive's machine loop: the call that reads channel r14/8 of machine r9d (rdx session, r8 socket: SessionRead's arguments). Kiln reads its channel 12 there and hands the game no socket (docs/re/network.md \"The game's loops read channel 12 too\").",
+      "find": [
+        {"scope": {"symbol": "net/ServerReceive", "size": 512}, "offset": 48, "pattern": "49 8B 55 {net/gs.sockets:d8} 85 C0 74 ?? 45 8B C1 41 83 E0 7F 49 C1 E0 05 4C 03 42 {net/sockets.machines:d8} 41 39 00 75 ?? 4D 85 C0 74 ?? 4D 8B 40 {net/machine.sockets:d8} 48 8D 4D ?? 48 8B 12 4F 8B 04 30 E8 {net/SessionRead:rel32}"}
+      ]
+    },
     "net/SessionRead": {
       "find": [
         {"pattern": "48 89 5C 24 08 57 48 83 EC 40 0F 10 05 ?? ?? ?? ?? 33 FF 48 8B D9 4D 85 C0 75 20 48 89 79 08 48"}
@@ -146,6 +152,7 @@
       "constants": ["net/gs.records", "net/rec.stride", "net/rec.count", "net/rec.state", "net/rec.peer", "net/rec.account",
                     "net/rec.name", "net/rec.entity"]
     },
-    "net.kick": {"symbols": ["net/SendLoginResult"], "constants": ["net/gs.sockets"]}
+    "net.kick": {"symbols": ["net/SendLoginResult"], "constants": ["net/gs.sockets"]},
+    "net.transport_take": {"symbols": ["net/ServerMachineRead"], "constants": ["net/channel"]}
   }
 }
