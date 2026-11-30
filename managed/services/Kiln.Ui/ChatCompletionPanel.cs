@@ -44,6 +44,19 @@ internal static class ChatCompletionDisplayRules
 
 internal static unsafe class ChatCompletionPanel
 {
+    internal delegate bool ReplaceEditor(in UiNative.ChatCompletion input, string expected, string replacement);
+    internal static ReplaceEditor Replace = UiNative.ChatReplace;
+
+    internal static bool TryUse(in UiNative.ChatCompletion input, string text, long now, bool searching = false)
+    {
+        if (input.Focused == 0 || input.Width <= 0 || input.Height <= 0) return false;
+        // A focused draft consumes the action even when its cursor is in the middle of the line.
+        if (CommandBrowser.Pending.Take(now, true, true, searching, text) is not { } prepared) return false;
+        Reset();
+        if (ValidCursor(text, input.Cursor)) Replace(input, text, prepared);
+        return true;
+    }
+
     private const int MaxVisible = 10;
     private const long DebounceMs = 90;
     private static string _line = "";
@@ -107,7 +120,7 @@ internal static unsafe class ChatCompletionPanel
         if (index < 0 || index >= _suggestions.Length) return false;
         var replacement = _prefix + _suggestions[index];
         if (Encoding.UTF8.GetByteCount(replacement) > 256 || replacement == text) return false;
-        if (!UiNative.ChatReplace(input, text, replacement)) return false;
+        if (!Replace(input, text, replacement)) return false;
         _expectedEdit = replacement;
         _selected = index;
         // An unambiguous result or a mouse click finishes completion. With
@@ -140,6 +153,7 @@ internal static unsafe class ChatCompletionPanel
         }
 
         var text = UiNative.ChatText(input);
+        if (TryUse(input, text, Environment.TickCount64)) return;
         if (text.Length < 2 || text[0] != '/' || !ValidCursor(text, input.Cursor) ||
             input.Width <= 0 || input.Height <= 0)
         {

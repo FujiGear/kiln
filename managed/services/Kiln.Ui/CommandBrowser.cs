@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: MIT
+namespace Kiln;
+
+internal enum CommandIndexStatus { NoWorld, Unsupported, Waiting, Ready, NoAnswer }
+internal enum CommandIndexLink { NoWorld, Connecting, Unsupported, Available }
+
+/// <summary>Render-thread lifecycle. A timeout retries once; a fresh answer never causes periodic requests.</summary>
+internal sealed class CommandBrowserModel
+{
+    internal CommandIndexReply? Reply { get; private set; }
+    internal CommandIndexStatus Status { get; private set; }
+    internal uint Waiting { get; private set; }
+    internal Action? ConnectionChanged;
+    private object? _peer;
+    private uint _world;
+    private CommandIndexLink _link;
+    private bool _open, _retried;
+    private long _sent = long.MinValue / 2, _received;
+    internal bool CanRefresh(long now) => _link == CommandIndexLink.Available && now - _sent >= 2000;
+    internal bool Update(object? peer, uint world, CommandIndexLink link, bool open, long now, Func<uint> ask)
+    {
+        var changed = !ReferenceEquals(peer, _peer) || world != _world || link != _link;
+        if (changed)
+        {
+            ConnectionChanged?.Invoke();
+            _peer = peer; _world = world; _link = link;
+            Reply = null; Waiting = 0; _sent = long.MinValue / 2;
+            Status = link switch { CommandIndexLink.NoWorld => CommandIndexStatus.NoWorld,
+                CommandIndexLink.Unsupported => CommandIndexStatus.Unsupported, _ => CommandIndexStatus.Waiting };
+        }
+        if (open && link == CommandIndexLink.Available)
+        {
+            if (changed || (!_open && (Reply is null || now - _received >= 30000))) Refresh(now, ask);
+            else if (Waiting != 0 && now - _sent >= 5000)
+            {
+                if (!_retried) { Send(now, ask); _retried = true; }
+                else { Waiting = 0; Status = CommandIndexStatus.NoAnswer; }
+            }
+        }
+        _open = open;
+        return changed;
+    }
+    internal void Refresh(long now, Func<uint> ask)
+    {
+        if (!CanRefresh(now)) return;
+        _retried = false;
+        Send(now, ask);
+    }
+    private void Send(long now, Func<uint> ask)
+    {
+        _sent = now; Waiting = ask();
+        Status = Waiting == 0 ? CommandIndexStatus.NoAnswer : CommandIndexStatus.Waiting;
+    }
+    internal bool Receive(CommandIndexReply reply, long now)
+    {
+        if (Waiting == 0 || reply.Id != Waiting) return false;
+        Reply = reply; Waiting = 0; _received = now; Status = CommandIndexStatus.Ready;
+        return true;
+    }
+    internal static IEnumerable<CommandIndexEntry> Rows(CommandIndexReply? reply, string? mod, string search) =>
+        (reply?.Commands ?? []).Where(c => (mod is null || c.ModId == mod) && Matches(c, search));
+    internal static bool Matches(CommandIndexEntry c, string search)
+    {
+        var text = string.Join(" ", new[] { c.Name, c.Description, c.ModName }.Concat(c.Aliases));
+        return search.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .All(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
+    }
+    internal static (string Id, string Name, int Count)[] Groups(CommandIndexReply? reply) =>
+        (reply?.Commands ?? []).GroupBy(c => c.ModId).Select(g => (g.Key, g.First().ModName, g.Count()))
+            .OrderBy(g => g.ModName, StringComparer.OrdinalIgnoreCase).ToArray();
+    internal static string RowText(CommandIndexEntry c, string prefix) => prefix + c.Name;
+    internal static string EmptyKey(CommandIndexStatus status) => status switch {
+        CommandIndexStatus.NoWorld => "commands.empty.world", CommandIndexStatus.Unsupported => "commands.empty.unsupported",
+        CommandIndexStatus.Waiting => "commands.empty.waiting", CommandIndexStatus.NoAnswer => "commands.empty.answer",
+        _ => "commands.empty.matches",
+    };
+}
+
+internal sealed class PendingCommandUse
+{
+    private string? _line;
+    private long _expires;
+    internal bool Active => _line is not null;
+    internal static string LiteralPrefix(string prefix, string usage)
+    {
+        if (prefix != "/") return "";
+        var words = usage.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // Legacy usage can spell optional arguments with [] and typed usage with <>.
+        var literals = words.TakeWhile(w => !w.Contains('<') && !w.Contains('[')).ToArray();
+        if (literals.Length == 0) return "";
+        var line = prefix + string.Join(" ", literals) + " ";
+        return ChatCompletionRules.RequestText(line) ? line : "";
+    }
+    internal bool Prepare(string prefix, string usage, bool enabled, long now)
+    {
+        Clear();
+        var line = LiteralPrefix(prefix, usage);
+        if (!enabled || line.Length == 0) return false;
+        _line = line; _expires = now + 30000;
+        return true;
+    }
+    internal void Clear() => _line = null;
+    internal void Expire(long now) { if (now >= _expires) Clear(); }
+    internal string? Take(long now, bool enabled, bool focused, bool searching, string text)
+    {
+        Expire(now);
+        if (!enabled) Clear();
+        if (!focused || searching || _line is null) return null;
+        var result = text.Length == 0 ? _line : null;
+        Clear(); // a draft or one attempted replacement consumes the pending action
+        return result;
+    }
+}
+
+internal static class CommandBrowser
+{
+    internal static readonly CommandBrowserModel Model = new() { ConnectionChanged = () => {
+        CommandIndexNetwork.Clear(); Pending.Clear(); _mod = _selected = null;
+    } };
+    internal static readonly PendingCommandUse Pending = new();
+    internal static Func<string, bool> CopyText = ClipboardText.Set;
+    private static string _search = "";
+    private static string? _mod, _selected;
+    private static ulong _typingFrame;
+    internal static bool Typing(ulong frame) => _typingFrame != 0 && frame <= _typingFrame + 1;
+
+    internal static void Update(bool open)
+    {
+        var peer = Network.Server;
+        var world = Client.ClientWorldSession;
+        var link = !Client.InGame ? CommandIndexLink.NoWorld : Client.IsHosting
+            ? (Client.HasLocalPlayer ? CommandIndexLink.Available : CommandIndexLink.Connecting)
+            : peer is { State: NetPeerState.Ready }
+                ? (peer.HasChannel(CommandIndexNetwork.ChannelName) ? CommandIndexLink.Available : CommandIndexLink.Unsupported)
+                : peer is { State: NetPeerState.Connecting } ? CommandIndexLink.Connecting : CommandIndexLink.Unsupported;
+        var now = Environment.TickCount64;
+        Pending.Expire(now);
+        Model.Update(peer, world, link, open, now, CommandIndexNetwork.Ask);
+        if (CommandIndexNetwork.TakeReply(out var reply)) Model.Receive(reply, now);
+        UiEngine.Recount();
+    }
+    internal static bool Copy(string prefix, string usage) => CopyText(prefix + usage);
+
+    internal static void Draw(UiDraw ui, PageRect rect, float scale, bool backed)
+    {
+        Update(true);
+        var (left, mid, right) = ModManagerPage.Columns(rect.Width, scale);
+        var gap = ModManagerPage.ColumnGap * scale;
+        var columns = new[] { new PageRect(rect.X, rect.Y, left, rect.Height),
+            new PageRect(rect.X + left + gap, rect.Y, mid, rect.Height),
+            new PageRect(rect.X + left + mid + 2 * gap, rect.Y, right, rect.Height) };
+        for (var col = 0; col < 3; col++)
+        {
+            var r = columns[col];
+            if (backed) ui.DrawRect(UiLayer.Window, r.X, r.Y, r.Right, r.Bottom, GameColors.Tile);
+            ui.SetCursor(r.X - ui.Cursor.WindowX, r.Y - ui.Cursor.WindowY);
+            if (ui.BeginChild("##commands.column." + col, r.Width, r.Height, UiChildFlags.Padding))
+            {
+                if (col == 0) Groups(ui);
+                else if (col == 1) Results(ui, scale);
+                else Details(ui, scale, backed);
+            }
+            ui.EndChild();
+        }
+    }
+    private static void Groups(UiDraw ui)
+    {
+        ui.Text(KilnText.T("commands.mods"));
+        var groups = CommandBrowserModel.Groups(Model.Reply);
+        if (_mod is not null && !groups.Any(g => g.Id == _mod)) _mod = null;
+        if (PlainRow(ui, "##commands.all", KilnText.T("commands.all") + " (" + (Model.Reply?.Commands.Length ?? 0) + ")", _mod is null)) _mod = null;
+        for (var i = 0; i < groups.Length; i++)
+        {
+            var g = groups[i];
+            if (PlainRow(ui, "##commands.mod." + i, g.Name + " (" + g.Count + ")", _mod == g.Id)) _mod = g.Id;
+        }
+    }
+    // Keep all server text out of ImGui labels: even ## and ### must be displayed literally.
+    private static bool PlainRow(UiDraw ui, string id, string text, bool selected, float height = 0)
+    {
+        var clicked = ui.Selectable(id, selected, 0, height);
+        var item = ui.LastItem;
+        ui.DrawText(UiLayer.Window, item.MinX, item.MinY, text, GameColors.Text);
+        return clicked;
+    }
+    private static void Results(UiDraw ui, float scale)
+    {
+        ui.Text(KilnText.T("commands.search"));
+        if ((ui.HeldMods & KeyMods.Ctrl) != 0 && ui.KeyPressed(UiKey.F)) ui.FocusKeyboardHere();
+        ui.NextItemWidth(-1);
+        ui.InputText("##commands.search", ref _search, 256);
+        if (ui.LastItem.Active) _typingFrame = ui.FrameNumber;
+        var now = Environment.TickCount64;
+        var can = Model.CanRefresh(now);
+        if (ui.Selectable(KilnText.T(Model.Status == CommandIndexStatus.NoAnswer ? "commands.retry" : "commands.refresh"), false, 0, 0,
+            can ? UiSelectableFlags.None : UiSelectableFlags.Disabled)) Model.Refresh(now, CommandIndexNetwork.Ask);
+        if (Model.Reply?.Truncated == true) ui.TextWrapped(KilnText.T("commands.truncated"));
+        if (Model.Status != CommandIndexStatus.Ready)
+        {
+            ui.TextWrapped(KilnText.T(CommandBrowserModel.EmptyKey(Model.Status)));
+            return;
+        }
+        var rows = CommandBrowserModel.Rows(Model.Reply, _mod, _search).ToArray();
+        if (!rows.Any(c => c.Name == _selected)) _selected = rows.FirstOrDefault()?.Name;
+        if (rows.Length == 0) ui.TextWrapped(KilnText.T("commands.empty.matches"));
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var c = rows[i];
+            if (PlainRow(ui, "##commands.row." + i, CommandBrowserModel.RowText(c, Model.Reply!.Prefix), c.Name == _selected, 28 * scale)) _selected = c.Name;
+            ui.Text(c.Description);
+        }
+    }
+    private static void Details(UiDraw ui, float scale, bool backed)
+    {
+        if (Model.Status != CommandIndexStatus.Ready || Model.Reply is not { } reply ||
+            reply.Commands.FirstOrDefault(c => c.Name == _selected) is not { } command) return;
+        ui.Text(reply.Prefix + command.Name);
+        ui.TextWrapped(command.Description);
+        if (command.Aliases.Length > 0)
+        {
+            ui.Text(KilnText.T("commands.aliases"));
+            ui.TextWrapped(string.Join(", ", command.Aliases.Select(a => reply.Prefix + a)));
+        }
+        ui.Text(KilnText.T("commands.usage"));
+        // Operation 2 with no candidates is safe while the menu owns input, and returns unavailable when completion
+        // is disabled. This reads the effective native switch (including environment overrides), without a new ABI.
+        var completion = UiNative.ChatCandidates(false, false);
+        for (var i = 0; i < command.Usage.Length; i++)
+        {
+            var usage = command.Usage[i];
+            using var id = ui.Id("usage." + i);
+            ui.TextWrapped(reply.Prefix + usage);
+            if (ui.SmallButton(KilnText.T("commands.copy")))
+                Hud.Toast(KilnText.T(Copy(reply.Prefix, usage) ? "commands.copied" : "commands.copy_failed"));
+            var enabled = completion && PendingCommandUse.LiteralPrefix(reply.Prefix, usage).Length > 0;
+            if (ui.Selectable(KilnText.T("commands.use"), false, 0, 0, enabled ? UiSelectableFlags.None : UiSelectableFlags.Disabled)
+                && Pending.Prepare(reply.Prefix, usage, completion, Environment.TickCount64))
+            {
+                Ui.MenuOpen = false;
+                if (backed) GamePageHost.Leave();
+                Hud.Toast(KilnText.T("commands.open_chat"));
+            }
+        }
+        if (!completion || reply.Prefix != "/") ui.TextWrapped(KilnText.T("commands.use_disabled"));
+        if (command.Arguments.Length > 0) ui.Text(KilnText.T("commands.arguments"));
+        foreach (var a in command.Arguments)
+        {
+            ui.TextWrapped("<" + a.Name + "> " + (a.Options.Length == 0 ? a.Kind : KilnText.T("commands.choice")));
+            if ((a.Flags & 1) != 0) ui.Text(KilnText.T("commands.optional"));
+            if ((a.Flags & 2) != 0) ui.Text(KilnText.T("commands.greedy"));
+            if (a.Default.Length > 0) ui.TextWrapped(KilnText.T("commands.default", ("value", a.Default)));
+            if (a.Description.Length > 0) ui.TextWrapped(a.Description);
+            foreach (var option in a.Options)
+            {
+                var pos = ui.Cursor;
+                var size = ui.MeasureText(option);
+                ui.DrawRect(UiLayer.Window, pos.ScreenX, pos.ScreenY, pos.ScreenX + size.Width + 12 * scale,
+                    pos.ScreenY + size.Height + 6 * scale, GameColors.GoldDeep, 3 * scale);
+                ui.Text(option);
+                ui.Spacing();
+            }
+        }
+    }
+}

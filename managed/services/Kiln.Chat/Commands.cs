@@ -854,6 +854,12 @@ public static class Commands
         return all.Where(i => visibleTo is null || Allowed(visibleTo, i)).OrderBy(i => i.Name, StringComparer.Ordinal).ToArray();
     }
 
+    // The command browser needs the owning mod's display name, never its id as a UI fallback.
+    internal static string OwnerDisplayName(CommandInfo command)
+    {
+        lock (Lock) return All.FirstOrDefault(e => ReferenceEquals(e.Info, command))?.Owner?.Info.Name ?? "Kiln";
+    }
+
     /// <summary>Every command (visible to <paramref name="visibleTo"/>) as JSON: name, usage lines, node, tree.</summary>
     public static JsonArray Describe(CommandSource? visibleTo = null) => new([.. List(visibleTo).Select(i => (JsonNode)i.ToJson(visibleTo))]);
 

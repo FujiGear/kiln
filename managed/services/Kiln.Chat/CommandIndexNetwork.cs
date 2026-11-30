@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: MIT
+namespace Kiln;
+
+/// <summary>On-demand player-scoped index. No dashboard permission metadata crosses this channel.</summary>
+internal static class CommandIndexNetwork
+{
+    internal const string ChannelName = "kiln:commands";
+    private static readonly object Gate = new();
+    private static NetChannel? _channel;
+    private static bool _ticking;
+    private static uint _nextId, _waiting;
+    private static NetPeer? _expectedPeer;
+    private static CommandIndexReply? _reply;
+    private static (EntityId Player, CommandIndexRequest Request, uint Session)? _local;
+    private static readonly Dictionary<uint, long> Rates = new();
+    internal static Func<(bool Hosting, EntityId Player, uint World)> LocalState = ReadLocalState;
+    private static (bool, EntityId, uint) ReadLocalState() =>
+        (Client.IsHosting && Client.HasLocalPlayer, Client.LocalPlayer, Client.ClientWorldSession);
+
+    internal static void Start()
+    {
+        lock (Gate)
+        {
+            if (_channel is not null || !Network.Available) return;
+            var owner = ModContext.CurrentMod;
+            ModContext.CurrentMod = null;
+            try
+            {
+                _channel = Network.Channel(ChannelName, "1", required: false, maxMessageBytes: CommandIndexProtocol.MaxBytes)
+                    .Register<CommandIndexRequest>(1, CommandIndexRequest.Encode, CommandIndexRequest.Decode,
+                        (m, ctx) => Request(ctx.Player, m, ctx.Sender), NetDirection.ToServer)
+                    .Register<CommandIndexReply>(2, CommandIndexReply.Encode, CommandIndexReply.Decode,
+                        (m, ctx) => Receive(m, ctx.Sender), NetDirection.ToClient);
+            }
+            finally { ModContext.CurrentMod = owner; }
+        }
+    }
+    internal static void StartServer()
+    {
+        if (_ticking) return;
+        _ticking = true;
+        ServiceTick.Add("kiln command index", (in TickInfo _) => { Start(); DrainLocal(); });
+        Start();
+    }
+    internal static uint Ask()
+    {
+        Start();
+        lock (Gate)
+        {
+            var state = LocalState();
+            var host = state.Hosting && !state.Player.IsNone;
+            var server = Network.Server;
+            if (!host && (server is not { State: NetPeerState.Ready } || !server.HasChannel(ChannelName))) return 0;
+            do { _nextId++; } while (_nextId == 0);
+            _waiting = _nextId;
+            _reply = null;
+            _expectedPeer = host ? null : server;
+            var request = new CommandIndexRequest(_waiting);
+            if (host) _local = (state.Player, request, state.World);
+            else if (_channel?.SendToServer(request) != true) { _waiting = 0; return 0; }
+            return _waiting;
+        }
+    }
+    internal static void Clear()
+    {
+        lock (Gate) { _waiting = 0; _expectedPeer = null; _reply = null; _local = null; }
+    }
+    internal static void Receive(CommandIndexReply reply, NetPeer? peer)
+    {
+        lock (Gate)
+            if (_waiting != 0 && reply.Id == _waiting && ReferenceEquals(peer, _expectedPeer)) _reply = reply;
+    }
+    internal static bool TakeReply(out CommandIndexReply reply)
+    {
+        lock (Gate)
+        {
+            reply = _reply!; _reply = null;
+            if (reply is null) return false;
+            _waiting = 0;
+            return true;
+        }
+    }
+    internal static void DrainLocal()
+    {
+        lock (Gate)
+        {
+            if (_local is not { } local) return;
+            _local = null;
+            var state = LocalState();
+            if (!state.Hosting || state.World != local.Session || state.Player != local.Player) return;
+            Request(local.Player, local.Request, null);
+        }
+    }
+    private static void Request(EntityId player, CommandIndexRequest request, NetPeer? peer)
+    {
+        var reply = Build(player, request, peer?.Id ?? uint.MaxValue, Environment.TickCount64);
+        if (reply is null) return;
+        if (peer is null) Receive(reply, null);
+        else _channel?.SendTo(peer, reply);
+    }
+    internal static CommandIndexReply? Build(EntityId player, CommandIndexRequest request, uint peer, long now)
+    {
+        if (player.IsNone) return null;
+        lock (Gate)
+        {
+            foreach (var key in Rates.Where(p => now - p.Value >= 2000).Select(p => p.Key).ToArray()) Rates.Remove(key);
+            if (Rates.ContainsKey(peer) || Rates.Count >= 256) return null;
+            Rates[peer] = now;
+        }
+        var source = CommandSource.ForPlayer(player);
+        var truncated = false;
+        var prefix = CommandIndexProtocol.Shorten(Commands.Prefix, 8, ref truncated);
+        var size = 7 + CommandIndexProtocol.TextSize(prefix, 8);
+        var entries = new List<CommandIndexEntry>();
+        foreach (var command in Commands.List(source).OrderBy(c => c.Name, StringComparer.Ordinal))
+        {
+            var entry = Entry(command, source, ref truncated);
+            var length = CommandIndexProtocol.Size(entry);
+            if (entries.Count == 512 || size + length > CommandIndexProtocol.MaxBytes) { truncated = true; break; }
+            entries.Add(entry); size += length;
+        }
+        return new(request.Id, truncated, prefix, entries.ToArray());
+    }
+    internal static CommandIndexEntry Entry(CommandInfo c, CommandSource source, ref bool truncated)
+    {
+        // Local helpers carry the truncation bit across all capped metadata, not just whole commands.
+        var cut = false;
+        string Text(string? text, int max) => CommandIndexProtocol.Shorten(text, max, ref cut);
+        string[] Texts(IEnumerable<string> values, int count, int max)
+        {
+            var result = values.Take(count + 1).ToArray();
+            cut |= result.Length > count;
+            return result.Take(count).Select(v => Text(v, max)).ToArray();
+        }
+        var args = new List<CommandIndexArgument>();
+        void Walk(CommandNode node, bool optional)
+        {
+            if (!CommandTree.Permitted(source, node)) return;
+            if (node is ArgumentNode a)
+            {
+                if (args.Count == 16) { cut = true; return; }
+                var options = a.Type.ToJson()["options"]?.AsArray().Select(o => o?.GetValue<string>() ?? "") ?? [];
+                args.Add(new(Text(a.Name, 48), Text(a.Type.Describe(), 128), Text(a.Description, 256),
+                    (byte)((optional ? 1 : 0) | (a.Type.Tokens == 0 ? 2 : 0)),
+                    Text(a.HasDefault ? ArgumentNode.DefaultJson(a.Default)?.ToString() : "", 64), Texts(options, 32, 48)));
+            }
+            foreach (var child in node.Children) Walk(child, node.Executable);
+        }
+        if (c.Tree is { } tree) Walk(tree, false);
+        var entry = new CommandIndexEntry(Text(c.Name, 48), Texts(c.Aliases, 8, 48), Text(c.Description, 256),
+            Text(c.Owner, 64), Text(Commands.OwnerDisplayName(c), 64),
+            Texts(c.Tree is { } root ? CommandTree.Usage(root, source) : c.UsageLines, 12, 256), args.ToArray());
+        truncated |= cut;
+        return entry;
+    }
+    internal static void ResetForTests() { Clear(); lock (Gate) Rates.Clear(); LocalState = ReadLocalState; }
+}

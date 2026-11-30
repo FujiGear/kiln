@@ -180,3 +180,46 @@ Lab: `tools/lab/lab.sh start chat` (port 25720, text chat on), join with the Adm
 - Commands then come through the console folder (`kiln/control/console/*.cmd`), whose lines run as the console acting as
   the host's own character once it is in the world, so commands that need a player work there
   ([commands.md](../commands.md#console-folder-and-kilnctl-cmd)).
+
+## Command browser (kiln:commands)
+
+The Kiln menu's Commands section asks for an index on the separate, optional internal
+`kiln:commands` version `1` channel, with `maxMessageBytes: 64 * 1024`. It leaves `kiln:chat`
+unchanged. No index is sent at join, polled in the background or stored on disk.
+
+Message bodies use the normal little-endian Kiln network codec; strings have a varint UTF-8 byte
+length. The message id is the channel message type, outside the body:
+
+```text
+1 IndexRequest C->S: u32 id
+2 IndexReply   S->C: u32 id, u8 flags (1 = truncated), prefix (8 B), u16 count (512), Command[count]
+Command: name (48 B), u8 aliases count (8) + aliases (48 B each), description (256 B),
+         modId (64 B, grouping only), modName (64 B),
+         u8 usage count (12) + usage lines without prefix (256 B each), u8 argument count (16) + arguments
+Argument: name (48 B), kind (128 B), description (256 B), u8 flags (1 = optional, 2 = greedy),
+          default (64 B, empty = none), u8 option count (32) + options (48 B each)
+```
+
+Parenthesised sizes/counts are maxima. The server derives `CommandSource.ForPlayer(ctx.Player)`
+on the tick thread: no player means no answer. `Commands.List`, `CommandTree.Usage` and a walk
+through `CommandTree.Permitted` supply only permitted commands, usage and argument metadata.
+Permission nodes and levels are never encoded. Display names come from the owning mod's
+`ModInfo.Name`, or "Kiln" for built-ins. Choices and enums carry option values separately.
+
+One request per two seconds per peer is accepted. Entries are serialized in command-name order,
+stopping before the next entry would exceed 64 KiB. Text is shortened on Unicode scalar boundaries;
+controls are replaced with spaces. Any shortened text/list or omitted entry sets `truncated`.
+The encoder measures and validates before writing; the decoder rejects the whole reply on an
+oversized field/count/body, malformed UTF-8, controls, unknown flags or trailing bytes.
+
+The client asks on opening if its last answer is at least 30 seconds old, on Refresh, and when
+its server link changes while open. Refresh has a two-second cooldown. After five seconds it retries
+once with a new id; after another five seconds it shows No answer and Retry. Only the currently
+awaited id and server link can supply a response. Disconnects and world-session changes discard the
+index, outstanding request and pending Use. Hosted games use a bounded local slot drained on the
+server tick for the actual local player, with the same permission and rate checks.
+
+This base predates `NetChannel.Ready`/`ReachesServer`: it checks `Network.Server.State` and
+`HasChannel("kiln:commands")` (the negotiated name/version table) before sending. Older/vanilla
+servers receive no requests. The index covers only Kiln.Commands, not other loaders' commands.
+See [the player guide](../chat-history.md#command-browser) for Copy and Use.

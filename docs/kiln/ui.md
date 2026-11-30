@@ -2166,3 +2166,27 @@ and captions use its bounded permanent text store. A budget/duplicate refusal th
 missing capability/layout/hooks throw `KilnUnavailableException`. Unload or five consecutive callback faults
 removes a button. Commerce and factory screens, an unknown chest target, or a missing client session draw no
 mod button. Actual row sizing, visual placement and controller navigation remain unverified in-game.
+
+### Commands section
+
+Commands follows Server in the Kiln menu (`ModManagerSection.Commands = 6`). Like Mods, it uses
+three columns: mod names and command counts; search and results; selected command details.
+Search matches command names, aliases, descriptions and mod display names. Ctrl+F focuses search;
+Tab stays with a focused search field. Rows show the command and its plain-text description;
+mod ids are only grouping keys. Details show aliases, usage lines and permitted argument facts,
+with choice/enum values as chips. All labels are English `KilnText` keys, using the player's
+existing theme and menu scale. No world, unsupported server, waiting, no answer and no matches
+have distinct messages, and a shortened index has explicit feedback.
+
+`kiln.commands` opens this section and defaults to None (unbound); players can assign it under Keys.
+Each usage has Copy through the existing `ClipboardText.Set`. Use holds only the literal prefix
+before the first argument (for example `/zone create `), closes the menu and prompts the player
+to open chat. Kiln never opens chat or executes the command. Use is disabled unless native chat
+completion is enabled and the server prefix is `/`.
+
+For up to 30 seconds the pending action keeps managed rendering active. `ChatCompletionPanel`
+remains the only caller of `UiNative.ChatReplace`: it consumes the pending action once, only for
+an empty validated focused editor outside Ctrl+R search. A draft consumes the action without a
+replacement. The existing op 3 text/revision guard, UI-thread EditSetText and readback remain the
+final authority. Disconnect/world changes and expiry clear the action. No native hooks, ABI,
+public mod API or configuration settings are added.

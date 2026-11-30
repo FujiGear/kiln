@@ -1,4 +1,32 @@
 {
+  "commands": {
+    "mods": "Mods",
+    "all": "All",
+    "search": "Search commands",
+    "refresh": "Refresh",
+    "retry": "Retry",
+    "truncated": "The server command list was shortened to fit. Some commands or details may be missing.",
+    "aliases": "Aliases",
+    "usage": "Usage",
+    "copy": "Copy",
+    "copied": "Usage copied.",
+    "copy_failed": "Could not copy the usage.",
+    "use": "Use",
+    "open_chat": "Open chat to use it",
+    "use_disabled": "Use needs chat completion enabled and a server command prefix of /.",
+    "arguments": "Arguments",
+    "choice": "Choice",
+    "optional": "Optional",
+    "greedy": "Text to the end of the line",
+    "default": "Default: {value}",
+    "empty": {
+      "world": "Join or host a world to browse its commands.",
+      "unsupported": "This server doesn't share its command list; /help still works",
+      "waiting": "Waiting for the server command list…",
+      "answer": "No answer from the server. Try again.",
+      "matches": "No commands match this selection."
+    }
+  },
   "chat": {
     "completion": {
       "title": "Command suggestions",
@@ -59,7 +87,8 @@
       "keys": "Keys",
       "overlay": "Overlay",
       "graphics": "Graphics",
-      "server": "Server"
+      "server": "Server",
+      "commands": "Commands"
     },
     "shroudlink": {
       "open": "shroudlink menus",

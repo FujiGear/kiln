@@ -30,6 +30,7 @@ internal enum ModManagerSection
     Graphics = 4,
     /// <summary>The windows the server this game is on offers (Kiln.Blocks' server windows, ServerSection; 0.2.0-dev.31.33).</summary>
     Server = 5,
+    Commands = 6,
 }
 
 /// <summary>The left column's selection: every mod, the problems, or one engine.</summary>
@@ -140,7 +141,7 @@ internal static class ModManagerLogic
     /// <summary>The next section for Tab (+1) / Shift+Tab (-1), wrapping.</summary>
     public static ModManagerSection Step(ModManagerSection s, int by)
     {
-        const int n = 6;
+        const int n = 7;
         return (ModManagerSection)((((int)s + by) % n + n) % n);
     }
 }
@@ -227,7 +228,7 @@ internal sealed class ModManagerPage
     // the display size like the game's menus), so font sizes are multiplied by this.
     private float _k = 1;
 
-    private static readonly string[] SectionIds = ["##sec.mods", "##sec.network", "##sec.keys", "##sec.overlay", "##sec.graphics", "##sec.server"];
+    private static readonly string[] SectionIds = ["##sec.mods", "##sec.network", "##sec.keys", "##sec.overlay", "##sec.graphics", "##sec.server", "##sec.commands"];
 
     // the section names and the footer hints in the language in use (made again when it changes)
     private static int _textsGeneration = -1;
@@ -239,7 +240,7 @@ internal sealed class ModManagerPage
         var g = KilnText.Generation;
         if (g == _textsGeneration) return;
         _sectionNames = [KilnText.T("menu.sections.mods"), KilnText.T("menu.sections.network"), KilnText.T("menu.sections.keys"), KilnText.T("menu.sections.overlay"),
-            KilnText.T("menu.sections.graphics"), KilnText.T("menu.sections.server")];
+            KilnText.T("menu.sections.graphics"), KilnText.T("menu.sections.server"), KilnText.T("menu.sections.commands")];
         var back = (KeyEsc, KilnText.T("menu.hints.back"));
         var next = ("Tab", KilnText.T("menu.hints.next_section"));
         var move = (KilnText.T("menu.hints.arrows"), KilnText.T("menu.hints.move"));
@@ -266,7 +267,7 @@ internal sealed class ModManagerPage
         get
         {
             Texts();
-            return Section == ModManagerSection.Mods ? _modsHints : _otherHints;
+            return Section is ModManagerSection.Mods or ModManagerSection.Commands ? _modsHints : _otherHints;
         }
     }
 
@@ -372,8 +373,8 @@ internal sealed class ModManagerPage
         _framesShown++;
         // Tab / Shift+Tab and the shoulder buttons switch sections (claimed, so ImGui's own focus does not move too), but
         // not while a text field has the keyboard: the field would go away without saving what was typed
-        var typing = _searchActive || ShroudForgeUi.FieldActive(ui.FrameNumber) || ServerSection.Typing?.Invoke(ui.FrameNumber) == true;
-        var tab = ui.KeyPressed(UiKey.Tab, repeat: false, claim: true);
+        var typing = CommandBrowser.Typing(ui.FrameNumber) || _searchActive || ShroudForgeUi.FieldActive(ui.FrameNumber) || ServerSection.Typing?.Invoke(ui.FrameNumber) == true;
+        var tab = ui.KeyPressed(UiKey.Tab, repeat: false, claim: !typing);
         if (!typing && tab) Section = ModManagerLogic.Step(Section, (ui.HeldMods & KeyMods.Shift) != 0 ? -1 : 1);
         if (ui.KeyPressed(UiKey.GamepadRB, claim: true) && !typing) Section = ModManagerLogic.Step(Section, 1);
         if (ui.KeyPressed(UiKey.GamepadLB, claim: true) && !typing) Section = ModManagerLogic.Step(Section, -1);
@@ -395,6 +396,7 @@ internal sealed class ModManagerPage
                         if (ShroudlinkMenu.Open) Plain(ui, body, s, "kiln.sec.shroudlink", "shroudlink menus", ShroudlinkMenu.Draw);
                         else ModsSection(ui, body, s);
                         break;
+                    case ModManagerSection.Commands: CommandBrowser.Draw(ui, body, s, Backed); break;
                     case ModManagerSection.Network: Plain(ui, body, s, "kiln.sec.network", "Network", UiEngine.NetworkTab); break;
                     case ModManagerSection.Keys: Plain(ui, body, s, "kiln.sec.keys", "Keys", UiEngine.KeysTab); break;
                     case ModManagerSection.Graphics: Plain(ui, body, s, "kiln.sec.graphics", "Graphics", GraphicsPage.Draw); break;

@@ -2192,10 +2192,10 @@ public sealed class ModCatalogTests : IDisposable
     public void Sections_wrap_both_ways()
     {
         Assert.Equal(ModManagerSection.Network, ModManagerLogic.Step(ModManagerSection.Mods, 1));
-        Assert.Equal(ModManagerSection.Server, ModManagerLogic.Step(ModManagerSection.Mods, -1));  // Server last (0.2.0-dev.31.33)
+        Assert.Equal(ModManagerSection.Commands, ModManagerLogic.Step(ModManagerSection.Mods, -1));  // Commands last (issue #44)
         Assert.Equal(ModManagerSection.Graphics, ModManagerLogic.Step(ModManagerSection.Overlay, 1));
         Assert.Equal(ModManagerSection.Server, ModManagerLogic.Step(ModManagerSection.Graphics, 1));
-        Assert.Equal(ModManagerSection.Mods, ModManagerLogic.Step(ModManagerSection.Server, 1));
+        Assert.Equal(ModManagerSection.Commands, ModManagerLogic.Step(ModManagerSection.Server, 1));
     }
 
     [Fact]
