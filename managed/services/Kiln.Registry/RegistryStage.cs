@@ -144,6 +144,10 @@ public sealed class RegistryStage
     /// <summary>The bounds of the world's difficulty settings (each setting's lowest and highest value). Restart fields: editable only
     /// at game start.</summary>
     public DifficultyEntry Difficulty { get { Context.Ensure(); return new(new("game:difficulty"), Cells("difficulty", "game:difficulty")); } }
+    /// <summary>The world settings menu's slider steps on this player's game (game:difficulty_ui): the ordered numbers each difficulty
+    /// slider offers, client-authored. Restart fields: editable only at game start, applied on each player's own game, never sent or
+    /// compared at the join (a dedicated server skips them). Since 0.2.0-dev.32.2.</summary>
+    public DifficultyUiEntry DifficultyUi { get { Context.Ensure(); return new(new("game:difficulty_ui"), Cells("difficultyUi", "game:difficulty_ui")); } }
     /// <summary>Limits the game's code holds as fixed numbers (the most Flame Altars, the gifting distance): Kiln answers the game's
     /// check with them through hooks of its own. Restart fields: editable only at game start.</summary>
     public LimitsEntry Limits { get { Context.Ensure(); return new(new("game:limits"), Cells("limits", "game:limits")); } }

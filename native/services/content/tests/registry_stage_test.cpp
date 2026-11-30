@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <stdexcept>
 
 #include "services/kiln_caps.h"
@@ -30,6 +31,9 @@ void balance_type();  // keen::BalancingTable {playerLevelCap u32 +0, skillPoint
 void scene_type();    // keen::SceneResource {flag +0, noBuildZones BlobArray<Zone {min, max WorldPosition, marker u8}> +8, tail +16}
 void template_types();  // keen::ecs::TemplateResource with InventorySetup, InventoryCraftingStock, FuelCraftingStock, Health
 std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint32_t, uint8_t>>& comps);  // (hash, size, first byte)
+// 0.2.0-dev.32.2 (client-looks): the client's UI bundle's difficulty options (the game's member names) and their steps
+extern const char* const kUiOptions[29];
+std::vector<float> ui_steps(size_t i);
 }
 }  // namespace kc
 
@@ -92,8 +96,14 @@ void registry_caps(const std::string& dir) {
         return rows;
     };
     const auto server = run("server", kExe);
-    for (const auto& r : gen::kRegistries)
-        check(server.at(std::string("registry.") + r.name).state == KILN_CAP_AVAILABLE, "verified registry: " + std::string(r.name));
+    for (const auto& r : gen::kRegistries) {
+        // 0.2.0-dev.32.2 (client-looks): a registry every field of which a client owns is the wrong side on a server, not unmapped
+        bool client_only = r.count > 0;
+        for (size_t i = r.first; i < r.first + r.count; ++i) client_only = client_only && gen::kFields[i].side == gen::Side::Client;
+        const auto& row = server.at(std::string("registry.") + r.name);
+        if (client_only) check(row.state == KILN_CAP_UNAVAILABLE && row.reason == KILN_CAP_REASON_WRONG_SIDE, "a client's registry on a server: " + std::string(r.name));
+        else check(row.state == KILN_CAP_AVAILABLE, "verified registry: " + std::string(r.name));
+    }
     for (const auto& f : gen::kFields) {
         std::string path = f.path;
         if (const auto pos = path.find("[]"); pos != std::string::npos) path.erase(pos, 2);
@@ -127,6 +137,9 @@ void registry_caps(const std::string& dir) {
 
     const auto client = run("client", kClientExe);
     expect(client, "registry.recipes.unlock", KILN_CAP_REASON_NONE, "applies: now");
+    expect(server, "registry.difficultyUi.enemyDamage", KILN_CAP_REASON_WRONG_SIDE, "client only");
+    expect(client, "registry.difficultyUi", KILN_CAP_REASON_NONE, "verified");
+    expect(client, "registry.difficultyUi.enemyDamage", KILN_CAP_REASON_NONE, "applies: restart");
     const auto missing_client_unlock = run("client", kClientExe, [](map::RegMap& rm) {
         rm.build.rows.erase("recipes.unlock");
     });
@@ -421,6 +434,86 @@ void client_only_list_join(const std::string& dir) {
     const auto server = run("server", 4, false);
     check(run("client", 4, false, true)["bootSync"] == server["bootSync"], "a failed personal leaf write does not suppress shared joins");
     check(run("client", 4, false, false, true)["bootSync"] == server["bootSync"], "an unwritten personal leaf does not suppress shared joins");
+}
+
+// 0.2.0-dev.32.2 (client-looks): a side-both mod with one shared edit (balance.levelCap) and one of a registry a player's own game
+// owns, over the shipped schema and mapping. The server applies the shared edit and reports the client-owned one as an informational
+// skip (nothing of the client's resource is planned there); the client plans both. The join's registry part (bootSync: values, field
+// digests, contribution and order hashes) is the same on both sides and does not change with the client-owned value, which stays in
+// the client's local plan.
+void client_look_stage(const std::string& dir, const std::string& registry, const std::string& id, const std::string& field, const json& one,
+                       const json& two, const std::string& type, const std::function<void(TreeView&)>& add) {
+    auto run = [&](Files& files, const std::string& side, const json& value) {
+        TreeView view = world();
+        add(view);
+        files.data["ids-" + side + "-" + kExe + ".json"] = "{}";
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = side;
+        e.schema = generated_schema();
+        const RegistrySpec* rspec = e.schema->registry(registry);
+        check(rspec && rspec->field(field), registry + "." + field + ": in the generated schema");
+        const FieldSpec spec = *rspec->field(field);
+        auto load = e.regmap;
+        e.regmap = [=](map::RegMap* rm, std::vector<std::string>* errors) {
+            const bool ok = load(rm, errors);
+            rm->side = side;
+            return ok;
+        };
+        e.data = [=](const Schema& schema) {
+            json edits = json::array({{{"registry", "balance"}, {"select", "game:balance"}, {"field", "levelCap"}, {"op", 60}},
+                                      {{"registry", registry}, {"select", id}, {"field", field}, {"op", value}}});
+            return stage::read_sections("looks", "1", {{"content/looks.json", json{{"registry", {{"alter", edits}}}}.dump()}}, schema);
+        };
+        stage::Runner runner(std::move(e));
+        runner.set_order(R"([{"mod":"looks","version":"1","side":"both","registry":true}])");
+        const auto boot = runner.run({});
+        std::vector<stage::BootOutcome> outcomes;
+        size_t mine = 0, shared = 0;
+        for (const auto& r : boot)
+            for (const auto& f : r.fields) {
+                Value written = Value::integer(60);
+                if (f.field.registry == registry) {
+                    ++mine;
+                    std::string err;
+                    check(r.type == type && f.field.id == id && f.field.field == field, registry + ": planned on its own resource: " + r.type);
+                    check(value_of(value, spec, false, &written, &err), registry + ": the edit's value: " + err);
+                } else {
+                    ++shared;
+                }
+                outcomes.push_back({f.field, true, written, ""});
+            }
+        runner.finish(outcomes);
+        check(mine == (side == "client" ? 1u : 0u), registry + ": only the client plans the client-owned field (" + side + ")");
+        check(shared == 1, registry + ": the shared edit is planned on " + side);
+        return json::parse(files.report);
+    };
+    Files server_files, client_files, changed_files;
+    const json server = run(server_files, "server", one), client = run(client_files, "client", one), changed = run(changed_files, "client", two);
+    check(server["counts"]["refused"] == 0 && server["counts"].value("skipped", 0) == 1 && server.contains("skipped") &&
+              server["skipped"].size() == 1 && server["skipped"][0].value("registry", "") == registry &&
+              server["skipped"][0].value("field", "") == field &&
+              server["skipped"][0].value("reason", "") == "client-only field: it applies on each player's own game",
+          registry + ": the server reports an informational skip, not an error: " + server.dump().substr(0, 600));
+    check(client["counts"]["refused"] == 0 && client["counts"].value("skipped", 0) == 0 && !client.contains("skipped"),
+          registry + ": the client applies it: " + client.dump().substr(0, 600));
+    check(server.contains("bootSync") && client.contains("bootSync") && changed.contains("bootSync") && server["bootSync"].is_object() &&
+              server["bootSync"] == client["bootSync"], registry + ": the join's registry part is the same on both sides");
+    check(client["bootSync"] == changed["bootSync"], registry + ": the client-owned value changes no join value, field digest or contribution/order hash");
+    check(client["bootSync"].contains("fields") && !client["bootSync"]["fields"].contains(registry + "." + field) &&
+              client["bootSync"]["fields"].contains("balance.levelCap"),
+          registry + ": only the shared field has a join hash: " + client["bootSync"]["fields"].dump());
+    check(client.contains("plan") && changed.contains("plan") && client["plan"]["hash"] != changed["plan"]["hash"],
+          registry + ": the client-owned value is part of the local plan");
+}
+
+void difficulty_ui_stage(const std::string& dir) {
+    client_look_stage(dir, "difficultyUi", "game:difficulty_ui", "enemyDamage", json::array({0.5, 1.0, 2.0}), json::array({0.5, 1.0, 2.0, 4.0}),
+                      "keen::FbUiBundle", [](TreeView& v) {
+                          json options = json::object();
+                          for (size_t i = 0; i < 29; ++i)
+                              options[kc::rbtest::kUiOptions[i]] = {{"isAvailable", true}, {"steps", kc::rbtest::ui_steps(i)}};
+                          v.add("keen::FbUiBundle", "46e14df6-fb8f-4f66-9463-e23b9e19e48e", {{"difficultySettings", {{"settingValues", options}}}});
+                      });
 }
 
 void client_only_report_is_additive() {
@@ -4042,7 +4135,7 @@ int main(int argc, char** argv) {
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
         {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
-        {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
+        {"difficulty_ui_stage", [&] { difficulty_ui_stage(dir); }}, {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
 
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},

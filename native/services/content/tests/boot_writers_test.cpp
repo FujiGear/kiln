@@ -5,20 +5,31 @@
 //     hand over is refused, never written at the list's root; a single entry's field is written as before, byte for byte;
 //     the lab proof samples an array entry's boot field (registry/proof.cpp boot_sample) on its element; a kept plan keeps
 //     each array entry's element (plan_cache.h Plan::elements).
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "../gamedata.h"
 #include "../registry/boot_hooks.h"
 #include "../registry/plan_cache.h"
 #include "../registry/proof.h"
+#include "../registry/schema_ir.h"
 #include "../registry/stage.h"
+#include <fstream>
+#include <sstream>
 
 namespace kc::gd {
 std::map<std::string, const TType*>& named();  // registry_model_fakes.cpp: the build's types, by name
+}
+namespace kc::rbtest {  // registry_model_fakes.cpp: the client's UI bundle (keen::FbUiBundle, the game's member names) and its bytes
+extern const char* const kUiOptions[29];
+void ui_bundle_types();
+std::vector<uint8_t> ui_bundle_bytes();
+std::vector<float> ui_steps(size_t i);
 }
 
 namespace {
@@ -222,12 +233,114 @@ void single_unchanged() {
     expect[0] = 60;
     check(out.size() == 1 && out[0].ok && copy == expect, "a single entry's field: written at the resource's own path, nothing else");
 }
+
+// ---- 0.2.0-dev.32.2 (client-looks): the shipped mapping (regmap/common/<registry>.json, this tree's) of a registry a player's own
+// game owns, written by the real boot writer on a client copy ----
+map::RegistryMap shipped(const std::string& registry) {
+    const std::string here = __FILE__;
+    std::ifstream in(here.substr(0, here.rfind('/')) + "/../../../../regmap/common/" + registry + ".json");
+    std::stringstream text;
+    text << in.rdbuf();
+    map::RegistryMap m;
+    std::vector<std::string> errs;
+    if (!map::load_common(map::json::parse(text.str()), &m, &errs) || !errs.empty()) throw std::runtime_error(registry + ": the shipped mapping does not load");
+    return m;
+}
+float f32_at(const std::vector<uint8_t>& b, size_t at) {
+    float v = 0;
+    std::memcpy(&v, b.data() + at, 4);
+    return v;
+}
+Value floats(const std::vector<float>& v) {
+    std::vector<Value> out;
+    for (float x : v) out.push_back(Value::number(x));
+    return Value::of_list(std::move(out));
+}
+// the first byte that differs from `a`, the last one, and how many (none: {0, 0, 0})
+std::tuple<size_t, size_t, size_t> changed(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+    size_t first = SIZE_MAX, last = 0, n = 0;
+    for (size_t i = 0; i < std::min(a.size(), b.size()); ++i)
+        if (a[i] != b[i]) first = std::min(first, i), last = i, ++n;
+    return {n ? first : 0, last, n};
+}
+
+void difficulty_ui_lists() {
+    kc::rbtest::ui_bundle_types();
+    const map::RegistryMap reg = shipped("difficultyUi");
+    const Schema schema = generated_schema();
+    const RegistrySpec& rs = schema.registries.at("difficultyUi");
+    const std::vector<uint8_t> base = kc::rbtest::ui_bundle_bytes();
+    const char* type = "keen::FbUiBundle";
+    KilnAssetKey key{};
+    auto write = [&](const std::string& field, const Value& v, const std::string& side, std::vector<uint8_t>* copy) {
+        stage::BootResource rb;
+        rb.key = key, rb.type = type, rb.side = side;
+        rb.fields.push_back({FieldRef{"difficultyUi", "game:difficulty_ui", field}, &reg, &reg.rows.at(field), rs.fields.at(field), {set_row(v)}});
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        boothook::write(key, type, copy, rb, &out, &notes);
+        return out;
+    };
+    auto steps_at = [&](const std::vector<uint8_t>& b, size_t option) {
+        const size_t header = 0x230 + 12 * option + 4;
+        int32_t rel = 0;
+        std::memcpy(&rel, b.data() + header, 4);
+        return header + static_cast<size_t>(rel);
+    };
+    // an in-place edit of one step: only that float's four bytes change (the header, the other steps and every other list keep theirs)
+    {
+        std::vector<float> s = kc::rbtest::ui_steps(0);
+        s[2] = 0.8f;
+        std::vector<uint8_t> copy = base;
+        const auto out = write("enemyDamage", floats(s), "client", &copy);
+        check(out.size() == 1 && out[0].ok, "difficultyUi.enemyDamage: written (" + (out.empty() ? std::string() : out[0].why) + ")");
+        const auto [first, last, n] = changed(base, copy);
+        const size_t at = steps_at(base, 0) + 8;
+        check(copy.size() == base.size() && n > 0 && first >= at && last < at + 4 && f32_at(copy, at) == 0.8f,
+              "difficultyUi.enemyDamage[2]: only its own four bytes changed");
+    }
+    // a longer list (the menu offers more steps): placed behind the copy, its header repointed; the old bytes and every other list stay
+    {
+        const std::vector<float> longer = {1, 2, 4, 8, 12, 20, 30, 45, 60, 90, 120};
+        std::vector<uint8_t> copy = base;
+        const auto out = write("dayTime", floats(longer), "client", &copy);
+        check(out.size() == 1 && out[0].ok, "difficultyUi.dayTime: a list of another length written (" + (out.empty() ? std::string() : out[0].why) + ")");
+        nlohmann::json got;
+        std::string why;
+        check(model::bytes_member(copy.data(), copy.size(), type, "difficultySettings.settingValues.dayTime.steps", &got, &why) &&
+                  got.size() == longer.size() && got[0] == 1.0 && got[10] == 120.0,
+              "difficultyUi.dayTime: the longer list reads back in its order: " + got.dump() + " " + why);
+        check(copy.size() > base.size() && std::equal(base.begin(), base.begin() + 0x230 + 12 * 16 + 4, copy.begin()),
+              "difficultyUi.dayTime: every byte before its header kept");
+        for (size_t i = 0; i < 29; ++i) {
+            if (i == 16) continue;
+            nlohmann::json other;
+            model::bytes_member(copy.data(), copy.size(), type, std::string("difficultySettings.settingValues.") + kc::rbtest::kUiOptions[i] + ".steps", &other, &why);
+            check(other.size() == kc::rbtest::ui_steps(i).size() && other[0] == double(kc::rbtest::ui_steps(i)[0]),
+                  std::string("difficultyUi: ") + kc::rbtest::kUiOptions[i] + " kept its steps beside a resized list");
+        }
+        // and back to a shorter one than the game's
+        std::vector<uint8_t> shorter = base;
+        const auto out2 = write("dayTime", floats({5, 10}), "client", &shorter);
+        check(out2.size() == 1 && out2[0].ok && model::bytes_member(shorter.data(), shorter.size(), type, "difficultySettings.settingValues.dayTime.steps", &got, &why) &&
+                  got == nlohmann::json::array({5.0, 10.0}),
+              "difficultyUi.dayTime: a shorter list: " + got.dump());
+    }
+    // the server never writes a client-only field, even when one reached its plan: skipped with the reason, the bytes unchanged
+    {
+        std::vector<uint8_t> copy = base;
+        const auto out = write("enemyDamage", floats({1, 2}), "server", &copy);
+        check(out.size() == 1 && !out[0].ok && out[0].why == "client-only field: it applies on each player's own game" && copy == base,
+              "difficultyUi on the server: not written: " + (out.empty() ? std::string() : out[0].why));
+    }
+}
 }  // namespace
 
 int main() {
     try {
         array_entries();
         single_unchanged();
+        difficulty_ui_lists();
     } catch (const std::exception& e) {
         std::printf("FAIL exception: %s\n", e.what());
         ++failures;

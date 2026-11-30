@@ -26,6 +26,11 @@ void wrapped_id_type();
 void item_type();  // keen::ItemInfo {itemId u32 +0, objectId Guid +4, maxStackSize u16 +0x14, debugName BlobString +0x18}, 40 bytes
 void sequence_types();  // keen::actor::ActorSequenceResource with sub-sequences whose events are variants
 void config_types();    // test::Buffish {impactValues Configurations}: Sint32, Time and an enum config (variants 0x1001..0x1003)
+// 0.2.0-dev.32.2 (client-looks): the client's UI bundle (keen::FbUiBundle, the game's member names) and its bytes
+extern const char* const kUiOptions[29];
+void ui_bundle_types();
+std::vector<uint8_t> ui_bundle_bytes();
+std::vector<float> ui_steps(size_t i);
 }
 }  // namespace kc
 
@@ -513,6 +518,65 @@ struct BytesView final : kiln::boot_view::BaseView {
     }
     void release() override { released = true; }
 };
+
+// 0.2.0-dev.32.2 (client-looks): a registry a player's own game owns, read from the client's own bytes (Kiln's live byte reader, as the
+// stage reads at resources-ready). On the server its source is intentionally empty (no entry, no error, no read of the bundle); on
+// the client its one entry holds what the bytes hold.
+struct ClientLook {
+    BytesView view;
+    map::RegMap rm;
+    Schema schema = generated_schema();
+    std::unique_ptr<model::Source> src;
+    std::unique_ptr<model::Model> m;
+    std::vector<KilnAssetKey> keys;
+    std::string type;
+    int lists = 0;
+    ClientLook(const std::string& dir, const std::string& side, const std::string& guid, const std::string& rtype, std::vector<uint8_t> bytes) : type(rtype) {
+        std::vector<std::string> errs;
+        map::load_dir(dir, side, std::string(64, '0'), &rm, &errs);
+        view.res[guid] = std::string(bytes.begin(), bytes.end());
+        keys.push_back(key_of(guid, rtype));
+        src = model::live_source(view, [this](uint32_t t, std::vector<KilnAssetKey>* out) {
+            ++lists;
+            if (t == kiln::boot_gd::fnv1a32(type)) *out = keys;
+            return true;
+        });
+        m = std::make_unique<model::Model>(*src, rm, schema);
+    }
+};
+
+void client_look_server_side(const std::string& dir, const std::string& registry, const std::string& guid, const std::string& type,
+                             std::vector<uint8_t> bytes) {
+    ClientLook s(dir, "server", guid, type, std::move(bytes));
+    std::string why;
+    const auto* es = s.m->entries(registry, &why);
+    check(es && es->empty() && why == "client-only: not on this side", registry + ": the server's source is empty by design: " + why);
+    check(s.lists == 0 && s.src->keys_read().empty(), registry + ": the server never lists or reads the client's resource");
+    model::Need need;
+    need.registries.insert(registry);
+    BaseModel base;
+    s.m->fill(need, &base);
+    check(base.registries.count(registry) && base.registries.at(registry).empty() && s.m->take_notes().empty(),
+          registry + ": an empty registry in the server's base, and no failed read noted");
+}
+
+void difficulty_ui_model(const std::string& dir) {
+    kc::rbtest::ui_bundle_types();
+    const std::string ui = "46e14df6-fb8f-4f66-9463-e23b9e19e48e";
+    client_look_server_side(dir, "difficultyUi", ui, "keen::FbUiBundle", kc::rbtest::ui_bundle_bytes());
+    ClientLook c(dir, "client", ui, "keen::FbUiBundle", kc::rbtest::ui_bundle_bytes());
+    check(ids_of(*c.m, "difficultyUi") == "game:difficulty_ui", "one entry on the client: " + ids_of(*c.m, "difficultyUi"));
+    std::string why;
+    for (size_t i = 0; i < 29; ++i) {
+        const auto v = c.m->value("difficultyUi", 0, kc::rbtest::kUiOptions[i], &why);
+        check(v && v->kind == Value::List, std::string(kc::rbtest::kUiOptions[i]) + ": a list: " + why);
+        const std::vector<float> want = kc::rbtest::ui_steps(i);
+        bool same = v->list.size() == want.size();
+        for (size_t k = 0; same && k < want.size(); ++k) same = v->list[k] == Value::number(want[k]);
+        check(same, std::string(kc::rbtest::kUiOptions[i]) + ": the bytes' steps in their order: " + v->to_json().dump());
+    }
+    check(c.m->take_notes().empty(), "no note on the client");
+}
 
 void live_bytes(const std::string& dir) {
     kc::rbtest::item_type();
@@ -1272,7 +1336,7 @@ int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
     const std::pair<const char*, void (*)(const std::string&)> groups[] = {
-        {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
+        {"difficulty_ui_model", difficulty_ui_model}, {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},

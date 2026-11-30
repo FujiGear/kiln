@@ -412,10 +412,39 @@ public static partial class RegistrySchema
         new(0x002d000c, "movement.slide.lateralAcceleration", RegistryFieldType.Float, null, RegistryApplies.WorldLoad, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
         new(0x002d000d, "movement.slide.uphillAcceleration", RegistryFieldType.Float, null, RegistryApplies.WorldLoad, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
         new(0x002d000e, "movement.slide.maxUphillSpeed", RegistryFieldType.Float, null, RegistryApplies.WorldLoad, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "m/s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
+        new(0x002f0001, "difficultyUi.enemyDamage", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0002, "difficultyUi.enemyHealth", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0003, "difficultyUi.enemyStamina", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0004, "difficultyUi.enemyPerceptionRange", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0005, "difficultyUi.enemyAttackFrequency", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0006, "difficultyUi.bossHealth", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0007, "difficultyUi.bossDamage", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0008, "difficultyUi.miningXp", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0009, "difficultyUi.questXp", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f000a, "difficultyUi.combatXp", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f000b, "difficultyUi.playerHealth", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f000c, "difficultyUi.playerStamina", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f000d, "difficultyUi.playerMana", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f000e, "difficultyUi.playerDivingTime", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f000f, "difficultyUi.shroudTime", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0010, "difficultyUi.durability", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0011, "difficultyUi.dayTime", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "min", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0012, "difficultyUi.nightTime", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "min", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0013, "difficultyUi.foodDuration", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0014, "difficultyUi.productionTime", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0015, "difficultyUi.plantGrowTime", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0016, "difficultyUi.weaponUpgradeCost", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0017, "difficultyUi.perkUpgradeRecyclingFactor", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0018, "difficultyUi.worldRefreshTime", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f0019, "difficultyUi.miningDamage", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f001a, "difficultyUi.dropAmount", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f001b, "difficultyUi.starvingTime", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "min", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f001c, "difficultyUi.bodyHeat", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x002f001d, "difficultyUi.flameLevelFogRemoval", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
     };
 
     /// <summary>The registries of one entry (game:balance, ...): their entry is named after the registry.</summary>
-    internal static bool IsSingleton(string registry) => registry is "balance" or "difficulty" or "world" or "limits" or "lootRules";
+    internal static bool IsSingleton(string registry) => registry is "balance" or "difficulty" or "world" or "limits" or "lootRules" or "difficultyUi";
 
     private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()
     {
@@ -442,6 +471,7 @@ public static partial class RegistrySchema
         ["terrainMaterials"] = "0.1.0",
         ["spawns"] = "0.1.0",
         ["movement"] = "0.1.0",
+        ["difficultyUi"] = "0.1.0",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -469,6 +499,7 @@ public static partial class RegistrySchema
         ["terrainMaterials"] = 4096,
         ["spawns"] = 4096,
         ["movement"] = 4096,
+        ["difficultyUi"] = 4096,
     };
 
     // EMBER Q2: the other names of fields (the schemas' "aliases"): Find reads one as its field

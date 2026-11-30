@@ -557,8 +557,17 @@ public static class DisplayNames
     }
 
     /// <summary>The name of a registry's one entry (balance, world, difficulty, limits, lootRules: <c>game:balance</c>), made
-    /// from the registry's name ("lootRules" is "Loot Rules"): there is no game thing to name. Derived.</summary>
-    internal static (string Name, DisplayNameSource Source) Singleton(string? registry) => (FromKilnName(registry), DisplayNameSource.Derived);
+    /// from the registry's name ("lootRules" is "Loot Rules"): there is no game thing to name. Derived. A registry whose name does
+    /// not read as one (<see cref="SingletonNames"/>) has its entry's name there.</summary>
+    internal static (string Name, DisplayNameSource Source) Singleton(string? registry) =>
+        (registry is not null && SingletonNames.TryGetValue(registry, out var named) ? named : FromKilnName(registry), DisplayNameSource.Derived);
+
+    // The one entry of a registry whose name made into words is no name a player reads well (its schema's ids.names says it):
+    // difficultyUi (0.2.0-dev.32.2) holds the world settings menu's slider steps.
+    private static readonly Dictionary<string, string> SingletonNames = new(StringComparer.Ordinal)
+    {
+        ["difficultyUi"] = "Difficulty Sliders",
+    };
 
     /// <summary>A Kiln name (a registry's or a view's, lower camel case: <c>lootRules</c>, <c>terrainMaterials</c>,
     /// <c>npcDialog</c>) as words: "Loot Rules", "Terrain Materials", "Npc Dialog". The Derived step for a thing whose only

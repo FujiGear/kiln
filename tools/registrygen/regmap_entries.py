@@ -121,6 +121,23 @@ def random_loot(src, g):
     return rows
 
 
+def client_registries(src, side, root=HERE.parent.parent):
+    """0.2.0-dev.32.2 (client-looks): the entries of the registries whose source only the client has (regmap/common entries.side
+    client: the UI bundle, the fog, the map markers), from this build's own archive, and only on the client: the server has none
+    of their resources and is never asked for one. A one-resource source (kind single) is its resource by GUID."""
+    out = {}
+    if side != "client":
+        return out
+    for p in sorted((Path(root) / "regmap" / "common").glob("*.json")):
+        e = (json.loads(p.read_text(encoding="utf-8")).get("entries") or {})
+        if e.get("side") != "client":
+            continue
+        if e.get("kind") == "single":
+            guid = str(e.get("resourceGuid") or "").lower()
+            out[p.stem] = [{"guid": k.guid, "name": "", "id": 0} for k in src.keys(e["resourceType"]) if k.guid.lower() == guid]
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--exe", required=True)
@@ -223,6 +240,9 @@ def main(argv=None):
                                         "name": "", "id": 0}]
         out["registries"]["lootRules"] = [{"guid": k.guid, "name": "", "id": 0} for k in src.keys("keen::LootableItemsResource")]
         out["registries"]["randomLoot"] = random_loot(src, g)
+        # 0.2.0-dev.32.2: the registries a player's own game owns, on the client only (the exe's name says which side it is)
+        from bootdata import snapshot
+        out["registries"].update(client_registries(src, snapshot.side_of(Path(a.exe))))
     finally:
         src.close()
     Path(a.out).write_text(json.dumps(out), encoding="utf-8")

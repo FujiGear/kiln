@@ -1,0 +1,378 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "difficultyUi",
+  "typeName": "DifficultyUi",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "side": "client",
+  "doc": "The steps of the world settings menu's sliders on this player's game: for each difficulty setting the menu offers as a slider, the ordered list of numbers it lets a player choose from when a world is created or its settings are changed. Twenty-nine lists, each in the menu's own order (some run from high to low); the day, night and starving lists are in minutes as the menu shows them, the others are the factors (or Flame levels) it shows. A list may be longer or shorter than the game's. Client-authored: each player's own game applies it after a restart; it is never sent to a server or compared when a player joins. An edit changes what the menu offers on that player's game only: not the world's settings, their bounds (the difficulty registry) or the named presets (difficultyPresets). Not checked in a real game yet. Since 0.2.0-dev.32.2.",
+  "ids": {
+    "game": "game:difficulty_ui",
+    "mod": "(none: one entry)",
+    "rule": "One entry, game:difficulty_ui: the world settings menu's slider steps on this player's game.",
+    "names": "The name \"Difficulty Sliders\" (the menu's sliders, whose steps the one entry holds), not the registry's name made into words."
+  },
+  "traits": {},
+  "fields": {
+    "enemyDamage": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for enemy damage offers, in the menu's order (.25 to 2.5 on this build). Since 0.2.0-dev.32.2."
+    },
+    "enemyHealth": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for enemy health offers, in the menu's order (.25 to 4 on this build). Since 0.2.0-dev.32.2."
+    },
+    "enemyStamina": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for enemy stamina offers, in the menu's order (.5 to 2 on this build). Since 0.2.0-dev.32.2."
+    },
+    "enemyPerceptionRange": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for how far enemies notice players offers, in the menu's order (.5 to 2 on this build). Since 0.2.0-dev.32.2."
+    },
+    "enemyAttackFrequency": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for how often enemies attack offers, in the menu's order (.25 to 4 on this build). Since 0.2.0-dev.32.2."
+    },
+    "bossHealth": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for boss health offers, in the menu's order (.2 to 4 on this build). Since 0.2.0-dev.32.2."
+    },
+    "bossDamage": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for boss damage offers, in the menu's order (.2 to 5 on this build). Since 0.2.0-dev.32.2."
+    },
+    "miningXp": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for experience from mining offers, in the menu's order (2 down to 0 on this build). Since 0.2.0-dev.32.2."
+    },
+    "questXp": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for experience from exploration and quests offers, in the menu's order (2 down to .25 on this build). Since 0.2.0-dev.32.2."
+    },
+    "combatXp": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for experience from combat offers, in the menu's order (2 down to .25 on this build). Since 0.2.0-dev.32.2."
+    },
+    "playerHealth": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for player health offers, in the menu's order (4 down to .25 on this build). Since 0.2.0-dev.32.2."
+    },
+    "playerStamina": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for player stamina offers, in the menu's order (4 down to .25 on this build). Since 0.2.0-dev.32.2."
+    },
+    "playerMana": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for player mana offers, in the menu's order (4 down to .25 on this build). Since 0.2.0-dev.32.2."
+    },
+    "playerDivingTime": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for how long a player can stay under water offers, in the menu's order (2 down to .75 on this build). Since 0.2.0-dev.32.2."
+    },
+    "shroudTime": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for time a player can spend in the Shroud offers, in the menu's order (2 down to .5 on this build). Since 0.2.0-dev.32.2."
+    },
+    "durability": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for item durability offers, in the menu's order (2 down to .5 on this build). The game is not known to read this list on this build: an edit of it is refused (unproven). Since 0.2.0-dev.32.2."
+    },
+    "dayTime": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38,
+        "unit": "min"
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for the length of a day, in minutes offers, in the menu's order (2 to 60 on this build). Since 0.2.0-dev.32.2."
+    },
+    "nightTime": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38,
+        "unit": "min"
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for the length of a night, in minutes offers, in the menu's order (2 to 60 on this build). Since 0.2.0-dev.32.2."
+    },
+    "foodDuration": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for how long food lasts offers, in the menu's order (2 down to .5 on this build). Since 0.2.0-dev.32.2."
+    },
+    "productionTime": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for workshop production time offers, in the menu's order (2 down to .25 on this build). Since 0.2.0-dev.32.2."
+    },
+    "plantGrowTime": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for plant growth time offers, in the menu's order (2 down to .25 on this build). Since 0.2.0-dev.32.2."
+    },
+    "weaponUpgradeCost": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for the cost of upgrading weapons offers, in the menu's order (.25 to 2 on this build). Since 0.2.0-dev.32.2."
+    },
+    "perkUpgradeRecyclingFactor": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for what salvaging an upgraded perk gives back offers, in the menu's order (1 down to 0 on this build). Since 0.2.0-dev.32.2."
+    },
+    "worldRefreshTime": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for how soon the world refreshes offers, in the menu's order (.5 to 5 on this build). The game is not known to read this list on this build: an edit of it is refused (unproven). Since 0.2.0-dev.32.2."
+    },
+    "miningDamage": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for mining damage offers, in the menu's order (2 down to .5 on this build). Since 0.2.0-dev.32.2."
+    },
+    "dropAmount": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for how much a resource drops offers, in the menu's order (2 down to .25 on this build). Since 0.2.0-dev.32.2."
+    },
+    "starvingTime": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38,
+        "unit": "min"
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for the time from hungry to starving, in minutes offers, in the menu's order (20 down to 5 on this build). Since 0.2.0-dev.32.2."
+    },
+    "bodyHeat": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for body heat offers, in the menu's order (2 down to .5 on this build). Since 0.2.0-dev.32.2."
+    },
+    "flameLevelFogRemoval": {
+      "type": "list",
+      "of": {
+        "type": "float",
+        "min": -3.4028234663852886e+38,
+        "max": 3.4028234663852886e+38
+      },
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The steps the world settings menu's slider for the Flame level that removes the Shroud's fog offers, in the menu's order (1 to 11 on this build). Since 0.2.0-dev.32.2."
+    }
+  },
+  "entry": {
+    "add": false,
+    "addDoc": "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.",
+    "remove": false,
+    "removeDoc": "The menu reads every slider's steps: one cannot be removed (an empty list is an edit of its steps)."
+  },
+  "raw": "allowed"
+}

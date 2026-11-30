@@ -1253,6 +1253,77 @@ class Repository(unittest.TestCase):
         for f in ("stepHeight.voxels", "stepHeight.props", "fallDamage.start", "fallDamage.lethal", "discoveryRange"):
             self.assertEqual((regmap["rows"][f]["backend"], regmap["rows"][f]["read"], regmap["rows"][f].get("clientNeeds")), ("live", "now", True), f)
 
+    # 0.2.0-dev.32.2 (client-looks): registries a player's own game owns (schema side client, every field restart + localOnly, regmap
+    # rows boot + clientNeeds on a client-only source). The ids are fixed by the coordinator (46 and 52 are taken elsewhere).
+    def client_look(self, name, type_name, reg_id, entries, unproven=()):
+        m = rg.load(REPO)
+        self.assertEqual(m.errors, [])
+        reg = m.registries[name]
+        self.assertEqual((reg.type_name, reg.version, reg.doc["stability"], reg.doc["experimentalId"], reg.doc.get("side")),
+                         (type_name, "0.1.0", "experimental", "KILNX031", "client"))
+        self.assertFalse(reg.doc["entry"]["add"] or reg.doc["entry"]["remove"])
+        self.assertTrue(reg.doc["entry"]["addDoc"] and reg.doc["entry"]["removeDoc"])
+        for words in ("Client-authored", "after a restart", "never sent to a server or compared when a player joins",
+                      "Not checked in a real game yet", "Since 0.2.0-dev.32.2"):
+            self.assertIn(words, reg.doc["doc"])
+        self.assertEqual(rg.read_lock(REPO)["registries"][name]["id"], reg_id)
+        rows = {r.path: r for r in reg.rows}
+        mapping = json.loads((REPO / "regmap" / "common" / f"{name}.json").read_text(encoding="utf-8"))
+        self.assertEqual(mapping["entries"], entries)
+        self.assertEqual(set(mapping["rows"]), {p for p, r in rows.items() if r.kind != "struct"})
+        for path, r in rows.items():
+            with self.subTest(field=path):
+                self.assertEqual((r.spec.get("side"), r.spec.get("joinedClient"), r.applies, r.read_only),
+                                 ("client", "localOnly", "restart", False))
+                if "[]" not in path:
+                    self.assertIn("Since 0.2.0-dev.32.2", r.spec.get("doc", ""))
+                rm = mapping["rows"][path]
+                self.assertEqual((rm["backend"], rm.get("clientNeeds")), ("boot", True))
+                self.assertTrue(rm.get("evidence"))
+                if path in unproven:
+                    self.assertEqual((rm.get("state"), rm["read"]), ("unproven", "unknown"))
+                    self.assertTrue(rm.get("reason"))
+                else:
+                    self.assertEqual((rm.get("state", "mapped"), rm["read"]), ("mapped", "now"))
+        self.assertEqual({p for p, rm in mapping["rows"].items() if rm.get("state") == "unproven"}, set(unproven))
+        out = rg.render(m, rg.read_lock(REPO))
+        native = out[rg.NATIVE]
+        for path in rows:
+            self.assertRegex(native, rf'"{re.escape(name)}", "{re.escape(path)}",[^\n]*Side::Client, "localOnly"', path)
+        cs = out[f"{rg.CS_DIR}/{rg.pascal(name)}.gen.cs"]
+        self.assertIn("Since 0.2.0-dev.32.2", cs)
+        self.assertEqual(cs.count('Side = "client"'), len(rows))
+        page = out[f"{rg.DOCS}/{name}.md"]
+        self.assertEqual(page.count("Read by game clients only."), len(rows))
+        self.assertEqual(page.count("| localOnly |"), len(rows))
+        return reg, rows, mapping
+
+    def test_difficulty_ui_registry(self):
+        """47: the world settings menu's slider steps (rwl section 2): one client-only entry over the UI bundle, 29 ordered float
+        lists of any length (resize), the two without a located reader unproven; minutes for day, night and starving."""
+        options = ["enemyDamage", "enemyHealth", "enemyStamina", "enemyPerceptionRange", "enemyAttackFrequency", "bossHealth",
+                   "bossDamage", "miningXp", "questXp", "combatXp", "playerHealth", "playerStamina", "playerMana", "playerDivingTime",
+                   "shroudTime", "durability", "dayTime", "nightTime", "foodDuration", "productionTime", "plantGrowTime",
+                   "weaponUpgradeCost", "perkUpgradeRecyclingFactor", "worldRefreshTime", "miningDamage", "dropAmount", "starvingTime",
+                   "bodyHeat", "flameLevelFogRemoval"]
+        reg, rows, mapping = self.client_look(
+            "difficultyUi", "DifficultyUi", 47,
+            {"kind": "single", "resourceType": "keen::FbUiBundle", "resourceGuid": "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+             "unnamed": "difficulty_ui", "side": "client"}, unproven=("durability", "worldRefreshTime"))
+        self.assertEqual(list(rows), options)
+        flt = 3.4028234663852886e+38
+        for name, r in rows.items():
+            el = r.spec["of"]
+            self.assertEqual((r.kind, r.ops, el["type"], el["min"], el["max"]), ("list", "list", "float", -flt, flt), name)
+            self.assertEqual(el.get("unit"), "min" if name in ("dayTime", "nightTime", "starvingTime") else None, name)
+            rm = mapping["rows"][name]
+            self.assertEqual((rm["paths"], rm["conv"], rm.get("resize")), ([f"difficultySettings.settingValues.{name}.steps"], "list", True))
+        self.assertIn("Difficulty Sliders", reg.doc["ids"]["names"])
+        self.assertTrue(rg.singleton(reg))
+        # the settings menu's lists are not the world's settings, their bounds or the named presets
+        for words in ("difficulty registry", "difficultyPresets", "minutes"):
+            self.assertIn(words, reg.doc["doc"])
+
 
 # dev.32 R2d (owner 11-27: "Add an open raw map too"): a raw map field, every config of an entry by the game's config id. Its
 # mechanics are Kiln's (proven per build like any field); what a key means differs per program and is not proven: the raw tier.

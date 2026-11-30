@@ -148,6 +148,8 @@ bool res_list(uint32_t, std::vector<std::array<uint8_t, 16>>*) { return false; }
 uintptr_t res_data(const uint8_t[16], uint32_t, uint64_t*) { return 0; }
 }  // namespace gd
 namespace rbtest {
+// 0.2.0-dev.32.2 (client-looks): the UI bundle's difficulty options (defined below), seen by the suites that link this file
+extern const char* const kUiOptions[29];
 void item_type() {
     using namespace kc::gd;
     static TType u16, u32, guid, str, item;
@@ -384,6 +386,63 @@ std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint3
         std::memcpy(b.data() + at, &hash, 4), std::memcpy(b.data() + at + 4, &r, 4), std::memcpy(b.data() + at + 8, &size, 4);
         if (size) b[data_at] = first;
         data_at += size;
+    }
+    return b;
+}
+
+// ---- 0.2.0-dev.32.2 (client-looks): the client's UI bundle with the game's own type and member names (rwl section 2, rlooks
+// section 1) in a compact layout of its own: keen::FbUiBundle {difficultySettings keen::FbUiDifficultySettings +0x230}, 0x3a0 bytes
+// of root (its first 0x230 bytes are kept for the bundle's other members); FbUiDifficultySettings {settingValues
+// keen::FbUiDifficultyOptionValues +0}, the options 12 bytes apart in the game's order, each {isAvailable bool +0, steps
+// BlobArray<keen::float> +4} (keen::float a typedef of float32, as in the game). The steps of every option lie behind the root,
+// option by option.
+const char* const kUiOptions[29] = {"enemyDamage", "enemyHealth", "enemyStamina", "enemyPerceptionRange", "enemyAttackFrequency",
+                                    "bossHealth", "bossDamage", "miningXp", "questXp", "combatXp", "playerHealth", "playerStamina",
+                                    "playerMana", "playerDivingTime", "shroudTime", "durability", "dayTime", "nightTime", "foodDuration",
+                                    "productionTime", "plantGrowTime", "weaponUpgradeCost", "perkUpgradeRecyclingFactor",
+                                    "worldRefreshTime", "miningDamage", "dropAmount", "starvingTime", "bodyHeat", "flameLevelFogRemoval"};
+constexpr size_t kUiDifficulty = 0x230, kUiRoot = 0x3a0;
+// option i's steps: enemyDamage the shipped .25 .. 2.5, the day length the shipped minutes, the others i + 1, i + 2, i + 3
+std::vector<float> ui_steps(size_t i) {
+    if (i == 0) return {0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f};
+    if (i == 16) return {2, 4, 8, 12, 20, 30, 45, 60};
+    return {float(i + 1), float(i + 2), float(i + 3)};
+}
+void ui_bundle_types() {
+    using namespace kc::gd;
+    static TType b, f32, flt, steps, value, values, settings, bundle;
+    static bool made = false;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    if (!made) {
+        made = true;
+        b.name = b.brief = "keen::bool", b.kind = K_BOOL, b.size = 1;
+        f32.name = f32.brief = "keen::float32", f32.kind = K_F32, f32.size = 4;
+        flt.name = "keen::float", flt.brief = "float", flt.kind = K_TYPEDEF, flt.size = 4, flt.inner_rec = rec(f32);
+        steps.name = steps.brief = "keen::BlobArray<keen::float>", steps.kind = K_BLOBARRAY, steps.size = 8, steps.inner_rec = rec(flt);
+        value.name = "keen::FbUiDifficultyOptionValue", value.brief = "FbUiDifficultyOptionValue", value.kind = K_STRUCT, value.size = 12;
+        value.fields = {{"isAvailable", rec(b), 0}, {"steps", rec(steps), 4}};
+        values.name = "keen::FbUiDifficultyOptionValues", values.brief = "FbUiDifficultyOptionValues", values.kind = K_STRUCT, values.size = 0x168;
+        for (size_t i = 0; i < 29; ++i) values.fields.push_back({kUiOptions[i], rec(value), static_cast<uint32_t>(12 * i)});
+        values.fields.push_back({"tombstoneMode", rec(b), 348});
+        settings.name = "keen::FbUiDifficultySettings", settings.brief = "FbUiDifficultySettings", settings.kind = K_STRUCT, settings.size = 0x168;
+        settings.fields = {{"settingValues", rec(values), 0}};
+        bundle.name = "keen::FbUiBundle", bundle.brief = "FbUiBundle", bundle.kind = K_STRUCT, bundle.size = kUiRoot;
+        bundle.fields = {{"difficultySettings", rec(settings), static_cast<uint32_t>(kUiDifficulty)}};
+    }
+    named()[bundle.name] = &bundle;
+}
+// The bundle's bytes: the root, then each option's steps (the header's offset is relative to the header itself)
+std::vector<uint8_t> ui_bundle_bytes() {
+    std::vector<uint8_t> b(kUiRoot, 0);
+    for (size_t i = 0; i < 29; ++i) {
+        const size_t header = kUiDifficulty + 12 * i + 4, at = b.size();
+        const std::vector<float> s = ui_steps(i);
+        b[kUiDifficulty + 12 * i] = 1;  // isAvailable
+        b.resize(at + 4 * s.size());
+        std::memcpy(b.data() + at, s.data(), 4 * s.size());
+        const int32_t rel = static_cast<int32_t>(at - header);
+        const uint32_t n = static_cast<uint32_t>(s.size());
+        std::memcpy(b.data() + header, &rel, 4), std::memcpy(b.data() + header + 4, &n, 4);
     }
     return b;
 }

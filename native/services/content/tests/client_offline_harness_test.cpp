@@ -9,6 +9,8 @@
 //   - a shared row is not part of it; every sample says provenance client-offline and its back-end; the document carries the
 //     request's identities;
 //   - an identity that does not hold (the resource's bytes, the reflection's exe, the regmap/common) refuses the whole proof.
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -20,6 +22,13 @@
 #include "../../../core/src/services/boot_gamedata.h"
 #include "../registry/schema_ir.h"
 #include "client_offline_host.h"
+#include <sstream>
+#include <vector>
+
+namespace kc::rbtest {  // registry_model_fakes.cpp: the client's UI bundle (the game's member names) in a compact layout, and its bytes
+extern const char* const kUiOptions[29];
+std::vector<uint8_t> ui_bundle_bytes();
+}
 
 namespace {
 using namespace kc::registry;
@@ -127,6 +136,25 @@ json request(const fs::path& dir, bool recipes = false) {
             {"refl", (dir / "refl.json").string()}, {"regmap", (dir / "regmap").string()}, {"resources", std::move(resources)}};
 }
 
+// equal, numbers within a float's 32-bit precision (a probe of 0.35 * 1.25 reads back as the float32 nearest to it), lists element by element
+bool close(const json& a, const json& b) {
+    if (a.is_number() && b.is_number()) {
+        const double x = a.get<double>(), y = b.get<double>();
+        return x == y || std::abs(x - y) <= 1e-6 * std::max(std::abs(x), std::abs(y));
+    }
+    if (a.is_array() && b.is_array() && a.size() == b.size()) {
+        for (size_t i = 0; i < a.size(); ++i)
+            if (!close(a[i], b[i])) return false;
+        return true;
+    }
+    if (a.is_object() && b.is_object() && a.size() == b.size()) {
+        for (auto it = a.begin(); it != a.end(); ++it)
+            if (!b.contains(it.key()) || !close(it.value(), b[it.key()])) return false;
+        return true;
+    }
+    return a == b;
+}
+
 bool inside(const json& spans, const json& allowed) {
     for (const json& t : spans) {
         const uint64_t a = t[0], n = t[1];
@@ -219,6 +247,82 @@ void an_identity_that_does_not_hold_refuses_the_proof(const fs::path& dir) {
     check(!none.is_null() && none["samples"].empty(), "nothing for shared rows: " + none.dump().substr(0, 300));
 }
 
+
+// ---- 0.2.0-dev.32.2 (client-looks): each shipped registry a player's own game owns, proven offline on a fixture of its resource with
+// the game's own type and member names (the layout of registry_model_fakes.cpp's) and its SHIPPED mapping and schema: every mapped
+// client-local boot row sampled through the real boot writer, its unproven rows never ----
+std::string shipped(const std::string& registry) {
+    const std::string here = __FILE__;
+    std::ifstream in(here.substr(0, here.rfind('/')) + "/../../../../regmap/common/" + registry + ".json");
+    std::stringstream t;
+    t << in.rdbuf();
+    return t.str();
+}
+json T(const std::string& name, int kind, int size, const char* inner = nullptr, json fields = nullptr) {
+    json t = {{"name", name}, {"kind", kind}, {"size", size}, {"inner", inner ? json(inner) : json(nullptr)}, {"layout", 0}};
+    if (!fields.is_null()) t["fields"] = std::move(fields);
+    return t;
+}
+json F(const std::string& name, const std::string& type, uint32_t offset) { return {{"name", name}, {"type", type}, {"offset", offset}}; }
+// the UI bundle's types (kinds as kfc's dump: 1 bool, 10 float32, 17 typedef, 18 struct, 24 blob array)
+json ui_types() {
+    json values = json::array();
+    for (uint32_t i = 0; i < 29; ++i) values.push_back(F(kc::rbtest::kUiOptions[i], "keen::FbUiDifficultyOptionValue", 12 * i));
+    values.push_back(F("tombstoneMode", "keen::bool", 348));
+    return json::array({T("keen::bool", 1, 1), T("keen::float32", 10, 4), T("keen::float", 17, 4, "keen::float32"),
+                        T("keen::BlobArray<keen::float>", 24, 8, "keen::float"),
+                        T("keen::FbUiDifficultyOptionValue", 18, 12, nullptr, json::array({F("isAvailable", "keen::bool", 0), F("steps", "keen::BlobArray<keen::float>", 4)})),
+                        T("keen::FbUiDifficultyOptionValues", 18, 0x168, nullptr, values),
+                        T("keen::FbUiDifficultySettings", 18, 0x168, nullptr, json::array({F("settingValues", "keen::FbUiDifficultyOptionValues", 0)})),
+                        T("keen::FbUiBundle", 18, 0x3a0, nullptr, json::array({F("difficultySettings", "keen::FbUiDifficultySettings", 0x230)}))});
+}
+// a request over one registry's shipped mapping and one copied resource of the client
+json look_request(const fs::path& dir, const std::string& registry, const json& types, const char* guid, const std::string& type, const std::string& bytes) {
+    fs::remove_all(dir);
+    const json refl = {{"exe_sha256", kExe}, {"types", types}};
+    const std::string mapping = shipped(registry);
+    put(dir / "refl.json", refl.dump());
+    put(dir / "regmap" / (registry + ".json"), mapping);
+    put(dir / "resources" / "look.bin", bytes);
+    return {{"format", 1}, {"kind", "registry-client-offline-request"}, {"side", "client"}, {"exeSha256", kExe},
+            {"regmapDigest", sha(registry + ".json\n" + sha(mapping) + "\n")},
+            {"archive", {{"indexSha256", std::string(64, '1')}, {"resourcesSha256", std::string(64, '2')}, {"unpatched", true}}},
+            {"refl", (dir / "refl.json").string()}, {"regmap", (dir / "regmap").string()},
+            {"resources", json::array({{{"guid", guid}, {"type", type}, {"part", 0}, {"file", (dir / "resources" / "look.bin").string()}, {"sha256", sha(bytes)}}})}};
+}
+// the shipped schema's client-local rows of `registry` each proven: provenance client-offline, the real boot writer's probe read
+// back, written back to the base's bytes exactly, the bytes it changed inside the field's own members. The rows regmap/common keeps
+// unproven (`unproven`: no game code reads them) are sampled too, as the lab's producer samples them: kilnctl keeps them unproven
+// by their row's reason whatever a sample says (regmap/README.md)
+std::map<std::string, json> proves_shipped(const fs::path& dir, const std::string& registry, const json& request, size_t rows,
+                                           const std::vector<std::string>& unproven) {
+    std::string why;
+    const json p = clientoffline::run_request(request, generated_schema(), &why);
+    check(!p.is_null(), registry + ": the proof is written: " + why);
+    std::map<std::string, json> by;
+    std::string fields;
+    for (const json& s : p["samples"]) by[s["field"]] = s, fields += s["field"].get<std::string>() + " ";
+    check(by.size() == rows && p["unsampled"].empty(),
+          registry + ": every mapped client-local row sampled: " + std::to_string(by.size()) + " samples (" + fields + "), unsampled " + p["unsampled"].dump());
+    for (const std::string& f : unproven) check(by.count(registry + "." + f), registry + "." + f + ": an unproven row is sampled too (kilnctl keeps it unproven)");
+    for (const auto& [f, s] : by) {
+        check(s.value("provenance", "") == "client-offline" && s.value("backend", "") == "boot" && !s.contains("error"), f + ": a boot sample: " + s.dump());
+        check(close(s["readBack"], s["probe"]) && s["probe"] != s["read"], f + ": the probe reads back (a float as its 32 bits keep it): " + s.dump());
+        check(s["reverted"] == true && s["bytesAfter"] == s["bytesBefore"], f + ": written back to the base's bytes: " + s.dump());
+        check(!s["touched"].empty() && inside(s["touched"], s["allowed"]), f + ": only the field's own bytes changed: " + s.dump());
+    }
+    (void)dir;
+    return by;
+}
+
+void proves_difficulty_ui_offline(const fs::path& dir) {
+    const std::vector<uint8_t> b = kc::rbtest::ui_bundle_bytes();
+    const json req = look_request(dir, "difficultyUi", ui_types(), "46e14df6-fb8f-4f66-9463-e23b9e19e48e", "keen::FbUiBundle", std::string(b.begin(), b.end()));
+    const auto by = proves_shipped(dir, "difficultyUi", req, 29, {"durability", "worldRefreshTime"});
+    const json& d = by.at("difficultyUi.enemyDamage");
+    check(d["read"].size() == 9 && d["read"][0] == 0.25 && d["probe"][0] != 0.25 && d["allowed"].size() == 1 && d["allowed"][0][1] == 4,
+          "a list's sample: its element 0's four bytes: " + d.dump());
+}
 }  // namespace
 
 int main() {
@@ -229,7 +333,8 @@ int main() {
     const std::pair<const char*, void (*)(const fs::path&)> groups[] = {{"proves_the_client_local_boot_rows", proves_the_client_local_boot_rows},
                                                                        {"proves_a_client_local_live_row_through_its_lifted_conversion",
                                                                         proves_a_client_local_live_row_through_its_lifted_conversion},
-                                                                       {"an_identity_that_does_not_hold_refuses_the_proof", an_identity_that_does_not_hold_refuses_the_proof}};
+                                                                       {"an_identity_that_does_not_hold_refuses_the_proof", an_identity_that_does_not_hold_refuses_the_proof},
+                                                                       {"proves_difficulty_ui_offline", proves_difficulty_ui_offline}};
     for (const auto& [name, fn] : groups) {
         try {
             fn(dir);

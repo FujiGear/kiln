@@ -205,6 +205,50 @@ class Entries(unittest.TestCase):
         rows = [("a", {"Box", "Health"}), ("b", {"Health"}), ("c", {"Shelf", "Box"})]
         self.assertEqual(re_.holding(rows, ("Box",)), ["a", "c"])
 
+    # 0.2.0-dev.32.2 (client-looks): a registry whose entry source is the client's only (entries.side client) is enumerated from the
+    # client's archive alone; the server's is never asked for a resource it does not have.
+    def entries_module(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("regmap_entries", HERE.parent / "regmap_entries.py")
+        re_ = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(re_)
+        return re_
+
+    class Key:
+        def __init__(self, guid, part=0):
+            self.guid, self.part = guid, part
+
+    class Src:
+        """bootsnap's source as client_registries uses it: keys(type) and the archive's reads (kfc.read)."""
+
+        def __init__(self, keys, blobs=None):
+            self._keys, self.asked, self.blobs = keys, [], blobs or {}
+            outer = self
+
+            class Kfc:
+                def read(self, key):
+                    outer.asked.append(("read", key.guid))
+                    return outer.blobs[key.guid]
+            self.kfc = Kfc()
+
+        def keys(self, type_name):
+            self.asked.append(("keys", type_name))
+            return list(self._keys.get(type_name, []))
+
+    def client_rows(self, name, keys, blobs=None, **kw):
+        re_ = self.entries_module()
+        server = self.Src(keys, blobs)
+        self.assertNotIn(name, re_.client_registries(server, "server", **kw))
+        self.assertEqual(server.asked, [], "the server's archive is never asked for a client-only registry's resources")
+        client = self.Src(keys, blobs)
+        return re_.client_registries(client, "client", **kw)[name]
+
+    def test_difficulty_ui_entries_come_from_the_client_alone(self):
+        ui = "46e14df6-fb8f-4f66-9463-e23b9e19e48e"
+        keys = {"keen::FbUiBundle": [self.Key("00000000-0000-4000-8000-000000000001"), self.Key(ui)]}
+        self.assertEqual(self.client_rows("difficultyUi", keys), [{"guid": ui, "name": "", "id": 0}])
+        self.assertEqual(self.client_rows("difficultyUi", {}), [], "no bundle on this build: no entry, never an invented one")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

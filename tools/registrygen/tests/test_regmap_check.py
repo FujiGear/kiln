@@ -1158,6 +1158,78 @@ class Records(unittest.TestCase):
         self.assertIn("provenBy", problems[0])
 
 
+# 0.2.0-dev.32.2 (client-looks): the shipped mapping of a registry a player's own game owns, checked on made-up client and server
+# reflections with the game's own type and member names (the client's layout, rlooks / rwl): every row resolves on the client; the
+# server is never asked for the client-only source, and its record holds none of the registry's rows.
+UI_BASE = [T("keen::float32", 10, 4), T("keen::float", 17, 4, inner="keen::float32"), T("keen::bool", 1, 1), T("keen::uint32", 6, 4),
+           T("keen::sint64", 9, 8), T("keen::Time", 18, 8, fields=[("value", "keen::sint64", 0)]),
+           T("keen::BlobArray<keen::float>", 24, 8, inner="keen::float"),
+           T("keen::FbUiDifficultyOptionValue", 18, 12, fields=[("isAvailable", "keen::bool", 0), ("steps", "keen::BlobArray<keen::float>", 4)])]
+UI_OPTIONS = ["enemyDamage", "enemyHealth", "enemyStamina", "enemyPerceptionRange", "enemyAttackFrequency", "bossHealth", "bossDamage",
+              "miningXp", "questXp", "combatXp", "playerHealth", "playerStamina", "playerMana", "playerDivingTime", "shroudTime", "durability",
+              "dayTime", "nightTime", "foodDuration", "productionTime", "plantGrowTime", "weaponUpgradeCost", "perkUpgradeRecyclingFactor",
+              "worldRefreshTime", "miningDamage", "dropAmount", "starvingTime", "bodyHeat", "flameLevelFogRemoval"]
+UI_DIFFICULTY = [
+    T("keen::FbUiDifficultyOptionValues", 18, 360, fields=[(n, "keen::FbUiDifficultyOptionValue", 12 * i) for i, n in enumerate(UI_OPTIONS)]
+      + [("tombstoneMode", "keen::bool", 348)]),
+    T("keen::FbUiDifficultySettings", 18, 1536, fields=[("settingValues", "keen::FbUiDifficultyOptionValues", 0)]),
+]
+
+
+class ClientLooks(unittest.TestCase):
+    def tree(self, *names):
+        """A scratch root with the repository's schema and mapping of each registry (and its lock)."""
+        root = Path(tempfile.mkdtemp(prefix="regmap-client-looks-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "schema" / "registry").mkdir(parents=True)
+        (root / "regmap" / "common").mkdir(parents=True)
+        for n in names:
+            shutil.copy(REPO / "schema" / "registry" / f"{n}.json", root / "schema" / "registry")
+            shutil.copy(REPO / "regmap" / "common" / f"{n}.json", root / "regmap" / "common")
+        sys.path.insert(0, str(HERE.parent))
+        import registrygen
+        registrygen.update_lock(root)
+        return root
+
+    def client_only(self, name, client_types, bundle_member=None):
+        root = self.tree(name)
+        rows = json.loads((REPO / "regmap" / "common" / f"{name}.json").read_text(encoding="utf-8"))["rows"]
+        client = rc.TypeDb.from_refl({"types": client_types, "side": "client", "exe_sha256": "cd" * 32})
+        res = rc.check(root, client)
+        self.assertEqual((res.errors, res.absent, res.unmapped), ([], [], []))
+        self.assertEqual(res.rows, {f"{name}.{p}": "ok" for p in rows})
+        self.assertEqual(res.resolved, len(rows))
+        # the server's reflection (its UI bundle an empty one-byte type, no fog or marker resource type): nothing is resolved,
+        # nothing is absent, no error, and the server record is verified without one row of the registry
+        server_types = [t for t in client_types if t["name"] not in ("keen::FbUiBundle", "keen::VolumetricFog3Resource",
+                                                                     "keen::MapMarkerRegistryResource")]
+        server_types.append(T("keen::FbUiBundle", 18, 1, fields=[]))
+        server = rc.TypeDb.from_refl({"types": server_types, "side": "server", "exe_sha256": "ab" * 32})
+        res = rc.check(root, server)
+        self.assertEqual((res.errors, res.absent, res.rows, res.resolved, res.layouts), ([], [], {}, 0, {}))
+        rec, _ = rc.record(root, server, "server", "1", "2")
+        self.assertTrue(rec["verified"])
+        self.assertFalse([q for q in rec["rows"] if q.startswith(name + ".")])
+        crec, _ = rc.record(root, client, "client", "1", "2")
+        self.assertTrue(crec["verified"])
+        self.assertEqual({q for q in crec["rows"] if q.startswith(name + ".")}, {f"{name}.{p}" for p in rows})
+        # a client layout that lost a member fails that row on the client (never silently passed)
+        if bundle_member:
+            broken = copy.deepcopy(client_types)
+            for t in broken:
+                if t["name"] == bundle_member[0]:
+                    t["fields"] = [f for f in t["fields"] if f["name"] != bundle_member[1]]
+            bad = rc.check(root, rc.TypeDb.from_refl({"types": broken, "side": "client"}))
+            self.assertTrue(any("has no member" in e for e in bad.errors), bad.errors)
+        return root
+
+
+class ClientLooksDifficultyUi(ClientLooks):
+    def test_difficulty_ui_rows_are_the_clients(self):
+        bundle = T("keen::FbUiBundle", 18, 81976, fields=[("difficultySettings", "keen::FbUiDifficultySettings", 78880)])
+        self.client_only("difficultyUi", UI_BASE + UI_DIFFICULTY + [bundle], ("keen::FbUiDifficultyOptionValues", "dayTime"))
+
+
 class Repository(unittest.TestCase):
     def test_committed_records_are_bound_to_the_trees_common(self):
         self.assertEqual(rc.record_problems(REPO), [])

@@ -211,6 +211,34 @@ public class RegistryTests
         Assert.Equal(typeof(double), typeof(ImpactEntry).GetProperty("Gravity")!.PropertyType);
     }
 
+    // 0.2.0-dev.32.2 (client-looks): every field of a registry a player's own game owns is restart, client-side and localOnly (never
+    // in the join check), writable; its one or every entry's DisplayName is never empty
+    private static void ClientLook(string registry, int fields)
+    {
+        Assert.Equal("0.1.0", RegistrySchema.Versions[registry]);
+        var specs = RegistrySchema.Fields.Where(f => f.Registry == registry).ToList();
+        Assert.Equal(fields, specs.Count);
+        foreach (var spec in specs)
+            Assert.Equal((RegistryApplies.Restart, "localOnly", "client", false), (spec.Applies, spec.JoinedClient, spec.Side, spec.ReadOnly));
+    }
+
+    [Fact]
+    public void DifficultyUiRegistryIsTyped()
+    {
+        // 47: the world settings menu's slider steps (one entry, 29 ordered lists of any length; day, night and starving in minutes)
+        Assert.Equal(typeof(DifficultyUiEntry), typeof(RegistryStage).GetProperty("DifficultyUi")!.PropertyType);
+        ClientLook("difficultyUi", 29);
+        Assert.Equal("min", RegistrySchema.Find("difficultyUi.dayTime")!.Unit);
+        Assert.Null(RegistrySchema.Find("difficultyUi.enemyDamage")!.Unit);
+        Assert.Equal(RegistryFieldType.List, RegistrySchema.Find("difficultyUi.enemyDamage")!.Type);
+        Assert.Equal(RegistryFieldType.Float, RegistrySchema.Find("difficultyUi.enemyDamage")!.Element);
+        var cells = new FakeCells();
+        var entry = new DifficultyUiEntry(RegistryId.Game("difficulty_ui"), cells);
+        Assert.Equal(("difficultyUi", "Difficulty Sliders", DisplayNameSource.Derived), (entry.Registry, entry.DisplayName, entry.DisplayNameSource));
+        entry.EnemyDamage.Replace([0.5, 1.0, 2.0]);
+        Assert.Equal([$"Replace {DifficultyUiFields.EnemyDamage:x8} [0.5, 1, 2]"], cells.Edits);
+    }
+
     [Fact]
     public void MovementRegistryIsTyped()
     {
