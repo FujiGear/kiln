@@ -4589,6 +4589,12 @@
       "patch": true,
       "features": [
         {
+          "title": "Windows frame rate with mods made for older Kiln",
+          "text": "On Windows, dev.32 could drop to a few frames a second with mods made for older Kiln that read game memory often, such as the XHL ports: each read asked Windows about a whole memory block. A read now asks only about the pages it touches. Thanks HadToRegister for the report.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
           "title": "Mod API 0.2.34",
           "text": "Mods made with this dev kit need this Kiln. Additive API, the Game save build flag, and the Nexus SDK file carries kiln debug's helper unpacked.",
           "area": "api",
