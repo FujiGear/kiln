@@ -2,3 +2,46 @@
 [KILNX031]Kiln.Registry.BalanceEntry.PlayerLevelMax.get -> int
 [KILNX031]Kiln.Registry.BalanceEntry.PlayerLevelMax.set -> void
 [KILNX031]Kiln.Registry.BalanceEntry.ShroudTime.get -> Kiln.Registry.BalanceFogResistance!
+[KILNX031]Kiln.Registry.MovementEntry
+[KILNX031]Kiln.Registry.MovementEntry.DiscoveryRange.get -> double
+[KILNX031]Kiln.Registry.MovementEntry.DiscoveryRange.set -> void
+[KILNX031]Kiln.Registry.MovementEntry.DisplayName.get -> string!
+[KILNX031]Kiln.Registry.MovementEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+[KILNX031]Kiln.Registry.MovementEntry.FallDamage.get -> Kiln.Registry.MovementFallDamage!
+[KILNX031]Kiln.Registry.MovementEntry.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.MovementEntry.Registry.get -> string!
+[KILNX031]Kiln.Registry.MovementEntry.Slide.get -> Kiln.Registry.MovementSlide!
+[KILNX031]Kiln.Registry.MovementEntry.Slope.get -> Kiln.Registry.MovementSlope!
+[KILNX031]Kiln.Registry.MovementEntry.StepHeight.get -> Kiln.Registry.MovementStepHeight!
+[KILNX031]Kiln.Registry.MovementEntry.Template.get -> Kiln.Registry.RegistryViewEntry!
+[KILNX031]Kiln.Registry.MovementFallDamage
+[KILNX031]Kiln.Registry.MovementFallDamage.Lethal.get -> double
+[KILNX031]Kiln.Registry.MovementFallDamage.Lethal.set -> void
+[KILNX031]Kiln.Registry.MovementFallDamage.Start.get -> double
+[KILNX031]Kiln.Registry.MovementFallDamage.Start.set -> void
+[KILNX031]Kiln.Registry.MovementSlide
+[KILNX031]Kiln.Registry.MovementSlide.DownhillAcceleration.get -> double
+[KILNX031]Kiln.Registry.MovementSlide.DownhillAcceleration.set -> void
+[KILNX031]Kiln.Registry.MovementSlide.DownhillFactor.get -> double
+[KILNX031]Kiln.Registry.MovementSlide.DownhillFactor.set -> void
+[KILNX031]Kiln.Registry.MovementSlide.LateralAcceleration.get -> double
+[KILNX031]Kiln.Registry.MovementSlide.LateralAcceleration.set -> void
+[KILNX031]Kiln.Registry.MovementSlide.MaxUphillSpeed.get -> double
+[KILNX031]Kiln.Registry.MovementSlide.MaxUphillSpeed.set -> void
+[KILNX031]Kiln.Registry.MovementSlide.UphillAcceleration.get -> double
+[KILNX031]Kiln.Registry.MovementSlide.UphillAcceleration.set -> void
+[KILNX031]Kiln.Registry.MovementSlope
+[KILNX031]Kiln.Registry.MovementSlope.FallDamage.get -> double
+[KILNX031]Kiln.Registry.MovementSlope.FallDamage.set -> void
+[KILNX031]Kiln.Registry.MovementSlope.Sliding.get -> double
+[KILNX031]Kiln.Registry.MovementSlope.Sliding.set -> void
+[KILNX031]Kiln.Registry.MovementSlope.SlidingMaterial.get -> double
+[KILNX031]Kiln.Registry.MovementSlope.SlidingMaterial.set -> void
+[KILNX031]Kiln.Registry.MovementSlope.SteepFloor.get -> double
+[KILNX031]Kiln.Registry.MovementSlope.SteepFloor.set -> void
+[KILNX031]Kiln.Registry.MovementStepHeight
+[KILNX031]Kiln.Registry.MovementStepHeight.Props.get -> double
+[KILNX031]Kiln.Registry.MovementStepHeight.Props.set -> void
+[KILNX031]Kiln.Registry.MovementStepHeight.Voxels.get -> double
+[KILNX031]Kiln.Registry.MovementStepHeight.Voxels.set -> void
+[KILNX031]Kiln.Registry.RegistryStage.Movement.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.MovementEntry!>!

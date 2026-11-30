@@ -132,6 +132,10 @@ public sealed class RegistryStage
     /// <summary>The game's natural spawners (the spawn points that bring enemies and wildlife near players), by Kiln id (the
     /// spawner template's id): how many each brings, how far, how often, how many may live at once. Read at each spawner's update.</summary>
     public RegistryEntries<SpawnerEntry> Spawns { get { Context.Ensure(); return new(this, "spawns", static (id, cells) => new(id, cells)); } }
+    /// <summary>The player templates' movement values, by Kiln id (the template's id; every player's character is made from
+    /// game:1_player): the step heights, the fall damage distances and the map's discovery range (read at use: editable live),
+    /// and the slope angles (taken when a character is made: editable only at game start). Since 0.2.0-dev.32.1.</summary>
+    public RegistryEntries<MovementEntry> Movement { get { Context.Ensure(); return new(this, "movement", static (id, cells) => new(id, cells)); } }
     /// <summary>The singleton balance table. Its restart fields are editable only at game start.</summary>
     public BalanceEntry Balance { get { Context.Ensure(); return new(new("game:balance"), Cells("balance", "game:balance")); } }
     /// <summary>The world's build rules from its scene (no-build zones, the big dungeons' playable areas). Restart fields: editable

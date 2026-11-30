@@ -1049,6 +1049,45 @@ class Repository(unittest.TestCase):
         readme = (REPO / "docs" / "kiln" / "modding" / "registries" / "README.md").read_text(encoding="utf-8")
         self.assertNotIn("`maxAlive: 0` stops", readme)
 
+    def test_movement_registry(self):
+        """0.2.0-dev.32.1 (owner 11-30 1:47 am, the first of four new registries; Jace's report, Appendix A "Player"): the player
+        templates' movement values. The three templates with a player's locomotion are its entries (key templates). The step
+        heights, the fall damage distances and the map discovery range are read from the template at use (live, now); the slope
+        angles are copied when a character is made (boot, restart, in the join's comparison); the steep floor angle and the slide
+        values are read by no game code (cautious, unproven). Ranges are the storage's own (a 32-bit float), no caps of Kiln's."""
+        m = rg.load(REPO)
+        self.assertEqual(m.errors, [])
+        mv = m.registries["movement"]
+        self.assertEqual((mv.version, mv.doc["stability"], mv.doc["experimentalId"], mv.doc["entry"]["add"], mv.doc["entry"]["remove"],
+                          mv.doc["typeName"]), ("0.1.0", "experimental", "KILNX031", False, False, "Movement"))
+        self.assertTrue(mv.doc["ids"].get("names"))
+        rows = {f.path: f for f in mv.rows}
+        self.assertEqual(sorted(rows), ["discoveryRange", "fallDamage.lethal", "fallDamage.start", "slide.downhillAcceleration",
+                                        "slide.downhillFactor", "slide.lateralAcceleration", "slide.maxUphillSpeed", "slide.uphillAcceleration",
+                                        "slope.fallDamage", "slope.sliding", "slope.slidingMaterial", "slope.steepFloor",
+                                        "stepHeight.props", "stepHeight.voxels"])
+        flt = 3.4028234663852886e+38
+        for f, r in rows.items():
+            self.assertEqual((r.kind, r.read_only, r.spec["min"], r.spec["max"]), ("float", False, -flt, flt), f)
+        for f in ("stepHeight.voxels", "stepHeight.props", "fallDamage.start", "fallDamage.lethal", "discoveryRange"):
+            self.assertEqual((rows[f].applies, rows[f].spec["joinedClient"], rows[f].spec["unit"]), ("now", "now", "m"), f)
+        for f in ("slope.sliding", "slope.fallDamage", "slope.slidingMaterial"):
+            self.assertEqual((rows[f].applies, rows[f].spec["joinedClient"], rows[f].spec["unit"]), ("restart", "restart", "degrees"), f)
+        self.assertEqual((rows["slope.steepFloor"].applies, rows["slope.steepFloor"].spec["joinedClient"]), ("restart", "unknown"))
+        for f in ("downhillFactor", "downhillAcceleration", "lateralAcceleration", "uphillAcceleration", "maxUphillSpeed"):
+            self.assertEqual((rows["slide." + f].applies, rows["slide." + f].spec["joinedClient"]), ("worldLoad", "unknown"), f)
+        self.assertIn("diameter", rows["discoveryRange"].spec["doc"])
+        regmap = json.loads((REPO / "regmap" / "common" / "movement.json").read_text(encoding="utf-8"))
+        self.assertEqual((regmap["entries"]["key"], regmap["entries"]["withComponent"]), ("templates", ["PlayerLocomotion"]))
+        for f in ("slope.steepFloor",) + tuple("slide." + x for x in ("downhillFactor", "downhillAcceleration", "lateralAcceleration",
+                                                                        "uphillAcceleration", "maxUphillSpeed")):
+            self.assertEqual((regmap["rows"][f]["state"], regmap["rows"][f]["read"]), ("unproven", "unknown"), f)
+            self.assertIn("no game code reads", regmap["rows"][f]["reason"])
+        for f in ("slope.sliding", "slope.fallDamage", "slope.slidingMaterial"):
+            self.assertEqual((regmap["rows"][f]["backend"], regmap["rows"][f].get("clientNeeds")), ("boot", True), f)
+        for f in ("stepHeight.voxels", "stepHeight.props", "fallDamage.start", "fallDamage.lethal", "discoveryRange"):
+            self.assertEqual((regmap["rows"][f]["backend"], regmap["rows"][f]["read"], regmap["rows"][f].get("clientNeeds")), ("live", "now", True), f)
+
 
 # dev.32 R2d (owner 11-27: "Add an open raw map too"): a raw map field, every config of an entry by the game's config id. Its
 # mechanics are Kiln's (proven per build like any field); what a key means differs per program and is not proven: the raw tier.

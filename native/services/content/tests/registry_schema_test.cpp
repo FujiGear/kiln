@@ -49,6 +49,10 @@ int main() {
     CHECK(s.registry("perks")->field("damage.healing")->applies == Applies::WorldLoad && s.registry("perks")->field("damage.wood")->applies == Applies::WorldLoad);
     CHECK(s.registry("materials") && s.registry("materials")->field("hardness")->applies == Applies::Restart && s.registry("materials")->field("loot")->read_only);
     CHECK(s.registry("spawns") && s.registry("spawns")->field("maxAlive")->applies == Applies::Now);
+    // 0.2.0-dev.32.1: the movement registry: read at use (now), taken when a character is made (restart), read by no game code (cautious)
+    CHECK(s.registry("movement") && s.registry("movement")->field("stepHeight.voxels")->applies == Applies::Now &&
+          s.registry("movement")->field("discoveryRange")->applies == Applies::Now && s.registry("movement")->field("slope.sliding")->applies == Applies::Restart &&
+          s.registry("movement")->field("slide.downhillFactor")->applies == Applies::WorldLoad && s.registry("movement")->field("fallDamage.lethal")->type == FieldType::Float);
     size_t rows = 0;
     for (const auto& g : gen::kRegistries) rows += g.count;
     CHECK(rows == std::size(gen::kFields));

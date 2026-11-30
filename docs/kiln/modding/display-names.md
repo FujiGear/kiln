@@ -178,7 +178,7 @@ name made from the id: its part after the colon, without a clash suffix (`my-mod
 | Registries (and views) | Named by | From |
 |---|---|---|
 | items, loot, stations, the `itemInfo` view | Kiln.Items | the item's name (`ItemInfo.DisplayName`), by the world's item list, else the catalog Kiln ships (a game client in another's world); a station without an item: its workshop's text |
-| creatures, impacts, storage, spawns, arsenals, drops, the `template` view | Kiln.Spawn | the template's name (`TemplateInfo.DisplayName`: Kiln's catalog, else derived from the template's debug name); an arsenal or drop table: the template it is named after |
+| creatures, impacts, storage, spawns, movement (since 0.2.0-dev.32.1), arsenals, drops, the `template` view | Kiln.Spawn | the template's name (`TemplateInfo.DisplayName`: Kiln's catalog, else derived from the template's debug name); an arsenal or drop table: the template it is named after |
 | recipes, perks, buffs, materials, terrainMaterials, the `perk` view | Kiln.Content | a recipe's first result's name, else its text; a perk's or buff's game text, else a clone's mod name; a material's `VoxelMaterial.DisplayName`. kiln.content's recipe and perk lists are the game thread's: read there once when a name is first asked for, so the very first read of a recipe or perk off the game's thread is made from its id |
 | skills | Kiln.Api | the game's text of the node's name, else "Skill 4475e8dd" |
 | balance, world, difficulty, limits, lootRules | Kiln.Registry | the registry's name as words ("Loot Rules"): one entry, no game thing |

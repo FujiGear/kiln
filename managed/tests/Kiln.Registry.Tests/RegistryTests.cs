@@ -212,6 +212,27 @@ public class RegistryTests
     }
 
     [Fact]
+    public void MovementRegistryIsTyped()
+    {
+        // 0.2.0-dev.32.1: the player templates' movement values (Jace's report, Appendix A "Player"): the step heights, the fall
+        // damage distances and the discovery range now (read at use from the template), the slope angles at restart (taken when a
+        // character is made), the steep floor angle and the slide values cautious (no game code reads them)
+        Assert.Equal(typeof(RegistryEntries<MovementEntry>), typeof(RegistryStage).GetProperty("Movement")!.PropertyType);
+        Assert.Equal("0.1.0", RegistrySchema.Versions["movement"]);
+        foreach (var f in new[] { "movement.stepHeight.voxels", "movement.stepHeight.props", "movement.fallDamage.start", "movement.fallDamage.lethal",
+                                  "movement.discoveryRange" })
+            Assert.Equal(RegistryApplies.Now, RegistrySchema.Find(f)!.Applies);
+        foreach (var f in new[] { "movement.slope.steepFloor", "movement.slope.sliding", "movement.slope.fallDamage", "movement.slope.slidingMaterial" })
+            Assert.Equal(RegistryApplies.Restart, RegistrySchema.Find(f)!.Applies);
+        Assert.Equal(RegistryApplies.WorldLoad, RegistrySchema.Find("movement.slide.maxUphillSpeed")!.Applies);
+        Assert.Equal(typeof(double), typeof(MovementStepHeight).GetProperty("Voxels")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(MovementEntry).GetProperty("DiscoveryRange")!.PropertyType);
+        Assert.NotNull(typeof(MovementSlope).GetProperty("Sliding")!.SetMethod);
+        Assert.Equal(typeof(MovementFallDamage), typeof(MovementEntry).GetProperty("FallDamage")!.PropertyType);
+        Assert.False(RegistrySchema.Find("movement.fallDamage.start")!.ReadOnly);
+    }
+
+    [Fact]
     public void Round3G11RegistriesAreTyped()
     {
         // the Gate, G11: the materials registries (restart, server-only, the loot item read-only), the spawns registry (now),

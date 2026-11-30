@@ -33,6 +33,11 @@ constexpr size_t MAGIC_AT = 0x55000, CHEST_AT = 0x55100;
 constexpr uint32_t DEN = 0xF1;
 const uint8_t F1[16] = {0xf1, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11};
 constexpr size_t DEN_AT = 0x56000;
+// 0.2.0-dev.32.1 (the movement registry): a player template (the one every player's character is made from): its step heights,
+// its fall damage distances and its map discovery range, floats read at use from the template
+constexpr uint32_t PLAYER = 0xF2;
+const uint8_t F2[16] = {0xf2, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12};
+constexpr size_t PLAYER_AT = 0x57000;
 // dev.32 R3c: three skill nodes by their 32-bit id: an attribute node (a whole-number amount), a passive with levels (a scaled
 // amount: value 0, growth 0.1 a level), a root (no amount)
 constexpr uint32_t SK_ATTR = 0x81d8b64f, SK_PASSIVE = 0xa598792e, SK_ROOT = 0x8efcc472;
@@ -122,6 +127,14 @@ void gd_world() {
     gd_slot_at(KILN_GD_TEMPLATES, DEN, "RandomSpawner.minSpawnTimeout", DEN_AT + 8, 8, KILN_CV_TIME);
     gd_slot_at(KILN_GD_TEMPLATES, DEN, "RandomSpawner.allowRespawn", DEN_AT + 16, 1, KILN_CV_BOOL);
     mem<uint8_t>(DEN_AT, 3), mem<int64_t>(DEN_AT + 8, 60'000'000'000ll), mem<uint8_t>(DEN_AT + 16, 1);
+    T.entries[guid_text(F2)] = gd_entry(PLAYER, "1_Player", PLAYER_AT, F2);
+    gd_slot_at(KILN_GD_TEMPLATES, PLAYER, "MovementColliderConfig.maxStepHeightVoxels", PLAYER_AT, 4, KILN_CV_FLOAT);
+    gd_slot_at(KILN_GD_TEMPLATES, PLAYER, "MovementColliderConfig.maxStepHeightProps", PLAYER_AT + 4, 4, KILN_CV_FLOAT);
+    gd_slot_at(KILN_GD_TEMPLATES, PLAYER, "FallDamage.fallDamageStartDistance", PLAYER_AT + 8, 4, KILN_CV_FLOAT);
+    gd_slot_at(KILN_GD_TEMPLATES, PLAYER, "FallDamage.fallDamageLethalDistance", PLAYER_AT + 12, 4, KILN_CV_FLOAT);
+    gd_slot_at(KILN_GD_TEMPLATES, PLAYER, "FogOfWarDiscovery.discoveryRange", PLAYER_AT + 16, 4, KILN_CV_FLOAT);
+    mem<float>(PLAYER_AT, 0.9f), mem<float>(PLAYER_AT + 4, 0.51f), mem<float>(PLAYER_AT + 8, 8.0f), mem<float>(PLAYER_AT + 12, 16.0f),
+        mem<float>(PLAYER_AT + 16, 300.0f);
 }
 
 registry::Value vstruct(std::vector<std::pair<std::string, registry::Value>> kv) {
@@ -179,6 +192,11 @@ registry::BaseModel gd_base() {
     den.id = "game:spawnpoints_wildbeast_wolf_den", den.fields["maxAlive"] = Value::integer(3), den.fields["timeout.min"] = Value::number(60);
     den.fields["respawn"] = Value::boolean(true);
     b.registries["spawns"] = {den};
+    registry::BaseModel::Entry player;
+    player.id = "game:1_player", player.fields["stepHeight.voxels"] = Value::number(0.9f), player.fields["stepHeight.props"] = Value::number(0.51f);
+    player.fields["fallDamage.start"] = Value::number(8), player.fields["fallDamage.lethal"] = Value::number(16);
+    player.fields["discoveryRange"] = Value::number(300);
+    b.registries["movement"] = {player};
     return b;
 }
 
@@ -206,14 +224,16 @@ void stage_gd(const std::vector<PackFile>& files) {
               {"perks|game:perk_max_adder_health_t7", guid_text(B1)}, {"perks|game:perk_mana_cost_mod_10", guid_text(B2)},
               {"perks|game:perk_armor_fog", guid_text(B3)}, {"impacts|game:projectile_player_staff_fireball_1", guid_text(D1)},
               {"impacts|game:explosion_player_spell_fireball_1", guid_text(D2)}, {"storage|game:prop_decoration_t1_storage_24_magic", guid_text(E1)},
-              {"storage|game:prop_decoration_t1_storage_24", guid_text(E2)}, {"spawns|game:spawnpoints_wildbeast_wolf_den", guid_text(F1)}};
+              {"storage|game:prop_decoration_t1_storage_24", guid_text(E2)}, {"spawns|game:spawnpoints_wildbeast_wolf_den", guid_text(F1)},
+              {"movement|game:1_player", guid_text(F2)}};
     in.nums = {{"items|game:material_t1_wood_logs", WOOD}, {"skills|game:skill_81d8b64f", SK_ATTR}, {"skills|game:skill_a598792e", SK_PASSIVE},
                {"skills|game:skill_8efcc472", SK_ROOT}};
     if (g_vukah_by_num) in.ids["creatures|game:enemy_vukah_melee"] = "", in.nums["creatures|game:enemy_vukah_melee"] = VUKAH;
     for (const char* f : {"creatures.level", "creatures.faction", "creatures.scale", "creatures.sight.range", "creatures.resist.cut", "arsenals.attacks",
                           "perks.value", "perks.armor.enabled", "perks.armor.shroud", "impacts.lifetime", "impacts.pushBack",
                           "storage.areaDeposit", "storage.craftingStock", "skills.amount", "skills.amountPerLevel", "spawns.maxAlive", "spawns.timeout.min",
-                          "spawns.respawn"})
+                          "spawns.respawn", "movement.stepHeight.voxels", "movement.stepHeight.props", "movement.fallDamage.start",
+                          "movement.fallDamage.lethal", "movement.discoveryRange"})
         in.decoded.insert(f);
     in.report = [](const registry::Result& r, bool) {
         g_last_report = r;
@@ -567,6 +587,29 @@ void spawner_fields_write_read_revert() {
     check(at<uint8_t>(DEN_AT) == 3 && at<int64_t>(DEN_AT + 8) == 60'000'000'000ll && at<uint8_t>(DEN_AT + 16) == 1, "the section goes: every value back");
 }
 
+// 0.2.0-dev.32.1: the movement registry's live fields over the player template, through the templates section: the step heights,
+// the fall damage distances and the discovery range: write, read back, a relative op over the value below, revert when the section
+// goes; the refusals in Kiln words
+void movement_fields_write_read_revert() {
+    gd_world();
+    apply_gd(R"([{"registry": "movement", "select": "game:1_player", "field": "stepHeight.voxels", "op": 1.5},
+                 {"registry": "movement", "select": "game:1_player", "field": "stepHeight.props", "op": {"add": 0.49}},
+                 {"registry": "movement", "select": "game:1_player", "field": "fallDamage.start", "op": {"mul": 2}},
+                 {"registry": "movement", "select": "game:1_player", "field": "fallDamage.lethal", "op": 40},
+                 {"registry": "movement", "select": "game:1_player", "field": "discoveryRange", "op": 600}])");
+    check(at<float>(PLAYER_AT) == 1.5f, "the player steps up 1.5 m: " + std::to_string(at<float>(PLAYER_AT)) + refusals());
+    check(std::fabs(at<float>(PLAYER_AT + 4) - 1.0f) < 1e-6f, "props: 0.51 + 0.49 = 1: " + std::to_string(at<float>(PLAYER_AT + 4)));
+    check(at<float>(PLAYER_AT + 8) == 16.0f && at<float>(PLAYER_AT + 12) == 40.0f, "falls hurt from 16 m (8 x 2) and kill from 40 m");
+    check(at<float>(PLAYER_AT + 16) == 600.0f, "the map reveals a 600 m circle");
+    check(read("movement", "game:1_player", "stepHeight.voxels") == "1.5" && read("movement", "game:1_player", "fallDamage.start") == "16.0",
+          "read back: " + read("movement", "game:1_player", "stepHeight.voxels") + " " + read("movement", "game:1_player", "fallDamage.start"));
+    check(no_game_names(), "no game name in a refusal" + refusals());
+    apply_registry_files(pack("[]"));
+    check(at<float>(PLAYER_AT) == 0.9f && at<float>(PLAYER_AT + 4) == 0.51f && at<float>(PLAYER_AT + 8) == 8.0f && at<float>(PLAYER_AT + 12) == 16.0f &&
+              at<float>(PLAYER_AT + 16) == 300.0f,
+          "the section goes: every value back");
+}
+
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;
@@ -592,6 +635,7 @@ int main() {
         {"impact_fields_write_read_revert", impact_fields_write_read_revert},
         {"storage_area_deposit", storage_area_deposit},
         {"spawner_fields_write_read_revert", spawner_fields_write_read_revert},
+        {"movement_fields_write_read_revert", movement_fields_write_read_revert},
         {"skill_amounts", skill_amounts}, {"unsigned_amount_refuses_a_negative_in_kiln_words", unsigned_amount_refuses_a_negative_in_kiln_words},
     };
     int failed = 0;

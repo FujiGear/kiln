@@ -3168,6 +3168,63 @@
         }
       }
     },
+    "movement": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "stepHeight.voxels",
+            "stepHeight.props",
+            "fallDamage.start",
+            "fallDamage.lethal",
+            "discoveryRange",
+            "slope.steepFloor",
+            "slope.sliding",
+            "slope.fallDamage",
+            "slope.slidingMaterial",
+            "slide.downhillFactor",
+            "slide.downhillAcceleration",
+            "slide.lateralAcceleration",
+            "slide.uphillAcceleration",
+            "slide.maxUphillSpeed"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the movement registry (docs/kiln/modding/registries/movement.md).",
+          "properties": {
+            "registry": {
+              "const": "movement"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/movement/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          }
+        }
+      }
+    },
     "declared": {
       "type": "object",
       "additionalProperties": false,
@@ -3283,6 +3340,9 @@
         },
         {
           "$ref": "#/$defs/spawns/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/movement/$defs/edit"
         },
         {
           "$ref": "#/$defs/declared"
