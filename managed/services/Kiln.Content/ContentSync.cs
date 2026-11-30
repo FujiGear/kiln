@@ -56,7 +56,12 @@ public sealed record ContentRoundTrip(bool Ok, int Fields, int Applied, int Rese
 /// <param name="AppliedAt">When the changes were applied (UTC); null when they have not been.</param>
 /// <param name="Detail">A short text: how many changes came from the server, or why it failed.</param>
 public readonly record struct ContentSyncStatus(ContentSyncState State, uint StateId, int ServerFields, int Applied,
-    int Reset, int Errors, int Bytes, int CompressedBytes, DateTime? AppliedAt, string Detail);
+    int Reset, int Errors, int Bytes, int CompressedBytes, DateTime? AppliedAt, string Detail)
+{
+    /// <summary>Server side: connected peers whose balance is not synchronized because they have not announced native balance
+    /// support. No automatic kick; a mod may use these ids to choose its policy. Since 0.2.0-dev.32.2.</summary>
+    public IReadOnlyList<uint> BalanceNotSynchronizedPeers { get; init; } = [];
+}
 
 /// <summary>
 /// Client: a Kiln server's content changes were applied to this game's registries (<see cref="Restored"/> false), or
@@ -108,7 +113,7 @@ public static unsafe class ContentSync
     internal const int MaxParts = 4096;
     // items, recipes and (kiln.gamedata, when the build has it) its sections and item config paths
     private const uint Kinds = (1u << (int)ContentKind.Items) | (1u << (int)ContentKind.Recipes) | (1u << 16);
-    private static readonly string[] ResetSections = ["items", "recipes", "templates", "arsenals", "sequences", "buffs", "perks", "skills", "itemdata"];
+    private static readonly string[] ResetSections = ["items", "recipes", "templates", "arsenals", "sequences", "buffs", "perks", "skills", "itemdata", "balance"];
 
     /// <summary>One message: part <c>Part</c> of <c>Parts</c> of the server's compressed document. Parts = 0: the
     /// server does not sync its content (Data is the reason, UTF-8).</summary>
@@ -217,7 +222,13 @@ public static unsafe class ContentSync
         public uint KilnTemplates;      // Kiln-only templates when it was built: what a client that acks it can have
     }
 
-    private static Export? _export;
+    private static Export? _export, _withoutBalance;
+    private static bool _hasBalanceChanges;
+    private static readonly Dictionary<uint, NetPeer> BalanceUnsynced = new();
+    private static readonly HashSet<NetPeer> BalanceWarned = [];
+    internal const string BalanceProperty = "contentBalance";
+    private static string _announcedBalance = "";
+    private static DateTime _balanceCheckAt;
     private static DateTime _exportAt;
     // A state is delivered to a peer when the peer answers it (any ack, a deferral or a refusal too), not when kiln.net took its
     // parts: kiln.net drops a frame the game refused for 2 s, and a game can lose one (EMBER #2). Until then the server sends it
@@ -276,13 +287,16 @@ public static unsafe class ContentSync
     private static ContentSyncStatus _status = new(ContentSyncState.Off, 0, 0, 0, 0, 0, 0, 0, null, "");
 
     /// <summary>Client side: what the content sync did last.</summary>
-    public static ContentSyncStatus Status => _status;
+    public static ContentSyncStatus Status
+    {
+        get { lock (Sent) return _status with { BalanceNotSynchronizedPeers = BalanceUnsynced.Keys.ToArray() }; }
+    }
 
     /// <summary>The content state id a peer acknowledged last, or null (Kiln.Replication's item remap: a peer that has not
     /// acked the state served now lacks its Kiln-only items).</summary>
     internal static uint? AckedStateOf(uint peer)
     {
-        lock (Sent) return Acked.TryGetValue(peer, out var s) ? s : null;
+        lock (Sent) return !BalanceUnsynced.ContainsKey(peer) && Acked.TryGetValue(peer, out var s) ? s : null;
     }
 
     /// <summary>Server side: the content state being served, or null when none is (not a server, nothing exported yet):
@@ -309,6 +323,7 @@ public static unsafe class ContentSync
                 Network.ServerReady += _ => { OnLeave(null); EnsureContentAdmission(); };
                 Network.SetHandshakeProperty(HeldAnswerProperty, static () => "1");
                 Network.SetHandshakeProperty(ResendProperty, static () => "1");
+                Network.SetHandshakeProperty(BalanceProperty, BalanceCapability);
                 EnsureContentAdmission();
             }
             finally
@@ -421,6 +436,25 @@ public static unsafe class ContentSync
     }
 
     internal static bool AnswersWhileHeld(NetPeer peer) => peer.Properties.TryGetValue(HeldAnswerProperty, out var v) && v == "1";
+
+    private static string BalanceCapability()
+    {
+        var table = Content.GD;
+        if (table == null || table->Status == null) return "";
+        try
+        {
+            using var doc = JsonDocument.Parse(Content.GameDataStatus());
+            var root = doc.RootElement;
+            return root.TryGetProperty("ready", out var ready) && ready.ValueKind == JsonValueKind.True &&
+                   root.TryGetProperty("sections", out var sections) && sections.TryGetProperty("balance", out var balance) &&
+                   balance.TryGetProperty("available", out var available) && available.ValueKind == JsonValueKind.True &&
+                   balance.TryGetProperty("count", out var count) && count.TryGetInt32(out var n) && n == 1 ? "1" : "";
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { return ""; }
+    }
+
+    private static bool BalanceUnsupported(NetPeer peer) => _hasBalanceChanges && peer.Properties.GetValueOrDefault(BalanceProperty) != "1";
+    private static Export? ExportFor(NetPeer peer) => peer.Properties.GetValueOrDefault(BalanceProperty) == "1" ? _export : _withoutBalance;
     private static uint _serverSession;
     private static bool _serving;
 
@@ -447,7 +481,8 @@ public static unsafe class ContentSync
             ClearPeersLocked();
         }
         var had = _export != null;
-        _export = null;
+        _export = _withoutBalance = null;
+        _hasBalanceChanges = false;
         _exportAt = default;
         if (had || peers > 0) Log(LogLevel.Info, $"content sync: {why}: the served state and {peers} peer record(s) dropped");
     }
@@ -473,7 +508,7 @@ public static unsafe class ContentSync
                 ContentHolds.Remove(entry.Key);
                 entry.Value.End();
             }
-        if (_channel is null || peers.Count == 0 || !peers.Any(p => p.State == NetPeerState.Ready && p.HasChannel(ChannelName)))
+        if (_channel is null || peers.Count == 0 || !peers.Any(p => p.State is NetPeerState.Ready or NetPeerState.Vanilla))
         {
             lock (Sent) ClearPeersLocked();
             return;
@@ -503,19 +538,28 @@ public static unsafe class ContentSync
         {
             foreach (var p in peers)
             {
-                if (p.State != NetPeerState.Ready || !p.HasChannel(ChannelName)) continue;
+                if (p.State is not (NetPeerState.Ready or NetPeerState.Vanilla)) continue;
                 if (!host.IsNone && p.Player == host)
                 {
+                    BalanceUnsynced.Remove(p.Id);
                     Sent[p.Id] = e.StateId;  // the host's own client shares this process's registries
                     DeliveryLocked(p, e.StateId, Clock()).Answered = true;
                     continue;
                 }
-                DeliverLocked(p, e, now);
+                if (BalanceUnsupported(p))
+                {
+                    BalanceUnsynced[p.Id] = p;
+                    if (BalanceWarned.Add(p)) Log(LogLevel.Warn, $"content sync: {p.Name} (0x{p.Id:x}): balance not synchronized: this peer did not announce {BalanceProperty}: 1; balance changes are not sent (no automatic kick)");
+                }
+                else BalanceUnsynced.Remove(p.Id);
+                if (p.State == NetPeerState.Ready && p.HasChannel(ChannelName) && ExportFor(p) is { } served) DeliverLocked(p, served, now);
             }
             foreach (var gone in Sent.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Sent.Remove(gone);
             foreach (var gone in Sending.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Sending.Remove(gone);
             foreach (var gone in Acked.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Acked.Remove(gone);
             foreach (var gone in Deliveries.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Deliveries.Remove(gone);
+            foreach (var gone in BalanceUnsynced.Keys.Where(k => !peers.Any(p => p.Id == k && ReferenceEquals(p, BalanceUnsynced[k]))).ToList()) BalanceUnsynced.Remove(gone);
+            BalanceWarned.RemoveWhere(p => !peers.Any(current => ReferenceEquals(current, p)));
         }
     }
 
@@ -525,6 +569,8 @@ public static unsafe class ContentSync
         Sending.Clear();
         Acked.Clear();
         Deliveries.Clear();
+        BalanceUnsynced.Clear();
+        BalanceWarned.Clear();
     }
 
     /// <summary>The delivery of state <paramref name="stateId"/> to this connection, made when there is none. A new connection
@@ -620,7 +666,7 @@ public static unsafe class ContentSync
     private static void OnResend(ResendMsg m, NetContext ctx)
     {
         var p = ctx.Sender;
-        if (_export is not { } e || e.StateId != m.StateId || e.NotSynced != null || m.Parts != e.Parts.Length) return;
+        if (ExportFor(p) is not { } e || e.StateId != m.StateId || e.NotSynced != null || m.Parts != e.Parts.Length) return;
         lock (Sent)
         {
             // while its parts still go, the ones already sent can be asked for (they go once the rest went); later ones come anyway
@@ -674,13 +720,23 @@ public static unsafe class ContentSync
         json = WithoutMachineLocal(json, MachineLocal(), out _);
         json = WithDefinitions(json, out var defCount);
         json = WithPrograms(json, out var programCount);
+        var filtered = WithoutBalance(json, out var balanceFields);
+        _export = BuildExport(json, st, templates, _export, defCount, programCount, sw);
+        _hasBalanceChanges = balanceFields != 0;
+        _withoutBalance = filtered != json ? BuildExport(filtered, st, templates, _withoutBalance, defCount, programCount, sw) : _export;
+    }
+
+    // Same wire format and delivery machinery for both peer views; unsupported peers get only the non-balance content.
+    private static Export BuildExport(string json, ContentStatus st, uint templates, Export? previous, int defCount, int programCount,
+        System.Diagnostics.Stopwatch sw)
+    {
         var exportMs = sw.Elapsed.TotalMilliseconds;
         var raw = Encoding.UTF8.GetBytes(json);
         var settings = SyncSettings.Current;
         var id = Fnv(raw);
-        if (_export is { } old && old.RawId == id && old.MaxKiB == settings.MaxContentKiB && old.SendContent == settings.SendContent)
+        if (previous is { } old && old.RawId == id && old.MaxKiB == settings.MaxContentKiB && old.SendContent == settings.SendContent)
         {
-            _export = new Export
+            var unchanged = new Export
             {
                 StateId = old.StateId, RawId = id, Generation = st.Generation, Changed = st.Changed, Fields = old.Fields,
                 RawLength = old.RawLength, Parts = old.Parts, NotSynced = old.NotSynced, MaxKiB = old.MaxKiB, SendContent = old.SendContent,
@@ -689,7 +745,7 @@ public static unsafe class ContentSync
             // The same document with more Kiln-only templates: they came from a mod the server sends nothing of (a client has
             // it or not). A client that acked this document has all it can get.
             if (templates != old.KilnTemplates) ClearAcked(old.StateId, templates);
-            return;
+            return unchanged;
         }
         uint fields = 0;
         try
@@ -722,7 +778,7 @@ public static unsafe class ContentSync
                 }
             }
         }
-        _export = new Export
+        var built = new Export
         {
             StateId = notSynced is null ? id : id ^ 0x5EED5EEDu, RawId = id, Generation = st.Generation, Changed = st.Changed,
             Fields = fields, RawLength = raw.Length, Parts = parts, NotSynced = notSynced, MaxKiB = settings.MaxContentKiB,
@@ -730,9 +786,21 @@ public static unsafe class ContentSync
         };
         var compressed = parts.Sum(p => p.Length);
         Log(notSynced is null ? LogLevel.Info : LogLevel.Warn,
-            $"content state {_export.StateId:x8}: {fields} change(s), {defCount} definition(s), {programCount} program(s) (generation {st.Generation}), {raw.Length / 1024.0:F1} KiB JSON -> " +
+            $"content state {built.StateId:x8}: {fields} change(s), {defCount} definition(s), {programCount} program(s) (generation {st.Generation}), {raw.Length / 1024.0:F1} KiB JSON -> " +
             $"{compressed / 1024.0:F1} KiB deflate in {parts.Length} part(s); export {exportMs:F1} ms, total {sw.Elapsed.TotalMilliseconds:F1} ms" +
             (notSynced is null ? "" : $"; NOT SENT: {notSynced}"));
+        return built;
+    }
+
+    private static string WithoutBalance(string json, out int fields)
+    {
+        fields = 0;
+        if (JsonNode.Parse(json) is not JsonObject doc || doc["balance"] is not JsonObject balance) return json;
+        foreach (var (_, entry) in balance)
+            if (entry is JsonObject body) fields += body.Count(kv => !kv.Key.StartsWith('@'));
+        doc.Remove("balance");
+        doc["@fields"] = Math.Max(0, (doc["@fields"]?.GetValue<int>() ?? 0) - fields);
+        return doc.ToJsonString();
     }
 
     // ---- machine-local fields: a clone's fields only the machine that draws reads ----
@@ -928,7 +996,7 @@ public static unsafe class ContentSync
         }
         var what = a.Result switch
         {
-            0 => "applied", 1 => "FAILED", 2 => "skipped (hosting)", 3 => "refused", AckDeferred => "received while joining (applied once its world runs)",
+            0 => BalanceUnsupported(ctx.Sender) ? "applied (balance omitted)" : "applied", 1 => "FAILED", 2 => "skipped (hosting)", 3 => "refused", AckDeferred => "received while joining (applied once its world runs)",
             _ => $"result {a.Result}",
         };
         Log(a.Result is 0 or 2 or AckDeferred ? LogLevel.Info : LogLevel.Warn,
@@ -958,12 +1026,14 @@ public static unsafe class ContentSync
             else if (required) NetAdmission.RefusePeer(ctx.Sender, a.Detail, "kiln.content");
             return;
         }
-        if (_export is not { } current || current.StateId != a.StateId) return;
+        if (ExportFor(ctx.Sender) is not { } current || current.StateId != a.StateId) return;
         if (ContentHolds.Remove(ctx.Sender.Id, out var accepted)) accepted.End();
+        // This certifies only the selected document. While balance is omitted, AckedStateOf withholds synchronization;
+        // retaining the filtered hash also recognizes an identical state if the server later removes its balance changes.
         lock (Sent) Acked[ctx.Sender.Id] = a.StateId;
         // docs/kiln/network.md "Clients without Kiln": only an ack of the state served now clears the client. An older one may
         // lack a template added since; the current one is on its way to it.
-        if (_export is { } e && e.StateId == a.StateId) NetEngine.PeerHasDefinitions(ctx.Sender, e.KilnTemplates);
+        if (current.StateId == a.StateId) NetEngine.PeerHasDefinitions(ctx.Sender, current.KilnTemplates);
         else Log(LogLevel.Info, $"{ctx.Sender.Name} (0x{ctx.Sender.Id:x}): content state {a.StateId:x8} is not the one served now ({(_export is { } c ? c.StateId.ToString("x8") : "none")}): its Kiln-only entities wait for that one");
     }
 
@@ -1221,6 +1291,16 @@ public static unsafe class ContentSync
     private static void ClientTick()
     {
         if (!Game.IsTickThread) return;
+        if (Network.Server is { State: NetPeerState.Ready } && Clock() >= _balanceCheckAt)
+        {
+            _balanceCheckAt = Clock().AddSeconds(1);
+            var capability = BalanceCapability();
+            if (capability != _announcedBalance)
+            {
+                _announcedBalance = capability;
+                NetEngine.RefreshHandshake();
+            }
+        }
         _dirty = false;
         (uint StateId, string Json, uint Fields, int Compressed) p;
         ResendMsg? ask = null;
@@ -1569,6 +1649,8 @@ public static unsafe class ContentSync
     private static void Leave(string? why)
     {
         _leavePending = false;
+        _announcedBalance = "";
+        _balanceCheckAt = default;
         var had = _appliedState != 0;
         _appliedState = 0;
         _appliedGeneration = 0;

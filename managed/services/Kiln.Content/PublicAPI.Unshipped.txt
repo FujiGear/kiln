@@ -1,2 +1,4 @@
 #nullable enable
+Kiln.ContentSyncStatus.BalanceNotSynchronizedPeers.get -> System.Collections.Generic.IReadOnlyList<uint>!
+Kiln.ContentSyncStatus.BalanceNotSynchronizedPeers.init -> void
 Kiln.GameDataSection.Balance = 8 -> Kiln.GameDataSection

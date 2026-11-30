@@ -6,6 +6,8 @@
 #undef main
 
 namespace kc {
+void sync_balance_world(uintptr_t resident);
+ApplyResult sync_balance_apply(KilnOwner owner, const std::string& json);
 std::string ref_text(const uint8_t g[16]) { return guid_text(g); }
 bool read_recipe_stacks(const Entry& e, uint32_t which, std::vector<KilnContentStack>* out) {
     const uintptr_t header = e.addr + (which == KILN_CONTENT_INPUTS ? RL.input : RL.output);
@@ -59,6 +61,73 @@ int main() {
         uint32_t fields = 99;
         auto empty = registry::json::parse(export_changes_json(0, &fields));
         check(fields == 0 && !empty.contains("items") && !empty.contains("recipes"), "removed registry edits leave no exported residue");
+        // The real gd_value_slot records metadata, real gd_export emits it, and real gd_pack_sections applies it to a
+        // separate client's resident table. Only the game's reflection/path facade is synthetic (registry_sync_gamedata.cpp).
+        world();
+        constexpr size_t server_at = 0x58000, client_at = 0x64000, asset_at = 0x68000;
+        constexpr const char* guid = "82706b40-61b1-4b8f-8b23-dcec6971bda1";
+        auto schema = std::make_shared<registry::Schema>(registry_schema());
+        auto maps = std::make_shared<registry::map::RegMap>(*g_regmap);
+        for (const char* field : {"levelCap", "xpPerLevel"}) {
+            schema->registries.at("balance").fields.at(field).applies = registry::Applies::Now;
+            maps->registries.at("balance").rows.at(field).backend = registry::map::Backend::Live;
+        }
+        RegistryLive balance;
+        balance.schema = schema, balance.regmap = maps;
+        balance.on_world_thread = [](uint32_t) { return true; };
+        registry::BaseModel::Entry base_balance;
+        base_balance.id = "game:balance";
+        base_balance.fields["levelCap"] = registry::Value::integer(10);
+        std::vector<registry::Value> xp;
+        for (uint32_t i = 0; i < 5; ++i) {
+            mem<uint32_t>(server_at + 0x1d8 + 4 * i, 100 * (i + 1));
+            xp.push_back(registry::Value::integer(100 * (i + 1)));
+        }
+        mem<uint32_t>(server_at + 0x10, 10);
+        base_balance.fields["xpPerLevel"] = registry::Value::of_list(std::move(xp));
+        balance.base.registries["balance"] = {base_balance};
+        balance.ids["balance|game:balance"] = guid;
+        balance.decoded = {"balance.levelCap", "balance.xpPerLevel"};
+        balance.result = registry::compose(*schema, balance.base, {}, {});
+        balance.report = [](const registry::Result&, bool) {};
+        registry_live_install(std::move(balance));
+        sync_balance_world(A(server_at));
+        registry_live_world_begin();
+        uint64_t h = 0;
+        check(registry_live_begin(77, "sync", 4, &h) == KILN_OK, "begin balance registry edit");
+        check(registry_live_submit(77, h, R"({"ir":1,"mod":"sync","stage":"alter","edits":[
+            {"registry":"balance","select":"game:balance","field":"levelCap","op":60},
+            {"registry":"balance","select":"game:balance","field":"xpPerLevel[2]","op":1234}]})", &reply, nullptr) == KILN_OK,
+            "submit balance scalar and scalar-list edit");
+        check(registry_live_commit(77, h, &reply) == KILN_OK && reply.outcome == RegistryLiveOutcome::Applied, "commit balance edit: " + reply.reason);
+        auto wire = registry::json::parse(export_changes_json(KILN_CONTENT_EXPORT_GAMEDATA, &fields));
+        check(fields == 2 && wire["balance"][guid]["playerLevelCap"] == 60 && wire["balance"][guid]["experienceNeedPerLevel[2]"] == 1234,
+              "real gd_export sends the resource GUID and per-leaf game member paths: " + wire.dump());
+        check(!wire["balance"][guid].contains("levelCap") && !wire["balance"][guid].contains("xpPerLevel[2]"), "no registry vocabulary on the wire");
+        registry_live_revert(77, h, &reply);
+        auto removed = registry::json::parse(export_changes_json(KILN_CONTENT_EXPORT_GAMEDATA, &fields));
+        check(fields == 0 && !removed.contains("balance"), "removing the registry edits exports no balance residue");
+        store_reset(false, nullptr);
+        for (uint32_t i = 0; i < 5; ++i) mem<uint32_t>(client_at + 0x1d8 + 4 * i, 100 * (i + 1));
+        mem<uint32_t>(client_at + 0x10, 10), mem<uint32_t>(client_at + 0xb4, 3);
+        mem<uint32_t>(asset_at + 0x10, 99), mem<uint32_t>(asset_at + 0x1e0, 9999);
+        sync_balance_world(A(client_at));
+        set_owner_label(99, "server sync");
+        const auto result = sync_balance_apply(99, wire.dump());
+        check(result.errors.empty() && result.applied == 2 && at<uint32_t>(client_at + 0x10) == 60 && at<uint32_t>(client_at + 0x1e0) == 1234,
+              "the client applies the exported scalar and indexed leaf to its own resident bytes");
+        check(at<uint32_t>(asset_at + 0x10) == 99 && at<uint32_t>(asset_at + 0x1e0) == 9999, "the client's separate asset override is not written");
+        store_drop_owner(99); store_flush(nullptr);
+        check(at<uint32_t>(client_at + 0x10) == 10 && at<uint32_t>(client_at + 0x1e0) == 300, "a server removal restores the client");
+        registry::json local = {{"balance", {{guid, {{"skillPointsPerLevel", 9}}}}}};
+        check(sync_balance_apply(CODE, local.dump()).applied == 1 && at<uint32_t>(client_at + 0xb4) == 9, "the client's local balance edit");
+        // The exact reset shape AddResets creates for MatchServer (covered on the managed helper too).
+        wire["balance"][guid]["skillPointsPerLevel"] = {{"mul", 1}};
+        check(sync_balance_apply(99, wire.dump()).applied == 3 && at<uint32_t>(client_at + 0xb4) == 3,
+              "MatchServer resets the client-only balance value to the game's original");
+        store_drop_owner(99); store_flush(nullptr);
+        check(at<uint32_t>(client_at + 0x10) == 10 && at<uint32_t>(client_at + 0x1e0) == 300 && at<uint32_t>(client_at + 0xb4) == 9,
+              "leaving reverts the server owner and restores the local balance layer");
         std::printf("registry-sync-test: %d checks passed\n", checks);
         return 0;
     } catch (const std::exception& e) { std::printf("registry-sync-test: FAIL %s (%d checks passed)\n", e.what(), checks); return 1; }

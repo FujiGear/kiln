@@ -242,6 +242,13 @@ internal static class NetEngine
         }
     }
 
+    // A native capability may become ready only after the joined world's first steps. Reuse the existing HELLO update;
+    // the server's ready-peer path refreshes Properties without admitting or reconnecting the peer again.
+    internal static void RefreshHandshake()
+    {
+        if (_link is { State: NetPeerState.Ready } link) SendHello(link, update: true);
+    }
+
     private static void OnChannelsChanged()
     {
         // Server role: tell Ready clients (on the tick thread; from elsewhere the next server tick does it).

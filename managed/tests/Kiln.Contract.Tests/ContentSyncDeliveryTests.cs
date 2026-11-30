@@ -28,6 +28,29 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     private static string? _registryExport;
     private static ulong _registryGeneration;
     private static int _applies;
+    private static bool _balanceReady;
+    private static readonly List<string> AppliedDocuments = [];
+    private const string BalanceGuid = "82706b40-61b1-4b8f-8b23-dcec6971bda1";
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeGameDataStatus(byte* buffer, nuint cap, nuint* length)
+    {
+        var json = new JsonObject { ["ready"] = true, ["sections"] = new JsonObject {
+            ["balance"] = new JsonObject { ["available"] = _balanceReady, ["count"] = _balanceReady ? 1 : 0 } } };
+        return CopyJson(json.ToJsonString(), buffer, cap, length);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeDefinitions(byte* buffer, nuint cap, nuint* length) => CopyJson("[]", buffer, cap, length);
+
+    private static int CopyJson(string json, byte* buffer, nuint cap, nuint* length)
+    {
+        var bytes = Encoding.UTF8.GetBytes(json);
+        *length = (nuint)bytes.Length;
+        if (cap <= *length) return ContentNative.BufferTooSmall;
+        bytes.CopyTo(new Span<byte>(buffer, (int)cap)); buffer[bytes.Length] = 0;
+        return 0;
+    }
 
     private sealed class Gate : NetAdmission.IGate
     {
@@ -98,6 +121,7 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     private static int FakeApply(ulong owner, NativeStr document, NativeStr source, byte* report, nuint cap, nuint* len)
     {
         _applies++;
+        AppliedDocuments.Add(document.ToString());
         var bytes = Encoding.UTF8.GetBytes("{\"applied\":2,\"errors\":[]}");
         *len = (nuint)bytes.Length;
         bytes.CopyTo(new Span<byte>(report, (int)cap)); report[bytes.Length] = 0;
@@ -115,7 +139,7 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
 
     public ContentSyncDeliveryTests()
     {
-        _registryExport = null; _registryGeneration = 1; _applies = 0;
+        _registryExport = null; _registryGeneration = 1; _applies = 0; _balanceReady = true; AppliedDocuments.Clear();
         NetNative.TestTransport = _loop;
         NetEngine.TestServerRole = true;
         NetAdmission.TestGate = _gate;
@@ -131,6 +155,13 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         content->UndefineOwner = &FakeUndefine;
         content->LabelOwner = &FakeLabel;
         Swap(typeof(Content), "_table", Box(content));
+
+        var gameData = Alloc<GameDataNative.Table>();
+        gameData->Header = new ServiceHeader { Size = (uint)sizeof(GameDataNative.Table), Version = GameDataNative.Version };
+        gameData->Status = &FakeGameDataStatus;
+        gameData->Definitions = &FakeDefinitions;
+        Serve(GameDataNative.Service, gameData, typeof(Content), "_gd");
+        Swap(typeof(Content), "_gdTried", false);
 
         ContentSync.Start();  // once per process: the kiln:content channel and its handlers
         NetAdmission.ResetForTests();
@@ -234,6 +265,26 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         return list;
     }
 
+    private List<JsonNode> SentDocuments()
+    {
+        var parts = new List<ContentSync.PartMsg>();
+        lock (_loop.Sent)
+            foreach (var (to, frame) in _loop.Sent)
+                if (to == Peer && IsContent(frame, 0, out var reader))
+                {
+                    var part = ContentSync.PartMsg.Decode(ref reader);
+                    if (part.Parts > 0) parts.Add(part);
+                }
+        var documents = new List<JsonNode>();
+        foreach (var state in parts.GroupBy(p => p.StateId))
+        {
+            var complete = state.GroupBy(p => p.Part).Select(g => g.First()).OrderBy(p => p.Part).ToArray();
+            Assert.Equal(complete[0].Parts, complete.Length);
+            documents.Add(JsonNode.Parse(ContentSync.Decompress(complete.SelectMany(p => p.Data).ToArray(), (int)complete[0].RawLength))!);
+        }
+        return documents;
+    }
+
     private int ResendRequests()
     {
         lock (_loop.Sent) return _loop.Sent.Count(s => s.To == NetNative.PeerServer && IsContent(s.Frame, 2, out _));
@@ -256,6 +307,145 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     private bool Lines(string text)
     {
         lock (Backend.Lines) return Backend.Lines.Any(l => l.Contains(text, StringComparison.Ordinal));
+    }
+
+    private static string BalanceState() => new JsonObject {
+        ["format"] = 1, ["@fields"] = 3,
+        ["items"] = new JsonObject { ["0x00000111"] = new JsonObject { ["maxStackSize"] = 90 } },
+        ["balance"] = new JsonObject { [BalanceGuid] = new JsonObject {
+            ["@name"] = "Balance", ["playerLevelCap"] = 60, ["experienceNeedPerLevel[2]"] = 1234 } }
+    }.ToJsonString();
+
+    private static IReadOnlyList<uint> BalanceNotSynchronizedPeers() =>
+        typeof(ContentSyncStatus).GetProperty("BalanceNotSynchronizedPeers")?.GetValue(ContentSync.Status) as IReadOnlyList<uint> ?? [];
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Balance_capability_requires_discovered_native_section_8(bool ready)
+    {
+        _balanceReady = ready;
+        var peer = Join();
+        Assert.Equal(ready ? "1" : "", peer.Properties.GetValueOrDefault("contentBalance", ""));
+    }
+
+    [Fact]
+    public void The_managed_assembly_alone_does_not_announce_balance()
+    {
+        Swap(typeof(Content), "_gd", Box((GameDataNative.Table*)null));
+        Swap(typeof(Content), "_gdTried", true);
+        Assert.Equal("", Join().Properties.GetValueOrDefault("contentBalance", ""));
+    }
+
+    [Fact]
+    public void Discovery_after_join_reannounces_balance_and_clears_the_mismatch()
+    {
+        _balanceReady = false;
+        var peer = Join();
+        _registryExport = BalanceState();
+        Round(25);
+        _balanceReady = true;
+        Later(2);
+        ClientTick(); _loop.Pump(); Round(50);
+        Assert.Equal("1", peer.Properties.GetValueOrDefault("contentBalance", ""));
+        Assert.Empty(BalanceNotSynchronizedPeers());
+        Assert.Contains(AppliedDocuments, j => JsonNode.Parse(j)!["balance"] is not null);
+    }
+
+    [Fact]
+    public void A_capable_peer_receives_balance_leaves_and_an_unchanged_resend_is_not_applied_twice()
+    {
+        var peer = Join();
+        _registryExport = BalanceState();
+        var acks = 0;
+        _loop.Lose = (to, frame) => to == NetNative.PeerServer && IsContent(frame, 1, out _) && acks++ == 0;
+        Round(25);
+        Assert.Equal("1", peer.Properties.GetValueOrDefault("contentBalance", ""));
+        var applied = Assert.Single(AppliedDocuments.Select(j => JsonNode.Parse(j)!), j => j["balance"] is not null);
+        Assert.Equal(1234, applied["balance"]![BalanceGuid]!["experienceNeedPerLevel[2]"]!.GetValue<int>());
+        Assert.Empty(BalanceNotSynchronizedPeers());
+        var count = _applies;
+        var id = ContentSync.Status.StateId;
+        Later(11); Round(50);
+        Assert.Equal(count, _applies);
+        Assert.Equal(id, ContentSync.AckedStateOf(peer.Id));
+    }
+
+    [Fact]
+    public void A_peer_without_balance_support_gets_only_other_content_and_never_acks_balance_as_applied()
+    {
+        _balanceReady = false;
+        var peer = Join();
+        _registryExport = BalanceState();
+        Round(25);
+        Assert.Contains(peer.Id, BalanceNotSynchronizedPeers());
+        var sent = Assert.Single(SentDocuments());
+        Assert.Null(sent["balance"]);
+        Assert.NotNull(sent["items"]);
+        Assert.Equal(1, sent["@fields"]!.GetValue<int>());
+        Assert.Null(ContentSync.AckedStateOf(peer.Id));
+        // An old receiver can ACK success after silently ignoring an unknown section; that proves no balance support.
+        ContentChannel.SendToServer(new ContentSync.AckMsg(ContentSync.Serving!.Value.StateId, 0, 3, 0, 0, 0, ""));
+        _loop.Pump();
+        Assert.Null(ContentSync.AckedStateOf(peer.Id));
+        _registryGeneration++;
+        Round(50); Round(75);
+        lock (Backend.Lines) Assert.Single(Backend.Lines, l => l.Contains("balance", StringComparison.Ordinal) && l.Contains("not synchronized", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_peer_without_the_content_channel_is_also_flagged_without_sending_it_balance(bool vanilla)
+    {
+        _balanceReady = false;
+        var peer = Join();
+        peer.Channels.Clear();
+        if (vanilla) peer.State = NetPeerState.Vanilla;
+        _registryExport = BalanceState();
+        ServerTick(25);
+        Assert.Contains(peer.Id, BalanceNotSynchronizedPeers());
+        Assert.Equal(0, PartsSent());
+    }
+
+    [Fact]
+    public void Removing_the_servers_balance_changes_clears_the_flag_without_reapplying_an_identical_filtered_state()
+    {
+        _balanceReady = false;
+        var peer = Join();
+        _registryExport = BalanceState(); Round(25);
+        Assert.Contains(peer.Id, BalanceNotSynchronizedPeers());
+        var count = _applies;
+        var document = JsonNode.Parse(_registryExport)!.AsObject();
+        document.Remove("balance"); document["@fields"] = 1;
+        _registryExport = document.ToJsonString();
+        Swap(typeof(ContentSync), "_exportAt", DateTime.MinValue);  // periodic server export, not a client-native generation change
+        Round(50);
+        Assert.Empty(BalanceNotSynchronizedPeers());
+        Assert.Equal(ContentSync.Serving!.Value.StateId, ContentSync.AckedStateOf(peer.Id));
+        Assert.Equal(count, _applies);
+    }
+
+    [Fact]
+    public void A_peer_without_balance_support_has_no_mismatch_when_the_server_has_no_balance_changes()
+    {
+        _balanceReady = false;
+        var peer = Join();
+        _registryExport = State(1);
+        Round(25);
+        Assert.Empty(BalanceNotSynchronizedPeers());
+        Assert.Equal(ContentSync.Status.StateId, ContentSync.AckedStateOf(peer.Id));
+    }
+
+    [Fact]
+    public void MatchServer_resets_client_local_balance_leaves_the_server_does_not_have()
+    {
+        var server = new JsonObject { ["format"] = 1 };
+        var local = JsonNode.Parse(BalanceState())!.AsObject();
+        local.Remove("items");
+        Assert.Equal(2, ContentSync.AddResets(server, local));
+        Assert.Equal(1, server["balance"]![BalanceGuid]!["playerLevelCap"]!["mul"]!.GetValue<int>());
+        Assert.Equal(1, server["balance"]![BalanceGuid]!["experienceNeedPerLevel[2]"]!["mul"]!.GetValue<int>());
     }
 
     [Fact]

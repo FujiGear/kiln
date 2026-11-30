@@ -176,7 +176,15 @@ struct GdSectionFake {
 std::map<uint32_t, GdSectionFake> g_gd_sections;  // by section
 // gd_value_slot records the game's per-leaf path for gd_export (gamedata_packs.cpp value_slot / SlotInfo).
 std::map<uintptr_t, std::string> g_gd_slot_paths;
+#ifdef KILN_REGISTRY_SYNC_GAMEDATA
+bool sync_real_gd_section_entry(uint32_t, const std::string&, uint32_t, Entry*);
+bool sync_real_gd_value_slot(uint32_t, const Entry&, const std::string&, GdValueSlot*, std::string*);
+bool sync_real_gd_list_size(uint32_t, const Entry&, const std::string&, uint32_t*, std::string*);
+#endif
 bool gd_section_entry(uint32_t section, const std::string& guid, uint32_t num, Entry* out) {
+#ifdef KILN_REGISTRY_SYNC_GAMEDATA
+    if (section == KILN_GD_BALANCE) return sync_real_gd_section_entry(section, guid, num, out);
+#endif
     const auto s = g_gd_sections.find(section);
     if (s == g_gd_sections.end()) return false;
     for (const auto& [g, e] : s->second.entries)
@@ -184,6 +192,9 @@ bool gd_section_entry(uint32_t section, const std::string& guid, uint32_t num, E
     return false;
 }
 bool gd_value_slot(uint32_t section, const Entry& e, const std::string& path, GdValueSlot* out, std::string* why) {
+#ifdef KILN_REGISTRY_SYNC_GAMEDATA
+    if (section == KILN_GD_BALANCE) return sync_real_gd_value_slot(section, e, path, out, why);
+#endif
     GdSectionFake& f = g_gd_sections[section];
     if (f.absent.count({e.id, path})) return out->absent = true, *why = "no component " + path, false;
     const auto it = f.slots.find({e.id, path});
@@ -198,6 +209,9 @@ bool gd_shown_config(uint32_t section, const Entry& e, const std::string& config
     return *path = it->second, true;
 }
 bool gd_list_size(uint32_t section, const Entry& e, const std::string& path, uint32_t* n, std::string* why) {
+#ifdef KILN_REGISTRY_SYNC_GAMEDATA
+    if (section == KILN_GD_BALANCE) return sync_real_gd_list_size(section, e, path, n, why);
+#endif
     const auto it = g_gd_sections[section].lists.find({e.id, path});
     if (it == g_gd_sections[section].lists.end()) return *why = "the arsenal has no member " + path, false;
     return *n = it->second, true;

@@ -1287,6 +1287,33 @@ the client (restart too if its boot data was already committed). Rejoining witho
 mechanism. Use `clients: "mod"`, with the matching pack on both sides; `clients: "kiln"` alone does not supply a new tree.
 Shadow-node unlock-state messages are separate from rebuilding that tree. See [skills](skills.md).
 
+## Resident balance synchronization
+
+Since 0.2.0-dev.32.2, content sync can carry changed leaves of gamedata section 8, `balance`. They use the existing
+format-1 document, deflate, parts, ACK and resend protocol, under the balancing resource GUID
+`82706b40-61b1-4b8f-8b23-dcec6971bda1`. Paths on this advanced gamedata wire are game member paths such as
+`playerLevelCap` and `experienceNeedPerLevel[2]`, not the registry names `levelCap` and `xpPerLevel[2]`.
+The receiving native section targets the table its world's BalancingRegistry already holds, never a newer asset override.
+
+The client announces handshake property **`contentBalance: 1` only after native section 8 is discovered and available**.
+The managed assembly alone is not support. Discovery may happen after the join: content sync checks readiness at most once
+a second and reuses the existing HELLO update to announce the change without reconnecting.
+
+A server sends balance leaves only to peers that announced support. Other peers still receive the remaining content,
+but when the server has balance changes they are **not counted as synchronized**: Kiln logs one warning per connection and
+lists their ids in `ContentSync.Status.BalanceNotSynchronizedPeers`. An older receiver's success ACK cannot certify balance
+application. No player is kicked for this flag; a mod chooses its own policy, for example by checking
+`ContentSync.Status.BalanceNotSynchronizedPeers.Contains(peer.Id)` for a `Network.Peers` entry. When the server has no balance
+changes, missing balance support creates no mismatch flag.
+
+With `matchServer` enabled, client-local balance leaves absent from the server's snapshot are reset to the game's original
+values under the server-sync owner. Each new snapshot first removes the previous owner layer; leaving removes it too and
+restores the client's own layers. Value-only changes with an unchanged generation/count are found by the existing periodic
+export (up to about 10 seconds), plus transport time and retries. This is eventual delivery, not a same-step activation barrier.
+
+This synchronization backend does **not** activate live balance registry rows: their schema/regmap timing remains restart/boot
+until the separate activation work. It also does not refresh XP, progression or initialized-item durability caches.
+
 ## Kiln clients get definitions (`"clients": "kiln"`, A5)
 A mod whose manifest says `"clients": "kiln"` does not have to be installed on players' games: the server's content
 state (docs/kiln/sync.md) carries `"@definitions": [{kind, mod, definition}]` with every registered definition of
