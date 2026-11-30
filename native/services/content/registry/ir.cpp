@@ -8,6 +8,8 @@
 #include <charconv>
 #include <climits>
 #include <cmath>
+#include <cstdio>
+#include <mutex>
 #include <set>
 
 namespace kc::registry {
@@ -764,10 +766,31 @@ bool op_result(const Op& op, const Value& base, const FieldSpec& f, Value* out, 
     return true;
 }
 
+namespace {
+std::mutex op_warning_mutex;
+OpWarningLog op_warning_log = nullptr;
+std::set<std::string> op_warning_fields;
+}  // namespace
+
+void set_op_warning_log(OpWarningLog log) {
+    std::lock_guard lock(op_warning_mutex);
+    op_warning_log = log;
+    op_warning_fields.clear();
+}
+
 Value apply_op(const Op& op, const Value& base, const FieldSpec& f) {
     Value x;
     std::string why;
-    return op_result(op, base, f, &x, &why) ? x : base;
+    if (op_result(op, base, f, &x, &why)) return x;
+    OpWarningLog log;
+    {
+        std::lock_guard lock(op_warning_mutex);
+        if (!op_warning_fields.insert(f.name).second) return base;
+        log = op_warning_log;
+    }
+    if (log) log(why);
+    else std::fprintf(stderr, "registry: %s; this operation was not applied\n", why.c_str());
+    return base;
 }
 
 namespace {

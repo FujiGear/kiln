@@ -531,6 +531,7 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                             Op op;
                             FieldSpec el = *f;
                             el.type = f->element;
+                            el.name = regname + "." + fname;
                             if (!op_for(row, *f, f->element, svalue, &op)) {
                                 if (candidate) not_front(regname + "." + fname + ": its value is not one the registry reads the same way");
                                 continue;
@@ -576,12 +577,14 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                             ++scalars;
                             front_field(fname, *f, row, &op);
                             front_field(fname + "[]." + leaf, *lf, *leaf_row, nullptr);
+                            FieldSpec named = *lf;
+                            named.name = regname + "." + fname + "[]." + leaf;
                             Value next = cur->second;
                             for (size_t k = 0; k < next.list.size(); ++k) {
                                 if (ix != "*" && ix != std::to_string(k)) continue;
                                 Value& e = next.list[k];
                                 for (size_t q = 0; q < e.keys.size(); ++q)
-                                    if (e.keys[q] == leaf) e.list[q] = apply_op(op, e.list[q], *lf);
+                                    if (e.keys[q] == leaf) e.list[q] = apply_op(op, e.list[q], named);
                             }
                             cur->second = next;
                             Op whole;
@@ -728,7 +731,11 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
             outcomes->push_back(std::move(o));
             continue;
         }
-        const Value v = evaluate(f.rows, *below, f.spec);
+        Value v;
+        if (!evaluate(f.rows, *below, f.spec, &v, &o.why)) {
+            outcomes->push_back(std::move(o));
+            continue;
+        }
         if (f.row->conv == "hasComponent") {  // dev.32 R3c (storage.craftingStock): the template gains or loses one component
             size_t n = 0;
             if (!has_component(type, root_kind, *f.row, f.field, *below, v, copy, &n, &o.why)) {
