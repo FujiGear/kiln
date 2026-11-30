@@ -575,9 +575,10 @@ public static unsafe class ContentSync
         if (due)
         {
             _exportAt = DateTime.UtcNow;
-            // read before the export: a change made while it is built moves the revision past this one and goes next
-            if (_balanceTable != null) _balanceExported = _balanceSeen = _balanceTable->BalanceRevision();
-            Build(st, templates);
+            // Read before the export: a change made while it is built moves the revision past this one and goes next.
+            // A failed build has not served this revision: keep it pending for the next rate-capped retry.
+            var balanceRevision = _balanceTable != null ? _balanceSeen = _balanceTable->BalanceRevision() : _balanceSeen;
+            if (Build(st, templates)) _balanceExported = balanceRevision;
         }
         var e = _export;
         if (e is null) return;
@@ -757,14 +758,14 @@ public static unsafe class ContentSync
         return string.Join(", ", outp) + (i < list.Count ? ", ..." : "");
     }
 
-    private static void Build(ContentStatus st, uint templates)
+    private static bool Build(ContentStatus st, uint templates)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var json = ExportJson(Kinds, out var rc);
         if (json is null)
         {
             Log(LogLevel.Warn, $"content export failed: {ContentNative.Message(rc)}");
-            return;
+            return false;
         }
         json = WithoutMachineLocal(json, MachineLocal(), out _);
         json = WithDefinitions(json, out var defCount);
@@ -773,6 +774,7 @@ public static unsafe class ContentSync
         _export = BuildExport(json, st, templates, _export, defCount, programCount, sw);
         _hasBalanceChanges = balanceFields != 0;
         _withoutBalance = filtered != json ? BuildExport(filtered, st, templates, _withoutBalance, defCount, programCount, sw) : _export;
+        return true;
     }
 
     // Same wire format and delivery machinery for both peer views; unsupported peers get only the non-balance content.

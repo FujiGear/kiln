@@ -30,6 +30,8 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     private static int _applies;
     private static bool _balanceReady;
     private static ulong _balanceRevision;  // kiln.internal.registry v5's balance_revision (live-balance 4d)
+    private static int _balanceReads;
+    private static ulong _balanceRevisionAfterStatus;
     private static readonly List<string> AppliedDocuments = [];
     private const string BalanceGuid = "82706b40-61b1-4b8f-8b23-dcec6971bda1";
 
@@ -42,7 +44,11 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static ulong FakeBalanceRevision() => _balanceRevision;
+    private static ulong FakeBalanceRevision()
+    {
+        _balanceReads++;
+        return _balanceRevision;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeDefinitions(byte* buffer, nuint cap, nuint* length) => CopyJson("[]", buffer, cap, length);
@@ -104,6 +110,11 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     {
         s->Ready = 1;
         s->Generation = _registryGeneration;
+        if (_balanceRevisionAfterStatus != 0)
+        {
+            _balanceRevision = _balanceRevisionAfterStatus;
+            _balanceRevisionAfterStatus = 0;
+        }
         return 0;
     }
 
@@ -144,6 +155,7 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     public ContentSyncDeliveryTests()
     {
         _registryExport = null; _registryGeneration = 1; _applies = 0; _balanceReady = true; _balanceRevision = 0; AppliedDocuments.Clear();
+        _balanceReads = 0; _balanceRevisionAfterStatus = 0;
         NetNative.TestTransport = _loop;
         NetEngine.TestServerRole = true;
         NetAdmission.TestGate = _gate;
@@ -725,6 +737,62 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         Later(2);
         Step(26);
         Assert.Equal(60, LastAppliedCap());
+    }
+
+    [Fact]
+    public void A_serving_step_reads_once_and_an_export_rereads_after_status()
+    {
+        JoinedWithBalance();
+        var reads = _balanceReads;
+        Step(26);
+        Assert.Equal(reads + 1, _balanceReads);
+        Later(2);
+        _registryExport = Balanced(60);
+        _balanceRevision++;
+        _balanceRevisionAfterStatus = _balanceRevision + 1;  // another change between the step's read and its build
+        Step(27);
+        Assert.Equal(reads + 3, _balanceReads);  // one step read, then the pre-build reread
+        Assert.Equal(60, LastAppliedCap());
+        Later(2);
+        Step(28);
+        Assert.Equal(reads + 4, _balanceReads);  // the build captured the newer revision: no second export
+    }
+
+    [Fact]
+    public void A_failed_prompt_export_keeps_the_balance_revision_pending_for_retry()
+    {
+        JoinedWithBalance();
+        Later(2);
+        _registryExport = null;  // a transient native export failure, not an empty document
+        _balanceRevision++;
+        Step(26);
+        Assert.Equal(50, LastAppliedCap());
+        _registryExport = Balanced(60);
+        Later(1);
+        Step(27);  // before the periodic export: retry the still-pending balance revision
+        Assert.Equal(60, LastAppliedCap());
+    }
+
+    [Theory]
+    [InlineData(4u, 88u, false)]
+    [InlineData(5u, 88u, false)]
+    [InlineData(6u, 96u, false)]
+    [InlineData(5u, 96u, true)]
+    [InlineData(5u, 104u, true)]
+    public void Balance_revision_requires_exactly_v5_and_at_least_96_bytes(uint version, uint size, bool prompt)
+    {
+        var table = (byte*)Backend.Tables["kiln.internal.registry"];
+        *(uint*)table = size;
+        *(uint*)(table + 4) = version;
+        JoinedWithBalance();
+        _registryExport = Balanced(60);
+        _balanceRevision++;
+        Later(2);
+        Step(26);
+        Assert.Equal(prompt ? 60 : 50, LastAppliedCap());
+        Swap(typeof(ContentSync), "_exportAt", DateTime.MinValue);
+        Step(50);
+        Assert.Equal(60, LastAppliedCap());  // incompatible tables keep the periodic fallback
     }
 
     [Fact]
