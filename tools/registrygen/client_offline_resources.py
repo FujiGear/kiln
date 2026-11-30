@@ -69,6 +69,11 @@ def main(argv=None):
         if out == inside or inside in out.parents:
             print(f"client_offline_resources: {out} is inside {inside}: copies go outside the tree and the game folder", file=sys.stderr)
             return 2
+    # A fresh directory cannot contain output links (or hard links) into the tree or the game folder.
+    # Never truncate an existing destination, including resources.json.
+    if out.exists():
+        print(f"client_offline_resources: {out} already exists: copies need a new folder", file=sys.stderr)
+        return 2
     hashes = {t["name"]: t["hash"] for t in json.loads(Path(a.refl).read_text(encoding="utf-8"))["types"] if "hash" in t}
     rows = client_offline_rows(root)
     archive, backup = rc.game_archive(game)
