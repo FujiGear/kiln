@@ -6,11 +6,10 @@
 // engines, EML and the "other" engine reporting their mods on or off as the mock has them. Replaces the baseline scenes of
 // PlatesScenes.cs when the preview starts (its own file, so the lanes' files never meet).
 // What stays different from the plates, by design or by data: Kiln's catalog lists engines in its own order (Kiln's mods,
-// then EML, XHL, ShroudForge, the others), where the mock interleaves them; XHL mods are off (XHL-Core runs them, not Kiln)
-// and ShroudForge's are not reported (no ShroudForge state in the fixture); an EML mod has no load order and no Settings
-// form; "Runs on" uses Kiln's words (Game and server).
+// then EML, XHL, ShroudForge, the others), where the mock interleaves them; XHL and ShroudForge mods are "Not loaded" (no
+// XHL-Core and no ShroudForge state in the fixture); an EML mod has no load order and no Settings form; "Runs on" uses
+// Kiln's words (Game and server). The pad of plate 12 is plates.json's "input".
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 
 #pragma warning disable CA2255 // the preview's own start: its scene table gets the Mods scenes
@@ -22,23 +21,21 @@ internal static unsafe class PlatesMods
     [ModuleInitializer]
     internal static void Register()
     {
-        PlateScenes.All["mods"] = r => Scene(r, "Flame Altars");
-        PlateScenes.All["mods-ultrawide"] = r => Scene(r, "Flame Altars");
-        PlateScenes.All["controller"] = r => Scene(r, "Hearth & Home", focused: true);
-        PlateScenes.All["mods-scrolled"] = r => Scene(r, "Lantern Keeper", rowsAbove: 2);
+        PlateScenes.Use("mods", "C2", r => Scene(r, "Flame Altars"));
+        PlateScenes.Use("mods-ultrawide", "C2", r => Scene(r, "Flame Altars"));
+        PlateScenes.Use("controller", "C2", r => Scene(r, "Hearth & Home", focused: true));
+        PlateScenes.Use("mods-scrolled", "C2", r => Scene(r, "Lantern Keeper", rowsAbove: 2));
     }
 
     private const int ImGuiKeyUp = 515, ImGuiKeyDown = 516;
 
     /// <summary>The shell open on the Mods page with <paramref name="selected"/> chosen. <paramref name="rowsAbove"/> (plate
     /// 15): the library scrolled by pressing and dragging its rail, as a player would, until that many rows are above the
-    /// selected one with the first of them cut. <paramref name="focused"/> (plate 12): a controller in use (the shim's input
-    /// snapshot, when it has one) and the selected row focused by keys: the cream focus fill.</summary>
+    /// selected one with the first of them cut. <paramref name="focused"/> (plate 12, whose plates.json input is a
+    /// controller): the selected row focused by keys: the cream focus fill.</summary>
     private static void Scene(PlateRun r, string selected, int rowsAbove = -1, bool focused = false)
     {
         Catalog(r);
-        Pad(focused);
-        r.Owned.Add(new Undo(() => Pad(false)));
         foreach (var region in new[] { "mast", "nav", "hints" })
             r.NotImplemented(region, "C1's shell (or D1's glyphs) draws it: scored in their pass, this scene is C2's");
         if (KilnShell.Provided(ShellSection.Mods) is not PageMods page)
@@ -143,13 +140,6 @@ internal static unsafe class PlatesMods
         Plates.Mouse(x, y, 0); r.Frame();
         r.Notes.Add($"the library is at {page.ScrollList.Scroll:0.#} units (asked {units}), rows {page.ScrollList.Visible.First + 1}-" +
                     $"{page.ScrollList.Visible.Last + 1} of {page.ScrollList.Count}");
-    }
-
-    // A controller in use, through the shim's input snapshot (kiln_preview_pad); nothing on a shim without it.
-    private static void Pad(bool on)
-    {
-        if (NativeLibrary.TryGetExport(Plates.Lib, "kiln_preview_pad", out var f))
-            ((delegate* unmanaged[Cdecl]<int, void>)f)(on ? 1 : 0);
     }
 
     private sealed class Undo(Action undo) : IDisposable
