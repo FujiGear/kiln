@@ -106,6 +106,8 @@ pub struct Proof {
     #[serde(default)]
     pub archive: Option<Archive>,
     #[serde(default)]
+    pub refl_sha256: String,
+    #[serde(default)]
     pub samples: Vec<Sample>,
     #[serde(default)]
     pub unsampled: BTreeMap<String, String>,
@@ -144,6 +146,7 @@ pub struct Expected {
     pub client_sha: String,
     pub regmap_digest: String,
     pub archive: Option<Archive>,
+    pub refl_sha256: String,
 }
 
 /// The rows a proof proves (or disproves), and what refuses it whole.
@@ -182,6 +185,10 @@ pub fn judge(map: &RegMap, p: &Proof, want: &Expected) -> Judged {
     if !p.regmap_digest.eq_ignore_ascii_case(&want.regmap_digest) {
         j.blockers.push(format!("the client offline proof was made on another regmap/common ({}, this tree's is {})", short(&p.regmap_digest),
                                 short(&want.regmap_digest)));
+    }
+    if want.refl_sha256.is_empty() || !p.refl_sha256.eq_ignore_ascii_case(&want.refl_sha256) {
+        j.blockers.push(format!("the client offline proof is of another reflection dump (reflSha256 {}, this client's is {})",
+                                short(&p.refl_sha256), short(&want.refl_sha256)));
     }
     match (&p.archive, &want.archive) {
         (_, None) => j.blockers.push("the client offline proof cannot be tied to an archive: pass --archive (the client's game folder, only read)".into()),
@@ -265,11 +272,14 @@ const HARNESS: &str = "native/services/content/tests/client_offline_harness.sh";
 
 /// Makes the proof of this client build in `<out>/client-offline/`: the client resources of the rows' entries copied from the
 /// archive in `game` (read only), the harness built from the tree and run on them with the client reflection dump `refl`.
-/// Returns the proof file. Nothing is written outside `out`; the game folder and the tree are only read.
+/// Returns the proof file. Nothing is written outside `out`; the game folder and the tree are only read. The
+/// `client-offline` directory must not exist: an earlier output is kept, never deleted to make room for this proof.
 pub fn produce(tree: &Path, out: &Path, game: &Path, refl: &Path, client_sha: &str, regmap_digest: &str, archive: &Archive) -> Result<PathBuf> {
+    super::ids::guard(out, tree)?;
+    super::ids::guard(out, game).context("the client's archive folder is read-only: put --out outside it")?;
     let dir = out.join("client-offline");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    // A prior output may contain unrelated files (or even the archive). Never remove or follow it.
+    std::fs::create_dir(&dir).with_context(|| format!("creating {} (use a fresh --out; existing output is kept)", dir.display()))?;
     let copies = dir.join("resources");
     let st = super::python(tree, COPIER, &["--root".as_ref(), tree.as_os_str(), "--archive".as_ref(), game.as_os_str(), "--refl".as_ref(), refl.as_os_str(),
                                            "--out".as_ref(), copies.as_os_str()], &dir, "resources.log")?;
@@ -325,12 +335,12 @@ mod tests {
     }
 
     fn want() -> Expected {
-        Expected { client_sha: CLIENT.into(), regmap_digest: crate::regproof::regmap::tests::DIGEST.into(), archive: Some(archive()) }
+        Expected { client_sha: CLIENT.into(), regmap_digest: crate::regproof::regmap::tests::DIGEST.into(), archive: Some(archive()), refl_sha256: "aa".repeat(32) }
     }
 
     fn proof(samples: Value) -> Proof {
         serde_json::from_value(json!({"format": 1, "kind": KIND, "side": "client", "exeSha256": CLIENT, "regmapDigest": crate::regproof::regmap::tests::DIGEST,
-                                      "archive": archive(), "samples": samples})).unwrap()
+                                      "archive": archive(), "reflSha256": "aa".repeat(32), "samples": samples})).unwrap()
     }
 
     fn cap(extra: Value) -> Value {
@@ -451,6 +461,19 @@ mod tests {
             assert!(j.blockers.iter().any(|b| b.contains(word)), "{word}: {:?}", j.blockers);
             assert!(j.rows.is_empty(), "{word}: a refused proof proves nothing");
         }
+    }
+
+    #[test]
+    fn producing_a_proof_never_deletes_an_existing_output() {
+        let d = std::env::temp_dir().join(format!("kilnctl-client-offline-keep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("client-offline")).unwrap();
+        let sentinel = d.join("client-offline/keep");
+        std::fs::write(&sentinel, "unchanged").unwrap();
+        let result = produce(&d.join("tree"), &d, &d.join("game"), &d.join("refl.json"), CLIENT, &want().regmap_digest, &archive());
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(&sentinel).ok().as_deref(), Some("unchanged"), "a failed proof must not delete pre-existing output");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

@@ -15,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <limits>
 #include <fstream>
 #include <stdexcept>
 #include <string>
@@ -228,6 +229,23 @@ void proves_a_client_local_live_row_through_its_lifted_conversion(const fs::path
     for (const json& s : q["samples"]) check(s["field"] != "recipes.duration", "an unlifted live conversion is not proven offline: " + s.dump());
 }
 
+void a_no_op_boot_probe_is_skipped(const fs::path& dir) {
+    const Schema schema = fixture_schema();
+    json req = request(dir);
+    std::string b = resource();
+    // The double probe differs, but rounds back to the same float32 subnormal.
+    const float tiny = std::numeric_limits<float>::denorm_min();
+    std::memcpy(b.data() + 20, &tiny, sizeof tiny);
+    put(dir / "resources" / "balance.bin", b);
+    req["resources"][0]["sha256"] = sha(b);
+    std::string why;
+    const json p = clientoffline::run_request(req, schema, &why);
+    check(!p.is_null(), "the no-op fixture loads: " + why);
+    for (const json& sample : p["samples"])
+        check(sample["field"] != "balance.durability.start", "a no-op boot probe is not evidence: " + sample.dump());
+    check(p["unsampled"].contains("balance.durability.start"), "the no-op row stays unproven");
+}
+
 void an_identity_that_does_not_hold_refuses_the_proof(const fs::path& dir) {
     const Schema schema = fixture_schema();
     std::string why;
@@ -386,6 +404,7 @@ int main() {
     const std::pair<const char*, void (*)(const fs::path&)> groups[] = {{"proves_the_client_local_boot_rows", proves_the_client_local_boot_rows},
                                                                        {"proves_a_client_local_live_row_through_its_lifted_conversion",
                                                                         proves_a_client_local_live_row_through_its_lifted_conversion},
+                                                                       {"a_no_op_boot_probe_is_skipped", a_no_op_boot_probe_is_skipped},
                                                                        {"an_identity_that_does_not_hold_refuses_the_proof", an_identity_that_does_not_hold_refuses_the_proof},
                                                                        {"proves_difficulty_ui_offline", proves_difficulty_ui_offline},
                                                                        {"proves_fog_offline", proves_fog_offline},

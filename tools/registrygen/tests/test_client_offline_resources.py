@@ -83,6 +83,20 @@ class Copies(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual((m["rows"], m["resources"]), ([], []))
 
+    def test_existing_output_links_cannot_write_into_the_game_folder(self):
+        for name in (f"{G1}.{THING:08x}.0.bin", "resources.json"):
+            with self.subTest(name=name):
+                out = self.work / name.replace(".", "-")
+                out.mkdir()
+                target = self.game / "sentinel.txt"
+                target.write_text("unchanged")
+                (out / name).symlink_to(target)
+                t = Tree(schema=LOCAL)
+                self.addCleanup(t.close)
+                rc = cbr.main(["--root", str(t.root), "--archive", str(self.game), "--refl", str(self.refl), "--out", str(out)])
+                self.assertEqual(target.read_bytes(), b"unchanged", "output links must not escape the copies folder")
+                self.assertNotEqual(rc, 0)
+
     def test_copies_never_go_into_the_game_folder(self):
         rc, m = self.run_on(LOCAL, out=self.game / "copies")
         self.assertEqual(rc, 2)

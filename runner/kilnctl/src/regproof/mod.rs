@@ -1067,6 +1067,9 @@ pub fn gather(g: &Gather) -> Result<Inputs> {
 /// record (its aliases carried from the tree's record of that exe). Never writes into the Kiln tree.
 pub fn gather_mirror(g: &Gather) -> Result<mirror::MirrorInputs> {
     ids::guard(&g.out, &g.tree)?;
+    if let Some(game) = &g.archive {
+        ids::guard(&g.out, game).context("the client's archive folder is read-only: put --out outside it")?;
+    }
     std::fs::create_dir_all(&g.out).with_context(|| format!("creating {}", g.out.display()))?;
     let server_path = g.mirror.as_ref().context("--mirror names the server record")?;
     let map = regmap::load(&g.tree)?;

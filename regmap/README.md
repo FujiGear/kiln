@@ -173,10 +173,10 @@ member the binder writes, its offset and size from the reflected layout. Per row
 read, probe written, read back, the value read first written back the same way (the bytes must be the base's again), and the byte
 spans the probe changed, which must lie inside the field's own members (a list's: inside its element 0; an array entry's: inside its
 element); each sample says its `"backend"` (`boot`, `live`). The proof (`"kind": "registry-client-offline"`) records the client exe,
-the regmap/common digest, the archive (its index's and resources' SHA-256 and whether it is the `.bak` pair) and each copy's
-SHA-256; every sample carries `"provenance": "client-offline"`. kilnctl takes it only on that exact exe, regmap/common and archive (it
-hashes the archive in `--archive` itself), only with samples of the client-local rows it can prove, each through the row's own
-back-end, and judges each sample as the lab's round trip plus the byte spans: passed `ok` (provenance client-offline), failed
+the regmap/common digest, the reflection dump's SHA-256 (`reflSha256`), the archive (its index's and resources' SHA-256 and whether
+it is the `.bak` pair) and each copy's SHA-256; every sample carries `"provenance": "client-offline"`. kilnctl takes it only on that
+exact exe, regmap/common, reflection dump and archive (it hashes the archive in `--archive` itself), only with samples of the
+client-local rows it can prove, each through the row's own back-end, and judges each sample as the lab's round trip plus the byte spans: passed `ok` (provenance client-offline), failed
 `changed`, none `unproven`. It produces nothing for shared rows: they keep the server lab and the mirror. regmap_check.py
 (`record_problems`, tools/check.sh) accepts `client-offline` only on a client record, only for a client-local row the record has
 `ok`; `provenBy` stays `lab` for a server record and `mirror` or `lab` for a client one.
