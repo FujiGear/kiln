@@ -219,4 +219,3 @@ every change; `"*"` for all), `list_json`. The stage composes a declared registr
 entries in the base); kiln.registry's `read`/`select` route a declared name to it; `field_info` says mapped; kiln.registry.live
 refuses a declared name's live edit and names `change`; registry.json shows a declared registry as the Host composed it last
 (a binder's entries after the stage apply the edits waiting for them, and the report is written again).
-

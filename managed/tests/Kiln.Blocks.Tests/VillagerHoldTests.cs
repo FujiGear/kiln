@@ -842,4 +842,3 @@ public sealed class VillagerHoldTests
         Assert.Equal([LabSpot], g.Returns);
     }
 }
-
