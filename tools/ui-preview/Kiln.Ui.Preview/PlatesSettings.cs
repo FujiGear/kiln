@@ -11,7 +11,7 @@ using System.Runtime.CompilerServices;
 
 namespace Kiln.UiPreview;
 
-internal static class PlatesSettings
+internal static unsafe class PlatesSettings
 {
     [ModuleInitializer]
     internal static void Register()
