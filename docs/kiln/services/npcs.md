@@ -755,7 +755,9 @@ until `Release`) Kiln keeps the villager at the spot, and **its home stays where
 
 What stays the game's: it arrives within about 2 to 3 m of the point (its walk's arrival radius, not Kiln's), on the
 nearest place its path grid reaches (a point inside a wall or between floors can end on the floor above: aim at open
-floor a step from the station); water, a player's building cursor and dialogue still interrupt it; a neighbour's call
+floor a step from the station). A spot with no walkable ground near it (in the air, inside rock) ends each walk at once
+where he stands, so he stays put while Kiln sends the GoTo again every 4 s, with no event (no teleport took him
+anywhere): put the spot on the ground, `Queries.GroundBelow` and `Queries.FindPath` say where; water, a player's building cursor and dialogue still interrupt it; a neighbour's call
 to chat still takes it a moment (then Kiln sends it back). **The way home:** the game teleports a villager home and lets
 it roam once it is farther from home than its template's larger radius + 1 m (`ActiveNpcStateSaved.spawnPosition`;
 51 m for the vanilla villagers, static RE: the FSM wrapper, docs/re/creatures.md §18). For a spot out there `HoldAt`
@@ -777,7 +779,10 @@ then Kiln takes him back to the spot with the engine's teleport (fast travel's: 
 `Release` him or give him another hold. The hold goes on either way: `IsHeld` stays true. Where Kiln's teleport lands
 (the game's ground search: the nearest walkable floor within about 10 m) counts as the spot from then on, also for a
 `HoldAt` at the same spot again, so no new walk of the unreachable spot starts the steps again. A teleport that leaves
-him on the spot, or moves him less than 4 m (the step's first, where he stands), is no move. Without kiln.world's
+him on the spot is no move; one that moves him less than 4 m (the step's first, where he stands) is none by itself, but
+the second such since he last stood on the spot is (a spot near his home: its "home" teleport moves him a few metres or
+centimetres, so before this he stood at home for the whole hold while every resent GoTo fed the steps; then `From` and
+`To` are close together). Without kiln.world's
 teleport (`Teleport.Available` false) the event comes and the GoTo walks him back. A spot beyond a leash Kiln could
 not widen on this build (the warning in kiln.log) has `Return` false to start with: the game's way home would take him
 straight back.

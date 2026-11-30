@@ -1265,6 +1265,61 @@ void test_skip_worker_hold_runs_no_worker() {
 
 }  // namespace
 
+// fix-hold-walk (dev.32, INT3g's lab): the counters line while the world runs. A held villager counts owned, sleep checks
+// and held awake at every update, so the line came every 250 steps (~4.2 s at the server's 60 a second, 860 lines an
+// hour per server) though nothing happened; the comment said about every 10 s while something changes.
+void test_counter_log() {
+    Stats s;
+    CounterLog log;
+    int lines = 0;
+    auto update = [&](int villagers) {  // one step of held villagers standing at their spot: the per-update counts only
+        for (int v = 0; v < villagers; ++v) {
+            s.workers.fetch_add(1);
+            s.owned.fetch_add(1);
+            s.commands.fetch_add(1);
+            s.sleep_checks.fetch_add(1);
+            s.held_awake.fetch_add(1);
+            s.kept_awake.fetch_add(1);
+            s.marks.fetch_add(3);
+            s.skipped_workers.fetch_add(1);
+        }
+    };
+    uint64_t step = 0;
+    for (; step < 60 * 120; ++step) {  // two minutes of two held villagers
+        update(2);
+        if (log.due(step, s)) ++lines;
+    }
+    CHECK_EQ(lines, 0);
+    CHECK(kCounterLogSteps >= 540 && kCounterLogSteps <= 660);  // about 10 s at 60 steps a second
+    // something happens (a decision): one line at the next look, then none while nothing more does
+    std::vector<uint64_t> at;
+    s.decisions.fetch_add(1);
+    for (uint64_t i = 0; i < 3 * kCounterLogSteps; ++i, ++step) {
+        update(2);
+        if (log.due(step, s)) at.push_back(step);
+    }
+    CHECK_EQ(at.size(), 1u);
+    // a decision every few steps: a line at most every kCounterLogSteps
+    at.clear();
+    for (uint64_t i = 0; i < 4 * kCounterLogSteps; ++i, ++step) {
+        update(2);
+        if (i % 5 == 0) s.decisions.fetch_add(1);
+        if (log.due(step, s)) at.push_back(step);
+    }
+    CHECK(at.size() >= 3 && at.size() <= 5);
+    for (size_t i = 1; i < at.size(); ++i) CHECK(at[i] - at[i - 1] >= kCounterLogSteps);
+    for (auto* c : {&s.paused, &s.resumes, &s.nested, &s.sleep_repeats, &s.manual, &s.dropped_intents, &s.stale}) {
+        c->fetch_add(1);
+        bool line = false;
+        for (uint64_t i = 0; i <= kCounterLogSteps; ++i, ++step) line = log.due(step, s) || line;
+        CHECK(line);
+    }
+    // the world-stop line still comes for a world where villagers were only held
+    Stats quiet;
+    quiet.owned.fetch_add(1);
+    CHECK(counters_total(quiet) != 0);
+}
+
 void test_state();  // state_test part, below
 
 int main(int argc, char** argv) {
@@ -1302,6 +1357,7 @@ int main(int argc, char** argv) {
     test_hold_keeps_awake_from_the_start();
     test_hold_takes_commands_without_suspending();
     test_skip_worker_hold_runs_no_worker();
+    test_counter_log();
     test_threads();
     test_state();
     std::printf("kiln.routines: %d passed, %d failed\n", g_pass, g_fail);

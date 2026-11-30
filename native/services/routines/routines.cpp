@@ -356,9 +356,9 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (!g_off.empty()) g_engine.clear();  // the layout failed while this step's list was made
 }
 
-// The hooks' counters in kiln.log: at a world's stop, and about every 10 s while they change (the keep-awake prefix's
-// marks, the pause and resume phases a player near an owned villager brings, the manual commands).
-uint64_t g_logged_sum = 0, g_logged_step = 0;
+// The hooks' counters in kiln.log: at a world's stop, and while the world runs when CounterLog (engine.h) says a line is
+// due.
+CounterLog g_counter_log;
 void log_counters(const char* when) {
     const Stats& s = g_engine.stats;
     RT_I("counters (%s): workers %llu, owned %llu, stale %llu, decisions %llu, paused %llu, resumed %llu, nested %llu, "
@@ -371,19 +371,8 @@ void log_counters(const char* when) {
          (unsigned long long)s.manual.load(), (unsigned long long)s.dropped_intents.load(), (unsigned long long)s.held_decisions.load(),
          (unsigned long long)s.held_awake.load(), (unsigned long long)s.skipped_workers.load());
 }
-uint64_t counters_sum() {
-    const Stats& s = g_engine.stats;
-    return s.owned.load() + s.decisions.load() + s.paused.load() + s.resumes.load() + s.kept_awake.load() + s.marks.load() + s.manual.load() +
-           s.held_awake.load() + s.skipped_workers.load();
-}
-
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
-    if (tick && tick->step - g_logged_step >= 250) {
-        const uint64_t sum = counters_sum();
-        if (sum != g_logged_sum) log_counters("running");
-        g_logged_sum = sum;
-        g_logged_step = tick->step;
-    }
+    if (tick && g_counter_log.due(tick->step, g_engine.stats)) log_counters("running");
     g_book.post();
     deliver();
     if (const uint64_t lost = g_book.dropped_task_events()) {
@@ -395,7 +384,7 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind != KILN_WORLD_SERVER || ev->event != KILN_WORLD_STOPPING) return;
-    if (counters_sum()) log_counters("world stops");
+    if (counters_total(g_engine.stats)) log_counters("world stops");
     g_book.stop();
     deliver();
     g_entity.clear();
