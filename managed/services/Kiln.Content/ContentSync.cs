@@ -230,6 +230,26 @@ public static unsafe class ContentSync
     private static string _announcedBalance = "";
     private static DateTime _balanceCheckAt;
     private static DateTime _exportAt;
+
+    /// <summary>kiln.internal.registry v5 (native/services/content/include/kiln_registry_host.h; Kiln-internal, this build's
+    /// kiln-content.dll only), read by offset: <c>balance_revision</c> at 88 moves once per store batch that changed a value of
+    /// gamedata section 8 (restoration and sync included). live-balance 4d.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 96)]
+    internal struct BalanceRevisionTable
+    {
+        [FieldOffset(0)] public uint Size;
+        [FieldOffset(4)] public uint Version;
+        [FieldOffset(88)] public delegate* unmanaged[Cdecl]<ulong> BalanceRevision;
+
+        public const string Name = "kiln.internal.registry";
+        public const uint Version5 = 5, SizeV5 = 96;
+    }
+
+    private static BalanceRevisionTable* _balanceTable;
+    // The revision the served export has (read just before it was built), the one the last step read, and when the next prompt
+    // balance export may go (at most one a second: a mod changing balance every step cannot flood the peers).
+    private static ulong _balanceExported, _balanceSeen;
+    private static DateTime _balancePromptAt;
     // A state is delivered to a peer when the peer answers it (any ack, a deferral or a refusal too), not when kiln.net took its
     // parts: kiln.net drops a frame the game refused for 2 s, and a game can lose one (EMBER #2). Until then the server sends it
     // again (AnswerWait*, MaxSends) and sends the parts the client asks for (ResendMsg). All under the Sent lock.
@@ -366,7 +386,29 @@ public static unsafe class ContentSync
     {
         if (_leavePending) Leave("left the server");
         if (_dirty || tick.Step % 25 == 0) ClientTick();
-        if (tick.Step % 25 == 0) ServerTick(tick.Step);
+        // live-balance 4d: a balance change goes out at the next step instead of the 10-second periodic export
+        if (BalanceMoved() || tick.Step % 25 == 0) ServerTick(tick.Step);
+    }
+
+    /// <summary>While this process serves content: one read of kiln-content's balance revision per step. True when it moved
+    /// since the served export was built and a prompt balance export may go now.</summary>
+    private static bool BalanceMoved()
+    {
+        var t = _balanceTable;
+        if (!_serving || t == null) return false;
+        _balanceSeen = t->BalanceRevision();
+        return _balanceSeen != _balanceExported && Clock() >= _balancePromptAt;
+    }
+
+    /// <summary>kiln.internal.registry v5 when this build's kiln-content.dll publishes it (exact version, its size), else null:
+    /// without it balance changes keep the periodic export's timing. Looked up at server ticks only.</summary>
+    private static BalanceRevisionTable* BalanceTable()
+    {
+        if (_balanceTable != null) return _balanceTable;
+        var t = (BalanceRevisionTable*)Backend.Current.Service(BalanceRevisionTable.Name, BalanceRevisionTable.Version5);
+        if (t != null && t->Version == BalanceRevisionTable.Version5 && t->Size >= BalanceRevisionTable.SizeV5 && t->BalanceRevision != null)
+            _balanceTable = t;
+        return _balanceTable;
     }
 
     // ------------------------------------------------------------------------------------------------- server ----
@@ -484,6 +526,7 @@ public static unsafe class ContentSync
         _export = _withoutBalance = null;
         _hasBalanceChanges = false;
         _exportAt = default;
+        _balancePromptAt = default;
         if (had || peers > 0) Log(LogLevel.Info, $"content sync: {why}: the served state and {peers} peer record(s) dropped");
     }
 
@@ -500,6 +543,9 @@ public static unsafe class ContentSync
             if (!role) return;
         }
         _serving = true;
+        // A balance change seen at this step is due now, at most once a second (armed here: an early return below waits too)
+        var balanceDue = BalanceTable() != null && _balanceSeen != _balanceExported && Clock() >= _balancePromptAt;
+        if (balanceDue) _balancePromptAt = Clock().AddSeconds(1);
         EnsureContentAdmission();
         var peers = Network.Peers;
         foreach (var entry in ContentHolds.ToArray())
@@ -520,14 +566,17 @@ public static unsafe class ContentSync
         // A Kiln-only template added (a hot load) is due at once: until a client acks a state built after it, kiln.net keeps
         // that template's entities from it (docs/kiln/network.md "Clients without Kiln").
         var templates = NetEngine.KilnTemplateCount;
-        // value-only changes (no new field, same generation) show up at the periodic export: every 10 s of wall time
+        // value-only changes (no new field, same generation) show up at the periodic export: every 10 s of wall time; a balance
+        // change (kiln-content's balance revision moved) at once, coalesced to one export per step and at most one a second
         var due = _export is null || _export.Generation != st.Generation || _export.Changed != st.Changed ||
                   (DateTime.UtcNow - _exportAt).TotalSeconds >= 10 ||
                   _export.MaxKiB != settings.MaxContentKiB || _export.SendContent != settings.SendContent ||
-                  _export.KilnTemplates != templates;
+                  _export.KilnTemplates != templates || balanceDue;
         if (due)
         {
             _exportAt = DateTime.UtcNow;
+            // read before the export: a change made while it is built moves the revision past this one and goes next
+            if (_balanceTable != null) _balanceExported = _balanceSeen = _balanceTable->BalanceRevision();
             Build(st, templates);
         }
         var e = _export;

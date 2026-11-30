@@ -29,6 +29,7 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     private static ulong _registryGeneration;
     private static int _applies;
     private static bool _balanceReady;
+    private static ulong _balanceRevision;  // kiln.internal.registry v5's balance_revision (live-balance 4d)
     private static readonly List<string> AppliedDocuments = [];
     private const string BalanceGuid = "82706b40-61b1-4b8f-8b23-dcec6971bda1";
 
@@ -39,6 +40,9 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
             ["balance"] = new JsonObject { ["available"] = _balanceReady, ["count"] = _balanceReady ? 1 : 0 } } };
         return CopyJson(json.ToJsonString(), buffer, cap, length);
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static ulong FakeBalanceRevision() => _balanceRevision;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeDefinitions(byte* buffer, nuint cap, nuint* length) => CopyJson("[]", buffer, cap, length);
@@ -139,7 +143,7 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
 
     public ContentSyncDeliveryTests()
     {
-        _registryExport = null; _registryGeneration = 1; _applies = 0; _balanceReady = true; AppliedDocuments.Clear();
+        _registryExport = null; _registryGeneration = 1; _applies = 0; _balanceReady = true; _balanceRevision = 0; AppliedDocuments.Clear();
         NetNative.TestTransport = _loop;
         NetEngine.TestServerRole = true;
         NetAdmission.TestGate = _gate;
@@ -162,6 +166,14 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         gameData->Definitions = &FakeDefinitions;
         Serve(GameDataNative.Service, gameData, typeof(Content), "_gd");
         Swap(typeof(Content), "_gdTried", false);
+
+        // kiln.internal.registry v5 (96 bytes), written by offset as kiln-content.dll publishes it: balance_revision at 88
+        var registryHost = (byte*)Alloc<RegistryHostV5>();
+        *(uint*)registryHost = 96;
+        *(uint*)(registryHost + 4) = 5;
+        *(delegate* unmanaged[Cdecl]<ulong>*)(registryHost + 88) = &FakeBalanceRevision;
+        Backend.Tables["kiln.internal.registry"] = (nint)registryHost;
+        Swap(typeof(ContentSync), "_balanceTable", Box((ContentSync.BalanceRevisionTable*)null));
 
         ContentSync.Start();  // once per process: the kiln:content channel and its handlers
         NetAdmission.ResetForTests();
@@ -656,5 +668,132 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         Later(61);
         ClientTick();
         Assert.True(Lines("missing 2-3"), string.Join("\n", Backend.Lines.TakeLast(5)));
+    }
+
+    // ---- live-balance 4d: a balance change goes out at the next step, not at the 10-second periodic export ----
+
+    [StructLayout(LayoutKind.Sequential, Size = 96)]
+    private struct RegistryHostV5 { private readonly byte _first; }
+
+    private static void Tick(ulong step) =>
+        typeof(ContentSync).GetMethod("Tick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [new TickInfo(step, 0, 0, 0, 0)]);
+
+    /// <summary>One world step as the service tick runs it (Tick: the client role when due, the server role when due), the frames
+    /// both ways, and the client's apply of what came.</summary>
+    private void Step(ulong step)
+    {
+        Tick(step);
+        _loop.Pump();
+        ClientTick();
+        _loop.Pump();
+    }
+
+    private static string Balanced(int cap, int item = 90) => new JsonObject {
+        ["format"] = 1, ["@fields"] = 2,
+        ["items"] = new JsonObject { ["0x00000111"] = new JsonObject { ["maxStackSize"] = item } },
+        ["balance"] = new JsonObject { [BalanceGuid] = new JsonObject { ["@name"] = "Balance", ["playerLevelCap"] = cap } }
+    }.ToJsonString();
+
+    private static int? LastAppliedCap() => AppliedDocuments.Select(j => JsonNode.Parse(j)!["balance"]?[BalanceGuid]?["playerLevelCap"])
+        .LastOrDefault(n => n is JsonValue)?.GetValue<int>();  // a matchServer reset ({"mul": 1}) is not a server value
+
+    private int StatesSent()
+    {
+        lock (_loop.Sent)
+            return _loop.Sent.Where(s => s.To == Peer && PartIndex(s.Frame) >= 0)
+                .Select(s => { IsContent(s.Frame, 0, out var r); return ContentSync.PartMsg.Decode(ref r).StateId; }).Distinct().Count();
+    }
+
+    /// <summary>A joined capable client applied the server's first state (cap 50) at step 25.</summary>
+    private NetPeer JoinedWithBalance(bool capable = true)
+    {
+        _balanceReady = capable;
+        var peer = Join();
+        _registryExport = Balanced(50);
+        _balanceRevision = 1;
+        Step(25);
+        Assert.Equal(capable ? 50 : null, LastAppliedCap());
+        return peer;
+    }
+
+    [Fact]
+    public void A_balance_value_change_reaches_a_joined_client_at_the_next_step()
+    {
+        JoinedWithBalance();
+        _registryExport = Balanced(60);  // value only: same generation, same field count
+        _balanceRevision++;
+        Later(2);
+        Step(26);
+        Assert.Equal(60, LastAppliedCap());
+    }
+
+    [Fact]
+    public void A_non_balance_value_change_still_waits_for_the_periodic_export()
+    {
+        JoinedWithBalance();
+        var applies = _applies;
+        var states = StatesSent();
+        _registryExport = Balanced(50, item: 91);  // an item's value only; the balance revision does not move
+        Later(2);
+        for (ulong step = 26; step <= 50; step++) Step(step);
+        Assert.Equal(states, StatesSent());
+        Assert.Equal(applies, _applies);
+        Swap(typeof(ContentSync), "_exportAt", DateTime.MinValue);  // the periodic export
+        Step(75);
+        Assert.Equal(states + 1, StatesSent());
+    }
+
+    [Fact]
+    public void Several_balance_changes_inside_one_step_make_one_export()
+    {
+        JoinedWithBalance();
+        var states = StatesSent();
+        _registryExport = Balanced(61); _balanceRevision++;
+        _registryExport = Balanced(62); _balanceRevision++;
+        _registryExport = Balanced(63); _balanceRevision++;
+        Later(2);
+        Step(26);
+        Step(27);
+        Assert.Equal(states + 1, StatesSent());
+        Assert.Equal(63, LastAppliedCap());
+    }
+
+    [Fact]
+    public void Prompt_balance_exports_are_capped_at_one_a_second_and_later_changes_ride_the_next()
+    {
+        JoinedWithBalance();
+        Later(2);
+        _registryExport = Balanced(61); _balanceRevision++;
+        Step(26);
+        Assert.Equal(61, LastAppliedCap());
+        var states = StatesSent();
+        for (ulong step = 27; step < 37; step++)  // a mod changing balance every step, inside the same second
+        {
+            _registryExport = Balanced(60 + (int)step); _balanceRevision++;
+            Later(0.04);
+            Step(step);
+        }
+        Assert.Equal(states, StatesSent());
+        Assert.Equal(61, LastAppliedCap());
+        Later(1);
+        Step(37);
+        Assert.Equal(states + 1, StatesSent());
+        Assert.Equal(96, LastAppliedCap());  // the last change of that second
+    }
+
+    [Fact]
+    public void A_peer_without_balance_support_gets_nothing_new_from_a_prompt_balance_export()
+    {
+        var peer = JoinedWithBalance(capable: false);
+        var parts = PartsSent();
+        var applies = _applies;
+        _registryExport = Balanced(60);
+        _balanceRevision++;
+        Later(2);
+        Step(26);
+        Step(27);
+        Assert.Equal(parts, PartsSent());
+        Assert.Equal(applies, _applies);
+        Assert.Contains(peer.Id, BalanceNotSynchronizedPeers());
     }
 }

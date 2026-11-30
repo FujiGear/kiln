@@ -420,6 +420,10 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
 std::vector<Conflict> store_conflicts();  // a stand-in layer (kStandInSeq) is never a conflict's loser: it stands for the game's value
 uint32_t store_changed();  // slots whose current bytes differ from the original
 uint64_t store_generation();  // changes with every change of a slot (what store_changed and store_conflicts count follows it)
+// live-balance 4d: +1 once per store batch (store_flush) that changed a value of gamedata section 8, balance (any of its leaves;
+// restoration, owner removal and sync included); identical values, failed writes and other sections never move it. Any thread
+// (an atomic load): kiln.internal.registry v5 balance_revision, which content sync reads each step to send balance at once.
+uint64_t store_balance_revision();
 // Puts made on this thread while one lives are leaf values (a number, a flag, an enum, a reference or id: nothing a path through
 // memory is resolved by), so they leave store_layout_pending as it is (EMBER #3). A put with an evaluation is never one.
 struct StoreLeafPuts {

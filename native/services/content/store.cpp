@@ -25,6 +25,8 @@ std::map<uintptr_t, Slot> g_slots;
 std::vector<uintptr_t> g_dirty;  // the slots a flush writes, so that it costs what changed and not what the store holds
 uint64_t g_gen = 0;              // +1 per change of any slot (store_generation)
 uint64_t g_below_gen = 0;        // +1 per change of what a registry layer is computed over (store_below_generation)
+// live-balance 4d: +1 per flush that changed a balance value (store_balance_revision); read without the lock, on any thread
+std::atomic<uint64_t> g_balance_revision{0};
 
 // The slot at addr or the first after it, from `from` (a slot at or before addr): a few steps forward when addresses come in
 // order and close together (a turn's slots: a table's fields side by side), else the map's own search.
@@ -903,6 +905,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     // What is in memory now, whatever happened.
 #if KC_GAMEDATA
     bool balance_changed = false, durability_changed = false;  // kiln.progression's leaves, kiln.items' (live-balance 4c)
+    bool balance_moved = false;  // any balance leaf (live-balance 4d: content sync's revision)
 #endif
     const Registry& items = reg(KILN_CONTENT_ITEMS);
     const Field* max_stack = items.schema.find("maxStackSize");
@@ -912,6 +915,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
         if (rd(it->first, now, s.n)) {
 #if KC_GAMEDATA
             if (s.kind == GD_KIND_BASE + KILN_GD_BALANCE && std::memcmp(s.current, now, s.n) != 0) {
+                balance_moved = true;
                 if (gd_balance_progression_field(s.field)) balance_changed = true;
                 if (gd_balance_items_field(s.field)) durability_changed = true;
             }
@@ -930,6 +934,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     if (!dirty.empty()) ++g_gen;
 #if KC_GAMEDATA
     // All leaves have landed before consumers re-read the pair. No-op, failed and unrelated writes never notify.
+    if (balance_moved) g_balance_revision.fetch_add(1, std::memory_order_acq_rel);  // once per batch, every leaf landed
     if (balance_changed) gd_section_written(KILN_GD_BALANCE);
     if (durability_changed) gd_balance_items_written();  // once per batch, after all of it, as above
 #endif
@@ -940,6 +945,8 @@ uint64_t store_generation() {
     std::lock_guard lock(g_mu);
     return g_gen;
 }
+
+uint64_t store_balance_revision() { return g_balance_revision.load(std::memory_order_acquire); }
 
 uint32_t store_changed() {
     std::lock_guard lock(g_mu);
