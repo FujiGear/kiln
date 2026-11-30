@@ -245,6 +245,35 @@ public sealed class VisualSourceTests : IDisposable
     }
 
     [Fact]
+    public void An_item_is_its_debug_name_in_any_case_never_a_display_name()
+    {
+        var previous = SettingItems.WorldLookup;
+        try
+        {
+            var crate = new ItemInfo(new ItemId(0x1234abcd), "my-mod.crate", "Stout Crate", 20, ItemCategory.Materials, ItemRarity.Common,
+                IsGear: false, LevelMin: 0, LevelMax: 0, EquipSlot: 0, Flags: 0, Guid: Guid.Empty);
+            var resin = new ItemInfo(new ItemId(0xf4f57bb1), "Material_T1_Resin", "Resin", 50, ItemCategory.Materials, ItemRarity.Common,
+                IsGear: false, LevelMin: 0, LevelMax: 0, EquipSlot: 0, Flags: 0, Guid: Guid.Empty);
+            // as Items.Lookup answers in a host's world: debug names in any case, and display names too
+            SettingItems.WorldLookup = text => text.ToLowerInvariant() switch
+            {
+                "my-mod.crate" or "stout crate" => crate,
+                "material_t1_resin" or "resin" => resin,
+                _ => null,
+            };
+            Assert.Equal(new ItemId(0xf4f57bb1), SettingItems.LookupItem("material_t1_resin"));  // the catalog Kiln ships, any case
+            Assert.Equal(new ItemId(0x1234abcd), SettingItems.LookupItem("My-Mod.Crate"));        // a mod's new item, by its debug name
+            // a display name would be item slots in the host's world only (a list in the main menu, on a joined client): never
+            Assert.Null(SettingItems.LookupItem("Resin"));
+            Assert.Null(SettingItems.LookupItem("Stout Crate"));
+        }
+        finally
+        {
+            SettingItems.WorldLookup = previous;
+        }
+    }
+
+    [Fact]
     public void Units_reach_the_slider_and_Kilns_percent_stays_attached()
     {
         Assert.Equal(" m", Field("trackingRadius").Unit);

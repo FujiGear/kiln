@@ -117,7 +117,9 @@ internal static class SettingVisuals
                 {
                     if (where?.Invoke() is { } named)
                         SettingItems.WarnOnce(named + "|" + items[i], () => $"{named}: the item \"{items[i]}\" of option {options[i]} is not known " +
-                            "(a debug name like \"Material_T1_Resin\" or an id like \"0xf4f57bb1\"); the setting shows a list instead of item slots", warn);
+                            "here (a debug name like \"Material_T1_Resin\" or an id like \"0xf4f57bb1\"; a mod's new item is known by " +
+                            "its debug name only once the world's items are loaded, by its id wherever Kiln knows its name); the setting " +
+                            "shows a list instead of item slots", warn);
                     return (SettingVisual.None, plain);
                 }
                 withItems[i] = plain[i] with
@@ -148,6 +150,9 @@ internal static class SettingItems
 
     /// <summary>The picture of an item for its slot (Ui.ItemImage; the preview gives the plates' pictures).</summary>
     internal static Func<ItemId, UiImage?> Picture = Ui.ItemImage;
+
+    /// <summary>The world's item by a text (Items.Lookup: ids, debug names, display names; tests replace it).</summary>
+    internal static Func<string, ItemInfo?> WorldLookup = Items.Lookup;
 
     /// <summary>How long a text no item matched waits before it is looked up again (the world's items arrive later).</summary>
     internal const long RetryMs = 5000;
@@ -206,8 +211,10 @@ internal static class SettingItems
     }
 
     // "0x5b9329b8" or a decimal id: that item when Kiln knows its name (a game item or kiln.content's); else a debug name of
-    // the catalog Kiln ships (any client, no world needed), then the world's registry (Items.Lookup: new items, display names)
-    private static ItemId? LookupItem(string text)
+    // the catalog Kiln ships (any client, no world needed), then of the world's registry (a mod's new items). Never a display
+    // name: Items.Lookup also takes "Resin", but only where a world's catalog is loaded, so an option named that way would be
+    // item slots in the host's world and a list on a joined client or in the main menu.
+    internal static ItemId? LookupItem(string text)
     {
         var s = text.Trim();
         uint raw;
@@ -223,6 +230,6 @@ internal static class SettingItems
             Volatile.Write(ref _debug, debug);
         }
         if (debug.TryGetValue(s, out var shipped)) return new ItemId(shipped);
-        return Items.Lookup(s)?.Id;
+        return WorldLookup(s) is { } world && string.Equals(world.Name, s, StringComparison.OrdinalIgnoreCase) ? world.Id : null;
     }
 }

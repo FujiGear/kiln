@@ -533,7 +533,12 @@ internal sealed partial class PageSettings : IKilnPage
             ui.StateBadge(KilnText.T("settingspage.marker.restart"), UiTone.Warn, new UiWidgetOptions { Compact = true });
         }
         else if (note is not null) SettingsDraw.Text(ui, t, x0, y + 44 * s * g, note, GameTextStyle.UiSecondary, UiToken.Sub);
-        if (f.Error is { } err) SettingsDraw.Text(ui, t, x0, y + h - 2 * s, SettingsDraw.Fit(ui, err, GameTextStyle.UiSecondary, x1 - x0), GameTextStyle.UiSecondary, UiToken.Bad);
+        // (a second line of tiles reaches the error's line: the error then stays left of them)
+        if (f.Error is { } err)
+        {
+            var errorW = x1 - x0 - (tiles is { Lines: > 1 } ? cw + 24 * s : 0);
+            SettingsDraw.Text(ui, t, x0, y + h - 2 * s, SettingsDraw.Fit(ui, err, GameTextStyle.UiSecondary, errorW), GameTextStyle.UiSecondary, UiToken.Bad);
+        }
 
         var key = FieldKey(f.Key);
         var focusHere = false;
@@ -633,6 +638,7 @@ internal sealed partial class PageSettings : IKilnPage
             var it = ui.LastItem;
             (focused, hovered) = (it.Focused, it.Hovered);
         }
+        using var scope = ui.Id(f.Key);  // the tiles' ids under the field's: no new strings each frame
         for (var i = 0; i < f.Choices.Count; i++)
         {
             var c = f.Choices[i];
@@ -641,7 +647,7 @@ internal sealed partial class PageSettings : IKilnPage
             if (focusHere && i == Math.Max(0, chosen)) ui.FocusKeyboardHere();
             ui.PlaceNextWidget(x0, y0, tx1, ty1);
             var options = new UiWidgetOptions { Selected = i == chosen, Disabled = !f.Editable };
-            var clicked = ui.ItemSlotTile("##" + f.Key + "#" + i.ToString(CultureInfo.InvariantCulture),
+            var clicked = ui.ItemSlotTile(TileId(i),
                 f.Visual == SettingVisual.Items ? SettingItems.Picture(c.Item) : null, f.Visual == SettingVisual.Items ? c.Rarity : null, options);
             var st = ui.LastWidget;
             if (c.Swatch is { } colour)
@@ -656,6 +662,21 @@ internal sealed partial class PageSettings : IKilnPage
             if (clicked && i != chosen) _editor.Change(_target, owner.Id, f, c.Value, false, ctx.NowMs);
         }
         return (focused, hovered);
+    }
+
+    private static string[] _tileIds = [];
+
+    // "##t0", "##t1", ...: made once per index (render thread)
+    private static string TileId(int i)
+    {
+        if (i >= _tileIds.Length)
+        {
+            var more = new string[Math.Max(i + 1, _tileIds.Length * 2)];
+            _tileIds.CopyTo(more, 0);
+            for (var k = _tileIds.Length; k < more.Length; k++) more[k] = "##t" + k.ToString(CultureInfo.InvariantCulture);
+            _tileIds = more;
+        }
+        return _tileIds[i];
     }
 
     /// <summary>A picker's width in pixels in a row <paramref name="rowPx"/> pixels wide (style.css .toggle, .ranger, .select, a
