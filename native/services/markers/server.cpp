@@ -65,6 +65,8 @@ Server::Spec1 spec_of(const Record& rec, uint64_t serial) {
     s.rgba = rec.rgba;
     s.priority = rec.priority;
     s.label_mode = rec.label_mode;
+    s.text_style = rec.text_style;
+    s.show_icon = rec.show_icon;
     s.follow = serial;
     s.text.assign(rec.text.data(), rec.text.size());
     return s;
@@ -318,7 +320,7 @@ void Server::world_stopping() {
 KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r) {
     if (!result_ok(r)) return KILN_ERR_INVALID_ARGUMENT;
     reset(r);
-    if (!spec || spec->size < sizeof(KilnMarkerSpec)) return bad_arg(r, "spec.size is smaller than KilnMarkerSpec v1");
+    if (!spec || spec->size < offsetof(KilnMarkerSpec, text_style)) return bad_arg(r, "spec.size is smaller than KilnMarkerSpec v1");
     if (!available_.load()) return off(r, "markers.send");
     if (env_.on_server_thread && !env_.on_server_thread()) {
         std::snprintf(r->reason, sizeof r->reason, "send runs on the server's tick thread");
@@ -863,6 +865,8 @@ void Server::release_owner(KilnOwner owner) {
 
 KilnResult Server::peer_up(const KilnMarkerPeer& p) {
     if (p.role != kRoleServer) return KILN_ERR_INVALID_ARGUMENT;
+    const uint16_t schema = p.route == kRouteLoopback ||
+        (p.size >= offsetof(KilnMarkerPeer, record_schema) + sizeof(p.record_schema) && p.record_schema >= 2) ? 2 : 1;
     std::lock_guard g(mu_);
     if (Link* l = find_peer(p.peer)) {
         if (l->generation == p.generation) {  // the same connection: flags, player, limits (idempotent)
@@ -870,6 +874,10 @@ KilnResult Server::peer_up(const KilnMarkerPeer& p) {
             // entity): a connection carries one player and a new character comes with a new connection, so the
             // per-player layer stays; Send(player) resolves the current id at admission (review question, 2026-11-22).
             const bool gained = !(l->flags & kHasPlayer) && (p.flags & kHasPlayer);
+            if (l->record_schema != schema) {
+                reset_data(*l); // do not retry packets encoded in the previous schema
+                l->record_schema = schema;
+            }
             l->route = p.route;
             l->entity = p.entity;
             l->flags = p.flags;
@@ -885,6 +893,7 @@ KilnResult Server::peer_up(const KilnMarkerPeer& p) {
     auto l = std::make_unique<Link>();
     l->peer = p.peer;
     l->generation = p.generation;
+    l->record_schema = schema;
     l->route = p.route;
     l->entity = p.entity;
     l->flags = p.flags;
@@ -942,6 +951,7 @@ void Server::decide_catalog(Link& l) {
 
 wire::Header Server::header(const Link& l, uint64_t seq) const {
     wire::Header h;
+    h.schema = l.record_schema;
     h.server_epoch = epoch_;
     h.client_nonce = l.nonce;
     h.sequence = seq;
@@ -1168,6 +1178,8 @@ wire::Record Server::to_wire(const EKey& k, const ViewRow& v) const {
     r.rgba = v.spec.rgba;
     r.icon = v.spec.icon;
     r.label_mode = static_cast<uint8_t>(v.spec.label_mode);
+    r.text_style = v.spec.text_style;
+    r.show_icon = v.spec.show_icon;
     r.followed = v.spec.follow ? 1 : 0;
     r.source_reason = static_cast<uint16_t>(v.reason);
     r.x = v.px;
@@ -1234,7 +1246,7 @@ void Server::build_snapshot(Link& l, uint64_t now) {
     }
     wire::SnapEnd e;
     e.snapshot_id = id;
-    e.digest = wire::snapshot_digest(recs);
+    e.digest = wire::snapshot_digest(recs, l.record_schema);
     packets.push_back(Packet{wire::kSnapEnd, wire::encode_snap_end(header(l, seq), e)});
     l.view = std::move(view);
     l.dirty.clear();

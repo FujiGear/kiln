@@ -63,6 +63,8 @@ public static unsafe partial class Markers
                 Rgba = marker.Rgba,
                 Priority = marker.Priority,
                 MapLabelMode = (uint)marker.MapLabel,
+                TextStyle = (uint)marker.TextStyle,
+                ShowIcon = marker.ShowIcon ? (byte)1 : (byte)0,
                 Text = new NativeStr { Ptr = x, Len = (nuint)text.Length },
             };
             rc = t->SetLocal(owner, &s, &r);

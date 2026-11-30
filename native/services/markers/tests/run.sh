@@ -42,6 +42,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
   "$here/surfaces_test.cpp" "$src/select.cpp" "$src/visibility.cpp" "$src/map_list.cpp" -o "$out/surfaces_test"
 "$out/surfaces_test"
 
+# The world draw decision on a fake render table (v4 styles, v3 fallback, icon optional).
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$src" -I"$abi" \
+  "$here/world_label_test.cpp" -o "$out/world_label_test"
+"$out/world_label_test"
+
 # S3, following an entity (M05/M06 mechanics): the watch table on a fake world and storage (serials, leases, same-id
 # recreation, a missing transform and its recovery, destroy terminal, quotas, epochs, world stop), the explicit-world reader
 # and its layout check against a fake kiln.types, the local store following an entity, and the observers on four threads

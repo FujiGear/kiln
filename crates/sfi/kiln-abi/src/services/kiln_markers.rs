@@ -75,6 +75,8 @@ pub struct KilnMarkerSpec {
     pub priority: i32,
     pub map_label_mode: u32,
     pub text: KilnStr,
+    pub text_style: u32,
+    pub show_icon: u8,
 }
 
 #[repr(C)]
@@ -198,6 +200,7 @@ pub struct KilnMarkerPeer {
     pub flags: u32,
     pub reserved: u32,
     pub generation: u64,
+    pub record_schema: u32,
 }
 
 #[repr(C)]

@@ -36,6 +36,7 @@
 #include "map_list.h"
 #include "select.h"
 #include "visibility.h"
+#include "world_label.h"
 
 namespace kmk {
 
@@ -44,6 +45,7 @@ namespace {
 constexpr char kMap[] = "markers.map";
 constexpr char kCompass[] = "markers.compass";
 constexpr char kWorld[] = "markers.world";
+constexpr char kTextStyles[] = "markers.text_styles";
 constexpr char kNameplates[] = "markers.nameplates";
 constexpr char kMapText[] = "markers.map_text";
 constexpr char kMapColor[] = "markers.map_color";
@@ -463,6 +465,8 @@ struct Drawable {
     double from[3] = {0, 0, 0}, to[3] = {0, 0, 0};  // smoothed over 100 ms from the drawn position to the newest
     float height = 0;
     uint32_t rgba = 0xffffffffu;
+    uint32_t text_style = 0;
+    uint8_t show_icon = 1;
     std::string text;
 };
 struct FrameSnap {
@@ -536,10 +540,7 @@ void KILN_CALL on_frame(const KilnUiFrame* f, void*) {
         p[1] += d.height;
         float out[3];
         if (!g_render->world_to_screen(p, f->width, f->height, out)) continue;  // behind the near plane
-        diamond(out[0], out[1], 5 * scale, d.rgba);
-        if (!d.text.empty())
-            g_render->text(out[0], out[1] - 24 * scale, d.rgba, 14 * scale, KILN_RENDER_TEXT_CENTER_X | KILN_RENDER_TEXT_OUTLINE,
-                           KilnStr{d.text.data(), d.text.size()});
+        draw_world_label(*g_render, out[0], out[1], scale, d.rgba, d.text, d.text_style, d.show_icon != 0);
     }
     if (!s->compass.empty()) {
         const Strip st = strip_of(f->width, scale);
@@ -615,6 +616,8 @@ void post_frame(const std::vector<uint32_t>& world, const std::vector<uint32_t>&
             for (int k = 0; k < 3; ++k) d.from[k] = d.to[k];
         d.height = r.rec.height;
         d.rgba = r.rec.rgba;
+        d.text_style = r.rec.text_style;
+        d.show_icon = r.rec.show_icon;
         d.text.assign(r.rec.text.data(), r.rec.text.size());
         Segment seg;
         for (int k = 0; k < 3; ++k) seg.from[k] = d.from[k], seg.to[k] = d.to[k];
@@ -636,11 +639,11 @@ void post_frame(const std::vector<uint32_t>& world, const std::vector<uint32_t>&
 void surfaces_ready() {
     if (g.side != KILN_SIDE_CLIENT) {
         static const char kSide[] = "drawn and native map surfaces are a game client's; a server sends markers (markers.send)";
-        for (const char* name : {kMap, kCompass, kWorld, kNameplates}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
+        for (const char* name : {kMap, kCompass, kWorld, kNameplates, kTextStyles}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
         return;
     }
-    g_render = static_cast<const KilnRenderApi*>(g.api->service(str(KILN_RENDER_SERVICE), KILN_RENDER_VERSION));
-    if (g_render && g_render->header.size < sizeof(KilnRenderApi)) g_render = nullptr;
+    g_render = static_cast<const KilnRenderApi*>(g.api->service(str(KILN_RENDER_SERVICE), 1));
+    if (g_render && g_render->header.size < offsetof(KilnRenderApi, outline)) g_render = nullptr;
     g_uiapi = static_cast<const KilnUiApi*>(g.api->service(str(KILN_UI_SERVICE), KILN_UI_VERSION));
     g_ui_status = g_uiapi && g_uiapi->header.size >= offsetof(KilnUiApi, status) + sizeof(g_uiapi->status) && g_uiapi->status;
     map_setup();
@@ -655,6 +658,11 @@ void surfaces_ready() {
         else
             report(name, KILN_CAP_UNAVAILABLE, g_drawn_reason, g_drawn_off.c_str());
     }
+    if (g_drawn_ok && has_text_styles(g_render))
+        report(kTextStyles, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+    else
+        report(kTextStyles, KILN_CAP_UNAVAILABLE, g_drawn_ok ? KILN_CAP_REASON_SERVICE_MISSING : g_drawn_reason,
+               g_drawn_ok ? "needs kiln.render v4 text_styled" : g_drawn_off.c_str());
     g.sw->compass.store(g_drawn_ok);
     g.sw->world.store(g_drawn_ok);
     update_nameplates_row();
