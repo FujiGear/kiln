@@ -178,6 +178,18 @@ void tell_changes(const WriteJob& job, const WriteType& type, EngineStore& store
     store.before_size = 0;
 }
 
+// A successful pair's marks share one watcher scratch buffer. Restore the particular changed component's snapshot
+// before notifying it; tell_changes uses the supplied type and the job's entity, ticket and mod, not job.component.
+void tell_pair_component(const WriteJob& job, const WriteType& type, const std::vector<uint8_t>& before,
+                         const std::vector<uint8_t>& after, EngineStore& store) {
+    store.before_size = 0;
+    const auto* t = g_changes.load(std::memory_order_acquire);
+    if (before == after || before.size() > KILN_WATCH_MAX_BYTES || !kiln_component_watched(t, job.entity, watched_index(type.name))) return;
+    std::memcpy(store.before, before.data(), before.size());
+    store.before_size = static_cast<uint32_t>(before.size());
+    tell_changes(job, type, store);
+}
+
 // Once per world: every accessor must be the type the component map says, as kiln.items checks its own.
 bool verify(ProgramCtx* ctx, const uint64_t* iter) {
     const uintptr_t storage = *reinterpret_cast<const uintptr_t*>(ctx->job);
@@ -294,8 +306,21 @@ void KILN_CALL writes_update(KilnProgramCtx* c, void*) {
                 continue;
             }
             store.before_size = 0;
-            const bool hold = write_run(job, known ? &type : nullptr, state, store);
-            if (job.status == KILN_WORLD_WRITE_DONE && known) tell_changes(job, type, store);  // 07 S7: a watch's Kiln origin
+            bool hold = false;
+            if (job.component_b) {
+                WriteType type_b;
+                uint32_t state_b = 0;
+                const bool known_b = g_types.lookup(job.mod, job.component_b, &type_b, &state_b);
+                write_run_pair(job, known ? &type : nullptr, state, known_b ? &type_b : nullptr, state_b, store);
+                store.before_size = 0;
+                if (job.status == KILN_WORLD_WRITE_DONE) {
+                    tell_pair_component(job, type, job.before, job.after, store);
+                    tell_pair_component(job, type_b, job.before_b, job.after_b, store);
+                }
+            } else {
+                hold = write_run(job, known ? &type : nullptr, state, store);
+                if (job.status == KILN_WORLD_WRITE_DONE && known) tell_changes(job, type, store);  // 07 S7: a watch's Kiln origin
+            }
             if (hold) q.hold(std::move(job));
             else q.complete(std::move(job), step);
         }
@@ -307,12 +332,16 @@ void KILN_CALL writes_update(KilnProgramCtx* c, void*) {
     for (WriteQueue* q : {&g_queue, &g_gate_queue})
         if (q->not_run() > 0)
             q->watch([&](const WriteJob& job) {
-                WriteType type;
-                uint32_t state = 0;
-                if (!g_types.lookup({}, job.component, &type, &state) || state != KILN_WORLD_WRITES_READY) return true;  // refused when it runs
-                const uint8_t* data = nullptr;
-                uint32_t size = 0;
-                return !store.read(job.entity, type, &data, &size) || (data && size);  // a faulting read is reported by its run
+                for (uint32_t hash : {job.component, job.component_b}) {
+                    if (!hash) continue;  // single jobs have no second component
+                    WriteType type;
+                    uint32_t state = 0;
+                    if (!g_types.lookup({}, hash, &type, &state) || state != KILN_WORLD_WRITES_READY) continue;  // refused when it runs
+                    const uint8_t* data = nullptr;
+                    uint32_t size = 0;
+                    if (store.read(job.entity, type, &data, &size) && (!data || !size)) return false;  // faults are reported by its run
+                }
+                return true;
             });
     g_queue.end_update();
     g_gate_queue.end_update();
@@ -637,7 +666,7 @@ bool writes_now(uint32_t entity, uint32_t component, KilnWorldChangeFn change, v
     return true;
 }
 
-// The synchronous pair counterpart: both components use this update's tracked access, without a queued variant.
+// The synchronous pair counterpart: both components use this update's tracked access.
 bool writes_now_pair(uint32_t entity, uint32_t component_a, uint32_t component_b, WritePairChangeFn change,
                      void* user, uint32_t* status) {
     if (!t_in_writes || !t_now || !change || !entity) return false;
@@ -658,23 +687,14 @@ bool writes_now_pair(uint32_t entity, uint32_t component_a, uint32_t component_b
     EngineStore& store = *t_now->store;
     store.before_size = 0;
     write_run_pair(job, known_a ? &a : nullptr, state_a, known_b ? &b : nullptr, state_b, store);
-    // mark B replaced the store's single watcher scratch buffer. Restore each changed component's own snapshot.
     store.before_size = 0;
     if (job.status == KILN_WORLD_WRITE_DONE) {
-        auto tell = [&](const WriteType& type, const std::vector<uint8_t>& before, const std::vector<uint8_t>& after) {
-            const auto* t = g_changes.load(std::memory_order_acquire);
-            if (before == after || before.size() > KILN_WATCH_MAX_BYTES || !kiln_component_watched(t, entity, watched_index(type.name))) return;
-            WriteJob changed;
-            changed.owner = job.owner;
-            changed.entity = job.entity;
-            changed.component = type.hash;
-            changed.mod = job.mod;
-            std::memcpy(store.before, before.data(), before.size());
-            store.before_size = static_cast<uint32_t>(before.size());
-            tell_changes(changed, type, store);
-        };
-        tell(a, job.before_a, job.after_a);
-        tell(b, job.before_b, job.after_b);
+        WriteJob changed;
+        changed.owner = job.owner;
+        changed.entity = job.entity;
+        changed.mod = job.mod;
+        tell_pair_component(changed, a, job.before_a, job.after_a, store);
+        tell_pair_component(changed, b, job.before_b, job.after_b, store);
     }
     *status = job.status;
     return true;
@@ -690,6 +710,44 @@ KilnResult KILN_CALL write_submit(KilnOwner owner, const KilnWorldWriteRequest* 
 
 // The Gate's frame binder (gate_frame.cpp): the same request into the Gate's own queue (run after the old paths')
 KilnResult gate_write_submit(const KilnWorldWriteRequest* r, uint64_t* out) { return submit_into(g_gate_queue, g_owner, r, out); }
+
+// Internal pair jobs share the Gate queue's existing bounds, ordering, lifetime rules and ticket accounting.
+KilnResult gate_write_submit_pair(uint32_t entity, uint32_t component_a, uint32_t component_b, WritePairChangeFn change,
+                                  void* user, uint64_t* ticket) {
+    if (ticket) *ticket = 0;
+    if (!entity || !component_a || !component_b || !change) return KILN_ERR_INVALID_ARGUMENT;
+    if (!writes_available()) return KILN_ERR_UNAVAILABLE;
+    if (t_in_writes || t_in_program || !g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!g_changes_asked.exchange(true)) g_changes.store(kiln_component_changes_find(g_api), std::memory_order_release);
+    WriteJob job;
+    job.owner = g_owner;
+    job.entity = entity;
+    job.component = component_a;
+    job.component_b = component_b;
+    job.pair_change = change;
+    job.user = user;
+    const uint64_t step = g_internal_runs.load(std::memory_order_relaxed);
+    job.epoch = g_epoch.load();
+    if (g_generations.load()) {
+        uint32_t size = 0;
+        const void* p = component(job.entity, spawn_time_hash(), &size);
+        job.has_generation = p && size == 8 && seh_copy(&job.generation, p, 8);
+    }
+    for (uint32_t hash : {component_a, component_b}) {
+        WriteType type;
+        uint32_t state = 0;
+        const bool known = g_types.lookup(job.mod, hash, &type, &state);
+        if (g_broken.load()) state = KILN_WORLD_WRITES_OFF;
+        if (state != KILN_WORLD_WRITES_READY) {
+            const bool never = state == KILN_WORLD_WRITES_OFF || state == KILN_WORLD_WRITES_PENDING;
+            job.status = never ? KILN_WORLD_WRITE_DROPPED : KILN_WORLD_WRITE_NOT_DECLARED;
+            job.reason = write_refusal(state, known ? std::string_view(type.name) : std::string_view(), job.mod);
+            if (state == KILN_WORLD_WRITES_LIST_REFUSED) job.reason += ": " + g_types.list_refusal(job.mod);
+            return g_gate_queue.reject(std::move(job), step, ticket);
+        }
+    }
+    return g_gate_queue.submit(std::move(job), step, ticket);
+}
 
 namespace {
 KilnResult submit_into(WriteQueue& queue, KilnOwner owner, const KilnWorldWriteRequest* r, uint64_t* out) {

@@ -251,12 +251,16 @@ class WriteDeclarations {
 
 // ---- one request ----------------------------------------------------------------------------------------------
 
+using WritePairChangeFn = bool (*)(uint8_t* a, uint32_t a_size, uint8_t* b, uint32_t b_size, void* user);
+
 struct WriteJob {
     uint64_t ticket = 0;
     KilnOwner owner = 0;
     uint32_t entity = 0, component = 0, offset = 0, length = 0, flags = 0;
     std::vector<uint8_t> data;
     KilnWorldChangeFn change = nullptr;
+    uint32_t component_b = 0;  // zero: the existing single-component job
+    WritePairChangeFn pair_change = nullptr;
     KilnWorldWriteFn callback = nullptr;
     void* user = nullptr;
     std::string mod;
@@ -269,10 +273,10 @@ struct WriteJob {
     uint32_t status = KILN_WORLD_WRITE_DROPPED, out_flags = 0, component_size = 0, writers = 0, steps = 0;
     bool read = false;  // before/after hold bytes
     std::vector<uint8_t> before, after;
+    std::vector<uint8_t> before_b, after_b;
     std::string reason;
 };
 
-using WritePairChangeFn = bool (*)(uint8_t* a, uint32_t a_size, uint8_t* b, uint32_t b_size, void* user);
 struct WritePairJob {
     KilnOwner owner = 0;
     uint32_t entity = 0;
@@ -515,6 +519,40 @@ inline void write_run_pair(WritePairJob& job, const WriteType* a, uint32_t state
     job.after_a = std::move(next_a);
     job.after_b = std::move(next_b);
     job.status = KILN_WORLD_WRITE_DONE;
+}
+
+// The queue's pair adapter is shared by production dispatch and the portable queue tests. The queue keeps one job,
+// ticket and lifetime watch; only its application uses the coordinated two-component operation.
+inline void write_run_pair(WriteJob& job, const WriteType* a, uint32_t state_a, const WriteType* b,
+                           uint32_t state_b, WriteStore& store) {
+    WritePairJob pair;
+    pair.owner = job.owner;
+    pair.entity = job.entity;
+    pair.component_a = job.component;
+    pair.component_b = job.component_b;
+    pair.change = job.pair_change;
+    pair.user = job.user;
+    pair.mod = job.mod;
+    pair.epoch = job.epoch;
+    pair.lost = job.lost;
+    pair.has_generation = job.has_generation;
+    pair.generation = job.generation;
+    write_run_pair(pair, a, state_a, b, state_b, store);
+    job.status = pair.status;
+    job.reason = std::move(pair.reason);
+    job.read = pair.read;
+    job.before = std::move(pair.before_a);
+    job.after = std::move(pair.after_a);
+    job.before_b = std::move(pair.before_b);
+    job.after_b = std::move(pair.after_b);
+    if (pair.read) {
+        job.offset = 0;
+        job.length = job.component_size = static_cast<uint32_t>(job.before.size());
+    }
+    if (a && state_a == KILN_WORLD_WRITES_READY) {
+        job.out_flags = a->flags;
+        job.writers = a->writers;
+    }
 }
 
 // The check one step later, after the game's programs ran once more: are the written bytes still there?
