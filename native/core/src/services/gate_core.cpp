@@ -773,6 +773,10 @@ struct Gate::Impl {
             });
         }
     };
+    // Keep the approximate journal charge at its pre-owned-effects value. Application revisions are bookkeeping,
+    // not additional journal data; charging them would evict unflagged fields earlier under the same byte budget.
+    static constexpr size_t kCellJournalBytes = sizeof(Cell) - sizeof(Cell::effect_revision) -
+                                                std::tuple_size_v<decltype(Cell::ring)> * sizeof(Ev::effect_revision);
     struct RawRow {
         uintptr_t address = 0;
         size_t n = 0;
@@ -2397,7 +2401,7 @@ struct Gate::Impl {
                     }
                     if (moved.journal && dst->journal) {
                         if (W.journal_cells) --W.journal_cells;
-                        W.journal_bytes -= std::min(W.journal_bytes, sizeof(Cell));
+                        W.journal_bytes -= std::min(W.journal_bytes, kCellJournalBytes);
                     } else if (moved.journal) {
                         dst->journal = true;
                         dst->base = moved.base, dst->last = moved.last, dst->has_last = moved.has_last;
@@ -2827,7 +2831,7 @@ struct Gate::Impl {
         c.base = before;
         c.since = W.step;
         ++W.journal_cells;
-        W.journal_bytes += sizeof(Cell);
+        W.journal_bytes += kCellJournalBytes;
         if (W.journal_cells > cfg.journal_records || W.journal_bytes > cfg.journal_bytes) compact(W, &c);
     }
 
@@ -3176,7 +3180,7 @@ struct Gate::Impl {
     // what a journal record counts against the journal's byte bound (journal_touch and row_of_locked add it up)
     static size_t journal_cost(const Cell& c) {
         if (!c.journal) return 0;
-        size_t n = sizeof(Cell);
+        size_t n = kCellJournalBytes;
         for (const OwnerRow& r : c.rows) n += sizeof(OwnerRow) + r.mod.size() + r.label.size() + r.before_json.size() + r.after_json.size();
         return n;
     }

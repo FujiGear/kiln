@@ -992,6 +992,21 @@ void test_journal_bounds() {
     check(has(journal(*u.g, "creatureState[e:5.1].health"), R"("journal":null)"), "D10: nothing recorded for an untouched value");
 }
 
+void test_review_unflagged_journal_budget() {
+    kiln::gate::Config cfg;
+    cfg.journal_bytes = 6000;
+    Fixture f(cfg);
+    const auto owner = f.mod("a");
+    // At 93bf57d4 these three ordinary rows fit the approximate charge at journal_touch.
+    // Owned-effect revision metadata must not move that legacy eviction boundary.
+    for (uint64_t entity = 1; entity <= 3; ++entity) {
+        f.put(owner, 0, entity, vi(200));
+        f.turn();
+    }
+    check(f.g->stats(0).journal_dropped == 0 && f.g->stats(0).cells == 3,
+          "review-ai3a: unflagged journals retain the legacy byte-budget boundary");
+}
+
 void test_same_turn_removal_policy() {
     Fixture f;
     const auto owner = f.mod("policy");
@@ -2538,6 +2553,7 @@ void test_int3_menu_actions() {
 }  // namespace
 
 int main() {
+    test_review_unflagged_journal_budget();
     test_set_only_admission();
     test_owned_effect_equal_apply();
     test_owned_effect_release_and_revert();
