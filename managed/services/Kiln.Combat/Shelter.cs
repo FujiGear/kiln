@@ -24,7 +24,8 @@ public static unsafe partial class Combat
     /// them), the player's own hits on creatures, heals, and damage that is no hit (falls, drowning, the Shroud).</para>
     /// <para>Status effects: an enemy's buffs and debuffs (poison, burning, acid, frost, tar, its Shroud) are not applied to
     /// a sheltered player either, whoever its attack was aimed at, and a lingering acid, fire or fog pool it left gives
-    /// them none. Applied as before: the player's own buffs (food, potions, spells), those of other players, pets, allies
+    /// them none while that enemy is in the world (a pool whose enemy is gone is judged by its own Faction; most pools have
+    /// none, so theirs apply). Applied as before: the player's own buffs (food, potions, spells), those of other players, pets, allies
     /// and villagers, a trap's or hazard's (a fire trap's burn, a fog barrel's Shroud), and environmental ones (a campfire,
     /// a jump pad, the ground, water, cold, hunger). Not covered: an enemy's debuff already running when the hold starts
     /// stays until it runs out (its damage ticks are the enemy's hits, so they drop; a slow of its own keeps working; remove
