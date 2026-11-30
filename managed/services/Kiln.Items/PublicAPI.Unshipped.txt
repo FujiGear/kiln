@@ -120,3 +120,106 @@ static Kiln.ItemSelection.operator !=(Kiln.ItemSelection? left, Kiln.ItemSelecti
 static Kiln.ItemSelection.operator ==(Kiln.ItemSelection? left, Kiln.ItemSelection? right) -> bool
 Kiln.ItemsResult.Ok.get -> bool
 Kiln.ItemsResult.Reason.get -> string?
+Kiln.EquipmentLayout
+Kiln.EquipmentLayoutCellChange
+Kiln.EquipmentLayoutCellChange.After.get -> Kiln.EquipmentSlotValue!
+Kiln.EquipmentLayoutCellChange.After.init -> void
+Kiln.EquipmentLayoutCellChange.Before.get -> Kiln.EquipmentSlotValue!
+Kiln.EquipmentLayoutCellChange.Before.init -> void
+Kiln.EquipmentLayoutCellChange.Cell.get -> Kiln.SlotId
+Kiln.EquipmentLayoutCellChange.Cell.init -> void
+Kiln.EquipmentLayoutCellChange.<Clone>$() -> Kiln.EquipmentLayoutCellChange!
+Kiln.EquipmentLayoutCellChange.Deconstruct(out Kiln.SlotId Cell, out Kiln.EquipmentSlotValue! Before, out Kiln.EquipmentSlotValue! After) -> void
+Kiln.EquipmentLayoutCellChange.Equals(Kiln.EquipmentLayoutCellChange? other) -> bool
+Kiln.EquipmentLayoutCellChange.EquipmentLayoutCellChange(Kiln.SlotId Cell, Kiln.EquipmentSlotValue! Before, Kiln.EquipmentSlotValue! After) -> void
+Kiln.EquipmentLayout.<Clone>$() -> Kiln.EquipmentLayout!
+Kiln.EquipmentLayout.Deconstruct(out Kiln.EquipmentSetScope! Scope, out System.Collections.Generic.IReadOnlyList<Kiln.EquipmentLayoutSlot!>! Slots, out System.Collections.Generic.IReadOnlyList<Kiln.SlotId>? ExpectEmpty) -> void
+Kiln.EquipmentLayout.Equals(Kiln.EquipmentLayout? other) -> bool
+Kiln.EquipmentLayout.EquipmentLayout(Kiln.EquipmentSetScope! Scope, System.Collections.Generic.IReadOnlyList<Kiln.EquipmentLayoutSlot!>! Slots, System.Collections.Generic.IReadOnlyList<Kiln.SlotId>? ExpectEmpty = null) -> void
+Kiln.EquipmentLayout.ExpectEmpty.get -> System.Collections.Generic.IReadOnlyList<Kiln.SlotId>!
+Kiln.EquipmentLayout.ExpectEmpty.init -> void
+Kiln.EquipmentLayoutResult
+Kiln.EquipmentLayoutResult.Cells.get -> System.Collections.Generic.IReadOnlyList<Kiln.EquipmentLayoutCellChange!>!
+Kiln.EquipmentLayoutResult.Cells.init -> void
+Kiln.EquipmentLayoutResult.<Clone>$() -> Kiln.EquipmentLayoutResult!
+Kiln.EquipmentLayoutResult.Committed.get -> bool
+Kiln.EquipmentLayoutResult.Committed.init -> void
+Kiln.EquipmentLayoutResult.Decision.get -> Kiln.DecisionId?
+Kiln.EquipmentLayoutResult.Decision.init -> void
+Kiln.EquipmentLayoutResult.Deconstruct(out Kiln.EquipmentLayoutStatus Status, out string? Reason, out Kiln.EntityId Player, out ulong Ticket, out Kiln.DecisionId? Decision, out bool DryRun, out bool Committed, out int? FailedStep, out int GameError, out System.Collections.Generic.IReadOnlyList<Kiln.EquipmentSlotChange!>! Slots, out System.Collections.Generic.IReadOnlyList<Kiln.EquipmentLayoutCellChange!>! Cells) -> void
+Kiln.EquipmentLayoutResult.DryRun.get -> bool
+Kiln.EquipmentLayoutResult.DryRun.init -> void
+Kiln.EquipmentLayoutResult.Equals(Kiln.EquipmentLayoutResult? other) -> bool
+Kiln.EquipmentLayoutResult.EquipmentLayoutResult(Kiln.EquipmentLayoutStatus Status, string? Reason, Kiln.EntityId Player, ulong Ticket, Kiln.DecisionId? Decision, bool DryRun, bool Committed, int? FailedStep, int GameError, System.Collections.Generic.IReadOnlyList<Kiln.EquipmentSlotChange!>! Slots, System.Collections.Generic.IReadOnlyList<Kiln.EquipmentLayoutCellChange!>! Cells) -> void
+Kiln.EquipmentLayoutResult.FailedStep.get -> int?
+Kiln.EquipmentLayoutResult.FailedStep.init -> void
+Kiln.EquipmentLayoutResult.GameError.get -> int
+Kiln.EquipmentLayoutResult.GameError.init -> void
+Kiln.EquipmentLayoutResult.Indeterminate.get -> bool
+Kiln.EquipmentLayoutResult.Ok.get -> bool
+Kiln.EquipmentLayoutResult.Player.get -> Kiln.EntityId
+Kiln.EquipmentLayoutResult.Player.init -> void
+Kiln.EquipmentLayoutResult.Reason.get -> string?
+Kiln.EquipmentLayoutResult.Reason.init -> void
+Kiln.EquipmentLayoutResult.Slots.get -> System.Collections.Generic.IReadOnlyList<Kiln.EquipmentSlotChange!>!
+Kiln.EquipmentLayoutResult.Slots.init -> void
+Kiln.EquipmentLayoutResult.Status.get -> Kiln.EquipmentLayoutStatus
+Kiln.EquipmentLayoutResult.Status.init -> void
+Kiln.EquipmentLayoutResult.Ticket.get -> ulong
+Kiln.EquipmentLayoutResult.Ticket.init -> void
+Kiln.EquipmentLayout.Scope.get -> Kiln.EquipmentSetScope!
+Kiln.EquipmentLayout.Scope.init -> void
+Kiln.EquipmentLayoutSlot
+Kiln.EquipmentLayoutSlot.<Clone>$() -> Kiln.EquipmentLayoutSlot!
+Kiln.EquipmentLayoutSlot.Deconstruct(out Kiln.EquipmentSlot Slot, out Kiln.ItemInstanceRef Worn, out Kiln.SlotId ReturnTo, out Kiln.ItemInstanceRef Incoming, out Kiln.SlotId Source) -> void
+Kiln.EquipmentLayoutSlot.Equals(Kiln.EquipmentLayoutSlot? other) -> bool
+Kiln.EquipmentLayoutSlot.EquipmentLayoutSlot(Kiln.EquipmentSlot Slot, Kiln.ItemInstanceRef Worn, Kiln.SlotId ReturnTo, Kiln.ItemInstanceRef Incoming, Kiln.SlotId Source) -> void
+Kiln.EquipmentLayoutSlot.Incoming.get -> Kiln.ItemInstanceRef
+Kiln.EquipmentLayoutSlot.Incoming.init -> void
+Kiln.EquipmentLayoutSlot.ReturnTo.get -> Kiln.SlotId
+Kiln.EquipmentLayoutSlot.ReturnTo.init -> void
+Kiln.EquipmentLayout.Slots.get -> System.Collections.Generic.IReadOnlyList<Kiln.EquipmentLayoutSlot!>!
+Kiln.EquipmentLayout.Slots.init -> void
+Kiln.EquipmentLayoutSlot.Slot.get -> Kiln.EquipmentSlot
+Kiln.EquipmentLayoutSlot.Slot.init -> void
+Kiln.EquipmentLayoutSlot.Source.get -> Kiln.SlotId
+Kiln.EquipmentLayoutSlot.Source.init -> void
+Kiln.EquipmentLayoutSlot.Worn.get -> Kiln.ItemInstanceRef
+Kiln.EquipmentLayoutSlot.Worn.init -> void
+Kiln.EquipmentLayoutStatus
+Kiln.EquipmentLayoutStatus.Canceled = 3 -> Kiln.EquipmentLayoutStatus
+Kiln.EquipmentLayoutStatus.CommitRolledBack = 6 -> Kiln.EquipmentLayoutStatus
+Kiln.EquipmentLayoutStatus.Done = 0 -> Kiln.EquipmentLayoutStatus
+Kiln.EquipmentLayoutStatus.Dropped = 7 -> Kiln.EquipmentLayoutStatus
+Kiln.EquipmentLayoutStatus.Indeterminate = 8 -> Kiln.EquipmentLayoutStatus
+Kiln.EquipmentLayoutStatus.NoChange = 1 -> Kiln.EquipmentLayoutStatus
+Kiln.EquipmentLayoutStatus.Refused = 5 -> Kiln.EquipmentLayoutStatus
+Kiln.EquipmentLayoutStatus.Simulated = 2 -> Kiln.EquipmentLayoutStatus
+Kiln.EquipmentLayoutStatus.Stale = 4 -> Kiln.EquipmentLayoutStatus
+Kiln.EquipmentLayoutStatus.Unavailable = 9 -> Kiln.EquipmentLayoutStatus
+override Kiln.EquipmentLayoutCellChange.Equals(object? obj) -> bool
+override Kiln.EquipmentLayoutCellChange.GetHashCode() -> int
+override Kiln.EquipmentLayoutCellChange.ToString() -> string!
+override Kiln.EquipmentLayout.Equals(object? obj) -> bool
+override Kiln.EquipmentLayout.GetHashCode() -> int
+override Kiln.EquipmentLayoutResult.Equals(object? obj) -> bool
+override Kiln.EquipmentLayoutResult.GetHashCode() -> int
+override Kiln.EquipmentLayoutResult.ToString() -> string!
+override Kiln.EquipmentLayoutSlot.Equals(object? obj) -> bool
+override Kiln.EquipmentLayoutSlot.GetHashCode() -> int
+override Kiln.EquipmentLayoutSlot.ToString() -> string!
+override Kiln.EquipmentLayout.ToString() -> string!
+static Kiln.EquipmentLayoutCellChange.operator !=(Kiln.EquipmentLayoutCellChange? left, Kiln.EquipmentLayoutCellChange? right) -> bool
+static Kiln.EquipmentLayoutCellChange.operator ==(Kiln.EquipmentLayoutCellChange? left, Kiln.EquipmentLayoutCellChange? right) -> bool
+static Kiln.EquipmentLayout.operator !=(Kiln.EquipmentLayout? left, Kiln.EquipmentLayout? right) -> bool
+static Kiln.EquipmentLayout.operator ==(Kiln.EquipmentLayout? left, Kiln.EquipmentLayout? right) -> bool
+static Kiln.EquipmentLayoutResult.operator !=(Kiln.EquipmentLayoutResult? left, Kiln.EquipmentLayoutResult? right) -> bool
+static Kiln.EquipmentLayoutResult.operator ==(Kiln.EquipmentLayoutResult? left, Kiln.EquipmentLayoutResult? right) -> bool
+static Kiln.EquipmentLayoutSlot.Clear(Kiln.EquipmentSlot slot, Kiln.ItemInstanceRef worn, Kiln.SlotId returnTo) -> Kiln.EquipmentLayoutSlot!
+static Kiln.EquipmentLayoutSlot.Empty(Kiln.EquipmentSlot slot) -> Kiln.EquipmentLayoutSlot!
+static Kiln.EquipmentLayoutSlot.Fill(Kiln.EquipmentSlot slot, Kiln.ItemInstanceRef incoming, Kiln.SlotId source) -> Kiln.EquipmentLayoutSlot!
+static Kiln.EquipmentLayoutSlot.operator !=(Kiln.EquipmentLayoutSlot? left, Kiln.EquipmentLayoutSlot? right) -> bool
+static Kiln.EquipmentLayoutSlot.operator ==(Kiln.EquipmentLayoutSlot? left, Kiln.EquipmentLayoutSlot? right) -> bool
+static Kiln.EquipmentLayoutSlot.Replace(Kiln.EquipmentSlot slot, Kiln.ItemInstanceRef worn, Kiln.SlotId returnTo, Kiln.ItemInstanceRef incoming, Kiln.SlotId source) -> Kiln.EquipmentLayoutSlot!
+static Kiln.Items.EquipLayout(Kiln.EntityId player, Kiln.EquipmentLayout! layout, Kiln.EquipOptions options = Kiln.EquipOptions.None) -> System.Threading.Tasks.Task<Kiln.EquipmentLayoutResult!>!
+static Kiln.Items.ScopeOf(Kiln.EntityId player) -> Kiln.EquipmentSetScope?

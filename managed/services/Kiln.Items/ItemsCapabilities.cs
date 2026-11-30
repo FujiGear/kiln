@@ -57,6 +57,12 @@ public static unsafe partial class Items
         /// sets off after an invariant failure.</summary>
         public const string EquipSets = "items.equip_sets";
 
+        /// <summary>Kiln.Items' row: equipment layouts (kiln.items.layout v1, <see cref="Items.EquipLayout"/>, GitHub issue 168):
+        /// worn gear and the player's own backpack and storage cells in one transaction. Follows <see cref="EquipSets"/> and
+        /// the layout table's status (the game's selection removal and slot transfer, feature items.give_equip), every 25
+        /// steps.</summary>
+        public const string EquipLayouts = "items.equip_layouts";
+
         /// <summary>sigdb: what one of the game's wear debits costs a tool (<see cref="Items.SetToolWearPerDebit"/>); kiln.items lowers it when
         /// its guards do not pass, Kiln.Items when the kiln.toolwear table is not here.</summary>
         public const string ToolWear = "items.tool_wear_debit";
@@ -131,7 +137,7 @@ public static unsafe partial class Items
             Capabilities.Report(Caps.ResultPeek, CapabilityState.Unavailable, reason, text);
             foreach (var name in (string[])[Caps.Fuel, Caps.Move, Caps.Names, Caps.Transfer, Caps.Moves, Caps.Instances, Caps.Equip, Caps.EquipSets, Caps.GearOptions, Caps.ToolWear,
                          Caps.GearPower, Caps.GearArmor, Caps.Rename]) Lower(name, reason, text);
-            foreach (var name in (string[])[Caps.GearRead, Caps.GearWrite, Caps.GearDurability, Caps.GearUpgrade]) Capabilities.Report(name, CapabilityState.Unavailable, reason, text);
+            foreach (var name in (string[])[Caps.GearRead, Caps.GearWrite, Caps.GearDurability, Caps.GearUpgrade, Caps.EquipLayouts]) Capabilities.Report(name, CapabilityState.Unavailable, reason, text);
             return;
         }
         // equip (v5): kiln.items decides it at its start (the symbols, kiln.world, the program's registration)
@@ -160,6 +166,7 @@ public static unsafe partial class Items
                 Off(Caps.EquipSets, text, Caps.Equip, Caps.Instances, Caps.Transaction, Caps.Read);
                 break;
         }
+        RefreshEquipLayouts();  // equipment layouts (kiln.items.layout, 0.2.0-dev.32): follows items.equip_sets
         var older = $"kiln.items v{t->Header.Version} has no {{0}} (update Kiln)";
         if (ResultTable != null) Capabilities.Report(Caps.ResultPeek, CapabilityState.Available);
         else Capabilities.Report(Caps.ResultPeek, CapabilityState.Unavailable, CapabilityReason.ServiceOlder, string.Format(older, "result peek"));
@@ -195,7 +202,9 @@ public static unsafe partial class Items
                 RefreshEquip();
                 RefreshGiveEquip();
                 RefreshEquipSets();
+                RefreshEquipLayouts();
                 SetHeartbeat(step);
+                LayoutHeartbeat(step);
             });
         }
         // gear (v8): the rows are Kiln.Items' own, followed every 25 steps on a tick of their own (the kit's table has no v3)
