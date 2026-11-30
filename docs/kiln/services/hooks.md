@@ -326,7 +326,8 @@ returns the same text; `buf` may be null to ask for the length. Offsets and RVAs
 - `symbol` is the sigdb name of the address, or null. `label` is the symbol name, else the first link's label.
 - `foreignBefore` and `foreignOver` are `{module, offset, address, own}` or null. `module` is empty when the jump goes
   to memory outside any module (a relay stub); `"inPlace": true` means bytes were changed but no jump was found;
-  `"game": true` means the jump goes into the game's own unchanged code (`address`; since 0.2.0-dev.32.2).
+  `"game": true` means the jump goes into the game's own unchanged code (`address`, with its RVA in `offset`; since
+  0.2.0-dev.32.2). The launcher names it as the game's own code, not an unnamed DLL, and offers no DLL load-order fix.
   `own: true` means the module is one of Kiln's own (`kiln-*.dll`).
 - `foreign` is sigdb's list of every symbol whose live bytes differed from the exe file's before Kiln hooked
   anything (the `code.live_differs_symbols` of `sigdb-report.json`), with the module each one jumps into.

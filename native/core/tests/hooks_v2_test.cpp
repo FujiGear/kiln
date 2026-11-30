@@ -399,6 +399,9 @@ int game_asm_cs(int);
 extern char game_asm_cs_call[];
 extern char game_asm_cs_next[];
 int game_asm_cs_callee(int);
+int game_asm_game_before(int);
+int game_asm_game_over(int);
+int game_asm_game_dest(int);
 int game_asm_mid(int);
 int game_asm_mid2(int);
 int game_asm_mid3(int);
@@ -438,7 +441,8 @@ __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n" GAME_ASM(game_asm_er1)
         "1:\n  add rsp, 0x20\n  pop rbx\n  ret\n.seh_endproc\n");
 __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n" GAME_ASM(game_asm_fb) GAME_ASM(game_asm_fo)
             GAME_ASM(game_asm_mid) GAME_ASM(game_asm_mid2) GAME_ASM(game_asm_mid3) GAME_ASM(game_asm_mix)
-                GAME_ASM(game_asm_code) GAME_ASM(game_asm_code_hold) GAME_ASM(game_asm_code_stop) ".text\n");
+                GAME_ASM(game_asm_code) GAME_ASM(game_asm_code_hold) GAME_ASM(game_asm_code_stop)
+                GAME_ASM(game_asm_game_before) GAME_ASM(game_asm_game_over) GAME_ASM(game_asm_game_dest) ".text\n");
 
 // A game call site with Kiln's paired call-site hooks (test_callsite_neighbour; XHL Planting Assistant's sites, as at the
 // client's rva 0x28bf28): game_asm_cs_call is `call game_asm_cs_callee` (E8 rel32), game_asm_cs_next the 5-byte
@@ -1596,6 +1600,48 @@ void test_callsite_neighbour() {
     check(clean, "the map records no foreignBefore at X");
     A->revoke(hc);
     A->revoke(hn);
+}
+
+void test_game_destination_map() {
+    std::puts("-- foreign jumps into the game's own code: live map and log");
+    auto* dest = reinterpret_cast<uint8_t*>(&game_asm_game_dest);
+    snapshot_file(dest);
+    const uintptr_t rva = reinterpret_cast<uintptr_t>(dest) - A->image_base();
+    char expected[32];
+    std::snprintf(expected, sizeof expected, "0x%llx", static_cast<unsigned long long>(rva));
+    static auto cb = +[](KilnRegisters*, void*) {};
+    for (bool before : {true, false}) {
+        auto* site = reinterpret_cast<uint8_t*>(before ? &game_asm_game_before : &game_asm_game_over);
+        snapshot_file(site);
+        uint8_t* trampoline = nullptr;
+        if (before) foreign_hook(site, dest, &trampoline);
+        const char* label = before ? "t/game-before" : "t/game-over";
+        const auto order = ord(0, label);
+        KilnHandle h = 0;
+        check(A->mid2(6, reinterpret_cast<uintptr_t>(site), &order, cb, nullptr, &h) == KILN_OK,
+              "install a hook for a game-destination map test");
+        if (!before) {
+            foreign_hook(site, dest, &trampoline);
+            chain::check_foreign();
+        }
+        check(reinterpret_cast<int (*)(int)>(site)(41) == 42, "a foreign jump into game code still executes correctly");
+        size_t len = 0;
+        A->map_json(nullptr, 0, &len);
+        std::string buf(len + 1, '\0');
+        check(A->map_json(buf.data(), buf.size(), &len) == KILN_OK, "read the game-destination map through kiln.hooks");
+        const json map = json::parse(buf.data(), buf.data() + len);
+        bool found = false;
+        for (const auto& t : map["targets"])
+            if (t.value("label", "") == label) {
+                const auto& d = t[before ? "foreignBefore" : "foreignOver"];
+                found = d.is_object() && d.value("game", false) && d.value("module", "").empty() &&
+                        d.value("offset", "") == expected;
+            }
+        check(found, "hooks.json preserves game=true and the real destination RVA in both directions");
+        check(log_has(std::string("a jump into the game's own code at rva ") + expected),
+              "kiln.log names the game's own code and the real RVA");
+        A->revoke(h);
+    }
 }
 
 void test_analyze() {
@@ -3363,6 +3409,7 @@ int main(int argc, char** argv) {
     test_faults_and_exceptions();
     test_foreign();
     test_callsite_neighbour();
+    test_game_destination_map();
     test_analyze();
     test_map_file_and_extension();
     test_threads();

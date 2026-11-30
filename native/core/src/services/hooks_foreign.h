@@ -97,6 +97,7 @@ inline Dest analyze(const Probe& p, uintptr_t at, const uint8_t* bytes) {
         if (!p.outside_exe(t) && unchanged_game_code(p, t, nb)) {
             d.game = true;
             d.address = t;
+            d.offset = t - p.image_lo;
             return d;
         }
         const uintptr_t next = first_hop(p, t, nb);

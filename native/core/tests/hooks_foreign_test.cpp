@@ -276,6 +276,17 @@ void test_foreign_patch_into_the_game() {
           "a foreign jmp into unchanged game code is \"the game's own code\"", text(b));
     check(foreign::game_code_text(b.dest.address - kImage) == "a jump into the game's own code at rva 0x500000",
           "kiln.log's words for it", foreign::game_code_text(b.dest.address - kImage));
+    check(b.dest.offset == kGameCode - kImage, "hooks.json's destination offset is the game's RVA, not zero");
+    // Unchanged game code may itself start with a call or jump to a hooked function. It is still the destination;
+    // that original transfer must not be followed and blamed on the callee's hooker.
+    for (uint8_t op : {uint8_t{0xE8}, uint8_t{0xE9}}) {
+        Region& game = *region_of(kGameCode, 16);
+        put(game, kGameCode, rel(op, kGameCode, kCallee));
+        game.file = game.live;
+        const foreign::Before stop = diagnose(reg, kSite);
+        check(stop.dest.game && stop.dest.address == kGameCode && stop.dest.module.empty(),
+              "an unchanged game call/jump at the destination is never followed", text(stop));
+    }
     // the call's displacement rewritten (a call-site redirect): the patch starts at the call, its new callee is game code
     reset();
     put(*region_of(kSite, 16), kSite, rel(0xE8, kSite, kGameCode));
