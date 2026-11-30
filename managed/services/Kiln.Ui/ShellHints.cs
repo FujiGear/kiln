@@ -105,11 +105,20 @@ internal static class ShellHints
     public static IReadOnlyList<ShellHint> Compose(ShellDevice device, ShellHintList page, ShellHintWords words, bool modal = false)
     {
         var bar = new List<ShellHint>(page.Count + 4);
+        ComposeInto(bar, device, page, words, modal);
+        return bar;
+    }
+
+    /// <summary><see cref="Compose"/> into <paramref name="bar"/> (cleared first): the shell's frames reuse one list.</summary>
+    public static void ComposeInto(List<ShellHint> bar, ShellDevice device, ShellHintList page, ShellHintWords words, bool modal)
+    {
+        bar.Clear();
         ShellHint? confirm = null, back = null;
         if (!modal) bar.Add(new ShellHint(ShellHintAction.Prev, words.Sections, With: ShellHintAction.Next));
         if (device == ShellDevice.Gamepad && !modal) bar.Add(new ShellHint(ShellHintAction.Move, words.Move));
-        foreach (var h in page.Items)
+        for (var i = 0; i < page.Count; i++)
         {
+            var h = page[i];
             if (h.Action == ShellHintAction.Confirm) confirm = h;
             else if (h.Action == ShellHintAction.Back) back = h;
             else if (h.Action == ShellHintAction.Move && device == ShellDevice.Gamepad && !modal) continue;  // already there
@@ -117,7 +126,6 @@ internal static class ShellHints
         }
         bar.Add(confirm ?? new ShellHint(ShellHintAction.Confirm, words.Choose));
         bar.Add(back ?? new ShellHint(ShellHintAction.Back, words.Back));
-        return bar;
     }
 
     /// <summary>The bar as kiln.ui.widgets' hints (<see cref="UiDraw.HintBar"/>) into <paramref name="into"/> (cleared first):
@@ -126,24 +134,40 @@ internal static class ShellHints
     /// shell hint it came from.</summary>
     public static int[] ToWidgets(IReadOnlyList<ShellHint> bar, List<UiHint> into)
     {
-        into.Clear();
         var owner = new List<int>(bar.Count + 1);
+        ToWidgetsInto(bar, into, owner);
+        return owner.ToArray();
+    }
+
+    /// <summary><see cref="ToWidgets"/> into reused lists: <paramref name="owner"/> gets, per widget hint, its shell hint's
+    /// index. A single-cap key is used as it is (no string a frame).</summary>
+    public static void ToWidgetsInto(IReadOnlyList<ShellHint> bar, List<UiHint> into, List<int> owner)
+    {
+        into.Clear();
+        owner.Clear();
         for (var i = 0; i < bar.Count; i++)
         {
             var h = bar[i];
             if (h.With is { } with)
             {
-                var caps = h.Caps;
-                into.Add(new UiHint((UiHintAction)h.Action, "", h.Key.Length > 0 && caps.Length > 0 ? caps[0] : null, h.Disabled));
+                into.Add(new UiHint((UiHintAction)h.Action, "", h.Key.Length > 0 ? CapAt(h.Key, 0) : null, h.Disabled));
                 owner.Add(i);
-                into.Add(new UiHint((UiHintAction)with, h.Label, h.Key.Length > 0 && caps.Length > 1 ? caps[1] : null, h.Disabled));
+                into.Add(new UiHint((UiHintAction)with, h.Label, h.Key.Length > 0 ? CapAt(h.Key, 1) : null, h.Disabled));
                 owner.Add(i);
                 continue;
             }
-            into.Add(new UiHint((UiHintAction)h.Action, h.Label, h.Key.Length > 0 ? string.Join('+', h.Caps) : null, h.Disabled));
+            var key = h.Key.Length == 0 ? null : h.Key.Contains(' ') ? string.Join('+', h.Caps) : h.Key;
+            into.Add(new UiHint((UiHintAction)h.Action, h.Label, key, h.Disabled));
             owner.Add(i);
         }
-        return owner.ToArray();
+    }
+
+    // The legend at `index` of a space-separated key ("Q E": 0 -> "Q"), or null.
+    private static string? CapAt(string key, int index)
+    {
+        if (!key.Contains(' ')) return index == 0 ? key : null;
+        var caps = key.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return index < caps.Length ? caps[index] : null;
     }
 }
 
