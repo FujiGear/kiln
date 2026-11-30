@@ -13,7 +13,7 @@ namespace DocSnippets.docs_modding_game_look_ui_2
     {
         public async Task Run()
         {
-#line 93 "docs/kiln/modding/game-look-ui.md"
+#line 94 "docs/kiln/modding/game-look-ui.md"
 var s = UiGameLook.Scale.Scale;                               // pixels per UI unit
 var pad = UiGameLook.Tokens.Metric(UiMetric.PanelPadding) * s; // 32 units in pixels
 var (x, y) = (ui.Cursor.ScreenX, ui.Cursor.ScreenY);            // drawing calls take screen pixels
@@ -35,7 +35,7 @@ namespace DocSnippets.docs_modding_game_look_ui_3
         public async Task Run()
         {
             bool _plain = false;
-#line 136 "docs/kiln/modding/game-look-ui.md"
+#line 138 "docs/kiln/modding/game-look-ui.md"
 var frost = new UiTokenOverride()
     .SetColor(UiToken.Gold, Color.FromRgba(0x93cddbff))   // a frost-blue focus outline
     .SetMetric(UiMetric.ButtonHeight, 40);
@@ -63,7 +63,7 @@ namespace DocSnippets.docs_modding_game_look_ui_4
     {
         public async Task Run()
         {
-#line 177 "docs/kiln/modding/game-look-ui.md"
+#line 179 "docs/kiln/modding/game-look-ui.md"
 var c = ui.Cursor;
 ui.StyledText(c.ScreenX, c.ScreenY, "LANTERNS", GameTextStyle.UiCaption);
 var (w, h) = ui.MeasureStyledText("LANTERNS", GameTextStyle.UiCaption);
@@ -88,7 +88,7 @@ namespace DocSnippets.docs_modding_game_look_ui_5
     {
         public async Task Run()
         {
-#line 204 "docs/kiln/modding/game-look-ui.md"
+#line 206 "docs/kiln/modding/game-look-ui.md"
 var frame = UiGameLook.Art(UiArt.FrameFull);
 var t = UiGameLook.Tokens;
 ui.DrawRect(UiLayer.Window, x0, y0, x1, y1, t[UiToken.Panel]);                    // the surface, always

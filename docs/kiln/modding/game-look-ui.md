@@ -518,7 +518,7 @@ Kiln's widgets, and the plain ImGui in your windows, work with the mouse, the ke
 - **Moving windows.** Holding X (Square) and using the sticks moves and resizes windows, Dear ImGui's own controller
   windowing.
 - **Hints.** `KeyHint` and `HintBar` show the key caps of the keyboard after a key or mouse press and the controller's
-  glyphs after a controller press, in the family the player set or Kiln detected.
+  glyphs after a controller press, in the family the player set (Xbox on Automatic, for now).
 - **Back.** Esc and B close the topmost pop-up or drop an edit first (`Cancelled`). In Kiln's menu they go back one step
   at a time: a confirmation, then the page's own layer, then up one level, then to the section list, and close the menu
   last. Esc still closes a `Ui.Screen` of yours as before.
@@ -614,7 +614,7 @@ widgets above. Nothing to write:
 
 **Buttons of your own.** A setting applies as it changes, so the page has no Apply button. When your mod needs an action
 beside its settings (relight the lanterns with the light just chosen, rebuild a cache), `Ui.AddSettingsActions` adds a
-row of buttons under the form: a caption (default "<mod name> actions"), a line saying what they do, the buttons
+row of buttons under the form: a caption (by default your mod's name and "actions"), a line saying what they do, the buttons
 (`UiButtonKind.Primary` for the row's main action, the plain stone by default), and a status line. `Enabled` and `Status`
 are asked every frame the row shows, on the render thread: keep them cheap. A button's action runs on the render thread
 in your mod's context: post world changes to the tick. The row is yours until you dispose it or your mod unloads, and

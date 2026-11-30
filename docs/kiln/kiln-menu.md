@@ -38,7 +38,8 @@ each with its icon (or its framework's emblem), its name, its author and framewo
 - **Its buttons**: the gold button is the mod's own action (the entry it adds to the game's menu, for example "Open
   altar ledger"); **Settings** opens its settings (**S**, or **X** / Square on a controller). A ShroudForge mod has its
   switch here.
-- **Menu entries** (under the list) lists every entry mods added to the game's menus, also the ones hidden there.
+- **Menu entries** (under the list) lists the entries mods added to the game menu you can open from where you are (the
+  main menu or the pause menu), also the ones hidden there, and runs them.
 
 ### Settings
 
