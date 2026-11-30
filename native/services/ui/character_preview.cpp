@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // gate: binder localRender (kiln.preview's client-only producer result, owned UI play-data snapshot and its own engine preview)
-// kiln.preview: contract/lifetime, the game's gear/appearance input refresh (2b) and, since step 2c, Kiln's own preview
-// instance per live handle, rendered into Kiln-owned engine targets inside the game's own frame recording. Nothing
-// samples those targets yet (step 3): ui.character_preview stays unavailable and the managed surface is unchanged.
+// kiln.preview: contract/lifetime, the game's gear/appearance input refresh (2b), since step 2c Kiln's own preview
+// instance per live handle, rendered into Kiln-owned engine targets inside the game's own frame recording, and since
+// step 3 the bridge: each published target's VkImage is an external texture of Kiln's overlay (kui::vk, vk_external.h)
+// that kiln.ui's image draws (UiDraw.Image, RenderDraw.Image) sample; ui.character_preview reports when that works.
 // Static proof of every call, hook site and offset: character_preview_sigdb_test.py (sigdb client.d/character-preview).
 //  - RecordFrame entry (0x140861990): the application in RCX, kept for this call only (thread-local).
 //  - RecordHook (+0x5ef, before the frame context load and its finalizer): with work, the application check (R14 ==
@@ -11,11 +12,18 @@
 //    Never 0x1400fde00, never the finalizer, never the stock preview's options or target.
 //  - TeardownHook (ClientTeardown+0x4e6): the client's shutdown destroys its stock preview and the shared services
 //    Kiln's instances borrow; Kiln destroys its own instances of that client first.
+//  - The draw (the overlay's present thread, inside its frame): a preview's kiln.ui image samples the newest published
+//    target's texture, only on the thread that recorded it (the game records, submits and presents a frame in one call
+//    on one thread: r167c sections 2-3), and marks that overlay frame its last use; a target is rendered into again or
+//    released only after that frame completed.
 #include <windows.h>
 #include <atomic>
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <thread>
+#include <unordered_map>
+#include <vector>
 #include "kiln_hook.hpp"
 #include "character_preview.h"
 #include "character_preview_backend.h"
@@ -23,10 +31,11 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
 #include "services/kiln_hooks.h"
+#include "vk_external.h"
 
 namespace {
 std::mutex g_preview_mu; // outer lock: native-image ownership, the core, the backend and every engine call below
-kpreview::Core g_previews; // NULL backend until on_ready attaches the engine backend (2c, never advertised here)
+kpreview::Core g_previews; // NULL backend until on_ready attaches the engine backend (advertised since step 3)
 const KilnClientApi* g_preview_client = nullptr;
 const KilnApi* g_preview_api = nullptr;
 KilnOwner g_preview_owner = 0;
@@ -39,12 +48,48 @@ kpreview::InputLayout g_preview_inputs;
 bool g_preview_inputs_ready = false; // protected by g_preview_mu
 uint64_t g_preview_copy_sequence = 0;
 
+// The draw table (step 3): each live preview image's newest published texture, for kiln.ui's image draws on the
+// overlay's present thread. g_draw_mu is a leaf; the overlay's lookup and its mark of that texture's last use are one
+// step under it, so a target the table no longer names is never newly sampled after the recording hook rebuilt it.
+std::mutex g_draw_mu;
+std::unordered_map<KilnHandle, uint64_t> g_draw;
+std::thread::id g_draw_thread;   // the recording hook's thread: the only one the targets may be sampled on (g_draw_mu)
+uint64_t g_draw_gen = 0;         // the core's publish generation g_draw was built from (g_preview_mu)
+std::atomic<bool> g_draw_thread_said{false};
+uint64_t g_ext_gen = 0;          // the overlay's external-texture generation the handles last saw (g_preview_mu)
+
+// g_preview_mu held.
+void sync_draw_locked() {
+    const uint64_t gen = g_previews.publish_generation();
+    if (gen == g_draw_gen) return;
+    g_draw_gen = gen;
+    const auto drawn = g_previews.drawn();
+    std::lock_guard lk(g_draw_mu);
+    g_draw.clear();
+    for (const auto& [image, texture] : drawn) g_draw[image] = texture;
+}
+
 void update_preview_demand() {
     const uint32_t live = g_previews.demand();
     if (live && !g_preview_live.load(std::memory_order_relaxed))
         g_preview_refresh_floor = g_preview_refreshes.load(std::memory_order_acquire);  // older UI play data is not fresh
     g_preview_live.store(live, std::memory_order_release);
     g_preview_work.store(g_previews.busy(), std::memory_order_release);
+    sync_draw_locked();
+}
+
+// ui.character_preview (kiln.caps). What on_ready found (g_preview_mu); the row is computed and reported outside
+// g_preview_mu (a caps subscriber may call kiln.preview), serialized by g_cap_mu.
+const KilnCapsApi* g_caps = nullptr;
+std::mutex g_cap_mu;
+bool g_cap_client = true, g_cap_sites = false, g_cap_installed = false;
+char g_cap_sites_why[160] = "";
+std::atomic<bool> g_cap_dirty{false};  // a fault turned the backend off: report at the next point outside g_preview_mu
+
+// The first name that did not resolve (on_ready).
+bool site_missing(const char* name) {
+    if (!*g_cap_sites_why) std::snprintf(g_cap_sites_why, sizeof g_cap_sites_why, "%s did not resolve", name);
+    return false;
 }
 
 // Installed ONLY at LocalProducer+0x97, after its local-player match and predicate call, before test al,al. Never
@@ -79,19 +124,27 @@ bool guarded_preview_inputs(const KilnApi* api, const kpreview::InputLayout& lay
 bool preview_constant(const KilnApi* api, const char* name, uint32_t* out) {
     int64_t value = 0;
     if (api->constant(KilnStr{name, std::strlen(name)}, &value) != KILN_OK || value < 0 ||
-        static_cast<uint64_t>(value) > std::numeric_limits<uint32_t>::max()) return false;
+        static_cast<uint64_t>(value) > std::numeric_limits<uint32_t>::max()) return site_missing(name);
     *out = static_cast<uint32_t>(value);
     return true;
 }
 bool preview_symbol(const KilnApi* api, const char* name, uintptr_t* out) {
     *out = 0;
-    return api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK && *out;
+    return (api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK && *out) || site_missing(name);
 }
 
 bool preview_inputs_install(const KilnApi* api, KilnOwner owner) {
     constexpr char feature[] = "ui.character_preview_backend";
     constexpr char label[] = "preview/PredicateResult";
-    if (!api->feature || !api->symbol || !api->constant || !api->feature(KilnStr{feature, sizeof feature - 1})) return false;
+    if (!api->feature || !api->symbol || !api->constant || !api->feature(KilnStr{feature, sizeof feature - 1})) {
+        // the feature's own row says which name failed (sigdb), or that a policy holds it
+        KilnCapRow row{};
+        row.size = sizeof row;
+        if (g_caps && g_caps->find && g_caps->find(KilnStr{feature, sizeof feature - 1}, &row) == KILN_OK && row.text.ptr && row.text.len)
+            std::snprintf(g_cap_sites_why, sizeof g_cap_sites_why, "%.*s", static_cast<int>(row.text.len), row.text.ptr);
+        else std::snprintf(g_cap_sites_why, sizeof g_cap_sites_why, "off on this build");
+        return false;
+    }
     uintptr_t site = 0;
     if (!preview_symbol(api, label, &site)) return false;
     kpreview::InputLayout layout;
@@ -100,7 +153,9 @@ bool preview_inputs_install(const KilnApi* api, KilnOwner owner) {
         !preview_constant(api, "preview/play.selection_mask", &layout.selection_mask) || !preview_constant(api, "preview/play.hair_color", &layout.hair_color) ||
         !preview_constant(api, "preview/play.beard_color", &layout.beard_color) || !preview_constant(api, "preview/play.setup", &layout.setup) ||
         !preview_constant(api, "preview/play.readable_bytes", &layout.bytes) ||
-        !preview_constant(api, "preview/play.prefix_bytes", &prefix_bytes) || prefix_bytes != kpreview::kPrefixBytes || !kpreview::valid_input_layout(layout)) return false;
+        !preview_constant(api, "preview/play.prefix_bytes", &prefix_bytes)) return false;
+    if (prefix_bytes != kpreview::kPrefixBytes || !kpreview::valid_input_layout(layout)) return site_missing("the UI play-data layout");
+    g_cap_sites = true;  // so far: the backend's own names come next (preview_backend_resolve)
     if (!g_preview_predicate_hook && !g_preview_predicate_hook.install(api, owner, site, &hk_preview_predicate, label)) {
         if (api->log) {
             const char* error = g_preview_predicate_hook.error();
@@ -145,12 +200,18 @@ struct PreviewSites {
     uintptr_t factory = 0, destroy = 0, update = 0, render = 0, allocate = 0, release = 0, owner = 0, format = 0;
     uintptr_t pending = 0, size = 0, format_of = 0, factory_size = 0, ui_context = 0;
     uintptr_t record_entry = 0, record_hook = 0, teardown_hook = 0;
+    uintptr_t vulkan_vtable = 0;  // step 3: the Vulkan backend's vtable
     int32_t context = 0;  // the frame context's RBP displacement (-0x38)
     uint32_t app_options = 0, app_client_host = 0, client_host_client = 0, client_ready = 0, client_started = 0,
              client_preview = 0, client_time = 0, client_time_prev = 0, client_resources = 0, client_renderer = 0,
              client_shared = 0, client_color_helper = 0, app_target_renderer = 0, ui_bundle = 0, bundle_full = 0,
              ui_resource_slot = 0, resources_directory = 0, resources_scene = 0, resources_post = 0, target_flags = 0,
              target_usage = 0, instance_recorded = 0;
+    // step 3: reference -> texture -> VkImage (sigdb preview/owner.*, device.backend, backend.vulkan, vulkan.device,
+    // texture.*)
+    uint32_t owner_device = 0, owner_textures = 0, device_backend = 0, backend_vulkan = 0, vulkan_device = 0,
+             texture_width = 0, texture_height = 0, texture_layers = 0, texture_type = 0, texture_format = 0,
+             texture_samples = 0, texture_mips = 0, texture_usage = 0, texture_image = 0, format_max = 0;
     float degrees_to_radians = 0.0f;
 };
 PreviewSites g_sites;
@@ -272,6 +333,41 @@ bool seh_published(const PreviewSites& s, const kpreview::ImageRef* ref, bool* p
     }
 }
 
+// Step 3: reference -> render-graph owner's texture -> the Vulkan backend's texture object (character_preview_sigdb_test.py
+// INSTRUCTIONS_3). vtable_ok: the owner's device's backend is the Vulkan backend (its vtable). Reads only.
+bool seh_texture(const PreviewSites& s, const kpreview::ImageRef& ref, kpreview::TextureFacts* f, bool* vtable_ok) {
+    __try {
+        *vtable_ok = false;
+        const uintptr_t owner = static_cast<uintptr_t>(ref.lo);
+        const auto index = static_cast<uint32_t>(ref.hi);
+        if (!owner || (index & 0x0f000000u) || index > 0xffffu) return true;  // an allocate reference: a u16, no flags
+        const uintptr_t device = *reinterpret_cast<const uintptr_t*>(owner + s.owner_device);
+        const uintptr_t backend = device ? *reinterpret_cast<const uintptr_t*>(device + s.device_backend) : 0;
+        if (!backend || *reinterpret_cast<const uintptr_t*>(backend) != s.vulkan_vtable) return true;
+        *vtable_ok = true;
+        f->device = *reinterpret_cast<const uint64_t*>(backend + s.backend_vulkan + s.vulkan_device);
+        const uintptr_t table = *reinterpret_cast<const uintptr_t*>(owner + s.owner_textures);
+        const uintptr_t texture = table ? *reinterpret_cast<const uintptr_t*>(table + 8 * static_cast<uintptr_t>(index)) : 0;
+        if (!texture) return true;
+        const auto* t = reinterpret_cast<const uint8_t*>(texture);
+        std::memcpy(&f->image, t + s.texture_image, 8);
+        std::memcpy(&f->width, t + s.texture_width, 4);
+        std::memcpy(&f->height, t + s.texture_height, 4);
+        uint16_t layers = 0;
+        std::memcpy(&layers, t + s.texture_layers, 2);
+        f->layers = layers;
+        f->type = t[s.texture_type];
+        f->format = t[s.texture_format];
+        f->samples = t[s.texture_samples];
+        f->mips = t[s.texture_mips];
+        f->usage = t[s.texture_usage];
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *f = {};
+        return false;
+    }
+}
+
 // The client's functions, each under its guard. A read of C's fields that faults is the engine's refusal (failed),
 // not a fault of a call; a call that faults turns the backend off.
 struct GameEngine final : kpreview::Engine {
@@ -349,8 +445,48 @@ struct GameEngine final : kpreview::Engine {
         out->format = format;
         return Call::ok;
     }
+    Call texture(const kpreview::ImageRef& target, kpreview::TextureFacts* out, const char** why) override {
+        *out = {};
+        bool vulkan = false;
+        if (!seh_texture(g_sites, target, out, &vulkan)) {
+            *out = {};
+            *why = "the preview target's Vulkan image could not be read";
+            return Call::failed;  // a read, not a call: the engine's refusal
+        }
+        if (!vulkan) {
+            *why = "the game's graphics device for the preview target is not its Vulkan backend";
+            return Call::failed;
+        }
+        return Call::ok;
+    }
 };
 GameEngine g_engine;
+
+// The overlay's external textures (vk.cpp). The view is Kiln's own: 2D, the engine format (= VkFormat), identity
+// swizzle, the one mip level and layer; sampled in SHADER_READ_ONLY_OPTIMAL, where Render leaves its target (r167c).
+struct OverlayBridge final : kpreview::Bridge {
+    uint64_t add(const kpreview::TextureFacts& f) override {
+        VkImageViewCreateInfo vi{};
+        vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        vi.image = reinterpret_cast<VkImage>(f.image);
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vi.format = static_cast<VkFormat>(f.format);
+        vi.components = {VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,
+                         VK_COMPONENT_SWIZZLE_IDENTITY};
+        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        return kui::vk::register_external_image(vi.image, vi, vi.format, VkExtent2D{f.width, f.height},
+                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, reinterpret_cast<VkDevice>(f.device));
+    }
+    void release(uint64_t texture) override { kui::vk::release_external(texture); }
+    uint32_t state(uint64_t texture, char (*why)[112]) override { return static_cast<uint32_t>(kui::vk::external_state(texture, why)); }
+    bool idle(uint64_t texture) override { return kui::vk::external_idle(texture); }
+    bool gone(uint64_t texture) override { return kui::vk::external_gone(texture); }
+};
+static_assert(static_cast<uint32_t>(kui::vkext::State::pending) == kpreview::kTexPending &&
+              static_cast<uint32_t>(kui::vkext::State::ready) == kpreview::kTexReady &&
+              static_cast<uint32_t>(kui::vkext::State::failed) == kpreview::kTexFailed &&
+              static_cast<uint32_t>(kui::vkext::State::dropped) == kpreview::kTexDropped);
+OverlayBridge g_bridge;
 kpreview::Backend* g_backend = nullptr;  // process lifetime once attached (never destroyed: no implicit release)
 kiln::MidHook2 g_record_entry_hook, g_record_hook, g_teardown_hook;
 uint32_t g_epoch = 0;  // RecordHook frames that did preview work (g_preview_mu)
@@ -397,7 +533,64 @@ void preview_check_fault() {
     char why[128];
     if (!g_backend || !g_backend->take_fault(why)) return;
     g_previews.disable(why);
+    g_cap_dirty.store(true, std::memory_order_release);
     if (g_preview_api && g_preview_api->log) g_preview_api->log(g_preview_owner, KILN_LOG_ERROR, KilnStr{why, std::strlen(why)});
+}
+
+// Step 3, each recording stage (g_preview_mu): the overlay's drawing went off for the session -> every handle FAILS with
+// why; it dropped its textures (the swapchain was recreated, its device went) -> READY handles wait for their next
+// frame, whose publication registers the target's image again.
+void preview_overlay_locked() {
+    char why[160] = "";
+    if (kui::vk::overlay_vk_state(&why) == 2 && !g_previews.disabled()) {
+        char text[128];
+        std::snprintf(text, sizeof text, "Kiln's overlay does not draw in this session: %.80s", why);
+        g_previews.disable(text);
+        g_cap_dirty.store(true, std::memory_order_release);
+    }
+    const uint64_t gen = kui::vk::external_generation();
+    if (gen != g_ext_gen) {
+        g_ext_gen = gen;
+        g_previews.wait_all(kpreview::kRedrawn);
+    }
+}
+
+// The capability row from what is known now; never under g_preview_mu.
+void report_capability_now() {
+    std::lock_guard cap(g_cap_mu);
+    if (!g_caps || !g_caps->report) return;
+    kpreview::CapabilityInput in;
+    char fault[128] = "";
+    {
+        std::lock_guard lock(g_preview_mu);
+        in.client = g_cap_client;
+        in.sites = g_cap_sites;
+        in.sites_why = g_cap_sites_why;
+        in.installed = g_cap_installed;
+        if (g_previews.disabled_why(fault)) in.fault = fault;
+    }
+    char overlay_why[160] = "";
+    in.overlay = kui::vk::overlay_vk_state(&overlay_why);
+    in.overlay_why = overlay_why;
+    const kpreview::CapabilityRow row = kpreview::capability_row(in);
+    constexpr char name[] = "ui.character_preview";
+    g_caps->report(g_preview_owner, KilnStr{name, sizeof name - 1}, row.state, row.reason, KilnStr{row.text, std::strlen(row.text)});
+}
+void report_capability_if_dirty() {
+    if (g_cap_dirty.exchange(false, std::memory_order_acq_rel)) report_capability_now();
+}
+// vk.cpp, outside its locks, after the overlay's Vulkan state or its textures changed: the handles follow at once (the
+// recording hook does the same each frame), then the capability.
+void on_overlay_changed() {
+    {
+        std::lock_guard lock(g_preview_mu);
+        if (g_backend) {
+            preview_overlay_locked();
+            update_preview_demand();
+        }
+    }
+    g_cap_dirty.store(false, std::memory_order_relaxed);
+    report_capability_now();
 }
 
 // RecordHook with work, a checked application and a live frame context: one recording stage.
@@ -417,7 +610,12 @@ void preview_frame(uintptr_t app, uintptr_t context) {
     f.now = c.now;
     f.previous = c.previous;
     const bool fresh = g_preview_refreshes.load(std::memory_order_acquire) > g_preview_refresh_floor;
-    if (g_previews.demand() && f.ready && !g_backend->disabled())
+    preview_overlay_locked();
+    {
+        std::lock_guard lk(g_draw_mu);
+        g_draw_thread = std::this_thread::get_id();
+    }
+    if (g_previews.demand() && f.ready && !g_backend->disabled() && !g_previews.disabled())
         f.inputs = fresh && snapshot_locked(&f.in) && read_camera(&f.camera) && read_scene_refs(&f.refs);
     g_backend->begin_frame(f);
     g_previews.drain();
@@ -438,15 +636,19 @@ void hk_record_hook(KilnRegisters& regs) {
     uintptr_t context = 0;
     if (!seh_ptr(regs.rbp + static_cast<intptr_t>(g_sites.context), &context) || !context) return;
     preview_frame(app, context);
+    report_capability_if_dirty();
 }
 void hk_teardown(KilnRegisters& regs) {
     if (!g_preview_work.load(std::memory_order_acquire)) return;
-    std::lock_guard lock(g_preview_mu);
-    if (!g_backend || !g_backend->live_engine_previews()) return;
-    g_previews.end_all(KILN_PREVIEW_ENDED, KILN_PREVIEW_BINDING_CHANGED, "the client session ended");
-    g_backend->teardown(regs.r14);
-    preview_check_fault();
-    update_preview_demand();
+    {
+        std::lock_guard lock(g_preview_mu);
+        if (!g_backend || !g_backend->live_engine_previews()) return;
+        g_previews.end_all(KILN_PREVIEW_ENDED, KILN_PREVIEW_BINDING_CHANGED, "the client session ended");
+        g_backend->teardown(regs.r14);
+        preview_check_fault();
+        update_preview_demand();
+    }
+    report_capability_if_dirty();
 }
 
 bool preview_backend_resolve(const KilnApi* api, kpreview::DescriptionConstants* k) {
@@ -476,44 +678,61 @@ bool preview_backend_resolve(const KilnApi* api, kpreview::DescriptionConstants*
         !cst("preview/description.bytes", &payload)) return false;
     // Kiln's options record has the proven layout of this build, or the backend stays off.
     if (valid != kpreview::OptionsLayout::valid || payload != kpreview::OptionsLayout::valid || snapshot != kpreview::OptionsLayout::bytes)
-        return false;
+        return site_missing("the options record layout");
     s.context = static_cast<int8_t>(static_cast<uint8_t>(disp8));  // mov rcx,[rbp+disp8]: signed (0xc8 = -0x38)
-    if (s.context >= 0) return false;
+    if (s.context >= 0) return site_missing("preview/frame.context.disp8");
     // The build's constant data, checked against sigdb's statically proven values (.rdata is not scanned at runtime).
     char text[37] = {};
     uintptr_t at = 0;
     uint32_t word = 0, hash = 0;
     kpreview::Guid parsed{};
     if (!sym("preview/AnimationGuidText", &at) || !seh_copy(text, at, 36) || !kpreview::parse_engine_guid(text, 36, &k->animation))
-        return false;
+        return site_missing("preview/AnimationGuidText");
     for (int n = 0; n != 4; ++n) {
         char name[40];
         std::snprintf(name, sizeof name, "preview/AnimationGuid.word%d", n);
-        if (!cst(name, &word) || std::memcmp(k->animation.data() + 4 * n, &word, 4) != 0) return false;
+        if (!cst(name, &word) || std::memcmp(k->animation.data() + 4 * n, &word, 4) != 0) return site_missing(name);
     }
     for (int g = 0; g != 2; ++g) {
         kpreview::Guid& out = g ? k->gender1 : k->gender0;
         char name[40];
         std::snprintf(name, sizeof name, "preview/Gender%dGuid", g);
-        if (!sym(name, &at) || !seh_copy(out.data(), at, 16)) return false;
+        if (!sym(name, &at) || !seh_copy(out.data(), at, 16)) return site_missing(name);
         for (int n = 0; n != 4; ++n) {
             std::snprintf(name, sizeof name, "preview/Gender%dGuid.word%d", g, n);
-            if (!cst(name, &word) || std::memcmp(out.data() + 4 * n, &word, 4) != 0) return false;
+            if (!cst(name, &word) || std::memcmp(out.data() + 4 * n, &word, 4) != 0) return site_missing(name);
         }
     }
     if (!sym("preview/HashGuidText", &at) || !seh_copy(text, at, 36) || !kpreview::parse_engine_guid(text, 36, &parsed) ||
-        !cst("preview/description.guid_hash", &hash) || kpreview::engine_guid_hash(parsed) != hash) return false;
+        !cst("preview/description.guid_hash", &hash) || kpreview::engine_guid_hash(parsed) != hash) return site_missing("preview/HashGuidText");
     k->hash = hash;
     uintptr_t d2r_at = 0;
     if (!sym("preview/DegreesToRadians", &d2r_at) || !seh_copy(&s.degrees_to_radians, d2r_at, 4) ||
-        s.degrees_to_radians != static_cast<float>(3.14159265358979323846 / 180.0)) return false;
+        s.degrees_to_radians != static_cast<float>(3.14159265358979323846 / 180.0)) return site_missing("preview/DegreesToRadians");
+    // Step 3: an engine reference's texture and the Vulkan image behind it (the bridge's names).
+    if (!sym("preview/VulkanBackendVtable", &s.vulkan_vtable) || !cst("preview/owner.device", &s.owner_device) ||
+        !cst("preview/owner.textures", &s.owner_textures) || !cst("preview/device.backend", &s.device_backend) ||
+        !cst("preview/backend.vulkan", &s.backend_vulkan) || !cst("preview/vulkan.device", &s.vulkan_device) ||
+        !cst("preview/texture.width", &s.texture_width) || !cst("preview/texture.height", &s.texture_height) ||
+        !cst("preview/texture.layers", &s.texture_layers) || !cst("preview/texture.type", &s.texture_type) ||
+        !cst("preview/texture.format", &s.texture_format) || !cst("preview/texture.samples", &s.texture_samples) ||
+        !cst("preview/texture.mips", &s.texture_mips) || !cst("preview/texture.usage", &s.texture_usage) ||
+        !cst("preview/texture.image", &s.texture_image) || !cst("preview/vk_format.max", &s.format_max)) return false;
+    // captured d8/d32 fields of small objects: anything else is not this layout
+    for (const uint32_t o : {s.owner_device, s.texture_width, s.texture_height, s.texture_layers, s.texture_type, s.texture_format,
+                             s.texture_samples, s.texture_mips, s.texture_usage, s.texture_image})
+        if (o > 0xff) return site_missing("the Vulkan texture layout");
+    if (s.owner_textures > 0x10000 || s.device_backend > 0x10000 || s.backend_vulkan + s.vulkan_device > 0x10000 ||
+        !s.format_max || s.format_max > 0xff) return site_missing("the Vulkan texture layout");
+    k->format_max = s.format_max;
     return true;
 }
 
-// The backend goes in only when the inputs (2b) did and every 2c site resolved; its hooks go in together or not at all.
+// The backend goes in only when the inputs (2b) did and every 2c and step-3 (bridge) site resolved; its hooks go in together
+// or not at all.
 bool preview_backend_install(const KilnApi* api, KilnOwner owner) {
     static kpreview::DescriptionConstants constants;
-    if (!preview_backend_resolve(api, &constants)) return false;
+    if (!preview_backend_resolve(api, &constants)) return g_cap_sites = false;
     const auto log_error = [&](const kiln::MidHook2& h) {
         if (!api->log) return;
         const char* error = h.error();
@@ -532,8 +751,8 @@ bool preview_backend_install(const KilnApi* api, KilnOwner owner) {
         g_teardown_hook.revoke();
         return false;
     }
-    auto* backend = new kpreview::Backend(g_engine, constants);
-    if (!g_previews.attach(backend, false)) {  // never advertised in step 2c: nothing draws the targets yet
+    auto* backend = new kpreview::Backend(g_engine, g_bridge, constants);
+    if (!g_previews.attach(backend, true)) {  // advertised (step 3): kiln.ui's image draws sample its targets
         delete backend;  // never reachable: the hooks act only through g_backend
         g_record_hook.revoke();
         g_record_entry_hook.revoke();
@@ -541,6 +760,7 @@ bool preview_backend_install(const KilnApi* api, KilnOwner owner) {
         return false;
     }
     g_backend = backend;
+    g_cap_installed = true;
     return true;
 }
 
@@ -571,7 +791,7 @@ KilnResult KILN_CALL preview_info(KilnHandle handle, KilnPreviewInfo* out) {
     return g_previews.info(handle, out);
 }
 KilnResult KILN_CALL preview_release(KilnHandle handle) {
-    std::lock_guard lock(g_preview_mu);
+    std::lock_guard lock(g_preview_mu);  // the draw table drops it before this returns (update_preview_demand)
     KilnHandle image = 0;
     const auto rc = g_previews.release(handle, &image);
     update_preview_demand();
@@ -616,18 +836,39 @@ bool preview_published(KilnHandle handle, kpreview::PublishedTarget* out) {
     std::lock_guard lock(g_preview_mu);
     return g_previews.published(handle, out) == KILN_OK;
 }
+bool preview_texture(KilnHandle image, uint64_t* tex_id) {
+    std::lock_guard lk(g_draw_mu);
+    const auto it = g_draw.find(image);
+    if (it == g_draw.end()) return false;
+    if (std::this_thread::get_id() != g_draw_thread) {
+        // the game presented on another thread than it recorded on: its submit may not precede this draw (r167c)
+        if (!g_draw_thread_said.exchange(true) && g_preview_api && g_preview_api->log) {
+            constexpr char text[] = "ui: a character preview is not drawn: the game presents on another thread than it records "
+                                    "the preview on, so its frame may not be submitted before Kiln's overlay samples it";
+            g_preview_api->log(g_preview_owner, KILN_LOG_WARN, KilnStr{text, sizeof text - 1});
+        }
+        return false;
+    }
+    return kui::vk::external_sample(it->second, tex_id);
+}
 void preview_ready(const KilnApi* api, KilnOwner owner) {
     if (!api || !api->service) return;
     const auto* client = static_cast<const KilnClientApi*>(api->service(KilnStr{KILN_CLIENT_SERVICE, sizeof(KILN_CLIENT_SERVICE) - 1}, 1));
+    const auto* caps = static_cast<const KilnCapsApi*>(api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
     bool backend = false;
     {
         std::lock_guard lock(g_preview_mu);
         g_preview_api = api;
         g_preview_owner = owner;
+        g_caps = caps && caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(caps->report) ? caps : nullptr;
+        g_cap_client = !(api->size >= offsetof(KilnApi, side) + sizeof(api->side) && api->side) || api->side() == KILN_SIDE_CLIENT;
+        g_cap_sites = false;
+        g_cap_sites_why[0] = 0;
         g_preview_inputs_ready = preview_inputs_install(api, owner);
         if (client && client->header.size >= offsetof(KilnClientApi, state) + sizeof(client->state) && client->state)
             g_preview_client = client;
         backend = g_preview_inputs_ready && (g_backend || preview_backend_install(api, owner));
+        update_preview_demand();
     }
     const auto* hooks = static_cast<const KilnHooksApi*>(api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 2));
     KilnHandle h = 0;
@@ -636,12 +877,10 @@ void preview_ready(const KilnApi* api, KilnOwner owner) {
         hooks->subscribe_owner_retiring(owner, &preview_owner_retiring, nullptr, &h);
     if (api->size >= offsetof(KilnApi, subscribe_world) + sizeof(api->subscribe_world) && api->subscribe_world)
         api->subscribe_world(owner, &preview_world, nullptr, &h);
-    const auto* caps = static_cast<const KilnCapsApi*>(api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
-    if (caps && caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(caps->report) && caps->report) {
-        constexpr char name[] = "ui.character_preview";
-        const char* why = backend ? kpreview::kNotDrawn : kpreview::kNoBackend;
-        caps->report(owner, KilnStr{name, sizeof name - 1}, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
-                     KilnStr{why, std::strlen(why)});
-    }
+    (void)backend;
+    // ui.character_preview: unavailable with the precise reason, pending until the overlay draws with Vulkan, then
+    // available; again on every change of the overlay's state and after a fault (report_capability_now)
+    kui::vk::set_overlay_listener(&on_overlay_changed);
+    report_capability_now();
 }
 }

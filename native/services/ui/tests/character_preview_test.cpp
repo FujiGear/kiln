@@ -5,6 +5,7 @@
 #include <thread>
 #include <unordered_map>
 #include "../character_preview.cpp"
+#include "vk_bridge_fake.h"
 
 namespace kui {
 static KilnHandle next_image = 100;

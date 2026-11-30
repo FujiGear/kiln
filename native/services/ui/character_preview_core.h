@@ -12,19 +12,22 @@
 
 namespace kpreview {
 inline constexpr const char* kNoBackend = "the character preview backend is not in this build yet";
-// Step 2c: the backend renders into Kiln's own targets, but nothing draws them yet (ui.character_preview stays false).
+// A backend attached without advertising (status.installed 0): it renders, nothing draws its targets.
 inline constexpr const char* kNotDrawn = "the character preview renders into Kiln's own targets but cannot be drawn yet";
+// Step 3: the overlay dropped the textures it sampled (the game's swapchain was recreated): drawn again from the next frame.
+inline constexpr const char* kRedrawn = "the overlay's swapchain was recreated; the preview is drawn again from its next frame";
 
 // An engine image reference (16 bytes: owner, index/flags). Native-internal only; never crosses an ABI.
 struct ImageRef {
     uint64_t lo = 0, hi = 0;
 };
-// A target the backend successfully produced: its frame slot, the live width/height/format the engine reports and the
-// engine reference. Kept in the core for the future sampling bridge (step 3); nothing reads it outside Kiln yet.
+// A target the backend successfully produced: its frame slot, the live width/height/format the engine reports, the
+// engine reference and (step 3) the overlay's external texture of it (kui::vk), the one kiln.ui's image draws sample.
 struct PublishedTarget {
     uint64_t frame = 0;
     uint32_t slot = 0, width = 0, height = 0, format = 0;
     ImageRef ref;
+    uint64_t texture = 0;
 };
 
 struct ProducedFrame {
@@ -76,6 +79,7 @@ class Core {
     std::unordered_set<KilnOwner> revoked_;
     std::vector<Retired> retired_;
     KilnHandle next_ = 0;
+    uint64_t publish_gen_ = 1;  // moves whenever any handle's drawn texture may have changed
     uint64_t session_ = 0, world_ = 0;
     uint32_t player_ = 0, live_ = 0;
 
@@ -91,6 +95,7 @@ class Core {
             e.instance = 0; e.fence = 0;
         }
         e.has_published = false; e.published = {};
+        ++publish_gen_;
     }
 public:
     explicit Core(PreviewBackend* backend = nullptr, bool advertise = true) : backend_(backend), advertise_(advertise) {}
@@ -116,6 +121,11 @@ public:
         for (auto& [h, e] : entries_) end(e, KILN_PREVIEW_FAILED, KILN_PREVIEW_BACKEND_FAILED, disabled_detail_);
     }
     bool disabled() const { std::lock_guard lock(mu_); return disabled_; }
+    bool disabled_why(char (&out)[128]) const {
+        std::lock_guard lock(mu_);
+        if (disabled_) std::snprintf(out, sizeof out, "%s", disabled_detail_);
+        return disabled_;
+    }
     // Ends every live handle (the client's shutdown); their instances and targets queue for retirement.
     void end_all(uint32_t state, uint32_t reason, const char* text) {
         std::lock_guard lock(mu_);
@@ -132,6 +142,27 @@ public:
         return KILN_OK;
     }
     size_t retiring() const { std::lock_guard lock(mu_); return retired_.size(); }
+    // What kiln.ui's image draws sample: each live handle's image with its newest published texture. The generation
+    // moves whenever that may have changed (the glue rebuilds its draw table then).
+    uint64_t publish_generation() const { std::lock_guard lock(mu_); return publish_gen_; }
+    std::vector<std::pair<KilnHandle, uint64_t>> drawn() const {
+        std::lock_guard lock(mu_);
+        std::vector<std::pair<KilnHandle, uint64_t>> out;
+        for (const auto& [h, e] : entries_)
+            if (e.live && e.has_published && e.image && e.published.texture) out.push_back({e.image, e.published.texture});
+        return out;
+    }
+    // The overlay dropped its textures: every READY handle waits (draws nothing) until its next published frame.
+    void wait_all(const char* text) {
+        std::lock_guard lock(mu_);
+        for (auto& [h, e] : entries_)
+            if (e.live && e.has_published) {
+                e.has_published = false; e.published = {};
+                e.info.state = KILN_PREVIEW_WAITING;
+                detail(e.info.detail, text);
+            }
+        ++publish_gen_;
+    }
 
     // world is an incarnation token, not a pointer. A changed binding ends *all* old handles, even unavailable ones.
     // An empty binding cannot later acquire a player on behalf of an old request.
@@ -228,7 +259,8 @@ public:
         *out = {};
         const bool shown = backend_ && advertise_;
         out->size = sizeof *out; out->installed = shown ? 1 : 0; out->live_handles = live_;
-        detail(out->detail, shown ? "" : backend_ ? (disabled_ ? disabled_detail_ : kNotDrawn) : kNoBackend);
+        // installed is what this build has (static); a fault this session shows in the detail (and in kiln.caps)
+        detail(out->detail, disabled_ ? disabled_detail_ : shown ? "" : backend_ ? kNotDrawn : kNoBackend);
         return KILN_OK;
     }
     // Retire what is no longer in flight: instances (their engine preview and remaining targets) and targets a resize
@@ -270,6 +302,7 @@ public:
                 }
                 e.applied_width = e.info.width; e.applied_height = e.info.height;
                 e.has_published = false; e.published = {};
+                ++publish_gen_;
                 e.info.state = KILN_PREVIEW_WAITING;  // the old picture retires; never shown as the new size
             }
             const auto produced = backend_->produce(e.instance, frame);
@@ -282,6 +315,7 @@ public:
                 e.info.reason = KILN_PREVIEW_NONE;
                 detail(e.info.detail, produced.detail);
                 if (produced.published) {
+                    if (!e.has_published || e.published.texture != produced.record.texture) ++publish_gen_;
                     e.published = produced.record;
                     e.published.frame = frame;
                     e.has_published = true;

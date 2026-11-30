@@ -42,6 +42,15 @@ KilnHandle next_handle() {
     return h++;
 }
 KilnResult game_screen(KilnUiScreen*) { return KILN_ERR_UNAVAILABLE; }  // no game: the game's language is not known
+// kiln.preview's draw lookup (character_preview.cpp): what the fake publishes for every preview image (0: nothing yet)
+static uint64_t g_preview_tex = 0;
+static int g_preview_asks = 0;
+bool preview_texture(KilnHandle, uint64_t* tex_id) {
+    ++g_preview_asks;
+    if (!g_preview_tex) return false;
+    *tex_id = g_preview_tex;
+    return true;
+}
 }  // namespace kui
 
 namespace look = kui::look;
@@ -317,6 +326,30 @@ static void images() {
         ImGui::End();
     });
     CHECK(kui::g_images.at(preview)->tex == nullptr); // style frame did not try uploading an empty RGBA buffer
+    // kiln#167 step 3: once kiln.preview published a target, both paths draw its texture (the overlay's descriptor set)
+    kui::g_preview_tex = 0x5E7;
+    const int asks = kui::g_preview_asks;
+    // the window's draw commands that sample a given texture id (ImGui splits commands per texture)
+    const auto sampling = [](ImDrawList* dl, ImTextureID id) {
+        int n = 0;
+        for (const ImDrawCmd& cmd : dl->CmdBuffer) n += cmd.ElemCount && cmd.GetTexID() == id;
+        return n;
+    };
+    frame([&] {
+        ImGui::Begin("preview");
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        CHECK(sampling(dl, 0x5E7) == 0);
+        kui::image_draw(preview, 120, 240);
+        CHECK(sampling(dl, 0x5E7) == 1);
+        ImTextureRef texture;
+        CHECK(kui::image_texture(preview, &texture) && texture.GetTexID() == 0x5E7 && texture._TexData == nullptr);
+        CHECK(kui::image_draw_ex(nullptr, preview, KILN_UI_IMAGE_DRAW_FIT, 60, 60, 0, 0, 0, 0) == false);
+        CHECK(sampling(dl, 0x5E7) >= 1 && dl->VtxBuffer.Size >= 8);
+        ImGui::End();
+    });
+    CHECK(kui::g_preview_asks >= asks + 3);
+    kui::g_preview_tex = 0;
+    CHECK(kui::g_images.at(preview)->tex == nullptr && kui::g_images.at(preview)->rgba.empty());  // still no texture of its own
     const auto pending = kui::g_img_dead.size();
     kui::image_free(preview);
     CHECK(kui::g_img_dead.size() == pending && !kui::g_images.count(preview));

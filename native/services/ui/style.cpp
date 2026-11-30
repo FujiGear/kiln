@@ -1552,15 +1552,26 @@ img::State state_locked(const Image* i) {
                          created && i->tex->TexID != ImTextureID_Invalid);
 }
 
-// The texture to draw for h: only an uploaded one with its descriptor set (else ImGui would bind a null set).
-ImTextureData* drawable(KilnHandle h, float* iw, float* ih, img::Rect* opaque = nullptr) {
-    std::lock_guard lk(g_img_mu);
-    auto it = g_images.find(h);
-    if (it == g_images.end()) return nullptr;
-    *iw = static_cast<float>(it->second->w);
-    *ih = static_cast<float>(it->second->h);
-    if (opaque) *opaque = it->second->opaque;
-    return state_locked(it->second) == img::kReady ? it->second->tex : nullptr;
+// The texture to draw for h: only an uploaded one with its descriptor set (else ImGui would bind a null set). A
+// kiln.preview image draws its newest published target (character_preview.cpp, asked outside g_img_mu), else nothing.
+bool drawable(KilnHandle h, float* iw, float* ih, ImTextureRef* ref, img::Rect* opaque = nullptr) {
+    {
+        std::lock_guard lk(g_img_mu);
+        auto it = g_images.find(h);
+        if (it == g_images.end()) return false;
+        *iw = static_cast<float>(it->second->w);
+        *ih = static_cast<float>(it->second->h);
+        if (opaque) *opaque = it->second->opaque;
+        if (!it->second->preview) {
+            if (state_locked(it->second) != img::kReady) return false;
+            *ref = it->second->tex->GetTexRef();
+            return true;
+        }
+    }
+    uint64_t id = 0;
+    if (!preview_texture(h, &id) || !id) return false;
+    *ref = ImTextureRef(static_cast<ImTextureID>(id));
+    return true;
 }
 }  // namespace
 
@@ -1581,23 +1592,25 @@ bool image_size(KilnHandle h, uint32_t* w, uint32_t* hgt) {
 
 void image_draw(KilnHandle h, float w, float hgt) {
     float iw = 0, ih = 0;
-    ImTextureData* tex = drawable(h, &iw, &ih);
+    ImTextureRef ref;
+    const bool tex = drawable(h, &iw, &ih, &ref);
     if (iw <= 0) return;  // no such image
     const ImVec2 size(w > 0 ? w : iw, hgt > 0 ? hgt : ih);
     if (!tex) {
         ImGui::Dummy(size);  // not uploaded yet, or without a descriptor set: its place, nothing drawn
         return;
     }
-    ImGui::Image(tex->GetTexRef(), size);
+    ImGui::Image(ref, size);
 }
 
 bool image_button(const char* id, KilnHandle h, float w, float hgt) {
     float iw = 0, ih = 0;
-    ImTextureData* tex = drawable(h, &iw, &ih);
+    ImTextureRef ref;
+    const bool tex = drawable(h, &iw, &ih, &ref);
     if (iw <= 0) return false;
     const ImVec2 size(w > 0 ? w : iw, hgt > 0 ? hgt : ih);
     if (!tex) return ImGui::InvisibleButton(id, size);  // the button's place and clicks, nothing drawn
-    return ImGui::ImageButton(id, tex->GetTexRef(), size);
+    return ImGui::ImageButton(id, ref, size);
 }
 
 // image_ex (0.2.0-dev.29.16): part of an image (uv), or its opaque bounds (TRIM), optionally fitted in the box keeping its
@@ -1605,7 +1618,8 @@ bool image_button(const char* id, KilnHandle h, float w, float hgt) {
 bool image_draw_ex(const char* id, KilnHandle h, uint32_t flags, float w, float hgt, float u0, float v0, float u1, float v1) {
     float iw = 0, ih = 0;
     img::Rect opaque;
-    ImTextureData* tex = drawable(h, &iw, &ih, &opaque);
+    ImTextureRef ref;
+    const bool tex = drawable(h, &iw, &ih, &ref, &opaque);
     if (iw <= 0) return false;  // no such image
     img::Uv uv;
     if (flags & KILN_UI_IMAGE_DRAW_TRIM) uv = img::uv_of(opaque, static_cast<int>(iw), static_cast<int>(ih));
@@ -1618,14 +1632,14 @@ bool image_draw_ex(const char* id, KilnHandle h, uint32_t flags, float w, float 
         if (!tex) return ImGui::InvisibleButton(id, ImVec2(box.x + 2 * pad.x, box.y + 2 * pad.y));  // its place and clicks
         // image_button's frame around the box; the image fitted inside it (the extra space joins the padding)
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(pad.x + at.x, pad.y + at.y));
-        const bool clicked = ImGui::ImageButton(id, tex->GetTexRef(), ImVec2(at.w, at.h), ImVec2(uv.u0, uv.v0), ImVec2(uv.u1, uv.v1));
+        const bool clicked = ImGui::ImageButton(id, ref, ImVec2(at.w, at.h), ImVec2(uv.u0, uv.v0), ImVec2(uv.u1, uv.v1));
         ImGui::PopStyleVar();
         return clicked;
     }
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::Dummy(box);  // the box is the item (hover, tooltips, layout), whatever part of it the image covers
     if (tex && ImGui::IsItemVisible())
-        ImGui::GetWindowDrawList()->AddImage(tex->GetTexRef(), ImVec2(p.x + at.x, p.y + at.y), ImVec2(p.x + at.x + at.w, p.y + at.y + at.h),
+        ImGui::GetWindowDrawList()->AddImage(ref, ImVec2(p.x + at.x, p.y + at.y), ImVec2(p.x + at.x + at.w, p.y + at.y + at.h),
                                              ImVec2(uv.u0, uv.v0), ImVec2(uv.u1, uv.v1), ImGui::GetColorU32(IM_COL32_WHITE));
     return false;
 }
@@ -1655,10 +1669,7 @@ void image_free(KilnHandle h) {
 // For kiln.render (render.cpp): the texture of an image once it exists (render thread, inside a frame).
 bool image_texture(KilnHandle h, ImTextureRef* out) {
     float iw = 0, ih = 0;
-    ImTextureData* tex = drawable(h, &iw, &ih);
-    if (!tex) return false;
-    *out = tex->GetTexRef();
-    return true;
+    return drawable(h, &iw, &ih, out);
 }
 
 }  // namespace kui

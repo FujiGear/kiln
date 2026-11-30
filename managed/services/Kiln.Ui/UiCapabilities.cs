@@ -113,14 +113,21 @@ internal static unsafe class UiCaps
         Capabilities.Report(Ui.World.ThroughWallsCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
     }
 
+    // ui.character_preview (0.2.0-dev.32.2): kiln.preview's status says whether this build has the backend (installed) and,
+    // in its detail, why not or that it faulted this session. kiln-ui reports the same row natively: pending until its
+    // overlay draws with Vulkan on the game's device, unavailable with the reason otherwise; the worst report is shown.
     private static void ReportCharacterPreview()
     {
         var status = PreviewNative.ReadStatus();
         var installed = status is { Installed: not 0 };
         var detail = status is { } s ? PreviewNative.DetailOf(in s) : "kiln.preview is missing or incomplete";
-        Capabilities.Report(Ui.CharacterPreviewCapability, installed ? CapabilityState.Available : CapabilityState.Unavailable,
-            installed ? CapabilityReason.None : CapabilityReason.ServiceMissing,
-            installed ? "" : string.IsNullOrEmpty(detail) ? PreviewNative.NoBackend : detail);
+        if (installed && string.IsNullOrEmpty(detail))
+            Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Available, CapabilityReason.None, "");
+        else if (installed)
+            Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Unavailable, CapabilityReason.Faulted, detail);
+        else
+            Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
+                string.IsNullOrEmpty(detail) ? PreviewNative.NoBackend : detail);
     }
 
     // kiln.ui's screen answers "unavailable" exactly when the game-UI integration is off (feature or frame hook)

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
-// Linux host only (kiln#167 step 2c): kiln.preview's engine backend. Part 1 drives the pure backend
-// (character_preview_backend.h) with a fake engine; part 2 drives the real service glue (character_preview.cpp) through
-// its three recording hooks over fake game memory and fake engine functions. No game, GPU or Wine.
+// Linux host only (kiln#167 steps 2c and 3): kiln.preview's engine backend. Part 1 drives the pure backend
+// (character_preview_backend.h) with a fake engine and a fake overlay bridge; part 2 drives the real service glue
+// (character_preview.cpp) through its recording hooks over fake game memory, fake engine functions and the REAL
+// external-texture registry with a fake overlay device (vk_bridge_fake.h): publication, the draw lookup, drain before
+// reuse and release, resize, swapchain recreation, the overlay going off, ui.character_preview. No game, GPU or Wine.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -11,7 +13,11 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
 #include "../character_preview.cpp"
+#include "vk_bridge_fake.h"
 
 namespace kui {
 static KilnHandle next_image = 100;
@@ -107,6 +113,8 @@ static void pure_rules() {
 struct FakeEngine final : Engine {
     unsigned creates = 0, destroys = 0, allocs = 0, releases = 0, updates = 0, renders = 0;
     bool fail_create = false, fault_render = false, pending = false, fault_alloc = false, skip_render = false;
+    bool not_vulkan = false, cube = false, fault_texture = false;
+    std::vector<uint64_t> attempted;  // every target a render was asked for, recorded or not
     uint64_t next_ref = 0x5000;
     std::set<uint64_t> live_refs;
     std::set<uintptr_t> live_previews;
@@ -149,6 +157,7 @@ struct FakeEngine final : Engine {
         return Call::ok;
     }
     Call render(uintptr_t, const ImageRef& target, uintptr_t ctx, const Options& o) override {
+        attempted.push_back(target.lo);
         if (fault_render) return Call::faulted;
         if (skip_render) return Call::failed;  // resources unresolved: Render returns without recording
         ++renders;
@@ -161,6 +170,55 @@ struct FakeEngine final : Engine {
         out->width = ref_size[target.lo].first; out->height = ref_size[target.lo].second; out->format = 0x25;
         return Call::ok;
     }
+    static uint64_t image_of(uint64_t ref) { return 0x1000000 + ref; }
+    Call texture(const ImageRef& target, TextureFacts* out, const char** why) override {
+        if (fault_texture) return Call::faulted;
+        if (not_vulkan) return *why = "the game's graphics device for the preview target is not its Vulkan backend", Call::failed;
+        out->image = image_of(target.lo); out->device = 0xDE;
+        out->width = ref_size[target.lo].first; out->height = ref_size[target.lo].second;
+        out->layers = 1; out->type = cube ? 3 : 1; out->format = 0x25; out->samples = 1; out->mips = 1; out->usage = 0x4c;
+        return Call::ok;
+    }
+};
+
+// The overlay's external textures as the backend sees them. A texture is idle unless the test says a frame that
+// sampled it is in flight; gone once released and idle (or, with `deferred`, only after the overlay's next collect()).
+struct FakeBridge final : Bridge {
+    struct Tex {
+        TextureFacts f;
+        uint32_t state = kTexPending;
+        bool released = false, busy = false, collected = false;
+        char why[112] = "";
+    };
+    std::map<uint64_t, Tex> t;
+    uint64_t next = 0;
+    unsigned adds = 0;
+    size_t budget = 16;
+    bool deferred = false;
+    size_t live() const {
+        size_t n = 0;
+        for (const auto& [id, x] : t) n += !(x.released && (x.collected || !deferred) && !x.busy);
+        return n;
+    }
+    uint64_t add(const TextureFacts& f) override {
+        if (live() >= budget) return 0;
+        ++adds;
+        t[++next].f = f;
+        return next;
+    }
+    void release(uint64_t id) override { if (t.count(id)) t[id].released = true; }
+    uint32_t state(uint64_t id, char (*why)[112]) override {
+        if (!t.count(id) || t[id].released) return kTexUnknown;
+        if (why) std::snprintf(*why, sizeof *why, "%s", t[id].why);
+        return t[id].state;
+    }
+    bool idle(uint64_t id) override { return !t.count(id) || !t[id].busy; }
+    bool gone(uint64_t id) override {
+        if (!t.count(id)) return true;
+        const Tex& x = t[id];
+        return x.released && !x.busy && (!deferred || x.collected);
+    }
+    void collect() { for (auto& [id, x] : t) if (x.released && !x.busy) x.collected = true; }
 };
 
 static FrameState frame_at(uint32_t epoch, uint32_t presents, bool inputs = true, uintptr_t client = 0xC1) {
@@ -185,7 +243,8 @@ static KilnPreviewInfo info(Core& core, KilnHandle h) {
 
 static void backend_contract() {
     FakeEngine e;
-    Backend b(e, DescriptionConstants{});
+    FakeBridge br;
+    Backend b(e, br, DescriptionConstants{});
     Core core;
     CHECK(core.attach(&b, false));
     core.bind(3, 17, 1);
@@ -236,7 +295,8 @@ static void backend_contract() {
 // A zero present counter is a real origin, not evidence that recording alone proves completion.
 static void backend_zero_presents() {
     FakeEngine e;
-    Backend b(e, DescriptionConstants{});
+    FakeBridge br;
+    Backend b(e, br, DescriptionConstants{});
     Core core(&b, false);
     core.bind(3, 17, 1);
     KilnHandle h = 0;
@@ -257,7 +317,8 @@ static void backend_zero_presents() {
 static void backend_lifetime() {
     // resize: new targets at once, the replaced ones retire through their own fences; destroy waits for the last use
     FakeEngine e;
-    Backend b(e, DescriptionConstants{});
+    FakeBridge br;
+    Backend b(e, br, DescriptionConstants{});
     Core core;
     CHECK(core.attach(&b, false));
     core.bind(3, 17, 1);
@@ -340,7 +401,8 @@ static void backend_lifetime() {
 
 static void backend_foreign_teardown() {
     FakeEngine e;
-    Backend b(e, DescriptionConstants{});
+    FakeBridge br;
+    Backend b(e, br, DescriptionConstants{});
     Core core(&b, false);
     core.bind(3, 17, 1);
     KilnHandle h = 0;
@@ -355,7 +417,8 @@ static void backend_foreign_teardown() {
 
 static void backend_publication() {
     FakeEngine e;
-    Backend b(e, DescriptionConstants{});
+    FakeBridge br;
+    Backend b(e, br, DescriptionConstants{});
     Core core(&b, false);
     core.bind(3, 17, 1);
     KilnHandle h = 0;
@@ -377,7 +440,8 @@ static void backend_publication() {
 
 static void backend_fault() {
     FakeEngine e;
-    Backend b(e, DescriptionConstants{});
+    FakeBridge br;
+    Backend b(e, br, DescriptionConstants{});
     Core core;
     CHECK(core.attach(&b, false));
     core.bind(3, 17, 1);
@@ -409,7 +473,8 @@ static void backend_fault() {
     core.revoke_owner(1); core.revoke_owner(2); core.revoke_owner(3);
     // a fault while allocating is a fault too
     FakeEngine e2;
-    Backend b2(e2, DescriptionConstants{});
+    FakeBridge br2;
+    Backend b2(e2, br2, DescriptionConstants{});
     Core core2;
     CHECK(core2.attach(&b2, false));
     core2.bind(3, 17, 1);
@@ -421,6 +486,223 @@ static void backend_fault() {
     run(core2, b2, frame_at(2, 2));
     run(core2, b2, frame_at(3, 3));
     CHECK(e2.live_previews.empty() && e2.destroys == 1 && !core2.busy());  // cleanup continues after the fault
+}
+
+// ---------------- part 1b (step 3): the overlay's textures of the targets ----------------
+static void backend_bridge() {
+    FakeEngine e;
+    FakeBridge br;
+    Backend b(e, br, DescriptionConstants{});
+    Core core(&b, true);
+    core.bind(3, 17, 1);
+    KilnHandle h = 0;
+    CHECK(core.create(1, 64, 48, &h, 777) == KILN_OK);
+    CHECK(core.drawn().empty());  // nothing published: nothing to draw
+    run(core, b, frame_at(1, 1));
+    PublishedTarget p;
+    CHECK(core.published(h, &p) == KILN_OK && p.slot == 0 && p.texture && br.adds == 1);
+    const uint64_t tex0 = p.texture, slot0 = p.ref.lo;
+    // the texture is the target's VkImage on the backend's device, at its size and format
+    const TextureFacts& f0 = br.t[tex0].f;
+    CHECK(f0.image == FakeEngine::image_of(slot0) && f0.device == 0xDE && f0.width == 64 && f0.height == 48 && f0.format == 0x25);
+    auto drawn = core.drawn();
+    CHECK(drawn.size() == 1 && drawn[0].first == 777 && drawn[0].second == tex0);
+    const uint64_t gen = core.publish_generation();
+    run(core, b, frame_at(2, 2));
+    CHECK(core.published(h, &p) == KILN_OK && p.slot == 1 && p.texture != tex0 && br.adds == 2);
+    const uint64_t tex1 = p.texture, slot1 = p.ref.lo;
+    CHECK(core.publish_generation() != gen && core.drawn()[0].second == tex1);
+    // drain before reuse: an overlay frame that sampled slot 0's texture is in flight, so slot 0 is not rendered over
+    br.t[tex0].busy = true;
+    run(core, b, frame_at(3, 3));
+    CHECK(e.renders == 2 && core.published(h, &p) == KILN_OK && p.slot == 1);
+    br.t[tex0].busy = false;
+    run(core, b, frame_at(4, 4));
+    CHECK(e.renders == 3 && e.rendered.back() == slot0 && core.published(h, &p) == KILN_OK && p.texture == tex0 && br.adds == 2);
+    // never over the picture being drawn: slot 1's frame publishes nothing, so slot 0 stays the newest; the next frame
+    // uses slot 1 again (once its own frame is two old), never slot 0
+    e.skip_render = true;
+    run(core, b, frame_at(5, 5));
+    CHECK(e.attempted.back() == slot1 && core.published(h, &p) == KILN_OK && p.slot == 0 && p.frame == 4);
+    e.skip_render = false;
+    const size_t attempts = e.attempted.size();
+    run(core, b, frame_at(6, 6));
+    CHECK(e.attempted.size() == attempts);  // slot 0 is the newest, slot 1 is still in flight: nothing recorded
+    run(core, b, frame_at(7, 7));
+    CHECK(e.attempted.size() == attempts + 1 && e.attempted.back() == slot1 && core.published(h, &p) == KILN_OK && p.slot == 1);
+    // the overlay dropped slot 1's texture (swapchain recreated): its next publication registers the image again and the
+    // old texture is released
+    br.t[tex1].state = kTexDropped;
+    run(core, b, frame_at(8, 8));   // slot 0
+    run(core, b, frame_at(9, 9));   // slot 1: a new texture
+    CHECK(core.published(h, &p) == KILN_OK && p.slot == 1 && p.texture != tex1 && br.t[tex1].released && br.adds == 3);
+    CHECK(br.t[p.texture].f.image == FakeEngine::image_of(slot1));
+    // the overlay cannot draw the texture (another device): the handle FAILS with the overlay's reason
+    std::snprintf(br.t[p.texture].why, sizeof br.t[p.texture].why, "the image is not on the device Kiln's overlay draws with");
+    br.t[p.texture].state = kTexFailed;
+    run(core, b, frame_at(10, 10));
+    run(core, b, frame_at(11, 11));
+    KilnPreviewInfo i = info(core, h);
+    CHECK(i.state == KILN_PREVIEW_FAILED && std::strstr(i.detail, "not on the device") && core.drawn().empty());
+    // its instance and targets still retire, textures first
+    run(core, b, frame_at(12, 12)); run(core, b, frame_at(13, 13));
+    CHECK(e.live_refs.empty() && e.live_previews.empty() && !core.busy());
+    for (const auto& [id, x] : br.t) CHECK(x.released);
+    core.revoke_owner(1);
+
+    // the device's backend is not the Vulkan one / not a single 2D picture: FAILED with why, nothing registered
+    e.not_vulkan = true;
+    KilnHandle v = 0;
+    CHECK(core.create(2, 32, 32, &v, 778) == KILN_OK);
+    const unsigned adds = br.adds;
+    run(core, b, frame_at(20, 20));
+    CHECK(info(core, v).state == KILN_PREVIEW_FAILED && std::strstr(info(core, v).detail, "not its Vulkan backend") && br.adds == adds);
+    e.not_vulkan = false;
+    e.cube = true;
+    KilnHandle c = 0;
+    CHECK(core.create(3, 32, 32, &c, 779) == KILN_OK);
+    run(core, b, frame_at(21, 21));
+    CHECK(info(core, c).state == KILN_PREVIEW_FAILED && std::strstr(info(core, c).detail, "not a single 2D image") && br.adds == adds);
+    e.cube = false;
+    run(core, b, frame_at(22, 22)); run(core, b, frame_at(23, 23));
+    CHECK(!core.busy());
+    core.revoke_owner(2); core.revoke_owner(3);
+
+    // the overlay's budget is full: WAITING with why until a texture is free, then READY
+    br.budget = br.live();
+    KilnHandle w = 0;
+    CHECK(core.create(4, 16, 16, &w, 780) == KILN_OK);
+    run(core, b, frame_at(30, 30));
+    CHECK(info(core, w).state == KILN_PREVIEW_WAITING && std::strstr(info(core, w).detail, "too many character previews"));
+    CHECK(core.drawn().empty());
+    br.budget = 16;
+    run(core, b, frame_at(31, 31));
+    CHECK(info(core, w).state == KILN_PREVIEW_READY && core.drawn().size() == 1);
+
+    // release: the engine images go only after the overlay's last frame that sampled them completed AND the overlay
+    // destroyed its view and descriptor (its next present)
+    br.deferred = true;
+    run(core, b, frame_at(32, 32));
+    CHECK(core.published(w, &p) == KILN_OK);
+    const uint64_t drawn_tex = p.texture;
+    br.t[drawn_tex].busy = true;
+    const unsigned releases = e.releases;
+    CHECK(core.release(w) == KILN_OK && core.drawn().empty());
+    for (uint32_t n = 33; n != 37; ++n) run(core, b, frame_at(n, n));
+    CHECK(!br.t[drawn_tex].released && e.live_refs.size() == 2);     // in flight: not even released to the overlay
+    br.t[drawn_tex].busy = false;
+    run(core, b, frame_at(37, 37));
+    CHECK(br.t[drawn_tex].released && e.live_refs.size() >= 1 && core.busy());  // released, its view not yet gone
+    // the overlay's presents collect what was released; each target's image goes once its view and set are gone
+    uint32_t epoch = 38;
+    const auto settle = [&](int frames) {
+        for (int n = 0; n != frames; ++n, ++epoch) {
+            br.collect();
+            run(core, b, frame_at(epoch, epoch));
+        }
+    };
+    settle(1);
+    CHECK(e.live_refs.size() == 1 && core.busy());  // slot 0's image went; slot 1's texture was released just now
+    settle(2);
+    CHECK(e.live_refs.empty() && e.live_previews.empty() && !core.busy() && e.releases >= releases + 2);
+    core.revoke_owner(4);
+
+    // resize: the old targets' textures retire with them (overlay first), the new targets get their own
+    KilnHandle r = 0;
+    CHECK(core.create(5, 16, 16, &r, 781) == KILN_OK);
+    epoch = 40;
+    run(core, b, frame_at(40, 40)); run(core, b, frame_at(41, 41));
+    CHECK(core.published(r, &p) == KILN_OK);
+    const uint64_t before = p.texture;
+    br.t[before].busy = true;
+    CHECK(core.resize(r, 24, 24) == KILN_OK);
+    run(core, b, frame_at(42, 42));
+    CHECK(core.published(r, &p) == KILN_OK && p.width == 24 && p.texture != before && core.retiring() == 2);
+    run(core, b, frame_at(43, 43)); run(core, b, frame_at(44, 44));
+    CHECK(core.retiring() >= 1 && !br.t[before].released);  // still sampled in flight
+    br.t[before].busy = false;
+    epoch = 45;
+    settle(3);
+    CHECK(core.retiring() == 0 && br.t[before].released);
+    core.revoke_owner(5);
+    settle(5);
+    CHECK(!core.busy() && e.live_refs.empty());
+
+    // a fault while reading the target's Vulkan image: the backend is off, like any fault
+    e.fault_texture = true;
+    KilnHandle z = 0;
+    CHECK(core.create(6, 16, 16, &z, 782) == KILN_OK);
+    run(core, b, frame_at(epoch, epoch));
+    char why[128];
+    CHECK(b.take_fault(why) && std::strstr(why, "Vulkan image") && info(core, z).state == KILN_PREVIEW_FAILED);
+    core.revoke_owner(6);
+}
+
+// The overlay dropped every texture (the swapchain was recreated): READY handles wait for their next frame.
+static void backend_wait_all() {
+    FakeEngine e;
+    FakeBridge br;
+    Backend b(e, br, DescriptionConstants{});
+    Core core(&b, true);
+    core.bind(3, 17, 1);
+    KilnHandle h = 0;
+    CHECK(core.create(1, 64, 48, &h, 900) == KILN_OK);
+    run(core, b, frame_at(1, 1));
+    CHECK(info(core, h).state == KILN_PREVIEW_READY && core.drawn().size() == 1);
+    const uint64_t gen = core.publish_generation();
+    core.wait_all(kRedrawn);
+    CHECK(info(core, h).state == KILN_PREVIEW_WAITING && std::strcmp(info(core, h).detail, kRedrawn) == 0);
+    CHECK(core.drawn().empty() && core.publish_generation() != gen);
+    run(core, b, frame_at(2, 2));
+    CHECK(info(core, h).state == KILN_PREVIEW_READY && core.drawn().size() == 1 && info(core, h).detail[0] == 0);
+    core.revoke_owner(1);
+}
+
+// ui.character_preview's truth table.
+static void capability_table() {
+    CapabilityInput in;
+    in.sites = true; in.installed = true; in.overlay = 1;
+    CapabilityRow r = capability_row(in);
+    CHECK(r.state == KILN_CAP_AVAILABLE && r.reason == KILN_CAP_REASON_NONE && r.text[0] == 0);
+    in.overlay = 0;
+    r = capability_row(in);
+    CHECK(r.state == KILN_CAP_PENDING && r.reason == KILN_CAP_REASON_SESSION && std::strstr(r.text, "start drawing with Vulkan"));
+    in.overlay = 2; in.overlay_why = "its Vulkan device was lost";
+    r = capability_row(in);
+    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_FAULTED && std::strstr(r.text, "device was lost"));
+    in.overlay = 1; in.fault = "the character preview backend faulted in recording a preview frame and is off for this session";
+    r = capability_row(in);
+    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_FAULTED && std::strstr(r.text, "faulted in recording"));
+    in.fault = nullptr; in.installed = false;
+    r = capability_row(in);
+    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_FAULTED && std::strstr(r.text, "hook could not be installed"));
+    in.sites = false; in.sites_why = "preview/VulkanBackendVtable did not resolve";
+    r = capability_row(in);
+    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_SYMBOL_MISSING && std::strstr(r.text, "VulkanBackendVtable did not resolve"));
+    in.client = false;
+    r = capability_row(in);
+    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_WRONG_SIDE);
+    // every state except "all of it" is not available; the order is side, sites, hooks, fault, overlay
+    for (int mask = 0; mask != 32; ++mask) {
+        CapabilityInput x;
+        x.client = mask & 1; x.sites = mask & 2; x.installed = mask & 4; x.fault = (mask & 8) ? "f" : nullptr;
+        x.overlay = (mask & 16) ? 1 : 2;
+        const bool all = x.client && x.sites && x.installed && !x.fault && x.overlay == 1;
+        CHECK((capability_row(x).state == KILN_CAP_AVAILABLE) == all);
+    }
+    // a sampleable texture: a single 2D picture of the target's size and a Vulkan format, on a known device
+    TextureFacts f;
+    f.image = 1; f.device = 2; f.width = 8; f.height = 4; f.layers = 1; f.type = 1; f.format = 0x25; f.samples = 1; f.mips = 1; f.usage = 0x4c;
+    CHECK(unsampleable(f, 8, 4, 0x92) == nullptr);
+    auto g = f; g.image = 0; CHECK(unsampleable(g, 8, 4, 0x92));
+    g = f; g.device = 0; CHECK(unsampleable(g, 8, 4, 0x92));
+    g = f; g.layers = 6; CHECK(unsampleable(g, 8, 4, 0x92));
+    g = f; g.mips = 2; CHECK(unsampleable(g, 8, 4, 0x92));
+    g = f; g.samples = 4; CHECK(unsampleable(g, 8, 4, 0x92));
+    g = f; g.usage = 0x48; CHECK(std::strstr(unsampleable(g, 8, 4, 0x92), "cannot be sampled"));
+    g = f; g.format = 0x93; CHECK(std::strstr(unsampleable(g, 8, 4, 0x92), "pixel format"));
+    g = f; g.format = 0; CHECK(unsampleable(g, 8, 4, 0x92));
+    CHECK(std::strstr(unsampleable(f, 8, 5, 0x92), "size"));
 }
 
 // ---------------- part 2: the service glue through its hooks ----------------
@@ -468,38 +750,64 @@ void render(void* preview, void* target, uint64_t optional, void* context, const
     if (calls.skip_render) return;  // matches Render's resource/revision early exits; leaves +0x508 untouched
     static_cast<uint8_t*>(preview)[0x508] = 1;  // Render+0x6f9: inner recording returned all readiness bits (0x7ff)
     ++calls.render;
-    uint64_t lo = 0;
-    std::memcpy(&lo, target, 8);
-    calls.rendered.push_back(lo);
+    uint64_t index = 0;
+    std::memcpy(&index, static_cast<const uint8_t*>(target) + 8, 8);
+    calls.rendered.push_back(index);
     calls.optional = optional;
     calls.context = reinterpret_cast<uintptr_t>(context);
+}
+// The render-graph owner (allocate's references point at it): +8 its graphics device, whose backend (+0x278) is the
+// Vulkan backend (vtable VulkanBackendVtable, VkDevice at +0x1690+0x798); +0x178 its texture table, each texture the
+// Vulkan backend's object (+0x10 width, +0x14 height, +0x1e layers, +0x20 type, +0x21 format, +0x22 samples, +0x24
+// mips, +0x25 usage, +0x30 VkImage).
+alignas(16) uint8_t owner_mem[0x200], device_mem[0x300], backend_mem[0x2000];
+uintptr_t vtable[64], table[64];
+alignas(16) uint8_t textures[64][0x40];
+uint32_t next_index = 0;
+void wire() {
+    const auto at = [](uint8_t* p, size_t off, uint64_t v) { std::memcpy(p + off, &v, 8); };
+    at(owner_mem, 8, reinterpret_cast<uintptr_t>(device_mem));
+    at(owner_mem, 0x178, reinterpret_cast<uintptr_t>(table));
+    at(device_mem, 0x278, reinterpret_cast<uintptr_t>(backend_mem));
+    at(backend_mem, 0, reinterpret_cast<uintptr_t>(vtable));
+    at(backend_mem, 0x1690 + 0x798, 0xDE);
 }
 void* allocate(void* out, void*, const void* desc) {
     ++calls.allocate;
     calls.descs.emplace_back(static_cast<const uint8_t*>(desc), static_cast<const uint8_t*>(desc) + 0x30);
-    const uint64_t ref[2] = {++calls.next, 0x30000};
+    const uint64_t index = ++next_index % 64 ? next_index % 64 : ++next_index % 64;
+    const uint64_t ref[2] = {reinterpret_cast<uintptr_t>(owner_mem), index};
     std::memcpy(out, ref, 16);
     uint32_t w = 0, h = 0;
     std::memcpy(&w, static_cast<const uint8_t*>(desc) + 4, 4);
     std::memcpy(&h, static_cast<const uint8_t*>(desc) + 8, 4);
-    sizes[ref[0]] = {w, h};
-    calls.refs.insert(ref[0]);
+    sizes[index] = {w, h};
+    uint8_t* t = textures[index];
+    std::memset(t, 0, 0x40);
+    const uint16_t layers = 1;
+    const uint64_t image = 0x1A6E0000 + index;
+    std::memcpy(t + 0x10, &w, 4); std::memcpy(t + 0x14, &h, 4); std::memcpy(t + 0x1e, &layers, 2);
+    t[0x20] = 1; t[0x21] = static_cast<const uint8_t*>(desc)[0x15]; t[0x22] = 1; t[0x24] = 1; t[0x25] = static_cast<const uint8_t*>(desc)[0x16];
+    std::memcpy(t + 0x30, &image, 8);
+    table[index] = reinterpret_cast<uintptr_t>(t);
+    calls.refs.insert(index);
     return out;
 }
 void release(void*, void* ref) {
     ++calls.release;
-    uint64_t lo = 0;
-    std::memcpy(&lo, ref, 8);
-    calls.refs.erase(lo);
+    uint64_t index = 0;
+    std::memcpy(&index, static_cast<const uint8_t*>(ref) + 8, 8);
+    calls.refs.erase(index);
+    table[index % 64] = 0;
     std::memset(ref, 0, 16);
 }
 void* owner(void* renderer) { return static_cast<uint8_t*>(renderer) + 1; }
 uint8_t format(void*) { return 0x25; }
 bool pending(const void*) { ++calls.pending; return false; }
 uint64_t size(const void* ref) {
-    uint64_t lo = 0;
-    std::memcpy(&lo, ref, 8);
-    return static_cast<uint64_t>(sizes[lo].second) << 32 | sizes[lo].first;
+    uint64_t index = 0;
+    std::memcpy(&index, static_cast<const uint8_t*>(ref) + 8, 8);
+    return static_cast<uint64_t>(sizes[index].second) << 32 | sizes[index].first;
 }
 uint8_t format_of(const void*) { return 0x25; }
 }  // namespace game
@@ -559,6 +867,7 @@ static void glue() {
         {"preview/HashGuidText", reinterpret_cast<uintptr_t>(hash_text)},
         {"preview/Gender0Guid", reinterpret_cast<uintptr_t>(gender0)}, {"preview/Gender1Guid", reinterpret_cast<uintptr_t>(gender1)},
         {"preview/DegreesToRadians", reinterpret_cast<uintptr_t>(&d2r)},
+        {"preview/VulkanBackendVtable", reinterpret_cast<uintptr_t>(game::vtable)},
     };
     static std::map<std::string, int64_t> constants = {
         {"preview/play.prefix", 0x8c0}, {"preview/play.prefix_mask", 0x112c}, {"preview/play.selection_mask", 0x1130},
@@ -580,7 +889,14 @@ static void glue() {
         {"preview/Gender0Guid.word2", 705870261}, {"preview/Gender0Guid.word3", 3327747821},
         {"preview/Gender1Guid.word0", 1737837099}, {"preview/Gender1Guid.word1", 1256026999},
         {"preview/Gender1Guid.word2", 3930482611}, {"preview/Gender1Guid.word3", 3457634186},
+        // step 3: the bridge's layout (character_preview_sigdb_test.py CONSTANTS_3)
+        {"preview/owner.device", 0x8}, {"preview/owner.textures", 0x178}, {"preview/device.backend", 0x278},
+        {"preview/backend.vulkan", 0x1690}, {"preview/vulkan.device", 0x798}, {"preview/texture.width", 0x10},
+        {"preview/texture.height", 0x14}, {"preview/texture.layers", 0x1e}, {"preview/texture.type", 0x20},
+        {"preview/texture.format", 0x21}, {"preview/texture.samples", 0x22}, {"preview/texture.mips", 0x24},
+        {"preview/texture.usage", 0x25}, {"preview/texture.image", 0x30}, {"preview/vk_format.max", 0x92},
     };
+    game::wire();
     static std::map<uintptr_t, std::pair<KilnMidFn, void*>> mids;
     static KilnClientState state{};
     static KilnClientApi client_api{};
@@ -615,17 +931,43 @@ static void glue() {
     host.singleton = [](uintptr_t, KilnStr name) -> uintptr_t {
         return std::strcmp(name.ptr, "G38UiPlayData") == 0 ? reinterpret_cast<uintptr_t>(current_play) : 0;
     };
+    // kiln.caps: the last report of ui.character_preview
+    static KilnCapsApi caps{};
+    static uint32_t cap_state = 99, cap_reason = 99;
+    static std::string cap_text;
+    caps.header = {sizeof caps, 1};
+    caps.report = [](KilnOwner owner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) -> KilnResult {
+        if (owner == 99 && std::string(name.ptr, name.len) == "ui.character_preview") {
+            cap_state = state; cap_reason = reason; cap_text.assign(text.ptr ? text.ptr : "", text.len);
+        }
+        return KILN_OK;
+    };
+    caps.find = [](KilnStr, KilnCapRow*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
     host.service = [](KilnStr name, uint32_t) -> const void* {
         if (std::strcmp(name.ptr, KILN_CLIENT_SERVICE) == 0) return &client_api;
         if (std::strcmp(name.ptr, KILN_HOOKS_SERVICE) == 0) return &hooks;
+        if (std::strcmp(name.ptr, KILN_CAPS_SERVICE) == 0) return &caps;
         return nullptr;
     };
+    // step 3: a build without one of the bridge's names: no backend, the capability says which name
+    symbols.erase("preview/VulkanBackendVtable");
     kui::preview_ready(&host, 99);
+    CHECK(cap_state == KILN_CAP_UNAVAILABLE && cap_reason == KILN_CAP_REASON_SYMBOL_MISSING &&
+          cap_text.find("preview/VulkanBackendVtable did not resolve") != std::string::npos);
+    CHECK(mids.size() == 1);  // only 2b's result site: the backend's hooks need every name first
+    symbols["preview/VulkanBackendVtable"] = reinterpret_cast<uintptr_t>(game::vtable);
+    kui::preview_ready(&host, 99);
+    // every name: the backend is in and advertised; ui.character_preview waits for the overlay to draw with Vulkan
+    CHECK(cap_state == KILN_CAP_PENDING && cap_reason == KILN_CAP_REASON_SESSION && cap_text.find("start drawing with Vulkan") != std::string::npos);
+    fakevk::overlay = 1;
+    CHECK(fakevk::listener != nullptr);
+    fakevk::listener();
+    CHECK(cap_state == KILN_CAP_AVAILABLE && cap_reason == KILN_CAP_REASON_NONE && cap_text.empty());
     // the result site, the client teardown guard, RecordFrame's entry and RecordHook; never the shared predicate
     CHECK(mids.size() == 4 && mids.count(0x140388ef7) && mids.count(0x14084e7e6) && mids.count(0x140861990) && mids.count(0x140861f7f));
     const auto* api = kui::preview_table();
     KilnPreviewStatus status{}; status.size = sizeof status;
-    CHECK(api->status(&status) == KILN_OK && status.installed == 0 && std::strcmp(status.detail, kNotDrawn) == 0);
+    CHECK(api->status(&status) == KILN_OK && status.installed == 1 && status.detail[0] == 0);  // advertised since step 3
 
     static uint8_t stack[0x200];
     const uintptr_t rbp = reinterpret_cast<uintptr_t>(stack) + 0x100;
@@ -687,7 +1029,8 @@ static void glue() {
     CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && i.frame != 0);
     PublishedTarget p;
     CHECK(kui::preview_published(h, &p) && p.slot == 0 && p.width == 320 && p.height == 240 && p.format == 0x25);
-    CHECK(api->status(&status) == KILN_OK && status.installed == 0);  // still never advertised
+    CHECK(api->status(&status) == KILN_OK && status.installed == 1);
+    CHECK(p.texture != 0 && kui::vk::external_state(p.texture) == kui::vkext::State::pending);
     // two-slot rotation over the next frames, two targets in all
     put(client, 0x47d4c8, 5016);
     frame(a, r14, rbp);
@@ -754,6 +1097,97 @@ static void glue() {
     CHECK(api->release(h) == KILN_OK);
     frame(a, r14, rbp); frame(a, r14, rbp); frame(a, r14, rbp);
     CHECK(game::calls.previews.empty() && game::calls.refs.empty());
+    // ---- step 3: kiln.ui's image draws sample the newest published target, on the recording thread only ----
+    CHECK(api->create(10, 64, 32, &h) == KILN_OK);
+    KilnHandle image = 0;
+    CHECK(api->image(h, &image) == KILN_OK && image);
+    refresh();
+    uint64_t drawn_id = 0;
+    const auto draw = [&] { drawn_id = 0; return kui::preview_texture(image, &drawn_id); };
+    fakevk::present([&] { CHECK(!draw()); });  // nothing published yet: nothing to draw
+    frame(a, r14, rbp);
+    CHECK(kui::preview_published(h, &p) && p.texture && p.slot == 0);
+    const uint64_t first = p.texture;
+    CHECK(kui::vk::external_state(first) == kui::vkext::State::pending);
+    // the overlay's next present makes a view of the target's VkImage (2D, its engine format = VkFormat, one level and
+    // layer) and draws it
+    const uint64_t f1 = fakevk::present([&] { CHECK(draw() && drawn_id != 0); });
+    CHECK(f1 != 0 && kui::vk::external_state(first) == kui::vkext::State::ready);
+    const VkImageViewCreateInfo& vi = fakevk::ops.made.back();
+    CHECK(vi.image == reinterpret_cast<VkImage>(uintptr_t{0x1A6E0000} + p.ref.hi) && vi.format == VK_FORMAT_R8G8B8A8_UNORM);
+    CHECK(vi.viewType == VK_IMAGE_VIEW_TYPE_2D && vi.subresourceRange.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT &&
+          vi.subresourceRange.levelCount == 1 && vi.subresourceRange.layerCount == 1);
+    // another thread than the one that recorded it: never drawn (its frame may not be submitted yet)
+    bool elsewhere = true;
+    fakevk::registry.begin_frame(fakevk::ops.dev);
+    std::thread([&] { uint64_t x = 0; elsewhere = kui::preview_texture(image, &x); }).join();
+    fakevk::registry.end_frame(false);
+    CHECK(!elsewhere);
+    // drain before reuse: the slot an overlay frame still in flight sampled is not rendered over
+    frame(a, r14, rbp);
+    CHECK(kui::preview_published(h, &p) && p.slot == 1);
+    const uint64_t slot1_tex = p.texture;
+    const uint64_t f2 = fakevk::present([&] { CHECK(draw()); }, false);
+    CHECK(f2 && !kui::vk::external_idle(slot1_tex));
+    frame(a, r14, rbp);
+    CHECK(kui::preview_published(h, &p) && p.slot == 0 && p.texture == first);
+    const unsigned rendered = game::calls.render;
+    frame(a, r14, rbp);
+    CHECK(game::calls.render == rendered);  // slot 1 is still read by the overlay
+    fakevk::signalled.insert(f2);
+    frame(a, r14, rbp);
+    CHECK(game::calls.render == rendered + 1 && kui::preview_published(h, &p) && p.slot == 1 && p.texture == slot1_tex);
+    // the swapchain was recreated: the overlay drops its textures and says so (vk.cpp calls the listener); the handle
+    // waits with why and draws nothing, then draws again from its next frame
+    fakevk::registry.drop_all("the game's swapchain was recreated");
+    fakevk::listener();
+    KilnPreviewInfo w3{}; w3.size = sizeof w3;
+    CHECK(api->info(h, &w3) == KILN_OK && w3.state == KILN_PREVIEW_WAITING && std::strstr(w3.detail, "swapchain was recreated"));
+    fakevk::present([&] { CHECK(!draw()); });
+    frame(a, r14, rbp);
+    CHECK(api->info(h, &w3) == KILN_OK && w3.state == KILN_PREVIEW_READY && kui::preview_published(h, &p) && p.texture != first &&
+          p.texture != slot1_tex);
+    fakevk::present([&] { CHECK(draw()); });
+    // release: drawn no more at once; the images go only after the overlay's frames that sampled them completed and
+    // their views and descriptor sets went
+    const uint64_t f3 = fakevk::present([&] { CHECK(draw()); }, false);
+    const unsigned releases = game::calls.release;
+    CHECK(api->release(h) == KILN_OK);
+    fakevk::present([&] { CHECK(!draw()); });
+    for (int n = 0; n != 4; ++n) { frame(a, r14, rbp); fakevk::present(); }
+    CHECK(game::calls.release == releases && game::calls.refs.size() >= 2);
+    fakevk::signalled.insert(f3);
+    for (int n = 0; n != 6; ++n) { fakevk::present(); frame(a, r14, rbp); }
+    CHECK(game::calls.release == releases + 2 && game::calls.previews.empty() && game::calls.refs.empty());
+    fakevk::present();
+    CHECK(fakevk::ops.views.empty() && fakevk::ops.sets.empty() && fakevk::registry.size() == 0);
+
+    // the overlay's drawing goes off for the session (its device was lost): every handle FAILS with why, later ones too,
+    // and the capability says so. A child process: it ends the session's backend.
+    std::fflush(stdout);
+    const pid_t child = fork();
+    if (child == 0) {
+        const int before = failures;
+        KilnHandle x = 0, y = 0;
+        CHECK(api->create(11, 32, 32, &x) == KILN_OK);
+        refresh();
+        frame(a, r14, rbp);
+        CHECK(kui::preview_published(x, &p));
+        fakevk::overlay = 2;
+        std::snprintf(fakevk::overlay_why, sizeof fakevk::overlay_why, "a Vulkan call returned VK_ERROR_DEVICE_LOST");
+        fakevk::registry.drop_all("Kiln's overlay stopped drawing");
+        fakevk::listener();
+        KilnPreviewInfo xi{}; xi.size = sizeof xi;
+        CHECK(api->info(x, &xi) == KILN_OK && xi.state == KILN_PREVIEW_FAILED && std::strstr(xi.detail, "DEVICE_LOST"));
+        CHECK(cap_state == KILN_CAP_UNAVAILABLE && cap_reason == KILN_CAP_REASON_FAULTED && cap_text.find("DEVICE_LOST") != std::string::npos);
+        CHECK(api->create(12, 32, 32, &y) == KILN_OK && api->info(y, &xi) == KILN_OK && xi.state == KILN_PREVIEW_FAILED);
+        frame(a, r14, rbp);
+        std::fflush(stdout);
+        _exit(failures != before ? 1 : 0);
+    }
+    int child_status = 0;
+    CHECK(child > 0 && waitpid(child, &child_status, 0) == child && WIFEXITED(child_status) && WEXITSTATUS(child_status) == 0);
+
     // a fault: that preview FAILS, the backend is off for the session, the game's frame goes on
     state.client_session = 5;
     CHECK(api->create(4, 64, 64, &h) == KILN_OK);
@@ -764,7 +1198,8 @@ static void glue() {
     frame(a, r14, rbp);
     CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_FAILED && std::strstr(i.detail, "faulted"));
     CHECK(api->info(other, &i) == KILN_OK && i.state == KILN_PREVIEW_FAILED);
-    CHECK(api->status(&status) == KILN_OK && status.installed == 0 && std::strstr(status.detail, "faulted"));
+    CHECK(api->status(&status) == KILN_OK && status.installed == 1 && std::strstr(status.detail, "faulted"));
+    CHECK(cap_state == KILN_CAP_UNAVAILABLE && cap_reason == KILN_CAP_REASON_FAULTED && cap_text.find("faulted") != std::string::npos);
     game::calls.fault_render = false;
     KilnHandle after = 0;
     CHECK(api->create(6, 64, 64, &after) == KILN_OK && api->info(after, &i) == KILN_OK && i.state == KILN_PREVIEW_FAILED);
@@ -784,6 +1219,9 @@ int main() {
     backend_foreign_teardown();
     backend_publication();
     backend_fault();
+    backend_bridge();
+    backend_wait_all();
+    capability_table();
     glue();
     std::printf("character_preview_backend_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

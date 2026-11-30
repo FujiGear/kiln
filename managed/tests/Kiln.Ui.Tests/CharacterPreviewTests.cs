@@ -16,6 +16,7 @@ public sealed unsafe class CharacterPreviewTests : IDisposable
     private static int _created, _released;
     private static ulong _owner, _uiImage, _renderImage;
     private static bool _installed;
+    private static string _statusDetail = "";
     private static PreviewNative.Info _info;
 
     public CharacterPreviewTests()
@@ -32,7 +33,7 @@ public sealed unsafe class CharacterPreviewTests : IDisposable
         FakeUi.FakeUiTable.Other[PreviewNative.Service] = (nint)_table;
         FakeUi.FakeUiTable.Other[RenderNative.Service] = (nint)_render;
         FakeUi.FakeUiTable.Table->Base.Base.Base.Image = &UiImage;
-        (_created, _released, _owner, _uiImage, _renderImage, _installed) = (0, 0, 0, 0, 0, false);
+        (_created, _released, _owner, _uiImage, _renderImage, _installed, _statusDetail) = (0, 0, 0, 0, 0, false, "");
         _info = new() { Size = (uint)sizeof(PreviewNative.Info), State = (uint)UiCharacterPreviewState.Unavailable,
             Session = 19, Frame = 23, Reason = 1 };
         UiNative.ResetForTests(); PreviewNative.ResetForTests(); RenderNative.ResetForTests();
@@ -62,7 +63,14 @@ public sealed unsafe class CharacterPreviewTests : IDisposable
     private static int Image(ulong h, ulong* image)
     { *image = _info.State is (uint)UiCharacterPreviewState.Ended or (uint)UiCharacterPreviewState.Failed ? 0ul : 91ul; return 0; }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Status(PreviewNative.Status* s) { s->Installed = _installed ? 1u : 0; return 0; }
+    private static int Status(PreviewNative.Status* s)
+    {
+        s->Installed = _installed ? 1u : 0;
+        var bytes = System.Text.Encoding.UTF8.GetBytes(_statusDetail);
+        for (var n = 0; n != Math.Min(bytes.Length, 127); ++n) s->Detail[n] = bytes[n];
+        s->Detail[Math.Min(bytes.Length, 127)] = 0;
+        return 0;
+    }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void UiImage(ulong h, float width, float height) { _uiImage = h; }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -129,6 +137,48 @@ public sealed unsafe class CharacterPreviewTests : IDisposable
         Assert.Equal(UiCharacterPreviewState.Unavailable, p.State);
         Assert.NotEmpty(p.Detail);
         Assert.Equal(0, _created);
+    }
+
+    // kiln#167 step 3: the backend is in (status.installed) but faulted this session: its detail says so, and Kiln.Ui's row
+    // is unavailable with it (kiln-ui's own native row says the same; the worst report is the one shown).
+    [Fact]
+    public void CapabilityIsUnavailableWithTheBackendsFaultDetail()
+    {
+        _installed = true;
+        UiCaps.Rows.Refresh();
+        Assert.True(Capabilities.Is(Ui.CharacterPreviewCapability));
+        _statusDetail = "the character preview backend faulted in recording a preview frame and is off for this session";
+        UiCaps.Rows.Refresh();
+        Assert.False(Capabilities.Is(Ui.CharacterPreviewCapability));
+        Assert.Equal(CapabilityReason.Faulted, Capabilities.Get(Ui.CharacterPreviewCapability).Reason);
+        Assert.Contains("faulted in recording", Capabilities.Why(Ui.CharacterPreviewCapability));
+        _installed = false;
+        _statusDetail = "the character preview backend is not in this build yet";
+        UiCaps.Rows.Refresh();
+        Assert.Equal(CapabilityReason.ServiceMissing, Capabilities.Get(Ui.CharacterPreviewCapability).Reason);
+        Assert.Contains("not in this build", Capabilities.Why(Ui.CharacterPreviewCapability));
+    }
+
+    // kiln#167 step 3: a preview with nothing published yet (WAITING) is drawn through its kiln.ui image like any other; the
+    // native draw samples nothing until a target is published, so both overloads only pass the image, never throw, and
+    // never ask the backend to render.
+    [Theory]
+    [InlineData(UiCharacterPreviewState.Waiting)] [InlineData(UiCharacterPreviewState.Ready)]
+    public void DrawWithOrWithoutAPublishedTargetOnlyPassesTheImage(UiCharacterPreviewState state)
+    {
+        _installed = true;
+        using var p = Ui.CreateCharacterPreview(64, 32);
+        _info.State = (uint)state;
+        _info.Reason = 0;
+        Assert.Equal(state, p.State);
+        var ui = new UiDraw { Frame = new UiNative.Frame { DpiScale = 2 } };
+        ui.Image(p);
+        var render = new RenderDraw(); render.Begin();
+        render.Image(p, 0, 0, 64, 32);
+        render.End();
+        Assert.Equal(91ul, _uiImage); Assert.Equal(91ul, _renderImage);
+        Assert.Equal(1, _created);
+        Assert.Equal(0, _released);
     }
 
     [Fact]

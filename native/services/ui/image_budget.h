@@ -17,6 +17,10 @@ namespace kui::img {
 constexpr uint32_t kDescriptorPoolSize = 1024;  // ImGui_ImplVulkan_InitInfo.DescriptorPoolSize (vk.cpp)
 constexpr uint32_t kReserved = 64;              // ImGui's own textures: the fonts' atlas and its re-creations
 constexpr uint32_t kMaxImages = kDescriptorPoolSize - kReserved;  // Kiln's images at once (freed ones until destroyed)
+// External textures (vk_external.h: images Kiln samples but does not own, kiln.preview's targets since 0.2.0-dev.32.2) at
+// once, released ones until their sets are freed: their descriptor sets come out of kReserved, never out of kMaxImages.
+constexpr uint32_t kExternalTextures = 16;
+static_assert(kExternalTextures * 2 <= kReserved);  // the fonts' atlas keeps at least half of the reserve
 constexpr uint32_t kUploadsPerFrame = 8;        // new textures a frame creates; the rest wait for the next frames
 
 static_assert(kMaxImages + kReserved <= kDescriptorPoolSize);

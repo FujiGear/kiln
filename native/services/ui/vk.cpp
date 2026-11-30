@@ -17,6 +17,11 @@
 //  - in vkQueuePresentKHR: build the ImGui frame, record it into the presented image, submit on the present queue
 //    waiting on the game's semaphores, present waiting on Kiln's semaphore instead.
 // Before the overlay: subscribers of the pre-overlay callback (kiln_ui.h) chain their own submit in the same way.
+// External images (vk_external.h, since 0.2.0-dev.32.2: kiln.preview's targets): images Kiln samples but does not own get a
+// view and descriptor set of Kiln's at the start of a draw; a frame that samples one waits on the present's semaphores
+// at the fragment stage too and puts a memory barrier against all earlier work on the queue before its render pass; its
+// submission's fence tells their owners when the frame completed. A recreated swapchain, the device going and the
+// drawing going off drop them all (their owners register again, or fail).
 // Only on a queue the game got whose family has graphics (vk_present.h: frame generation presents from queues of its
 // own); the first failure (a submit, a fault, ImGui's backend) turns the drawing off for the session and every
 // present after it goes on as the game made it (ui.cpp overlay_turned_off: one log line, status, Mods caption, guard).
@@ -45,6 +50,7 @@
 #include "ui.h"
 #include "upscale.h"
 #include "upscale_reentry.h"
+#include "vk_external.h"
 #include "vk_hooks.h"
 #include "vk_present.h"
 
@@ -62,6 +68,33 @@ const char* vk_name(VkResult r) {
         case VK_ERROR_SURFACE_LOST_KHR: return "VK_ERROR_SURFACE_LOST_KHR";
         default: return "another Vulkan error";
     }
+}
+
+// External images (vk_external.h): the registry, and the overlay's Vulkan state kiln.preview's capability follows (0 not
+// drawing yet, 1 ImGui's Vulkan backend draws on the game's device, 2 off for the session). A change is told to the
+// listener outside g_mu (tell_overlay).
+vkext::Registry g_ext;
+std::atomic<uint32_t> g_overlay_vk{0};
+std::atomic<VkDevice> g_overlay_device{VK_NULL_HANDLE};
+std::mutex g_overlay_why_mu;
+char g_overlay_why[160] = "";
+std::atomic<uint64_t> g_overlay_changes{0}, g_overlay_told{0};
+std::atomic<void (*)()> g_overlay_listener{nullptr};
+
+void overlay_state(uint32_t state, VkDevice device, const char* why) {
+    {
+        std::lock_guard<std::mutex> lk(g_overlay_why_mu);
+        std::snprintf(g_overlay_why, sizeof g_overlay_why, "%s", why ? why : "");
+    }
+    g_overlay_device.store(device, std::memory_order_release);
+    g_overlay_vk.store(state, std::memory_order_release);
+    g_overlay_changes.fetch_add(1, std::memory_order_acq_rel);
+}
+// Outside g_mu: the listener (kiln.preview) may take its own locks and report a capability.
+void tell_overlay() {
+    const uint64_t n = g_overlay_changes.load(std::memory_order_acquire);
+    if (n == g_overlay_told.load(std::memory_order_acquire) || g_overlay_told.exchange(n, std::memory_order_acq_rel) == n) return;
+    if (auto fn = g_overlay_listener.load(std::memory_order_acquire)) fn();
 }
 
 // The overlay's drawing is off for the rest of the session (presents keep passing through untouched): fail() sets it
@@ -111,6 +144,9 @@ void announce_failure() {
         std::memcpy(detail, g_fail_detail, sizeof detail);
     }
     overlay_turned_off(level, reason, detail);
+    // nothing samples an external image any more: their owners drop their pictures (kiln.preview fails its handles)
+    g_ext.drop_all("Kiln's overlay drawing went off");
+    overlay_state(2, VK_NULL_HANDLE, reason);
 }
 
 // ImGui's Vulkan backend reports every call's result here (it ignored them before 0.2.0-dev.29.15): a failed
@@ -172,7 +208,7 @@ struct DeviceFns {
     KUI_FN(vkBeginCommandBuffer) KUI_FN(vkEndCommandBuffer) KUI_FN(vkResetCommandBuffer) KUI_FN(vkCmdBeginRenderPass)
     KUI_FN(vkCmdEndRenderPass) KUI_FN(vkQueueSubmit) KUI_FN(vkCreateFence) KUI_FN(vkDestroyFence)
     KUI_FN(vkWaitForFences) KUI_FN(vkResetFences) KUI_FN(vkCreateSemaphore) KUI_FN(vkDestroySemaphore)
-    KUI_FN(vkDeviceWaitIdle)
+    KUI_FN(vkDeviceWaitIdle) KUI_FN(vkGetFenceStatus) KUI_FN(vkCmdPipelineBarrier)
 #undef KUI_FN
 };
 
@@ -250,6 +286,7 @@ std::vector<PreOverlaySub> g_pre_overlay;  // under g_mu
 std::atomic<uint32_t> g_pre_demand{0};
 std::atomic<uint32_t> g_extra_usage{0};
 
+
 template <typename T>
 T dfn(Device& d, const char* name) {
     return reinterpret_cast<T>(d.gdpa ? d.gdpa(d.device, name) : nullptr);
@@ -263,7 +300,7 @@ void load_device_fns(Device& d) {
     KUI_FN(vkBeginCommandBuffer) KUI_FN(vkEndCommandBuffer) KUI_FN(vkResetCommandBuffer) KUI_FN(vkCmdBeginRenderPass)
     KUI_FN(vkCmdEndRenderPass) KUI_FN(vkQueueSubmit) KUI_FN(vkCreateFence) KUI_FN(vkDestroyFence)
     KUI_FN(vkWaitForFences) KUI_FN(vkResetFences) KUI_FN(vkCreateSemaphore) KUI_FN(vkDestroySemaphore)
-    KUI_FN(vkDeviceWaitIdle)
+    KUI_FN(vkDeviceWaitIdle) KUI_FN(vkGetFenceStatus) KUI_FN(vkCmdPipelineBarrier)
 #undef KUI_FN
 }
 
@@ -273,6 +310,24 @@ bool device_fns_ok(const Device& d) {
         if (!p[i]) return false;
     return true;
 }
+
+// The external images' Vulkan calls on one device (g_mu held): Kiln's views, and descriptor sets from ImGui's pool while
+// ImGui's Vulkan backend is up on it.
+struct DeviceOps final : vkext::Ops {
+    Device& d;
+    explicit DeviceOps(Device& device) : d(device) {}
+    VkDevice device() const override { return d.device; }
+    bool create_view(const VkImageViewCreateInfo& info, VkImageView* out) override {
+        return d.fn.vkCreateImageView(d.device, &info, nullptr, out) == VK_SUCCESS;
+    }
+    void destroy_view(VkImageView view) override { d.fn.vkDestroyImageView(d.device, view, nullptr); }
+    uint64_t add_texture(VkImageView view, VkImageLayout layout) override {
+        return d.imgui_vk ? reinterpret_cast<uint64_t>(ImGui_ImplVulkan_AddTexture(view, layout)) : 0;
+    }
+    void remove_texture(uint64_t set) override {
+        if (d.imgui_vk) ImGui_ImplVulkan_RemoveTexture(reinterpret_cast<VkDescriptorSet>(set));
+    }
+};
 
 // ImGui's function loader: instance functions through the real vkGetInstanceProcAddr, the rest through the device,
 // last the module's exports (on Wine every function is exported by winevulkan).
@@ -290,6 +345,7 @@ void destroy_swap_resources(Device& d, Swap& s) {
     for (auto f : s.fences)
         if (f) fences.push_back(f);
     if (!fences.empty()) d.fn.vkWaitForFences(d.device, static_cast<uint32_t>(fences.size()), fences.data(), VK_TRUE, 1000000000ull);
+    for (auto f : fences) g_ext.fence_waited(f);  // never polled again once destroyed
     for (auto f : s.framebuffers) d.fn.vkDestroyFramebuffer(d.device, f, nullptr);
     for (auto v : s.views) d.fn.vkDestroyImageView(d.device, v, nullptr);
     for (auto f : fences) d.fn.vkDestroyFence(d.device, f, nullptr);
@@ -553,10 +609,13 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     overlay_guard_first_draw();
     g_drawing.store(true, std::memory_order_relaxed);
     if (g_dev && g_dev != &d && g_dev->imgui_vk) {
-        // the game draws with another device now: move ImGui's backend over
+        // the game draws with another device now: move ImGui's backend over (the external images made on the old one go)
         g_dev->fn.vkDeviceWaitIdle(g_dev->device);
+        DeviceOps old(*g_dev);
+        g_ext.forget_device(&old, g_dev->device, "the game draws with another Vulkan device now");
         ImGui_ImplVulkan_Shutdown();
         g_dev->imgui_vk = false;
+        overlay_state(0, VK_NULL_HANDLE, "");
     }
     g_dev = &d;
     static bool logged_steps = false;
@@ -574,6 +633,16 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     if (!ensure_imgui_vulkan(d, *s, queue, family)) return fail(KILN_LOG_ERROR, "ImGui could not start", "ImGui's Vulkan backend could not start");
     input_attach(s->hwnd);
     if (steps) logf(KILN_LOG_INFO, "ui: first draw: ImGui backends ready, building the frame");
+    if (g_overlay_vk.load(std::memory_order_acquire) != 1 || g_overlay_device.load(std::memory_order_acquire) != d.device)
+        overlay_state(1, d.device, "");  // kiln.preview's capability: the overlay draws with Vulkan on the game's device
+    // external images: views and sets for new ones, the ended ones' destroyed once no frame in flight sampled them; then
+    // this frame's serial (the callbacks below may sample, guarded_draw ends it)
+    {
+        DeviceOps ops(d);
+        g_ext.collect(ops);
+        g_ext.prepare(ops);
+    }
+    g_ext.begin_frame(d.device);
     // ImGui frame (callbacks run here)
     ImGui_ImplVulkan_NewFrame();
     if (!build_frame(static_cast<float>(s->extent.width), static_cast<float>(s->extent.height), dpi)) return false;
@@ -590,17 +659,31 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     if (g_failed.load(std::memory_order_acquire)) return false;  // ImGui's backend failed building it (check_vk)
     if (steps) logf(KILN_LOG_INFO, "ui: first draw: frame built (%d lists), recording", dd->CmdListsCount);
 
+    // an external image sampled in this frame: the producer's writes (earlier on this queue) are made visible to the
+    // fragment shader by a barrier and the present semaphores' wait at the fragment stage (r167c section 3)
+    const bool external = g_ext.sampled();
     VkFence fence = s->fences[index];
     if (!fence || d.fn.vkWaitForFences(d.device, 1, &fence, VK_TRUE, 1000000000ull) != VK_SUCCESS) {
         set_error("overlay fence timeout");
         return false;
     }
+    g_ext.fence_waited(fence);
     VkCommandBuffer cb = s->commands[index];
     d.fn.vkResetCommandBuffer(cb, 0);
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (const VkResult r = d.fn.vkBeginCommandBuffer(cb, &bi); r != VK_SUCCESS)
         return fail(KILN_LOG_ERROR, "its Vulkan commands could not be recorded", "vkBeginCommandBuffer returned %d (%s)", static_cast<int>(r), vk_name(r));
+    if (external) {
+        // all earlier work on this queue (the game's frame that recorded the image, submitted before this present) ->
+        // the overlay's fragment shader reads; no layout change (the image is in its owner's promised layout)
+        VkMemoryBarrier mb{};
+        mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+        mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        d.fn.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, nullptr, 0,
+                                  nullptr);
+    }
     VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     rp.renderPass = s->pass;
     rp.framebuffer = s->framebuffers[index];
@@ -613,7 +696,10 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     // ImGui's backend failed while recording (a texture upload: check_vk): nothing is submitted, the fence stays signalled
     if (g_failed.load(std::memory_order_acquire)) return false;
 
-    std::vector<VkPipelineStageFlags> stages(info->waitSemaphoreCount, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    // the game's semaphores (or a pre-overlay subscriber's, whose signal covers all earlier work on the queue): at colour
+    // output for the swapchain image, and at the fragment stage too when an external image is sampled
+    std::vector<VkPipelineStageFlags> stages(info->waitSemaphoreCount, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                             (external ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VkPipelineStageFlags{0}));
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.waitSemaphoreCount = info->waitSemaphoreCount;
     si.pWaitSemaphores = info->pWaitSemaphores;
@@ -637,6 +723,7 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
         return fail(KILN_LOG_ERROR, "its Vulkan submit failed",
                     "vkQueueSubmit of the overlay's frame returned %d (%s) on queue family %u", static_cast<int>(r), vk_name(r), family);
     }
+    g_ext.submitted(d.device, fence, d.fn.vkGetFenceStatus);  // the images it sampled are in flight until the fence signals
     *out_wait = s->done[index];
     g_frames.fetch_add(1, std::memory_order_relaxed);
     g_last_draw_ms.store(now_ms(), std::memory_order_relaxed);
@@ -909,6 +996,10 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
             Device& d = *dit->second;
             if (device_fns_ok(d)) {
                 d.fn.vkDeviceWaitIdle(dev);
+                {
+                    DeviceOps ops(d);  // before ImGui's backend leaves it: the sets go back to its pool
+                    g_ext.forget_device(&ops, dev, "the overlay's Vulkan device went away");
+                }
                 notify_gone(dev, nullptr);
                 for (auto it = g_swaps.begin(); it != g_swaps.end();) {
                     if (it->second.device == dev) {
@@ -925,7 +1016,10 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
                 if (d.imgui_pass) d.fn.vkDestroyRenderPass(dev, d.imgui_pass, nullptr);
                 if (d.pool) d.fn.vkDestroyCommandPool(dev, d.pool, nullptr);
             }
-            if (g_dev == &d) g_dev = nullptr;
+            if (g_dev == &d) {
+                g_dev = nullptr;
+                overlay_state(g_failed.load(std::memory_order_acquire) ? 2 : 0, VK_NULL_HANDLE, "the overlay's Vulkan device went away");
+            }
             delete dit->second;
             g_devices.erase(dit);
             g_has_device = !g_devices.empty();
@@ -933,6 +1027,7 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
             logf(KILN_LOG_INFO, "ui: game Vulkan device %p destroyed (%zu live)", reinterpret_cast<void*>(dev), g_devices.size());
         }
     }
+    tell_overlay();
     R.destroy_device.load()(dev, a);
 }
 
@@ -1060,6 +1155,9 @@ VkResult VKAPI_CALL hk_create_swapchain(VkDevice dev, const VkSwapchainCreateInf
         auto dit = g_devices.find(dev);
         if (it != g_swaps.end() && dit != g_devices.end()) destroy_swap_resources(*dit->second, it->second);
         notify_gone(dev, ci->oldSwapchain);
+        // the external images drop (kiln.preview registers its targets again from their next frame)
+        g_ext.drop_all("the game's swapchain was recreated");
+        g_overlay_changes.fetch_add(1, std::memory_order_acq_rel);
     }
     Swap s;
     s.usage = usage;
@@ -1100,8 +1198,11 @@ void VKAPI_CALL hk_destroy_swapchain(VkDevice dev, VkSwapchainKHR sc, const VkAl
             notify_gone(dev, sc);
             g_swaps.erase(it);
             g_swap_count = static_cast<uint32_t>(g_swaps.size());
+            g_ext.drop_all("the game's swapchain went away");
+            g_overlay_changes.fetch_add(1, std::memory_order_acq_rel);
         }
     }
+    tell_overlay();
     R.destroy_swapchain.load()(dev, sc, a);
 }
 
@@ -1122,9 +1223,26 @@ bool guarded_draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* wait
         r = false;
         *faulted = true;
     }
+    g_ext.end_frame(*faulted);  // a faulted frame's images stay in flight until their device goes
     g_mu.unlock();
     g_drawing.store(false, std::memory_order_relaxed);
     return r;
+}
+
+// A present that does not draw (nothing to draw, the drawing off): the external images' views and sets of ended ones still
+// go once their frames completed (their owners wait for that before they free the images). g_mu held, fault-guarded.
+void collect_external_on(Device& d) {
+    DeviceOps ops(d);
+    g_ext.collect(ops);
+}
+void guarded_collect_external() {
+    g_mu.lock();
+    __try {
+        if (g_dev && device_fns_ok(*g_dev)) collect_external_on(*g_dev);
+    } __except (fault_filter(GetExceptionInformation())) {
+        logf(KILN_LOG_ERROR, "ui: freeing an external image's view faulted (0x%08x at %p)", g_fault_code, g_fault_addr);
+    }
+    g_mu.unlock();
 }
 
 VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
@@ -1155,6 +1273,8 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
         }
         // capture just ended with nothing left to draw: still give the game its cursor clip back (render thread)
         if (imgui_ready()) input_capture_changed();
+        if (g_ext.work()) guarded_collect_external();
+        tell_overlay();
         const VkResult result = R.present.load()(queue, info);
         // Kiln's frame cap: the frame is shown as soon as it is done, then the game waits for its next slot before it
         // starts the next one, as a limiter in the game would (one relaxed load while off). No lock is held here.
@@ -1178,6 +1298,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
              m ? static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(g_fault_addr) - reinterpret_cast<uintptr_t>(m)) : 0ull);
     }
     announce_failure();  // once, after the draw that turned the drawing off (g_mu was released by guarded_draw)
+    tell_overlay();      // kiln.preview: the overlay's Vulkan state or its external images changed (outside g_mu)
     // Kiln's frame went in: the present waits on Kiln's semaphore. It did not (nothing to draw, or the drawing failed):
     // the game's present goes on untouched, with the game's own semaphores (vk_present.h). draw() sets `wait` right after
     // its submit succeeded, so a fault after that still presents on Kiln's semaphore: the game's were waited on by it.
@@ -1569,6 +1690,53 @@ void vk_set_pre_overlay_demand(uint32_t count) { if (!overlay_drawing_on()) retu
 void vk_add_swapchain_usage(uint32_t usage) { if (!overlay_drawing_on()) return; g_extra_usage.fetch_or(usage); }
 
 uint64_t vk_presents() { return g_presents.load(std::memory_order_relaxed); }
+
+// ---- the bridge (vk_external.h): images Kiln samples but does not own ----
+namespace vk {
+ExternalTexture register_external_image(VkImage image, VkImageView view, VkFormat format, VkExtent2D extent, VkImageLayout expected,
+                                        VkDevice device) {
+    vkext::Desc d;
+    d.device = device;
+    d.image = image;
+    d.view = view;
+    d.format = format;
+    d.extent = extent;
+    d.layout = expected;
+    return g_ext.add(d);
+}
+ExternalTexture register_external_image(VkImage image, const VkImageViewCreateInfo& view, VkFormat format, VkExtent2D extent,
+                                        VkImageLayout expected, VkDevice device) {
+    vkext::Desc d;
+    d.device = device;
+    d.image = image;
+    d.view_info = view;
+    d.format = format;
+    d.extent = extent;
+    d.layout = expected;
+    return g_ext.add(d);
+}
+void release_external(ExternalTexture id) { g_ext.release(id); }
+uint64_t last_use(ExternalTexture id) { return g_ext.last_use(id); }
+bool use_done(uint64_t marker) { return g_ext.done(marker); }
+bool external_idle(ExternalTexture id) { return g_ext.idle(id); }
+bool external_gone(ExternalTexture id) { return g_ext.gone(id); }
+vkext::State external_state(ExternalTexture id, char (*why)[112]) { return g_ext.state(id, why); }
+bool external_sample(ExternalTexture id, uint64_t* tex_id) { return g_ext.sample(id, tex_id); }
+uint64_t external_generation() { return g_ext.generation(); }
+uint32_t overlay_vk_state(char (*why)[160]) {
+    if (!overlay_drawing_on()) {  // off from the start (the crash guard, kiln.json, KILN_UI_OVERLAY=0, Streamline)
+        if (why) std::snprintf(*why, sizeof *why, "%s", g_overlay_reason.c_str());
+        return 2;
+    }
+    if (why) {
+        std::lock_guard<std::mutex> lk(g_overlay_why_mu);
+        std::snprintf(*why, sizeof *why, "%s", g_overlay_why);
+    }
+    return g_overlay_vk.load(std::memory_order_acquire);
+}
+VkDevice overlay_device() { return g_overlay_device.load(std::memory_order_acquire); }
+void set_overlay_listener(void (*fn)()) { g_overlay_listener.store(fn, std::memory_order_release); }
+}  // namespace vk
 bool vk_drawing() { return g_drawing.load(std::memory_order_relaxed); }
 VkDevice vk_swapchain_device() { return g_swap_device.load(); }
 int vk_install_count() { return g_installs; }

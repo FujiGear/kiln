@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
-// kiln.preview's engine backend logic (kiln#167 step 2c), pure and host-testable: Kiln's own preview instance per live
-// handle, its two engine targets, the options record it renders with and the fences that retire targets and
-// instances. Every game call goes through `Engine` (character_preview.cpp: the client's functions under SEH; the host
-// test: a fake). Nothing here reads game memory or keeps a borrowed game pointer beyond the application and client
-// identities the instance was built from, which only select WHICH engine owner a later destroy/release may use.
-// Static evidence: character_preview_sigdb_test.py (OPTIONS_LAYOUT, INSTRUCTIONS_2C) and r167b/r167c.
+// kiln.preview's engine backend logic (kiln#167 steps 2c and 3), pure and host-testable: Kiln's own preview instance per
+// live handle, its two engine targets, the options record it renders with, the fences that retire targets and
+// instances, and (step 3) each published target's texture in Kiln's overlay. Every game call goes through `Engine`
+// (character_preview.cpp: the client's functions under SEH; the host test: a fake), every overlay call through `Bridge`
+// (kui::vk's external images). Nothing here reads game memory or keeps a borrowed game pointer beyond the application
+// and client identities the instance was built from, which only select WHICH engine owner a later destroy/release may use.
+// Static evidence: character_preview_sigdb_test.py (OPTIONS_LAYOUT, INSTRUCTIONS_2C, INSTRUCTIONS_3) and r167b/r167c.
 #pragma once
 #include <array>
 #include <cmath>
@@ -15,6 +16,7 @@
 #include <vector>
 #include "character_preview_core.h"
 #include "character_preview_inputs.h"
+#include "services/kiln_caps.h"
 
 namespace kpreview {
 
@@ -55,7 +57,81 @@ inline bool initialized(const Guid& g) {
 struct DescriptionConstants {
     Guid animation{}, gender0{}, gender1{};
     uint32_t hash = 0;
+    uint32_t format_max = 0x92;  // step 3: the engine-to-Vulkan converter's last format (engine format n is VkFormat n)
 };
+
+// Step 3: an engine target's texture as Vulkan has it, read from the render-graph owner's texture table and the Vulkan
+// backend's texture object (character_preview.cpp; sigdb preview/texture.* and the static test's INSTRUCTIONS_3).
+struct TextureFacts {
+    uint64_t image = 0;   // VkImage (texture +0x30)
+    uint64_t device = 0;  // the backend's VkDevice, vkCreateImage's first argument
+    uint32_t width = 0, height = 0, layers = 0;
+    uint8_t type = 0, format = 0, samples = 0, mips = 0, usage = 0;  // engine values
+};
+inline constexpr uint8_t kEngineTexture2D = 1;         // VK_IMAGE_TYPE_2D (0x140fe4520's type table)
+inline constexpr uint8_t kEngineUsageSampled = 0x04;   // VK_IMAGE_USAGE_SAMPLED_BIT (0x140fe4520+0x2ac)
+// Why the overlay cannot sample this texture as a whole 2D picture of the target's size; nullptr: it can.
+inline const char* unsampleable(const TextureFacts& f, uint32_t width, uint32_t height, uint32_t format_max) {
+    if (!f.image) return "the preview target has no Vulkan image";
+    if (!f.device) return "the preview target's Vulkan device is not known";
+    if (f.type != kEngineTexture2D || f.layers != 1 || f.mips != 1 || f.samples != 1)
+        return "the preview target is not a single 2D image (layers, mip levels or samples)";
+    if (!(f.usage & kEngineUsageSampled)) return "the preview target cannot be sampled";
+    if (!f.format || f.format > format_max) return "the preview target's pixel format has no Vulkan format";
+    if (f.width != width || f.height != height) return "the preview target is not the size it was made at";
+    return nullptr;
+}
+
+// The overlay's external textures (kui::vk::register_external_image and friends; the host test: a fake registry).
+// State values are kui::vkext::State's.
+enum TexState : uint32_t { kTexUnknown = 0, kTexPending = 1, kTexReady = 2, kTexFailed = 3, kTexDropped = 4 };
+struct Bridge {
+    virtual ~Bridge() = default;
+    virtual uint64_t add(const TextureFacts& f) = 0;  // 0: refused (the overlay's external-texture budget)
+    virtual void release(uint64_t texture) = 0;        // idempotent; never drawn again
+    virtual uint32_t state(uint64_t texture, char (*why)[112]) = 0;
+    virtual bool idle(uint64_t texture) = 0;           // no overlay frame that sampled it is in flight
+    virtual bool gone(uint64_t texture) = 0;           // released and its view and descriptor are destroyed
+};
+
+// ui.character_preview in kiln.caps, from what kiln-ui knows (character_preview.cpp reports it).
+struct CapabilityInput {
+    bool client = true;           // a game client (kiln-ui answers for this process)
+    bool sites = false;           // ui.character_preview_backend resolved: every preview and bridge name of this build
+    const char* sites_why = "";   // its row's reason when not
+    bool installed = false;       // the backend and its four hooks went in
+    const char* fault = nullptr;  // the backend turned itself off this session (why)
+    uint32_t overlay = 0;         // kui::vk::overlay_vk_state: 0 not drawing yet, 1 drawing with Vulkan, 2 off
+    const char* overlay_why = "";
+};
+struct CapabilityRow {
+    uint32_t state = KILN_CAP_UNAVAILABLE, reason = KILN_CAP_REASON_SERVICE_MISSING;
+    char text[256] = "";
+};
+// The checks in order: side, sites, hooks, a fault this session, the overlay. Only all of them make it available.
+inline CapabilityRow capability_row(const CapabilityInput& in) {
+    CapabilityRow r;
+    const auto set = [&](uint32_t state, uint32_t reason, const char* text, const char* why = nullptr) {
+        r.state = state; r.reason = reason;
+        std::snprintf(r.text, sizeof r.text, "%s%s", text, why ? why : "");
+    };
+    const auto or_else = [](const char* why, const char* fallback) { return why && *why ? why : fallback; };
+    if (!in.client) set(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "the character preview draws only in a game client");
+    else if (!in.sites)
+        set(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
+            "the character preview's engine sites did not resolve on this client build: ",
+            or_else(in.sites_why, "a layout check did not match"));
+    else if (!in.installed)
+        set(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "a character preview hook could not be installed (see kiln.log)");
+    else if (in.fault) set(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, in.fault);
+    else if (in.overlay == 2)
+        set(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "Kiln's overlay does not draw in this session: ",
+            or_else(in.overlay_why, "its drawing went off"));
+    else if (in.overlay != 1)
+        set(KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for Kiln's overlay to start drawing with Vulkan on the game's device");
+    else set(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+    return r;
+}
 
 // 0x1402b1ab0: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" -> Data1/Data2/Data3 little-endian, then eight bytes in order.
 inline bool parse_engine_guid(const char* text, size_t length, Guid* out) {
@@ -151,6 +227,8 @@ struct Engine {
     virtual Call render(uintptr_t preview, const ImageRef& target, uintptr_t context, const Options& options) = 0;
     // the stock publication check: failed while ImagePending(&target); ok fills the live width/height/format
     virtual Call published(const ImageRef& target, PublishedTarget* out) = 0;
+    // step 3: the target's texture in Vulkan terms; failed (why set) when the device's backend is not the Vulkan one
+    virtual Call texture(const ImageRef& target, TextureFacts* out, const char** why) = 0;
 };
 
 // What the hook saw this frame. client is set only while C's stock preview lives ([C+0x466b00] != 0); ready adds the
@@ -165,22 +243,27 @@ struct FrameState {
     SceneRefs refs;
 };
 
+inline constexpr uint32_t kNoSlot = UINT32_MAX;
+
 class Backend final : public PreviewBackend {
     struct Target {
         ImageRef ref;
         uintptr_t app = 0;
         uint32_t width = 0, height = 0;
         uint64_t fence = 0;
+        uint64_t texture = 0;            // the overlay's texture of it (0: not registered)
+        std::vector<uint64_t> released;  // earlier textures of it (dropped by the overlay): gone before the image goes
     };
     struct Instance {
         uintptr_t client = 0, preview = 0;
-        uint32_t width = 0, height = 0, next = 0;
+        uint32_t width = 0, height = 0, next = 0, newest = kNoSlot;
         uint64_t slot[kSlots] = {};
         int64_t last = 0;
         bool clock = false, destroyed = false;
         float rotation = 0.0f;  // stock S+0xf4 starts at 0
     };
     Engine& engine_;
+    Bridge& bridge_;
     DescriptionConstants k_;
     FrameState frame_;
     bool in_frame_ = false, disabled_ = false;
@@ -207,12 +290,60 @@ class Backend final : public PreviewBackend {
     }
     uint64_t new_target(uintptr_t app, uint32_t w, uint32_t h, const ImageRef& ref) {
         const uint64_t id = ++next_;
-        targets_[id] = Target{ref, app, w, h, 0};
+        Target t;
+        t.ref = ref; t.app = app; t.width = w; t.height = h;
+        targets_[id] = t;
         return id;
     }
+    // A target may be rendered into (or released) only when the engine's frames that used it AND the overlay's frames
+    // that sampled it are complete.
+    bool target_free(const Target& t) {
+        return fence_done(t.fence, frame_.clock) && (!t.texture || bridge_.idle(t.texture));
+    }
+    // Abandoned with its instance (a fault): never rendered or drawn again; the image is never released either, so the
+    // overlay's views of it stay valid until they go.
+    void abandon(uint64_t id) {
+        const auto it = targets_.find(id);
+        if (it == targets_.end()) return;
+        if (it->second.texture) bridge_.release(it->second.texture);
+        targets_.erase(it);
+    }
+    // The overlay's texture of a just-published target, registered on its first publication and again after the overlay
+    // dropped it. nullptr: drawable (or about to be, on the overlay's next frame); else why not, with r.state set.
+    const char* bind_texture(Target& t, ProducedFrame& r) {
+        if (t.texture) {
+            char why[112] = "";
+            const uint32_t s = bridge_.state(t.texture, &why);
+            if (s == kTexPending || s == kTexReady) return nullptr;
+            if (s == kTexFailed) {
+                std::snprintf(texture_why_, sizeof texture_why_, "the overlay cannot draw the preview: %s", why);
+                r.state = KILN_PREVIEW_FAILED;
+                return texture_why_;
+            }
+            bridge_.release(t.texture);  // dropped: its view and set go once its last use completed
+            t.released.push_back(t.texture);
+            t.texture = 0;
+        }
+        TextureFacts f;
+        const char* why = nullptr;
+        const Call c = engine_.texture(t.ref, &f, &why);
+        if (c == Call::faulted) return failed(r, "reading a preview target's Vulkan image"), r.detail;
+        const char* bad = c == Call::ok ? unsampleable(f, t.width, t.height, k_.format_max) : why ? why : "the preview target's Vulkan image is not known";
+        if (bad) {
+            r.state = KILN_PREVIEW_FAILED;
+            return bad;
+        }
+        t.texture = bridge_.add(f);
+        if (!t.texture) {
+            r.state = KILN_PREVIEW_WAITING;
+            return "too many character previews are drawn at once; waiting for one to be released";
+        }
+        return nullptr;
+    }
+    char texture_why_[160] = {};
 
 public:
-    Backend(Engine& engine, const DescriptionConstants& k) : engine_(engine), k_(k) {}
+    Backend(Engine& engine, Bridge& bridge, const DescriptionConstants& k) : engine_(engine), bridge_(bridge), k_(k) {}
     void begin_frame(const FrameState& f) { frame_ = f; in_frame_ = true; }
     void end_frame() { frame_ = FrameState{}; in_frame_ = false; }
     bool disabled() const { return disabled_; }
@@ -285,12 +416,23 @@ public:
             if (s) retire.push_back({s, targets_[s].fence});
             s = 0;
         }
-        i.width = width; i.height = height; i.next = 0;
+        i.width = width; i.height = height; i.next = 0; i.newest = kNoSlot;
         return KILN_OK;
     }
+    // After the engine fence: the overlay's last frame that sampled it must be complete too, then its texture is released
+    // and the image goes only once the overlay destroyed its view and descriptor set ("ask again" until then).
     bool release_target(uint64_t id) override {
         auto it = targets_.find(id);
         if (it == targets_.end()) return true;
+        Target& t = it->second;
+        if (t.texture) {
+            if (!bridge_.idle(t.texture)) return false;
+            bridge_.release(t.texture);
+            t.released.push_back(t.texture);
+            t.texture = 0;
+        }
+        for (const uint64_t x : t.released)
+            if (!bridge_.gone(x)) return false;
         if (!frame_.app) return false;
         if (frame_.app == it->second.app && engine_.release(it->second.app, &it->second.ref) == Call::faulted)
             fault("releasing a preview target");  // another application object: abandoned, never a foreign owner
@@ -312,9 +454,13 @@ public:
             r.skipped = true;  // nothing recorded this frame
             return r;
         }
-        uint64_t& slot = i.slot[i.next];
-        if (slot && !fence_done(targets_[slot].fence, frame_.clock)) {
-            r.skipped = true;  // this slot's previous frame may still be in flight
+        // Never render over the picture the overlay draws: the newest published slot is skipped (it can be the next one
+        // when the other slot's last frame published nothing).
+        uint32_t use = i.next;
+        if (use == i.newest && i.slot[use]) use = (use + 1) % kSlots;
+        uint64_t& slot = i.slot[use];
+        if (slot && !target_free(targets_[slot])) {
+            r.skipped = true;  // this slot's previous frame may still be in flight (engine or overlay)
             return r;
         }
         if (!slot) {
@@ -340,12 +486,14 @@ public:
         const Call rendered = updated == Call::ok ? engine_.render(i.preview, t.ref, frame_.context, options_) : updated;
         if (rendered == Call::faulted) {
             // The instance and its targets are abandoned (a half-recorded engine object is never touched again).
-            for (auto& s : i.slot) { targets_.erase(s); s = 0; }
+            for (auto& s : i.slot) { abandon(s); s = 0; }
             i.destroyed = true;
+            i.newest = kNoSlot;
             return failed(r, "recording a preview frame");
         }
-        const uint32_t used = i.next;
-        i.next = (i.next + 1) % kSlots;
+        const uint32_t used = use;
+        i.next = (use + 1) % kSlots;
+        if (used == i.newest) i.newest = kNoSlot;  // never: the newest slot is skipped above
         if (rendered != Call::ok) {
             r.detail = "waiting for the character preview's scene and model resources";
             return r;  // an allocated target is not evidence that this frame was recorded
@@ -353,15 +501,21 @@ public:
         PublishedTarget p;
         const Call c = engine_.published(t.ref, &p);
         if (c == Call::faulted) return failed(r, "reading a preview target");
-        if (c == Call::ok) {
-            p.ref = t.ref;
-            p.slot = used;
-            r.published = true;
-            r.record = p;
-            r.state = KILN_PREVIEW_READY;
-        } else {
+        if (c != Call::ok) {
             r.state = KILN_PREVIEW_WAITING;
+            return r;
         }
+        if (const char* why = bind_texture(t, r)) {
+            r.detail = why;
+            return r;  // WAITING (the overlay's budget), or FAILED (it cannot draw this image), or a fault
+        }
+        p.ref = t.ref;
+        p.slot = used;
+        p.texture = t.texture;
+        r.published = true;
+        r.record = p;
+        r.state = KILN_PREVIEW_READY;
+        i.newest = used;
         return r;
     }
 };

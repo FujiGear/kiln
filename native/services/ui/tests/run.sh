@@ -47,14 +47,24 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
     "$here/outline_test.cpp" -o "$out/outline_test"
 "$out/outline_test"
 # kiln.preview's pure lifetime core and NULL-backend service: Linux host only, no game/GPU/Wine.
+vkh=$here/../../../third_party/imgui/vulkan-headers/include
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/../../../core/abi" -I"$here/stubs" \
-    "$here/character_preview_test.cpp" -o "$out/character_preview_test"
+    -I"$vkh" "$here/character_preview_test.cpp" -o "$out/character_preview_test"
 "$out/character_preview_test"
-# kiln.preview's engine backend (kiln#167 step 2c): the instance, its two targets, fences, teardown and faults over a
-# fake engine, and the service's three recording hooks over fake game memory. Linux host only, no game/GPU/Wine.
+# kiln.preview's engine backend (kiln#167 steps 2c and 3): the instance, its two targets, fences, teardown and faults over
+# a fake engine; the overlay's textures over a fake bridge; ui.character_preview's truth table; and the service's
+# recording hooks over fake game memory with the real external-texture registry (vk_bridge_fake.h). Linux host only, no
+# game/GPU/Wine.
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/../../../core/abi" -I"$here/stubs" \
-    "$here/character_preview_backend_test.cpp" -o "$out/character_preview_backend_test"
+    -I"$vkh" "$here/character_preview_backend_test.cpp" -o "$out/character_preview_backend_test"
 "$out/character_preview_backend_test"
+# the overlay's external images (vk_external.h, kiln#167 step 3): register/release, last use, completion, drain before
+# release, another device, the budget, swapchain recreation and device loss, over a fake Vulkan; again under TSan (the
+# recording thread polls what the present thread submits)
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -I"$vkh" "$here/vk_external_test.cpp" -o "$out/vk_external_test"
+"$out/vk_external_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread -I"$vkh" "$here/vk_external_test.cpp" -o "$out/vk_external_tsan_test"
+"$out/vk_external_tsan_test"
 # Game text styles: pure byte-fixture decode, UTF-8 casing, tracking, scaling and ordered draw passes.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \
     "$here/text_style_test.cpp" -o "$out/text_style_test"

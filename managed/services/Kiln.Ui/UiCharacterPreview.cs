@@ -17,8 +17,11 @@ public enum UiCharacterPreviewState
 }
 
 /// <summary>A disposable local-character preview for Kiln UI/render callbacks, bound to the current client session and
-/// local player. It never rebinds after a world/player change. No backend is included in the contract-only build: its
-/// state is Unavailable and drawing it draws nothing. Mod unload disposes it. Since 0.2.0-dev.32.2.</summary>
+/// local player. It never rebinds after a world/player change. Kiln renders the player's character into its own picture
+/// inside the game's frame and Kiln's overlay draws it with <c>UiDraw.Image(preview)</c> and
+/// <c>RenderDraw.Image(preview, x0, y0, x1, y1)</c> once <see cref="Ui.CharacterPreviewCapability"/> is available; until a frame is ready (<see cref="State"/> is not Ready)
+/// drawing it draws nothing. Where there is no backend (a dedicated server, another game build) its state is Unavailable
+/// and <see cref="Detail"/> says why. Mod unload disposes it. Since 0.2.0-dev.32.2.</summary>
 public sealed unsafe class UiCharacterPreview : IDisposable
 {
     private readonly object _lock = new();
@@ -126,7 +129,9 @@ public sealed unsafe class UiCharacterPreview : IDisposable
 
 public static unsafe partial class Ui
 {
-    /// <summary>The local-character preview backend's capability. Table presence alone is not availability.
+    /// <summary>The local-character preview's capability: available on a game client whose build has every engine site
+    /// the preview needs once Kiln's overlay draws with Vulkan on the game's device; pending before that, unavailable with
+    /// the reason otherwise (<see cref="Capabilities.Why"/>). Table presence alone is not availability.
     /// Since 0.2.0-dev.32.2.</summary>
     public const string CharacterPreviewCapability = "ui.character_preview";
 
