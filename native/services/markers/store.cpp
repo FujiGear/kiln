@@ -87,6 +87,10 @@ const char* validate(const KilnMarkerSpec& s, Record* out, std::string_view* key
         return "icon_type must be 0 without the MAP surface (icons are drawn on the map only)";
     }
     Record r;
+    if (s.size >= offsetof(KilnMarkerSpec, text_style) + sizeof(s.text_style)) r.text_style = s.text_style;
+    if (s.size >= offsetof(KilnMarkerSpec, show_icon) + sizeof(s.show_icon)) r.show_icon = s.show_icon;
+    if (r.text_style > 8) return "text_style must be in [0, 8]";
+    if (r.show_icon > 1) return "show_icon must be 0 or 1";
     r.surfaces = s.surfaces;
     if (!s.follow) {  // a followed record's position is ignored: normalized to zero
         r.x = s.position.x + 0.0;  // + 0.0: -0 becomes +0
@@ -207,7 +211,7 @@ std::vector<Note> Store::take(uint32_t role) {
 KilnResult Store::set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMarkerResult* r) {
     if (!result_ok(r)) return KILN_ERR_INVALID_ARGUMENT;
     reset(r);
-    if (!spec || spec->size < sizeof(KilnMarkerSpec)) return bad(r, "spec.size is smaller than KilnMarkerSpec v1");
+    if (!spec || spec->size < offsetof(KilnMarkerSpec, text_style)) return bad(r, "spec.size is smaller than KilnMarkerSpec v1");
     if (!sw_.local.load()) return off(r, "markers.local");
     Record rec;
     std::string_view key;

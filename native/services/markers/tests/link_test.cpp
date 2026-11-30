@@ -1423,10 +1423,105 @@ void hello_backs_off() {  // a server that never answers (an older Kiln refusing
     kmk_test::end("link.hello_backs_off_while_the_server_does_not_answer");
 }
 
+void negotiated_styles_per_peer() {
+    kmk_test::begin();
+    World w;
+    auto& old = w.client(); auto& modern = w.client();
+    auto& a = w.net.join(&old, 0x81, 101);
+    auto& b = w.net.join(&modern, 0x82, 102);
+    auto p = peer(0, b.peer, kRouteNetwork, b.entity, kKiln, b.sgen);
+    p.record_schema = 2;
+    CHECK_EQ(up(*w.srv.bridge, p), KILN_OK);
+    std::vector<uint16_t> schemas[2];
+    w.net.filter = [&](bool to_client, Conn& c, uint32_t message, const std::vector<uint8_t>& bytes) {
+        if (to_client) {
+            wire::Header h; const char* why = nullptr;
+            CHECK(wire::decode_header(bytes.data(), bytes.size(), &h, &why));
+            schemas[c.peer == a.peer ? 0 : 1].push_back(h.schema);
+            if (message == wire::kSnapChunk) {
+                wire::SnapChunk chunk;
+                CHECK(wire::decode_snap_chunk(bytes.data(), bytes.size(), &h, &chunk, &why));
+                CHECK(bytes == wire::encode_snap_chunk(h, chunk.snapshot_id, chunk.index, chunk.records));
+                if (c.peer == a.peer)
+                    for (const auto& r : chunk.records) CHECK(r.text_style == 0 && r.show_icon == 1);
+            }
+        }
+        return 1;
+    };
+    w.net.settle();
+    Spec sp("name"); sp.s.text_style = 1; sp.s.show_icon = 0;
+    CHECK(w.send(0, sp).committed); w.net.settle();
+    CHECK(old.row("name") && old.row("name")->rec.text_style == 0 && old.row("name")->rec.show_icon == 1);
+    CHECK(modern.row("name") && modern.row("name")->rec.text_style == 1 && modern.row("name")->rec.show_icon == 0);
+    // A fresh full snapshot hashes the schema-specific bytes, not always the legacy record.
+    w.net.leave(b);
+    auto& c = w.net.join(&modern, 0x82, 102);
+    p = peer(0, c.peer, kRouteNetwork, c.entity, kKiln, c.sgen); p.record_schema = 2;
+    CHECK_EQ(up(*w.srv.bridge, p), KILN_OK); w.net.settle();
+    CHECK(modern.row("name") && modern.row("name")->rec.text_style == 1);
+    CHECK(!schemas[0].empty() && !schemas[1].empty());
+    for (auto schema : schemas[0]) CHECK(schema == 1);
+    for (auto schema : schemas[1]) CHECK(schema == 2);
+    sp.s.text_style = 8; sp.s.show_icon = 1;
+    CHECK(w.send(0, sp).committed); w.net.settle();
+    CHECK(modern.row("name") && modern.row("name")->rec.text_style == 8 && modern.row("name")->rec.show_icon == 1);
+    // Old peer ABI tail: the garbage/new value beyond size 40 must not negotiate v2.
+    p.size = 40; p.record_schema = 2;
+    CHECK_EQ(up(*w.srv.bridge, p), KILN_OK); w.net.settle();
+    CHECK(modern.row("name") && modern.row("name")->rec.text_style == 0 && modern.row("name")->rec.show_icon == 1);
+    kmk_test::end("link.negotiated_styles_per_peer_and_old_peer_tail");
+}
+
+void schema_change_replaces_queued_controls() {
+    kmk_test::begin();
+    for (uint32_t initial : {1u, 2u}) {
+        World w;
+        auto& client = w.client();
+        auto& c = w.net.join(&client, 0x81, 101);
+        auto p = peer(0, c.peer, kRouteNetwork, c.entity, kKiln, c.sgen);
+        p.record_schema = initial;
+        CHECK_EQ(up(*w.srv.bridge, p), KILN_OK);
+        // Produce a HELLO and let the server queue its WELCOME and snapshot, without sending them.
+        client.receiver->post();
+        Net::ClientCtx ctx{&w.net, &c};
+        uint32_t done = 0;
+        CHECK_EQ(client.bridge->pump(1, 16, &Net::client_send, &ctx, &done, g_now), KILN_OK);
+        w.srv.server->post();
+        // A blocked transport can also leave a heartbeat behind the pending transaction.
+        g_now += 2000;
+        w.srv.server->post();
+        Bucket budget{512 * 1024, 512 * 1024};
+        std::vector<Outgoing> queued;
+        w.srv.server->collect(16, budget, g_now, &queued);
+        CHECK(std::any_of(queued.begin(), queued.end(), [](const auto& o) { return o.message == wire::kWelcome; }));
+        Server::LinkInfo info;
+        CHECK(w.srv.server->link_info(c.peer, &info) && info.outbox >= 4);
+        // Change the announcement on the same connection before any server packet is sent.
+        p.record_schema = initial == 1 ? 2 : 1;
+        CHECK_EQ(up(*w.srv.bridge, p), KILN_OK);
+        bool welcomed = false;
+        w.net.filter = [&](bool to_client, Conn&, uint32_t message, const std::vector<uint8_t>& bytes) {
+            if (to_client) {
+                wire::Header h; const char* why = nullptr;
+                CHECK(wire::decode_header(bytes.data(), bytes.size(), &h, &why));
+                CHECK(h.schema == p.record_schema);
+                welcomed |= message == wire::kWelcome;
+            }
+            return 1;
+        };
+        w.net.settle();
+        CHECK(welcomed);
+        CHECK(client.receiver->info().phase == Receiver::Phase::Linked);
+    }
+    kmk_test::end("link.schema_change_replaces_queued_welcome_and_heartbeat");
+}
+
 int main(int argc, char** argv) {
     g_verbose = argc > 1 && std::strcmp(argv[1], "-v") == 0;
     g_digest_hex = synthetic_catalog()->digest_hex();
     g_pair.catalog_sha256 = g_digest_hex.c_str();
+    negotiated_styles_per_peer();
+    schema_change_replaces_queued_controls();
     handshake_and_catalog();
     wrong_catalog();
     m09_layers();

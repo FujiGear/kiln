@@ -5370,12 +5370,13 @@
             "generation": 32,
             "max_message_bytes": 20,
             "peer": 8,
+            "record_schema": 40,
             "reserved": 28,
             "role": 4,
             "route": 12,
             "size": 0
           },
-          "size": 40
+          "size": 48
         },
         "KilnMarkerResult": {
           "align": 4,
@@ -5402,11 +5403,13 @@
             "position": 24,
             "priority": 72,
             "rgba": 68,
+            "show_icon": 100,
             "size": 0,
             "surfaces": 4,
-            "text": 80
+            "text": 80,
+            "text_style": 96
           },
-          "size": 96
+          "size": 104
         },
         "KilnMarkerVisibility": {
           "align": 8,
@@ -5465,7 +5468,7 @@
           "size": 48
         }
       },
-      "sha256": "a9c1af0f3814e7214265f2cf73e9f98e4de844f08b999a7b8b479767fbf773a6"
+      "sha256": "612c382d9f313bb9d263d412fc9b1305a38288785417433f1a0c822512e6f0a3"
     },
     "native/core/abi/services/kiln_markers_lab.h": {
       "function_macros": [],
@@ -6850,10 +6853,11 @@
             "status": 8,
             "text": 88,
             "text_size": 96,
+            "text_styled": 152,
             "triangle": 72,
             "world_to_screen": 40
           },
-          "size": 152
+          "size": 160
         },
         "KilnRenderCamera": {
           "align": 8,
@@ -6936,7 +6940,7 @@
           "size": 32
         }
       },
-      "sha256": "aee4b15b92066ce49a7640891df92adf30d13cac6767439cdd6049fac21eab34"
+      "sha256": "a69f4698eaaee8a7931f61502d7922769d976667898a43a7551aef4a1aa77fd2"
     },
     "native/core/abi/services/kiln_repl.h": {
       "function_macros": [],
@@ -11501,7 +11505,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "4c28a92b651b0e33250b0e88aa70f46feb013046fa6ad59b6a24370cb357f39c",
+    "src/layout.rs": "fb972bdb55a9eb4540961d7ffeeca6df7bdeda2155d4788bd60cafcfbccc2169",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -11547,7 +11551,7 @@
     "src/services/kiln_launch.rs": "6ffbec313079a115faf49075248fc663d858f91a38d4a804f09c1deeae4dc61b",
     "src/services/kiln_log.rs": "86b18decab13965acd7a5e9d0c3166a80ac5441359f928717b8f4a02cd395df1",
     "src/services/kiln_map.rs": "a985306726e788c2080cf8e63de1e4406afa82aba72d76e6a158582784fc501b",
-    "src/services/kiln_markers.rs": "396fba83b17be93970b564b4f5bcd5052795c038d78b54ea80fb6c3e3514c9b9",
+    "src/services/kiln_markers.rs": "d9916b43ce0331a6ab8d3a72aa3e446a2707a72858f4f05c6bf965079451dd87",
     "src/services/kiln_markers_lab.rs": "e03f1722b7550af2260b4c0092d25a8df38d98222faa6d1b5b2980dbb35e0c3e",
     "src/services/kiln_markers_map.rs": "69001b768977e5aebb6e3aa0aafc98e51ba9484624c1f4b6aaec012f79ab73ef",
     "src/services/kiln_mod_values.rs": "b8ffa4c778b215cf6b6a9137e8b1ec0925ccdc0a9b23a916c352d9aeee00af90",
@@ -11566,7 +11570,7 @@
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
     "src/services/kiln_registry_view.rs": "3b9f0e24d87b8f23b8b18590ee5642b77456a701c1eb270d2d3026f1f7827956",
-    "src/services/kiln_render.rs": "0d63717bf1a2388f2bf5e03ad5ffe2fc5be815c9522ff4fa124151c4853ccb91",
+    "src/services/kiln_render.rs": "e9d7562286aad604c75e8accae7f9051b998c26b886daa09f2121b2ddb3af236",
     "src/services/kiln_repl.rs": "944f080e9d7dcd2348087aaf8f46b3bba795dfd91d26e2998f7ebf027163347d",
     "src/services/kiln_routines.rs": "1586c308428a106cbb89a29488eae534e363f1433802154b0e32a1af9e9b83a4",
     "src/services/kiln_rules.rs": "bf3a78614774e0ac59515e025fde2ed1ff4f1ce6dd25a7c928c4c1ccdea26522",

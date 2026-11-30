@@ -57,9 +57,8 @@ extern "C" {
 #endif
 
 #define KILN_RENDER_SERVICE "kiln.render"
-#define KILN_RENDER_VERSION 3u /* v2 appends outline .. outline_status after image (0.2.0-dev.30.3); v3 (0.2.0-dev.30.5) adds no
-                                  member: KILN_RENDER_OUTLINE_THROUGH_WALLS and outline_info's position (a v2 table refuses
-                                  the flag) */
+#define KILN_RENDER_VERSION 4u /* v2: outlines (0.2.0-dev.30.3); v3: THROUGH_WALLS and outline_info's position
+                                  (0.2.0-dev.30.5, no new member); v4: text_styled (0.2.0-dev.32.2) */
 
 /* text flags */
 enum {
@@ -68,6 +67,19 @@ enum {
     KILN_RENDER_TEXT_CENTER_X = 4u,    /* x is the text's centre */
     KILN_RENDER_TEXT_CENTER_Y = 8u,    /* y is the text's middle */
     KILN_RENDER_TEXT_RIGHT = 16u,      /* x is the text's right edge */
+};
+
+/* Game text styles (v4, since 0.2.0-dev.32.2). Kiln-owned ids, not game reflection names. */
+enum {
+    KILN_TEXT_STYLE_NONE = 0,
+    KILN_TEXT_STYLE_PLAYER_NAME = 1,
+    KILN_TEXT_STYLE_MAP_PLAYER_NAME = 2,
+    KILN_TEXT_STYLE_MAP_LABEL = 3,
+    KILN_TEXT_STYLE_PLACE_NAME = 4,
+    KILN_TEXT_STYLE_BOSS_NAME = 5,
+    KILN_TEXT_STYLE_TITLE = 6,
+    KILN_TEXT_STYLE_NOTICE = 7,
+    KILN_TEXT_STYLE_HINT = 8,
 };
 
 typedef struct KilnRenderCamera {
@@ -217,6 +229,20 @@ typedef struct KilnRenderApi {
     KilnResult(KILN_CALL* outline_remove)(KilnHandle handle);
     KilnResult(KILN_CALL* outline_clear)(KilnOwner owner);
     KilnResult(KILN_CALL* outline_status)(KilnRenderOutlineStatus* out);
+
+    /* ---- styled text (v4, since 0.2.0-dev.32.2; inside a frame callback) ----
+     * Check header.size >= offsetof(KilnRenderApi, text_styled) + sizeof(void*) before using this tail.
+     * text: NUL-terminated UTF-8. size_units <= 0 selects the style's default; pixels = units *
+     * min(viewport_width / 1920, viewport_height / 1080), without Kiln's dpi_scale. PLAYER_NAME and HINT use the
+     * bundle's small size; TITLE uses caps_xlarge; the others use the stored style size.
+     * Only CENTER_X, CENTER_Y and RIGHT are used (RIGHT wins). The style supplies regular/bold game face, uppercase
+     * (ASCII + Latin-1 letters), tracking, fill, shadow and outline. Shadow is drawn first at its scaled offset, then
+     * eight outline copies at +/-1 px including diagonals, then fill. Outline thickness is a 1 px approximation
+     * independent of the stored outlineSize; italic is not supported. Inactive properties use plain defaults.
+     * NONE, unknown or unreadable style: existing text(x,y,white,size_units,0,text), without alignment or effects.
+     * KILN_ERR_WRONG_THREAD outside a frame; KILN_ERR_INVALID_ARGUMENT for NULL text or non-finite x/y/size;
+     * KILN_OK for an empty text or a plain fallback. */
+    KilnResult(KILN_CALL* text_styled)(uint32_t style, float x, float y, const char* text, float size_units, uint32_t flags);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -226,7 +252,9 @@ static_assert(offsetof(KilnRenderOutlineInfo, position_ok) == 24 && sizeof(KilnR
 static_assert(sizeof(KilnRenderOutlineStatus) == 208, "KilnRenderOutlineStatus is 208 bytes");
 static_assert(offsetof(KilnRenderApi, image) == 104, "v1 ends with image at 104 (112 bytes)");
 static_assert(offsetof(KilnRenderApi, outline) == 112, "v2 outlines are appended at 112");
-static_assert(sizeof(KilnRenderApi) == 152, "kiln.render v2 is 152 bytes");
+static_assert(offsetof(KilnRenderApi, outline_status) == 144, "v2/v3 end at 152 bytes");
+static_assert(offsetof(KilnRenderApi, text_styled) == 152, "v4 styled text is appended at 152");
+static_assert(sizeof(KilnRenderApi) == 160, "kiln.render v4 is 160 bytes");
 #endif
 
 #ifdef __cplusplus

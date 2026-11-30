@@ -15,7 +15,9 @@
 #include <vector>
 
 #include "imgui.h"
+#include "imgui_internal.h" // the same UTF-8 decoder as AddText, including malformed input's fallback glyph
 #include "render_math.h"
+#include "text_style.h"
 #include "text_glyphs.h"
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"  // safetyhook::Context: the camera hook's register view
@@ -289,6 +291,65 @@ void KILN_CALL t_text(float x, float y, uint32_t rgba, float size, uint32_t flag
     d->AddText(font, fs, ImVec2(x, y), col(rgba), s.ptr, s.ptr + s.len);
 }
 
+// ImGui rounds a requested bake size to an integer: sub-half-pixel text becomes a zero-size bake, while very large
+// sizes can exhaust the atlas. Bound only the rasterization, not the UI-unit size or the resulting glyph geometry.
+float text_bake_pixels(float pixels) { return std::clamp(pixels, 1.0f, 512.0f); }
+void styled_glyph(ImDrawList* d, ImFont* font, float pixels, ImVec2 pos, ImU32 color, const char* begin, size_t bytes) {
+    if (!std::isfinite(pos.x) || !std::isfinite(pos.y)) return;
+    if (pixels >= 1.0f && pixels <= 512.0f && sane2(pos.x, pos.y)) {
+        d->AddText(font, pixels, pos, color, begin, begin + bytes);
+        return;
+    }
+    unsigned int cp = 0;
+    ImTextCharFromUtf8(&cp, begin, begin + bytes);
+    auto* baked = font->GetFontBaked(text_bake_pixels(pixels));
+    const auto* glyph = baked->FindGlyph(static_cast<ImWchar>(cp));
+    if (!glyph || !glyph->Visible) return;
+    const float scale = pixels / baked->Size;
+    if (!(d->Flags & ImDrawFlags_TextNoPixelSnap)) { pos.x = std::trunc(pos.x); pos.y = std::trunc(pos.y); }
+    const ImVec2 min(pos.x + glyph->X0 * scale, pos.y + glyph->Y0 * scale);
+    const ImVec2 max(pos.x + glyph->X1 * scale, pos.y + glyph->Y1 * scale);
+    if (!std::isfinite(min.x) || !std::isfinite(min.y) || !std::isfinite(max.x) || !std::isfinite(max.y)) return;
+    if (glyph->Colored) color |= ~IM_COL32_A_MASK;
+    d->AddImage(font->OwnerAtlas->TexRef, min, max, ImVec2(glyph->U0, glyph->V0), ImVec2(glyph->U1, glyph->V1), color);
+}
+
+KilnResult KILN_CALL t_text_styled(uint32_t id, float x, float y, const char* text, float size_units, uint32_t flags) {
+    if (!sane2(x, y) || !text || !std::isfinite(size_units)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!in_frame()) return KILN_ERR_WRONG_THREAD;
+    const size_t len = std::strlen(text);
+    if (!len) return KILN_OK;
+    const auto& style = style_text(id);
+    if (id == KILN_TEXT_STYLE_NONE || id >= textstyle::kStyleCount || !style.available) {
+        t_text(x, y, 0xffffffffu, size_units, 0, {text, len});
+        return KILN_OK;
+    }
+    note_text(text, len);
+    KilnUiStatus viewport{};
+    viewport.size = sizeof viewport;
+    vk_status(&viewport);
+    bool pushed = style_push_font(style.bold ? KILN_UI_FONT_GAME_BOLD : KILN_UI_FONT_GAME);
+    if (!pushed && style.bold) pushed = style_push_font(KILN_UI_FONT_GAME);
+    ImFont* font = ImGui::GetFont();
+    const textstyle::Input input{x, y, size_units, static_cast<float>(viewport.width), static_cast<float>(viewport.height),
+                                ImGui::GetFontSize(), flags};
+    const auto plan = textstyle::build(id, style, input, {text, len}, [&](uint32_t, float pixels, const char* glyph, size_t bytes) {
+        const float bake = text_bake_pixels(pixels);
+        return font->CalcTextSizeA(bake, FLT_MAX, 0.0f, glyph, glyph + bytes).x * (pixels / bake);
+    });
+    if (ImDrawList* d = dl()) {
+        for (size_t i = 0; i < plan.count; ++i) {
+            const auto& pass = plan.passes[i];
+            for (const auto& glyph : plan.glyphs) {
+                const char* begin = plan.text.data() + glyph.at;
+                styled_glyph(d, font, plan.pixels, ImVec2(pass.x + glyph.x, pass.y + glyph.y), col(pass.color), begin, glyph.bytes);
+            }
+        }
+    }
+    if (pushed) ImGui::PopFont();
+    return KILN_OK;
+}
+
 void KILN_CALL t_text_size(KilnStr s, float size, float* w, float* h) {
     if (w) *w = 0;
     if (h) *h = 0;
@@ -314,8 +375,9 @@ const KilnRenderApi kTable = {
     // v2 (0.2.0-dev.30.3): outlines, outline.cpp
     // (recorded with the Gate under their caller: gate_kind.cpp, the client-owned kind localRender)
     &kui::gate_outline_add, &kui::outline_info, &kui::gate_outline_remove, &kui::gate_outline_clear, &kui::outline_status,
+    &t_text_styled, // v4 (0.2.0-dev.32.2): game text styles
 };
-static_assert(sizeof(kTable) == 152 && offsetof(KilnRenderApi, outline_status) == 144, "kiln.render v2: 152 bytes");
+static_assert(sizeof(kTable) == 160 && offsetof(KilnRenderApi, text_styled) == 152, "kiln.render v4: 160 bytes");
 
 bool sym(const char* n, uintptr_t* out) { return g_api->symbol(KilnStr{n, std::strlen(n)}, out) == KILN_OK && *out; }
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }

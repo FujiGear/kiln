@@ -14,7 +14,7 @@ using Xunit;
 namespace MarkersTests;
 
 internal sealed record FakeSpec(ulong Owner, uint Size, uint Surfaces, string Key, double X, double Y, double Z, ulong Follow, float Height,
-    float MaxDistance, uint Icon, uint Rgba, int Priority, uint MapLabel, string Text);
+    float MaxDistance, uint Icon, uint Rgba, int Priority, uint MapLabel, string Text, uint TextStyle = 0, byte ShowIcon = 1);
 
 internal static unsafe class FakeMarkers
 {
@@ -175,7 +175,7 @@ internal static unsafe class FakeMarkers
     {
         if (r == null || r->Size < (uint)sizeof(MarkersNative.Result)) return 1;
         var spec = new FakeSpec(owner, s->Size, s->Surfaces, Str(s->Key), s->Position.X, s->Position.Y, s->Position.Z, s->Follow, s->Height,
-            s->MaxDistance, s->IconType, s->Rgba, s->Priority, s->MapLabelMode, Str(s->Text));
+            s->MaxDistance, s->IconType, s->Rgba, s->Priority, s->MapLabelMode, Str(s->Text), s->TextStyle, s->ShowIcon);
         Specs.Add(spec);
         Calls.Add($"set {owner} {spec.Key}");
         if (Scripted(r, out var rc)) return rc;
@@ -244,7 +244,7 @@ internal static unsafe class FakeMarkers
     {
         if (r == null || r->Size < (uint)sizeof(MarkersNative.Result)) return 1;
         var spec = new FakeSpec(owner, s->Size, s->Surfaces, Str(s->Key), s->Position.X, s->Position.Y, s->Position.Z, s->Follow, s->Height,
-            s->MaxDistance, s->IconType, s->Rgba, s->Priority, s->MapLabelMode, Str(s->Text));
+            s->MaxDistance, s->IconType, s->Rgba, s->Priority, s->MapLabelMode, Str(s->Text), s->TextStyle, s->ShowIcon);
         Specs.Add(spec);
         Calls.Add($"send {owner} {player} {spec.Key}");
         return SentAnswer(r);

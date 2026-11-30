@@ -9,7 +9,7 @@ namespace Kiln;
 
 public sealed partial record MarkerSpec
 {
-    private static readonly string[] Fields = ["id", "position", "text", "icon", "surfaces", "follow", "height", "maxDistance", "priority", "rgba", "mapLabel"];
+    private static readonly string[] Fields = ["id", "position", "text", "icon", "surfaces", "follow", "height", "maxDistance", "priority", "rgba", "mapLabel", "textStyle", "showIcon"];
 
     /// <summary>Reads a marker from JSON, for example
     /// <c>{"id":"boss_gate","position":{"x":3670,"y":820,"z":1500},"text":"Raid entrance","icon":"well_plant",
@@ -18,6 +18,8 @@ public sealed partial record MarkerSpec
     /// (<c>type:ffe5e444</c>) or an alias of the icon catalog, or null or absent for none; <c>surfaces</c> is a list of
     /// <c>map</c>, <c>compass</c>, <c>world</c> (default map and compass); <c>follow</c> must be null in files (a capture
     /// lease is not an entity id); <c>mapLabel</c> is <c>none</c> or <c>nativeTooltip</c>. Other fields default as in C#;
+    /// <c>textStyle</c> is a camelCase <see cref="MarkerTextStyle"/> name (default <c>none</c>) and <c>showIcon</c>
+    /// is a boolean (default true), for world labels only, since 0.2.0-dev.32.2;
     /// an unknown field is an error. The values' own rules are checked by <see cref="Markers.Set"/>.</summary>
     /// <param name="json">One JSON object.</param>
     /// <returns>The marker.</returns>
@@ -80,7 +82,19 @@ public sealed partial record MarkerSpec
                 "nativeTooltip" => MarkerMapLabel.NativeTooltip,
                 _ => throw Bad("mapLabel", "must be \"none\" or \"nativeTooltip\""),
             } : throw Bad("mapLabel", "must be \"none\" or \"nativeTooltip\"");
-        return new MarkerSpec(id, position, text, icon, surfaces, follow, height, maxDistance, priority, rgba, label);
+        var style = MarkerTextStyle.None;
+        if (json.TryGetProperty("textStyle", out var ts))
+        {
+            var name = ts.ValueKind == JsonValueKind.String ? ts.GetString() : null;
+            var index = Array.IndexOf(StyleNames, name);
+            if (index < 0) throw Bad("textStyle", "must be one of " + string.Join(", ", StyleNames));
+            style = (MarkerTextStyle)index;
+        }
+        var showIcon = true;
+        if (json.TryGetProperty("showIcon", out var si))
+            showIcon = si.ValueKind is JsonValueKind.True or JsonValueKind.False ? si.GetBoolean() : throw Bad("showIcon", "must be a boolean");
+        return new MarkerSpec(id, position, text, icon, surfaces, follow, height, maxDistance, priority, rgba, label)
+        { TextStyle = style, ShowIcon = showIcon };
     }
 
     /// <summary>This marker as one JSON object in the form <see cref="FromJson(string)"/> reads: every field written, the
@@ -120,10 +134,15 @@ public sealed partial record MarkerSpec
             w.WriteNumber("priority", Priority);
             w.WriteNumber("rgba", Rgba);
             w.WriteString("mapLabel", MapLabel == MarkerMapLabel.NativeTooltip ? "nativeTooltip" : "none");
+            if ((uint)TextStyle > (uint)MarkerTextStyle.Hint) throw Bad("textStyle", "must be a named MarkerTextStyle");
+            w.WriteString("textStyle", StyleNames[(int)TextStyle]);
+            w.WriteBoolean("showIcon", ShowIcon);
             w.WriteEndObject();
         }
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
+
+    private static readonly string[] StyleNames = ["none", "playerName", "mapPlayerName", "mapLabel", "placeName", "bossName", "title", "notice", "hint"];
 
     // ---- fields ----
 

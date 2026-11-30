@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT
-// kiln.markers wire v1 (dossier chapter 04 §4.4): the codecs of the eleven messages of channel "kiln:markers" version 1.
+// kiln.markers wire schemas 1/2 (v1: dossier chapter 04 §4.4): the codecs of the eleven messages of channel "kiln:markers" version 1.
 // Pure: no state, no clock, no allocation beyond the decoded values. Every read is bounds-checked against the message; a
 // decode fails (false and a reason) on a short or long body, a count or length over its limit, or text that is not strict
 // UTF-8 without control characters. The meaning of the values (identifier grammar, ranges, reasons) is checked by
 // check_record, apart from the bytes.
 //
 // Every body is little-endian and at most 16384 bytes including the 44-byte common header:
-//   u16 schema (1), u16 flags (0), 16-byte server epoch, 16-byte client nonce, u64 sequence.
+//   u16 schema (1 or negotiated 2), u16 flags (0), 16-byte server epoch, 16-byte client nonce, u64 sequence.
 // Epochs and nonces are session tokens in .NET Guid.ToByteArray order. str16 is a u16 BYTE length and that many bytes of
 // strict UTF-8 with no NUL or control character. Message ids (NetChannel's message id) and directions:
 //   0 HELLO C->S, 1 WELCOME S->C, 2 CATALOG C->S, 3 SNAP_BEGIN S->C, 4 SNAP_CHUNK S->C, 5 SNAP_END S->C, 6 DELTA S->C,
 //   7 POSE S->C, 8 ACK C->S, 9 RESYNC C->S, 10 HEARTBEAT S->C.
+// Schema 2 appends u32 text_style + u8 show_icon inside each RECORD; schema 1 defaults to 0 / 1.
+// The server selects 2 only for peers announcing markersSchema >= 2; otherwise the bytes stay v1.
 // A DELTA operation is a u8 op: 0 = upsert (a RECORD follows), 1 = remove (a u64 wire id follows).
 #ifndef KILN_MARKERS_WIRE_H
 #define KILN_MARKERS_WIRE_H
@@ -23,10 +25,11 @@
 
 namespace kmk::wire {
 
-constexpr uint16_t kSchema = 1;
+constexpr uint16_t kSchema = 1; // legacy; default for client control messages and unannounced peers
+constexpr uint16_t kStyleSchema = 2; // negotiated through markersSchema in the network handshake
 constexpr size_t kHeaderBytes = 44;
 constexpr size_t kMaxBody = 16384;         // whole body, header included
-constexpr size_t kMaxRecordBytes = 344;    // one encoded RECORD (the largest legal one is 336)
+constexpr size_t kMaxRecordBytes = 349;    // schema 2 adds five bytes to schema 1 (344-byte ceiling)
 constexpr uint32_t kChunkRecords = 32;     // records per SNAP_CHUNK
 constexpr uint32_t kSnapshotRecords = 512; // records per snapshot
 constexpr uint32_t kSnapshotChunks = 16;
@@ -80,6 +83,8 @@ struct Record {
     double x = 0, y = 0, z = 0;
     float height = 0, max_distance = 0;
     std::string text;
+    uint32_t text_style = 0;
+    uint8_t show_icon = 1;
     bool operator==(const Record&) const = default;
 };
 
@@ -237,12 +242,12 @@ bool decode_ack(const uint8_t* p, size_t n, Header* h, Ack* m, const char** why)
 bool decode_resync(const uint8_t* p, size_t n, Header* h, Resync* m, const char** why);
 bool decode_heartbeat(const uint8_t* p, size_t n, Header* h, const char** why);
 
-// schema 1 and flags 0
+// schema 1 or negotiated schema 2, flags 0
 bool check_header(const Header& h);
 
-void encode_record(Writer& w, const Record& r);
-bool decode_record(Reader& r, Record* out);
-size_t record_size(const Record& r);
+void encode_record(Writer& w, const Record& r, uint16_t schema = kSchema);
+bool decode_record(Reader& r, Record* out, uint16_t schema = kSchema);
+size_t record_size(const Record& r, uint16_t schema = kSchema);
 
 // A record's meaning (chapter 04 §4.4, §4.5 schema): nullptr when it is good, else the reason. Identifiers, a nonzero wire
 // id and revision, the surface mask, the label mode (NATIVE_TOOLTIP needs MAP), followed 0/1, the source reason (READY,
@@ -251,7 +256,7 @@ size_t record_size(const Record& r);
 const char* check_record(const Record& r);
 
 // The snapshot digest: SHA-256 of the concatenated encoded records, in (namespace, publisher generation, key) order.
-Digest snapshot_digest(const std::vector<Record>& sorted);
+Digest snapshot_digest(const std::vector<Record>& sorted, uint16_t schema = kSchema);
 // The order snapshots use (namespace ordinal, publisher generation, key ordinal).
 bool record_order(const Record& a, const Record& b);
 
