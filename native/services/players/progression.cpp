@@ -19,6 +19,7 @@
 #include <array>
 #include <atomic>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -34,6 +35,7 @@
 #include "progression_caches.h"
 #include "progression_internal.h"
 #include "gate_players.h"  // the Gate's playerState binder (lane G8)
+#include "services/kiln_caps.h"
 #include "services/kiln_world.h"
 
 namespace kiln::progression {
@@ -1012,8 +1014,101 @@ void apply_points(Pending& q, const Ctx& x, void* queue, KilnEntity e) {
     }
 }
 
+// ------------------------------------------------------------------------------------------------ live balance --
+// live-balance 4b: after an effective change of the level cap or an XP row (the content store's notification, tick thread),
+// every loaded character's copied Level maximum (Level_Max, the Level block's slot 1) follows the table's cap, then its XP
+// requirement follows the resulting Level (refresh_character, progression_caches.h). It runs in a Before stage on the game's
+// player_level (kiln.world wraps): in that program's own slot, before its update of the same step, through its own write
+// slots and marks. Kiln's own program runs after player_level (both write Level and Experience; the game registers first),
+// so where no stage can run it takes the refresh one step late. docs/kiln/services/content.md, docs/re/progression.md.
+uint32_t g_attr_level_max = 0;  // Level_Max: the id items/attr.level_max captures (UnlockPerk reads the same Level block)
+RefreshSchedule g_refresh;
+const KilnCapsApi* g_caps = nullptr;
+KilnHandle g_wrap = 0;  // kept across worlds: kiln.world applies it again by program name
+bool g_wrap_given_up = false, g_wrap_active_logged = false, g_parked_logged = false;  // tick thread
+std::string g_wrap_reason = "the Before stage on player_level was not asked for yet";  // tick thread
+int32_t w_level = -1, w_exp = -1, w_reg = -1, w_bal = -1;  // player_level's WRITE / SYS_READ names (set before the wrap)
+std::atomic<bool> g_wrap_ready{false};
+std::atomic<uint32_t> g_wrap_broken{0};  // a stage could not use the view (1) or mark (2), or iterate (3)
+
+struct RefreshStats {  // any thread; read and cleared in Pre
+    std::atomic<uint32_t> characters{0}, unreachable{0}, max_written{0}, need_written{0}, clamped{0}, wrap{0}, program{0};
+    std::atomic<uint32_t> problems[kRefreshProblemCount]{};
+    std::atomic<uint64_t> last[kRefreshProblemCount]{};  // entity << 32 | the Level it had
+} g_rstats;
+
+// One character's blocks for refresh_character: the game's attribute lookup and recomputes, the getters on its table,
+// and `mark` (the pass's own marking of Level / Experience for the save and replication) before each write.
+struct GameRefreshOps {
+    void* level;
+    void* exp;
+    void* reg;
+    void* bal;
+    bool (*mark)(void* ctx, bool level);
+    void* ctx;
+    bool cap(uint32_t* out) const { return F.level_cap && bal && g_u32_of(F.level_cap, bal, out); }
+    bool read_max(uint32_t* out) const {
+        const uint32_t* p = g_attr_level_max ? attr_slot(level, g_attr_level_max, reg) : nullptr;
+        return p && g_memcpy(out, p, 4);
+    }
+    bool write_max(uint32_t v) const {
+        return mark(ctx, true) && set_attr(level, g_attr_level_max, reg, v) && g_recompute(F.recompute, level, reg);
+    }
+    bool read_level(uint32_t* out) const {
+        const uint32_t* p = attr_slot(level, L.attr_level, reg);
+        return p && g_memcpy(out, p, 4);
+    }
+    bool need_for(uint32_t lv, uint32_t* out) const { return F.xp_for_level && bal && g_xp_for_level(lv, bal, out); }
+    bool read_need(uint32_t* out) const {
+        const uint32_t* p = attr_slot(exp, L.attr_need, reg);
+        return p && g_memcpy(out, p, 4);
+    }
+    bool write_need(uint32_t v) const {
+        return mark(ctx, false) && set_attr(exp, L.attr_need, reg, v) && g_recompute(F.recompute_need, exp, reg);
+    }
+};
+
+void note_refresh(KilnEntity e, const CharacterRefresh& r) {
+    g_rstats.characters.fetch_add(1, std::memory_order_relaxed);
+    if (r.wrote_max) g_rstats.max_written.fetch_add(1, std::memory_order_relaxed);
+    if (r.wrote_need) g_rstats.need_written.fetch_add(1, std::memory_order_relaxed);
+    if (r.level_after < r.level_before) g_rstats.clamped.fetch_add(1, std::memory_order_relaxed);
+    for (uint32_t i = 0; i < kRefreshProblemCount; ++i)
+        if (r.problems & (1u << i)) {
+            g_rstats.problems[i].fetch_add(1, std::memory_order_relaxed);
+            g_rstats.last[i].store(static_cast<uint64_t>(e) << 32 | r.level_after, std::memory_order_relaxed);
+        }
+}
+
+// Fallback (no stage on player_level): Kiln's program, its own write slots and marks, after player_level in the step.
+struct ProgramMarks {
+    KilnProgramCtx* ctx;
+    const uint64_t* iter;
+};
+bool program_mark(void* c, bool level) {
+    const auto* m = static_cast<ProgramMarks*>(c);
+    const int32_t slot = level ? s_level : s_exp;
+    if (slot < 0 || !m->iter[slot] || !m->iter[slot + 5]) return false;  // no tracker: never an unmarked write
+    W->mark_written(m->ctx, &m->iter[slot]);
+    return true;
+}
+void refresh_in_program(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity e, uint64_t rev) {
+    auto at = [&](int32_t slot) { return slot >= 0 ? reinterpret_cast<void*>(iter[slot]) : nullptr; };
+    void *level = at(s_level), *exp = at(s_exp), *reg = at(s_reg), *bal = at(s_bal);
+    if (level && exp && reg && bal) {
+        ProgramMarks m{ctx, iter};
+        GameRefreshOps ops{level, exp, reg, bal, &program_mark, &m};
+        note_refresh(e, refresh_character(ops));
+    } else {
+        g_rstats.unreachable.fetch_add(1, std::memory_order_relaxed);
+    }
+    g_rstats.program.store(1, std::memory_order_relaxed);
+    g_refresh.ran(RefreshPath::Program, rev);
+}
+
 void KILN_CALL prog_each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity e, void*) {
     g_updates.fetch_add(1, std::memory_order_relaxed);
+    if (const uint64_t rev = g_refresh.program_pending()) refresh_in_program(ctx, iter, e, rev);
     std::vector<Pending> mine;
     {
         std::lock_guard lock(g_mu);
@@ -1139,6 +1234,196 @@ bool program_active() {
 // ------------------------------------------------------------------------------------------------ the table -----
 bool on_tick() { return g_api && g_api->on_tick_thread(); }
 bool available() { return g_level_ok || g_skills_ok || g_know_ok; }
+
+// ------------------------------------------------------------------------------------------------ the stage -----
+// The Before stage on player_level (live balance, see "live balance" above). On the slice's thread: atomics only.
+struct WrapMarks {
+    KilnGameSlice* slice;
+    const uint64_t* iter;
+    bool failed;
+};
+bool wrap_mark(void* c, bool level) {
+    auto* m = static_cast<WrapMarks*>(c);
+    // the engine's MarkWritten with player_level's own write record and job tracker (once per entity and component)
+    if (W->game_slice_mark(m->slice, m->iter, KILN_GAME_LIST_WRITE, level ? w_level : w_exp) == KILN_OK) return true;
+    m->failed = true;
+    return false;
+}
+struct StageCtx {
+    KilnGameSlice* slice;
+    uint32_t broken;
+};
+uint32_t KILN_CALL refresh_each(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
+    auto& c = *static_cast<StageCtx*>(user);
+    uint32_t n = 0;
+    uint8_t writable = 0;
+    void* level = W->game_slice_slot(c.slice, iter, KILN_GAME_LIST_WRITE, w_level, &n, &writable);
+    const bool level_ok = level && writable && (!n || n == kLevelSize);
+    void* exp = W->game_slice_slot(c.slice, iter, KILN_GAME_LIST_WRITE, w_exp, &n, &writable);
+    const bool exp_ok = exp && writable && (!n || n == kExperienceSize);
+    void* reg = W->game_slice_slot(c.slice, iter, KILN_GAME_LIST_SYS_READ, w_reg, &n, &writable);
+    void* bal = W->game_slice_slot(c.slice, iter, KILN_GAME_LIST_SYS_READ, w_bal, &n, &writable);
+    if (!level_ok || !exp_ok || !reg || !bal) {
+        c.broken = 1;
+        return 1;
+    }
+    WrapMarks m{c.slice, iter, false};
+    GameRefreshOps ops{level, exp, reg, bal, &wrap_mark, &m};
+    note_refresh(e, refresh_character(ops));
+    if (m.failed) {
+        c.broken = 2;
+        return 1;
+    }
+    return 0;
+}
+void KILN_CALL refresh_stage(KilnGameSlice* slice, void*) {
+    const uint64_t rev = g_refresh.wrap_pending();
+    if (!rev) return;  // idle: this load is the stage's whole cost
+    if (!slice || slice->world_kind != KILN_WORLD_SERVER || !slice->count) return;
+    StageCtx c{slice, 0};
+    if (W->game_slice_iterate(slice, &refresh_each, &c) != KILN_OK && !c.broken) c.broken = 3;
+    g_rstats.wrap.store(1, std::memory_order_relaxed);
+    if (c.broken) {
+        g_wrap_broken.store(c.broken, std::memory_order_relaxed);
+        g_refresh.failed(RefreshPath::Wrap);  // not done: Kiln's program takes the revision at the next Pre
+        return;
+    }
+    g_refresh.ran(RefreshPath::Wrap, rev);
+}
+
+bool wraps_api() {
+    return W && W->header.size >= offsetof(KilnWorldApi, game_slice_mark) + sizeof(void*) && W->game_program_find &&
+           W->game_program_info && W->game_program_list && W->game_program_wrap && W->game_program_unwrap &&
+           W->game_wrap_info && W->game_slice_iterate && W->game_slice_slot && W->game_slice_mark;
+}
+bool name_is(KilnStr s, std::string_view want) {
+    const std::string_view v(s.ptr, s.len);
+    constexpr std::string_view ecs = "keen::ecs::";
+    return v == want || (v.size() == ecs.size() + want.size() && v.substr(0, ecs.size()) == ecs && v.substr(ecs.size()) == want);
+}
+int32_t list_index(int32_t index, int32_t list, std::string_view name) {
+    KilnStr names[64]{};
+    const int32_t n = W->game_program_list(KILN_WORLD_SERVER, index, list, names, 64);
+    for (int32_t i = 0; i < n && i < 64; ++i)
+        if (name_is(names[i], name)) return i;
+    return -1;
+}
+void wrap_give_up(std::string why) {
+    g_wrap_given_up = true;
+    g_wrap_reason = std::move(why);
+    PI("live balance: no Before stage on player_level: %s", g_wrap_reason.c_str());
+}
+// Tick thread (Pre): asks kiln.world for the stage once the server world's directory is read.
+void wrap_install() {
+    if (!wraps_api()) return wrap_give_up("kiln.world has no program wraps here");
+    if (g_caps && g_caps->find) {
+        KilnCapRow row{};
+        row.size = sizeof row;
+        if (g_caps->find(kstr("systems.wraps"), &row) == KILN_OK && row.state != KILN_CAP_AVAILABLE) {
+            // asked again at the next Pre: the row follows native SET and the session
+            g_wrap_reason = std::string("capability systems.wraps is ") + (row.state == KILN_CAP_PENDING ? "pending" : "not available") +
+                            (row.text.len ? " (" + std::string(row.text.ptr, row.text.len) + ")" : std::string());
+            return;
+        }
+    }
+    const int32_t index = W->game_program_find(KILN_WORLD_SERVER, kstr("player_level"));
+    if (index < 0) {
+        g_wrap_reason = "the server world's program directory is not read yet";
+        return;
+    }
+    KilnGameProgramInfo info{};
+    info.size = sizeof info;
+    if (W->game_program_info(KILN_WORLD_SERVER, index, &info) != KILN_OK) {
+        g_wrap_reason = "player_level's directory entry did not read";
+        return;
+    }
+    if (info.flags & (KILN_GAME_PROGRAM_NO_UPDATE | KILN_GAME_PROGRAM_NO_VIEW))
+        return wrap_give_up("player_level has no update or no slot view in the server world");
+    w_level = list_index(index, KILN_GAME_LIST_WRITE, "Level");
+    w_exp = list_index(index, KILN_GAME_LIST_WRITE, "Experience");
+    w_reg = list_index(index, KILN_GAME_LIST_SYS_READ, "impact::AttributeRegistry");
+    w_bal = list_index(index, KILN_GAME_LIST_SYS_READ, "BalancingRegistry");
+    if (w_level < 0 || w_exp < 0 || w_reg < 0 || w_bal < 0)
+        return wrap_give_up("player_level does not write Level and Experience or read the attribute and balancing registries");
+    const KilnResult rc =
+        W->game_program_wrap(g_owner, KILN_WORLD_SERVER, index, KILN_WRAP_BEFORE, 1000000, &refresh_stage, nullptr, &g_wrap);
+    if (rc != KILN_OK || !g_wrap) {
+        g_wrap = 0;
+        return wrap_give_up(rc == KILN_ERR_UNAVAILABLE ? "kiln.world's wraps are off (native SET is loaded, or wraps do not work here)"
+                                                       : "kiln.world refused the Before stage (" + std::to_string(rc) + ")");
+    }
+    g_wrap_reason = "the Before stage on player_level is not applied yet (kiln.world applies it in the world's next Pre)";
+}
+// Tick thread (Pre): can the stage run the refresh in this step?
+bool wrap_follow() {
+    if (!g_wrap && !g_wrap_given_up) wrap_install();
+    bool ready = false;
+    if (const uint32_t broken = g_wrap_broken.exchange(0); broken && g_wrap) {
+        W->game_program_unwrap(g_wrap);
+        g_wrap = 0;
+        wrap_give_up(broken == 2 ? "the stage could not mark player_level's Level/Experience for the save and replication"
+                                 : "the stage could not use player_level's view of Level/Experience");
+    } else if (g_wrap) {
+        KilnGameWrapInfo info{};
+        info.size = sizeof info;
+        if (W->game_wrap_info(g_wrap, &info) != KILN_OK) {
+            g_wrap = 0;
+            wrap_give_up("kiln.world no longer knows the stage");
+        } else if (info.state == KILN_WRAP_ACTIVE && info.disabled == KILN_WRAP_OK) {
+            ready = true;
+            if (!g_wrap_active_logged) {
+                g_wrap_active_logged = true;
+                PI("live balance: the Before stage on player_level is active: a level cap or XP change refreshes the loaded "
+                   "characters' Level maximum and XP requirement before the game's next level-up");
+            }
+        } else if (info.state == KILN_WRAP_PENDING) {
+            g_wrap_reason = "the Before stage on player_level is not applied yet (kiln.world applies it in the world's next Pre)";
+        } else {
+            info.detail[sizeof info.detail - 1] = 0;
+            if (info.state == KILN_WRAP_ACTIVE) W->game_program_unwrap(g_wrap);  // disabled after a fault or overruns
+            g_wrap = 0;
+            wrap_give_up(std::string("kiln.world stopped the stage") + (info.detail[0] ? ": " : "") + info.detail);
+        }
+    }
+    g_wrap_ready.store(ready, std::memory_order_release);
+    return ready;
+}
+
+void log_refresh_done(uint64_t rev) {
+    auto take = [](std::atomic<uint32_t>& a) { return a.exchange(0, std::memory_order_relaxed); };
+    const uint32_t n = take(g_rstats.characters), unreachable = take(g_rstats.unreachable), max = take(g_rstats.max_written),
+                   need = take(g_rstats.need_written), clamped = take(g_rstats.clamped), wrap = take(g_rstats.wrap),
+                   program = take(g_rstats.program);
+    PI("live balance refresh %llu: %u character(s) (%u Level maximum(s) and %u XP requirement(s) written, %u lowered to the "
+       "cap by the game's clamp) %s",
+       static_cast<unsigned long long>(rev), n, max, need, clamped,
+       !program ? "before player_level (its Before stage)"
+       : !wrap  ? "after player_level (Kiln's program, one step late)"
+                : "partly in the Before stage, then after player_level (Kiln's program took over)");
+    if (unreachable) PW("live balance refresh %llu: %u character(s) without Level/Experience slots", static_cast<unsigned long long>(rev), unreachable);
+    for (uint32_t i = 0; i < kRefreshProblemCount; ++i)
+        if (const uint32_t k = take(g_rstats.problems[i])) {
+            const uint64_t last = g_rstats.last[i].load(std::memory_order_relaxed);
+            PW("live balance refresh %llu: %u character(s): %s (last: entity %u at level %u)", static_cast<unsigned long long>(rev), k,
+               refresh_problem_name(1u << i), static_cast<uint32_t>(last >> 32), static_cast<uint32_t>(last));
+        }
+}
+
+// Tick thread, Pre (no slice runs): what ran in the last step is done; a pending refresh goes where it can run now.
+void live_balance_pre() {
+    if (!g_level_ok) return;
+    const bool wrap = wrap_follow();
+    uint64_t done = 0;
+    const RefreshPath path = g_refresh.settle(wrap, program_active(), &done);
+    if (done) log_refresh_done(done);
+    if (path == RefreshPath::Program && g_refresh.take_fallback_note()) PW("%s", fallback_line(g_wrap_reason).c_str());
+    if (path == RefreshPath::None && g_refresh.parked() && !g_parked_logged) {
+        g_parked_logged = true;
+        PW("live balance: a level cap/XP refresh waits: neither the Before stage on player_level (%s) nor "
+           "kiln_players_progression can run",
+           g_wrap_reason.c_str());
+    }
+}
 
 KilnResult KILN_CALL t_status(KilnProgressionStatus* out) {
     if (!out || out->size < sizeof(KilnProgressionStatus)) return KILN_ERR_INVALID_ARGUMENT;
@@ -1520,6 +1805,12 @@ void main(const KilnApi* api, KilnOwner owner) {
                   sym("players/JobProgramId", &F.job_program) && sym("players/JobEventBuffer", &F.job_buffer) &&
                   c32("players/event.xp_gained", &L.ev_xp) && c32("players/event.xp_gained_size", &L.ev_xp_size);
     if (events) sym("players/ProgramTime", &F.program_time);
+    // live-balance 4b: Level_Max, the copied maximum in the same Level block (the id items/attr.level_max captures from
+    // UnlockPerk's own AttrFind; the character load path writes the same id, docs/re/progression.md). Without it only the
+    // XP requirement follows a live balance change.
+    if (level && constant("items/attr.level_max", &v) && v > 0 && v <= 0xffffffffll && static_cast<uint32_t>(v) != L.attr_level &&
+        static_cast<uint32_t>(v) != L.attr_need)
+        g_attr_level_max = static_cast<uint32_t>(v);
     if (!level) set_reason("feature players.progression is off on this build");
     if (!skills) set_reason("feature players.skills is off on this build");
     if (!know) set_reason("feature players.skill_knowledge is off on this build");
@@ -1528,8 +1819,9 @@ void main(const KilnApi* api, KilnOwner owner) {
     g_skills_ok = skills && level;
     g_know_ok = know && skills && level;
     g_events_ok = events;
-    PI("layout: level/experience %s, skill tree %s, skill-point knowledge %s, XPGainedEvent %s", g_level_ok ? "resolved" : "OFF",
-       g_skills_ok ? "resolved" : "OFF", g_know_ok ? "resolved" : "OFF", g_events_ok ? "resolved" : "off");
+    PI("layout: level/experience %s, skill tree %s, skill-point knowledge %s, XPGainedEvent %s, Level maximum %s", g_level_ok ? "resolved" : "OFF",
+       g_skills_ok ? "resolved" : "OFF", g_know_ok ? "resolved" : "OFF", g_events_ok ? "resolved" : "off",
+       g_attr_level_max ? "resolved" : "off (a live level cap change does not refresh the characters' copied maximum)");
     if (!available()) {
         PW("nothing of kiln.progression works on this build: not published");
         return;
@@ -1546,20 +1838,28 @@ void progression_balance_changed() {
     if (!world) return;
     // Only the resident balance getters: do not force the world's full tree/knowledge setup from inside a content flush.
     void* balancing = reinterpret_cast<void*>(g_api->singleton(world, kstr("BalancingRegistry")));
-    if (!balancing) return;
-    auto next = g_balance.values();
-    // These getters dereference the BalancingRegistry's resident table, exactly as setup_world does.
-    if ((F.level_cap && !g_u32_of(F.level_cap, balancing, &next.level_cap)) ||
-        (F.per_level && !g_u32_of(F.per_level, balancing, &next.per_level))) {
-        PW("resident balance refresh failed; the previous cache pair was retained");
-        return;
+    if (balancing) {
+        auto next = g_balance.values();
+        // These getters dereference the BalancingRegistry's resident table, exactly as setup_world does.
+        if ((F.level_cap && !g_u32_of(F.level_cap, balancing, &next.level_cap)) ||
+            (F.per_level && !g_u32_of(F.per_level, balancing, &next.per_level)))
+            PW("resident balance refresh failed; the previous cache pair was retained");
+        else
+            g_balance.refresh(next);
     }
-    g_balance.refresh(next);
+    // live-balance 4b: the loaded characters' copied Level maximum and XP requirement, in the next pass that can run (the
+    // Before stage on player_level, else Kiln's program); a newer change before that pass supersedes this one.
+    if (!g_level_ok) return;
+    const RefreshPath path = g_refresh.arm(g_wrap_ready.load(std::memory_order_acquire), program_active());
+    // The stage's readiness is Pre's; a stage that is still to come is settled again in the next Pre before any note.
+    if (path == RefreshPath::Program && g_wrap_given_up && g_refresh.take_fallback_note())
+        PW("%s", fallback_line(g_wrap_reason).c_str());
 }
 
 void ready() {
     if (!available()) return;
     W = static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
+    g_caps = static_cast<const KilnCapsApi*>(g_api->service(kstr(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
     register_program();
 }
 
@@ -1581,6 +1881,7 @@ void pre(uint64_t step) {
         if (g_program_ok)
             PI("program kiln_players_progression is %s", program_active() ? "active" : "NOT active (changes are off)");
     }
+    live_balance_pre();
     // Complete the requests the program applied two steps ago (the game's player_level / player_skilltree ran since).
     std::vector<Pending> done;
     {
@@ -1646,6 +1947,15 @@ void session_end() {
     g_w = World{};
     g_balance.reset();
     g_world_logged = false;
+    // the stage stays (kiln.world applies it again in the next server world); a pending refresh belonged to this world
+    g_refresh.reset();
+    g_wrap_ready.store(false);
+    g_wrap_broken.store(0);
+    g_wrap_active_logged = g_parked_logged = false;
+    for (auto* a : {&g_rstats.characters, &g_rstats.unreachable, &g_rstats.max_written, &g_rstats.need_written, &g_rstats.clamped,
+                    &g_rstats.wrap, &g_rstats.program})
+        a->store(0);
+    for (auto& a : g_rstats.problems) a.store(0);
 }
 
 }  // namespace kiln::progression

@@ -511,7 +511,9 @@ inline bool (*gd_skill_lists)(std::vector<SkillNodeLists>* out, std::string* why
 // after every flush of the registry's slots (store_mutex held): the events lists the registry moved re-sorted, the buff mirror
 // following the game's records once there are buff clones (kiln.gamedata's after_changes, without its pack bookkeeping).
 void gd_section_written();
-// Effective balance cache-leaf writes, once after a store batch (including restoration and sync). Other rows do not notify.
+// Effective writes of the balance leaves kiln.progression follows (the cap, per-level points and every XP-requirement
+// row: progression_internal.h balance_cache_field), once after a store batch (including restoration and sync). Other
+// rows do not notify.
 bool gd_balance_progression_field(int32_t field);
 void gd_section_written(uint32_t section);
 bool gd_ui_scale(uint8_t format, double v, int64_t* out);  // a config value as its tooltip row shows it

@@ -852,6 +852,49 @@ void balance_progression_notification() {
     check(!kiln::progression::notify_balance_changed(nullptr), "absent internal provider is safe");
 }
 
+// live-balance 4b: every row the game's XP requirement reads (and the cap) notifies too, once per complete batch.
+void balance_progression_notification_xp_rows() {
+    balance_fresh();
+    KilnApi api{}; api.service = &balance_service;
+    const auto* previous = g_api;
+    struct Restore { const KilnApi* previous; ~Restore() { g_api = previous; } } restore{previous};
+    g_api = &api;
+    balance_notifications = balance_lookups = 0;
+    RegistryLiveReply reply;
+    int n = 0;
+    for (const char* field : {"xpCurve.start", "xpCurve.end", "xpCurve.levelMax", "xpCurve.seed", "xpCurve.fromKnowledge"}) {
+        const auto h = begin_change(75, "old", balance_edit(field, "33"));
+        registry_live_commit(75, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied && balance_notifications == ++n, std::string(field) + " notifies once");
+        registry_live_revert(75, h, &reply);
+        check(balance_notifications == ++n, std::string(field) + "'s restoration notifies once");
+    }
+    for (int i = 0; i < 5; ++i) {
+        const std::string field = "xpPerLevel[" + std::to_string(i) + "]";
+        const auto h = begin_change(76, "old", balance_edit(field, "4321"));
+        registry_live_commit(76, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied && balance_notifications == ++n, field + " notifies once: " + reply.reason);
+        registry_live_revert(76, h, &reply);
+        check(balance_notifications == ++n, field + "'s restoration notifies once");
+    }
+    const auto same = begin_change(77, "old", balance_edit("xpCurve.seed", "10"));  // the value it has
+    registry_live_commit(77, same, &reply);
+    registry_live_revert(77, same, &reply);
+    check(balance_notifications == n, "an identical XP value does no work");
+    const auto many = begin_change(78, "old", "[{" + balance + R"("field":"xpCurve.seed","op":9},{)" + balance +
+                                                  R"("field":"xpPerLevel[1]","op":999},{)" + balance + R"("field":"levelCap","op":61}])");
+    registry_live_commit(78, many, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && balance_notifications == ++n, "a batch of XP rows and the cap notifies once");
+    registry_live_revert(78, many, &reply);
+    check(balance_notifications == ++n, "its restoration notifies once");
+    for (const char* other : {"fogResistance.base", "durability.start", "unlockCost.seed"}) {
+        const auto h = begin_change(79, "old", balance_edit(other, "21"));
+        registry_live_commit(79, h, &reply);
+        registry_live_revert(79, h, &reply);
+    }
+    check(balance_notifications == n, "rows the requirement and the cap do not read never notify");
+}
+
 void balance_all_scalar_rows_read_write_revert() {
     for (const auto& leaf : balance_scalars) {
         balance_fresh();
@@ -1080,6 +1123,7 @@ int main() {
     int failed = 0;
     const std::pair<const char*, void (*)()> tests[] = {
         {"balance_progression_notification", balance_progression_notification},
+        {"balance_progression_notification_xp_rows", balance_progression_notification_xp_rows},
         {"balance_all_scalar_rows_read_write_revert", balance_all_scalar_rows_read_write_revert},
         {"balance_scalar_set_add_mul", balance_scalar_set_add_mul},
         {"balance_scalar_storage_bounds", balance_scalar_storage_bounds},

@@ -1314,8 +1314,32 @@ export (up to about 10 seconds), plus transport time and retries. This is eventu
 This synchronization backend does **not** activate live balance registry rows: their schema/regmap timing remains restart/boot
 until the separate activation work. Effective cap/per-level-point changes (including restoration and sync) refresh Kiln's own
 progression cache pair immediately and make its next snapshot sample recompute the breakdown. Identical values do not trigger
-refresh work. The game's cached XP requirement, copied Level maximum and initialized-item durability still need separate refresh
-work; this backend does not repair those caches.
+refresh work. Initialized-item durability still needs separate refresh work; this backend does not repair it.
+
+### Level cap and XP changes reach the loaded characters (since 0.2.0-dev.32.2, server/host only)
+After an effective change of the level cap (`levelCap`) or of any row the game's XP requirement reads (`xpPerLevel[0..4]`,
+`xpCurve.start`, `.end`, `.levelMax`, `.seed`, `.fromKnowledge`), including a restoration, kiln.progression refreshes every loaded
+player character. A whole batch notifies once; identical values do no work.
+
+- **What changes.** First the character's copied Level maximum becomes the table's current cap, then its XP requirement becomes
+  the game's own value for its resulting level (Kiln calls the game's requirement getter; there is no second formula). Both are
+  marked writes (save and replication), followed by the game's recompute. Earned and pending XP are not touched, and a value that
+  is already right is not written.
+- **Lowering the cap below a character's level clamps the level** to the new cap: the game's own Level formula, the same result
+  its character load gives for a saved level above the cap. Kiln does not grandfather levels; a mod that wants to keep them keeps
+  the cap where it is.
+- **When.** The refresh runs in the server step that follows the change, in a Before stage on the game's `player_level`, so the
+  next level-up already sees the new maximum and requirement. A character at the old cap with enough XP levels up normally.
+- **When the stage cannot run** (native SET is loaded, `systems.wraps` is off, kiln.world refused or disabled the stage, or it is
+  not applied yet at a world's start), Kiln's own progression program does the same refresh **one step late**, right after
+  `player_level`. kiln.log says so once per world: `level cap refresh runs one step late (wrap unavailable: <reason>); a character
+  at the old cap may lose one level's XP in that step`. In that one step, a character sitting at the old cap with at least its
+  requirement in XP has the level-up clamped back by the old maximum and still pays the requirement.
+- **Not covered.** A zero or faulting requirement for a level is not written (kiln.log counts them and names the last
+  character and level). A host client's server world is a server world here; a joined client never runs this (it receives the
+  server's values). Unloaded characters get the cap from the game's own load path when they join.
+- **Not yet seen in a real game**: the order is proven from the game's binaries and Kiln's code (docs/re/progression.md, 2a),
+  the joined client's display and a save/rejoin are not.
 
 ## Kiln clients get definitions (`"clients": "kiln"`, A5)
 A mod whose manifest says `"clients": "kiln"` does not have to be installed on players' games: the server's content
