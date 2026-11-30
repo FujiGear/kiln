@@ -310,7 +310,7 @@ test.describe("the Zones page", () => {
   });
 
   test("changing a zone: a preset opens on its tile with its switches as saved; any other zone opens as the full form, without the tiles", async ({ page }) => {
-    const kap = await kilnwarden(page, "zones", (w) => { kindsOfZones(w); w.run("zones_add", { name: "Spring", ...AT, radius: 25, deny: [], pvp: "safe", heal: 10 }); });
+    const kap = await kilnwarden(page, "zones", (w) => { kindsOfZones(w); w.run("zones_add", { name: "Spring", ...AT, radius: 25.5, deny: [], pvp: "safe", heal: 10 }); });
     await page.getByRole("row", { name: /Spring/ }).click(LOAD);
     const form = page.locator("form", { has: page.getByText("Change Spring", { exact: true }) });
     await expect(form.getByTestId("zone-kind-safe")).toHaveAttribute("aria-checked", "true");
@@ -321,7 +321,8 @@ test.describe("the Zones page", () => {
     await form.getByTestId("zone-safe-calm").click();
     await form.getByRole("button", { name: "Save zone" }).click();
     await expect(page.getByText("Saved Spring")).toBeVisible();
-    expect(sent(kap.frames, "zones_add")[0]).toMatchObject({ name: "Spring", radius: 25, deny: [], owners: [], pvp: "safe", heal: 10, calm: true });
+    // what the form did not change goes back as it was: the radius too (the map takes 25.5 m; it is not rounded to 26)
+    expect(sent(kap.frames, "zones_add")[0]).toMatchObject({ name: "Spring", x: AT.x, y: AT.y, z: AT.z, radius: 25.5, deny: [], owners: [], pvp: "safe", heal: 10, calm: true });
 
     // a zone that refuses something (or follows a base, has owners): the full form, no tiles to turn it into a preset
     await page.getByRole("row", { name: /Hall grounds/ }).click();

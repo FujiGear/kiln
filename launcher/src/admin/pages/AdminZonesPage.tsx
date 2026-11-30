@@ -76,7 +76,8 @@ function ZonesPage() {
   };
   const edit = (zone: Zone) => {
     const z = zone as ZoneRow;
-    setForm({ name: z.name, x: String(z.pos.x), y: String(z.pos.y), z: String(z.pos.z), radius: String(Math.round(z.radius)), deny: [...z.deny], owners: [...z.owners], allowAdmins: z.allowAdmins, editing: true, kinds: z.kinds ?? null, pvp: z.pvp ?? null, base: z.base ?? null, heal: z.heal ?? null, calm: !!z.calm });
+    // (the radius as it is: a zone made on the map may be 25.5 m, and a save that changes something else keeps it)
+    setForm({ name: z.name, x: String(z.pos.x), y: String(z.pos.y), z: String(z.pos.z), radius: String(z.radius), deny: [...z.deny], owners: [...z.owners], allowAdmins: z.allowAdmins, editing: true, kinds: z.kinds ?? null, pvp: z.pvp ?? null, base: z.base ?? null, heal: z.heal ?? null, calm: !!z.calm });
     const k = zoneKind(z);
     setKind(k);
     setTiles(k !== "custom");
