@@ -75,7 +75,9 @@ int main() {
     const FieldSpec* cnt = s.registry("recipes")->field("inputs[].count");
     CHECK(cnt && cnt->type == FieldType::Int && cnt->min == 1.0);
     CHECK(!s.registry("items")->add == false && s.registry("drops")->add == false && s.registry("drops")->remove == false);
-    CHECK(s.registry("loot")->remove && !s.registry("loot")->add);
+    // loot entries are added since G6 (fa4fa245: entry.add, an item the same mod adds dropped as random loot) and removed as
+    // "disabled" (left out of the candidates, record kept)
+    CHECK(s.registry("loot")->remove && s.registry("loot")->add);
     // ---- the random-loot registries: plain scalar leaves, read at each roll, tables neither added nor removed
     for (const char* r : {"common", "uncommon", "rare", "epic", "legendary"}) {
         const FieldSpec* w = s.registry("lootRules")->field(std::string("rarityWeights.") + r);
@@ -125,9 +127,12 @@ int main() {
         Batch b;
         auto refused = parse(s, R"({"ir": 1, "mod": "newstuff", "stage": "add", "edits": [
             {"registry": "items", "entry": "add", "id": "newstuff:crate", "like": "game:material_t1_wood_logs", "fields": {"maxStack": 500, "rarity": "rare"}},
-            {"registry": "loot", "entry": "add", "id": "newstuff:crate"}
+            {"registry": "loot", "entry": "add", "id": "newstuff:crate"},
+            {"registry": "drops", "entry": "add", "id": "newstuff:crate"}
         ]})", &b);
-        CHECK(b.edits.size() == 1 && refused.size() == 1);
+        // the item and its loot entry are added (loot.add since G6); drops adds no entries, so that one is refused
+        CHECK(b.edits.size() == 2 && refused.size() == 1);
+        CHECK(refused.size() == 1 && refused[0].n == 2);
     }
     std::printf("registry-schema-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
