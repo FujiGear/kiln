@@ -672,9 +672,10 @@ Every field of every registry says when an edit of it takes effect, in the schem
 | `restart` | after a game restart: the game reads it once at start | the balance table |
 
 A field whose read time Kiln has not traced yet ships with the more cautious value (worldLoad or restart, never now) and an
-unproven mapping (refused per entry, with a reason, until a Kiln update proves it). Fifteen fields are in that state on the
-current build: `items.fuel.burnTime` (no game code reads an item's burn time on this build, so an edit would change nothing) and
-the `perks.damage.*` bonus fields (when the game reads a perk's damage bonus is not traced yet).
+unproven mapping (refused per entry, with a reason, until a Kiln update proves it). Twelve fields are in that state on the
+current build, each because no game code reads it, so an edit would change nothing: `items.fuel.burnTime`, five of the
+`perks.damage.*` bonus fields (healing, wood, stone, metal, explosion) and, since 0.2.0-dev.32.1, `movement.slope.steepFloor` and
+the five `movement.slide.*` values.
 `recipes.station` is mapped since 0.2.0-dev.32 (read-only: it names a `stations` id, `null` for a recipe of the player's
 own crafting), so data packs and C# can select recipes by station (`"where": {"station": "game:prop_production_t1_forge"}`).
 Each page's Mapping column says which fields this Kiln maps, which are unproven and why.
