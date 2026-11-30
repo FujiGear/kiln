@@ -358,7 +358,7 @@ public enum TextStyle
     Outline,
 }
 
-/// <summary>Named game text appearances for <see cref="RenderDraw.Text(float, float, string, GameTextStyle, float, TextAlign)"/>.
+/// <summary>Named game text appearances for <see cref="RenderDraw.GameText(float, float, string, GameTextStyle, float, TextAlign)"/>.
 /// Since 0.2.0-dev.32.2.</summary>
 public enum GameTextStyle : uint
 {
@@ -509,7 +509,7 @@ public sealed unsafe class RenderDraw
     /// <see cref="Text(float, float, string, Color?, float, TextAlign, TextStyle, bool)"/> with its default white colour and
     /// shadow, preserving size and alignment. In that fallback, size is pixels (0 = the overlay's font size), not UI units.</para>
     /// </remarks>
-    public void Text(float x, float y, string text, GameTextStyle style, float size = 0, TextAlign align = TextAlign.Left)
+    public void GameText(float x, float y, string text, GameTextStyle style, float size = 0, TextAlign align = TextAlign.Left)
     {
         if (T == null || string.IsNullOrEmpty(text)) return;
         var t = RenderNative.T4;

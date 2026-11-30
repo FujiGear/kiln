@@ -80,7 +80,7 @@ public sealed unsafe class GameTextStyleTests : IDisposable
 
     // Reflection lets the red-first tests execute before the additive public API exists. It also checks the exact signature.
     private static Type StyleType => Assert.IsAssignableFrom<Type>(typeof(RenderDraw).Assembly.GetType("Kiln.GameTextStyle"));
-    private static MethodInfo TextMethod => Assert.IsAssignableFrom<MethodInfo>(typeof(RenderDraw).GetMethod("Text",
+    private static MethodInfo TextMethod => Assert.IsAssignableFrom<MethodInfo>(typeof(RenderDraw).GetMethod("GameText",
         [typeof(float), typeof(float), typeof(string), StyleType, typeof(float), typeof(TextAlign)]));
     private void Text(string text, uint style = 1, float size = 0, TextAlign align = TextAlign.Left) =>
         TextMethod.Invoke(_draw, [12f, 34f, text, Enum.ToObject(StyleType, style), size, align]);

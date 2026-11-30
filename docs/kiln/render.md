@@ -84,15 +84,15 @@ for `Hud.Show` lines ([ui.md](ui.md#hud-and-toasts)).
 
 ### Game text styles
 
-**Since 0.2.0-dev.32.2.** `RenderDraw.Text(x, y, text, GameTextStyle, size, align)` uses a named game appearance:
+**Since 0.2.0-dev.32.2.** `RenderDraw.GameText(x, y, text, GameTextStyle, size, align)` uses a named game appearance:
 `PlayerName`, `MapPlayerName`, `MapLabel`, `PlaceName`, `BossName`, `Title`, `Notice` or `Hint`. The style supplies the game's
 regular/bold face, colours, uppercase, spacing, shadow and outline. For example, inside a frame handler:
 
 ```csharp
 private void OnFrame(RenderFrameEvent e)
 {
-    e.Draw.Text(e.Width * 0.5f, 80, "Welcome", GameTextStyle.Title, align: TextAlign.Center);
-    e.Draw.Text(24, 160, "Camp", GameTextStyle.MapLabel, size: 24);
+    e.Draw.GameText(e.Width * 0.5f, 80, "Welcome", GameTextStyle.Title, align: TextAlign.Center);
+    e.Draw.GameText(24, 160, "Camp", GameTextStyle.MapLabel, size: 24);
 }
 ```
 
@@ -103,7 +103,7 @@ Do not multiply it by `e.Scale`. The default `size: 0` (or a negative size) sele
 scaling; `MeasureText` still measures the existing overlay font in pixels, not this game style.
 
 `Capabilities.Is("ui.text_styles")` is true only when `kiln.render` has the styled-text tail. With an older native table,
-a missing tail function, or `GameTextStyle.None`, the overload calls the existing `Text` with its default **white colour and
+a missing tail function, or `GameTextStyle.None`, `GameText` calls the existing `Text` with its default **white colour and
 shadow**, keeping size and alignment. In that managed fallback, size is **pixels** (0 = overlay font size), not UI units.
 If the native tail is present but the game style is unreadable or unknown, its separate plain fallback applies
 ([native details](#native-game-style-text)). Outlines are an eight-copy, one-pixel approximation, not the game's outline
