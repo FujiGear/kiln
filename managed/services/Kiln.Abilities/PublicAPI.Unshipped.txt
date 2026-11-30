@@ -1,2 +1,171 @@
 #nullable enable
 Kiln.ImpactStartingEvent.Cancel() -> void
+Kiln.CombatPreview
+Kiln.CombatPreviewContext
+Kiln.CombatPreviewContext.Actor.get -> Kiln.EntityId
+Kiln.CombatPreviewContext.Actor.init -> void
+Kiln.CombatPreviewContext.<Clone>$() -> Kiln.CombatPreviewContext!
+Kiln.CombatPreviewContext.CombatPreviewContext(Kiln.EntityId Actor, ulong Revision, int WornItems, int Talents, int Effects) -> void
+Kiln.CombatPreviewContext.Deconstruct(out Kiln.EntityId Actor, out ulong Revision, out int WornItems, out int Talents, out int Effects) -> void
+Kiln.CombatPreviewContext.Effects.get -> int
+Kiln.CombatPreviewContext.Effects.init -> void
+Kiln.CombatPreviewContext.Equals(Kiln.CombatPreviewContext? other) -> bool
+Kiln.CombatPreviewContext.Revision.get -> ulong
+Kiln.CombatPreviewContext.Revision.init -> void
+Kiln.CombatPreviewContext.Talents.get -> int
+Kiln.CombatPreviewContext.Talents.init -> void
+Kiln.CombatPreviewContext.WornItems.get -> int
+Kiln.CombatPreviewContext.WornItems.init -> void
+Kiln.PreviewEffect
+Kiln.PreviewEffect.<Clone>$() -> Kiln.PreviewEffect!
+Kiln.PreviewEffect.Deconstruct(out string! Id, out string! DisplayName, out Kiln.DisplayNameSource DisplayNameSource, out Kiln.PreviewEffectKind Kind, out bool Included, out string! Detail) -> void
+Kiln.PreviewEffect.Detail.get -> string!
+Kiln.PreviewEffect.Detail.init -> void
+Kiln.PreviewEffect.DisplayName.get -> string!
+Kiln.PreviewEffect.DisplayName.init -> void
+Kiln.PreviewEffect.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.PreviewEffect.DisplayNameSource.init -> void
+Kiln.PreviewEffect.Equals(Kiln.PreviewEffect? other) -> bool
+Kiln.PreviewEffect.Id.get -> string!
+Kiln.PreviewEffect.Id.init -> void
+Kiln.PreviewEffect.Included.get -> bool
+Kiln.PreviewEffect.Included.init -> void
+Kiln.PreviewEffectKind
+Kiln.PreviewEffectKind.Buff = 6 -> Kiln.PreviewEffectKind
+Kiln.PreviewEffectKind.CasterAttributes = 4 -> Kiln.PreviewEffectKind
+Kiln.PreviewEffectKind.Gem = 3 -> Kiln.PreviewEffectKind
+Kiln.PreviewEffect.Kind.get -> Kiln.PreviewEffectKind
+Kiln.PreviewEffect.Kind.init -> void
+Kiln.PreviewEffectKind.Perk = 2 -> Kiln.PreviewEffectKind
+Kiln.PreviewEffectKind.Spell = 1 -> Kiln.PreviewEffectKind
+Kiln.PreviewEffectKind.Staff = 0 -> Kiln.PreviewEffectKind
+Kiln.PreviewEffectKind.Talent = 5 -> Kiln.PreviewEffectKind
+Kiln.PreviewEffectKind.Target = 7 -> Kiln.PreviewEffectKind
+Kiln.PreviewEffect.PreviewEffect(string! Id, string! DisplayName, Kiln.DisplayNameSource DisplayNameSource, Kiln.PreviewEffectKind Kind, bool Included, string! Detail) -> void
+Kiln.PreviewGap
+Kiln.PreviewGap.None = 0 -> Kiln.PreviewGap
+Kiln.PreviewGap.NotApplicable = 2 -> Kiln.PreviewGap
+Kiln.PreviewGap.NotMapped = 1 -> Kiln.PreviewGap
+Kiln.PreviewValue
+Kiln.PreviewValue.Deconstruct(out double? Value, out string! Unit, out Kiln.PreviewGap Gap, out string? Why) -> void
+Kiln.PreviewValue.Equals(Kiln.PreviewValue other) -> bool
+Kiln.PreviewValue.Gap.get -> Kiln.PreviewGap
+Kiln.PreviewValue.Gap.init -> void
+Kiln.PreviewValue.Known.get -> bool
+Kiln.PreviewValue.PreviewValue(double? Value, string! Unit, Kiln.PreviewGap Gap, string? Why) -> void
+Kiln.PreviewValue.PreviewValue() -> void
+Kiln.PreviewValue.Unit.get -> string!
+Kiln.PreviewValue.Unit.init -> void
+Kiln.PreviewValue.Value.get -> double?
+Kiln.PreviewValue.Value.init -> void
+Kiln.PreviewValue.Why.get -> string?
+Kiln.PreviewValue.Why.init -> void
+Kiln.SpellCombatPreview
+Kiln.SpellCombatPreview.Actor.get -> Kiln.EntityId
+Kiln.SpellCombatPreview.Actor.init -> void
+Kiln.SpellCombatPreview.BaseHitDamage.get -> Kiln.PreviewValue
+Kiln.SpellCombatPreview.BaseHitDamage.init -> void
+Kiln.SpellCombatPreview.CastInterval.get -> Kiln.PreviewValue
+Kiln.SpellCombatPreview.CastInterval.init -> void
+Kiln.SpellCombatPreview.<Clone>$() -> Kiln.SpellCombatPreview!
+Kiln.SpellCombatPreview.ContextRevision.get -> ulong
+Kiln.SpellCombatPreview.ContextRevision.init -> void
+Kiln.SpellCombatPreview.CritDamage.get -> Kiln.PreviewValue
+Kiln.SpellCombatPreview.CritDamage.init -> void
+Kiln.SpellCombatPreview.CritFactor.get -> Kiln.PreviewValue
+Kiln.SpellCombatPreview.CritFactor.init -> void
+Kiln.SpellCombatPreview.CritProbability.get -> Kiln.PreviewValue
+Kiln.SpellCombatPreview.CritProbability.init -> void
+Kiln.SpellCombatPreview.Deconstruct(out Kiln.SpellPreviewStatus Status, out string? Reason, out Kiln.EntityId Actor, out ulong ContextRevision, out Kiln.ItemInstanceRef Staff, out string! StaffDisplayName, out Kiln.DisplayNameSource StaffDisplayNameSource, out int StaffLevel, out int StaffPower, out Kiln.ItemId Spell, out string! SpellDisplayName, out Kiln.DisplayNameSource SpellDisplayNameSource, out int SpellLevel, out int SpellPower, out System.Collections.Generic.IReadOnlyList<Kiln.SpellDamagePart>! HitDamage, out Kiln.PreviewValue BaseHitDamage, out Kiln.PreviewValue CritProbability, out Kiln.PreviewValue CritFactor, out Kiln.PreviewValue CritDamage, out Kiln.PreviewValue ExpectedDamagePerCycle, out Kiln.PreviewValue CastInterval, out System.Collections.Generic.IReadOnlyList<Kiln.PreviewEffect!>! Effects) -> void
+Kiln.SpellCombatPreview.Effects.get -> System.Collections.Generic.IReadOnlyList<Kiln.PreviewEffect!>!
+Kiln.SpellCombatPreview.Effects.init -> void
+Kiln.SpellCombatPreview.Equals(Kiln.SpellCombatPreview? other) -> bool
+Kiln.SpellCombatPreview.ExpectedDamagePerCycle.get -> Kiln.PreviewValue
+Kiln.SpellCombatPreview.ExpectedDamagePerCycle.init -> void
+Kiln.SpellCombatPreview.HitDamage.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpellDamagePart>!
+Kiln.SpellCombatPreview.HitDamage.init -> void
+Kiln.SpellCombatPreview.Ok.get -> bool
+Kiln.SpellCombatPreview.Reason.get -> string?
+Kiln.SpellCombatPreview.Reason.init -> void
+Kiln.SpellCombatPreview.SpellCombatPreview(Kiln.SpellPreviewStatus Status, string? Reason, Kiln.EntityId Actor, ulong ContextRevision, Kiln.ItemInstanceRef Staff, string! StaffDisplayName, Kiln.DisplayNameSource StaffDisplayNameSource, int StaffLevel, int StaffPower, Kiln.ItemId Spell, string! SpellDisplayName, Kiln.DisplayNameSource SpellDisplayNameSource, int SpellLevel, int SpellPower, System.Collections.Generic.IReadOnlyList<Kiln.SpellDamagePart>! HitDamage, Kiln.PreviewValue BaseHitDamage, Kiln.PreviewValue CritProbability, Kiln.PreviewValue CritFactor, Kiln.PreviewValue CritDamage, Kiln.PreviewValue ExpectedDamagePerCycle, Kiln.PreviewValue CastInterval, System.Collections.Generic.IReadOnlyList<Kiln.PreviewEffect!>! Effects) -> void
+Kiln.SpellCombatPreview.SpellDisplayName.get -> string!
+Kiln.SpellCombatPreview.SpellDisplayName.init -> void
+Kiln.SpellCombatPreview.SpellDisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.SpellCombatPreview.SpellDisplayNameSource.init -> void
+Kiln.SpellCombatPreview.Spell.get -> Kiln.ItemId
+Kiln.SpellCombatPreview.Spell.init -> void
+Kiln.SpellCombatPreview.SpellLevel.get -> int
+Kiln.SpellCombatPreview.SpellLevel.init -> void
+Kiln.SpellCombatPreview.SpellPower.get -> int
+Kiln.SpellCombatPreview.SpellPower.init -> void
+Kiln.SpellCombatPreview.StaffDisplayName.get -> string!
+Kiln.SpellCombatPreview.StaffDisplayName.init -> void
+Kiln.SpellCombatPreview.StaffDisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.SpellCombatPreview.StaffDisplayNameSource.init -> void
+Kiln.SpellCombatPreview.Staff.get -> Kiln.ItemInstanceRef
+Kiln.SpellCombatPreview.Staff.init -> void
+Kiln.SpellCombatPreview.StaffLevel.get -> int
+Kiln.SpellCombatPreview.StaffLevel.init -> void
+Kiln.SpellCombatPreview.StaffPower.get -> int
+Kiln.SpellCombatPreview.StaffPower.init -> void
+Kiln.SpellCombatPreview.Status.get -> Kiln.SpellPreviewStatus
+Kiln.SpellCombatPreview.Status.init -> void
+Kiln.SpellDamagePart
+Kiln.SpellDamagePart.Damage.get -> double
+Kiln.SpellDamagePart.Damage.init -> void
+Kiln.SpellDamagePart.Deconstruct(out Kiln.GearDamageKind Kind, out double Damage) -> void
+Kiln.SpellDamagePart.Equals(Kiln.SpellDamagePart other) -> bool
+Kiln.SpellDamagePart.Kind.get -> Kiln.GearDamageKind
+Kiln.SpellDamagePart.Kind.init -> void
+Kiln.SpellDamagePart.SpellDamagePart(Kiln.GearDamageKind Kind, double Damage) -> void
+Kiln.SpellDamagePart.SpellDamagePart() -> void
+Kiln.SpellPreviewStatus
+Kiln.SpellPreviewStatus.NotAPlayer = 6 -> Kiln.SpellPreviewStatus
+Kiln.SpellPreviewStatus.NotASpell = 5 -> Kiln.SpellPreviewStatus
+Kiln.SpellPreviewStatus.NotAStaff = 4 -> Kiln.SpellPreviewStatus
+Kiln.SpellPreviewStatus.NotOwned = 3 -> Kiln.SpellPreviewStatus
+Kiln.SpellPreviewStatus.Ok = 0 -> Kiln.SpellPreviewStatus
+Kiln.SpellPreviewStatus.StaleContext = 1 -> Kiln.SpellPreviewStatus
+Kiln.SpellPreviewStatus.StaleStaff = 2 -> Kiln.SpellPreviewStatus
+Kiln.SpellTargetKind
+Kiln.SpellTargetKind.Neutral = 0 -> Kiln.SpellTargetKind
+Kiln.SpellTargetProfile
+Kiln.SpellTargetProfile.<Clone>$() -> Kiln.SpellTargetProfile!
+Kiln.SpellTargetProfile.Deconstruct(out Kiln.SpellTargetKind Kind) -> void
+Kiln.SpellTargetProfile.Equals(Kiln.SpellTargetProfile? other) -> bool
+Kiln.SpellTargetProfile.Kind.get -> Kiln.SpellTargetKind
+Kiln.SpellTargetProfile.Kind.init -> void
+Kiln.SpellTargetProfile.SpellTargetProfile(Kiln.SpellTargetKind Kind) -> void
+override Kiln.CombatPreviewContext.Equals(object? obj) -> bool
+override Kiln.CombatPreviewContext.GetHashCode() -> int
+override Kiln.CombatPreviewContext.ToString() -> string!
+override Kiln.PreviewEffect.Equals(object? obj) -> bool
+override Kiln.PreviewEffect.GetHashCode() -> int
+override Kiln.PreviewEffect.ToString() -> string!
+~override Kiln.PreviewValue.Equals(object obj) -> bool
+override Kiln.PreviewValue.GetHashCode() -> int
+~override Kiln.PreviewValue.ToString() -> string
+override Kiln.SpellCombatPreview.Equals(object? obj) -> bool
+override Kiln.SpellCombatPreview.GetHashCode() -> int
+override Kiln.SpellCombatPreview.ToString() -> string!
+~override Kiln.SpellDamagePart.Equals(object obj) -> bool
+override Kiln.SpellDamagePart.GetHashCode() -> int
+~override Kiln.SpellDamagePart.ToString() -> string
+override Kiln.SpellTargetProfile.Equals(object? obj) -> bool
+override Kiln.SpellTargetProfile.GetHashCode() -> int
+override Kiln.SpellTargetProfile.ToString() -> string!
+static Kiln.CombatPreview.Context(Kiln.EntityId actor) -> Kiln.CombatPreviewContext?
+static Kiln.CombatPreviewContext.operator !=(Kiln.CombatPreviewContext? left, Kiln.CombatPreviewContext? right) -> bool
+static Kiln.CombatPreviewContext.operator ==(Kiln.CombatPreviewContext? left, Kiln.CombatPreviewContext? right) -> bool
+static Kiln.CombatPreview.PreviewSpell(Kiln.EntityId actor, Kiln.ItemInstanceRef staff, Kiln.ItemId spell, int spellRank, Kiln.SpellTargetProfile! target, ulong expectedContextRevision) -> Kiln.SpellCombatPreview!
+static Kiln.PreviewEffect.operator !=(Kiln.PreviewEffect? left, Kiln.PreviewEffect? right) -> bool
+static Kiln.PreviewEffect.operator ==(Kiln.PreviewEffect? left, Kiln.PreviewEffect? right) -> bool
+static Kiln.PreviewValue.operator !=(Kiln.PreviewValue left, Kiln.PreviewValue right) -> bool
+static Kiln.PreviewValue.operator ==(Kiln.PreviewValue left, Kiln.PreviewValue right) -> bool
+static Kiln.SpellCombatPreview.operator !=(Kiln.SpellCombatPreview? left, Kiln.SpellCombatPreview? right) -> bool
+static Kiln.SpellCombatPreview.operator ==(Kiln.SpellCombatPreview? left, Kiln.SpellCombatPreview? right) -> bool
+static Kiln.SpellDamagePart.operator !=(Kiln.SpellDamagePart left, Kiln.SpellDamagePart right) -> bool
+static Kiln.SpellDamagePart.operator ==(Kiln.SpellDamagePart left, Kiln.SpellDamagePart right) -> bool
+static Kiln.SpellTargetProfile.Neutral.get -> Kiln.SpellTargetProfile!
+static Kiln.SpellTargetProfile.operator !=(Kiln.SpellTargetProfile? left, Kiln.SpellTargetProfile? right) -> bool
+static Kiln.SpellTargetProfile.operator ==(Kiln.SpellTargetProfile? left, Kiln.SpellTargetProfile? right) -> bool
