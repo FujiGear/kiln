@@ -15,6 +15,7 @@ KilnHandle image_create_preview(KilnOwner owner, uint32_t, uint32_t) {
 }
 void image_preview_resize(KilnHandle, uint32_t, uint32_t) {}
 void image_free(KilnHandle h) { images.erase(h); }
+uint64_t vk_presents() { return 0; }
 }
 
 static int checks = 0, failures = 0;
@@ -27,10 +28,14 @@ static void inputs_contract() {
     const auto put = [&](size_t at, uint32_t value) { std::memcpy(play.data() + at, &value, sizeof value); };
     put(layout.hair_color, 17); put(layout.beard_color, 23);
     put(layout.prefix_mask, 0x1234); put(layout.selection_mask, 0x5678);
+    play[layout.setup] = 1;  // CharacterSetup's gender byte (2c)
     kpreview::Inputs inputs;
     const auto copy = +[](void* to, const void* from, size_t count) -> bool { std::memcpy(to, from, count); return true; };
     CHECK(kpreview::copy_inputs(play.data(), layout.bytes, layout, 1, &inputs, copy));
     CHECK(inputs.sequence == 1 && inputs.hair_color == 17 && inputs.beard_color == 23);
+    CHECK(inputs.gender == 1 && layout.setup == 0x1100);
+    auto outside = layout; outside.setup = layout.bytes;
+    CHECK(!kpreview::valid_input_layout(outside));
     CHECK(inputs.prefix_mask == 0x1234 && inputs.selection_mask == 0x5678);
     CHECK(inputs.prefix.front() == 0 && inputs.prefix.back() == 0x3f);
     play[layout.prefix] = 99;
@@ -56,25 +61,33 @@ static void inputs_contract() {
 }
 
 struct FakeBackend final : kpreview::PreviewBackend {
-    unsigned creates = 0, destroys = 0, sizes = 0, produces = 0, polls = 0;
+    unsigned creates = 0, destroys = 0, sizes = 0, produces = 0, polls = 0, releases = 0;
     uint32_t width = 0, height = 0;
-    uint64_t completed = 0, fence = 0;
-    bool fail_create = false, fail_size = false, fail_frame = false, ready = true;
+    uint64_t completed = 0, fence = 0, targets = 1000;
+    bool fail_create = false, fail_size = false, fail_frame = false, ready = true, skip = false;
     KilnResult create_instance(uint32_t w, uint32_t h, uint64_t, uint32_t, uint64_t& instance) override {
         ++creates; width = w; height = h;
         instance = fail_create ? 0 : creates;
         return fail_create ? KILN_ERR_INTERNAL : KILN_OK;
     }
-    void destroy_instance(uint64_t) override { ++destroys; }
-    KilnResult set_size(uint64_t, uint32_t w, uint32_t h) override {
+    bool destroy_instance(uint64_t) override { ++destroys; return true; }
+    KilnResult set_size(uint64_t, uint32_t w, uint32_t h, std::vector<kpreview::Retiring>& retire) override {
         ++sizes; width = w; height = h;
+        retire.push_back({++targets, fence});  // the old size's target, with its last use
         return fail_size ? KILN_ERR_INTERNAL : KILN_OK;
     }
     kpreview::ProducedFrame produce(uint64_t, uint64_t) override {
         ++produces;
-        return {fail_frame ? KILN_PREVIEW_FAILED : ready ? KILN_PREVIEW_READY : KILN_PREVIEW_WAITING,
-                ++fence, fail_frame ? "fake production failed" : ""};
+        kpreview::ProducedFrame r;
+        if (skip) return r.skipped = true, r;
+        r.state = fail_frame ? KILN_PREVIEW_FAILED : ready ? KILN_PREVIEW_READY : KILN_PREVIEW_WAITING;
+        r.fence = ++fence;
+        r.detail = fail_frame ? "fake production failed" : "";
+        r.published = !fail_frame && ready;
+        r.record.width = width; r.record.height = height; r.record.format = 0x25; r.record.slot = fence & 1;
+        return r;
     }
+    bool release_target(uint64_t) override { ++releases; return true; }
     bool retire_done(uint64_t value) override { ++polls; return value <= completed; }
 };
 
@@ -111,32 +124,52 @@ int main() {
     CHECK(b.creates == 2 && b.produces == 2 && b.sizes == 0);
     CHECK(info(core, h).state == KILN_PREVIEW_READY && info(core, h).frame == 2);
     CHECK(info(core, h).width == 500 && info(core, h).height == 600);
+    kpreview::PublishedTarget pub;
+    CHECK(core.published(h, &pub) == KILN_OK && pub.frame == 2 && pub.format == 0x25);
+    CHECK(core.published(h, nullptr) == KILN_ERR_INVALID_ARGUMENT && core.published(999, &pub) == KILN_ERR_NOT_FOUND);
     CHECK(core.resize(h, 700, 800) == KILN_OK);
     CHECK(core.resize(h, 900, 1000) == KILN_OK);
-    core.tick(3); // in flight: no resize or overwrite yet
-    CHECK(b.sizes == 0 && b.produces == 2);
-    b.completed = b.fence;
+    // 2c: a resize starts new targets at once (production never waits for the whole entry); the replaced target
+    // retires through its own fence. Only the last queued size reaches the backend.
+    b.ready = false;
+    core.tick(3);
+    CHECK(b.sizes == 1 && b.produces == 4 && b.width == 900 && b.height == 1000);
+    CHECK(info(core, h).state == KILN_PREVIEW_WAITING && core.published(h, &pub) == KILN_ERR_UNAVAILABLE);
+    CHECK(core.retiring() == 1 && b.releases == 0);  // still in flight
+    b.ready = true;
+    b.skip = true;
     core.tick(4);
-    CHECK(b.sizes == 1 && b.produces == 4);
-    CHECK(b.width == 900 && b.height == 1000); // only the last queued size reaches the backend
+    CHECK(info(core, h).state == KILN_PREVIEW_WAITING && b.releases == 0);  // a skipped frame changes nothing
+    b.skip = false;
+    b.completed = b.fence;
+    core.tick(5);
+    CHECK(b.releases == 1 && core.retiring() == 0);
+    CHECK(info(core, h).state == KILN_PREVIEW_READY && info(core, h).frame == 5);
+    CHECK(core.published(h, &pub) == KILN_OK && pub.width == 900 && pub.height == 1000 && pub.frame == 5);
+    b.skip = true;
+    core.tick(6);
+    CHECK(info(core, h).state == KILN_PREVIEW_READY && info(core, h).frame == 5);  // READY stays on a skipped frame
+    b.skip = false;
+    CHECK(core.busy());
     CHECK(core.release(h) == KILN_OK);
     CHECK(core.release(h) == KILN_OK);
     CHECK(info(core, h).state == KILN_PREVIEW_ENDED && info(core, h).reason == KILN_PREVIEW_RELEASED);
     CHECK(core.resize(h, 10, 20) == KILN_ERR_UNAVAILABLE);
     CHECK(core.demand() == 1 && b.destroys == 0);
+    CHECK(core.published(h, &pub) == KILN_ERR_UNAVAILABLE);
     core.revoke_owner(2);
     CHECK(core.info(other, &short_info) == KILN_ERR_INVALID_ARGUMENT);
     short_info.size = sizeof short_info;
     CHECK(core.info(other, &short_info) == KILN_ERR_NOT_FOUND);
     CHECK(core.demand() == 0);
     const auto produced = b.produces;
-    core.tick(5);
+    core.tick(7);
     CHECK(b.destroys == 0 && b.produces == produced);
     b.completed = b.fence;
-    core.tick(6);
-    CHECK(b.destroys == 2 && b.produces == produced);
+    core.tick(8);
+    CHECK(b.destroys == 2 && b.produces == produced && !core.busy());
     const auto polls = b.polls;
-    core.tick(7);
+    core.tick(9);
     CHECK(b.polls == polls); // drained, zero demand really does no work
 
     // Session, world and local-player incarnations each end all handles. Old ones never rebind.
@@ -171,6 +204,34 @@ int main() {
     core.tick(14);
     CHECK(info(core, h).state == KILN_PREVIEW_FAILED && core.demand() == 0);
     core.tick(15); core.revoke_owner(41);
+    b.fail_size = false;
+    // 2c: a fault turns the backend off: every live handle FAILS with its text; later creates fail at once; queued
+    // retirement still drains.
+    KilnHandle a1 = 0, a2 = 0;
+    CHECK(core.create(42, 10, 20, &a1) == KILN_OK && core.create(43, 10, 20, &a2) == KILN_OK);
+    core.tick(16);
+    core.disable("faulted in a test");
+    CHECK(core.disabled() && core.demand() == 0);
+    CHECK(info(core, a1).state == KILN_PREVIEW_FAILED && std::strcmp(info(core, a2).detail, "faulted in a test") == 0);
+    KilnHandle a3 = 0;
+    CHECK(core.create(44, 10, 20, &a3) == KILN_OK && info(core, a3).state == KILN_PREVIEW_FAILED && core.demand() == 0);
+    const auto produces_off = b.produces;
+    b.completed = b.fence;
+    core.tick(17);
+    CHECK(b.produces == produces_off && !core.busy());
+    KilnPreviewStatus off{}; off.size = sizeof off;
+    CHECK(core.status(&off) == KILN_OK && off.installed == 1);
+    core.revoke_owner(42); core.revoke_owner(43); core.revoke_owner(44);
+    // advertise=false (2c): a backend renders, the capability (status.installed) stays off with kNotDrawn.
+    FakeBackend quiet;
+    kpreview::Core hidden;
+    CHECK(hidden.attach(&quiet, false) && !hidden.attach(&quiet, false));
+    CHECK(hidden.status(&off) == KILN_OK && off.installed == 0 && std::strcmp(off.detail, kpreview::kNotDrawn) == 0);
+    CHECK(hidden.create(1, 5, 5, &h) == KILN_OK && info(hidden, h).state == KILN_PREVIEW_WAITING);
+    hidden.end_all(KILN_PREVIEW_ENDED, KILN_PREVIEW_BINDING_CHANGED, "the client session ended");
+    CHECK(info(hidden, h).state == KILN_PREVIEW_ENDED && hidden.demand() == 0);
+    kpreview::Core late;
+    CHECK(late.create(1, 5, 5, &h) == KILN_OK && !late.attach(&quiet, false));  // never under existing handles
 
     kpreview::Core none;
     CHECK(none.create(0, 100, 100, &h) == KILN_OK); // owner 0 is Kiln's managed UI
@@ -253,7 +314,7 @@ int main() {
     host.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         const std::pair<const char*, uint32_t> values[] = {
             {"preview/play.prefix", 0x8c0}, {"preview/play.prefix_mask", 0x112c}, {"preview/play.selection_mask", 0x1130},
-            {"preview/play.hair_color", 0x1114}, {"preview/play.beard_color", 0x1118},
+            {"preview/play.hair_color", 0x1114}, {"preview/play.beard_color", 0x1118}, {"preview/play.setup", 0x1100},
             {"preview/play.readable_bytes", readable_bytes}, {"preview/play.prefix_bytes", 0x840}};
         for (const auto& [key, value] : values) if (std::strcmp(name.ptr, key) == 0) { *out = value; return KILN_OK; }
         return KILN_ERR_NOT_FOUND;

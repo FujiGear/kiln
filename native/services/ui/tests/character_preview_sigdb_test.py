@@ -10,6 +10,7 @@ import argparse
 import copy
 import hashlib
 import json
+import re
 from pathlib import Path
 import struct
 import sys
@@ -38,11 +39,17 @@ ENTRIES = {
     "RenderGraphOwner": 0x907C20, "ImageFormat": 0x904920,
     "RecordFrame": 0x861990, "RecordHook": 0x861F7F, "FrameFinalize": 0x10A310, "LocalProducer": 0x388E60,
     "StockTarget": 0x858710, "Description": 0xBACD80, "ViewConfig": 0xB70E60, "PredicateResult": 0x388EF7,
+    # step 2c: the stock factory config's source, the client teardown guard, the RecordFrame hooks' sites
+    "ClientCreate": 0x84BD50, "ClientTeardown": 0x84E300, "TeardownHook": 0x84E7E6,
 }
 CAPTURED = {
     "SelectionTarget": 0x384420, "DegreesToRadians": 0x13D6498, "UiContext": 0x283F4A8,
     "AnimationGuidText": 0x1D8BB98, "HashGuidText": 0x1D8BBC0,
     "Gender0Guid": 0x1D8AB20, "Gender1Guid": 0x1D8AB10,
+    # step 2c: the .rdata qword the stock factory config's +0x20 loads, the stock publication's two image accessors,
+    # Render's inner render and its engine-format accessor
+    "FactorySize": 0x1D68788, "ImagePending": 0x1031520, "ImageSize": 0x1030C60, "InnerRender": 0xF6870,
+    "ImageFormatOf": 0x1030B00,
 }
 GUIDS = {
     "AnimationGuidText": "d86c7efa-d930-40d3-b1df-348406c20af4",
@@ -92,6 +99,145 @@ CALLS = {
     "LocalProducer": {0x79: 0x3BB740, 0x92: 0x12219F0, 0x2C9: 0x384420, 0x2FE: 0x12210C0},
     "StockTarget": {0xF5: 0x904920, 0x11D: 0x907C20, 0x12D: 0x102CC50, 0x1D5: 0x907C20, 0x1E4: 0x102ED30},
 }
+
+# ---- step 2c (kiln#167): the instance, its two targets and the render hook. Offset -> exact decoded instruction. ----
+INSTRUCTIONS_2C = {
+    # The application arrives in RCX (moved to RBX at +0x20); R14 = application + 0x34428 from +0xd4 on every path to
+    # RecordHook; RBX is re-pointed at +0x345/+0x3aa (branch-dependent at the exit). The client C = [[app+0x352a0]+0x1b8]
+    # is ready when [C+0x188] and [C+0x47d4e0] are set; the stock preview lives at C+0x466b00; the engine clock is
+    # C+0x47d4c8 (now) / +0x47d4d0 (previous). The frame context is [rbp-0x38], copied to [rbp+0x10] for Render's R9;
+    # Render gets a COPY of the target reference (rsp+0x40), R8 = 0 and the options as its fifth argument.
+    "RecordFrame": {0x20: ("mov", "rbx, rcx"), 0x23: ("mov", "rdi, rdx"), 0x8E: ("mov", "qword ptr [rbp - 0x38], rax"),
+                    0x92: ("test", "rax, rax"), 0xD4: ("lea", "r14, [rbx + 0x34428]"),
+                    0x198: ("mov", "rax, qword ptr [rbx + 0x352a0]"), 0x1A8: ("mov", "rax, qword ptr [rax + 0x1b8]"),
+                    0x1B8: ("cmp", "qword ptr [rax + 0x188], 0"), 0x1C2: ("cmp", "qword ptr [rax + 0x47d4e0], 0"),
+                    0x345: ("mov", "rbx, qword ptr [rbx + 0x352a0]"), 0x34C: ("mov", "rcx, qword ptr [rbx + 0x1b8]"),
+                    0x38C: ("mov", "rax, qword ptr [rbp - 0x38]"), 0x397: ("mov", "qword ptr [rbp + 0x10], rax"),
+                    0x3AA: ("mov", "rbx, qword ptr [rbx + 0x1b8]"), 0x3D8: ("mov", "r10, qword ptr [rbx + 0x466b00]"),
+                    0x3E8: ("mov", "r8, qword ptr [rbx + 0x47d4c8]"), 0x3F9: ("mov", "rdx, qword ptr [rbx + 0x47d4d0]"),
+                    0x443: ("lea", "rdx, [rbp + 0x28]"), 0x447: ("mov", "rcx, r10"),
+                    0x44F: ("movups", "xmm0, xmmword ptr [rbp + 0x18]"), 0x453: ("mov", "r9, qword ptr [rbp + 0x10]"),
+                    0x457: ("lea", "rax, [rbp + 0x28]"), 0x45B: ("mov", "rcx, qword ptr [rbx + 0x466b00]"),
+                    0x462: ("lea", "rdx, [rsp + 0x40]"), 0x46A: ("movaps", "xmmword ptr [rsp + 0x40], xmm0"),
+                    0x46F: ("mov", "qword ptr [rsp + 0x20], rax"), 0x479: ("lea", "rcx, [rbp + 0x18]"),
+                    0x482: ("test", "al, al"), 0x484: ("jne", "0x140861f7f"), 0x48E: ("lea", "rcx, [rbp + 0x18]"),
+                    0x49E: ("mov", "qword ptr [rbx + 0x1338], rax"),
+                    # Saturating engine-time subtraction (kpreview::elapsed_time mirrors it): r8 = now, rdx = previous.
+                    0x400: ("cmp", "r8, rcx"), 0x405: ("xor", "r9d, r9d"), 0x408: ("cmp", "rdx, rcx"),
+                    0x40B: ("cmovne", "r9, rcx"), 0x41B: ("cmp", "r8, rax"), 0x420: ("xor", "r9d, r9d"),
+                    0x423: ("cmp", "rdx, rax"), 0x426: ("cmovne", "r9, rax"), 0x42C: ("cmp", "rdx, rcx"),
+                    0x431: ("mov", "r9, rax"), 0x436: ("mov", "r9, r8"), 0x439: ("sub", "r9, rdx"),
+                    0x43C: ("cmp", "rdx, rax"), 0x43F: ("cmove", "r9, rcx")},
+    # Update(preview RCX, options RDX, now R8, elapsed R9): the payload is copied to L = rbp+0x160; its consumers.
+    "Update": {0x5: ("mov", "qword ptr [rsp + 0x20], r9"), 0x32: ("mov", "rdi, r8"), 0x35: ("mov", "rbx, rdx"),
+               0x40: ("mov", "r14, rcx"), 0x9D: ("lea", "rcx, [rbp + 0x160]"), 0xA7: ("mov", "r8d, 0x8d0"),
+               0xD8: ("mov", "rdx, rbx"), 0xE0: ("mov", "rbx, qword ptr [rbp + 0x9cc]"),
+               0x167: ("mov", "rbx, qword ptr [rbp + 0x9dc]"), 0x235: ("mov", "rcx, qword ptr [rbp + 0x9fc]"),
+               0x3C9: ("mov", "rax, qword ptr [rbp + 0x9ec]"), 0x3F1: ("cmp", "byte ptr [rbp + 0xa0c], r13b"),
+               0x791: ("movzx", "r8d, byte ptr [rbp + 0xa0d]"), 0xA29: ("movss", "xmm6, dword ptr [rbp + 0xa1c]"),
+               0xE23: ("mov", "edx, dword ptr [rbp + 0xa10]"), 0xE31: ("mov", "edx, dword ptr [rbp + 0xa14]"),
+               0xE3B: ("mov", "rcx, qword ptr [r14 + 0x18]"), 0xE53: ("mov", "edx, dword ptr [rbp + 0xa28]"),
+               0xE60: ("mov", "r9d, dword ptr [rbp + 0xa2c]"), 0x10F5: ("movss", "xmm1, dword ptr [rbp + 0x9b0]"),
+               0x1169: ("movss", "xmm1, dword ptr [rbp + 0x9b4]"), 0x118B: ("movss", "xmm3, dword ptr [rbp + 0x9ac]"),
+               0x11DD: ("addss", "xmm1, dword ptr [rbp + 0x9a0]"), 0x11E5: ("addss", "xmm3, dword ptr [rbp + 0x9a8]"),
+               0x11ED: ("addss", "xmm0, dword ptr [rbp + 0x9a4]"), 0x127E: ("movss", "xmm0, dword ptr [rbp + 0x9b8]")},
+    # Render(preview RCX, &target RDX, R8, context R9, options [rsp+0x28]) spills its arguments, the options come back
+    # from [rbp+0x6a0]; after the inner render, preview+0x508 = (status == 0x7ff).
+    "Render": {0x3: ("mov", "qword ptr [rax + 0x20], r9"), 0x7: ("mov", "qword ptr [rax + 0x18], r8"),
+               0xB: ("mov", "qword ptr [rax + 0x10], rdx"), 0x105: ("mov", "rbx, qword ptr [rbp + 0x6a0]"),
+               0x6F0: ("cmp", "dword ptr [rax], 0x7ff"), 0x6F9: ("mov", "byte ptr [rsi + 0x508], al")},
+    # Stock factory call: RCX = result rsp+0x20, RDX = allocator [C+0], R8 = config rsp+0x40.
+    "ClientCreate": {0x2E: ("mov", "rdi, rcx"), 0x58: ("xor", "esi, esi"), 0x186: ("mov", "rcx, qword ptr [rip + 0x151c8ab]"),
+                     0x18D: ("lea", "r8, [rsp + 0x40]"), 0x192: ("mov", "rdx, qword ptr [rdi]"),
+                     0x195: ("mov", "qword ptr [rsp + 0x60], rcx"), 0x19A: ("mov", "rcx, qword ptr [rdi + 0x58]"),
+                     0x19E: ("mov", "qword ptr [rsp + 0x40], rcx"), 0x1A3: ("mov", "rcx, qword ptr [rdi + 0x50]"),
+                     0x1A7: ("mov", "qword ptr [rsp + 0x48], rcx"), 0x1AC: ("mov", "rcx, qword ptr [rdi + 0x10]"),
+                     0x1B0: ("mov", "qword ptr [rsp + 0x50], rcx"), 0x1B5: ("lea", "rcx, [rsp + 0x20]"),
+                     0x1BA: ("mov", "qword ptr [rdi + 0x466af8], rax"), 0x1C1: ("mov", "byte ptr [rsp + 0x68], sil"),
+                     0x1C6: ("mov", "qword ptr [rsp + 0x58], rax"), 0x1D0: ("movzx", "eax, byte ptr [rsp + 0x20]"),
+                     0x1FC: ("mov", "rax, qword ptr [rsp + 0x28]"), 0x20B: ("mov", "qword ptr [rdi + 0x466b00], rax")},
+    # The client shutdown's preview state: destroy(allocator [C], stock preview), then the color helper, R14 = C.
+    "ClientTeardown": {0x18: ("mov", "r14, rcx"), 0x4E6: ("mov", "rdx, qword ptr [r14 + 0x466b00]"),
+                       0x4F4: ("mov", "rcx, qword ptr [r14]"), 0x4FC: ("mov", "qword ptr [r14 + 0x466b00], rbx"),
+                       0x503: ("mov", "rcx, qword ptr [r14 + 0x466af8]"), 0x51B: ("mov", "rcx, qword ptr [r14 + 0x466af0]")},
+    # The 0x30 target description: +0 byte 0, +4 width, +8 height, +0xc depth 1, +0x10 0x1010001, +0x14 byte 1, +0x15
+    # format from ImageFormat([app+0x5a0]), +0x16 word 0x4c, the rest zero; owner = RenderGraphOwner([app+0x5a0]);
+    # success = first qword of the returned reference nonzero; release(owner, &ref).
+    "StockTarget": {0x19: ("mov", "rdi, rcx"), 0x41: ("mov", "r12d, 1"), 0xD5: ("mov", "rcx, qword ptr [rdi + 0x5a0]"),
+                    0xDC: ("mov", "byte ptr [rbp - 0x38], 0"), 0xE0: ("mov", "dword ptr [rbp - 0x34], ebx"),
+                    0xE3: ("mov", "dword ptr [rbp - 0x30], eax"), 0xE6: ("mov", "dword ptr [rbp - 0x2c], r12d"),
+                    0xF1: ("mov", "byte ptr [rbp - 0x24], r12b"), 0xFA: ("mov", "rcx, qword ptr [rdi + 0x5a0]"),
+                    0x106: ("mov", "qword ptr [rbp - 0x20], rax"), 0x10A: ("mov", "qword ptr [rbp - 0x18], rax"),
+                    0x10E: ("mov", "dword ptr [rbp - 0x10], eax"), 0x111: ("mov", "byte ptr [rbp - 0xc], al"),
+                    0x114: ("mov", "byte ptr [rbp - 0xa], al"), 0x122: ("mov", "rdx, rax"),
+                    0x125: ("lea", "r8, [rbp - 0x38]"), 0x129: ("lea", "rcx, [rbp - 0x50]"),
+                    0x132: ("movups", "xmm0, xmmword ptr [rax]"), 0x13C: ("cmp", "qword ptr [rdi + 0x6f8], 0"),
+                    0x1CE: ("mov", "rcx, qword ptr [rdi + 0x5a0]"), 0x1DA: ("mov", "rcx, rax"),
+                    0x1DD: ("lea", "rdx, [rdi + 0x6f8]")},
+    # FbUiBundle = [[UiContext]+0xc8]; the full-body view at +0xd168: look-at x,y,z (+0, +4, +8), distance (+0xc), then
+    # pitch, yaw and FOV (+0x10, +0x14, +0x18) times degrees-to-radians; the model rotation starts at 0.
+    "ViewConfig": {0x19E: ("mov", "dword ptr [rsi + 0xf4], r14d"), 0x203: ("mov", "rax, qword ptr [rip + 0x1cce43e]"),
+                   0x20A: ("mov", "rcx, qword ptr [rax + 0xc8]"), 0x211: ("movss", "xmm6, dword ptr [rcx + 0xd178]"),
+                   0x219: ("mov", "eax, dword ptr [rcx + 0xd170]"), 0x21F: ("movsd", "xmm2, qword ptr [rcx + 0xd168]"),
+                   0x227: ("movss", "xmm3, dword ptr [rcx + 0xd17c]"), 0x22F: ("movss", "xmm5, dword ptr [rcx + 0xd180]"),
+                   0x237: ("movss", "xmm1, dword ptr [rcx + 0xd174]"), 0x23F: ("mulss", "xmm5, xmm0"),
+                   0x24C: ("mulss", "xmm6, xmm0"), 0x254: ("mulss", "xmm3, xmm0"), 0x258: ("shufps", "xmm4, xmm4, 0x93"),
+                   0x26B: ("shufps", "xmm4, xmm4, 0x39"), 0x26F: ("unpcklps", "xmm0, xmm3"),
+                   0x272: ("movups", "xmmword ptr [rbx], xmm4"), 0x27C: ("movsd", "qword ptr [rbx + 0x10], xmm0"),
+                   0x289: ("movss", "dword ptr [rbx + 0x18], xmm5")},
+    # The stock description D = rbp+0x2f0 (payload offsets in the comments): the layout Kiln's options record follows.
+    "Description": {0xB89: ("mov", "word ptr [rbp + 0xb9c], 0x100"),            # +0x8ac = 0, +0x8ad = 1
+                    0xB92: ("lea", "rcx, [rbp + 0x2f0]"), 0xB99: ("mov", "byte ptr [rbp + 0xbb4], al"),  # +0x8c4 = 0
+                    0xBF8: ("mov", "dword ptr [rbp + 0xbb8], eax"),              # +0x8c8 prefix mask
+                    0xC05: ("movups", "xmmword ptr [rbp + 0xb30], xmm0"),        # +0x840 camera
+                    0xC0C: ("mov", "dword ptr [rbp + 0xbbc], eax"),              # +0x8cc selection mask
+                    0xC20: ("movss", "dword ptr [rbp + 0xbac], xmm0"),           # +0x8bc model rotation
+                    0xC28: ("movsd", "qword ptr [rbp + 0xb40], xmm1"),           # +0x850 pitch, yaw
+                    0xC30: ("mov", "dword ptr [rbp + 0xb48], eax"),              # +0x858 FOV
+                    0xC55: ("movups", "xmmword ptr [rbp + 0xb5c], xmm0"),        # +0x86c scene reference
+                    0xC84: ("movups", "xmmword ptr [rbp + 0xb6c], xmm0"),        # +0x87c post-processing reference
+                    0xC8E: ("movups", "xmmword ptr [rbp + 0xb4c], xmm1"),        # +0x85c panel rectangle
+                    0xCA8: ("mov", "dword ptr [rbp + 0xb7c], ecx"),              # +0x88c animation GUID
+                    0xD40: ("movzx", "ecx, byte ptr [r15 + 0x1100]"),            # gender = CharacterSetup+0
+                    0xD48: ("mov", "dword ptr [rbp + 0xba8], eax"),              # +0x8b8 GUID hash
+                    0xD55: ("mov", "dword ptr [rbp + 0xba4], eax"),              # +0x8b4 beard colour
+                    0xD62: ("mov", "dword ptr [rbp + 0xba0], eax"),              # +0x8b0 hair colour
+                    0xD68: ("test", "ecx, ecx"), 0xD6C: ("cmp", "ecx, 1"),
+                    0xDC5: ("movups", "xmmword ptr [rbp + 0xb8c], xmm0")},       # +0x89c gender GUID
+    "InnerRender": {0x13A: ("mov", "rcx, rdi")},
+    "ImageFormatOf": {0x0: ("movzx", "eax, word ptr [rcx + 8]"), 0x4: ("mov", "rcx, qword ptr [rcx]"),
+                      0xB: ("mov", "rax, qword ptr [rcx + 0x190]"), 0x15: ("movzx", "eax, byte ptr [rax + rdx*8 + 0x15]"),
+                      0x1A: ("ret", "")},
+    "ImageSize": {0x15: ("mov", "eax, dword ptr [rcx + rdx*8 + 4]"), 0x1D: ("mov", "eax, dword ptr [rcx + rdx*8 + 8]"),
+                  0x2A: ("ret", "")},
+    "ImagePending": {0xA: ("mov", "eax, dword ptr [rcx + 8]"), 0x13: ("bt", "eax, 0x18"),
+                     0x2C: ("cmp", "byte ptr [rcx + 2], 0"), 0x30: ("sete", "al")},
+}
+CALLS_2C = {
+    "ClientCreate": {0x181: 0x250F50, 0x1CB: 0x241CC0},
+    "ClientTeardown": {0x4F7: 0x242440, 0x50F: 0x2510C0},
+    "RecordFrame": {0x47D: 0x1031520, 0x499: 0x1030C60},
+    "InnerRender": {0x13D: 0x1030B00},
+}
+# Kiln's options record = the stock description's payload offsets (D+), as kpreview::OptionsLayout declares them.
+OPTIONS_LAYOUT = {"camera": 0x840, "rect": 0x85C, "scene": 0x86C, "post": 0x87C, "animation": 0x88C, "gender": 0x89C,
+                  "flag0": 0x8AC, "flag1": 0x8AD, "hair": 0x8B0, "beard": 0x8B4, "hash": 0x8B8, "rotation": 0x8BC,
+                  "optional_value": 0x8C0, "optional_on": 0x8C4, "prefix_mask": 0x8C8, "selection_mask": 0x8CC,
+                  "valid": 0x8D0, "bytes": 0x8D4}
+CONSTANTS_2C = {"app.options": 0x34428, "app.client_host": 0x352A0, "client_host.client": 0x1B8, "client.ready": 0x188,
+                "client.started": 0x47D4E0, "client.preview": 0x466B00, "client.time": 0x47D4C8,
+                "client.time_prev": 0x47D4D0, "client.resources": 0x58, "client.renderer": 0x50, "client.shared": 0x10,
+                "client.color_helper": 0x466AF8, "app.target_renderer": 0x5A0, "image.descs": 0x190,
+                "image.desc_format": 0x15, "ui.bundle": 0xC8}
+LEAF_SCOPES = {"preview/ImageFormatOf", "preview/ImageSize"}
+
+
+def engine_guid(text):
+    """0x1402b1ab0's parse: Data1/Data2/Data3 as big-endian hex numbers stored little-endian, then eight bytes."""
+    h = lambda at: int(text[at:at + 2], 16)  # noqa: E731
+    d1 = (h(0) << 24) | (h(2) << 16) | (h(4) << 8) | h(6)
+    return struct.pack("<IHH", d1, (h(9) << 8) | h(11), (h(14) << 8) | h(16)) + bytes(
+        h(at) for at in (19, 21, 24, 26, 28, 30, 32, 34))
 
 
 # Step 2b's COMPLETE direct-store inventory after the gate (+0x99) through ret (+0x38e).
@@ -193,7 +339,7 @@ def cases(client, server):
                 self.skipTest("feature resolution is a prerequisite, asserted separately")
 
         def decode(self, name):
-            start = ENTRIES[name]
+            start = ENTRIES[name] if name in ENTRIES else CAPTURED[name]
             return {i.address - self.client.base - start: i for i in
                     self.decoder.disasm(self.client.img[start:start + 0x1600], self.client.base + start)}
 
@@ -330,6 +476,14 @@ def cases(client, server):
                     if "scope" in spec:
                         scope = spec["scope"]
                         lo = self.symbols[scope["symbol"]]["rva"]
+                        if lo not in roots and scope["symbol"] in LEAF_SCOPES:
+                            # A leaf has no unwind data: its scope is exactly its body, up to its only ret, then int3s.
+                            body = list(self.decoder.disasm(self.client.img[lo:lo + scope["size"]], self.client.base + lo))
+                            self.assertEqual(sum(i.size for i in body), scope["size"], scope)
+                            self.assertEqual([i.mnemonic for i in body].count("ret"), 1)
+                            self.assertEqual(body[-1].mnemonic, "ret")
+                            self.assertEqual(self.client.img[lo + scope["size"]], 0xCC)
+                            continue
                         self.assertIn(lo, roots)
                         self.assertLessEqual(lo + scope["size"], roots[lo])
             # Every semantic guard is scoped, not a bare byte-sequence fallback elsewhere in .text.
@@ -377,6 +531,147 @@ def cases(client, server):
                                 "play.beard_color": 0x1118, "play.readable_bytes": 0x1134}.items():
                 self.assertEqual(self.constants[PREFIX + name]["value"], value)
 
+        # ---- step 2c ----
+        def test_2c_key_instructions_and_calls(self):
+            for name, expected in INSTRUCTIONS_2C.items():
+                code = self.decode(name)
+                for offset, want in expected.items():
+                    with self.subTest(function=name, offset=hex(offset)):
+                        self.assertIn(offset, code)
+                        self.assertEqual((code[offset].mnemonic, code[offset].op_str), want)
+            for name, expected in CALLS_2C.items():
+                code = self.decode(name)
+                for offset, target in expected.items():
+                    with self.subTest(function=name, offset=hex(offset)):
+                        self.assertEqual(code[offset].mnemonic, "call")
+                        self.assertEqual(code[offset].operands[0].imm, self.client.base + target)
+            # the stock factory call's operands land where the config record says (ClientCreate +0x186 loads FactorySize)
+            create = self.decode("ClientCreate")
+            self.assertEqual(create[0x186].address + create[0x186].size + create[0x186].operands[1].mem.disp,
+                             self.client.base + CAPTURED["FactorySize"])
+            self.assertEqual(self.symbols["preview/TeardownHook"]["rva"], ENTRIES["ClientTeardown"] + 0x4E6)
+            self.assertEqual(self.symbols["preview/RecordHook"]["rva"], ENTRIES["RecordFrame"] + 0x5EF)
+
+        def test_2c_constants_and_static_data(self):
+            self.need_resolution()
+            for name, value in CONSTANTS_2C.items():
+                with self.subTest(constant=name):
+                    self.assertEqual(self.constants[PREFIX + name]["value"], value)
+            for name, value in {"options.valid": 0x8D0, "options.snapshot_bytes": 0x8D4, "description.bytes": 0x8D0,
+                                "frame.context.disp8": 0xC8, "target.desc_flags": 0x1010001, "target.usage": 0x4C,
+                                "image_ref.bytes": 16, "image_desc.bytes": 0x30, "instance.bytes": 0x510}.items():
+                self.assertEqual(self.constants[PREFIX + name]["value"], value)
+            # the factory config's initial size: the stock .rdata qword is zero (the inner renderer sizes to the target)
+            at = self.symbols["preview/FactorySize"]["rva"]
+            self.assertEqual(self.client.img[at:at + 8], bytes(8))
+            rdata = self.client.sections[".rdata"]
+            self.assertTrue(rdata[0] <= at < rdata[0] + rdata[1])
+            # the animation GUID as the engine parses its text, and the degrees-to-radians float
+            at = self.symbols["preview/AnimationGuidText"]["rva"]
+            text = self.client.img[at:at + 36].decode()
+            raw = engine_guid(text)
+            self.assertEqual(raw, uuid.UUID(GUIDS["AnimationGuidText"]).bytes_le)
+            for n, word in enumerate(struct.unpack("<IIII", raw)):
+                self.assertEqual(self.constants[f"preview/AnimationGuid.word{n}"]["value"], word)
+            self.assertEqual(engine_guid(GUIDS["HashGuidText"]), uuid.UUID(GUIDS["HashGuidText"]).bytes_le)
+            at = self.symbols["preview/DegreesToRadians"]["rva"]
+            self.assertEqual(struct.unpack_from("<I", self.client.img, at)[0], 0x3C8EFA35)
+            self.assertEqual(struct.unpack("<I", struct.pack("<f", 3.141592653589793 / 180))[0], 0x3C8EFA35)
+
+        def test_2c_options_layout_matches_the_stock_description(self):
+            code = self.decode("Description")
+            base = 0x2F0  # D = rbp + 0x2f0 (lea rcx, [rbp + 0x2f0] before the prefix copy)
+            stores = {"camera": 0xC05, "rect": 0xC8E, "scene": 0xC55, "post": 0xC84, "animation": 0xCA8,
+                      "gender": 0xDC5, "flag0": 0xB89, "hair": 0xD62, "beard": 0xD55, "hash": 0xD48, "rotation": 0xC20,
+                      "optional_on": 0xB99, "prefix_mask": 0xBF8, "selection_mask": 0xC0C}
+            for field, at in stores.items():
+                with self.subTest(field=field):
+                    self.assertEqual(code[at].operands[0].mem.disp - base, OPTIONS_LAYOUT[field])
+            self.assertEqual(code[0xB89].operands[1].imm, 0x100)  # +0x8ac = 0, +0x8ad = 1
+            self.assertEqual(OPTIONS_LAYOUT["flag1"], OPTIONS_LAYOUT["flag0"] + 1)
+            self.assertEqual(OPTIONS_LAYOUT["valid"], self.constants["preview/options.valid"]["value"])
+            self.assertEqual(OPTIONS_LAYOUT["bytes"], self.constants["preview/options.snapshot_bytes"]["value"])
+            # update's local copy L = rbp+0x160 reads the same offsets
+            update = self.decode("Update")
+            for field, at in {"scene": 0xE0, "post": 0x167, "gender": 0x235, "animation": 0x3C9, "flag0": 0x3F1,
+                              "flag1": 0x791, "rotation": 0xA29, "hair": 0xE23, "beard": 0xE31, "prefix_mask": 0xE53,
+                              "selection_mask": 0xE60}.items():
+                with self.subTest(update=field):
+                    op = next(o for o in update[at].operands if o.type == X86_OP_MEM)
+                    self.assertEqual(op.mem.disp - 0x160, OPTIONS_LAYOUT[field])
+            camera = [0x11DD, 0x11ED, 0x11E5, 0x118B, 0x10F5, 0x1169, 0x127E]  # x, y, z, distance, pitch, yaw, FOV
+            self.assertEqual([update[at].operands[1].mem.disp - 0x160 for at in camera],
+                             [OPTIONS_LAYOUT["camera"] + 4 * n for n in range(7)])
+
+        def test_2c_unused_rectangle_and_render_option_reads(self):
+            update = self.decode("Update")
+            local = [(off, i) for off, i in update.items() if off < 0x12CF for o in i.operands
+                     if o.type == X86_OP_MEM and self.decoder.reg_name(o.mem.base) == "rbp" and 0x9BC <= o.mem.disp < 0x9CC]
+            self.assertEqual(local, [])  # the panel rectangle (L+0x85c..+0x86b) is not read by update
+            leas = [off for off, i in update.items() if off < 0x12CF and i.mnemonic == "lea" and "[rbp + 0x160]" in i.op_str]
+            self.assertEqual(leas, [0x9D])  # L only reaches the payload copy
+            render = self.decode("Render")
+            reads = sorted({o.mem.disp for off, i in render.items() if 0x105 < off < 0x70F for o in i.operands
+                            if o.type == X86_OP_MEM and self.decoder.reg_name(o.mem.base) == "rbx"})
+            self.assertEqual(reads, [0x8C0, 0x8C4, 0x8D0])
+
+        def test_2c_hook_sites_are_safe_to_patch(self):
+            record = self.decode("RecordFrame")
+            body = {off: i for off, i in record.items() if off < 0x623}
+            base = self.client.base + ENTRIES["RecordFrame"]
+            targets = {}
+            for off, i in body.items():
+                if i.mnemonic.startswith("j") and i.operands[0].type == X86_OP_IMM:
+                    targets.setdefault(i.operands[0].imm - base, []).append(off)
+            # RecordHook's patch spans the context load (4 bytes) and the finalizer call (5): no branch lands inside it
+            self.assertEqual((body[0x5EF].size, body[0x5F3].size), (4, 5))
+            self.assertFalse([t for t in targets if 0x5EF < t < 0x5F8])
+            # every path to RecordHook comes after the frame context's null check (+0x92/+0x95)
+            self.assertTrue(all(src > 0x95 for src in targets[0x5EF]), targets[0x5EF])
+            self.assertEqual((body[0x95].mnemonic, body[0x95].operands[0].imm - base), ("je", 0x610))
+            # R14 = application + 0x34428 from +0xd4 to RecordHook (nothing writes it in between)
+            for off, i in body.items():
+                if 0xD4 < off < 0x5EF:
+                    _, written = i.regs_access()
+                    self.assertNotIn("r14", [self.decoder.reg_name(r) for r in written], hex(off))
+            # ...while RBX is re-pointed on two of the branches (the stock local preview, the fallback pass): capture the
+            # application at entry
+            self.assertEqual([off for off, i in body.items() if 0xD4 < off < 0x5EF and
+                              "rbx" in [self.decoder.reg_name(r) for r in i.regs_access()[1]]], [0x345, 0x3AA, 0x58A])
+            # the entry hook's patch: no branch back into the prologue
+            self.assertFalse([t for t in targets if 0 < t < 0xC])
+            # TeardownHook: one 7-byte instruction, no branch into it
+            teardown = self.decode("ClientTeardown")
+            tbase = self.client.base + ENTRIES["ClientTeardown"]
+            self.assertEqual(teardown[0x4E6].size, 7)
+            self.assertFalse([off for off, i in teardown.items() if off < 0x5A4 and i.mnemonic.startswith("j") and
+                              i.operands[0].type == X86_OP_IMM and 0x4E6 < i.operands[0].imm - tbase < 0x4ED])
+
+        def test_2c_teardown_guards_the_live_stock_destroy(self):
+            # Destroy's rel32 callers: the guarded client teardown, an unreferenced duplicate of that state and the other
+            # owner's preview (not the client C). The duplicate 0x14084e8b0 is neither called nor referenced.
+            text = self.client.img[self.client.text_va:self.client.text_va + len(self.client.text)]
+            def callers(target):
+                out = []
+                for m in re.finditer(rb"[\xe8\xe9]", text):
+                    at = self.client.text_va + m.start()
+                    if at + 5 + struct.unpack_from("<i", self.client.img, at + 1)[0] == target:
+                        out.append(at)
+                return out
+            self.assertEqual(callers(ENTRIES["Destroy"]), [0x84E7F7, 0x84E8EA, 0x858401])
+            self.assertEqual(callers(0x84E8B0), [])
+            self.assertNotIn(struct.pack("<Q", self.client.base + 0x84E8B0), self.client.img)
+            # the factory config's flag byte (+0x28) is SIL = 0: set at +0x58 and not written before the call
+            create = self.decode("ClientCreate")
+            for off, i in create.items():
+                if 0x58 < off < 0x1CB:
+                    _, written = i.regs_access()
+                    self.assertFalse({"rsi", "esi", "si", "sil"} & {self.decoder.reg_name(r) for r in written}, hex(off))
+            table = 0x84C328
+            cases = [self.client.base + struct.unpack_from("<i", self.client.img, table + 4 * n)[0] for n in range(13)]
+            start = self.client.base + ENTRIES["ClientCreate"]
+            self.assertFalse([c for c in cases if start + 0x58 < c <= start + 0x1CB])
+
         def test_entry_and_guard_mutations_disable_the_gate(self):
             self.need_resolution()
             count = 0
@@ -404,6 +699,11 @@ def cases(client, server):
                     lo = self.symbols[spec["scope"]["symbol"]]["rva"]
                     hi = min(hi, lo + spec["scope"]["size"])
                 at = Resolver(self.client, {}).scan(parse(spec["pattern"])[0], lo, hi)[0]
+                if hi - lo < 2 * size:
+                    # A guard spanning more than half its scope cannot have a disjoint duplicate in it (a leaf's whole
+                    # body, step 2c): ambiguity is impossible by construction; the mutation tests still refuse it.
+                    self.assertIn(spec["scope"]["symbol"], LEAF_SCOPES, name)
+                    continue
                 # An in-scope duplicate is ambiguous. Entry anchors use the end of .text; guards use the function's
                 # start (or end if the pattern itself starts there). No file is written.
                 candidates = [point for point in (hi - size, lo) if point + size <= at or at + size <= point]

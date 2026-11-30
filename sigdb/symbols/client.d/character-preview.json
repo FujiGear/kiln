@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln#167 step 2a: static-only engine-site qualification for the future isolated character-preview backend. Client 26430625 (5d9ef2f1); r167b/r167c research. No hook, engine call, backend or Vulkan bridge is installed here. Every entry pin and semantic guard is mandatory: missing/ambiguous patterns or changed captured layouts disable ui.character_preview_backend. Main animation GUID text d86c7efa-d930-40d3-b1df-348406c20af4 and hash-source GUID text 001b080f-0069-419c-b981-5ca01ffcb1d1 are captured from Description; the gender GUID bytes and FNV hash are statically checked. The initialized shared scene resource GUIDs are NOT invented: use the captured directory offsets later. .rdata payload verification is static-test-only; the runtime resolver scans .text.",
+  "comment": "kiln#167 step 2a: static-only engine-site qualification for the future isolated character-preview backend. Client 26430625 (5d9ef2f1); r167b/r167c research. Steps 2a/2b: static sites and the producer result hook; step 2c installs the recording hooks and calls the engine backend; no Vulkan bridge yet. Every entry pin and semantic guard is mandatory: missing/ambiguous patterns or changed captured layouts disable ui.character_preview_backend. Main animation GUID text d86c7efa-d930-40d3-b1df-348406c20af4 and hash-source GUID text 001b080f-0069-419c-b981-5ca01ffcb1d1 are captured from Description; the gender GUID bytes and FNV hash are statically checked. The initialized shared scene resource GUIDs are NOT invented: use the captured directory offsets later. .rdata payload verification is static-test-only; the runtime resolver scans .text. Step 2c adds the instance/target/record contracts (ClientCreate, ClientTeardown/TeardownHook, RecordFrame application/client/publication guards, the image accessors) used by the client-only backend; still no server entry.",
   "symbols": {
     "preview/Factory": {
       "comment": "RCX=result record, RDX=allocator, R8=config (fields through +0x28). Allocates 0x510 aligned to 8; writes preview at result+8, success status 0 at +0 and zero at +4, returns result. Not a placement constructor.",
@@ -352,7 +352,7 @@
       ]
     },
     "preview/RecordFrame": {
-      "comment": "Application/main-loop recording entry. Capture application RCX here in a later step; RBX is branch-dependent at RecordHook. Borrow the existing frame context; never begin/finalize an extra frame.",
+      "comment": "Application/main-loop recording entry. Step 2c: a mid hook at this entry captures the application RCX for this call only; RBX is branch-dependent at RecordHook. Borrow the existing frame context; never begin/finalize an extra frame.",
       "find": [
         {
           "pattern": "40 55 53 57 48 8D AC 24 30 EF FF FF B8 D0 11 00 00 E8 ?? ?? ?? ?? 48 2B E0 0F 10 05 ?? ?? ?? ?? 48 8B D9 48 8B FA 0F 11 81 C0 4D 03 00 48 8B 89 B8 05 00 00 48 85 C9 0F 84 DB 05 00 00 48 83 7A 10 00"
@@ -576,7 +576,7 @@
       ]
     },
     "preview/RecordHook": {
-      "comment": "RecordFrame +0x5ef, 0x140861f7f: before mov rcx,[rbp-0x38] and the finalizer call. frame.context.disp8 is the encoded signed displacement 0xc8 = -56; capture application at RecordFrame entry, never assume RBX still holds it. No hook installed here.",
+      "comment": "RecordFrame +0x5ef, 0x140861f7f: before mov rcx,[rbp-0x38] and the finalizer call. frame.context.disp8 is the encoded signed displacement 0xc8 = -56; capture application at RecordFrame entry, never assume RBX still holds it. Step 2c installs kiln.preview's render hook here (character_preview.cpp hk_record_hook).",
       "find": [
         {
           "scope": {
@@ -635,6 +635,266 @@
             "size": 5409
           },
           "pattern": "41 8B 87 {preview/play.beard_color:d32} 89 85 A4 0B 00 00 41 8B 87 {preview/play.hair_color:d32} 89 85 A0 0B 00 00"
+        }
+      ]
+    },
+    "preview/ClientCreate": {
+      "comment": "Step 2c: the client's start-up state machine (this = the client C). Its preview state builds the stock factory config the Kiln instance copies: allocator [C+0], config {+0 [C+resources], +8 [C+renderer], +0x10 [C+shared], +0x18 [C+color_helper], +0x20 the .rdata qword FactorySize (zero), +0x28 byte 0}. Data-contract anchor, never hooked or called.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 48 8D AC 24 F0 EA FF FF B8 10 16 00 00 E8 ?? ?? ?? ?? 48 2B E0 8B 81 0C 6B 46 00 48 8B DA 48 8B F9 83 F8 0C 0F 87"
+        }
+      ]
+    },
+    "@preview/ClientCreate.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 48 8D AC 24 F0 EA FF FF B8 10 16 00 00 E8 ?? ?? ?? ?? 48 2B E0 8B 81 0C 6B 46 00 48 8B DA 48 8B F9 83 F8 0C 0F 87"
+        }
+      ]
+    },
+    "@preview/ClientCreate.factory": {
+      "comment": "Step 2c: the stock factory call's config assembly (0x14084bd50+0x186..+0x1cb), result at rsp+0x20, config at rsp+0x40.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/ClientCreate",
+            "size": 1548
+          },
+          "pattern": "48 8B 0D {preview/FactorySize:rel32} 4C 8D 44 24 40 48 8B 17 48 89 4C 24 60 48 8B 4F {preview/client.resources:d8} 48 89 4C 24 40 48 8B 4F {preview/client.renderer:d8} 48 89 4C 24 48 48 8B 4F {preview/client.shared:d8} 48 89 4C 24 50 48 8D 4C 24 20 48 89 87 {preview/client.color_helper:d32} 40 88 74 24 68 48 89 44 24 58 E8 {preview/Factory:rel32} 0F B6 44 24 20 84 C0"
+        }
+      ]
+    },
+    "preview/ClientTeardown": {
+      "comment": "Step 2c: the client's shutdown state step (this = C in R14). Its preview state destroys the stock preview with allocator [C], then releases the color helper. Pinned for TeardownHook only.",
+      "find": [
+        {
+          "pattern": "40 55 53 57 41 56 48 8D AC 24 18 FF FF FF 48 81 EC E8 01 00 00 0F B6 FA 4C 8B F1 48 8D 95 10 01 00 00 E8 ?? ?? ?? ?? 44 0F B6 00 41 8B 86 0C 6B 46 00"
+        }
+      ]
+    },
+    "@preview/ClientTeardown.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "40 55 53 57 41 56 48 8D AC 24 18 FF FF FF 48 81 EC E8 01 00 00 0F B6 FA 4C 8B F1 48 8D 95 10 01 00 00 E8 ?? ?? ?? ?? 44 0F B6 00 41 8B 86 0C 6B 46 00"
+        }
+      ]
+    },
+    "preview/TeardownHook": {
+      "comment": "Step 2c: ClientTeardown+0x4e6 (0x14084e7e6), mov rdx,[r14+0x466b00] immediately before the stock preview's destroy. R14 = the client C. Kiln destroys every Kiln preview instance built from this C here, before the client's shared preview services (the color helper next) go away. Never touches the stock preview.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/ClientTeardown",
+            "size": 1444
+          },
+          "pattern": "49 8B 96 {preview/client.preview:d32} 33 DB 48 85 D2 74 0F 49 8B 0E E8 {preview/Destroy:rel32} 49 89 9E {preview/client.preview:d32} 49 8B 8E {preview/client.color_helper:d32} 48 85 C9 74 0C E8 ?? ?? ?? ?? 49 89 9E {preview/client.color_helper:d32}",
+          "offset": 0
+        }
+      ]
+    },
+    "@preview/RecordFrame.app": {
+      "comment": "Step 2c: R14 = application + 0x34428 from +0xd4 on every path to RecordHook; the hook checks it against the application captured at entry.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/RecordFrame",
+            "size": 1571
+          },
+          "pattern": "4C 8D B3 {preview/app.options:d32} 0F 29 B4 24 C0 11 00 00 48 85 F6 0F 84"
+        }
+      ]
+    },
+    "@preview/RecordFrame.client": {
+      "comment": "Step 2c: the client C = [[application+0x352a0]+0x1b8]; the stock local preview runs only when [C+0x188] and [C+0x47d4e0] are set (+0x198..+0x1d4).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/RecordFrame",
+            "size": 1571
+          },
+          "pattern": "48 8B 83 {preview/app.client_host:d32} 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B 80 {preview/client_host.client:d32} 48 85 C0 0F 84 ?? ?? ?? ?? 48 83 B8 {preview/client.ready:d32} 00 74 0E 48 83 B8 {preview/client.started:d32} 00 74 04 B0 01 EB 02 32 C0"
+        }
+      ]
+    },
+    "@preview/RecordFrame.local": {
+      "comment": "Step 2c: the stock local branch re-reads C (+0x345, +0x3aa), the stock preview at C+0x466b00 and the engine clock at C+0x47d4c8 / +0x47d4d0 (+0x3e8..+0x3f9).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/RecordFrame",
+            "size": 1571
+          },
+          "pattern": "48 8B 9B {preview/app.client_host:d32} 48 8B 8B {preview/client_host.client:d32} 48 85 C9 0F 84"
+        },
+        {
+          "scope": {
+            "symbol": "preview/RecordFrame",
+            "size": 1571
+          },
+          "pattern": "48 8B 9B {preview/client_host.client:d32} 48 83 BB {preview/client.started:d32} 00 74 1D 0F 57 C0 33 C0 0F 11 83 28 13 00 00 48 89 45 A8 F2 0F 10 45 A8 F2 0F 11 83 38 13 00 00 4C 8B 93 {preview/client.preview:d32} 4D 85 D2 0F 84 ?? ?? ?? ?? 4C 8B 83 {preview/client.time:d32} 48 B9 FF FF FF FF FF FF FF 7F 48 8B 93 {preview/client.time_prev:d32}"
+        }
+      ]
+    },
+    "@preview/RecordFrame.publish": {
+      "comment": "Step 2c: the stock publication (+0x479..+0x49e): skip while ImagePending(&target) is true, else publish the target and ImageSize(&target).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/RecordFrame",
+            "size": 1571
+          },
+          "pattern": "48 8D 4D 18 E8 {preview/ImagePending:rel32} 84 C0 0F 85 ?? ?? ?? ?? 0F 10 45 18 48 8D 4D 18 0F 11 83 28 13 00 00 E8 {preview/ImageSize:rel32} 48 89 83 38 13 00 00"
+        }
+      ]
+    },
+    "@preview/Render.inner": {
+      "comment": "Step 2c: Render's inner render call (+0x6e3); InnerRender reads the target's engine format through ImageFormatOf.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Render",
+            "size": 1852
+          },
+          "pattern": "C6 45 B4 {preview/render.layout:d8} 48 C7 45 B8 {preview/render.final_use:d32} E8 {preview/InnerRender:rel32} 48 8B BC 24 48 07 00 00 81 38 FF 07 00 00"
+        }
+      ]
+    },
+    "@preview/InnerRender.format": {
+      "comment": "Step 2c: InnerRender+0x13a: the engine texture-format accessor on the supplied target.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/InnerRender",
+            "size": 1139
+          },
+          "pattern": "48 8B CF E8 {preview/ImageFormatOf:rel32} 4C 8D A3 E8 00 00 00 3C 61"
+        }
+      ]
+    },
+    "@preview/ImageFormatOf.body": {
+      "comment": "Step 2c: leaf (no unwind data, ends at its ret): format = byte [[ref]+0x190][u16 ref+8]*0x30 + 0x15.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/ImageFormatOf",
+            "size": 27
+          },
+          "pattern": "0F B7 41 08 48 8B 09 48 8D 14 40 48 8B 81 {preview/image.descs:d32} 48 03 D2 0F B6 44 D0 {preview/image.desc_format:d8} C3"
+        }
+      ]
+    },
+    "@preview/ImageSize.body": {
+      "comment": "Step 2c: leaf (no unwind data, ends at its ret): returns the description's width | height << 32 (+4, +8).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/ImageSize",
+            "size": 43
+          },
+          "pattern": "0F B7 41 08 48 8D 14 40 48 8B 01 48 03 D2 48 8B 88 {preview/image.descs:d32} 8B 44 D1 04 89 44 24 08 8B 44 D1 08 89 44 24 0C 48 8B 44 24 08 C3"
+        }
+      ]
+    },
+    "@preview/ImagePending.body": {
+      "comment": "Step 2c: true while the engine image's entry has no backing yet (entry byte +2 == 0); the stock publication skips then.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/ImagePending",
+            "size": 120
+          },
+          "pattern": "48 89 5C 24 08 57 48 83 EC 50 8B 41 08 48 8B D9 48 8B 39 0F BA E0 18 72 25 0F B7 C8 48 8B 87 F0 01 00 00 48 C1 E1 06 48 8B 4C 01 08 80 79 02 00 0F 94 C0"
+        }
+      ]
+    },
+    "@preview/StockTarget.renderer": {
+      "comment": "Step 2c: the target allocation's renderer is [application+0x5a0], for ImageFormat and RenderGraphOwner alike.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/StockTarget",
+            "size": 494
+          },
+          "pattern": "48 8B 8F {preview/app.target_renderer:d32} C6 45 C8 00 89 5D CC 89 45 D0 44 89 65 D4 C7 45 D8 {preview/target.desc_flags:d32} 44 88 65 DC E8 {preview/ImageFormat:rel32} 48 8B 8F {preview/app.target_renderer:d32} 88 45 DD"
+        },
+        {
+          "scope": {
+            "symbol": "preview/StockTarget",
+            "size": 494
+          },
+          "pattern": "48 8B 8F {preview/app.target_renderer:d32} E8 {preview/RenderGraphOwner:rel32} 48 8B C8 48 8D 97 F8 06 00 00 E8 {preview/ImageRelease:rel32}"
+        }
+      ]
+    },
+    "@preview/ViewConfig.bundle": {
+      "comment": "Step 2c: FbUiBundle = [[UiContext]+0xc8]; the camera reads its characterViews.equipmentBodyPartViews.full.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/ViewConfig",
+            "size": 1220
+          },
+          "pattern": "48 8B 05 {preview/UiContext:rel32} 48 8B 88 {preview/ui.bundle:d32} F3 0F 10 B1"
+        }
+      ]
+    },
+    "@preview/Description.gender": {
+      "comment": "Step 2c: the gender byte is CharacterSetup+0 in UI play data (P+0x1100); hash, beard and hair land at D+0x8b8 / +0x8b4 / +0x8b0.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Description",
+            "size": 5409
+          },
+          "pattern": "41 0F B6 8F {preview/play.setup:d32} 89 85 A8 0B 00 00 41 8B 87 {preview/play.beard_color:d32} 89 85 A4 0B 00 00 41 8B 87 {preview/play.hair_color:d32} 89 85 A0 0B 00 00 85 C9 74 1F 83 F9 01 74 11"
+        }
+      ]
+    },
+    "@preview/Description.tail": {
+      "comment": "Step 2c: the remaining stock description stores Kiln's options record follows (D = rbp+0x2f0): +0x8ac word 0x100, +0x8c8/+0x8cc masks, camera +0x840/+0x850/+0x858, rotation +0x8bc, gender GUID +0x89c.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Description",
+            "size": 5409
+          },
+          "pattern": "33 C0 66 C7 85 9C 0B 00 00 00 01"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Description",
+            "size": 5409
+          },
+          "pattern": "41 8B 87 {preview/play.prefix_mask:d32} 0F 10 86 BC 00 00 00 48 8B 0D ?? ?? ?? ?? F2 0F 10 8E CC 00 00 00 89 85 B8 0B 00 00 41 8B 87 {preview/play.selection_mask:d32} 0F 11 85 30 0B 00 00 89 85 BC 0B 00 00 8B 86 D4 00 00 00 F3 0F 10 86 F4 00 00 00 F3 0F 11 85 AC 0B 00 00 F2 0F 11 8D 40 0B 00 00 89 85 48 0B 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Description",
+            "size": 5409
+          },
+          "pattern": "C7 44 24 20 FF FF FF FF 48 8D 8D F0 00 00 00 0F 11 85 8C 0B 00 00"
+        }
+      ]
+    },
+    "@preview/Update.layout": {
+      "comment": "Step 2c: update copies the 0x8d0 payload to its local L = rbp+0x160 and reads the scene reference at L+0x86c.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "48 8D 8D 60 01 00 00 0F 57 C0 41 B8 {preview/description.bytes:d32} 66 C7 85 DC 12 00 00 00 01"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "48 8B 9D CC 09 00 00 4C 8B BD D4 09 00 00 48 8B CB 49 33 4E 28"
         }
       ]
     }
@@ -764,6 +1024,72 @@
     "preview/play.readable_bytes": {
       "value": 4404,
       "comment": "Minimum readable prefix through selection_mask+4; not sizeof(G38UiPlayData). All native snapshot reads are range-checked and SEH-guarded."
+    },
+    "preview/app.options": {
+      "value": 214056,
+      "comment": "application + this = the stock options record; R14 at RecordHook"
+    },
+    "preview/app.client_host": {
+      "value": 217760
+    },
+    "preview/client_host.client": {
+      "value": 440
+    },
+    "preview/client.ready": {
+      "value": 392
+    },
+    "preview/client.started": {
+      "value": 4707552
+    },
+    "preview/client.preview": {
+      "value": 4614912,
+      "comment": "the stock preview; nonzero while the client's preview services live"
+    },
+    "preview/client.time": {
+      "value": 4707528
+    },
+    "preview/client.time_prev": {
+      "value": 4707536
+    },
+    "preview/client.resources": {
+      "value": 88
+    },
+    "preview/client.renderer": {
+      "value": 80
+    },
+    "preview/client.shared": {
+      "value": 16
+    },
+    "preview/client.color_helper": {
+      "value": 4614904
+    },
+    "preview/app.target_renderer": {
+      "value": 1440
+    },
+    "preview/image.descs": {
+      "value": 400
+    },
+    "preview/image.desc_format": {
+      "value": 21
+    },
+    "preview/ui.bundle": {
+      "value": 200
+    },
+    "preview/AnimationGuid.word0": {
+      "value": 3630989050,
+      "comment": "d86c7efa-d930-40d3-b1df-348406c20af4 (GUID bytes_le dword 0), as 0x1402b1ab0 parses AnimationGuidText"
+    },
+    "preview/AnimationGuid.word1": {
+      "value": 1087625520,
+      "comment": "d86c7efa-d930-40d3-b1df-348406c20af4 (GUID bytes_le dword 1), as 0x1402b1ab0 parses AnimationGuidText"
+    },
+    "preview/AnimationGuid.word2": {
+      "value": 2218057649,
+      "comment": "d86c7efa-d930-40d3-b1df-348406c20af4 (GUID bytes_le dword 2), as 0x1402b1ab0 parses AnimationGuidText"
+    },
+    "preview/AnimationGuid.word3": {
+      "value": 4094345734,
+      "comment": "d86c7efa-d930-40d3-b1df-348406c20af4 (GUID bytes_le dword 3), as 0x1402b1ab0 parses AnimationGuidText"
     }
   },
   "features": {
@@ -771,9 +1097,14 @@
       "symbols": [
         "@preview/AppearancePrefix.contract",
         "@preview/AppearancePrefix.pin",
+        "@preview/ClientCreate.factory",
+        "@preview/ClientCreate.pin",
+        "@preview/ClientTeardown.pin",
         "@preview/Description.contract",
+        "@preview/Description.gender",
         "@preview/Description.inputs",
         "@preview/Description.pin",
+        "@preview/Description.tail",
         "@preview/Destroy.contract",
         "@preview/Destroy.pin",
         "@preview/EquipmentSelection.contract",
@@ -785,36 +1116,55 @@
         "@preview/ImageAllocate.contract",
         "@preview/ImageAllocate.pin",
         "@preview/ImageFormat.pin",
+        "@preview/ImageFormatOf.body",
+        "@preview/ImagePending.body",
         "@preview/ImageRelease.contract",
         "@preview/ImageRelease.pin",
+        "@preview/ImageSize.body",
+        "@preview/InnerRender.format",
         "@preview/LocalProducer.contract",
         "@preview/LocalProducer.inputs",
         "@preview/LocalProducer.pin",
+        "@preview/RecordFrame.app",
+        "@preview/RecordFrame.client",
         "@preview/RecordFrame.contract",
+        "@preview/RecordFrame.local",
         "@preview/RecordFrame.pin",
+        "@preview/RecordFrame.publish",
         "@preview/Render.contract",
+        "@preview/Render.inner",
         "@preview/Render.pin",
         "@preview/RenderGraphOwner.pin",
         "@preview/StockTarget.contract",
         "@preview/StockTarget.pin",
+        "@preview/StockTarget.renderer",
         "@preview/Update.contract",
+        "@preview/Update.layout",
         "@preview/Update.pin",
+        "@preview/ViewConfig.bundle",
         "@preview/ViewConfig.contract",
         "@preview/ViewConfig.pin",
         "preview/AnimationGuidText",
         "preview/AppearancePrefix",
+        "preview/ClientCreate",
+        "preview/ClientTeardown",
         "preview/DegreesToRadians",
         "preview/Description",
         "preview/Destroy",
         "preview/EquipmentSelection",
         "preview/Factory",
+        "preview/FactorySize",
         "preview/FrameFinalize",
         "preview/Gender0Guid",
         "preview/Gender1Guid",
         "preview/HashGuidText",
         "preview/ImageAllocate",
         "preview/ImageFormat",
+        "preview/ImageFormatOf",
+        "preview/ImagePending",
         "preview/ImageRelease",
+        "preview/ImageSize",
+        "preview/InnerRender",
         "preview/LocalProducer",
         "preview/PredicateResult",
         "preview/RecordFrame",
@@ -823,11 +1173,16 @@
         "preview/RenderGraphOwner",
         "preview/SelectionTarget",
         "preview/StockTarget",
+        "preview/TeardownHook",
         "preview/UiContext",
         "preview/Update",
         "preview/ViewConfig"
       ],
       "constants": [
+        "preview/AnimationGuid.word0",
+        "preview/AnimationGuid.word1",
+        "preview/AnimationGuid.word2",
+        "preview/AnimationGuid.word3",
         "preview/Gender0Guid.word0",
         "preview/Gender0Guid.word1",
         "preview/Gender0Guid.word2",
@@ -836,10 +1191,25 @@
         "preview/Gender1Guid.word1",
         "preview/Gender1Guid.word2",
         "preview/Gender1Guid.word3",
+        "preview/app.client_host",
+        "preview/app.options",
+        "preview/app.target_renderer",
         "preview/bundle.full",
+        "preview/client.color_helper",
+        "preview/client.preview",
+        "preview/client.ready",
+        "preview/client.renderer",
+        "preview/client.resources",
+        "preview/client.shared",
+        "preview/client.started",
+        "preview/client.time",
+        "preview/client.time_prev",
+        "preview/client_host.client",
         "preview/description.bytes",
         "preview/description.guid_hash",
         "preview/frame.context.disp8",
+        "preview/image.desc_format",
+        "preview/image.descs",
         "preview/image_desc.bytes",
         "preview/image_ref.bytes",
         "preview/instance.align",
@@ -865,6 +1235,7 @@
         "preview/selection.stride",
         "preview/target.desc_flags",
         "preview/target.usage",
+        "preview/ui.bundle",
         "preview/ui.resource_slot"
       ]
     }
