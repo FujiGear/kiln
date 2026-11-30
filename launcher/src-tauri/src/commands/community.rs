@@ -218,6 +218,8 @@ pub struct CommunityStatus {
     pub notify: bool,
     pub unread: u32,
     pub posts_as_of: Option<String>,
+    /// Kiln support said, within the last hour, that it takes no reports without a sign-in yet (`anonymous-off`).
+    pub anon_off: bool,
 }
 
 #[tauri::command]
@@ -248,6 +250,7 @@ pub async fn community_status(app: AppHandle) -> Result<CommunityStatus, Error> 
             notify: s.notify,
             unread: (if kept.is_some() { h.posts.iter().map(|p| p.unread).sum::<u32>() } else { 0 }) + (if reports { crate::community::anon::unread() } else { 0 }),
             posts_as_of: h.posts_at.clone(),
+            anon_off: crate::community::anon::off(),
         })
     })
     .await

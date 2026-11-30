@@ -154,7 +154,9 @@ pub fn send_anonymous(app: &tauri::AppHandle, prepared: &str, draft: &ReportDraf
         (post::wire(&d, p.from, p.known.as_deref()), bytes, p.name.clone())
     };
     let with = if d.zip == ZipAudience::None { Attachment::ReportJson(&bytes) } else { Attachment::Zip(&name, &bytes) };
-    let sent = crate::commands::community::relay_open(|r| r.report_anonymous(wire, with))?;
+    let sent = crate::commands::community::relay_open(|r| r.report_anonymous(wire, with));
+    crate::community::anon::note(&sent);
+    let sent = sent?;
     let view = crate::community::anon::keep(app, sent, notify)?;
     PREPARED.lock().unwrap().remove(prepared);
     crate::commands::app::launcher_log("community", &format!("support report sent to Kiln support without Discord (zip: {})", if d.zip == ZipAudience::None { "not sent" } else { "team" }));

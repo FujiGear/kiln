@@ -18,6 +18,43 @@ use tauri::{AppHandle, Emitter};
 /// One read-modify-write of the file at a time (the background read and the commands).
 static LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
+/// How long the relay's "reports without a sign-in are off" (`anonymous-off`, relay-api.md) is believed: no background
+/// read asks again before then, and the send dialog says "not available yet" up front. A send or a refresh the player
+/// asks for still goes (the relay may have turned it on meanwhile).
+pub const OFF_FOR: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// The relay's last "off": when it said so.
+#[derive(Debug, Default)]
+pub struct Off {
+    at: Option<std::time::Instant>,
+}
+
+impl Off {
+    /// Notes how a call to the relay went: `anonymous-off` starts the quiet time, any answer that is not it ends it.
+    pub fn note<T>(&mut self, r: &Result<T, Error>, now: std::time::Instant) {
+        match r {
+            Err(e) if kiln_manage::community::relay::kind_of(e) == Some("anon_off") => self.at = Some(now),
+            Ok(_) => self.at = None,
+            Err(_) => {}
+        }
+    }
+    pub fn is_off(&self, now: std::time::Instant) -> bool {
+        self.at.is_some_and(|at| now.duration_since(at) < OFF_FOR)
+    }
+}
+
+static OFF: LazyLock<Mutex<Off>> = LazyLock::new(|| Mutex::new(Off::default()));
+
+/// The relay said reports without a sign-in are off, within the last [`OFF_FOR`].
+pub fn off() -> bool {
+    OFF.lock().unwrap().is_off(std::time::Instant::now())
+}
+
+/// Notes a call's answer for [`off`] (sending, and the replies' reads).
+pub fn note<T>(r: &Result<T, Error>) {
+    OFF.lock().unwrap().note(r, std::time::Instant::now());
+}
+
 /// What the window gets of a followed report: everything but its key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,9 +106,9 @@ pub fn any() -> bool {
     store().is_ok_and(|s| !s.load().is_empty())
 }
 
-/// Whether a report waits for the relay's answer now.
+/// Whether a report waits for the relay's answer now (never while the relay said it is off: no loop of refusals).
 pub fn any_due() -> bool {
-    store().is_ok_and(|s| !followed::due(&s.load(), kiln_manage::util::now_unix()).is_empty())
+    !off() && store().is_ok_and(|s| !followed::due(&s.load(), kiln_manage::util::now_unix()).is_empty())
 }
 
 /// A report just sent: kept first, and the background reads start.
@@ -93,7 +130,9 @@ pub fn refresh(app: &AppHandle) -> Result<Vec<ReportView>, Error> {
     if keys.is_empty() {
         return Ok(views(&before));
     }
-    let answer = crate::commands::community::relay_open(|r| r.anonymous_posts(&keys))?;
+    let answer = crate::commands::community::relay_open(|r| r.anonymous_posts(&keys));
+    note(&answer);
+    let answer = answer?;
     let (list, fresh) = s.update(|l| followed::merge(l, &keys, answer, now))?;
     for n in &fresh {
         let _ = app.emit(crate::commands::community::EVENT, crate::commands::community::CommunityEvent {
@@ -173,6 +212,25 @@ pub fn delete(app: &AppHandle, id: &str) -> Result<Vec<ReportView>, Error> {
 mod tests {
     use super::*;
     use kiln_manage::community::AnonPost;
+
+    /// The relay's answer while reports without a sign-in are off (kilnbot master 7643e6a, RELAY_ANON_REPORTS=off), as
+    /// the launcher's relay client words it: the background reads stop for an hour, a real answer ends it at once.
+    #[test]
+    fn the_relays_off_answer_quiets_the_background_reads_for_an_hour() {
+        let e = kiln_manage::community::relay::refusal(403, br#"{"error":"anonymous-off","message":"Kiln support takes reports only with a Discord sign-in right now. Sign in with Discord, or save the report."}"#);
+        assert_eq!(kiln_manage::community::relay::kind_of(&e), Some("anon_off"));
+        let t0 = std::time::Instant::now();
+        let mut off = Off::default();
+        assert!(!off.is_off(t0));
+        off.note::<()>(&Err(e), t0);
+        assert!(off.is_off(t0 + std::time::Duration::from_secs(59 * 60)));
+        assert!(!off.is_off(t0 + OFF_FOR));
+        // offline or the relay down: not "off", nothing changes
+        off.note::<()>(&Err(kiln_manage::community::relay::offline()), t0);
+        assert!(off.is_off(t0 + std::time::Duration::from_secs(60)));
+        off.note(&Ok(()), t0 + std::time::Duration::from_secs(60));
+        assert!(!off.is_off(t0 + std::time::Duration::from_secs(61)));
+    }
 
     #[test]
     fn the_window_never_gets_a_reports_key() {

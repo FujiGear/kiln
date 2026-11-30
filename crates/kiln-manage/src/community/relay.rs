@@ -878,6 +878,20 @@ mod tests {
         assert!(seen.header("authorization").is_none());
     }
 
+    /// The relay as deployed with the switch off (kilnbot master 7643e6a, RELAY_ANON_REPORTS=off): every anonymous call
+    /// answers exactly this; the launcher asks once, words it, and never tries again by itself.
+    #[test]
+    fn the_deployed_relays_off_answer_is_one_request_and_the_off_kind() {
+        let off = json!({ "error": "anonymous-off", "message": "Kiln support takes reports only with a Discord sign-in right now. Sign in with Discord, or save the report." });
+        let fake = FakeRelay::start(move |_| status(403, off.clone()));
+        let t = fake.transport();
+        let r = Relay::new(base(), &t, "0.2.0-dev.32.2");
+        assert_eq!(kind_of(&r.anonymous_posts(&[ANON_KEY.to_string()]).unwrap_err()), Some("anon_off"));
+        assert_eq!(kind_of(&r.report_anonymous(json!({ "title": "x y z", "kind": "mod", "zip": "none" }), Attachment::ReportJson(b"{}")).unwrap_err()), Some("anon_off"));
+        assert_eq!(kind_of(&r.anonymous_delete(ANON_KEY).unwrap_err()), Some("anon_off"));
+        assert_eq!(fake.seen().iter().map(|s| s.path().to_string()).collect::<Vec<_>>(), ["/anonymous/posts", "/reports/anonymous", "/anonymous/delete"], "one request each, no retry");
+    }
+
     #[test]
     fn sending_without_a_sign_in_turned_off_and_its_limits_are_kinds_the_ui_words() {
         assert_eq!(kind_of(&refusal(403, br#"{"error":"anonymous-off","message":"x"}"#)), Some("anon_off"));
