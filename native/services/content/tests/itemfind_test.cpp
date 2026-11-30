@@ -256,6 +256,8 @@ void drops_apply_rules(const Entry&) {}
 void kitbash(const Schema&, const std::string&, const nlohmann::ordered_json&, const ItemFind&, const std::vector<uintptr_t>&,
              KitbashOut*, uintptr_t) {}
 void set_kitbash_mod(const std::string*) {}
+void set_kitbash_item(const uint8_t*) {}
+size_t placeholder_clear_programs(KitbashOut*) { return 0; }  // refs.cpp: no placeholder program here
 uint32_t map_count(uintptr_t) { return 0; }
 bool map_read(uintptr_t, std::vector<uint32_t>*, std::vector<uint64_t>*) { return false; }
 std::string near_alloc_report() { return "-"; }
@@ -271,6 +273,11 @@ size_t store_flush(std::string*) { return 0; }
 // G6: newcontent's drop copies and item clones follow a replayed package's stand-ins (store.cpp); none here
 size_t store_follow_stand_ins(uintptr_t, uintptr_t, uint8_t, const uint32_t*) { return 0; }
 bool store_game_original(uintptr_t, uint8_t, uint8_t*) { return false; }
+// registry_live.cpp: no registry stage here (the test's definitions have no registry id or fields)
+bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return true; }
+bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json&, std::string*, const Schema*) {
+    return true;
+}
 }  // namespace kc
 
 // ============================================================================================= the cases =========

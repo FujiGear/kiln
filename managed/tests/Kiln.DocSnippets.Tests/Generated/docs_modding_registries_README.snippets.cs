@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_README_1
 {
-#line 322 "docs/kiln/modding/registries/README.md"
+#line 323 "docs/kiln/modding/registries/README.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
 public sealed class Stacks : Mod
 {
@@ -27,7 +27,7 @@ namespace DocSnippets.docs_modding_registries_README_2
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 429 "docs/kiln/modding/registries/README.md"
+#line 430 "docs/kiln/modding/registries/README.md"
 if (context.EntryPoint == RegistryEntryPoint.GameStart)
 {
     if (Capabilities.Is("registry.items.add"))                                // adding and removing have their own rows
@@ -47,7 +47,7 @@ namespace DocSnippets.docs_modding_registries_README_3
     {
         public async Task Run()
         {
-#line 502 "docs/kiln/modding/registries/README.md"
+#line 503 "docs/kiln/modding/registries/README.md"
 if (!Kiln.Registry.Registries.Available) return;                              // kiln.registry.live: the host's back-end
 var change = Kiln.Registry.Registries.Change(stage =>
     stage.Items["game:material_t1_wood_logs"].MaxStack = 500);
@@ -63,7 +63,7 @@ if (!reverted.Ok) Log.Warn(reverted.Reason ?? "registry revert not applied");
 namespace DocSnippets.docs_modding_registries_README_4
 {
     public sealed class Settings { public int Level { get; set; } = 1; }
-#line 592 "docs/kiln/modding/registries/README.md"
+#line 593 "docs/kiln/modding/registries/README.md"
 [RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
 public sealed class Leveler : Mod
 {
@@ -90,7 +90,7 @@ namespace DocSnippets.docs_modding_registries_README_5
     {
         public override void OnLoad()
         {
-#line 934 "docs/kiln/modding/registries/README.md"
+#line 935 "docs/kiln/modding/registries/README.md"
 Registries.Ready += _ =>
 {
     foreach (var o in Registries.Outcomes().Where(o => !o.Won))

@@ -330,6 +330,22 @@ int main(int argc, char** argv) {
         CHECK(refused, "a refused key edit (a config the buff does not carry) says rawMap");
     }
 
+    // A successful game-base edit can have an overflowing hypothetical stacked result. Report that reason, not the base.
+    {
+        Result result;
+        auto& field = result.fields[{"items", kLogs, "maxStack"}];
+        field.base = Value::integer(10), field.result = Value::integer(1);
+        auto& writer = field.chain.emplace_back();
+        writer.mod = "overflow", writer.op.base_game = true, writer.op.mul = 1e18, writer.op.add = 1;
+        writer.game_base = Value::integer(0), writer.after = field.result;
+        const json doc = report_json(s, result, meta);
+        const json* f = row(doc, "items", kLogs, "maxStack");
+        CHECK(f && (*f)["writers"][0]["stacked"].is_string() &&
+                  (*f)["writers"][0]["stacked"].get<std::string>().find("more than a whole-number field holds") != std::string::npos,
+              "an overflowing hypothetical stack names its refusal reason");
+        CHECK(f && (*f)["result"] == 1 && doc["refused"].empty(), "a refused hypothetical stack does not refuse the successful game-base edit");
+    }
+
     // ---- the Gate (DESIGN 3.2-3.4, 7.1): writer rows say their generation, the base a relative op computed on, and with
     // "base": "game" the value the op would give on the value beneath (Conflicts shows both) ----
     json gen_doc;

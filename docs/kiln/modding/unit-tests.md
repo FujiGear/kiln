@@ -838,6 +838,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.npcai | unavailable | `kiln.npcai` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.pacing | unavailable | `kiln.pacing` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.pets | unavailable | `kiln.pets` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.pins | unavailable | `kiln.pins` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.playeranim | unavailable | `kiln.playeranim` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.playerstate | unavailable | `kiln.playerstate` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.profile | unavailable | `kiln.profile` | no fake: the service finds no native table, so its own Available is false and its row says offline |
