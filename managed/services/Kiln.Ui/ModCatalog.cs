@@ -1285,7 +1285,6 @@ internal static class ModCatalog
     /// put it there.</summary>
     internal static string NoSwitchFile => KilnText.T("catalog.sf.no_switch_file");
 
-    /// <summary>The folder is a copy of an EML mod Kiln's launcher placed (its marker says eml), not the player's own.</summary>
     /// <summary>The sides a ShroudForge package runs on, as the player reads them (kiln#93): "client" and "server" by their
     /// own words (catalog.sf.side_client, side_server: a language gives each its article, "el cliente"), joined with
     /// catalog.sf.and; a target Kiln does not know as ShroudForge wrote it.</summary>
@@ -1296,6 +1295,7 @@ internal static class ModCatalog
         _ => t,
     }));
 
+    /// <summary>The folder is a copy of an EML mod Kiln's launcher placed (its marker says eml), not the player's own.</summary>
     private static bool KilnsEml(string folder) => string.Equals(PlacedKind(folder), "eml", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>An EML row while ShroudForge runs the EML mods: a package in ShroudForge's mods folder runs only while its
