@@ -131,8 +131,8 @@ players need the same ones:
   away under `modSync: refuse`.
 - `stepHeight.*`, `fallDamage.*` and `discoveryRange` are live (`now`): Kiln's content sync brings the server's values to a Kiln
   player's game while it plays (within about 10 seconds of a change), whose movement and map then use them. A vanilla player keeps
-  the game's own: its game predicts the old step height (the server corrects its position) and reveals its map with the old
-  range. The server decides fall damage for everyone.
+  the game's own: its game predicts its character with the old step height, so its movement can disagree with the server's,
+  and reveals its map with the old range. The server decides fall damage for everyone.
 
 ## Known limits
 
