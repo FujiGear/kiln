@@ -4,13 +4,17 @@
 
     python3 -I native/services/ui/tests/ui_confirm_sigdb_test.py --client <client.exe> --server <server.exe>
 
-Requires Capstone. No game code is run, no file is mutated, and no hook/ABI is implemented.
-The qualification metadata is a requirement for the future adapter, not a runtime SHA gate yet.
+Requires Capstone. No game code is run and no file is mutated. Step 2 (kiln.ui.confirm, ui_native_confirm.cpp) hooks
+two of these sites: the renderer's entry (a raw hook that counts the game's own calls) and the insertion point inside
+GameUiFrame (a mid hook that draws a mod's question); both are checked below as hook sites (whole, position-independent
+instructions under a 5- or 14-byte jump, no branch into the bytes a jump overwrites). The adapter's runtime gate is the
+qualification's measured SHA, checked against the adapter's source.
 """
 import argparse
 import copy
 import hashlib
 from pathlib import Path
+import re
 import struct
 import sys
 import unittest
@@ -20,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools" / "sigport"))
 
 from capstone import CS_ARCH_X86, CS_MODE_64, Cs  # noqa: E402
+from capstone.x86 import X86_OP_IMM, X86_OP_MEM, X86_REG_RIP  # noqa: E402
 from defs import Tree  # noqa: E402
 from peimg import Image  # noqa: E402
 from sigdb_check import Resolver, parse  # noqa: E402
@@ -295,6 +300,80 @@ def cases(client, server):
                     self.assertTrue(inside + size <= at or at + size <= inside)
                     self.assert_refused([(inside, raw)], name, "2+ matches")
                     self.assert_refused([(outside, raw), (at, b"\x90")], name, "0 matches")
+
+        def branch_targets(self, lo, hi):
+            """Direct jump/call targets of the instructions decoded linearly from lo to hi."""
+            out = set()
+            for i in self.decoder.disasm(self.image.img[lo:hi], lo):
+                if (i.mnemonic.startswith("j") or i.mnemonic == "call") and i.operands and \
+                        i.operands[0].type == X86_OP_IMM:
+                    out.add(i.operands[0].imm)
+            return out
+
+        def assert_relocatable(self, at, length):
+            """Whole instructions cover [at, at + length) exactly at a boundary, none rip-relative or a branch/call
+            except a direct call (relocated by kiln.hooks); returns the covered instructions."""
+            covered, end = [], at
+            for i in self.decoder.disasm(self.image.img[at:at + 32], at):
+                if end >= at + length:
+                    break
+                covered.append(i)
+                end = i.address + i.size
+                rip = any(op.type == X86_OP_MEM and op.mem.base == X86_REG_RIP for op in i.operands)
+                self.assertFalse(rip, f"{i.address:#x} {i.mnemonic} {i.op_str} is rip-relative")
+                self.assertFalse(i.mnemonic.startswith("j") or i.mnemonic in ("ret", "loop", "int3"),
+                                 f"{i.address:#x} {i.mnemonic} under the jump")
+            return covered, end
+
+        def test_step2_hook_sites(self):
+            self.require_resolution()
+            # The renderer's entry: a raw hook. Its 5- and 14-byte jumps cover whole stack-saving instructions only.
+            five, end5 = self.assert_relocatable(RENDERER, 5)
+            fourteen, end14 = self.assert_relocatable(RENDERER, 14)
+            self.assertEqual([i.mnemonic for i in fourteen], ["mov"] * 4)
+            self.assertEqual((end5 - RENDERER, end14 - RENDERER), (7, 15))
+            self.assertFalse(any(i.mnemonic == "call" for i in fourteen))
+            inside = {t for t in self.branch_targets(RENDERER, RENDERER + 0x741) if RENDERER < t < RENDERER + 15}
+            self.assertFalse(inside, "a branch of the renderer lands inside its entry's jump")
+            # The insertion point: a mid hook at GameUiFrame+0x69b. A 5-byte jump covers the lea alone; a 14-byte jump
+            # ends exactly at +0x6a9 (lea, the outer scope's end call, xor ecx, ecx) and the UiApp clear is untouched.
+            insert = NAMES["ui/ConfirmFrameInsert"]
+            five, end5 = self.assert_relocatable(insert, 5)
+            fourteen, end14 = self.assert_relocatable(insert, 14)
+            self.assertEqual([(i.mnemonic, i.op_str) for i in five], [("lea", "rcx, [rbp + 0xb0]")])
+            self.assertEqual([(i.mnemonic, i.op_str) for i in fourteen],
+                             [("lea", "rcx, [rbp + 0xb0]"), ("call", "0xa40070"), ("xor", "ecx, ecx")])
+            self.assertEqual((end5 - insert, end14 - insert), (7, 14))
+            self.assertEqual(end14, NAMES["ui/ConfirmFrameClear"])
+            # No direct branch of GameUiFrame, and none of its one jump table's seven targets, lands inside the jump.
+            body = self.branch_targets(FRAME, FRAME + 0x720)
+            table = FRAME + 0x724
+            self.assertEqual(self.image.img[FRAME + 0x4D2:FRAME + 0x4D5], bytes.fromhex("83f806"))  # cmp eax, 6; ja
+            body |= {struct.unpack_from("<I", self.image.img, table + 4 * k)[0] for k in range(7)}
+            self.assertFalse({t for t in body if insert < t < insert + 14}, "a branch lands inside the insertion jump")
+            # Every path that published UiApp and returns reaches the insertion point: the one jump past it from
+            # after the publish goes to the game's fatal assertion (+0x6f9: a call, then int3; it never comes back).
+            past = {i.operands[0].imm for i in self.decoder.disasm(self.image.img[FRAME + 0x186:insert], FRAME + 0x186)
+                    if (i.mnemonic.startswith("j") and i.operands and i.operands[0].type == X86_OP_IMM and
+                        i.operands[0].imm > insert)}
+            self.assertEqual(past, {FRAME + 0x6F9})
+            fatal = list(self.decoder.disasm(self.image.img[FRAME + 0x6F9:FRAME + 0x721], FRAME + 0x6F9))
+            self.assertEqual([i.mnemonic for i in fatal][-2:], ["call", "int3"])
+            self.assertFalse([i for i in fatal[:-1] if i.mnemonic.startswith("j") or i.mnemonic == "ret"])
+
+        def test_step2_adapter_gate_and_sites(self):
+            source = (ROOT / "native/core/src/services/ui_native_confirm.cpp").read_text(encoding="utf-8")
+            gate = self.doc["features"][FEATURE]["qualification"]["exe_sha256"]
+            self.assertEqual(re.findall(r'kMeasuredClient = "([0-9a-f]{64})"', source), [gate])
+            self.assertEqual(gate, SHA)
+            named = set(re.findall(r'"(ui/[A-Za-z0-9]+)"', source))
+            self.assertEqual(named, {"ui/ConfirmRenderer", "ui/ConfirmFrameInsert", "ui/ConfirmUiApp"})
+            self.assertTrue(named <= set(self.doc["features"][FEATURE]["symbols"]))
+            self.assertIn('"ui.confirm/ConfirmRenderer"', source)
+            self.assertIn('"ui.confirm/GameUiFrameInsert"', source)
+            # The public header carries no game address or offset.
+            header = (ROOT / "native/core/abi/services/kiln_ui_confirm.h").read_text(encoding="utf-8")
+            self.assertFalse(re.findall(r"0x[0-9a-fA-F]{4,}", header))
 
     return ConfirmSigdbTest
 

@@ -103,6 +103,7 @@ internal static class ServiceNames
         "kiln.ui.ammo",
         "kiln.ui.blocks",
         "kiln.ui.chest",
+        "kiln.ui.confirm",
         "kiln.ui.hudline",
         "kiln.ui.input",
         "kiln.ui.inventory",

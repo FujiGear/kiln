@@ -1,10 +1,10 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "EMBER #14c step 1, dev.32.2: static-only qualification of the game's destructive confirmation dialog. No native call, hook, ABI or managed API. Python qualification: native/services/ui/tests/ui_confirm_sigdb_test.py. RVAs in comments are measured evidence, never fallback addresses. Confirmation has its own feature and independent function anchors; failed/missing/ambiguous guards must not disable other UI features. Measured-build qualification below is mandatory in addition to signatures.",
+  "comment": "EMBER #14c, dev.32.2: the game's destructive confirmation dialog. Step 1: static-only qualification. Step 2: kiln.ui.confirm (native/core/src/services/ui_native_confirm.cpp) hooks ui/ConfirmRenderer (raw: counts the game's own calls) and ui/ConfirmFrameInsert (mid: draws a mod's question) and reads ui/ConfirmUiApp; the other names are guards. Python qualification: native/services/ui/tests/ui_confirm_sigdb_test.py. RVAs in comments are measured evidence, never fallback addresses. Confirmation has its own feature and independent function anchors; failed/missing/ambiguous guards must not disable other UI features. Measured-build qualification below is mandatory in addition to signatures.",
   "symbols": {
     "ui/ConfirmRenderer": {
-      "comment": "Client 26430625 RVA 0xb8e960, size 0x741. Function scope only, not a fallback RVA or an installed hook. Win64: RCX answer*, RDX title, R8 body, R9 yes, entry RSP+0x28 no; four borrowed 24-byte GameText tuples. Entry saves r9 in rdi and r8 in rsi; Window pins r14=rdx and rbx=rcx.",
+      "comment": "Client 26430625 RVA 0xb8e960, size 0x741. Not a fallback RVA. Step 2: kiln.ui.confirm's raw hook on this entry (counts the game's own calls; Kiln calls it through the entry). Win64: RCX answer*, RDX title, R8 body, R9 yes, entry RSP+0x28 no; four borrowed 24-byte GameText tuples. Entry saves r9 in rdi and r8 in rsi; Window pins r14=rdx and rbx=rcx.",
       "find": [
         {
           "pattern": "48 8B C4 48 89 58 08 48 89 70 18 48 89 78 20 55 41 56 41 57 48 8D A8 88 F8 FF FF 48 81 EC 60 08 00 00 0F 29 70 D8 49 8B F9 0F 29 78 C8 49 8B F0"
@@ -146,7 +146,7 @@
       ]
     },
     "ui/ConfirmFrame": {
-      "comment": "Independent confirmation scope anchor for GameUiFrame (client RVA 0xbd0f90). Its Windows unwind records are chained; insertion +0x69b belongs to the same parent. No hook installed; candidate coexistence with other modals is not proven.",
+      "comment": "Independent confirmation scope anchor for GameUiFrame (client RVA 0xbd0f90). Its Windows unwind records are chained; insertion +0x69b belongs to the same parent. No hook on this entry (kiln.ui has its own); coexistence with other modals is not proven in a real game.",
       "find": [
         {
           "pattern": "40 55 53 57 41 54 48 8D 6C 24 88 48 81 EC 78 01 00 00 0F 29 BC 24 50 01 00 00 48 8B FA 48 8B D9 E8 1B 03 CD FF 4C 8B C7 48 8D 4C 24 60 48 8B D3 E8 2B BA E6 FF"
@@ -180,7 +180,7 @@
       ]
     },
     "ui/ConfirmFrameInsert": {
-      "comment": "Candidate only: GameUiFrame +0x69b (0xbd162b), before closing the outer native layout scope. UiApp remains published; suitability for every modal still requires a real client.",
+      "comment": "GameUiFrame +0x69b (0xbd162b), before closing the outer native layout scope. UiApp remains published. Step 2: kiln.ui.confirm's mid hook (draws one mod question a frame; reads and changes no register). Suitability for every modal still requires a real client.",
       "find": [
         {
           "scope": {
@@ -214,7 +214,7 @@
       ]
     },
     "ui/ConfirmCall1": {
-      "comment": "Vanilla direct call 1 at 0xb39b5d (parent +0x1ed) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; step 2 may observe these to defer mod drawing.",
+      "comment": "Vanilla direct call 1 at 0xb39b5d (parent +0x1ed) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites).",
       "find": [
         {
           "scope": {
@@ -235,7 +235,7 @@
       ]
     },
     "ui/ConfirmCall2": {
-      "comment": "Vanilla direct call 2 at 0xb55f3d (parent +0x1d9d) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; step 2 may observe these to defer mod drawing.",
+      "comment": "Vanilla direct call 2 at 0xb55f3d (parent +0x1d9d) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites).",
       "find": [
         {
           "scope": {
@@ -256,7 +256,7 @@
       ]
     },
     "ui/ConfirmCall3": {
-      "comment": "Vanilla direct call 3 at 0xc1f255 (parent +0xf35) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; step 2 may observe these to defer mod drawing.",
+      "comment": "Vanilla direct call 3 at 0xc1f255 (parent +0xf35) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites).",
       "find": [
         {
           "scope": {
@@ -277,7 +277,7 @@
       ]
     },
     "ui/ConfirmCall4": {
-      "comment": "Vanilla direct call 4 at 0xc600fe (parent +0x11ae) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; step 2 may observe these to defer mod drawing.",
+      "comment": "Vanilla direct call 4 at 0xc600fe (parent +0x11ae) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites).",
       "find": [
         {
           "scope": {
@@ -298,7 +298,7 @@
       ]
     },
     "ui/ConfirmCall5": {
-      "comment": "Vanilla direct call 5 at 0xc7ebfc (parent +0x14cc) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; step 2 may observe these to defer mod drawing.",
+      "comment": "Vanilla direct call 5 at 0xc7ebfc (parent +0x14cc) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites).",
       "find": [
         {
           "scope": {
@@ -319,7 +319,7 @@
       ]
     },
     "ui/ConfirmCall6": {
-      "comment": "Vanilla direct call 6 at 0xc7fb6f (parent +0xe8f) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; step 2 may observe these to defer mod drawing.",
+      "comment": "Vanilla direct call 6 at 0xc7fb6f (parent +0xe8f) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites).",
       "find": [
         {
           "scope": {
@@ -372,7 +372,7 @@
         "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
         "steam_build": 26430625,
         "level": "static",
-        "runtime_requirement": "The future adapter must require this exact client SHA as well as all ui.confirm anchors, even under permissive pattern policy (same rule as private UI values). This metadata does not implement a runtime gate. No runtime availability or modal coexistence is claimed in step 1."
+        "runtime_requirement": "kiln.ui.confirm (ui_native_confirm.cpp, kMeasuredClient) requires this exact client SHA as well as all ui.confirm anchors, even under permissive pattern policy (same rule as private UI values); ui_confirm_sigdb_test.py checks the two agree. No runtime availability or modal coexistence is claimed by static analysis."
       }
     }
   }

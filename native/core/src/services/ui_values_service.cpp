@@ -33,6 +33,7 @@
 #include "services/kiln_client.h"
 #include "services/kiln_items.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_ui_confirm.h"
 #include "ui_values_internal.h"
 
 namespace kiln::hooks::seh {
@@ -373,6 +374,58 @@ bool subscribe_frames(void (*fn)(uint64_t, void*), void* user) {
     return ui->subscribe_ui_tick(g_owner, &on_ui_tick, nullptr, &h) == KILN_OK;
 }
 
+// kiln.ui.confirm (0.2.0-dev.32.2): a UI tick subscription of its own on kiln.ui (subscribe_frames above has one slot),
+// never removed; its record lives for the process.
+struct UiTickSub {
+    void (*fn)(uint64_t, void*);
+    void* user;
+};
+void KILN_CALL on_ui_tick_sub(const KilnUiScreen* now, void* user) {
+    const auto* sub = static_cast<const UiTickSub*>(user);
+    if (sub && sub->fn && now) sub->fn(now->frame, sub->user);
+}
+bool subscribe_ui_tick(void (*fn)(uint64_t, void*), void* user) {
+    KilnUiScreen probe{};
+    if (!fn || !screen(&probe)) return false;  // also finds kiln.ui's table; unavailable = no game-UI integration
+    const KilnUiApi* ui = g_ui.load(std::memory_order_acquire);
+    if (!ui || ui->header.size < offsetof(KilnUiApi, subscribe_ui_tick) + sizeof(void*) || !ui->subscribe_ui_tick ||
+        !g_owner)
+        return false;
+    auto* sub = new UiTickSub{fn, user};
+    KilnHandle h = 0;
+    if (ui->subscribe_ui_tick(g_owner, &on_ui_tick_sub, sub, &h) == KILN_OK) return true;
+    delete sub;
+    return false;
+}
+
+// kiln.ui.confirm: the game's confirmation renderer bool(answer*, title, body, yes, no), called from the mid hook inside
+// the game's UI frame; and a mod's done callback after the frame. No C++ objects with destructors here (__try).
+using ConfirmFn = bool (*)(uint8_t*, const text::GameText*, const text::GameText*, const text::GameText*,
+                           const text::GameText*);
+bool call_confirm(uintptr_t fn, uint8_t* answer, const text::GameText* title, const text::GameText* body,
+                  const text::GameText* yes, const text::GameText* no, bool* keep) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        *keep = reinterpret_cast<ConfirmFn>(fn)(answer, title, body, yes, no);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.confirm: the game's confirmation dialog", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+bool call_confirm_done(KilnUiConfirmDoneFn fn, const KilnUiConfirmResult* r, void* user) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        fn(r, user);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.confirm done callback", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+
 // kiln.ui.inventory: kiln.ui's presses (subscribe_pointer_press, 0.2.0-dev.30), with the service's owner.
 bool subscribe_pointer(KilnUiPointerFn fn, void* user) {
     KilnUiScreen probe{};
@@ -534,6 +587,11 @@ void wire() {
     e.screen_target = &screen_target;
     e.call_game = &call_game;
     e.draw_hud_line = &draw_hud_line;
+    e.call_confirm = &call_confirm;
+    e.call_confirm_done = &call_confirm_done;
+    e.subscribe_ui_tick = &subscribe_ui_tick;
+    // kiln.ui.confirm's own measured-build gate (ui_native_confirm.cpp holds the SHA it was measured on)
+    e.image_is = [](const char* sha256) { return sha256 && image().sha256 == sha256; };
     e.log = [](int level, const char* text) { kiln::log::write(level, "kiln", text); };
     e.gate_noted = &gate_noted;  // the Gate (G15, ui_gate.cpp): each provider and Gem Forge change recorded under its mod
 }
@@ -554,10 +612,11 @@ bool init() {
                                             "ui.gemforge.inspect", "gems.sockets", "ui.gemforge.sources",
                                             "ui.tooltip.lines", "ui.tooltip.values", "ui.slots.click",
                                             "ui.inventory.panels", "ui.slots.tint", "ui.chest.buttons", "map.view",
-                                            "map.view.clip", "ui.hud.lines", "ui.hud.banner"};
+                                            "map.view.clip", "ui.hud.lines", "ui.hud.banner", "ui.confirm"};
     if (!env().layout_supported())
         for (uint32_t k = 0; k < kLists; ++k)
             if (row_of(k)) disable_kind(k, "private UI layout is not measured for this client image");
+    confirm_boot();  // kiln.ui.confirm: its row off on a client build the dialog was not measured on
     std::string on, off;
     for (const char* f : kFeatures) {
         std::string& to = sigdb::feature(f) ? on : off;
@@ -603,6 +662,11 @@ KILN_SERVICE(ui_chest, KILN_UI_CHEST_SERVICE, KILN_UI_CHEST_VERSION, kiln::uival
 
 // kiln.map v1 (GitHub issue 154): the world map's view; shares kiln.ui.values' environment and installers.
 KILN_SERVICE(map, KILN_MAP_SERVICE, KILN_MAP_VERSION, kiln::uivalues::map_table(), &inventory_init);
+
+// kiln.ui.confirm v1 (0.2.0-dev.32.2, EMBER #14c): a mod's question in the game's confirmation dialog; its hooks go in at
+// the first status or request.
+KILN_SERVICE(ui_confirm, KILN_UI_CONFIRM_SERVICE, KILN_UI_CONFIRM_VERSION, kiln::uivalues::confirm_table(),
+             &inventory_init);
 
 // Kiln.Blocks' notices in the game's HUD (0.2.0-dev.31.35): draw hooks go in at its first prepare.
 KILN_SERVICE(ui_hudline, KILN_UI_HUDLINE_SERVICE, KILN_UI_HUDLINE_VERSION, kiln::uivalues::hudline_table(), &hudline_init);
