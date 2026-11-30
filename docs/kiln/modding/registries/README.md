@@ -86,6 +86,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `impacts` | every projectile and area an ability or a creature spawns (a spell's bolt, an arrow, an explosion, a zone): its lifetime, push-back, size and gravity; its kind read-only | fields | [impacts.md](impacts.md) |
 | `world` | the world's build rules from its scene: no-build zones, the big dungeons' playable areas (restart) | fields, boxes | [world.md](world.md) |
 | `difficulty` | the bounds of the world's difficulty settings: each setting's lowest and highest value (restart) | fields | [difficulty.md](difficulty.md) |
+| `difficultyPresets` | the four named world-setting presets (since 0.2.0-dev.32.2): Default, Relaxed, Hard and Survival, each with 38 settings (restart; only the host needs the mod); the menu has separate copies | fields; identity read-only | [difficultyPresets.md](difficultyPresets.md) |
 | `limits` | numbers the game's code holds: the most Flame Altars, the gifting distance (restart) | fields | [limits.md](limits.md) |
 | `lootRules` | the world-wide rarity weights of random loot (one entry, `game:loot`) | fields | [lootRules.md](lootRules.md) |
 | `randomLoot` | every random loot table: its level rules and its own rarity weights | fields | [randomLoot.md](randomLoot.md) |
@@ -97,7 +98,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 the server's, a player's game builds its own from its own mods (textures, icons and models are a game client's), and no Gate view
 sends them across. `loaded` is `serverOnly`: the run-time writers' loaded scalars are the server world's.
 
-`items`, `recipes`, `loot`, `drops` and `balance` ship since 0.2.0-dev.31; the other fourteen since 0.2.0-dev.32; `movement` since 0.2.0-dev.32.1. `buffs` and `abilities` are kiln.gamedata's data under Kiln names: the data packs'
+`items`, `recipes`, `loot`, `drops` and `balance` ship since 0.2.0-dev.31; the other fourteen since 0.2.0-dev.32; `movement` since 0.2.0-dev.32.1; `difficultyPresets` since 0.2.0-dev.32.2. `buffs` and `abilities` are kiln.gamedata's data under Kiln names: the data packs'
 older `buffs` and `sequences` sections (the game's paths) keep working, and a registry edit is the later layer and wins (reported).
 They take no raw paths (a buff's configs are its raw map instead, `buffs.configs` below).
 
@@ -156,6 +157,14 @@ Kiln's settings service (`Kiln.Settings`, kiln.settings) reports the difficulty 
 (`Min`/`Max`, a bound another mod set here included) and, since 0.2.0-dev.32, limits no mod's value to them: for a value a
 Kiln mod sets outside them it widens the bound as that mod's own layer here (stage final, source `kiln.settings`) from the
 next start, so the game keeps the value ([services/settings.md](../../services/settings.md#no-limits-for-mods-since-020-dev32)).
+
+**Named presets** ([`difficultyPresets`](difficultyPresets.md), since 0.2.0-dev.32.2) are separate from those bounds: the four
+complete settings blocks `game:default`, `game:relaxed`, `game:hard` and `game:survival`. Their read-only `presetId` names them,
+never an array position; they cannot be added or removed. Edit them at `GameStart` through `RegistryStage.DifficultyPresets`
+or a data pack, then restart the host. The host sends the chosen settings block to clients, so joining players need no mod
+for these edits (`clients: "none"` for a registry-only pack). Custom settings are not a fifth preset. The settings menu has
+its **own preset copies**: it can still show the old numbers until the separate `difficultyUi` registry is available (not yet
+available). These edits do not change its slider steps or a running world's active settings.
 
 A mod's own hook of the same game check as a `limits` value (More Flame Altars' altars above 16 with `beyondSixteen`, next to
 `limits.maxAltars`) is never refused: both hooks stay in one chain and the first one answers. Kiln warns in kiln.log and reports
@@ -402,6 +411,7 @@ results remain snapshots. A resolved `Registries.Read(stage => ...)` frame is ex
 | `materials`, `terrainMaterials` | Not supported: a mod adds a material with a `buildingMaterials` or `terrainMaterials` block (kiln.worldtables gives it one of the free ids) | Not supported: every saved world's cells name it |
 | `spawns` | Not supported: a spawner is a template the world's scene places; a mod adds one as a template of its own placed by its code | Not supported: the scene places it (`maxAlive: 0` is the game's "no limit", not off) |
 | `movement` | Not supported: the game makes every player's character from its own player template (`game:1_player`) | Not supported: every player's character is made from it |
+| `difficultyPresets` | Not supported: the four named preset identities are fixed; Custom is a separate settings mode | Not supported: the host must be able to find each named preset |
 
 A registry that takes no add or remove refuses one with its reason, in kiln.log and registry.json (`skills: entries are not
 added to this registry (A mod adds skill nodes through Kiln's skill tree service ...)`); each registry's page lists it under
@@ -788,7 +798,7 @@ refunds): what the client sees is the outcome, a hit that hurt less, a creature 
 
 | Fields / operation | `clients` | Why |
 |---|---|---|
-| `loot`, `drops`, `creatures`, `arsenals`, `buffs` (but `buffs.magnitude`), `impacts`, `lootRules`, `randomLoot`; any `serverOnly` field (including the read-only balance gear constants, which cannot be edited) | `none` | Only the server needs the values. |
+| `loot`, `drops`, `creatures`, `arsenals`, `buffs` (but `buffs.magnitude`), `impacts`, `lootRules`, `randomLoot`, `difficultyPresets`; any `serverOnly` field (including the read-only balance gear constants, which cannot be edited) | `none` | Only the server needs the values. |
 | Synced `items` / `recipes` / `abilities` fields (`now` or `worldLoad`), `perks.value` and `perks.armor.*`, `skills.cost`, `buffs.magnitude` (its tooltip row), `movement.stepHeight.*`, `fallDamage.*`, `discoveryRange` | `kiln` for matching UI/prediction; `none` deliberately permits vanilla UI/prediction | Kiln clients get server layers; vanilla clients do not. |
 | Client-needed `balance`, `world`, `difficulty` and `limits` fields (`restart`), `movement.slope.*` | `mod`, with `side: "both"` | Each process must bake its own matching value/settings and load order; `kiln` alone cannot transfer it. |
 | Client-only fields (`localOnly`, currently `recipes.unlock`) | `mod`, with `side: "both"` | The client's own mod supplies them; a dedicated server refuses client-only edits. |
