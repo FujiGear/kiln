@@ -566,6 +566,70 @@ void personal_docs_join(const std::string& dir) {
     }
 }
 
+// An old document's list element or leaf edit whose result overflows (registry: an edit whose result overflows is reported) leaves
+// the element as it was and is logged once, naming its registry field, inside EMBER #11's list_rows too: a shared document's step
+// runs over this game's list and over the shared one (an overflow only the shared list has is reported as well), a personal one's
+// over this game's list only.
+void old_list_overflow_names_its_field(const std::string& dir) {
+    static std::vector<std::string> warnings;
+    struct Reset {
+        ~Reset() { set_op_warning_log(nullptr); }
+    } reset;
+    auto doc = [](const std::string& mod, json sets, bool personal) {
+        boothook::OldDoc d;
+        d.mod = mod, d.key = "zones", d.res = key_of(kBalance, "keen::BalancingTable"), d.type = "keen::BalancingTable";
+        for (auto& [path, value] : sets.items()) d.sets.emplace_back(path, value);
+        d.personal = personal;
+        return d;
+    };
+    const json overflow = {{"buildzoneSizesPerAltarLevel[*].x", {{"mul", 1e308}}}, {"altarsPerFlameLevel[1]", {{"mul", 1e19}}}};
+    struct Case {
+        std::string what;
+        std::vector<boothook::OldDoc> docs;
+        double x0;    // this game's buildzoneSizesPerAltarLevel[0].x after the documents
+        int64_t a1;   // this game's altarsPerFlameLevel[1]
+    };
+    const std::vector<Case> cases = {
+        {"a shared document", {doc("big", overflow, false)}, 40, 2},
+        {"a personal document", {doc("big", overflow, true)}, 40, 2},
+        {"a shared document over a personal one's lists",
+         {doc("looks", {{"buildzoneSizesPerAltarLevel[*].x", {{"mul", 2}}}, {"altarsPerFlameLevel[1]", {{"add", 1}}}}, true), doc("big", overflow, false)}, 80, 3},
+        {"a shared document whose overflow only the shared list has",
+         {doc("looks", {{"buildzoneSizesPerAltarLevel[*].x", {{"mul", 0}}}, {"altarsPerFlameLevel[1]", {{"mul", 0}}}}, true), doc("big", overflow, false)}, 0, 0},
+    };
+    for (const Case& c : cases) {
+        warnings.clear();
+        set_op_warning_log([](const std::string& why) { warnings.push_back(why); });  // also forgets the fields warned about before
+        TreeView view = world();
+        view.values[kBalance]["altarsPerFlameLevel"] = json::array({1, 2, 3});
+        Files files;
+        stage::Runner r(env_of(&view, &files, dir, &sections));  // registry content: the stage reads the base and runs the old documents
+        std::vector<OldWrite> got;
+        r.run([&](model::Model& m) { return got = boothook::old_writes(c.docs, m); });
+        check(!got.empty(), c.what + ": the old documents ran");
+        std::string all;
+        for (const std::string& w : warnings) all += "\n  " + w;
+        auto warned = [&](const std::string& text) {
+            return std::count_if(warnings.begin(), warnings.end(), [&](const std::string& w) { return w.rfind(text, 0) == 0; });
+        };
+        check(warnings.size() == 2, c.what + ": one warning per overflowing field:" + all);
+        check(warned("balance.buildzoneSizesPerAltarLevel[].x: the result is not a finite number") == 1,
+              c.what + ": a list leaf's overflow names its registry field:" + all);
+        check(warned("balance.altarsPerFlameLevel: the result ") == 1, c.what + ": a list element's overflow names its registry field:" + all);
+        const Value* zones = nullptr;
+        const Value* altars = nullptr;
+        for (const OldWrite& w : got) {
+            if (w.field.registry != "balance" || !w.op.set) continue;
+            if (w.field.field == "buildzoneSizesPerAltarLevel") zones = &w.op.value;
+            if (w.field.field == "altarsPerFlameLevel") altars = &w.op.value;
+        }
+        const Value* x0 = zones && zones->kind == Value::List && zones->list.size() == 3 ? zones->list[0].leaf("x") : nullptr;
+        check(x0 && x0->as_double() == c.x0, c.what + ": the overflowing leaf keeps its value: " + (zones ? zones->text_of() : "no row"));
+        check(altars && altars->kind == Value::List && altars->list.size() == 3 && altars->list[1] == Value::integer(c.a1),
+              c.what + ": the overflowing element keeps its value: " + (altars ? altars->text_of() : "no row"));
+    }
+}
+
 void client_only_report_is_additive() {
     const Schema schema = generated_schema(); Result result; ReportMeta meta;
     Refusal bad{"bad", "content/bad.json", Stage::Alter, 7, "existing refusal", "", "balance", "game:balance", "levelCap"};
@@ -4308,7 +4372,7 @@ int main(int argc, char** argv) {
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
         {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
-        {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"personal_docs_join", [&] { personal_docs_join(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
+        {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"personal_docs_join", [&] { personal_docs_join(dir); }}, {"old_list_overflow_names_its_field", [&] { old_list_overflow_names_its_field(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
 
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},
