@@ -1033,8 +1033,8 @@ pub fn install(dirs: &DataDirs, c: &Crucible, game: Option<&GameInstall>, req: &
 
 /// "Update your profile from the pack" for a pack the player made here ([`Preview::own`]): downloads what the Library
 /// lacks of a version of it (as an install does, every file checked), then the pack's own profile takes that version's
-/// mods ([`studio::update_own_from`]: a copy of the profile and a save backup first). The version must belong to the
-/// Crucible pack the Studio source published to.
+/// mods ([`pack::update_own`]: a copy of the profile and a save backup first). The version must belong to the Crucible
+/// pack the Studio source published to, as its signed index says.
 pub fn own_update(dirs: &DataDirs, c: &Crucible, studio_id: &str, version_id: &str, progress: &mut dyn Progress) -> Result<pack::OwnUpdate> {
     let s = studio::read_source(&studio::dir_of(dirs, studio_id)?)?;
     let mine = s.published.as_ref().map(|p| p.pack.clone()).ok_or_else(|| err(ErrorCode::Refused, format!("{} is not on Crucible yet.", s.name)))?;
@@ -1042,7 +1042,7 @@ pub fn own_update(dirs: &DataDirs, c: &Crucible, studio_id: &str, version_id: &s
     if ix.id != s.id || ix.crucible.as_ref().and_then(|x| x.pack.as_deref()) != Some(mine.as_str()) {
         return Err(err(ErrorCode::Refused, "That version belongs to another pack."));
     }
-    studio::update_own_from(dirs, studio_id, &done.file, Some(&done.sha256), &mut Scaled { inner: progress, from: 0.6, to: 1.0 })
+    pack::update_own(dirs, &s.profile, &done.file, Some(&done.sha256), &mut Scaled { inner: progress, from: 0.6, to: 1.0 })
 }
 
 /// "Download missing mods": downloads from Crucible what an instance's profile loads from its installed version and the

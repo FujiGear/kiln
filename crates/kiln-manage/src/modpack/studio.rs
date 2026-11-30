@@ -529,9 +529,11 @@ pub fn own_diff(profile: &crate::profile::Profile, ix: &pack::PackIndex) -> Vec<
 }
 
 /// The Studio source a version of a pack was made from on this PC, with its profile (None: the player did not make it
-/// here, or its profile is gone). A Crucible pack (`crucible_pack`, else the index's own Crucible reference) is matched
-/// by the Crucible pack the source published to, never by the index id alone (another creator may use the same one); a
-/// pack file without a Crucible reference by the pack's id.
+/// here, or its profile is gone). A Crucible pack (`crucible_pack`: the pack Crucible answered with) is matched by the
+/// Crucible pack the source published to, never by the index id alone (another creator may use the same one). A pack
+/// file (`crucible_pack` None) names any pack it likes, its id and its own Crucible reference alike: it is matched by
+/// its Crucible reference, else its id, and only while the Library already has every mod a game client takes from it
+/// ([brings_nothing_new]), so another creator's pack with the same id never skips the install's question.
 pub fn own_of(dirs: &DataDirs, crucible_pack: Option<&str>, ix: &pack::PackIndex) -> Result<Option<OwnPack>> {
     let on_crucible = crucible_pack.or_else(|| ix.crucible.as_ref().and_then(|c| c.pack.as_deref()));
     for s in list(dirs)? {
@@ -539,7 +541,7 @@ pub fn own_of(dirs: &DataDirs, crucible_pack: Option<&str>, ix: &pack::PackIndex
             Some(p) => s.published.as_ref().is_some_and(|x| x.pack == p),
             None => s.id == ix.id,
         };
-        if !hit {
+        if !hit || (crucible_pack.is_none() && !brings_nothing_new(dirs, ix)?) {
             continue;
         }
         let Ok(p) = crate::profile::get(dirs, &s.profile) else { continue };
@@ -548,9 +550,18 @@ pub fn own_of(dirs: &DataDirs, crucible_pack: Option<&str>, ix: &pack::PackIndex
     Ok(None)
 }
 
-/// "Update your profile from the pack": the pack's own profile takes the mods of a version of the pack (a file of it,
-/// e.g. the one Crucible's [crate::crucible::own_update] put together), after a copy of the profile and a save backup of
-/// each game it is loaded on ([pack::update_own]). The version must be this pack's.
+/// True when the Library has every mod of a pack a game client takes (by kind, id and build): the pack brings no code
+/// this PC does not have yet. What a pack file of the player's own pack is, whatever it names.
+fn brings_nothing_new(dirs: &DataDirs, ix: &pack::PackIndex) -> Result<bool> {
+    let have: std::collections::BTreeSet<(ModKind, String, String)> = crate::library::list(dirs, None)?.into_iter()
+        .flat_map(|e| e.versions.into_iter().map(move |v| (e.kind, e.id.clone(), v.hash))).collect();
+    Ok(ix.mods.iter().filter(|m| m.env().client != Need::Unsupported).all(|m| have.contains(&(m.kind, m.id.clone(), m.hash.clone()))))
+}
+
+/// "Update your profile from the pack" from a pack file: the pack's own profile takes the file's mods, after a copy of
+/// the profile and a save backup of each game it is loaded on ([pack::update_own]). The file must name this pack and
+/// bring no mod the Library lacks ([own_of]'s rule for files: a file can name any pack). A Crucible version goes
+/// through [crate::crucible::own_update] (its signed index names its pack).
 pub fn update_own_from(dirs: &DataDirs, studio_id: &str, zip_file: &Path, sha256: Option<&str>, progress: &mut dyn Progress) -> Result<pack::OwnUpdate> {
     let s = read_source(&dir_of(dirs, studio_id)?)?;
     // a pack put together for game clients lacks the server-only mods' files
@@ -559,6 +570,9 @@ pub fn update_own_from(dirs: &DataDirs, studio_id: &str, zip_file: &Path, sha256
     let mine = s.published.as_ref().map(|p| p.pack.as_str());
     if ix.id != s.id || (theirs.is_some() && theirs != mine) {
         return Err(err(ErrorCode::Refused, format!("That version belongs to another pack than {}.", s.name)));
+    }
+    if !brings_nothing_new(dirs, &ix)? {
+        return Err(err(ErrorCode::Refused, format!("That file has mods your Library does not have, so it may be another creator's pack named like {}: install it as a copy instead.", s.name)));
     }
     pack::update_own(dirs, &s.profile, zip_file, sha256, progress)
 }

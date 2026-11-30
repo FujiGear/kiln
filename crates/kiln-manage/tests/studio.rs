@@ -613,3 +613,32 @@ fn a_pack_file_of_your_own_pack_offers_your_own_profile() {
     assert!(pack::inspect(&dirs, &built.file, None).unwrap().own.is_some_and(|o| o.studio == "ember-run"));
     assert_eq!(studio::update_own_from(&dirs, &other.source.id, &built.file, None, &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
 }
+
+/// A pack file names any pack it likes (its id, a Crucible reference): another creator's "Ember run" built on their PC,
+/// with a mod this Library has never seen, is not the player's own pack, and Update your profile from the pack refuses
+/// it. Its mods would come in without the install's "runs code from other people" question.
+#[test]
+fn a_pack_file_with_your_packs_id_and_mods_you_lack_is_not_yours() {
+    let t = tmp("own-other");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let own = st.source.profile.clone();
+    let before = profile::get(&dirs, &own).unwrap();
+    // the friend's pack: the same name, so the same id, and a mod of their own
+    let friend = DataDirs::at(t.0.join("friend"));
+    let refs = import(&friend, &[kiln_mod(&t.0.join("f"), "alpha", "1.0.0"), kiln_mod(&t.0.join("f"), "delta", "1.0.0")]);
+    let mut fp = profile::create(&friend, "Ember run", None).unwrap();
+    fp.mods.kiln = vec![pm(&refs, "alpha", true), pm(&refs, "delta", true)];
+    profile::save(&friend, &fp).unwrap();
+    let fst = studio::create(&friend, &NewPack { name: "Ember run".into(), from: Some(fp.id.clone()), id: None }).unwrap();
+    assert_eq!(fst.source.id, st.source.id);
+    let theirs = studio::build(&friend, &fst.dir, None, &mut NoProgress).unwrap();
+
+    let p = pack::inspect(&dirs, &theirs.file, Some(&theirs.sha256)).unwrap();
+    assert!(p.own.is_none(), "{:?}", p.own);
+    assert!(p.missing.iter().any(|m| m.id == "delta"));
+    assert_eq!(studio::update_own_from(&dirs, "ember-run", &theirs.file, Some(&theirs.sha256), &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
+    let after = profile::get(&dirs, &own).unwrap();
+    assert_eq!((after.generation, after.mods), (before.generation, before.mods), "the profile is as it was");
+    assert!(!library::list(&dirs, None).unwrap().iter().any(|e| e.id == "delta"), "nothing of the file came in");
+}
