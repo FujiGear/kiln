@@ -246,9 +246,10 @@ uint32_t classify_live(uintptr_t a, uintptr_t stop, uintptr_t* end, RegionTypes<
 // and keep it past the unmap. So the unload leaves a tombstone over the image's range: an add that overlaps one is refused
 // while it lives (the answer is given, not kept), and so is an add whose answer was asked before a load or an unload since
 // (`seen`, the generation then: it may describe an image that is gone, or another one at the same base). A load over the
-// range clears its tombstone, and the new module is added the normal way. At most kTombs tombstones live, the oldest makes
-// room (that drops only the guard against an add, never brings an entry back); while none lives a lookup pays one relaxed
-// load for them. Every load and unload moves the generation (RegionTypes and module_caller's memory go with it).
+// range clears its tombstone, and the new module is added the normal way. At most kTombs tombstones live; the oldest whose
+// image is gone makes room (review-mu: a FreeLibrary that unloads a module's dependencies tells them all before it unmaps
+// the module itself), the oldest only when every image is still mapped (that drops only the guard against an add, never
+// brings an entry back); while none lives a lookup pays one relaxed load for them. Every load and unload moves the generation (RegionTypes and module_caller's memory go with it).
 constexpr uint32_t kDllLoaded = 1, kDllUnloaded = 2;  // LDR_DLL_NOTIFICATION_REASON_LOADED, _UNLOADED
 
 // `Mod`: lo, hi (its image) and kiln (Kiln's own image), and whatever else the caller keeps (hooks_gate.cpp: the file name)
@@ -285,8 +286,10 @@ public:
 
     // the loader's notification (on_module_change, its lock held: no allocation here): kDllUnloaded removes the entries over
     // [base, base + size) and leaves a tombstone over them; kDllLoaded clears the tombstones there and removes an entry there
-    // (an older image's); anything else only moves the generation
-    void note(uint32_t reason, uintptr_t base, size_t size) {
+    // (an older image's); anything else only moves the generation. `mapped(lo)`: whether an image is still mapped at a
+    // tombstone's base (asked only with every slot in use, oldest first: the oldest whose image is gone makes room)
+    template <class Mapped>
+    void note(uint32_t reason, uintptr_t base, size_t size, Mapped&& mapped) {
         std::unique_lock l(mu_);
         const uint64_t g = gen_.load(std::memory_order_relaxed) + 1;
         if (base && (reason == kDllLoaded || reason == kDllUnloaded)) {
@@ -294,7 +297,7 @@ public:
             const auto [first, last] = overlap_locked(lo, hi);
             if (reason == kDllUnloaded) {
                 for (auto it = first; it != last; ++it) lo = std::min(lo, it->lo), hi = std::max(hi, it->hi);
-                entomb_locked(lo, hi, g);
+                entomb_locked(lo, hi, g, mapped);
             } else {
                 for (Tomb& t : tombs_)
                     if (t.hi && lo < t.hi && t.lo < hi) t = Tomb{};
@@ -334,14 +337,23 @@ private:
             if (t.hi && lo < t.hi && t.lo < hi) return true;
         return false;
     }
-    void entomb_locked(uintptr_t lo, uintptr_t hi, uint64_t g) {
+    // a free slot, else the oldest tombstone whose image is gone (review-mu: the loader tells a FreeLibrary's dependencies
+    // before it unmaps the module itself, so the oldest may be a module still in its window), else the oldest
+    template <class Mapped>
+    void entomb_locked(uintptr_t lo, uintptr_t hi, uint64_t g, Mapped& mapped) {
         Tomb* slot = nullptr;
         for (Tomb& t : tombs_)
             if (!slot && !t.hi) slot = &t;
         if (!slot) {
-            slot = &tombs_[0];
-            for (Tomb& t : tombs_)
-                if (t.gen < slot->gen) slot = &t;
+            std::array<Tomb*, kTombs> by_age;  // every slot in use: each holds a distinct generation
+            for (size_t i = 0; i < kTombs; ++i) by_age[i] = &tombs_[i];
+            std::sort(by_age.begin(), by_age.end(), [](const Tomb* x, const Tomb* y) { return x->gen < y->gen; });
+            slot = by_age[0];
+            for (Tomb* t : by_age)
+                if (!mapped(t->lo)) {
+                    slot = t;
+                    break;
+                }
         }
         *slot = Tomb{lo, hi, g};
     }

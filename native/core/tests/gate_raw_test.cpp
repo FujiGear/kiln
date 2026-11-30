@@ -1276,7 +1276,7 @@ struct Loader {
             for (size_t i = p; i < p + n; ++i) page[i] = Page{Kind::image, p};
             ++epoch;
         }
-        table.note(kiln::hooks::kDllLoaded, at(p), n * kPage);
+        table.note(kiln::hooks::kDllLoaded, at(p), n * kPage, [this](uintptr_t lo) { return mapped_at(lo); });
     }
     // FreeLibrary: the loader tells (the image still mapped), then unmaps it
     void tell_unload(size_t p) {
@@ -1285,7 +1285,7 @@ struct Loader {
             std::lock_guard l(mu);
             n = images.at(p).count;
         }
-        table.note(kiln::hooks::kDllUnloaded, at(p), n * kPage);
+        table.note(kiln::hooks::kDllUnloaded, at(p), n * kPage, [this](uintptr_t lo) { return mapped_at(lo); });
     }
     void unmap(size_t p) {
         std::lock_guard l(mu);
@@ -1295,6 +1295,11 @@ struct Loader {
         ++epoch;
     }
     void unload(size_t p) { tell_unload(p), unmap(p); }
+    // image_mapped_at: an image still at a tombstone's base
+    bool mapped_at(uintptr_t lo) {
+        std::lock_guard l(mu);
+        return inside(lo) && page[index(lo)].kind == Kind::image;
+    }
     // VirtualAlloc / VirtualFree of n pages at page p (private memory, guard pages, freed): no loader
     void set(size_t p, size_t n, Kind k) {
         std::lock_guard l(mu);
@@ -1570,10 +1575,11 @@ void test_module_load_again() {
 void test_module_tombstones() {
     using Table = kiln::hooks::ModuleTable<Loader::Mod>;
     Table t;
+    auto gone = [](uintptr_t) { return false; };  // every unloaded image unmapped since
     auto base = [](size_t i) { return uintptr_t{0x10000000} + i * 0x100000; };
     for (size_t i = 0; i < 70; ++i) {
         t.add(Loader::Mod{base(i), base(i) + 0x10000, false, "m.dll"}, t.gen());
-        t.note(kiln::hooks::kDllUnloaded, base(i), 0x10000);
+        t.note(kiln::hooks::kDllUnloaded, base(i), 0x10000, gone);
     }
     check(t.tombstones() == 64, "70 unloads: 64 tombstones");
     check(!t.entombed(base(0)) && !t.entombed(base(5) + 8) && t.entombed(base(6)) && t.entombed(base(69) + 0xfff8),
@@ -1587,13 +1593,41 @@ void test_module_tombstones() {
     check(t.add(Loader::Mod{base(80), base(80) + 0x10000, false, "m.dll"}, t.gen() - 1) == Table::Added::moved,
           "an answer asked before the last load or unload is not kept");
     const uint64_t g = t.gen();
-    t.note(kiln::hooks::kDllLoaded, base(10), 0x10000);
+    t.note(kiln::hooks::kDllLoaded, base(10), 0x10000, gone);
     check(t.tombstones() == 63 && !t.entombed(base(10)) && t.gen() == g + 1, "a load clears the tombstones over its range and moves the generation");
-    t.note(0, 0, 0);
+    t.note(0, 0, 0, gone);
     check(t.gen() == g + 2 && t.tombstones() == 63, "a notification of anything else moves the generation only");
     Table u;
-    u.note(kiln::hooks::kDllUnloaded, base(1), 0);  // no size told
+    u.note(kiln::hooks::kDllUnloaded, base(1), 0, gone);  // no size told
     check(u.entombed(base(1)) && !u.entombed(base(1) + 1), "an unload without its size: a tombstone over its base");
+}
+
+// review-mu: the loader tells a FreeLibrary's dependencies before it unmaps the module itself (win1 probe, Windows 11: mshtml.dll's
+// 18 unloads, up to 4 images told and still mapped at once). With every tombstone slot in use the oldest tombstone whose
+// image is gone makes room (`mapped`: the image still at the tombstone's base, VirtualQuery on Windows), oldest first; only
+// when every image is still mapped does the oldest go. 65 unloads of images still mapped and 1 of an image gone since
+void test_module_tombstone_eviction() {
+    using Table = kiln::hooks::ModuleTable<Loader::Mod>;
+    Table t;
+    auto base = [](size_t i) { return uintptr_t{0x10000000} + i * 0x100000; };
+    std::set<uintptr_t> mapped;
+    int asked = 0;
+    auto still = [&](uintptr_t lo) { return ++asked, mapped.count(lo) != 0; };
+    auto unload = [&](size_t i) {
+        mapped.insert(base(i));  // told while still mapped
+        t.note(kiln::hooks::kDllUnloaded, base(i), 0x10000, still);
+    };
+    for (size_t i = 0; i < 64; ++i) unload(i);
+    mapped.erase(base(10));  // #10 unmapped since; the other 63 still mapped
+    check(t.tombstones() == 64 && asked == 0, "64 unloads: 64 tombstones, no image asked about while a slot was free");
+    unload(64);
+    check(t.tombstones() == 64 && !t.entombed(base(10)) && t.entombed(base(0)) && t.entombed(base(64)),
+          "a 65th unload: the tombstone whose image is gone makes room, not the oldest (still mapped)");
+    check(t.add(Loader::Mod{base(0), base(0) + 0x10000, false, "top.dll"}, t.gen()) == Table::Added::tombstoned,
+          "...so an add of the oldest image, still mapped, is still refused");
+    unload(65);
+    check(t.tombstones() == 64 && !t.entombed(base(0)) && t.entombed(base(1)) && t.entombed(base(65)),
+          "a 66th unload with every image still mapped: the oldest makes room");
 }
 
 // module_caller's memory (raw_read_path.h CallerCache): forgotten when the generation moves, never a module the table did
@@ -2330,6 +2364,7 @@ int main() {
     test_module_readd();
     test_module_load_again();
     test_module_tombstones();
+    test_module_tombstone_eviction();
     test_module_caller_cache();
     test_module_concurrency();
     test_strict_slot_refund();

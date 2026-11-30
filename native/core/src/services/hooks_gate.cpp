@@ -211,10 +211,17 @@ struct DllNotice {
     ULONG size;             // SizeOfImage
 };
 
+// whether an image is still mapped at a tombstone's base (its unmap still to come): one VirtualQuery, which takes no lock of
+// the loader's and allocates nothing; asked only when every tombstone slot is in use
+bool image_mapped_at(uintptr_t base) {
+    MEMORY_BASIC_INFORMATION mbi{};
+    return VirtualQuery(reinterpret_cast<const void*>(base), &mbi, sizeof mbi) && mbi.State != MEM_FREE && mbi.Type == MEM_IMAGE;
+}
+
 // with the loader's lock held: only the table's lock is taken (nothing under it calls into the loader), nothing allocated
 void CALLBACK on_module_change(ULONG reason, const void* data, void*) {
     const auto* d = static_cast<const DllNotice*>(data);
-    g_table.note(reason, d ? reinterpret_cast<uintptr_t>(d->base) : 0, d ? d->size : 0);
+    g_table.note(reason, d ? reinterpret_cast<uintptr_t>(d->base) : 0, d ? d->size : 0, image_mapped_at);
 }
 
 // once, outside every lock of this file (the loader takes its own lock to register)
