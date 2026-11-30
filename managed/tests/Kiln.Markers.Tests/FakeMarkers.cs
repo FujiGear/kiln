@@ -335,7 +335,8 @@ internal sealed class FakeBackend : IKilnBackend
     public void Log(ulong owner, LogLevel level, string text) => Lines.Add($"{level}: {text}");
     public unsafe nint Service(string name, uint minVersion) =>
         name == MarkersNative.Service && FakeMarkers.Table != null && FakeMarkers.Table->Header.Version >= minVersion ? (nint)FakeMarkers.Table
-        : name == MarkersNative.BridgeService && FakeBridge.Table != null ? (nint)FakeBridge.Table : 0;
+        : name == MarkersNative.BridgeService && FakeBridge.Table != null ? (nint)FakeBridge.Table
+        : name == PinsNative.Service && FakePins.Table != null ? (nint)FakePins.Table : 0;
     public ulong OwnerCreate(string id) => 4242;
 }
 
@@ -359,6 +360,10 @@ public abstract class MarkersFixture : IDisposable
         MarkersNative.Forget();
         Markers.ForgetSubscription();
         MarkerAnchors.ForgetAll();
+        FakePins.Free();  // a pins test installs its own
+        PinsNative.Forget();
+        PinEvents.Forget();
+        PinRequests.ForgetAll();
         _dir = Path.Combine(Path.GetTempPath(), "kiln-markers-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_dir);
     }
@@ -397,6 +402,10 @@ public abstract class MarkersFixture : IDisposable
         FakeMarkers.Free();
         MarkersNative.Forget();
         Markers.ForgetSubscription();
+        FakePins.Free();
+        PinsNative.Forget();
+        PinEvents.Forget();
+        PinRequests.ForgetAll();
         Capabilities.Reset();
         Kiln.Backend.Current = _previous;
         try { Directory.Delete(_dir, recursive: true); } catch { /* temp */ }

@@ -64,6 +64,9 @@
       "2": { "wrap": "method" },
       "3": { "wrap": "method" }
     } },
+    "docs/kiln/services/pins.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["uint chestIcon"] }
+    } },
     "docs/kiln/services/npc-speech.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId npc"] },
       "2": { "wrap": "method", "stubs": ["EntityId npc", "HashSet<EntityId> fed", "void Feed(EntityId npc, EntityId player) { }"] },

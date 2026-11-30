@@ -9,13 +9,56 @@ Sharing pins is a mod's choice, not automatic framework replication.
 ## Availability
 
 The native contract is [kiln_pins.h](../../../native/core/abi/services/kiln_pins.h). This build implements all six
-members: `status`, `snapshot`, `subscribe`, `unsubscribe`, `create` and `remove`. There is no managed facade yet.
+members: `status`, `snapshot`, `subscribe`, `unsubscribe`, `create` and `remove`. C# mods use `Markers.Pins` in
+Kiln.Markers ([From a mod](#from-a-mod)).
 
 Status exposes separate read, events, create and remove capability bits. Read requires the client executable guards,
 checked layout, lifecycle/tick support and a safely copied current registry. Events require owner validation and the
 core's retirement observer. Writes additionally require both qualified mutation functions and the client Pre drain.
 Before the first valid sample, in menus, after world stop or a bad read, snapshot and new writes are unavailable
 rather than using stale pins. A later valid sample can recover.
+
+## From a mod
+
+Kiln.Markers wraps the service as `Markers.Pins` (since 0.2.0-dev.32.2). It is client only, like the service: on a
+dedicated server `Markers.Pins.Status` has `Capabilities` `None` and says why in `Detail`, `Snapshot` is empty and
+requests come back `Unavailable`. Nothing throws for that.
+
+```csharp
+var status = Markers.Pins.Status;
+if (!status.Capabilities.HasFlag(PinCapabilities.Create)) { Log.Info($"map pins: {status.Detail}"); return; }
+foreach (var pin in Markers.Pins.Snapshot()) Log.Info($"{pin.DisplayName} at {pin.Position} ({pin.Id})");
+var watch = Markers.Pins.Subscribe(e => Log.Info($"pin {e.Kind}: {(e.After ?? e.Before)?.DisplayName}"));  // Dispose stops it
+
+var made = await Markers.Pins.CreateAsync(new PinSpec(new WorldPosition(3670.5, 820, 1500.25), chestIcon, PinColour.Yellow, "Boss gate"));
+if (!made.Ok) { Log.Warn($"no pin: {made.Reason}"); return; }  // Invalid, QueueFull, Full, NotReady, ...
+var removed = await Markers.Pins.RemoveAsync(made.Pin!.Id);
+if (!removed.Ok) Log.Warn($"the pin stays: {removed.Reason}");
+```
+
+`chestIcon` is a marker-type id: the `MarkerIcon.Id` of a `Markers.Icons` icon (`icon_chest` is the game's chest pin),
+or an existing pin's `Type`.
+
+- **Records.** A `Pin` is a copy: its `Id` (a `PinId`: Kiln's epoch and serial, `0x...` as text; never a slot, stale
+  after a reload, never saved), its `Position` in the `WorldPosition` metres Kiln.Markers uses everywhere (the stored
+  32.32 value / 2^32, exact within ±2^21 m), `Type`, `Colour` (`PinColour`, the game's eight names White to Black),
+  `Name` (the UTF-8 of its counted bytes, may be empty) and `DisplayName` (the name, or "Map pin": never empty).
+  `Snapshot` returns an immutable list.
+- **Creating.** A `PinSpec`'s position becomes 32.32, rounded to the nearest 2^-32 m. NaN, an infinity or a value
+  outside [-2^31, 2^31) m, a colour outside White to Black and a name over 128 bytes of UTF-8 (or with a lone
+  surrogate) come back `Invalid` at once, before anything is queued; a type the game does not have comes back `Invalid`
+  from the service's own check.
+- **Results.** Kiln's error rule: every refusal is a completed `PinResult` with `Ok` false and a `Reason` that starts
+  with its `Status`: `NotFound`, `Full`, `NotReady`, `Cancelled` and `GameRefused` from the service's answer, and
+  `QueueFull`, `Unavailable` and `Invalid` before anything was queued. `NativeResult` is the game's create byte;
+  `OutcomeUncertain` is true when a fault stopped the game's call (`UINT32_MAX`): it may have applied. Null arguments,
+  `default(PinId)` and a call outside a mod's code throw, as elsewhere in Kiln.Markers.
+- **Threads.** Any thread. A request's task completes at a later client Pre on the main thread; its continuations run
+  asynchronously, never inside kiln.pins' callback. Handlers run on the client's main thread at Post, as code of the
+  mod that subscribed; one that throws is logged and removed, and a mod's handlers go when it unloads.
+- **Unload.** kiln.pins drops a revoked owner's work and never calls it back, so Kiln.Markers completes that mod's
+  waiting tasks `Cancelled` when it unloads (a request already running at that moment may still have applied: read the
+  snapshot). No callback handle stays behind, and an unload never removes a pin.
 
 ## Creating and removing pins
 

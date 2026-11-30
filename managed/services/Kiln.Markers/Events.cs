@@ -177,6 +177,16 @@ internal sealed class MarkerHandlers<T>(string name) where T : Delegate
         }
     }
 
+    /// <summary>Tests: every handler goes (the next test's fake table starts clean).</summary>
+    public void Clear()
+    {
+        lock (_lock)
+        {
+            _items = [];
+            _watched.Clear();
+        }
+    }
+
     private void Drop(ModContext mod)
     {
         lock (_lock)
