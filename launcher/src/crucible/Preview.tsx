@@ -353,7 +353,8 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
   const footer = own ? (
     <>
       <Button variant="ghost" onClick={close} disabled={!!ownBusy}>{t("common.cancel")}</Button>
-      <OwnPackButtons own={own} busy={ownBusy} block={ownBlock} onPlay={() => void playOwn()} onUpdate={() => void updateOwn()} onCopy={() => setCopy(true)} />
+      <OwnPackButtons own={own} busy={ownBusy} block={ownBlock} updateBlock={status.data?.running ? t("crucible.err.gameRunning") : null}
+        onPlay={() => void playOwn()} onUpdate={() => void updateOwn()} onCopy={() => setCopy(true)} />
     </>
   ) : (
     <>

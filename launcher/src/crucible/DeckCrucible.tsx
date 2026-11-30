@@ -148,7 +148,7 @@ export function DeckPreviewDialog({ source, onClose }: { source: NonNullable<Ret
   };
   const own = leadsWithOwn(m, copy) ? m!.own : null;
   const playOwn = async () => {
-    if (!m?.own) return;
+    if (!m?.own || busy) return;
     if (!game || status.data?.running) { setNote(!game ? t("crucible.preview.noGame") : t("crucible.err.gameRunning")); return; }
     setBusy(true);
     try {
@@ -159,7 +159,9 @@ export function DeckPreviewDialog({ source, onClose }: { source: NonNullable<Ret
     } catch (e) { setNote(crucibleError(e)); } finally { setBusy(false); }
   };
   const updateOwn = async () => {
-    if (!m?.own) return;
+    if (!m?.own || busy) return;
+    // the game's saves and mods are in use while it runs (the backend refuses it too)
+    if (status.data?.running) { setNote(t("crucible.err.gameRunning")); return; }
     setBusy(true);
     try {
       const req = source.kind === "file" ? { studio: m.own.studio, path: source.path } : { studio: m.own.studio, target: m.target ?? undefined };
@@ -174,8 +176,8 @@ export function DeckPreviewDialog({ source, onClose }: { source: NonNullable<Ret
     return (
       <Dialog name="crucible-preview" title={m.title} wide onClose={onClose} locked={busy}
         buttons={<>
-          <DeckButton onClick={onClose}>{t("common.cancel")}</DeckButton>
-          <DeckButton onClick={() => setCopy(true)} id="crucible-own-copy">{t("crucible.own.copy")}</DeckButton>
+          <DeckButton onClick={onClose} disabled={busy}>{t("common.cancel")}</DeckButton>
+          <DeckButton onClick={() => setCopy(true)} disabled={busy} id="crucible-own-copy">{t("crucible.own.copy")}</DeckButton>
           <button type="button" className="deck-btn primary" data-deck-autofocus="" data-deck-id="crucible-own-play" data-deck-a={t("crucible.own.play")}
             onClick={() => void playOwn()} data-testid="deck-crucible-own-play">{t("crucible.own.play")}</button>
         </>}>

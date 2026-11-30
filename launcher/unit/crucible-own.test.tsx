@@ -59,3 +59,14 @@ test("Play waits while the game runs; everything waits while one choice runs", (
   const busy = renderToStaticMarkup(<OwnPackButtons own={own(DIFFERS)} busy="update" block={null} onPlay={noop} onUpdate={noop} onCopy={noop} />);
   for (const id of ["crucible-own-copy", "crucible-own-update", "crucible-own-play"]) expect(tag(busy, id)).toContain("disabled");
 });
+
+test("Update your profile from the pack waits while the game runs (its saves and mods are in use)", () => {
+  const running = renderToStaticMarkup(<OwnPackButtons own={own(DIFFERS)} busy={null} block="Close Enshrouded first." updateBlock="Close Enshrouded first."
+    onPlay={noop} onUpdate={noop} onCopy={noop} />);
+  const tag = (html: string, id: string) => html.match(new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`))?.[0] ?? "";
+  expect(tag(running, "crucible-own-update")).toContain("disabled");
+  expect(tag(running, "crucible-own-update")).toContain('title="Close Enshrouded first."');
+  // no game chosen: Play waits, the update (the data folder only) does not
+  const noGame = renderToStaticMarkup(<OwnPackButtons own={own(DIFFERS)} busy={null} block="Choose a game first." updateBlock={null} onPlay={noop} onUpdate={noop} onCopy={noop} />);
+  expect(tag(noGame, "crucible-own-update")).not.toContain("disabled");
+});

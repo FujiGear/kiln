@@ -22,16 +22,17 @@ export function OwnPackBody({ own, version, hint }: { own: OwnPack; version: str
 }
 
 /** The footer's buttons, the first choice last (primary): Install a copy anyway, Update your profile (when it differs),
- *  Play your profile. `block`: why Play can't go now (the game running, no game). */
-export function OwnPackButtons({ own, busy, block, onPlay, onUpdate, onCopy }: {
-  own: OwnPack; busy: "play" | "update" | null; block: string | null; onPlay: () => void; onUpdate: (() => void) | null; onCopy: () => void;
+ *  Play your profile. `block`: why Play can't go now (the game running, no game); `updateBlock`: why the update can't
+ *  (the game running: its saves and mods are in use; the backend refuses it too). */
+export function OwnPackButtons({ own, busy, block, updateBlock = null, onPlay, onUpdate, onCopy }: {
+  own: OwnPack; busy: "play" | "update" | null; block: string | null; updateBlock?: string | null; onPlay: () => void; onUpdate: (() => void) | null; onCopy: () => void;
 }) {
   const t = useT();
   return (
     <>
       <Button onClick={onCopy} disabled={!!busy} title={t("crucible.own.copyTip")} data-testid="crucible-own-copy">{t("crucible.own.copy")}</Button>
       {own.differs.length > 0 && onUpdate && (
-        <Button loading={busy === "update"} disabled={!!busy} onClick={onUpdate} title={t("crucible.own.updateTip")} data-testid="crucible-own-update">{t("crucible.own.update")}</Button>
+        <Button loading={busy === "update"} disabled={!!busy || !!updateBlock} onClick={onUpdate} title={updateBlock ?? t("crucible.own.updateTip")} data-testid="crucible-own-update">{t("crucible.own.update")}</Button>
       )}
       <Button variant="primary" loading={busy === "play"} disabled={!!busy || !!block} onClick={onPlay} title={block ?? t("crucible.own.playTip", { name: own.profileName })}
         data-testid="crucible-own-play">{t("crucible.own.play")}</Button>
