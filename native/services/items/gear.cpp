@@ -1067,6 +1067,7 @@ KilnResult enqueue(KilnOwner owner, const KilnItemsGearRequest& request, const C
 // refresh::kInFlight of its requests wait at once, so the queue stays open to the mods' writes; their results are quiet: one
 // line per pass. docs/kiln/services/content.md "Durability changes reach the loaded items".
 refresh::Sweep g_sweep;
+uintptr_t g_sweep_world = 0;  // tick thread: notifications before this server world's first Pre belong to no loaded session
 struct SweepNotes {
     bool waits = false, find = false, unavailable = false, faulted = false;
 } g_sweep_notes;  // tick thread: each said once per world
@@ -1130,6 +1131,13 @@ std::string detail_now() {
 
 void sweep_pre(uint64_t step) {
     const uintptr_t world = items_server_world();
+    if (world != g_sweep_world) {
+        // There are no server Pres in the menu or on a joined client. Discard their notifications when hosting starts,
+        // rather than carrying them into the new session's periodic census. Its items initialize at the current table.
+        g_sweep.world_end();
+        g_sweep_notes = SweepNotes{};
+        g_sweep_world = world;
+    }
     if (!world) return g_sweep.idle();  // the menu, a joined client: no item of a server world is loaded here
     if (!g_sweep.busy(step)) return;    // no durability change in this world session, or nothing to do in this step
     if (!F.sym || !F.layout || !E.read_ok || !g_w) {
@@ -1715,6 +1723,7 @@ void gear_pre(uint64_t step) {
 
 void gear_world_closed() {
     g_sweep.world_end();  // live-balance 4c: the next world session starts without a durability change
+    g_sweep_world = 0;
     g_sweep_notes = SweepNotes{};
     std::lock_guard lock(g_mu);
     while (!g_pending.empty()) {
