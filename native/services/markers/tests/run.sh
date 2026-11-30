@@ -19,8 +19,11 @@ echo "PASS kiln_pins.h compiles as C11"
 g++ -std=c++20 -O1 -g -Wall -Wextra -I"$abi" "$here/pins_abi_test.cpp" -o "$out/pins_abi_test"
 "$out/pins_abi_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-  -DKILN_PINS_TEST -I"$here/.." -I"$abi" "$here/pins_watch_test.cpp" "$here/../pins_watch.cpp" "$here/../guard.cpp" -o "$out/pins_watch_test"
+  -DKILN_PINS_TEST -I"$here/.." -I"$abi" "$here/pins_watch_test.cpp" "$here/../pins_watch.cpp" "$here/../pins_write.cpp" "$here/../text.cpp" "$here/../guard.cpp" -o "$out/pins_watch_test"
 "$out/pins_watch_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -DKILN_PINS_TEST -I"$here/.." -I"$abi" "$here/pins_write_test.cpp" "$here/../pins_watch.cpp" "$here/../pins_write.cpp" "$here/../text.cpp" "$here/../guard.cpp" -o "$out/pins_write_test"
+"$out/pins_write_test"
 printf '#include "services/kiln_markers_lab.h"\n_Static_assert(sizeof(KilnMarkersLabApi) == 32, "lab table");\n' |
   gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$abi" -x c -
 echo "PASS kiln_markers_lab.h compiles as C11"

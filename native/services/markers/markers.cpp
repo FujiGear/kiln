@@ -83,6 +83,7 @@ void log_line(int level, const char* text) {
 }
 
 const KilnAssetsApi* g_assets = nullptr;
+bool g_client_pre = false;
 bool g_client_post = false;  // the client world's Post is ours
 bool g_server_post = false;  // the server world's Post is ours
 
@@ -205,6 +206,7 @@ void post_catalog(uint32_t ready, uint32_t count, uint64_t generation, const std
 
 // when_resources_ready: on the game's thread, once its resource service is up (before the game read anything).
 void KILN_CALL on_resources_ready(void*) {
+    kmk::pins_types(&read_asset, nullptr);
     std::string why;
     auto c = kmk::read_catalog(&read_asset, nullptr, &why);
     if (!c) {
@@ -237,6 +239,7 @@ void recheck_catalog() {
     const auto now = std::chrono::steady_clock::now();
     if (now < g_next_check) return;
     g_next_check = now + std::chrono::seconds(1);
+    if (g_assets) kmk::pins_types(&read_asset, nullptr);
     const auto c = g_catalog.get();
     if (!c || g_catalog.changed()) return;
     std::string why;
@@ -248,8 +251,10 @@ void recheck_catalog() {
     logf(KILN_LOG_WARN, "markers: %s", reason.c_str());
 }
 
+void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { kmk::pins_pre(); }
+
 void KILN_CALL on_client_post(const KilnTickInfo*, void*) {
-    kmk::pins_post();  // sampled reads after the game's update; no personal-pin writes in this build
+    kmk::pins_post();  // sampled reads and the queued pin events after the game's update
     recheck_catalog();
     kmk::anchors_post(KILN_WORLD_CLIENT);
     kmk::link_client_post();
@@ -566,6 +571,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g.lifecycle = api->feature && api->feature(KM_STR("world.lifecycle")) && api->subscribe_world(owner, &on_world, nullptr, &h) == KILN_OK;
     if (!g.lifecycle) logf(KILN_LOG_WARN, "markers: the world lifecycle is unavailable on this build: markers.local and markers.send are off");
     if (g.side == KILN_SIDE_CLIENT) {
+        KilnHandle pre = 0;
+        g_client_pre = api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &pre) == KILN_OK;
         KilnHandle p = 0;
         g_client_post = api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_POST, &on_client_post, nullptr, &p) == KILN_OK;
         g.client_post = g_client_post;
@@ -579,7 +586,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g.server_post = g_server_post;
     g_switches.local = g.side == KILN_SIDE_CLIENT && g.lifecycle && g_client_post;
     kmk::anchors_start();
-    kmk::pins_start();
+    kmk::pins_start(g_client_pre);
     attach_gate();  // the Gate's localMarkers and playerMarkers (a core without the Gate: nothing changes)
     KilnResult rc = api->register_service(owner, KM_STR(KILN_MARKERS_SERVICE), &kTable);
     if (rc != KILN_OK) return rc;

@@ -1,11 +1,15 @@
 /* SPDX-License-Identifier: MIT
- * kiln.pins v1 (kiln-markers.dll): the current player's own character map pins. READ ONLY in this build
- * (EMBER #15 step 2): status, snapshot, subscribe and unsubscribe are implemented; create/remove always answer
- * KILN_ERR_UNAVAILABLE, ticket 0, no completion callback ("not in this build yet"). The write declarations below
- * freeze the later contract, not a claim that it is implemented. Distinct from kiln.markers' session-only records.
+ * kiln.pins v1 (kiln-markers.dll): read, observe, create and remove the current player's own character map pins.
+ * Distinct from kiln.markers' session-only records. Writes are queued from any thread and at most 16 admitted
+ * operations run per client Pre, BEFORE the game program pass rebuilds its borrowed pin-name views.
+ * Successful Kiln creates assign their id before completion and queue exactly ONE ADDED for client Post, with no
+ * origin field. The Post diff knows that record already and does not emit a duplicate. Removal likewise queues
+ * its REMOVED for Post. Done callbacks run at Pre after the admitted batch, outside game mutations and locks.
+ * Revocation immediately drops that owner's PENDING work AND callbacks; never call a dead owner. Cancellation
+ * for a world/session/registry replacement yields CANCELLED at the next client Pre only while the owner is live.
  *
- * Events are sampled once per client tick at the existing client Post, after the game's update. An add+remove
- * inside one tick is not reported. An edited pin is reported as removed + added with a new id: a changed payload
+ * Vanilla events are sampled once per client tick at the existing client Post, after the game's update. A vanilla
+ * add+remove inside one tick is not reported. Kiln's own mutations are reconciled per operation, delivered at Post. An edited pin is reported as removed + added with a new id: a changed payload
  * in an existing native slot cannot be distinguished from slot reuse. CHANGED remains in the ABI but is never emitted
  * until a native edit path is qualified. Unchanged payload preserves the id. Initial enumeration/new registry emits
  * RESET then ADDED records; registry loss invalidates the snapshot immediately and queues RESET for the next Post.
@@ -27,9 +31,12 @@
  * its epoch, live serial, native slot bounds and occupancy: the game reads its bitmap BEFORE its own bounds check.
  *
  * Names are counted bytes, not NUL-terminated. Exactly 128 bytes are allowed; name_len > 128 is refused (the game
- * would silently drop the name). Colour is a scheme 0..7: White, Red, Green, Blue, Yellow, Purple, Turquoise, Black.
+ * would silently drop the name). Create requires valid UTF-8 (counted control/NUL bytes are allowed). Colour is a scheme 0..7: White, Red, Green, Blue, Yellow, Purple, Turquoise, Black.
  * Coordinates are signed 32.32 fixed-point metres exactly as stored, not floats or integer metres. No map-region or
- * per-mod pin policy is imposed by this contract; the game's own pool can fill.
+ * per-mod pin policy is imposed by this contract; the game's own pool can fill. Every int64 coordinate is already
+ * finite/in range in this ABI; callers converting floats must reject nonfinite/out-of-range values before conversion.
+ * Create validates type against the complete copied MapMarkerRegistryResource when reachable (not just icon rows);
+ * when unreachable, any NONZERO type is accepted. This fallback is deliberate, not a claim the game has that type.
  *
  * All input/output struct sizes are supplied by their caller; a size smaller than this v1 layout is INVALID_ARGUMENT,
  * a larger size is accepted. Output reserved fields are zero; input reserved fields must be zero. API calls are any
@@ -110,7 +117,7 @@ typedef struct KilnPinResult {
     uint32_t size;
     uint32_t status;          /* KILN_PIN_ACCEPTED, ...; a refusal always has reason text */
     uint64_t ticket;          /* the nonzero ticket returned when this work was queued */
-    uint32_t native_result;   /* native create status byte (0 accepted, 0x27 allocation failure), 0 if not called */
+    uint32_t native_result;   /* native create status byte (0 accepted, 0x27 allocation failure), 0 if not called; UINT32_MAX on a native fault */
     uint32_t reserved;
     KilnPin pin;              /* ACCEPTED: created pin / removed pin's before-value; otherwise an absent record */
     char reason[256];         /* NUL-terminated; empty when accepted */
@@ -137,12 +144,15 @@ typedef struct KilnPinsApi {
     KilnResult(KILN_CALL* unsubscribe)(KilnHandle handle);
     /* Both queue calls copy their inputs and return immediately. KILN_OK means queued, not committed: *ticket is
      * nonzero and done (required) is called once with the final result while the owner remains live. Immediate ABI
-     * errors, REVOKED, or a missing capability (UNAVAILABLE) set *ticket = 0 and schedule no callback. A valid but
-     * unavailable character/full pool/stale id is an ordinary completion refusal, not an ABI error.
-     * create requires spec.id = 0, colour <= 7, name_len <= 128 and valid sizes/reserved fields; it never keeps spec
+     * errors, REVOKED, a missing capability (UNAVAILABLE), or an unknown/stale remove id (NOT_FOUND at admission)
+     * set *ticket = 0 and schedule no callback. Later slot reuse/occupancy failure and a full native pool are completion
+     * refusals. create requires spec.id = 0, colour <= 7, name_len <= 128, valid UTF-8, a valid type (header comment)
+     * and valid sizes/reserved fields; it never keeps spec
      * or its name pointer. remove validates identity/slot/occupancy again when executing. A queued operation is bound
-     * to its admission epoch: never apply it to a replacement character. Unload discards pending callbacks/work; it
-     * does not roll back any pin already accepted into the game's data. */
+     * to its admission epoch: never apply it to a replacement character. A still-live owner receives CANCELLED at Pre
+     * for such a replacement; revoked owners' work/callbacks are dropped. Unload never rolls back accepted pins.
+     * Native faults are not transactional: GAME_REFUSED describes an unknown outcome when the native call may have
+     * started mutating. Kiln invalidates its snapshot and reconciles later; it never attempts a blind rollback. */
     KilnResult(KILN_CALL* create)(KilnOwner owner, const KilnPin* spec, KilnPinDoneFn done, void* user, uint64_t* ticket);
     KilnResult(KILN_CALL* remove)(KilnOwner owner, uint64_t id, KilnPinDoneFn done, void* user, uint64_t* ticket);
 } KilnPinsApi;

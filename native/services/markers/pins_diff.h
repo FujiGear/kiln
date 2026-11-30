@@ -65,6 +65,44 @@ bool walk(const Header& header, Read read, std::vector<Observed>* out, const cha
     return true;
 }
 
+struct Pool { uint32_t slots = 0, stride = 0; uintptr_t nodes = 0, bitmap = 0; };
+// Bounds precede the first occupancy-word read. The game's remover does the reverse.
+template<class Bits, class Read>
+int slot_node(const Pool& pool, uint32_t slot, Bits bits, Read read, Node* node) {
+    if (slot >= pool.slots || slot >= kCapacity) return 0;
+    if (pool.slots > kCapacity || pool.stride != sizeof(Node) || !pool.nodes || !pool.bitmap) return -1;
+    const uintptr_t word_offset = (slot / 64) * sizeof(uint64_t), node_offset = static_cast<uintptr_t>(slot) * pool.stride;
+    if (pool.bitmap > UINTPTR_MAX - word_offset || pool.nodes > UINTPTR_MAX - node_offset) return -1;
+    uint64_t occupied = 0;
+    if (!bits(pool.bitmap + word_offset, &occupied)) return -1;
+    if (!(occupied & (UINT64_C(1) << (slot % 64)))) return 0;
+    if (!read(pool.nodes + node_offset, node)) return -1;
+    if (node->slot != slot || node->name_len > sizeof node->name || node->colour > KILN_PIN_BLACK) return 0;
+    return 1;
+}
+inline KilnPin node_pin(const Node& node) {
+    KilnPin p = absent(); p.x = node.x; p.y = node.y; p.z = node.z; p.type = node.type;
+    p.colour = node.colour; p.name_len = node.name_len; std::memcpy(p.name, node.name, node.name_len); return p;
+}
+// Complete MapMarkerRegistryResource membership, including types without an icon (the icon catalog omits those).
+inline bool pin_type_ids(const std::vector<uint8_t>& bytes, std::vector<uint32_t>* ids) {
+    ids->clear(); if (bytes.size() < 24) return false;
+    auto u32 = [&](size_t at) { uint32_t v = 0; std::memcpy(&v, bytes.data() + at, 4); return v; };
+    const int64_t keys = 8 + static_cast<int64_t>(static_cast<int32_t>(u32(8)));
+    const int64_t values = 16 + static_cast<int64_t>(static_cast<int32_t>(u32(16)));
+    const uint64_t count = u32(12);
+    if (count != u32(20) || keys < 0 || values < 0 || static_cast<uint64_t>(keys) > bytes.size() ||
+        static_cast<uint64_t>(values) > bytes.size() || count * 4 > bytes.size() - static_cast<size_t>(keys) ||
+        count * 80 > bytes.size() - static_cast<size_t>(values)) return false;
+    for (uint64_t i = 0; i < count; ++i) {
+        const uint32_t id = u32(static_cast<size_t>(keys) + static_cast<size_t>(i) * 4);
+        if (u32(static_cast<size_t>(values) + static_cast<size_t>(i) * 80 + 0x10) != id ||
+            std::find(ids->begin(), ids->end(), id) != ids->end()) { ids->clear(); return false; }
+        ids->push_back(id);
+    }
+    return true;
+}
+
 class Diff {
 public:
     const std::vector<Observed>& rows() const { return rows_; }

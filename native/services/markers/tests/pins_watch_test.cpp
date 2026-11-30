@@ -120,7 +120,7 @@ int main() {
         CHECK_EQ(w.subscribe(7, &Sink::receive, &sink, &h), KILN_OK); CHECK(h != 0);
         status(w, KILN_ERR_UNAVAILABLE); w.poll(1);
         auto s = status(w); CHECK_EQ(s.capabilities, KILN_PINS_READ | KILN_PINS_EVENTS);
-        CHECK(std::strstr(s.detail, "not in this build yet") != nullptr); CHECK_EQ(s.count, 1u);
+        CHECK(std::strstr(s.detail, "create/remove") != nullptr); CHECK_EQ(s.count, 1u);
         CHECK_EQ(sink.events.size(), 2u);
         uint32_t count = 99; CHECK_EQ(w.snapshot(nullptr, 0, &count), KILN_OK); CHECK_EQ(count, 1u);
         KilnPin out = pin(); CHECK_EQ(w.snapshot(&out, 0, &count), KILN_ERR_BUFFER_TOO_SMALL); CHECK_EQ(out.id, 0u);

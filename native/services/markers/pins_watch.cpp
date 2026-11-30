@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder personalMapPins (kiln.pins' read backend; the Gate adapter follows in EMBER #15 step 4)
+// gate: binder personalMapPins (kiln.pins' read/write backend; the Gate adapter follows in EMBER #15 step 4)
 #include "pins_watch.h"
 #include "events.h"
 #include <cstdio>
@@ -28,12 +28,13 @@ KilnResult Watch::status(KilnPinsStatus* out) {
     const uint32_t size = out->size;
     *out = {}; out->size = size;
     if (ready_) {
-        out->capabilities = KILN_PINS_READ | (events_ ? KILN_PINS_EVENTS : 0);
+        out->capabilities = KILN_PINS_READ | (events_ ? KILN_PINS_EVENTS : 0) |
+                            (writes_ && events_ ? KILN_PINS_CREATE | KILN_PINS_REMOVE : 0);
         out->epoch = diff_.epoch(); out->generation = generation_; out->count = static_cast<uint32_t>(diff_.rows().size());
     }
     out->sequence = diff_.sequence();
     std::snprintf(out->detail, sizeof out->detail, "%s%s%s", ready_ ? "" : reason_.c_str(), ready_ ? "" : "; ",
-                  events_ ? "create/remove: not in this build yet" : "events need owner cleanup; create/remove: not in this build yet");
+                  writes_ && events_ ? "" : events_ ? "create/remove need qualified write sites and client Pre" : "events and writes need owner cleanup");
     return ready_ ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 KilnResult Watch::snapshot(KilnPin* out, uint32_t cap, uint32_t* count) {
@@ -80,46 +81,43 @@ KilnResult Watch::unsubscribe(KilnHandle handle) {
 }
 void Watch::owner_gone(KilnOwner owner) {
     std::lock_guard lock(mu_);
+    std::erase_if(queue_, [owner](const auto& op) { return op.owner == owner; });
     subs_.erase(std::remove_if(subs_.begin(), subs_.end(), [owner](const auto& sub) {
         if (sub->owner != owner) return false;
         sub->retired.store(true); return true;
     }), subs_.end());
 }
-KilnResult Watch::create(KilnOwner, const KilnPin*, KilnPinDoneFn, void*, uint64_t* ticket) {
-    if (ticket) *ticket = 0;
-    return KILN_ERR_UNAVAILABLE;
-}
-KilnResult Watch::remove(KilnOwner, uint64_t, KilnPinDoneFn, void*, uint64_t* ticket) {
-    if (ticket) *ticket = 0;
-    return KILN_ERR_UNAVAILABLE;
-}
 void Watch::lost_locked(const char* why) {
+    for (auto& op : queue_) op.cancelled = true;
     ready_ = false; registry_ = 0; session_ = 0; generation_ = 0; reason_ = why;
     const auto reset = diff_.clear(); pending_.insert(pending_.end(), reset.begin(), reset.end());
 }
 void Watch::lost(const char* why) { std::lock_guard lock(mu_); lost_locked(why); }
+void Watch::sample_locked(uint64_t session) {
+    if (!client_ || !sites_) return;
+    uintptr_t registry = 0; uint32_t generation = 0;
+    if (!session || !access_.registry || !access_.registry(access_.user, &registry) || !registry)
+        lost_locked("no safely reachable current character registry");
+    else if (!access_.generation || !access_.generation(access_.user, registry, &generation))
+        lost_locked("personal-pin generation could not be read safely");
+    else if (!ready_ || registry != registry_ || session != session_ || generation != generation_) {
+        Header header{}; std::vector<Observed> rows; const char* why = "";
+        if (!access_.header || !access_.node || !access_.header(access_.user, registry, &header))
+            lost_locked("personal-pin list header could not be read safely");
+        else if (!walk(header, [&](uintptr_t at, Node* node) { return access_.node(access_.user, at, node); }, &rows, &why))
+            lost_locked(why);
+        else {
+            auto events = diff_.update(session, registry, std::move(rows));
+            pending_.insert(pending_.end(), events.begin(), events.end());
+            ready_ = true; registry_ = registry; session_ = session; generation_ = generation; reason_.clear();
+        }
+    }
+}
 void Watch::poll(uint64_t session) {
     std::vector<KilnPinEvent> batch;
     {
         std::lock_guard lock(mu_);
-        if (!client_ || !sites_) return;
-        uintptr_t registry = 0; uint32_t generation = 0;
-        if (!session || !access_.registry || !access_.registry(access_.user, &registry) || !registry)
-            lost_locked("no safely reachable current character registry");
-        else if (!access_.generation || !access_.generation(access_.user, registry, &generation))
-            lost_locked("personal-pin generation could not be read safely");
-        else if (!ready_ || registry != registry_ || session != session_ || generation != generation_) {
-            Header header{}; std::vector<Observed> rows; const char* why = "";
-            if (!access_.header || !access_.node || !access_.header(access_.user, registry, &header))
-                lost_locked("personal-pin list header could not be read safely");
-            else if (!walk(header, [&](uintptr_t at, Node* node) { return access_.node(access_.user, at, node); }, &rows, &why))
-                lost_locked(why);
-            else {
-                auto events = diff_.update(session, registry, std::move(rows));
-                pending_.insert(pending_.end(), events.begin(), events.end());
-                ready_ = true; registry_ = registry; session_ = session; generation_ = generation; reason_.clear();
-            }
-        }
+        sample_locked(session);
         batch.swap(pending_);
     }
     deliver(batch);  // the published snapshot is complete; no game call or watcher lock spans consumer code
@@ -146,7 +144,10 @@ namespace {
 using namespace pins;
 std::unique_ptr<Watch> watch;
 const KilnOwnersInternalApi* owners = nullptr;
-uintptr_t generation_fn = 0, header_fn = 0;
+uintptr_t generation_fn = 0, header_fn = 0, create_fn = 0, remove_fn = 0;
+bool write_sites = false;
+std::mutex types_mu;
+std::shared_ptr<const std::vector<uint32_t>> types;
 uint64_t client_session = 0;
 constexpr uintptr_t kPublishedRegistry = 0x4667f0;
 KilnStr text(const char* s) { return {s, std::strlen(s)}; }
@@ -154,7 +155,7 @@ bool owner_alive(void*, KilnOwner owner) {
     uint32_t grants = 0;
     return owners && owners->grants(owner, &grants) == KILN_OK;
 }
-// No destructible C++ objects in these SEH frames. All execute only at the existing client world's Post.
+// No destructible C++ objects in these SEH frames. Reads run at client Post or write validation in client Pre; mutations only at client Pre.
 bool registry_read(void*, uintptr_t* out) {
     __try {
         const uintptr_t world = g.api->world(KILN_WORLD_CLIENT);
@@ -183,6 +184,37 @@ bool node_read(void*, uintptr_t at, Node* out) {
     __try { std::memcpy(out, reinterpret_cast<const void*>(at), sizeof *out); return true; }
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+bool create_native(void*, uintptr_t registry, const KilnPin* spec, uint32_t* status) {
+    struct Result { uint8_t code, reserved[3]; uint32_t detail; };
+    struct View { const char* data; size_t length; };
+    __try {
+        Result result{0xff, {}, 0}; const int64_t position[3] = {spec->x, spec->y, spec->z};
+        const View name{spec->name, spec->name_len};
+        using Fn = Result*(KILN_CALL*)(Result*, uintptr_t, const int64_t*, uint32_t, uint8_t, const View*);
+        reinterpret_cast<Fn>(create_fn)(&result, registry, position, spec->type, spec->colour, &name);
+        *status = result.code; return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool remove_native(void*, uintptr_t registry, uint32_t slot) {
+    __try { using Fn = void(KILN_CALL*)(uintptr_t, uint32_t); reinterpret_cast<Fn>(remove_fn)(registry, slot); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool pool_read(void*, uintptr_t registry, Pool* out) {
+    __try {
+        std::memcpy(&out->slots, reinterpret_cast<const void*>(registry + 0x68), 4);
+        std::memcpy(&out->stride, reinterpret_cast<const void*>(registry + 0x6c), 4);
+        std::memcpy(&out->nodes, reinterpret_cast<const void*>(registry + 0x40), 8);
+        std::memcpy(&out->bitmap, reinterpret_cast<const void*>(registry + 0x98), 8); return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool bitmap_read(void*, uintptr_t at, uint64_t* out) {
+    __try { std::memcpy(out, reinterpret_cast<const void*>(at), 8); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+int type_known(void*, uint32_t id) {
+    std::lock_guard lock(types_mu);
+    return types ? (std::find(types->begin(), types->end(), id) != types->end() ? 1 : 0) : -1;
+}
 void KILN_CALL retiring(KilnOwner owner, void*) { if (watch) watch->owner_gone(owner); }
 KilnResult KILN_CALL t_status(KilnPinsStatus* out) {
     try { return watch ? watch->status(out) : KILN_ERR_UNAVAILABLE; } catch (...) { return KILN_ERR_INTERNAL; }
@@ -196,17 +228,15 @@ KilnResult KILN_CALL t_subscribe(KilnOwner owner, KilnPinEventFn fn, void* user,
 KilnResult KILN_CALL t_unsubscribe(KilnHandle handle) {
     try { return watch ? watch->unsubscribe(handle) : KILN_ERR_UNAVAILABLE; } catch (...) { return KILN_ERR_INTERNAL; }
 }
-KilnResult KILN_CALL t_create(KilnOwner, const KilnPin*, KilnPinDoneFn, void*, uint64_t* ticket) {
-    if (ticket) *ticket = 0;
-    return KILN_ERR_UNAVAILABLE;
+KilnResult KILN_CALL t_create(KilnOwner owner, const KilnPin* spec, KilnPinDoneFn done, void* user, uint64_t* ticket) {
+    try { return watch ? watch->create(owner, spec, done, user, ticket) : KILN_ERR_UNAVAILABLE; } catch (...) { return KILN_ERR_INTERNAL; }
 }
-KilnResult KILN_CALL t_remove(KilnOwner, uint64_t, KilnPinDoneFn, void*, uint64_t* ticket) {
-    if (ticket) *ticket = 0;
-    return KILN_ERR_UNAVAILABLE;
+KilnResult KILN_CALL t_remove(KilnOwner owner, uint64_t id, KilnPinDoneFn done, void* user, uint64_t* ticket) {
+    try { return watch ? watch->remove(owner, id, done, user, ticket) : KILN_ERR_UNAVAILABLE; } catch (...) { return KILN_ERR_INTERNAL; }
 }
 }
 const KilnPinsApi kPinsTable = {{sizeof(KilnPinsApi), KILN_PINS_VERSION}, &t_status, &t_snapshot, &t_subscribe, &t_unsubscribe, &t_create, &t_remove};
-void pins_start() {
+void pins_start(bool pre) {
     auto sym = [](const char* name, uintptr_t* out) { return g.api->symbol && g.api->symbol(text(name), out) == KILN_OK && *out; };
     const bool client = g.side == KILN_SIDE_CLIENT;
     bool sites = client && g.lifecycle && g.client_post && g.api->world && g.api->singleton && g.api->feature &&
@@ -218,12 +248,15 @@ void pins_start() {
         {"pins/node.name_capacity", 128}, {"pins/node.name_len", 0xa0}, {"pins/node.slot", 0xa8},
         {"pins/node.prev", 0xb0}, {"pins/node.next", 0xb8}, {"pins/registry.head", 0x80},
         {"pins/registry.tail", 0x88}, {"pins/registry.count", 0x90}, {"pins/registry.generation", 0x38},
+        {"pins/registry.slot_count", 0x68}, {"pins/registry.slot_stride", 0x6c}, {"pins/registry.pool", 0x40}, {"pins/registry.bitmap", 0x98},
     };
     if (sites) for (const auto& [name, expected] : layout) {
         int64_t value = 0;
         if (!g.api->constant || g.api->constant(text(name), &value) != KILN_OK || value != expected) { sites = false; break; }
     }
-    watch = std::make_unique<Watch>(client, sites, false, Access{nullptr, &registry_read, &generation_read, &header_read, &node_read},
+    write_sites = sites && pre && sym("pins/Create", &create_fn) && sym("pins/Remove", &remove_fn);
+    watch = std::make_unique<Watch>(client, sites, false, Access{nullptr, &registry_read, &generation_read, &header_read, &node_read,
+                                   &create_native, &remove_native, &pool_read, &bitmap_read, &type_known},
                                    Owners{nullptr, &owner_alive}, !client ? "personal pins are client only" :
                                    !sites ? "needs markers.personal_pins, its checked layout, client Post and world.lifecycle" : nullptr);
 }
@@ -234,7 +267,17 @@ void pins_ready() {
     KilnHandle handle = 0;
     const bool cleanup = owners && hooks && hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof hooks->subscribe_owner_retiring &&
                          hooks->subscribe_owner_retiring && hooks->subscribe_owner_retiring(g.owner, &retiring, nullptr, &handle) == KILN_OK;
-    if (watch) watch->events_enabled(cleanup);
+    if (watch) { watch->events_enabled(cleanup); watch->writes_enabled(cleanup && write_sites); }
+}
+void pins_types(PinTypeRead read, void* user) {
+    std::vector<uint8_t> bytes; auto ids = std::make_shared<std::vector<uint32_t>>();
+    const bool ok = read && read(kRegistryGuid, kRegistryType, kMaxRegistryBytes, &bytes, user) && pin_type_ids(bytes, ids.get());
+    std::lock_guard lock(types_mu); types = ok ? ids : nullptr;
+}
+void pins_pre() {
+    if (!watch) return;
+    try { watch->drain(client_session); }
+    catch (const std::exception& e) { watch->lost(e.what()); logf(KILN_LOG_WARN, "pins: write drain failed: %s", e.what()); }
 }
 void pins_world(const KilnWorldEvent& event) {
     if (event.kind != KILN_WORLD_CLIENT) return;

@@ -1,23 +1,56 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Personal map pins
 
-`kiln.pins` v1, published by `kiln-markers.dll`, reads the **current player's own character map pins**. These are the
+`kiln.pins` v1, published by `kiln-markers.dll`, reads and writes the **current player's own character map pins**. These are the
 pins the game saves with that character, not [session markers](markers.md) drawn by a mod. A client hosting a world
 is still a client; a dedicated server cannot read another player's personal pins and answers `KILN_ERR_UNAVAILABLE`.
 Sharing pins is a mod's choice, not automatic framework replication.
 
-## Read-only for now
+## Availability
 
-The native contract is [kiln_pins.h](../../../native/core/abi/services/kiln_pins.h). This build implements `status`,
-`snapshot`, `subscribe` and `unsubscribe`. There is no managed facade yet. `create` and `remove` always return
-`KILN_ERR_UNAVAILABLE`, set an offered ticket output to zero and never schedule a completion callback. Status explains
-that writes are **"not in this build yet"**. Declaring those members does not make mutation available.
+The native contract is [kiln_pins.h](../../../native/core/abi/services/kiln_pins.h). This build implements all six
+members: `status`, `snapshot`, `subscribe`, `unsubscribe`, `create` and `remove`. There is no managed facade yet.
 
-Status exposes separate read, events, create and remove capability bits. Read becomes available only when the client
-executable guards, fixed layout and lifecycle/tick prerequisites pass, a registry is reachable and its list can be
-copied safely. Events additionally require owner validation and the core's owner-retiring observer. Both write bits
-remain off. Before the first successful client tick, in menus, after a world stops, or after a bad read, snapshot is
-unavailable rather than returning stale pins. A later valid sample can recover.
+Status exposes separate read, events, create and remove capability bits. Read requires the client executable guards,
+checked layout, lifecycle/tick support and a safely copied current registry. Events require owner validation and the
+core's retirement observer. Writes additionally require both qualified mutation functions and the client Pre drain.
+Before the first valid sample, in menus, after world stop or a bad read, snapshot and new writes are unavailable
+rather than using stale pins. A later valid sample can recover.
+
+## Creating and removing pins
+
+`create` and `remove` copy their arguments into a lock-protected queue from any thread. `KILN_OK` returns a nonzero
+ticket, **not a completed mutation**. At most 16 operations from the admission batch execute at each client **Pre**,
+before the game program pass and pin copier; the remaining queue waits. Never mutate these nodes at Post/render:
+the UI cache borrows their inline name pointers. Done callbacks receive copied receipts at Pre after the batch,
+outside native calls and watcher locks. A callback's newly queued work waits for another Pre.
+
+Create validates size, zero reserved fields/id, colour 0..7, at most 128 bytes and strict UTF-8 before queueing.
+Names are counted; valid UTF-8 control bytes, including NUL, are not subjected to session-marker single-line policy.
+Coordinates are already signed int64 32.32: every representable value is finite and in range. Float-converting
+callers must reject NaN/infinity and overflow before conversion; there is no additional map-region policy.
+Type membership uses the complete copied `MapMarkerRegistryResource`, including types without icons. **If that list
+is not reachable, any nonzero type id is accepted**; that fallback does not guarantee the game has the type.
+
+On native success the new tail is copied, reconciled and assigned its Kiln id before the completion callback.
+Exactly **one ADDED per successful Kiln create** is queued for Post, with no origin field. The later Post diff
+already knows it and does not add it twice. Native status `0x27` completes as FULL with the reason
+"the game's pin list is full (1024)". Other native refusals remain failed receipts with the native result.
+
+Remove takes a live Kiln id, never a native slot. An unknown/stale id is refused at admission with
+`KILN_ERR_NOT_FOUND`, ticket zero and no callback. Before native removal, Kiln rechecks the epoch, current record,
+slot count/stride, occupancy and full payload. **Bounds are checked before reading the bitmap word**, unlike the
+native remover. Reused/out-of-range/unoccupied slots never reach that remover. A successful receipt copies the
+removed pin's before-value; its REMOVED event is queued for Post.
+
+Owner unload/revoke immediately drops pending writes and their callbacks; a dead owner is never called and accepted
+pins are never deleted. World/session/registry replacement cancels admitted work rather than applying it to the
+new character. A **still-live owner receives CANCELLED at the next client Pre**; if no client world is ticking,
+completion waits for a later client Pre. There is no separate cancellation API.
+
+A native structured fault yields GAME_REFUSED, not a success. The call may have partially changed game data:
+there is **no blind rollback or transactional guarantee**. The snapshot is invalidated and reconciled later;
+`native_result` is `UINT32_MAX` when a native fault prevented obtaining a result.
 
 ## Snapshots
 
@@ -51,7 +84,7 @@ client Post. Callbacks run on the client tick thread after the walk, outside gam
 subscription is removed; owner revocation removes that owner's subscriptions without deleting any pins. Unsubscribe
 waits for a callback on another thread; self-unsubscribe returns without waiting on itself.
 
-Events are **sampled, not lossless**: an add+remove inside one tick is not reported. An edited pin is reported as
+Events are **sampled, not lossless**: a vanilla add+remove inside one tick is not reported. An edited pin is reported as
 removed + added with a new id. A changed payload in an existing slot cannot be distinguished from removal followed
 by pool-slot reuse, even when the node address is the same. Unchanged payload keeps its id; an invisible remove/create
 of an identical payload cannot be detected. `CHANGED` remains reserved in the ABI and is never emitted until a native
@@ -59,7 +92,7 @@ edit path is qualified.
 
 An id is a nonzero Kiln epoch/serial pair, **not a native pool slot**, and does not survive reload or process restart.
 Do not save it for the next session. Pins themselves remain character data owned by the player: unloading the mod
-never deletes them. Future successful creation will mean acceptance into the game's data, not an immediate disk or
+never deletes them. Successful creation means acceptance into the game's data, not an immediate disk or
 cloud write; actual durability remains the game's normal character-save cycle.
 
 ## Qualified registry publication
@@ -69,5 +102,5 @@ On client build 26430625, instructions at RVA `0x3af173` load the registry from 
 `pins/Generation` and `pins/ListHeader` are independently guarded qualified getters. Reads/calls and every node copy
 use structured-exception guards on Windows. No game executable is launched by the static qualification tests.
 
-Host tests verify the pure walker/diff and service on fake lists/owners. Cross-building proves compilation, not a
+Host tests verify the walker/diff, queue/drain, safe slot resolution and service on fake lists/owners. Cross-building proves compilation, not a
 real client's save/reload behavior. Real-client behavior remains unverified for this step.

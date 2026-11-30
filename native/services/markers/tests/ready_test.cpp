@@ -28,10 +28,13 @@ extern "C" KilnResult kiln_plugin_main(const KilnApi* api, KilnOwner owner, Kiln
 
 // ---- stand-ins for the parts that hook the game or draw (glue.h) ---------------------------------------------------------
 namespace kmk {
-void pins_start() {}
+int pin_pre_calls = 0, pin_post_calls = 0;
+void pins_start(bool) {}
+void pins_pre() { ++pin_pre_calls; }
+void pins_types(PinTypeRead, void*) {}
 void pins_ready() {}
 void pins_world(const KilnWorldEvent&) {}
-void pins_post() {}
+void pins_post() { ++pin_post_calls; }
 const KilnPinsApi kPinsTable = {{sizeof(KilnPinsApi), KILN_PINS_VERSION}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 void anchors_start() {}
 void anchors_ready() {}
@@ -64,6 +67,7 @@ struct Fake {
     std::map<std::string, Row> rows;
     std::vector<std::string> registered;
     const KilnMarkersApi* markers = nullptr;
+    KilnTickFn pre = nullptr, post = nullptr;
 } F;
 
 std::string s(KilnStr v) { return v.ptr ? std::string(v.ptr, v.len) : std::string(); }
@@ -109,7 +113,8 @@ KilnResult KILN_CALL k_register(KilnOwner, KilnStr name, const void* table) {
 }
 uint32_t KILN_CALL k_side() { return F.side; }
 bool KILN_CALL k_on_world_thread(uint32_t) { return true; }
-KilnResult KILN_CALL k_world_tick(KilnOwner, uint32_t kind, int32_t, KilnTickFn, void*, KilnHandle* out) {
+KilnResult KILN_CALL k_world_tick(KilnOwner, uint32_t kind, int32_t phase, KilnTickFn fn, void*, KilnHandle* out) {
+    if (kind == KILN_WORLD_CLIENT) { if (phase == KILN_TICK_PRE) F.pre = fn; else F.post = fn; }
     if (kind == KILN_WORLD_SERVER && !F.server_step) return KILN_ERR_UNAVAILABLE;
     if (out) *out = 1;
     return KILN_OK;
@@ -265,6 +270,11 @@ int main() {
             CHECK(F.rows.count("markers.map_text") == 0);
             CHECK(F.rows.count("markers.map_color") == 0);  // issue 162: the surfaces' too
             catalog_warms_up();
+            CHECK(F.pre != nullptr && F.post != nullptr);
+            if (F.pre) F.pre(nullptr, nullptr);
+            CHECK_EQ(kmk::pin_pre_calls, 1); CHECK_EQ(kmk::pin_post_calls, 0);
+            if (F.post) F.post(nullptr, nullptr);
+            CHECK_EQ(kmk::pin_post_calls, 1);
         });
     run_case(
         "a game client without kiln.assets: markers.catalog is off, nothing is registered",
