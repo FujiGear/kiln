@@ -50,6 +50,23 @@ public sealed class KilnOwnConfig
     public bool MainMenuFooter { get; set; } = true;
 }
 
+// The test assembly's namespace Kiln.Ui (GameTextStyleTests) hides the class Kiln.Ui here: its public method through reflection.
+internal static class UiApi
+{
+    private static readonly System.Reflection.MethodInfo Add =
+        typeof(UiSettingsActions).Assembly.GetType("Kiln.Ui")!.GetMethod("AddSettingsActions")!;
+
+    public static IDisposable AddSettingsActions(string modId, UiSettingsActions actions)
+    {
+        try { return (IDisposable)Add.Invoke(null, [modId, actions])!; }
+        catch (System.Reflection.TargetInvocationException e) when (e.InnerException is { } inner)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(inner);
+            throw;
+        }
+    }
+}
+
 public sealed class TextTests
 {
     [Theory]
@@ -485,7 +502,7 @@ public sealed class SourceTests : IDisposable
     [Fact]
     public void The_directory_lists_Kiln_and_every_mod_with_settings_or_actions()
     {
-        using var row = Ui.AddSettingsActions("lantern-keeper", new UiSettingsActions { Buttons = [new("Apply to lanterns", () => { })] });
+        using var row = UiApi.AddSettingsActions("lantern-keeper", new UiSettingsActions { Buttons = [new("Apply to lanterns", () => { })] });
         var all = SettingsOwners.All();
         Assert.Equal("kiln", all[0].Id);
         Assert.DoesNotContain(all, o => o.Id == "graphics");   // no graphics tools in this kiln.ui
@@ -574,7 +591,7 @@ public sealed class SourceTests : IDisposable
         var previous = HostAccess.Current;
         HostAccess.Current = _mod;
         IDisposable h;
-        try { h = Ui.AddSettingsActions(Mod, actions); }
+        try { h = UiApi.AddSettingsActions(Mod, actions); }
         finally { HostAccess.Current = previous; }
         var row = Assert.Single(SettingsActions.Of(Mod));
         Assert.True(SettingsActions.Run(row, actions.Buttons[0]));
@@ -588,11 +605,11 @@ public sealed class SourceTests : IDisposable
         h.Dispose();
         Assert.Empty(SettingsActions.Of(Mod));
         HostAccess.Current = _mod;
-        try { Ui.AddSettingsActions(Mod, actions); }
+        try { UiApi.AddSettingsActions(Mod, actions); }
         finally { HostAccess.Current = previous; }
         _mod.Retire();                                                   // the mod unloads: its rows go
         Assert.Empty(SettingsActions.Of(Mod));
-        Assert.Throws<ArgumentException>(() => Ui.AddSettingsActions(" ", actions));
+        Assert.Throws<ArgumentException>(() => UiApi.AddSettingsActions(" ", actions));
         Assert.Throws<ArgumentNullException>(() => new UiSettingsAction("x", null!));
     }
 
