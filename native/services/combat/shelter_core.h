@@ -207,6 +207,15 @@ struct AggroPlan {
     bool any() const { return clear || drop_target; }
 };
 
+// Any of the enemy's slots or its current target names a sheltered player (the scan reads the Faction only then; plan()
+// does nothing for an enemy without one).
+inline bool names_sheltered(const AggroView& v, const Bits& b) {
+    if (!b.count()) return false;
+    for (uint32_t i = 0; i < kSlots; ++i)
+        if (b.test(v.slots[i])) return true;
+    return b.test(v.target);
+}
+
 inline AggroPlan plan(const AggroView& v, const Bits& b) {
     AggroPlan p;
     if (!b.count() || !v.faction_known || player_side(v.faction)) return p;  // pets, allies, villagers: not enemies

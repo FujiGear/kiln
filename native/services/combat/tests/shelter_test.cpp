@@ -180,6 +180,19 @@ static void aggro() {
     CHECK(!plan(unknown, b).any());
     // an enemy with nothing of hers
     CHECK(!plan(enemy(kVukahFaction, kBob, {kBob, kGunther}), b).any());
+    // the scan reads the Faction only for an enemy that names her: a slot or the target; never for one that does not, and
+    // plan() would do nothing for that one whatever its faction
+    CHECK(names_sheltered(enemy(kVukahFaction, kBob, {kBob, 0, 0, 0, 0, kAlice}), b));
+    CHECK(names_sheltered(enemy(kVukahFaction, kAlice, {}), b));
+    CHECK(names_sheltered(held, b));
+    for (uint8_t f : {kVukahFaction, kFactionPlayerAlly, kHitAll}) {
+        AggroView none = enemy(f, kBob, {kBob, kGunther, 0, 0, 0, 3000});
+        CHECK(!names_sheltered(none, b));
+        none.faction_known = false;  // not read
+        CHECK(!names_sheltered(none, b) && !plan(enemy(f, kBob, {kBob, kGunther}), b).any());
+    }
+    h.release(id);
+    CHECK(!names_sheltered(enemy(kVukahFaction, kAlice, {kAlice}), b));
 }
 
 static void texts() {

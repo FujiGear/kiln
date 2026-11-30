@@ -571,7 +571,10 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
   not filtered by the leaf) and its current target if it is one, the way the game itself resets a slot and drops a
   target (docs/re/npc-internals.md 3.7); with no other target in view the enemy then leaves combat as when a player
   logs off. Creatures on the players' side are never touched. A target a mod holds with `CreatureRef.PreferTarget` is
-  kept (its hits still drop). A sheltered player who keeps attacking an enemy can draw it for up to one scan.
+  kept (its hits still drop). A sheltered player who keeps attacking an enemy can draw it for up to one scan. The scan's
+  cost, only while anyone is sheltered: one kiln.world `find` of the creatures with DynamicAggro, then two component
+  reads each (its aggro and its target) and a Faction read for one that names a sheltered player; it grows with the
+  creatures loaded, not with the players or the holds.
 - **Lifetime.** Each call is one hold, counted per call and per mod; the player is sheltered while any hold is left. A
   mod's holds end when it unloads; every hold on a player ends when they leave (kiln.players' leave, or the entity gone at
   a scan) and when the server world stops. Shelter them again after `Players.Joined` if you still want it. A dropped

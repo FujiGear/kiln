@@ -240,12 +240,14 @@ void scan(uintptr_t world) {
         auto* ag = static_cast<uint8_t*>(component(world, kAggroHash, e, &size));
         if (!ag || static_cast<int64_t>(size) < L.aggro_size) continue;
         AggroView v;
-        if (const void* fc = component(world, kFactionHash, e)) v.faction_known = read_u8(fc, &v.faction);
         for (uint32_t i = 0; i < kSlots; ++i) read_u32(ag + L.slots + i * L.slot_size + L.slot_entity, &v.slots[i]);
         copy_bytes(&v.next_change, ag + L.next_change, 8);
         auto* sel = static_cast<uint8_t*>(component(world, kTargetsHash, e, &tsize));
         if (sel && static_cast<int64_t>(tsize) < L.targets_size) sel = nullptr;
         if (sel) read_u32(sel + L.target0 + L.target_entity, &v.target);
+        // the Faction only for an enemy that has a sheltered player: two lookups per creature and scan, three for those
+        if (!names_sheltered(v, bits)) continue;
+        if (const void* fc = component(world, kFactionHash, e)) v.faction_known = read_u8(fc, &v.faction);
         const AggroPlan p = plan(v, bits);
         if (p.kept) c_kept.fetch_add(1, std::memory_order_relaxed);
         if (!p.any()) continue;
