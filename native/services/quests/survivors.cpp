@@ -780,6 +780,26 @@ void KILN_CALL bed_program(KilnProgramCtx* ctx, uint64_t* it, KilnEntity, void*)
             op.why = "ChangedByGame: the bed or the survivor's bed changed in this step before Kiln's write; nothing was written";
             return;
         }
+        if (op.only_if_free) {
+            // This barrier runs alone. Check the NPC side too, including survivors added since Pre.
+            const auto npcs = find_all(h_common);
+            if (std::find(npcs.begin(), npcs.end(), op.npc) == npcs.end()) {
+                op.why = "Unavailable: the survivor list could not be verified at the write";
+                return;
+            }
+            for (KilnEntity other : npcs) {
+                if (other == op.npc) continue;
+                uint32_t claimed = 0;
+                if (!comp_read(other, h_common, L.common_size, L.common_bed, &claimed)) {
+                    op.why = "Unavailable: a survivor's bed could not be verified at the write";
+                    return;
+                }
+                if (claimed == op.bed) {
+                    op.why = "BedTaken: another NPC names the bed at the write; nothing was written";
+                    return;
+                }
+            }
+        }
     }
     std::vector<uint8_t*> beds, commons;
     for (KilnEntity b : op.clear_beds) {
@@ -900,18 +920,6 @@ void take_bed(Req& r) {
             }
         }
     }
-    // ONLY_IF_FREE (Living Legends #38): another survivor on either end of the bed's relation is an answer, not a displacement
-    if (op->only_if_free && r.displaced_npc) {
-        char b[160];
-        std::snprintf(b, sizeof b, "BedTaken: NPC 0x%08x has the bed; nothing was written", r.displaced_npc);
-        r.displaced = 0;
-        r.displaced_npc = 0;
-        return finish(r, KILN_SURV_REFUSED, b);
-    }
-    if (op->only_if_free && r.displaced) {
-        r.displaced = 0;
-        return finish(r, KILN_SURV_REFUSED, "BedTaken: another NPC names the bed; nothing was written");
-    }
     // authorization (D5), before the no-change answer
     ActorView a;
     player_view(r.in.actor, &a);
@@ -929,8 +937,20 @@ void take_bed(Req& r) {
         }
         views.push_back(v);
     }
-    if (const char* why = authorize(r.in.authorization, a, 0, views)) return finish(r, KILN_SURV_REFUSED, why);
+    if (const char* why = authorize(r.in.authorization, a, 0, views)) {
+        r.displaced = 0;
+        r.displaced_npc = 0;
+        return finish(r, KILN_SURV_REFUSED, why);
+    }
     r.actor_handle = a.handle;
+    if (op->only_if_free && (r.displaced_npc || r.displaced)) {
+        char reason[160] = "BedTaken: another NPC names the bed; nothing was written";
+        if (r.displaced_npc)
+            std::snprintf(reason, sizeof reason, "BedTaken: NPC 0x%08x has the bed; nothing was written", r.displaced_npc);
+        r.displaced = 0;
+        r.displaced_npc = 0;
+        return finish(r, KILN_SURV_REFUSED, reason);
+    }
     if (r.in.op == KILN_SURV_OP_ASSIGN_BED) {
         uint32_t occ = 0;
         bed_npc(r.in.bed, &occ);

@@ -356,6 +356,16 @@ void bed_only_if_free() {
               ra.committed_effects == 0,
           "#38: a taken bed is refused BedTaken (status " + std::to_string(ra.status) + ": " + ra.reason + ")");
     check(beds[3000] == roster[1].npc.npc_id && bed_field(2001) == 3000 && bed_field(2000) == 0, "#38: B keeps the bed, A has none");
+    auto unauthorized = a;
+    unauthorized.authorization = KILN_SURV_AUTH_PLAYER_PERMISSIONS;
+    unauthorized.actor = 9999; // not a player in this world
+    uint64_t denied = 0;
+    check(t_submit(1, &unauthorized, &denied) == KILN_OK, "#38: permission-checked request queued");
+    KilnSurvivorResult refused{};
+    for (int i = 0; i < 10 && !done(denied, &refused); ++i) step();
+    check(done(denied, &refused) && refused.status == KILN_SURV_REFUSED &&
+              std::string(refused.reason).rfind("ActorNotInGame", 0) == 0 && !refused.displaced_npc && !refused.displaced_entity,
+          "#38: permission refusal precedes the occupant result");
     // a stale link: no bed side, but another NPC's side names it
     beds[3000] = 0;
     uint64_t ib = 0;
@@ -384,6 +394,22 @@ void bed_only_if_free() {
     check(done(ic, &rc) && rc.status == KILN_SURV_REFUSED && std::string(rc.reason).rfind("BedTaken", 0) == 0,
           "#38: taken in the step of the write: BedTaken (status " + std::to_string(rc.status) + ": " + rc.reason + ")");
     check(beds[3001] == roster[1].npc.npc_id && bed_field(2001) == 3001 && bed_field(2000) == 0, "#38: B keeps the bed taken at the write");
+    // Only B's side changes between Pre and the barrier. The bed still reports free.
+    bed_field(2001) = 0, beds[3001] = 0;
+    uint64_t one_sided = 0;
+    check(t_submit(1, &a, &one_sided) == KILN_OK, "#38: accepted before a one-sided claim");
+    t.step = t_step;
+    on_pre(&t, nullptr);
+    bed_field(2001) = 3001;
+    bed_program(nullptr, iter, 0, nullptr);
+    on_post(&t, nullptr);
+    ++t_step, t_ms += 41;
+    KilnSurvivorResult one_sided_result{};
+    for (int i = 0; i < 10 && !done(one_sided, &one_sided_result); ++i) step();
+    check(done(one_sided, &one_sided_result) && one_sided_result.status == KILN_SURV_REFUSED &&
+              std::string(one_sided_result.reason).rfind("BedTaken", 0) == 0 && one_sided_result.committed_effects == 0 &&
+              beds[3001] == 0 && bed_field(2001) == 3001 && bed_field(2000) == 0,
+          "#38: a new one-sided claim at the write is refused without changing either survivor");
     // a free bed: assigned as without the flag
     bed_field(2001) = 0, beds[3001] = 0;
     uint64_t id = 0;
