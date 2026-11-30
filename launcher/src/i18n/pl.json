@@ -209,6 +209,7 @@
       "radiusRange": "Promień: od 1 do 2000 m.",
       "pickDeny": "Wybierz, czego strefa zabrania: {actions}.",
       "ownersMax": "Najwyżej 64 właścicieli.",
+      "healRange": "Leczenie: od {min} do {max} % zdrowia gracza co 2 s.",
       "centreFromMap": "Środek wzięty z mapy",
       "centreFromMapDetail": "Nazwij strefę i wybierz, czego zabrania.",
       "saved": "Zapisano {name}",
@@ -259,7 +260,47 @@
       "addOwner": "Dodaj właściciela po SteamID64",
       "adminsToo": "Admini też mogą działać w środku",
       "saveZone": "Zapisz strefę",
-      "addZone": "Dodaj strefę"
+      "addZone": "Dodaj strefę",
+      "pvp": {
+        "safe": "Bezpieczna strefa",
+        "arena": "Strefa PvP"
+      },
+      "kind": {
+        "label": "Rodzaj strefy",
+        "pvpText": "Gracze mogą tu walczyć ze sobą. Nic poza tym się nie zmienia.",
+        "safeBoth": "Bez PvP. Leczy graczy w środku; wrogowie zostawiają ich w spokoju.",
+        "safeHeal": "Bez PvP. Leczy graczy w środku.",
+        "safeCalm": "Bez PvP. Wrogowie zostawiają graczy w środku w spokoju.",
+        "safePlain": "Bez PvP: gracze nie mogą się tu ranić.",
+        "custom": "Własna",
+        "customText": "Sam wybierz, czego strefa zabrania, do kogo należy i całą resztę.",
+        "advanced": "Zaawansowane…"
+      },
+      "fx": {
+        "title": "Dla graczy w środku",
+        "heal": "Lecz graczy w środku",
+        "healHint": "{n} % ich zdrowia co 2 s",
+        "healRate": "Zdrowie odzyskiwane co 2 s",
+        "calm": "Wrogowie zostawiają graczy w spokoju",
+        "calmHint": "Bossowie też. Wrogowie nadal się pojawiają.",
+        "calmOff": "Wrogowie nie są tu teraz powstrzymywani.",
+        "calmOffWhy": "Wrogowie nie są tu teraz powstrzymywani: {reason}",
+        "heals": "leczy",
+        "healsRate": "leczy {n} %",
+        "calms": "spokojna",
+        "calmIdle": "spokojna (nie działa)",
+        "followsBase": "podąża za bazą",
+        "refuses": "zabrania: {deny}",
+        "refusesNothing": "Nic"
+      },
+      "pvpNote": {
+        "off": "PvP jest na tym serwerze wyłączone, więc nikt nie może tu jeszcze walczyć.",
+        "offAsk": "PvP jest na tym serwerze wyłączone, więc nikt nie może tu jeszcze walczyć. Admin może na nie zezwolić na stronie „{page}”.",
+        "allow": "Zezwól na PvP w strefach PvP",
+        "allowed": "PvP jest teraz dozwolone w strefach PvP.",
+        "everywhere": "PvP jest włączone wszędzie, więc ta strefa teraz nic nie zmienia. Liczy się, gdy PvP jest ustawione na „{mode}”.",
+        "unavailable": "Nie można tu włączyć PvP: {reason}"
+      }
     },
     "history": {
       "waypointName": "Nazwy punktów nawigacyjnych: od 1 do 40 znaków.",
@@ -633,7 +674,11 @@
       "showEnemies": "Pokazuj wrogów w promieniu 80 m od każdego gracza (pyta serwer co 5 s)",
       "route": "Trasa",
       "clearRoute": "Wyczyść trasę",
-      "routeEmpty": "Kliknij znacznik lub mapę i wybierz „Trasa …”, aby zmierzyć odległość od gracza lub punktu."
+      "routeEmpty": "Kliknij znacznik lub mapę i wybierz „Trasa …”, aby zmierzyć odległość od gracza lub punktu.",
+      "altarOfBase": "{base} · ołtarz {n} z {of}",
+      "showBase": "Pokaż bazę",
+      "altarsOther": "Pozostałe Ołtarze Płomienia",
+      "dragHandle": "Albo przeciągnij uchwyt na mapie."
     },
     "pick": {
       "rawToggle": "Zaawansowane: wklej surowy id",
@@ -1253,6 +1298,19 @@
       "what": "Co",
       "checkMore": "Sprawdź…",
       "noNodes": "Brak zarejestrowanych węzłów"
+    },
+    "bases": {
+      "altarsCount": {
+        "one": "{count} ołtarz",
+        "few": "{count} ołtarze",
+        "many": "{count} ołtarzy",
+        "other": "{count} ołtarza"
+      },
+      "altarsOf": "Ołtarze Płomienia: {name}",
+      "altarN": "Ołtarz Płomienia {n}/{of}",
+      "altarLevel": "Poziom {level}",
+      "altarsNoList": "Pozycje i poziomy pochodzą z listy Ołtarzy Płomienia: potrzebny jest Kiln {version} lub nowszy na serwerze i rola, która może ją czytać.",
+      "sortByName": "Sortuj według nazwy"
     }
   },
   "deck": {

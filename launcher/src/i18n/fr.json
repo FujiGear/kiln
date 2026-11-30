@@ -207,6 +207,7 @@
       "radiusRange": "Rayon : de 1 à 2000 m.",
       "pickDeny": "Choisissez ce que la zone refuse : {actions}.",
       "ownersMax": "64 propriétaires au maximum.",
+      "healRange": "Soin : de {min} à {max} % de la santé d'un joueur toutes les 2 s.",
       "centreFromMap": "Centre pris sur la carte",
       "centreFromMapDetail": "Nommez la zone et choisissez ce qu'elle refuse.",
       "saved": "{name} enregistrée",
@@ -257,7 +258,47 @@
       "addOwner": "Ajouter un propriétaire par SteamID64",
       "adminsToo": "Les admins peuvent aussi agir à l'intérieur",
       "saveZone": "Enregistrer la zone",
-      "addZone": "Ajouter la zone"
+      "addZone": "Ajouter la zone",
+      "pvp": {
+        "safe": "Zone sûre",
+        "arena": "Zone PvP"
+      },
+      "kind": {
+        "label": "Type de zone",
+        "pvpText": "Les joueurs peuvent se battre entre eux ici. Rien d'autre ne change.",
+        "safeBoth": "Pas de PvP. Soigne les joueurs à l'intérieur ; les ennemis les laissent tranquilles.",
+        "safeHeal": "Pas de PvP. Soigne les joueurs à l'intérieur.",
+        "safeCalm": "Pas de PvP. Les ennemis laissent tranquilles les joueurs à l'intérieur.",
+        "safePlain": "Pas de PvP : les joueurs ne peuvent pas se blesser ici.",
+        "custom": "Personnalisée",
+        "customText": "Choisissez vous-même ce que la zone refuse, à qui elle appartient et le reste.",
+        "advanced": "Avancé…"
+      },
+      "fx": {
+        "title": "Pour les joueurs à l'intérieur",
+        "heal": "Soigner les joueurs à l'intérieur",
+        "healHint": "{n} % de leur santé toutes les 2 s",
+        "healRate": "Santé rendue toutes les 2 s",
+        "calm": "Les ennemis laissent les joueurs tranquilles",
+        "calmHint": "Les boss aussi. Les ennemis apparaissent toujours.",
+        "calmOff": "Les ennemis ne sont pas tenus à l'écart ici pour l'instant.",
+        "calmOffWhy": "Les ennemis ne sont pas tenus à l'écart ici pour l'instant : {reason}",
+        "heals": "soigne",
+        "healsRate": "soigne {n} %",
+        "calms": "calme",
+        "calmIdle": "calme (inactif)",
+        "followsBase": "suit une base",
+        "refuses": "refuse {deny}",
+        "refusesNothing": "Rien"
+      },
+      "pvpNote": {
+        "off": "Le PvP est désactivé sur ce serveur : personne ne peut encore se battre ici.",
+        "offAsk": "Le PvP est désactivé sur ce serveur : personne ne peut encore se battre ici. Un admin peut l'autoriser sur la page « {page} ».",
+        "allow": "Autoriser le PvP dans les zones PvP",
+        "allowed": "Le PvP est maintenant autorisé dans les zones PvP.",
+        "everywhere": "Le PvP est activé partout : cette zone ne change rien pour l'instant. Elle compte quand le PvP est réglé sur « {mode} ».",
+        "unavailable": "Le PvP ne peut pas être activé ici : {reason}"
+      }
     },
     "history": {
       "waypointName": "Noms des balises : de 1 à 40 caractères.",
@@ -629,7 +670,11 @@
       "showEnemies": "Afficher les ennemis à moins de 80 m de chaque joueur (interroge le serveur toutes les 5 s)",
       "route": "Itinéraire",
       "clearRoute": "Effacer l'itinéraire",
-      "routeEmpty": "Cliquez sur un repère ou sur la carte et choisissez « Itinéraire … » pour mesurer la distance depuis un joueur ou un point."
+      "routeEmpty": "Cliquez sur un repère ou sur la carte et choisissez « Itinéraire … » pour mesurer la distance depuis un joueur ou un point.",
+      "altarOfBase": "{base} · autel {n} sur {of}",
+      "showBase": "Afficher la base",
+      "altarsOther": "Autres Autels de la Flamme",
+      "dragHandle": "Ou faites glisser la poignée sur la carte."
     },
     "pick": {
       "rawToggle": "Avancé : coller un ID brut",
@@ -1239,6 +1284,17 @@
       "what": "Quoi",
       "checkMore": "Vérifier…",
       "noNodes": "Aucun nœud enregistré"
+    },
+    "bases": {
+      "altarsCount": {
+        "one": "{count} autel",
+        "other": "{count} autels"
+      },
+      "altarsOf": "Autels de la Flamme de {name}",
+      "altarN": "Autel de la Flamme {n}/{of}",
+      "altarLevel": "Niveau {level}",
+      "altarsNoList": "Les positions et les niveaux viennent avec la liste des Autels de la Flamme : il faut Kiln {version} ou plus récent sur le serveur et un rôle qui peut la lire.",
+      "sortByName": "Trier par nom"
     }
   },
   "deck": {

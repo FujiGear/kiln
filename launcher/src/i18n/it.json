@@ -207,6 +207,7 @@
       "radiusRange": "Raggio: da 1 a 2000 m.",
       "pickDeny": "Scegli cosa rifiuta la zona: {actions}.",
       "ownersMax": "Al massimo 64 proprietari.",
+      "healRange": "Cura: da {min} a {max} % della salute di un giocatore ogni 2 s.",
       "centreFromMap": "Centro preso dalla mappa",
       "centreFromMapDetail": "Dai un nome alla zona e scegli cosa rifiuta.",
       "saved": "{name} salvata",
@@ -257,7 +258,47 @@
       "addOwner": "Aggiungi un proprietario per SteamID64",
       "adminsToo": "Anche gli admin possono agire all'interno",
       "saveZone": "Salva zona",
-      "addZone": "Aggiungi zona"
+      "addZone": "Aggiungi zona",
+      "pvp": {
+        "safe": "Zona sicura",
+        "arena": "Zona PvP"
+      },
+      "kind": {
+        "label": "Tipo di zona",
+        "pvpText": "Qui i giocatori possono combattere tra loro. Nient'altro cambia.",
+        "safeBoth": "Niente PvP. Cura i giocatori all'interno; i nemici li lasciano in pace.",
+        "safeHeal": "Niente PvP. Cura i giocatori all'interno.",
+        "safeCalm": "Niente PvP. I nemici lasciano in pace i giocatori all'interno.",
+        "safePlain": "Niente PvP: qui i giocatori non possono ferirsi a vicenda.",
+        "custom": "Personalizzata",
+        "customText": "Scegli tu cosa rifiuta la zona, di chi è e tutto il resto.",
+        "advanced": "Avanzate…"
+      },
+      "fx": {
+        "title": "Per i giocatori all'interno",
+        "heal": "Cura i giocatori all'interno",
+        "healHint": "{n} % della loro salute ogni 2 s",
+        "healRate": "Salute recuperata ogni 2 s",
+        "calm": "I nemici lasciano in pace i giocatori",
+        "calmHint": "Anche i boss. I nemici continuano a comparire.",
+        "calmOff": "Al momento i nemici non vengono tenuti lontani qui.",
+        "calmOffWhy": "Al momento i nemici non vengono tenuti lontani qui: {reason}",
+        "heals": "cura",
+        "healsRate": "cura {n} %",
+        "calms": "tranquilla",
+        "calmIdle": "tranquilla (non attiva)",
+        "followsBase": "segue una base",
+        "refuses": "rifiuta {deny}",
+        "refusesNothing": "Niente"
+      },
+      "pvpNote": {
+        "off": "Il PvP è disattivato su questo server, quindi qui non può ancora combattere nessuno.",
+        "offAsk": "Il PvP è disattivato su questo server, quindi qui non può ancora combattere nessuno. Un admin può consentirlo nella pagina “{page}”.",
+        "allow": "Consenti il PvP nelle zone PvP",
+        "allowed": "Ora il PvP è consentito nelle zone PvP.",
+        "everywhere": "Il PvP è attivo ovunque, quindi ora questa zona non cambia nulla. Conta quando il PvP è impostato su “{mode}”.",
+        "unavailable": "Qui il PvP non può essere attivato: {reason}"
+      }
     },
     "history": {
       "waypointName": "Nomi dei waypoint: da 1 a 40 caratteri.",
@@ -629,7 +670,11 @@
       "showEnemies": "Mostra i nemici entro 80 m da ogni giocatore (chiede al server ogni 5 s)",
       "route": "Percorso",
       "clearRoute": "Cancella percorso",
-      "routeEmpty": "Clicca un indicatore o la mappa e scegli “Percorso …” per misurare la distanza da un giocatore o da un punto."
+      "routeEmpty": "Clicca un indicatore o la mappa e scegli “Percorso …” per misurare la distanza da un giocatore o da un punto.",
+      "altarOfBase": "{base} · altare {n} di {of}",
+      "showBase": "Mostra base",
+      "altarsOther": "Altri Altari della Fiamma",
+      "dragHandle": "Oppure trascina la maniglia sulla mappa."
     },
     "pick": {
       "rawToggle": "Avanzato: incolla un id grezzo",
@@ -1239,6 +1284,17 @@
       "what": "Cosa",
       "checkMore": "Verifica…",
       "noNodes": "Nessun nodo registrato"
+    },
+    "bases": {
+      "altarsCount": {
+        "one": "{count} altare",
+        "other": "{count} altari"
+      },
+      "altarsOf": "Altari della Fiamma di {name}",
+      "altarN": "Altare della Fiamma {n}/{of}",
+      "altarLevel": "Livello {level}",
+      "altarsNoList": "Posizioni e livelli arrivano con l'elenco degli Altari della Fiamma: servono Kiln {version} o successivo sul server e un ruolo che possa leggerlo.",
+      "sortByName": "Ordina per nome"
     }
   },
   "deck": {

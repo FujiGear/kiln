@@ -167,5 +167,7 @@ export function zoneArgs(f: ZoneForm, extended = false, effects: readonly string
 /** A centre picked on the map for the Zones form ("Protect an area here…"). */
 export const useZoneDraft = create<{ draft: AdminPos | null; set: (p: AdminPos | null) => void }>((set) => ({ draft: null, set: (draft) => set({ draft }) }));
 
+/** Where the map goes when it opens (other pages: "Show on map"). `altar`: that Flame Altar's pin flashes (its entity). */
+export interface MapFocus { x: number; z: number; zoom?: number; altar?: number }
 /** The map focuses here when it opens (other pages: "Show on map"). */
-export const useMapFocus = create<{ focus: { x: number; z: number; zoom?: number } | null; set: (f: { x: number; z: number; zoom?: number } | null) => void }>((set) => ({ focus: null, set: (focus) => set({ focus }) }));
+export const useMapFocus = create<{ focus: MapFocus | null; set: (f: MapFocus | null) => void }>((set) => ({ focus: null, set: (focus) => set({ focus }) }));

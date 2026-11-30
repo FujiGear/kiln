@@ -1,15 +1,20 @@
 // /admin/bases (KILNWARDEN ONLY: owner 2026-11-29; never listed by the Kiln Launcher, see api/protect-admin.ts):
 // every base with its Flame Altars, owner (a team or players), founder and protection; locked single objects (chests,
 // doors, any prop) and chest labels. Kiln.Admin's bases_*, objects_* and chest_label ops. A base is protected only when
-// an admin turns it on here (owner 2026-11-29).
-import { MapPin } from "lucide-react";
+// an admin turns it on here (owner 2026-11-29). A base's row opens to each of its Flame Altars (0.2.0-dev.32's next
+// patch, AlphaNovaLight): name, level, position, abandoned and "Show on the map", from altars_list joined by entity
+// (map/altars.ts baseAltarLines).
+import { ChevronRight, Flame, MapPin } from "lucide-react";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAdminCall, useAdminQuery, useHasOp, type AdminPos } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
 import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, steamIdError, usePlayers, withAdmin, type CoordText } from "../common";
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
-import { Badge, Banner, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Table, TextInput, Toggle, confirm, fmtAgo, fmtPos, toastError, toastOk } from "../ui";
+import { ALTARS_KILN, baseAltarLines, type AltarsResult, type BaseAltarLine } from "../map/altars";
+import { Badge, Banner, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Table, TextInput, Toggle, confirm, cx, fmtAgo, fmtPos, toastError, toastOk } from "../ui";
+import { useMapFocus } from "../zones";
 import { Tile } from "../pick/icons";
 import { Name, prettyDebugName } from "../pick/names";
 import { PlayerHere, TeamPicker } from "../pick/OptionPicker";
@@ -88,24 +93,100 @@ function BasesPage() {
   );
 }
 
+/** The bases: a list of its own, not the design system's table, whose rows are one line each (a base's row opens to
+ *  its Flame Altars). The same roles as a table's, so a base is still "the row named after it". */
 function BaseList({ bases, teams, error, onEdit }: { bases: Base[]; teams: Team[]; error?: string; onEdit: (b: Base) => void }) {
   const t = useT();
   const names = useNames();
+  const nav = useNavigate();
+  const focus = useMapFocus((s) => s.set);
   const canSet = useHostOp("bases_set");
+  // each altar's level, position and state come from altars_list, the map's own list (in the launcher too: no
+  // Kilnwarden-only op). A role the host does not open it to, or a Kiln older than ALTARS_KILN, has none: the lines are
+  // then what bases_list says of each altar, and a hint says what is missing
+  const listed = useHasOp("altars_list");
+  const altars = useAdminQuery<AltarsResult>("altars_list", {}, { enabled: listed, refetchInterval: 15_000 });
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [sort, setSort] = useState<0 | 1 | -1>(0);
+  const rows = sort ? [...bases].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "") * sort) : bases;
+  const show = (l: BaseAltarLine) => {
+    if (!l.pos) return;
+    focus({ x: l.pos.x, z: l.pos.z, zoom: 6, ...(l.entity != null ? { altar: l.entity } : {}) });
+    nav("../map");
+  };
   return (
     <Card title={t("admin.bases.listTitle")} sub={t("admin.bases.listSub")}>
       {error ? <div className="k-error-text">{error}</div> : null}
-      <Table aria-label={t("admin.bases.listTitle")} rows={bases} rowKey={(b) => b.key} maxHeight={480}
-        empty={<EmptyState title={t("admin.bases.noneTitle")} hint={t("admin.bases.noneHint")} />}
-        columns={[
-          { key: "n", header: t("admin.bases.name"), render: (b) => <span><b>{b.name || t("admin.bases.unnamed")}</b> <span className="k-hint">{t("admin.bases.altars", { n: b.altars.length })}</span>{b.present ? null : <Badge tone="warn">{t("admin.bases.gone")}</Badge>}</span>, sort: (a, b) => (a.name ?? "").localeCompare(b.name ?? "") },
-          { key: "w", header: t("admin.bases.where"), width: "150px", render: (b) => (b.min && b.max ? <span className="k-mono">{fmtPos({ x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 })}</span> : "-") },
-          { key: "o", header: t("admin.bases.owner"), render: (b) => ownerText(b.team, b.players, teams, names) },
-          { key: "f", header: t("admin.bases.founder"), width: "130px", render: (b) => (b.founder ? nameOf(b.founder, teams, names) : <span className="k-muted">{t("admin.bases.unknown")}</span>) },
-          { key: "p", header: t("admin.bases.protection"), width: "120px", render: (b) => (b.protect.on ? <Badge tone={b.zone?.active === false ? "warn" : "ok"}>{t("admin.bases.protected")}</Badge> : <Badge>{t("admin.bases.open")}</Badge>) },
-          ...(canSet ? [{ key: "x", header: "", width: "80px", render: (b: Base) => <Button size="s" variant="ghost" onClick={() => onEdit(b)}>{t("admin.bases.edit")}</Button> }] : []),
-        ]} />
+      <div className={cx("ka-bases", canSet && "can-edit")} role="table" aria-label={t("admin.bases.listTitle")} aria-rowcount={rows.length}>
+        <div className="ka-bases-head" role="row">
+          <div role="columnheader" aria-sort={sort === 1 ? "ascending" : sort === -1 ? "descending" : undefined}>
+            <button type="button" title={t("admin.bases.sortByName")} onClick={() => setSort(sort === 0 ? 1 : sort === 1 ? -1 : 0)}>{t("admin.bases.name")}{sort ? <i className="k-dia" aria-hidden /> : null}</button>
+          </div>
+          <div role="columnheader">{t("admin.bases.where")}</div>
+          <div role="columnheader">{t("admin.bases.owner")}</div>
+          <div role="columnheader">{t("admin.bases.founder")}</div>
+          <div role="columnheader">{t("admin.bases.protection")}</div>
+          {canSet ? <div role="columnheader" /> : null}
+        </div>
+        {rows.length === 0 ? <div className="ka-bases-empty"><EmptyState title={t("admin.bases.noneTitle")} hint={t("admin.bases.noneHint")} /></div> : (
+          <div className="ka-bases-body">
+            {rows.map((b) => (
+              <BaseRow key={b.key} base={b} lines={baseAltarLines(b, listed ? altars.data : null)} listed={listed && !altars.error} open={!!open[b.key]} onToggle={() => setOpen((o) => ({ ...o, [b.key]: !o[b.key] }))}
+                owner={ownerText(b.team, b.players, teams, names)} founder={b.founder ? nameOf(b.founder, teams, names) : null} onEdit={canSet ? () => onEdit(b) : undefined} onShow={show} />
+            ))}
+          </div>
+        )}
+      </div>
     </Card>
+  );
+}
+
+/** A base: its row, and under it (opened by the altars button) each of its Flame Altars. */
+function BaseRow({ base: b, lines, listed, open, onToggle, owner, founder, onEdit, onShow }: {
+  base: Base; lines: BaseAltarLine[]; listed: boolean; open: boolean; onToggle: () => void; owner: string; founder: string | null; onEdit?: () => void; onShow: (l: BaseAltarLine) => void;
+}) {
+  const t = useT();
+  const name = b.name || t("admin.bases.unnamed");
+  const fold = `base-altars-${b.key}`;
+  return (
+    <div className={cx("ka-base", open && "open")} role="rowgroup">
+      <div className="ka-base-row" role="row">
+        <div role="cell" className="ka-base-name">
+          <b>{name}</b>
+          {lines.length ? (
+            <button type="button" className="ka-base-expand" aria-expanded={open} aria-controls={fold} data-testid={`base-expand-${b.key}`} onClick={onToggle}>
+              <ChevronRight className="ka-base-chev" aria-hidden /><Flame className="ka-base-flame" aria-hidden />{t("admin.bases.altarsCount", { count: lines.length })}
+            </button>
+          ) : <span className="k-hint">{t("admin.bases.altarsCount", { count: 0 })}</span>}
+          {b.present ? null : <Badge tone="warn">{t("admin.bases.gone")}</Badge>}
+        </div>
+        <div role="cell" className="ka-base-where k-mono">{b.min && b.max ? fmtPos({ x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 }) : "-"}</div>
+        <div role="cell" className="ka-base-owner" data-label={t("admin.bases.owner")}>{owner}</div>
+        <div role="cell" className="ka-base-founder" data-label={t("admin.bases.founder")}>{founder ?? <span className="k-muted">{t("admin.bases.unknown")}</span>}</div>
+        <div role="cell" className="ka-base-prot">{b.protect.on ? <Badge tone={b.zone?.active === false ? "warn" : "ok"}>{t("admin.bases.protected")}</Badge> : <Badge>{t("admin.bases.open")}</Badge>}</div>
+        {onEdit ? <div role="cell" className="ka-base-act"><Button size="s" variant="ghost" onClick={onEdit}>{t("admin.bases.edit")}</Button></div> : null}
+      </div>
+      {lines.length ? (
+        // closed, the lines are in the page but not shown nor reachable (admin.css .ka-fold): the row opens and shuts smoothly
+        <div className={cx("ka-fold", open && "open")}>
+          <div>
+            <div id={fold} className="ka-base-altars" role="group" aria-label={t("admin.bases.altarsOf", { name })} aria-hidden={!open || undefined} data-testid={fold}>
+              {lines.map((l, i) => (
+                <div key={l.id || i} className={cx("ka-base-altar", l.abandoned && "off")} style={{ transitionDelay: open ? `${60 + i * 45}ms` : "0ms" }}>
+                  <Flame className="ka-base-altar-icon" aria-hidden />
+                  <b className={l.named ? undefined : "plain"}>{l.name}</b>
+                  {l.level != null ? <span className="ka-level">{t("admin.bases.altarLevel", { level: l.level })}</span> : null}
+                  {l.abandoned ? <Badge tone="warn">{t("admin.map.altarAbandoned")}</Badge> : null}
+                  {l.pos ? <span className="ka-base-altar-pos k-mono">{t("admin.map.posXZH", { x: Math.round(l.pos.x), z: Math.round(l.pos.z), h: Math.round(l.pos.y) })}</span> : null}
+                  {l.pos ? <Button size="s" variant="ghost" className="ka-base-altar-show" tabIndex={open ? undefined : -1} data-testid={l.entity != null ? `base-altar-${l.entity}-show` : undefined} onClick={() => onShow(l)}><MapPin aria-hidden />{t("admin.zones.showOnMap")}</Button> : null}
+                </div>
+              ))}
+              {!listed && lines.some((l) => !l.pos) ? <p className="k-hint ka-base-altars-hint" data-testid="base-altars-hint">{t("admin.bases.altarsNoList", { version: ALTARS_KILN })}</p> : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

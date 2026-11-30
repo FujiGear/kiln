@@ -206,6 +206,7 @@
       "radiusRange": "반경: 1~2000 m.",
       "pickDeny": "구역이 막을 것을 고르세요: {actions}.",
       "ownersMax": "소유자는 최대 64명.",
+      "healRange": "회복: 2초마다 플레이어 생명력의 {min}~{max} %.",
       "centreFromMap": "지도에서 중심을 가져옴",
       "centreFromMapDetail": "구역 이름을 정하고 막을 것을 고르세요.",
       "saved": "{name} 저장함",
@@ -256,7 +257,47 @@
       "addOwner": "SteamID64로 소유자 추가",
       "adminsToo": "관리자도 안에서 행동 가능",
       "saveZone": "구역 저장",
-      "addZone": "구역 추가"
+      "addZone": "구역 추가",
+      "pvp": {
+        "safe": "안전 구역",
+        "arena": "PvP 구역"
+      },
+      "kind": {
+        "label": "구역 종류",
+        "pvpText": "여기서는 플레이어끼리 싸울 수 있습니다. 그 밖에는 아무것도 바뀌지 않습니다.",
+        "safeBoth": "PvP 없음. 안에 있는 플레이어를 회복시키고, 적이 건드리지 않습니다.",
+        "safeHeal": "PvP 없음. 안에 있는 플레이어를 회복시킵니다.",
+        "safeCalm": "PvP 없음. 적이 안에 있는 플레이어를 건드리지 않습니다.",
+        "safePlain": "PvP 없음: 여기서는 플레이어끼리 피해를 줄 수 없습니다.",
+        "custom": "사용자 지정",
+        "customText": "구역이 막는 것, 소유자, 그 밖의 것을 직접 정합니다.",
+        "advanced": "고급…"
+      },
+      "fx": {
+        "title": "안에 있는 플레이어에게",
+        "heal": "안에 있는 플레이어 회복",
+        "healHint": "2초마다 생명력의 {n} %",
+        "healRate": "2초마다 회복량",
+        "calm": "적이 플레이어를 건드리지 않음",
+        "calmHint": "보스도 마찬가지입니다. 적은 계속 스폰됩니다.",
+        "calmOff": "지금은 여기서 적을 막지 못합니다.",
+        "calmOffWhy": "지금은 여기서 적을 막지 못합니다: {reason}",
+        "heals": "회복",
+        "healsRate": "회복 {n} %",
+        "calms": "평온",
+        "calmIdle": "평온(작동 안 함)",
+        "followsBase": "기지를 따라감",
+        "refuses": "{deny} 막음",
+        "refusesNothing": "없음"
+      },
+      "pvpNote": {
+        "off": "이 서버는 PvP가 꺼져 있어서 아직 여기서 아무도 싸울 수 없습니다.",
+        "offAsk": "이 서버는 PvP가 꺼져 있어서 아직 여기서 아무도 싸울 수 없습니다. 관리자가 “{page}” 페이지에서 허용할 수 있습니다.",
+        "allow": "PvP 구역에서 PvP 허용",
+        "allowed": "이제 PvP 구역에서 PvP가 허용됩니다.",
+        "everywhere": "PvP가 어디서나 켜져 있어서 지금은 이 구역이 아무것도 바꾸지 않습니다. PvP가 “{mode}”일 때 의미가 있습니다.",
+        "unavailable": "여기서는 PvP를 켤 수 없습니다: {reason}"
+      }
     },
     "history": {
       "waypointName": "웨이포인트 이름: 1~40자.",
@@ -627,7 +668,11 @@
       "showEnemies": "각 플레이어 주변 80 m의 적 표시 (5초마다 서버에 요청)",
       "route": "경로",
       "clearRoute": "경로 지우기",
-      "routeEmpty": "마커나 지도를 클릭하고 “경로 …”를 고르면 플레이어나 지점에서의 거리를 잽니다."
+      "routeEmpty": "마커나 지도를 클릭하고 “경로 …”를 고르면 플레이어나 지점에서의 거리를 잽니다.",
+      "altarOfBase": "{base} · 제단 {n}/{of}",
+      "showBase": "기지 보기",
+      "altarsOther": "그 밖의 불꽃의 제단",
+      "dragHandle": "또는 지도의 핸들을 드래그하세요."
     },
     "pick": {
       "rawToggle": "고급: ID 그대로 붙여 넣기",
@@ -1232,6 +1277,16 @@
       "what": "내용",
       "checkMore": "확인…",
       "noNodes": "등록된 노드가 없습니다"
+    },
+    "bases": {
+      "altarsCount": {
+        "other": "제단 {count}개"
+      },
+      "altarsOf": "{name}의 불꽃의 제단",
+      "altarN": "불꽃의 제단 {n}/{of}",
+      "altarLevel": "레벨 {level}",
+      "altarsNoList": "위치와 레벨은 불꽃의 제단 목록에서 가져옵니다. 서버에 Kiln {version} 이상과 목록을 읽을 수 있는 역할이 필요합니다.",
+      "sortByName": "이름순 정렬"
     }
   },
   "deck": {

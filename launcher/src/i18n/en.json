@@ -347,7 +347,6 @@
         "safe": "Safe zone",
         "arena": "PvP zone"
       },
-      "followsBase": "Follows a base",
       "pvpLabel": "PvP",
       "pvpHint": "Safe zone: nobody can hit another player inside, whatever the PvP mode. PvP zone: players can hit each other inside when PvP is set to PvP zones only.",
       "baseLabel": "Follow a base",
@@ -386,10 +385,10 @@
       },
       "pvpNote": {
         "off": "PvP is off on this server, so nobody can fight here yet.",
-        "offAsk": "PvP is off on this server, so nobody can fight here yet. An admin can allow it on the Teams & PvP page.",
+        "offAsk": "PvP is off on this server, so nobody can fight here yet. An admin can allow it on the {page} page.",
         "allow": "Allow PvP in PvP zones",
         "allowed": "PvP is now allowed in PvP zones.",
-        "everywhere": "PvP is on everywhere, so this zone changes nothing now. It matters when PvP is set to “PvP zones only”.",
+        "everywhere": "PvP is on everywhere, so this zone changes nothing now. It matters when PvP is set to “{mode}”.",
         "unavailable": "PvP cannot be turned on here: {reason}"
       }
     },
@@ -771,6 +770,7 @@
       "tpItemMe": "Teleport me here",
       "tpItemMeTo": "Teleport me to {name}",
       "dragRadius": "Or drag the yellow handle on the map.",
+      "dragHandle": "Or drag the handle on the map.",
       "altar": "Flame Altar",
       "altars": "Flame Altars",
       "altarZone": "{x} × {z} m build zone",
@@ -1689,7 +1689,6 @@
       "noneHint": "A base appears when a player places a Flame Altar.",
       "name": "Base",
       "unnamed": "(no name)",
-      "altars": "{n} altar(s)",
       "altarsCount": {
         "one": "{count} altar",
         "other": "{count} altars"
