@@ -35,6 +35,11 @@ internal static partial class Ops
         /// <summary>A base zone's box as last seen ([x, y, z]); null for a sphere.</summary>
         public double[]? Min { get; init; }
         public double[]? Max { get; init; }
+        /// <summary>Heals players inside by this percent of their maximum health every 2 s (1-25), or null (since
+        /// 0.2.0-dev.32's next patch, Ops.ZoneEffects.cs; an older Kiln.Admin skips the field).</summary>
+        public double? Heal { get; init; }
+        /// <summary>Enemies leave players inside alone (Combat.Shelter; Ops.ZoneEffects.cs).</summary>
+        public bool Calm { get; init; }
     }
 
     private static readonly Dictionary<string, (SavedZone Saved, IAdminZone Handle)> AdminZones = new(StringComparer.OrdinalIgnoreCase);
@@ -64,10 +69,12 @@ internal static partial class Ops
     {
         if (!Gameplay.Available) return;
         LoadZones(log);
+        StartZoneEffects();
         bridge.Register("gameplay_status", _ => GameplayState());
         bridge.Register("zones_list", _ => ZonesJson());
         // {name, x, y, z, radius, deny?: [build, break, terraform, interact, loot, craft, spawn, transfer, altar], owners?: [steamId],
-        //  allowAdmins?, kinds?: [container, door, ...], pvp?: "safe" | "arena" | null, base?: altar id (x/y/z/radius then optional)}
+        //  allowAdmins?, kinds?: [container, door, ...], pvp?: "safe" | "arena" | null, base?: altar id (x/y/z/radius then optional),
+        //  heal?: 1-25 | null, calm?: bool}
         bridge.Register("zones_add", req => ZonesAdd(req, log));
         bridge.Register("zones_remove", req => ZonesRemove(req, log));
     }
@@ -100,6 +107,8 @@ internal static partial class Ops
             JsonValue v when v.TryGetValue<string>(out var s) && s.Length == 0 => null,
             _ => throw new AdminError("pvp must be \"safe\", \"arena\" or null"),
         };
+        var heal = ZoneHealArg(req, had?.Heal, had is not null);
+        var calm = ZoneCalmArg(req, had?.Calm ?? false, had is not null);
         var keptBase = !req.ContainsKey("base") && had?.Base is not null;
         var altar = keptBase ? had!.Base : req["base"] switch
         {
@@ -116,22 +125,24 @@ internal static partial class Ops
                 ? (new WorldPosition(mn[0], mn[1], mn[2]), new WorldPosition(mx[0], mx[1], mx[2]))
                 : throw new AdminError($"no base has the Flame Altar {altar} now"));
             saved = WithBox(new SavedZone(name, 0, 0, 0, 1, deny, owners, req["allowAdmins"]?.GetValue<bool>() ?? true), box.Min, box.Max)
-                with { Kinds = kinds, Pvp = pvp, Base = altar };
+                with { Kinds = kinds, Pvp = pvp, Base = altar, Heal = heal, Calm = calm };
         }
         else
         {
             var radius = Number(req, "radius");
             if (radius is < 1 or > 2000) throw new AdminError("radius must be 1 to 2000 metres");
             saved = new SavedZone(name, Number(req, "x"), Number(req, "y"), Number(req, "z"), radius, deny, owners,
-                req["allowAdmins"]?.GetValue<bool>() ?? true) { Kinds = kinds, Pvp = pvp };
+                req["allowAdmins"]?.GetValue<bool>() ?? true) { Kinds = kinds, Pvp = pvp, Heal = heal, Calm = calm };
         }
-        if (deny.Length == 0 && pvp is null) throw new AdminError("a zone refuses at least one action, or is a safe or arena zone");
+        if (deny.Length == 0 && pvp is null && heal is null && !calm)
+            throw new AdminError("a zone refuses at least one action, is a safe or arena zone, heals or is calm");
         Put(saved);
         SaveZones();
         PvpDirty = true;
         var where = altar is not null ? $"on the base of altar {altar}" : $"radius {saved.Radius} m at ({saved.X:F0}, {saved.Y:F0}, {saved.Z:F0})";
         log.Info($"zone '{name}' set: {where}, deny {string.Join(",", deny)}, {owners.Length} owner(s)" +
-            (kinds is null ? "" : $", kinds {string.Join(",", kinds)}") + (pvp is null ? "" : $", pvp {pvp}"));
+            (kinds is null ? "" : $", kinds {string.Join(",", kinds)}") + (pvp is null ? "" : $", pvp {pvp}") +
+            (heal is null ? "" : $", heals {heal}% every 2 s") + (calm ? ", calm" : ""));
         return ZonesJson();
     }
 
@@ -155,8 +166,8 @@ internal static partial class Ops
         return s with { X = cx, Y = (min.Y + max.Y) / 2, Z = cz, Radius = r, Min = [min.X, min.Y, min.Z], Max = [max.X, max.Y, max.Z] };
     }
 
-    /// <summary>Adds or replaces a zone. A zone that refuses nothing (a safe or arena zone with no denies) has no zone in
-    /// Kiln.Gameplay, only its PvP meaning here.</summary>
+    /// <summary>Adds or replaces a zone. A zone that refuses nothing (a safe, arena, heal or calm zone with no denies) has
+    /// no zone in Kiln.Gameplay, only its meaning here.</summary>
     private static void Put(SavedZone saved)
     {
         var zone = ToZone(saved);
@@ -396,16 +407,28 @@ internal static partial class Ops
         ["shape"] = z.Saved.Min is not null ? "box" : "sphere",
         ["min"] = z.Saved.Min is { Length: 3 } mn ? Pos(new WorldPosition(mn[0], mn[1], mn[2])) : null,
         ["max"] = z.Saved.Max is { Length: 3 } mx ? Pos(new WorldPosition(mx[0], mx[1], mx[2])) : null,
+        ["heal"] = z.Saved.Heal,
+        ["calm"] = z.Saved.Calm,
+        ["calmActive"] = CalmState(z.Saved.Calm).Active,
+        ["calmReason"] = CalmState(z.Saved.Calm).Reason,
     })]);
 
-    private static JsonObject GameplayState()
+    private static JsonObject GameplayState() => GameplayStateJson(Gameplay.Status);
+
+    /// <summary>gameplay_status: Kiln.Gameplay's counters, plus the zone effects this Kiln.Admin has (<c>zoneEffects</c>)
+    /// and whether calm works here (<c>calmActive</c>, <c>calmReason</c>).</summary>
+    internal static JsonObject GameplayStateJson(GameplayStatus? s)
     {
-        var s = Gameplay.Status;
-        return s is null ? new JsonObject { ["available"] = false } : new JsonObject
+        var o = s is null ? new JsonObject { ["available"] = false } : new JsonObject
         {
             ["available"] = true, ["intercept"] = s.Intercept, ["craftHook"] = s.CraftHook, ["buildHooks"] = s.BuildHooks,
             ["terraformHook"] = s.TerraformHook, ["spawnHook"] = s.SpawnHook, ["zones"] = s.Zones, ["denied"] = s.Denied,
             ["canceled"] = s.Canceled, ["hookGroups"] = GameplayHookRows.Snapshot(),
         };
+        o["zoneEffects"] = new JsonArray([.. ZoneEffectNames.Select(n => (JsonNode)n)]);
+        var (active, reason) = CalmState(true);
+        o["calmActive"] = active;
+        o["calmReason"] = reason;
+        return o;
     }
 }
