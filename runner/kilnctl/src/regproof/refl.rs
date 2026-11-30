@@ -329,7 +329,8 @@ fn derives(db: &TypeDb, t: &Type, base: &str) -> bool {
 /// The members a dotted path walks through from a type, one step per member. A member may carry selectors (kiln.gamedata's
 /// grammar): `[<index>]` an array's element (a static array's within its count; its step's offset is the element's within the
 /// owner), `[<Type>#<k>]` a variant of a list of variants (qualified, or the last part when one variant of the list's base has
-/// it); the step's type is then the selected one. From a template root the first part names a component by its type (a step
+/// it); `[<Type>#*]` ends a list row's path and selects its variant type for relative element rows. The step's type is then
+/// the selected one. From a template root the first part names a component by its type (a step
 /// from the template to that component type, offset 0: where a template holds it is the template's, not the build's).
 fn walk(db: &TypeDb, base: &str, path: &str) -> std::result::Result<Vec<Step>, Stop> {
     let mut cur = db.get(base).ok_or_else(|| Stop { at: 0, owner: base.into(), member: String::new(), why: format!("{base} is not in the reflection") })?;
@@ -343,7 +344,7 @@ fn walk(db: &TypeDb, base: &str, path: &str) -> std::result::Result<Vec<Step>, S
         cur = comp;
         parts.remove(0);
     }
-    for part in parts {
+    for (part_index, part) in parts.iter().copied().enumerate() {
         let owner = db.resolve(cur);
         let member = part.split('[').next().unwrap_or(part);  // the member a stop names, without its selectors (LOOT: an index)
         let stop = |why: String| Stop { at: steps.len(), owner: owner.name.clone(), member: member.into(), why };
@@ -358,7 +359,7 @@ fn walk(db: &TypeDb, base: &str, path: &str) -> std::result::Result<Vec<Step>, S
         };
         let mut next = db.get(&m.ty).ok_or_else(|| stop(format!("the type of {name} ({}) is not in the reflection", m.ty)))?;
         let mut offset = m.offset;
-        for sel in sels {
+        for (selector_index, sel) in sels.iter().copied().enumerate() {
             let arr = db.resolve(next);
             if arr.kind != K_STATIC_ARRAY && arr.kind != K_BLOB_ARRAY {
                 return Err(stop(format!("{name} is not a list ([{sel}])")));
@@ -383,8 +384,11 @@ fn walk(db: &TypeDb, base: &str, path: &str) -> std::result::Result<Vec<Step>, S
                 continue;
             }
             let (want, k) = sel.split_once('#').unwrap_or((sel, "0"));
-            if want.is_empty() || k.is_empty() || !k.chars().all(|c| c.is_ascii_digit()) {
+            if want.is_empty() || k.is_empty() || (k != "*" && !k.chars().all(|c| c.is_ascii_digit())) {
                 return Err(stop(format!("[{sel}] is neither an index nor <Type>#<k>")));
+            }
+            if k == "*" && (part_index + 1 != parts.len() || selector_index + 1 != sels.len()) {
+                return Err(stop("an event list selector [<Type>#*] ends the path".into()));
             }
             if elr.kind != K_BLOB_VARIANT {
                 return Err(stop(format!("[{sel}] picks a variant, and {name} holds no variants")));
@@ -435,6 +439,9 @@ fn base_of(db: &TypeDb, f: &RegFile, entry: &str, field: &str) -> std::result::R
     let row = f.rows.get(list).filter(|r| !r.paths.is_empty()).ok_or_else(|| none("its list has no row"))?;
     let path = &row.paths[0];
     let mut t = leaf(&walk(db, entry, path).map_err(|stop| Miss::At { path: path.clone(), stop })?);
+    if path.ends_with("#*]") {
+        return Ok(t); // walk selected the variant itself: this list's element rows start below that event
+    }
     if row.conv == "inventoryWalk" {
         t = leaf(&walk(db, &t, "stacks").map_err(|stop| Miss::At { path: format!("{path}.stacks"), stop })?);
     }
@@ -912,6 +919,47 @@ pub(crate) mod tests {
             let e = walk(&d, "demo::Seq", path).err().unwrap_or_else(|| panic!("{path} resolved"));
             assert!(e.why.contains(why), "{path}: {}", e.why);
         }
+    }
+
+    #[test]
+    fn ability_event_list_selector_is_terminal() {
+        let mut types = seq_types();
+        replace(&mut types, json!({"name": "demo::act::Spawn", "kind": K_STRUCT, "size": 24, "layout": 0x12,
+                                  "inner": "demo::Event", "fields": [{"name": "children", "type": "demo::Events", "offset": 16}]}));
+        let d = db(types, "a");
+        for ty in ["demo::act::Spawn", "Spawn"] {
+            let path = format!("subSequences[0].events[{ty}#*]");
+            assert_eq!(leaf(&walk(&d, "demo::Seq", &path).unwrap()), "demo::act::Spawn");
+        }
+        for path in ["subSequences[0].events[demo::act::Spawn#*].time",
+                     "subSequences[0].events[demo::act::Spawn#*][0]",
+                     "subSequences[0].events[demo::act::Spawn#*].children[demo::act::Spawn#*]",
+                     "subSequences[0].events[demo::ds::Spawn#*]",
+                     "subSequences[demo::act::Spawn#*]",
+                     "subSequences[0].events[demo::act::Spawn#**]"] {
+            assert!(walk(&d, "demo::Seq", path).is_err(), "{path} must not resolve");
+        }
+    }
+
+    #[test]
+    fn ability_event_list_rows_start_at_the_variant_type() {
+        let old = db(seq_types(), "a");
+        let new = db(seq_types(), "b");
+        let f = crate::regproof::regmap::parse(&json!({"regmap": 1, "registry": "abilities",
+            "entries": {"kind": "resource", "resourceType": "demo::Seq", "name": "subSequences[0].name"},
+            "rows": {
+                "releases": {"paths": ["subSequences[0].events[demo::act::Spawn#*]"], "conv": "list", "read": "now", "backend": "live"},
+                "releases[].time": {"paths": ["time"], "conv": "time", "read": "now", "backend": "live"},
+                "parts": {"paths": ["subSequences"], "conv": "list", "read": "now", "backend": "live"},
+                "parts[].name": {"paths": ["name"], "conv": "string", "read": "now", "backend": "live"}
+            }}).to_string(), "abilities").unwrap();
+        assert_eq!(base_of(&old, &f, "demo::Seq", "releases[].time").unwrap(), "demo::act::Spawn");
+        assert_eq!(base_of(&old, &f, "demo::Seq", "parts[].name").unwrap(), "demo::Sub", "ordinary arrays keep their element type");
+        let map = RegMap::from([("abilities".into(), f)]);
+        let d = diff(&map, &old, &new);
+        assert_eq!(status(&d, "abilities.releases"), Status::Same, "{:?}", d.rows["abilities.releases"]);
+        assert_eq!(status(&d, "abilities.releases[].time"), Status::Same, "{:?}", d.rows["abilities.releases[].time"]);
+        assert!(crate::regproof::roots(&map).contains(&"demo::act::Spawn".into()));
     }
 
     /// Review of dev.32: a member with selectors renamed on a new build (the update rehearsal) is proposed with its selectors kept,
