@@ -5,9 +5,9 @@
 // of the plate's device. The shell's regions (mast, nav, hints) are scored; the page inside is today's page until the
 // page lanes' land, so the regions plates.json gives another lane are left not implemented here (scored in that lane's
 // pass). Replaces the baseline scenes of PlatesScenes.cs (its own file, so the lanes' files never meet).
-// Integration: a page lane's scene for the same plate (C2's PlatesMods.cs sets PlateScenes.All for mods, mods-ultrawide,
-// controller) draws this same shell with its page; keep one scene per plate there, with the shell's regions implemented
-// and this file's MetaOverride.
+// A page lane's scene for the same plate (C2's PlatesMods.cs: mods, mods-ultrawide, controller) replaces this one
+// (PlateScenes.UseShell, then the page lane's PlateScenes.Use) and opens the same shell with its page through Open below,
+// so one scene per plate scores the shell's regions and the page's.
 using System.Runtime.CompilerServices;
 
 #pragma warning disable CA2255 // the preview's own start: its scene table gets the shell's scenes
@@ -19,10 +19,10 @@ internal static unsafe class PlatesShell
     [ModuleInitializer]
     internal static void Register()
     {
-        PlateScenes.Use("mods", "C1", r => Scene(r, ShellSection.Mods, "Flame Altars"));
-        PlateScenes.Use("mods-ultrawide", "C1", r => Scene(r, ShellSection.Mods, "Flame Altars"));
-        PlateScenes.Use("settings-4k", "C1", r => Scene(r, ShellSection.Settings, "Flame Altars"));
-        PlateScenes.Use("controller", "C1", r => Scene(r, ShellSection.Mods, "Hearth & Home"));
+        PlateScenes.UseShell("mods", "C1", r => Scene(r, ShellSection.Mods, "Flame Altars"));
+        PlateScenes.UseShell("mods-ultrawide", "C1", r => Scene(r, ShellSection.Mods, "Flame Altars"));
+        PlateScenes.UseShell("settings-4k", "C1", r => Scene(r, ShellSection.Settings, "Flame Altars"));
+        PlateScenes.UseShell("controller", "C1", r => Scene(r, ShellSection.Mods, "Hearth & Home"));
     }
 
     private sealed class Undo(Action undo) : IDisposable
@@ -38,16 +38,24 @@ internal static unsafe class PlatesShell
         page.Filter = EngineFilter.All;
         page.Search = "";
         page.Selected = PlatesFixture.CatalogId(selected);
-        KilnShell.MetaOverride = ("Embervale", KilnShell.ShellConnection.Connected);
-        r.Owned.Add(new Undo(() => KilnShell.MetaOverride = null));
         foreach (var region in r.Spec.Regions)
             if (!string.Equals(region.Owner, "C1", StringComparison.OrdinalIgnoreCase))
                 r.NotImplemented(region.Name, $"{region.Owner}'s page or glyphs: scored in that lane's pass (today's page is drawn here)");
-        KilnShell.Request(section);
-        r.Menu = true;
-        r.Settle(8);  // the rail's and header's icons are asked by path: a few frames more for their reads
+        Open(r, section);
         Plates.Mouse(-1000, -1000, 0);
         r.Settle(2);
+    }
+
+    /// <summary>The Kiln shell open on <paramref name="section"/> (with <paramref name="target"/> for its page) as the plates
+    /// show it: the header's world and connection ("Embervale", connected), the frames the rail's and header's icons need
+    /// (asked by path, read over a few frames). A page lane's scene calls it after setting up its page's sources.</summary>
+    internal static void Open(PlateRun r, ShellSection section, string? target = null)
+    {
+        KilnShell.MetaOverride = ("Embervale", KilnShell.ShellConnection.Connected);
+        r.Owned.Add(new Undo(() => KilnShell.MetaOverride = null));
+        KilnShell.Request(section, target);
+        r.Menu = true;
+        r.Settle(8);
     }
 
     // The design's review profile as the files ModCatalog reads (as the baseline scenes do).

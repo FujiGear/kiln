@@ -40,7 +40,23 @@ internal static unsafe class PlateScenes
 
     private static readonly Dictionary<string, Action<PlateRun>> Baseline = new(All, StringComparer.Ordinal);
     private static readonly Dictionary<string, string> Lanes = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, string> Shells = new(StringComparer.Ordinal);
     private static readonly List<string> Clashes = [];
+
+    /// <summary>The shell lane's scene for a plate whose page another lane draws (C1's PlatesShell.cs: the shell with today's
+    /// page inside, only the shell's regions implemented). It draws the plate until the page lane gives the scene with
+    /// <see cref="Use"/>, which replaces it in either order and without a clash; that scene opens the same shell with its
+    /// page (PlatesShell.Open) and leaves every region implemented, the shell's and its own. Two shell scenes for one plate
+    /// clash.</summary>
+    public static void UseShell(string scene, string lane, Action<PlateRun> draw)
+    {
+        lock (Lanes)
+        {
+            if (Shells.TryGetValue(scene, out var other) && other != lane) Clashes.Add($"scene \"{scene}\" has two shells: {other} and {lane}");
+            Shells[scene] = lane;
+            if (!Lanes.ContainsKey(scene)) All[scene] = draw;  // a page lane's scene, given first, stays
+        }
+    }
 
     /// <summary>A lane's scene for its plates, replacing the baseline above. Call it from a [ModuleInitializer] in the lane's
     /// own file (Plates&lt;Page&gt;.cs, e.g. <c>PlateScenes.Use("settings", "C3", r => ...)</c>). Two lanes giving the same
@@ -55,13 +71,15 @@ internal static unsafe class PlateScenes
         }
     }
 
-    /// <summary>Who draws <paramref name="scene"/>: the lane that gave it (<see cref="Use"/>), the baseline here, or a lane
-    /// file that set All[...] directly.</summary>
+    /// <summary>Who draws <paramref name="scene"/>: the lane that gave it (<see cref="Use"/>, in the shell lane's shell when one
+    /// gave the plate too: <see cref="UseShell"/>), the shell lane alone, the baseline here, or a lane file that set All[...]
+    /// directly.</summary>
     public static string DrawnBy(string scene)
     {
         lock (Lanes)
         {
-            if (Lanes.TryGetValue(scene, out var lane)) return lane;
+            if (Lanes.TryGetValue(scene, out var lane)) return Shells.TryGetValue(scene, out var shell) ? $"{lane} (in {shell}'s shell)" : lane;
+            if (Shells.TryGetValue(scene, out var only)) return $"{only} (the shell; its page is today's)";
             return Baseline.TryGetValue(scene, out var first) && All.TryGetValue(scene, out var now) && ReferenceEquals(first, now)
                 ? "baseline (PlatesScenes.cs)" : "a lane's file (PlateScenes.All set directly)";
         }
