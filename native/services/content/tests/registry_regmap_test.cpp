@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
               "fuel.burnTime": {"paths": ["fuelSetup.burnTime"], "conv": "time", "read": "unknown", "backend": "live", "state": "unproven", "reason": "the read time is not traced"}
             }})", &errs);
         CHECK(errs.empty());
-        CHECK(m.registry == "items" && m.entries.kind == map::EntryKind::Resource && m.entries.resource_type == "keen::ItemInfo");
+        CHECK(m.registry == "items" && m.entries.kind == map::EntryKind::Resource && m.entries.resource_type == "keen::ItemInfo" && m.entries.side == "both");
         CHECK(m.rows.size() == 3 && m.rows.at("maxStack").paths == std::vector<std::string>({"maxStackSize"}));
         CHECK(m.rows.at("maxStack").read == map::Read::WorldLoad && m.rows.at("maxStack").backend == map::Backend::Live && m.rows.at("maxStack").client_needs);
         CHECK(m.rows.at("rarity").values.at("epic") == "Epic");
@@ -55,6 +55,38 @@ int main(int argc, char** argv) {
         // the routing rule against the generated schema: none of these breaks it (an untraced read needs the cautious applies:
         // fuel.burnTime's worldLoad; items.comfort applies now since its reader was traced, 31.x)
         CHECK(map::check_routing(m).empty());
+    }
+    // ---- source availability is explicit, defaults to both, and rejects unknown sides
+    {
+        std::vector<std::string> errs;
+        auto m = common(R"({"regmap": 1, "registry": "items", "entries": {"kind": "resource", "resourceType": "keen::ItemInfo", "side": "client"}, "rows": {}})", &errs);
+        CHECK(errs.empty());
+        CHECK(m.entries.side == "client");
+        for (const char* side : {"moon", "", "42"}) {
+            std::vector<std::string> bad;
+            map::RegistryMap ignored;
+            map::json doc = {{"regmap", 1}, {"registry", "items"},
+                             {"entries", {{"kind", "resource"}, {"resourceType", "keen::ItemInfo"}, {"side", side}}}, {"rows", map::json::object()}};
+            CHECK(!map::load_common(doc, &ignored, &bad) && has(bad, "entries.side"));
+        }
+        map::json arrays = {{"regmap", 1}, {"registry", "items"}, {"rows", map::json::object()},
+                            {"entries", {{"kind", "arrays"}, {"sources", {{{"resourceType", "keen::ItemInfo"}, {"array", "items"},
+                                                                          {"id", "id"}, {"unnamed", "item_%08x"}, {"side", "client"}}}}}}};
+        map::RegistryMap multi;
+        CHECK(map::load_common(arrays, &multi, &errs) && errs.empty());
+        CHECK(multi.entries.side == "both" && multi.entries.sources.size() == 1 && multi.entries.sources[0].side == "client");
+        arrays["entries"]["sources"][0]["side"] = "moon";
+        CHECK(!map::load_common(arrays, &multi, &errs) && has(errs, "sources[].side"));
+        errs.clear();
+        map::RegMap rm;
+        rm.side = "server";
+        m.rows["maxStack"] = map::Row{};
+        rm.registries["items"] = m;
+        std::string why;
+        CHECK(rm.mapping("items", "maxStack", &why) == Mapping::Unmapped && why.find("client") != std::string::npos);
+        auto wrong = common(R"({"regmap": 1, "registry": "recipes", "entries": {"kind": "resource", "resourceType": "keen::Recipe", "side": "server"},
+                              "rows": {"unlock": {"paths": ["category"], "conv": "enum", "values": {"game": "Game", "always": "Always"}, "read": "now", "backend": "live"}}})", &errs);
+        CHECK(has(map::check_routing(wrong), "source"));
     }
     // ---- malformed rows are refused with the field named
     {
@@ -361,16 +393,22 @@ int main(int argc, char** argv) {
                 for (const std::string& e : r) std::printf("  routing: %s\n", e.c_str());
                 CHECK(r.empty());
             }
-            // S6: every R1 field is mapped on this build, or explicitly unproven with its reason; none unmapped
-            int mapped = 0, unproven = 0, unmapped = 0;
+            // S6: every applicable R1 field is mapped or explicitly unproven; opposite-side fields are unavailable
+            int mapped = 0, unproven = 0, unmapped = 0, unavailable = 0;
             for (const gen::Field& f : gen::kFields) {
                 std::string why;
                 const Mapping m = one.mapping(f.registry, f.path, &why);
+                if ((f.side == gen::Side::Client && std::string(side) == "server") ||
+                    (f.side == gen::Side::Server && std::string(side) == "client")) {
+                    CHECK(m == Mapping::Unmapped && why.find("Unavailable") != std::string::npos);
+                    ++unavailable;
+                    continue;
+                }
                 (m == Mapping::Mapped ? mapped : m == Mapping::Unproven ? unproven : unmapped)++;
                 if (m == Mapping::Unmapped) std::printf("  unmapped on %s: %s\n", side, why.c_str());
             }
             std::printf("regmap %s: %d mapped, %d unproven, %d unmapped\n", side, mapped, unproven, unmapped);
-            CHECK(unmapped == 0 && mapped + unproven == static_cast<int>(std::size(gen::kFields)));
+            CHECK(unmapped == 0 && mapped + unproven + unavailable == static_cast<int>(std::size(gen::kFields)));
             // review2 N9: the shipped behaviour of the records, not only their counts. A proven row applies; a row the game's
             // read time is not traced for stays off with that reason; the client record mirrors the server proof row for row
             // (owner ruling 2026-11-23: no client proof of its own), and keeps the server's reasons.
@@ -464,7 +502,7 @@ int main(int argc, char** argv) {
             CHECK(one.mapping("movement", "slope.steepFloor", &why) == Mapping::Unproven && why.find("no game code reads") != std::string::npos);
             // unproven: items.fuel.burnTime, the five perks.damage rows the game never reads from a perk (G11: the other nine traced),
             // and the six movement rows no game code reads (five slide values, slope.steepFloor)
-            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 12 && unproven == 12);
+            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 12 - unavailable && unproven == 12);
             if (std::string(side) == "client") {
                 // review3 N4: row for row only where the client's layout of the registry's root type is the server's (a
                 // later client layout may differ legitimately: those rows are unproven); never ok where the server is not

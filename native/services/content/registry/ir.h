@@ -69,6 +69,8 @@ struct FieldSpec {
     // proves its read, write and revert per game build, never what a key means
     std::string keys;
     bool raw_tier = false;
+    std::string side = "both";  // effective process availability (not the mod's side)
+    std::string joined_client = "unknown";  // personal localOnly values never participate in a shared join
     const FieldSpec* element_field(const std::string& leaf) const {
         for (const FieldSpec& f : element_fields)
             if (f.name == leaf) return &f;

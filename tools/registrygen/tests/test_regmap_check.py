@@ -495,6 +495,108 @@ class Checks(unittest.TestCase):
         self.assertTrue(any("things.size" in e and "join" in e for e in self.run_check(schema=live).errors),
                         "joinedClient restart over a live row")
 
+    def test_client_local_boot_keeps_client_needs_without_joining(self):
+        schema, rows = copy.deepcopy(SCHEMA), copy.deepcopy(ROWS)
+        schema["fields"]["three"].update(side="client", joinedClient="localOnly")
+        rows["three"]["clientNeeds"] = True
+        self.assertEqual(self.run_check(rows, schema).errors, [])
+        schema["fields"]["three"].update(side="both", joinedClient="restart")
+        self.assertEqual(self.run_check(rows, schema).errors, [])
+        schema["fields"]["three"]["joinedClient"] = "unknown"
+        self.assertTrue(any("joinedClient" in e for e in self.run_check(rows, schema).errors))
+
+    def test_client_source_is_skipped_on_server_and_checked_on_client(self):
+        entries = {"kind": "resource", "resourceType": "keen::ClientOnly", "side": "client"}
+        t = Tree(entries=entries)
+        try:
+            server = rc.TypeDb.from_refl(dict(TYPES, side="server"))
+            result = rc.check(t.root, server)
+            self.assertEqual((result.errors, result.absent, result.rows, result.resolved), ([], [], {}, 0))
+            rec, _ = rc.record(t.root, server, "server", "test", "test")
+            self.assertTrue(rec["verified"])
+            self.assertEqual(rec["rows"], {})
+            client = rc.TypeDb.from_refl(dict(TYPES, side="client"))
+            self.assertEqual(rc.check(t.root, client).absent, ["keen::ClientOnly"])
+            client.by_name["keen::ClientOnly"] = dict(client.by_name["keen::Thing"], name="keen::ClientOnly")
+            checked = rc.check(t.root, client)
+            self.assertEqual(checked.errors, [])
+            self.assertEqual(checked.resolved, len(ROWS))
+            client.by_name["keen::ClientOnly"]["fields"] = []
+            self.assertTrue(any("has no member" in e for e in rc.check(t.root, client).errors))
+        finally:
+            t.close()
+
+    def test_client_field_on_shared_source_is_not_resolved_on_server(self):
+        schema = copy.deepcopy(SCHEMA)
+        schema["fields"] = {"on": dict(schema["fields"]["on"], side="client", joinedClient="localOnly")}
+        rows = {"on": dict(ROWS["on"], paths=["missingClientMember"])}
+        t = Tree(rows, schema)
+        try:
+            server = rc.TypeDb.from_refl(dict(TYPES, side="server"))
+            result = rc.check(t.root, server)
+            self.assertEqual((result.errors, result.absent, result.rows, result.layouts), ([], [], {}, {}))
+            client = rc.TypeDb.from_refl(dict(TYPES, side="client"))
+            self.assertTrue(any("missingClientMember" in e for e in rc.check(t.root, client).errors))
+        finally:
+            t.close()
+
+    def test_absent_client_root_does_not_invalidate_shared_server_record(self):
+        t = Tree()
+        try:
+            schema = copy.deepcopy(SCHEMA)
+            schema.update(registry="looks", side="client")
+            schema["fields"] = {"on": dict(SCHEMA["fields"]["on"], joinedClient="localOnly")}
+            (t.root / "schema/registry/looks.json").write_text(json.dumps(schema))
+            (t.root / "regmap/common/looks.json").write_text(json.dumps({
+                "regmap": 1, "registry": "looks", "entries": {"kind": "resource", "resourceType": "keen::ClientOnly", "side": "client"},
+                "rows": {"on": ROWS["on"]}}))
+            rec, _ = rc.record(t.root, rc.TypeDb.from_refl(TYPES), "server", "test", "test")
+            self.assertTrue(rec["verified"])
+            self.assertEqual(rec["rows"], {"things." + p: "ok" for p in ROWS})
+        finally:
+            t.close()
+
+    def test_mixed_shared_source_checks_only_applicable_fields(self):
+        schema = copy.deepcopy(SCHEMA)
+        schema["fields"] = {p: schema["fields"][p] for p in ("size", "on")}
+        schema["fields"]["on"].update(side="client", joinedClient="localOnly")
+        rows = {"size": ROWS["size"], "on": dict(ROWS["on"], paths=["clientOnlyMember"])}
+        t = Tree(rows, schema)
+        try:
+            server = rc.TypeDb.from_refl(dict(TYPES, side="server"))
+            result = rc.check(t.root, server)
+            self.assertEqual((result.errors, result.absent, result.rows), ([], [], {"things.size": "ok"}))
+            client = rc.TypeDb.from_refl(dict(TYPES, side="client"))
+            self.assertTrue(any("clientOnlyMember" in e for e in rc.check(t.root, client).errors))
+        finally:
+            t.close()
+
+    def test_dump_type_db_retains_its_side(self):
+        dump = {"schema": 2, "side": "server", "types": []}
+        self.assertEqual(rc.TypeDb.from_dump(dump).side, "server")
+
+    def test_array_sources_are_filtered_by_side(self):
+        entries = copy.deepcopy(ARRAY_ENTRIES)
+        entries["sources"][1].update(side="client", resourceType="keen::MissingClientScene")
+        t = Tree(ARRAY_ROWS, ARRAY_SCHEMA, entries)
+        try:
+            server = rc.TypeDb.from_refl(dict(ARRAY_TYPES, side="server"))
+            result = rc.check(t.root, server)
+            self.assertEqual((result.errors, result.absent), ([], []))
+            self.assertEqual(set(result.rows.values()), {"ok"})
+            client = rc.TypeDb.from_refl(dict(ARRAY_TYPES, side="client"))
+            self.assertEqual(rc.check(t.root, client).absent, ["keen::MissingClientScene"])
+        finally:
+            t.close()
+
+    def test_source_side_and_field_side_must_be_valid_and_overlap(self):
+        bad = self.run_check(entries={"kind": "resource", "resourceType": "keen::Thing", "side": "moon"})
+        self.assertTrue(any("entries.side" in e for e in bad.errors), bad.errors)
+        schema = copy.deepcopy(SCHEMA)
+        schema["fields"]["size"].update(side="server", joinedClient="serverOnly")
+        bad = self.run_check(schema=schema, entries={"kind": "resource", "resourceType": "keen::Thing", "side": "client"})
+        self.assertTrue(any("things.size" in e and "source" in e and "side" in e for e in bad.errors), bad.errors)
+
     def test_untraced_read_time_ships_the_cautious_applies(self):
         rows = copy.deepcopy(ROWS)
         rows["color"].update({"read": "unknown", "state": "unproven", "reason": "when the game reads the color is not traced"})

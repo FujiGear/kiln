@@ -949,7 +949,9 @@
           "values": [
             "game",
             "always"
-          ]
+          ],
+          "side": "client",
+          "joinedClient": "localOnly"
         },
         "station": {
           "id": 10,

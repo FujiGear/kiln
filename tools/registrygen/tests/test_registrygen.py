@@ -73,6 +73,100 @@ class SchemaChecks(unittest.TestCase):
         finally:
             t.close()
 
+    def test_client_ownership_inherits_through_structs_and_lists(self):
+        s = copy.deepcopy(MINI)
+        s["side"] = "client"
+        s["fields"] = {"settings": {"type": "struct", "applies": "restart", "joinedClient": "localOnly", "fields": {
+            "scale": {"type": "float", "min": 0, "max": 1, "ops": "number"},
+            "levels": {"type": "list", "ops": "list", "of": {"type": "struct", "fields": {
+                "value": {"type": "int", "min": 0, "max": 9, "ops": "number"}}}},
+            "shared": {"type": "int", "min": 0, "max": 9, "ops": "number", "side": "both", "joinedClient": "restart"}}}}
+        t = Tree(s)
+        try:
+            model = rg.load(t.root)
+            self.assertEqual(model.errors, [])
+            reg = model.registries["things"]
+            rows = {r.path: r for r in reg.rows}
+            for path in ("settings.scale", "settings.levels", "settings.levels[].value"):
+                self.assertEqual((rows[path].spec["side"], rows[path].spec["joinedClient"], rows[path].applies),
+                                 ("client", "localOnly", "restart"), path)
+            self.assertEqual(rows["settings.shared"].spec["side"], "both")
+            rg.update_lock(t.root)
+            native = rg.render_native(model, t.lock())
+            self.assertEqual(native.count('Side::Client, "localOnly"'), 3)
+            cs = rg.render_cs_catalog(model, t.lock())
+            self.assertEqual(cs.count('Side = "client"'), 3)
+            self.assertEqual(cs.count('JoinedClient = "localOnly"'), 3)
+            self.assertEqual(rg.CsWriter(model, t.lock(), reg).render().count('Side = "client"'), 3)
+            doc = rg.render_doc(model, t.lock(), reg)
+            self.assertEqual(doc.count("Read by game clients only."), 3)
+            self.assertEqual(doc.count("| localOnly |"), 3)
+        finally:
+            t.close()
+
+    def test_contradictory_ownership_is_refused(self):
+        for side, joined in (("client", "restart"), ("client", "serverOnly"), ("server", "localOnly"),
+                             ("both", "localOnly"), ("server", "now")):
+            with self.subTest(side=side, joined=joined):
+                s = copy.deepcopy(MINI)
+                s["fields"]["size"].update(side=side, joinedClient=joined)
+                errors = self.errors_of(s)
+                self.assertTrue(any("things.size" in e and "side" in e and "joinedClient" in e for e in errors), errors)
+        s = copy.deepcopy(MINI)
+        s["side"] = "moon"
+        self.assertTrue(any("side" in e for e in self.errors_of(s)))
+
+    def test_ownership_changes_are_recorded_in_the_contract(self):
+        t = Tree()
+        try:
+            rg.update_lock(t.root)
+            s = copy.deepcopy(MINI)
+            s["fields"]["size"].update(side="client", joinedClient="localOnly")
+            t.write(s)
+            model = rg.load(t.root)
+            row = next(r for r in model.registries["things"].rows if r.path == "size")
+            new = rg.contract(row)
+            self.assertEqual((new.get("side"), new.get("joinedClient")), ("client", "localOnly"))
+            additive, breaking = rg.contract_change(t.lock()["registries"]["things"]["fields"]["size"], new)
+            self.assertEqual(additive, [])
+            self.assertTrue(any("side" in e for e in breaking), breaking)
+            self.assertTrue(any("joinedClient" in e for e in breaking), breaking)
+            self.assertTrue(any("breaking change" in e for e in rg.lock_errors(model, t.lock())))
+            # A client-available field with no ownership promise is not already personal.
+            _, changed = rg.contract_change(dict(new, joinedClient="unknown"), new)
+            self.assertTrue(any("joinedClient" in e for e in changed), changed)
+            unknown = dict(new)
+            unknown.pop("joinedClient")
+            _, changed = rg.contract_change(unknown, new)
+            self.assertTrue(any("joinedClient" in e for e in changed), changed)
+            with self.assertRaises(rg.LockError):
+                rg.update_lock(t.root)
+        finally:
+            t.close()
+
+    def test_legacy_ownership_defaults_are_sparse_and_new_promises_are_locked(self):
+        s = copy.deepcopy(MINI)
+        s["fields"]["size"]["joinedClient"] = "worldLoad"
+        t = Tree(s)
+        try:
+            rg.update_lock(t.root)
+            lock = t.lock()
+            size = lock["registries"]["things"]["fields"]["size"]
+            self.assertNotIn("side", size)
+            self.assertEqual(size["joinedClient"], "worldLoad")
+            size.pop("joinedClient")  # before this version, the lock did not record shared visibility
+            (t.root / "schema/registry/ids.lock.json").write_text(json.dumps(lock))
+            self.assertEqual(rg.lock_errors(rg.load(t.root), lock), [])
+            rg.update_lock(t.root)
+            self.assertEqual(t.lock(), lock)
+            size["joinedClient"] = "worldLoad"
+            (t.root / "schema/registry/ids.lock.json").write_text(json.dumps(lock))
+            s["fields"]["size"]["joinedClient"] = "unknown"
+            t.write(s)
+            self.assertTrue(any("joinedClient" in e and "breaking change" in e for e in rg.lock_errors(rg.load(t.root), lock)))
+        finally:
+            t.close()
+
     def test_joined_client_marker_is_additive_and_generated(self):
         s = copy.deepcopy(MINI)
         s["fields"]["size"]["joinedClient"] = "worldLoad"
