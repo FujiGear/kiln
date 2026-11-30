@@ -16,11 +16,13 @@ public sealed class PetDisplayNameTests : IDisposable
     private sealed class NamedCreatures : IPetCreatureSource
     {
         public bool Ready { get; set; } = true;
+        public bool Throws { get; set; }
         public int Resolves;
 
         public PetCreatureInfo? Resolve(string id, out string? reason)
         {
             Resolves++;
+            if (Throws) throw new KilnUnavailableException("kiln.creatures", "the creature catalog went away");
             reason = null;
             switch (id)
             {
@@ -116,6 +118,19 @@ public sealed class PetDisplayNameTests : IDisposable
         _creatures.Ready = true;                                       // not remembered while unreadable: named once it is
         Assert.Equal("Fen Wolf", _roster.Get(p.Id)!.DisplayName);
         Assert.Equal(("Hound", DisplayNameSource.Derived), PetNames.Of(null, "other-mod:hound"));   // no definition here
+    }
+
+    [Fact]
+    public void A_creature_lookup_that_fails_never_fails_the_pet_it_names()
+    {
+        var p = Grant("mod-a:hound");                                  // named by its definition: no lookup
+        _creatures.Throws = true;
+        PetCreatures.Source = _creatures;                              // (forgets what was resolved)
+        var wolf = Grant("mod-a:wolf");                                // the request completes; the name waits
+        Assert.Equal(("Wolf", DisplayNameSource.Derived), (wolf.DisplayName, wolf.DisplayNameSource));
+        Assert.Equal("Rex", _roster.Get(p.Id)!.DisplayName);
+        _creatures.Throws = false;                                     // not remembered: named once the lookup works
+        Assert.Equal("Fen Wolf", _roster.Get(wolf.Id)!.DisplayName);
     }
 
     [Fact]
