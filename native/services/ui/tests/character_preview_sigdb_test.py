@@ -873,6 +873,49 @@ def cases(client, server):
             # exclusive sharing: desc+0x17 bit 0 picks CONCURRENT; the targets' word 0x004c leaves +0x17 zero
             self.assertEqual((code[0x30B].mnemonic, code[0x30B].op_str), ("test", "byte ptr [rdi + 0x17], r12b"))
 
+        def test_3_graphics_present_queue_and_terminal_layout(self):
+            # Re-derived from this executable, not a claim that an external injector preserves the stock path.
+            expected = {0xFD89ED: ("mov", "eax, dword ptr [rdi + 0x15b8]"),
+                        0xFD8A02: ("mov", "dword ptr [rdi + 0x15c4], eax"),
+                        0x100664C: ("mov", "edi, dword ptr [rdx + rax*4 + 0xe28]"),
+                        0x10066AD: ("call", "r10"),
+                        0xFEE78B: ("mov", "edi, dword ptr [rax + 0xe34]"),
+                        0xFEE7AA: ("call", "rax"),
+                        0xFEE584: ("mov", "rcx, qword ptr [r15 + r14 + 8]"),
+                        0xFE47FD: ("mov", "qword ptr [rbp - 0x14], r14"),  # sharing mode/count = zero
+                        0xFE482F: ("je", "0x140fe4855")}
+            for rva, want in expected.items():
+                ins = next(self.decoder.disasm(self.client.img[rva:rva + 16], self.client.base + rva))
+                self.assertEqual((ins.mnemonic, ins.op_str), want)
+            handler = struct.unpack_from("<I", self.client.img, 0xFF4E08 + 7 * 4)[0]
+            self.assertEqual(handler, 0xFF4D7C)
+            ins = next(self.decoder.disasm(self.client.img[handler:handler + 8], self.client.base + handler))
+            self.assertEqual((ins.mnemonic, ins.op_str), ("mov", "eax, 5"))
+
+        def test_3_texture_table_is_fixed_capacity(self):
+            # Owner creation allocates the complete pointer table once from the configured u16 slot count. Allocate
+            # consumes that fixed free list and fails if empty; it never grows or replaces the table. The other slots
+            # can change concurrently, but Kiln's own reference stays allocated until the recording-thread retirement.
+            start = 0x102B890
+            code = {i.address - self.client.base - start: i for i in
+                    self.decoder.disasm(self.client.img[start:start + 0x1070], self.client.base + start)}
+            expected = {0x8B: ("movzx", "edi, word ptr [r15 + 8]"),
+                        0xBB: ("lea", "rdx, [rdi*8]"), 0xD0: ("mov", "rcx, r14"),
+                        0xD8: ("mov", "qword ptr [rsi + 0x178], rax"),
+                        0xDF: ("mov", "qword ptr [rsi + 0x180], rdi"),
+                        0x429: ("movzx", "r8d, word ptr [r15 + 8]"),
+                        0x42E: ("lea", "rcx, [rsi + 0x230]")}
+            for off, want in expected.items():
+                self.assertEqual((code[off].mnemonic, code[off].op_str), want)
+            allocate = self.decode("ImageAllocate")
+            self.assertEqual((allocate[0x41].mnemonic, allocate[0x41].op_str), ("cmp", "qword ptr [rbp + 0x238], 0"))
+            self.assertEqual((allocate[0x49].mnemonic, allocate[0x49].op_str), ("jne", "0x14102ccd7"))
+            self.assertEqual((allocate[0x7B].mnemonic, allocate[0x7B].op_str), ("movups", "xmm0, xmmword ptr [rip + 0xda0676]"))
+            # There is no assignment to the table/capacity in the complete allocator, not merely in its pinned prefix.
+            self.assertFalse([i for off, i in allocate.items() if off < 0x254 and memory_store(i) and
+                              i.operands[0].mem.base == allocate[0x17].operands[0].reg and
+                              i.operands[0].mem.disp in (0x170, 0x178, 0x180)])
+
         def test_3_documented_live_client_limits(self):
             page = (ROOT / "docs/kiln/ui.md").read_text().split("## The player's character in a window", 1)[1].split("## Radial wheel", 1)[0]
             notes = (ROOT / "docs/kiln/release-notes/0.2.0-dev.32.next-char-preview.md").read_text()

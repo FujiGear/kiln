@@ -305,6 +305,12 @@ int main() {
         installed_site = site; mid_callback = fn; mid_user = user; ++installs; *out = 93; return KILN_OK;
     };
     KilnApi host{}; host.size = sizeof host;
+    host.build_info = [](KilnBuildInfo* out) -> KilnResult {
+        out->side = KILN_SIDE_CLIENT;
+        std::snprintf(out->exe_sha256, sizeof out->exe_sha256, "%s",
+                      "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77");
+        return KILN_OK;
+    };
     host.feature = [](KilnStr name) -> bool {
         return feature_enabled && std::strcmp(name.ptr, "ui.character_preview_backend") == 0;
     };

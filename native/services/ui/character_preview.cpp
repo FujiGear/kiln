@@ -83,7 +83,7 @@ void update_preview_demand() {
 const KilnCapsApi* g_caps = nullptr;
 std::mutex g_cap_mu;
 bool g_cap_client = true, g_cap_sites = false, g_cap_installed = false;
-char g_cap_sites_why[160] = "";
+char g_cap_sites_why[160] = "", g_cap_build_why[160] = "";
 std::atomic<bool> g_cap_dirty{false};  // a fault turned the backend off: report at the next point outside g_preview_mu
 
 // The first name that did not resolve (on_ready).
@@ -131,6 +131,27 @@ bool preview_constant(const KilnApi* api, const char* name, uint32_t* out) {
 bool preview_symbol(const KilnApi* api, const char* name, uintptr_t* out) {
     *out = 0;
     return (api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK && *out) || site_missing(name);
+}
+
+// Signature resolution can succeed on an unmeasured executable under the runtime's "any" policy. This bridge also
+// relies on statically proven queue and fixed-table lifetime contracts, so qualify the whole measured image before
+// installing even the producer hook, not merely the names found in its .text.
+bool preview_measured_build(const KilnApi* api) {
+    constexpr char measured[] = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
+    KilnBuildInfo build{};
+    build.size = sizeof build;
+    g_cap_build_why[0] = 0;
+    if (!api->build_info || api->build_info(&build) != KILN_OK) {
+        std::snprintf(g_cap_build_why, sizeof g_cap_build_why, "the character preview's executable identity could not be read (KilnApi.build_info)");
+        return false;
+    }
+    if (build.side != KILN_SIDE_CLIENT) g_cap_client = false;
+    if (build.side != KILN_SIDE_CLIENT || std::memcmp(build.exe_sha256, measured, sizeof measured) != 0) {
+        std::snprintf(g_cap_build_why, sizeof g_cap_build_why,
+                      "the character preview is qualified only for client executable 26430625 (5d9ef2f1); this executable differs");
+        return false;
+    }
+    return true;
 }
 
 bool preview_inputs_install(const KilnApi* api, KilnOwner owner) {
@@ -564,6 +585,7 @@ void report_capability_now() {
     {
         std::lock_guard lock(g_preview_mu);
         in.client = g_cap_client;
+        in.build_problem = *g_cap_build_why ? g_cap_build_why : nullptr;
         in.sites = g_cap_sites;
         in.sites_why = g_cap_sites_why;
         in.installed = g_cap_installed;
@@ -864,7 +886,7 @@ void preview_ready(const KilnApi* api, KilnOwner owner) {
         g_cap_client = !(api->size >= offsetof(KilnApi, side) + sizeof(api->side) && api->side) || api->side() == KILN_SIDE_CLIENT;
         g_cap_sites = false;
         g_cap_sites_why[0] = 0;
-        g_preview_inputs_ready = preview_inputs_install(api, owner);
+        g_preview_inputs_ready = preview_measured_build(api) && preview_inputs_install(api, owner);
         if (client && client->header.size >= offsetof(KilnClientApi, state) + sizeof(client->state) && client->state)
             g_preview_client = client;
         backend = g_preview_inputs_ready && (g_backend || preview_backend_install(api, owner));

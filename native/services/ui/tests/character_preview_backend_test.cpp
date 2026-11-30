@@ -679,15 +679,19 @@ static void capability_table() {
     in.sites = false; in.sites_why = "preview/VulkanBackendVtable did not resolve";
     r = capability_row(in);
     CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_SYMBOL_MISSING && std::strstr(r.text, "VulkanBackendVtable did not resolve"));
+    in.build_problem = "this executable differs from the measured client";
+    r = capability_row(in);
+    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_POLICY && std::strstr(r.text, "executable differs"));
     in.client = false;
     r = capability_row(in);
     CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_WRONG_SIDE);
-    // every state except "all of it" is not available; the order is side, sites, hooks, fault, overlay
-    for (int mask = 0; mask != 32; ++mask) {
+    // every state except "all of it" is not available; the order is side, build, sites, hooks, fault, overlay
+    for (int mask = 0; mask != 64; ++mask) {
         CapabilityInput x;
         x.client = mask & 1; x.sites = mask & 2; x.installed = mask & 4; x.fault = (mask & 8) ? "f" : nullptr;
         x.overlay = (mask & 16) ? 1 : 2;
-        const bool all = x.client && x.sites && x.installed && !x.fault && x.overlay == 1;
+        x.build_problem = (mask & 32) ? "unmeasured executable" : nullptr;
+        const bool all = x.client && !x.build_problem && x.sites && x.installed && !x.fault && x.overlay == 1;
         CHECK((capability_row(x).state == KILN_CAP_AVAILABLE) == all);
     }
     // a sampleable texture: a single 2D picture of the target's size and a Vulkan format, on a known device
@@ -914,6 +918,12 @@ static void glue() {
     };
     hooks.revoke = [](KilnHandle) -> KilnResult { return KILN_OK; };
     KilnApi host{}; host.size = sizeof host;
+    static const char* build_hash = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
+    host.build_info = [](KilnBuildInfo* out) -> KilnResult {
+        out->side = KILN_SIDE_CLIENT;
+        std::snprintf(out->exe_sha256, sizeof out->exe_sha256, "%s", build_hash);
+        return KILN_OK;
+    };
     host.feature = [](KilnStr name) -> bool { return std::strcmp(name.ptr, "ui.character_preview_backend") == 0; };
     host.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         const auto it = symbols.find(std::string(name.ptr, name.len));
@@ -949,6 +959,26 @@ static void glue() {
         if (std::strcmp(name.ptr, KILN_CAPS_SERVICE) == 0) return &caps;
         return nullptr;
     };
+    // Policy "any" can resolve every signature on a different executable. That is not the measured build: no hooks,
+    // and no available capability, even if the overlay already draws. Isolate these boot checks from the real install.
+    for (int unknown = 0; unknown != 2; ++unknown) {
+        const pid_t child = fork();
+        CHECK(child >= 0);
+        if (child == 0) {
+            const int before = failures;
+            fakevk::overlay = 1;
+            if (unknown) build_hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            else host.build_info = nullptr;
+            kui::preview_ready(&host, 99);
+            CHECK(cap_state == KILN_CAP_UNAVAILABLE && cap_reason == KILN_CAP_REASON_POLICY &&
+                  cap_text.find("executable") != std::string::npos);
+            CHECK(!g_backend && mids.empty());
+            std::fflush(stdout);
+            _exit(failures == before ? 0 : 1);
+        }
+        int result = 0;
+        CHECK(waitpid(child, &result, 0) == child && WIFEXITED(result) && WEXITSTATUS(result) == 0);
+    }
     // step 3: a build without one of the bridge's names: no backend, the capability says which name
     symbols.erase("preview/VulkanBackendVtable");
     kui::preview_ready(&host, 99);

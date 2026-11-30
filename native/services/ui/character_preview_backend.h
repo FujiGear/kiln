@@ -97,6 +97,7 @@ struct Bridge {
 // ui.character_preview in kiln.caps, from what kiln-ui knows (character_preview.cpp reports it).
 struct CapabilityInput {
     bool client = true;           // a game client (kiln-ui answers for this process)
+    const char* build_problem = nullptr;  // non-null: executable identity is absent or not the measured client
     bool sites = false;           // ui.character_preview_backend resolved: every preview and bridge name of this build
     const char* sites_why = "";   // its row's reason when not
     bool installed = false;       // the backend and its four hooks went in
@@ -108,7 +109,8 @@ struct CapabilityRow {
     uint32_t state = KILN_CAP_UNAVAILABLE, reason = KILN_CAP_REASON_SERVICE_MISSING;
     char text[256] = "";
 };
-// The checks in order: side, sites, hooks, a fault this session, the overlay. Only all of them make it available.
+// The checks in order: side, measured executable, sites, hooks, a fault this session, the overlay. Only all of them
+// make it available.
 inline CapabilityRow capability_row(const CapabilityInput& in) {
     CapabilityRow r;
     const auto set = [&](uint32_t state, uint32_t reason, const char* text, const char* why = nullptr) {
@@ -117,6 +119,7 @@ inline CapabilityRow capability_row(const CapabilityInput& in) {
     };
     const auto or_else = [](const char* why, const char* fallback) { return why && *why ? why : fallback; };
     if (!in.client) set(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "the character preview draws only in a game client");
+    else if (in.build_problem) set(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, in.build_problem);
     else if (!in.sites)
         set(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
             "the character preview's engine sites did not resolve on this client build: ",
