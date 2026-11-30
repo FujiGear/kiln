@@ -7594,6 +7594,67 @@
         }
       },
       "retired": {}
+    },
+    "intro": {
+      "id": 50,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "logoFade": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -9223372036.854776,
+          "max": 9223372036.854776
+        },
+        "logoHold": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -9223372036.854776,
+          "max": 9223372036.854776
+        },
+        "afterLogos": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -9223372036.854776,
+          "max": 9223372036.854776
+        },
+        "menuFade": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -9223372036.854776,
+          "max": 9223372036.854776
+        }
+      },
+      "retired": {}
     }
   },
   "retiredRegistries": {}

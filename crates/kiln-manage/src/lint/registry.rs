@@ -64,6 +64,7 @@ fn fields() -> &'static Fields {
             include_str!("../../../../schema/registry/difficultyUi.json"),
             include_str!("../../../../schema/registry/fog.json"),
             include_str!("../../../../schema/registry/mapZoom.json"),
+            include_str!("../../../../schema/registry/intro.json"),
         ] {
             let doc: serde_json::Value = serde_json::from_str(text).expect("shipped registry schema");
             let registry = doc["registry"].as_str().expect("registry name");

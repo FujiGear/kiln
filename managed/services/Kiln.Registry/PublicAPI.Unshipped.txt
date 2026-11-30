@@ -253,3 +253,17 @@
 [KILNX031]Kiln.Registry.MapZoomLevel.Scale.get -> double
 [KILNX031]Kiln.Registry.MapZoomLevel.Scale.set -> void
 [KILNX031]Kiln.Registry.RegistryStage.MapZoom.get -> Kiln.Registry.MapZoomEntry!
+[KILNX031]Kiln.Registry.IntroEntry
+[KILNX031]Kiln.Registry.IntroEntry.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.IntroEntry.Registry.get -> string!
+[KILNX031]Kiln.Registry.IntroEntry.DisplayName.get -> string!
+[KILNX031]Kiln.Registry.IntroEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+[KILNX031]Kiln.Registry.IntroEntry.LogoFade.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.IntroEntry.LogoFade.set -> void
+[KILNX031]Kiln.Registry.IntroEntry.LogoHold.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.IntroEntry.LogoHold.set -> void
+[KILNX031]Kiln.Registry.IntroEntry.AfterLogos.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.IntroEntry.AfterLogos.set -> void
+[KILNX031]Kiln.Registry.IntroEntry.MenuFade.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.IntroEntry.MenuFade.set -> void
+[KILNX031]Kiln.Registry.RegistryStage.Intro.get -> Kiln.Registry.IntroEntry!

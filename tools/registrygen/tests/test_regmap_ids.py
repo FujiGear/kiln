@@ -258,6 +258,10 @@ class Entries(unittest.TestCase):
         ui = "46e14df6-fb8f-4f66-9463-e23b9e19e48e"
         self.assertEqual(self.client_rows("mapZoom", {"keen::FbUiBundle": [self.Key(ui)]}), [{"guid": ui, "name": "", "id": 0}])
 
+    def test_intro_entries_come_from_the_client_alone(self):
+        ui = "46e14df6-fb8f-4f66-9463-e23b9e19e48e"
+        self.assertEqual(self.client_rows("intro", {"keen::FbUiBundle": [self.Key(ui)]}), [{"guid": ui, "name": "", "id": 0}])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

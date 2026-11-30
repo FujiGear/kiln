@@ -460,10 +460,14 @@ public static partial class RegistrySchema
         new(0x00300011, "fog.height.extinction", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
         new(0x00310001, "mapZoom.levels", RegistryFieldType.List, RegistryFieldType.Struct, RegistryApplies.Restart, RegistryOps.List, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
         new(0x00310002, "mapZoom.levels[].scale", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00320001, "intro.logoFade", RegistryFieldType.Time, null, RegistryApplies.Restart, RegistryOps.Number, -9223372036.854776, 9223372036.854776, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00320002, "intro.logoHold", RegistryFieldType.Time, null, RegistryApplies.Restart, RegistryOps.Number, -9223372036.854776, 9223372036.854776, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00320003, "intro.afterLogos", RegistryFieldType.Time, null, RegistryApplies.Restart, RegistryOps.Number, -9223372036.854776, 9223372036.854776, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00320004, "intro.menuFade", RegistryFieldType.Time, null, RegistryApplies.Restart, RegistryOps.Number, -9223372036.854776, 9223372036.854776, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
     };
 
     /// <summary>The registries of one entry (game:balance, ...): their entry is named after the registry.</summary>
-    internal static bool IsSingleton(string registry) => registry is "balance" or "difficulty" or "world" or "limits" or "lootRules" or "difficultyUi" or "fog" or "mapZoom";
+    internal static bool IsSingleton(string registry) => registry is "balance" or "difficulty" or "world" or "limits" or "lootRules" or "difficultyUi" or "fog" or "mapZoom" or "intro";
 
     private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()
     {
@@ -493,6 +497,7 @@ public static partial class RegistrySchema
         ["difficultyUi"] = "0.1.0",
         ["fog"] = "0.1.0",
         ["mapZoom"] = "0.1.0",
+        ["intro"] = "0.1.0",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -523,6 +528,7 @@ public static partial class RegistrySchema
         ["difficultyUi"] = 4096,
         ["fog"] = 4096,
         ["mapZoom"] = 4096,
+        ["intro"] = 4096,
     };
 
     // EMBER Q2: the other names of fields (the schemas' "aliases"): Find reads one as its field

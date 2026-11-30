@@ -99,6 +99,7 @@
     "docs/kiln/modding/registries/difficulty.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/difficultyUi.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/fog.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/modding/registries/intro.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/mapZoom.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/drops.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "attrs": "[RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]",

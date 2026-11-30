@@ -409,6 +409,31 @@ void map_zoom_writes() {
               "mapZoom.levels: a sixth level is refused, nothing written: " + (out.empty() ? std::string() : out[0].why));
     }
 }
+
+// intro: seconds in, signed nanoseconds in the game's keen::Time; each value its own eight bytes
+void intro_writes() {
+    kc::rbtest::ui_bundle_types();
+    const map::RegistryMap reg = shipped("intro");
+    const Schema schema = generated_schema();
+    const RegistrySpec& rs = schema.registries.at("intro");
+    const std::vector<uint8_t> base = kc::rbtest::ui_bundle_bytes();
+    const char* type = "keen::FbUiBundle";
+    for (const auto& [field, at, seconds, ns] : std::vector<std::tuple<std::string, size_t, double, int64_t>>{
+             {"logoFade", 0, 0.5, 500000000}, {"logoHold", 8, 0.25, 250000000}, {"afterLogos", 104, 0.0, 0}, {"menuFade", 112, 3.0, 3000000000}}) {
+        stage::BootResource rb;
+        rb.type = type, rb.side = "client";
+        rb.fields.push_back({FieldRef{"intro", "game:intro", field}, &reg, &reg.rows.at(field), rs.fields.at(field), {set_row(Value::number(seconds))}});
+        std::vector<uint8_t> copy = base;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        boothook::write(rb.key, type, &copy, rb, &out, &notes);
+        int64_t got = 0;
+        std::memcpy(&got, copy.data() + at, 8);
+        const auto [first, last, n] = changed(base, copy);
+        check(out.size() == 1 && out[0].ok && n > 0 && first >= at && last < at + 8 && got == ns,
+              "intro." + field + ": its nanoseconds, nothing else (" + (out.empty() ? std::string() : out[0].why) + ")");
+    }
+}
 }  // namespace
 
 int main() {
@@ -418,6 +443,7 @@ int main() {
         difficulty_ui_lists();
         fog_writes();
         map_zoom_writes();
+        intro_writes();
     } catch (const std::exception& e) {
         std::printf("FAIL exception: %s\n", e.what());
         ++failures;

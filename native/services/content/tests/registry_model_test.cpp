@@ -616,6 +616,20 @@ void map_zoom_model(const std::string& dir) {
     check(c.m->take_notes().empty(), "no note on the client");
 }
 
+void intro_model(const std::string& dir) {
+    kc::rbtest::ui_bundle_types();
+    const std::string ui = "46e14df6-fb8f-4f66-9463-e23b9e19e48e";
+    client_look_server_side(dir, "intro", ui, "keen::FbUiBundle", kc::rbtest::ui_bundle_bytes());
+    ClientLook c(dir, "client", ui, "keen::FbUiBundle", kc::rbtest::ui_bundle_bytes());
+    check(ids_of(*c.m, "intro") == "game:intro", "one entry on the client: " + ids_of(*c.m, "intro"));
+    std::string why;
+    for (const auto& [field, seconds] : std::vector<std::pair<std::string, double>>{{"logoFade", 1.6}, {"logoHold", 1.5}, {"afterLogos", 0.6}, {"menuFade", 1.75}}) {
+        const auto v = c.m->value("intro", 0, field, &why);
+        check(v && v->numeric() && std::abs(v->as_double() - seconds) < 1e-9, "intro." + field + ": seconds from the nanoseconds: " + (v ? v->to_json().dump() : why));
+    }
+    check(c.m->take_notes().empty(), "no note on the client");
+}
+
 void live_bytes(const std::string& dir) {
     kc::rbtest::item_type();
     BytesView view;
@@ -1374,7 +1388,7 @@ int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
     const std::pair<const char*, void (*)(const std::string&)> groups[] = {
-        {"difficulty_ui_model", difficulty_ui_model}, {"fog_model", fog_model}, {"map_zoom_model", map_zoom_model}, {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
+        {"difficulty_ui_model", difficulty_ui_model}, {"fog_model", fog_model}, {"map_zoom_model", map_zoom_model}, {"intro_model", intro_model}, {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},

@@ -156,6 +156,10 @@ public sealed class RegistryStage
     /// Restart fields: editable only at game start, applied on each player's own game, never sent or compared at the join (a
     /// dedicated server skips them). Since 0.2.0-dev.32.2.</summary>
     public MapZoomEntry MapZoom { get { Context.Ensure(); return new(new("game:map_zoom"), Cells("mapZoom", "game:map_zoom")); } }
+    /// <summary>The timing of the start-up logos and the main menu's fade-in on this player's game (game:intro), in seconds;
+    /// client-authored. Restart fields: editable only at game start, applied on each player's own game, never sent or compared at
+    /// the join (a dedicated server skips them). Since 0.2.0-dev.32.2.</summary>
+    public IntroEntry Intro { get { Context.Ensure(); return new(new("game:intro"), Cells("intro", "game:intro")); } }
     /// <summary>Limits the game's code holds as fixed numbers (the most Flame Altars, the gifting distance): Kiln answers the game's
     /// check with them through hooks of its own. Restart fields: editable only at game start.</summary>
     public LimitsEntry Limits { get { Context.Ensure(); return new(new("game:limits"), Cells("limits", "game:limits")); } }

@@ -83,6 +83,7 @@ inline constexpr Registry kRegistries[] = {
     {47, "difficultyUi", "0.1.0", true, false, "", true, 402, 29, 4096u, "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.", "The menu reads every slider's steps: one cannot be removed (an empty list is an edit of its steps)."},
     {48, "fog", "0.1.0", true, false, "", true, 431, 17, 4096u, "The game has one fog setting: a mod changes its values, it cannot add another.", "The game's renderer needs its fog setting: it cannot be removed."},
     {49, "mapZoom", "0.1.0", true, false, "", true, 448, 2, 4096u, "The map has one set of zoom levels: a mod changes their scales, it cannot add another set.", "The map needs its zoom levels: they cannot be removed."},
+    {50, "intro", "0.1.0", true, false, "", true, 450, 4, 4096u, "The game has one start-up sequence: a mod changes its timing, it cannot add another.", "The game plays its start-up sequence at every start: it cannot be removed."},
 };
 
 inline constexpr Field kFields[] = {
@@ -536,6 +537,10 @@ inline constexpr Field kFields[] = {
     {0x00300011u, "fog", "height.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00310001u, "mapZoom", "levels", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00310002u, "mapZoom", "levels[].scale", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "levels", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00320001u, "intro", "logoFade", Kind::Time, Kind::Time, true, true, -9223372036.854776, 9223372036.854776, 0u, "", "", "", false, Applies::Restart, Ops::Number, "s", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00320002u, "intro", "logoHold", Kind::Time, Kind::Time, true, true, -9223372036.854776, 9223372036.854776, 0u, "", "", "", false, Applies::Restart, Ops::Number, "s", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00320003u, "intro", "afterLogos", Kind::Time, Kind::Time, true, true, -9223372036.854776, 9223372036.854776, 0u, "", "", "", false, Applies::Restart, Ops::Number, "s", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00320004u, "intro", "menuFade", Kind::Time, Kind::Time, true, true, -9223372036.854776, 9223372036.854776, 0u, "", "", "", false, Applies::Restart, Ops::Number, "s", "", false, 0u, "", 0, Side::Client, "localOnly"},
 };
 
 // The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest
@@ -1022,6 +1027,10 @@ inline constexpr uint32_t fog_height_density = 0x00300010u;
 inline constexpr uint32_t fog_height_extinction = 0x00300011u;
 inline constexpr uint32_t mapZoom_levels = 0x00310001u;
 inline constexpr uint32_t mapZoom_levels_scale = 0x00310002u;
+inline constexpr uint32_t intro_logoFade = 0x00320001u;
+inline constexpr uint32_t intro_logoHold = 0x00320002u;
+inline constexpr uint32_t intro_afterLogos = 0x00320003u;
+inline constexpr uint32_t intro_menuFade = 0x00320004u;
 }  // namespace field
 
 }  // namespace kc::registry::gen

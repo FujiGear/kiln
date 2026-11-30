@@ -398,6 +398,9 @@ std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint3
 // option by option. The map menu (0.2.0-dev.32.2 mapZoom): keen::FbUiMenu at bundle +0x80, its map keen::FbUiAdventureMap at +0, its
 // zoomConfigs (BlobArray<keen::FbUiMapZoomConfig>, 28-byte elements {zoomScale float32 +0, three isoline configs {thickness, alpha}
 // +4}) at map +0x1a8 (the game's own offset there), the shipped 16, 8, 4, 2, 0.7 behind the steps, each level's isolines 1.0 + level.
+// The start-up sequence (0.2.0-dev.32.2 intro): keen::FbUiPreGame at bundle +0, its startUpSequence keen::FbUiStartUpLogoSequence at
+// +0 in the game's own layout (logoFadeDuration +0, logoIdleDuration +8, postLogoDelay +104, mainMenuFadeInDuration +112, each a
+// keen::Time of signed nanoseconds), the shipped 1.6, 1.5, 0.6 and 1.75 s.
 const char* const kUiOptions[29] = {"enemyDamage", "enemyHealth", "enemyStamina", "enemyPerceptionRange", "enemyAttackFrequency",
                                     "bossHealth", "bossDamage", "miningXp", "questXp", "combatXp", "playerHealth", "playerStamina",
                                     "playerMana", "playerDivingTime", "shroudTime", "durability", "dayTime", "nightTime", "foodDuration",
@@ -413,7 +416,7 @@ std::vector<float> ui_steps(size_t i) {
 }
 void ui_bundle_types() {
     using namespace kc::gd;
-    static TType b, f32, flt, steps, value, values, settings, bundle, iso, isos, zoom, zooms, map, menu;
+    static TType b, f32, flt, steps, value, values, settings, bundle, iso, isos, zoom, zooms, map, menu, s64, time, logos, pregame;
     static bool made = false;
     auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
     if (!made) {
@@ -439,14 +442,24 @@ void ui_bundle_types() {
         map.fields = {{"zoomConfigs", rec(zooms), 0x1a8}};
         menu.name = "keen::FbUiMenu", menu.brief = "FbUiMenu", menu.kind = K_STRUCT, menu.size = 0x1b0;
         menu.fields = {{"map", rec(map), 0}};
+        s64.name = s64.brief = "keen::sint64", s64.kind = K_S64, s64.size = 8;
+        time.name = "keen::Time", time.brief = "Time", time.kind = K_STRUCT, time.size = 8, time.fields = {{"value", rec(s64), 0}};
+        logos.name = "keen::FbUiStartUpLogoSequence", logos.brief = "FbUiStartUpLogoSequence", logos.kind = K_STRUCT, logos.size = 120;
+        logos.fields = {{"logoFadeDuration", rec(time), 0}, {"logoIdleDuration", rec(time), 8}, {"postLogoDelay", rec(time), 104},
+                        {"mainMenuFadeInDuration", rec(time), 112}};
+        pregame.name = "keen::FbUiPreGame", pregame.brief = "FbUiPreGame", pregame.kind = K_STRUCT, pregame.size = 0x80;
+        pregame.fields = {{"startUpSequence", rec(logos), 0}};
         bundle.name = "keen::FbUiBundle", bundle.brief = "FbUiBundle", bundle.kind = K_STRUCT, bundle.size = kUiRoot;
-        bundle.fields = {{"menu", rec(menu), static_cast<uint32_t>(kUiMenu)}, {"difficultySettings", rec(settings), static_cast<uint32_t>(kUiDifficulty)}};
+        bundle.fields = {{"preGame", rec(pregame), 0}, {"menu", rec(menu), static_cast<uint32_t>(kUiMenu)},
+                         {"difficultySettings", rec(settings), static_cast<uint32_t>(kUiDifficulty)}};
     }
     named()[bundle.name] = &bundle;
 }
 // The bundle's bytes: the root, then each option's steps (the header's offset is relative to the header itself)
 std::vector<uint8_t> ui_bundle_bytes() {
     std::vector<uint8_t> b(kUiRoot, 0);
+    for (const auto& [at, ns] : std::vector<std::pair<size_t, int64_t>>{{0, 1600000000}, {8, 1500000000}, {104, 600000000}, {112, 1750000000}})
+        std::memcpy(b.data() + at, &ns, 8);
     for (size_t i = 0; i < 29; ++i) {
         const size_t header = kUiDifficulty + 12 * i + 4, at = b.size();
         const std::vector<float> s = ui_steps(i);

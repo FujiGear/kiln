@@ -282,7 +282,11 @@ json ui_types() {
                         T("keen::BlobArray<keen::FbUiMapZoomConfig>", 24, 8, "keen::FbUiMapZoomConfig"),
                         T("keen::FbUiAdventureMap", 18, 0x1b0, nullptr, json::array({F("zoomConfigs", "keen::BlobArray<keen::FbUiMapZoomConfig>", 0x1a8)})),
                         T("keen::FbUiMenu", 18, 0x1b0, nullptr, json::array({F("map", "keen::FbUiAdventureMap", 0)})),
-                        T("keen::FbUiBundle", 18, 0x3a0, nullptr, json::array({F("menu", "keen::FbUiMenu", 0x80),
+                        T("keen::sint64", 9, 8), T("keen::Time", 18, 8, nullptr, json::array({F("value", "keen::sint64", 0)})),
+                        T("keen::FbUiStartUpLogoSequence", 18, 120, nullptr, json::array({F("logoFadeDuration", "keen::Time", 0), F("logoIdleDuration", "keen::Time", 8),
+                                                                                         F("postLogoDelay", "keen::Time", 104), F("mainMenuFadeInDuration", "keen::Time", 112)})),
+                        T("keen::FbUiPreGame", 18, 0x80, nullptr, json::array({F("startUpSequence", "keen::FbUiStartUpLogoSequence", 0)})),
+                        T("keen::FbUiBundle", 18, 0x3a0, nullptr, json::array({F("preGame", "keen::FbUiPreGame", 0), F("menu", "keen::FbUiMenu", 0x80),
                                                                                F("difficultySettings", "keen::FbUiDifficultySettings", 0x230)}))});
 }
 // a request over one registry's shipped mapping and one copied resource of the client
@@ -364,6 +368,14 @@ void proves_map_zoom_offline(const fs::path& dir) {
     check(s["read"] == 16.0 && s["element"] == 0 && s["allowed"].size() == 1 && s["allowed"][0][1] == 4,
           "a level's scale: element 0's four bytes, its isolines outside them: " + s.dump());
 }
+
+void proves_intro_offline(const fs::path& dir) {
+    const std::vector<uint8_t> b = kc::rbtest::ui_bundle_bytes();
+    const json req = look_request(dir, "intro", ui_types(), "46e14df6-fb8f-4f66-9463-e23b9e19e48e", "keen::FbUiBundle", std::string(b.begin(), b.end()));
+    const auto by = proves_shipped(dir, "intro", req, 4, {});
+    const json& s = by.at("intro.afterLogos");
+    check(s["read"] == 0.6 && s["allowed"] == json::array({json::array({104, 8})}), "a time: its eight bytes, read in seconds: " + s.dump());
+}
 }  // namespace
 
 int main() {
@@ -377,7 +389,8 @@ int main() {
                                                                        {"an_identity_that_does_not_hold_refuses_the_proof", an_identity_that_does_not_hold_refuses_the_proof},
                                                                        {"proves_difficulty_ui_offline", proves_difficulty_ui_offline},
                                                                        {"proves_fog_offline", proves_fog_offline},
-                                                                       {"proves_map_zoom_offline", proves_map_zoom_offline}};
+                                                                       {"proves_map_zoom_offline", proves_map_zoom_offline},
+                                                                       {"proves_intro_offline", proves_intro_offline}};
     for (const auto& [name, fn] : groups) {
         try {
             fn(dir);

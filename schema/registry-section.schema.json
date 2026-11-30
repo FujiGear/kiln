@@ -5373,6 +5373,53 @@
         }
       }
     },
+    "intro": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "logoFade",
+            "logoHold",
+            "afterLogos",
+            "menuFade"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the intro registry (docs/kiln/modding/registries/intro.md).",
+          "properties": {
+            "registry": {
+              "const": "intro"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/intro/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          }
+        }
+      }
+    },
     "declared": {
       "type": "object",
       "additionalProperties": false,
@@ -5500,6 +5547,9 @@
         },
         {
           "$ref": "#/$defs/mapZoom/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/intro/$defs/edit"
         },
         {
           "$ref": "#/$defs/declared"

@@ -273,6 +273,22 @@ public class RegistryTests
     }
 
     [Fact]
+    public void IntroRegistryIsTyped()
+    {
+        // 50: the start-up sequence's timing on each player's own game (times in seconds)
+        Assert.Equal(typeof(IntroEntry), typeof(RegistryStage).GetProperty("Intro")!.PropertyType);
+        ClientLook("intro", 4);
+        foreach (var name in new[] { "LogoFade", "LogoHold", "AfterLogos", "MenuFade" })
+            Assert.Equal(typeof(TimeSpan), typeof(IntroEntry).GetProperty(name)!.PropertyType);
+        Assert.Equal("s", RegistrySchema.Find("intro.logoFade")!.Unit);
+        var cells = new FakeCells();
+        var intro = new IntroEntry(RegistryId.Game("intro"), cells);
+        Assert.Equal(("intro", "Intro", DisplayNameSource.Derived), (intro.Registry, intro.DisplayName, intro.DisplayNameSource));
+        intro.LogoFade = TimeSpan.FromSeconds(0.5);
+        Assert.Equal([$"set {IntroFields.LogoFade:x8}[-1] = 00:00:00.5000000"], cells.Edits);
+    }
+
+    [Fact]
     public void MovementRegistryIsTyped()
     {
         // 0.2.0-dev.32.1: the player templates' movement values (Jace's report, Appendix A "Player"): the step heights, the fall

@@ -1266,6 +1266,25 @@ class ClientLooksMapZoom(ClientLooks):
         self.client_only("mapZoom", UI_BASE + UI_DIFFICULTY + UI_MAP + [bundle], ("keen::FbUiMapZoomConfig", "zoomScale"))
 
 
+UI_PREGAME = [T("keen::FbUiStartUpLogoSequence", 18, 120, fields=[("logoFadeDuration", "keen::Time", 0), ("logoIdleDuration", "keen::Time", 8),
+                                                                     ("postLogoDelay", "keen::Time", 104), ("mainMenuFadeInDuration", "keen::Time", 112)]),
+              T("keen::FbUiPreGame", 18, 552, fields=[("startUpSequence", "keen::FbUiStartUpLogoSequence", 0)])]
+
+
+class ClientLooksIntro(ClientLooks):
+    def test_intro_rows_are_the_clients(self):
+        bundle = T("keen::FbUiBundle", 18, 81976, fields=[("preGame", "keen::FbUiPreGame", 55024), ("menu", "keen::FbUiMenu", 59920),
+                                                          ("difficultySettings", "keen::FbUiDifficultySettings", 78880)])
+        root = self.client_only("intro", UI_BASE + UI_DIFFICULTY + UI_MAP + UI_PREGAME + [bundle], ("keen::FbUiStartUpLogoSequence", "postLogoDelay"))
+        # a time row needs the game's Time: a plain number there is refused
+        plain = copy.deepcopy(UI_BASE + UI_DIFFICULTY + UI_MAP + UI_PREGAME + [bundle])
+        for t in plain:
+            if t["name"] == "keen::FbUiStartUpLogoSequence":
+                t["fields"][0]["type"] = "keen::uint32"
+        bad = rc.check(root, rc.TypeDb.from_refl({"types": plain, "side": "client"}))
+        self.assertTrue(any("intro.logoFade" in e for e in bad.errors), bad.errors)
+
+
 class Repository(unittest.TestCase):
     def test_committed_records_are_bound_to_the_trees_common(self):
         self.assertEqual(rc.record_problems(REPO), [])

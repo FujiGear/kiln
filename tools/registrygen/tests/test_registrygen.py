@@ -1250,6 +1250,21 @@ class Repository(unittest.TestCase):
         self.assertEqual((mapping["rows"]["levels[].scale"]["paths"], mapping["rows"]["levels[].scale"]["conv"]), (["zoomScale"], "float"))
         self.assertTrue(rg.singleton(reg))
 
+    def test_intro_registry(self):
+        """50: the start-up sequence's timing (rlooks sections 1 and 4): one client-only entry over the UI bundle, four times in
+        seconds over the game's nanosecond values, the storage's full signed range."""
+        reg, rows, mapping = self.client_look(
+            "intro", "Intro", 50,
+            {"kind": "single", "resourceType": "keen::FbUiBundle", "resourceGuid": "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+             "unnamed": "intro", "side": "client"})
+        members = {"logoFade": "logoFadeDuration", "logoHold": "logoIdleDuration", "afterLogos": "postLogoDelay", "menuFade": "mainMenuFadeInDuration"}
+        self.assertEqual(list(rows), list(members))
+        for name, member in members.items():
+            r, rm = rows[name], mapping["rows"][name]
+            self.assertEqual((r.kind, r.ops, r.spec["unit"], r.spec["min"], r.spec["max"]), ("time", "number", "s", -(2 ** 63) / 1e9, (2 ** 63 - 1) / 1e9))
+            self.assertEqual((rm["paths"], rm["conv"]), ([f"preGame.startUpSequence.{member}"], "time"))
+        self.assertTrue(rg.singleton(reg))
+
     def test_movement_registry(self):
         """0.2.0-dev.32.1 (owner 11-30 1:47 am, the first of four new registries; Jace's report, Appendix A "Player"): the player
         templates' movement values. The three templates with a player's locomotion are its entries (key templates). The step
