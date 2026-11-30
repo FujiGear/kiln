@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT
- * kiln.screen v1: full-screen effects at present: colour grading, tint, vignette, fades and flashes (docs/kiln/services/screen.md). Client
+ * kiln.screen v1: full-screen effects at present: colour grading, tint, vignette, fades and flashes (docs/kiln/services/screen.md); since
+ * 0.2.0-dev.32.2 also the backdrop behind Kiln's menus (blurred and dimmed, or dimmed; the appended slots at the end of the table). Client
  * only: a dedicated server has no picture, and the service is absent there. Kiln.Vfx's ScreenEffects relays server calls to Kiln clients.
  *
  * How: kiln.ui's pre-overlay callback (kiln_ui.h). While something plays, each present copies the frame the game is about to show, runs one
@@ -63,6 +64,42 @@ typedef struct KilnScreenStatus {
     char reason[128];       /* why it is off, "" = it is not */
 } KilnScreenStatus;
 
+#define KILN_SCREEN_BACKDROP_NONE 0u
+#define KILN_SCREEN_BACKDROP_BLUR 1u /* blurred and dimmed, like the game's frosted glass */
+#define KILN_SCREEN_BACKDROP_DIM 2u  /* only dimmed: the world stays sharp */
+
+/* Start from kiln_screen_backdrop_defaults: the game's frosted-glass values and the approved design's. Colours are sRGB 0..1. */
+typedef struct KilnScreenBackdrop {
+    uint32_t size;           /* sizeof(KilnScreenBackdrop) */
+    uint32_t mode;           /* KILN_SCREEN_BACKDROP_BLUR or KILN_SCREEN_BACKDROP_DIM */
+    float strength;          /* 0..1: how much of it shows. 1 */
+    float fade_in;           /* seconds, 0..10. 0.22 */
+    float fade_out;          /* seconds, 0..10. 0.15 */
+    float saturation;        /* 0 is grey, 0..4. 0.72 */
+    float tint[4];           /* rgb multiplies the picture, a how much (0..1): the game's frosted-glass tint #c0c0c0, a 1 */
+    float darken[4];         /* rgb multiplies too, a how much: the game's menu darkener #909090, a 112/255 */
+    float vignette[4];       /* rgb the colour at the edges, a how much: #10141e, a 0.53 */
+    float vignette_radius;   /* where it starts: 0 the centre, 1 the corners. 0.3 */
+    float vignette_softness; /* how far past that it takes to reach full, 0.001..2. 0.9 */
+} KilnScreenBackdrop;
+
+typedef struct KilnScreenBackdropStatus {
+    uint32_t size;           /* set to sizeof(KilnScreenBackdropStatus) before calling */
+    uint32_t asked;          /* the mode the latest owner asks for; NONE: nobody asks */
+    uint32_t shown;          /* what the last present drew: NONE (nothing asked, faded out, still being built, or it cannot run), BLUR, DIM */
+    uint32_t owners;         /* owners asking */
+    uint8_t available;       /* 1: kiln.screen draws a backdrop here. 0: it cannot (switched off, failed, a swapchain it cannot read,
+                              * too slow on this swapchain) */
+    uint8_t blur;            /* 1: the blur runs here; 0: BLUR is drawn as DIM (reason says why) */
+    uint8_t reserved[2];
+    float level;             /* how far it is faded in at the last present, 0..1 (strength included) */
+    uint64_t frames;         /* presents it was drawn in */
+    uint32_t width, height;  /* the swapchain it was last drawn to */
+    float gpu_ms;            /* the GPU time of the last frames with a backdrop (median of up to 31), 0 = not measured */
+    uint32_t reserved2;
+    char reason[128];        /* why it cannot run, or why the blur does not; "" = both run */
+} KilnScreenBackdropStatus;
+
 typedef struct KilnScreenApi {
     KilnServiceHeader header; /* { sizeof(KilnScreenApi), KILN_SCREEN_VERSION } */
     KilnResult(KILN_CALL* status)(KilnScreenStatus* out);
@@ -74,9 +111,51 @@ typedef struct KilnScreenApi {
     KilnResult(KILN_CALL* set_strength)(uint32_t handle, float strength);
     /* 1 while it plays (fading out counts), else 0. */
     int32_t(KILN_CALL* is_playing)(uint32_t handle);
-    /* Stops all of an owner's effects, fading unless immediate. Returns how many. */
+    /* Stops all of an owner's effects, fading unless immediate. Returns how many. Since 0.2.0-dev.32.2 it also lets go of the owner's
+     * backdrop (below), fading by its fade_out (at once when immediate). */
     uint32_t(KILN_CALL* stop_owner)(KilnOwner owner, int32_t immediate);
+
+    /* ---- the backdrop (appended in 0.2.0-dev.32.2, experimental: fields and defaults may still change; check
+     * header.size >= offsetof(KilnScreenApi, backdrop_status) + sizeof(void*) before calling these) ----
+     * The world behind Kiln's menu and windows, calmed like behind the game's own tabbed menus: blurred with the game's frosted-glass
+     * recipe (three halvings, a Gaussian of sigma 1.2 at an eighth of the size, highlights soft-clipped from 0.6 with a 0.4 shoulder),
+     * then dimmed (less colour, the grey tint and the darkener multiply, darker edges); or only dimmed. Kiln.Ui asks for it while Kiln's
+     * menu, a Kiln screen that dims its background or a Kiln window that takes input is open and the player's setting "Blur behind
+     * menus" is On (DimOnly is Kiln's own plain dim, no GPU pass); a native plugin may ask too.
+     * It is drawn at present after the screen effects (they are blurred with the picture, the game's HUD too) and under Kiln's overlay.
+     * One backdrop shows while any owner asks for it, with the parameters of the latest call among them; it fades in by fade_in from
+     * the first frame it can draw, and out by fade_out once nobody asks. BLUR is drawn as DIM where the blur cannot run (its images
+     * could not be made). Where it costs too much (the fastest of 31 frames over 3 ms) it steps aside on that swapchain: available 0,
+     * draw your own dim (backdrop_status says why). Nothing asks: no cost at all, as with no effect playing.
+     * backdrop: b set: the owner asks (again: new parameters); b NULL: the owner lets go. Any thread. KILN_ERR_INVALID_ARGUMENT: b too
+     *   small or mode not BLUR or DIM; KILN_ERR_UNAVAILABLE: kiln.screen is off or cannot draw this swapchain (draw your own dim).
+     *   Values out of range are clamped as for effects, a NaN reads as the field's default.
+     * backdrop_status: what the backdrop does (set out->size first). Any thread. */
+    KilnResult(KILN_CALL* backdrop)(KilnOwner owner, const KilnScreenBackdrop* b);
+    KilnResult(KILN_CALL* backdrop_status)(KilnScreenBackdropStatus* out);
 } KilnScreenApi;
+
+/* The game's frosted glass (its RenderSystemResource and menu bundle) with the approved design's saturation and edges. */
+static inline KilnScreenBackdrop kiln_screen_backdrop_defaults(void) {
+    KilnScreenBackdrop b;
+    b.size = sizeof(KilnScreenBackdrop);
+    b.mode = KILN_SCREEN_BACKDROP_BLUR;
+    b.strength = 1.0f;
+    b.fade_in = 0.22f;
+    b.fade_out = 0.15f;
+    b.saturation = 0.72f;
+    b.tint[0] = b.tint[1] = b.tint[2] = 192.0f / 255.0f;
+    b.tint[3] = 1.0f;
+    b.darken[0] = b.darken[1] = b.darken[2] = 144.0f / 255.0f;
+    b.darken[3] = 112.0f / 255.0f;
+    b.vignette[0] = 16.0f / 255.0f;
+    b.vignette[1] = 20.0f / 255.0f;
+    b.vignette[2] = 30.0f / 255.0f;
+    b.vignette[3] = 0.53f;
+    b.vignette_radius = 0.3f;
+    b.vignette_softness = 0.9f;
+    return b;
+}
 
 /* What "no change" is for every field. */
 static inline KilnScreenEffect kiln_screen_effect_defaults(void) {

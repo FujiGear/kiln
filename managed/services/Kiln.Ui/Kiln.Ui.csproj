@@ -26,6 +26,8 @@
     <!-- server windows (Kiln.Blocks ServerUiView) draw into the Kiln menu's Server section (ServerSection) with the masked
          field over their own buffer (UiDraw.SecretField) -->
     <InternalsVisibleTo Include="Kiln.Blocks" />
+    <!-- the map's right-click menu keeps the game's map sharp behind it (UiWindow.NoBackdrop) -->
+    <InternalsVisibleTo Include="Kiln.Map" />
   </ItemGroup>
   <ItemGroup>
     <!-- the vendor upscaler files the Graphics page looks for in kiln/vendor/ (names, sizes, versions): the launcher's

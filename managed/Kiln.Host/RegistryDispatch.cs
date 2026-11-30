@@ -1013,6 +1013,7 @@ internal sealed partial class ModManager
             owner = _host.OwnerCreate("registry-author:" + manifest.Id);
             var context = HostAccess.CreateContext(Info(manifest, directory), owner, Path.Combine(_dataDirectory, manifest.Id));
             context.GateGeneration = GateGeneration.Of(manifest);  // G11b: the mod's Gate generation (ModContext.GateGeneration)
+            context.BuiltForApi = ModApiBuiltFor.Of(manifest);  // the mod API it was made for (ModContext.BuiltForApi)
             var instance = (Mod)Activator.CreateInstance(type)!; HostAccess.Bind(instance, context);
             return (instance, context, alc);
         }

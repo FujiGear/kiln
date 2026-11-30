@@ -8,7 +8,10 @@ mkdir -p "$out"
 # pass.cpp loads its Vulkan functions through what it is given. Only this runner links the loader, with the prototypes on.
 g++ -std=c++23 -O1 -g -Wall -Wno-missing-field-initializers -fPIC -c -I "$root/native/core/abi" -I "$root/native/third_party/imgui/vulkan-headers/include" -I "$here/.." \
     "$here/../pass.cpp" -o "$out/screen_pass.o"
+g++ -std=c++23 -O1 -g -Wall -Wno-missing-field-initializers -fPIC -c -I "$root/native/core/abi" -I "$root/native/third_party/imgui/vulkan-headers/include" -I "$here/.." \
+    "$here/../chain.cpp" -o "$out/screen_chain.o"
 g++ -std=c++23 -O1 -g -Wall -Wno-missing-field-initializers -fPIC -c -I "$root/native/core/abi" -I "$here/.." "$here/../core.cpp" -o "$out/screen_core.o"
+g++ -std=c++23 -O1 -g -Wall -Wno-missing-field-initializers -fPIC -c -I "$root/native/core/abi" -I "$here/.." "$here/../backdrop.cpp" -o "$out/screen_backdrop.o"
 g++ -std=c++23 -O1 -g -Wall -Wno-missing-field-initializers -fPIC -shared -I "$root/native/core/abi" -I "$root/native/third_party/imgui/vulkan-headers/include" -I "$here/.." \
-    "$here/screengpu.cpp" "$out/screen_pass.o" "$out/screen_core.o" -o "$out/libscreengpu.so" -lvulkan -pthread
+    "$here/screengpu.cpp" "$out/screen_pass.o" "$out/screen_chain.o" "$out/screen_core.o" "$out/screen_backdrop.o" -o "$out/libscreengpu.so" -lvulkan -pthread
 echo "$out/libscreengpu.so"

@@ -275,6 +275,7 @@ internal static unsafe class UiTooltipBridge
                 try
                 {
                     _window = Ui.Window(KilnText.T("details.title"), Draw, new UiWindowOptions { StartOpen = false, Width = w / vp.Dpi, Height = h / vp.Dpi });
+                    _window.NoBackdrop = true;  // over the game's inventory or chest: their items stay sharp behind it
                 }
                 finally
                 {

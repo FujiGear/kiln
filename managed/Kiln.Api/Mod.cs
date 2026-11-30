@@ -204,6 +204,13 @@ public sealed class ModContext
     /// (G11b: Gems.AllowSockets). 0 for Kiln's own contexts and in tests that do not set it.</summary>
     internal int GateGeneration { get; set; }
 
+    /// <summary>The mod API version the mod was made for: kiln.mod.json's <c>kilnBuild.api</c> (the Kiln.Api Kiln.Sdk compiled it
+    /// against), else the lowest version its <c>apiVersion</c> admits; a pre-release counts as its release. Null for Kiln's own
+    /// contexts, in tests that do not set it, and when neither reads. Kiln.Host sets it when it makes the context
+    /// (ModApiBuiltFor.Of). A service keeps a published mod's behaviour with it when a release changes a default the mod cannot
+    /// have chosen (Kiln.Ui: the world behind a window is calmed only for mods made for mod API 0.2.35 or later).</summary>
+    internal Version? BuiltForApi { get; set; }
+
     /// <summary>Services use this to attribute work (and callbacks) to the calling mod. Tick thread only.</summary>
     [ThreadStatic] internal static ModContext? CurrentMod;
 
