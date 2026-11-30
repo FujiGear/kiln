@@ -1,0 +1,418 @@
+// SPDX-License-Identifier: MIT
+// Ui.OpenEntityScreen (0.2.0-dev.32.2, EMBER #14d) over a fake kiln.ui.entityscreens v1 table: the result mapping (opened,
+// every refusal, Kiln's own bound as a result), the argument checks, cancellation (and a result that arrived first),
+// unload (also during the native request and while the result waits for its dispatcher), the unavailable paths and
+// where the task completes (Client.Post in a world, Kiln.Ui's UI dispatcher out of one).
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using Xunit;
+using Kiln;
+using FakeUi = Kiln.FakeUi;
+
+namespace EntityScreenTestSuite;
+
+/// <summary>The fake kiln.ui.entityscreens table: requests and cancels recorded, kiln-core's done() called by the test.</summary>
+internal static unsafe class FakeEntityScreens
+{
+    public static UiEntityScreens.Table* Table;
+    public static int RequestRc, CancelRc;
+    public static uint Available, Screens;
+    public static string Reason = "";
+    public static ulong NextId;
+    public static Action? BeforeRequestReturns;
+    public static readonly List<(ulong Owner, uint Target, uint Screen, ulong Id, nint Done, nint User)> Requests = [];
+    public static readonly List<(ulong Owner, ulong Id)> Cancels = [];
+
+    public static void Install()
+    {
+        Table = (UiEntityScreens.Table*)NativeMemory.AllocZeroed((nuint)sizeof(UiEntityScreens.Table));
+        *Table = new() { Header = new() { Size = (uint)sizeof(UiEntityScreens.Table), Version = 1 }, GetStatus = &Status,
+            Request = &Request, Cancel = &Cancel };
+        FakeUi.FakeUiTable.Other[UiEntityScreens.Service] = (nint)Table;
+        (RequestRc, CancelRc, Available, Screens, Reason, NextId) = (0, 0, 1, (1u << 1) | (1u << 2), "", 70);
+        Requests.Clear();
+        Cancels.Clear();
+        BeforeRequestReturns = null;
+    }
+
+    public static void Free()
+    {
+        FakeUi.FakeUiTable.Other.Remove(UiEntityScreens.Service);
+        NativeMemory.Free(Table);
+        Table = null;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Status(UiEntityScreens.NativeStatus* s)
+    {
+        s->Available = Available;
+        s->Screens = Available != 0 ? Screens : 0;
+        s->Pending = (uint)Requests.Count;
+        var bytes = Encoding.UTF8.GetBytes(Reason);
+        var n = Math.Min(bytes.Length, UiEntityScreens.ReasonBytes - 1);
+        for (var i = 0; i < n; i++) s->Reason[i] = bytes[i];
+        s->Reason[n] = 0;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Request(ulong owner, uint target, uint screen, delegate* unmanaged[Cdecl]<UiEntityScreens.Result*, void*, void> done,
+        void* user, ulong* id)
+    {
+        *id = 0;
+        if (RequestRc != 0) return RequestRc;
+        *id = ++NextId;
+        Requests.Add((owner, target, screen, *id, (nint)done, (nint)user));
+        BeforeRequestReturns?.Invoke();
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Cancel(ulong owner, ulong id)
+    {
+        Cancels.Add((owner, id));
+        return CancelRc;
+    }
+
+    /// <summary>kiln-core's done() for a request (the last by default), as its UI tick calls it.</summary>
+    public static void Deliver(uint status, uint why = 0, string reason = "", int index = -1)
+    {
+        var r = Requests[index < 0 ? Requests.Count - 1 : index];
+        UiEntityScreens.Result result = default;
+        result.Size = (uint)sizeof(UiEntityScreens.Result);
+        result.Status = status;
+        result.Id = r.Id;
+        result.Target = r.Target;
+        result.Screen = r.Screen;
+        result.Why = why;
+        var bytes = Encoding.UTF8.GetBytes(reason);
+        for (var i = 0; i < bytes.Length; i++) result.Reason[i] = bytes[i];
+        ((delegate* unmanaged[Cdecl]<UiEntityScreens.Result*, void*, void>)r.Done)(&result, (void*)r.User);
+    }
+}
+
+[Collection(FakeUi.UiSerial.Name)]
+public sealed class EntityScreenTests : IDisposable
+{
+    private readonly IKilnBackend _previous = Backend.Current;
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private static List<(ulong Owner, uint Target, uint Screen, ulong Id, nint Done, nint User)> Requests => FakeEntityScreens.Requests;
+    private static readonly EntityId Npc = new(500), Station = new(600);
+
+    public EntityScreenTests()
+    {
+        FakeUi.FakeUiTable.Install();
+        Backend.Current = new FakeUi.FakeUiTable.Backend();
+        FakeEntityScreens.Install();
+        UiEntityScreens.ResetForTests();
+        UiKeyDispatch.ResetForTests();
+    }
+
+    public void Dispose()
+    {
+        UiEntityScreens.ResetForTests();
+        UiKeyDispatch.ResetForTests();
+        Backend.Current = _previous;
+        FakeEntityScreens.Free();
+        FakeUi.FakeUiTable.Free();
+    }
+
+    private static ModContext Mod(string id, ulong owner) =>
+        HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", Path.GetTempPath()), owner, Path.GetTempPath());
+
+    private static T As<T>(ModContext mod, Func<T> f)
+    {
+        var previous = HostAccess.Current;
+        HostAccess.Current = mod;
+        try { return f(); }
+        finally { HostAccess.Current = previous; }
+    }
+
+    [Fact]
+    public void AbiLayoutsMatchTheNativeHeader()
+    {
+        Assert.Equal((208, 224, 32), (Unsafe.SizeOf<UiEntityScreens.NativeStatus>(), Unsafe.SizeOf<UiEntityScreens.Result>(),
+            Unsafe.SizeOf<UiEntityScreens.Table>()));
+        Assert.Equal((8, 12, 16), (Marshal.OffsetOf<UiEntityScreens.NativeStatus>(nameof(UiEntityScreens.NativeStatus.Screens)).ToInt32(),
+            Marshal.OffsetOf<UiEntityScreens.NativeStatus>(nameof(UiEntityScreens.NativeStatus.Pending)).ToInt32(),
+            Marshal.OffsetOf<UiEntityScreens.NativeStatus>(nameof(UiEntityScreens.NativeStatus.Reason)).ToInt32()));
+        Assert.Equal((8, 16, 20, 24, 32), (Marshal.OffsetOf<UiEntityScreens.Result>(nameof(UiEntityScreens.Result.Id)).ToInt32(),
+            Marshal.OffsetOf<UiEntityScreens.Result>(nameof(UiEntityScreens.Result.Target)).ToInt32(),
+            Marshal.OffsetOf<UiEntityScreens.Result>(nameof(UiEntityScreens.Result.Screen)).ToInt32(),
+            Marshal.OffsetOf<UiEntityScreens.Result>(nameof(UiEntityScreens.Result.Why)).ToInt32(),
+            Marshal.OffsetOf<UiEntityScreens.Result>(nameof(UiEntityScreens.Result.Reason)).ToInt32()));
+        Assert.Equal((8, 16, 24), (Marshal.OffsetOf<UiEntityScreens.Table>(nameof(UiEntityScreens.Table.GetStatus)).ToInt32(),
+            Marshal.OffsetOf<UiEntityScreens.Table>(nameof(UiEntityScreens.Table.Request)).ToInt32(),
+            Marshal.OffsetOf<UiEntityScreens.Table>(nameof(UiEntityScreens.Table.Cancel)).ToInt32()));
+        // the kinds and the refusals are the header's numbers
+        Assert.Equal((1, 2), ((int)EntityScreenKind.NpcCrafting, (int)EntityScreenKind.StationCrafting));
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }, Enum.GetValues<EntityScreenRefusal>().Select(v => (int)v));
+    }
+
+    [Fact]
+    public async Task OpenedAndNotOpenedAreResults()
+    {
+        var mod = Mod("screens-map", 321);
+        try
+        {
+            var npc = As(mod, () => Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct));
+            var r = Requests.Single();
+            Assert.Equal((321ul, 500u, 1u), (r.Owner, r.Target, r.Screen));
+            Assert.True(npc.CreationOptions.HasFlag(TaskCreationOptions.RunContinuationsAsynchronously));
+            FakeEntityScreens.Deliver(UiEntityScreens.Opened);
+            Assert.False(npc.IsCompleted);  // completed from the UI dispatcher, not inside kiln-core's callback
+            UiKeyDispatch.Drain();
+            var opened = await npc;
+            Assert.True(opened.Opened && opened.Ok);
+            Assert.Null(opened.Reason);
+            Assert.Equal((Npc, EntityScreenKind.NpcCrafting, EntityScreenRefusal.None), (opened.Target, opened.Screen, opened.Refusal));
+            Assert.IsAssignableFrom<IKilnResult>(opened);
+
+            var station = As(mod, () => Ui.OpenEntityScreen(Station, EntityScreenKind.StationCrafting, Ct));
+            Assert.Equal((600u, 2u), (Requests[^1].Target, Requests[^1].Screen));
+            FakeEntityScreens.Deliver(UiEntityScreens.NotOpened, 6, "the entity has no crafting workshop the game can show");
+            UiKeyDispatch.Drain();
+            var refused = await station;
+            Assert.False(refused.Opened || refused.Ok);
+            Assert.Equal((Station, EntityScreenKind.StationCrafting, EntityScreenRefusal.NoWorkshop),
+                (refused.Target, refused.Screen, refused.Refusal));
+            Assert.Equal("the entity has no crafting workshop the game can show", refused.Reason);
+
+            // every native reason maps to its refusal; a reason a newer kiln-core adds reads as NotSeen
+            foreach (var (why, want) in new (uint, EntityScreenRefusal)[]
+                     {
+                         (1, EntityScreenRefusal.NotInWorld), (2, EntityScreenRefusal.WorldChanged), (3, EntityScreenRefusal.HudHidden),
+                         (4, EntityScreenRefusal.NoUpdate), (5, EntityScreenRefusal.TargetGone), (7, EntityScreenRefusal.Replaced),
+                         (8, EntityScreenRefusal.NotSeen), (42, EntityScreenRefusal.NotSeen),
+                     })
+            {
+                var task = As(mod, () => Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct));
+                FakeEntityScreens.Deliver(UiEntityScreens.NotOpened, why);
+                UiKeyDispatch.Drain();
+                var result = await task;
+                Assert.Equal(want, result.Refusal);
+                Assert.False(string.IsNullOrEmpty(result.Reason));  // a refusal always says why, in words
+            }
+            Assert.Equal(0, UiEntityScreens.Open);
+            FakeEntityScreens.Deliver(UiEntityScreens.Opened);  // a second end of the same request is ignored
+            UiKeyDispatch.Drain();
+        }
+        finally { mod.Retire(); }
+    }
+
+    [Fact]
+    public void ArgumentsAreCheckedBeforeKilnIsAsked()
+    {
+        Assert.Throws<ArgumentException>(() => { _ = Ui.OpenEntityScreen(EntityId.None, EntityScreenKind.NpcCrafting, Ct); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Ui.OpenEntityScreen(Npc, (EntityScreenKind)0, Ct); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Ui.OpenEntityScreen(Npc, (EntityScreenKind)3, Ct); });
+        Assert.Empty(Requests);
+        Assert.False(Ui.CanOpenEntityScreen((EntityScreenKind)3));
+        Assert.Contains("not an EntityScreenKind", Ui.EntityScreenUnavailableReason((EntityScreenKind)3));
+    }
+
+    [Fact]
+    public async Task KilnsOwnBoundIsAResultNotAnException()
+    {
+        FakeEntityScreens.RequestRc = UiEntityScreens.BufferTooSmall;
+        var busy = await Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct);
+        Assert.Equal((false, EntityScreenRefusal.Busy), (busy.Ok, busy.Refusal));
+        Assert.Contains("16", busy.Reason);
+        Assert.Equal(0, UiEntityScreens.Open);
+        FakeEntityScreens.RequestRc = UiEntityScreens.Revoked;
+        Assert.Throws<InvalidOperationException>(() => { _ = Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct); });
+        FakeEntityScreens.RequestRc = UiEntityScreens.InvalidArgument;
+        Assert.Throws<ArgumentException>(() => { _ = Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct); });
+        Assert.Equal(0, UiEntityScreens.Open);
+    }
+
+    [Fact]
+    public async Task CancellationCancelsTheTaskAndTheRequest()
+    {
+        using var already = new CancellationTokenSource();
+        await already.CancelAsync();
+        var before = Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, already.Token);
+        Assert.True(before.IsCanceled);
+        Assert.Empty(Requests);
+
+        using var cts = new CancellationTokenSource();
+        var task = Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, cts.Token);
+        var id = Requests.Single().Id;
+        await cts.CancelAsync();
+        Assert.Equal(id, FakeEntityScreens.Cancels.Single().Id);
+        Assert.True(task.IsCanceled);
+        await Assert.ThrowsAsync<TaskCanceledException>(() => task);
+        FakeEntityScreens.Deliver(UiEntityScreens.Cancelled, reason: "the mod cancelled the request");  // ignored
+        UiKeyDispatch.Drain();
+        Assert.Equal(0, UiEntityScreens.Open);
+
+        using var late = new CancellationTokenSource();
+        var opened = Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, late.Token);
+        FakeEntityScreens.Deliver(UiEntityScreens.Opened);
+        await late.CancelAsync();  // the result came first
+        UiKeyDispatch.Drain();
+        Assert.True((await opened).Opened);
+        Assert.Single(FakeEntityScreens.Cancels);
+    }
+
+    [Fact]
+    public async Task ANativeResultWaitingForDeliveryWinsOverTokenCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        var task = Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, cts.Token);
+        // kiln-core has decided already and queued done() for its post-frame tick: its cancel answers NOT_FOUND
+        FakeEntityScreens.CancelRc = UiEntityScreens.NotFound;
+        await cts.CancelAsync();
+        Assert.False(task.IsCompleted);
+        FakeEntityScreens.Deliver(UiEntityScreens.Opened);
+        UiKeyDispatch.Drain();
+        Assert.True((await task).Opened);
+        Assert.Equal(0, UiEntityScreens.Open);
+    }
+
+    [Fact]
+    public async Task UnloadCancelsTheModsRequestsOnly()
+    {
+        var leaving = Mod("screens-leaving", 501);
+        var staying = Mod("screens-staying", 502);
+        try
+        {
+            var a = As(leaving, () => Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct));
+            var b = As(leaving, () => Ui.OpenEntityScreen(Station, EntityScreenKind.StationCrafting, Ct));
+            var c = As(staying, () => Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct));
+            leaving.Retire();
+            Assert.True(a.IsCanceled && b.IsCanceled);
+            Assert.Equal(new[] { (501ul, Requests[0].Id), (501ul, Requests[1].Id) }, FakeEntityScreens.Cancels.OrderBy(x => x.Id).ToArray());
+            Assert.False(c.IsCompleted);
+            FakeEntityScreens.Deliver(UiEntityScreens.Opened, index: 0);  // a late end for an unloaded mod's request: nothing
+            FakeEntityScreens.Deliver(UiEntityScreens.NotOpened, 5, index: 2);
+            UiKeyDispatch.Drain();
+            Assert.Equal(EntityScreenRefusal.TargetGone, (await c).Refusal);
+            Assert.Equal(0, UiEntityScreens.Open);
+            Assert.Throws<InvalidOperationException>(() => { _ = As(leaving, () => Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct)); });
+        }
+        finally { leaving.Retire(); staying.Retire(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnloadCancelsAResultStillWaitingForItsDispatcher(bool inWorld)
+    {
+        var mod = Mod("screens-dispatch-unload", 503);
+        var client = new List<Action>();
+        UiEntityScreens.InWorld = () => inWorld;
+        UiEntityScreens.PostToClient = client.Add;
+        try
+        {
+            var task = As(mod, () => Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct));
+            FakeEntityScreens.Deliver(UiEntityScreens.Opened);
+            Assert.False(task.IsCompleted);
+            mod.Retire();
+            Assert.True(task.IsCanceled);
+            Assert.Equal(0, UiEntityScreens.Open);
+            UiKeyDispatch.Drain();
+            foreach (var work in client) work();
+            Assert.True(task.IsCanceled);
+        }
+        finally { mod.Retire(); }
+    }
+
+    [Fact]
+    public void UnloadDuringRequestDoesNotOrphanTheNativeRequest()
+    {
+        var mod = Mod("screens-request-unload", 504);
+        try
+        {
+            FakeEntityScreens.BeforeRequestReturns = mod.Retire;
+            var task = As(mod, () => Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct));
+            Assert.True(task.IsCanceled);
+            Assert.Equal((504ul, Requests.Single().Id), FakeEntityScreens.Cancels.Single());
+            Assert.Equal(0, UiEntityScreens.Open);
+        }
+        finally { mod.Retire(); }
+    }
+
+    [Fact]
+    public async Task UnavailableIsNotSupportedWithTheNativeReason()
+    {
+        Assert.True(Ui.CanOpenEntityScreen(EntityScreenKind.NpcCrafting));
+        Assert.True(Ui.CanOpenEntityScreen(EntityScreenKind.StationCrafting));
+        Assert.Equal("", Ui.EntityScreenUnavailableReason(EntityScreenKind.NpcCrafting));
+        // a kiln-core that opens only one of the kinds
+        FakeEntityScreens.Screens = 1u << 1;
+        Assert.True(Ui.CanOpenEntityScreen(EntityScreenKind.NpcCrafting));
+        Assert.False(Ui.CanOpenEntityScreen(EntityScreenKind.StationCrafting));
+        Assert.Contains("StationCrafting", Ui.EntityScreenUnavailableReason(EntityScreenKind.StationCrafting));
+        FakeEntityScreens.Screens = (1u << 1) | (1u << 2);
+
+        FakeEntityScreens.Available = 0;
+        FakeEntityScreens.Reason = "the game's screens about an entity are measured on client build 26430625 only; this game is another build";
+        Assert.False(Ui.CanOpenEntityScreen(EntityScreenKind.NpcCrafting));
+        Assert.Equal(FakeEntityScreens.Reason, Ui.EntityScreenUnavailableReason(EntityScreenKind.NpcCrafting));
+        FakeEntityScreens.RequestRc = UiEntityScreens.ErrUnavailable;
+        var e = Assert.Throws<KilnUnavailableException>(() => { _ = Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct); });
+        Assert.IsAssignableFrom<NotSupportedException>(e);
+        Assert.Equal(Ui.EntityScreensCapability, e.Capability);
+        Assert.Equal(FakeEntityScreens.Reason, e.Reason);
+        Assert.Equal(0, UiEntityScreens.Open);
+
+        // the feature went off before the result (a refused hook install, a fault of the game's code): the task faults
+        (FakeEntityScreens.RequestRc, FakeEntityScreens.Available, FakeEntityScreens.Reason) = (0, 1, "");
+        foreach (var (status, reason) in new[] { (UiEntityScreens.Failed, "the game's HUD screen setter faulted inside Kiln's call"),
+                     (UiEntityScreens.Unavailable, "kiln.hooks refused the hook inside the game's player-UI update (kiln.log says why)") })
+        {
+            var open = Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct);
+            FakeEntityScreens.Deliver(status, reason: reason);
+            UiKeyDispatch.Drain();
+            var failed = await Assert.ThrowsAsync<KilnUnavailableException>(() => open);
+            Assert.Equal(reason, failed.Reason);
+        }
+
+        // no kiln.ui.entityscreens table at all (a server, an older kiln-core)
+        FakeUi.FakeUiTable.Other.Remove(UiEntityScreens.Service);
+        UiEntityScreens.ResetForTests();
+        Assert.False(Ui.CanOpenEntityScreen(EntityScreenKind.NpcCrafting));
+        Assert.Equal(UiEntityScreens.NoService, Ui.EntityScreenUnavailableReason(EntityScreenKind.NpcCrafting));
+        Assert.Equal(UiEntityScreens.NoService,
+            Assert.Throws<KilnUnavailableException>(() => { _ = Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct); }).Reason);
+    }
+
+    [Fact]
+    public async Task InAWorldTheResultCompletesThroughClientPostAndTheMenuCatchesAWorldThatEnded()
+    {
+        var inWorld = true;
+        var client = new List<Action>();
+        UiEntityScreens.InWorld = () => inWorld;
+        UiEntityScreens.PostToClient = client.Add;
+        var task = Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct);
+        FakeEntityScreens.Deliver(UiEntityScreens.Opened);
+        UiKeyDispatch.Drain();  // a UI frame in the world does not complete it
+        Assert.False(task.IsCompleted);
+        Assert.Single(client);
+        client[0]();  // the client world's next step
+        Assert.True((await task).Opened);
+
+        var second = Ui.OpenEntityScreen(Station, EntityScreenKind.StationCrafting, Ct);
+        FakeEntityScreens.Deliver(UiEntityScreens.NotOpened, 2);
+        Assert.Equal(2, client.Count);
+        UiKeyDispatch.Drain();
+        Assert.False(second.IsCompleted);
+        inWorld = false;  // the world ended before its next step: Client.Post's work would wait for the next world
+        UiKeyDispatch.Drain();
+        Assert.True(second.IsCompletedSuccessfully);
+        Assert.Equal(EntityScreenRefusal.WorldChanged, (await second).Refusal);
+        client[1]();  // a later client step changes nothing
+        Assert.Equal(EntityScreenRefusal.WorldChanged, (await second).Refusal);
+    }
+
+    [Fact]
+    public void ResultToStringNamesTheOutcome()
+    {
+        Assert.Equal("NpcCrafting of 500: opened", new EntityScreenOpenResult(Npc, EntityScreenKind.NpcCrafting, EntityScreenRefusal.None, "").ToString());
+        Assert.Equal("StationCrafting of 600: not opened (TargetGone): gone",
+            new EntityScreenOpenResult(Station, EntityScreenKind.StationCrafting, EntityScreenRefusal.TargetGone, "gone").ToString());
+        Assert.Equal("TargetGone", new EntityScreenOpenResult(Station, EntityScreenKind.StationCrafting, EntityScreenRefusal.TargetGone, "").Reason);
+    }
+}

@@ -77,6 +77,10 @@ internal static unsafe class UiCaps
         // where the dialog cannot be (another build, a refused hook, a fault)
         if (UiConfirm.T == null)
             ServiceCaps.LowerOff(Ui.ConfirmCapability, CapabilityReason.ServiceOlder, UiConfirm.NoService);
+        // Ui.OpenEntityScreen (0.2.0-dev.32.2): kiln-core's kiln.ui.entityscreens; the row itself is the sigdb feature,
+        // lowered by kiln-core where it cannot be (another build, a refused hook, a fault)
+        if (UiEntityScreens.T == null)
+            ServiceCaps.LowerOff(Ui.EntityScreensCapability, CapabilityReason.ServiceOlder, UiEntityScreens.NoService);
         // Collected lines have one production consumer: the overlay's Item details window.
         ServiceCaps.LowerFeatures(Service, "ui.values.tooltip_lines");
         if (!RenderNative.Available) ServiceCaps.LowerFeatures(Render, "render.camera", Ui.World.OutlineCapability);
