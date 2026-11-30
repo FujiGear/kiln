@@ -53,8 +53,19 @@ internal enum SettingsMarker
     NeedsRestart = 2,
 }
 
-/// <summary>One choice of a <see cref="SettingControl.Choice"/> field: the value stored and the words shown.</summary>
-internal readonly record struct SettingChoice(string Value, string Label);
+/// <summary>One choice of a <see cref="SettingControl.Choice"/> field: the value stored and the words shown; for a visual
+/// picker (<see cref="SettingField.Visual"/>) its swatch colour, or its item and the item's rarity colour.</summary>
+internal readonly record struct SettingChoice(string Value, string Label)
+{
+    /// <summary>The swatch's colour (<see cref="SettingVisual.Swatches"/>); null: none.</summary>
+    public Color? Swatch { get; init; }
+
+    /// <summary>The item shown in the slot (<see cref="SettingVisual.Items"/>); none: no item.</summary>
+    public ItemId Item { get; init; }
+
+    /// <summary>The slot's rarity tint when Kiln knows the item's rarity; null: the plain slot.</summary>
+    public Color? Rarity { get; init; }
+}
 
 /// <summary>One setting as the form shows it. Values are bool (Toggle), double (Slider), string (Choice: a choice's
 /// <see cref="SettingChoice.Value"/>; Text).</summary>
@@ -104,6 +115,10 @@ internal sealed record SettingField
     public string Unit { get; init; } = "";
 
     public IReadOnlyList<SettingChoice> Choices { get; init; } = [];
+
+    /// <summary>A choice drawn as swatches or item slots instead of the drop-down (every choice has the visual); None: the
+    /// drop-down. Too many choices for two lines of tiles are the drop-down still (<see cref="SettingTiles.Of"/>).</summary>
+    public SettingVisual Visual { get; init; }
 
     /// <summary>Why it cannot be changed here now (shown under its name); null: it can.</summary>
     public string? Locked { get; init; }
@@ -470,6 +485,15 @@ internal static class SettingsText
         return sb.ToString();
     }
 
+    /// <summary>A config entry's unit (<see cref="ConfigEntry.Unit"/>) as <see cref="SettingField.Unit"/>: after a no-break
+    /// space ("m": "180 m", never split from its number), "%" and "°" right after the number ("85%"); "" for none.</summary>
+    public static string UnitSuffix(string? unit)
+    {
+        var u = unit?.Trim();
+        if (string.IsNullOrEmpty(u)) return "";
+        return u is "%" or "°" ? u : "\u00A0" + u;
+    }
+
     /// <summary>A number as the field shows it: its decimals and its unit ("180 m", "85%").</summary>
     public static string Number(SettingField f, double v) =>
         v.ToString("F" + Math.Clamp(f.Digits, 0, 6), CultureInfo.InvariantCulture) + f.Unit;
@@ -600,6 +624,10 @@ internal static class ConfigFields
         var step = kind == SettingControl.Slider ? e.Step ?? (e.Type == "int" ? 1 : 0) : 0;
         var digits = e.Type == "int" ? 0 : step > 0 ? SettingsText.DigitsOf(step) : Span(e) >= 100 ? 0 : Span(e) >= 10 ? 1 : 2;
         var shown = locked is null ? ConfigScreens.Shown(f, e) : ConfigScreens.Display(e, e.Value);
+        var (visual, choices) = kind == SettingControl.Choice
+            ? SettingVisuals.Of(e, () => $"{f.Owner?.Info.Name ?? f.ModId} ({f.ModId}): setting '{label}' ({f.Id} {e.Path})",
+                f.Owner is { } mod ? text => mod.Log.Write(LogLevel.Warn, text) : null)
+            : (SettingVisual.None, Array.Empty<SettingChoice>());
         return new SettingField
         {
             Key = Key(f, e),
@@ -617,7 +645,9 @@ internal static class ConfigFields
             SoftMin = e.SoftMin,
             SoftMax = e.SoftMax,
             Digits = digits,
-            Choices = kind == SettingControl.Choice ? e.Options.Select(o => new SettingChoice(o, SettingsText.Humanize(o))).ToArray() : [],
+            Choices = choices,
+            Visual = visual,
+            Unit = kind == SettingControl.Slider ? SettingsText.UnitSuffix(e.Unit) : "",
             Locked = locked,
             Who = who,
             Error = ConfigScreens.ErrorOf(f, e.Path) is { } refused ? SettingsText.Reason(refused, f.Id, e.Path, label) : null,

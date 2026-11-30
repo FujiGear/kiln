@@ -48,6 +48,14 @@ internal sealed class ConfigNode
     public bool RequiresRestart { get; init; }
     public bool Synced { get; init; }
     public string[] Options { get; init; } = [];
+    /// <summary>[Range(..., Unit = "m")] of an int or float entry, when valid (<see cref="ConfigSchema.UnitOf"/>); else null.</summary>
+    public string? Unit { get; init; }
+    /// <summary>Per option of <see cref="Options"/>: its [Swatch] colour as "#RRGGBB" (null: none or not valid); empty when
+    /// no option has one.</summary>
+    public string?[] OptionColors { get; init; } = [];
+    /// <summary>Per option of <see cref="Options"/>: its [ItemIcon] item text (null: none or not valid); empty when no option
+    /// has one.</summary>
+    public string?[] OptionItems { get; init; } = [];
     public List<ConfigNode> Children { get; } = new();
     public required Func<object, object?> Get { get; init; }
     public required Action<object, object?> Set { get; init; }
@@ -91,7 +99,12 @@ internal static class ConfigSchema
     };
 
     /// <summary>The schema of <paramref name="type"/>: its public read-write properties and fields.</summary>
-    public static List<ConfigNode> Build(Type type, object defaults, string prefix = "", bool synced = false, int depth = 0)
+    public static List<ConfigNode> Build(Type type, object defaults, string prefix = "", bool synced = false, int depth = 0) =>
+        Build(type, defaults, null, prefix, synced, depth);
+
+    /// <summary><see cref="Build(Type, object, string, bool, int)"/>, with what is wrong with the entries' display tags
+    /// ([Swatch], [ItemIcon], a [Range] unit) added to <paramref name="tagWarnings"/> (the tags are dropped, never thrown).</summary>
+    public static List<ConfigNode> Build(Type type, object defaults, List<string>? tagWarnings, string prefix = "", bool synced = false, int depth = 0)
     {
         if (depth > 8) throw new ArgumentException($"config sections nested deeper than 8 levels at '{prefix}'");
         var nodes = new List<ConfigNode>();
@@ -129,7 +142,7 @@ internal static class ConfigSchema
                     Key = key, Path = path, ClrType = memberType, Kind = kind, Comment = comment, Synced = isSynced,
                     Get = get, Set = set,
                 };
-                node.Children.AddRange(Build(memberType, section, path, isSynced, depth + 1));
+                node.Children.AddRange(Build(memberType, section, tagWarnings, path, isSynced, depth + 1));
                 nodes.Add(node);
                 continue;
             }
@@ -138,12 +151,16 @@ internal static class ConfigSchema
                 !(kind == ConfigValueKind.List && elementKind is ConfigValueKind.Int or ConfigValueKind.Float))
                 throw new ArgumentException($"[Range] on '{path}' needs a number or duration");
             var (softMin, softMax) = SoftOf(m.GetCustomAttributes());
-            var options = kind == ConfigValueKind.Enum ? Enum.GetNames(memberType)
-                : kind == ConfigValueKind.List && elementKind == ConfigValueKind.Enum ? Enum.GetNames(elementType!) : [];
+            var enumType = kind == ConfigValueKind.Enum ? memberType
+                : kind == ConfigValueKind.List && elementKind == ConfigValueKind.Enum ? elementType! : null;
+            var options = enumType is null ? [] : Enum.GetNames(enumType);
+            var (colors, items) = enumType is null ? ([], []) : OptionTags(enumType, options, path, tagWarnings);
             var value = new ConfigNode
             {
                 Key = key, Path = path, ClrType = memberType, Kind = kind, ElementKind = elementKind, ElementType = elementType,
                 Comment = comment, Min = min, Max = max, Options = options, Synced = isSynced,
+                OptionColors = colors, OptionItems = items,
+                Unit = kind is ConfigValueKind.Int or ConfigValueKind.Float ? UnitOf(m.GetCustomAttributes(), path, tagWarnings) : null,
                 Step = SliderStep(KindName(kind), min, max, StepOf(m.GetCustomAttributes())),
                 SoftMin = softMin && min is not null, SoftMax = softMax && max is not null,
                 RequiresRestart = m.GetCustomAttribute<RequiresRestartAttribute>() is not null,
@@ -187,6 +204,82 @@ internal static class ConfigSchema
             if (a is RangeAttribute r) return (r.SoftMin, r.SoftMax);
         return (false, false);
     }
+
+#pragma warning disable KILNX033 // the display tags of mod API 0.2.35, read here
+    /// <summary>The longest <see cref="RangeAttribute.Unit"/> kept.</summary>
+    internal const int UnitMaxLength = 12;
+
+    /// <summary>The unit of Kiln's [Range(..., Unit = "m")], trimmed; null when there is none, or it is blank, longer than
+    /// <see cref="UnitMaxLength"/> or has a control character (then a warning).</summary>
+    internal static string? UnitOf(IEnumerable<Attribute> attributes, string path, List<string>? warnings)
+    {
+        foreach (var a in attributes)
+        {
+            if (a is not RangeAttribute { Unit: { } raw }) continue;
+            var unit = raw.Trim();
+            if (unit.Length == 0) return null;
+            if (unit.Length <= UnitMaxLength && !unit.Any(char.IsControl)) return unit;
+            warnings?.Add($"entry '{path}': the unit \"{Short(raw)}\" of its [Range] is not shown (at most {UnitMaxLength} characters, no control characters)");
+            return null;
+        }
+        return null;
+    }
+
+    /// <summary>A [Swatch] colour as "#RRGGBB" (upper case), or null when it is not one.</summary>
+    internal static string? SwatchColor(string? text)
+    {
+        var s = text?.Trim();
+        if (s is not { Length: 7 } || s[0] != '#') return null;
+        for (var i = 1; i < 7; i++)
+            if (!char.IsAsciiHexDigit(s[i])) return null;
+        return s.ToUpperInvariant();
+    }
+
+    /// <summary>A [ItemIcon] item text, trimmed, or null when it cannot name an item (blank, over 128 characters, a control
+    /// character).</summary>
+    internal static string? ItemText(string? text)
+    {
+        var s = text?.Trim();
+        return s is { Length: > 0 and <= 128 } && !s.Any(char.IsControl) ? s : null;
+    }
+
+    /// <summary>The [Swatch] and [ItemIcon] tags of an enum's options, in <paramref name="options"/>' order: each array is
+    /// empty when no option has that tag, else one per option (null for an option without it or with a bad one, which is
+    /// added to <paramref name="warnings"/>).</summary>
+    internal static (string?[] Colors, string?[] Items) OptionTags(Type enumType, string[] options, string path, List<string>? warnings)
+    {
+        string?[]? colors = null, items = null;
+        List<string>? noColor = null, noItem = null;
+        for (var i = 0; i < options.Length; i++)
+        {
+            var field = enumType.GetField(options[i], BindingFlags.Public | BindingFlags.Static);
+            var swatchTag = field?.GetCustomAttribute<SwatchAttribute>();
+            var iconTag = field?.GetCustomAttribute<ItemIconAttribute>();
+            if (swatchTag is null) (noColor ??= []).Add(options[i]);
+            if (iconTag is null) (noItem ??= []).Add(options[i]);
+            if (swatchTag is { } swatch)
+            {
+                colors ??= new string?[options.Length];
+                colors[i] = SwatchColor(swatch.Color);
+                if (colors[i] is null)
+                    warnings?.Add($"entry '{path}', option {options[i]}: [Swatch(\"{Short(swatch.Color ?? "")}\")] is not a colour like \"#F5C558\"; the setting shows a list instead of swatches");
+            }
+            if (iconTag is { } icon)
+            {
+                items ??= new string?[options.Length];
+                items[i] = ItemText(icon.Item);
+                if (items[i] is null)
+                    warnings?.Add($"entry '{path}', option {options[i]}: [ItemIcon] names no item (blank or not a name); the setting shows a list instead of item slots");
+            }
+        }
+        // a partly tagged enum is a list: say which options lack the tag
+        if (colors is not null && noColor is { Count: > 0 })
+            warnings?.Add($"entry '{path}': option{(noColor.Count > 1 ? "s" : "")} {string.Join(", ", noColor)} {(noColor.Count > 1 ? "have" : "has")} no [Swatch]; the setting shows a list instead of swatches");
+        if (items is not null && noItem is { Count: > 0 })
+            warnings?.Add($"entry '{path}': option{(noItem.Count > 1 ? "s" : "")} {string.Join(", ", noItem)} {(noItem.Count > 1 ? "have" : "has")} no [ItemIcon]; the setting shows a list instead of item slots");
+        return (colors ?? [], items ?? []);
+    }
+#pragma warning restore KILNX033
 
     /// <summary>A slider step that suits an entry, else null (the editor then moves as without one): an "int" or
     /// "float" entry with both bounds, max above min, a positive finite step no larger than max - min that changes a

@@ -1,3 +1,17 @@
 #nullable enable
 [KILNX033]Kiln.ModInfo.Icon.get -> string?
 [KILNX033]Kiln.ModInfo.Icon.init -> void
+[KILNX033]Kiln.ConfigEntry.OptionColors.get -> System.Collections.Generic.IReadOnlyList<string?>!
+[KILNX033]Kiln.ConfigEntry.OptionColors.init -> void
+[KILNX033]Kiln.ConfigEntry.OptionItems.get -> System.Collections.Generic.IReadOnlyList<string?>!
+[KILNX033]Kiln.ConfigEntry.OptionItems.init -> void
+[KILNX033]Kiln.ConfigEntry.Unit.get -> string?
+[KILNX033]Kiln.ConfigEntry.Unit.init -> void
+[KILNX033]Kiln.ItemIconAttribute
+[KILNX033]Kiln.ItemIconAttribute.Item.get -> string!
+[KILNX033]Kiln.ItemIconAttribute.ItemIconAttribute(string! item) -> void
+[KILNX033]Kiln.RangeAttribute.Unit.get -> string?
+[KILNX033]Kiln.RangeAttribute.Unit.set -> void
+[KILNX033]Kiln.SwatchAttribute
+[KILNX033]Kiln.SwatchAttribute.Color.get -> string!
+[KILNX033]Kiln.SwatchAttribute.SwatchAttribute(string! color) -> void

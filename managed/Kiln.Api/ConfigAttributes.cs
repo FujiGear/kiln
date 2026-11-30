@@ -60,6 +60,52 @@ public sealed class RangeAttribute(double min, double max) : Attribute
     /// it is kept as it is, wherever it comes from; see <see cref="SoftMin"/>. <c>[Range(0, 1, 0.1, SoftMax = true)]</c>:
     /// a slider from 0 to 1 in steps of 0.1, a typed 2 or 3 allowed, a typed -1 still refused.</summary>
     public bool SoftMax { get; set; }
+
+    /// <summary>The unit of a number entry, written after its value wherever Kiln's settings form shows it ("m" shows
+    /// 180 m, "%" shows 85%): the slider, the value, the default, the range and the step (<see cref="ConfigEntry.Unit"/>).
+    /// Display only: the file keeps the plain number and its comment lines do not change. Only "int" and "float" config
+    /// entries carry it; a blank unit, one longer than 12 characters or one with a control character is ignored (a warning
+    /// in the mod's log names the entry). Command arguments ignore it. Since 0.2.0-dev.32.2 (mod API 0.2.35).</summary>
+    /// <example><c>[Range(40, 240, 10, Unit = "m")] public int TrackingRadius { get; set; } = 160;</c></example>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public string? Unit { get; set; }
+}
+
+/// <summary>Kiln's settings form shows this option of an enum config entry as a colour swatch. When every option of the
+/// enum has one, the setting is a row of swatches (the chosen option's name under the setting's name) instead of a
+/// drop-down; <see cref="ConfigEntry.OptionColors"/> carries them. Display only: the file keeps the option's name. A colour
+/// that is not <c>#RRGGBB</c> is ignored (a warning in the mod's log names the entry and the option), and the setting stays a
+/// drop-down. Since 0.2.0-dev.32.2 (mod API 0.2.35).</summary>
+/// <example><code>
+/// public enum CompassColour { [Swatch("#F5C558")] Gold, [Swatch("#93CDDB")] Frost, [Swatch("#BE9CDB")] Heather }
+/// </code></example>
+/// <param name="color">The colour, <c>#RRGGBB</c> (hex digits in either case).</param>
+[AttributeUsage(AttributeTargets.Field)]
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+public sealed class SwatchAttribute(string color) : Attribute
+{
+    /// <summary>The colour as given (<c>#RRGGBB</c>).</summary>
+    public string Color { get; } = color;
+}
+
+/// <summary>Kiln's settings form shows this option of an enum config entry as a game item in an item slot (the game's
+/// icon, tinted by the item's rarity when Kiln knows it). When every option of the enum names an item Kiln knows, the
+/// setting is a row of item slots (the chosen option's name under the setting's name) instead of a drop-down;
+/// <see cref="ConfigEntry.OptionItems"/> carries them. Display only: the file keeps the option's name. The form names such
+/// an option by its item, in the player's language (an item without a known name: the option's name in words). An item
+/// Kiln does not know keeps the setting a drop-down (a warning in the log names the mod, the entry and the item). Since
+/// 0.2.0-dev.32.2 (mod API 0.2.35).</summary>
+/// <example><code>
+/// public enum Offering { [ItemIcon("Material_T1_Flame_Essence_Spark")] Spark, [ItemIcon("Material_T1_Resin")] Resin }
+/// </code></example>
+/// <param name="item">The item: its debug name (<c>"Material_T1_Resin"</c>, as <c>Items.Lookup</c> takes it) or its id
+/// (<c>"0xf4f57bb1"</c>).</param>
+[AttributeUsage(AttributeTargets.Field)]
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+public sealed class ItemIconAttribute(string item) : Attribute
+{
+    /// <summary>The item as given: a debug name or an id.</summary>
+    public string Item { get; } = item;
 }
 
 /// <summary>A change of this entry only applies after the mod reloads (or the server restarts): a live edit is

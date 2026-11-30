@@ -5,7 +5,7 @@
 //    (Kiln, Graphics) and "Mod settings" (each mod with settings, by name, in the scroll list), each row with its icon, name,
 //    setting count and its Modified / Needs restart badge; a row opens the owner's form;
 //  - an owner's form (route "owner:<id>"): "‹ Settings" back, the owner's name, its fields by section as visual pickers
-//    (toggle, slider with wheel steps and a typed value, drop-down, text), applied as they change (no Apply button), the
+//    (toggle, slider with wheel steps and a typed value, drop-down, swatches, item slots, text), applied as they change (no Apply button), the
 //    mod's own pages (Ui.AddConfigPage, drawn by the mod) and action rows (Ui.AddSettingsActions), Undo (the owner's last
 //    change) and Reset to defaults (asked first, kept locked values, undoable) pinned under it, and the inspector beside it
 //    (SettingsInspector.cs) explaining the field focused or pointed at.
@@ -13,6 +13,7 @@
 // game-look widgets (an older kiln-ui.dll) today's Settings page is drawn instead. The model is SettingsForm.cs, the sources
 // KilnSettingsPage.cs. Render thread.
 #pragma warning disable KILNX033 // the redesign's own use of its experimental surface
+using System.Globalization;
 
 namespace Kiln;
 
@@ -461,7 +462,7 @@ internal sealed partial class PageSettings : IKilnPage
                 y = cy + CaptionToField * s * g;
             }
             first = false;
-            var rowH = (FieldRow * s + (f.Error is not null ? 22 * s : 0)) * g;
+            var rowH = (FieldRow * s + (f.Error is not null ? 22 * s : 0)) * g + SettingTiles.ExtraHeight(f, (x1 - x0) / s) * s;
             var keep = y + rowH >= bandY0 && y <= bandY1 || f.Key == _lastFocus || f.Key == _focusField || defaultFocus && f.Key == firstEditable ||
                        wanted is { } w && w.Length == f.Key.Length + 6 && w.StartsWith("field:", StringComparison.Ordinal) &&
                        w.EndsWith(f.Key, StringComparison.Ordinal) || _editor.Holding(owner.Id, f.Key);
@@ -514,6 +515,10 @@ internal sealed partial class PageSettings : IKilnPage
         var s = ctx.Scale;
         var shown = _editor.Shown(owner.Id, f);
         string? note = f.Locked ?? (f.Error is null && f.RequiresRestart && !f.RestartPending ? KilnText.T("settingspage.applies_next") : null);
+        // swatches or item slots (lane C6): the chosen option's name under the setting's name, as on plate 16
+        var tiles = SettingTiles.Of(f, (x1 - x0) / s);
+        if (tiles is not null && f.ChoiceIndex(shown) is var chosen and >= 0)
+            note = note is null ? f.Choices[chosen].Label : f.Choices[chosen].Label + " · " + note;
         var labelSize = ui.MeasureStyledText(f.Label, GameTextStyle.UiBody);
         var hasSecond = note is not null || f.RestartPending;
         var g = Grow(t);
@@ -531,10 +536,18 @@ internal sealed partial class PageSettings : IKilnPage
         if (f.Error is { } err) SettingsDraw.Text(ui, t, x0, y + h - 2 * s, SettingsDraw.Fit(ui, err, GameTextStyle.UiSecondary, x1 - x0), GameTextStyle.UiSecondary, UiToken.Bad);
 
         var key = FieldKey(f.Key);
+        var focusHere = false;
         if (ctx.WantsFocus(key) || defaultFocus || _focusField == f.Key)
         {
-            ui.FocusKeyboardHere();
+            if (tiles is null || !f.Editable) ui.FocusKeyboardHere();
+            else focusHere = true;  // the chosen tile takes it
             if (_focusField == f.Key) _focusField = null;  // Back from the inspector: the field it explained
+        }
+        if (tiles is { } layout)
+        {
+            var (focusedTile, hoveredTile) = Tiles(ui, ctx, t, owner, f, shown, layout, x1, y + (h - layout.Tile * s) / 2, focusHere);
+            if (focusedTile) ctx.Focused(key);
+            return (focusedTile, hoveredTile);
         }
         var ch = ControlHeight(f) * s;
         float cx0 = x1 - cw, cy0 = y + (h - ch) / 2, cx1 = x1, cy1 = cy0 + ch;
@@ -600,10 +613,56 @@ internal sealed partial class PageSettings : IKilnPage
         return (st.Focused, st.Hovered);
     }
 
+    // A choice as a row of swatches or item slots (lane C6; plate 16, style.css .swatches / .slots), right-aligned at x1 from
+    // top y, wrapping to a second line: each tile is the game's item slot (kiln.ui.widgets: its focus ring, hover, press and
+    // sounds; the chosen one keeps its gold outline), a swatch's colour filling it inside a 5-unit rim. Left / Right move
+    // between tiles, Enter / A chooses (one change, one Undo step, as the drop-down's), the pointer on a tile names its option.
+    // A locked setting: the tiles disabled, one focus stop over them (the inspector says why). Answers focus and hover.
+    private (bool Focused, bool Hovered) Tiles(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField f,
+        object? shown, SettingTileLayout layout, float x1, float y, bool focusHere)
+    {
+        var s = ctx.Scale;
+        var bx = x1 - layout.Width * s;
+        var chosen = f.ChoiceIndex(shown);
+        bool focused = false, hovered = false;
+        if (!f.Editable)
+        {
+            // read, never changed here; still focusable so the inspector can say why
+            SettingsDraw.MoveTo(ui, bx - 6 * s, y - 6 * s);
+            ui.Selectable("##" + f.Key, false, layout.Width * s + 12 * s, layout.Height * s + 12 * s);
+            var it = ui.LastItem;
+            (focused, hovered) = (it.Focused, it.Hovered);
+        }
+        for (var i = 0; i < f.Choices.Count; i++)
+        {
+            var c = f.Choices[i];
+            var (ox, oy) = layout.At(i);
+            float x0 = bx + ox * s, y0 = y + oy * s, tx1 = x0 + layout.Tile * s, ty1 = y0 + layout.Tile * s;
+            if (focusHere && i == Math.Max(0, chosen)) ui.FocusKeyboardHere();
+            ui.PlaceNextWidget(x0, y0, tx1, ty1);
+            var options = new UiWidgetOptions { Selected = i == chosen, Disabled = !f.Editable };
+            var clicked = ui.ItemSlotTile("##" + f.Key + "#" + i.ToString(CultureInfo.InvariantCulture),
+                f.Visual == SettingVisual.Items ? SettingItems.Picture(c.Item) : null, f.Visual == SettingVisual.Items ? c.Rarity : null, options);
+            var st = ui.LastWidget;
+            if (c.Swatch is { } colour)
+            {
+                var rim = 5 * s;
+                ui.DrawRect(UiLayer.Window, x0 + rim, y0 + rim, tx1 - rim, ty1 - rim, f.Editable ? colour : colour.WithAlpha(110));
+            }
+            if (!f.Editable) continue;
+            ui.Tooltip(c.Label);  // the option's name, never its id
+            focused |= st.Focused;
+            hovered |= st.Hovered;
+            if (clicked && i != chosen) _editor.Change(_target, owner.Id, f, c.Value, false, ctx.NowMs);
+        }
+        return (focused, hovered);
+    }
+
     /// <summary>A picker's width in pixels in a row <paramref name="rowPx"/> pixels wide (style.css .toggle, .ranger, .select, a
     /// text field): a drop-down as wide as its longest choice needs (at least the plate's 170 units), at most 45 % of the row.</summary>
     internal static float ControlWidth(UiDraw ui, SettingField f, float rowPx, float s)
     {
+        if (SettingTiles.Of(f, rowPx / s) is { } tiles) return tiles.Width * s;
         switch (f.Kind)
         {
             case SettingControl.Toggle:
