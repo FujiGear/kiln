@@ -122,6 +122,25 @@ public sealed partial class ChannelReadyTests
     }
 
     [Fact]
+    public void A_channel_closed_and_opened_again_between_two_server_steps_raises_the_new_channels_server_Ready()
+    {
+        var p = Join();
+        _backend.OnTick = false;  // the hosting game's main thread: the server's table waits for its next step
+        var old = Open("ember:again");
+        ServerTick();
+        old.Dispose();
+        var ch = Open("ember:again");
+        var seen = new List<bool>();
+        ch.Ready += peer => seen.Add(peer.IsServer);
+        ClientTimers();
+        _backend.OnTick = true;
+        ServerTick();
+        Assert.True(p.HasChannel("ember:again"));
+        Assert.Equal(1, seen.Count(s => !s));  // the server's record of the host's game, for the new channel
+        Assert.Equal(1, seen.Count(s => s));   // the client's link
+    }
+
+    [Fact]
     public void A_handler_goes_with_its_channel_and_a_closed_channel_raises_nothing()
     {
         var ch = Open("ember:closed");

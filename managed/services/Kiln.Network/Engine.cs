@@ -718,7 +718,8 @@ internal static class NetEngine
             if (hostsOwnGame || (p.Declared.TryGetValue(ch.Name, out var v) && v == ch.Version))
             {
                 routes[ch.Name] = ch.ServerId;
-                if (!before.ContainsKey(ch.Name)) added.Add(ch);
+                // another id is another channel under the same name (closed and opened again since the last table): its own Ready
+                if (!before.TryGetValue(ch.Name, out var was) || was != ch.ServerId) added.Add(ch);
             }
         p.Channels = routes;
         return added;
