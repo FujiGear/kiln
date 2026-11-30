@@ -256,6 +256,14 @@ public sealed unsafe class UiTokens
 
     internal UiTokens(in ThemeNative.Tokens t) => _t = t;
 
+    internal ReadOnlySpan<byte> Bytes
+    {
+        get
+        {
+            fixed (ThemeNative.Tokens* p = &_t) return new ReadOnlySpan<byte>(p, sizeof(ThemeNative.Tokens));
+        }
+    }
+
     /// <summary>A colour token.</summary>
     public Color this[UiToken token]
     {
@@ -613,6 +621,76 @@ public enum UiSound
     SideOut = 17,
 }
 
+/// <summary>A controller family whose button pictures <see cref="UiGameLook.PadGlyph"/> draws.</summary>
+[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+public enum UiPadFamily
+{
+    /// <summary>The family Kiln's hints draw now (the last controller and the player's glyph setting); Xbox until known.</summary>
+    Current = 0,
+    /// <summary>Xbox: A, B, X, Y, LB, RB.</summary>
+    Xbox = 1,
+    /// <summary>PlayStation: Cross, Circle, Square, Triangle, L1, R1.</summary>
+    PlayStation = 2,
+    /// <summary>Nintendo Switch.</summary>
+    Switch = 3,
+}
+
+/// <summary>A controller button by its position, as the game names them (<see cref="UiGameLook.PadGlyph"/>).</summary>
+[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+public enum UiPadButton
+{
+    /// <summary>A / Cross: confirm.</summary>
+    FaceBottom = 0,
+    /// <summary>B / Circle: back.</summary>
+    FaceRight = 1,
+    /// <summary>X / Square: the alternate action.</summary>
+    FaceLeft = 2,
+    /// <summary>Y / Triangle: search.</summary>
+    FaceTop = 3,
+    /// <summary>LB / L1: the previous section.</summary>
+    ShoulderLeft = 4,
+    /// <summary>RB / R1: the next section.</summary>
+    ShoulderRight = 5,
+    /// <summary>LT / L2.</summary>
+    TriggerLeft = 6,
+    /// <summary>RT / R2.</summary>
+    TriggerRight = 7,
+    /// <summary>View / Create.</summary>
+    View = 8,
+    /// <summary>Menu / Options.</summary>
+    Menu = 9,
+    /// <summary>The d-pad.</summary>
+    Dpad = 10,
+    /// <summary>The d-pad, up.</summary>
+    DpadUp = 11,
+    /// <summary>The d-pad, down.</summary>
+    DpadDown = 12,
+    /// <summary>The d-pad, left.</summary>
+    DpadLeft = 13,
+    /// <summary>The d-pad, right.</summary>
+    DpadRight = 14,
+    /// <summary>The d-pad, up and down: moving through a list.</summary>
+    DpadVertical = 15,
+    /// <summary>The d-pad, left and right.</summary>
+    DpadHorizontal = 16,
+    /// <summary>The left stick.</summary>
+    LeftStick = 17,
+    /// <summary>The left stick, pressed.</summary>
+    LeftStickPress = 18,
+    /// <summary>The left stick, up and down.</summary>
+    LeftStickVertical = 19,
+    /// <summary>The left stick, left and right.</summary>
+    LeftStickHorizontal = 20,
+    /// <summary>The right stick.</summary>
+    RightStick = 21,
+    /// <summary>The right stick, pressed.</summary>
+    RightStickPress = 22,
+    /// <summary>The right stick, up and down: scrolling.</summary>
+    RightStickVertical = 23,
+    /// <summary>The right stick, left and right.</summary>
+    RightStickHorizontal = 24,
+}
+
 /// <summary>The foundation of Kiln's game-look UI: tokens, the one UI scale, the game's UI art and sounds. Everything
 /// of the game's is read from the player's own files at run time; where it cannot be read the UI stays usable (flat,
 /// the system font, silent).</summary>
@@ -626,7 +704,8 @@ public static unsafe class UiGameLook
     public static bool Available => ThemeNative.Available;
 
     /// <summary>The tokens in effect (any thread; inside a draw callback with its <see cref="UiDraw.TokenOverride"/>).
-    /// Kiln's defaults when kiln.ui.theme is not here.</summary>
+    /// Kiln's defaults when kiln.ui.theme is not here. Cheap to ask every frame: it allocates nothing while the tokens are
+    /// one of the last few sets this thread saw (a player setting or an override makes a new set once).</summary>
     [AnyThread]
     public static UiTokens Tokens
     {
@@ -635,7 +714,31 @@ public static unsafe class UiGameLook
             var t = new ThemeNative.Tokens { Size = (uint)sizeof(ThemeNative.Tokens) };
             var table = ThemeNative.T;
             if (table == null || table->GetTokens(&t) != 0) t = Defaults();
-            return new UiTokens(t);
+            return TokenCache.Get(t);
+        }
+    }
+
+    // The token sets a thread saw last, compared by content (744 bytes): a frame's draws alternate between a few sets (the
+    // default, a window's override), so each is made once, not per call.
+    private static class TokenCache
+    {
+        private const int Slots = 6;
+        [ThreadStatic] private static UiTokens?[]? _sets;
+        [ThreadStatic] private static int _next;
+
+        public static UiTokens Get(in ThemeNative.Tokens t)
+        {
+            var sets = _sets ??= new UiTokens?[Slots];
+            fixed (ThemeNative.Tokens* p = &t)
+            {
+                var now = new ReadOnlySpan<byte>(p, sizeof(ThemeNative.Tokens));
+                foreach (var s in sets)
+                    if (s != null && now.SequenceEqual(s.Bytes)) return s;
+            }
+            var made = new UiTokens(t);
+            sets[_next] = made;
+            _next = (_next + 1) % Slots;
+            return made;
         }
     }
 
@@ -659,9 +762,9 @@ public static unsafe class UiGameLook
     public static UiGameArt? Art(UiArt art)
     {
         var table = ThemeNative.T;
-        if (table == null) return null;
+        if (table == null || (uint)art >= (uint)ArtCache.Length) return null;
         var a = new ThemeNative.Art { Size = (uint)sizeof(ThemeNative.Art) };
-        return table->GetArt((uint)art, &a) == 0 ? Wrap(a, art.ToString()) : null;
+        return table->GetArt((uint)art, &a) == 0 ? Cached(ref ArtCache[(int)art], a, ArtNames[(int)art]) : null;
     }
 
     /// <summary>Any texture field of the game's UI configuration by its path, a UiTexture or a UiNineSliceTexture
@@ -674,7 +777,27 @@ public static unsafe class UiGameLook
         var table = ThemeNative.T;
         if (table == null) return null;
         var a = new ThemeNative.Art { Size = (uint)sizeof(ThemeNative.Art) };
-        return table->GetArtPath(Utf8.Of(path), &a) == 0 ? Wrap(a, path) : null;
+        if (table->GetArtPath(Utf8.Of(path), &a) != 0) return null;
+        lock (PathCache)
+        {
+            PathCache.TryGetValue(path, out var cached);
+            var art = Cached(ref cached, a, path);
+            if (!ReferenceEquals(art, cached) || !PathCache.ContainsKey(path)) PathCache[path] = art;
+            return art;
+        }
+    }
+
+    /// <summary>The game's own picture of a controller button for a family: what its hint bars show. Every button
+    /// exists for every family. Null where kiln.ui.theme is not here.</summary>
+    [AnyThread]
+    public static UiGameArt? PadGlyph(UiPadFamily family, UiPadButton button)
+    {
+        var table = ThemeNative.T;
+        if (table == null || table->Header.Size < (uint)sizeof(ThemeNative.Table) || table->GetPadGlyph == null) return null;
+        if ((uint)family > 3 || (uint)button >= 25) return null;
+        var a = new ThemeNative.Art { Size = (uint)sizeof(ThemeNative.Art) };
+        var i = (int)family * 25 + (int)button;  // Current has slots of its own: it can change family
+        return table->GetPadGlyph((uint)family, (uint)button, &a) == 0 ? Cached(ref PadCache[i], a, PadNames[i]) : null;
     }
 
     /// <summary>Plays one of the game's own UI sounds on its Ui scene (the player's UI volume applies). False when the
@@ -706,6 +829,27 @@ public static unsafe class UiGameLook
         var p = new ThemeNative.Player { Size = (uint)sizeof(ThemeNative.Player), TextScale = textScale, Sounds = sounds ? 1u : 0u,
             ReducedMotion = reducedMotion ? 1u : 0u };
         return table->SetPlayer(&p) == 0;
+    }
+
+    // One UiGameArt per field, made again only when what the native side answers changes (loading to ready), so asking
+    // every frame allocates nothing. Reference writes are atomic: a race makes an equal object twice, nothing worse.
+    private static readonly UiGameArt?[] ArtCache = new UiGameArt?[Enum.GetValues<UiArt>().Length];
+    private static readonly string[] ArtNames = Enum.GetNames<UiArt>();
+    private static readonly UiGameArt?[] PadCache = new UiGameArt?[4 * 25];
+    private static readonly string[] PadNames = Enumerable.Range(0, 4 * 25)
+        .Select(i => $"{(UiPadFamily)(i / 25)}.{(UiPadButton)(i % 25)}").ToArray();
+    private static readonly Dictionary<string, UiGameArt> PathCache = new(StringComparer.Ordinal);
+
+    private static UiGameArt Cached(ref UiGameArt? slot, in ThemeNative.Art a, string path)
+    {
+        var c = Volatile.Read(ref slot);
+        fixed (ThemeNative.Art* p = &a)
+            if (c != null && (uint)c.State == Math.Min(a.State, 3u) && c.Handle == (a.State == 2 ? a.Image : 0) && c.Width == (int)a.Width &&
+                c.Height == (int)a.Height && c.Border == (p->Border[0], p->Border[1], p->Border[2], p->Border[3]))
+                return c;
+        var made = Wrap(a, path);
+        Volatile.Write(ref slot, made);
+        return made;
     }
 
     private static UiGameArt Wrap(in ThemeNative.Art a, string path)

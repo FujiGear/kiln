@@ -101,6 +101,17 @@ internal static class ShellKeys
     /// error popup over its main-menu page last frame (<paramref name="gameDialogWas"/>: the press closed it).</summary>
     public static bool Back(bool hintClicked, bool claimed, bool pageHeld, bool pageHolds, bool gameDialogWas, bool escape, bool padB) =>
         hintClicked || (claimed && !pageHeld && !pageHolds && !gameDialogWas && (escape || padB));
+
+    /// <summary>The frame's Back and section steps (KilnShell.Input, after the page and the confirmation drew): the page holds
+    /// the keys (<see cref="ShellPageContext.HoldKeys"/>), or a game-look widget of the page or the confirmation had this
+    /// press (<see cref="UiWidgets.HeldBack"/>: a drop-down open, a field or a slider's number being typed in, which Esc / B
+    /// closed or cancelled), so one press has one effect and the next press is the shell's.</summary>
+    public static (bool Back, int Steps) Press(ulong frame, bool pageHolds, bool pageHeld, bool modal, bool claimed, bool gameDialogWas,
+        bool escape, bool padB, bool backClicked, int queued, bool lb, bool rb, bool stepClicked)
+    {
+        var holds = pageHolds || UiWidgets.HeldBack(frame);
+        return (Back(backClicked, claimed, pageHeld, holds, gameDialogWas, escape, padB), Steps(queued, lb, rb, stepClicked, modal, holds));
+    }
 }
 
 /// <summary>The full-screen Kiln menu: header, section rail, hint bar, motion, sounds, backdrop, navigation.</summary>
@@ -323,9 +334,9 @@ internal static partial class KilnShell
         {
             // kiln.ui closed the menu: its key, code, the game page left; or, on a kiln-ui.dll without the Back claim (or
             // after a hitch longer than its lease), Escape / B. A press that only unwound a level (a modal, the page's own
-            // layer, a route, focus to the rail) opens it again there.
+            // layer, a route, focus to the rail), or that a game-look widget had (a drop-down it closed), opens it again there.
             if (!_closeAsked && !_claimed && _lastHost == MenuHost.Standalone && (ui.KeyPressed(UiKey.Escape) || padBack) &&
-                ShellNav.Unwound(DoBack(now)))
+                (UiWidgets.HeldBack(ui.FrameNumber) || ShellNav.Unwound(DoBack(now))))
             {
                 Ui.MenuOpen = true;
                 host = MenuHost.Standalone;
@@ -666,12 +677,10 @@ internal static partial class KilnShell
         var queued = Interlocked.Exchange(ref _steps, 0);
         var lb = ui.KeyPressed(UiKey.GamepadLB, claim: true);
         var rb = ui.KeyPressed(UiKey.GamepadRB, claim: true);
-        var steps = ShellKeys.Steps(queued, lb, rb, stepClicked, modal, Ctx.HoldsKeys);
-        if (steps != 0 && Nav.Step(steps)) SectionChanged(now);
-        // B / Esc while the shell holds the claim (kiln.ui leaves them to it), not a press a text field, a capture or the
-        // game's error popup had
         var escape = ui.KeyPressed(UiKey.Escape);
-        var back = ShellKeys.Back(backClicked, _claimed, _heldKeysBefore, Ctx.HoldsKeys, _backMuted, escape, _padBack);
+        var (back, steps) = ShellKeys.Press(ui.FrameNumber, Ctx.HoldsKeys, _heldKeysBefore, modal, _claimed, _backMuted, escape, _padBack,
+            backClicked, queued, lb, rb, stepClicked);
+        if (steps != 0 && Nav.Step(steps)) SectionChanged(now);
         if (back && DoBack(now) == ShellBackStep.Close) CloseNow(now, asked: true);
         if (Ctx.Requested is { } go) Navigate(go.Section, go.Target, now);
         if (Ctx.CloseRequested && Nav.IsOpen) CloseNow(now, asked: true);
@@ -756,11 +765,77 @@ internal static partial class KilnShell
 
     private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
 
-    // A white-mask icon of the game's (its configuration's field), tinted; nothing when the art is not there.
-    private static bool Icon(UiDraw ui, string path, float x, float y, float size, Color tint)
+    // The game's icons the shell draws (its configuration's fields: the reference pack's INDEX.md, the mock's ui.js): the
+    // rail's six in ShellSection order, then the header's connection and world, the profile's.
+    private static readonly string[] IconPaths =
+    [
+        "icons.crafting.essentials", "icons.genericIcons.settings", "icons.genericIcons.edit", "icons.genericIcons.dedicatedServer",
+        "icons.genericIcons.protectionShield", "icons.journal.questIconBlacksmith",
+        "icons.genericIcons.networkGood", "icons.baseInfo.iconFlameAltar", "icons.genericIcons.privateGame",
+    ];
+
+    private const int IconNetwork = 6, IconWorld = 7, IconProfile = 8;
+    private static readonly bool[] IconSaid = new bool[9];
+
+    /// <summary>The game's icon <paramref name="icon"/> (<see cref="IconPaths"/>), a white mask tinted. Where this game build
+    /// has no such field or it does not load, a glyph Kiln draws stands in (never a blank), and kiln.log names the field once.
+    /// Nothing while it loads (the first frames). Returns how it was drawn.</summary>
+    private static UiArtState Icon(UiDraw ui, int icon, float x, float y, float size, Color tint)
     {
-        var art = UiGameLook.ArtAt(path);
-        return art is { State: UiArtState.Ready } && ui.NineSlice(art, x, y, x + size, y + size, tint, UiLayer.Window, Stretched);
+        var art = UiGameLook.ArtAt(IconPaths[icon]);
+        if (art is { State: UiArtState.Ready } && ui.NineSlice(art, x, y, x + size, y + size, tint, UiLayer.Window, Stretched))
+            return UiArtState.Ready;
+        if (art is { State: UiArtState.Loading }) return UiArtState.Loading;
+        if (!IconSaid[icon])
+        {
+            IconSaid[icon] = true;
+            UiEngine.Log(LogLevel.Info, $"the game's icon {IconPaths[icon]} is {(art is null ? "not available" : art.State == UiArtState.Missing ? "not in this game build" : "not readable")}: the Kiln menu draws its own glyph there");
+        }
+        Glyph(ui, icon, x, y, size, tint);
+        return art?.State ?? UiArtState.Missing;
+    }
+
+    // Kiln's own stand-in for a game icon, in the icon's tint: simple strokes that read at 23-30 units.
+    private static void Glyph(UiDraw ui, int icon, float x, float y, float size, Color tint)
+    {
+        float u = size / 26f, cx = x + size / 2, cy = y + size / 2, t = Math.Max(1, 2 * u);
+        switch (icon)
+        {
+            case IconNetwork:  // four rising bars
+                for (var i = 0; i < 4; i++)
+                {
+                    var bx = x + (3 + i * 5.5f) * u;
+                    ui.DrawRect(UiLayer.Window, bx, y + (20 - i * 5) * u, bx + 4 * u, y + 23 * u, tint);
+                }
+                return;
+            case IconWorld:  // the ember diamond over a base
+                Diamond(ui, cx, cy - 2 * u, 14 * u, tint);
+                ui.DrawRect(UiLayer.Window, x + 5 * u, y + 20 * u, x + 21 * u, y + 22 * u, tint);
+                return;
+            case (int)ShellSection.Mods:  // a stack of three plates
+                for (var i = 0; i < 3; i++) ui.DrawRect(UiLayer.Window, x + 4 * u, y + (5 + i * 7) * u, x + 22 * u, y + (5 + i * 7) * u + t, tint);
+                return;
+            case (int)ShellSection.Settings:  // a cog: a ring and its hub
+                ui.DrawRect(UiLayer.Window, x + 5 * u, y + 5 * u, x + 21 * u, y + 21 * u, tint, 8 * u, t);
+                ui.DrawRect(UiLayer.Window, cx - 3 * u, cy - 3 * u, cx + 3 * u, cy + 3 * u, tint, 3 * u);
+                return;
+            case (int)ShellSection.Keys:  // a key cap
+                ui.DrawRect(UiLayer.Window, x + 4 * u, y + 6 * u, x + 22 * u, y + 20 * u, tint, 3 * u, t);
+                ui.DrawRect(UiLayer.Window, x + 9 * u, y + 15 * u, x + 17 * u, y + 15 * u + t, tint);
+                return;
+            case (int)ShellSection.Server:  // two stacked server boxes
+                ui.DrawRect(UiLayer.Window, x + 4 * u, y + 4 * u, x + 22 * u, y + 12 * u, tint, 2 * u, t);
+                ui.DrawRect(UiLayer.Window, x + 4 * u, y + 14 * u, x + 22 * u, y + 22 * u, tint, 2 * u, t);
+                return;
+            case (int)ShellSection.Conflicts:  // a shield-like square with its rim
+                ui.DrawRect(UiLayer.Window, x + 5 * u, y + 4 * u, x + 21 * u, y + 20 * u, tint, 4 * u, t);
+                Diamond(ui, cx, y + 20 * u, 8 * u, tint);
+                return;
+            default:  // Tools, the profile: a square with a diamond inside
+                ui.DrawRect(UiLayer.Window, x + 4 * u, y + 4 * u, x + 22 * u, y + 22 * u, tint, 2 * u, t);
+                Diamond(ui, cx, cy, 8 * u, tint);
+                return;
+        }
     }
 
     private static void Diamond(UiDraw ui, float cx, float cy, float size, Color fill, Color? edge = null)
@@ -838,9 +913,10 @@ internal static partial class KilnShell
     // The world and the connection, right-aligned to `right`; returns where they start (right: nothing to show).
     private static float Meta(UiDraw ui, float right, float cy, float s)
     {
+        var (state, ink, known) = Connection();
         string? world = null;
         WorldName(ref world);
-        var (state, ink) = Connection();
+        world ??= known;
         var x = right;
         if (state is not null)
         {
@@ -848,7 +924,7 @@ internal static partial class KilnShell
             x -= tw;
             Text(ui, x, cy - th / 2, state, GameTextStyle.UiSecondary, 20, UiToken.Sub);
             x -= (13 + 23) * s;
-            if (!Icon(ui, "icons.genericIcons.networkGood", x, cy - 11.5f * s, 23 * s, C(ink))) x += 23 * s;
+            Icon(ui, IconNetwork, x, cy - 11.5f * s, 23 * s, C(ink));
         }
         if (world is { Length: > 0 })
         {
@@ -862,49 +938,79 @@ internal static partial class KilnShell
             x -= tw;
             Text(ui, x, cy - th / 2, world, GameTextStyle.UiControl, 23, UiToken.Ink);
             x -= (13 + 29) * s;
-            if (!Icon(ui, "icons.baseInfo.iconFlameAltar", x, cy - 14.5f * s, 29 * s, C(UiToken.Trim))) x += 29 * s;
+            Icon(ui, IconWorld, x, cy - 14.5f * s, 29 * s, C(UiToken.Trim));
         }
         return x;
     }
 
-    private static (string? Words, UiToken Ink) _connection;
+    /// <summary>The header's connection, in the shell's terms.</summary>
+    internal enum ShellConnection
+    {
+        /// <summary>Nothing to say: the main menu, a game of one's own without Kiln's network.</summary>
+        None = 0,
+        Connected = 1,
+        Vanilla = 2,
+        Refused = 3,
+        Joining = 4,
+        Hosting = 5,
+    }
+
+    /// <summary>Tests and the preview's plates: the header's world name and connection in place of what Kiln.Network knows
+    /// (null: Kiln.Network's).</summary>
+    internal static (string? World, ShellConnection Connection)? MetaOverride;
+
+    private static (string? Words, UiToken Ink, string? World) _connection;
     private static double _connectionAt = double.NegativeInfinity;
 
-    // The connection in a player's words, read twice a second (Network.Status builds its peer lists each time it is asked).
-    private static (string? Words, UiToken Ink) Connection()
+    // The connection in a player's words and the world's name Kiln knows, read twice a second (Network.Status builds its
+    // peer lists, the host's name may read a file's time each time they are asked).
+    private static (string? Words, UiToken Ink, string? World) Connection()
     {
+        if (MetaOverride is { } o) return (Words(o.Connection).Words, Words(o.Connection).Ink, o.World);
         var now = Clock.Elapsed.TotalMilliseconds;
         if (now - _connectionAt < 500) return _connection;
         _connectionAt = now;
-        return _connection = ConnectionNow();
+        var (state, world) = ConnectionNow();
+        var (words, ink) = Words(state);
+        return _connection = (words, ink, world);
     }
 
-    // The connection in a player's words: a server Kiln speaks with, a vanilla one, a refusal, joining; hosting.
-    private static (string? Words, UiToken Ink) ConnectionNow()
+    /// <summary>The words and colour of a connection.</summary>
+    internal static (string? Words, UiToken Ink) Words(ShellConnection c) => c switch
+    {
+        ShellConnection.Connected => (KilnText.T("shell.meta.connected"), UiToken.Ok),
+        ShellConnection.Vanilla => (KilnText.T("shell.meta.vanilla"), UiToken.Warn),
+        ShellConnection.Refused => (KilnText.T("shell.meta.refused"), UiToken.Bad),
+        ShellConnection.Joining => (KilnText.T("shell.meta.joining"), UiToken.Sub),
+        ShellConnection.Hosting => (KilnText.T("shell.meta.hosting"), UiToken.Ok),
+        _ => (null, UiToken.Sub),
+    };
+
+    // The connection: a server Kiln speaks with (the name it advertised), a vanilla one, a refusal, joining; hosting (the
+    // name this server gives itself: network.json serverName, else enshrouded_server.json). A game of one's own has no name
+    // Kiln knows yet (the WorldName hook can give one).
+    private static (ShellConnection State, string? World) ConnectionNow()
     {
         try
         {
             if (Network.Server is { } srv)
-                return srv.State switch
+            {
+                var named = Network.ServerAdvert?.ServerName;
+                return (srv.State switch
                 {
-                    NetPeerState.Ready => (KilnText.T("shell.meta.connected"), UiToken.Ok),
-                    NetPeerState.Vanilla => (KilnText.T("shell.meta.vanilla"), UiToken.Warn),
-                    NetPeerState.Rejected => (KilnText.T("shell.meta.refused"), UiToken.Bad),
-                    _ => (KilnText.T("shell.meta.joining"), UiToken.Sub),
-                };
-            if (Network.Status is { ServerRole: true } st && st.Available) return (KilnText.T("shell.meta.hosting"), UiToken.Ok);
+                    NetPeerState.Ready => ShellConnection.Connected,
+                    NetPeerState.Vanilla => ShellConnection.Vanilla,
+                    NetPeerState.Rejected => ShellConnection.Refused,
+                    _ => ShellConnection.Joining,
+                }, string.IsNullOrWhiteSpace(named) ? null : named);
+            }
+            if (Network.Status is { ServerRole: true } st && st.Available) return (ShellConnection.Hosting, Network.ServerName);
         }
         catch (Exception) { }  // Kiln.Network not started (the main menu of an early start)
-        return (null, UiToken.Sub);
+        return (ShellConnection.None, null);
     }
 
     // ---- rail ----
-
-    private static readonly string[] RailIcons =
-    [
-        "icons.crafting.essentials", "icons.genericIcons.settings", "icons.genericIcons.edit", "icons.genericIcons.dedicatedServer",
-        "icons.genericIcons.protectionShield", "icons.journal.questIconBlacksmith",
-    ];
 
     private static readonly string[] RailIds =
         ["##kiln.shell.mods", "##kiln.shell.settings", "##kiln.shell.keys", "##kiln.shell.server", "##kiln.shell.conflicts", "##kiln.shell.tools"];
@@ -1005,7 +1111,7 @@ internal static partial class KilnShell
         }
         var ink = selected || hovered ? UiToken.Ink : UiToken.Sub;
         var cy = y + h / 2;
-        Icon(ui, RailIcons[(int)sec], x + 24 * s, cy - 13 * s, 26 * s, selected ? C(UiToken.Trim) : C(ink, 0.8f));
+        Icon(ui, (int)sec, x + 24 * s, cy - 13 * s, 26 * s, selected ? C(UiToken.Trim) : C(ink, 0.8f));
         var name = SectionName(sec);
         var (_, th) = ui.MeasureStyledText(name, GameTextStyle.UiBody, 26);
         Text(ui, x + 67 * s, cy - th / 2, name, GameTextStyle.UiBody, 26, ink);
@@ -1063,7 +1169,7 @@ internal static partial class KilnShell
         }
         var ly = bottom - 90 * s;
         ui.DrawRect(UiLayer.Window, x0 + 22 * s, ly, x1 - 22 * s, ly + 1 * s, C(UiToken.Rule));
-        Icon(ui, "icons.genericIcons.privateGame", x0 + 22 * s, ly + 33 * s, 30 * s, C(UiToken.Sub));
+        Icon(ui, IconProfile, x0 + 22 * s, ly + 33 * s, 30 * s, C(UiToken.Sub));
         Text(ui, x0 + 66 * s, ly + 18 * s, KilnText.T("shell.rail.profile"), GameTextStyle.UiCaption, 13);
         Text(ui, x0 + 66 * s, ly + 39 * s, _profileShown, GameTextStyle.UiListName, 21, UiToken.Ink);
     }
@@ -1228,7 +1334,8 @@ internal static partial class KilnShell
             _ => null,
         };
         var size = 38 * s;
-        if (field is not null && Icon(ui, "inputAssets.gamepadButtons." + _glyphs + "." + field, x, cy - size / 2, size, Color.White.WithAlpha((byte)(255 * ink * _alpha))))
+        if (field is not null && UiGameLook.ArtAt("inputAssets.gamepadButtons." + _glyphs + "." + field) is { State: UiArtState.Ready } art &&
+            ui.NineSlice(art, x, cy - size / 2, x + size, cy + size / 2, Color.White.WithAlpha((byte)(255 * ink * _alpha)), UiLayer.Window, Stretched))
             return;
         var legend = a switch
         {

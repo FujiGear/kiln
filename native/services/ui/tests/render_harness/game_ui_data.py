@@ -11,7 +11,8 @@ harness (native/services/ui/tests/render_harness/README.md), with tools/kfc, int
                       "<size>-<h0>-<h1>-<h2>" in hex
     OUT/fonts.bin     keen::UiFontResource
 
-    game_ui_data.py OUT PATHS [--game DIR]     PATHS: the harness's --paths output ("art PATH" / "sound PATH" lines)
+    game_ui_data.py OUT PATHS [--game DIR]     PATHS: the harness's --paths output ("art PATH", "sound PATH", and
+                                               "prefix PATH": every texture field below that path, e.g. inputAssets)
 
 Prints OUT when done; prints nothing and exits 1 when the game is not there (the harness then uses its placeholders).
 """
@@ -77,24 +78,46 @@ def main():
             t = types.get(f["type"])
         return off, t
 
+    def images_below(t, off, depth=0):
+        """The offsets of every texture reference (a field `image` of a UiTexture or UiNineSliceTexture) below a type."""
+        t = types.resolve(t)
+        if t is None or depth > 12:
+            return
+        for f in types.all_fields(t):
+            ft = types.get(f["type"])
+            if f["name"] == "image" and f["type"] in ("keen::UiImageReference", "keen::UiTextureResourceReference"):
+                yield off + f["offset"]
+            elif ft is not None and types.resolve(ft) is not None and types.all_fields(types.resolve(ft)):
+                yield from images_below(ft, off + f["offset"], depth + 1)
+
     lines, textures, missing = [], [], []
+    wanted = []  # (path or None, offset of the reference)
     for kind, path in want:
-        if kind != "art":
-            continue
-        off, _ = walk(path + ".image")
-        if off is None:
-            missing.append(path)
-            continue
+        if kind == "art":
+            off, _ = walk(path.split("#")[0] + ".image")
+            if off is None:
+                missing.append(path)
+            else:
+                wanted.append((path, off))
+        elif kind == "prefix":
+            off, t = walk(path)
+            if off is not None:
+                wanted += [(None, o) for o in images_below(t, off)]
+    seen = set()
+    for path, off in wanted:
         guid = bundle[off:off + 16]
-        if guid == bytes(16):
-            missing.append(path)
+        if guid == bytes(16) or guid in seen:
+            if guid == bytes(16) and path:
+                missing.append(path)
             continue
+        seen.add(guid)
         try:
             res = kfc.read(ResourceKey(guid, UI_TEXTURE, 0))
             h = ContentHash(res[:16])
             blob = kfc.read_content(h)
         except Exception:
-            missing.append(path)
+            if path:
+                missing.append(path)
             continue
         hexid = guid.hex()
         (out / "res" / f"{hexid}.bin").write_bytes(res)

@@ -28,10 +28,12 @@ internal static unsafe class WidgetsNative
     // KilnUiRow.row_flags
     public const uint RowChevron = 1, RowSmallIcon = 2;
 
-    // KilnUiWidgetsInput.flags / .device / glyphs
+    // KilnUiWidgetsInput.flags (KILN_UI_INPUT_*) / .device (KILN_UI_DEVICE_*)
     public const uint InputLive = 1, InputPadConnected = 2, InputPointerMoved = 4, InputTextActive = 8;
     public const uint DeviceKeyboard = 0, DeviceGamepad = 1;
-    public const uint GlyphsAuto = 0, GlyphsXbox = 1;
+
+    // controller glyph families: KilnUiWidgetsInput.glyphs / .glyph_setting, set_glyphs (KILN_UI_PAD_GLYPHS_*)
+    public const uint PadGlyphsAuto = 0, PadGlyphsXbox = 1, PadGlyphsPlayStation = 2, PadGlyphsSwitch = 3;
 
     // KilnUiWidgetsInput.pad_held (KILN_UI_PAD_*)
     public const uint PadA = 1u << 0, PadB = 1u << 1, PadX = 1u << 2, PadY = 1u << 3, PadLB = 1u << 4, PadRB = 1u << 5,
@@ -191,6 +193,43 @@ internal static unsafe class WidgetsNative
                 h[i] = new Hint { Action = (uint)hint.Action, Flags = hint.Disabled ? FDisabled : 0, Label = label, Key = key };
             }
             return h;
+        }
+    }
+
+    /// <summary><paramref name="format"/> when kiln.ui may hand it to snprintf for a slider's value, else "" (kiln.ui then shows
+    /// the step's digits): exactly one float conversion (f F e E g G a A; flags "-+ #0"; at most two digits of width and two
+    /// of precision; no '*', no length modifier), any "%%", no NUL, under 64 bytes of UTF-8. kiln.ui checks the format too;
+    /// this keeps one that is anything else (a mod's config, a player's text) from ever reaching the C runtime: a spec cut
+    /// by a NUL ("%5\0") is an invalid format there, a nine-digit width a frame spent padding.</summary>
+    public static string SliderFormat(string? format)
+    {
+        if (string.IsNullOrEmpty(format) || format.Length > 63 || Encoding.UTF8.GetByteCount(format) > 63) return "";
+        var conversions = 0;
+        for (var i = 0; i < format.Length; i++)
+        {
+            var c = format[i];
+            if (c == '\0') return "";
+            if (c != '%') continue;
+            if (++i >= format.Length) return "";
+            if (format[i] == '%') continue;
+            while (i < format.Length && format[i] is '-' or '+' or ' ' or '#' or '0') i++;
+            if (!Digits(format, ref i)) return "";
+            if (i < format.Length && format[i] == '.')
+            {
+                i++;
+                if (!Digits(format, ref i)) return "";
+            }
+            if (i >= format.Length || format[i] is not ('f' or 'F' or 'e' or 'E' or 'g' or 'G' or 'a' or 'A')) return "";
+            conversions++;
+        }
+        return conversions == 1 ? format : "";
+
+        // at most two digits
+        static bool Digits(string f, ref int i)
+        {
+            var n = 0;
+            while (i < f.Length && char.IsAsciiDigit(f[i])) (i, n) = (i + 1, n + 1);
+            return n <= 2;
         }
     }
 

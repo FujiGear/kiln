@@ -19,8 +19,19 @@ public sealed unsafe partial class UiDraw
     // the sizes an item's icon is read at (UI units): a row's icon slot (UiMetric.ListIcon), a card's picture, a slot
     private const float ListIconUnits = 56, CardImageUnits = 128, SlotImageUnits = 96;
 
-    // A label follows Dear ImGui's id rules: "Remove##mod42" shows "Remove" and is told apart by the whole string.
-    private static NativeStr Shown(string label) => Utf8.Of(VisibleLabel(label));
+    // A label follows Dear ImGui's id rules: "Remove##mod42" shows "Remove" and is told apart by the whole string. The shown
+    // part is the id's own UTF-8 cut before "##" (no copy of the string per frame; "##" is ASCII, so the cut is a character
+    // boundary).
+    private static NativeStr Shown(NativeStr id, string label)
+    {
+        var i = label.IndexOf("##", StringComparison.Ordinal);
+        if (i >= 0) id.Len = (nuint)Encoding.UTF8.GetByteCount(label.AsSpan(0, i));
+        return id;
+    }
+
+    // -FLT_MIN: Dear ImGui's "the rest of the line". Not a subnormal: a thread that flushes denormals to zero would read
+    // that as 0 (the widget's own width).
+    private const float FillWidth = -1.17549435E-38f;
 
     // UiWidgetOptions.Width for the widgets that take kiln.ui's next item width (UI units to pixels; negative: all of it)
     private static void NextWidth(float units)
@@ -28,7 +39,7 @@ public sealed unsafe partial class UiDraw
         if (units == 0 || float.IsNaN(units)) return;
         var t = T3;
         if (t == null) return;
-        t->SetNextItemWidth(units > 0 ? units * UiGameLook.Scale.Scale : -float.Epsilon);
+        t->SetNextItemWidth(units > 0 ? units * UiGameLook.Scale.Scale : FillWidth);
     }
 
     // A kiln.ui image handle for a picture drawn about `units` UI units across (an item's icon is read at that size).
@@ -40,6 +51,13 @@ public sealed unsafe partial class UiDraw
     }
 
     private static bool Has(uint result, uint bit) => (result & bit) != 0;
+
+    // An interactive widget's result, noted for the Kiln shell (UiWidgets.HeldBack: a widget that had Esc / B).
+    private uint Noted(uint result)
+    {
+        UiWidgets.Note(FrameNumber, result);
+        return result;
+    }
 
     // ---- layout and state ----
 
@@ -89,7 +107,8 @@ public sealed unsafe partial class UiDraw
         ArgumentNullException.ThrowIfNull(label);
         var w = W;
         if (w == null) return false;
-        var r = w->Button(Utf8.Of(label), Shown(label), (uint)kind, options.Width, options.Flags, Utf8.Of(options.Error));
+        var id = Utf8.Of(label);
+        var r = Noted(w->Button(id, Shown(id, label), (uint)kind, options.Width, options.Flags, Utf8.Of(options.Error)));
         return Has(r, WidgetsNative.Clicked);
     }
 
@@ -106,7 +125,11 @@ public sealed unsafe partial class UiDraw
         if (w == null) return false;
         NextWidth(options.Width);
         var v = value ? (byte)1 : (byte)0;
-        var r = w->Toggle(Utf8.Of(label), Shown(label), &v, options.Flags, Utf8.Of(options.Error));
+        var id = Utf8.Of(label);
+        var shown = Shown(id, label);
+        // only an id: the state's word in the player's language (kiln.ui's own fallback is English)
+        if (shown.Len == 0) shown = Utf8.Of(value ? KilnText.T("widgets.on") : KilnText.T("widgets.off"));
+        var r = Noted(w->Toggle(id, shown, &v, options.Flags, Utf8.Of(options.Error)));
         value = v != 0;
         return Has(r, WidgetsNative.Changed);
     }
@@ -123,7 +146,8 @@ public sealed unsafe partial class UiDraw
         if (w == null) return false;
         NextWidth(options.Width);
         var v = value ? (byte)1 : (byte)0;
-        var r = w->Check(Utf8.Of(label), Shown(label), &v, options.Flags, Utf8.Of(options.Error));
+        var id = Utf8.Of(label);
+        var r = Noted(w->Check(id, Shown(id, label), &v, options.Flags, Utf8.Of(options.Error)));
         value = v != 0;
         return Has(r, WidgetsNative.Changed);
     }
@@ -131,8 +155,11 @@ public sealed unsafe partial class UiDraw
     /// <summary>
     /// A slider in the game's look from <paramref name="min"/> to <paramref name="max"/> in steps of <paramref
     /// name="step"/> (0: continuous), with the value as text after it; true on every frame <paramref name="value"/> changes.
-    /// <paramref name="format"/> is printf-style with one float conversion and any words around it, as Dear ImGui's
-    /// ("%.0f m", "%.1f%%"); empty: the step's digits. A drag is one gesture (<see cref="LastWidget"/>:
+    /// <paramref name="format"/> is printf-style with exactly one float conversion (<c>%f %e %g %a</c> or their capitals, with
+    /// flags <c>- + space # 0</c> and at most two digits each of width and precision) and any words around it, a literal %
+    /// written %% ("%.0f m", "%.1f%%"), under 64 bytes of UTF-8; empty: the step's digits. Any other format (%s, %d, a
+    /// second conversion, '*', a length modifier, a NUL) is never handed to the C runtime: the step's digits show instead,
+    /// so a format read from a config file or typed by a player is safe to pass. A drag is one gesture (<see cref="LastWidget"/>:
     /// <see cref="UiWidgetState.GestureBegin"/> ... <see cref="UiWidgetState.GestureEnd"/>, one Undo step); left / right and
     /// the d-pad move one step, LT / RT held ten. The mouse wheel changes it by one step only after the pointer has rested on
     /// it (so a page scrolled past it never changes it). Clicking the value (or A / Enter on it) types a number: Enter
@@ -148,7 +175,9 @@ public sealed unsafe partial class UiDraw
         if (w == null) return false;
         NextWidth(options.Width);
         var v = value;
-        var r = w->Slider(Utf8.Of(label), Shown(label), &v, min, max, step, Utf8.Of(format), options.Flags, Utf8.Of(options.Error));
+        var id = Utf8.Of(label);
+        var r = Noted(w->Slider(id, Shown(id, label), &v, min, max, step, Utf8.Of(WidgetsNative.SliderFormat(format)), options.Flags,
+            Utf8.Of(options.Error)));
         value = v;
         return Has(r, WidgetsNative.Changed);
     }
@@ -168,7 +197,8 @@ public sealed unsafe partial class UiDraw
         NextWidth(options.Width);
         var list = WidgetsNative.Strings(choices);
         var i = index;
-        var r = w->Dropdown(Utf8.Of(label), Shown(label), &i, list, (uint)choices.Count, options.Flags, Utf8.Of(options.Error));
+        var id = Utf8.Of(label);
+        var r = Noted(w->Dropdown(id, Shown(id, label), &i, list, (uint)choices.Count, options.Flags, Utf8.Of(options.Error)));
         index = i;
         return Has(r, WidgetsNative.Changed);
     }
@@ -177,7 +207,8 @@ public sealed unsafe partial class UiDraw
     /// A one-line text field in the game's look editing <paramref name="text"/> (at most <paramref name="maxBytes"/> UTF-8
     /// bytes, 2..65536), with <paramref name="placeholder"/> in italics while it is empty; true on every frame the text
     /// changes. Typing is one gesture (<see cref="LastWidget"/>: GestureBegin ... GestureEnd); Enter answers
-    /// <see cref="UiWidgetState.Submitted"/>, Esc <see cref="UiWidgetState.Cancelled"/> (the text stays). A text that does not
+    /// <see cref="UiWidgetState.Submitted"/>; Esc or B drops the edit (<see cref="UiWidgetState.Cancelled"/>): the text goes
+    /// back to what it was when typing began, and the call answers true if that differs. A text that does not
     /// fit (or holds a NUL) is shown cut and disabled, and <paramref name="text"/> stays as it is. A label of only an id
     /// ("##name") draws no label. Experimental (KILNX033).
     /// </summary>
@@ -194,8 +225,9 @@ public sealed unsafe partial class UiDraw
         var whole = Fill(text, _textBuf, maxBytes);
         var flags = options.Flags | (whole ? 0 : WidgetsNative.FDisabled);
         uint r;
+        var id = Utf8.Of(label);
         fixed (byte* p = _textBuf)
-            r = w->TextField(Utf8.Of(label), Shown(label), p, (nuint)(maxBytes + 1), Utf8.Of(placeholder), flags, Utf8.Of(options.Error));
+            r = Noted(w->TextField(id, Shown(id, label), p, (nuint)(maxBytes + 1), Utf8.Of(placeholder), flags, Utf8.Of(options.Error)));
         if (!whole || !Has(r, WidgetsNative.Changed)) return false;
         text = ReadBack(_textBuf, maxBytes);
         return true;
@@ -224,7 +256,7 @@ public sealed unsafe partial class UiDraw
         var flags = options.Flags | (whole ? 0 : WidgetsNative.FDisabled);
         uint r;
         fixed (byte* p = _textBuf)
-            r = w->Search(Utf8.Of(id), p, (nuint)(maxBytes + 1), Utf8.Of(placeholder), flags, Utf8.Of(options.Error));
+            r = Noted(w->Search(Utf8.Of(id), p, (nuint)(maxBytes + 1), Utf8.Of(placeholder), flags, Utf8.Of(options.Error)));
         if (!whole || !Has(r, WidgetsNative.Changed)) return false;
         text = ReadBack(_textBuf, maxBytes);
         return true;
@@ -251,7 +283,7 @@ public sealed unsafe partial class UiDraw
         NextWidth(options.Width);
         var list = WidgetsNative.Strings(labels);
         var s = selected;
-        var r = w->Tabs(Utf8.Of(id), list, (uint)labels.Count, &s, options.Flags, Utf8.Of(options.Error));
+        var r = Noted(w->Tabs(Utf8.Of(id), list, (uint)labels.Count, &s, options.Flags, Utf8.Of(options.Error)));
         selected = s;
         return Has(r, WidgetsNative.Changed);
     }
@@ -311,18 +343,24 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary>
-    /// A row of hints (the shell's footer, a dialog's foot), each the last-used device's glyph and its words. Answers the
-    /// index of the hint clicked with the mouse this frame, else -1. Experimental (KILNX033).
+    /// A row of hints (the shell's footer, a dialog's foot), each the last-used device's key caps or controller glyph and its
+    /// words. At the cursor the row starts there; after <see cref="PlaceNextWidget"/> it is right-aligned in that rectangle
+    /// and centred in its height, like the game's own hint bar. A hint with an empty <see cref="UiHint.Label"/> belongs to
+    /// the hint after it: (Previous, "") + (Next, "Sections") reads [Q][E] Sections. Answers the index of the hint clicked
+    /// with the mouse this frame, else -1. Experimental (KILNX033).
     /// </summary>
-    /// <example><c>ui.HintBar([new(UiHintAction.Confirm, "Select"), new(UiHintAction.Back, "Back")]);</c></example>
+    /// <example><c>static readonly UiHint[] Foot = [new(UiHintAction.Confirm, "Select"), new(UiHintAction.Back, "Back")];</c> once,
+    /// then <c>ui.HintBar(Foot);</c> every frame (a list written in the call is a new one each frame).</example>
     [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public int HintBar(IReadOnlyList<UiHint> hints)
     {
         ArgumentNullException.ThrowIfNull(hints);
         var w = W;
-        if (w == null || hints.Count == 0) return -1;
-        var i = w->HintBar(WidgetsNative.Hints(hints), (uint)hints.Count);
-        return i >= 0 && i < hints.Count ? i : -1;
+        if (w == null) return -1;
+        // no hints still goes to kiln.ui: it takes a PlaceNextWidget meant for the bar, which would otherwise move the next widget
+        var n = hints.Count;
+        var i = w->HintBar(n == 0 ? null : WidgetsNative.Hints(hints), (uint)n);
+        return i >= 0 && i < n ? i : -1;
     }
 
     /// <summary>
@@ -408,7 +446,7 @@ public sealed unsafe partial class UiDraw
             RowFlags = (row.Chevron ? WidgetsNative.RowChevron : 0) | (row.SmallIcon ? WidgetsNative.RowSmallIcon : 0),
             HeightUnits = row.Height,
         };
-        return Has(w->ListRow(Utf8.Of(id), &n, options.Flags), WidgetsNative.Clicked);
+        return Has(Noted(w->ListRow(Utf8.Of(id), &n, options.Flags)), WidgetsNative.Clicked);
     }
 
     /// <summary>
@@ -427,7 +465,7 @@ public sealed unsafe partial class UiDraw
             Caption = Utf8.Of(card.Caption), Title = Utf8.Of(card.Title), Subtitle = Utf8.Of(card.Subtitle),
             Error = Utf8.Of(options.Error), WidthUnits = options.Width, HeightUnits = card.Height,
         };
-        return Has(w->CardFn(Utf8.Of(id), &n, options.Flags), WidgetsNative.Clicked);
+        return Has(Noted(w->CardFn(Utf8.Of(id), &n, options.Flags)), WidgetsNative.Clicked);
     }
 
     /// <summary>
@@ -442,7 +480,7 @@ public sealed unsafe partial class UiDraw
         var w = W;
         if (w == null) return false;
         NextWidth(options.Width);
-        var r = w->ItemSlot(Utf8.Of(id), ImageHandle(icon, SlotImageUnits), rarity?.Rgba ?? 0, options.Flags, Utf8.Of(options.Error));
+        var r = Noted(w->ItemSlot(Utf8.Of(id), ImageHandle(icon, SlotImageUnits), rarity?.Rgba ?? 0, options.Flags, Utf8.Of(options.Error)));
         return Has(r, WidgetsNative.Clicked);
     }
 
