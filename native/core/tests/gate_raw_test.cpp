@@ -12,7 +12,9 @@
 #include <condition_variable>
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
+#include <random>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -633,8 +635,8 @@ void test_note_raw_bound() {
 
 // fix-step-perf: with the soft budget a thread counts an owner's raw reads itself and settles them under the owner lock every
 // 32 reads, at another owner, world or step, and after a revoke: the counts and the reads past the budget are the per-read
-// ones once settled, a revoked owner's next read is REVOKED, and many threads reading at once lose nothing but what a thread
-// had not settled when it ended (at most 32 reads each)
+// ones once settled, a revoked owner's next read is REVOKED, and many threads reading at once lose nothing (Codex R4-05:
+// the report settles what each thread's slot holds; it lost up to 32 reads a thread, those not settled when it ended)
 uint64_t frame_over(Gate& g, const std::string& who) {
     const std::string rep = report(g);
     const std::string key = "{\"who\":\"" + who + "\"";
@@ -690,12 +692,12 @@ void test_read_batches() {
         });
     for (auto& t : ts) t.join();
     const double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / (kThreads * kReads);
-    f.g->raw_read(a, KilnStr{nullptr, 0}, at, &v, 4);  // settles this thread's batch (it read nothing since the turn)
+    f.g->raw_read(a, KilnStr{nullptr, 0}, at, &v, 4);  // one more read on this thread (it read nothing since the turn)
     const uint64_t counted = frame_over(*f.g, "new") - before;
     std::printf("bench: raw_read from %d threads at once: %.0f ns per read (wall over all reads)\n", kThreads, ns);
     check(answered == kThreads * kReads, "eight threads at once: every read answers");
-    check(counted <= static_cast<uint64_t>(kThreads * kReads) + 1 && counted + kThreads * 32 + 1 >= static_cast<uint64_t>(kThreads * kReads),
-          "eight threads at once: every read is counted but at most 32 a thread (not settled when it ended)");
+    check(counted == static_cast<uint64_t>(kThreads * kReads) + 1, "eight threads at once, then one: every read is counted (" +
+                                                                         std::to_string(counted) + ")");
 }
 
 // a thread that keeps its raw_read batch between the tasks it is given (run returns when the task has run)
@@ -731,8 +733,9 @@ struct Worker {
 };
 
 // Codex R2-07: two workers' batches across a step boundary. Both read 8 in a step; in the next one, worker A's first read
-// settles its batch and moves the owner's count to the new step before worker B settles its own batch of the step before:
-// that step's reads past the budget are all counted (16 against 10: 6), and the new step counts its own reads (2)
+// moves the owner's count to the new step, then worker B reads: that step's reads past the budget are all counted (16
+// against 10: 6), and the new step counts its own reads (2). Codex R4-05: the turn that began the new step settled both
+// batches already, in their own step (it was A's read, then B's)
 void test_batches_across_steps() {
     Fixture f;
     const KilnOwner o = f.core.make("mod:old"), other = f.core.make("mod:new");
@@ -746,12 +749,12 @@ void test_batches_across_steps() {
         });
     };
     f.turn();
+    const uint64_t over0 = frame_over(*f.g, "old");
     reads(wa, o, 8);
     reads(wb, o, 8);
     f.turn();
-    const uint64_t over0 = frame_over(*f.g, "old");
-    reads(wa, o, 1);  // settles A's 8 and begins its batch of this step
-    reads(wb, o, 1);  // settles B's 8 into the step before
+    reads(wa, o, 1);  // begins A's batch of this step (and settles its 8, if the turn had not)
+    reads(wb, o, 1);  // ...and B's (its 8 in the step before)
     check(frame_over(*f.g, "old") - over0 == 6, "worker B's batch of the step before, settled after A began the next: 16 reads, 6 past the budget");
     reads(wa, other, 1);  // each worker's read of another owner settles its batch of this step
     reads(wb, other, 1);
@@ -1005,9 +1008,509 @@ void test_strict_slot_refund() {
     check(rd == KILN_ERR_UNAVAILABLE && frame_over(*f.g, "old") - over0 == 2, "...then the step's one slot is spent: the next read refused");
 }
 
-// Codex R3-05: a worker's first soft-budget read counts in the owner's step at once (as before fix-r2-raw), so a worker that
-// ends after one read loses nothing: two one-read workers in a step with a budget of 1 leave one read past it (it was 0:
-// each read waited in its thread's batch and went with the thread). A first read whose copy fails gives its count back
+// Codex R4-01: a strict charge is checked for room before it counts, on every path. Budget 1: worker A's raw read holds the
+// slot and its copy is held, then fails. A ray (kiln.queries' frame_charge(owner, server, 1)) and a lease read, tried
+// meanwhile, are refused and counted only past the budget: neither takes a slot (each took one and kept it, so A's refund
+// left the count at 1 with no read answered, and the next valid read was refused)
+void test_strict_refused_query() {
+    Fixture f;
+    auto pages = std::make_unique<Pages>();
+    Pages& p = *pages;
+    p.build();
+    f.g->register_raw(f.svc, &p.backend);
+    static int comp = 7;
+    KilnGateFrameBackend fb{};
+    fb.size = sizeof fb;
+    fb.component = [](void*, uint32_t, KilnEntity, uint32_t, const void** out, uint32_t* size) -> KilnResult {
+        *out = &comp;
+        *size = sizeof comp;
+        return KILN_OK;
+    };
+    f.g->register_frame(f.svc, &fb);
+    const KilnOwner o = f.core.make("mod:old");
+    f.g->config().frame_hard = true;
+    f.g->config().frame_reads = 1;
+    f.turn();
+    const uint64_t over0 = frame_over(*f.g, "old");
+    std::promise<void> in_copy, release;
+    std::shared_future<void> released = release.get_future().share();
+    p.between = [&] {
+        in_copy.set_value();
+        released.wait();
+        p.page[0].readable = false;  // A's copy fails: the page changed after its class was asked
+    };
+    KilnResult ra = KILN_ERR_INTERNAL;
+    uint64_t va = 0;
+    std::thread wa([&] { ra = f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(0, 8), &va, 8); });
+    in_copy.get_future().wait();
+    // this thread is the server world's: the ray's charge and the lease are its
+    const KilnResult ray = f.g->frame_charge(o, KILN_WORLD_SERVER, 1);
+    KilnGateFrame fr{};
+    fr.size = sizeof fr;
+    const void* ptr = nullptr;
+    uint32_t sz = 0;
+    const bool opened = f.g->frame_open(o, KILN_WORLD_SERVER, &fr) == KILN_OK && fr.reads_left == 0;
+    const KilnResult lease = f.g->frame_component(&fr, 11, 99, &ptr, &sz);
+    f.g->frame_close(&fr);
+    release.set_value();
+    wa.join();
+    p.page[0].readable = true;
+    check(ra == KILN_ERR_UNAVAILABLE, "strict budget 1: worker A's held copy failed: refused");
+    check(ray == KILN_ERR_UNAVAILABLE, "...a ray, tried while A held the one slot: refused");
+    check(opened && lease == KILN_ERR_UNAVAILABLE && !ptr, "...a lease read too (a lease with no share; its read refused)");
+    check(frame_over(*f.g, "old") - over0 == 2, "...the refused ray and lease read counted past the budget, once each");
+    uint64_t vc = 0, vd = 0;
+    const KilnResult rc = f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(1, 8), &vc, 8);
+    check(rc == KILN_OK && std::memcmp(&vc, reinterpret_cast<const void*>(p.at(1, 8)), 8) == 0,
+          "...A's failed copy gave its slot back: a valid read answers (none had in this step)");
+    check(f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(1, 8), &vd, 8) == KILN_ERR_UNAVAILABLE && frame_over(*f.g, "old") - over0 == 3,
+          "...then the step's one slot is spent: the next read refused");
+    // a charge bigger than the room left is refused whole: nothing of it counts (an entity query of 3 origins, budget 4)
+    f.g->config().frame_reads = 4;
+    f.turn();
+    check(f.g->frame_charge(o, KILN_WORLD_SERVER, 3) == KILN_OK && f.g->frame_charge(o, KILN_WORLD_SERVER, 3) == KILN_ERR_UNAVAILABLE &&
+              f.g->frame_charge(o, KILN_WORLD_SERVER, 1) == KILN_OK,
+          "strict budget 4: 3 origins counted, the next 3 refused whole, 1 more still fits");
+}
+
+// the server world's frame counters in the report (gate.server.frameReads / frameOver)
+uint64_t world_frame(Gate& g, const std::string& key) {
+    const std::string rep = report(g);
+    const size_t at = rep.find("\"server\":{");
+    const size_t k = at == std::string::npos ? at : rep.find("\"" + key + "\":", at);
+    return k == std::string::npos ? ~0ull : std::stoull(rep.substr(k + key.size() + 3));
+}
+
+// Codex R4-06: one count rule for raw reads and query charges, soft budget: the reads past the budget are
+// max(0, answered - budget) of the step, and a refund takes back only what its own read added. Budget 1: worker A's first
+// raw read is held in its copy; an entity query charges 2 origins that answered; A's copy then fails. One read past the
+// budget stays (the query's 2 against 1): it was 0, the refund took back the overage the query had recorded
+void test_soft_refund_keeps_others() {
+    Fixture f;
+    auto pages = std::make_unique<Pages>();
+    Pages& p = *pages;
+    p.build();
+    f.g->register_raw(f.svc, &p.backend);
+    const KilnOwner o = f.core.make("mod:old");
+    f.g->config().frame_reads = 1;  // soft (the default)
+    f.turn();
+    const uint64_t over0 = frame_over(*f.g, "old"), wreads0 = world_frame(*f.g, "frameReads"), wover0 = world_frame(*f.g, "frameOver");
+    std::promise<void> in_copy, release;
+    std::shared_future<void> released = release.get_future().share();
+    p.between = [&] {
+        in_copy.set_value();
+        released.wait();
+        p.page[0].readable = false;
+    };
+    KilnResult ra = KILN_ERR_INTERNAL;
+    uint64_t va = 0;
+    std::thread wa([&] { ra = f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(0, 8), &va, 8); });
+    in_copy.get_future().wait();
+    const KilnResult q = f.g->frame_charge(o, KILN_WORLD_SERVER, 2);
+    release.set_value();
+    wa.join();
+    p.page[0].readable = true;
+    check(ra == KILN_ERR_UNAVAILABLE && q == KILN_OK, "soft budget 1: worker A's held first read failed; the query's 2 origins counted meanwhile");
+    check(frame_over(*f.g, "old") - over0 == 1, "...one read past the budget stays (2 answered against 1)");
+    check(world_frame(*f.g, "frameReads") - wreads0 == 2 && world_frame(*f.g, "frameOver") - wover0 == 1,
+          "...and the server world's counters say the same (2 reads, 1 past)");
+    // the other way round: the failed read was the one past the budget, so its refund takes it back
+    f.turn();
+    const uint64_t over1 = frame_over(*f.g, "old");
+    check(f.g->frame_charge(o, KILN_WORLD_SERVER, 1) == KILN_OK, "the next step: the query's one origin first");
+    p.between = [&] { p.page[0].readable = false; };
+    uint64_t vb = 0;
+    std::thread wb([&] { f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(0, 8), &vb, 8); });
+    wb.join();
+    p.page[0].readable = true;
+    check(frame_over(*f.g, "old") - over1 == 0, "...then a read whose copy failed: nothing past the budget");
+}
+
+// Codex R4-05: what a thread read counts in its own step however long the thread waits. The Gate settles every thread's
+// batch at the world's next step (and before a report), and keeps an earlier step's count while a read of it is in flight.
+// Soft budget 1, one read for the owner on the world thread in each newer step:
+//  (a) a worker reads twice and stays idle across nine newer steps: its step has 2 reads, 1 past (it was 0: the second
+//      read waited in the worker's batch, and its step had left the 8 kept);
+//  (b) a step's one read, then a second worker's read of it stalls in its copy across nine newer steps and fails: nothing
+//      past (it was 1: its count, taken before the copy, found no step to give it back to);
+//  (c) the same, the copy answers: 1 past, in its own step;
+//  (d) a worker that ends after 3 reads: 2 past (it was 0: only a batch's first read counted at once);
+//  (e) a lease's 3 reads, the lease closed after the next step began: counted in the lease's step (it counted them in the
+//      next one, whose lease then had 3 fewer).
+void test_reads_survive_steps() {
+    Fixture f;
+    auto pages = std::make_unique<Pages>();
+    Pages& p = *pages;
+    p.build();
+    f.g->register_raw(f.svc, &p.backend);
+    const KilnOwner o = f.core.make("mod:old"), other = f.core.make("mod:new");
+    f.g->config().frame_reads = 1;  // soft (the default)
+    auto read = [&](KilnOwner who, size_t page) {
+        uint64_t v = 0;
+        return f.g->raw_read(who, KilnStr{nullptr, 0}, p.at(page, 8), &v, 8);
+    };
+    auto nine_steps = [&] {
+        for (int i = 0; i < 9; ++i) {
+            f.turn();
+            read(o, 1);
+        }
+    };
+    // (a)
+    f.turn();
+    const uint64_t over_a = frame_over(*f.g, "old");
+    Worker w;
+    w.run([&] {
+        read(o, 1);
+        read(o, 1);
+    });
+    nine_steps();
+    w.run([&] { read(other, 1); });  // the worker's next read (another owner's) settles its batch, if nothing did before
+    check(frame_over(*f.g, "old") - over_a == 1, "(a) a worker's two reads, idle across nine newer steps: 1 past the budget in its step");
+    // (b) and (c)
+    for (const bool answers : {false, true}) {
+        f.turn();
+        const uint64_t over0 = frame_over(*f.g, "old");
+        read(o, 1);  // the step's one read
+        std::promise<void> in_copy, release;
+        std::shared_future<void> released = release.get_future().share();
+        p.between = [&] {
+            in_copy.set_value();
+            released.wait();
+            if (!answers) p.page[0].readable = false;
+        };
+        KilnResult rs = KILN_ERR_INTERNAL;
+        std::thread ws([&] { rs = read(o, 0); });
+        in_copy.get_future().wait();
+        nine_steps();
+        release.set_value();
+        ws.join();
+        p.page[0].readable = true;
+        if (!answers)
+            check(rs == KILN_ERR_UNAVAILABLE && frame_over(*f.g, "old") - over0 == 0,
+                  "(b) a read stalled in its copy across nine newer steps, then failed: nothing past the budget");
+        else
+            check(rs == KILN_OK && frame_over(*f.g, "old") - over0 == 1,
+                  "(c) ...the same read answering: 1 past the budget (2 reads in its own step)");
+    }
+    // (d)
+    f.turn();
+    const uint64_t over_d = frame_over(*f.g, "old");
+    std::thread t([&] {
+        for (int i = 0; i < 3; ++i) read(o, 1);
+    });
+    t.join();
+    check(frame_over(*f.g, "old") - over_d == 2, "(d) a worker that ended after 3 reads: 2 past the budget");
+    // (e)
+    static int comp = 7;
+    KilnGateFrameBackend fb{};
+    fb.size = sizeof fb;
+    fb.component = [](void*, uint32_t, KilnEntity, uint32_t, const void** out, uint32_t* size) -> KilnResult {
+        *out = &comp;
+        *size = sizeof comp;
+        return KILN_OK;
+    };
+    f.g->register_frame(f.svc, &fb);
+    f.g->config().frame_reads = 5;
+    f.turn();
+    KilnGateFrame fr{};
+    fr.size = sizeof fr;
+    const void* ptr = nullptr;
+    uint32_t sz = 0;
+    f.g->frame_open(o, KILN_WORLD_SERVER, &fr);
+    for (int i = 0; i < 3; ++i) f.g->frame_component(&fr, 11, 99, &ptr, &sz);
+    f.turn();
+    f.g->frame_close(&fr);
+    KilnGateFrame next{};
+    next.size = sizeof next;
+    check(f.g->frame_open(o, KILN_WORLD_SERVER, &next) == KILN_OK && next.reads_left == 5,
+          "(e) a lease closed after the next step began: its 3 reads in its own step (the next step's lease has all 5)");
+    f.g->frame_close(&next);
+}
+
+// ---- the frame-read accounting model (gate_core.cpp's header), against a reference -------------------------------------
+// A seeded random run: four workers (threads that keep their raw_read slots between tasks) and the world thread, two
+// owners, raw reads that answer, fail in their copy, or stall in it for 0 to 14 steps and then answer or fail, entity
+// query charges of 1 to 4 reads (frame_charge), and steps, soft and strict, budgets 1 to 3. The reference is the model
+// itself, per (owner, step): `answered` (reads that answered, queries' reads) and `held` (strict reads in their copy);
+// a strict charge is admitted when answered + held + reads <= budget, a refused one adds its reads to `refused`; the
+// reads past the budget are refused + sum over steps of max(0, answered - budget). After every operation: each call's
+// answer, each owner's reads past the budget (report), the room its lease gets this step (frame_open: budget minus
+// answered + held, at least 0), and the server world's frameReads / frameOver (the sums).
+struct Lane {  // a thread that keeps its slot; one task at a time, posted without waiting
+    std::mutex m;
+    std::condition_variable cv;
+    std::function<void()> task;
+    bool stop = false;
+    std::thread t{[this] {
+        std::unique_lock l(m);
+        for (;;) {
+            cv.wait(l, [&] { return stop || task; });
+            if (!task) return;
+            l.unlock();
+            task();
+            l.lock();
+            task = nullptr;
+            cv.notify_all();
+        }
+    }};
+    void post(std::function<void()> f) {
+        std::lock_guard l(m);
+        task = std::move(f);
+        cv.notify_all();
+    }
+    bool wait_idle(std::chrono::milliseconds d = std::chrono::milliseconds(5000)) {
+        std::unique_lock l(m);
+        return cv.wait_for(l, d, [&] { return !task; });
+    }
+    ~Lane() {
+        wait_idle();
+        {
+            std::lock_guard l(m);
+            stop = true;
+        }
+        cv.notify_all();
+        t.join();
+    }
+};
+
+struct ModelMem {  // the raw back-end: every address is game data; read k (address base + 8k) follows plans[k]
+    struct Plan {
+        bool answers = true, stall = false;
+        std::promise<void> entered, release;
+        std::shared_future<void> released = release.get_future().share();
+    };
+    std::vector<uint8_t> mem;
+    std::vector<std::unique_ptr<Plan>> plans;
+    KilnGateRawBackend backend{};
+    explicit ModelMem(size_t n) : mem(8 * n + 8, 0x5a) {
+        backend.size = sizeof backend;
+        backend.user = this;
+        backend.classify = [](void*, uintptr_t, size_t) -> uint32_t { return KILN_GATE_RAW_GAME_DATA; };
+        backend.read = [](void* u, uintptr_t a, void* out, size_t n) -> KilnResult {
+            auto* m = static_cast<ModelMem*>(u);
+            Plan& p = *m->plans[(a - reinterpret_cast<uintptr_t>(m->mem.data())) / 8];
+            if (p.stall) {
+                p.entered.set_value();
+                p.released.wait();
+            }
+            if (!p.answers) return KILN_ERR_UNAVAILABLE;
+            std::memcpy(out, reinterpret_cast<const void*>(a), n);
+            return KILN_OK;
+        };
+        backend.write = [](void*, uintptr_t, const void*, size_t) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    }
+    uintptr_t plan(bool answers, bool stall) {
+        plans.push_back(std::make_unique<Plan>());
+        plans.back()->answers = answers, plans.back()->stall = stall;
+        return reinterpret_cast<uintptr_t>(mem.data()) + 8 * (plans.size() - 1);
+    }
+};
+
+struct ModelRef {
+    uint64_t budget = 1;
+    bool strict = false;
+    std::map<std::pair<int, uint64_t>, std::pair<uint64_t, uint64_t>> steps;  // (owner, step) -> answered, held
+    uint64_t refused[2] = {};
+    uint64_t count(int o, uint64_t s) {
+        const auto& e = steps[{o, s}];
+        return e.first + e.second;
+    }
+    uint64_t over(int o) {
+        uint64_t r = refused[o];
+        for (const auto& [k, e] : steps)
+            if (k.first == o && e.first > budget) r += e.first - budget;
+        return r;
+    }
+    uint64_t reads() {  // the world's frameReads: everything counted (strict: with the reads in their copy)
+        uint64_t r = 0;
+        for (const auto& [k, e] : steps) r += e.first + e.second;
+        return r;
+    }
+};
+
+// what the runs covered (printed): stalled reads, those that waited 9 steps or more, query charges and refusals while a
+// read was stalled, idle workers whose batch waited 9 steps or more
+struct ModelCover {
+    uint64_t ops = 0, stalls = 0, long_stalls = 0, charges_during = 0, refused_during = 0, long_idle = 0;
+} g_cover;
+
+// one seeded run; true when everything matched (the first mismatch is reported)
+bool model_run(uint32_t seed, std::vector<std::unique_ptr<Lane>>& lanes) {
+    std::mt19937 rng(seed);
+    auto pick = [&](uint32_t n) { return static_cast<uint32_t>(rng() % n); };
+    constexpr int kOps = 240;
+    Fixture f;
+    ModelMem mm(kOps + 64);
+    f.g->register_raw(f.svc, &mm.backend);
+    const KilnOwner owners[2] = {f.core.make("mod:old"), f.core.make("mod:new")};
+    const char* const labels[2] = {"old", "new"};
+    ModelRef ref;
+    ref.strict = seed % 2 == 1;
+    ref.budget = 1 + pick(3);
+    f.g->config().frame_hard = ref.strict;
+    f.g->config().frame_reads = static_cast<uint32_t>(ref.budget);
+    f.turn();
+    const uint64_t wreads0 = world_frame(*f.g, "frameReads"), wover0 = world_frame(*f.g, "frameOver");
+    struct Stall {
+        size_t lane;
+        int owner;
+        uint64_t step, until;
+        ModelMem::Plan* plan;
+        bool answers;
+        KilnResult* rc;
+    };
+    std::vector<Stall> stalls;
+    std::vector<KilnResult> results(kOps + 64, KILN_ERR_INTERNAL);  // before cleanup: a stalled read writes its answer here
+    struct Cleanup {  // a run that stops at a mismatch lets its stalled reads go before the Gate and the memory do
+        std::vector<Stall>& stalls;
+        std::vector<std::unique_ptr<Lane>>& lanes;
+        ~Cleanup() {
+            for (Stall& s : stalls) s.plan->release.set_value();
+            for (auto& l : lanes) l->wait_idle();
+        }
+    } cleanup{stalls, lanes};
+    std::vector<bool> lane_busy(lanes.size(), false);
+    std::vector<uint64_t> last_read(lanes.size(), ~0ull);
+    std::string what;
+    auto fail = [&](const std::string& why) {
+        check(false, "model seed " + std::to_string(seed) + (ref.strict ? " strict" : " soft") + " budget " + std::to_string(ref.budget) +
+                         ", after " + what + ": " + why);
+        return false;
+    };
+    // a raw read of owner o; on lane `ln` (lanes.size(): the world thread); stall only when the reference admits it
+    auto raw = [&](size_t ln, int o, bool answers, bool stall, uint64_t until) -> bool {
+        const uint64_t at = f.step;
+        const bool admitted = !ref.strict || ref.count(o, at) < ref.budget;
+        stall = stall && admitted && ln < lanes.size();
+        const uintptr_t a = mm.plan(answers, stall);
+        ModelMem::Plan* p = mm.plans.back().get();
+        KilnResult* rc = &results[mm.plans.size() - 1];
+        auto run = [&f, o, a, rc, &owners] {
+            uint64_t v = 0;
+            *rc = f.g->raw_read(owners[o], KilnStr{nullptr, 0}, a, &v, 8);
+        };
+        what = std::string("raw read (") + labels[o] + (answers ? ", answers" : ", fails") + (stall ? ", stalls" : "") + ", step " +
+               std::to_string(at) + (ln < lanes.size() ? ", worker " + std::to_string(ln) : ", world thread") + ")";
+        if (!admitted) ++ref.refused[o];
+        else if (stall && ref.strict) ++ref.steps[{o, at}].second;
+        else if (!stall && answers) ++ref.steps[{o, at}].first;
+        if (!stalls.empty() && !admitted) ++g_cover.refused_during;
+        if (ln < lanes.size()) {
+            if (last_read[ln] != ~0ull && at >= last_read[ln] + 9) ++g_cover.long_idle;
+            last_read[ln] = at;
+        }
+        if (ln == lanes.size()) {
+            run();
+        } else {
+            lanes[ln]->post(run);
+            if (stall) {
+                if (p->entered.get_future().wait_for(std::chrono::seconds(5)) != std::future_status::ready) return fail("the read never reached its copy");
+                lane_busy[ln] = true;
+                stalls.push_back(Stall{ln, o, at, until, p, answers, rc});
+                ++g_cover.stalls;
+                return true;
+            }
+            if (!lanes[ln]->wait_idle()) return fail("the read did not return");
+        }
+        const KilnResult want = !admitted || !answers ? KILN_ERR_UNAVAILABLE : KILN_OK;
+        if (*rc != want) return fail("answered " + std::to_string(*rc) + ", the model says " + std::to_string(want));
+        return true;
+    };
+    auto release = [&](size_t i) -> bool {
+        Stall s = stalls[i];
+        stalls.erase(stalls.begin() + static_cast<long>(i));
+        what = std::string("release of a stalled read (") + labels[s.owner] + ", step " + std::to_string(s.step) + ", now " +
+               std::to_string(f.step) + (s.answers ? ", answers)" : ", fails)");
+        s.plan->release.set_value();
+        if (!lanes[s.lane]->wait_idle()) return fail("the read did not return");
+        g_cover.long_stalls += f.step >= s.step + 9;
+        lane_busy[s.lane] = false;
+        auto& e = ref.steps[{s.owner, s.step}];
+        if (ref.strict) --e.second;
+        if (s.answers) ++e.first;
+        if (*s.rc != (s.answers ? KILN_OK : KILN_ERR_UNAVAILABLE)) return fail("answered " + std::to_string(*s.rc));
+        return true;
+    };
+    auto compare = [&]() -> bool {
+        for (int o = 0; o < 2; ++o) {
+            const uint64_t got = frame_over(*f.g, labels[o]), want = ref.over(o);
+            if (got != want) return fail(std::string(labels[o]) + ": " + std::to_string(got) + " reads past the budget, the model says " + std::to_string(want));
+            KilnGateFrame fr{};
+            fr.size = sizeof fr;
+            if (f.g->frame_open(owners[o], KILN_WORLD_SERVER, &fr) != KILN_OK) return fail("frame_open refused");
+            const uint64_t c = ref.count(o, f.step), room = c >= ref.budget ? 0 : ref.budget - c;
+            const uint32_t left = fr.reads_left;
+            f.g->frame_close(&fr);
+            if (left != room) return fail(std::string(labels[o]) + ": a lease gets " + std::to_string(left) + ", the model says " + std::to_string(room));
+        }
+        const uint64_t wr = world_frame(*f.g, "frameReads") - wreads0, wo = world_frame(*f.g, "frameOver") - wover0;
+        if (wr != ref.reads() || wo != ref.over(0) + ref.over(1))
+            return fail("the world counts " + std::to_string(wr) + " reads, " + std::to_string(wo) + " past; the model " +
+                        std::to_string(ref.reads()) + ", " + std::to_string(ref.over(0) + ref.over(1)));
+        return true;
+    };
+    for (int op = 0; op < kOps; ++op) {
+        bool ok = true;
+        for (size_t i = 0; i < stalls.size() && ok;)  // stalls whose time came
+            if (stalls[i].until <= f.step) ok = release(i);
+            else ++i;
+        const uint32_t r = pick(100);
+        const int o = static_cast<int>(pick(2));
+        if (!ok) return false;
+        if (r < 14) {
+            what = "a step";
+            f.turn();
+        } else if (r < 30) {
+            const uint32_t n = 1 + pick(4);
+            const uint64_t at = f.step;
+            const bool admitted = !ref.strict || ref.count(o, at) + n <= ref.budget;
+            what = std::string("a query charge of ") + std::to_string(n) + " (" + labels[o] + ", step " + std::to_string(at) + ")";
+            if (admitted) ref.steps[{o, at}].first += n;
+            else ref.refused[o] += n;
+            g_cover.charges_during += !stalls.empty();
+            g_cover.refused_during += !stalls.empty() && !admitted;
+            const KilnResult rc = f.g->frame_charge(owners[o], KILN_WORLD_SERVER, n);
+            if (rc != (admitted ? KILN_OK : KILN_ERR_UNAVAILABLE)) return fail("answered " + std::to_string(rc));
+        } else {
+            const bool answers = pick(4) != 0, stall = pick(3) == 0;
+            size_t ln = lanes.size();  // the world thread, or an idle worker
+            if (pick(5) != 0) {
+                std::vector<size_t> idle;
+                for (size_t i = 0; i < lanes.size(); ++i)
+                    if (!lane_busy[i]) idle.push_back(i);
+                if (!idle.empty()) ln = idle[pick(static_cast<uint32_t>(idle.size()))];
+            }
+            if (!raw(ln, o, answers, stall, f.step + pick(15))) return false;
+        }
+        if (!compare()) return false;
+        ++g_cover.ops;
+    }
+    while (!stalls.empty()) {  // the rest, a step at a time
+        f.turn();
+        what = "a step";
+        if (!release(0) || !compare()) return false;
+    }
+    return compare();
+}
+
+void test_accounting_model() {
+    std::vector<std::unique_ptr<Lane>> lanes;
+    for (int i = 0; i < 4; ++i) lanes.push_back(std::make_unique<Lane>());
+    int ok = 0;
+    constexpr uint32_t kRuns = 24;
+    for (uint32_t seed = 1; seed <= kRuns; ++seed) ok += model_run(seed, lanes);
+    std::printf("model: %llu operations; %llu stalled reads, %llu of them 9 steps or more; %llu query charges and %llu refusals "
+                "while a read was stalled; %llu worker reads 9 steps or more after its last\n",
+                static_cast<unsigned long long>(g_cover.ops), static_cast<unsigned long long>(g_cover.stalls),
+                static_cast<unsigned long long>(g_cover.long_stalls), static_cast<unsigned long long>(g_cover.charges_during),
+                static_cast<unsigned long long>(g_cover.refused_during), static_cast<unsigned long long>(g_cover.long_idle));
+    check(ok == static_cast<int>(kRuns), "the accounting model: " + std::to_string(ok) + " of " + std::to_string(kRuns) +
+                                             " seeded runs (soft and strict) match the reference after every operation");
+}
+
+// Codex R3-05: a worker that ends after one read loses nothing: two one-read workers in a step with a budget of 1 leave one
+// read past it (it was 0: each read waited in its thread's batch and went with the thread). Since Codex R4-05 the read
+// waits in the thread's slot, which outlives the thread, and the report settles it. A read whose copy fails counts nothing
 // (Codex R2-01: only a read that answers counts)
 void test_short_workers() {
     Fixture f;
@@ -1053,6 +1556,10 @@ int main() {
     test_read_page_changes();
     test_read_scratch_and_destination();
     test_strict_slot_refund();
+    test_strict_refused_query();
+    test_soft_refund_keeps_others();
+    test_reads_survive_steps();
+    test_accounting_model();
     test_short_workers();
     test_batches_across_steps();
     test_note_raw_bound();
