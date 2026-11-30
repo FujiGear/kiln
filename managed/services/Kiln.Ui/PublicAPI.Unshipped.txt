@@ -10,9 +10,6 @@ Kiln.GameTextStyle.PlaceName = 4 -> Kiln.GameTextStyle
 Kiln.GameTextStyle.PlayerName = 1 -> Kiln.GameTextStyle
 Kiln.GameTextStyle.Title = 6 -> Kiln.GameTextStyle
 Kiln.RenderDraw.GameText(float x, float y, string! text, Kiln.GameTextStyle style, float size = 0, Kiln.TextAlign align = Kiln.TextAlign.Left) -> void
-Kiln.UiDraw.ItemIconAsShown(Kiln.ItemId item, float size = 0) -> void
-Kiln.UiDraw.ItemIconTrimmedAsShown(Kiln.ItemId item, float size) -> void
-static Kiln.Ui.ItemImageAsShown(Kiln.ItemId item) -> Kiln.UiImage?
 Kiln.GameScreen.CoversWorld.get -> bool
 Kiln.HudLine.PlayHudOnly.get -> bool
 Kiln.HudLine.PlayHudOnly.set -> void
