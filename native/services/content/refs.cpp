@@ -31,7 +31,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "kiln_blocks_json.hpp"
+#include "kiln_manifest_json.hpp"
 #include "refs.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_profile.h"
@@ -259,7 +259,8 @@ json read_jsonc(const fs::path& path) {
     std::ifstream f(path, std::ios::binary);
     if (!f) return json();
     const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    return ::kiln::blocks_json::parse_relaxed<json>(text);  // comments and trailing commas, as Kiln.Host reads kiln.mod.json
+    // as Kiln.Host reads kiln.mod.json: comments, trailing commas, and a BOM's UTF-16/UTF-32 (review of Codex R5-06)
+    return ::kiln::manifest_json::parse<json>(text);
 }
 
 // The mod folders Kiln.Host loads from: kiln.profile's managed mods, then kiln/mods (no .disabled marker).

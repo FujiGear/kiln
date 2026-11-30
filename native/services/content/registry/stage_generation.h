@@ -33,6 +33,11 @@ namespace kc::registry::gate {
 // manifest.rs GATE_SWITCH_API and gate_generation_cases.json in one change).
 inline constexpr const char* kSwitchApi = "0.2.33";
 
+// A manifest's JSON as Kiln.Host reads it (Manifest.cs: File.ReadAllText, which decodes a BOM's UTF-16/UTF-32, then
+// System.Text.Json with comments skipped and trailing commas allowed, at most 64 nested containers) and kiln-manage
+// (manifest.rs decode_text, jsonc.rs): anything else is a discarded value (no manifest). Folder discovery reads with it too
+// (packs.cpp discover_packs, the stage's version_of, kiln::boot::mod_id_of, refs.cpp folder_of through the same
+// kiln_manifest_json.hpp), so a mod is found by the id the Host loads it by (Codex R4-08, R5-06).
 template <class Json = nlohmann::json>
 inline Json parse_manifest(const std::string& text) { return ::kiln::manifest_json::parse<Json>(text); }
 
