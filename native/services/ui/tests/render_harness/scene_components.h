@@ -438,6 +438,24 @@ void widgets_check(Req&& req) {
     std::snprintf(what, sizeof what, "drop-down: 60 choices are cut to the screen (%.0f..%.0f of %.0f)", tall.Min.y, tall.Max.y, H);
     req(tall.GetHeight() > 0 && tall.Min.y >= 0 && tall.Max.y <= H + 0.5f, what);
 
+    // the player's glyph setting reaches kiln.ui.theme's CURRENT family: pad_glyph, hint() and B2's hint bar show one family
+    auto pad = [](uint32_t family, uint32_t button) {
+        KilnUiArt a{};
+        a.size = sizeof a;
+        T()->pad_glyph(family, button, &a);
+        return a;
+    };
+    const bool ps_set = w->set_glyphs(KILN_UI_PAD_GLYPHS_PLAYSTATION) == KILN_OK;
+    const KilnUiArt cur_ps = pad(KILN_UI_PAD_CURRENT, KILN_UI_PAD_FACE_BOTTOM), ps = pad(KILN_UI_PAD_PLAYSTATION, KILN_UI_PAD_FACE_BOTTOM),
+                    xb = pad(KILN_UI_PAD_XBOX, KILN_UI_PAD_FACE_BOTTOM);
+    w->set_glyphs(KILN_UI_PAD_GLYPHS_AUTO);
+    const KilnUiArt cur_auto = pad(KILN_UI_PAD_CURRENT, KILN_UI_PAD_FACE_BOTTOM);
+    req(ps_set && ps.image && cur_ps.image == ps.image && ps.image != xb.image,
+        "set_glyphs(PlayStation): pad_glyph(CURRENT, FACE_BOTTOM) is PlayStation's cross");
+    req(cur_auto.image == xb.image, "set_glyphs(Auto): CURRENT is Xbox again (nothing detected)");
+    req(w->set_glyphs(9) == KILN_ERR_INVALID_ARGUMENT && pad(KILN_UI_PAD_CURRENT, KILN_UI_PAD_FACE_BOTTOM).image == xb.image,
+        "set_glyphs: a family that is not one changes nothing");
+
     // what a page costs: 300 widgets on screen (60 lines of a button, a toggle, a check box, a slider and a value row), per
     // widget and frame, next to plain ImGui widgets on the same page (a tall picture at UI scale 1 so none is clipped)
     static bool flags[300];
@@ -492,16 +510,17 @@ void widgets_check(Req&& req) {
     const int kiln_visible = visible;
     const double imgui_us = time_page(false);
     set_size(static_cast<int>(bench_w), static_cast<int>(bench_h), 1);
-    double env_us = 0;
-    frame([&] {
-        check_window("bench.env", 0, 0);
-        const auto t0 = std::chrono::steady_clock::now();
-        float sink = 0;
-        for (int i = 0; i < 3000; ++i) sink += kui::w::env().s;
-        env_us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 3000.0;
-        ImGui::End();
-        if (sink < 0) std::printf("%f\n", sink);
-    });
+    double env_us = 1e30;  // kui::w::env(), which every widget call makes (the tokens in effect and the scale): best of 10
+    for (int r = 0; r < 10; ++r)
+        frame([&] {
+            check_window("bench.env", 0, 0);
+            const auto t0 = std::chrono::steady_clock::now();
+            float sink = 0;
+            for (int i = 0; i < 300; ++i) sink += kui::w::env().s;
+            env_us = std::min(env_us, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 300.0);
+            ImGui::End();
+            if (sink < 0) std::printf("%f\n", sink);
+        });
     std::snprintf(what, sizeof what,
                   "a page of 300 widgets (%d on screen): %.2f us per widget, %.2f ms a frame (plain ImGui %.2f us; the tokens and scale "
                   "%.2f us)",

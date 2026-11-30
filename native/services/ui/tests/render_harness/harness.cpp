@@ -92,7 +92,12 @@ KilnResult input_widgets_input(KilnUiWidgetsInput* out) {
     *out = g_harness_input;
     return KILN_OK;
 }
-KilnResult input_set_glyphs(uint32_t family) { return family <= KILN_UI_PAD_GLYPHS_SWITCH ? KILN_OK : KILN_ERR_INVALID_ARGUMENT; }
+KilnResult input_set_glyphs(uint32_t family) {  // as input.cpp's: the setting, and the family it resolves to (nothing detected)
+    if (family > KILN_UI_PAD_GLYPHS_SWITCH) return KILN_ERR_INVALID_ARGUMENT;
+    g_harness_input.glyph_setting = family;
+    g_harness_input.glyphs = wstate::resolve_glyphs(family, KILN_UI_PAD_GLYPHS_AUTO);
+    return KILN_OK;
+}
 }  // namespace kui
 
 namespace {

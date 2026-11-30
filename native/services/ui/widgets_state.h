@@ -383,6 +383,8 @@ inline const char* hint_key(uint32_t action) {
 }
 // The game's glyph field for an action (inputAssets.gamepadButtons.<family>.<field>; the D-pad and sticks are the
 // xbox family's, shared by all).
+// TODO(integration): only the flat stand-in (widgets_list_flat.cpp) still uses hint_pad_field / hint_art_path; B2's hint
+// bar draws kiln.ui.theme's pad_glyph. Delete both (and their widgets_test.cpp checks) with the stand-in.
 inline const char* hint_pad_field(uint32_t action, bool* shared) {
     if (shared) *shared = false;
     switch (action) {

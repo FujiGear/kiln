@@ -282,9 +282,19 @@ bool from_plugin(void* ret) {
 #endif
 }
 
+// kiln.ui.theme's pad glyph families are this header's numbers: CURRENT is the snapshot's family (theme_set_pad_family)
+static_assert(int{KILN_UI_PAD_CURRENT} == int{KILN_UI_PAD_GLYPHS_AUTO} && int{KILN_UI_PAD_XBOX} == int{KILN_UI_PAD_GLYPHS_XBOX} &&
+                  int{KILN_UI_PAD_PLAYSTATION} == int{KILN_UI_PAD_GLYPHS_PLAYSTATION} &&
+                  int{KILN_UI_PAD_SWITCH} == int{KILN_UI_PAD_GLYPHS_SWITCH} && int{KILN_UI_PAD_FAMILY_COUNT} == int{KILN_UI_PAD_GLYPHS_SWITCH},
+              "kiln_ui_theme.h's KILN_UI_PAD_<family> = kiln_ui_widgets.h's KILN_UI_PAD_GLYPHS_<family>");
+
 KilnResult KILN_CALL t_set_glyphs(uint32_t family) {
     if (from_plugin(KILN_WIDGETS_RETURN_ADDRESS())) return KILN_ERR_UNAVAILABLE;
-    return input_set_glyphs(family);  // INVALID_ARGUMENT above KILN_UI_PAD_GLYPHS_SWITCH
+    const KilnResult r = input_set_glyphs(family);  // INVALID_ARGUMENT above KILN_UI_PAD_GLYPHS_SWITCH
+    // the family the hints draw from now on is kiln.ui.theme's CURRENT too (pad_glyph, B2's hint bar), at once; input.cpp
+    // keeps them in step each overlay frame
+    if (r == KILN_OK) theme_set_pad_family(input_now().glyphs);
+    return r;
 }
 
 // ---- button ----
