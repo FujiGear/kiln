@@ -97,6 +97,9 @@ size_t restore_gate_patches(KilnOwner owner);
 // malformed ref)
 uint32_t raw_classify(uintptr_t a, size_t n);
 bool raw_symbol_ref(std::string_view ref, uintptr_t* address, size_t* n);
+// the module table's live tombstones (module-unload: a module unloaded, no module loaded over its range since); for
+// hooks_gate_test's benchmark
+size_t module_tombstones();
 // KilnApi's advanced members (api.cpp) answered by the Native tier: the same answers as before the Gate, counted per
 // calling module (`caller`: the member's return address) in hooks.json "nativeTier"
 KilnResult native_symbol(const void* caller, std::string_view name, uintptr_t* out);
