@@ -293,13 +293,22 @@ public sealed class LegacyModsTypingTests : IDisposable
         Kiln.FakeUi.FakeUiTable.Install();
         Backend.Current = new Kiln.FakeUi.FakeUiTable.Backend();
         UiNative.ResetForTests();
+        // Typing also reads ShroudForge's text fields and the Server page: a field an earlier test of the collection left active at
+        // a low frame number (this test's frames are 1 and 2) would read as typing here
+        ShroudForgeUi.ResetForTests();
+        _serverTyping = ServerSection.Typing;
+        ServerSection.Typing = null;
         _ui.Frame.DpiScale = 1;
         _ui.Frame.Width = 1920;
         _ui.Frame.Height = 1080;
     }
 
+    private readonly Func<ulong, bool>? _serverTyping;
+
     public void Dispose()
     {
+        ServerSection.Typing = _serverTyping;
+        ShroudForgeUi.ResetForTests();
         Backend.Current = _previous;
         UiNative.ResetForTests();
         Kiln.FakeUi.FakeUiTable.Free();
