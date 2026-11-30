@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Taming progress on the owner channel (dossier 19e 5.4, as Kiln.Pets' owner view 19d 4.8): the server sends each owner in
-// game a full snapshot of their own taming attempts on the channel kiln:taming v1 (never anyone else's, never to all):
+// game a full snapshot of their own taming attempts on the channel kiln:taming (never anyone else's, never to all; v2 since
+// dev.32 displayname-reg also the target's name, to a game whose hello says it reads v2, v1 to every other):
 // each attempt's id, definition, state, step index, revision and server challenge (what a client UI echoes back through its
 // mod's own request path), the time left and bounded summaries of the costs spent. Bounded binary snapshots, a fresh random
 // session token per join and a strictly increasing sequence within it; the owner's game keeps the newest one
@@ -55,6 +56,32 @@ public sealed record TamingAttemptView
     /// <summary>Refunds Kiln holds for this owner's return (<see cref="TamingDefinition.HoldRefunds"/>).</summary>
     public int HeldRefunds { get; init; }
 
+    private readonly string? _name;
+    private readonly DisplayNameSource _source;
+
+    /// <summary>The name players see for the target creature, never null or empty (since 0.2.0-dev.32, <c>kiln:taming</c>
+    /// v2): the server's name of it when the attempt began (<c>CreatureInfo.DisplayName</c> there: Kiln's creature catalog,
+    /// else one made from its template's debug name). A server that sends v1 (0.2.0-dev.32 beta 2 and older) names no
+    /// target: then it is a name made from <see cref="Target"/> ("Entity 000001f4"), and <see cref="DisplayNameSource"/> is
+    /// <see cref="DisplayNameSource.Derived"/>. Setting it null or blank leaves that name.</summary>
+    [System.Diagnostics.CodeAnalysis.AllowNull]
+    public string DisplayName
+    {
+        get => _name ?? DisplayNames.Derived(null, Target == 0 ? null : $"entity_{Target:x8}");
+        init => _name = DisplayNames.Clean(value);
+    }
+
+    /// <summary>Where <see cref="DisplayName"/> comes from (the server's source of it; <see cref="DisplayNameSource.Derived"/>
+    /// when the view names no target). Since 0.2.0-dev.32.</summary>
+    public DisplayNameSource DisplayNameSource
+    {
+        get => _name is null ? DisplayNameSource.Derived : _source;
+        init => _source = value;
+    }
+
+    /// <summary>The name as given (null: none), what kiln:taming v2 carries.</summary>
+    internal string? GivenName => _name;
+
     /// <summary>The token a request made on this view names (<c>TamingRequest.New(view.Token)</c>), as
     /// <see cref="TamingProgress.Token"/> gives it: a request made on a view the attempt moved on from is <c>StaleStep</c>.
     /// Since 0.2.0-dev.32.</summary>
@@ -79,21 +106,42 @@ public enum TamingViewState
     Stale = 2,
 }
 
-/// <summary>The wire codec of kiln:taming v1 (message 1: the owner's view). Bounds are checked before anything is allocated.</summary>
+/// <summary>The wire codec of kiln:taming (message 1: the owner's view). Bounds are checked before anything is allocated.
+/// v1 (dev.32 betas): its first byte 1. v2 (dev.32 displayname-reg): its first byte 2, and each attempt's entry ends with the
+/// target's name and its source. A v1 reader refuses a v2 view ("protocol"), so a server writes v2 only to a game whose
+/// hello says it reads it (handshake property <see cref="ViewProperty"/>), v1 to every other; a v2 reader reads both.</summary>
 internal static class TamingViewCodec
 {
     public const byte Protocol = 1;
+    /// <summary>v1: what every Kiln with kiln:taming reads.</summary>
+    public const byte Protocol1 = 1;
+    /// <summary>v2: v1 and the target's name (since 0.2.0-dev.32 final).</summary>
+    public const byte Protocol2 = 2;
+    /// <summary>The newest this Kiln writes and reads.</summary>
+    public const byte Latest = Protocol2;
+    /// <summary>The handshake property a game reading v2 sends in its hello: the newest view it reads ("2"). None: v1.</summary>
+    public const string ViewProperty = "kiln.taming.view";
     public const ushort ViewMessage = 1;
-    public const int MaxBytes = 16 * 1024, MaxAttempts = 16, MaxSpent = 16, MaxEntryBytes = 640, MaxDefinitionBytes = 128, MaxKindBytes = 16;
+    public const int MaxBytes = 16 * 1024, MaxAttempts = 16, MaxSpent = 16, MaxEntryBytes = 640, MaxDefinitionBytes = 128, MaxKindBytes = 16,
+        MaxNameBytes = 128;
+
+    /// <summary>The view a peer's game reads, from its handshake properties: v2 when it says 2 or more, else v1 (a game
+    /// of 0.2.0-dev.32 beta 2 or older sends no such property).</summary>
+    public static byte ProtocolOf(IReadOnlyDictionary<string, string> properties) =>
+        properties.TryGetValue(ViewProperty, out var v) &&
+        byte.TryParse(v, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= Protocol2
+            ? Latest : Protocol1;
     /// <summary>The most time an attempt can have left (its maxAttemptSeconds is at most 3600): a view saying more is
     /// malformed, refused before a TimeSpan is made of it.</summary>
     public const double MaxSecondsLeft = 3600;
 
-    public static byte[] Write(TamingOwnerView v)
+    /// <summary>The view as <paramref name="protocol"/> has it (v1 by default: what every Kiln reads).</summary>
+    public static byte[] Write(TamingOwnerView v, byte protocol = Protocol1)
     {
+        if (protocol is not (Protocol1 or Protocol2)) throw new ArgumentOutOfRangeException(nameof(protocol), "kiln:taming has v1 and v2");
         if (v.Attempts.Count > MaxAttempts) throw new ArgumentException($"at most {MaxAttempts} attempts in a view");
         var w = new NetWriter(256);
-        w.Byte(Protocol).UInt64(v.WorldEpoch).UInt64(v.CharacterSession).UInt64(v.Sequence).Byte((byte)v.Attempts.Count);
+        w.Byte(protocol).UInt64(v.WorldEpoch).UInt64(v.CharacterSession).UInt64(v.Sequence).Byte((byte)v.Attempts.Count);
         var e = new NetWriter(MaxEntryBytes);
         Span<byte> id = stackalloc byte[16];
         foreach (var a in v.Attempts)
@@ -109,6 +157,11 @@ internal static class TamingViewCodec
             e.UInt64(a.Revision).Raw(id).Double(Math.Clamp(a.TimeLeft.TotalSeconds, 0, MaxSecondsLeft)).UInt32(a.Target);
             e.UInt16((ushort)Math.Clamp(a.HeldRefunds, 0, ushort.MaxValue)).Byte((byte)a.Spent.Count);
             foreach (var c in a.Spent) e.UInt32(c.Item.Value).Int32(c.Taken).Byte((byte)c.State);
+            if (protocol >= Protocol2)
+            {
+                Str(e, a.GivenName ?? "", MaxNameBytes);
+                e.Byte(a.GivenName is null ? (byte)DisplayNameSource.Derived : (byte)a.DisplayNameSource);
+            }
             if (e.Length > MaxEntryBytes) throw new ArgumentException($"an attempt entry is at most {MaxEntryBytes} bytes");
             w.UInt16((ushort)e.Length).Raw(e.WrittenSpan);
         }
@@ -136,7 +189,8 @@ internal static class TamingViewCodec
         var r = new Reader(data);
         try
         {
-            if (r.U8() != Protocol) { error = "protocol"; return null; }
+            var protocol = r.U8();
+            if (protocol is not (Protocol1 or Protocol2)) { error = "protocol"; return null; }
             var epoch = r.U64();
             var session = r.U64();
             var seq = r.U64();
@@ -174,11 +228,21 @@ internal static class TamingViewCodec
                     if (cs > (byte)CostState.Uncertain) { error = "value out of range"; return null; }
                     spent.Add(new TamingCostView(new ItemId(item), taken, (CostState)cs));
                 }
+                string? name = null;
+                var source = DisplayNameSource.Derived;
+                if (protocol >= Protocol2)
+                {
+                    name = er.Str(MaxNameBytes);
+                    var ns = er.U8();
+                    if (ns > (byte)DisplayNameSource.Mod) { error = "value out of range"; return null; }
+                    source = (DisplayNameSource)ns;
+                }
                 if (!er.End) { error = "entry has trailing bytes"; return null; }
                 list.Add(new TamingAttemptView
                 {
                     Attempt = new TameAttemptId(attempt), Definition = def, State = (TamingState)state, CompletedSteps = done, TotalSteps = total, NextStep = next,
                     Revision = revision, StepChallenge = challenge, TimeLeft = TimeSpan.FromSeconds(left), Target = target, HeldRefunds = held, Spent = spent.AsReadOnly(),
+                    DisplayName = name, DisplayNameSource = source,
                 });
             }
             if (!r.End) { error = "trailing bytes"; return null; }
@@ -310,7 +374,7 @@ internal sealed class TamingViewPublisher
     /// cannot take a view (<paramref name="reachable"/> false: a game without Kiln or without the channel, a lab bot) gets
     /// none built.</summary>
     public void Step(IReadOnlyList<(PlayerRef Owner, ulong Session)> online, Func<PlayerRef, IReadOnlyList<TamingAttemptView>> attemptsOf, ulong epoch, double now,
-        Func<PlayerRef, byte[], bool> send, Func<PlayerRef, bool>? reachable = null)
+        Func<PlayerRef, byte[], bool> send, Func<PlayerRef, bool>? reachable = null, Func<PlayerRef, byte>? protocolOf = null)
     {
         var seen = new HashSet<PlayerRef>();
         foreach (var (owner, session) in online)
@@ -323,8 +387,10 @@ internal sealed class TamingViewPublisher
             if (attempts.Count == 0 && (l is null || l.Empty)) continue;   // nothing runs and nothing to clear
             if (l is null || l.Join != session) _links[key] = l = new Link { Join = session, Token = NewToken() };
             var list = attempts.Take(TamingViewCodec.MaxAttempts).Select(a => a.Spent.Count > TamingViewCodec.MaxSpent ? a with { Spent = a.Spent.Take(TamingViewCodec.MaxSpent).ToArray() } : a).ToList();
+            // the view the owner's game reads (kiln:taming v2 only to a game whose hello says so: a v1 reader refuses it)
+            var protocol = protocolOf?.Invoke(owner) ?? TamingViewCodec.Protocol1;
             byte[] body;
-            try { body = TamingViewCodec.Write(new TamingOwnerView(epoch, l.Token, 0, list)); }
+            try { body = TamingViewCodec.Write(new TamingOwnerView(epoch, l.Token, 0, list), protocol); }
             catch (ArgumentException e)
             {
                 TamingViewLog.Warn($"Kiln.Taming: the taming view of {owner} was not sent: {e.Message}");
@@ -335,7 +401,7 @@ internal sealed class TamingViewPublisher
             var due = changed ? now - l.LastSent >= MinInterval : list.Count > 0 && now - l.LastSent >= Keepalive;
             if (!due) continue;
             var view = new TamingOwnerView(epoch, l.Token, l.Sequence + 1, list);
-            var bytes = TamingViewCodec.Write(view);
+            var bytes = TamingViewCodec.Write(view, protocol);
             l.LastSent = now;
             if (!send(owner, bytes)) continue;
             l.Sequence++;
@@ -405,6 +471,8 @@ public static class TamingClient
             {
                 _channel = Network.Channel("kiln:taming", "1", required: false, maxMessageBytes: TamingViewCodec.MaxBytes);
                 _channel.OnRaw(OnRaw);
+                // the newest view this game reads (v2: the target's name): a server sends v2 only to a game that says so
+                Network.SetHandshakeProperty(TamingViewCodec.ViewProperty, static () => "2");
             }
             catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException)
             {

@@ -662,3 +662,7 @@ Kiln.TamingAttemptView.StepChallenge.init -> void
 Kiln.TamingAttemptView.Token.get -> Kiln.TamingToken!
 const Kiln.Taming.ServiceCapability = "kiln.taming" -> string!
 const Kiln.TamingClient.ServerCapability = "taming.progress.server" -> string!
+Kiln.TamingAttemptView.DisplayName.get -> string!
+Kiln.TamingAttemptView.DisplayName.init -> void
+Kiln.TamingAttemptView.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.TamingAttemptView.DisplayNameSource.init -> void
