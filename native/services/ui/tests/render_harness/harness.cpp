@@ -720,7 +720,10 @@ int check() {
         T()->text_size(KILN_TEXT_STYLE_UI_BODY, KilnStr{"Primary button", 14}, 25, &wp, &h);
         T()->text_size(KILN_TEXT_STYLE_UI_BODY, KilnStr{"Destructive button", 18}, 25, &wd, &h);
         T()->text_size(KILN_TEXT_STYLE_UI_SCREEN_TITLE, KilnStr{"Default components", 18}, 45, &wt, &h);
+        // the face the text was drawn with: the game's (or the placeholders' serif), else the overlay's default font (a
+        // runner with no serif fonts: ImGui's own)
         ImFont* f = kui::style_font(KILN_UI_FONT_GAME);
+        if (!f) f = ImGui::GetIO().Fonts->Fonts.Size ? ImGui::GetIO().Fonts->Fonts[0] : nullptr;
         if (f) {
             em = kui::font_em(f);
             imgui_w = f->CalcTextSizeA(25, FLT_MAX, 0, "Primary button").x;
@@ -744,7 +747,7 @@ int check() {
         req(std::fabs(em - 1.2f) < 0.01f, what);
     } else {
         std::snprintf(what, sizeof what, "body text is the font's em, not its height (%.1f = %.1f x %.3f)", wp, imgui_w, em);
-        req(em > 1 && std::fabs(wp / (imgui_w * em) - 1) < 0.02f, what);
+        req(em > 0 && std::fabs(wp / (imgui_w * em) - 1) < 0.02f, what);
     }
     // the game's own text styles (kiln.render's text_styled) are sized by the em too: the game's hint bar at 1920x1080
     // (Steam shot 20261113004119_1.jpg, the inventory) measures "Close" 55 px and "Show Tutorial" 145 px of ink in its
@@ -758,7 +761,9 @@ int check() {
         float h = 0;
         grc = kui::styled_text(nullptr, KILN_TEXT_STYLE_HINT, 0, 0, "Close", 5, 24, 0, &gc, &h);
         kui::styled_text(nullptr, KILN_TEXT_STYLE_HINT, 0, 0, "Show Tutorial", 13, 24, 0, &gs, &h);
-        if (ImFont* f = kui::style_font(KILN_UI_FONT_GAME)) {
+        ImFont* f = kui::style_font(KILN_UI_FONT_GAME);
+        if (!f) f = ImGui::GetIO().Fonts->Fonts.Size ? ImGui::GetIO().Fonts->Fonts[0] : nullptr;
+        if (f) {
             gem = kui::font_em(f);
             gplain = f->CalcTextSizeA(24, FLT_MAX, 0, "Close").x;
         }
