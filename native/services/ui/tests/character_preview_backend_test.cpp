@@ -66,10 +66,11 @@ static void pure_rules() {
     const float d2r = static_cast<float>(3.14159265358979323846 / 180.0);
     const Camera cam = camera_from_view(raw, d2r);
     CHECK(cam.v[0] == 1 && cam.v[3] == 4 && cam.v[4] == 90 * d2r && cam.v[5] == 180 * d2r && cam.v[6] == 45 * d2r);
-    // fences: two more engine frames by epoch AND (when counted) by presents
+    // fences: two more engine frames by epoch AND presents, even from a zero present origin
     const uint64_t f = fence_of({10, 50});
     CHECK(fence_done(0, {0, 0}) && !fence_done(f, {11, 60}) && !fence_done(f, {12, 51}) && fence_done(f, {12, 52}));
-    CHECK(fence_done(fence_of({10, 0}), {12, 0}) && !fence_done(fence_of({10, 0}), {11, 900}));
+    CHECK(!fence_done(fence_of({10, 0}), {12, 0}) && !fence_done(fence_of({10, 0}), {11, 900}));
+    CHECK(!fence_done(fence_of({10, 0}), {12, 1}) && fence_done(fence_of({10, 0}), {12, 2}));
     CHECK(fence_done(fence_of({0xffffffffu, 0xffffffffu}), {1, 1}));  // wraps
     // the options record: every field of the stock description's tail, zero padding, the validity byte
     Inputs in;
@@ -226,9 +227,30 @@ static void backend_contract() {
     CHECK(e.renders == 4);
     run(core, b, frame_at(8, 20));
     CHECK(e.renders == 5 && e.rendered.back() == slot0 && e.allocs == 2);
-    // presents not counted at use (0: no present hook): the epoch alone decides
-    CHECK(fence_done(fence_of({8, 0}), {10, 0}));
+    // No presents since use: recording-hook calls alone never prove target completion.
+    CHECK(!fence_done(fence_of({8, 0}), {10, 0}));
     core.revoke_owner(1);
+}
+
+// A zero present counter is a real origin, not evidence that recording alone proves completion.
+static void backend_zero_presents() {
+    FakeEngine e;
+    Backend b(e, DescriptionConstants{});
+    Core core(&b, false);
+    core.bind(3, 17, 1);
+    KilnHandle h = 0;
+    CHECK(core.create(1, 64, 48, &h) == KILN_OK);
+    run(core, b, frame_at(1, 0));
+    run(core, b, frame_at(2, 0));
+    run(core, b, frame_at(3, 0));
+    CHECK(e.renders == 2);  // slot 0 is still in flight even after two recording-hook calls
+    CHECK(core.release(h) == KILN_OK);
+    run(core, b, frame_at(4, 0));
+    CHECK(e.destroys == 0 && e.releases == 0 && core.busy());
+    run(core, b, frame_at(5, 1));
+    CHECK(e.destroys == 0 && e.releases == 0 && core.busy());
+    run(core, b, frame_at(6, 2));
+    CHECK(e.destroys == 1 && e.releases == 2 && !core.busy());
 }
 
 static void backend_lifetime() {
@@ -697,6 +719,7 @@ static void glue() {
 int main() {
     pure_rules();
     backend_contract();
+    backend_zero_presents();
     backend_lifetime();
     backend_fault();
     glue();

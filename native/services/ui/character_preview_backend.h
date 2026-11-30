@@ -121,18 +121,18 @@ inline void build_options(Options& o, const Inputs& in, const Camera& camera, co
 // Fences: a target used while the engine records frame E (Kiln's epoch: RecordHook calls with a live frame context)
 // is complete once the engine began frame E + 2, because beginning a frame waits for its slot's previous frame
 // (0x140fc8a50 -> 0x14101d280; begin precedes recording in 0x14090e0a0). Presents (Kiln's present hook) must ALSO
-// show two more frames when they were counted at use: a second recording in one engine frame cannot age a fence by
-// epoch alone, and an extra presenter (frame generation) cannot age it by presents alone.
+// show two more frames: a second recording in one engine frame cannot age a fence by epoch alone, and an extra
+// presenter (frame generation) cannot age it by presents alone. Zero is a valid present origin, never a bypass.
 struct FrameClock {
     uint32_t epoch = 0;     // >= 1 once the hook ran
-    uint32_t presents = 0;  // vk_presents() at that time (0: not counted)
+    uint32_t presents = 0;  // vk_presents() at that time, including before the first present
 };
 inline uint64_t fence_of(const FrameClock& c) { return static_cast<uint64_t>(c.epoch) << 32 | c.presents; }
 inline bool fence_done(uint64_t fence, const FrameClock& now) {
     if (!fence) return true;
     const auto epoch = static_cast<uint32_t>(fence >> 32), presents = static_cast<uint32_t>(fence);
     if (static_cast<int32_t>(now.epoch - epoch) < static_cast<int32_t>(kFramesInFlight)) return false;
-    if (presents && static_cast<int32_t>(now.presents - presents) < static_cast<int32_t>(kFramesInFlight)) return false;
+    if (static_cast<int32_t>(now.presents - presents) < static_cast<int32_t>(kFramesInFlight)) return false;
     return true;
 }
 
