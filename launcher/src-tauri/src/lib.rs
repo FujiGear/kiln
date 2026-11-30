@@ -30,7 +30,8 @@ pub mod fonthang;
 mod perf;
 /// How the window is drawn on Linux (the GPU, or software mode and the fallback to it).
 pub mod render;
-/// "Open folder": a path made safe for Explorer / the file manager, a file shown selected (app_open_path).
+/// "Open folder" / "Show in folder" (app_open_path): a path made safe for Explorer / the file manager, a file shown
+/// selected; "Open <file>" (app_open_file): the file in its app, else shown in its folder.
 pub mod reveal;
 /// WebKit's process sandbox on Linux: the player's choice, the probe of bwrap (dev.29.18).
 pub mod sandbox;
@@ -108,6 +109,7 @@ pub fn run() {
             commands::app::app_settings_get,
             commands::app::app_settings_set,
             commands::app::app_open_path,
+            commands::app::app_open_file,
             commands::app::app_open_url,
             commands::app::app_open_discord,
             commands::app::task_list,
