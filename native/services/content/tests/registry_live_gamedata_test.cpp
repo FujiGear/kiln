@@ -11,7 +11,9 @@
 //   - an ability without the moment refuses that entry alone at an entry point, the whole change in a Manual transaction;
 //   - without kiln.gamedata's entries in this world the registries refuse, named;
 //   - dev.32 round 2: buffs.magnitude (the buff's one whole or fractional config, as perks.value), buffs.tick.interval (the time
-//     config by the buff's Impact program, regmap "programs"), abilities.length (the first part's length).
+//     config by the buff's Impact program, regmap "programs"), abilities.length (the first part's length);
+//   - reg-abilities 2a: individual release times, impulse durations and pushes: read/write/revert, relative add, another mod's
+//     live write of the same slot, and length changes refused. Flags, impact configs and timing/list overlaps are not bound here.
 #define main registry_live_baseline_main
 #include "registry_live_test.cpp"
 #undef main
@@ -32,6 +34,7 @@ constexpr size_t BURN_EXTRA = BURN_AT + 0xa0, BURN_PUSH = BURN_AT + 0xa8, BURN_R
 constexpr size_t BURN_SHOCK_WAIT = BURN_AT + 0xc0;
 const uint8_t SHOCK_PROGRAM[16] = {0x11, 0xdc, 0x15, 0x06, 0x84, 0x3b, 0x40, 0x34, 0x8d, 0x54, 0x6a, 0x17, 0xdf, 0xc9, 0x68, 0x2a};
 constexpr size_t CAST_LENGTH = CAST_AT + 0x100;
+constexpr size_t IMPULSE0 = CAST_AT + 0x200, IMPULSE1 = CAST_AT + 0x240;
 // 51a10f44-8a11-46e4-90a1-ff5abd0b8b9b as registry_live_test.cpp's guid_text prints it (the bytes in memory order; kiln.content's
 // game.cpp prints the game's keen::Guid layout, u32 u16 u16 little-endian, which tools/kfc's decode and regmap/common use)
 const uint8_t BURN_PROGRAM[16] = {0x51, 0xa1, 0x0f, 0x44, 0x8a, 0x11, 0x46, 0xe4, 0x90, 0xa1, 0xff, 0x5a, 0xbd, 0x0b, 0x8b, 0x9b};
@@ -81,6 +84,11 @@ void gd_world() {
     mem<int64_t>(TURN_SPAWN, 200'000'000ll);
     for (int i = 0; i < 16; ++i) mem<uint8_t>(BURN_PROG + i, BURN_PROGRAM[i]), mem<uint8_t>(BUFF_PROG + i, G5[i]);
     mem<int32_t>(BURN_DAMAGE, 3), mem<int64_t>(BURN_WAIT, 900'000'000ll), mem<int64_t>(CAST_LENGTH, 2'083'000'000ll);
+    for (size_t i = 0; i < 2; ++i) {
+        const size_t at = i ? IMPULSE1 : IMPULSE0;
+        mem<int64_t>(at, 300'000'000ll), mem<int64_t>(at + 8, i ? 400'000'000ll : 200'000'000ll);
+        for (size_t k = 0; k < 6; ++k) mem<float>(at + 16 + k * 4, static_cast<float>(k + 1 + i * 3));
+    }
     mem<int32_t>(BURN_EXTRA, 7), mem<uint8_t>(BURN_PUSH, 1), mem<int64_t>(BURN_SHOCK_WAIT, 200'000'000ll);
 }
 
@@ -134,6 +142,27 @@ void gd_sections() {
     S.events[{CAST, "keen::VfxNotifierEvent"}] = {slot(A(VFX0), time_field(), GD_SEQUENCES, CAST, 8)};
     S.events[{CAST, "keen::actor::CameraShakeEvent"}] = {slot(A(SHAKE0), time_field(), GD_SEQUENCES, CAST, 9)};
     S.events[{CAST, "keen::actor::TriggerNoiseEvent"}] = {slot(A(NOISE0), time_field(), GD_SEQUENCES, CAST, 10)};
+    // gd_event_slots above holds only the first moment; gd_variant_slots sees every event in the game's order.
+    const std::string releases = "subSequences[0].events[keen::actor::SpawnEntityEvent";
+    S.lists[{CAST, releases + "#*]"}] = 3;
+    for (size_t i = 0; i < 3; ++i)
+        S.slots[{CAST, releases + "#" + std::to_string(i) + "].time"}] = slot(A(i == 0 ? SPAWN0 : i == 1 ? SPAWN1 : SPAWN2), time_field(), GD_SEQUENCES, CAST, 20 + i);
+    const std::string impulses = "subSequences[0].events[keen::actor::ImpulseEvent";
+    S.lists[{CAST, impulses + "#*]"}] = 2;
+    Field push_value;
+    push_value.bytes = 4, push_value.vt = KILN_CV_FLOAT, push_value.writable = true;
+    for (size_t i = 0; i < 2; ++i) {
+        const size_t at = i ? IMPULSE1 : IMPULSE0;
+        const std::string prefix = impulses + "#" + std::to_string(i) + "].";
+        S.slots[{CAST, prefix + "time"}] = slot(A(at), time_field(), GD_SEQUENCES, CAST, 30 + i * 8);
+        S.slots[{CAST, prefix + "duration"}] = slot(A(at + 8), time_field(), GD_SEQUENCES, CAST, 31 + i * 8);
+        size_t k = 0;
+        for (const char* vector : {"orientedImpulse", "uprightImpulse"})
+            for (const char* axis : {"x", "y", "z"}) {
+                S.slots[{CAST, prefix + vector + "." + axis}] = slot(A(at + 16 + k * 4), push_value, GD_SEQUENCES, CAST, 32 + i * 8 + k);
+                ++k;
+            }
+    }
 }
 
 void install_hooks(RegistryLive& in) {
@@ -142,7 +171,7 @@ void install_hooks(RegistryLive& in) {
     in.nums["buffs|game:buff_cdbe9c80"] = BUFF, in.nums["buffs|game:buff_748645cd"] = BURN;
     for (const char* f : {"buffs.duration", "buffs.stacking", "buffs.kind", "abilities.timing.release", "abilities.timing.cost", "abilities.timing.hit",
                           "abilities.timing.sound", "abilities.timing.effect", "abilities.timing.shake", "abilities.timing.noise",
-                          "buffs.magnitude", "buffs.tick.interval", "abilities.length", "buffs.configs"})
+                          "buffs.magnitude", "buffs.tick.interval", "abilities.length", "abilities.releases", "abilities.impulses", "buffs.configs"})
         in.decoded.insert(f);
 }
 
@@ -184,6 +213,21 @@ registry::BaseModel gd_base() {
     for (const char* f : {"timing.sound", "timing.shake", "timing.noise"}) cast.fields[f] = registry::Value::number(0.65);
     cast.fields["timing.effect"] = registry::Value::number(0.63);
     cast.fields["length"] = registry::Value::number(2.083);
+    using registry::Value;
+    auto time = [](double t) {
+        Value el; el.kind = Value::Struct, el.keys = {"time"}, el.list = {Value::number(t)}; return el;
+    };
+    cast.fields["releases"] = Value::of_list({time(0.65), time(0.65), time(0.9)});
+    std::vector<Value> impulses;
+    for (size_t i = 0; i < 2; ++i) {
+        Value el;
+        el.kind = Value::Struct;
+        el.keys = {"duration", "oriented.x", "oriented.y", "oriented.z", "time", "upright.x", "upright.y", "upright.z"};
+        el.list = {Value::number(i ? 0.4 : 0.2), Value::number(1 + i * 3), Value::number(2 + i * 3), Value::number(3 + i * 3),
+                   Value::number(0.3), Value::number(4 + i * 3), Value::number(5 + i * 3), Value::number(6 + i * 3)};
+        impulses.push_back(std::move(el));
+    }
+    cast.fields["impulses"] = Value::of_list(std::move(impulses));
     b.registries["abilities"].push_back(cast);
     turn.id = "game:turn";
     turn.fields["timing.release"] = registry::Value::number(0.2);
@@ -699,6 +743,82 @@ void ability_length_read_write_revert() {
     check(reply.outcome == RegistryLiveOutcome::Reverted && at<int64_t>(CAST_LENGTH) == 2'083'000'000ll, "revert");
 }
 
+// reg-abilities 2a: one event list plus the impulse's duration and float vector component.
+struct AbilityLeafCase {
+    const char* field;
+    size_t at;
+    bool time;
+    double before, written;
+};
+const AbilityLeafCase ability_leaves[] = {
+    {"releases[2].time", SPAWN2, true, 0.9, 0.75},
+    {"impulses[1].duration", IMPULSE1 + 8, true, 0.4, 0.5},
+    {"impulses[1].upright.y", IMPULSE1 + 32, false, 8.0, 10.0},
+};
+bool ability_leaf_is(const AbilityLeafCase& leaf, double want) {
+    return leaf.time ? at<int64_t>(leaf.at) == std::llround(want * 1e9) : at<float>(leaf.at) == static_cast<float>(want);
+}
+std::string ability_edit(const char* field, const std::string& op) {
+    return "[{" + cast + "\"field\":\"" + field + "\",\"op\":" + op + "}]";
+}
+void ability_list_leaf_write_read_revert() {
+    for (const auto& leaf : ability_leaves) {
+        gd_fresh();
+        check(std::abs(num(read("abilities", "game:fire_cast", leaf.field)) - leaf.before) < 1e-8, std::string(leaf.field) + " reads its own event: " + read("abilities", "game:fire_cast", leaf.field));
+        RegistryLiveReply reply;
+        const int before = g_written;
+        const auto h = begin_change(71, "a", ability_edit(leaf.field, std::to_string(leaf.written)));
+        registry_live_commit(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied && ability_leaf_is(leaf, leaf.written), std::string(leaf.field) + " writes: " + reply.reason);
+        check(std::abs(num(read("abilities", "game:fire_cast", leaf.field)) - leaf.written) < 1e-8, std::string(leaf.field) + " reads back");
+        check(at<int64_t>(SPAWN0) == 650'000'000ll && at<int64_t>(IMPULSE0 + 8) == 200'000'000ll && at<float>(IMPULSE0 + 32) == 5,
+              "the earlier events keep their values");
+        check(g_written > before, "gamedata is told after the write (time writes keep events sorted)");
+        registry_live_revert(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Reverted && ability_leaf_is(leaf, leaf.before), std::string(leaf.field) + " reverts");
+        check(std::abs(num(read("abilities", "game:fire_cast", leaf.field)) - leaf.before) < 1e-8, std::string(leaf.field) + " reads the reverted value");
+    }
+}
+void ability_list_leaf_relative_add() {
+    for (const auto& leaf : ability_leaves) {
+        gd_fresh();
+        RegistryLiveReply reply;
+        const auto h = begin_change(71, "a", ability_edit(leaf.field, R"({"add":0.125})"));
+        registry_live_commit(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied && ability_leaf_is(leaf, leaf.before + 0.125), std::string(leaf.field) + " adds over its live value: " + reply.reason);
+        registry_live_revert(71, h, &reply);
+        check(ability_leaf_is(leaf, leaf.before), "relative add reverts");
+    }
+}
+void ability_list_leaf_foreign_live_write() {
+    for (const auto& leaf : ability_leaves) {
+        gd_fresh();
+        RegistryLiveReply reply;
+        const auto first = begin_change(71, "a", ability_edit(leaf.field, std::to_string(leaf.written)));
+        registry_live_commit(71, first, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied, "the first mod writes: " + reply.reason);
+        const auto second = begin_change(72, "b", ability_edit(leaf.field, R"({"add":0.125})"));
+        registry_live_commit(72, second, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied && ability_leaf_is(leaf, leaf.written + 0.125), "another mod's live add composes on the same slot: " + reply.reason);
+        registry_live_revert(71, first, &reply);
+        check(ability_leaf_is(leaf, leaf.before + 0.125), "removing the first mod keeps the foreign live add");
+        registry_live_revert(72, second, &reply);
+        check(ability_leaf_is(leaf, leaf.before), "removing the foreign mod restores the game");
+    }
+}
+void ability_list_length_changes_refused() {
+    for (const char* list : {"releases", "impulses"}) {
+        gd_fresh();
+        RegistryLiveReply reply;
+        const auto h = begin_change(71, "a", "[{" + cast + "\"field\":\"" + list + R"(","list":"clear"}])");
+        registry_live_commit(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find("keeps its " + std::string(list)) != std::string::npos,
+              std::string(list) + " refuses a different length: " + reply.reason);
+        check(at<int64_t>(SPAWN2) == 900'000'000ll && at<int64_t>(IMPULSE1 + 8) == 400'000'000ll && at<float>(IMPULSE1 + 32) == 8,
+              "a refused length change writes nothing");
+    }
+}
+
 // (R2b's "without the hooks": on the one writer kiln.gamedata is always linked; what it can lack is this world's entries)
 void without_gamedata_entries_refused() {
     g_hooks = false;
@@ -719,6 +839,10 @@ int main() {
     if (!registry::map::load_dir(KILN_REGMAP_DIR, "server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", g_regmap.get(), &errs)) return 2;
     int failed = 0;
     const std::pair<const char*, void (*)()> tests[] = {
+        {"ability_list_leaf_write_read_revert", ability_list_leaf_write_read_revert},
+        {"ability_list_leaf_relative_add", ability_list_leaf_relative_add},
+        {"ability_list_leaf_foreign_live_write", ability_list_leaf_foreign_live_write},
+        {"ability_list_length_changes_refused", ability_list_length_changes_refused},
         {"buff_duration_read_write_revert", buff_duration_read_write_revert},
         {"buff_stacking_enum", buff_stacking_enum},
         {"buff_pack_below_and_foreign_writer", buff_pack_below_and_foreign_writer},

@@ -1452,6 +1452,56 @@ bool gd_event_slots(uint32_t section, const Entry& e, const std::string& path, s
     return true;
 }
 
+bool gd_variant_slots(uint32_t section, const Entry& e, const std::string& list, const std::string& type,
+                      const std::vector<std::string>& paths, std::vector<std::vector<GdValueSlot>>* out, std::string* why) {
+    std::lock_guard lock(store_mutex());
+    out->clear();
+    if (!valid_section(section)) return *why = "no such gamedata section", false;
+    Root root_kind;
+    Node root;
+    if (!registry_root(section, e, &root_kind, &root, why)) return false;
+    std::vector<Resolved> rs;
+    if (!resolve(root_kind, root, list, &rs, why) || rs.size() != 1 || !rs[0].node.t)
+        return *why = "the ability's events list is not readable", false;
+    const TType* arr = rs[0].node.t->resolved();
+    const TType* el = arr && arr->inner() ? arr->inner()->resolved() : nullptr;
+    const TType* vt = type_named(type);
+    if (!arr || arr->kind != K_BLOBARRAY || !el || el->kind != K_BLOBVAR || !vt)
+        return *why = "the ability's event kind is not mapped on this build", false;
+    const uintptr_t header = rs[0].node.addr;
+    uint8_t ob[16];
+    if (!original_bytes(header, 8, ob)) return *why = "the ability's events are not readable", false;
+    int32_t rel = 0;
+    uint32_t n = 0;
+    std::memcpy(&rel, ob, 4), std::memcpy(&n, ob + 4, 4);
+    if (n > 4096 || (n && !rel)) return *why = "the ability's events header is invalid", false;
+    const uintptr_t data = header + static_cast<intptr_t>(rel);
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t h = 0, sz = 0;
+        uintptr_t d = 0;
+        if (!blob_variant(data + static_cast<uintptr_t>(i) * 12, &h, &d, &sz)) return *why = "an ability event is not readable", false;
+        if (h != vt->hash) continue;
+        std::vector<GdValueSlot> leaves;
+        for (const std::string& path : paths) {
+            GdValueSlot slot;
+            if (!value_slot(section, e.id, e.name, Root::Plain, Node{vt, d}, path, "the event", &slot, why)) {
+                if (!slot.absent) return false;
+            } else {
+                const std::string named = "events[" + vt->brief + "#" + std::to_string(out->size()) + "]." + path;
+                name_slot(section, e, named, slot.f, slot.addr, &slot);
+            }
+            leaves.push_back(std::move(slot));
+        }
+        out->push_back(std::move(leaves));
+    }
+    if (section == KILN_GD_SEQUENCES && std::find(paths.begin(), paths.end(), "time") != paths.end()) {
+        const TField* ev = greg(section).type ? greg(section).type->field("events") : nullptr;
+        const GEntry* sub0 = greg(section).get(e.id);
+        if (ev && sub0 && sub0->addr + ev->offset == header) g_touched[header] = e.id;
+    }
+    return true;
+}
+
 void gd_section_written() {
     std::lock_guard lock(store_mutex());
     g_modified_stale = true;

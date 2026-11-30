@@ -1601,11 +1601,12 @@ void bind_section_impact(const std::shared_ptr<Binding>& b, const GdValueSlot& s
     put_at(b, s.kind, s.id, -1, -1, s.tip, 4, std::move(tip));
 }
 
-// arsenals.attacks: a list of structs whose leaves are the element rows ("attacks[].chance"); the list keeps its elements
-// (an arsenal's attacks are not added or removed live), each leaf a slot of its own.
+// arsenals.attacks and abilities' event lists: structs whose leaves are the element rows ("attacks[].chance"); the list
+// keeps its elements (none is added or removed live), each leaf a slot of its own.
 void bind_section_list(const std::shared_ptr<Binding>& b, uint32_t section, const rmap::RegistryMap& rm, const std::vector<const ChainRow*>& rows) {
     const rmap::Row& row = *b->row;
     const std::string prefix = b->ref.field + "[].";
+    const bool variants = row.paths[0].ends_with("#*]");
     struct Leaf {
         std::string name, path;
         FieldSpec spec;
@@ -1613,19 +1614,41 @@ void bind_section_list(const std::shared_ptr<Binding>& b, uint32_t section, cons
     std::vector<Leaf> leaves;
     const registry::RegistrySpec* rs = g.in->schema->registry(b->ref.registry);
     for (const auto& [fname, r] : rm.rows)
-        if (fname.rfind(prefix, 0) == 0 && !r.paths.empty() && r.backend == rmap::Backend::Live && rs && rs->field(fname))
+        if (fname.rfind(prefix, 0) == 0 && !r.paths.empty() && r.backend == rmap::Backend::Live && rs && rs->field(fname)) {
+            // reg-abilities 2a: other conversions still refuse; flags and per-event configs come in the next slice.
+            if (variants && r.conv != "time" && r.conv != "float")
+                return refuse(b->ref, rows, "the live back-end does not write " + r.conv + " fields of event lists yet");
             leaves.push_back({fname.substr(prefix.size()), r.paths[0], *rs->field(fname)});
-    uint32_t n = 0;
+        }
     std::string why;
     if (leaves.empty()) return refuse(b->ref, rows, "no field of its elements is mapped on this game build");
-    if (!gd_list_size(section, b->entry, row.paths[0], &n, &why)) {
-        LOGD("registry (live): %s: %s", b->ref.text().c_str(), why.c_str());
-        return refuse_mapping(b->ref, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, row.paths[0]);
+    auto all = std::make_shared<std::vector<std::vector<GdValueSlot>>>();
+    if (variants) {
+        const std::string& path = row.paths[0];
+        const size_t open = path.rfind('[');
+        std::vector<std::string> paths;
+        for (const Leaf& lf : leaves) paths.push_back(lf.path);
+        if (open == std::string::npos || !gd_variant_slots(section, b->entry, path.substr(0, open), path.substr(open + 1, path.size() - open - 4), paths, all.get(), &why)) {
+            LOGD("registry (live): %s: %s", b->ref.text().c_str(), why.c_str());
+            return refuse_mapping(b->ref, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, path);
+        }
+        for (const auto& el : *all)
+            for (const GdValueSlot& s : el) {
+                if (s.absent) return refuse(b->ref, rows, "this event has no value of this field");
+                if ((!g.reading || g.initializing_entry) && !s.f.writable)
+                    return refuse_mapping(b->ref, rows, "the game's value of this field is not writable on this game build", path);
+            }
+    } else {
+        uint32_t n = 0;
+        if (!gd_list_size(section, b->entry, row.paths[0], &n, &why)) {
+            LOGD("registry (live): %s: %s", b->ref.text().c_str(), why.c_str());
+            return refuse_mapping(b->ref, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, row.paths[0]);
+        }
+        all->assign(n, std::vector<GdValueSlot>(leaves.size()));
+        for (uint32_t i = 0; i < n; ++i)
+            for (size_t k = 0; k < leaves.size(); ++k)
+                if (!section_slot(b, section, rows, row.paths[0] + "[" + std::to_string(i) + "]." + leaves[k].path, &(*all)[i][k])) return;
     }
-    auto all = std::make_shared<std::vector<std::vector<GdValueSlot>>>(n, std::vector<GdValueSlot>(leaves.size()));
-    for (uint32_t i = 0; i < n; ++i)
-        for (size_t k = 0; k < leaves.size(); ++k)
-            if (!section_slot(b, section, rows, row.paths[0] + "[" + std::to_string(i) + "]." + leaves[k].path, &(*all)[i][k])) return;
     const std::shared_ptr<const std::vector<std::vector<GdValueSlot>>> slots = all;  // shared by every slot's layer, never copied per slot
     const auto leaf_list = std::make_shared<const std::vector<Leaf>>(leaves);
     // the whole list's value, the slot being evaluated taken from its own value below
@@ -1644,6 +1667,14 @@ void bind_section_list(const std::shared_ptr<Binding>& b, uint32_t section, cons
         }
         return Value::of_list(std::move(list));
     };
+    // An empty event list has no slot whose evaluator could refuse a resize, so check a write's length before binding too.
+    // A plain read binds a placeholder row, not a list edit; its decoder below reads the slots without evaluating that row.
+    if (variants && !g.reading) {
+        const Value before = list_at(SIZE_MAX, SIZE_MAX, nullptr);
+        const Value after = registry::evaluate(b->rows, before, b->spec);
+        if (after.kind != Value::List || after.list.size() != before.list.size())
+            return (void)fail(b, std::string("an ") + entry_word(b->ref.registry) + " keeps its " + b->ref.field + " (only their values change)");
+    }
     for (size_t i = 0; i < slots->size(); ++i)
         for (size_t k = 0; k < leaves.size(); ++k) {
             const GdValueSlot& s = (*slots)[i][k];

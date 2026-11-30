@@ -207,6 +207,23 @@ bool gd_event_slots(uint32_t section, const Entry& e, const std::string& path, s
     if (it == g_gd_sections[section].events.end() || it->second.empty()) return *why = "none", false;
     return *out = it->second, true;
 }
+// dev.32 reg-abilities 2a: all events of a kind in game order, with each requested leaf below the event.
+bool gd_variant_slots(uint32_t section, const Entry& e, const std::string& list, const std::string& type,
+                      const std::vector<std::string>& paths, std::vector<std::vector<GdValueSlot>>* out, std::string* why) {
+    out->clear();
+    const auto n = g_gd_sections[section].lists.find({e.id, list + "[" + type + "#*]"});
+    if (n == g_gd_sections[section].lists.end()) return *why = "no such variant list", false;
+    for (uint32_t i = 0; i < n->second; ++i) {
+        std::vector<GdValueSlot> el;
+        for (const std::string& path : paths) {
+            GdValueSlot s;
+            if (!gd_value_slot(section, e, list + "[" + type + "#" + std::to_string(i) + "]." + path, &s, why) && !s.absent) return false;
+            el.push_back(s);
+        }
+        out->push_back(std::move(el));
+    }
+    return true;
+}
 int g_gd_written = 0;  // gd_section_written calls: kiln.gamedata is told after every flush
 void gd_section_written() { ++g_gd_written; }
 // The made-up skill tree (dev.32): two nodes' costs (u16) where kiln.gamedata's skills section has them, the regmap row's "costs",

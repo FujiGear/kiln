@@ -498,6 +498,11 @@ bool gd_list_size(uint32_t section, const Entry& e, const std::string& path, uin
 // a slot named as kiln.gamedata names its own ("events[<Type>#<k>].time" of the sequence part it lists), and kiln.gamedata keeps
 // the list sorted after their writes; false + *why ("none": this entry has no event of the kind, only some have one);
 bool gd_event_slots(uint32_t section, const Entry& e, const std::string& path, std::vector<GdValueSlot>* out, std::string* why);
+// Every event of `type` in the original list's order, one vector of requested relative leaf paths per event. Slots use
+// kiln.gamedata's names (events[<brief>#k].<leaf>); a config the event lacks has absent=true. Resolving time registers the
+// original events header for sorting after writes, as gd_event_slots does.
+bool gd_variant_slots(uint32_t section, const Entry& e, const std::string& list, const std::string& type,
+                      const std::vector<std::string>& paths, std::vector<std::vector<GdValueSlot>>* out, std::string* why);
 // dev.32 G6b (skills.links of a game node, registry_live.cpp): the world's skill tree as kiln.gamedata's skills section holds it (the
 // resource the world's tree points into): each node's 32-bit id, whether it is a root, and where its incomingLinks and
 // outgoingLinks headers are (blob arrays of 32-bit link ids: every link is in its source's outgoing and its target's incoming
