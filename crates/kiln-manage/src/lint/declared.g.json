@@ -500,6 +500,33 @@
      "readOnly": false,
      "type": "bool"
     },
+    "playerCompassDistance": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 100000,
+     "min": 1.401298464324817e-45,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "playerNameplateDistance": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 100000,
+     "min": 1.401298464324817e-45,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "playerNearDistance": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 100000,
+     "min": 1.401298464324817e-45,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
     "unlimitedGliding": {
      "applies": "now",
      "joinedClient": "now",
@@ -508,7 +535,7 @@
      "type": "bool"
     }
    },
-   "version": "0.1.1"
+   "version": "0.1.2"
   },
   "kiln:rarityRolls": {
    "backend": "binder",

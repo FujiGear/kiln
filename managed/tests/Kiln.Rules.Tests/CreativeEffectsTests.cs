@@ -127,10 +127,11 @@ public sealed unsafe class CreativeEffectsIntegrationTests
     public void EveryOptionalRuleBelongsToExactlyOneStableEffectGroup()
     {
         // These opt-in rules are not Creative effects. Keep the existing preset and effect IDs unchanged:
-        // SkillCost never changes levels/unlocks through Creative; dev.32.2's placement waivers are mod choices.
+        // SkillCost never changes levels/unlocks through Creative; dev.32.2's placement waivers and view distances are mod choices.
         string[] optIn = [nameof(PlayerRules.SkillCost), nameof(PlayerRules.IgnoreTooFarAway),
             nameof(PlayerRules.IgnoreAreaOccupied), nameof(PlayerRules.IgnoreSurfaceAngle),
-            nameof(PlayerRules.IgnoreTerrainMaterial), nameof(PlayerRules.BuildInWater)];
+            nameof(PlayerRules.IgnoreTerrainMaterial), nameof(PlayerRules.BuildInWater),
+            nameof(PlayerRules.PlayerCompassDistance), nameof(PlayerRules.PlayerNameplateDistance), nameof(PlayerRules.PlayerNearDistance)];
         foreach (var name in optIn)
         {
             var property = typeof(PlayerRules).GetProperty(name)!;

@@ -29,3 +29,18 @@ Kiln.RulesPolicy.AllowIgnoreTerrainMaterial.get -> bool
 Kiln.RulesPolicy.AllowIgnoreTerrainMaterial.set -> void
 Kiln.RulesPolicy.AllowIgnoreTooFarAway.get -> bool
 Kiln.RulesPolicy.AllowIgnoreTooFarAway.set -> void
+Kiln.PlayerRules.PlayerCompassDistance.get -> float?
+Kiln.PlayerRules.PlayerCompassDistance.init -> void
+Kiln.PlayerRules.PlayerNameplateDistance.get -> float?
+Kiln.PlayerRules.PlayerNameplateDistance.init -> void
+Kiln.PlayerRules.PlayerNearDistance.get -> float?
+Kiln.PlayerRules.PlayerNearDistance.init -> void
+Kiln.EffectiveRules.PlayerCompassDistance.get -> float?
+Kiln.EffectiveRules.PlayerCompassDistance.init -> void
+Kiln.EffectiveRules.PlayerNameplateDistance.get -> float?
+Kiln.EffectiveRules.PlayerNameplateDistance.init -> void
+Kiln.EffectiveRules.PlayerNearDistance.get -> float?
+Kiln.EffectiveRules.PlayerNearDistance.init -> void
+Kiln.PlayerRules.WithPlayerCompassDistance(float? distance) -> Kiln.PlayerRules!
+Kiln.PlayerRules.WithPlayerNameplateDistance(float? distance) -> Kiln.PlayerRules!
+Kiln.PlayerRules.WithPlayerNearDistance(float? distance) -> Kiln.PlayerRules!

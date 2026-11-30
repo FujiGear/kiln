@@ -439,7 +439,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:playerRules",
   "declaredBy": "kiln",
   "typeName": "KilnPlayerRules",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "backend": "binder",
@@ -632,6 +632,30 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "type": "bool",
       "ops": "set",
       "doc": "The character passes through walls and terrain.",
+      "joinedClient": "now"
+    },
+    "playerCompassDistance": {
+      "type": "float",
+      "min": 1.401298464324817e-45,
+      "max": 100000,
+      "ops": "number",
+      "doc": "The viewer's horizontal player-compass cutoff, in metres; unset keeps vanilla (200 m). The smallest explicit request wins. Since 0.2.0-dev.32.2.",
+      "joinedClient": "now"
+    },
+    "playerNameplateDistance": {
+      "type": "float",
+      "min": 1.401298464324817e-45,
+      "max": 100000,
+      "ops": "number",
+      "doc": "The viewer's three-axis player-nameplate cutoff (not the fade), in metres; unset keeps vanilla (70 m). The smallest explicit request wins. Since 0.2.0-dev.32.2.",
+      "joinedClient": "now"
+    },
+    "playerNearDistance": {
+      "type": "float",
+      "min": 1.401298464324817e-45,
+      "max": 100000,
+      "ops": "number",
+      "doc": "The viewer's three-axis near-player UI flag threshold (not inventory transfers), in metres; unset keeps vanilla (50 m). The smallest explicit request wins. Since 0.2.0-dev.32.2.",
       "joinedClient": "now"
     }
   }

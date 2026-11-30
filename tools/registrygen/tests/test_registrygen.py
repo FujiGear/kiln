@@ -18,6 +18,7 @@ REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
 
 import registrygen as rg  # noqa: E402
+import declared_gen as dg  # noqa: E402
 
 MINI = {
     "registrySchema": 1, "registry": "things", "typeName": "Thing", "version": "0.1.0",
@@ -66,6 +67,21 @@ class Tree:
 
 
 class SchemaChecks(unittest.TestCase):
+    def test_player_view_distances_are_generated_preset_fields(self):
+        schemas = dg.load(REPO)
+        doc = next(d for _, _, d in schemas if d["registry"] == "kiln:playerRules")
+        fields = dg.leaf_rows(doc)
+        lint = json.loads(dg.render_lint(schemas))["registries"]["kiln:playerRules"]["fields"]
+        native = dg.render_native(schemas)
+        for name in ("playerCompassDistance", "playerNameplateDistance", "playerNearDistance"):
+            self.assertIn(name, fields)
+            self.assertEqual(fields[name]["type"], "float")
+            self.assertGreater(fields[name]["min"], 0)
+            self.assertEqual(fields[name]["max"], 100000)
+            self.assertEqual(fields[name]["joinedClient"], "now")
+            self.assertEqual(fields[name], lint[name])
+            self.assertIn('"' + name + '"', native)
+
     def errors_of(self, schema):
         t = Tree(schema)
         try:

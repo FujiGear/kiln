@@ -19,6 +19,7 @@ namespace Kiln;
 /// <item><see cref="GlideBoost"/>, <see cref="GlideSteer"/>: the most generous wins (each value separately).</item>
 /// <item><see cref="CharacterFlight"/>: an explicit <see cref="CharacterFlightMode.Off"/> wins, then the widest mode.</item>
 /// <item><see cref="SkillCost"/>: the smallest wins (the server's <c>minSkillCost</c> is its floor).</item>
+/// <item>Player view distances: the smallest explicitly set value wins; unset contributes nothing.</item>
 /// <item><see cref="NoClip"/>: a switch like the others (an explicit false wins), and each rule set's request is used up
 /// by a death or a teleport of the player (see the member).</item>
 /// </list>
@@ -178,6 +179,59 @@ public sealed record PlayerRules
     /// <summary>The player's water containers get water back (Kiln.Items' refill policies).</summary>
     public WaterRule? Water { get; init; }
 
+    // ---- player HUD distances (server-selected per viewer; client-only hooks) ----
+
+    private readonly float? _playerCompassDistance, _playerNameplateDistance, _playerNearDistance;
+
+    /// <summary>Other players' compass marks within this horizontal distance, in metres. Null keeps the game's
+    /// 200 m default. The smallest explicitly set value wins across rule sets. Needs Kiln's client hook.
+    /// Since 0.2.0-dev.32.2.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or is outside (0, 100000].</exception>
+    public float? PlayerCompassDistance
+    {
+        get => _playerCompassDistance;
+        init => _playerCompassDistance = ViewDistance(value, nameof(PlayerCompassDistance));
+    }
+
+    /// <summary>Other players' nameplates within this three-axis distance, in metres. Null keeps the game's
+    /// 70 m default. Does not change the nameplate fade or inventory-transfer range. The smallest explicitly set
+    /// value wins across rule sets. Needs Kiln's client hook. Since 0.2.0-dev.32.2.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or is outside (0, 100000].</exception>
+    public float? PlayerNameplateDistance
+    {
+        get => _playerNameplateDistance;
+        init => _playerNameplateDistance = ViewDistance(value, nameof(PlayerNameplateDistance));
+    }
+
+    /// <summary>The client UI's near-player flag within this three-axis distance, in metres. Null keeps the game's
+    /// 50 m default. Does not change inventory-transfer range. The smallest explicitly set value wins across rule sets.
+    /// Needs Kiln's client hooks. Since 0.2.0-dev.32.2.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or is outside (0, 100000].</exception>
+    public float? PlayerNearDistance
+    {
+        get => _playerNearDistance;
+        init => _playerNearDistance = ViewDistance(value, nameof(PlayerNearDistance));
+    }
+
+    internal static float? CleanViewDistance(float? value) =>
+        value is { } v && float.IsFinite(v) && v > 0 && v <= 100000 ? v : null;
+
+    private static float? ViewDistance(float? value, string name) => value is not null && CleanViewDistance(value) is null
+        ? throw new ArgumentOutOfRangeException(name, value, "player view distance must be finite and in (0, 100000] metres; null keeps vanilla")
+        : value;
+
+    /// <summary>These rules with the compass distance replaced (null clears this request). Since 0.2.0-dev.32.2.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or is outside (0, 100000].</exception>
+    public PlayerRules WithPlayerCompassDistance(float? distance) => this with { PlayerCompassDistance = distance };
+
+    /// <summary>These rules with the nameplate distance replaced (null clears this request). Since 0.2.0-dev.32.2.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or is outside (0, 100000].</exception>
+    public PlayerRules WithPlayerNameplateDistance(float? distance) => this with { PlayerNameplateDistance = distance };
+
+    /// <summary>These rules with the near-flag distance replaced (null clears this request). Since 0.2.0-dev.32.2.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or is outside (0, 100000].</exception>
+    public PlayerRules WithPlayerNearDistance(float? distance) => this with { PlayerNearDistance = distance };
+
     // ---- skills ----
 
     private readonly double? _skillCost;
@@ -271,6 +325,9 @@ public sealed record PlayerRules
         CharacterFlight = other.CharacterFlight ?? CharacterFlight,
         NoClip = other.NoClip ?? NoClip,
         SkillCost = other.SkillCost ?? SkillCost,
+        PlayerCompassDistance = other.PlayerCompassDistance ?? PlayerCompassDistance,
+        PlayerNameplateDistance = other.PlayerNameplateDistance ?? PlayerNameplateDistance,
+        PlayerNearDistance = other.PlayerNearDistance ?? PlayerNearDistance,
     };
 
     /// <summary>Out-of-range values, by member name; empty when the rules are fine.</summary>
@@ -490,6 +547,16 @@ public sealed record EffectiveRules
     /// <summary>The factor of the game's price that unlocking a skill node costs, 0 to 1 (<see cref="PlayerRules.SkillCost"/>);
     /// 1 when no rule set says. Since mod API 0.2.30.</summary>
     public double SkillCost { get; init; } = 1;
+    /// <summary>The local viewer's compass radius in metres; null keeps vanilla (200 m).
+    /// Since 0.2.0-dev.32.2.</summary>
+    public float? PlayerCompassDistance { get; init; }
+    /// <summary>The local viewer's nameplate radius in metres; null keeps vanilla (70 m).
+    /// Since 0.2.0-dev.32.2.</summary>
+    public float? PlayerNameplateDistance { get; init; }
+    /// <summary>The local viewer's near-flag radius in metres; null keeps vanilla (50 m).
+    /// Since 0.2.0-dev.32.2.</summary>
+    public float? PlayerNearDistance { get; init; }
+
     // Authored by the server from real altar bounds, then sent as the same flight bit to prediction. The actor's
     // IsNearBuildingZone is unsuitable: BuildOutsideBases can force it, and the client does not query server bases.
     internal bool FlightAreaAllowed { get; init; }
@@ -510,7 +577,8 @@ public sealed record EffectiveRules
                              !IgnoreTerrainMaterial && !BuildInWater && !KeepBuildsOutsideBases && BuildCost == 1 && BuildRefund == 1 && !FreeCrafting && !KeepConsumables && DigDamage == 1 &&
                              !Invulnerable && !NoFallDamage && MinHealth == 0 && MinStamina == 0 && MinMana == 0 && !FreezeShroudTimer &&
                              MinShroudTime == 0 && !UnlimitedGliding && GlideSink == 1 && GlideBoost is null && GlideSteer is null && Water is null &&
-                             CharacterFlight == CharacterFlightMode.Off && !NoClip && SkillCost == 1;
+                             CharacterFlight == CharacterFlightMode.Off && !NoClip && SkillCost == 1 &&
+                             PlayerCompassDistance is null && PlayerNameplateDistance is null && PlayerNearDistance is null;
 
     internal RulesNativePart Native => new(
         (FlyAnywhere ? RulesNative.FlyAnywhere : 0) | (BuildOutsideBases ? RulesNative.BuildOutsideBases : 0) |
@@ -527,7 +595,8 @@ public sealed record EffectiveRules
         (float)BuildCost, (float)BuildRefund, (float)DigDamage, (float)MinShroudTime, (float)GlideSink,
         (float)(GlideBoost?.Thrust ?? 0), (float)(GlideBoost?.MaxSpeed ?? 0), (float)(GlideBoost?.Lift ?? 0),
         (float)(GlideBoost?.Coast ?? 0), (float)(GlideBoost?.Climb ?? 0), (float)(GlideSteer?.MaxClimbAngle ?? 0),
-        (float)SkillCost);
+        (float)SkillCost, PlayerCompassDistance: PlayerCompassDistance, PlayerNameplateDistance: PlayerNameplateDistance,
+        PlayerNearDistance: PlayerNearDistance);
 
     /// <summary>The same values, ignoring <see cref="From"/>.</summary>
     public bool SameAs(EffectiveRules o) => this with { From = o.From, Denied = o.Denied } == o;
@@ -570,6 +639,9 @@ public sealed record EffectiveRules
             parts.Add(CharacterFlight == CharacterFlightMode.BuildingArea ? "character flight (building areas)" : "character flight");
         if (NoClip) parts.Add("NoClip");
         if (SkillCost != 1) parts.Add(SkillCost == 0 ? "free skills" : $"skills x{SkillCost:0.##}");
+        if (PlayerCompassDistance is { } compass) parts.Add($"player compass {compass:0.##} m");
+        if (PlayerNameplateDistance is { } nameplate) parts.Add($"player nameplate {nameplate:0.##} m");
+        if (PlayerNearDistance is { } near) parts.Add($"player near {near:0.##} m");
         return string.Join(", ", parts);
     }
 }
@@ -603,6 +675,13 @@ internal static class RulesMath
             foreach (var (_, r) in sets)
                 if (get(r) is { } v && double.IsFinite(v)) m = Math.Min(m, Math.Clamp(v, 0, 1));
             return m;
+        }
+        float? Distance(Func<PlayerRules, float?> get)
+        {
+            float? smallest = null;
+            foreach (var (_, r) in sets)
+                if (get(r) is { } v) smallest = smallest is { } m ? Math.Min(m, v) : v;
+            return smallest;
         }
         double Floor(Func<PlayerRules, double?> get)
         {
@@ -650,6 +729,9 @@ internal static class RulesMath
             CharacterFlight = Flight(sets.Select(s => s.Rules.CharacterFlight)),
             NoClip = Switch(r => r.NoClip),
             SkillCost = Smallest(r => r.SkillCost),
+            PlayerCompassDistance = Distance(r => r.PlayerCompassDistance),
+            PlayerNameplateDistance = Distance(r => r.PlayerNameplateDistance),
+            PlayerNearDistance = Distance(r => r.PlayerNearDistance),
             From = sets.Where(s => s.Set is not null).Select(s => s.Set!).ToArray(),
         };
         return limits.Hold(e);

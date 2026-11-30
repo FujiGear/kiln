@@ -193,6 +193,54 @@ was paid, not the game's prices.
 - Capabilities `rules.skill_cost` (the server half: kiln.skills' cost members and its PointsSpent, Reachable and
   NodeSet hooks) and `rules.skill_cost.client` (a game client with the skill screen's hook).
 
+## Player view distances
+
+Since 0.2.0-dev.32.2, a server mod can set three independent distances for each **viewer**. The rules of the player
+looking at the HUD apply, not the rules of the player whose mark or name is being drawn.
+
+| Rule | What it changes | Vanilla when unset |
+|---|---|---|
+| `PlayerRules.PlayerCompassDistance` | Other players' compass marks, using horizontal X/Z distance | 200 m |
+| `PlayerRules.PlayerNameplateDistance` | Other players' nameplate cutoff, using three-axis distance | 70 m |
+| `PlayerRules.PlayerNearDistance` | The UI's near-player flag (both update paths), using three-axis distance | 50 m |
+
+All three are nullable `float?` values in metres. **Null means no request**: when no active rule set specifies a
+value, the game keeps its vanilla distance. Values must be finite and in **(0, 100000]**; zero, negative values,
+NaN, infinity and larger values throw `ArgumentOutOfRangeException`. Zero does not mean "never show": the native
+ABI reserves it for vanilla. Invalid JSON values are reported as `JsonException` naming the member.
+
+The **smallest explicitly set value wins** across all applicable rule sets and scopes. Unset rules contribute
+nothing: a 500 m request can increase the 200 m compass range, and another rule asking for 100 m lowers it to 100 m.
+The three fields do not affect one another. They appear on `EffectiveRules`, participate in default/change detection,
+and are sent on the existing optional `kiln:rules` channel to that viewer's client. A hosting player's values are
+applied locally.
+
+```csharp
+// Server tick thread: farther compass marks and nameplates for this viewer only.
+RuleSet viewRange = Rules.Apply(viewer, new PlayerRules()
+    .WithPlayerCompassDistance(500)
+    .WithPlayerNameplateDistance(120)
+    .WithPlayerNearDistance(80), label: "viewer distances");
+
+// Null clears this set's requests; another active set may still supply distances.
+viewRange.Update(new PlayerRules());
+viewRange.Dispose();
+```
+
+The properties also support object initializers and `with`. Each `WithPlayer...Distance(null)` builder clears that
+request in the returned rules. JSON presets use `playerCompassDistance`, `playerNameplateDistance` and
+`playerNearDistance`; the same fields are editable in the `kiln:playerRules` preset registry.
+
+**What stays unchanged:** the shared **50 m inventory-transfer range**, the nameplate fade, other display eligibility
+checks, and the compass entry count. A client without Kiln, or an older client without these hooks, keeps vanilla
+distances. Missing hooks fail independently. On the client, capability `rules.view_ranges` is available when at least
+the compass or nameplate hook is installed; `Rules.Status().Detail` reports compass, nameplate, primary-near and
+additional-near hook states separately. A dedicated server has none of these display hooks.
+
+**Far-player data is not guaranteed.** The server may not send sufficiently distant players' data at all, or keep it
+current. Its replication relevance radius has not been established. Raising a display threshold does not establish
+that farther players will appear; real-client presentation and replication at enlarged distances remain unverified.
+
 ## Modular Creative effects
 
 Creative's entry behavior is unchanged: `PlayerRules.CreativeExtras.With(Rules.Preset("creative") ?? PlayerRules.Creative)`.
