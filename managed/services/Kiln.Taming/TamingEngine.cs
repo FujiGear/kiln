@@ -14,6 +14,11 @@ internal readonly record struct TamingTarget(bool Exists, bool Dead, WorldPositi
 {
     /// <summary>Its template (a creature block's id resolves to it).</summary>
     public Guid Template { get; init; }
+    /// <summary>The name players see for it here (CreatureInfo.DisplayName), null when unknown (dev.32 displayname-reg:
+    /// kiln:taming v2 sends it to the owner).</summary>
+    public string? DisplayName { get; init; }
+    /// <summary>Where <see cref="DisplayName"/> comes from.</summary>
+    public DisplayNameSource DisplayNameSource { get; init; }
 }
 
 internal interface ITamingWorld
@@ -215,6 +220,8 @@ internal sealed class TamingEngine
         public EntityRef OwnerEntity;
         public ulong Session, Epoch;
         public EntityRef Target;
+        public string? TargetName;                 // the target's name at begin (kiln:taming v2), null: none known
+        public DisplayNameSource TargetNameSource;
         public TamingDefinition Def = null!;
         public TamingState State;
         public int Completed;
@@ -427,6 +434,7 @@ internal sealed class TamingEngine
         {
             Id = new TameAttemptId(NewId()), Owner = player, RefundOwner = owner.Player, OwnerEntity = owner.Entity, Session = owner.Session, Epoch = _world.WorldEpoch, Target = target,
             Def = def, State = TamingState.Active, Revision = 1, Challenge = NewId(), Started = _world.Now, LastProgress = _world.Now, NativeBaseline = Math.Max(0, t.NativeProgress),
+            TargetName = DisplayNames.Clean(t.DisplayName), TargetNameSource = t.DisplayNameSource,
         };
         string? refused;
         try { refused = Binder.Reserve(a.Bind(requestId)); }
@@ -1218,6 +1226,7 @@ internal sealed class TamingEngine
                 TimeLeft = over ? TimeSpan.Zero : TimeSpan.FromSeconds(Math.Max(0, Deadline(a) - now)), Target = a.Target.Id.Value,
                 Spent = a.Spent.Where(r => r.Committed || r.Uncertain).Take(TamingViewCodec.MaxSpent).Select(r => new TamingCostView(r.Item, r.Taken, r.State)).ToArray(),
                 HeldRefunds = _held.Where(h => h.Attempt.Equals(a.Id)).Sum(h => h.Paid.Count),
+                DisplayName = a.TargetName, DisplayNameSource = a.TargetName is null ? DisplayNameSource.Derived : a.TargetNameSource,
             }));
         }
         return list.OrderByDescending(x => x.Started).Take(TamingViewCodec.MaxAttempts).Select(x => x.View).ToArray();

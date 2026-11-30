@@ -17,6 +17,12 @@ public sealed partial class TerrainMaterialEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "terrainMaterials";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the material's name as kiln.worldtables labels it (VoxelMaterial.DisplayName: the name of the item that digging it gives), else one made from its name ("Terrain Stone", "Cell 2"). <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>How hard the material is to dig: a tool's damage per hardness decides how fast it goes; unbreakable cannot be dug by anything.</summary>
     [RegistryField("terrainMaterials.hardness", RegistryApplies.Restart, JoinedClient = "serverOnly")]
     public RegistryHardness Hardness { get => (RegistryHardness)RegistryCells.Enum(_c, TerrainMaterialFields.Hardness, _i, RegistryHardnessNames.All); set => RegistryCells.SetEnum(_c, TerrainMaterialFields.Hardness, _i, RegistryHardnessNames.All, (int)value); }

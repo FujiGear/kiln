@@ -10,7 +10,8 @@
   "ids": {
     "game": "game:<stable name>",
     "mod": "<mod id>:<name>",
-    "rule": "Drop tables have no names in the game. A table that templates use is named after the first of them in name order, in lower case (game:lootcontainer_enemy_scavenger_melee01); a table no template uses is game:drops_<first 8 hex digits of its GUID>. When two tables would get the same name, the one that held it first keeps it and the other is game:<name>~<first 8 hex digits of its GUID>. A table's GUID also selects it (as data packs' drops section does today)."
+    "rule": "Drop tables have no names in the game. A table that templates use is named after the first of them in name order, in lower case (game:lootcontainer_enemy_scavenger_melee01); a table no template uses is game:drops_<first 8 hex digits of its GUID>. When two tables would get the same name, the one that held it first keeps it and the other is game:<name>~<first 8 hex digits of its GUID>. A table's GUID also selects it (as data packs' drops section does today).",
+    "names": "The name of the template the table is named after (as for creatures); a table no template uses has a name made from its id."
   },
   "traits": {},
   "fields": {

@@ -22,7 +22,7 @@ import registrygen as rg  # noqa: E402
 CREATURES = {
     "registrySchema": 1, "registry": "creatures", "typeName": "Creature", "version": "0.1.0", "stability": "experimental",
     "experimentalId": "KILNX031", "doc": "Fixture creatures.",
-    "ids": {"game": "game:<stable name>", "mod": "<mod id>:<name>", "rule": "Lower-case template names."},
+    "ids": {"game": "game:<stable name>", "mod": "<mod id>:<name>", "rule": "Lower-case template names.", "names": "Made from the id."},
     "fields": {
         "health": {"type": "struct", "applies": "now", "fields": {
             "perPlayer": {"type": "float", "min": 0, "max": 100, "ops": "number"}}},
@@ -51,7 +51,7 @@ LIMITS_MAP = {
 # "buffs" (keen::BuffType) and "sequences" (keen::actor::ActorSubSequenceResource) name the same members from the element
 BUFFS = {
     "registrySchema": 1, "registry": "buffs", "typeName": "Buff", "version": "0.1.0", "stability": "experimental",
-    "experimentalId": "KILNX031", "doc": "Fixture buffs.", "ids": {"game": "game:<stable name>", "mod": "<mod id>:<name>", "rule": "Ids."},
+    "experimentalId": "KILNX031", "doc": "Fixture buffs.", "ids": {"game": "game:<stable name>", "mod": "<mod id>:<name>", "rule": "Ids.", "names": "Made from the id."},
     "fields": {"duration": {"type": "float", "min": 0, "max": 3600, "applies": "now", "ops": "number"}},
     "entry": {"add": False, "remove": False}, "raw": "refused"}
 BUFFS_MAP = {
@@ -60,7 +60,7 @@ BUFFS_MAP = {
     "rows": {"duration": {"paths": ["duration"], "conv": "float", "read": "now", "backend": "live"}}}
 ABILITIES = {
     "registrySchema": 1, "registry": "abilities", "typeName": "Ability", "version": "0.1.0", "stability": "experimental",
-    "experimentalId": "KILNX031", "doc": "Fixture abilities.", "ids": {"game": "game:<stable name>", "mod": "<mod id>:<name>", "rule": "Ids."},
+    "experimentalId": "KILNX031", "doc": "Fixture abilities.", "ids": {"game": "game:<stable name>", "mod": "<mod id>:<name>", "rule": "Ids.", "names": "Made from the id."},
     "fields": {"timing": {"type": "struct", "applies": "now", "fields": {"hit": {"type": "float", "min": 0, "max": 60, "ops": "number"}}}},
     "entry": {"add": False, "remove": False}, "raw": "refused"}
 ABILITIES_MAP = {

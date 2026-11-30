@@ -17,6 +17,12 @@ public sealed partial class ItemLootEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "loot";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): its item's name, as the items registry's entry of the same id has it. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>The stack size of a drop.</summary>
     public ItemLootStack Stack => new(_c, _i);
 

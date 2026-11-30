@@ -496,6 +496,11 @@ def check_registry(d, name):
     for k in ("game", "mod", "rule"):
         if not isinstance(ids.get(k), str) or not ids.get(k):
             errs.append(f"{name}: ids.{k} is missing")
+    # dev.32 displayname-reg: where an entry's DisplayName comes from (a registry of one entry is named after itself)
+    if "names" in ids and (not isinstance(ids["names"], str) or not ids["names"].strip()):
+        errs.append(f"{name}: ids.names is a text (where an entry's DisplayName comes from)")
+    elif "<" in str(ids.get("game", "")) and not ids.get("names"):
+        errs.append(f"{name}: ids.names is missing (where an entry's DisplayName comes from: docs/kiln/modding/display-names.md)")
     for k in ("game", "mod"):
         if isinstance(ids.get(k), str) and re.sub(r"<[^>]*>", "", ids[k]) != re.sub(r"<[^>]*>", "", ids[k]).lower():
             errs.append(f"{name}: ids.{k} is not lower case (Kiln ids are lower case: D3)")
@@ -1402,6 +1407,26 @@ CS_KIND = {"int": "Int", "float": "Float", "bool": "Bool", "enum": "Enum", "flag
            "list": "List", "map": "Map"}
 
 
+def singleton(reg):
+    """A registry of one entry (game:balance): its game id names no entry by a rule ("game:<...>")."""
+    return "<" not in (reg.doc.get("ids") or {}).get("game", "<")
+
+
+def entry_names(reg):
+    """Where an entry's DisplayName comes from (schema ids.names; a registry of one entry is named after the registry)."""
+    names = (reg.doc.get("ids") or {}).get("names")
+    if names:
+        return names
+    if not singleton(reg):
+        return ""
+    words = " ".join(w[:1].upper() + w[1:] for w in re.findall(r"[a-z0-9]+|[A-Z][a-z0-9]*", reg.name))  # docs only: the C# names it
+    return f"The registry's name as words (\"{words}\"): its one entry is no game thing with a name of its own."
+
+
+def lower_first(text):
+    return text[:1].lower() + text[1:]
+
+
 def experimental(reg):
     d = reg.doc
     if d.get("stability") != "experimental":
@@ -1575,6 +1600,16 @@ class CsWriter:
                   "",
                   "    /// <summary>The registry's name.</summary>",
                   f"    public string Registry => \"{reg.name}\";"]
+        # dev.32 displayname-reg (owner 11-29): every entry has the name players see; a registry's one entry is named after it
+        of = "Singleton(Registry)" if singleton(reg) else "Of(Registry, Id)"
+        lines += ["",
+                  "    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): "
+                  + xml(lower_first(entry_names(reg))) + " <see cref=\"DisplayNameSource\"/> says where it comes from "
+                  "(docs/kiln/modding/display-names.md). Any thread; never waits.</summary>",
+                  f"    public string DisplayName => RegistryDisplayNames.{of}.Name;",
+                  "",
+                  "    /// <summary>Where <see cref=\"DisplayName\"/> comes from. Since 0.2.0-dev.32.</summary>",
+                  f"    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.{of}.Source;"]
         if template_entries(self.model.root, reg.name):  # dev.32 J1d: the entry's template in the template view
             lines += ["",
                       "    /// <summary>This entry's template in the registry views (<see cref=\"RegistryViews.EntryOf\"/>): every component of",
@@ -1631,7 +1666,11 @@ def render_cs_catalog(model, lock):
                          f"{json.dumps(s['lengthField']) if s.get('lengthField') else 'null'}, {int(s.get('lengthOffset') or 0)}, "
                          f"\"{lock['registries'][reg.name]['fields'][r.path]['since']}\") {{ JoinedClient = \"{s.get('joinedClient', 'unknown')}\"" +
                          (", Raw = true" if s.get("tier") == "raw" else "") + " },")
+    singles = [reg.name for reg in ordered(model, lock) if singleton(reg)]
     lines += ["    };", "",
+              "    /// <summary>The registries of one entry (game:balance, ...): their entry is named after the registry.</summary>",
+              "    internal static bool IsSingleton(string registry) => registry is " +
+              (" or ".join(json.dumps(n) for n in singles) if singles else "\"\"") + ";", "",
               "    private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()",
               "    {"] + vers + ["    };", "",
               "    private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()",
@@ -1903,6 +1942,7 @@ def render_doc(model, lock, reg):
            f"- Game entries: {code(d['ids']['game'])}. Mod entries: {code(d['ids']['mod'])}. All ids are lower case. The mod ids "
            f"{' and '.join(code(m) for m in RESERVED_MODS)} are reserved: no mod's entries use them.",
            f"- {d['ids']['rule']}",
+           f"- Names: {code('DisplayName')} (never empty; [display names](../display-names.md)) is {lower_first(entry_names(reg))}",
            "",
            "## Fields",
            "",

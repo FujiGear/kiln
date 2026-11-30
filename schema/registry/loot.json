@@ -10,7 +10,8 @@
   "ids": {
     "game": "game:<the item's stable name>",
     "mod": "<mod id>:<the item's name>",
-    "rule": "A loot entry has the id of its item (items registry). An entry whose item has no name is game:item_<its 32-bit item id as 8 hex digits>."
+    "rule": "A loot entry has the id of its item (items registry). An entry whose item has no name is game:item_<its 32-bit item id as 8 hex digits>.",
+    "names": "Its item's name, as the items registry's entry of the same id has it."
   },
   "traits": {},
   "fields": {

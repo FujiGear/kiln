@@ -17,6 +17,12 @@ public sealed partial class SkillNodeEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "skills";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the game's text of the node's name, else one made from its id (game:skill_4475e8dd is "Skill 4475e8dd"); a node a mod adds has a name made from its id. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>The skill points one unlock costs (each level of a node with levels costs it again). The game counts it at every unlock, at every join and at a respec: a character whose unlocked nodes now cost more than their skill points gets the game's free reset of the whole tree at their next join.</summary>
     [RegistryField("skills.cost", RegistryApplies.Now, JoinedClient = "now")]
     public int Cost { get => RegistryCells.Int(_c, SkillNodeFields.Cost, _i); set => RegistryCells.Set(_c, SkillNodeFields.Cost, _i, value); }

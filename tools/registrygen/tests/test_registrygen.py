@@ -22,7 +22,7 @@ import registrygen as rg  # noqa: E402
 MINI = {
     "registrySchema": 1, "registry": "things", "typeName": "Thing", "version": "0.1.0",
     "stability": "experimental", "experimentalId": "KILNX031", "doc": "Test things.",
-    "ids": {"game": "game:<stable name>", "mod": "<mod id>:<name>", "rule": "Lower-case debug names."},
+    "ids": {"game": "game:<stable name>", "mod": "<mod id>:<name>", "rule": "Lower-case debug names.", "names": "Made from the id."},
     "traits": {},
     "fields": {
         "size": {"type": "int", "min": 1, "max": 10, "applies": "worldLoad", "ops": "number", "doc": "Size."},
@@ -86,6 +86,49 @@ class SchemaChecks(unittest.TestCase):
             self.assertIn("worldLoad", doc)
             cs = rg.render_cs_catalog(model, t.lock())
             self.assertIn('JoinedClient = "worldLoad"', cs)
+        finally:
+            t.close()
+
+    # dev.32 displayname-reg (owner 11-29, DisplayName on every API type): every entry type gets DisplayName and
+    # DisplayNameSource; a registry named by a rule says where its entries' names come from (ids.names), on its page and in the
+    # property's XML doc; a registry of one entry is named after the registry
+    def test_every_entry_has_a_display_name_and_says_where_it_comes_from(self):
+        s = copy.deepcopy(MINI)
+        s["ids"]["names"] = "The thing's catalog name."
+        t = Tree(s)
+        try:
+            model = rg.load(t.root)
+            self.assertEqual(model.errors, [])
+            rg.update_lock(t.root)
+            reg = model.registries["things"]
+            cs = rg.CsWriter(model, t.lock(), reg).render()
+            self.assertIn("    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;", cs)
+            self.assertIn("    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;", cs)
+            self.assertIn("(since 0.2.0-dev.32): the thing's catalog name.", cs)
+            self.assertIn("- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the thing's catalog name.",
+                          rg.render_doc(model, t.lock(), reg))
+            self.assertIn('IsSingleton(string registry) => registry is "";', rg.render_cs_catalog(model, t.lock()))
+        finally:
+            t.close()
+        missing = copy.deepcopy(MINI)
+        missing["ids"].pop("names", None)
+        self.assertTrue(any("ids.names is missing" in e for e in self.errors_of(missing)))
+        blank = copy.deepcopy(MINI)
+        blank["ids"]["names"] = "  "
+        self.assertTrue(any("ids.names is a text" in e for e in self.errors_of(blank)))
+
+    def test_a_registry_of_one_entry_is_named_after_the_registry(self):
+        s = copy.deepcopy(MINI)
+        s["ids"] = {"game": "game:things", "mod": "(none: one entry)", "rule": "One entry, game:things."}
+        t = Tree(s)
+        try:
+            model = rg.load(t.root)
+            self.assertEqual(model.errors, [])
+            rg.update_lock(t.root)
+            reg = model.registries["things"]
+            self.assertIn("    public string DisplayName => RegistryDisplayNames.Singleton(Registry).Name;", rg.CsWriter(model, t.lock(), reg).render())
+            self.assertIn('IsSingleton(string registry) => registry is "things";', rg.render_cs_catalog(model, t.lock()))
+            self.assertIn('the registry\'s name as words ("Things")', rg.render_doc(model, t.lock(), reg))
         finally:
             t.close()
 

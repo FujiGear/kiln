@@ -119,6 +119,8 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 - `Attempt { get; init; } -> TameAttemptId` — The attempt.
 - `CompletedSteps { get; init; } -> int` — Steps done.
 - `Definition { get; init; } -> string` — Its definition's id.
+- `DisplayName { get; init; } -> string` — The name players see for the target creature, never null or empty (since 0.2.0-dev.32, `kiln:taming` v2): the...
+- `DisplayNameSource { get; init; } -> DisplayNameSource` — Where `TamingAttemptView.DisplayName` comes from (the server's source of it; `DisplayNameSource.Derived` when the...
 - `HeldRefunds { get; init; } -> int` — Refunds Kiln holds for this owner's return (`TamingDefinition.HoldRefunds`).
 - `NextStep { get; init; } -> string` — The next step's kind (feed, weaken, tool, native); empty when every step is done.
 - `Revision { get; init; } -> ulong` — The attempt's revision (the token's expected revision).

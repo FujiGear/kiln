@@ -10,7 +10,8 @@
   "ids": {
     "game": "game:buff_<its 32-bit buff id as 8 hex digits>",
     "mod": "<mod id>:<name>",
-    "rule": "A game buff has no debug name: its stable name is buff_ and its 32-bit buff id in lower-case hex (the id kiln.gamedata shows, and the one saves and the network carry), so the buff kiln.gamedata calls buff_cdbe9c80 is game:buff_cdbe9c80. A buff a mod adds is <mod id>:<name>; a kiln.gamedata clone or status block of a mod is <mod id>:<its name without the \"<mod id>.\" in front>."
+    "rule": "A game buff has no debug name: its stable name is buff_ and its 32-bit buff id in lower-case hex (the id kiln.gamedata shows, and the one saves and the network carry), so the buff kiln.gamedata calls buff_cdbe9c80 is game:buff_cdbe9c80. A buff a mod adds is <mod id>:<name>; a kiln.gamedata clone or status block of a mod is <mod id>:<its name without the \"<mod id>.\" in front>.",
+    "names": "The game's text of the buff's name, else the name the mod that added a buff clone gives it, else one made from its id (game:buff_1a2b3c4d is \"Buff 1a2b3c4d\")."
   },
   "traits": {},
   "fields": {

@@ -12,6 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:<stable name>`. Mod entries: `<mod id>:<name>`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - The stable name starts as the name of the ability's first part in lower case (Attack_Player_Staff_FixedAnim_Fireball_fast is game:attack_player_staff_fixedanim_fireball_fast). When two abilities would get the same name, the one that held it first keeps it and the other is game:<name>~<first 8 hex digits of its GUID>.
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is a name made from the ability's id (the name of its first part): the game has no name for players for an ability.
 
 ## Fields
 

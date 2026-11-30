@@ -17,6 +17,12 @@ public sealed partial class BuffEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "buffs";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the game's text of the buff's name, else the name the mod that added a buff clone gives it, else one made from its id (game:buff_1a2b3c4d is "Buff 1a2b3c4d"). <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>How long the buff lasts when it is applied without a time of its own (an item, an ability or a program that gives one overrides it; a food buff's time is also scaled by the world's food buff duration setting). The next new application takes it; a buff already running keeps its end, and applying it again while it runs (refresh) restarts it with the length it started with.</summary>
     [RegistryField("buffs.duration", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public global::System.TimeSpan Duration { get => RegistryCells.Time(_c, BuffFields.Duration, _i); set => RegistryCells.Set(_c, BuffFields.Duration, _i, value); }

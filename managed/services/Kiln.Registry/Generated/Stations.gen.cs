@@ -17,6 +17,12 @@ public sealed partial class StationEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "stations";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the name of the item that builds the station, as the items registry's entry of that id has it; a station without an item (station_&lt;id&gt;) has the game's text of its workshop's name, else one made from its id. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>The item that builds the station (a villager's station: the villager's item); absent for the stations of the flame altar and a few others without one. Given when a station is added (the item a mod adds that places it); read-only for the game's stations.</summary>
     [RegistryField("stations.item", RegistryApplies.Restart, JoinedClient = "serverOnly")]
     public RegistryId? Item => RegistryCells.OptionalId(_c, StationFields.Item, _i);

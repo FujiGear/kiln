@@ -12,6 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:<stable name>`. Mod entries: `<mod id>:<name>`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - The stable name starts as the recipe's debug name in lower case. A recipe without a debug name is game:recipe_<its 32-bit recipe id as 8 hex digits> (the name Kiln's content selectors already give it). Recipes and items are separate registries: a recipe may have the same id as the item it makes. When two recipes would get the same name, the one that held it first keeps it and the other is game:<name>~<first 8 hex digits of its GUID>.
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the name of the recipe's first result (an item's name), else the game's text of the recipe's name, else one made from its debug name. Kiln reads kiln.content's recipe list on the game's thread when a name is first asked for: until then, and for an id the list does not have, the name is made from the id.
 
 ## Fields
 

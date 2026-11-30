@@ -17,6 +17,12 @@ public sealed partial class PerkEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "perks";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the game's text of the perk's name, else the name the mod that added a perk clone gives it, else one made from its debug name. Kiln reads kiln.gamedata's perk list on the game's thread when a name is first asked for: until then, and for an id the list does not have, the name is made from the id. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>The amount the perk grants, the number its tooltip shows (a share as a fraction where the tooltip shows a percentage; below 0 for a perk that lowers something, such as a cost). A perk's effect reads it when it starts: equipping the item, unlocking the perk. A perk whose game value is a whole number takes whole numbers only (a fraction is refused, never rounded). The simple armour and damage perks have none.</summary>
     [RegistryField("perks.value", RegistryApplies.Now, JoinedClient = "now")]
     public double Value { get => RegistryCells.Double(_c, PerkFields.Value, _i); set => RegistryCells.Set(_c, PerkFields.Value, _i, value); }

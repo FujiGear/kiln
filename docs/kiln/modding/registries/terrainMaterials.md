@@ -12,6 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:terrain_<n>`. Mod entries: `(none: a mod adds terrain materials with blocks)`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - A terrain material has no name of its own: it is game:terrain_<its cell id as 8 hex digits> (cell 2 is game:terrain_00000002). kiln.worldtables' names (TerrainStone, Cell2) name the same materials.
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the material's name as kiln.worldtables labels it (VoxelMaterial.DisplayName: the name of the item that digging it gives), else one made from its name ("Terrain Stone", "Cell 2").
 
 ## Fields
 

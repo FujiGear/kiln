@@ -12,6 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:<stable name>`. Mod entries: `<mod id>:<name>`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - Arsenals have no names in the game. An arsenal that creatures use is named after the first of their templates in name order, in lower case (game:enemy_vukah_melee); an arsenal no creature uses is game:arsenal_<first 8 hex digits of its GUID>. When two arsenals would get the same name, the one that held it first keeps it and the other is game:<name>~<first 8 hex digits of its GUID>.
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the name of the creature the arsenal is named after (the first template that uses it, as for creatures); an arsenal no creature uses has a name made from its id.
 
 ## Fields
 

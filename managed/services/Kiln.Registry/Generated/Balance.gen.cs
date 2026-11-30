@@ -17,6 +17,12 @@ public sealed partial class BalanceEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "balance";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the registry's name as words ("Balance"): its one entry is no game thing with a name of its own. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Singleton(Registry).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Singleton(Registry).Source;
+
     /// <summary>The experience levels 1 to 5 need (later levels follow xpCurve). Exactly 5 values, edited one at a time (xpPerLevel[i]).</summary>
     [RegistryField("balance.xpPerLevel", RegistryApplies.Restart, JoinedClient = "restart")]
     public RegistryFixedList<int> XpPerLevel => new(_c, BalanceFields.XpPerLevel, static (c, i) => RegistryCells.Int(c, BalanceFields.XpPerLevel, i), static (c, i, v) => RegistryCells.Set(c, BalanceFields.XpPerLevel, i, v));

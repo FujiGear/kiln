@@ -12,6 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:difficulty`. Mod entries: `(none: one entry)`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - One entry, game:difficulty.
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the registry's name as words ("Difficulty"): its one entry is no game thing with a name of its own.
 
 ## Fields
 

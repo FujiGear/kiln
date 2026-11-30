@@ -5,7 +5,7 @@
 namespace DocSnippets.docs_modding_registries_lootRules_1
 {
     public sealed class Settings { public int Level { get; set; } = 1; }
-#line 51 "docs/kiln/modding/registries/lootRules.md"
+#line 52 "docs/kiln/modding/registries/lootRules.md"
 [RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
 public sealed class Leveler : Mod
 {

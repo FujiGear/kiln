@@ -10,7 +10,8 @@
   "ids": {
     "game": "game:terrain_<n>",
     "mod": "(none: a mod adds terrain materials with blocks)",
-    "rule": "A terrain material has no name of its own: it is game:terrain_<its cell id as 8 hex digits> (cell 2 is game:terrain_00000002). kiln.worldtables' names (TerrainStone, Cell2) name the same materials."
+    "rule": "A terrain material has no name of its own: it is game:terrain_<its cell id as 8 hex digits> (cell 2 is game:terrain_00000002). kiln.worldtables' names (TerrainStone, Cell2) name the same materials.",
+    "names": "The material's name as kiln.worldtables labels it (VoxelMaterial.DisplayName: the name of the item that digging it gives), else one made from its name (\"Terrain Stone\", \"Cell 2\")."
   },
   "traits": {},
   "fields": {

@@ -12,6 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:<the item's stable name>`. Mod entries: `<mod id>:<the item's name>`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - A loot entry has the id of its item (items registry). An entry whose item has no name is game:item_<its 32-bit item id as 8 hex digits>.
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is its item's name, as the items registry's entry of the same id has it.
 
 ## Fields
 

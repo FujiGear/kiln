@@ -12,6 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:<the template's stable name>`. Mod entries: `(none: entries are the game's templates)`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - An entry has the id of its template: the template's debug name in lower case (the Magic chest Prop_Decoration_T1_Storage_24_Magic is game:prop_decoration_t1_storage_24_magic). A template without a name is game:template_<first 8 hex digits of its GUID>. When two templates would get the same name, the one that held it first keeps it and the other is game:<name>~<first 8 hex digits of its GUID>. The same id names the template in every registry (creatures share it).
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the name of the container's template, as for creatures: Kiln's catalog, else one made from the template's debug name.
 
 ## Fields
 

@@ -12,6 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:<stable name>`. Mod entries: `<mod id>:<name>`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - The stable name starts as the perk's debug name in lower case (Perk_Damage_Ice is game:perk_damage_ice), the same ids items.perks holds. A perk without a debug name is game:perk_<first 8 hex digits of its GUID>. When two perks would get the same name, the one that held it first keeps it and the other is game:<name>~<first 8 hex digits of its GUID>.
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the game's text of the perk's name, else the name the mod that added a perk clone gives it, else one made from its debug name. Kiln reads kiln.gamedata's perk list on the game's thread when a name is first asked for: until then, and for an id the list does not have, the name is made from the id.
 
 ## Fields
 

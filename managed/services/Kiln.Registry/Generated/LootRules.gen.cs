@@ -17,6 +17,12 @@ public sealed partial class LootRulesEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "lootRules";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the registry's name as words ("Loot Rules"): its one entry is no game thing with a name of its own. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Singleton(Registry).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Singleton(Registry).Source;
+
     /// <summary>How likely each rarity is in a random roll, as weights: a rarity's chance is its weight divided by the sum of the weights of the rarities the item can have.</summary>
     public LootRulesRarityWeights RarityWeights => new(_c, _i);
 }

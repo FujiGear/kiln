@@ -17,6 +17,12 @@ public sealed partial class ArsenalEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "arsenals";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the name of the creature the arsenal is named after (the first template that uses it, as for creatures); an arsenal no creature uses has a name made from its id. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>The arsenal's attacks in the game's order. Index i in a field path (attacks[2].chance) is that order. An arsenal keeps its attacks: only their values change (no attack is added or removed).</summary>
     [RegistryField("arsenals.attacks", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public RegistryEntryList<RegistryArsenalAttack> Attacks => new(_c, ArsenalFields.Attacks, static (c, i) => new RegistryArsenalAttack(c, i), static (c, i) => RegistryCells.Snapshot(c, i, ArsenalFields.AttacksElement));

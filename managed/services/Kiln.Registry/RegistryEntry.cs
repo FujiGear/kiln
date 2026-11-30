@@ -38,6 +38,15 @@ public sealed class RegistryEntry : IRegistryEntry
     /// <inheritdoc/>
     public string Registry { get; }
 
+    /// <summary>The name players see for the entry, never null or empty (since 0.2.0-dev.32): the same name as the typed
+    /// entry's (<see cref="ItemEntry.DisplayName"/>, ...), by the registry's own rule (docs/kiln/modding/display-names.md); a
+    /// declared registry's entries, which name no game thing, have a name made from their id.</summary>
+    /// <remarks>Any thread; never waits and never throws.</remarks>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>The schema row of a field of this registry. <see cref="ArgumentException"/> when the registry has no such field.</summary>
     /// <param name="field">A Kiln field path; an index reads as the list's row (<c>inputs[2].count</c> is <c>inputs[].count</c>).</param>
     /// <returns>The field's schema row: its type, range, allowed operations, when it applies and whether it is read-only (<see cref="RegistryFieldSpec"/>).</returns>

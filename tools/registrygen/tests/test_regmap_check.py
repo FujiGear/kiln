@@ -49,7 +49,7 @@ TYPES = {"types": [
 
 SCHEMA = {
     "registrySchema": 1, "registry": "things", "version": "1.0.0", "stability": "experimental", "experimentalId": "KILNX031",
-    "doc": "Test.", "ids": {"game": "game:<stable name>", "mod": "<mod id>:<name>", "rule": "Lower case."}, "traits": {},
+    "doc": "Test.", "ids": {"game": "game:<stable name>", "mod": "<mod id>:<name>", "rule": "Lower case.", "names": "Made from the id."}, "traits": {},
     "fields": {
         "size": {"type": "int", "min": 1, "max": 65535, "applies": "worldLoad", "ops": "number"},
         "color": {"type": "enum", "values": ["common", "rare"], "applies": "now", "ops": "set"},
@@ -688,7 +688,7 @@ TEMPLATE_TYPES = {"types": TYPES["types"] + [
 ]}
 BEASTS = {
     "registrySchema": 1, "registry": "beasts", "version": "0.1.0", "stability": "experimental", "experimentalId": "KILNX031",
-    "doc": "Test.", "ids": {"game": "game:<stable name>", "mod": "<mod id>:<name>", "rule": "Lower case."}, "traits": {},
+    "doc": "Test.", "ids": {"game": "game:<stable name>", "mod": "<mod id>:<name>", "rule": "Lower case.", "names": "Made from the id."}, "traits": {},
     "fields": {
         "kind": {"type": "enum", "values": ["prowler", "herder"], "readOnly": True, "applies": "now"},
         "level": {"type": "int", "min": 1, "max": 100, "applies": "now", "ops": "number"},
@@ -829,7 +829,7 @@ SEQ_TYPES = {"types": TYPES["types"] + [
 
 SEQ_SCHEMA = {
     "registrySchema": 1, "registry": "things", "version": "1.0.0", "stability": "experimental", "experimentalId": "KILNX031",
-    "doc": "Test.", "ids": {"game": "game:<stable name>", "mod": "(none)", "rule": "Lower case."}, "traits": {},
+    "doc": "Test.", "ids": {"game": "game:<stable name>", "mod": "(none)", "rule": "Lower case.", "names": "Made from the id."}, "traits": {},
     "fields": {"release": {"type": "time", "min": 0, "max": 600, "applies": "now", "ops": "number"},
                "length": {"type": "time", "min": 0, "max": 600, "applies": "now", "ops": "number"}},
     "entry": {"add": False, "remove": False}, "raw": "refused",

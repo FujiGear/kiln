@@ -10,7 +10,8 @@
   "ids": {
     "game": "game:building_<n>",
     "mod": "(none: a mod adds materials with blocks)",
-    "rule": "A building material has no name of its own: it is game:building_<its building id as 8 hex digits> (the cell id less 128: Rough Wood, cell 143, is game:building_0000000f). kiln.worldtables' names (WoodRough, Cell143) name the same materials."
+    "rule": "A building material has no name of its own: it is game:building_<its building id as 8 hex digits> (the cell id less 128: Rough Wood, cell 143, is game:building_0000000f). kiln.worldtables' names (WoodRough, Cell143) name the same materials.",
+    "names": "The material's name as kiln.worldtables labels it (VoxelMaterial.DisplayName: the name of the item that places it or that digging it gives), else one made from its name (\"Cell 143\")."
   },
   "traits": {},
   "fields": {

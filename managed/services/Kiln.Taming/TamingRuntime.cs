@@ -87,7 +87,7 @@ internal sealed class GameTamingWorld : ITamingWorld
             var native = NativeTamingRuntime.Available() ? NativeTamingRuntime.Read(target.Id) : null;
             return new TamingTarget(true, dead, at, health, key, native?.Progress ?? 0, native is { Tameable: true, Phase: not NativeTamingPhase.Tamed })
             {
-                Template = info.Template,
+                Template = info.Template, DisplayName = info.DisplayName, DisplayNameSource = info.DisplayNameSource,
             };
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
@@ -219,7 +219,9 @@ internal static class TamingRuntime
         // a game without Kiln, or without kiln:taming, never takes a view: none is built for it
         Publisher.Step(online, e.ViewsOf, e.WorldEpoch, GameTamingWorld.Clock,
             (owner, bytes) => Network.PeerOf(owner.Entity.Id) is { State: NetPeerState.Ready } peer && channel.SendRaw(peer, TamingViewCodec.ViewMessage, bytes),
-            owner => Network.PeerOf(owner.Entity.Id) is { State: NetPeerState.Ready } peer && peer.HasChannel(channel.Name));
+            owner => Network.PeerOf(owner.Entity.Id) is { State: NetPeerState.Ready } peer && peer.HasChannel(channel.Name),
+            // the view's version each owner's game reads (its hello's kiln.taming.view; none: v1, beta 2 and older)
+            owner => Network.PeerOf(owner.Entity.Id) is { } p ? TamingViewCodec.ProtocolOf(p.Properties) : TamingViewCodec.Protocol1);
     }
 
     /// <summary>For tests: a fresh engine on the next use.</summary>

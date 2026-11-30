@@ -32,7 +32,7 @@ public sealed class TamingViewTests
         var bytes = TamingViewCodec.Write(v);
         Assert.Null(TamingViewCodec.Read(bytes[..^1], out error));                        // truncated
         Assert.NotNull(error);
-        bytes[0] = 2;
+        bytes[0] = 3;                                                                    // (2 is kiln:taming v2 since displayname-reg)
         Assert.Null(TamingViewCodec.Read(bytes, out error));                              // another protocol
         Assert.Equal("protocol", error);
         Assert.Null(TamingViewCodec.Read(TamingViewCodec.Write(v with { CharacterSession = 0 }), out error));

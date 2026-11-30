@@ -11,7 +11,7 @@ namespace DocSnippets.docs_modding_registries_skills_1
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 82 "docs/kiln/modding/registries/skills.md"
+#line 83 "docs/kiln/modding/registries/skills.md"
 registry.Alter(stage =>
 {
     stage.Skills["game:skill_4475e8dd"].Cost = 0;                       // Airborne Architect is free

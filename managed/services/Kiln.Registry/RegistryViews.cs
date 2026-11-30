@@ -161,7 +161,16 @@ public sealed class RegistryViewKind
 /// <param name="Refused">Kiln path to the reason that field did not read for this entry.</param>
 [Experimental("KILNX031")]
 public sealed record RegistryViewSnapshot(string View, RegistryId Id, IReadOnlyDictionary<string, JsonNode?> Fields,
-    IReadOnlyDictionary<string, string> Refused);
+    IReadOnlyDictionary<string, string> Refused)
+{
+    /// <summary>The name players see for the entry, never null or empty: the same as <see cref="RegistryViewEntry.DisplayName"/>
+    /// of <see cref="View"/>'s entry <see cref="Id"/>. Since 0.2.0-dev.32.</summary>
+    /// <remarks>Any thread; never waits. Worked out when read (it is no field of the record: equality is as before).</remarks>
+    public string DisplayName => RegistryDisplayNames.Of(View, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(View, Id).Source;
+}
 
 /// <summary>The views of the running game: every registry (stable) and every other resource type (advanced), under Kiln
 /// names. Read-only; any thread (advanced reads wait for a data-pack application in progress: keep them off hot paths). The
@@ -439,6 +448,14 @@ public sealed class RegistryView
     /// <summary>Its tier.</summary>
     public RegistryViewTier Tier { get; }
 
+    /// <summary>The view's name as words (<c>terrainMaterials</c> is "Terrain Materials", <c>npcDialog</c> "Npc Dialog"), never
+    /// null or empty: a view names a kind of game data, which has no name for players. Since 0.2.0-dev.32.</summary>
+    public string DisplayName => DisplayNames.FromKilnName(Name);
+
+    /// <summary>Where <see cref="DisplayName"/> comes from: always <see cref="DisplayNameSource.Derived"/> (made from the
+    /// view's Kiln name). Since 0.2.0-dev.32.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNameSource.Derived;
+
     /// <summary>Its fields on this game build (asked once, then kept: a build's types do not change while it runs).</summary>
     [AnyThread, RequiresCapability(RegistryViews.Service)]
     public IReadOnlyList<RegistryViewField> Fields => _fields ??= LoadFields();
@@ -674,6 +691,17 @@ public sealed class RegistryViewEntry
 
     /// <summary>The entry's Kiln id.</summary>
     public RegistryId Id { get; }
+
+    /// <summary>The name players see for the entry, never null or empty (since 0.2.0-dev.32). A stable view's entry has its
+    /// registry entry's name (<see cref="ItemEntry.DisplayName"/>, ...); an entry of the templates' view (<c>template</c>, the
+    /// <c>Template</c> of a creatures, impacts, storage or spawns entry) its template's name (Kiln's catalog, else one made
+    /// from its debug name); of the perk view, the perk's; any other advanced view's entry a name made from its id
+    /// (<c>game:quest_intro_01</c> is "Quest Intro"). Reads no field: nothing is asked of the view.</summary>
+    /// <remarks>Any thread; never waits and never throws.</remarks>
+    public string DisplayName => RegistryDisplayNames.Of(View.Name, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(View.Name, Id).Source;
 
     /// <summary>One field, typed: <see cref="int"/>, <see cref="long"/>, <see cref="float"/>, <see cref="double"/>,
     /// <see cref="bool"/>, <see cref="string"/> (text, an enum's Kiln name, an id's text), <see cref="string"/>[] (flags, a list of
