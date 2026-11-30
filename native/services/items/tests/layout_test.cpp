@@ -30,6 +30,7 @@ constexpr uint32_t P = 1, G1 = 2001, G2 = 2002, EQA = 2003, EQB = 2005, EQC = 20
 constexpr uint8_t kHead = 5, kRing0 = 10, kRing1 = 11, kRanged = 12, kShield = 13, kArrow = 14, kBackpack = 23, kGlider = 22;
 constexpr uint32_t Helm = 0x10000001, Crown = 0x10000002, Ring = 0x20000001, Buckler = 0x30000001, Wood = 0x40000001;
 constexpr uint32_t W1 = 5001, W2 = 5002, W3 = 5003, I1 = 5011, I2 = 5012;  // W2 and I2 are two rings of one item type
+constexpr uint32_t Staff = 0x50000001, R1 = 5021, R2 = 5022;
 
 uint64_t slot(uint32_t inv, uint32_t i) { return KILN_SLOT_ID(inv, i); }
 uint64_t page_slot(uint32_t x) { return x < 8 ? slot(EQA, x) : x < 16 ? slot(EQB, x - 8) : slot(EQC, x - 16); }
@@ -39,6 +40,7 @@ uint8_t type_of(uint32_t item, void*) {
         case Helm: case Crown: return 13;
         case Ring: return 37;
         case Buckler: return 18;
+        case Staff: return 5;
         default: return 0;
     }
 }
@@ -52,6 +54,7 @@ struct FakeGame final : LayoutEngine {
     uint8_t deselect_error = 0;
     long fault_call = -1;
     bool guards_roll_back = false, commit_rolls_back = false, corrupt_commit = false, rollback_leaks = false;
+    bool corrupt_empty_selection = false;
     long calls = 0, calls_after_fault = 0;
     bool faulted = false;
     int tx_opens = 0, commits = 0, rollbacks = 0, frees = 0, steps = 0, swaps = 0;
@@ -101,6 +104,11 @@ struct FakeGame final : LayoutEngine {
         if (step()) return *error = 0x11, true;
         *error = 0;
         const int x = selection_index(game_slot);
+        if (game_slot == kRanged) {
+            log.push_back("select 12 " + std::to_string(at(source).pide));
+            pending[x] = source, pending_set[x] = true;
+            return true;  // staff/bow: selection in place, never a move into an equipment page
+        }
         uint64_t target = pending_set[x] && pending[x] ? pending[x] : live.equipment[x];
         if (!target)  // the game: the first free cell of an equipment page
             for (uint32_t e : {EQA, EQB, EQC})
@@ -182,6 +190,7 @@ struct FakeGame final : LayoutEngine {
         for (uint32_t x = 0; x < kSelectionSlots; ++x)
             if (pending_set[x]) live.equipment[x] = pending[x];
         if (corrupt_commit) live.equipment[selection_index(kHead)] = slot(S1, 0);  // the selection follows the wrong stack
+        if (corrupt_empty_selection) live.equipment[selection_index(kArrow)] = slot(S2, 6);
         open = false;
         return true;
     }
@@ -625,6 +634,250 @@ void run_failures() {
     check(o.status == SetStatus::InvariantFailure && (o.flags & kResultMayHaveMutated), "a rollback that does not give the storage back: InvariantFailure");
 }
 
+FakeGame ranged_world(bool stored = true) {
+    FakeGame g = world();
+    put(g, slot(G1, 0), Staff, 1, R1);
+    put(g, stored ? slot(S1, 3) : slot(G1, 1), Staff, 1, R2);
+    g.live.equipment[selection_index(kRanged)] = slot(G1, 0);
+    g.own[R1] = {1, 2, 3, 4};
+    g.own[R2] = {5, 6, 7, 8};
+    return g;
+}
+
+RangedIntent ranged_change(const FakeGame& g, uint64_t source, uint64_t final_cell, uint64_t old_return = 0) {
+    RangedIntent r;
+    r.present = true;
+    r.expect_cell = g.live.equipment[selection_index(kRanged)];
+    r.expect_pide = worn(g, kRanged);
+    r.source_cell = source;
+    r.want_pide = final_cell ? R2 : 0;
+    r.want_item = final_cell ? Staff : 0;
+    r.final_cell = final_cell;
+    r.old_return = old_return;
+    return r;
+}
+
+LayoutPlan ranged_plan(const FakeGame& g, const SetJob& j, const RangedIntent& r) {
+    return plan_layout(g.live, j.layout.data(), static_cast<uint32_t>(j.layout.size()), j.empties.data(), static_cast<uint32_t>(j.empties.size()), rules(), r);
+}
+
+void run_ranged_selection() {
+    FakeGame g = ranged_world(false);
+    const SetModel before = g.live;
+    const auto own_before = g.own;
+    const SetJob j = job_of(g, {});
+    const RangedIntent r = ranged_change(g, slot(G1, 1), slot(G1, 1));
+    const LayoutPlan plan = ranged_plan(g, j, r);
+    check(plan.status == LayoutPlan::Planned && plan.steps.size() == 2 && plan.steps.front().op == LayoutOp::Deselect &&
+              plan.steps.back().op == LayoutOp::Select, "ranged selection only: deselect first, select last, no moves");
+    const SetOutcome o = execute_layout(g, j, rules(), r);
+    check(o.status == SetStatus::Done && worn(g, kRanged) == R2 && g.live.equipment[selection_index(kRanged)] == r.final_cell,
+          "ranged selection only: the second backpack staff is selected");
+    SetModel expected = before;
+    expected.equipment[selection_index(kRanged)] = r.final_cell;
+    std::vector<uint8_t> a, b;
+    encode(j.prefix, expected, &a);
+    encode(j.prefix, g.live, &b);
+    check(a == b && g.own == own_before && o.cells.empty(), "ranged selection only: all cells, other selections and item bytes stay untouched");
+    check(g.log == std::vector<std::string>{"deselect 12 5021", "select 12 5022"} && g.tx_opens == 1 && g.commits == 1 && g.frees == 1 && g.swaps == 0,
+          "ranged selection only: both operations use one transaction, with no move or swap");
+
+    FakeGame h = ranged_world(false);
+    h.live.equipment[selection_index(kRanged)] = 0;
+    const SetJob k = job_of(h, {});
+    RangedIntent empty = ranged_change(h, slot(G1, 1), slot(G1, 1));
+    const LayoutPlan ep = ranged_plan(h, k, empty);
+    const SetOutcome eo = execute_layout(h, k, rules(), empty);
+    check(ep.status == LayoutPlan::Planned && ep.steps.size() == 1 && ep.steps[0].op == LayoutOp::Select &&
+              eo.status == SetStatus::Done && worn(h, kRanged) == R2 && h.log == std::vector<std::string>{"select 12 5022"},
+          "nothing selected before: select the backpack staff without a deselect or move");
+
+    FakeGame from_storage = ranged_world();
+    from_storage.live.equipment[selection_index(kRanged)] = 0;
+    from_storage.at(slot(G1, 1)).item = from_storage.at(slot(G1, 1)).count = 0;
+    const SetJob sj = job_of(from_storage, {});
+    const RangedIntent sr = ranged_change(from_storage, slot(S1, 3), slot(G1, 1));
+    const LayoutPlan sp = ranged_plan(from_storage, sj, sr);
+    const SetOutcome so = execute_layout(from_storage, sj, rules(), sr);
+    check(sp.status == LayoutPlan::Planned && sp.steps.size() == 2 && sp.steps[0].op == LayoutOp::Move && sp.steps[1].op == LayoutOp::Select &&
+              so.status == SetStatus::Done && worn(from_storage, kRanged) == R2 && in_cell(from_storage, slot(S1, 3)) == 0,
+          "nothing selected before: move a stored staff into a free linked backpack cell, then select it");
+
+    FakeGame f = ranged_world(false);
+    RangedIntent already = ranged_change(f, slot(S2, 7), slot(G1, 1));
+    check(execute_layout(f, job_of(f, {}), rules(), already).status == SetStatus::Done && worn(f, kRanged) == R2,
+          "the desired staff already in final_cell is accepted even when source_cell no longer holds it");
+}
+
+void run_ranged_exchange() {
+    FakeGame g = ranged_world();
+    const uint64_t p = slot(G1, 0), s = slot(S1, 3), scratch = slot(S2, 4);
+    const SetModel before = g.live;
+    const auto own_before = g.own;
+    const SetJob j = job_of(g, {}, {scratch});
+    const RangedIntent r = ranged_change(g, s, p, s);
+    const LayoutPlan plan = ranged_plan(g, j, r);
+    const bool five = plan.status == LayoutPlan::Planned && plan.steps.size() == 5;
+    check(five, "ranged exchange: a full backpack and one named scratch plan five steps");
+    if (five) {
+        check(plan.steps[0].op == LayoutOp::Deselect && plan.steps[0].game_slot == kRanged && plan.steps[0].pide == R1 &&
+                  plan.steps[1].op == LayoutOp::Move && plan.steps[1].from == p && plan.steps[1].to == scratch &&
+                  plan.steps[2].op == LayoutOp::Move && plan.steps[2].from == s && plan.steps[2].to == p &&
+                  plan.steps[3].op == LayoutOp::Move && plan.steps[3].from == scratch && plan.steps[3].to == s &&
+                  plan.steps[4].op == LayoutOp::Select && plan.steps[4].from == p,
+              "ranged exchange order: deselect, old P -> E, new S -> P, old E -> S, select P");
+    }
+    const SetOutcome o = execute_layout(g, j, rules(), r);
+    check(o.status == SetStatus::Done && o.steps == 5 && g.live.equipment[selection_index(kRanged)] == p && worn(g, kRanged) == R2 &&
+              in_cell(g, s) == R1 && in_cell(g, scratch) == 0,
+          "ranged exchange: the new staff is selected, the old staff returns to storage, scratch is empty");
+    SetModel expected = before;
+    for (LeafRec& leaf : expected.leaves)
+        for (Stack& st : leaf.s)
+            if (st.slot == p) st.pide = R2;
+            else if (st.slot == s) st.pide = R1;
+    for (ItemRec& item : expected.items)
+        if (item.pide == R1) item.contained = s, item.owner = S1;
+        else if (item.pide == R2) item.contained = p, item.owner = G1;
+    std::vector<uint8_t> a, b;
+    encode(j.prefix, expected, &a);
+    encode(j.prefix, g.live, &b);
+    check(a == b && g.own == own_before && g.swaps == 0 && o.cells.size() == 2,
+          "ranged exchange: only the declared cells and owners change, every instance and other selection is conserved");
+    check(g.log == std::vector<std::string>{"deselect 12 5021", "move", "move", "move", "select 12 5022"} &&
+              g.tx_opens == 1 && g.commits == 1 && g.rollbacks == 0 && g.frees == 1,
+          "ranged exchange: deselect first and select last in one commit, no rollback, one free");
+
+    FakeGame mixed = ranged_world();
+    const SetJob mj = job_of(mixed, to_b(), {scratch});
+    const RangedIntent mr = ranged_change(mixed, s, p, s);
+    const LayoutPlan mp = ranged_plan(mixed, mj, mr);
+    const SetOutcome mo = execute_layout(mixed, mj, rules(), mr);
+    check(mp.status == LayoutPlan::Planned && mp.steps.front().op == LayoutOp::Deselect && mp.steps.back().op == LayoutOp::Select &&
+              mo.status == SetStatus::Done && worn(mixed, kHead) == I1 && worn(mixed, kRing0) == I2 && worn(mixed, kShield) == 0 &&
+              worn(mixed, kRanged) == R2 && in_cell(mixed, s) == R1,
+          "a ranged exchange and the existing worn-gear layout run in the same ordered transaction");
+}
+
+void run_ranged_clear() {
+    FakeGame g = ranged_world();
+    const SetModel before = g.live;
+    const SetJob j = job_of(g, {});
+    const RangedIntent r = ranged_change(g, 0, 0);
+    const LayoutPlan plan = ranged_plan(g, j, r);
+    const SetOutcome o = execute_layout(g, j, rules(), r);
+    check(plan.status == LayoutPlan::Planned && plan.steps.size() == 1 && plan.steps[0].op == LayoutOp::Deselect &&
+              o.status == SetStatus::Done && g.live.equipment[selection_index(kRanged)] == 0 && in_cell(g, slot(G1, 0)) == R1,
+          "ranged clear: one deselect leaves the old staff in place and clears the raw selection to zero");
+    SetModel expected = before;
+    expected.equipment[selection_index(kRanged)] = 0;
+    std::vector<uint8_t> a, b;
+    encode(j.prefix, expected, &a);
+    encode(j.prefix, g.live, &b);
+    check(a == b && o.cells.empty(), "ranged clear: no inventory cell or other selection changes");
+
+    FakeGame h = ranged_world();
+    const RangedIntent move_out = ranged_change(h, 0, 0, slot(S2, 0));
+    const SetJob hj = job_of(h, {});
+    const SetOutcome ho = execute_layout(h, hj, rules(), move_out);
+    check(ho.status == SetStatus::Done && h.live.equipment[selection_index(kRanged)] == 0 && in_cell(h, slot(S2, 0)) == R1 &&
+              in_cell(h, slot(G1, 0)) == 0 && h.log == std::vector<std::string>{"deselect 12 5021", "move"},
+          "ranged clear with old_return: deselect before moving the old staff, no select");
+    SetModel stale_selection = h.live;
+    stale_selection.equipment[selection_index(kRanged)] = move_out.expect_cell;
+    char why[160];
+    check(!layout_detail::layout_desired(h.before_tx, stale_selection, hj, why, sizeof why, move_out),
+          "ranged clear terminal check rejects a nonzero selection even when its old cell is now empty");
+    SetModel wrong_return = h.live;
+    for (LeafRec& leaf : wrong_return.leaves)
+        for (Stack& st : leaf.s)
+            if (st.slot == slot(S2, 0)) st.pide = R2;
+    check(!layout_detail::layout_desired(h.before_tx, wrong_return, hj, why, sizeof why, move_out),
+          "ranged terminal check requires the old weapon's actual entity in old_return");
+}
+
+void run_ranged_checks() {
+    const FakeGame base = ranged_world();
+    const SetJob j = job_of(base, {}, {slot(S2, 4)});
+    const RangedIntent intent = ranged_change(base, slot(S1, 3), slot(G1, 0), slot(S1, 3));
+    for (int k = 0; k < 3; ++k) {
+        FakeGame g = base;
+        RangedIntent r = intent;
+        if (k == 0) r.expect_cell = slot(G1, 1);
+        if (k == 1) r.expect_pide = R2;
+        if (k == 2) r.want_pide = 9999;
+        const SetOutcome o = execute_layout(g, j, rules(), r);
+        char what[160];
+        std::snprintf(what, sizeof what, "ranged stale %d (wrong expected cell, expected entity, missing wanted entity): no transaction", k);
+        check(o.status == SetStatus::StaleSnapshot && g.tx_opens == 0 && g.log.empty(), what);
+    }
+    FakeGame storage = base;
+    RangedIntent bad_final = intent;
+    bad_final.final_cell = slot(S2, 5);
+    const SetOutcome so = execute_layout(storage, j, rules(), bad_final);
+    check(so.status == SetStatus::Refused && storage.tx_opens == 0 && std::strstr(so.reason, "backpack"),
+          "a PlayerStorage final_cell is refused with a linked-backpack reason before opening a transaction");
+    FakeGame full = base;
+    const SetOutcome no_scratch = execute_layout(full, job_of(full, {}), rules(), intent);
+    check(no_scratch.status == SetStatus::Refused && no_scratch.refusal == KILN_SET_REFUSAL_NO_ROOM && full.tx_opens == 0,
+          "a full-backpack ranged cycle without a free named empty is refused before mutation");
+
+    FakeGame protected_old = base;
+    protected_old.live.equipment[selection_index(kArrow)] = intent.expect_cell;
+    const SetOutcome po = execute_layout(protected_old, job_of(protected_old, {}, {slot(S2, 4)}), rules(), intent);
+    check(po.status == SetStatus::Refused && po.refusal == KILN_SET_REFUSAL_NOT_HERE && protected_old.tx_opens == 0,
+          "the slot-12 exemption never releases a cell also selected by another slot");
+    FakeGame protected_source = base;
+    protected_source.live.equipment[selection_index(kArrow)] = intent.source_cell;
+    const SetOutcome ps = execute_layout(protected_source, job_of(protected_source, {}, {slot(S2, 4)}), rules(), intent);
+    check(ps.status == SetStatus::Refused && ps.refusal == KILN_SET_REFUSAL_NOT_HERE && protected_source.tx_opens == 0,
+          "a ranged incoming source selected by another equipment slot remains protected");
+    FakeGame occupied = base;
+    RangedIntent into_wood = intent;
+    into_wood.final_cell = slot(G1, 1);
+    const SetOutcome ow = execute_layout(occupied, j, rules(), into_wood);
+    check(ow.status == SetStatus::Refused && occupied.tx_opens == 0 && occupied.swaps == 0,
+          "a final backpack cell occupied by an item the layout does not move is refused, never swapped");
+}
+
+void run_ranged_failures() {
+    const FakeGame base = ranged_world();
+    const SetJob j = job_of(base, {}, {slot(S2, 4)});
+    const RangedIntent r = ranged_change(base, slot(S1, 3), slot(G1, 0), slot(S1, 3));
+    const LayoutPlan plan = ranged_plan(base, j, r);
+    for (int k = 0; k < static_cast<int>(plan.steps.size()); ++k) {
+        FakeGame g = base;
+        std::vector<uint8_t> before, after;
+        g.full(g.live, &before);
+        g.fail_step = k;
+        const SetOutcome o = execute_layout(g, j, rules(), r);
+        g.full(g.live, &after);
+        char what[200];
+        std::snprintf(what, sizeof what, "ranged failure at staged step %d: one rollback/free, no later step, every modeled component byte restored", k);
+        check(o.status == SetStatus::Refused && o.failed_operation == static_cast<uint32_t>(k) && o.game_error == 0x11 &&
+                  g.steps == k + 1 && g.rollbacks == 1 && g.commits == 0 && g.frees == 1 && before == after, what);
+    }
+    FakeGame dry = base;
+    const SetJob dj = job_of(dry, {}, {slot(S2, 4)}, kRequestDryRun);
+    const SetOutcome d = execute_layout(dry, dj, rules(), r);
+    std::vector<uint8_t> bytes;
+    encode(dj.prefix, dry.live, &bytes);
+    check(d.status == SetStatus::Simulated && dry.rollbacks == 1 && dry.frees == 1 && dry.commits == 0 && bytes == dj.baseline,
+          "ranged dry run: one rollback and free restore selection, cells and owners");
+    FakeGame bad = base;
+    bad.corrupt_commit = true;
+    const SetOutcome b = execute_layout(bad, j, rules(), r);
+    check(b.status == SetStatus::InvariantFailure && (b.flags & kResultCommitted) && (b.flags & kResultMayHaveMutated) &&
+              bad.commits == 1 && bad.rollbacks == 0,
+          "a post-commit change to an unrelated selection is indeterminate, never rolled back");
+    FakeGame empty = base;
+    empty.live.equipment[selection_index(kArrow)] = slot(S2, 7);
+    empty.corrupt_empty_selection = true;
+    const SetOutcome e = execute_layout(empty, job_of(empty, {}, {slot(S2, 4)}), rules(), r);
+    check(e.status == SetStatus::InvariantFailure && (e.flags & kResultCommitted) && (e.flags & kResultMayHaveMutated) && empty.rollbacks == 0,
+          "a post-commit change between two empty cells of an untouched selection is indeterminate too");
+}
+
 void run_snapshot() {
     FakeGame g = world();
     SetModel no_roots = g.live;
@@ -697,6 +950,11 @@ int main() {
     run_selected_cells();
     run_storage_writable();
     run_failures();
+    run_ranged_selection();
+    run_ranged_exchange();
+    run_ranged_clear();
+    run_ranged_checks();
+    run_ranged_failures();
     std::printf("%s: %d failure(s)\n", failures ? "FAIL" : "PASS", failures);
     return failures ? 1 : 0;
 }
