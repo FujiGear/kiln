@@ -403,6 +403,47 @@ void run_refusals() {
     check(o.status == SetStatus::NoChange && n.tx_opens == 0, "an expectation only (the glider slot is empty): NoChange");
 }
 
+// review: a cell an equipment selection names (an arrow, spell, bait or ranged weapon selected where it lies; also an empty
+// one, a spent stack's) is never a layout cell: an item put there would be what that slot holds after the commit
+void run_selected_cells() {
+    FakeGame g = world();
+    g.live.equipment[selection_index(kArrow)] = slot(S2, 3);  // the arrow slot still names an empty storage cell
+    SetJob j = job_of(g, {lslot(kShield, W3, Buckler, slot(S2, 3), 0, 0, 0)});
+    SetOutcome o = execute_layout(g, j, rules());
+    check(o.status == SetStatus::Refused && o.refusal == KILN_SET_REFUSAL_NOT_HERE && g.tx_opens == 0 && worn(g, kShield) == W3,
+          "a return cell an equipment slot selects (an empty arrow cell): NotHere before mutation");
+    FakeGame h = world();
+    h.live.equipment[selection_index(kArrow)] = slot(S2, 5);
+    SetJob k = job_of(h, {lslot(kHead, W1, Helm, slot(S1, 0), I1, Crown, slot(S1, 0))}, {slot(S2, 5)});
+    o = execute_layout(h, k, rules());
+    check(o.status == SetStatus::Refused && o.refusal == KILN_SET_REFUSAL_NOT_HERE && h.tx_opens == 0,
+          "an explicit empty cell an equipment slot selects (the cell an exchange would pass through): NotHere");
+    FakeGame s = world();
+    s.live.equipment[selection_index(kArrow)] = slot(S1, 0);  // a cell that holds the incoming crown, selected by another slot
+    SetJob l = job_of(s, {lslot(kHead, W1, Helm, slot(S2, 0), I1, Crown, slot(S1, 0))});
+    o = execute_layout(s, l, rules());
+    check(o.status == SetStatus::Refused && o.refusal == KILN_SET_REFUSAL_NOT_HERE && s.tx_opens == 0, "a source cell an equipment slot selects: NotHere");
+}
+
+// review: a storage the layout names must be one kiln.items.storage can change now (its persistence on, not being taken
+// down), at the call and again inside the program, as a single equip from a storage cell checks it
+bool writable_no_s2(void*, uint64_t cell) { return KILN_SLOT_INVENTORY(cell) != S2; }
+void run_storage_writable() {
+    LayoutRules r = rules();
+    r.writable = &writable_no_s2;
+    FakeGame g = world();
+    const LayoutPlan plan = plan_layout(g.live, to_b().data(), 3, nullptr, 0, r);
+    check(plan.status == LayoutPlan::Unavailable && plan.steps.empty(), "a cell of a storage that cannot be changed now: the plan is Unavailable");
+    SetJob j = job_of(g, to_b());
+    SetOutcome o = execute_layout(g, j, r);
+    check(o.status == SetStatus::Unavailable && g.tx_opens == 0 && worn(g, kHead) == W1 && in_cell(g, slot(S1, 0)) == I1,
+          "the same inside the program (persistence went off after the call): Unavailable, no transaction, nothing changed");
+    FakeGame h = world();
+    SetJob k = job_of(h, {lslot(kHead, W1, Helm, slot(S1, 0), I1, Crown, slot(S1, 0))}, {slot(S1, 5)});
+    o = execute_layout(h, k, r);
+    check(o.status == SetStatus::Done, "a layout that names no cell of that storage still runs");
+}
+
 void run_rules() {
     char why[200];
     auto ok = [&](std::vector<KilnLayoutSlotV1> s, std::vector<uint64_t> em = {}) {
@@ -562,6 +603,8 @@ int main() {
     run_ab_a();
     run_stale();
     run_refusals();
+    run_selected_cells();
+    run_storage_writable();
     run_failures();
     std::printf("%s: %d failure(s)\n", failures ? "FAIL" : "PASS", failures);
     return failures ? 1 : 0;

@@ -21,7 +21,8 @@
 //   Move(from, to)    the game's slot transfer of a worn item that had to pass through an explicit empty cell (it
 //                     returns into the cell its replacement came from: an exchange), after its replacement left that cell.
 // Every cell a step reads or writes is one the layout names (a source, a return cell, an explicit empty), each read again
-// in the staged transaction before the step runs.
+// in the staged transaction before the step runs. No named cell is one an equipment selection names (an arrow, spell, bait
+// or ranged weapon the game selects where it lies, an empty one too): what lands there would be what that slot holds.
 #pragma once
 #include <algorithm>
 #include <cstdint>
@@ -45,7 +46,8 @@ struct LayoutStep {
 };
 
 struct LayoutPlan {
-    enum Status : uint32_t { Planned = 0, NoChange = 1, Stale = 4, Refused = 5 } status = NoChange;
+    // Unavailable: a storage the layout names cannot be changed now (LayoutRules::writable)
+    enum Status : uint32_t { Planned = 0, NoChange = 1, Stale = 4, Refused = 5, Unavailable = 9 } status = NoChange;
     uint32_t refusal = KILN_SET_REFUSAL_NONE;
     uint32_t failed_entry = UINT32_MAX;
     char reason[256] = "";
@@ -58,6 +60,9 @@ struct LayoutRules {
     SlotTypeOf slot_type = nullptr;  // an item type's EquipmentSlotType (0: unknown, the game's equip decides)
     // whether `item` may lie in storage cell `cell` (its storage's filter; `pide`: it has its own item entity); null: yes
     bool (*accepts)(void* ctx, uint64_t cell, uint32_t item, bool pide) = nullptr;
+    // whether the storage of `cell` can be changed now (kiln.items.storage: its persistence is on and the storage is not
+    // being taken down); null: yes. Asked at the call and again inside the program, as a single equip from storage does.
+    bool (*writable)(void* ctx, uint64_t cell) = nullptr;
 };
 
 // The gear slots a layout may name: vanity, armour, rings, shield, hook, glider. Not the ranged weapon (12): its type
@@ -202,6 +207,23 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
     auto accepts = [&](uint64_t c, uint32_t item) {
         return dom.of(c) != Where::Storage || !rules.accepts || rules.accepts(rules.ctx, c, item, true);
     };
+    auto writable = [&](uint64_t c) { return dom.of(c) != Where::Storage || !rules.writable || rules.writable(rules.ctx, c); };
+    // the equipment slot whose selection names cell `c` (an item selected where it lies, or a spent stack's empty cell), or -1
+    auto selected_by = [&](uint64_t c) -> int {
+        for (uint32_t y = 0; y < kSelectionSlots; ++y)
+            if (m.equipment[y] == c) return game_slot_of(static_cast<int>(y));
+        return -1;
+    };
+#define KLAY_CELL(c, entry, role)                                                                                                         \
+    do {                                                                                                                                 \
+        if (const int sel_ = selected_by(c); sel_ >= 0)                                                                                  \
+            KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, entry, "%s %u:%u is the cell equipment slot %d selects (an item it selects where it lies, or " \
+                        "its spent stack's): a layout does not use it", role, KILN_SLOT_INVENTORY(c), KILN_SLOT_INDEX(c), sel_);              \
+        if (!writable(c))                                                                                                                \
+            KLAY_END(LayoutPlan::Unavailable, KILN_SET_REFUSAL_NONE, entry,                                                             \
+                     "the storage of %s %u:%u cannot be changed now (player storage persistence is unavailable, or the storage is going "  \
+                     "away): nothing changed", role, KILN_SLOT_INVENTORY(c), KILN_SLOT_INDEX(c));                                        \
+    } while (0)
     // ---- the expectations, and that every cell is the player's own ----
     for (uint32_t i = 0; i < count; ++i) {
         const KilnLayoutSlotV1& s = e[i];
@@ -221,6 +243,7 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
             if (!own(s.return_cell))
                 KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, i, "return cell %u:%u of equipment slot %u is not a cell of the player's backpack or own storages",
                             KILN_SLOT_INVENTORY(s.return_cell), KILN_SLOT_INDEX(s.return_cell), s.equipment_slot);
+            KLAY_CELL(s.return_cell, i, "return cell");
             if (!accepts(s.return_cell, s.worn_item))
                 KLAY_REFUSE(KILN_SET_REFUSAL_FILTERED, i, "the storage of return cell %u:%u does not take item 0x%08x (its filter)",
                             KILN_SLOT_INVENTORY(s.return_cell), KILN_SLOT_INDEX(s.return_cell), s.worn_item);
@@ -235,6 +258,7 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
             if (!own(s.source_cell))
                 KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, i, "source cell %u:%u of equipment slot %u is not a cell of the player's backpack or own storages",
                             KILN_SLOT_INVENTORY(s.source_cell), KILN_SLOT_INDEX(s.source_cell), s.equipment_slot);
+            KLAY_CELL(s.source_cell, i, "source cell");
             const Stack* src = stack(s.source_cell);
             if (!src || is_empty(*src) || src->pide != s.incoming_entity || src->item != s.incoming_item || src->count != 1 ||
                 stamp_of(src->pide) != static_cast<uint32_t>(s.incoming_stamp))
@@ -248,6 +272,7 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
         if (!own(empties[k]))
             KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, UINT32_MAX, "empty cell %u:%u is not a cell of the player's backpack or own storages",
                         KILN_SLOT_INVENTORY(empties[k]), KILN_SLOT_INDEX(empties[k]));
+        KLAY_CELL(empties[k], UINT32_MAX, "empty cell");
         if (const Stack* s = stack(empties[k]); s && !is_empty(*s))
             KLAY_STALE(UINT32_MAX, "cell %u:%u holds item 0x%08x, the layout expects it empty", KILN_SLOT_INVENTORY(empties[k]), KILN_SLOT_INDEX(empties[k]), s->item);
     }
@@ -381,6 +406,7 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
     if (p.steps.size() > kMaxSteps) KLAY_REFUSE(KILN_SET_REFUSAL_TOO_MANY_STEPS, UINT32_MAX, "the layout needs more than %u steps", kMaxSteps);
     p.status = LayoutPlan::Planned;
     return p;
+#undef KLAY_CELL
 #undef KLAY_REFUSE
 #undef KLAY_STALE
 #undef KLAY_END
@@ -550,7 +576,9 @@ inline SetOutcome execute_layout(LayoutEngine& g, const SetJob& job, const Layou
     o.steps = 0;
     if (plan.status == LayoutPlan::NoChange) return o.status = SetStatus::NoChange, o;
     if (plan.status != LayoutPlan::Planned) {
-        o.status = plan.status == LayoutPlan::Stale ? SetStatus::StaleSnapshot : SetStatus::Refused;
+        o.status = plan.status == LayoutPlan::Stale         ? SetStatus::StaleSnapshot
+                   : plan.status == LayoutPlan::Unavailable ? SetStatus::Unavailable
+                                                            : SetStatus::Refused;
         o.refusal = plan.refusal;
         std::snprintf(o.reason, sizeof o.reason, "%s", plan.reason);
         return o;

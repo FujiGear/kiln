@@ -88,8 +88,10 @@ public enum GearLayoutStatus
     /// or the game faulted inside it. Read the state back before you retry. Equipment sets, layouts and single equips are
     /// off until the server, or the hosting player's game, restarts.</summary>
     Indeterminate = 8,
-    /// <summary>Layouts are off (they went off after the call was accepted, or the game faulted in a read before the
-    /// transaction: nothing changed, and sets and layouts are off until a restart).</summary>
+    /// <summary>Nothing changed: layouts are off (they went off after the call was accepted, or the game faulted in a read
+    /// before the transaction: sets and layouts are then off until a restart), or a storage the layout names cannot be
+    /// changed now (player storage persistence is unavailable, or the storage is going away; checked at the call and again
+    /// inside the transaction's program).</summary>
     Unavailable = 9,
 }
 

@@ -309,6 +309,8 @@ uint8_t guarded_slot_type(uint32_t item, void* registry) {
 
 // A storage cell's filter for what a layout puts there (kiln.items.storage's own check of every add into storage).
 static bool layout_accepts(void*, uint64_t cell, uint32_t item, bool pide) { return storage_accepts(KILN_SLOT_INVENTORY(cell), item, pide, cell); }
+// Whether a named storage cell's storage can be changed now: asked again in the program, as a single equip from storage does.
+static bool layout_writable(void*, uint64_t cell) { return storage_mutable(KILN_SLOT_INVENTORY(cell)); }
 
 void set_run(const Access& a, KilnEntity player, uint8_t* tx, const SetJob& job, SetOutcome* out) {
     char why[160] = "";
@@ -327,6 +329,7 @@ void set_run(const Access& a, KilnEntity player, uint8_t* tx, const SetJob& job,
         rules.ctx = a.items;
         rules.slot_type = &guarded_slot_type;
         rules.accepts = &layout_accepts;
+        rules.writable = &layout_writable;
         *out = execute_layout(g, job, rules);
         return;
     }

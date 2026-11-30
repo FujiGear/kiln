@@ -1397,24 +1397,21 @@ KilnResult equip_set_submit(KilnOwner owner, const KilnSetRequestV1* r, KilnSetD
 namespace {
 
 // The storages a layout's cells name: their holders, sorted (the model reads them as more roots). A cell of another
-// player's storage is not added (the planner then answers NotHere); a storage whose persistence is unavailable makes the
-// layout unavailable (as a single equip from it).
+// player's storage is not added (the planner then answers NotHere); a storage that cannot be changed now is the planner's
+// Unavailable result (layout_writable_now, asked again in the program), as a single equip from it. False: more than
+// kMaxRoots storages (a refusal, a result).
 bool layout_roots(const KilnLayoutRequestV1& r, std::vector<uint32_t>* roots, char* why, size_t cap) {
     auto add = [&](uint64_t cell) {
         const uint32_t page = KILN_SLOT_INVENTORY(cell);
-        if (!storage_contains(page)) return true;
-        if (!storage_mutable(page)) return std::snprintf(why, cap, "player storage persistence is unavailable"), false;
-        if (!storage_actor(page, r.player)) return true;
+        if (!storage_contains(page) || !storage_actor(page, r.player)) return;
         if (const uint32_t root = storage_root(page)) roots->push_back(root);
-        return true;
     };
     for (uint32_t i = 0; i < r.slot_count; ++i) {
         const KilnLayoutSlotV1& e = r.slots[i];
-        if (e.worn_kind && !add(e.return_cell)) return false;
-        if (e.incoming_kind && !add(e.source_cell)) return false;
+        if (e.worn_kind) add(e.return_cell);
+        if (e.incoming_kind) add(e.source_cell);
     }
-    for (uint32_t k = 0; k < r.empty_count; ++k)
-        if (!add(r.empty_cells[k])) return false;
+    for (uint32_t k = 0; k < r.empty_count; ++k) add(r.empty_cells[k]);
     std::sort(roots->begin(), roots->end());
     roots->erase(std::unique(roots->begin(), roots->end()), roots->end());
     if (roots->size() > sets::kMaxRoots) return std::snprintf(why, cap, "a layout names cells of at most %u storages", sets::kMaxRoots), false;
@@ -1422,6 +1419,7 @@ bool layout_roots(const KilnLayoutRequestV1& r, std::vector<uint32_t>* roots, ch
 }
 
 bool layout_accepts_now(void*, uint64_t cell, uint32_t item, bool pide) { return storage_accepts(KILN_SLOT_INVENTORY(cell), item, pide, cell); }
+bool layout_writable_now(void*, uint64_t cell) { return storage_mutable(KILN_SLOT_INVENTORY(cell)); }
 
 }  // namespace
 
@@ -1452,7 +1450,9 @@ KilnResult equip_layout_submit(KilnOwner owner, const KilnLayoutRequestV1* r, Ki
         if (g_sets.size() >= kMaxSets) return KILN_ERR_BUFFER_TOO_SMALL;
     }
     std::vector<uint32_t> roots;
-    if (!layout_roots(*r, &roots, why, sizeof why)) return KILN_ERR_UNAVAILABLE;
+    char roots_why[160] = "";
+    const bool roots_ok = layout_roots(*r, &roots, roots_why, sizeof roots_why);
+    if (!roots_ok) roots.clear();  // refused below as a result, after the thread and scope checks of the capture
     sets::SnapEntry snap;
     sets::SnapStatus shape = sets::SnapStatus::Ok;
     const KilnResult rc = layout_capture(origin, r->player, roots, r->identity, r->world_epoch, r->process_session, &snap, &shape, why, sizeof why);
@@ -1485,7 +1485,11 @@ KilnResult equip_layout_submit(KilnOwner owner, const KilnLayoutRequestV1* r, Ki
     q.valid_through = snap.captured_step + sets::SnapStore::kTtl;
     const uint64_t ticket = q.ticket;
     sets::LayoutPlan plan;
-    if (shape != sets::SnapStatus::Ok) {
+    if (!roots_ok) {
+        plan.status = sets::LayoutPlan::Refused;
+        plan.refusal = KILN_SET_REFUSAL_SHAPE;
+        std::snprintf(plan.reason, sizeof plan.reason, "%s", roots_why);
+    } else if (shape != sets::SnapStatus::Ok) {
         plan.status = sets::LayoutPlan::Refused;
         plan.refusal = KILN_SET_REFUSAL_SHAPE;
         std::snprintf(plan.reason, sizeof plan.reason, "%s", why);
@@ -1493,6 +1497,7 @@ KilnResult equip_layout_submit(KilnOwner owner, const KilnLayoutRequestV1* r, Ki
         sets::LayoutRules rules;
         rules.slot_type = &sets_slot_type;
         rules.accepts = &layout_accepts_now;
+        rules.writable = &layout_writable_now;
         plan = sets::plan_layout(q.model, r->slots, r->slot_count, r->empty_cells, r->empty_count, rules);
     }
     {
@@ -1500,7 +1505,9 @@ KilnResult equip_layout_submit(KilnOwner owner, const KilnLayoutRequestV1* r, Ki
         if (plan.status == sets::LayoutPlan::NoChange) {
             g_sets_done.push_back(ended(std::move(q), sets::SetStatus::NoChange, 0, "", current_step()));
         } else if (plan.status != sets::LayoutPlan::Planned) {
-            const sets::SetStatus st = plan.status == sets::LayoutPlan::Stale ? sets::SetStatus::StaleSnapshot : sets::SetStatus::Refused;
+            const sets::SetStatus st = plan.status == sets::LayoutPlan::Stale         ? sets::SetStatus::StaleSnapshot
+                                       : plan.status == sets::LayoutPlan::Unavailable ? sets::SetStatus::Unavailable
+                                                                                      : sets::SetStatus::Refused;
             g_sets_done.push_back(ended(std::move(q), st, plan.refusal, plan.reason, current_step()));
         } else {
             g_sets.push_back(std::move(q));

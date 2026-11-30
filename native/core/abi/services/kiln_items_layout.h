@@ -12,7 +12,9 @@
  * cell), and, for a worn item, the cell it goes back to (its return cell). Plus up to 32 cells that must be empty now
  * (explicit empties). Every cell is one of the player's own: a backpack cell (a Generic page of the player's inventory
  * tree, the worn bag's pages included; not an equipment page, not an action bar) or a cell of one of the player's own
- * storages (kiln.items.storage). A return cell must be empty now, or be the source cell of an item the layout equips.
+ * storages (kiln.items.storage), never one an equipment selection names (an item selected where it lies, or a spent
+ * stack's empty cell: refusal NOT_HERE). A return cell must be empty now, or be the source cell of an item the layout
+ * equips.
  *
  * One request is ONE inventory transaction inside kiln_items_equip, in the same queue, decision and checks as an
  * equipment set (kiln_items.h "equipment sets"): FIFO with the player's single equips and sets, one PlayerEquippingEvent
@@ -29,10 +31,13 @@
  * Results (KilnLayoutResultV1): the set's statuses (KILN_SET_*). KILN_SET_INVARIANT_FAILURE with
  * KILN_SET_RESULT_MAY_HAVE_MUTATED is the indeterminate result: the transaction left the inventories neither as asked
  * nor as before, or the game faulted inside it; read the state back before retrying (equipment sets, layouts and single
- * equips are off until the server, or the hosting player's game, restarts). Every other status changed nothing, except
- * DONE (everything as asked). Saving: the worn gear is in the character, the storages in Kiln.Saves' store paired with a
- * witness of the character's captured inventory (docs/kiln/services/player-storage.md): both are captured at the next
- * save from the same game state; after a rejoin PlayerStorageStatus.Paired says whether the copy matched. */
+ * equips are off until the server, or the hosting player's game, restarts). KILN_SET_UNAVAILABLE without that flag:
+ * nothing changed (layouts went off, or a storage the layout names cannot be changed now: player storage persistence
+ * unavailable, or the storage going away; asked at the call and again inside the program, as a single equip from a
+ * storage cell). Every other status changed nothing, except DONE (everything as asked). Saving: the worn gear is in the
+ * character, the storages in Kiln.Saves' store paired with a witness of the character's captured inventory
+ * (docs/kiln/services/player-storage.md): both are captured at the next save from the same game state; after a rejoin
+ * PlayerStorageStatus.Paired says whether the copy matched. */
 #ifndef KILN_ITEMS_LAYOUT_H
 #define KILN_ITEMS_LAYOUT_H
 
@@ -118,8 +123,9 @@ typedef struct KilnItemsLayoutApiV1 {
     /* Checks the request now (tick thread, Pre or Post: KILN_ERR_WRONG_THREAD otherwise) against the player's inventory
      * tree and the storages its cells name, and queues it. KILN_OK with *ticket: `done` runs exactly once, on the tick
      * thread in Pre (or when the world stops), with a result valid during the call; a layout every entry of which holds
-     * already ends NO_CHANGE, a stale expectation STALE_SNAPSHOT (refusal STALE), a form Kiln refuses REFUSED, all three
-     * without a decision or a transaction, in the next Pre. KILN_ERR_INVALID_ARGUMENT: a malformed request (a slot outside
+     * already ends NO_CHANGE, a stale expectation STALE_SNAPSHOT (refusal STALE), a form Kiln refuses REFUSED (cells of
+     * more than 8 storages: refusal SHAPE), a storage that cannot be changed now UNAVAILABLE, all four without a decision
+     * or a transaction, in the next Pre. KILN_ERR_INVALID_ARGUMENT: a malformed request (a slot outside
      * 0-11, 13, 21, 22 or named twice, kinds and fields that disagree, a cell named twice in one role, an item both worn and
      * incoming, more than 20 slots or 32 empties, bad flags). KILN_ERR_NOT_FOUND: another process, world or life of the
      * player (the scope), or no such player. KILN_ERR_BUFFER_TOO_SMALL: 256 sets and layouts are waiting.

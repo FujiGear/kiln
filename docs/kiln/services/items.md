@@ -859,7 +859,7 @@ else if (!r.Ok) Log.Info($"{r.Status}: {r.Reason}");         // nothing changed
 | `CommitRolledBack` | no | the game's commit rolled back by itself; compared equal |
 | `Dropped` | no | never ran (the world stopped, the mod unloaded first, 250 steps) |
 | `Indeterminate` | no | **the indeterminate result**: neither as asked nor as before after the transaction, or the game faulted inside it. Read the gear and the storages back before retrying; sets, layouts and single equips are off until the server, or the hosting player's game, restarts (`EquipmentSetFaultedEvent`) |
-| `Unavailable` | no | layouts went off after the call, or the game faulted in a read before the transaction (nothing changed; sets and layouts off) |
+| `Unavailable` | no | nothing changed: layouts went off after the call, the game faulted in a read before the transaction (sets and layouts then off), or a storage the layout names cannot be changed now |
 
 The rules:
 - **Gear slots only.** Vanity, armour, the rings, the shield, the hook, the glider. Not the ranged weapon, arrow, spell
@@ -873,8 +873,12 @@ The rules:
   a byte comparison of the player's inventory tree and every storage the layout names; any difference is `Stale` and
   nothing runs. Slots the layout leaves out and cells it does not name stay as they are (checked after the commit).
 - **Cells.** A backpack cell (a Generic page of the player's own inventory tree, the worn bag's pages included; not an
-  equipment page, not an action bar) or a cell of one of the player's own storages (`PlayerStorage.Slot`). What lands in a
-  storage cell must pass that storage's filter, as every add into storage.
+  equipment page, not an action bar) or a cell of one of the player's own storages (`PlayerStorage.Slot`), never a cell an
+  equipment slot selects (an arrow, spell, bait or ranged weapon selected where it lies, also a spent stack's empty cell:
+  what lands there would be what that slot holds; `NotHere`). What lands in a storage cell must pass that storage's filter,
+  as every add into storage. A storage that cannot be changed now (player storage persistence unavailable, or the storage
+  going away) is `Unavailable`, checked at the call and again inside the transaction's program, as a single equip from a
+  storage cell; cells of more than 8 storages: `Refused` (`UnsupportedInventory`).
 - **Exchanges.** An item that returns into the cell its replacement comes from (the A -> B -> A case) passes through one
   free cell the layout names: an `ExpectEmpty` cell, or a `ReturnTo` cell that is still empty because its own item comes
   last. That cell is empty again (or holds its own item) at the end. Without one: `NoRoom`, before anything changes.
