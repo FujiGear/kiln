@@ -575,7 +575,9 @@ internal static unsafe class UiEngine
         lock (Lock) ss = _screens;
         var open = ss.Where(s => s.IsOpen && !s.Disposed).OrderBy(s => s.OpenedAt).ToArray();
         if (open.Length == 0) return;
-        if (UiBackdrop.FlatDim && open.Any(s => s.Options.DimBackground))  // else kiln.screen's backdrop is under them
+        // Kiln's plain layer where the backdrop is not drawn (UiBackdrop.FlatDim), and always behind a screen of a mod made before the
+        // backdrop that dims its background (as it was made)
+        if (open.Any(s => s.Options.DimBackground && (UiBackdrop.FlatDim || UiBackdrop.KeepsOwnDim(s))))
         {
             // a full-screen, input-less window behind the screens, in the player's look (lighter when it is translucent)
             ui.NextWindowPos(0, 0, 1);

@@ -96,30 +96,52 @@ public sealed unsafe class UiBackdropTests : IDisposable
     [Fact]
     public void TheSettingPicksTheMode()
     {
+        // only On asks kiln.screen: DimOnly is Kiln's own plain dim (no GPU pass, which costs as much as the blur on a weak GPU)
         Assert.Equal(UiBackdrop.Blur, UiBackdrop.ModeFor(BlurBehindMenus.On));
-        Assert.Equal(UiBackdrop.Dim, UiBackdrop.ModeFor(BlurBehindMenus.DimOnly));
+        Assert.Equal(UiBackdrop.None, UiBackdrop.ModeFor(BlurBehindMenus.DimOnly));
         Assert.Equal(UiBackdrop.None, UiBackdrop.ModeFor(BlurBehindMenus.Off));
         Assert.Equal(BlurBehindMenus.On, new BackdropSettings().BlurBehindMenus);
     }
 
-    [Fact]
-    public void WindowsThatTakeInputAndScreensThatDimWantIt()
+    private static ModContext Mod(string id, Version? builtFor)
     {
-        var input = new UiWindow("Ledger", _ => { }, new UiWindowOptions(), null);
-        var panel = new UiWindow("Tracker", _ => { }, new UiWindowOptions { Interactive = false }, null);
-        var dims = new UiScreen("Altars", _ => { }, new UiScreenOptions(), null);
-        var plain = new UiScreen("Map", _ => { }, new UiScreenOptions { DimBackground = false }, null);
-        Assert.False(UiBackdrop.Wanted([panel], []));
-        Assert.True(UiBackdrop.Wanted([panel, input], []));
-        input.Open = false;
-        Assert.False(UiBackdrop.Wanted([input], []));
-        Assert.False(UiBackdrop.Wanted([], [dims, plain]));  // not open yet
-        dims.Open();
-        plain.Open();
-        Assert.True(UiBackdrop.Wanted([], [dims]));
-        Assert.False(UiBackdrop.Wanted([], [plain]));
-        dims.Close();
-        plain.Close();
+        var m = HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", Path.GetTempPath()), 0, Path.GetTempPath());
+        m.BuiltForApi = builtFor;
+        return m;
+    }
+
+    [Fact]
+    public void OnlyKilnAndModsMadeForTheBackdropAskForIt()
+    {
+        // a published mod cannot opt out: its windows and screens show the world as they did
+        var old = Mod("old-editor", new Version(0, 2, 34));
+        var unknown = Mod("no-api", null);
+        var current = Mod("new-ledger", new Version(0, 2, 35));
+        var later = Mod("later", new Version(0, 3, 0));
+        Assert.True(UiBackdrop.ForOwner(null));  // Kiln's own
+        Assert.False(UiBackdrop.ForOwner(old));
+        Assert.False(UiBackdrop.ForOwner(unknown));
+        Assert.True(UiBackdrop.ForOwner(current));
+        Assert.True(UiBackdrop.ForOwner(later));
+        Assert.Equal(new Version(0, 2, 35), UiBackdrop.Since);
+
+        var oldWindow = new UiWindow("Equipment", _ => { }, new UiWindowOptions(), old);
+        var newWindow = new UiWindow("Ledger", _ => { }, new UiWindowOptions(), current);
+        Assert.False(UiBackdrop.Wanted([oldWindow], []));
+        Assert.True(UiBackdrop.Wanted([oldWindow, newWindow], []));
+        newWindow.NoBackdrop = true;  // UiWindowOptions.Backdrop false; Kiln's popups over game screens
+        Assert.False(UiBackdrop.Wanted([oldWindow, newWindow], []));
+
+        var oldScreen = new UiScreen("Altars", _ => { }, new UiScreenOptions(), old);
+        var newScreen = new UiScreen("Pets", _ => { }, new UiScreenOptions(), current);
+        oldScreen.Open();
+        newScreen.Open();
+        Assert.False(UiBackdrop.Wanted([], [oldScreen]));
+        Assert.True(UiBackdrop.KeepsOwnDim(oldScreen));  // its plain layer, as it was made, whatever the setting
+        Assert.True(UiBackdrop.Wanted([], [newScreen]));
+        Assert.False(UiBackdrop.KeepsOwnDim(newScreen));
+        oldScreen.Close();
+        newScreen.Close();
     }
 
     [Fact]
@@ -155,6 +177,26 @@ public sealed unsafe class UiBackdropTests : IDisposable
     private static void RecordDemand(uint n) => _demands?.Add(n);
 
     [Fact]
+    public void WindowsThatTakeInputAndScreensThatDimWantIt()
+    {
+        var input = new UiWindow("Ledger", _ => { }, new UiWindowOptions(), null);
+        var panel = new UiWindow("Tracker", _ => { }, new UiWindowOptions { Interactive = false }, null);
+        var dims = new UiScreen("Altars", _ => { }, new UiScreenOptions(), null);
+        var plain = new UiScreen("Map", _ => { }, new UiScreenOptions { DimBackground = false }, null);
+        Assert.False(UiBackdrop.Wanted([panel], []));
+        Assert.True(UiBackdrop.Wanted([panel, input], []));
+        input.Open = false;
+        Assert.False(UiBackdrop.Wanted([input], []));
+        Assert.False(UiBackdrop.Wanted([], [dims, plain]));  // not open yet
+        dims.Open();
+        plain.Open();
+        Assert.True(UiBackdrop.Wanted([], [dims]));
+        Assert.False(UiBackdrop.Wanted([], [plain]));
+        dims.Close();
+        plain.Close();
+    }
+
+    [Fact]
     public void AsksOnceWhileWantedAndLetsGo()
     {
         UiBackdrop.Frame(true);
@@ -171,12 +213,37 @@ public sealed unsafe class UiBackdropTests : IDisposable
     public void ASettingChangeAppliesWhileOpen()
     {
         UiBackdrop.Frame(true);
+        Assert.False(UiBackdrop.FlatDim);
+        Assert.False(UiBackdrop.MenuDim);  // blurred by kiln.screen
         UiBackdrop.SettingOverride = BlurBehindMenus.DimOnly;
         UiBackdrop.Frame(true);
+        Assert.Equal(new[] { UiBackdrop.Blur, 0u }, Calls());  // let go: Kiln's own plain dim, no GPU pass
+        Assert.True(UiBackdrop.FlatDim);
+        Assert.True(UiBackdrop.MenuDim);
         UiBackdrop.SettingOverride = BlurBehindMenus.Off;
         UiBackdrop.Frame(true);
-        Assert.Equal(new[] { UiBackdrop.Blur, UiBackdrop.Dim, 0u }, Calls());
-        Assert.True(UiBackdrop.FlatDim);  // Off: Kiln's own plain dim, as before
+        Assert.Equal(new[] { UiBackdrop.Blur, 0u }, Calls());
+        Assert.False(UiBackdrop.FlatDim);  // Off: nothing behind screens and windows
+        Assert.True(UiBackdrop.MenuDim);   // but the stand-alone menu keeps its dim: its text has no panel behind it
+        UiBackdrop.Frame(false);
+        Assert.False(UiBackdrop.MenuDim);
+        UiBackdrop.SettingOverride = BlurBehindMenus.On;
+        UiBackdrop.Frame(true);
+        Assert.Equal(new[] { UiBackdrop.Blur, 0u, UiBackdrop.Blur }, Calls());
+    }
+
+    [Fact]
+    public void WithoutKilnScreenOffIsStillNothing()
+    {
+        UiBackdrop.TableOverride = null;
+        UiBackdrop.SettingOverride = BlurBehindMenus.Off;
+        UiBackdrop.Frame(true);
+        Assert.False(UiBackdrop.FlatDim);
+        Assert.True(UiBackdrop.MenuDim);
+        UiBackdrop.SettingOverride = BlurBehindMenus.DimOnly;
+        UiBackdrop.Frame(true);
+        Assert.True(UiBackdrop.FlatDim);
+        Assert.Empty(Calls());
     }
 
     [Fact]

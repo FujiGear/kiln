@@ -938,11 +938,12 @@ internal static class ModManagerHost
         try
         {
             // the dimmed game behind: darker at the top and bottom, like the game's own menus (lighter for a translucent look);
-            // kiln.screen's backdrop (blurred and dimmed) in its place when it draws one (UiBackdrop)
+            // kiln.screen's backdrop (blurred and dimmed) in its place when it draws one (UiBackdrop.MenuDim: also with the setting Off,
+            // as this page has no panel behind its text)
             var k = GameColors.Backdrop;
-            if (UiBackdrop.FlatDim) ui.DrawRect(UiLayer.Background, 0, 0, w, h, GameColors.Night.WithAlpha((byte)(200 * k)));
+            if (UiBackdrop.MenuDim) ui.DrawRect(UiLayer.Background, 0, 0, w, h, GameColors.Night.WithAlpha((byte)(200 * k)));
             const int bands = 10;  // a little darker towards the top and the bottom edge, in soft steps
-            for (var i = 0; i < bands && UiBackdrop.FlatDim; i++)
+            for (var i = 0; i < bands && UiBackdrop.MenuDim; i++)
             {
                 var a = (byte)(5 * (bands - i) * k);
                 var y0 = MathF.Floor(h * 0.18f * i / bands);
