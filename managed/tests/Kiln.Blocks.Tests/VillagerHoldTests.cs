@@ -1157,6 +1157,81 @@ public sealed class VillagerHoldTests
     }
 
     [Fact]
+    public void ReturnsInFlightAndPendingDoNotBecomeUnreachableAttempts()
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        Look(g, h, 8);  // two stalls precede the game's move
+        var away = LabHome with { X = LabHome.X - 20 };
+        g.GameTeleports(away);
+        Look(g, h);
+        Assert.Single(g.Returns);
+        h.Start(V(), LabSpot, Timeout.InfiniteTimeSpan);  // keep the return in flight
+        Look(g, h, 2);
+        g.Lands(LabSpot);
+        Look(g, h);
+        g.GameTeleports(away);
+        Look(g, h);
+        Assert.Single(g.Returns);  // next return is pending the ten-second cooldown
+        Assert.Equal(2, g.Moved.Count);
+        h.Start(V(), LabSpot, Timeout.InfiniteTimeSpan);
+        Look(g, h, 5);
+        Assert.Single(g.Returns);
+        Look(g, h);
+        Assert.Equal(2, g.Returns.Count);
+        var sends = g.GoTos.Count;
+        Look(g, h, 20);  // even a long return in flight is not a stalled walk
+        Assert.Equal(sends, g.GoTos.Count);
+        g.Lands(LabSpot with { Y = LabSpot.Y + 6 });  // accepted ground-search landing, off the requested spot
+        Look(g, h, 20);
+        Assert.Equal(2, g.Moved.Count);  // Kiln's teleport is not a new game move
+        Assert.Equal(2, g.Returns.Count);
+        Assert.Equal(sends, g.GoTos.Count);
+        Assert.Empty(g.Unreachable);
+        Assert.Empty(g.Rays);
+    }
+
+    [Fact]
+    public void AttemptObservationReadsStateOncePerLookAndAnEmptyPumpReadsNothing()
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        Assert.Equal(1, g.StateReads);
+        for (var i = 0; i < 11; i++)
+        {
+            Look(g, h);
+            for (var tick = 0; tick < 60; tick++) h.Pump();  // no further look due
+        }
+        Assert.Equal(12, g.StateReads);
+        Assert.Empty(g.Rays);
+        Look(g, h);
+        Assert.Equal(13, g.StateReads);
+        Assert.Single(g.Rays);
+        h.End(E);
+        h.Clock = () => throw new InvalidOperationException("empty pump read the clock");
+        h.Session = () => throw new InvalidOperationException("empty pump read the session");
+        h.PositionOf = _ => throw new InvalidOperationException("empty pump read the world");
+        h.StateOf = _ => throw new InvalidOperationException("empty pump read a state");
+        h.GroundBelow = (_, _) => throw new InvalidOperationException("empty pump cast a ray");
+        for (var tick = 0; tick < 60; tick++) h.Pump();
+        Assert.Equal(13, g.StateReads);
+        Assert.Single(g.Rays);
+    }
+
+    [Fact]
+    public void AnArrivalEntirelyBetweenLooksCannotResetTheSampledStalls()
+    {
+        // This pins the sampling limit, not a path-query guarantee: the pump never observes the brief arrival.
+        var (g, h) = CannotWalk(LabSpot);
+        Look(g, h, 11);
+        g.Now += 500;
+        g.Positions[E] = LabSpot;
+        h.Pump();  // next look is not due
+        g.Now += 500;
+        g.Positions[E] = LabHome;
+        h.Pump();
+        Assert.Equal(3, Assert.Single(g.Unreachable).Attempts);
+    }
+
+    [Fact]
     public void TheEventNamesTheHoldingModAndUnloadEndsItsObservation()
     {
         var (g, h) = CannotWalk(LabSpot);

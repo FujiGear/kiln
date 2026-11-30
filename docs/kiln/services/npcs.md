@@ -841,6 +841,8 @@ not a guarantee that the proposed replacement spot is safe.
 
 The event is posted on the **server's tick thread**, only once for that spot until he reaches it or the spot changes.
 Reaching means within 4 m of the spot (or of Kiln's accepted return-teleport landing), observed by Kiln's hold pump.
+The once-a-second sampling can miss an arrival or interruption that starts and ends entirely between looks: this event
+reports the observed failed walks, not proof that the spot is unreachable.
 Renewing `HoldAt` at the same spot (less than 0.5 m away, the existing renewal tolerance) preserves the observation and
 notification state. `Release` followed by a new `HoldAt` is a new hold. Expiry, despawn, world stop and mod unload discard
 the observation with the hold. A villager who stays in Roam is not counted as stalled here; the game's unstuck teleports
