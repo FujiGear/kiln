@@ -627,6 +627,24 @@ def check_cursor_reported(side, image, doc, symbols, constants):
 
 
 
+def check_cursor_failures(side, image, doc, symbols, baseline):
+    # Review #12: a changed/ambiguous late site must switch off only its own feature, not the original waiver or its peer.
+    for name, feature in [("rules/CursorFlagsOccupied", "rules.cursor_occupied"),
+                          ("rules/CursorReported", "rules.cursor_reported")]:
+        spec = doc["symbols"][name]["find"][0]
+        at, _ = matches(image, symbols, spec)
+        size = parse(spec["pattern"])[2]
+        duplicate = image.text_va + len(image.text) - size
+        if "scope" in spec:
+            duplicate = symbols[spec["scope"]["symbol"]]["rva"] + spec["scope"]["size"] - size
+        check(duplicate >= at + size or duplicate + size <= at, name + " mutation does not overlap its pattern")
+        for edits, reason in [([(at, b"\x90")], "missing"),
+                              ([(duplicate, image.img[at:at + size])], "ambiguous")]:
+            _, _, features = Resolver(changed(image, edits), doc).run()
+            check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
+                  side + " " + reason + " " + name + " disables only " + feature)
+
+
 def run(side, path):
     tree = Tree(ROOT / "sigdb" / "symbols" / (side + ".json"))
     check(not tree.problems, side + " definition tree has no duplicate entries")
@@ -651,6 +669,7 @@ def run(side, path):
     check_boundaries(side, image, tree.doc, symbols)
     check_cursor(side, image, tree.doc, symbols)
     check_cursor_reported(side, image, tree.doc, symbols, constants)
+    check_cursor_failures(side, image, tree.doc, symbols, features)
     check_glide_stick(side, image, tree.doc, symbols, constants, features)
     check_glide_steer(side, image, tree.doc, symbols, constants, features)
     if side == "client":

@@ -8,6 +8,8 @@
 
 #include <cstdlib>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace kiln_rules_creative {
@@ -276,6 +278,46 @@ int main() {
     hk_reported(r);
     check(lookups == seen2, "no ServerCursor: nothing read");
 
+    // Review #12: each new switch alone, with every unrelated bit set, at every site (both server words too).
+    // The reported hook intentionally has no client-Kiln check: server rules also govern vanilla players' reports.
+    r.rax = reinterpret_cast<uintptr_t>(cursor);
+    for (const auto [switch_flag, bit] : {std::pair{KILN_RULES_IGNORE_TOO_FAR, 3u},
+                                       std::pair{KILN_RULES_IGNORE_OCCUPIED, 8u},
+                                       std::pair{KILN_RULES_IGNORE_SURFACE_ANGLE, 10u},
+                                       std::pair{KILN_RULES_IGNORE_TERRAIN_MATERIAL, 11u},
+                                       std::pair{KILN_RULES_IGNORE_WATER, 17u}}) {
+        const uint32_t expected = UINT32_MAX & ~(1u << bit);
+        const std::string label = "single waiver for bit " + std::to_string(bit);
+        rule = kDefault;
+        rule.flags = switch_flag;
+        flags = UINT32_MAX;
+        hk_stored(c);
+        check(flags == expected, label + ": stored site clears only that bit");
+        flags = UINT32_MAX;
+        hk_occupied(c);
+        check(flags == expected, label + ": collider site clears only that bit");
+        set_words(UINT32_MAX);
+        hk_reported(r);
+        check(word(0xc) == expected && word(0x10) == expected, label + ": reported site clears only that bit in both words");
+        entity = 9;
+        flags = UINT32_MAX;
+        hk_stored(c);
+        hk_occupied(c);
+        set_words(UINT32_MAX);
+        hk_reported(r);
+        check(flags == UINT32_MAX && word(0xc) == UINT32_MAX && word(0x10) == UINT32_MAX,
+              label + ": no rules for another player leaves every bit intact");
+        entity = 7;
+    }
+    rule = kDefault;
+    flags = UINT32_MAX;
+    set_words(UINT32_MAX);
+    hk_stored(c);
+    hk_occupied(c);
+    hk_reported(r);
+    check(flags == UINT32_MAX && word(0xc) == UINT32_MAX && word(0x10) == UINT32_MAX,
+          "default rules leave every bit intact at all sites, including vanilla reports");
+
     // A build without the later sites: only those are off, said so; rules/CursorFlagsStored is unaffected.
     installed.clear();
     have_late = false;
@@ -288,6 +330,27 @@ int main() {
     late = install_late(&api, 1, false, true, off);
     check(late == KILN_RULES_HOOK_CURSOR_REPORTED && off.find("rules.cursor_occupied") != std::string::npos,
           "a feature that did not resolve leaves only its own site off");
+
+    installed.clear();
+    off.clear();
+    late = install_late(&api, 1, true, false, off);
+    check(late == KILN_RULES_HOOK_CURSOR_OCCUPIED && installed.size() == 1 &&
+          off.find("rules.cursor_reported") != std::string::npos,
+          "a missing reported feature leaves the collider site on");
+    for (const auto [target, other, name] : {
+             std::tuple{fn_at() + kOccupiedAt, KILN_RULES_HOOK_CURSOR_REPORTED, "rules/CursorFlagsOccupied"},
+             std::tuple{reinterpret_cast<uintptr_t>(image + kReported), KILN_RULES_HOOK_CURSOR_OCCUPIED, "rules/CursorReported"}}) {
+        kiln::test::fail_target = target;
+        installed.clear();
+        logs.clear();
+        off.clear();
+        late = install_late(&api, 1, true, true, off);
+        check(late == static_cast<uint32_t>(other) && installed.size() == 1 && !off.empty(),
+              std::string(name) + " install refused: only that hook is off");
+        check(logs.size() == 1 && logs[0].find(name) != std::string::npos,
+              std::string(name) + " install refused: exactly one log names it");
+    }
+    kiln::test::fail_target = 0;
 
     // When the site is not there (another build) or kiln.hooks refuses it: off, and said so; never the entry instead.
     installed.clear();
