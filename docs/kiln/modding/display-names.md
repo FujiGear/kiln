@@ -115,13 +115,19 @@ other `DisplayName`:
 | `GemInfo` | a game gem's item name, a mod gem's name, derived from `Name` |
 | `SelectedEntity` | a player's name, Kiln's catalog, derived from `TemplateName` |
 | `PlacedProp`, `SchematicProp` | the name of the item it gives back, its template's `DisplayName`, derived from the template name |
+| `PetSnapshot`, `PetViewEntry` (since 0.2.0-dev.32) | a pet is a mod's thing: its definition's `Name` (Mod), else its creature's name (a game creature's `CreatureTemplate.DisplayName`: Kiln's catalog, else derived from the template name; a creature block's `Name`, else derived from its block name), else derived from the definition id (`my-mod:hound` is "Hound"). `Label` is the same name. The owner's game gets the server's name and source on `kiln:pets` |
+| `TamingItemChoice`, `TamingCostView`, `CostReceipt` (since 0.2.0-dev.32) | as `ItemInfo.DisplayName` ("Nothing" for no item); `TamingItemChoice.Label` leads with it ("Cat Food Bait x4") |
 
 Not given one, because they are already names for players or a mod's own text: `Player.Name` (the character's name),
 the definition types a mod fills in (`ItemDefinition`, `AbilityDefinition`, `RecipeDefinition`, `GemDefinition`,
-`GameDataClone`: their `DisplayName` is what the mod gives), `CreatureVariant.Name`, `TalentTree` and `TalentNode`
+`GameDataClone`: their `DisplayName` is what the mod gives; dev.32's `PetDefinition.Name`, `TamingDefinition`, `PetBlock`
+and `TamingBlock` too), `CreatureVariant.Name`, `TalentTree` and `TalentNode`
 (`UiText` names), the authoring blocks (`ItemBlock.Name`...). Types that only refer to a thing by id (`ItemId`,
-`KnowledgeInfo`, `GameplayRecipe`) are named through the thing: `Items.Get(id).DisplayName`, or `Items.DisplayName(id)`
-(a method of 0.2.0-dev.29.15 that still answers null for an id Kiln knows no name of).
+`KnowledgeInfo`, `GameplayRecipe`; dev.32's `ItemSelection`, `TamingProgress` and the native taming events, which name a
+creature by its entity) are named through the thing: `Items.Get(id).DisplayName`, `Spawn.Inspect(entity)?.DisplayName`,
+or `Items.DisplayName(id)` (a method of 0.2.0-dev.29.15 that still answers null for an id Kiln knows no name of). The
+Kiln ids of registry entries and views (`game:enemy_wildbeast_wolf`) are ids, not names: a registry entry has no
+`DisplayName` yet.
 
 ## Other languages
 

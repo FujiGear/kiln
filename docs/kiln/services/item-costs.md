@@ -69,7 +69,9 @@ left incomplete when the mod unloads (its continuations must not run); the cost 
 ## Receipts
 
 `CostReceipt(Item, Requested, Taken, Committed)` plus `RequestId`, `NativeTicket`, `Kind`, `Selection`, `State`,
-`Disposition`, `Refusal`, `Reason`, `DurabilityBefore`/`After`, `RefundOf`, `Step` and `WorldEpoch`.
+`Disposition`, `Refusal`, `Reason`, `DurabilityBefore`/`After`, `RefundOf`, `Step` and `WorldEpoch`. `DisplayName` (with
+`DisplayNameSource`) names the item for players, as `ItemInfo.DisplayName` does ("Nothing" for no item); it is worked
+out when read and is no part of the receipt's identity.
 
 | State | Means |
 |---|---|

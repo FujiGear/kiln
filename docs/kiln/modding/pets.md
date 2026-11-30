@@ -153,8 +153,13 @@ if (Capabilities.Is(Pets.DownedCapability))
 }
 r = await Pets.Release(who, pet, PetRequest.New());
 if (!r.Ok) Log.Info($"not released: {r.Refusal}");
-foreach (var p in Pets.Of(owner)) Log.Info($"{p.Label}: {p.Life} {p.Presence} {p.Health}/{p.HealthMax}");
+foreach (var p in Pets.Of(owner)) Log.Info($"{p.DisplayName}: {p.Life} {p.Presence} {p.Health}/{p.HealthMax}");   // "Hound: Ready Live 80/100"
 ```
+
+A pet's `DisplayName` (never empty, the name to show players) is its definition's `Name`, else its creature's name
+(Kiln's creature catalog, a creature block's `Name`, else one made from the template or block name), else one made from
+the definition id; `DisplayNameSource` says which, and `Label` is the same name
+([display names](display-names.md)).
 
 Every answer is a `PetResult` (`Ok`, `Reason`, the pet after it, cost receipts). Decide by `Refusal` (`PetRefusal.Capacity`,
 `PetRefusal.NotOwner`, ...), never by the `Reason` text, which is for logs. Requests run on the server's tick thread; `await`

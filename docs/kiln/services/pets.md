@@ -543,7 +543,10 @@ Table: `bind`, `activate`, `inspect_body`, `collect_dirty`, `retire_binding`, `d
 The server sends each owner in game their own pets' full snapshot on the channel `kiln:pets` v1 (never anyone else's,
 never to all): at most 5 per second while something changed, one a second as a keepalive; at most 64 KiB, 128 pets,
 384 bytes an entry, names 64 bytes, definition ids 128 bytes; a fresh random session token per join and a strictly
-increasing sequence. The client takes only the current session's increasing sequences (a delayed packet of an old
+increasing sequence. Each entry's name is the pet's `DisplayName` as the server made it (`PetViewEntry.Label` carries
+it, and its `DisplayNameSource` rides in bits 5-6 of the entry's flags, bits a reader before them ignores; a view from
+a server before dev.32's final release, which labelled a pet whose definition has no name with its definition id, shows
+the name made from the definition id instead). The client takes only the current session's increasing sequences (a delayed packet of an old
 connection never wins), goes Stale after 3 s without one (the bar hides), and clears on disconnect.
 
 ```csharp
@@ -560,7 +563,7 @@ dedicated server, a game without Kiln.Network or the renderer) they throw `KilnU
 them with `Capabilities.Is(Pets.HudClientCapability)`. `State` and `Options` read on every side.
 
 The built-in bar: at (0.03, 0.72) of the screen, 220 x UI scale wide, rows 24 x scale, at most 6 rows (live pets first,
-then anchors), name, health, Ready/Downed/Recovering and the channel's progress; recovery anchors as cyan world circles
+then anchors), the pet's `DisplayName`, health, Ready/Downed/Recovering and the channel's progress; recovery anchors as cyan world circles
 (UI markers only). Events: `PetOwnerViewChangedEvent`, `PetViewStateChangedEvent`, `PetHudOptionsChangedEvent` (client
 main thread). Disabling the bar changes nothing in the game. A vanilla client receives nothing (none is built for a game
 without Kiln or without `kiln:pets`) and sees the bodies as the game's creatures.

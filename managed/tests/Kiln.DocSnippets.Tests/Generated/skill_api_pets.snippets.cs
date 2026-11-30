@@ -67,7 +67,7 @@ if (Capabilities.Is(Pets.DownedCapability))
 }
 r = await Pets.Release(who, pet, PetRequest.New());     // for good: a tombstone until a save holds it
 if (!r.Ok) Log.Info($"not released: {r.Refusal}");
-foreach (var p in Pets.Of(key)) Log.Info($"{p.Label}: {p.Life} {p.Presence} {p.Health}/{p.HealthMax}");
+foreach (var p in Pets.Of(key)) Log.Info($"{p.DisplayName}: {p.Life} {p.Presence} {p.Health}/{p.HealthMax}");   // never empty, never an id
 #line default
         }
     }
@@ -91,7 +91,7 @@ Events.On<PetDowningEvent>(e =>                         // a down is coming: cho
     if (e.Pet.Definition == "my-mod:hound" && FarFromOwner(e.Pet)) e.Outcome = PetDownedOutcome.Release;
 });
 Events.On<PetRevivingEvent>(e => { if (OnCooldown(e.Owner)) e.Cancel(); });    // nothing was taken yet
-Events.On<PetRevivedEvent>(e => Log.Info($"{e.Change.After.Label} is back"));
+Events.On<PetRevivedEvent>(e => Log.Info($"{e.Change.After.DisplayName} is back"));
 #line default
         }
     }

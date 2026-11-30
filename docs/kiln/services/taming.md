@@ -72,7 +72,7 @@ schema is `schema/kiln-taming.schema.json` (kiln lint and the editor check `tami
 | `Taming.Advance(player, attempt, request, selection)` | Checks the token, range, target and threshold, and posts `TamingAdvancingEvent`. For the last step it also preflights the pet's slot and posts `TamingCommittingEvent`. It takes the exact cost and applies the step (`TamingStepChangedEvent`). After the last step it tames. |
 | `Taming.Retry(player, attempt, request)` | The cost-free retry of a deferred tame (`AwaitingCommit`): it checks again and binds, taking nothing. |
 | `Taming.Cancel(player, attempt, request)` | Ends the attempt, by its id: a request without a token cancels from a stale view; one with a token cancels only while it is current (`StaleStep`). Only its owner cancels it, an attempt id is never reused, and a cost in flight settles first. |
-| `Taming.Inspect(attempt)` / `Taming.Choices(player, attempt)` | Reads only: the attempt now, and the owner's slots that can pay the next step (as server selections: the first 256, with `Truncated` when more could pay). |
+| `Taming.Inspect(attempt)` / `Taming.Choices(player, attempt)` | Reads only: the attempt now, and the owner's slots that can pay the next step (as server selections: the first 256, with `Truncated` when more could pay). Each `TamingItemChoice` has the item's `DisplayName` and `DisplayNameSource` and a menu `Label` that leads with it ("Cat Food Bait x4"; the server's text, English on a dedicated server). |
 
 **Requests and tokens.** Every action takes a `TamingRequest(RequestId, Token)`, the one request shape of Kiln.Pets
 (`PetRequest(RequestId, ExpectedStateRevision)`) and Kiln.Taming: `TamingRequest.New(progress.Token)`. Each answer's
@@ -184,7 +184,8 @@ frame), `TamingClient.State` says whether it is current or stale (no keepalive f
 attempt id, the definition, the state, the steps done and in all, the next step's kind, the revision and server challenge
 (what a mod's own UI echoes back through its own request path), the time left (`TimeLeft`; a view saying more than an
 attempt can last, 3600 s, is malformed and refused), the target's server entity id
-(informational, never an entity to resolve on a client), the costs spent (at most 16) and the refunds held for the owner.
+(informational, never an entity to resolve on a client), the costs spent (at most 16, each `TamingCostView` with its
+item's `DisplayName`, named on the owner's game in its language) and the refunds held for the owner.
 An attempt that ended stays 5 s in the view, so the end state reaches the UI. A view never changes gameplay: every
 request is checked again on the server.
 
