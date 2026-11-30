@@ -287,6 +287,15 @@ void run() {
     game_visible = false;
     CHECK(!frame() && pushed.size() == 1, "hudline: the banner goes out from the update call; the answer stays the game's");
 
+    // A caller can prepare the two kinds separately. Only the draw-site bytes at the time
+    // lines are installed determine whether returning five bytes past the site is safe.
+    setup();
+    state_now(KILN_UI_HUDLINE_BANNER);
+    draw_site[0] = 0x90;  // no longer a call since the banner hook was installed
+    s = state_now(KILN_UI_HUDLINE_LINES);
+    CHECK(s.ready == KILN_UI_HUDLINE_BANNER && fake::mids.size() == 1,
+          "hudline: staged line preparation checks the current draw instruction before hooking it");
+
     // ---- faults and refusals ----
     setup();
     state_now(KILN_UI_HUDLINE_LINES);

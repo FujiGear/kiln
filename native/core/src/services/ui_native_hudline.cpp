@@ -108,27 +108,22 @@ bool returns_past(uintptr_t site) {
     return env().read && env().read(&b, site, 1) && (b == 0xE9 || b == 0xE8);
 }
 
-bool load_sites(std::string* why) {
-    uintptr_t update = 0, draw = 0, update_fn = 0, draw_fn = 0;
+bool load_update(std::string* why) {
+    uintptr_t update = 0, update_fn = 0;
     if (!sig_symbol("ui/LootLogXpUpdateCall", &update) || !sig_symbol("ui/XpLineUpdate", &update_fn))
         return *why = "LootLogWindow's call of the game's experience line (ui/LootLogXpUpdateCall) did not resolve", false;
     const uintptr_t target = call_target(update);
-    if (!target)  // the site stays unset: a later prepare for another kind looks again and cannot hook a call it lacks
+    if (!target)
         return *why = "ui/LootLogXpUpdateCall is not a call any more (another module patched it)", false;
+    // Either kind uses these fields on the UI thread. Resolve them once before publishing the update hook.
+    if (!sig_symbol("ui/UiApp", &g_l.ui_app) || !sig_constant("ui/ui.config", &g_l.config) || g_l.config < 0)
+        return *why = "the game's UI config did not resolve", false;
     g_l.update_site = update;
     g_l.update_fn = target;
     if (g_l.update_fn != update_fn)
         logf(KILN_LOG_INFO, "ui.hud: LootLogWindow's call of XpLineUpdate leads to 0x%llx, not the game's 0x%llx (another "
                             "module redirected it): Kiln calls through it", static_cast<unsigned long long>(g_l.update_fn),
              static_cast<unsigned long long>(update_fn));
-    if (sig_symbol("ui/LootLogXpDrawCall", &draw) && sig_symbol("ui/XpLineDraw", &draw_fn)) {
-        g_l.draw_site = draw;
-        g_l.draw_fn = call_target(draw);
-        if (g_l.draw_fn && g_l.draw_fn != draw_fn)
-            logf(KILN_LOG_INFO, "ui.hud: LootLogWindow's call of XpLineDraw leads to 0x%llx, not the game's 0x%llx (another "
-                                "module redirected it): Kiln calls through it", static_cast<unsigned long long>(g_l.draw_fn),
-                 static_cast<unsigned long long>(draw_fn));
-    }
     return true;
 }
 
@@ -136,21 +131,26 @@ bool load_lines(std::string* why) {
     Layout& l = g_l;
     uintptr_t margins = 0;
     int64_t text_obj = 0;
-    if (!l.draw_site || !l.draw_fn)
+    uintptr_t draw_fn = 0;
+    if (!sig_symbol("ui/LootLogXpDrawCall", &l.draw_site) || !sig_symbol("ui/XpLineDraw", &draw_fn) ||
+        !(l.draw_fn = call_target(l.draw_site)))
         return *why = "LootLogWindow's call of XpLineDraw (ui/LootLogXpDrawCall) did not resolve or is not a call", false;
+    if (l.draw_fn != draw_fn)
+        logf(KILN_LOG_INFO, "ui.hud: XpLineDraw leads to 0x%llx, not the game's 0x%llx: Kiln calls through it",
+             static_cast<unsigned long long>(l.draw_fn), static_cast<unsigned long long>(draw_fn));
     if (!sig_symbol("ui/UiChildFrame", &l.child) || !sig_symbol("ui/UiPlate", &l.plate) ||
         !sig_symbol("ui/UiNodeMargins", &l.margins_fn) || !sig_symbol("ui/XpLabelMargins", &margins) ||
         !sig_symbol("ui/NativeTextLine", &l.line) || !sig_symbol("ui/NativeTextDraw", &l.text_draw) ||
-        !sig_symbol("ui/UiFrameEnd", &l.frame_end) || !sig_symbol("ui/UiApp", &l.ui_app))
+        !sig_symbol("ui/UiFrameEnd", &l.frame_end))
         return *why = "a function of the label's recipe did not resolve", false;
-    if (!sig_constant("ui/ui.config", &l.config) || !sig_constant("ui/xp.textObj", &text_obj) ||
+    if (!sig_constant("ui/xp.textObj", &text_obj) ||
         !sig_constant("ui/xp.labelStyle", &l.style) || !sig_constant("ui/xp.textShown", &l.shown) ||
         !sig_constant("ui/xp.smallSize", &l.small) || !sig_constant("ui/xp.textNode", &l.node) ||
         !sig_constant("ui/xp.textFlags", &l.flags) || !sig_constant("ui/xp.textSize", &l.size))
         return *why = "a field of the label's recipe did not resolve", false;
     // the captures are relative to XpLineDraw's frame; the fields are the object's
     l.shown -= text_obj, l.node -= text_obj, l.flags -= text_obj, l.size -= text_obj;
-    if (l.config < 0 || l.style < 0 || l.small < 0 || l.shown < 0 || l.shown >= kTextObjectBytes || l.node < 0 ||
+    if (l.style < 0 || l.small < 0 || l.shown < 0 || l.shown >= kTextObjectBytes || l.node < 0 ||
         l.node + 8 > kTextObjectBytes || l.flags < 0 || l.flags + 2 > kTextObjectBytes || l.size < 0 ||
         l.size + 4 > kTextObjectBytes)
         return *why = "a field of the label's recipe lies outside the text object", false;
@@ -162,16 +162,16 @@ bool load_lines(std::string* why) {
 bool load_banner(std::string* why) {
     Layout& l = g_l;
     int64_t entry = 0;
-    if (!sig_symbol("ui/CenterMessagePush", &l.push) || !sig_symbol("ui/UiApp", &l.ui_app))
+    if (!sig_symbol("ui/CenterMessagePush", &l.push))
         return *why = "the centre messages' push (ui/CenterMessagePush) did not resolve", false;
-    if (!sig_constant("ui/ui.config", &l.config) || !sig_constant("ui/ui.data", &l.data) ||
+    if (!sig_constant("ui/ui.data", &l.data) ||
         !sig_constant("ui/center.ring", &l.ring) || !sig_constant("ui/center.head", &l.head) ||
         !sig_constant("ui/center.tail", &l.tail) || !sig_constant("ui/center.capacity", &l.capacity) ||
         !sig_constant("ui/center.entryBytes", &entry) || !sig_constant("ui/center.doorType", &l.door_type) ||
         !sig_constant("ui/center.doorSound", &l.door_sound))
         return *why = "a constant of the centre ring did not resolve", false;
     if (entry != kEntryBytes || l.capacity <= 0 || l.capacity > 64 || l.door_type < 0 || l.door_type > 16 ||
-        l.ring < 0 || l.head < 0 || l.tail < 0 || l.door_sound < 0 || l.data < 0 || l.config < 0)
+        l.ring < 0 || l.head < 0 || l.tail < 0 || l.door_sound < 0 || l.data < 0)
         return *why = "the centre ring's layout is not the one Kiln knows (a 0x58-byte entry, a type 0..16)", false;
     return true;
 }
@@ -252,12 +252,12 @@ void KILN_CALL on_update_call(KilnRegisters* r, void*) {
         return;
     }
     Site s;
-    s.armed = true;
+    s.armed = (ready & KILN_UI_HUDLINE_LINES) != 0;
     s.game = (rax & 0xFF) != 0;
     const double now = env().now_ms ? env().now_ms() : 0;
     bool banners = false;
     const bool on_screen = g_q->frame(now, &banners);
-    s.kiln = (ready & KILN_UI_HUDLINE_LINES) && g_draw_hooked == kOurs && on_screen;
+    s.kiln = s.armed && on_screen;
     t_site = s;
     if ((ready & KILN_UI_HUDLINE_BANNER) && banners) push_banner();
     r->rax = s.game || s.kiln ? 1 : 0;
@@ -267,8 +267,8 @@ void KILN_CALL on_update_call(KilnRegisters* r, void*) {
 void KILN_CALL on_draw_call(KilnRegisters* r, void*) {
     const Site s = t_site;
     t_site = Site{};
-    // no update call of Kiln's in this frame, or a site Kiln cannot return past: the game's own call runs
-    if (!s.armed || g_draw_hooked != kOurs) return;
+    // Only an update with the lines hook installed and published can arm this frame.
+    if (!s.armed) return;
     if (s.game) {
         uint64_t rax = 0;
         if (!env().call_game || !env().call_game(g_l.draw_fn, r->rcx, 0, &rax)) {
@@ -319,7 +319,7 @@ KilnResult KILN_CALL prepare(uint32_t kinds, KilnUiHudLineState* out) {
                     if (env().feature_open && env().feature_open(row)) open |= k;
                     else refuse(k, "its sigdb feature did not resolve on this game build, or the client gate holds it");
                 }
-                if (open && !g_l.update_site && !load_sites(&why)) {
+                if (open && g_update_hooked == kNotIn && !load_update(&why)) {
                     refuse(open, why.c_str());
                     open = 0;
                 }
