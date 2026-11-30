@@ -1708,6 +1708,27 @@ void a_start_below_the_last_worlds_range_warns(const std::string& dir) {
     g_stacks = levels(20);
     TreeView v1 = world();
     const std::string ha = plan_hash(plan_start(dir, &files, &v1));
+    {  // review-lg: an upgrade from an index written before level history existed, with the raising mod removed.
+        Files legacy = files;
+        json idx = json::parse(legacy.data["plans/index.json"]);
+        idx.erase("levels");
+        legacy.data["plans/index.json"] = idx.dump();
+        TreeView view = world();
+        stage::Env e = env_of(&view, &legacy, dir, &no_sections);
+        g_guard_calls = g_level_calls = 0;
+        e.stack_guard = [](std::string*) { ++g_guard_calls; return true; };
+        e.level_guard = [](std::string*) { ++g_level_calls; return true; };
+        stage::Runner migrated(std::move(e));
+        std::function<void(const Result&, bool)> report_world;
+        const Result* live_result = nullptr;
+        migrated.set_live([&](const stage::LiveHandoff& h) { report_world = h.report; live_result = h.result; });
+        migrated.run({}); migrated.finish({});
+        if (report_world && live_result) report_world(*live_result, true);
+        check(g_level_calls > 0 && g_guard_calls == 0,
+              "a legacy index without levels protects the last world's raised level after mod removal");
+        check(json::parse(legacy.data["plans/index.json"])["levels"]["items[game:plank].levels.max"] == 20,
+              "the last world's level maximum seeds persistent history when upgrading a legacy index");
+    }
     g_stacks = levels(15);
     TreeView v2 = world();
     PlanStart s = plan_start(dir, &files, &v2);

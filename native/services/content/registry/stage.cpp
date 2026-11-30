@@ -1945,6 +1945,21 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     // one lookup, nothing read (proof-2 N7: the table is about 1.9 MB); an env without data_exists reads it as before
     const bool ids_missing = d.env.read_data && d.env.write_data && !d.env.exe_sha256.empty() &&
                              (d.env.data_exists ? !d.env.data_exists(ids_rel) : !d.env.read_data(ids_rel));
+    // An index from before level history still names the last world's plan. Keep its known maxima before a removed
+    // raising mod leaves no current level edit (and no reason to read the base or enable protection otherwise).
+    if (!d.index.contains("levels") && d.index.contains("world") && d.env.read_data) {
+        const auto text = d.env.read_data("plans/" + d.index["world"]["plan"].get<std::string>() + ".json");
+        const json previous = text ? json::parse(*text, nullptr, false) : json();
+        if (previous.is_object() && previous.contains("values") && previous["values"].is_object()) {
+            json levels = json::object();
+            for (auto it = previous["values"].begin(); it != previous["values"].end(); ++it) {
+                FieldRef ref;
+                if (it.value().is_number() && field_ref_of(it.key(), &ref) && ref.registry == "items" && ref.field == "levels.max")
+                    levels[it.key()] = it.value();
+            }
+            d.index["levels"] = std::move(levels);
+        }
+    }
     // the highest max stack a world ever started with, per item (plans/index.json "stacks", never lowered: a save that world
     // wrote can hold such stacks), against this start's value, else the base's: lower, and a save can hold bigger stacks than
     // this start allows (saves.h stackCut)
