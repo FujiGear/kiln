@@ -145,9 +145,9 @@ public sealed class NetPeer
     /// <summary>Whether the peer has channel <paramref name="name"/> (with a matching version).</summary>
     public bool HasChannel(string name) => Channels.ContainsKey(name);
 
-    internal readonly Dictionary<string, ushort> Channels = new(StringComparer.Ordinal);  // name -> id used on the wire
+    internal volatile Dictionary<string, ushort> Channels = new(StringComparer.Ordinal);  // name -> id used on the wire
     internal Dictionary<string, string> Declared = new(StringComparer.Ordinal);            // server role: client's channels (name -> version)
-    internal readonly Dictionary<ushort, string> ChannelNames = new();                    // client role: id -> name
+    internal volatile Dictionary<ushort, string> ChannelNames = new();                    // client role: id -> name
     internal readonly Dictionary<uint, Reassembly> Partial = new();
     internal uint NextSeq;
     internal int HelloAttempts;

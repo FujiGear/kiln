@@ -39,6 +39,39 @@ public sealed partial class ChannelReadyTests
     }
 
     [Fact]
+    public void Opening_a_channel_in_ServerReady_raises_client_channel_ready_once()
+    {
+        var count = 0;
+        void OpenLate(NetPeer server)
+        {
+            var ch = Open("ember:welcome");
+            ch.Ready += peer => { if (peer.IsServer) count++; };
+        }
+        NetEngine.ServerReadyHandlers.Add(OpenLate);
+        try
+        {
+            Join();
+            ClientTimers();
+            Assert.Equal(1, count);
+        }
+        finally { NetEngine.ServerReadyHandlers.Remove(OpenLate); }
+    }
+
+    [Fact]
+    public void Readers_keep_a_complete_routing_table_while_a_new_one_is_built()
+    {
+        Open("ember:existing");
+        var peer = Join();
+        var serverRoutes = peer.Channels;
+        var clientRoutes = NetEngine.ServerLink!.Channels;
+        Open("ember:new");
+        Assert.False(serverRoutes.ContainsKey("ember:new"));
+        Assert.False(clientRoutes.ContainsKey("ember:new"));
+        Assert.True(peer.HasChannel("ember:new"));
+        Assert.True(NetEngine.ServerLink.HasChannel("ember:new"));
+    }
+
+    [Fact]
     public void A_handler_goes_with_its_channel_and_a_closed_channel_raises_nothing()
     {
         var ch = Open("ember:closed");

@@ -25,8 +25,8 @@ internal static class NetEngine
     private static NetPeer[] _serverSnapshot = [];
 
     // client role (main thread)
-    private static NetPeer? _link;
-    private static List<Wire.ChannelEntry> _serverTable = [];
+    private static volatile NetPeer? _link;
+    private static volatile List<Wire.ChannelEntry> _serverTable = [];
     private static NetServerAdvert? _serverAdvert;
 
     internal static readonly OwnedHandlers<Action<NetPeer>> ServerReadyHandlers = new();
@@ -706,16 +706,17 @@ internal static class NetEngine
     /// the player hosting this world is this process: it has every channel open here, before its HELLO says so (EMBER #5).</summary>
     private static List<NetChannel> RemapServerChannels(NetPeer p)
     {
-        var before = p.Channels.Keys.ToHashSet(StringComparer.Ordinal);
-        p.Channels.Clear();
+        var before = p.Channels;
+        var routes = new Dictionary<string, ushort>(StringComparer.Ordinal);
         var hostsOwnGame = IsHostsOwnGame(p);
         var added = new List<NetChannel>();
         foreach (var ch in AllChannels())
             if (hostsOwnGame || (p.Declared.TryGetValue(ch.Name, out var v) && v == ch.Version))
             {
-                p.Channels[ch.Name] = ch.ServerId;
-                if (!before.Contains(ch.Name)) added.Add(ch);
+                routes[ch.Name] = ch.ServerId;
+                if (!before.ContainsKey(ch.Name)) added.Add(ch);
             }
+        p.Channels = routes;
         return added;
     }
 
@@ -1106,7 +1107,7 @@ internal static class NetEngine
                     else if (replayError is not null) Log(LogLevel.Warn, "effect replay sync: " + replayError);
                 }
                 _serverTable = w.Channels.ToList();
-                var added = RemapClientChannels(link);  // none the first time: the link is not Ready yet
+                var added = RemapClientChannels(link);
                 link.State = NetPeerState.Ready;
                 _serverAdvert = NetAdvertise.Parse(w.Properties, w.KilnVersion);
                 if (first)
@@ -1115,7 +1116,6 @@ internal static class NetEngine
                                        (w.Warnings.Count > 0 ? "; " + string.Join("; ", w.Warnings.Take(4)) : ""));
                     LastServer.Record(_serverAdvert.Present ? "welcome" : "vanilla", null, _serverAdvert, w.KilnVersion);
                     ServerReadyHandlers.Raise(h => h(link), "Network.ServerReady");
-                    added = AllChannels().Where(c => link.Channels.ContainsKey(c.Name)).ToList();
                 }
                 NetChannelReady.Raise(link, added);  // after Network.ServerReady: each channel that reaches the server now
                 break;
@@ -1170,29 +1170,34 @@ internal static class NetEngine
     /// only once a CHANNELS frame arrived, which the game's own receive loop could free; EMBER #5).</summary>
     private static List<NetChannel> RemapClientChannels(NetPeer link)
     {
-        var before = link.Channels.Keys.ToHashSet(StringComparer.Ordinal);
-        link.Channels.Clear();
-        link.ChannelNames.Clear();
-        if (HostingHere)
+        var hosted = HostingHere;
+        lock (Lock)
         {
-            // this process's own table (the server's copy could still name a channel closed and opened again under an older id)
-            foreach (var ch in AllChannels())
+            // A mod can open a channel while the main thread processes WELCOME or CHANNELS.
+            // Serialize the writers and publish complete dictionaries to the send and receive paths.
+            var before = link.Channels;
+            var routes = new Dictionary<string, ushort>(StringComparer.Ordinal);
+            var names = new Dictionary<ushort, string>();
+            var added = new List<NetChannel>();
+            void Include(NetChannel ch, ushort id)
             {
-                link.Channels[ch.Name] = ch.ServerId;
-                link.ChannelNames[ch.ServerId] = ch.Name;
+                routes[ch.Name] = id;
+                names[id] = ch.Name;
+                if (!before.ContainsKey(ch.Name)) added.Add(ch);
             }
-        }
-        else
-        {
-            foreach (var e in _serverTable)
+            if (hosted)
             {
-                var ch = ByName(e.Name);
-                if (ch is null || ch.Version != e.Version) continue;
-                link.Channels[e.Name] = e.Id;
-                link.ChannelNames[e.Id] = e.Name;
+                foreach (var ch in Open_) Include(ch, ch.ServerId);
             }
+            else
+            {
+                foreach (var e in _serverTable)
+                    if (ByName(e.Name) is { } ch && ch.Version == e.Version) Include(ch, e.Id);
+            }
+            link.ChannelNames = names;
+            link.Channels = routes;
+            return added;
         }
-        return link.State == NetPeerState.Ready ? AllChannels().Where(c => link.Channels.ContainsKey(c.Name) && !before.Contains(c.Name)).ToList() : [];
     }
 
     // ------------------------------------------------------------------------------------------------------------
