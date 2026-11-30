@@ -2178,3 +2178,32 @@ and captions use its bounded permanent text store. A budget/duplicate refusal th
 missing capability/layout/hooks throw `KilnUnavailableException`. Unload or five consecutive callback faults
 removes a button. Commerce and factory screens, an unknown chest target, or a missing client session draw no
 mod button. Actual row sizing, visual placement and controller navigation remain unverified in-game.
+
+## Game-look foundation (experimental)
+
+Since 0.2.0-dev.32.2, experimental (`KILNX033`, opt in with `<NoWarn>$(NoWarn);KILNX033</NoWarn>`). The foundation of
+Kiln's redesigned in-game UI, which takes the game's own look. Mods can use it now; Kiln's menu, its default window
+chrome, toasts and widgets are built on it. Everything of the game's (its font, its UI textures, its UI sounds) is read
+from the player's own game files at run time. Where something cannot be read, the UI stays usable: flat colours, the
+system font, no sound.
+
+- **Tokens.** `UiGameLook.Tokens` is the design as one object. Use `this[UiToken]` for colours, `TypeOf(GameTextStyle)`
+  for the type scale, `Metric(UiMetric)` for sizes in UI units, and `Motion(UiMotion)` / `Ease(...)` for durations and
+  easings. It includes the player's text scale, reduced motion and sound switch. `ui.TokenOverride(new UiTokenOverride()
+  .SetColor(UiToken.Gold, ...))` changes tokens for what your callback draws, until the scope ends.
+- **Plain ImGui windows in the game look.** `using (ui.TokenLook()) { ... }` styles the widgets drawn inside from the
+  tokens: opaque surfaces, square corners, the design's paddings at the UI scale, and the game's font at the body size.
+- **One UI scale.** `UiGameLook.Scale.Scale` is the game's own pixels per UI unit times the player's Kiln size. The
+  game's value follows its 1920x1080 canvas and its UI-scale setting. A size in UI units times it gives pixels.
+- **Type.** `GameTextStyle.UiScreenTitle` to `UiPlaceholder` is the design's type scale in the game's Harmonique
+  Display, including its italic faces (`UiFont.GameItalic`, `GameBoldItalic`). Draw it with `ui.StyledText` in a window
+  or `RenderDraw.GameText` on the overlay, and measure it with `ui.MeasureStyledText`.
+- **The game's art.** `UiGameLook.Art(UiArt.FrameFull)` looks up a piece by Kiln's name. `UiGameLook.ArtAt(path)`
+  takes any texture field of the game's UI configuration (`"inputAssets.gamepadButtons.xbox.faceBottom"`). Draw art
+  with `ui.NineSlice(art, x0, y0, x1, y1, tint)`: the corners keep their shape, and most of the game's shapes are white
+  masks that `tint` colours. Your own PNG frames use `ui.NineSliceImage`. When `State` is not `Ready`, draw a flat
+  fallback.
+- **Sounds.** `UiGameLook.PlaySound(UiSound.Confirm)` plays the game's own UI sound on its UI scene. The player's UI
+  volume and Kiln's sound switch apply, and hover has the game's 1-second cooldown.
+
+Native plugins have the same through the `kiln.ui.theme` service (`native/core/abi/services/kiln_ui_theme.h`).
