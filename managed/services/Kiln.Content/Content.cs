@@ -51,6 +51,7 @@ public static unsafe partial class Content
     {
         _ = T;
         ContentCaps.Rows.Ensure();
+        ContentRegistryNames.Register();  // the names of the recipes, perks, buffs and materials registries' entries (dev.32)
     }
 
     /// <summary>The native service is loaded (capability <c>kiln.content</c>).</summary>

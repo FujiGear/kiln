@@ -42,6 +42,10 @@ internal static unsafe class ItemCatalog
         return d;
     }
 
+    /// <summary>Every item of the catalog Kiln ships (Data/items.tsv): its id and debug name (since 0.2.0-dev.32: the
+    /// registries' ids of a game without a world's item list, ItemRegistryNames). Any thread.</summary>
+    public static IEnumerable<(uint Id, string Debug)> ShippedDebugNames() => ShippedNames().Values.Select(static s => (s.Id, s.Debug));
+
     /// <summary>The English name of a game item in the catalog Kiln ships (Data/items.tsv), or null. Any thread.</summary>
     public static string? ShippedName(uint id) => ShippedNames().TryGetValue(id, out var s) && s.Name.Length > 0 ? s.Name : null;
 

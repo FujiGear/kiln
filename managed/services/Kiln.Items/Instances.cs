@@ -499,6 +499,8 @@ internal static class ItemsStartup
 {
     static ItemsStartup()
     {
+        // the names of the items, loot and stations registries' entries (dev.32 displayname-reg)
+        ItemRegistryNames.Register();
         // tool wear (dev.28): rule changes are raised from the first tick, also those of native plugins where no mod set a rule
         Items.ToolWear.WatchRules();
         // gear (the equipment wave): the game's own enhancement and level changes, read while a gear event has subscribers
