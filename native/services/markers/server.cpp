@@ -875,8 +875,11 @@ KilnResult Server::peer_up(const KilnMarkerPeer& p) {
             // per-player layer stays; Send(player) resolves the current id at admission (review question, 2026-11-22).
             const bool gained = !(l->flags & kHasPlayer) && (p.flags & kHasPlayer);
             if (l->record_schema != schema) {
-                reset_data(*l); // do not retry packets encoded in the previous schema
+                reset_data(*l);
+                // reset_data preserves control packets; their headers also carry the old schema.
+                l->outbox.clear();
                 l->record_schema = schema;
+                if (l->hello) welcome(*l);
             }
             l->route = p.route;
             l->entity = p.entity;
