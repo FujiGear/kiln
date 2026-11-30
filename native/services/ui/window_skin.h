@@ -371,6 +371,35 @@ std::vector<Span> wrap(std::string_view s, float max_w, Width&& width, size_t ma
     return out;
 }
 
+// A toast's lines: its title (`tw` measures the bold title) in at most `title_max` lines, its body (`bw`) in at most
+// `body_max`, each cut with an ellipsis (`tell`, `bell` wide) when longer. A toast without a body whose title needs more
+// lines (Hud.Toast's one-line text: every older mod's toast is a sentence of its own) goes on in the body's lines, in the
+// body's style: body_in_title, and the body's spans are into the title's text. Nothing is cut that the body has room for.
+struct ToastLines {
+    std::vector<Span> title, body;
+    bool body_in_title = false;
+};
+template <class TW, class BW>
+ToastLines toast_lines(std::string_view title, std::string_view body, float room, TW&& tw, BW&& bw, size_t title_max, size_t body_max,
+                       float tell, float bell) {
+    ToastLines l;
+    l.title = wrap(title, room, tw, title_max, tell);
+    if (!body.empty()) {
+        l.body = wrap(body, room, bw, body_max, bell);
+        return l;
+    }
+    if (l.title.empty() || !l.title.back().ellipsis) return l;
+    // where the title's next line would start: the rest is the body
+    const std::vector<Span> more = wrap(title, room, tw, title_max + 1, 0);
+    if (more.size() <= title_max) return l;
+    l.title.assign(more.begin(), more.begin() + static_cast<std::ptrdiff_t>(title_max));
+    const size_t at = more[title_max].at;
+    l.body = wrap(title.substr(at), room, bw, body_max, bell);
+    for (Span& sp : l.body) sp.at += at;
+    l.body_in_title = true;
+    return l;
+}
+
 }  // namespace kui::skin
 
 // ---- window_skin.cpp's entry points (kiln.ui) ----

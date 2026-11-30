@@ -338,6 +338,36 @@ static void wrap() {
     CHECK(skin::wrap(big, 300, mono).size() > 1000);
 }
 
+// A toast's lines: a title and a body; a long one-line toast (every published mod's: Hud.Toast has no title) goes on in
+// the body's lines instead of being cut after the title's two
+static void toast_lines() {
+    auto big = [](std::string_view v) { return 20.0f * static_cast<float>(v.size()); };  // the bold title, wider
+    // fits: a title and a body as given
+    auto l = skin::toast_lines("Altar pinned", "Cinderwatch is marked.", 300, big, mono, 2, 4, 60, 30);
+    CHECK(l.title.size() == 1 && l.body.size() == 1 && !l.body_in_title);
+    // a long sentence with no body: two title lines, the rest in the body's lines, nothing cut, nothing lost
+    const std::string_view s = "Placed through the game's own building input; this server can't confirm it (it has no More Flame Altars 0.5.0).";
+    l = skin::toast_lines(s, "", 300, big, mono, 2, 4, 60, 30);
+    CHECK(l.title.size() == 2 && !l.title[0].ellipsis && !l.title[1].ellipsis && l.body_in_title && !l.body.empty());
+    std::string all;
+    for (const auto& x : l.title) all += std::string(s.substr(x.at, x.len)) + " ";
+    for (const auto& x : l.body) all += std::string(s.substr(x.at, x.len)) + " ";
+    CHECK(all.find("0.5.0).") != std::string::npos && !l.body.back().ellipsis);
+    CHECK(l.body.front().at >= l.title.back().at + l.title.back().len);  // the body starts after the title, in the title's text
+    for (const auto& x : l.body) CHECK(mono(s.substr(x.at, x.len)) <= 300);
+    // longer still: the body's last line is cut with the ellipsis
+    std::string huge;
+    for (int k = 0; k < 60; ++k) huge += "word ";
+    l = skin::toast_lines(huge, "", 300, big, mono, 2, 4, 60, 30);
+    CHECK(l.title.size() == 2 && l.body.size() == 4 && l.body.back().ellipsis);
+    // with a body of its own, the title is cut as before
+    l = skin::toast_lines(s, "Body.", 300, big, mono, 2, 4, 60, 30);
+    CHECK(l.title.size() == 2 && l.title[1].ellipsis && !l.body_in_title && l.body.size() == 1);
+    // empty: one title line, no body
+    l = skin::toast_lines("", "", 300, big, mono, 2, 4, 60, 30);
+    CHECK(l.title.size() == 1 && l.body.empty());
+}
+
 // The tone icons are the game's: Error is its cross ("missing"), not the empty box of an unmet requirement
 static void tone_art() {
     CHECK(std::string(skin::kToneArt[KILN_UI_CHROME_TONE_INFO]) == "icons.genericIcons.infoCircle");
@@ -355,6 +385,7 @@ int main() {
     stacking();
     sizes();
     wrap();
+    toast_lines();
     tone_art();
     std::printf("window_skin_test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

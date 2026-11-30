@@ -438,6 +438,7 @@ std::vector<uint64_t> g_sounded;  // ids whose entrance sound played (pruned to 
 struct Laid {
     float w = 0, h = 0;                    // units
     std::vector<skin::Span> title, body;   // wrapped lines
+    bool body_in_title = false;            // the body's lines are the rest of a long title (skin::toast_lines)
 };
 
 // A notice's text as drawn: a mod's text beyond what four lines can show is never measured (cut at a character's start)
@@ -469,8 +470,11 @@ Laid lay_out(const KilnUiChromeToast& e, float s, float ts) {
     const float room = skin::toast_text_w();
     auto tw = [&](std::string_view v) { return text_w(KILN_TEXT_STYLE_UI_LIST_NAME, v, units::kToastTitle, s) / s; };
     auto bw = [&](std::string_view v) { return text_w(KILN_TEXT_STYLE_UI_SECONDARY, v, units::kToastBody, s) / s; };
-    l.title = skin::wrap(title, room, tw, 2, tw("\xE2\x80\xA6"));
-    if (!body.empty()) l.body = skin::wrap(body, room, bw, static_cast<size_t>(units::kToastBodyLines), bw("\xE2\x80\xA6"));
+    skin::ToastLines tl = skin::toast_lines(title, body, room, tw, bw, 2, static_cast<size_t>(units::kToastBodyLines), tw("\xE2\x80\xA6"),
+                                            bw("\xE2\x80\xA6"));
+    l.title = std::move(tl.title);
+    l.body = std::move(tl.body);
+    l.body_in_title = tl.body_in_title;
     l.w = units::kToastWidth;
     l.h = skin::toast_height(l.title.size(), l.body.size(), ts);
     return l;
@@ -512,7 +516,7 @@ void draw_toast(ImDrawList* d, const KilnUiChromeToast& e, const Laid& l, const 
     draw_lines(d, KILN_TEXT_STYLE_UI_LIST_NAME, title, l.title, x, y, units::kToastTitle, units::kToastTitle * units::kLine * ts, s,
                with_alpha(c[KILN_UI_TOKEN_INK], alpha));
     y += (std::max<size_t>(1, l.title.size()) * units::kToastTitle * units::kLine * ts + units::kToastTitleGap) * s;
-    const std::string_view body = view(e.body, kBodyBytes);
+    const std::string_view body = l.body_in_title ? title : view(e.body, kBodyBytes);
     draw_lines(d, KILN_TEXT_STYLE_UI_SECONDARY, body, l.body, x, y, units::kToastBody, units::kToastBody * units::kLine * ts, s,
                with_alpha(c[KILN_UI_TOKEN_SUB], alpha));
     // Kiln's ember diamond in the corner: the notice is Kiln's
