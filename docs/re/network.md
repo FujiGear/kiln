@@ -124,12 +124,14 @@ Read for the hung stop of 2026-11-25 (dev31 out/server-stop-hang). **[static]**:
   (a) is reliable and large (mode 3), (b) has sockets for every connection on both sides, (c) has no handler on
   either side and at either level (machine and player). Unused by the game in this build.
 - **Server**: a mid-function hook right after `SyncSockets` returns inside `ServerReceive` (`net/SyncReturn`; the
-  GameServer is in r13) drains channel 12 of every machine in the 17 slots before the game's loop reads it, so the
-  game never sees a Kiln frame; frames are delivered in the next Pre (same server frame). Sends: `SessionAlloc` with
+  GameServer is in r13) drains channel 12 of every machine in the 17 slots before the game's loop reads it; since
+  0.2.0-dev.32 a second mid hook on the loop's read call takes what came after that drain, so the game never sees a Kiln
+  frame (below, "The game's loops read channel 12 too"); frames are delivered in the next Pre (same server frame). Sends: `SessionAlloc` with
   the socket's maximum, copy, set the size, `SessionCommit`, on the tick thread. Peers are machine handles; a peer's
   player comes from the record whose `+0x04` is that handle.
 - **Client**: a hook on `ClientReceive` drains channel 12 of the server machine socket (`*(*(gc+0x180)+0x18))[12]`)
-  before the game's loop and flushes Kiln's outgoing frames there (main thread, GameClient known to be alive).
+  before the game's loop and flushes Kiln's outgoing frames there (main thread, GameClient known to be alive); since
+  0.2.0-dev.32 a mid hook on the loop's read call takes what came after that drain (below).
 - **Vanilla peers**: a Kiln client on a vanilla server: its HELLO costs one warning line on the server per attempt
   ("invalid machine message on channel"); Kiln stops after 3 attempts and treats the server as vanilla. A vanilla
   client on a Kiln server never sends a HELLO; Kiln never sends it anything on channel 12 (and if it did, the client
@@ -146,6 +148,44 @@ Read for the hung stop of 2026-11-25 (dev31 out/server-stop-hang). **[static]**:
   - Both vanilla cases were runtime-unverified when written; with Kiln on both sides the lab server logged no "invalid
     machine message" line at all, so the drain runs before the game's loop. A vanilla client has since joined a Kiln
     server (section "Vanilla clients on a Kiln server").
+- **The game's loops read channel 12 too** **[static] [log]** (client 26430625, server 26430253; found 2026-11-30, fixed
+  in 0.2.0-dev.32). The drain before the loop was not enough: frames that arrived after it were read and freed by the
+  game.
+  - The received lists are filled on another thread. `SessionRead` (client `0xa6f380` → `0xa6f430`; server `0xa03220`)
+    pops the socket's received list (`socket+0xa8`/`+0xb0`) under a spin lock at `socket+0xa0` (try `0x8b8ad0`, yield
+    `0x8bb350`, released with `xchg`) and `lock dec [socket+0x11c]`. The producer (client `0xa75c40`, called from
+    `0xa7381f`) appends under the same lock with `lock inc [socket+0x11c]`. So messages land while the main or server
+    thread runs the game's loop.
+  - Client `ClientReceive` `0x874ed0`: edi = 0..24 (skips 14 at `0x874f36`, 17 at `0x874f3f`); first read
+    `0x874f64` = `SessionRead(rcx = &res [rbp-0x30], rdx = session, r8 = sockets[rsi])`; switch at `0x874f89` (u32 RVA
+    table `0x876328`): channels 8-13 (12 included) go to `0x875641` = `SessionFree` (`0x87564f`), then the next read
+    (`0x87566a`) until empty. No log, no counter.
+  - Server `ServerReceive` `0x7bdb20` (a host's copy `0xe61620`): for each machine in the session's list (`rdi`, handle in
+    `r9d`), esi = 0..24 with `r14 = esi * 8` (skips 14, 17); one read site `0x7bdc15` (host `0xe61715`) for the first and
+    every later read of a channel (`jmp 0x7bdbe0` after each free; next channel `inc esi; add r14, 8` at `0x7be107`).
+    Channel 12's case warns `[server] Received invalid machine message on channel 'Debug'.` (12 is the game's
+    `Debug` channel: the channel enum's value table at server rva `0x1119460`: `Knowledge` 10, `LogicGraph` 11, `Debug` 12,
+    `EcsReset` 13) and frees.
+  - Seen: the live server's game logs (26430253) have 82 such warnings across sessions with Kiln clients, mid-session.
+    Each one was a Kiln frame from a client lost to the game. The client frees silently; the owner's join of 2026-11-30
+    00:00:51 lost every frame of the step that sent the Welcome, after the Welcome: the `kiln:speed` items, the
+    `kiln:server-ui` and `kiln:ui-command` hellos. Kiln.Network counted nothing on either side, because the frames
+    never reached kiln.net. While the world loads, the loop works the voxel and ECS channels (2-6) first, so the
+    window between Kiln's drain and the game's read of channel 12 is long.
+  - The fix (0.2.0-dev.32): a mid hook on the loop's read call (`net/ClientMachineRead` `0x874f64`;
+    `net/ServerMachineRead` server `0x7bdc15`, host `0xe61715`; the patterns are `@net.client_read` and
+    `@net.machine_lookup` anchored on their `E8`, which fixes the registers). For channel 12 (client `rsi == 12`, server
+    `r14 == 96`), Kiln reads the socket there (`session_io.h take_at_game_read`: the game's own read and free, same
+    thread, same moment) into its inbox and sets `r8 = 0`. With no socket, `SessionRead` answers status `0x12` and the
+    loop goes on, so the game never reads channel 12.
+  - Order is kept: the drain before the loop takes the older frames and the hook the newer ones, from one FIFO. Frames
+    that arrive later wait on the socket for the next drain. Nothing is read twice. Fails soft (features
+    `net.client_take`, `net.host_take`, `net.transport_take`): without the hook, the game frees as before.
+  - Host test: `native/services/net/tests/machine_loop_test.cpp` (a session thread, TSan). Sites:
+    `tools/sigport/tests/test_net_machine_read.py`.
+  - Other `SessionRead` callers in the client (`0x85afc7`/`0x85b015`: a per-channel helper with no direct caller
+    found; the player loop `0x8756bd`; the host's `0xe58895`/`0xe61c87`; the `0xec9*`/`0xed*` session internals) do not
+    take the server machine's channel-12 socket in any path seen. Not proven for the helper.
 - **Why not chat**: the chat line is ≤ 0x400 bytes of text, lands in the shared inbox (evicting real lines, per-reader
   byte accounting), echoes to every reader unless narrowed, and the client gates sending on `enableTextChat`.
 - **Why not a side channel**: an extra UDP/TCP port needs forwarding and its own authentication (Steam session

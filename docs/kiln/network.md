@@ -577,6 +577,13 @@ client's store, the table on the core's seams). Not shown in a real game yet.
 - Per client, server side: token buckets of `messagesPerSecond` (default 200) and `bytesPerSecond` (default 512 KiB),
   each with a 2 s burst. Excess is dropped. `floodKickDrops` (default 2000) drops within 10 s kick the client.
   kiln.net adds its own per-peer cap underneath (2000 frames/s, 4 MiB/s) and bounded queues.
+- Every frame reaches Kiln (since 0.2.0-dev.32). Before, a frame that arrived while the game's own receive loop ran was
+  read and freed by the game: silently on a client, with `Received invalid machine message on channel 'Debug'` in the
+  server's game log. Nothing in Kiln counted it. Most of all it hit the frames a server sends right after a client's
+  handshake (the client is loading the world then), and a few client-to-server frames per session.
+  kiln.net now reads its channel at the game's read too: `net: N Kiln frame(s) so far came while the game's client|server
+  loop ran: Kiln read them there` in kiln.log (the first, then every 1000th). A build without the sites logs `no hold on
+  channel 12` and behaves as before (docs/re/network.md "The game's loops read channel 12 too").
 - A frame the game refuses for now (its bandwidth budget) waits in kiln.net's retry queue, in order, for at most 2 s;
   at most 8192 frames wait in all. Then `Send` reports it as not sent.
 - Kiln pings Ready peers every 10 s (`NetPeer.RoundTrip`).
