@@ -178,6 +178,8 @@ internal sealed record SpellPreviewInput(EntityId Actor, ulong Revision, ItemIns
     /// <summary>The staff's and the spell's items registry ids (<c>game:&lt;debug name&gt;</c>); null: the item ids' hex form.</summary>
     public string? StaffKilnId { get; init; }
     public string? SpellKilnId { get; init; }
+    /// <summary>The staff's gem's items registry id; null: the item id's hex form.</summary>
+    public string? GemKilnId { get; init; }
 }
 
 /// <summary>An item's power at the level used (Kiln.Content's damage solver, GearStats.PowerAt) and its damage shares.</summary>
@@ -185,7 +187,12 @@ internal sealed record PreviewItemDamage(int Power, IReadOnlyDictionary<GearDama
 
 /// <summary>One perk of the staff, in enhancement-slot order: its damage shares when it is a simple damage perk.</summary>
 internal sealed record PreviewPerk(uint Id, string KilnId, string DisplayName, DisplayNameSource DisplayNameSource, bool DamageModifier,
-    IReadOnlyDictionary<GearDamageKind, double> Shares);
+    IReadOnlyDictionary<GearDamageKind, double> Shares)
+{
+    /// <summary>Its place in the staff type's perk list (ItemInfo.perkIds): the game unlocks the first
+    /// <c>unlockedPerks</c> places, empty and unknown ones included; -1: its place in the list given.</summary>
+    public int Slot { get; init; } = -1;
+}
 
 /// <summary>One worn item as the context revision reads it.</summary>
 internal sealed record PreviewWorn(EquipmentSlot Slot, ItemInstanceRef Item, int Level, int Unlocked, ItemId Gem);
@@ -288,7 +295,10 @@ public static class CombatPreview
             new PreviewItemDamage(staffGear.PowerAt(staffLevel), SharesOf(staffGear)), spell, spellInfo.DisplayName, spellInfo.DisplayNameSource, spellLevel,
             new PreviewItemDamage(spellGear.PowerAt(spellLevel), SharesOf(spellGear)), PerksOf(staffEntry), target,
             parts.Worn.Count, parts.Talents.Count, parts.Effects.Count)
-        { StaffKilnId = KilnIdOf(staffEntry.Name), SpellKilnId = KilnIdOf(spellEntry!.Name) };
+        {
+            StaffKilnId = KilnIdOf(staffEntry.Name), SpellKilnId = KilnIdOf(spellEntry!.Name),
+            GemKilnId = at.Record.Gem.IsNone || Content.Items.Get(at.Record.Gem) is not { } gemEntry ? null : KilnIdOf(gemEntry.Name),
+        };
         return Evaluate(input);
     }
 
@@ -307,7 +317,7 @@ public static class CombatPreview
         for (var i = 0; i < x.StaffPerks.Count; i++)
         {
             var perk = x.StaffPerks[i];
-            var unlocked = i < x.StaffUnlocked;
+            var unlocked = (perk.Slot >= 0 ? perk.Slot : i) < x.StaffUnlocked;
             if (!perk.DamageModifier)
             {
                 effects.Add(new PreviewEffect(perk.KilnId, perk.DisplayName, perk.DisplayNameSource, PreviewEffectKind.Perk, false,
@@ -324,7 +334,7 @@ public static class CombatPreview
         if (!x.StaffGem.IsNone)
         {
             var (gem, gemSource) = DisplayNames.Item(x.StaffGem.Value, null);
-            effects.Add(new PreviewEffect(x.StaffGem.ToString(), gem, gemSource, PreviewEffectKind.Gem, false, "a gem's effect is its own program: not evaluated"));
+            effects.Add(new PreviewEffect(x.GemKilnId ?? x.StaffGem.ToString(), gem, gemSource, PreviewEffectKind.Gem, false, "a gem's effect is its own program: not evaluated"));
         }
         effects.Add(new PreviewEffect("caster.attributes", "Caster attributes", DisplayNameSource.Derived, PreviewEffectKind.CasterAttributes, false,
             $"the caster's attributes from {x.WornItems} worn item(s) and the effects (magic damage, the attribute the spell scales with) act in the game's damage code, not mapped"));
@@ -475,7 +485,7 @@ public static class CombatPreview
             if (isSet)
                 foreach (var k in HitKinds)
                     if (perk.Get("damageModifier.distribution." + Member(k)).AsDouble is var v and not 0) shares[k] = v;
-            list.Add(new PreviewPerk(id, KilnIdOf(perk.Name), perk.DisplayName, perk.DisplayNameSource, isSet, shares));
+            list.Add(new PreviewPerk(id, KilnIdOf(perk.Name), perk.DisplayName, perk.DisplayNameSource, isSet, shares) { Slot = i });
         }
         return list;
     }

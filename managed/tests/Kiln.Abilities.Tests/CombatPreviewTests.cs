@@ -91,6 +91,33 @@ public sealed class CombatPreviewTests
         Assert.Equal(a.HitDamage, again.HitDamage);
     }
 
+    // review: the game walks the first `unlockedPerks` entries of the staff type's perk list by position (docs/re/creatures.md
+    // section 16), so a perk's place in that list decides whether it is unlocked, not its place among the perks Kiln found
+    // (an empty or unknown entry before it still takes a place)
+    [Fact]
+    public void APerkIsUnlockedByItsPlaceInTheStaffsPerkList()
+    {
+        var behindAHole = FirePerk with { Slot = 1 };  // perk list: [none, fire]
+        var one = CombatPreview.Evaluate(Input(StaffB, 1, behindAHole));
+        Assert.Equal(108.0, one.BaseHitDamage.Value!.Value, 6);  // only place 0 is unlocked: the fire perk is locked
+        Assert.Contains(one.Effects, e => e.Id == "perk_damage_fire" && !e.Included);
+        var two = CombatPreview.Evaluate(Input(StaffB, 2, behindAHole));
+        Assert.Equal(108.0 * 1.1, two.BaseHitDamage.Value!.Value, 4);
+        Assert.Contains(two.Effects, e => e.Id == "perk_damage_fire" && e.Included);
+    }
+
+    // review: every input is named by its registry id, the gem too (as the staff, the spell and the perks)
+    [Fact]
+    public void TheGemIsNamedByItsItemsRegistryId()
+    {
+        var input = Input(StaffA, 0) with { StaffGem = new ItemId(0x44440001) };
+        var named = CombatPreview.Evaluate(input with { GemKilnId = "game:gem_fire_t1" });
+        var gem = Assert.Single(named.Effects, e => e.Kind == PreviewEffectKind.Gem);
+        Assert.Equal("game:gem_fire_t1", gem.Id);
+        Assert.False(gem.Included);
+        Assert.False(string.IsNullOrEmpty(gem.DisplayName));
+    }
+
     [Fact]
     public void WhatKilnDoesNotMapIsAGapWithAReasonNeverANumber()
     {
