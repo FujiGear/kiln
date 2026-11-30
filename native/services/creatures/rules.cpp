@@ -1321,7 +1321,12 @@ KilnResult KILN_CALL target_prefer_api(KilnOwner owner, KilnEntity e, KilnEntity
     if (!component(e, kAggroDyn) || !component(e, H::Targets)) return KILN_ERR_UNAVAILABLE;
     const auto held = g_prefer.find(e);
     const KilnOwner replaced = held != g_prefer.end() && held->second.owner != owner ? held->second.owner : 0;
-    if (const KilnResult rc = hold_target(owner, e, target); rc != KILN_OK) return rc;
+    if (const KilnResult rc = hold_target(owner, e, target); rc != KILN_OK) {
+        // The binder installs the claim before admission to its bounded frame queue. A queue refusal retains no
+        // expiry here, so end that attempted owner's claim now rather than letting it hold the timer indefinitely.
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL) let_target_go(owner, e);
+        return rc;
+    }
     g_prefer_world = world();
     g_prefer[e] = Prefer{owner, target, GetTickCount64() + static_cast<uint64_t>(std::max(seconds, 0.f) * 1000.f)};
     if (replaced) let_target_go(replaced, e);  // after the new claim: the timer is never let go in between

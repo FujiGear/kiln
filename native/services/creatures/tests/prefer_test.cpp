@@ -110,6 +110,23 @@ void test_prefer_through_the_binder() {
     exists[6] = true;
 }
 
+void test_prefer_queue_refusal_ends_untracked_claim() {
+    reset();
+    // The backend installs the claim before Binder::internal tries its queue. A full queue rejects the work, not
+    // that metadata: kiln.creatures must release the attempted owner because it will not retain an expiry for it.
+    prefer_rc = KILN_ERR_BUFFER_TOO_SMALL;
+    check(target_prefer_api(501, 2, 3, 5.f) == KILN_ERR_BUFFER_TOO_SMALL && !g_prefer.count(2) &&
+              calls.size() == 2 && calls[0].op == 'p' && calls[1].op == 'r' && calls[1].owner == 501,
+          "test_prefer_queue_refusal_ends_untracked_claim: a rejected new preference leaves no untracked binder claim");
+    prefer_rc = KILN_OK;
+    target_prefer_api(501, 2, 3, 5.f);
+    calls.clear();
+    prefer_rc = KILN_ERR_BUFFER_TOO_SMALL;
+    check(target_prefer_api(502, 2, 5, 5.f) == KILN_ERR_BUFFER_TOO_SMALL && g_prefer.at(2).owner == 501 &&
+              g_prefer.at(2).target == 3 && calls.size() == 2 && calls[1].op == 'r' && calls[1].owner == 502,
+          "test_prefer_queue_refusal_ends_untracked_claim: a failed replacement ends only the attempted owner's claim");
+}
+
 void test_prefer_expiry() {
     reset();
     target_prefer_api(501, 2, 3, 2.f);
@@ -239,6 +256,7 @@ int main() {
     kcr::L.world_storage = 0x20;
     kcr::rules_lifetime_init();
     test_prefer_through_the_binder();
+    test_prefer_queue_refusal_ends_untracked_claim();
     test_prefer_expiry();
     test_prefer_explicit_release();
     test_prefer_owner_release();
