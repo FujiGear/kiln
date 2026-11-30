@@ -248,6 +248,138 @@ fn the_mirror_never_oks_a_client_local_row() {
     let _ = std::fs::remove_dir_all(&t);
 }
 
+/// A client game folder for the client boot proof (client-only step 3): an archive pair (a mod loader's patched one and the
+/// `.bak` pair it kept, which is the game's own); kilnctl hashes the pair it would copy from. The proof's identity of it.
+fn archive(t: &Path) -> (PathBuf, Value) {
+    let game = t.join("game");
+    for (name, bytes) in [("test.kfc", "patched index"), ("test.kfc_resources", "patched resources"), ("test.kfc.bak", "KFC4 index"),
+                          ("test.kfc_resources.bak", "the game's resources")] {
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join(name), bytes).unwrap();
+    }
+    let sha = |b: &str| kiln_manage::hash::sha256_hex(b.as_bytes());
+    (game, json!({"indexSha256": sha("KFC4 index"), "resourcesSha256": sha("the game's resources"), "backup": true}))
+}
+
+/// The harness's proof (tests/client_boot_host.h): gadgets.cap round-tripped by the real boot writer on a copied resource, inside
+/// its own member's bytes, written back to the base's bytes.
+fn client_boot_proof(t: &Path, tree: &Path, archive: &Value) -> (PathBuf, Value) {
+    let b = "ef".repeat(32);
+    let cap = json!({"field": "gadgets.cap", "entry": "game:a", "element": null, "provenance": "client-boot", "read": 1.5, "probe": 2.5,
+                     "readBack": 2.5, "rawBefore": [1.5], "rawAfter": [2.5], "reverted": true, "bytesBefore": b, "bytesAfter": b,
+                     "allowed": [[4, 4]], "touched": [[6, 2]]});
+    let p = json!({"format": 1, "kind": "registry-client-boot", "side": "client", "exeSha256": CLIENT, "regmapDigest": digest(tree),
+                   "archive": archive, "reflSha256": "aa".repeat(32), "resources": [], "samples": [cap], "unsampled": {}});
+    let path = t.join("inputs/client-boot.json");
+    put(&path, &p);
+    (path, p)
+}
+
+fn with_client_boot(a: &[String], proof: &Path, game: &Path) -> Vec<String> {
+    let mut a = a.to_vec();
+    a.extend(["--client-boot".into(), proof.to_string_lossy().into_owned(), "--archive".into(), game.to_string_lossy().into_owned()]);
+    a
+}
+
+/// client-only step 3: the client boot proof makes a client-local row ok, with provenance client-boot; it is accepted for
+/// client-local rows only (a sample of a shared row refuses the proof and never touches the mirrored row).
+#[test]
+fn client_boot_rows_are_accepted_only_for_client_local_rows() {
+    let t = scratch("client-boot");
+    let (tree, a) = mirror_setup(&t);
+    let (game, id) = archive(&t);
+    let (proof, mut p) = client_boot_proof(&t, &tree, &id);
+    let o = kilnctl(&t, &with_client_boot(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(o.status.success(), "{}", text(&o));
+    let rec = client_record(&t);
+    assert_eq!(rec["verified"], true, "{rec}");
+    assert_eq!(rec["provenBy"], "mirror", "the record is still the mirror's");
+    assert_eq!(rec["rows"]["gadgets.cap"], "ok", "{rec}");
+    assert_eq!(rec["provenance"], json!({"gadgets.cap": "client-boot"}), "{rec}");
+    assert!(rec.get("reasons").is_none_or(|r| r.get("gadgets.cap").is_none()), "{rec}");
+    assert!(rec["proof"].as_str().unwrap().contains("client boot 1/1"), "{rec}");
+    // a sample of a shared row: not a client-local field, so the proof is not taken
+    let mut size = p["samples"][0].clone();
+    size["field"] = json!("gadgets.size");
+    p["samples"].as_array_mut().unwrap().push(size);
+    put(&proof, &p);
+    let o = kilnctl(&t, &with_client_boot(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(text(&o).contains("client-local"), "{}", text(&o));
+    let rec = client_record(&t);
+    assert_eq!(rec["verified"], false);
+    assert_eq!(rec["rows"]["gadgets.size"], "ok", "the shared row stays the mirror's: {rec}");
+    assert!(rec.get("provenance").is_none_or(|v| v.get("gadgets.size").is_none()), "{rec}");
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// client-only step 3: a client boot proof is tied to the exact client exe, regmap/common and archive (the `.bak` pair a loader
+/// kept: the game's own); one of another refuses it, and its rows stay unproven.
+#[test]
+fn a_client_boot_proof_of_another_identity_is_refused() {
+    let t = scratch("client-boot-identity");
+    let (tree, a) = mirror_setup(&t);
+    let (game, id) = archive(&t);
+    type Change = fn(&mut Value);
+    let cases: Vec<(Change, &str)> = vec![
+        (|p| p["archive"]["resourcesSha256"] = json!("00".repeat(32)), "archive"),
+        (|p| p["archive"]["backup"] = json!(false), "archive"),
+        (|p| p["exeSha256"] = json!("dd".repeat(32)), "client exe"),
+        (|p| p["regmapDigest"] = json!("ee".repeat(32)), "regmap/common"),
+        (|p| p["side"] = json!("server"), "client's"),
+    ];
+    for (change, word) in cases {
+        let (proof, mut p) = client_boot_proof(&t, &tree, &id);
+        change(&mut p);
+        put(&proof, &p);
+        let o = kilnctl(&t, &with_client_boot(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(o.status.code(), Some(1), "{word}: {}", text(&o));
+        assert!(text(&o).contains(word), "{word}: {}", text(&o));
+        let rec = client_record(&t);
+        assert_eq!((rec["verified"].clone(), rec["rows"]["gadgets.cap"].clone()), (json!(false), json!("unproven")), "{word}: {rec}");
+        assert!(rec.get("provenance").is_none(), "{word}: {rec}");
+    }
+    // the archive the proof read must be given (kilnctl hashes it itself)
+    let (proof, _) = client_boot_proof(&t, &tree, &id);
+    let mut no_archive = a.clone();
+    no_archive.extend(["--client-boot".into(), proof.to_string_lossy().into_owned()]);
+    let o = kilnctl(&t, &no_archive.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_ne!(o.status.code(), Some(0), "{}", text(&o));
+    assert!(text(&o).contains("--archive"), "{}", text(&o));
+    // the game folder is only read
+    assert_eq!(std::fs::read_to_string(game.join("test.kfc")).unwrap(), "patched index");
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// client-only step 3: a write that changed bytes outside the field's own members, or did not write the base's bytes back, is a
+/// failed sample: the row is changed, never ok.
+#[test]
+fn a_client_boot_byte_preservation_failure_is_refused() {
+    let t = scratch("client-boot-bytes");
+    let (tree, a) = mirror_setup(&t);
+    let (game, id) = archive(&t);
+    type Change = fn(&mut Value);
+    let cases: Vec<(Change, &str)> = vec![
+        (|s| s["touched"] = json!([[6, 2], [16, 1]]), "outside"),
+        (|s| s["touched"] = json!([[2, 4]]), "outside"),
+        (|s| s["allowed"] = json!([]), "outside"),
+        (|s| { s["reverted"] = json!(false); s["bytesAfter"] = json!("01".repeat(32)); }, "revert"),
+        (|s| s["provenance"] = json!("lab"), "client-boot"),
+    ];
+    for (change, word) in cases {
+        let (proof, mut p) = client_boot_proof(&t, &tree, &id);
+        change(&mut p["samples"][0]);
+        put(&proof, &p);
+        let o = kilnctl(&t, &with_client_boot(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
+        let rec = client_record(&t);
+        assert_eq!(rec["rows"]["gadgets.cap"], "changed", "{word}: {rec}\n{}", text(&o));
+        assert!(rec.get("provenance").is_none(), "{word}: {rec}");
+        let report = std::fs::read_to_string(t.join("out/report.txt")).unwrap();
+        assert!(report.contains(word), "{word}: {report}");
+    }
+    let _ = std::fs::remove_dir_all(&t);
+}
+
 /// The maintainers' guide names the command, the maintainer folder, the statuses and both lab file contracts.
 #[test]
 fn the_docs_describe_regproof_and_its_contracts() {

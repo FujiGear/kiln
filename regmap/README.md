@@ -159,7 +159,21 @@ sampling it, and kilnctl judges and writes only the rows that apply on the recor
 client-only field, never even `unmapped`). A **client-local** row (schema `side` client and `joinedClient` localOnly: each
 player's own game authors the value, it is never sent or compared at the join) has no server row to mirror: `--mirror` never
 marks it ok, whatever a server record says, and it stays `unproven` until the client's offline boot proof proves it on that
-client build; the record then names it in `"provenance"` with `client-boot`. regmap_check.py (`record_problems`, tools/check.sh)
+client build; the record then names it in `"provenance"` with `client-boot`.
+
+**The offline client boot proof** (`kilnctl regproof --side client --mirror ... --archive <client game folder>`, kilnctl
+`regproof/client_boot.rs`). No game client is run: `tools/registrygen/client_boot_resources.py` copies the resources the
+client-local boot rows' entries are in from the client's own archive (regmap_check.py `game_archive`, the read-only reader the
+mirror's candidate uses: a mod loader's `.bak` pair is the game's own) into `<out>/client-boot/resources/`, and a host-native
+harness (`native/services/content/tests/client_boot_harness.sh` builds it; Linux, no Wine, no game process) runs Kiln's real boot
+writer on those copies with the client exe's reflected layouts: per row, on the first entry that gives a sample, read, probe
+written, read back, the value written back the same way (the bytes must be the base's again), and the byte spans the probe changed,
+which must lie inside the field's own members (a list's: inside its element 0; an array entry's: inside its element). The proof
+(`"kind": "registry-client-boot"`) records the client exe, the regmap/common digest, the archive (its index's and resources' SHA-256
+and whether it is the `.bak` pair) and each copy's SHA-256; every sample carries `"provenance": "client-boot"`. kilnctl takes it
+only on that exact exe, regmap/common and archive (it hashes the archive in `--archive` itself), only with samples of client-local
+boot rows, and judges each sample as the lab's round trip plus the byte spans: passed `ok` (provenance client-boot), failed
+`changed`, none `unproven`. It produces nothing for shared rows: they keep the server lab and the mirror. regmap_check.py (`record_problems`, tools/check.sh)
 accepts `client-boot` only on a client record, only for a client-local row the record has `ok`; `provenBy` stays `lab` for a
 server record and `mirror` or `lab` for a client one.
 

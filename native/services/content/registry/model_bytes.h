@@ -66,5 +66,8 @@ bool elements(const Node& at, const std::string& path, const Each& each, nlohman
 bool kinds(const Node& at, const std::string& path, std::unordered_map<std::string, uint32_t>* held, std::string* why);
 // A member name that identifies things (ids, GUIDs): read-only (gd::identity_field).
 bool identity(const std::string& name);
+// client-only step 3 (the offline client boot proof): where the one member at path below at lies in its resource's bytes, as an
+// offset from the resource's start and its type's size. false + *why: no such single member, or outside the bytes.
+bool span(const Node& at, const std::string& path, size_t* offset, size_t* size, std::string* why);
 
 }  // namespace kc::rbytes

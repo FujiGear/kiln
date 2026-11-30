@@ -97,14 +97,38 @@ def NO_PROGRAM_DATA(_guid):
     raise LookupError("no .kfc beside the exe")
 
 
+def game_archive(folder):
+    """(archive, backup): the game's own archive in a game folder, read only. A mod loader's patched one holds its mods' resources
+    where the game's were, so the `.bak` pair it kept is taken when there is one (Kfc.unpatched, backup True), else the folder's own
+    pair. The client mirror's candidate reads the game's programs from it, and the offline client boot proof (client-only step 3,
+    client_boot_resources.py) copies the client resources from it."""
+    from kfc.archive import Kfc  # noqa: E402 (tools/kfc on sys.path)
+    backup = Kfc.unpatched(folder)
+    return (backup or Kfc(folder)), backup is not None
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def archive_identity(archive, backup):
+    """An archive's identity as the client boot proof records it (kilnctl client_boot.rs Archive): its index and resources files'
+    SHA-256, and whether it is a loader's `.bak` pair."""
+    return {"indexSha256": file_sha256(archive.path), "resourcesSha256": file_sha256(archive._resources), "backup": bool(backup)}
+
+
 def program_reader(exe, dump):
     """The Impact programs of the game data beside `exe` (its .kfc), decoded with the exe's own reflection: guid -> [(configId,
     variable type hash)], or None for a program the data lacks. NO_PROGRAM_DATA when there is no readable .kfc."""
     try:
         from kfc import blob, refl  # noqa: E402 (tools/kfc on sys.path: TypeDb.from_exe)
-        from kfc.archive import Kfc, ResourceKey  # noqa: E402
+        from kfc.archive import ResourceKey  # noqa: E402
         # the game's own archive: a mod loader's patched one holds its mods' resources where the game's were (Kfc.unpatched)
-        archive = Kfc.unpatched(exe.parent) or Kfc(exe.parent)
+        archive, _ = game_archive(exe.parent)
         types = refl.TypeDb(dump)
         prog_t = types.get("keen::ImpactProgram")
         if prog_t is None:

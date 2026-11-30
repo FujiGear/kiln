@@ -309,6 +309,14 @@ enum Cmd {
         /// With --mirror: the server exe's reflection dump instead of the exe
         #[arg(long, requires = "mirror")]
         server_refl: Option<PathBuf>,
+        /// With --mirror: the offline client boot proof of the client-local boot rows (registry-client-boot, an earlier run's
+        /// <out>/client-boot/client-boot.json) [default: made in <out>/client-boot when --archive is given and the regmap has such rows]
+        #[arg(long, requires = "mirror")]
+        client_boot: Option<PathBuf>,
+        /// With --mirror: the client's game folder whose archive the client boot proof copies from (only read; a mod loader's
+        /// .bak pair is the game's own)
+        #[arg(long, requires = "mirror")]
+        archive: Option<PathBuf>,
     },
     /// Back up the savegame folder to a timestamped tar.gz in the backup dir
     Backup { name: String },
@@ -737,11 +745,11 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
         },
         Cmd::Regproof {
             name, side, tree, new_exe, old_exe, new_refl, old_refl, record, ids, prev_ids, evidence, game_build, steam_build, out,
-            first_build, accept, mark, replace, mirror, server_exe, server_refl,
+            first_build, accept, mark, replace, mirror, server_exe, server_refl, client_boot, archive,
         } => {
             return regproof::cli(regproof::CliArgs {
                 name, side, tree, new_exe, old_exe, new_refl, old_refl, record, ids, prev_ids, evidence, game_build, steam_build, out,
-                first_build, accept, mark, replace, mirror, server_exe, server_refl,
+                first_build, accept, mark, replace, mirror, server_exe, server_refl, client_boot, archive,
             });
         }
         Cmd::Backup { name } => {

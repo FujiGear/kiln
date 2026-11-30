@@ -1491,6 +1491,11 @@ bool bytes_member(const void* data, size_t len, const std::string& type, const s
     return rbytes::root(data, len, type, &root, why) && rbytes::member(root, path, out, why);
 }
 
+bool bytes_span(const void* data, size_t len, const std::string& type, const std::string& path, size_t* offset, size_t* size, std::string* why) {
+    rbytes::Node root;
+    return rbytes::root(data, len, type, &root, why) && rbytes::span(root, path, offset, size, why);
+}
+
 // ---- the GUID of a mod's entry ----
 namespace {
 struct Sha1 {

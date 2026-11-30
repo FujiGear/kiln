@@ -276,6 +276,199 @@ json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std:
     return s;
 }
 
+// ---- the offline client boot proof ----
+bool client_local(const FieldSpec& f) { return f.side == "client" && f.joined_client == "localOnly"; }
+
+std::vector<std::string> client_boot_rows(const map::RegMap& rm, const Schema& schema) {
+    std::vector<std::string> out;
+    for (const auto& [name, reg] : rm.registries) {
+        const RegistrySpec* rs = schema.registry(name);
+        const map::EntryKind k = reg.entries.kind;
+        if (!rs || (k != map::EntryKind::Single && k != map::EntryKind::Resource && k != map::EntryKind::Array)) continue;
+        for (const auto& [f, row] : reg.rows) {
+            const FieldSpec* spec = rs->field(f);
+            const auto [list, leaf] = element_of(f);
+            const FieldSpec* parent = list.empty() ? nullptr : rs->field(list);
+            if (!mapped(row) || row.backend != map::Backend::Boot || !spec || spec->read_only || !client_local(*spec) || (parent && !client_local(*parent)) ||
+                !not_applicable(reg, *rs, f, "client").empty())
+                continue;
+            out.push_back(name + "." + f);
+        }
+    }
+    return out;
+}
+
+json client_boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& id, const KilnAssetKey& key,
+                        const std::string& type, const std::vector<uint8_t>& base, int32_t entry_element) {
+    json s = {{"field", reg.registry + "." + field}, {"entry", id}, {"element", nullptr}, {"provenance", kClientBoot}};
+    const std::string at = entry_element >= 0 ? reg.entries.array + "[" + std::to_string(entry_element) + "]." : std::string();
+    const auto rit = reg.rows.find(field);
+    const auto [list, leaf] = element_of(field);
+    const std::string written = list.empty() ? field : list;
+    const auto wit = reg.rows.find(written);
+    const FieldSpec* spec = rs.field(field);
+    const FieldSpec* wspec = rs.field(written);
+    // only a client-local boot row of the client (a shared row is the server lab's, mirrored; never proven here)
+    if (rit == reg.rows.end() || !mapped(rit->second) || rit->second.backend != map::Backend::Boot || wit == reg.rows.end() || wit->second.paths.empty() ||
+        !spec || !wspec || spec->read_only || !client_local(*spec) || !client_local(*wspec) || !not_applicable(reg, rs, field, "client").empty())
+        return nullptr;
+    const map::Row& row = rit->second;
+    const map::Row& wrow = wit->second;
+    if (!list.empty()) s["element"] = 0;
+    auto whole = [&](const std::vector<uint8_t>& b, std::string* why) {
+        model::MemberFn get = [&](const std::string& path, json* out, std::string* w) { return model::bytes_member(b.data(), b.size(), type, at + path, out, w); };
+        return model::decode(reg, wrow, *wspec, get, {}, {}, why, "client");
+    };
+    auto value = [&](const std::optional<Value>& w, std::string* why) -> std::optional<Value> {
+        if (!w || list.empty()) return w;
+        if (w->kind != Value::List || w->list.empty()) return *why = "the list is empty", std::nullopt;
+        const Value* l = w->list[0].leaf(leaf);
+        if (!l) return *why = "its first element has no " + leaf, std::nullopt;
+        return *l;
+    };
+    auto raw = [&](const std::vector<uint8_t>& b) {
+        json a = json::array();
+        for (const std::string& p : row.paths) {
+            json m;
+            std::string w;
+            const bool there = model::bytes_member(b.data(), b.size(), type, at + (list.empty() ? p : wrow.paths.at(0) + "[0]." + p), &m, &w);
+            a.push_back(there ? raw_of(row, std::move(m)) : json(nullptr));
+        }
+        return a;
+    };
+    std::string why;
+    const std::optional<Value> wbefore = whole(base, &why);
+    const std::optional<Value> before = value(wbefore, &why);
+    if (!before) return nullptr;
+    // the bytes the field may change: its members (a list: its element 0; a list's leaf: its members in element 0)
+    json allowed = json::array();
+    std::vector<std::string> places;
+    if (!list.empty())
+        for (const std::string& p : row.paths) places.push_back(at + wrow.paths[0] + "[0]." + p);
+    else if (row.conv == "list")
+        places.push_back(at + row.paths[0] + "[0]");
+    else
+        for (const std::string& p : row.paths) places.push_back(at + p);
+    for (const std::string& p : places) {
+        size_t off = 0, n = 0;
+        std::string w;
+        if (!model::bytes_span(base.data(), base.size(), type, p, &off, &n, &w)) {
+            s["error"] = "the field's members cannot be located in the resource: " + w;
+            return s;
+        }
+        allowed.push_back(json::array({off, n}));
+    }
+    s["read"] = before->to_json();
+    s["rawBefore"] = raw(base);
+    s["bytesBefore"] = sha_of(base);
+    s["allowed"] = allowed;
+    std::optional<Value> probe = probe_for(*spec, *before);
+    if (!probe) return nullptr;
+    auto as_written = [&](const Value& v) {
+        if (list.empty()) return v;
+        Value w = *wbefore;
+        Value& first = w.list[0];
+        for (size_t k = 0; k < first.keys.size(); ++k)
+            if (first.keys[k] == leaf) first.list[k] = v;
+        return w;
+    };
+    s["probe"] = probe->to_json();
+    auto write = [&](std::vector<uint8_t>* copy, const Value& v, std::vector<stage::BootOutcome>* out) {
+        ChainRow set;
+        set.kind = WriterKind::Registry;
+        set.mod = set.who = "registry-client-boot-proof";
+        set.source = "client boot proof";
+        set.op.set = true;
+        set.op.value = v;
+        stage::BootResource rb;
+        rb.key = key, rb.type = type, rb.side = "client";
+        rb.fields.push_back({FieldRef{reg.registry, id, written}, &reg, &wrow, *wspec, {set}, entry_element});
+        std::vector<std::string> notes;
+        out->clear();
+        boothook::write(key, type, copy, rb, out, &notes);
+        return out->size() == 1 && out->front().ok;
+    };
+    std::vector<uint8_t> copy = base;
+    std::vector<stage::BootOutcome> out;
+    if (!write(&copy, as_written(*probe), &out)) {
+        if (copy == base && out.size() == 1 && disagreement(out[0].why)) {
+            s["error"] = "the boot back-end refused the probe: " + out[0].why;
+            return s;
+        }
+        if (copy == base) return nullptr;
+        s["error"] = "the boot back-end changed bytes but did not finish the probe";
+        return s;
+    }
+    const std::optional<Value> after = value(whole(copy, &why), &why);
+    s["readBack"] = after ? after->to_json() : json(nullptr);
+    s["rawAfter"] = raw(copy);
+    // the bytes the probe changed (a longer copy: the bytes it added behind the base's)
+    json touched = json::array();
+    for (size_t i = 0; i < std::max(copy.size(), base.size());) {
+        const auto differs = [&](size_t k) { return k >= base.size() || k >= copy.size() || copy[k] != base[k]; };
+        if (!differs(i)) {
+            ++i;
+            continue;
+        }
+        size_t j = i;
+        while (j < std::max(copy.size(), base.size()) && differs(j)) ++j;
+        touched.push_back(json::array({i, j - i}));
+        i = j;
+    }
+    s["touched"] = touched;
+    // a real revert: the value read first, written back by the same writer
+    std::vector<uint8_t> again = copy;
+    const bool back = write(&again, *wbefore, &out);
+    s["reverted"] = back && again == base;
+    s["bytesAfter"] = sha_of(again);
+    return s;
+}
+
+json client_boot(const ClientBootEnv& e) {
+    json doc = {{"format", 1}, {"kind", "registry-client-boot"}, {"side", "client"}};
+    for (const auto& [k, v] : e.identity.items()) doc[k] = v;
+    json samples = json::array(), unsampled = json::object();
+    auto log = [&](int level, const std::string& line) {
+        if (e.log) e.log(level, "registry client boot proof: " + line);
+    };
+    if (!e.model || !e.regmap || !e.schema || !e.bytes) {
+        doc["samples"] = samples, doc["unsampled"] = unsampled;
+        return doc;
+    }
+    for (const std::string& q : client_boot_rows(*e.regmap, *e.schema)) {
+        const size_t dot = q.find('.');
+        const std::string name = q.substr(0, dot), f = q.substr(dot + 1);
+        const map::RegistryMap& reg = e.regmap->registries.at(name);
+        const RegistrySpec& rs = *e.schema->registry(name);
+        std::string why;
+        const std::vector<model::Entry>* es = e.model->entries(name, &why);
+        json sample;
+        if (!es || es->empty()) why = "no entry to sample (" + why + ")";
+        else if (reg.entries.kind == map::EntryKind::Array && reg.entries.array.empty()) why = "the registry's array member is not named";
+        else
+            for (size_t i = 0; i < es->size() && i < 64 && sample.is_null(); ++i) {
+                const model::Entry& en = (*es)[i];
+                std::vector<uint8_t> bytes;
+                std::string w;
+                if (!e.bytes(en.place.key, &bytes, &w)) {
+                    why = "the entry's resource cannot be read (" + w + ")";
+                    continue;
+                }
+                sample = client_boot_sample(reg, rs, f, en.id, en.place.key, en.place.type, bytes, reg.entries.kind == map::EntryKind::Array ? en.place.element : -1);
+                if (sample.is_null()) why = "no readable value or representable probe for any entry";
+            }
+        if (sample.is_null()) {
+            unsampled[q] = why;
+            log(1, q + ": not proven (" + why + ")");
+        } else {
+            samples.push_back(std::move(sample));
+        }
+    }
+    doc["samples"] = std::move(samples);
+    doc["unsampled"] = std::move(unsampled);
+    return doc;
+}
+
 // A hooks registry's row (limits.h, entries kind hooks, back-end hook): its value is in no resource, so the sample is the game's
 // own code: `read` the game's value (from its code), `probe` the value the producer gives Kiln's hook for a moment (no registry
 // layer), `readBack` and `rawAfter` what the game's function answers then (called: the gift getter as it is, the altar limit over

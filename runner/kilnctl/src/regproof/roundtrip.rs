@@ -286,7 +286,7 @@ pub fn constants(suites: &[&Suite]) -> BTreeMap<String, f64> {
     suites.iter().filter(|s| s.generation == "live" && !s.constants.is_empty()).map(|s| s.constants.clone()).next().unwrap_or_default()
 }
 
-fn raw_kind(conv: &str) -> Raw {
+pub(crate) fn raw_kind(conv: &str) -> Raw {
     match conv {
         "int" | "float" | "impactConfig" | "bool" | "time" | "eventTime" | "enum" | "flags" | "optionalEnum" | "position" | "flag" | "configMap" | "hasComponent" => Raw::Compared,
         "formula" => Raw::Formula,
@@ -412,7 +412,7 @@ fn show(v: &Option<Value>) -> String {
     v.as_ref().map(Value::to_string).unwrap_or_else(|| "nothing".into())
 }
 
-fn sample_problems(row: &Row, x: &Sample, raw: Raw) -> Vec<String> {
+pub(crate) fn sample_problems(row: &Row, x: &Sample, raw: Raw) -> Vec<String> {
     let mut e = if x.entry.is_empty() { "(no entry)".to_string() } else { x.entry.clone() };
     if let Some(i) = x.element {
         e.push_str(&format!("[{i}]"));

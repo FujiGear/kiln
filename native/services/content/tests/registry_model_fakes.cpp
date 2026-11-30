@@ -119,7 +119,12 @@ std::map<std::string, const TType*>& named() {
     static std::map<std::string, const TType*> m;
     return m;
 }
-const TType* TType::resolved() const { return this; }
+// through typedefs, as the game's types (gamedata_types.cpp): the client boot harness loads real reflection dumps (client_boot_host.cpp)
+const TType* TType::resolved() const {
+    const TType* t = this;
+    for (int i = 0; i < 12 && t && t->kind == K_TYPEDEF; ++i) t = t->inner();
+    return t && t->kind != K_TYPEDEF ? t : nullptr;
+}
 const TType* TType::inner() const { return reinterpret_cast<const TType*>(inner_rec); }
 const TType* TField::type() const { return reinterpret_cast<const TType*>(type_rec); }
 const TField* TType::field(const std::string& n) const {

@@ -186,6 +186,9 @@ using MemberFn = std::function<bool(const std::string& path, json* out, std::str
 // A member of a resource's bytes (data, len) of the root type named type, through the game's reflection, as the live source
 // gives it: the boot back-end reads a copy back with it.
 bool bytes_member(const void* data, size_t len, const std::string& type, const std::string& path, json* out, std::string* why);
+// Where the one member at path of such bytes lies (client-only step 3, the offline client boot proof): its offset from the bytes'
+// start and its type's size. false + *why.
+bool bytes_span(const void* data, size_t len, const std::string& type, const std::string& path, size_t* offset, size_t* size, std::string* why);
 using RefFn = std::function<std::optional<std::string>(const std::string& registry, const std::string& guid, uint32_t num)>;
 std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, const FieldSpec& f, const MemberFn& get, const RefFn& refs,
                             const std::map<std::string, double>& balance, std::string* why, const std::string& side = {});

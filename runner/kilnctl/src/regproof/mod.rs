@@ -20,6 +20,7 @@
 //! (evidence): round-trip suites, values exports and kiln.content's own id table, found by content in the given files and
 //! folders (a Kiln data folder: `content/registry/` and `content/registry/proof/`). Outputs go to a folder outside the
 //! repository; id tables and values exports are kept per build in the maintainer folder ([`ids::Store`]).
+pub mod client_boot;
 pub mod formula;
 pub mod ids;
 pub mod mirror;
@@ -77,6 +78,10 @@ pub struct RowVerdict {
     /// an unproven row's reason, in Kiln words (the record's `reasons`: players and mod authors read it)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// an ok row proven other than by the record's provenBy: `client-boot` (client-only step 3, [`client_boot`]), the record's
+    /// `provenance`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -89,6 +94,9 @@ pub struct Proof {
     /// a client record mirrored from this server build's proof ([`mirror`]), not proven by a lab of its own
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mirror_of: Option<String>,
+    /// client-only step 3: [rows ok, rows covered] of the offline client boot proof the mirror judged ([`client_boot`])
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_boot: Option<[usize; 2]>,
     pub first_build: bool,
     /// the regmap/common the proof judged ([`regmap::digest`]): the record carries it as `regmapDigest`, and kiln.content
     /// enables no row of a record whose digest is not the deployed common's (review2 S1)
@@ -324,7 +332,7 @@ pub fn prove(inp: &Inputs, when: &str) -> Proof {
             why.truncate(MAX_WHY);
             why.push(format!("... {more} more (proof.json)"));
         }
-        p.rows.insert(q, RowVerdict { state: state.into(), why, reason });
+        p.rows.insert(q, RowVerdict { state: state.into(), why, reason, provenance: None });
     }
     // Reading an element recurses through its list row at run time. Proving the leaf alone cannot enable it.
     for (q, registry, field, _) in regmap::qualified(&map) {
@@ -404,6 +412,9 @@ impl Proof {
             let (ok, n) = self.ok_rows();
             let unproven = self.rows.values().filter(|r| r.state == "unproven").count();
             parts.push(format!("rows ok {ok}/{n}{}", if unproven > 0 { format!(" ({unproven} unproven)") } else { String::new() }));
+            if let Some([ok, n]) = self.client_boot {
+                parts.push(format!("client boot {ok}/{n} client-local rows (provenance client-boot)"));
+            }
             let mut s = format!("kilnctl regproof --mirror ({}): {}", self.when, parts.join("; "));
             if !self.verified {
                 s.push_str(&format!("; NOT verified: {}", self.blockers.first().map(String::as_str).unwrap_or("?")));
@@ -461,6 +472,15 @@ pub fn record(p: &Proof, candidate: &Value) -> Value {
             o.remove("reasons");
         } else {
             o.insert("reasons".into(), Value::Object(reasons));
+        }
+        // client-only step 3: the ok rows another proof than the record's provenBy proved (client-boot: client-local rows only)
+        let provenance: serde_json::Map<String, Value> = p.rows.iter()
+            .filter_map(|(q, v)| Some((q.clone(), Value::String(v.provenance.clone().filter(|_| v.state == "ok")?))))
+            .collect();
+        if provenance.is_empty() {
+            o.remove("provenance");
+        } else {
+            o.insert("provenance".into(), Value::Object(provenance));
         }
         // per impact-config row, what the proof holds of each config kind ("none on this build" for a kind the build lacks:
         // a later build that has it must prove it)
@@ -627,6 +647,10 @@ pub struct Gather {
     pub mirror: Option<PathBuf>,
     pub server_exe: Option<PathBuf>,
     pub server_refl: Option<PathBuf>,
+    /// client-only step 3, with the mirror: the offline client boot proof of the client-local boot rows ([`client_boot`]), else made
+    /// when `archive` is given and the regmap has such rows; the client's game folder whose archive it copies from (only read)
+    pub client_boot: Option<PathBuf>,
+    pub archive: Option<PathBuf>,
 }
 
 fn read_json(p: &Path) -> Result<Value> {
@@ -1065,6 +1089,31 @@ pub fn gather_mirror(g: &Gather) -> Result<mirror::MirrorInputs> {
     let client_refl = dump(&g.new_refl, &g.new_exe, "client");
     inp.server_refl = server_refl;
     inp.client_refl = client_refl;
+    // client-only step 3: the client-local boot rows are proven by the offline client boot proof, never by the server's record: the
+    // given proof, else one made from the client's archive (only read) when the regmap has such rows
+    if g.client_boot.is_some() || (g.archive.is_some() && !client_boot::rows(&map).is_empty()) {
+        if let Some(game) = &g.archive {
+            match client_boot::archive_identity(game) {
+                Ok(a) => inp.archive = Some(a),
+                Err(e) => inp.problems.push(format!("the client's archive: {e:#}")),
+            }
+        }
+        let path = match (&g.client_boot, &g.archive, &inp.archive) {
+            (Some(p), ..) => Some(p.clone()),
+            (None, Some(game), Some(a)) => {
+                let refl = g.new_refl.clone().unwrap_or_else(|| g.out.join("refl-client.json"));
+                client_boot::produce(&g.tree, &g.out, game, &refl, &inp.client_sha, &inp.regmap_digest, a)
+                    .map_err(|e| inp.problems.push(format!("the client boot proof: {e:#}"))).ok()
+            }
+            _ => None,
+        };
+        if let Some(p) = path {
+            match std::fs::read_to_string(&p).map_err(anyhow::Error::from).and_then(|t| client_boot::parse(&t)) {
+                Ok(proof) => inp.client_boot = Some(proof),
+                Err(e) => inp.problems.push(format!("the client boot proof {}: {e:#}", p.display())),
+            }
+        }
+    }
     match (&g.record, &g.new_exe) {
         (Some(r), _) => inp.candidate = Some(read_json(r)?),
         (None, Some(exe)) => {
@@ -1182,6 +1231,8 @@ pub struct CliArgs {
     pub mirror: Option<PathBuf>,
     pub server_exe: Option<PathBuf>,
     pub server_refl: Option<PathBuf>,
+    pub client_boot: Option<PathBuf>,
+    pub archive: Option<PathBuf>,
 }
 
 /// A server instance's Kiln data folder and its gate copy's (where a lab boot of the new exe wrote its outputs).
@@ -1293,7 +1344,8 @@ fn mirror_cli(a: CliArgs) -> Result<i32> {
     let tree = a.tree.clone().context("which Kiln tree? pass --tree")?;
     let mut g = Gather {
         side: "client".into(), tree, new_exe: a.new_exe, new_refl: a.new_refl, record: a.record, game_build: a.game_build,
-        steam_build: a.steam_build, mirror: a.mirror, server_exe: a.server_exe, server_refl: a.server_refl, ..Default::default()
+        steam_build: a.steam_build, mirror: a.mirror, server_exe: a.server_exe, server_refl: a.server_refl, client_boot: a.client_boot,
+        archive: a.archive, ..Default::default()
     };
     g.out = match a.out {
         Some(o) => o,

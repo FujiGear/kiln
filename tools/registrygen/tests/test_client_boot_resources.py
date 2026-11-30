@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: MIT
+"""client_boot_resources.py (client-only step 3): the copies the offline client boot proof writes, on a synthetic KFC4 game folder
+(tools/kfc's own writer, no game files): only the client-local boot rows' resources, from the game's own archive (the `.bak` pair
+a mod loader kept), with its identity and each copy's SHA-256; the game folder is only read.
+
+    python3 -m unittest discover -s tools/registrygen/tests -p 'test_client_boot_resources.py'
+"""
+import hashlib
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parents[1] / "kfc" / "tests"))
+
+import client_boot_resources as cbr  # noqa: E402
+from test_kfc import build_kfc, zstd  # noqa: E402  (tools/kfc's synthetic KFC4 writer)
+from test_regmap_check import SCHEMA, Tree  # noqa: E402
+
+THING = 0x00C0FFEE
+G1, G2 = "11111111-2222-4333-8444-555555555555", "66666666-7777-4888-8999-aaaaaaaaaaaa"
+LOCAL = dict(SCHEMA, fields=dict(SCHEMA["fields"], three=dict(SCHEMA["fields"]["three"], side="client", joinedClient="localOnly")))
+
+
+def sha(p):
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+@unittest.skipIf(zstd is None, "no zstd in this Python")
+class Copies(unittest.TestCase):
+    def setUp(self):
+        self.work = Path(tempfile.mkdtemp(prefix="client-boot-resources-"))
+        self.addCleanup(shutil.rmtree, self.work, True)
+        self.game = self.work / "game"
+        self.game.mkdir()
+        # the game's own archive, then a mod loader's patch of it that kept the originals as the .bak pair
+        build_kfc(self.game, [(G1, THING, 0, b"the game's first thing"), (G2, THING, 0, b"the game's second thing")], [b"content"])
+        (self.game / "test.kfc").rename(self.game / "test.kfc.bak")
+        (self.game / "test.kfc_resources").rename(self.game / "test.kfc_resources.bak")
+        build_kfc(self.game, [(G1, THING, 0, b"a mod's thing")], [b"content"])
+        self.refl = self.work / "refl.json"
+        self.refl.write_text(json.dumps({"exe_sha256": "cc" * 32, "types": [{"name": "keen::Thing", "hash": THING, "kind": 18, "size": 64}]}))
+
+    def run_on(self, schema, out=None):
+        t = Tree(schema=schema)
+        self.addCleanup(t.close)
+        out = out or self.work / "out"
+        before = {p.name: p.read_bytes() for p in self.game.iterdir()}
+        rc = cbr.main(["--root", str(t.root), "--archive", str(self.game), "--refl", str(self.refl), "--out", str(out)])
+        self.assertEqual({p.name: p.read_bytes() for p in self.game.iterdir()}, before, "the game folder is only read")
+        return rc, (json.loads((out / "resources.json").read_text()) if (out / "resources.json").is_file() else None)
+
+    def test_the_client_local_boot_rows_resources_come_from_the_games_own_archive(self):
+        rc, m = self.run_on(LOCAL)
+        self.assertEqual(rc, 0, m)
+        self.assertEqual(m["kind"], "registry-client-boot-resources")
+        self.assertEqual(m["rows"], ["things.three"])
+        self.assertEqual(m["archive"], {"indexSha256": sha(self.game / "test.kfc.bak"), "resourcesSha256": sha(self.game / "test.kfc_resources.bak"),
+                                        "backup": True})
+        self.assertEqual([Path(r["file"]).read_bytes() for r in m["resources"]], [b"the game's first thing", b"the game's second thing"],
+                         "the game's own bytes, never the patched archive's")
+        for r in m["resources"]:
+            self.assertEqual(r["sha256"], sha(r["file"]))
+            self.assertEqual((r["type"], r["part"], r["registry"]), ("keen::Thing", 0, "things"))
+            self.assertEqual(Path(r["file"]).parent, (self.work / "out").resolve())
+        self.assertEqual({r["guid"] for r in m["resources"]}, {G1, G2})
+
+    def test_shared_rows_copy_nothing(self):
+        rc, m = self.run_on(SCHEMA)
+        self.assertEqual(rc, 0)
+        self.assertEqual((m["rows"], m["resources"]), ([], []))
+
+    def test_copies_never_go_into_the_game_folder(self):
+        rc, m = self.run_on(LOCAL, out=self.game / "copies")
+        self.assertEqual(rc, 2)
+        self.assertIsNone(m)
+
+
+if __name__ == "__main__":
+    unittest.main()

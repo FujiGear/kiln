@@ -7,6 +7,7 @@
 //! reason, a row whose layout differs says so ([`LAYOUT_DIFFERS`]). The record is the client exe's candidate
 //! (regmap_check.py --record: its layouts and aliases) with these rows; `verified` only when the server record is verified,
 //! of the same game build, and both reflections are of the two exes.
+use super::client_boot;
 use super::refl::{self, TypeDb};
 use super::regmap::{self, RegMap};
 use super::{Proof, RowVerdict};
@@ -34,6 +35,10 @@ pub struct MirrorInputs {
     pub client_refl: Option<TypeDb>,
     /// regmap_check.py's record of the client exe (its rows resolved and type-checked, its layouts and aliases)
     pub candidate: Option<Value>,
+    /// client-only step 3: the offline client boot proof of the client-local boot rows, and the archive kilnctl hashed in the
+    /// client's game folder (what the proof must have copied from)
+    pub client_boot: Option<client_boot::Proof>,
+    pub archive: Option<client_boot::Archive>,
     pub problems: Vec<String>,
     pub notes: Vec<String>,
 }
@@ -178,7 +183,16 @@ pub fn mirror(inp: &MirrorInputs, when: &str) -> Proof {
                 }
             }
         };
-        p.rows.insert(q, RowVerdict { state: state.into(), why, reason });
+        p.rows.insert(q, RowVerdict { state: state.into(), why, reason, provenance: None });
+    }
+    // client-only step 3: a client-local boot row the offline client boot proof proved on this exact client exe, regmap/common and
+    // archive (client_boot::judge); a proof that does not hold refuses the record and proves nothing
+    if let Some(cb) = &inp.client_boot {
+        let want = client_boot::Expected { client_sha: inp.client_sha.clone(), regmap_digest: inp.regmap_digest.clone(), archive: inp.archive.clone() };
+        let j = client_boot::judge(&inp.map, cb, &want);
+        p.blockers.extend(j.blockers.iter().map(|b| format!("client boot: {b}")));
+        p.rows.extend(j.rows);
+        p.client_boot = Some([j.ok.0, j.ok.1]);
     }
     // an element row needs its list row ok (as in the proof)
     for (q, f, field, _) in regmap::qualified(&client) {

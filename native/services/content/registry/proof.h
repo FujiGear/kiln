@@ -78,6 +78,37 @@ json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std:
 // Why field (a list's leaf: or its list) of reg is not applicable on process side ("client-only: not on this side"), else "":
 // the entry source's side (kind arrays: none of its sources here), then the field's own side (side_available, as the stage).
 std::string not_applicable(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& side);
+// ---- the offline client boot proof (client-only step 3; kilnctl regproof client_boot.rs, regmap/README.md) ----
+// A client-local field's value is each player's own (side client, joinedClient localOnly): no server proof covers it and the
+// game client is never run for a proof, so kilnctl's host harness (tests/client_boot_host.h) runs Kiln's real boot writer over
+// copied unpatched client resources with the client exe's reflected layouts. Every sample carries this provenance.
+inline constexpr const char* kClientBoot = "client-boot";
+// side client and joinedClient localOnly (the stage's personal field: it never joins)
+bool client_local(const FieldSpec& f);
+// The rows the client boot proof covers, "<registry>.<field>": every mapped boot row of a client-local field (a list's leaf: of a
+// client-local list too) whose registry's entries exist on the client (kinds single, resource and array). A shared row never.
+std::vector<std::string> client_boot_rows(const map::RegMap& rm, const Schema& schema);
+// One sample of a client-local boot field on entry id's resource bytes (entry_element: its element, an array entry): read through
+// the schema, a probe written by the boot back-end (boothook::write, the writer the game client runs), read back, then the value
+// read first written back the same way (a real revert: "reverted" is whether the bytes are the base's again, "bytesAfter" theirs).
+// "allowed": the byte spans [offset, length] the field may change (each member of its row; a list's or a list leaf's: inside its
+// element 0; an array entry's: inside its element), "touched": the spans the probe changed. A shared or non-boot field, or a
+// field without a probe or a readable value: null (no evidence); a write the back-end refuses for a member the build lacks: an
+// "error" sample (kilnctl: changed).
+json client_boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& id, const KilnAssetKey& key,
+                        const std::string& type, const std::vector<uint8_t>& base, int32_t entry_element = -1);
+struct ClientBootEnv {
+    model::Model* model = nullptr;  // over the copied client resources (its regmap's side: client)
+    const map::RegMap* regmap = nullptr;
+    const Schema* schema = nullptr;
+    std::function<bool(const KilnAssetKey& key, std::vector<uint8_t>* out, std::string* why)> bytes;  // one copied resource
+    json identity;  // copied into the document: exeSha256, regmapDigest, archive, reflSha256, resources
+    std::function<void(int level, const std::string& line)> log;
+};
+// The proof (format 1, "kind": "registry-client-boot", "side": "client", the identity's members, "samples", "unsampled":
+// {"<registry>.<field>": why}): each client_boot_rows row sampled on the first entry (of up to 64) that gives a sample.
+json client_boot(const ClientBootEnv& e);
+
 // One sample of a hooks registry's field (limits.h): the game's value from its code, the answer of the game's function with
 // the producer's probe given to Kiln's hook for a moment, and after it is taken back; null + *why: no evidence on this build.
 json hook_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& id, std::string* why);
