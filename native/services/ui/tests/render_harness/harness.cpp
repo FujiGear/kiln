@@ -34,6 +34,7 @@
 #include "theme.h"
 #include "theme_tokens.h"
 #include "ui.h"
+#include "list_scroll.h"
 #include "widgets.h"
 
 // ---- kiln.ui's globals the pieces under test use (ui.cpp, vk.cpp, game.cpp in the game) ----
@@ -572,13 +573,15 @@ void scene_masks() {
 }
 
 #include "scene_components.h"  // plate 13: kiln.ui.widgets in every state (lane B1)
+#include "scene_library.h"  // plates 01, 12, 15: kiln.ui.widgets' lists (lane B2)
 
 struct Scene {
     const char* name;
     void (*draw)();
 };
 const Scene kScenes[] = {{"window", &scene_window}, {"type", &scene_type}, {"panel", &scene_panel}, {"masks", &scene_masks},
-                        {"components", &scene_components}, {"hints", &scene_hints}};
+                        {"components", &scene_components}, {"hints", &scene_hints},
+                        {"library", &scene_library}, {"library-scrolled", &scene_library_scrolled}, {"library-pad", &scene_library_pad}};
 
 void setup_imgui() {
     IMGUI_CHECKVERSION();
@@ -750,6 +753,7 @@ int check() {
         std::snprintf(what, sizeof what, "game style text is the font's em (%.1f = %.1f x %.3f)", gc, gplain, gem);
         req(std::fabs(gc / (gplain * gem) - 1) < 0.02f, what);
     }
+    fail += check_library();
     return fail;
 }
 
