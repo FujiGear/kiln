@@ -3,6 +3,7 @@
 // build: the common rows (paths, conversion, read time, back-end), the per-build record (verified, row states, alias
 // deltas), the routing rule against the schema's "applies", the mapping state an edit gets, and the entries' Kiln ids
 // (stable names, clashes, unnamed entries, drop tables named by their templates, pinned renames and removals).
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -35,6 +36,48 @@ static map::RegistryMap common(const char* text, std::vector<std::string>* errs)
     return m;
 }
 
+// 0.2.0-dev.32.2 (client-looks): the shipped mapping of a registry a player's own game owns (regmap/common/<registry>.json): a
+// client-only source, every row a client-needed boot row of a client-local field (the routing rule accepts it), and the state an edit
+// gets: never available on a server, mapped on a client whose verified record has the row ok, its unproven rows refused with their
+// reason whatever the record says.
+static void client_look_map(const std::string& dir, const std::string& registry, size_t rows, const std::vector<std::string>& unproven) {
+    std::ifstream in(dir + "/common/" + registry + ".json");
+    CHECK(in.good());
+    if (!in.good()) return;
+    std::stringstream text;
+    text << in.rdbuf();
+    std::vector<std::string> errs;
+    map::RegistryMap m;
+    CHECK(map::load_common(map::json::parse(text.str()), &m, &errs) && errs.empty());
+    for (const std::string& e : errs) std::printf("  %s: %s\n", registry.c_str(), e.c_str());
+    CHECK(m.registry == registry && m.entries.side == "client" && m.rows.size() == rows);
+    for (const auto& [f, row] : m.rows) {
+        const bool off = std::find(unproven.begin(), unproven.end(), f) != unproven.end();
+        CHECK(row.backend == map::Backend::Boot && row.client_needs);
+        CHECK((row.state == map::RowState::Unproven) == off && (!off || !row.reason.empty()));
+        CHECK(row.read == (off ? map::Read::Unknown : map::Read::Now));
+    }
+    const auto routing = map::check_routing(m);
+    for (const std::string& e : routing) std::printf("  routing %s: %s\n", registry.c_str(), e.c_str());
+    CHECK(routing.empty());
+    for (const char* side : {"server", "client"}) {
+        map::RegMap rm;
+        rm.side = side, rm.exe_sha256 = std::string(64, 'c');
+        rm.registries[registry] = m;
+        rm.has_build = true, rm.build.verified = true, rm.build.side = side, rm.build.game_build = "1";
+        rm.build.regmap_digest = rm.common_digest = std::string(64, 'd');
+        for (const auto& [f, row] : m.rows) rm.build.rows[registry + "." + f] = map::BuildRow::Ok;
+        for (const auto& [f, row] : m.rows) {
+            std::string why;
+            const Mapping got = rm.mapping(registry, f, &why);
+            const bool off = std::find(unproven.begin(), unproven.end(), f) != unproven.end();
+            if (std::string(side) == "server") CHECK(got == Mapping::Unmapped && why.find("Unavailable") != std::string::npos && why.find("client only") != std::string::npos);
+            else if (off) CHECK(got == Mapping::Unproven && why.find(m.rows.at(f).reason) != std::string::npos);
+            else CHECK(got == Mapping::Mapped && why.empty());
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     // ---- a common file: entries and rows
     {
@@ -47,7 +90,7 @@ int main(int argc, char** argv) {
               "fuel.burnTime": {"paths": ["fuelSetup.burnTime"], "conv": "time", "read": "unknown", "backend": "live", "state": "unproven", "reason": "the read time is not traced"}
             }})", &errs);
         CHECK(errs.empty());
-        CHECK(m.registry == "items" && m.entries.kind == map::EntryKind::Resource && m.entries.resource_type == "keen::ItemInfo");
+        CHECK(m.registry == "items" && m.entries.kind == map::EntryKind::Resource && m.entries.resource_type == "keen::ItemInfo" && m.entries.side == "both");
         CHECK(m.rows.size() == 3 && m.rows.at("maxStack").paths == std::vector<std::string>({"maxStackSize"}));
         CHECK(m.rows.at("maxStack").read == map::Read::WorldLoad && m.rows.at("maxStack").backend == map::Backend::Live && m.rows.at("maxStack").client_needs);
         CHECK(m.rows.at("rarity").values.at("epic") == "Epic");
@@ -55,6 +98,38 @@ int main(int argc, char** argv) {
         // the routing rule against the generated schema: none of these breaks it (an untraced read needs the cautious applies:
         // fuel.burnTime's worldLoad; items.comfort applies now since its reader was traced, 31.x)
         CHECK(map::check_routing(m).empty());
+    }
+    // ---- source availability is explicit, defaults to both, and rejects unknown sides
+    {
+        std::vector<std::string> errs;
+        auto m = common(R"({"regmap": 1, "registry": "items", "entries": {"kind": "resource", "resourceType": "keen::ItemInfo", "side": "client"}, "rows": {}})", &errs);
+        CHECK(errs.empty());
+        CHECK(m.entries.side == "client");
+        for (const char* side : {"moon", "", "42"}) {
+            std::vector<std::string> bad;
+            map::RegistryMap ignored;
+            map::json doc = {{"regmap", 1}, {"registry", "items"},
+                             {"entries", {{"kind", "resource"}, {"resourceType", "keen::ItemInfo"}, {"side", side}}}, {"rows", map::json::object()}};
+            CHECK(!map::load_common(doc, &ignored, &bad) && has(bad, "entries.side"));
+        }
+        map::json arrays = {{"regmap", 1}, {"registry", "items"}, {"rows", map::json::object()},
+                            {"entries", {{"kind", "arrays"}, {"sources", {{{"resourceType", "keen::ItemInfo"}, {"array", "items"},
+                                                                          {"id", "id"}, {"unnamed", "item_%08x"}, {"side", "client"}}}}}}};
+        map::RegistryMap multi;
+        CHECK(map::load_common(arrays, &multi, &errs) && errs.empty());
+        CHECK(multi.entries.side == "both" && multi.entries.sources.size() == 1 && multi.entries.sources[0].side == "client");
+        arrays["entries"]["sources"][0]["side"] = "moon";
+        CHECK(!map::load_common(arrays, &multi, &errs) && has(errs, "sources[].side"));
+        errs.clear();
+        map::RegMap rm;
+        rm.side = "server";
+        m.rows["maxStack"] = map::Row{};
+        rm.registries["items"] = m;
+        std::string why;
+        CHECK(rm.mapping("items", "maxStack", &why) == Mapping::Unmapped && why.find("client") != std::string::npos);
+        auto wrong = common(R"({"regmap": 1, "registry": "recipes", "entries": {"kind": "resource", "resourceType": "keen::Recipe", "side": "server"},
+                              "rows": {"unlock": {"paths": ["category"], "conv": "enum", "values": {"game": "Game", "always": "Always"}, "read": "now", "backend": "live"}}})", &errs);
+        CHECK(has(map::check_routing(wrong), "source"));
     }
     // ---- malformed rows are refused with the field named
     {
@@ -338,6 +413,14 @@ int main(int argc, char** argv) {
         CHECK(has(errs, "regmapDigest"));
         fs::remove_all(d);
     }
+    // ---- the client-looks registries' shipped mappings (0.2.0-dev.32.2)
+    if (argc > 1) {
+        client_look_map(argv[1], "difficultyUi", 29, {"durability", "worldRefreshTime"});
+        client_look_map(argv[1], "fog", 17, {"height.density", "height.extinction"});
+        client_look_map(argv[1], "mapZoom", 2, {});
+        client_look_map(argv[1], "intro", 4, {});
+        client_look_map(argv[1], "mapMarkerLooks", 1, {});
+    }
     // ---- the repository's regmap: every file loads, every row routes as the schema says, the records are whole
     if (argc > 1) {
         map::RegMap rm;
@@ -361,16 +444,22 @@ int main(int argc, char** argv) {
                 for (const std::string& e : r) std::printf("  routing: %s\n", e.c_str());
                 CHECK(r.empty());
             }
-            // S6: every R1 field is mapped on this build, or explicitly unproven with its reason; none unmapped
-            int mapped = 0, unproven = 0, unmapped = 0;
+            // S6: every applicable R1 field is mapped or explicitly unproven; opposite-side fields are unavailable
+            int mapped = 0, unproven = 0, unmapped = 0, unavailable = 0;
             for (const gen::Field& f : gen::kFields) {
                 std::string why;
                 const Mapping m = one.mapping(f.registry, f.path, &why);
+                if ((f.side == gen::Side::Client && std::string(side) == "server") ||
+                    (f.side == gen::Side::Server && std::string(side) == "client")) {
+                    CHECK(m == Mapping::Unmapped && why.find("Unavailable") != std::string::npos);
+                    ++unavailable;
+                    continue;
+                }
                 (m == Mapping::Mapped ? mapped : m == Mapping::Unproven ? unproven : unmapped)++;
                 if (m == Mapping::Unmapped) std::printf("  unmapped on %s: %s\n", side, why.c_str());
             }
             std::printf("regmap %s: %d mapped, %d unproven, %d unmapped\n", side, mapped, unproven, unmapped);
-            CHECK(unmapped == 0 && mapped + unproven == static_cast<int>(std::size(gen::kFields)));
+            CHECK(unmapped == 0 && mapped + unproven + unavailable == static_cast<int>(std::size(gen::kFields)));
             // review2 N9: the shipped behaviour of the records, not only their counts. A proven row applies; a row the game's
             // read time is not traced for stays off with that reason; the client record mirrors the server proof row for row
             // (owner ruling 2026-11-23: no client proof of its own), and keeps the server's reasons.
@@ -464,15 +553,34 @@ int main(int argc, char** argv) {
             CHECK(one.mapping("movement", "slope.steepFloor", &why) == Mapping::Unproven && why.find("no game code reads") != std::string::npos);
             // unproven: items.fuel.burnTime, the five perks.damage rows the game never reads from a perk (G11: the other nine traced),
             // and the six movement rows no game code reads (five slide values, slope.steepFloor)
-            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 12 && unproven == 12);
+            // 0.2.0-dev.32.2 (client-looks): on the client, also the unproven rows of the registries a player's own game owns (no
+            // game code reads them: difficultyUi's durability and worldRefreshTime, ...)
+            int local_unproven = 0;
+            for (const gen::Field& f : gen::kFields) {
+                const auto r = one.registries.find(f.registry);
+                if (f.side != gen::Side::Client || std::string(side) != "client" || r == one.registries.end()) continue;
+                const auto row = r->second.rows.find(f.path);
+                if (row != r->second.rows.end() && row->second.state == map::RowState::Unproven) ++local_unproven;
+            }
+            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 12 - local_unproven - unavailable && unproven == 12 + local_unproven);
             if (std::string(side) == "client") {
                 // review3 N4: row for row only where the client's layout of the registry's root type is the server's (a
                 // later client layout may differ legitimately: those rows are unproven); never ok where the server is not
-                int same_layout = 0;
+                int same_layout = 0, client_only = 0;
                 for (const auto& [q, state] : one.build.rows) {
                     const auto reg = one.registries.find(q.substr(0, q.find('.')));
                     CHECK(reg != one.registries.end());
                     if (reg == one.registries.end()) continue;
+                    // client-only step 3 / 0.2.0-dev.32.2: a row of a client-only source or field has no server row to follow (the
+                    // offline client proof proves a client-local one); it is never compared with the server's
+                    const std::string field = q.substr(q.find('.') + 1);
+                    const bool client_field = std::any_of(std::begin(gen::kFields), std::end(gen::kFields), [&](const gen::Field& f) {
+                        return reg->first == f.registry && field == f.path && f.side == gen::Side::Client;
+                    });
+                    if (reg->second.entries.side == "client" || client_field) {
+                        ++client_only;
+                        continue;
+                    }
                     const std::string& root = reg->second.entries.resource_type;
                     const auto cl = one.build.layouts.find(root), sl = rm.build.layouts.find(root);
                     const auto server_row = rm.build.rows.find(q);
@@ -483,7 +591,8 @@ int main(int argc, char** argv) {
                     const auto cr = one.build.reasons.find(q), sr = rm.build.reasons.find(q);
                     CHECK((cr == one.build.reasons.end()) == (sr == rm.build.reasons.end()) && (cr == one.build.reasons.end() || cr->second == sr->second));
                 }
-                std::printf("regmap client: %d of %zu rows compared row for row (same layout as the server's)\n", same_layout, one.build.rows.size());
+                std::printf("regmap client: %d of %zu rows compared row for row (same layout as the server's), %d client-only rows of its own\n",
+                            same_layout, one.build.rows.size(), client_only);
                 CHECK(one.build.game_build == rm.build.game_build && one.build.regmap_digest == rm.build.regmap_digest);
             }
             rm = std::move(one);

@@ -949,7 +949,9 @@
           "values": [
             "game",
             "always"
-          ]
+          ],
+          "side": "client",
+          "joinedClient": "localOnly"
         },
         "station": {
           "id": 10,
@@ -7784,6 +7786,733 @@
       },
       "retired": {},
       "kind": "instance"
+    },
+    "difficultyUi": {
+      "id": 47,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "enemyDamage": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "enemyHealth": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "enemyStamina": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "enemyPerceptionRange": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "enemyAttackFrequency": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "bossHealth": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "bossDamage": {
+          "id": 7,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "miningXp": {
+          "id": 8,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "questXp": {
+          "id": 9,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "combatXp": {
+          "id": 10,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "playerHealth": {
+          "id": 11,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "playerStamina": {
+          "id": 12,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "playerMana": {
+          "id": 13,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "playerDivingTime": {
+          "id": 14,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "shroudTime": {
+          "id": 15,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "durability": {
+          "id": 16,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "dayTime": {
+          "id": 17,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "nightTime": {
+          "id": 18,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "foodDuration": {
+          "id": 19,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "productionTime": {
+          "id": 20,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "plantGrowTime": {
+          "id": 21,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "weaponUpgradeCost": {
+          "id": 22,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "perkUpgradeRecyclingFactor": {
+          "id": 23,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "worldRefreshTime": {
+          "id": 24,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "miningDamage": {
+          "id": 25,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "dropAmount": {
+          "id": 26,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "starvingTime": {
+          "id": 27,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "bodyHeat": {
+          "id": 28,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "flameLevelFogRemoval": {
+          "id": 29,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        }
+      },
+      "retired": {}
+    },
+    "fog": {
+      "id": 48,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "decorative.density": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "decorative.extinction": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "dangerous.density": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "dangerous.extinction": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "deadly.density": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "deadly.extinction": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "cloud.density": {
+          "id": 7,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "cloud.extinction": {
+          "id": 8,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "trees.density": {
+          "id": 9,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "trees.extinction": {
+          "id": 10,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "weather.rain": {
+          "id": 11,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "weather.snow": {
+          "id": 12,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "weather.blizzard": {
+          "id": 13,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "barrier.dangerous": {
+          "id": 14,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "barrier.deadly": {
+          "id": 15,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "height.density": {
+          "id": 16,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "height.extinction": {
+          "id": 17,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        }
+      },
+      "retired": {}
+    },
+    "mapZoom": {
+      "id": 49,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "levels": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "struct"
+        },
+        "levels[].scale": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        }
+      },
+      "retired": {}
+    },
+    "intro": {
+      "id": 50,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "logoFade": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -9223372036.854776,
+          "max": 9223372036.854776
+        },
+        "logoHold": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -9223372036.854776,
+          "max": 9223372036.854776
+        },
+        "afterLogos": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -9223372036.854776,
+          "max": 9223372036.854776
+        },
+        "menuFade": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -9223372036.854776,
+          "max": 9223372036.854776
+        }
+      },
+      "retired": {}
+    },
+    "mapMarkerLooks": {
+      "id": 51,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "fastTravelAction": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly"
+        }
+      },
+      "retired": {}
     }
   },
   "retiredRegistries": {}

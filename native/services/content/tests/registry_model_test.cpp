@@ -9,6 +9,7 @@
 // with gd::resolve / gd::node_json) on hand-made types.
 #include <cstdarg>
 #include <cstdio>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -26,6 +27,15 @@ void wrapped_id_type();
 void item_type();  // keen::ItemInfo {itemId u32 +0, objectId Guid +4, maxStackSize u16 +0x14, debugName BlobString +0x18}, 40 bytes
 void sequence_types();  // keen::actor::ActorSequenceResource with sub-sequences whose events are variants
 void config_types();    // test::Buffish {impactValues Configurations}: Sint32, Time and an enum config (variants 0x1001..0x1003)
+// 0.2.0-dev.32.2 (client-looks): the client's UI bundle (keen::FbUiBundle, the game's member names) and its bytes
+extern const char* const kUiOptions[29];
+void ui_bundle_types();
+std::vector<uint8_t> ui_bundle_bytes();
+std::vector<float> ui_steps(size_t i);
+void fog_types();
+std::vector<uint8_t> fog_bytes();
+void marker_types();
+std::vector<uint8_t> marker_bytes(const std::vector<std::pair<uint32_t, bool>>& kinds);
 }
 }  // namespace kc
 
@@ -252,6 +262,61 @@ std::string ids_of(model::Model& m, const std::string& reg) {
     return out;
 }
 
+void client_only_source(const std::string& dir) {
+    Fixture f(dir);
+    auto& entries = f.rm.registries.at("balance").entries;
+    entries.side = "client";
+    entries.resource_type = "keen::MissingClientTable";
+    std::string why;
+    const auto* es = f.m->entries("balance", &why);
+    check(es && es->empty(), "a client-only source on the server is intentionally empty: " + why);
+    check(why == "client-only: not on this side", "empty source status: " + why);
+    why.clear();
+    check(f.m->entries("balance", &why) == es && why == "client-only: not on this side", "cached empty source retains its status");
+    model::Need need; need.registries.insert("balance");
+    BaseModel base; f.m->fill(need, &base);
+    check(base.registries.count("balance") && base.registries.at("balance").empty(), "empty registry is present in the base");
+    check(f.m->take_notes().empty(), "intentional source absence is not a failed read");
+    Fixture client(dir);
+    client.rm.side = "client";
+    client.rm.registries.at("balance").entries = entries;
+    check(!client.m->entries("balance", &why) && why.find("has no") != std::string::npos, "missing applicable client resource still fails: " + why);
+}
+
+void client_only_field(const std::string& dir) {
+    Fixture f(dir);
+    f.schema.registries.at("balance").fields.at("skillPointsPerLevel").side = "client";
+    f.schema.registries.at("balance").fields.at("skillPointsPerLevel").joined_client = "localOnly";
+    std::string why;
+    auto value = f.m->value("balance", 0, "skillPointsPerLevel", &why);
+    check(!value && why == "client-only: not on this side", "server does not read a client-owned field: " + why);
+    check(!f.m->decoded().count("balance.skillPointsPerLevel"), "skipped fields are not decoded");
+    model::Need need; need.fields["balance"] = {"levelCap", "skillPointsPerLevel"};
+    BaseModel base; f.m->fill(need, &base);
+    check(base.registries.at("balance")[0].fields.count("levelCap") &&
+          !base.registries.at("balance")[0].fields.count("skillPointsPerLevel"), "shared fields remain, client fields are absent");
+    check(f.m->take_notes().empty(), "client-owned field has no missing-value warning");
+    Fixture client(dir); client.rm.side = "client";
+    client.schema = f.schema;
+    client.view.values[client.rm.registries.at("balance").entries.resource_guid]["skillPointsPerLevel"] = 2;
+    check(client.val("balance", "game:balance", "skillPointsPerLevel") == Value::integer(2), "client reads its own field normally");
+}
+
+void client_only_list_leaf(const std::string& dir) {
+    Fixture f(dir);
+    auto& spec = f.schema.registries.at("recipes").fields.at("inputs");
+    for (auto& leaf : spec.element_fields) if (leaf.name == "count") leaf.side = "client", leaf.joined_client = "localOnly";
+    const auto server = f.val("recipes", "game:craft_planks", "inputs");
+    check(server.list.size() == 1 && !server.list[0].leaf("count") && server.list[0].leaf("item"), "shared list does not decode a client-only leaf on server");
+    Fixture c(dir); c.rm.side = "client"; c.schema = f.schema;
+    const auto client = c.val("recipes", "game:craft_planks", "inputs");
+    check(client.list[0].leaf("count") && *client.list[0].leaf("count") == Value::integer(3), "client decodes its local list leaf");
+    const auto& map = f.rm.registries.at("recipes");
+    std::vector<std::pair<std::string, json>> writes; std::string why;
+    check(model::encode(map, map.rows.at("inputs"), spec, client, server, &writes, &why, "server") && writes.empty(),
+          "whole-list writes do not write a client-only leaf on server: " + why);
+}
+
 void entries_and_ids(const std::string& dir) {
     Fixture f(dir);
     check(ids_of(*f.m, "items") == "game:material_t1_wood_logs,game:sword_t1,game:material_t1_wood_logs~00000003,game:item_000003ec",
@@ -293,6 +358,7 @@ void entries_and_ids(const std::string& dir) {
 
 void values(const std::string& dir) {
     Fixture f(dir);
+    f.rm.side = "client";  // this group also reads recipes.unlock, which only a client owns
     check(f.val("items", "game:material_t1_wood_logs", "maxStack") == Value::integer(10), "int");
     check(f.val("items", "game:sword_t1", "rarity") == Value::text("rare"), "enum: the game's name as Kiln's");
     // G11b: items.toolWear is Kiln's value (no game member): every item's base is the game's own one-point debit
@@ -487,6 +553,148 @@ struct BytesView final : kiln::boot_view::BaseView {
     }
     void release() override { released = true; }
 };
+
+// 0.2.0-dev.32.2 (client-looks): a registry a player's own game owns, read from the client's own bytes (Kiln's live byte reader, as the
+// stage reads at resources-ready). On the server its source is intentionally empty (no entry, no error, no read of the bundle); on
+// the client its one entry holds what the bytes hold.
+struct ClientLook {
+    BytesView view;
+    map::RegMap rm;
+    Schema schema = generated_schema();
+    std::unique_ptr<model::Source> src;
+    std::unique_ptr<model::Model> m;
+    std::vector<KilnAssetKey> keys;
+    std::string type;
+    int lists = 0;
+    ClientLook(const std::string& dir, const std::string& side, const std::string& guid, const std::string& rtype, std::vector<uint8_t> bytes) : type(rtype) {
+        std::vector<std::string> errs;
+        map::load_dir(dir, side, std::string(64, '0'), &rm, &errs);
+        view.res[guid] = std::string(bytes.begin(), bytes.end());
+        keys.push_back(key_of(guid, rtype));
+        src = model::live_source(view, [this](uint32_t t, std::vector<KilnAssetKey>* out) {
+            ++lists;
+            if (t == kiln::boot_gd::fnv1a32(type)) *out = keys;
+            return true;
+        });
+        m = std::make_unique<model::Model>(*src, rm, schema);
+    }
+};
+
+void client_look_server_side(const std::string& dir, const std::string& registry, const std::string& guid, const std::string& type,
+                             std::vector<uint8_t> bytes) {
+    ClientLook s(dir, "server", guid, type, std::move(bytes));
+    std::string why;
+    const auto* es = s.m->entries(registry, &why);
+    check(es && es->empty() && why == "client-only: not on this side", registry + ": the server's source is empty by design: " + why);
+    check(s.lists == 0 && s.src->keys_read().empty(), registry + ": the server never lists or reads the client's resource");
+    model::Need need;
+    need.registries.insert(registry);
+    BaseModel base;
+    s.m->fill(need, &base);
+    check(base.registries.count(registry) && base.registries.at(registry).empty() && s.m->take_notes().empty(),
+          registry + ": an empty registry in the server's base, and no failed read noted");
+}
+
+void difficulty_ui_model(const std::string& dir) {
+    kc::rbtest::ui_bundle_types();
+    const std::string ui = "46e14df6-fb8f-4f66-9463-e23b9e19e48e";
+    client_look_server_side(dir, "difficultyUi", ui, "keen::FbUiBundle", kc::rbtest::ui_bundle_bytes());
+    ClientLook c(dir, "client", ui, "keen::FbUiBundle", kc::rbtest::ui_bundle_bytes());
+    check(ids_of(*c.m, "difficultyUi") == "game:difficulty_ui", "one entry on the client: " + ids_of(*c.m, "difficultyUi"));
+    std::string why;
+    for (size_t i = 0; i < 29; ++i) {
+        const auto v = c.m->value("difficultyUi", 0, kc::rbtest::kUiOptions[i], &why);
+        check(v && v->kind == Value::List, std::string(kc::rbtest::kUiOptions[i]) + ": a list: " + why);
+        const std::vector<float> want = kc::rbtest::ui_steps(i);
+        bool same = v->list.size() == want.size();
+        for (size_t k = 0; same && k < want.size(); ++k) same = v->list[k] == Value::number(want[k]);
+        check(same, std::string(kc::rbtest::kUiOptions[i]) + ": the bytes' steps in their order: " + v->to_json().dump());
+    }
+    check(c.m->take_notes().empty(), "no note on the client");
+}
+
+void fog_model(const std::string& dir) {
+    kc::rbtest::fog_types();
+    const std::string guid = "55ea8659-a6c6-400f-9734-2b392524400c";
+    client_look_server_side(dir, "fog", guid, "keen::VolumetricFog3Resource", kc::rbtest::fog_bytes());
+    ClientLook c(dir, "client", guid, "keen::VolumetricFog3Resource", kc::rbtest::fog_bytes());
+    check(ids_of(*c.m, "fog") == "game:fog", "one entry on the client: " + ids_of(*c.m, "fog"));
+    std::string why;
+    // each named material is its element of the game's array (decorative 0 .. trees 4), never another's
+    for (const auto& [field, want] : std::vector<std::pair<std::string, float>>{
+             {"decorative.extinction", 0.1f}, {"decorative.density", 0.3f}, {"dangerous.extinction", 0.35f}, {"dangerous.density", 1.0f},
+             {"deadly.extinction", 0.5f}, {"deadly.density", 0.4f}, {"cloud.extinction", 0.5f}, {"cloud.density", 1.0f},
+             {"trees.extinction", 0.015f}, {"trees.density", 0.1f}, {"weather.rain", 0.00095f}, {"weather.snow", 0.0018f},
+             {"weather.blizzard", 0.0018f}, {"barrier.dangerous", 0.35f}, {"barrier.deadly", 0.5f}, {"height.extinction", 0.15f},
+             {"height.density", 0.0012f}}) {
+        const auto v = c.m->value("fog", 0, field, &why);
+        check(v && *v == Value::number(want), "fog." + field + ": " + (v ? v->to_json().dump() : why));
+    }
+    check(c.m->take_notes().empty(), "no note on the client");
+}
+
+void map_zoom_model(const std::string& dir) {
+    kc::rbtest::ui_bundle_types();
+    const std::string ui = "46e14df6-fb8f-4f66-9463-e23b9e19e48e";
+    client_look_server_side(dir, "mapZoom", ui, "keen::FbUiBundle", kc::rbtest::ui_bundle_bytes());
+    ClientLook c(dir, "client", ui, "keen::FbUiBundle", kc::rbtest::ui_bundle_bytes());
+    check(ids_of(*c.m, "mapZoom") == "game:map_zoom", "one entry on the client: " + ids_of(*c.m, "mapZoom"));
+    std::string why;
+    const auto v = c.m->value("mapZoom", 0, "levels", &why);
+    check(v && v->kind == Value::List && v->list.size() == 5, "five zoom levels: " + (v ? v->to_json().dump() : why));
+    const float want[5] = {16, 8, 4, 2, 0.7f};
+    for (size_t i = 0; v && i < v->list.size() && i < 5; ++i)
+        check(v->list[i].leaf("scale") && *v->list[i].leaf("scale") == Value::number(want[i]) && v->list[i].keys.size() == 1,
+              "level " + std::to_string(i) + ": its scale, nothing else of it: " + v->list[i].to_json().dump());
+    check(c.m->take_notes().empty(), "no note on the client");
+}
+
+void intro_model(const std::string& dir) {
+    kc::rbtest::ui_bundle_types();
+    const std::string ui = "46e14df6-fb8f-4f66-9463-e23b9e19e48e";
+    client_look_server_side(dir, "intro", ui, "keen::FbUiBundle", kc::rbtest::ui_bundle_bytes());
+    ClientLook c(dir, "client", ui, "keen::FbUiBundle", kc::rbtest::ui_bundle_bytes());
+    check(ids_of(*c.m, "intro") == "game:intro", "one entry on the client: " + ids_of(*c.m, "intro"));
+    std::string why;
+    for (const auto& [field, seconds] : std::vector<std::pair<std::string, double>>{{"logoFade", 1.6}, {"logoHold", 1.5}, {"afterLogos", 0.6}, {"menuFade", 1.75}}) {
+        const auto v = c.m->value("intro", 0, field, &why);
+        check(v && v->numeric() && std::abs(v->as_double() - seconds) < 1e-9, "intro." + field + ": seconds from the nanoseconds: " + (v ? v->to_json().dump() : why));
+    }
+    check(c.m->take_notes().empty(), "no note on the client");
+}
+
+// mapMarkerLooks: one entry per kind of marker, named by its own 32-bit id (game:marker_<8 hex>), never its place in the game's list:
+// a reordered list gives the same ids, and each id keeps its own flag
+void map_marker_looks_model(const std::string& dir) {
+    kc::rbtest::marker_types();
+    const std::string guid = "d165e819-f603-42a3-8f7d-827e9e8cb97a";
+    const std::vector<std::pair<uint32_t, bool>> kinds = {{0x5f4e9d84u, false}, {0x1095684eu, true}, {0xa17072beu, true}, {0x0000002au, false}};
+    client_look_server_side(dir, "mapMarkerLooks", guid, "keen::MapMarkerRegistryResource", kc::rbtest::marker_bytes(kinds));
+    for (const bool reversed : {false, true}) {
+        auto order = kinds;
+        if (reversed) std::reverse(order.begin(), order.end());
+        ClientLook c(dir, "client", guid, "keen::MapMarkerRegistryResource", kc::rbtest::marker_bytes(order));
+        std::string want;
+        for (const auto& [id, fast] : order) {
+            char b[32];
+            std::snprintf(b, sizeof b, "game:marker_%08x", id);
+            want += (want.empty() ? "" : ",") + std::string(b);
+        }
+        check(ids_of(*c.m, "mapMarkerLooks") == want, "the kinds by their own ids, in the list's order: " + ids_of(*c.m, "mapMarkerLooks"));
+        std::string why;
+        for (const auto& [id, fast] : kinds) {
+            char b[32];
+            std::snprintf(b, sizeof b, "game:marker_%08x", id);
+            const model::Entry* e = c.m->find("mapMarkerLooks", b);
+            check(e && e->num == id, std::string(b) + ": found by its id, its number the kind's id");
+            const auto& es = *c.m->entries("mapMarkerLooks", &why);
+            const size_t i = static_cast<size_t>(e - es.data());
+            const auto v = c.m->value("mapMarkerLooks", i, "fastTravelAction", &why);
+            check(v && *v == Value::boolean(fast), std::string(b) + ": its own flag wherever the list puts it: " + (v ? v->to_json().dump() : why));
+        }
+        check(c.m->take_notes().empty(), "no note on the client");
+    }
+}
 
 void live_bytes(const std::string& dir) {
     kc::rbtest::item_type();
@@ -1253,7 +1461,7 @@ int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
     const std::pair<const char*, void (*)(const std::string&)> groups[] = {
-        {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
+        {"difficulty_ui_model", difficulty_ui_model}, {"fog_model", fog_model}, {"map_zoom_model", map_zoom_model}, {"intro_model", intro_model}, {"map_marker_looks_model", map_marker_looks_model}, {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},

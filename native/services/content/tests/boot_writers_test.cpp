@@ -5,20 +5,35 @@
 //     hand over is refused, never written at the list's root; a single entry's field is written as before, byte for byte;
 //     the lab proof samples an array entry's boot field (registry/proof.cpp boot_sample) on its element; a kept plan keeps
 //     each array entry's element (plan_cache.h Plan::elements).
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "../gamedata.h"
 #include "../registry/boot_hooks.h"
 #include "../registry/plan_cache.h"
 #include "../registry/proof.h"
+#include "../registry/schema_ir.h"
 #include "../registry/stage.h"
+#include <fstream>
+#include <sstream>
 
 namespace kc::gd {
 std::map<std::string, const TType*>& named();  // registry_model_fakes.cpp: the build's types, by name
+}
+namespace kc::rbtest {  // registry_model_fakes.cpp: the client's UI bundle (keen::FbUiBundle, the game's member names) and its bytes
+extern const char* const kUiOptions[29];
+void ui_bundle_types();
+std::vector<uint8_t> ui_bundle_bytes();
+std::vector<float> ui_steps(size_t i);
+void fog_types();  // keen::VolumetricFog3Resource in the game's layout, and its shipped values
+std::vector<uint8_t> fog_bytes();
+void marker_types();  // keen::MapMarkerRegistryResource in the game's layout: mapMarkers.values[] of 80-byte kinds
+std::vector<uint8_t> marker_bytes(const std::vector<std::pair<uint32_t, bool>>& kinds);
 }
 
 namespace {
@@ -222,12 +237,253 @@ void single_unchanged() {
     expect[0] = 60;
     check(out.size() == 1 && out[0].ok && copy == expect, "a single entry's field: written at the resource's own path, nothing else");
 }
+
+// ---- 0.2.0-dev.32.2 (client-looks): the shipped mapping (regmap/common/<registry>.json, this tree's) of a registry a player's own
+// game owns, written by the real boot writer on a client copy ----
+map::RegistryMap shipped(const std::string& registry) {
+    const std::string here = __FILE__;
+    std::ifstream in(here.substr(0, here.rfind('/')) + "/../../../../regmap/common/" + registry + ".json");
+    std::stringstream text;
+    text << in.rdbuf();
+    map::RegistryMap m;
+    std::vector<std::string> errs;
+    if (!map::load_common(map::json::parse(text.str()), &m, &errs) || !errs.empty()) throw std::runtime_error(registry + ": the shipped mapping does not load");
+    return m;
+}
+float f32_at(const std::vector<uint8_t>& b, size_t at) {
+    float v = 0;
+    std::memcpy(&v, b.data() + at, 4);
+    return v;
+}
+Value floats(const std::vector<float>& v) {
+    std::vector<Value> out;
+    for (float x : v) out.push_back(Value::number(x));
+    return Value::of_list(std::move(out));
+}
+// the first byte that differs from `a`, the last one, and how many (none: {0, 0, 0})
+std::tuple<size_t, size_t, size_t> changed(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+    size_t first = SIZE_MAX, last = 0, n = 0;
+    for (size_t i = 0; i < std::min(a.size(), b.size()); ++i)
+        if (a[i] != b[i]) first = std::min(first, i), last = i, ++n;
+    return {n ? first : 0, last, n};
+}
+
+void difficulty_ui_lists() {
+    kc::rbtest::ui_bundle_types();
+    const map::RegistryMap reg = shipped("difficultyUi");
+    const Schema schema = generated_schema();
+    const RegistrySpec& rs = schema.registries.at("difficultyUi");
+    const std::vector<uint8_t> base = kc::rbtest::ui_bundle_bytes();
+    const char* type = "keen::FbUiBundle";
+    KilnAssetKey key{};
+    auto write = [&](const std::string& field, const Value& v, const std::string& side, std::vector<uint8_t>* copy) {
+        stage::BootResource rb;
+        rb.key = key, rb.type = type, rb.side = side;
+        rb.fields.push_back({FieldRef{"difficultyUi", "game:difficulty_ui", field}, &reg, &reg.rows.at(field), rs.fields.at(field), {set_row(v)}});
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        boothook::write(key, type, copy, rb, &out, &notes);
+        return out;
+    };
+    auto steps_at = [&](const std::vector<uint8_t>& b, size_t option) {
+        const size_t header = 0x230 + 12 * option + 4;
+        int32_t rel = 0;
+        std::memcpy(&rel, b.data() + header, 4);
+        return header + static_cast<size_t>(rel);
+    };
+    // an in-place edit of one step: only that float's four bytes change (the header, the other steps and every other list keep theirs)
+    {
+        std::vector<float> s = kc::rbtest::ui_steps(0);
+        s[2] = 0.8f;
+        std::vector<uint8_t> copy = base;
+        const auto out = write("enemyDamage", floats(s), "client", &copy);
+        check(out.size() == 1 && out[0].ok, "difficultyUi.enemyDamage: written (" + (out.empty() ? std::string() : out[0].why) + ")");
+        const auto [first, last, n] = changed(base, copy);
+        const size_t at = steps_at(base, 0) + 8;
+        check(copy.size() == base.size() && n > 0 && first >= at && last < at + 4 && f32_at(copy, at) == 0.8f,
+              "difficultyUi.enemyDamage[2]: only its own four bytes changed");
+    }
+    // a longer list (the menu offers more steps): placed behind the copy, its header repointed; the old bytes and every other list stay
+    {
+        const std::vector<float> longer = {1, 2, 4, 8, 12, 20, 30, 45, 60, 90, 120};
+        std::vector<uint8_t> copy = base;
+        const auto out = write("dayTime", floats(longer), "client", &copy);
+        check(out.size() == 1 && out[0].ok, "difficultyUi.dayTime: a list of another length written (" + (out.empty() ? std::string() : out[0].why) + ")");
+        nlohmann::json got;
+        std::string why;
+        check(model::bytes_member(copy.data(), copy.size(), type, "difficultySettings.settingValues.dayTime.steps", &got, &why) &&
+                  got.size() == longer.size() && got[0] == 1.0 && got[10] == 120.0,
+              "difficultyUi.dayTime: the longer list reads back in its order: " + got.dump() + " " + why);
+        check(copy.size() > base.size() && std::equal(base.begin(), base.begin() + 0x230 + 12 * 16 + 4, copy.begin()),
+              "difficultyUi.dayTime: every byte before its header kept");
+        for (size_t i = 0; i < 29; ++i) {
+            if (i == 16) continue;
+            nlohmann::json other;
+            model::bytes_member(copy.data(), copy.size(), type, std::string("difficultySettings.settingValues.") + kc::rbtest::kUiOptions[i] + ".steps", &other, &why);
+            check(other.size() == kc::rbtest::ui_steps(i).size() && other[0] == double(kc::rbtest::ui_steps(i)[0]),
+                  std::string("difficultyUi: ") + kc::rbtest::kUiOptions[i] + " kept its steps beside a resized list");
+        }
+        // and back to a shorter one than the game's
+        std::vector<uint8_t> shorter = base;
+        const auto out2 = write("dayTime", floats({5, 10}), "client", &shorter);
+        check(out2.size() == 1 && out2[0].ok && model::bytes_member(shorter.data(), shorter.size(), type, "difficultySettings.settingValues.dayTime.steps", &got, &why) &&
+                  got == nlohmann::json::array({5.0, 10.0}),
+              "difficultyUi.dayTime: a shorter list: " + got.dump());
+    }
+    // the server never writes a client-only field, even when one reached its plan: skipped with the reason, the bytes unchanged
+    {
+        std::vector<uint8_t> copy = base;
+        const auto out = write("enemyDamage", floats({1, 2}), "server", &copy);
+        check(out.size() == 1 && !out[0].ok && out[0].why == "client-only field: it applies on each player's own game" && copy == base,
+              "difficultyUi on the server: not written: " + (out.empty() ? std::string() : out[0].why));
+    }
+}
+
+// fog: a named material is its element of the game's static array (deadly = element 2), a barrier group's value its own member;
+// each write changes only that float's four bytes
+void fog_writes() {
+    kc::rbtest::fog_types();
+    const map::RegistryMap reg = shipped("fog");
+    const Schema schema = generated_schema();
+    const RegistrySpec& rs = schema.registries.at("fog");
+    const std::vector<uint8_t> base = kc::rbtest::fog_bytes();
+    const char* type = "keen::VolumetricFog3Resource";
+    for (const auto& [field, at, value] : std::vector<std::tuple<std::string, size_t, float>>{
+             {"deadly.density", 0x58, 0.8f}, {"decorative.extinction", 0x30, 0.25f}, {"trees.density", 0x78, 0.2f}, {"weather.blizzard", 0x88, 0.01f},
+             {"barrier.deadly", 0xf8, 0.9f}}) {
+        stage::BootResource rb;
+        rb.type = type, rb.side = "client";
+        rb.fields.push_back({FieldRef{"fog", "game:fog", field}, &reg, &reg.rows.at(field), rs.fields.at(field), {set_row(Value::number(value))}});
+        std::vector<uint8_t> copy = base;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        boothook::write(rb.key, type, &copy, rb, &out, &notes);
+        const auto [first, last, n] = changed(base, copy);
+        check(out.size() == 1 && out[0].ok && n > 0 && first >= at && last < at + 4 && f32_at(copy, at) == value,
+              "fog." + field + ": only its own four bytes at its member (" + (out.empty() ? std::string() : out[0].why) + ")");
+    }
+}
+
+// mapZoom: a level's scale is written in its element in place (only its four bytes: the level's isolines, the other levels and the
+// list's header keep theirs); a list of another length is refused (the levels' other settings are the game's)
+void map_zoom_writes() {
+    kc::rbtest::ui_bundle_types();
+    const map::RegistryMap reg = shipped("mapZoom");
+    const Schema schema = generated_schema();
+    const RegistrySpec& rs = schema.registries.at("mapZoom");
+    const std::vector<uint8_t> base = kc::rbtest::ui_bundle_bytes();
+    const char* type = "keen::FbUiBundle";
+    nlohmann::json levels;
+    std::string why;
+    check(model::bytes_member(base.data(), base.size(), type, "menu.map.zoomConfigs", &levels, &why) && levels.size() == 5, "five levels: " + why);
+    auto list_of = [&](const std::vector<double>& scales) {
+        std::vector<Value> out;
+        for (double x : scales) {
+            Value el;
+            el.kind = Value::Struct, el.keys = {"scale"}, el.list = {Value::number(x)};
+            out.push_back(el);
+        }
+        return Value::of_list(std::move(out));
+    };
+    auto write = [&](const Value& v, std::vector<uint8_t>* copy) {
+        stage::BootResource rb;
+        rb.type = type, rb.side = "client";
+        rb.fields.push_back({FieldRef{"mapZoom", "game:map_zoom", "levels"}, &reg, &reg.rows.at("levels"), rs.fields.at("levels"), {set_row(v)}});
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        boothook::write(rb.key, type, copy, rb, &out, &notes);
+        return out;
+    };
+    int32_t rel = 0;
+    std::memcpy(&rel, base.data() + 0x80 + 0x1a8, 4);
+    const size_t el2 = 0x80 + 0x1a8 + static_cast<size_t>(rel) + 2 * 28;
+    {
+        std::vector<uint8_t> copy = base;
+        const auto out = write(list_of({16, 8, 3.5, 2, 0.7f}), &copy);
+        const auto [first, last, n] = changed(base, copy);
+        check(out.size() == 1 && out[0].ok && copy.size() == base.size() && n > 0 && first >= el2 && last < el2 + 4 && f32_at(copy, el2) == 3.5f,
+              "mapZoom.levels[2].scale: only its own four bytes (" + (out.empty() ? std::string() : out[0].why) + ")");
+    }
+    {
+        std::vector<uint8_t> copy = base;
+        const auto out = write(list_of({16, 8, 4, 2, 0.7f, 0.3}), &copy);
+        check(out.size() == 1 && !out[0].ok && out[0].why.find("cannot change") != std::string::npos && copy == base,
+              "mapZoom.levels: a sixth level is refused, nothing written: " + (out.empty() ? std::string() : out[0].why));
+    }
+}
+
+// intro: seconds in, signed nanoseconds in the game's keen::Time; each value its own eight bytes
+void intro_writes() {
+    kc::rbtest::ui_bundle_types();
+    const map::RegistryMap reg = shipped("intro");
+    const Schema schema = generated_schema();
+    const RegistrySpec& rs = schema.registries.at("intro");
+    const std::vector<uint8_t> base = kc::rbtest::ui_bundle_bytes();
+    const char* type = "keen::FbUiBundle";
+    for (const auto& [field, at, seconds, ns] : std::vector<std::tuple<std::string, size_t, double, int64_t>>{
+             {"logoFade", 0, 0.5, 500000000}, {"logoHold", 8, 0.25, 250000000}, {"afterLogos", 104, 0.0, 0}, {"menuFade", 112, 3.0, 3000000000}}) {
+        stage::BootResource rb;
+        rb.type = type, rb.side = "client";
+        rb.fields.push_back({FieldRef{"intro", "game:intro", field}, &reg, &reg.rows.at(field), rs.fields.at(field), {set_row(Value::number(seconds))}});
+        std::vector<uint8_t> copy = base;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        boothook::write(rb.key, type, &copy, rb, &out, &notes);
+        int64_t got = 0;
+        std::memcpy(&got, copy.data() + at, 8);
+        const auto [first, last, n] = changed(base, copy);
+        check(out.size() == 1 && out[0].ok && n > 0 && first >= at && last < at + 8 && got == ns,
+              "intro." + field + ": its nanoseconds, nothing else (" + (out.empty() ? std::string() : out[0].why) + ")");
+    }
+}
+
+// mapMarkerLooks: an array entry (an element of mapMarkers.values) is written through "mapMarkers.values[<its element>]." in the copy:
+// only its own flag's byte changes, never another kind's or the list's root
+void map_marker_looks_writes() {
+    kc::rbtest::marker_types();
+    const map::RegistryMap reg = shipped("mapMarkerLooks");
+    const Schema schema = generated_schema();
+    const RegistrySpec& rs = schema.registries.at("mapMarkerLooks");
+    const std::vector<std::pair<uint32_t, bool>> kinds = {{0x5f4e9d84u, false}, {0x1095684eu, true}, {0xa17072beu, true}, {0x0000002au, false}};
+    const std::vector<uint8_t> base = kc::rbtest::marker_bytes(kinds);
+    const char* type = "keen::MapMarkerRegistryResource";
+    check(reg.entries.kind == map::EntryKind::Array && reg.entries.array == "mapMarkers.values", "the shipped source: the kinds' list by its path");
+    for (const auto& [element, value] : std::vector<std::pair<int32_t, bool>>{{2, false}, {0, true}, {3, true}}) {
+        stage::BootResource rb;
+        rb.type = type, rb.side = "client";
+        rb.fields.push_back({FieldRef{"mapMarkerLooks", "game:marker", "fastTravelAction"}, &reg, &reg.rows.at("fastTravelAction"),
+                             rs.fields.at("fastTravelAction"), {set_row(Value::boolean(value))}, element});
+        std::vector<uint8_t> copy = base;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        boothook::write(rb.key, type, &copy, rb, &out, &notes);
+        const size_t at = 0x40 + 80 * static_cast<size_t>(element) + 0x18;
+        const auto [first, last, n] = changed(base, copy);
+        check(out.size() == 1 && out[0].ok && n == 1 && first == at && copy[at] == (value ? 1 : 0),
+              "mapMarkerLooks element " + std::to_string(element) + ": only its own flag (" + (out.empty() ? std::string() : out[0].why) + ")");
+    }
+    // without its element (a stage that lost it): refused, nothing written at the list's root
+    stage::BootResource rb;
+    rb.type = type, rb.side = "client";
+    rb.fields.push_back({FieldRef{"mapMarkerLooks", "game:marker", "fastTravelAction"}, &reg, &reg.rows.at("fastTravelAction"),
+                         rs.fields.at("fastTravelAction"), {set_row(Value::boolean(false))}});
+    std::vector<uint8_t> copy = base;
+    std::vector<stage::BootOutcome> out;
+    std::vector<std::string> notes;
+    boothook::write(rb.key, type, &copy, rb, &out, &notes);
+    check(out.size() == 1 && !out[0].ok && copy == base, "mapMarkerLooks without its element: refused, nothing written");
+}
 }  // namespace
 
 int main() {
     try {
         array_entries();
         single_unchanged();
+        difficulty_ui_lists();
+        fog_writes();
+        map_zoom_writes();
+        intro_writes();
+        map_marker_looks_writes();
     } catch (const std::exception& e) {
         std::printf("FAIL exception: %s\n", e.what());
         ++failures;

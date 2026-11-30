@@ -98,9 +98,12 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
     const std::string& r = out->registry;
     const json e = doc.value("entries", json::object());
     static const char* const ekeys[] = {"kind", "resourceType", "array", "resourceGuid", "name", "guid", "id", "unnamed", "nameFrom", "key", "keyMember", "withComponent",
-                                        "sources", "traits"};
+                                        "sources", "traits", "side"};
     for (const auto& [k, v] : e.items())
         if (std::none_of(std::begin(ekeys), std::end(ekeys), [&](const char* x) { return k == x; })) errs->push_back(r + ": entries: unknown member \"" + k + "\"");
+    if (e.contains("side")) out->entries.side = str(e, "side");
+    if (out->entries.side != "both" && out->entries.side != "server" && out->entries.side != "client")
+        return errs->push_back(r + ": entries.side is both, server or client"), false;
     const std::string kind = str(e, "kind");
     out->entries.kind = kind == "array"    ? EntryKind::Array
                         : kind == "single" ? EntryKind::Single
@@ -118,13 +121,18 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
         if (!sources.is_array() || sources.empty()) errs->push_back(r + ": entries.sources lists the game sources of kind arrays");
         else
             for (const json& sj : sources) {
-                static const char* const skeys[] = {"resourceType", "array", "id", "unnamed", "usedBy"};
+                static const char* const skeys[] = {"resourceType", "array", "id", "unnamed", "usedBy", "side"};
                 EntrySource s;
                 s.kind = EntryKind::Array;
                 if (!sj.is_object()) { errs->push_back(r + ": entries.sources holds objects"); continue; }
                 for (const auto& [k, v] : sj.items())
                     if (std::none_of(std::begin(skeys), std::end(skeys), [&](const char* x) { return k == x; }))
                         errs->push_back(r + ": entries.sources: unknown member \"" + k + "\"");
+                if (sj.contains("side")) s.side = str(sj, "side");
+                if (s.side != "both" && s.side != "server" && s.side != "client")
+                    return errs->push_back(r + ": entries.sources[].side is both, server or client"), false;
+                if (out->entries.side != "both" && s.side != "both" && out->entries.side != s.side)
+                    return errs->push_back(r + ": entries.sources[].side conflicts with entries.side"), false;
                 s.resource_type = str(sj, "resourceType"), s.array = str(sj, "array"), s.id = str(sj, "id"), s.unnamed = str(sj, "unnamed");
                 if (s.resource_type.empty() || s.array.empty()) errs->push_back(r + ": each entries.sources item names resourceType and array");
                 // an element without an id member is named by what uses it (usedBy), never by its index: an index moves
@@ -451,6 +459,20 @@ Mapping RegMap::mapping(const std::string& registry, const std::string& field, s
     const std::string build_name = has_build && !build.game_build.empty() ? "game build " + build.game_build
                                                                           : "this game build (" + side + " exe " + exe_sha256.substr(0, 8) + ")";
     const auto reg = registries.find(registry);
+    const auto available = [&](const std::string& s) { return side.empty() || s == "both" || s == side; };
+    const gen::Field* spec = schema_field(registry, field);
+    const std::string field_side = !spec || spec->side == gen::Side::Both ? "both" : spec->side == gen::Side::Client ? "client" : "server";
+    bool source_here = reg == registries.end() || available(reg->second.entries.side);
+    if (source_here && reg != registries.end() && reg->second.entries.kind == EntryKind::Arrays) {
+        source_here = std::any_of(reg->second.entries.sources.begin(), reg->second.entries.sources.end(),
+                                  [&](const EntrySource& s) { return available(s.side); });
+    }
+    if (!source_here || !available(field_side)) {
+        *reason = "Unavailable: " + q + " is not available on the " + side + " process (source or field is " +
+                  (!available(field_side) ? field_side : reg->second.entries.side != "both" ? reg->second.entries.side
+                                                        : side == "server" ? "client" : "server") + " only)" + kNotApplied;
+        return Mapping::Unmapped;
+    }
     const Row* row = nullptr;
     if (reg != registries.end()) {
         const auto it = reg->second.rows.find(field);
@@ -508,6 +530,18 @@ std::vector<std::string> check_routing(const RegistryMap& m) {
         const gen::Field* f = schema_field(m.registry, field);
         if (!f) { out.push_back(q + ": the schema has no such field"); continue; }
         if (row.state == RowState::Unmapped) continue;
+        const std::string field_side = f->side == gen::Side::Both ? "both" : f->side == gen::Side::Client ? "client" : "server";
+        const std::string joined = f->joined_client;
+        if ((joined == "localOnly" && field_side != "client") ||
+            (field_side == "client" && joined != "localOnly" && joined != "unknown") ||
+            (field_side == "server" && joined != "serverOnly" && joined != "unknown"))
+            out.push_back(q + ": side " + field_side + " contradicts joinedClient " + joined);
+        const auto check_source = [&](const EntrySource& s) {
+            if (s.side != "both" && field_side != "both" && s.side != field_side)
+                out.push_back(q + ": side " + field_side + " has no available source on entries side " + s.side);
+        };
+        check_source(m.entries);
+        for (const EntrySource& s : m.entries.sources) check_source(s);
         const int applies = f->applies == gen::Applies::Now ? 0 : f->applies == gen::Applies::WorldLoad ? 1 : 2;
         if (row.read == Read::Unknown) {
             if (row.state != RowState::Unproven) out.push_back(q + ": the game's read time is not traced: the row is unproven until it is");
@@ -517,6 +551,14 @@ std::vector<std::string> check_routing(const RegistryMap& m) {
             if (read > applies)
                 out.push_back(q + ": the schema promises it applies " + (applies == 0 ? "now" : "at world load") + " but the game reads it at " +
                               read_name(row.read) + " only");
+        }
+        if (!f->read_only) {
+            const bool in_join = (row.backend == Backend::Boot || row.backend == Backend::Hook) && row.client_needs;
+            const bool personal = field_side == "client" && joined == "localOnly";
+            if (in_join && joined != "restart" && !personal)
+                out.push_back(q + ": a shared client-needed boot value needs joinedClient restart");
+            if (joined == "restart" && !in_join)
+                out.push_back(q + ": joinedClient restart needs a boot or hook row with clientNeeds");
         }
         if (f->read_only) {
             if (row.backend != Backend::None) out.push_back(q + ": a read-only field has no back-end (backend none)");

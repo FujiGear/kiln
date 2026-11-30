@@ -445,4 +445,17 @@ bool kinds(const Node& at, const std::string& path, std::unordered_map<std::stri
 
 bool identity(const std::string& name) { return gd::identity_field(name); }
 
+bool span(const Node& at, const std::string& path, size_t* offset, size_t* size, std::string* why) {
+    std::vector<gd::Resolved> rs;
+    std::string err;
+    if (!gd::resolve(at.tmpl ? gd::Root::Template : gd::Root::Plain, node_of(at), path, &rs, &err) || rs.size() != 1 || !rs[0].node.t)
+        return *why = err.empty() ? path + ": not one member here" : err, false;
+    const gd::TType* t = rs[0].node.t->resolved();
+    if (!t || !t->size) return *why = path + ": its type has no size", false;
+    if (!contains(at, rs[0].node.addr, t->size)) return *why = path + ": outside the resource's bytes", false;
+    *offset = rs[0].node.addr - at.begin;
+    *size = t->size;
+    return true;
+}
+
 }  // namespace kc::rbytes

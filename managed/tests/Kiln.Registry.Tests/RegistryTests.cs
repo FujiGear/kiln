@@ -211,6 +211,110 @@ public class RegistryTests
         Assert.Equal(typeof(double), typeof(ImpactEntry).GetProperty("Gravity")!.PropertyType);
     }
 
+    // 0.2.0-dev.32.2 (client-looks): every field of a registry a player's own game owns is restart, client-side and localOnly (never
+    // in the join check), writable; its one or every entry's DisplayName is never empty
+    private static void ClientLook(string registry, int fields)
+    {
+        Assert.Equal("0.1.0", RegistrySchema.Versions[registry]);
+        var specs = RegistrySchema.Fields.Where(f => f.Registry == registry).ToList();
+        Assert.Equal(fields, specs.Count);
+        foreach (var spec in specs)
+            Assert.Equal((RegistryApplies.Restart, "localOnly", "client", false), (spec.Applies, spec.JoinedClient, spec.Side, spec.ReadOnly));
+    }
+
+    [Fact]
+    public void DifficultyUiRegistryIsTyped()
+    {
+        // 47: the world settings menu's slider steps (one entry, 29 ordered lists of any length; day, night and starving in minutes)
+        Assert.Equal(typeof(DifficultyUiEntry), typeof(RegistryStage).GetProperty("DifficultyUi")!.PropertyType);
+        ClientLook("difficultyUi", 29);
+        Assert.Equal("min", RegistrySchema.Find("difficultyUi.dayTime")!.Unit);
+        Assert.Null(RegistrySchema.Find("difficultyUi.enemyDamage")!.Unit);
+        Assert.Equal(RegistryFieldType.List, RegistrySchema.Find("difficultyUi.enemyDamage")!.Type);
+        Assert.Equal(RegistryFieldType.Float, RegistrySchema.Find("difficultyUi.enemyDamage")!.Element);
+        var cells = new FakeCells();
+        var entry = new DifficultyUiEntry(RegistryId.Game("difficulty_ui"), cells);
+        Assert.Equal(("difficultyUi", "Difficulty Sliders", DisplayNameSource.Derived), (entry.Registry, entry.DisplayName, entry.DisplayNameSource));
+        entry.EnemyDamage.Replace([0.5, 1.0, 2.0]);
+        Assert.Equal([$"Replace {DifficultyUiFields.EnemyDamage:x8} [0.5, 1, 2]"], cells.Edits);
+    }
+
+    [Fact]
+    public void FogRegistryIsTyped()
+    {
+        // 48: the world's volumetric fog on each player's own game: five named materials, the weather's and the barriers' extinctions,
+        // the height fog's two values (refused: the game overwrites them)
+        Assert.Equal(typeof(FogEntry), typeof(RegistryStage).GetProperty("Fog")!.PropertyType);
+        ClientLook("fog", 17);
+        Assert.Equal(typeof(FogDeadly), typeof(FogEntry).GetProperty("Deadly")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(FogDeadly).GetProperty("Density")!.PropertyType);
+        var cells = new FakeCells();
+        var fog = new FogEntry(RegistryId.Game("fog"), cells);
+        Assert.Equal(("fog", "Fog", DisplayNameSource.Derived), (fog.Registry, fog.DisplayName, fog.DisplayNameSource));
+        fog.Deadly.Density = 0.8;
+        fog.Barrier.Dangerous = 0.5;
+        Assert.Equal([$"set {FogFields.DeadlyDensity:x8}[-1] = 0.8", $"set {FogFields.BarrierDangerous:x8}[-1] = 0.5"], cells.Edits);
+    }
+
+    [Fact]
+    public void MapZoomRegistryIsTyped()
+    {
+        // 49: the map's zoom levels on each player's own game (a list of levels, each its scale; written in place)
+        Assert.Equal(typeof(MapZoomEntry), typeof(RegistryStage).GetProperty("MapZoom")!.PropertyType);
+        ClientLook("mapZoom", 2);
+        Assert.Equal(typeof(RegistryEntryList<MapZoomLevel>), typeof(MapZoomEntry).GetProperty("Levels")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(MapZoomLevel).GetProperty("Scale")!.PropertyType);
+        var cells = new FakeCells();
+        cells.Counts[MapZoomFields.Levels] = 5;
+        var zoom = new MapZoomEntry(RegistryId.Game("map_zoom"), cells);
+        Assert.Equal(("mapZoom", "Map Zoom", DisplayNameSource.Derived), (zoom.Registry, zoom.DisplayName, zoom.DisplayNameSource));
+        zoom.Levels[2].Scale = 3.5;
+        Assert.Equal([$"set {MapZoomFields.LevelsScale:x8}[2] = 3.5"], cells.Edits);
+    }
+
+    [Fact]
+    public void IntroRegistryIsTyped()
+    {
+        // 50: the start-up sequence's timing on each player's own game (times in seconds)
+        Assert.Equal(typeof(IntroEntry), typeof(RegistryStage).GetProperty("Intro")!.PropertyType);
+        ClientLook("intro", 4);
+        foreach (var name in new[] { "LogoFade", "LogoHold", "AfterLogos", "MenuFade" })
+            Assert.Equal(typeof(TimeSpan), typeof(IntroEntry).GetProperty(name)!.PropertyType);
+        Assert.Equal("s", RegistrySchema.Find("intro.logoFade")!.Unit);
+        var cells = new FakeCells();
+        var intro = new IntroEntry(RegistryId.Game("intro"), cells);
+        Assert.Equal(("intro", "Intro", DisplayNameSource.Derived), (intro.Registry, intro.DisplayName, intro.DisplayNameSource));
+        intro.LogoFade = TimeSpan.FromSeconds(0.5);
+        Assert.Equal([$"set {IntroFields.LogoFade:x8}[-1] = 00:00:00.5000000"], cells.Edits);
+    }
+
+    [Fact]
+    public void MapMarkerLooksRegistryIsTyped()
+    {
+        // 51: how the map treats each kind of marker on each player's own game, by the kind's own id; its fast-travel action flag
+        Assert.Equal(typeof(RegistryEntries<MapMarkerLookEntry>), typeof(RegistryStage).GetProperty("MapMarkerLooks")!.PropertyType);
+        ClientLook("mapMarkerLooks", 1);
+        Assert.Equal(typeof(bool), typeof(MapMarkerLookEntry).GetProperty("FastTravelAction")!.PropertyType);
+        var cells = new FakeCells();
+        var altar = new MapMarkerLookEntry(RegistryId.Game("marker_1095684e"), cells);
+        Assert.Equal("mapMarkerLooks", altar.Registry);
+        altar.FastTravelAction = false;
+        Assert.Equal([$"set {MapMarkerLookFields.FastTravelAction:x8}[-1] = False"], cells.Edits);
+        // a kind no service names yet: a name made from the id, never empty
+        DisplayNames.ResetForTests();
+        DisplayNames.EntryProvidersEnabled = false;
+        try
+        {
+            Assert.Equal(("Marker 1095684e", DisplayNameSource.Derived), (altar.DisplayName, altar.DisplayNameSource));
+            DisplayNames.RegisterEntries("mapMarkerLooks", id => id == "game:marker_1095684e" ? ("Flame Shrine", DisplayNameSource.Game) : null);
+            Assert.Equal(("Flame Shrine", DisplayNameSource.Game), (altar.DisplayName, altar.DisplayNameSource));
+        }
+        finally
+        {
+            DisplayNames.ResetForTests();
+        }
+    }
+
     [Fact]
     public void DifficultyPresetsRegistryIsTyped()
     {

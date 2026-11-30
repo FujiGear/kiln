@@ -25,6 +25,22 @@ public sealed class RegistryAbiTests
         Assert.Equal(80, (int)Marshal.OffsetOf<RegistryStageTable>(nameof(RegistryStageTable.Unsubscribe)));
     }
     [Theory]
+    [InlineData(0u, 0u, 0u, 0u, 0ul)]
+    [InlineData(0u, 1u, 0u, 0u, 42ul)]
+    [InlineData(1u, 1u, 0u, 0u, 42ul)]
+    [InlineData(8u, 1u, 0u, 0u, 42ul)]
+    [InlineData(6u, 0u, 0u, 0u, 42ul)]
+    [InlineData(0u, 0u, 1u, 0u, 42ul)]
+    [InlineData(0u, 0u, 0u, 1u, 42ul)]
+    public unsafe void SuccessfulEmptyLiveRepliesDoNotRetainHandles(uint outcome, uint accepted, uint refused, uint skipped, ulong expected)
+    {
+        var reply = new RegistryLiveReply { Outcome = outcome, Accepted = accepted, Refused = refused, Skipped = skipped };
+        var result = reply.Copy(42);
+        Assert.Equal(expected, result.Handle);
+        Assert.Equal(outcome, result.Outcome);
+        Assert.Equal(accepted, result.Accepted);
+    }
+    [Theory]
     [InlineData(RegistryEntryPoint.ModLoad, 1u)]
     [InlineData(RegistryEntryPoint.WorldLoad, 2u)]
     [InlineData(RegistryEntryPoint.HotReload, 3u)]

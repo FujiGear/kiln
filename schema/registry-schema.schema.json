@@ -43,6 +43,11 @@
       "type": "string",
       "pattern": "^KILNX[0-9]{3}$"
     },
+    "side": {
+      "enum": ["both", "server", "client"],
+      "default": "both",
+      "description": "Default process availability of every field, inherited through structs and lists unless overridden. A client-owned personal field also declares joinedClient localOnly."
+    },
     "editsPerCall": {
       "type": "integer",
       "minimum": 4096,
@@ -269,7 +274,7 @@
             "server",
             "client"
           ],
-          "description": "Who reads the field (default both)."
+          "description": "Which process reads the field. Inherits the registry or enclosing struct/list's side (root default both), including list elements. This is availability, not multiplayer ownership: client-owned personal fields also say joinedClient localOnly."
         },
         "since": {
           "type": "string"
@@ -314,7 +319,7 @@
             "localOnly",
             "unknown"
           ],
-          "description": "Separate from local applies: when a joined Kiln client can consume a server edit. unknown: no proven promise; localOnly: client authors it itself; serverOnly: no client copy required."
+          "description": "Separate from local applies: when a joined Kiln client can consume a server edit. Inherits through enclosing structs and lists. unknown: no proven promise; localOnly: side client, the client authors it itself and it is never compared at join; serverOnly: no client copy required. A side client field cannot promise a server edit's timing, and a side server field cannot promise client visibility."
         },
         "keys": {
           "enum": [

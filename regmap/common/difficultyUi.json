@@ -1,0 +1,336 @@
+{
+  "regmap": 1,
+  "registry": "difficultyUi",
+  "entries": {
+    "kind": "single",
+    "resourceType": "keen::FbUiBundle",
+    "resourceGuid": "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+    "unnamed": "difficulty_ui",
+    "side": "client"
+  },
+  "rows": {
+    "enemyDamage": {
+      "paths": [
+        "difficultySettings.settingValues.enemyDamage.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option enemyDamage at settingValues +0x000 (steps header at resource +0x13424); shipped steps .25 to 2.5; reader A 0xba3e20 +0x20a: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "enemyHealth": {
+      "paths": [
+        "difficultySettings.settingValues.enemyHealth.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option enemyHealth at settingValues +0x00c (steps header at resource +0x13430); shipped steps .25 to 4; reader A +0xc7d: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "enemyStamina": {
+      "paths": [
+        "difficultySettings.settingValues.enemyStamina.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option enemyStamina at settingValues +0x018 (steps header at resource +0x1343c); shipped steps .5 to 2; reader A +0x164c: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "enemyPerceptionRange": {
+      "paths": [
+        "difficultySettings.settingValues.enemyPerceptionRange.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option enemyPerceptionRange at settingValues +0x024 (steps header at resource +0x13448); shipped steps .5 to 2; reader A +0x18ba: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "enemyAttackFrequency": {
+      "paths": [
+        "difficultySettings.settingValues.enemyAttackFrequency.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option enemyAttackFrequency at settingValues +0x030 (steps header at resource +0x13454); shipped steps .25 to 4; reader A +0x2149: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "bossHealth": {
+      "paths": [
+        "difficultySettings.settingValues.bossHealth.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option bossHealth at settingValues +0x03c (steps header at resource +0x13460); shipped steps .2 to 4; reader A +0x11e7: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "bossDamage": {
+      "paths": [
+        "difficultySettings.settingValues.bossDamage.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option bossDamage at settingValues +0x048 (steps header at resource +0x1346c); shipped steps .2 to 5; reader A +0x713: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "miningXp": {
+      "paths": [
+        "difficultySettings.settingValues.miningXp.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option miningXp at settingValues +0x054 (steps header at resource +0x13478); shipped steps 2 down to 0; reader B 0xc66890 +0x1873: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "questXp": {
+      "paths": [
+        "difficultySettings.settingValues.questXp.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option questXp at settingValues +0x060 (steps header at resource +0x13484); shipped steps 2 down to .25; reader B +0x1ad9: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "combatXp": {
+      "paths": [
+        "difficultySettings.settingValues.combatXp.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option combatXp at settingValues +0x06c (steps header at resource +0x13490); shipped steps 2 down to .25; reader B +0x1d3f: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "playerHealth": {
+      "paths": [
+        "difficultySettings.settingValues.playerHealth.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option playerHealth at settingValues +0x078 (steps header at resource +0x1349c); shipped steps 4 down to .25; reader B +0x1ef: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "playerStamina": {
+      "paths": [
+        "difficultySettings.settingValues.playerStamina.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option playerStamina at settingValues +0x084 (steps header at resource +0x134a8); shipped steps 4 down to .25; reader B +0xc50: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "playerMana": {
+      "paths": [
+        "difficultySettings.settingValues.playerMana.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option playerMana at settingValues +0x090 (steps header at resource +0x134b4); shipped steps 4 down to .25; reader B +0x6ee: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "playerDivingTime": {
+      "paths": [
+        "difficultySettings.settingValues.playerDivingTime.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option playerDivingTime at settingValues +0x09c (steps header at resource +0x134c0); shipped steps 2 down to .75; reader B +0x160d: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "shroudTime": {
+      "paths": [
+        "difficultySettings.settingValues.shroudTime.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option shroudTime at settingValues +0x0a8 (steps header at resource +0x134cc); shipped steps 2 down to .5; reader D 0xcd2250 +0xc3d: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "durability": {
+      "paths": [
+        "difficultySettings.settingValues.durability.steps"
+      ],
+      "conv": "list",
+      "read": "unknown",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "state": "unproven",
+      "reason": "no game code is known to read this list on this build, so an edit of it would change nothing",
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option durability at settingValues +0x0b4 (steps header at resource +0x134d8); shipped steps 2 down to .5; no reader located: no direct use of this option's offset in the executable search and none in the four traced section functions (rwl section 2, inferred unused; not proof of absence)"
+    },
+    "dayTime": {
+      "paths": [
+        "difficultySettings.settingValues.dayTime.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option dayTime at settingValues +0x0c0 (steps header at resource +0x134e4); shipped steps 2 to 60; reader D +0x18be (minutes: D converts with 60,000,000,000 ns at +0x1a9b and +0x1ad6): read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "nightTime": {
+      "paths": [
+        "difficultySettings.settingValues.nightTime.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option nightTime at settingValues +0x0cc (steps header at resource +0x134f0); shipped steps 2 to 60; reader D +0x1b9a (minutes, as dayTime): read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "foodDuration": {
+      "paths": [
+        "difficultySettings.settingValues.foodDuration.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option foodDuration at settingValues +0x0d8 (steps header at resource +0x134fc); shipped steps 2 down to .5; reader D +0x1e91: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "productionTime": {
+      "paths": [
+        "difficultySettings.settingValues.productionTime.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option productionTime at settingValues +0x0e4 (steps header at resource +0x13508); shipped steps 2 down to .25; reader C 0xc81210 +0x1ef: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "plantGrowTime": {
+      "paths": [
+        "difficultySettings.settingValues.plantGrowTime.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option plantGrowTime at settingValues +0x0f0 (steps header at resource +0x13514); shipped steps 2 down to .25; reader C +0x6f0: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "weaponUpgradeCost": {
+      "paths": [
+        "difficultySettings.settingValues.weaponUpgradeCost.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option weaponUpgradeCost at settingValues +0x0fc (steps header at resource +0x13520); shipped steps .25 to 2; reader C +0xc52: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "perkUpgradeRecyclingFactor": {
+      "paths": [
+        "difficultySettings.settingValues.perkUpgradeRecyclingFactor.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option perkUpgradeRecyclingFactor at settingValues +0x108 (steps header at resource +0x1352c); shipped steps 1 down to 0; reader C +0x11b4: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "worldRefreshTime": {
+      "paths": [
+        "difficultySettings.settingValues.worldRefreshTime.steps"
+      ],
+      "conv": "list",
+      "read": "unknown",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "state": "unproven",
+      "reason": "no game code is known to read this list on this build, so an edit of it would change nothing",
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option worldRefreshTime at settingValues +0x114 (steps header at resource +0x13538); shipped steps .5 to 5; no reader located: no direct use of this option's offset in the executable search and none in the four traced section functions (rwl section 2, inferred unused; not proof of absence)"
+    },
+    "miningDamage": {
+      "paths": [
+        "difficultySettings.settingValues.miningDamage.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option miningDamage at settingValues +0x120 (steps header at resource +0x13544); shipped steps 2 down to .5; reader C +0x1611: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "dropAmount": {
+      "paths": [
+        "difficultySettings.settingValues.dropAmount.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option dropAmount at settingValues +0x12c (steps header at resource +0x13550); shipped steps 2 down to .25; reader C +0x1877: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "starvingTime": {
+      "paths": [
+        "difficultySettings.settingValues.starvingTime.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option starvingTime at settingValues +0x138 (steps header at resource +0x1355c); shipped steps 20 down to 5; reader D +0x67d (minutes): read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "bodyHeat": {
+      "paths": [
+        "difficultySettings.settingValues.bodyHeat.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option bodyHeat at settingValues +0x144 (steps header at resource +0x13568); shipped steps 2 down to .5; reader B +0x11b2: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    },
+    "flameLevelFogRemoval": {
+      "paths": [
+        "difficultySettings.settingValues.flameLevelFogRemoval.steps"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "resize": true,
+      "evidence": "client 5d9ef2f1 (rwl section 2): FbUiBundle {46e14df6, type 0xfef918b8} difficultySettings at +0x13420, its settingValues at +0; each option a 12-byte FbUiDifficultyOptionValue {isAvailable +0, steps BlobArray<float> +4}; the settings panel (C 0xb92d50, its four section functions) adds the option's steps-header offset and copies the floats each time the section is built through C 0xd8b6e0 (+0xb1) into a growable list (32 inline, grow function C 0x38c6b0 doubles it); the server's FbUiBundle is an empty one-byte type with no resource; option flameLevelFogRemoval at settingValues +0x150 (steps header at resource +0x13574); shipped steps 1 to 11; reader D +0x1199: read each time its settings section is built (read now), applied by the boot back-end at a restart"
+    }
+  }
+}

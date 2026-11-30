@@ -194,18 +194,21 @@ json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, 
     }
     doc["conflicts"] = std::move(conflicts);
 
-    json refused = json::array();
+    json refused = json::array(), skipped = json::array();
+    const size_t errors = refusal_count(r.refused), skips = r.refused.size() - errors;
     for (const Refusal& x : r.refused) {
-        if (refused.size() >= caps.refused) break;
+        json& target = client_only_skip(x) ? skipped : refused;
+        if (target.size() >= caps.refused) continue;
         json row = {{"mod", x.mod}, {"source", x.source}, {"stage", stage_name(x.stage)}, {"n", x.n}, {"reason", x.reason}};
         if (!x.registry.empty()) row["registry"] = x.registry;
         if (!x.id.empty()) row["id"] = x.id;
         if (!x.field.empty()) row["field"] = x.field;
         if (x.raw) row["raw"] = true;
         if (is_map_key(x.field)) row["rawMap"] = true;  // dev.32 R2d: an edit of a raw map key
-        refused.push_back(std::move(row));
+        target.push_back(std::move(row));
     }
     doc["refused"] = std::move(refused);
+    if (skips) doc["skipped"] = std::move(skipped);
 
     auto entries = [&](const std::vector<EntryRef>& list, bool adding) {
         json a = json::array();
@@ -229,16 +232,20 @@ json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, 
     doc["added"] = entries(r.added, true);
     doc["removed"] = entries(r.removed, false);
 
-    doc["counts"] = {{"fields", r.fields.size()}, {"conflicts", lines.size()}, {"refused", r.refused.size()}, {"added", r.added.size()}, {"removed", r.removed.size()}};
+    doc["counts"] = {{"fields", r.fields.size()}, {"conflicts", lines.size()}, {"refused", errors}, {"added", r.added.size()}, {"removed", r.removed.size()}};
     // refused rows that wait for a restart (the stable token RESTART_REQUIRED_TOKEN first): what a reload, a live edit or a
     // runtime pass left for the next start. Counted over every row, also those the refused cap leaves out.
     doc["counts"]["restartRequired"] = std::count_if(r.refused.begin(), r.refused.end(), [](const Refusal& x) { return restart_required(x); });
     doc["truncated"] = {{"fields", r.fields.size() - doc["fields"].size()},
                         {"conflicts", lines.size() - doc["conflicts"].size()},
-                        {"refused", r.refused.size() - doc["refused"].size()},
+                        {"refused", errors - doc["refused"].size()},
                         {"added", r.added.size() - doc["added"].size()},
                         {"removed", r.removed.size() - doc["removed"].size()},
                         {"writers", writers_cut}};
+    if (skips) {
+        doc["counts"]["skipped"] = skips;
+        doc["truncated"]["skipped"] = skips - doc["skipped"].size();
+    }
     return doc;
 }
 
@@ -541,18 +548,23 @@ std::vector<std::string> report_log(const Result& r, const ReportCaps& caps) {
     const size_t all = r.lines.size() + r.refused.size();
     if (all == 0) return out;
     // refusals first: an edit that did not apply is what an author needs to see, even behind many conflicts
-    for (const Refusal& x : r.refused) {
-        if (out.size() >= caps.log) break;
-        out.push_back("registry: refused " + x.mod + " " + (x.source.empty() ? std::string("(no source)") : x.source) + " #" + std::to_string(x.n) + " (" +
-                      stage_name(x.stage) + "): " + x.reason);
-    }
+    for (bool skips : {false, true})
+        for (const Refusal& x : r.refused) {
+            if (out.size() >= caps.log) break;
+            if (client_only_skip(x) != skips) continue;
+            out.push_back(std::string(skips ? "registry: skipped " : "registry: refused ") + x.mod + " " +
+                          (x.source.empty() ? std::string("(no source)") : x.source) + " #" + std::to_string(x.n) + " (" +
+                          stage_name(x.stage) + "): " + x.reason);
+        }
     for (const Line& l : r.lines) {
         if (out.size() >= caps.log) break;
         out.push_back("registry: " + std::string(line_kind_name(l.kind)) + ": " + l.text);
     }
     const size_t left = all - out.size();
-    std::string total = "registry: " + std::to_string(r.lines.size()) + (r.lines.size() == 1 ? " conflict, " : " conflicts, ") + std::to_string(r.refused.size()) +
-                        (r.refused.size() == 1 ? " refused edit" : " refused edits");
+    const size_t errors = refusal_count(r.refused), skips = r.refused.size() - errors;
+    std::string total = "registry: " + std::to_string(r.lines.size()) + (r.lines.size() == 1 ? " conflict, " : " conflicts, ") + std::to_string(errors) +
+                        (errors == 1 ? " refused edit" : " refused edits");
+    if (skips) total += ", " + std::to_string(skips) + " client-only edit(s) skipped";
     total += left ? "; " + std::to_string(left) + " not in kiln.log: state/registry.json has them all" : "; state/registry.json has them all";
     out.push_back(std::move(total));
     return out;

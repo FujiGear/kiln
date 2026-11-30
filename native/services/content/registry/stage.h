@@ -159,6 +159,7 @@ struct BootResource {
     // G4: the documents ("<mod>/<key>") of mods built for the Gate on this resource, whose values are their mods' registry edits
     // (compose.h OldWrite::edits): the resource patch writer leaves them out (the registry writes what of them composes).
     std::vector<std::string> edits;
+    std::string side;  // the planning process; the boot writer independently checks every field against it
 };
 // One front-end document of this start (compose.h OldWrite::front): a data pack's "gearRules" (gear.h) that the registry's boot
 // back-end writes itself. registry.json "frontEnds".

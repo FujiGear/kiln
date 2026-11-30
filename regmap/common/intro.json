@@ -1,0 +1,53 @@
+{
+  "regmap": 1,
+  "registry": "intro",
+  "entries": {
+    "kind": "single",
+    "resourceType": "keen::FbUiBundle",
+    "resourceGuid": "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+    "unnamed": "intro",
+    "side": "client"
+  },
+  "rows": {
+    "logoFade": {
+      "paths": [
+        "preGame.startUpSequence.logoFadeDuration"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "client 5d9ef2f1 (rlooks section 1, Intro timings): FbUiBundle {46e14df6} preGame +0xd6f0, its startUpSequence (FbUiStartUpLogoSequence) at +0; keen::Time, signed nanoseconds (seconds in Kiln); FbUiStartUpLogoSequence is absent from the server's reflection and the server's FbUiBundle is empty; read by the start-up presentation (read now); logoFadeDuration at bundle +0xd6f0 (1.6 s), read by the logo renderer C 0xc229a0 +0x118 and +0x155"
+    },
+    "logoHold": {
+      "paths": [
+        "preGame.startUpSequence.logoIdleDuration"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "client 5d9ef2f1 (rlooks section 1, Intro timings): FbUiBundle {46e14df6} preGame +0xd6f0, its startUpSequence (FbUiStartUpLogoSequence) at +0; keen::Time, signed nanoseconds (seconds in Kiln); FbUiStartUpLogoSequence is absent from the server's reflection and the server's FbUiBundle is empty; read by the start-up presentation (read now); logoIdleDuration at bundle +0xd6f8 (1.5 s), read by the logo renderer C 0xc229a0 +0x139"
+    },
+    "afterLogos": {
+      "paths": [
+        "preGame.startUpSequence.postLogoDelay"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "client 5d9ef2f1 (rlooks section 1, Intro timings): FbUiBundle {46e14df6} preGame +0xd6f0, its startUpSequence (FbUiStartUpLogoSequence) at +0; keen::Time, signed nanoseconds (seconds in Kiln); FbUiStartUpLogoSequence is absent from the server's reflection and the server's FbUiBundle is empty; read by the start-up presentation (read now); postLogoDelay at bundle +0xd758 (0.6 s), read by PreGame C 0xc69f70 +0x66a"
+    },
+    "menuFade": {
+      "paths": [
+        "preGame.startUpSequence.mainMenuFadeInDuration"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "client 5d9ef2f1 (rlooks section 1, Intro timings): FbUiBundle {46e14df6} preGame +0xd6f0, its startUpSequence (FbUiStartUpLogoSequence) at +0; keen::Time, signed nanoseconds (seconds in Kiln); FbUiStartUpLogoSequence is absent from the server's reflection and the server's FbUiBundle is empty; read by the start-up presentation (read now); mainMenuFadeInDuration at bundle +0xd760 (1.75 s), read by PreGame C 0xc69f70 +0x69b"
+    }
+  }
+}

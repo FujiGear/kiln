@@ -330,6 +330,101 @@ void with_the_request() {
 
 }
 
+// client-only step 3: the producer follows each field's side as the stage does (ir.h side_available). The fixture: balance.levelCap
+// (a boot row) is a client-owned field (side client, joinedClient localOnly), balance.skillPointsPerLevel (read-only) a server one
+// on the client run, and items' entry source exists on the client only.
+struct SideRun {
+    std::map<std::string, std::string> files;
+    json rt, values;
+};
+SideRun run_on_side(const std::string& side, Schema& schema) {
+    kc::rbtest::balance_type();
+    FieldSpec& cap = schema.registries.at("balance").fields.at("levelCap");
+    cap.side = "client", cap.joined_client = "localOnly";
+    if (side == "client") schema.registries.at("balance").fields.at("skillPointsPerLevel").side = "server";
+    static TreeView view;
+    view = TreeView{};
+    view.add("keen::ItemInfo", g(1), {{"itemId", 1001}, {"objectId", g(1)}, {"debugName", "Wood_Logs"}, {"maxStackSize", 10}, {"levelCap", 7},
+                                      {"damageSetup", {{"isSet", true}}}});
+    view.add("keen::BalancingTable", kBalance, {{"playerLevelCap", 55}, {"skillPointsPerLevel", 4}});
+    static SideRun out;
+    out = SideRun{};
+    proof::Env e;
+    e.read_data = [](const std::string& rel) -> std::optional<std::string> { return rel == proof::kRequest ? std::optional<std::string>("{}") : std::nullopt; };
+    e.write_data = [](const std::string& rel, const std::string& text) { return out.files[rel] = text, true; };
+    e.source = [](std::string*) {
+        return model::tree_source(view, [](const std::string& type, std::vector<KilnAssetKey>* keys, std::string*) {
+            for (const std::string& gu : view.types[type]) keys->push_back(key_of(gu, type));
+            return true;
+        });
+    };
+    e.bytes = [](const KilnAssetKey& k, std::vector<uint8_t>* bytes, std::string* why) {
+        if (k.type != kiln::boot_gd::fnv1a32("keen::BalancingTable")) return *why = "only the balance table here", false;
+        return *bytes = balance_bytes(55, 4), true;
+    };
+    e.regmap = [side](map::RegMap* rm, std::vector<std::string>*) {
+        *rm = regmap();
+        rm->registries["items"].entries.side = "client";
+        rm->side = side;
+        return true;
+    };
+    e.common_files = [] { return std::vector<std::pair<std::string, std::string>>{{"balance.json", "{}"}}; };
+    e.schema = &schema;
+    e.side = side, e.exe_sha256 = kExe, e.writer = "none";
+    proof::run(e);
+    check(out.files.count("proof/roundtrip-" + side + "-boot.json") && out.files.count("proof/values-" + side + ".json"), "both files on the " + side);
+    out.rt = json::parse(out.files.at("proof/roundtrip-" + side + "-boot.json"));
+    out.values = json::parse(out.files.at("proof/values-" + side + ".json"));
+    return out;
+}
+
+void opposite_side_is_not_applicable() {
+    Schema schema = generated_schema();
+    const SideRun r = run_on_side("server", schema);
+    std::map<std::string, json> by;
+    for (const json& s : r.rt["samples"]) {
+        check(!s.contains("error"), "an opposite-side row is never a failed sample: " + s.dump());
+        by[s["field"]] = s;
+    }
+    check(!by.count("balance.levelCap"), "a client-owned boot field is not sampled on the server: " + r.rt["samples"].dump());
+    check(by.count("balance.skillPointsPerLevel") && by["balance.skillPointsPerLevel"]["read"] == 4, "a shared field of the same entry still is: " + r.rt.dump());
+    for (const auto& [f, s] : by) check(f.rfind("items.", 0) != 0, "nothing of a client-only source is sampled on the server: " + s.dump());
+    const json na = r.rt.value("notApplicable", json::object());
+    check(na.value("balance.levelCap", "") == "client-only: not on this side", "the field is named not applicable, with the stage's words: " + na.dump());
+    for (const char* f : {"items.maxStack", "items.levels.min", "items.levels.max", "items.hasDamage", "items.rolled"})
+        check(na.value(f, "") == "client-only: not on this side", std::string(f) + ": every mapped row of a client-only source: " + na.dump());
+    check(!na.contains("items.comfort") && !na.contains("balance.skillPointsPerLevel"), "an unmapped row and an applicable one are not named: " + na.dump());
+    check(r.values["registries"]["items"].empty(), "no entry of a client-only source is exported on the server: " + r.values.dump());
+    const json& bal = r.values["registries"]["balance"].begin().value();
+    check(!bal.contains("levelCap") && bal["skillPointsPerLevel"] == 4, "the export holds the shared field, not the client-owned one: " + bal.dump());
+    // boot_sample itself: not applicable on the server, nothing read or written; sampled as before for an offline caller
+    const map::RegMap rm = regmap();
+    const json s = proof::boot_sample(rm.registries.at("balance"), *schema.registry("balance"), "levelCap", "game:balance", key_of(kBalance, "keen::BalancingTable"),
+                                      "keen::BalancingTable", balance_bytes(55, 4), -1, "server");
+    check(s.value("notApplicable", "") == "client-only: not on this side" && !s.contains("read") && !s.contains("error") && !s.contains("probe"),
+          "boot_sample on the server: not applicable, never a failed sample: " + s.dump());
+    const json any = proof::boot_sample(rm.registries.at("balance"), *schema.registry("balance"), "levelCap", "game:balance", key_of(kBalance, "keen::BalancingTable"),
+                                        "keen::BalancingTable", balance_bytes(55, 4));
+    check(any["readBack"] == 56 && !any.contains("notApplicable"), "an offline caller without a side samples it: " + any.dump());
+}
+
+void applicable_client_rows_are_sampled() {
+    Schema schema = generated_schema();
+    const SideRun r = run_on_side("client", schema);
+    std::map<std::string, json> by;
+    for (const json& s : r.rt["samples"]) by[s["field"]] = s;
+    const json& cap = by["balance.levelCap"];
+    check(cap["read"] == 55 && cap["probe"] == 56 && cap["readBack"] == 56 && cap["rawAfter"] == json::array({56}) && cap["reverted"] == true &&
+              !cap.contains("error"),
+          "the client-owned boot field round-trips on the client: " + cap.dump());
+    check(by.count("items.levels.min") && by["items.levels.min"]["read"] == 10, "the client-only source's read-only rows are read on the client: " + r.rt.dump());
+    check(!by.count("balance.skillPointsPerLevel"), "a server field is not sampled on the client");
+    const json na = r.rt.value("notApplicable", json::object());
+    check(na.size() == 1 && na.value("balance.skillPointsPerLevel", "") == "server-only: not on this side", "only the server field is named: " + na.dump());
+    check(r.values["registries"]["items"].contains("game:wood_logs") && r.values["registries"]["balance"].begin().value()["levelCap"] == 55,
+          "the client's export holds its own fields and source: " + r.values.dump());
+}
+
 // round 3 (G11): a read-only reference of a registry that has boot rows (balance.unlockCost.item, materials.loot) is sampled from
 // the base, where the id table resolves it, as a registry without boot rows has its read-only rows sampled; the boot copy has
 // no ids, so a reference read there was null and kilnctl judged the row "changed"
@@ -518,7 +613,9 @@ int main() {
                                                        {"hooks_registry_samples", hooks_registry_samples},
                                                        {"boot_time_raw_is_nanoseconds", boot_time_raw_is_nanoseconds},
                                                        {"storage_boot_samples", storage_boot_samples},
-                                                       {"boot_registry_read_only_reference", boot_registry_read_only_reference}};
+                                                       {"boot_registry_read_only_reference", boot_registry_read_only_reference},
+                                                       {"opposite_side_is_not_applicable", opposite_side_is_not_applicable},
+                                                       {"applicable_client_rows_are_sampled", applicable_client_rows_are_sampled}};
     for (const auto& [name, fn] : groups) {
         try {
             fn();

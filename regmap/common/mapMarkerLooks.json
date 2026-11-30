@@ -1,0 +1,24 @@
+{
+  "regmap": 1,
+  "registry": "mapMarkerLooks",
+  "entries": {
+    "kind": "array",
+    "resourceType": "keen::MapMarkerRegistryResource",
+    "array": "mapMarkers.values",
+    "id": "markerId",
+    "unnamed": "marker_%08x",
+    "side": "client"
+  },
+  "rows": {
+    "fastTravelAction": {
+      "paths": [
+        "isFastTravelDestination"
+      ],
+      "conv": "bool",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "client 5d9ef2f1 (rlooks section 1, isFastTravelDestination): MapMarkerRegistryResource {d165e819, 24-byte root} mapMarkers.values (BlobArray at +0x10) of 80-byte MapMarkerType, 49 on this build, each named by its markerId (+0x10), never its index; the flag is a bool at +0x18, true for markers 1095684e, cdaabf52, a447cba3, 6a56c5b3, 813080bc and a17072be; client readers: the context-action builder C 0xd1dc50 +0xae (it offers action 0x4c) and the marker-layer builder C 0xda4770 +0x267, through the lookup C 0xe96220 +0x12 -> 0xe69be0 (read at use: now); the server has no marker registry resource, and its two lookup callers (S 0x94ca80 +0xd3, 0x96b84d +0x18c) read canBeFiltered (+0x17), not this flag: presentation, not a fast-travel permission"
+    }
+  }
+}

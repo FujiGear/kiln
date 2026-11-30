@@ -1,0 +1,33 @@
+{
+  "regmap": 1,
+  "registry": "mapZoom",
+  "entries": {
+    "kind": "single",
+    "resourceType": "keen::FbUiBundle",
+    "resourceGuid": "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+    "unnamed": "map_zoom",
+    "side": "client"
+  },
+  "rows": {
+    "levels": {
+      "paths": [
+        "menu.map.zoomConfigs"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "client 5d9ef2f1 (rlooks section 1, Map zoom): FbUiBundle {46e14df6, client record 0x1aa8510} menu +0xea10, its map +0x3b0, zoomConfigs (BlobArray<FbUiMapZoomConfig>, 28-byte elements: zoomScale float +0, three isoline configs +4) at bundle +0xef68; shipped 16, 8, 4, 2, 0.7; readers: the map menu C 0xc2e190 (count +0x2c6, each scale +0x316; it copies the first four into its zoom steps) and the map's drawing C 0xd7c690 (count +0x17d, the scale +0x1ef; it may read the fifth): map UI-frame readers (read now); the server's FbUiBundle is empty and has no FbUiMapZoomConfig; written in place (no resize): each element's isoline bytes stay"
+    },
+    "levels[].scale": {
+      "paths": [
+        "zoomScale"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "client 5d9ef2f1 (rlooks section 1, Map zoom): FbUiBundle {46e14df6, client record 0x1aa8510} menu +0xea10, its map +0x3b0, zoomConfigs (BlobArray<FbUiMapZoomConfig>, 28-byte elements: zoomScale float +0, three isoline configs +4) at bundle +0xef68; shipped 16, 8, 4, 2, 0.7; readers: the map menu C 0xc2e190 (count +0x2c6, each scale +0x316; it copies the first four into its zoom steps) and the map's drawing C 0xd7c690 (count +0x17d, the scale +0x1ef; it may read the fifth): map UI-frame readers (read now); the server's FbUiBundle is empty and has no FbUiMapZoomConfig; zoomScale at element +0"
+    }
+  }
+}

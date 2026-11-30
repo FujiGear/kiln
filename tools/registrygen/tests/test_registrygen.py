@@ -89,6 +89,100 @@ class SchemaChecks(unittest.TestCase):
         finally:
             t.close()
 
+    def test_client_ownership_inherits_through_structs_and_lists(self):
+        s = copy.deepcopy(MINI)
+        s["side"] = "client"
+        s["fields"] = {"settings": {"type": "struct", "applies": "restart", "joinedClient": "localOnly", "fields": {
+            "scale": {"type": "float", "min": 0, "max": 1, "ops": "number"},
+            "levels": {"type": "list", "ops": "list", "of": {"type": "struct", "fields": {
+                "value": {"type": "int", "min": 0, "max": 9, "ops": "number"}}}},
+            "shared": {"type": "int", "min": 0, "max": 9, "ops": "number", "side": "both", "joinedClient": "restart"}}}}
+        t = Tree(s)
+        try:
+            model = rg.load(t.root)
+            self.assertEqual(model.errors, [])
+            reg = model.registries["things"]
+            rows = {r.path: r for r in reg.rows}
+            for path in ("settings.scale", "settings.levels", "settings.levels[].value"):
+                self.assertEqual((rows[path].spec["side"], rows[path].spec["joinedClient"], rows[path].applies),
+                                 ("client", "localOnly", "restart"), path)
+            self.assertEqual(rows["settings.shared"].spec["side"], "both")
+            rg.update_lock(t.root)
+            native = rg.render_native(model, t.lock())
+            self.assertEqual(native.count('Side::Client, "localOnly"'), 3)
+            cs = rg.render_cs_catalog(model, t.lock())
+            self.assertEqual(cs.count('Side = "client"'), 3)
+            self.assertEqual(cs.count('JoinedClient = "localOnly"'), 3)
+            self.assertEqual(rg.CsWriter(model, t.lock(), reg).render().count('Side = "client"'), 3)
+            doc = rg.render_doc(model, t.lock(), reg)
+            self.assertEqual(doc.count("Read by game clients only."), 3)
+            self.assertEqual(doc.count("| localOnly |"), 3)
+        finally:
+            t.close()
+
+    def test_contradictory_ownership_is_refused(self):
+        for side, joined in (("client", "restart"), ("client", "serverOnly"), ("server", "localOnly"),
+                             ("both", "localOnly"), ("server", "now")):
+            with self.subTest(side=side, joined=joined):
+                s = copy.deepcopy(MINI)
+                s["fields"]["size"].update(side=side, joinedClient=joined)
+                errors = self.errors_of(s)
+                self.assertTrue(any("things.size" in e and "side" in e and "joinedClient" in e for e in errors), errors)
+        s = copy.deepcopy(MINI)
+        s["side"] = "moon"
+        self.assertTrue(any("side" in e for e in self.errors_of(s)))
+
+    def test_ownership_changes_are_recorded_in_the_contract(self):
+        t = Tree()
+        try:
+            rg.update_lock(t.root)
+            s = copy.deepcopy(MINI)
+            s["fields"]["size"].update(side="client", joinedClient="localOnly")
+            t.write(s)
+            model = rg.load(t.root)
+            row = next(r for r in model.registries["things"].rows if r.path == "size")
+            new = rg.contract(row)
+            self.assertEqual((new.get("side"), new.get("joinedClient")), ("client", "localOnly"))
+            additive, breaking = rg.contract_change(t.lock()["registries"]["things"]["fields"]["size"], new)
+            self.assertEqual(additive, [])
+            self.assertTrue(any("side" in e for e in breaking), breaking)
+            self.assertTrue(any("joinedClient" in e for e in breaking), breaking)
+            self.assertTrue(any("breaking change" in e for e in rg.lock_errors(model, t.lock())))
+            # A client-available field with no ownership promise is not already personal.
+            _, changed = rg.contract_change(dict(new, joinedClient="unknown"), new)
+            self.assertTrue(any("joinedClient" in e for e in changed), changed)
+            unknown = dict(new)
+            unknown.pop("joinedClient")
+            _, changed = rg.contract_change(unknown, new)
+            self.assertTrue(any("joinedClient" in e for e in changed), changed)
+            with self.assertRaises(rg.LockError):
+                rg.update_lock(t.root)
+        finally:
+            t.close()
+
+    def test_legacy_ownership_defaults_are_sparse_and_new_promises_are_locked(self):
+        s = copy.deepcopy(MINI)
+        s["fields"]["size"]["joinedClient"] = "worldLoad"
+        t = Tree(s)
+        try:
+            rg.update_lock(t.root)
+            lock = t.lock()
+            size = lock["registries"]["things"]["fields"]["size"]
+            self.assertNotIn("side", size)
+            self.assertEqual(size["joinedClient"], "worldLoad")
+            size.pop("joinedClient")  # before this version, the lock did not record shared visibility
+            (t.root / "schema/registry/ids.lock.json").write_text(json.dumps(lock))
+            self.assertEqual(rg.lock_errors(rg.load(t.root), lock), [])
+            rg.update_lock(t.root)
+            self.assertEqual(t.lock(), lock)
+            size["joinedClient"] = "worldLoad"
+            (t.root / "schema/registry/ids.lock.json").write_text(json.dumps(lock))
+            s["fields"]["size"]["joinedClient"] = "unknown"
+            t.write(s)
+            self.assertTrue(any("joinedClient" in e and "breaking change" in e for e in rg.lock_errors(rg.load(t.root), lock)))
+        finally:
+            t.close()
+
     def test_joined_client_marker_is_additive_and_generated(self):
         s = copy.deepcopy(MINI)
         s["fields"]["size"]["joinedClient"] = "worldLoad"
@@ -1299,6 +1393,79 @@ class Repository(unittest.TestCase):
         fields = json.loads(section)["$defs"]["difficultyPresets"]["$defs"]["field"]["enum"]
         self.assertEqual(set(fields), set(rows) - {"presetId"})
 
+    def test_fog_registry(self):
+        """48: the world's volumetric fog (rlooks sections 1 and 4): one client-only entry, five named materials (each its element of
+        the game's array, never by position in Kiln's names) with density and extinction, the weather's and the barriers' extinctions;
+        the height fog's two values unproven (the game overwrites them every frame)."""
+        reg, rows, mapping = self.client_look(
+            "fog", "Fog", 48,
+            {"kind": "single", "resourceType": "keen::VolumetricFog3Resource", "resourceGuid": "55ea8659-a6c6-400f-9734-2b392524400c",
+             "unnamed": "fog", "side": "client"}, unproven=("height.density", "height.extinction"))
+        paths = {f"{m}.{k}": [f"materials[{i}].{g}"] for i, m in enumerate(("decorative", "dangerous", "deadly", "cloud", "trees"))
+                 for k, g in (("density", "densityScale"), ("extinction", "extinction"))}
+        paths.update({"weather.rain": ["rainExtinction"], "weather.snow": ["snowExtinction"], "weather.blizzard": ["blizzardExtinction"],
+                      "barrier.dangerous": ["dangerousBarrierFogMaterial.extinction"], "barrier.deadly": ["deadlyBarrierFogMaterial.extinction"],
+                      "height.density": ["heightFogMaterial.densityScale"], "height.extinction": ["heightFogMaterial.extinction"]})
+        self.assertEqual({p: mapping["rows"][p]["paths"] for p in mapping["rows"]}, paths)
+        flt = 3.4028234663852886e+38
+        for name, r in rows.items():
+            self.assertEqual((r.kind, r.ops, r.spec["min"], r.spec["max"], mapping["rows"][name]["conv"]), ("float", "number", -flt, flt, "float"), name)
+        self.assertTrue(rg.singleton(reg))
+        self.assertIn("replaces", mapping["rows"]["height.density"]["reason"])
+        self.assertNotIn("height", [p.split(".")[0] for p in rows if rows[p].spec.get("readOnly")])
+
+    def test_map_zoom_registry(self):
+        """49: the map's zoom levels (rlooks sections 1 and 4): one client-only entry over the UI bundle, a list of levels with their
+        scale over the game's zoom configs, written in place (no resize: each level's isoline settings are the game's)."""
+        reg, rows, mapping = self.client_look(
+            "mapZoom", "MapZoom", 49,
+            {"kind": "single", "resourceType": "keen::FbUiBundle", "resourceGuid": "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+             "unnamed": "map_zoom", "side": "client"})
+        self.assertEqual(list(rows), ["levels", "levels[].scale"])
+        self.assertEqual((rows["levels"].kind, rows["levels"].ops, rows["levels"].spec["of"]["typeName"]), ("list", "list", "MapZoomLevel"))
+        self.assertEqual((rows["levels[].scale"].kind, rows["levels[].scale"].spec["min"]), ("float", -3.4028234663852886e+38))
+        self.assertEqual((mapping["rows"]["levels"]["paths"], mapping["rows"]["levels"]["conv"], "resize" in mapping["rows"]["levels"]),
+                         (["menu.map.zoomConfigs"], "list", False))
+        self.assertEqual((mapping["rows"]["levels[].scale"]["paths"], mapping["rows"]["levels[].scale"]["conv"]), (["zoomScale"], "float"))
+        self.assertTrue(rg.singleton(reg))
+
+    def test_intro_registry(self):
+        """50: the start-up sequence's timing (rlooks sections 1 and 4): one client-only entry over the UI bundle, four times in
+        seconds over the game's nanosecond values, the storage's full signed range."""
+        reg, rows, mapping = self.client_look(
+            "intro", "Intro", 50,
+            {"kind": "single", "resourceType": "keen::FbUiBundle", "resourceGuid": "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+             "unnamed": "intro", "side": "client"})
+        members = {"logoFade": "logoFadeDuration", "logoHold": "logoIdleDuration", "afterLogos": "postLogoDelay", "menuFade": "mainMenuFadeInDuration"}
+        self.assertEqual(list(rows), list(members))
+        for name, member in members.items():
+            r, rm = rows[name], mapping["rows"][name]
+            self.assertEqual((r.kind, r.ops, r.spec["unit"], r.spec["min"], r.spec["max"]), ("time", "number", "s", -(2 ** 63) / 1e9, (2 ** 63 - 1) / 1e9))
+            self.assertEqual((rm["paths"], rm["conv"]), ([f"preGame.startUpSequence.{member}"], "time"))
+        self.assertTrue(rg.singleton(reg))
+
+    def test_map_marker_looks_registry(self):
+        """51: how the map treats each kind of marker (rlooks sections 1 and 4): one entry per element of the marker registry's
+        kinds, named by the kind's own 32-bit id (game:marker_<8 hex>), never its place in the list; its fast-travel action flag
+        (presentation, not permission). Names: the game's text, else the icon's name, else made from the id."""
+        reg, rows, mapping = self.client_look(
+            "mapMarkerLooks", "MapMarkerLook", 51,
+            {"kind": "array", "resourceType": "keen::MapMarkerRegistryResource", "array": "mapMarkers.values", "id": "markerId",
+             "unnamed": "marker_%08x", "side": "client"})
+        self.assertEqual(list(rows), ["fastTravelAction"])
+        self.assertEqual((rows["fastTravelAction"].kind, rows["fastTravelAction"].ops), ("bool", "set"))
+        self.assertEqual((mapping["rows"]["fastTravelAction"]["paths"], mapping["rows"]["fastTravelAction"]["conv"]), (["isFastTravelDestination"], "bool"))
+        self.assertFalse(rg.singleton(reg))
+        self.assertIn("not permission", rows["fastTravelAction"].spec["doc"])
+        for words in ("game's text", "icon", "made from the id"):
+            self.assertIn(words, reg.doc["ids"]["names"])
+        # ids from the kinds' own 32-bit ids, never their positions: the same kinds in another order keep their ids
+        import regmap_ids
+        kinds = [0x1095684e, 0xcdaabf52, 0xa447cba3, 0x6a56c5b3]
+        for order in (kinds, list(reversed(kinds))):
+            ids, notes = regmap_ids.derive("mapMarkerLooks", mapping["entries"], {}, [{"guid": "", "name": "", "id": k} for k in order])
+            self.assertEqual((ids, notes), ([f"game:marker_{k:08x}" for k in order], []))
+
     def test_movement_registry(self):
         """0.2.0-dev.32.1 (owner 11-30 1:47 am, the first of four new registries; Jace's report, Appendix A "Player"): the player
         templates' movement values. The three templates with a player's locomotion are its entries (key templates). The step
@@ -1337,6 +1504,77 @@ class Repository(unittest.TestCase):
             self.assertEqual((regmap["rows"][f]["backend"], regmap["rows"][f].get("clientNeeds")), ("boot", True), f)
         for f in ("stepHeight.voxels", "stepHeight.props", "fallDamage.start", "fallDamage.lethal", "discoveryRange"):
             self.assertEqual((regmap["rows"][f]["backend"], regmap["rows"][f]["read"], regmap["rows"][f].get("clientNeeds")), ("live", "now", True), f)
+
+    # 0.2.0-dev.32.2 (client-looks): registries a player's own game owns (schema side client, every field restart + localOnly, regmap
+    # rows boot + clientNeeds on a client-only source). The ids are fixed by the coordinator (46 and 52 are taken elsewhere).
+    def client_look(self, name, type_name, reg_id, entries, unproven=()):
+        m = rg.load(REPO)
+        self.assertEqual(m.errors, [])
+        reg = m.registries[name]
+        self.assertEqual((reg.type_name, reg.version, reg.doc["stability"], reg.doc["experimentalId"], reg.doc.get("side")),
+                         (type_name, "0.1.0", "experimental", "KILNX031", "client"))
+        self.assertFalse(reg.doc["entry"]["add"] or reg.doc["entry"]["remove"])
+        self.assertTrue(reg.doc["entry"]["addDoc"] and reg.doc["entry"]["removeDoc"])
+        for words in ("Client-authored", "after a restart", "never sent to a server or compared when a player joins",
+                      "Not checked in a real game yet", "Since 0.2.0-dev.32.2"):
+            self.assertIn(words, reg.doc["doc"])
+        self.assertEqual(rg.read_lock(REPO)["registries"][name]["id"], reg_id)
+        rows = {r.path: r for r in reg.rows}
+        mapping = json.loads((REPO / "regmap" / "common" / f"{name}.json").read_text(encoding="utf-8"))
+        self.assertEqual(mapping["entries"], entries)
+        self.assertEqual(set(mapping["rows"]), {p for p, r in rows.items() if r.kind != "struct"})
+        for path, r in rows.items():
+            with self.subTest(field=path):
+                self.assertEqual((r.spec.get("side"), r.spec.get("joinedClient"), r.applies, r.read_only),
+                                 ("client", "localOnly", "restart", False))
+                if "[]" not in path:
+                    self.assertIn("Since 0.2.0-dev.32.2", r.spec.get("doc", ""))
+                rm = mapping["rows"][path]
+                self.assertEqual((rm["backend"], rm.get("clientNeeds")), ("boot", True))
+                self.assertTrue(rm.get("evidence"))
+                if path in unproven:
+                    self.assertEqual((rm.get("state"), rm["read"]), ("unproven", "unknown"))
+                    self.assertTrue(rm.get("reason"))
+                else:
+                    self.assertEqual((rm.get("state", "mapped"), rm["read"]), ("mapped", "now"))
+        self.assertEqual({p for p, rm in mapping["rows"].items() if rm.get("state") == "unproven"}, set(unproven))
+        out = rg.render(m, rg.read_lock(REPO))
+        native = out[rg.NATIVE]
+        for path in rows:
+            self.assertRegex(native, rf'"{re.escape(name)}", "{re.escape(path)}",[^\n]*Side::Client, "localOnly"', path)
+        cs = out[f"{rg.CS_DIR}/{rg.pascal(name)}.gen.cs"]
+        self.assertIn("Since 0.2.0-dev.32.2", cs)
+        self.assertEqual(cs.count('Side = "client"'), len(rows))
+        page = out[f"{rg.DOCS}/{name}.md"]
+        self.assertEqual(page.count("Read by game clients only."), len(rows))
+        self.assertEqual(page.count("| localOnly |"), len(rows))
+        return reg, rows, mapping
+
+    def test_difficulty_ui_registry(self):
+        """47: the world settings menu's slider steps (rwl section 2): one client-only entry over the UI bundle, 29 ordered float
+        lists of any length (resize), the two without a located reader unproven; minutes for day, night and starving."""
+        options = ["enemyDamage", "enemyHealth", "enemyStamina", "enemyPerceptionRange", "enemyAttackFrequency", "bossHealth",
+                   "bossDamage", "miningXp", "questXp", "combatXp", "playerHealth", "playerStamina", "playerMana", "playerDivingTime",
+                   "shroudTime", "durability", "dayTime", "nightTime", "foodDuration", "productionTime", "plantGrowTime",
+                   "weaponUpgradeCost", "perkUpgradeRecyclingFactor", "worldRefreshTime", "miningDamage", "dropAmount", "starvingTime",
+                   "bodyHeat", "flameLevelFogRemoval"]
+        reg, rows, mapping = self.client_look(
+            "difficultyUi", "DifficultyUi", 47,
+            {"kind": "single", "resourceType": "keen::FbUiBundle", "resourceGuid": "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+             "unnamed": "difficulty_ui", "side": "client"}, unproven=("durability", "worldRefreshTime"))
+        self.assertEqual(list(rows), options)
+        flt = 3.4028234663852886e+38
+        for name, r in rows.items():
+            el = r.spec["of"]
+            self.assertEqual((r.kind, r.ops, el["type"], el["min"], el["max"]), ("list", "list", "float", -flt, flt), name)
+            self.assertEqual(el.get("unit"), "min" if name in ("dayTime", "nightTime", "starvingTime") else None, name)
+            rm = mapping["rows"][name]
+            self.assertEqual((rm["paths"], rm["conv"], rm.get("resize")), ([f"difficultySettings.settingValues.{name}.steps"], "list", True))
+        self.assertIn("Difficulty Sliders", reg.doc["ids"]["names"])
+        self.assertTrue(rg.singleton(reg))
+        # the settings menu's lists are not the world's settings, their bounds or the named presets
+        for words in ("difficulty registry", "difficultyPresets", "minutes"):
+            self.assertIn(words, reg.doc["doc"])
 
 
 # dev.32 R2d (owner 11-27: "Add an open raw map too"): a raw map field, every config of an entry by the game's config id. Its

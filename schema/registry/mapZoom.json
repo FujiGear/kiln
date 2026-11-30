@@ -1,0 +1,49 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "mapZoom",
+  "typeName": "MapZoom",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "side": "client",
+  "doc": "How far the map zooms on this player's game: the scale of each of the map's zoom levels. A look, not a rule: the server has no map screen. Client-authored: each player's own game applies it after a restart; it is never sent to a server or compared when a player joins. Not checked in a real game yet. Since 0.2.0-dev.32.2.",
+  "ids": {
+    "game": "game:map_zoom",
+    "mod": "(none: one entry)",
+    "rule": "One entry, game:map_zoom: the map's zoom levels on this player's game."
+  },
+  "traits": {},
+  "fields": {
+    "levels": {
+      "type": "list",
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "localOnly",
+      "doc": "The map's zoom levels in the game's order (five on this build), each with its scale. Written in place: the number of levels cannot change (an edit that adds or removes one is refused), and each level's other settings stay the game's. The map menu's zoom steps come from the first four; the map's drawing reads every level. Since 0.2.0-dev.32.2.",
+      "of": {
+        "type": "struct",
+        "typeName": "MapZoomLevel",
+        "doc": "One zoom level of the map.",
+        "fields": {
+          "scale": {
+            "type": "float",
+            "applies": "restart",
+            "joinedClient": "localOnly",
+            "doc": "The level's zoom scale (16, 8, 4, 2 and 0.7 on this build, in order). Since 0.2.0-dev.32.2.",
+            "min": -3.4028234663852886e+38,
+            "max": 3.4028234663852886e+38,
+            "ops": "number"
+          }
+        }
+      }
+    }
+  },
+  "entry": {
+    "add": false,
+    "addDoc": "The map has one set of zoom levels: a mod changes their scales, it cannot add another set.",
+    "remove": false,
+    "removeDoc": "The map needs its zoom levels: they cannot be removed."
+  },
+  "raw": "allowed"
+}

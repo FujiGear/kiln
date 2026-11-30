@@ -62,6 +62,12 @@ fn fields() -> &'static Fields {
             include_str!("../../../../schema/registry/movement.json"),
             // 0.2.0-dev.32.2: the host's named world-setting presets (joining clients need no local copy)
             include_str!("../../../../schema/registry/difficultyPresets.json"),
+            // 0.2.0-dev.32.2 (client-looks): registries each player's own game owns (localOnly: the client's own mod authors them)
+            include_str!("../../../../schema/registry/difficultyUi.json"),
+            include_str!("../../../../schema/registry/fog.json"),
+            include_str!("../../../../schema/registry/mapZoom.json"),
+            include_str!("../../../../schema/registry/intro.json"),
+            include_str!("../../../../schema/registry/mapMarkerLooks.json"),
         ] {
             let doc: serde_json::Value = serde_json::from_str(text).expect("shipped registry schema");
             let registry = doc["registry"].as_str().expect("registry name");

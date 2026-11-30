@@ -48,7 +48,7 @@ bool movable(const gd::TType* t, int depth = 0) {
 // gets its mapped leaves. Elements that hold data of their own cannot be moved like that: refused, never written blind.
 // Everything is computed before the copy changes: the list is written whole or not at all. *written: the elements placed.
 bool resize_list(const std::string& type_name, gd::Root root_kind, const map::RegistryMap& reg, const map::Row& row, const FieldSpec& f,
-                 const Value& below, const Value& v, std::vector<uint8_t>* copy, size_t* written, std::string* why, const std::string& at = {}) {
+                 const Value& below, const Value& v, std::vector<uint8_t>* copy, size_t* written, std::string* why, const std::string& at = {}, const std::string& side = {}) {
     *written = 0;
     const gd::TType* type = gd::type_named(type_name);
     if (!type || !type->resolved()) return *why = "this game build has no type " + type_name, false;
@@ -115,6 +115,7 @@ bool resize_list(const std::string& type_name, gd::Root root_kind, const map::Re
             if (now.list[k].kind == Value::None) continue;  // not given: the game's zero
             const auto lr = reg.rows.find(f.name + "[]." + now.keys[k]);
             const FieldSpec* leaf = f.element_field(now.keys[k]);
+            if (leaf && !side_available(leaf->side, side)) continue;
             if (lr == reg.rows.end() || !leaf || lr->second.paths.empty()) return *why = f.name + "[]." + now.keys[k] + " has no row", false;
             std::vector<gd::Resolved> rs;
             if (!gd::resolve(gd::Root::Plain, gd::Node{el, reinterpret_cast<uintptr_t>(at)}, lr->second.paths[0], &rs, &err) || rs.size() != 1)
@@ -692,19 +693,28 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
 // copy holds now, written where it differs. *outcomes: what each field became (or why it was not written).
 size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<uint8_t>* copy, const stage::BootResource& rb,
              std::vector<stage::BootOutcome>* outcomes, std::vector<std::string>* notes) {
+    std::vector<const stage::BootField*> fields;
+    for (const stage::BootField& f : rb.fields) {
+        if (!side_available(f.spec.side, rb.side) || (f.reg && !side_available(f.reg->entries.side, rb.side))) {
+            const std::string reason = CLIENT_ONLY_SKIP_REASON;
+            outcomes->push_back({f.field, false, {}, reason});
+            notes->push_back("registry: skipped " + f.field.text() + ": " + reason);
+        } else fields.push_back(&f);
+    }
+    if (fields.empty()) return 0;
     const gd::TType* type = gd::type_named(type_name);
     if (!type || !type->resolved()) {
-        for (const auto& f : rb.fields) outcomes->push_back({f.field, false, {}, "this game build has no type " + type_name});
+        for (const auto* f : fields) outcomes->push_back({f->field, false, {}, "this game build has no type " + type_name});
         return 0;
     }
     size_t written = 0;
     const gd::Root root_kind = type_name == "keen::ecs::TemplateResource" ? gd::Root::Template : gd::Root::Plain;
     // a template's components change first (storage.craftingStock), so a field on the component it gains is found after it
     std::vector<const stage::BootField*> order;
-    for (const stage::BootField& f : rb.fields)
-        if (f.row && f.row->conv == "hasComponent") order.push_back(&f);
-    for (const stage::BootField& f : rb.fields)
-        if (!f.row || f.row->conv != "hasComponent") order.push_back(&f);
+    for (const stage::BootField* f : fields)
+        if (f->row && f->row->conv == "hasComponent") order.push_back(f);
+    for (const stage::BootField* f : fields)
+        if (!f->row || f->row->conv != "hasComponent") order.push_back(f);
     for (const stage::BootField* fp : order) {
         const stage::BootField& f = *fp;
         stage::BootOutcome o;
@@ -725,7 +735,7 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
             return model::bytes_member(copy->data(), copy->size(), type_name, at + path, out, why);
         };
         std::string why;
-        const auto below = model::decode(*f.reg, *f.row, f.spec, get, nullptr, {}, &why);
+        const auto below = model::decode(*f.reg, *f.row, f.spec, get, nullptr, {}, &why, rb.side);
         if (!below) {
             o.why = "the value in the resource cannot be read (" + why + ")";
             outcomes->push_back(std::move(o));
@@ -753,7 +763,7 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
         }
         if (f.row->conv == "list" && f.row->resize && v.kind == Value::List && below->kind == Value::List && v.list.size() != below->list.size()) {
             size_t n = 0;
-            if (!resize_list(type_name, root_kind, *f.reg, *f.row, f.spec, *below, v, copy, &n, &why, at)) {
+            if (!resize_list(type_name, root_kind, *f.reg, *f.row, f.spec, *below, v, copy, &n, &why, at, rb.side)) {
                 o.why = why;
                 outcomes->push_back(std::move(o));
                 continue;
@@ -767,7 +777,7 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
             continue;
         }
         std::vector<std::pair<std::string, json>> writes;
-        if (!model::encode(*f.reg, *f.row, f.spec, v, *below, &writes, &why)) {
+        if (!model::encode(*f.reg, *f.row, f.spec, v, *below, &writes, &why, rb.side)) {
             o.why = why;
             outcomes->push_back(std::move(o));
             continue;

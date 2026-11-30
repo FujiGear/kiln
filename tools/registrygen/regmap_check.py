@@ -97,14 +97,38 @@ def NO_PROGRAM_DATA(_guid):
     raise LookupError("no .kfc beside the exe")
 
 
+def game_archive(folder):
+    """(archive, backup): the game's own archive in a game folder, read only. A mod loader's patched one holds its mods' resources
+    where the game's were, so the `.bak` pair it kept is taken when there is one (Kfc.unpatched, backup True), else the folder's own
+    pair. The client mirror's candidate reads the game's programs from it, and the offline client proof (client-only step 3,
+    client_offline_resources.py) copies the client resources from it."""
+    from kfc.archive import Kfc  # noqa: E402 (tools/kfc on sys.path)
+    backup = Kfc.unpatched(folder)
+    return (backup or Kfc(folder)), backup is not None
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def archive_identity(archive, backup):
+    """An archive's identity as the client offline proof records it (kilnctl client_offline.rs Archive): its index and resources files'
+    SHA-256, and whether it is a loader's `.bak` pair."""
+    return {"indexSha256": file_sha256(archive.path), "resourcesSha256": file_sha256(archive._resources), "backup": bool(backup)}
+
+
 def program_reader(exe, dump):
     """The Impact programs of the game data beside `exe` (its .kfc), decoded with the exe's own reflection: guid -> [(configId,
     variable type hash)], or None for a program the data lacks. NO_PROGRAM_DATA when there is no readable .kfc."""
     try:
         from kfc import blob, refl  # noqa: E402 (tools/kfc on sys.path: TypeDb.from_exe)
-        from kfc.archive import Kfc, ResourceKey  # noqa: E402
+        from kfc.archive import ResourceKey  # noqa: E402
         # the game's own archive: a mod loader's patched one holds its mods' resources where the game's were (Kfc.unpatched)
-        archive = Kfc.unpatched(exe.parent) or Kfc(exe.parent)
+        archive, _ = game_archive(exe.parent)
         types = refl.TypeDb(dump)
         prog_t = types.get("keen::ImpactProgram")
         if prog_t is None:
@@ -148,13 +172,14 @@ HOOK_VALUES = {"altarCap": ("int", ("limits/AltarLimit",), ("limits/altars.cap",
 class TypeDb:
     """Types by qualified name: {name, kind, size, inner, fields[{name, type}], values[{name}], layout, count}."""
 
-    def __init__(self, types, exe_sha256=""):
+    def __init__(self, types, exe_sha256="", side=""):
         self.by_name = {t["name"]: t for t in types}
         self.exe_sha256 = exe_sha256
+        self.side = side
 
     @classmethod
     def from_refl(cls, dump):
-        return cls(dump["types"], dump.get("exe_sha256", ""))
+        return cls(dump["types"], dump.get("exe_sha256", ""), dump.get("side", ""))
 
     @classmethod
     def from_dump(cls, dump):
@@ -164,7 +189,7 @@ class TypeDb:
             x = {"name": t["qualifiedName"], "kind": t["kind"], "size": t["size"], "inner": t.get("inner"),
                  "fields": t.get("fields", []), "values": t.get("values", []), "layout": None}
             types.append(x)
-        db = cls(types, dump.get("exe_sha256", ""))
+        db = cls(types, dump.get("exe_sha256", ""), dump.get("side", ""))
         for t in db.by_name.values():  # a static array's count from its size
             if t["kind"] == K_STATIC_ARRAY and t.get("inner") in db.by_name and db.by_name[t["inner"]]["size"]:
                 t["count"] = t["size"] // db.by_name[t["inner"]]["size"]
@@ -177,6 +202,7 @@ class TypeDb:
         dump = refl.extract(str(exe))
         db = cls.from_refl(dump)
         db.exe_path = str(exe)
+        db.side = "server" if "server" in Path(exe).name.lower() else "client"
         db.programs = program_reader(Path(exe), dump)
         return db
 
@@ -344,12 +370,53 @@ def common_digest(root):
     return hashlib.sha256("".join(f"{p.name}\n{hashlib.sha256(p.read_bytes()).hexdigest()}\n" for p in files).encode()).hexdigest()
 
 
+# client-only step 3: a client record's row proven by the client's own offline boot proof (kilnctl regproof, client_offline.rs), the
+# record's "provenance": {"<registry>.<field>": "client-offline"}; the record's provenBy is unchanged (server lab, client mirror or lab)
+CLIENT_OFFLINE = "client-offline"
+
+
+def client_local_rows(root):
+    """The client-local rows (schema side client, joinedClient localOnly, as registrygen walks them): each player's own game
+    authors them, they are never compared at the join and no server proof covers them."""
+    model = rg.load(root)
+    return {r.qualified for reg in model.registries.values() if not (reg.instance or reg.assets) for r in reg.rows
+            if r.spec.get("side", "both") == "client" and r.spec.get("joinedClient") == "localOnly"}
+
+
+def provenance_problems(name, side, rec, local):
+    """A record's per-row provenance: client-offline only, only on a client record, only for a client-local row it has ok."""
+    prov = rec.get("provenance")
+    if prov is None:
+        return []
+    if not isinstance(prov, dict):
+        return [f"{name}: provenance is an object of \"<registry>.<field>\": \"{CLIENT_OFFLINE}\""]
+    out = []
+    for q, word in sorted(prov.items()):
+        if side != "client":
+            out.append(f"{name}: {q}: provenance {word!r} on a server record: a server row is proven by the lab alone")
+        elif word != CLIENT_OFFLINE:
+            out.append(f"{name}: {q}: provenance {word!r} is not known ({CLIENT_OFFLINE}: the client's offline boot proof)")
+        elif q not in local():
+            out.append(f"{name}: {q}: provenance {CLIENT_OFFLINE} proves client-local fields only (schema side client, joinedClient "
+                       "localOnly): a shared row is proven by the server lab and mirrored")
+        elif (rec.get("rows") or {}).get(q) != "ok":
+            out.append(f"{name}: {q}: provenance {CLIENT_OFFLINE} names a row the record does not have ok")
+    return out
+
+
 def record_problems(root):
     """The committed build records that kiln.content would not enable (review3 S3): a verified record whose regmapDigest is
     missing or is not this tree's regmap/common's. Such a record turns every registry edit off on its build, so an edit of
-    regmap/common needs a new proof (kilnctl regproof) and a new client mirror before it ships."""
+    regmap/common needs a new proof (kilnctl regproof) and a new client mirror before it ships. A row's provenance
+    (client-only step 3) is client-offline, for a client-local row of a client record only."""
     out = []
     digest = common_digest(root)
+    cache = {}
+
+    def local():
+        if "rows" not in cache:
+            cache["rows"] = client_local_rows(root)
+        return cache["rows"]
     for side in ("server", "client"):
         for p in sorted((Path(root) / "regmap" / side).glob("*.json")):
             name = f"regmap/{side}/{p.name}"
@@ -361,6 +428,7 @@ def record_problems(root):
             if "markedLocally" in rec:
                 out.append(f"{name}: an instance's copy (markedLocally) was committed; commit kilnctl regproof's --out copy "
                            "(verified-regmap-*.json), or kiln.content tells every player to re-prove their own server")
+            out += provenance_problems(name, side, rec, local)
             if rec.get("verified") is not True:
                 continue
             want = {"server": ("lab",), "client": ("mirror", "lab")}[side]
@@ -652,6 +720,23 @@ def list_element_root(db, root, rows, list_path):
     return el["name"] if el else None
 
 
+def applicable(side, process):
+    return not process or side == "both" or side == process
+
+
+def source_side(e, q, specs, res):
+    """Validate availability independently of the current process and of personal/shared ownership."""
+    side = e.get("side", "both")
+    if side not in ("both", "server", "client"):
+        res.errors.append(f"{q}.side is one of both, server, client")
+        return side
+    for spec in specs.values():
+        field_side = spec.spec.get("side", "both")
+        if side != "both" and field_side != "both" and field_side != side:
+            res.errors.append(f"{spec.qualified}: side {field_side} has no available source on entries side {side}")
+    return side
+
+
 def check(root, db):
     """Every row of regmap/common against the schema and a type source."""
     res = Result()
@@ -693,16 +778,25 @@ def check(root, db):
             spec = specs.get(f)
             if spec is None or spec.read_only or row.get("state") == "unmapped":
                 continue
-            lst = f.split("[]")[0]
-            joined = (specs[lst].spec if "[]" in f and lst in specs else spec.spec).get("joinedClient")
+            joined = spec.spec.get("joinedClient")
+            local = spec.spec.get("side", "both") == "client" and joined == "localOnly"
             in_join = row.get("backend") in ("boot", "hook") and bool(row.get("clientNeeds"))
-            if in_join and joined != "restart":
+            if in_join and joined != "restart" and not local:
                 res.errors.append(f"{name}.{f}: a client-needed boot value takes part in the join's registry part, but the schema's "
                                   f"joinedClient is {joined or 'unknown'} (restart: a joining client needs the same value)")
             elif joined == "restart" and not in_join:
                 res.errors.append(f"{name}.{f}: joinedClient restart (every joining client needs the same value) needs a boot or hook "
                                   "row with clientNeeds, so the join's registry part compares it")
         e = m.get("entries", {})
+        side = source_side(e, f"{name}: entries", specs, res)
+        if e.get("kind") == "arrays":
+            for i, src in enumerate(e.get("sources") or []):
+                child_side = source_side(src, f"{name}: entries.sources[{i}]", specs, res)
+                if side != "both" and child_side != "both" and side != child_side:
+                    res.errors.append(f"{name}: entries.sources[{i}].side {child_side} conflicts with entries.side {side}")
+        specs = {p: s for p, s in specs.items() if applicable(s.spec.get("side", "both"), db.side)}
+        if not applicable(side, db.side) or not specs:
+            continue
         if e.get("kind") == "hooks":
             check_hooks(root, db, name, e, rows, specs, res)
             continue
@@ -863,6 +957,8 @@ def check_arrays(db, name, e, specs, rows, res):
         return
     per = []
     for i, src in enumerate(sources):
+        if not applicable(src.get("side", "both"), db.side):
+            continue
         rtype = src.get("resourceType", "")
         root_t = db.get(rtype)
         if root_t is None:
@@ -900,6 +996,8 @@ def check_arrays(db, name, e, specs, rows, res):
         elif used is not None:
             res.errors.append(f"{name}: entries.sources[{i}].usedBy names the array that uses the elements, its index and its id member")
         per.append(el["name"])
+    if not per:
+        return
     if any(p is None for p in per):
         for path in specs:
             res.rows[f"{name}.{path}"] = "unmapped"
@@ -1018,6 +1116,7 @@ def compute_aliases(root, entries, previous, previous_table, game_build):
 def record(root, db, side, game_build, steam_build, entries=None, previous=None, previous_table=None):
     """(record, id table): the record of this build from the proof; its aliases from the entries when given, else the
     previous record's carried as they are."""
+    db.side = side
     res = check(root, db)
     proof = ("regmap_check.py --exe: every mapped row resolved and type-checked against this exe's own reflection"
              if not res.errors and not res.absent else "regmap_check.py --exe: not every row resolved (see rows)")
@@ -1060,14 +1159,16 @@ def main(argv=None):
     sources = []
     if a.exe:
         db = TypeDb.from_exe(a.exe)
-        db.side = a.side or ""
+        db.side = a.side or db.side
         sources.append((a.exe, db))
     else:
         for side in ("server", "client"):
             for p in sorted((root / "sigdb" / "types" / side).glob("*.json")):
                 d = json.loads(p.read_text(encoding="utf-8"))
                 if d.get("schema") == 2:
-                    sources.append((f"sigdb/types/{side}/{p.name}", TypeDb.from_dump(d)))
+                    db = TypeDb.from_dump(d)
+                    db.side = side
+                    sources.append((f"sigdb/types/{side}/{p.name}", db))
     bad = 0
     if not a.exe:
         # the committed tree (tools/check.sh): every verified record is bound to this regmap/common

@@ -27,6 +27,7 @@
 #include "../../core/src/gate_internal.h"
 #include "../items/toolwear_internal.h"  // G11b: items.toolWear's back-end (kiln.internal.toolwear, lane G10)
 #include "registry/drift.h"
+#include "registry/live_conv.h"
 #include "registry/live_table.h"
 #include "registry/formulas.h"
 #include "registry/stage.h"
@@ -1499,9 +1500,11 @@ void bind_impact(const std::shared_ptr<Binding>& b, const std::string& path) {
 }
 
 // ---- unlock: "always" clears the recipe's knowledge requirement, "game" keeps the game's ----
+// The conversion is registry/live_conv.h's (client-only step 3: lifted so the offline client proof runs the same function).
+static_assert(registry::liveconv::kMaxBytes == kSlotBytes, "live_conv.h's widest slot is the store's");
 void bind_unlock(const std::shared_ptr<Binding>& b) {
     const Schema& sc = reg(KILN_CONTENT_RECIPES).schema;
-    const auto it = sc.special.find("knowledgeRequirement");
+    const auto it = sc.special.find(registry::liveconv::kUnlockMember);
     const uint32_t size = g_registry_type_size("keen::KnowledgeQueryData");
     if (it == sc.special.end() || size == 0 || size > kSlotBytes) return (void)fail(b, "this game build's recipes have no knowledge requirement Kiln can write");
     const uintptr_t at = b->entry.addr + it->second;
@@ -1509,17 +1512,13 @@ void bind_unlock(const std::shared_ptr<Binding>& b) {
         uint8_t orig[kSlotBytes] = {};
         if (!store_original(at, n, orig)) std::memcpy(orig, below, n);
         Value v;
-        if (!evaluate_binding(b, Value::text(zero_bytes(below, n) ? "always" : "game"), &v, why)) return false;
-        if (v.kind != Value::Text || (v.t != "always" && v.t != "game")) return fail(b, *why = "unlock is game or always");
-        if (v.t == "always") std::memset(out, 0, n);
-        else std::memcpy(out, zero_bytes(below, n) ? orig : below, n);
+        if (!evaluate_binding(b, registry::liveconv::unlock_value(below, n), &v, why)) return false;
+        if (!registry::liveconv::unlock_bytes(v, below, orig, n, out, why)) return fail(b, *why);
         return true;
     };
     if (!put(b, -1, kSubUnlock, at, static_cast<uint8_t>(size), std::move(ev))) return (void)fail(b, "the recipe is not readable");
     fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{at, static_cast<uint8_t>(size)}},
-        [size](const std::vector<SlotBytes>& bytes, std::vector<double>*) {
-            return Value::text(zero_bytes(bytes[0].data(), size) ? "always" : "game");
-        }});
+        [size](const std::vector<SlotBytes>& bytes, std::vector<double>*) { return registry::liveconv::unlock_value(bytes[0].data(), size); }});
 }
 
 // ---- one field ----
@@ -3403,11 +3402,13 @@ void report(bool application = true) {
     const size_t from_skipped = live_end + std::min(g.skipped_logged, skipped.size());
     for (size_t i = first; i < r.refused.size() && logged < 50; ++i) {
         if (i >= live_end && i < from_skipped) continue;
-        LOGW("registry (live): %s%s", r.refused[i].mod.empty() ? "" : (r.refused[i].mod + ": ").c_str(), r.refused[i].reason.c_str());
+        logf(registry::client_only_skip(r.refused[i]) ? KILN_LOG_INFO : KILN_LOG_WARN,
+                 "registry (live): %s%s", r.refused[i].mod.empty() ? "" : (r.refused[i].mod + ": ").c_str(), r.refused[i].reason.c_str());
         ++logged;
     }
     const size_t to_log = (live_end - first) + (skipped.size() - std::min(g.skipped_logged, skipped.size()));
-    if (to_log > 50) LOGW("registry (live): ... and %zu more (state/registry.json)", to_log - 50);
+    if (to_log > 50) logf(std::all_of(r.refused.begin() + first, r.refused.end(), registry::client_only_skip) ? KILN_LOG_INFO : KILN_LOG_WARN,
+                             "registry (live): ... and %zu more (state/registry.json)", to_log - 50);
     g.skipped_logged = skipped.size();
     g.reported = r;
     g.have_report = true;
@@ -4451,6 +4452,16 @@ Submission parse_submission(const SubmitContext& c, const std::string& ir) {
         std::string reason;
         const auto* reg = in.schema->registry(edit.registry);
         const auto* field = reg ? reg->field(edit.element.on ? edit.element.list : edit.field) : nullptr;
+        // Availability precedes live timing: a personal edit is no work for the server, even when it needs a client restart.
+        const std::string path = edit.element.on ? (edit.element.leaf.empty() ? edit.element.list : edit.element.list + "[]." + edit.element.leaf) : edit.field;
+        const auto* owned = edit.element.on && !edit.element.leaf.empty() && reg ? reg->field(path) : field;
+        if (in.regmap && in.regmap->side == "server") {
+            const auto source = in.regmap->registries.find(edit.registry);
+            if ((owned && owned->side == "client") || (source != in.regmap->registries.end() && source->second.entries.side == "client")) {
+                s.refused.push_back({c.mod, batch.source, batch.stage, edit.n, registry::CLIENT_ONLY_SKIP_REASON, "", edit.registry, edit.select.id, path});
+                return true;
+            }
+        }
         if (registry::declared::is_declared_name(edit.registry)) {
             // G13 (review-gate-g13 R10): Kiln holds a declared registry's values; this back-end binds none of it (it was taken here
             // and refused as a restart: "the base did not read ... at start")
@@ -4473,6 +4484,8 @@ Submission parse_submission(const SubmitContext& c, const std::string& ir) {
     for (auto& edit : batch.edits) edit.per_entry = c.per_entry;  // review4 NS6: entry points refuse per entry
     if (in.check) in.check(&batch, &s.refused);
     else registry::refuse_unmapped_edits(*in.regmap, *in.schema, &batch, &s.refused);  // review2 N7: production's guard
+    const size_t skips = s.refused.size() - registry::refusal_count(s.refused);
+    if (skips) LOGI("registry (live): %s: %zu edit(s) skipped (%s)", c.mod.c_str(), skips, registry::CLIENT_ONLY_SKIP_REASON);
     return s;
 }
 }  // namespace
@@ -4521,11 +4534,19 @@ KilnResult registry_live_submit(KilnOwner owner, uint64_t handle, const std::str
     }
     if (s.entry_restart) change->restart = change->entry_restart = true;
     if (s.restart) change->restart = true;
-    if (out) { *out = {}; out->accepted = static_cast<uint32_t>(s.batch.edits.size()); out->refused = static_cast<uint32_t>(s.refused.size()); out->world = g.world; }
+    const size_t errors = registry::refusal_count(s.refused);
+    if (out) {
+        *out = {}; out->accepted = static_cast<uint32_t>(s.batch.edits.size()); out->refused = static_cast<uint32_t>(errors);
+        out->world = g.world;  // the ABI's skipped counter still means preserved foreign bytes, not informational no-ops
+    }
     if (report_text) {
-        registry::json rows = registry::json::array();
-        for (const auto& r : s.refused) rows.push_back({{"n", r.n}, {"reason", r.reason}});
-        *report_text = registry::json{{"accepted", s.batch.edits.size()}, {"refused", rows}}.dump();
+        registry::json report = {{"accepted", s.batch.edits.size()}, {"refused", registry::json::array()}};
+        for (const auto& r : s.refused) {
+            const char* key = registry::client_only_skip(r) ? "skipped" : "refused";
+            if (!report.contains(key)) report[key] = registry::json::array();
+            report[key].push_back({{"n", r.n}, {"reason", r.reason}});
+        }
+        *report_text = report.dump();
     }
     change->bytes += ir.size(); change->batches.push_back(std::move(s.batch));
     change->refused.insert(change->refused.end(), s.refused.begin(), s.refused.end());
@@ -4663,7 +4684,7 @@ void admit(std::vector<Admit*>& cs, const std::function<const registry::Result&(
 bool refused_before_turn(const LiveState::Change& change, bool world_now, RegistryLiveReply* reply, std::vector<registry::Refusal>* early,
                          bool* erase) {
     *erase = false;
-    reply->world = g.world; reply->refused = static_cast<uint32_t>(change.refused.size());
+    reply->world = g.world; reply->refused = static_cast<uint32_t>(registry::refusal_count(change.refused));
     for (const auto& b : change.batches) reply->accepted += static_cast<uint32_t>(b.edits.size());
     if (change.entry_restart && !change.refused.empty()) {
         const auto entry = std::find_if(change.refused.begin(), change.refused.end(), [](const auto& r) { return r.reason.starts_with("RestartRequired:"); });
@@ -4675,8 +4696,15 @@ bool refused_before_turn(const LiveState::Change& change, bool world_now, Regist
         return *erase = true;
     }
     if (!reply->accepted) {
-        reply->outcome = change.restart ? RegistryLiveOutcome::RestartRequired : RegistryLiveOutcome::Refused;
-        reply->reason = change.refused.empty() ? "the transaction has no edits" : change.refused.front().reason;
+        const auto error = std::find_if(change.refused.begin(), change.refused.end(), [](const auto& r) { return !registry::client_only_skip(r); });
+        if (!reply->refused && !change.refused.empty()) {
+            // Only opposite-side edits: a successful zero-accepted no-op. Skipped remains reserved for foreign bytes.
+            reply->outcome = RegistryLiveOutcome::Applied;
+            reply->reason.clear();
+        } else {
+            reply->outcome = change.restart ? RegistryLiveOutcome::RestartRequired : RegistryLiveOutcome::Refused;
+            reply->reason = error != change.refused.end() ? error->reason : "the transaction has no edits";
+        }
         early->insert(early->end(), change.refused.begin(), change.refused.end());
         return *erase = true;
     }
@@ -5506,11 +5534,13 @@ bool registry_live_build_report() {
         const size_t from_skipped = live_end + std::min(g.skipped_logged, skipped.size());
         for (size_t i = first; i < r.refused.size() && logged < 50; ++i) {
             if (i >= live_end && i < from_skipped) continue;
-            LOGW("registry (live): %s%s", r.refused[i].mod.empty() ? "" : (r.refused[i].mod + ": ").c_str(), r.refused[i].reason.c_str());
+            logf(registry::client_only_skip(r.refused[i]) ? KILN_LOG_INFO : KILN_LOG_WARN,
+                 "registry (live): %s%s", r.refused[i].mod.empty() ? "" : (r.refused[i].mod + ": ").c_str(), r.refused[i].reason.c_str());
             ++logged;
         }
         const size_t to_log = (live_end - first) + (skipped.size() - std::min(g.skipped_logged, skipped.size()));
-        if (to_log > 50) LOGW("registry (live): ... and %zu more (state/registry.json)", to_log - 50);
+        if (to_log > 50) logf(std::all_of(r.refused.begin() + first, r.refused.end(), registry::client_only_skip) ? KILN_LOG_INFO : KILN_LOG_WARN,
+                             "registry (live): ... and %zu more (state/registry.json)", to_log - 50);
         g.skipped_logged = skipped.size();
         g.tables_changed = false;
         g.reported = std::move(reported);

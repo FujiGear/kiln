@@ -43,6 +43,8 @@ pub struct Type {
 #[derive(Debug, Clone, Default)]
 pub struct TypeDb {
     pub exe_sha256: String,
+    /// The exact dump bytes (client-offline proofs bind their reflected layouts to this file).
+    pub sha256: String,
     pub types: BTreeMap<String, Type>,
 }
 
@@ -95,7 +97,7 @@ impl TypeDb {
             });
         }
         let exe_sha256 = v.get("exe_sha256").or_else(|| v.get("exeSha256")).and_then(Value::as_str).unwrap_or_default();
-        Ok(TypeDb { exe_sha256: exe_sha256.to_string(), types })
+        Ok(TypeDb { exe_sha256: exe_sha256.to_string(), sha256: kiln_manage::hash::sha256_hex(text.as_bytes()), types })
     }
 
     pub fn get(&self, name: &str) -> Option<&Type> {

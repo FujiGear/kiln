@@ -36,7 +36,7 @@ public sealed partial class RecipeEntry : IRegistryEntry
     public global::System.TimeSpan Duration { get => RegistryCells.Time(_c, RecipeFields.Duration, _i); set => RegistryCells.Set(_c, RecipeFields.Duration, _i, value); }
 
     /// <summary>When players see the recipe: game = the game's own knowledge requirement, always = from the start. Only the crafting menu reads it (a client without Kiln keeps the game's).</summary>
-    [RegistryField("recipes.unlock", RegistryApplies.Now, JoinedClient = "localOnly")]
+    [RegistryField("recipes.unlock", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
     public RecipeUnlockMode Unlock { get => (RecipeUnlockMode)RegistryCells.Enum(_c, RecipeFields.Unlock, _i, RecipeUnlockModeNames.All); set => RegistryCells.SetEnum(_c, RecipeFields.Unlock, _i, RecipeUnlockModeNames.All, (int)value); }
 
     /// <summary>The station the recipe belongs to: a stations id, none for a recipe of the player's own crafting. Given when a recipe is added (a game station, or one a mod adds: its workshop); read-only for game recipes: the game sorts recipes into stations once at start.</summary>

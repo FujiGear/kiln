@@ -136,6 +136,11 @@ public sealed class RegistryStage
     /// game:1_player): the step heights, the fall damage distances and the map's discovery range (read at use: editable live),
     /// and the slope angles (taken when a character is made: editable only at game start). Since 0.2.0-dev.32.1.</summary>
     public RegistryEntries<MovementEntry> Movement { get { Context.Ensure(); return new(this, "movement", static (id, cells) => new(id, cells)); } }
+    /// <summary>How the map treats each kind of map marker on this player's game, by Kiln id (game:marker_&lt;the kind's 32-bit id in
+    /// hex&gt;, never its place in the game's list): whether it offers the fast-travel action on it (presentation, not permission);
+    /// client-authored. Restart fields: editable only at game start, applied on each player's own game, never sent or compared at the
+    /// join (a dedicated server skips them). Since 0.2.0-dev.32.2.</summary>
+    public RegistryEntries<MapMarkerLookEntry> MapMarkerLooks { get { Context.Ensure(); return new(this, "mapMarkerLooks", static (id, cells) => new(id, cells)); } }
     /// <summary>The singleton balance table. Its restart fields are editable only at game start.</summary>
     public BalanceEntry Balance { get { Context.Ensure(); return new(new("game:balance"), Cells("balance", "game:balance")); } }
     /// <summary>The world's build rules from its scene (no-build zones, the big dungeons' playable areas). Restart fields: editable
@@ -148,6 +153,22 @@ public sealed class RegistryStage
     /// Restart fields: editable only at game start. Only the server or hosting client needs the preset values; the game sends
     /// the chosen settings to joining clients. The difficulty menu has separate copies. Since 0.2.0-dev.32.2.</summary>
     public RegistryEntries<DifficultyPresetEntry> DifficultyPresets { get { Context.Ensure(); return new(this, "difficultyPresets", static (id, cells) => new(id, cells)); } }
+    /// <summary>The world settings menu's slider steps on this player's game (game:difficulty_ui): the ordered numbers each difficulty
+    /// slider offers, client-authored. Restart fields: editable only at game start, applied on each player's own game, never sent or
+    /// compared at the join (a dedicated server skips them). Since 0.2.0-dev.32.2.</summary>
+    public DifficultyUiEntry DifficultyUi { get { Context.Ensure(); return new(new("game:difficulty_ui"), Cells("difficultyUi", "game:difficulty_ui")); } }
+    /// <summary>How the world's volumetric fog looks on this player's game (game:fog): the five fog materials' density and extinction,
+    /// the weather's and the Shroud barriers' extinctions; client-authored. Restart fields: editable only at game start, applied on
+    /// each player's own game, never sent or compared at the join (a dedicated server skips them). Since 0.2.0-dev.32.2.</summary>
+    public FogEntry Fog { get { Context.Ensure(); return new(new("game:fog"), Cells("fog", "game:fog")); } }
+    /// <summary>The map's zoom levels on this player's game (game:map_zoom): each level's scale, written in place; client-authored.
+    /// Restart fields: editable only at game start, applied on each player's own game, never sent or compared at the join (a
+    /// dedicated server skips them). Since 0.2.0-dev.32.2.</summary>
+    public MapZoomEntry MapZoom { get { Context.Ensure(); return new(new("game:map_zoom"), Cells("mapZoom", "game:map_zoom")); } }
+    /// <summary>The timing of the start-up logos and the main menu's fade-in on this player's game (game:intro), in seconds;
+    /// client-authored. Restart fields: editable only at game start, applied on each player's own game, never sent or compared at
+    /// the join (a dedicated server skips them). Since 0.2.0-dev.32.2.</summary>
+    public IntroEntry Intro { get { Context.Ensure(); return new(new("game:intro"), Cells("intro", "game:intro")); } }
     /// <summary>Limits the game's code holds as fixed numbers (the most Flame Altars, the gifting distance): Kiln answers the game's
     /// check with them through hooks of its own. Restart fields: editable only at game start.</summary>
     public LimitsEntry Limits { get { Context.Ensure(); return new(new("game:limits"), Cells("limits", "game:limits")); } }

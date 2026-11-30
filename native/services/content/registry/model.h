@@ -166,7 +166,7 @@ std::string added_guid(const std::string& registry, const std::string& kiln_id);
 // gd::parse_leaf), only where it differs from below (the value under the registry's rows). false + *why: it cannot be
 // written there (a list whose length would change, a conversion the boot back-end does not write).
 bool encode(const map::RegistryMap& reg, const map::Row& row, const FieldSpec& f, const Value& v, const Value& below,
-            std::vector<std::pair<std::string, json>>* writes, std::string* why);
+            std::vector<std::pair<std::string, json>>* writes, std::string* why, const std::string& side = {});
 // One plain Kiln value (spec: its field, or a list's element field) as the JSON gd::parse_leaf takes for the row's member:
 // enum names through the row's values, numbers, bools, a time's seconds, a position's metres as the game's 32.32 fixed point.
 // false + *why: not a value the boot back-end writes (another conversion, not a number).
@@ -186,8 +186,11 @@ using MemberFn = std::function<bool(const std::string& path, json* out, std::str
 // A member of a resource's bytes (data, len) of the root type named type, through the game's reflection, as the live source
 // gives it: the boot back-end reads a copy back with it.
 bool bytes_member(const void* data, size_t len, const std::string& type, const std::string& path, json* out, std::string* why);
+// Where the one member at path of such bytes lies (client-only step 3, the offline client proof): its offset from the bytes'
+// start and its type's size. false + *why.
+bool bytes_span(const void* data, size_t len, const std::string& type, const std::string& path, size_t* offset, size_t* size, std::string* why);
 using RefFn = std::function<std::optional<std::string>(const std::string& registry, const std::string& guid, uint32_t num)>;
 std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, const FieldSpec& f, const MemberFn& get, const RefFn& refs,
-                            const std::map<std::string, double>& balance, std::string* why);
+                            const std::map<std::string, double>& balance, std::string* why, const std::string& side = {});
 
 }  // namespace kc::registry::model

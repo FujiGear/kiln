@@ -1,0 +1,243 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "fog",
+  "typeName": "Fog",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "side": "client",
+  "doc": "How the world's volumetric fog looks on this player's game: the density and extinction of its five fog materials (decorative fog, the dangerous and deadly Shroud, clouds and the fog around trees), how much rain, snow and blizzards thicken it, and how thick the walls of fog at the Shroud's borders look. A look, not a rule: the server has no fog, and the Shroud's danger, its timer and where it is are not here. Client-authored: each player's own game applies it after a restart; it is never sent to a server or compared when a player joins. The height fog's two values are listed but refused: the game replaces them every frame. Not checked in a real game yet. Since 0.2.0-dev.32.2.",
+  "ids": {
+    "game": "game:fog",
+    "mod": "(none: one entry)",
+    "rule": "One entry, game:fog: the world's fog settings on this player's game."
+  },
+  "traits": {},
+  "fields": {
+    "decorative": {
+      "type": "struct",
+      "applies": "restart",
+      "joinedClient": "localOnly",
+      "doc": "The fog material of decorative fog. Since 0.2.0-dev.32.2.",
+      "fields": {
+        "density": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "How much of it there is: a scale of its density (0.3 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        },
+        "extinction": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "How much light it takes away per metre: how thick it looks (0.1 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        }
+      }
+    },
+    "dangerous": {
+      "type": "struct",
+      "applies": "restart",
+      "joinedClient": "localOnly",
+      "doc": "The fog material of dangerous Shroud fog. Since 0.2.0-dev.32.2.",
+      "fields": {
+        "density": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "How much of it there is: a scale of its density (1 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        },
+        "extinction": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "How much light it takes away per metre: how thick it looks (0.35 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        }
+      }
+    },
+    "deadly": {
+      "type": "struct",
+      "applies": "restart",
+      "joinedClient": "localOnly",
+      "doc": "The fog material of deadly Shroud fog. Since 0.2.0-dev.32.2.",
+      "fields": {
+        "density": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "How much of it there is: a scale of its density (0.4 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        },
+        "extinction": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "How much light it takes away per metre: how thick it looks (0.5 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        }
+      }
+    },
+    "cloud": {
+      "type": "struct",
+      "applies": "restart",
+      "joinedClient": "localOnly",
+      "doc": "The fog material of clouds. Since 0.2.0-dev.32.2.",
+      "fields": {
+        "density": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "How much of it there is: a scale of its density (1 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        },
+        "extinction": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "How much light it takes away per metre: how thick it looks (0.5 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        }
+      }
+    },
+    "trees": {
+      "type": "struct",
+      "applies": "restart",
+      "joinedClient": "localOnly",
+      "doc": "The fog material of the fog around trees. Since 0.2.0-dev.32.2.",
+      "fields": {
+        "density": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "How much of it there is: a scale of its density (0.1 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        },
+        "extinction": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "How much light it takes away per metre: how thick it looks (0.015 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        }
+      }
+    },
+    "weather": {
+      "type": "struct",
+      "applies": "restart",
+      "joinedClient": "localOnly",
+      "doc": "How much the weather thickens the fog: the extinction each kind of weather adds. Since 0.2.0-dev.32.2.",
+      "fields": {
+        "rain": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "The fog's extinction in rain (0.00095 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        },
+        "snow": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "The fog's extinction in snow (0.0018 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        },
+        "blizzard": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "The fog's extinction in a blizzard (0.0018 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        }
+      }
+    },
+    "barrier": {
+      "type": "struct",
+      "applies": "restart",
+      "joinedClient": "localOnly",
+      "doc": "The walls of fog at the Shroud's borders: how thick each kind looks (its extinction). Since 0.2.0-dev.32.2.",
+      "fields": {
+        "dangerous": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "The extinction of the wall of dangerous Shroud fog (0.35 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        },
+        "deadly": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "The extinction of the wall of deadly Shroud fog (0.5 on this build). Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        }
+      }
+    },
+    "height": {
+      "type": "struct",
+      "applies": "restart",
+      "joinedClient": "localOnly",
+      "doc": "The height fog's material. The game replaces both values with its own every frame on this build: an edit of them is refused (unproven). Since 0.2.0-dev.32.2.",
+      "fields": {
+        "density": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "The height fog's density scale (0.0012 on this build); refused: see the height group. Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        },
+        "extinction": {
+          "type": "float",
+          "applies": "restart",
+          "joinedClient": "localOnly",
+          "doc": "The height fog's extinction (0.15 on this build); refused: see the height group. Since 0.2.0-dev.32.2.",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number"
+        }
+      }
+    }
+  },
+  "entry": {
+    "add": false,
+    "addDoc": "The game has one fog setting: a mod changes its values, it cannot add another.",
+    "remove": false,
+    "removeDoc": "The game's renderer needs its fog setting: it cannot be removed."
+  },
+  "raw": "allowed"
+}

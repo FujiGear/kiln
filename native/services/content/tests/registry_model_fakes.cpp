@@ -119,7 +119,12 @@ std::map<std::string, const TType*>& named() {
     static std::map<std::string, const TType*> m;
     return m;
 }
-const TType* TType::resolved() const { return this; }
+// through typedefs, as the game's types (gamedata_types.cpp): the client offline harness loads real reflection dumps (client_offline_host.cpp)
+const TType* TType::resolved() const {
+    const TType* t = this;
+    for (int i = 0; i < 12 && t && t->kind == K_TYPEDEF; ++i) t = t->inner();
+    return t && t->kind != K_TYPEDEF ? t : nullptr;
+}
 const TType* TType::inner() const { return reinterpret_cast<const TType*>(inner_rec); }
 const TType* TField::type() const { return reinterpret_cast<const TType*>(type_rec); }
 const TField* TType::field(const std::string& n) const {
@@ -143,6 +148,8 @@ bool res_list(uint32_t, std::vector<std::array<uint8_t, 16>>*) { return false; }
 uintptr_t res_data(const uint8_t[16], uint32_t, uint64_t*) { return 0; }
 }  // namespace gd
 namespace rbtest {
+// 0.2.0-dev.32.2 (client-looks): the UI bundle's difficulty options (defined below), seen by the suites that link this file
+extern const char* const kUiOptions[29];
 void item_type() {
     using namespace kc::gd;
     static TType u16, u32, guid, str, item;
@@ -406,6 +413,189 @@ std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint3
         std::memcpy(b.data() + at, &hash, 4), std::memcpy(b.data() + at + 4, &r, 4), std::memcpy(b.data() + at + 8, &size, 4);
         if (size) b[data_at] = first;
         data_at += size;
+    }
+    return b;
+}
+
+// ---- 0.2.0-dev.32.2 (client-looks): the client's UI bundle with the game's own type and member names (rwl section 2, rlooks
+// section 1) in a compact layout of its own: keen::FbUiBundle {difficultySettings keen::FbUiDifficultySettings +0x230}, 0x3a0 bytes
+// of root (its first 0x230 bytes are kept for the bundle's other members); FbUiDifficultySettings {settingValues
+// keen::FbUiDifficultyOptionValues +0}, the options 12 bytes apart in the game's order, each {isAvailable bool +0, steps
+// BlobArray<keen::float> +4} (keen::float a typedef of float32, as in the game). The steps of every option lie behind the root,
+// option by option. The map menu (0.2.0-dev.32.2 mapZoom): keen::FbUiMenu at bundle +0x80, its map keen::FbUiAdventureMap at +0, its
+// zoomConfigs (BlobArray<keen::FbUiMapZoomConfig>, 28-byte elements {zoomScale float32 +0, three isoline configs {thickness, alpha}
+// +4}) at map +0x1a8 (the game's own offset there), the shipped 16, 8, 4, 2, 0.7 behind the steps, each level's isolines 1.0 + level.
+// The start-up sequence (0.2.0-dev.32.2 intro): keen::FbUiPreGame at bundle +0, its startUpSequence keen::FbUiStartUpLogoSequence at
+// +0 in the game's own layout (logoFadeDuration +0, logoIdleDuration +8, postLogoDelay +104, mainMenuFadeInDuration +112, each a
+// keen::Time of signed nanoseconds), the shipped 1.6, 1.5, 0.6 and 1.75 s.
+const char* const kUiOptions[29] = {"enemyDamage", "enemyHealth", "enemyStamina", "enemyPerceptionRange", "enemyAttackFrequency",
+                                    "bossHealth", "bossDamage", "miningXp", "questXp", "combatXp", "playerHealth", "playerStamina",
+                                    "playerMana", "playerDivingTime", "shroudTime", "durability", "dayTime", "nightTime", "foodDuration",
+                                    "productionTime", "plantGrowTime", "weaponUpgradeCost", "perkUpgradeRecyclingFactor",
+                                    "worldRefreshTime", "miningDamage", "dropAmount", "starvingTime", "bodyHeat", "flameLevelFogRemoval"};
+constexpr size_t kUiDifficulty = 0x230, kUiRoot = 0x3a0, kUiMenu = 0x80, kUiZoom = kUiMenu + 0x1a8;
+const float kUiZoomScales[5] = {16, 8, 4, 2, 0.7f};
+// option i's steps: enemyDamage the shipped .25 .. 2.5, the day length the shipped minutes, the others i + 1, i + 2, i + 3
+std::vector<float> ui_steps(size_t i) {
+    if (i == 0) return {0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f};
+    if (i == 16) return {2, 4, 8, 12, 20, 30, 45, 60};
+    return {float(i + 1), float(i + 2), float(i + 3)};
+}
+void ui_bundle_types() {
+    using namespace kc::gd;
+    static TType b, f32, flt, steps, value, values, settings, bundle, iso, isos, zoom, zooms, map, menu, s64, time, logos, pregame;
+    static bool made = false;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    if (!made) {
+        made = true;
+        b.name = b.brief = "keen::bool", b.kind = K_BOOL, b.size = 1;
+        f32.name = f32.brief = "keen::float32", f32.kind = K_F32, f32.size = 4;
+        flt.name = "keen::float", flt.brief = "float", flt.kind = K_TYPEDEF, flt.size = 4, flt.inner_rec = rec(f32);
+        steps.name = steps.brief = "keen::BlobArray<keen::float>", steps.kind = K_BLOBARRAY, steps.size = 8, steps.inner_rec = rec(flt);
+        value.name = "keen::FbUiDifficultyOptionValue", value.brief = "FbUiDifficultyOptionValue", value.kind = K_STRUCT, value.size = 12;
+        value.fields = {{"isAvailable", rec(b), 0}, {"steps", rec(steps), 4}};
+        values.name = "keen::FbUiDifficultyOptionValues", values.brief = "FbUiDifficultyOptionValues", values.kind = K_STRUCT, values.size = 0x168;
+        for (size_t i = 0; i < 29; ++i) values.fields.push_back({kUiOptions[i], rec(value), static_cast<uint32_t>(12 * i)});
+        values.fields.push_back({"tombstoneMode", rec(b), 348});
+        settings.name = "keen::FbUiDifficultySettings", settings.brief = "FbUiDifficultySettings", settings.kind = K_STRUCT, settings.size = 0x168;
+        settings.fields = {{"settingValues", rec(values), 0}};
+        iso.name = "keen::FbUiMapIsolineConfig", iso.brief = "FbUiMapIsolineConfig", iso.kind = K_STRUCT, iso.size = 8;
+        iso.fields = {{"thickness", rec(f32), 0}, {"alpha", rec(f32), 4}};
+        isos.name = isos.brief = "keen::StaticArray<keen::FbUiMapIsolineConfig,3>", isos.kind = K_ARRAY, isos.size = 24, isos.count = 3, isos.inner_rec = rec(iso);
+        zoom.name = "keen::FbUiMapZoomConfig", zoom.brief = "FbUiMapZoomConfig", zoom.kind = K_STRUCT, zoom.size = 28;
+        zoom.fields = {{"zoomScale", rec(f32), 0}, {"isolineConfigs", rec(isos), 4}};
+        zooms.name = zooms.brief = "keen::BlobArray<keen::FbUiMapZoomConfig>", zooms.kind = K_BLOBARRAY, zooms.size = 8, zooms.inner_rec = rec(zoom);
+        map.name = "keen::FbUiAdventureMap", map.brief = "FbUiAdventureMap", map.kind = K_STRUCT, map.size = 0x1b0;
+        map.fields = {{"zoomConfigs", rec(zooms), 0x1a8}};
+        menu.name = "keen::FbUiMenu", menu.brief = "FbUiMenu", menu.kind = K_STRUCT, menu.size = 0x1b0;
+        menu.fields = {{"map", rec(map), 0}};
+        s64.name = s64.brief = "keen::sint64", s64.kind = K_S64, s64.size = 8;
+        time.name = "keen::Time", time.brief = "Time", time.kind = K_STRUCT, time.size = 8, time.fields = {{"value", rec(s64), 0}};
+        logos.name = "keen::FbUiStartUpLogoSequence", logos.brief = "FbUiStartUpLogoSequence", logos.kind = K_STRUCT, logos.size = 120;
+        logos.fields = {{"logoFadeDuration", rec(time), 0}, {"logoIdleDuration", rec(time), 8}, {"postLogoDelay", rec(time), 104},
+                        {"mainMenuFadeInDuration", rec(time), 112}};
+        pregame.name = "keen::FbUiPreGame", pregame.brief = "FbUiPreGame", pregame.kind = K_STRUCT, pregame.size = 0x80;
+        pregame.fields = {{"startUpSequence", rec(logos), 0}};
+        bundle.name = "keen::FbUiBundle", bundle.brief = "FbUiBundle", bundle.kind = K_STRUCT, bundle.size = kUiRoot;
+        bundle.fields = {{"preGame", rec(pregame), 0}, {"menu", rec(menu), static_cast<uint32_t>(kUiMenu)},
+                         {"difficultySettings", rec(settings), static_cast<uint32_t>(kUiDifficulty)}};
+    }
+    named()[bundle.name] = &bundle;
+}
+// The bundle's bytes: the root, then each option's steps (the header's offset is relative to the header itself)
+std::vector<uint8_t> ui_bundle_bytes() {
+    std::vector<uint8_t> b(kUiRoot, 0);
+    for (const auto& [at, ns] : std::vector<std::pair<size_t, int64_t>>{{0, 1600000000}, {8, 1500000000}, {104, 600000000}, {112, 1750000000}})
+        std::memcpy(b.data() + at, &ns, 8);
+    for (size_t i = 0; i < 29; ++i) {
+        const size_t header = kUiDifficulty + 12 * i + 4, at = b.size();
+        const std::vector<float> s = ui_steps(i);
+        b[kUiDifficulty + 12 * i] = 1;  // isAvailable
+        b.resize(at + 4 * s.size());
+        std::memcpy(b.data() + at, s.data(), 4 * s.size());
+        const int32_t rel = static_cast<int32_t>(at - header);
+        const uint32_t n = static_cast<uint32_t>(s.size());
+        std::memcpy(b.data() + header, &rel, 4), std::memcpy(b.data() + header + 4, &n, 4);
+    }
+    // the map's zoom levels, 4-aligned behind the steps
+    b.resize((b.size() + 3) & ~size_t(3));
+    const size_t zat = b.size();
+    b.resize(zat + 5 * 28);
+    for (size_t i = 0; i < 5; ++i) {
+        std::memcpy(b.data() + zat + 28 * i, &kUiZoomScales[i], 4);
+        for (size_t k = 0; k < 6; ++k) {
+            const float iso = 1.0f + float(i) + 0.125f * float(k);
+            std::memcpy(b.data() + zat + 28 * i + 4 + 4 * k, &iso, 4);
+        }
+    }
+    const int32_t zrel = static_cast<int32_t>(zat - kUiZoom);
+    const uint32_t zn = 5;
+    std::memcpy(b.data() + kUiZoom, &zrel, 4), std::memcpy(b.data() + kUiZoom + 4, &zn, 4);
+    return b;
+}
+// ---- the client's fog resource (keen::VolumetricFog3Resource, rlooks section 1) in the game's own layout (280 bytes): five fog
+// materials {extinction +0, albedoColor +4, densityScale +8 of the base keen::VolumetricFog3Material, noiseBlend +12} in a static
+// array at 0x30, the weather's extinctions at 0x80/0x84/0x88, the height fog's material at 0x8c and the two barrier materials
+// {extinction +0, ...} at 0xe0 and 0xf8; the shipped values (decorative 0.1/0.3 ... trees 0.015/0.1)
+constexpr size_t kFogSize = 280;
+void fog_types() {
+    using namespace kc::gd;
+    static TType f32, flt, u32, color, mat, blend, mats, barrier, fog;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    f32.name = f32.brief = "keen::float32", f32.kind = K_F32, f32.size = 4;
+    flt.name = "keen::float", flt.brief = "float", flt.kind = K_TYPEDEF, flt.size = 4, flt.inner_rec = rec(f32);
+    u32.name = u32.brief = "keen::uint32", u32.kind = K_U32, u32.size = 4;
+    color.name = "keen::Color", color.brief = "Color", color.kind = K_TYPEDEF, color.size = 4, color.inner_rec = rec(u32);
+    mat.name = "keen::VolumetricFog3Material", mat.brief = "VolumetricFog3Material", mat.kind = K_STRUCT, mat.size = 12;
+    mat.fields = {{"extinction", rec(flt), 0}, {"albedoColor", rec(color), 4}, {"densityScale", rec(flt), 8}};
+    blend.name = "keen::VolumetricFog3MaterialWithNoiseBlend", blend.brief = "VolumetricFog3MaterialWithNoiseBlend", blend.kind = K_STRUCT, blend.size = 16;
+    blend.inner_rec = rec(mat), blend.fields = mat.fields, blend.fields.push_back({"noiseBlend", rec(flt), 12});
+    mats.name = mats.brief = "keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", mats.kind = K_ARRAY, mats.size = 80, mats.count = 5;
+    mats.inner_rec = rec(blend);
+    barrier.name = "keen::VolumetricFog3BarrierMaterial", barrier.brief = "VolumetricFog3BarrierMaterial", barrier.kind = K_STRUCT, barrier.size = 24;
+    barrier.fields = {{"extinction", rec(flt), 0}, {"albedoColor", rec(color), 4}, {"scatterBoost", rec(flt), 8}};
+    fog.name = "keen::VolumetricFog3Resource", fog.brief = "VolumetricFog3Resource", fog.kind = K_STRUCT, fog.size = kFogSize;
+    fog.fields = {{"detailNoiseMorphSpeed", rec(flt), 0x1c}, {"materials", rec(mats), 0x30}, {"rainExtinction", rec(flt), 0x80},
+                  {"snowExtinction", rec(flt), 0x84}, {"blizzardExtinction", rec(flt), 0x88}, {"heightFogMaterial", rec(mat), 0x8c},
+                  {"heightFogScaleHeight", rec(flt), 0xa4}, {"dangerousBarrierFogMaterial", rec(barrier), 0xe0},
+                  {"deadlyBarrierFogMaterial", rec(barrier), 0xf8}, {"barrierDetailNoiseMorphSpeed", rec(flt), 0x114}};
+    named()[fog.name] = &fog;
+}
+std::vector<uint8_t> fog_bytes() {
+    std::vector<uint8_t> b(kFogSize, 0);
+    auto f = [&](size_t at, float v) { std::memcpy(b.data() + at, &v, 4); };
+    const float ext[5] = {0.1f, 0.35f, 0.5f, 0.5f, 0.015f}, den[5] = {0.3f, 1.0f, 0.4f, 1.0f, 0.1f}, blend[5] = {0.5f, 0, 0, 1.0f, 0};
+    for (size_t i = 0; i < 5; ++i) f(0x30 + 16 * i, ext[i]), f(0x38 + 16 * i, den[i]), f(0x3c + 16 * i, blend[i]), b[0x34 + 16 * i] = 0x7f;
+    f(0x1c, 0.1f), f(0x80, 0.00095f), f(0x84, 0.0018f), f(0x88, 0.0018f), f(0x8c, 0.15f), f(0x94, 0.0012f), f(0xa4, 50.0f);
+    f(0xe0, 0.35f), f(0xf8, 0.5f), f(0x114, 0.3f);
+    return b;
+}
+// ---- the client's map marker registry (keen::MapMarkerRegistryResource, rlooks section 1) in the game's own layout: a 24-byte root,
+// its mapMarkers a keen::MapMarkerMap {entries +0, keys +8, values +16: BlobArray<keen::MapMarkerType>}, each type 80 bytes with
+// markerId (keen::MapMarkerTypeId, a typedef of HashKey32 {value u32}) at +0x10 and isFastTravelDestination (bool) at +0x18. The
+// kinds in `ids` order, each one's flag `fast`; the values array behind the root at 0x40.
+void marker_types() {
+    using namespace kc::gd;
+    static TType b, u8, u32, f32, guid, key, kind, sorting, type, values, keys, entry, entries, map, res;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    b.name = b.brief = "keen::bool", b.kind = K_BOOL, b.size = 1;
+    u8.name = u8.brief = "keen::uint8", u8.kind = K_U8, u8.size = 1;
+    u32.name = u32.brief = "keen::uint32", u32.kind = K_U32, u32.size = 4;
+    f32.name = f32.brief = "keen::float32", f32.kind = K_F32, f32.size = 4;
+    guid.name = guid.brief = "keen::LocaTagReference", guid.kind = K_GUID, guid.size = 16;
+    key.name = "keen::HashKey32", key.brief = "HashKey32", key.kind = K_STRUCT, key.size = 4, key.fields = {{"value", rec(u32), 0}};
+    kind.name = "keen::MapMarkerTypeId", kind.brief = "MapMarkerTypeId", kind.kind = K_TYPEDEF, kind.size = 4, kind.inner_rec = rec(key);
+    sorting.name = "keen::MarkerTypeSorting", sorting.brief = "MarkerTypeSorting", sorting.kind = K_ENUM, sorting.size = 1, sorting.inner_rec = rec(u8);
+    sorting.en = std::make_shared<EnumInfo>();
+    sorting.en->values = {{"None", 0}, {"FlameRelated", 1}, {"Dungeons", 2}, {"Locations", 3}, {"CustomMarker", 4}};
+    type.name = "keen::MapMarkerType", type.brief = "MapMarkerType", type.kind = K_STRUCT, type.size = 80;
+    type.fields = {{"typeName", rec(guid), 0}, {"markerId", rec(kind), 0x10}, {"sortingCategory", rec(sorting), 0x14}, {"isHighlightable", rec(b), 0x16},
+                   {"canBeFiltered", rec(b), 0x17}, {"isFastTravelDestination", rec(b), 0x18}, {"isCustomMarkerType", rec(b), 0x19},
+                   {"iconDisplaySize", rec(f32), 0x3c}};
+    values.name = values.brief = "keen::BlobArray<keen::MapMarkerType>", values.kind = K_BLOBARRAY, values.size = 8, values.inner_rec = rec(type);
+    keys.name = keys.brief = "keen::BlobArray<keen::MapMarkerTypeId>", keys.kind = K_BLOBARRAY, keys.size = 8, keys.inner_rec = rec(kind);
+    entry.name = "keen::StaticHashMapEntry", entry.brief = "StaticHashMapEntry", entry.kind = K_STRUCT, entry.size = 8;
+    entry.fields = {{"start", rec(u32), 0}, {"count", rec(u32), 4}};
+    entries.name = entries.brief = "keen::BlobArray<keen::StaticHashMapEntry>", entries.kind = K_BLOBARRAY, entries.size = 8, entries.inner_rec = rec(entry);
+    map.name = "keen::MapMarkerMap", map.brief = "MapMarkerMap", map.kind = K_STRUCT, map.size = 24;
+    map.fields = {{"entries", rec(entries), 0}, {"keys", rec(keys), 8}, {"values", rec(values), 16}};
+    res.name = "keen::MapMarkerRegistryResource", res.brief = "MapMarkerRegistryResource", res.kind = K_STRUCT, res.size = 24;
+    res.fields = {{"mapMarkers", rec(map), 0}};
+    named()[res.name] = &res;
+}
+std::vector<uint8_t> marker_bytes(const std::vector<std::pair<uint32_t, bool>>& kinds) {
+    const size_t values = 0x40, keys = values + 80 * kinds.size();
+    std::vector<uint8_t> b(keys + 4 * kinds.size(), 0);
+    auto u32 = [&](size_t at, uint32_t v) { std::memcpy(b.data() + at, &v, 4); };
+    u32(8, static_cast<uint32_t>(keys - 8)), u32(12, static_cast<uint32_t>(kinds.size()));
+    u32(16, static_cast<uint32_t>(values - 16)), u32(20, static_cast<uint32_t>(kinds.size()));
+    for (size_t i = 0; i < kinds.size(); ++i) {
+        const size_t at = values + 80 * i;
+        u32(at + 0x10, kinds[i].first);
+        b[at + 0x14] = static_cast<uint8_t>(i % 4), b[at + 0x16] = 1, b[at + 0x17] = 1, b[at + 0x18] = kinds[i].second ? 1 : 0;
+        const float size = 48.0f + float(i);
+        std::memcpy(b.data() + at + 0x3c, &size, 4);
+        u32(keys + 4 * i, kinds[i].first);
     }
     return b;
 }

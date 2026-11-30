@@ -495,6 +495,108 @@ class Checks(unittest.TestCase):
         self.assertTrue(any("things.size" in e and "join" in e for e in self.run_check(schema=live).errors),
                         "joinedClient restart over a live row")
 
+    def test_client_local_boot_keeps_client_needs_without_joining(self):
+        schema, rows = copy.deepcopy(SCHEMA), copy.deepcopy(ROWS)
+        schema["fields"]["three"].update(side="client", joinedClient="localOnly")
+        rows["three"]["clientNeeds"] = True
+        self.assertEqual(self.run_check(rows, schema).errors, [])
+        schema["fields"]["three"].update(side="both", joinedClient="restart")
+        self.assertEqual(self.run_check(rows, schema).errors, [])
+        schema["fields"]["three"]["joinedClient"] = "unknown"
+        self.assertTrue(any("joinedClient" in e for e in self.run_check(rows, schema).errors))
+
+    def test_client_source_is_skipped_on_server_and_checked_on_client(self):
+        entries = {"kind": "resource", "resourceType": "keen::ClientOnly", "side": "client"}
+        t = Tree(entries=entries)
+        try:
+            server = rc.TypeDb.from_refl(dict(TYPES, side="server"))
+            result = rc.check(t.root, server)
+            self.assertEqual((result.errors, result.absent, result.rows, result.resolved), ([], [], {}, 0))
+            rec, _ = rc.record(t.root, server, "server", "test", "test")
+            self.assertTrue(rec["verified"])
+            self.assertEqual(rec["rows"], {})
+            client = rc.TypeDb.from_refl(dict(TYPES, side="client"))
+            self.assertEqual(rc.check(t.root, client).absent, ["keen::ClientOnly"])
+            client.by_name["keen::ClientOnly"] = dict(client.by_name["keen::Thing"], name="keen::ClientOnly")
+            checked = rc.check(t.root, client)
+            self.assertEqual(checked.errors, [])
+            self.assertEqual(checked.resolved, len(ROWS))
+            client.by_name["keen::ClientOnly"]["fields"] = []
+            self.assertTrue(any("has no member" in e for e in rc.check(t.root, client).errors))
+        finally:
+            t.close()
+
+    def test_client_field_on_shared_source_is_not_resolved_on_server(self):
+        schema = copy.deepcopy(SCHEMA)
+        schema["fields"] = {"on": dict(schema["fields"]["on"], side="client", joinedClient="localOnly")}
+        rows = {"on": dict(ROWS["on"], paths=["missingClientMember"])}
+        t = Tree(rows, schema)
+        try:
+            server = rc.TypeDb.from_refl(dict(TYPES, side="server"))
+            result = rc.check(t.root, server)
+            self.assertEqual((result.errors, result.absent, result.rows, result.layouts), ([], [], {}, {}))
+            client = rc.TypeDb.from_refl(dict(TYPES, side="client"))
+            self.assertTrue(any("missingClientMember" in e for e in rc.check(t.root, client).errors))
+        finally:
+            t.close()
+
+    def test_absent_client_root_does_not_invalidate_shared_server_record(self):
+        t = Tree()
+        try:
+            schema = copy.deepcopy(SCHEMA)
+            schema.update(registry="looks", side="client")
+            schema["fields"] = {"on": dict(SCHEMA["fields"]["on"], joinedClient="localOnly")}
+            (t.root / "schema/registry/looks.json").write_text(json.dumps(schema))
+            (t.root / "regmap/common/looks.json").write_text(json.dumps({
+                "regmap": 1, "registry": "looks", "entries": {"kind": "resource", "resourceType": "keen::ClientOnly", "side": "client"},
+                "rows": {"on": ROWS["on"]}}))
+            rec, _ = rc.record(t.root, rc.TypeDb.from_refl(TYPES), "server", "test", "test")
+            self.assertTrue(rec["verified"])
+            self.assertEqual(rec["rows"], {"things." + p: "ok" for p in ROWS})
+        finally:
+            t.close()
+
+    def test_mixed_shared_source_checks_only_applicable_fields(self):
+        schema = copy.deepcopy(SCHEMA)
+        schema["fields"] = {p: schema["fields"][p] for p in ("size", "on")}
+        schema["fields"]["on"].update(side="client", joinedClient="localOnly")
+        rows = {"size": ROWS["size"], "on": dict(ROWS["on"], paths=["clientOnlyMember"])}
+        t = Tree(rows, schema)
+        try:
+            server = rc.TypeDb.from_refl(dict(TYPES, side="server"))
+            result = rc.check(t.root, server)
+            self.assertEqual((result.errors, result.absent, result.rows), ([], [], {"things.size": "ok"}))
+            client = rc.TypeDb.from_refl(dict(TYPES, side="client"))
+            self.assertTrue(any("clientOnlyMember" in e for e in rc.check(t.root, client).errors))
+        finally:
+            t.close()
+
+    def test_dump_type_db_retains_its_side(self):
+        dump = {"schema": 2, "side": "server", "types": []}
+        self.assertEqual(rc.TypeDb.from_dump(dump).side, "server")
+
+    def test_array_sources_are_filtered_by_side(self):
+        entries = copy.deepcopy(ARRAY_ENTRIES)
+        entries["sources"][1].update(side="client", resourceType="keen::MissingClientScene")
+        t = Tree(ARRAY_ROWS, ARRAY_SCHEMA, entries)
+        try:
+            server = rc.TypeDb.from_refl(dict(ARRAY_TYPES, side="server"))
+            result = rc.check(t.root, server)
+            self.assertEqual((result.errors, result.absent), ([], []))
+            self.assertEqual(set(result.rows.values()), {"ok"})
+            client = rc.TypeDb.from_refl(dict(ARRAY_TYPES, side="client"))
+            self.assertEqual(rc.check(t.root, client).absent, ["keen::MissingClientScene"])
+        finally:
+            t.close()
+
+    def test_source_side_and_field_side_must_be_valid_and_overlap(self):
+        bad = self.run_check(entries={"kind": "resource", "resourceType": "keen::Thing", "side": "moon"})
+        self.assertTrue(any("entries.side" in e for e in bad.errors), bad.errors)
+        schema = copy.deepcopy(SCHEMA)
+        schema["fields"]["size"].update(side="server", joinedClient="serverOnly")
+        bad = self.run_check(schema=schema, entries={"kind": "resource", "resourceType": "keen::Thing", "side": "client"})
+        self.assertTrue(any("things.size" in e and "source" in e and "side" in e for e in bad.errors), bad.errors)
+
     def test_untraced_read_time_ships_the_cautious_applies(self):
         rows = copy.deepcopy(ROWS)
         rows["color"].update({"read": "unknown", "state": "unproven", "reason": "when the game reads the color is not traced"})
@@ -1064,6 +1166,197 @@ class Records(unittest.TestCase):
     def test_an_unverified_record_enables_nothing_and_passes(self):
         t = self.tree_with_record(verified=False, regmapDigest="00" * 32)
         self.assertEqual(rc.record_problems(t.root), [])
+
+    # client-only step 3: a client record's row may be proven by the client's own offline boot proof ("provenance":
+    # {"<registry>.<field>": "client-offline"}), and only a client-local row (schema side client, joinedClient localOnly); the
+    # records' provenBy stays server lab, client mirror or lab
+    LOCAL = dict(SCHEMA, fields=dict(SCHEMA["fields"], three=dict(SCHEMA["fields"]["three"], side="client", joinedClient="localOnly")))
+
+    def record_on(self, side, schema=None, **record):
+        t = Tree(schema=schema or self.LOCAL)
+        self.addCleanup(t.close)
+        (t.root / "regmap" / side).mkdir()
+        rec = {"regmap": 1, "side": side, "exeSha256": "cd" * 32, "verified": True, "provenBy": "mirror" if side == "client" else "lab",
+               "regmapDigest": rc.common_digest(t.root), "rows": {"things.three": "ok", "things.size": "ok"}}
+        rec.update(record)
+        (t.root / "regmap" / side / f"{'cd' * 32}.json").write_text(json.dumps(rec))
+        return rc.record_problems(t.root)
+
+    def test_client_offline_proves_a_client_local_row_of_the_client_record(self):
+        self.assertEqual(self.record_on("client", provenance={"things.three": "client-offline"}), [])
+        self.assertEqual(self.record_on("client", provenance={"things.three": "client-offline"}, verified=False), [])
+        self.assertEqual(self.record_on("client", provenance={"things.three": "client-offline"}, provenBy="lab"), [])
+        self.assertEqual(self.record_on("client"), [], "a record without provenance is as before")
+
+    def test_client_offline_is_refused_for_any_other_row_or_record(self):
+        cases = [
+            ("client", {"things.size": "client-offline"}, {}, "client-local"),             # a shared row
+            ("client", {"things.three": "lab"}, {}, "client-offline"),                     # another word
+            ("client", {"things.three": "client-offline"}, {"rows": {"things.three": "unproven"}}, "not have ok"),
+            ("client", {"things.gone": "client-offline"}, {}, "client-local"),             # no such field
+            ("server", {"things.three": "client-offline"}, {}, "server"),                  # never on a server record
+            ("client", ["things.three"], {}, "object"),
+        ]
+        for side, prov, extra, word in cases:
+            problems = self.record_on(side, provenance=prov, **extra)
+            self.assertEqual(len(problems), 1, (side, prov, problems))
+            self.assertIn(word, problems[0], (side, prov))
+        # the schema decides: the same row without localOnly is shared
+        problems = self.record_on("client", schema=SCHEMA, provenance={"things.three": "client-offline"})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("client-local", problems[0])
+        # provenBy is unchanged: a client record is mirror or lab, never client-offline as a whole
+        problems = self.record_on("client", provenBy="client-offline", provenance={"things.three": "client-offline"})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("provenBy", problems[0])
+
+
+# 0.2.0-dev.32.2 (client-looks): the shipped mapping of a registry a player's own game owns, checked on made-up client and server
+# reflections with the game's own type and member names (the client's layout, rlooks / rwl): every row resolves on the client; the
+# server is never asked for the client-only source, and its record holds none of the registry's rows.
+UI_BASE = [T("keen::float32", 10, 4), T("keen::float", 17, 4, inner="keen::float32"), T("keen::bool", 1, 1), T("keen::uint32", 6, 4),
+           T("keen::sint64", 9, 8), T("keen::Time", 18, 8, fields=[("value", "keen::sint64", 0)]),
+           T("keen::BlobArray<keen::float>", 24, 8, inner="keen::float"),
+           T("keen::FbUiDifficultyOptionValue", 18, 12, fields=[("isAvailable", "keen::bool", 0), ("steps", "keen::BlobArray<keen::float>", 4)])]
+UI_OPTIONS = ["enemyDamage", "enemyHealth", "enemyStamina", "enemyPerceptionRange", "enemyAttackFrequency", "bossHealth", "bossDamage",
+              "miningXp", "questXp", "combatXp", "playerHealth", "playerStamina", "playerMana", "playerDivingTime", "shroudTime", "durability",
+              "dayTime", "nightTime", "foodDuration", "productionTime", "plantGrowTime", "weaponUpgradeCost", "perkUpgradeRecyclingFactor",
+              "worldRefreshTime", "miningDamage", "dropAmount", "starvingTime", "bodyHeat", "flameLevelFogRemoval"]
+UI_DIFFICULTY = [
+    T("keen::FbUiDifficultyOptionValues", 18, 360, fields=[(n, "keen::FbUiDifficultyOptionValue", 12 * i) for i, n in enumerate(UI_OPTIONS)]
+      + [("tombstoneMode", "keen::bool", 348)]),
+    T("keen::FbUiDifficultySettings", 18, 1536, fields=[("settingValues", "keen::FbUiDifficultyOptionValues", 0)]),
+]
+
+
+class ClientLooks(unittest.TestCase):
+    def tree(self, *names):
+        """A scratch root with the repository's schema and mapping of each registry (and its lock)."""
+        root = Path(tempfile.mkdtemp(prefix="regmap-client-looks-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "schema" / "registry").mkdir(parents=True)
+        (root / "regmap" / "common").mkdir(parents=True)
+        for n in names:
+            shutil.copy(REPO / "schema" / "registry" / f"{n}.json", root / "schema" / "registry")
+            shutil.copy(REPO / "regmap" / "common" / f"{n}.json", root / "regmap" / "common")
+        sys.path.insert(0, str(HERE.parent))
+        import registrygen
+        registrygen.update_lock(root)
+        return root
+
+    def client_only(self, name, client_types, bundle_member=None):
+        root = self.tree(name)
+        rows = json.loads((REPO / "regmap" / "common" / f"{name}.json").read_text(encoding="utf-8"))["rows"]
+        client = rc.TypeDb.from_refl({"types": client_types, "side": "client", "exe_sha256": "cd" * 32})
+        res = rc.check(root, client)
+        self.assertEqual((res.errors, res.absent, res.unmapped), ([], [], []))
+        self.assertEqual(res.rows, {f"{name}.{p}": "ok" for p in rows})
+        self.assertEqual(res.resolved, len(rows))
+        # the server's reflection (its UI bundle an empty one-byte type, no fog or marker resource type): nothing is resolved,
+        # nothing is absent, no error, and the server record is verified without one row of the registry
+        server_types = [t for t in client_types if t["name"] not in ("keen::FbUiBundle", "keen::VolumetricFog3Resource",
+                                                                     "keen::MapMarkerRegistryResource")]
+        server_types.append(T("keen::FbUiBundle", 18, 1, fields=[]))
+        server = rc.TypeDb.from_refl({"types": server_types, "side": "server", "exe_sha256": "ab" * 32})
+        res = rc.check(root, server)
+        self.assertEqual((res.errors, res.absent, res.rows, res.resolved, res.layouts), ([], [], {}, 0, {}))
+        rec, _ = rc.record(root, server, "server", "1", "2")
+        self.assertTrue(rec["verified"])
+        self.assertFalse([q for q in rec["rows"] if q.startswith(name + ".")])
+        crec, _ = rc.record(root, client, "client", "1", "2")
+        self.assertTrue(crec["verified"])
+        self.assertEqual({q for q in crec["rows"] if q.startswith(name + ".")}, {f"{name}.{p}" for p in rows})
+        # a client layout that lost a member fails that row on the client (never silently passed)
+        if bundle_member:
+            broken = copy.deepcopy(client_types)
+            for t in broken:
+                if t["name"] == bundle_member[0]:
+                    t["fields"] = [f for f in t["fields"] if f["name"] != bundle_member[1]]
+            bad = rc.check(root, rc.TypeDb.from_refl({"types": broken, "side": "client"}))
+            self.assertTrue(any("has no member" in e for e in bad.errors), bad.errors)
+        return root
+
+
+class ClientLooksDifficultyUi(ClientLooks):
+    def test_difficulty_ui_rows_are_the_clients(self):
+        bundle = T("keen::FbUiBundle", 18, 81976, fields=[("difficultySettings", "keen::FbUiDifficultySettings", 78880)])
+        self.client_only("difficultyUi", UI_BASE + UI_DIFFICULTY + [bundle], ("keen::FbUiDifficultyOptionValues", "dayTime"))
+
+
+FOG = [T("keen::float32", 10, 4), T("keen::float", 17, 4, inner="keen::float32"), T("keen::uint32", 6, 4), T("keen::Color", 17, 4, inner="keen::uint32"),
+       T("keen::VolumetricFog3Material", 18, 12, fields=[("extinction", "keen::float", 0), ("albedoColor", "keen::Color", 4), ("densityScale", "keen::float", 8)]),
+       T("keen::VolumetricFog3MaterialWithNoiseBlend", 18, 16, inner="keen::VolumetricFog3Material", fields=[("noiseBlend", "keen::float", 12)]),
+       T("keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", 19, 80, inner="keen::VolumetricFog3MaterialWithNoiseBlend", count=5),
+       T("keen::VolumetricFog3BarrierMaterial", 18, 24, fields=[("extinction", "keen::float", 0), ("albedoColor", "keen::Color", 4)]),
+       T("keen::VolumetricFog3Resource", 18, 280, fields=[
+           ("materials", "keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", 0x30), ("rainExtinction", "keen::float", 0x80),
+           ("snowExtinction", "keen::float", 0x84), ("blizzardExtinction", "keen::float", 0x88), ("heightFogMaterial", "keen::VolumetricFog3Material", 0x8c),
+           ("dangerousBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xe0), ("deadlyBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xf8)])]
+
+
+class ClientLooksFog(ClientLooks):
+    def test_fog_rows_are_the_clients(self):
+        root = self.client_only("fog", FOG, ("keen::VolumetricFog3Resource", "snowExtinction"))
+        # a material named past the game's five is refused, never wrapped onto another
+        fewer = copy.deepcopy(FOG)
+        fewer[6] = T("keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,4>", 19, 64, inner="keen::VolumetricFog3MaterialWithNoiseBlend", count=4)
+        fewer[8]["fields"][0]["type"] = fewer[6]["name"]
+        bad = rc.check(root, rc.TypeDb.from_refl({"types": fewer, "side": "client"}))
+        self.assertTrue(any("fog.trees" in e for e in bad.errors), bad.errors)
+
+
+UI_MAP = [T("keen::FbUiMapIsolineConfig", 18, 8, fields=[("thickness", "keen::float32", 0), ("alpha", "keen::float32", 4)]),
+          T("keen::StaticArray<keen::FbUiMapIsolineConfig,3>", 19, 24, inner="keen::FbUiMapIsolineConfig", count=3),
+          T("keen::FbUiMapZoomConfig", 18, 28, fields=[("zoomScale", "keen::float32", 0), ("isolineConfigs", "keen::StaticArray<keen::FbUiMapIsolineConfig,3>", 4)]),
+          T("keen::BlobArray<keen::FbUiMapZoomConfig>", 24, 8, inner="keen::FbUiMapZoomConfig"),
+          T("keen::FbUiAdventureMap", 18, 656, fields=[("zoomConfigs", "keen::BlobArray<keen::FbUiMapZoomConfig>", 424)]),
+          T("keen::FbUiMenu", 18, 5928, fields=[("map", "keen::FbUiAdventureMap", 944)])]
+
+
+class ClientLooksMapZoom(ClientLooks):
+    def test_map_zoom_rows_are_the_clients(self):
+        bundle = T("keen::FbUiBundle", 18, 81976, fields=[("menu", "keen::FbUiMenu", 59920), ("difficultySettings", "keen::FbUiDifficultySettings", 78880)])
+        self.client_only("mapZoom", UI_BASE + UI_DIFFICULTY + UI_MAP + [bundle], ("keen::FbUiMapZoomConfig", "zoomScale"))
+
+
+UI_PREGAME = [T("keen::FbUiStartUpLogoSequence", 18, 120, fields=[("logoFadeDuration", "keen::Time", 0), ("logoIdleDuration", "keen::Time", 8),
+                                                                     ("postLogoDelay", "keen::Time", 104), ("mainMenuFadeInDuration", "keen::Time", 112)]),
+              T("keen::FbUiPreGame", 18, 552, fields=[("startUpSequence", "keen::FbUiStartUpLogoSequence", 0)])]
+
+
+class ClientLooksIntro(ClientLooks):
+    def test_intro_rows_are_the_clients(self):
+        bundle = T("keen::FbUiBundle", 18, 81976, fields=[("preGame", "keen::FbUiPreGame", 55024), ("menu", "keen::FbUiMenu", 59920),
+                                                          ("difficultySettings", "keen::FbUiDifficultySettings", 78880)])
+        root = self.client_only("intro", UI_BASE + UI_DIFFICULTY + UI_MAP + UI_PREGAME + [bundle], ("keen::FbUiStartUpLogoSequence", "postLogoDelay"))
+        # a time row needs the game's Time: a plain number there is refused
+        plain = copy.deepcopy(UI_BASE + UI_DIFFICULTY + UI_MAP + UI_PREGAME + [bundle])
+        for t in plain:
+            if t["name"] == "keen::FbUiStartUpLogoSequence":
+                t["fields"][0]["type"] = "keen::uint32"
+        bad = rc.check(root, rc.TypeDb.from_refl({"types": plain, "side": "client"}))
+        self.assertTrue(any("intro.logoFade" in e for e in bad.errors), bad.errors)
+
+
+MARKERS = [T("keen::bool", 1, 1), T("keen::uint8", 2, 1), T("keen::uint32", 6, 4), T("keen::float32", 10, 4),
+           T("keen::ObjectReference<keen::LocaTag>", 28, 16), T("keen::LocaTagReference", 17, 16, inner="keen::ObjectReference<keen::LocaTag>"),
+           T("keen::HashKey32", 18, 4, fields=[("value", "keen::uint32", 0)]), T("keen::MapMarkerTypeId", 17, 4, inner="keen::HashKey32"),
+           T("keen::MapMarkerType", 18, 80, fields=[("typeName", "keen::LocaTagReference", 0), ("markerId", "keen::MapMarkerTypeId", 16),
+                                                     ("canBeFiltered", "keen::bool", 23), ("isFastTravelDestination", "keen::bool", 24)]),
+           T("keen::BlobArray<keen::MapMarkerType>", 24, 8, inner="keen::MapMarkerType"),
+           T("keen::BlobArray<keen::MapMarkerTypeId>", 24, 8, inner="keen::MapMarkerTypeId"),
+           T("keen::MapMarkerMap", 18, 24, fields=[("keys", "keen::BlobArray<keen::MapMarkerTypeId>", 8), ("values", "keen::BlobArray<keen::MapMarkerType>", 16)]),
+           T("keen::MapMarkerRegistryResource", 18, 24, fields=[("mapMarkers", "keen::MapMarkerMap", 0)])]
+
+
+class ClientLooksMarkers(ClientLooks):
+    def test_map_marker_looks_rows_are_the_clients(self):
+        root = self.client_only("mapMarkerLooks", MARKERS, ("keen::MapMarkerType", "isFastTravelDestination"))
+        # the kinds' id member is checked too: a layout without it fails the source, never names entries by position
+        broken = copy.deepcopy(MARKERS)
+        broken[8]["fields"] = [f for f in broken[8]["fields"] if f["name"] != "markerId"]
+        bad = rc.check(root, rc.TypeDb.from_refl({"types": broken, "side": "client"}))
+        self.assertTrue(any("entries.id markerId" in e for e in bad.errors), bad.errors)
 
 
 class Repository(unittest.TestCase):

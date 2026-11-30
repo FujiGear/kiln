@@ -432,6 +432,14 @@ fn registry_only_clients_guidance_tracks_the_edited_fields() {
     check("preset-time", "kiln", "difficultyPresets", "dayTimeDuration", Some("none"));
     check("good-preset", "none", "difficultyPresets", "playerHealthFactor", None);
     check("read-only-preset-id", "kiln", "difficultyPresets", "presetId", None);
+    // 0.2.0-dev.32.2 (client-looks): a registry each player's own game owns (localOnly): in a side-both pack the client's own mod
+    // authors it, so it asks for the mod on every client (a side-client look pack gets no advice)
+    check("client-look-menu", "kiln", "difficultyUi", "enemyDamage", Some("mod"));
+    check("good-client-look-menu", "mod", "difficultyUi", "dayTime", None);
+    check("client-look-fog", "none", "fog", "deadly.density", Some("mod"));
+    check("client-look-zoom", "kiln", "mapZoom", "levels[2].scale", Some("mod"));
+    check("client-look-intro", "none", "intro", "logoFade", Some("mod"));
+    check("client-look-markers", "kiln", "mapMarkerLooks", "fastTravelAction", Some("mod"));
 }
 
 // G13: Kiln's own declared registries are in KL213's table; a pack that edits another linted mod's declared registry gets the

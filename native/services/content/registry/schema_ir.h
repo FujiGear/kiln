@@ -85,6 +85,8 @@ inline Schema generated_schema() {
             x.element = type_of(f.element);
             x.read_only = f.read_only;
             x.applies = applies_of(f.applies);
+            x.side = f.side == gen::Side::Client ? "client" : f.side == gen::Side::Server ? "server" : "both";
+            x.joined_client = f.joined_client;
             if (f.has_min) x.min = f.min;
             if (f.has_max) x.max = f.max;
             x.max_items = f.max_items;

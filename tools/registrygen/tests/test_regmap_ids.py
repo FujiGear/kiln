@@ -205,6 +205,101 @@ class Entries(unittest.TestCase):
         rows = [("a", {"Box", "Health"}), ("b", {"Health"}), ("c", {"Shelf", "Box"})]
         self.assertEqual(re_.holding(rows, ("Box",)), ["a", "c"])
 
+    # 0.2.0-dev.32.2 (client-looks): a registry whose entry source is the client's only (entries.side client) is enumerated from the
+    # client's archive alone; the server's is never asked for a resource it does not have.
+    def entries_module(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("regmap_entries", HERE.parent / "regmap_entries.py")
+        re_ = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(re_)
+        return re_
+
+    class Key:
+        def __init__(self, guid, part=0):
+            self.guid, self.part = guid, part
+
+    class Src:
+        """bootsnap's source as client_registries uses it: keys(type) and the archive's reads (kfc.read)."""
+
+        def __init__(self, keys, blobs=None):
+            self._keys, self.asked, self.blobs = keys, [], blobs or {}
+            outer = self
+
+            class Kfc:
+                def read(self, key):
+                    outer.asked.append(("read", key.guid))
+                    return outer.blobs[key.guid]
+            self.kfc = Kfc()
+
+        def keys(self, type_name):
+            self.asked.append(("keys", type_name))
+            return list(self._keys.get(type_name, []))
+
+    def client_rows(self, name, keys, blobs=None, **kw):
+        re_ = self.entries_module()
+        server = self.Src(keys, blobs)
+        self.assertNotIn(name, re_.client_registries(server, "server", **kw))
+        self.assertEqual(server.asked, [], "the server's archive is never asked for a client-only registry's resources")
+        client = self.Src(keys, blobs)
+        return re_.client_registries(client, "client", **kw)[name]
+
+    def test_difficulty_ui_entries_come_from_the_client_alone(self):
+        ui = "46e14df6-fb8f-4f66-9463-e23b9e19e48e"
+        keys = {"keen::FbUiBundle": [self.Key("00000000-0000-4000-8000-000000000001"), self.Key(ui)]}
+        self.assertEqual(self.client_rows("difficultyUi", keys), [{"guid": ui, "name": "", "id": 0}])
+        self.assertEqual(self.client_rows("difficultyUi", {}), [], "no bundle on this build: no entry, never an invented one")
+
+    def test_fog_entries_come_from_the_client_alone(self):
+        fog = "55ea8659-a6c6-400f-9734-2b392524400c"
+        keys = {"keen::VolumetricFog3Resource": [self.Key(fog)], "keen::FbUiBundle": [self.Key("46e14df6-fb8f-4f66-9463-e23b9e19e48e")]}
+        self.assertEqual(self.client_rows("fog", keys), [{"guid": fog, "name": "", "id": 0}])
+
+    def test_map_zoom_entries_come_from_the_client_alone(self):
+        ui = "46e14df6-fb8f-4f66-9463-e23b9e19e48e"
+        self.assertEqual(self.client_rows("mapZoom", {"keen::FbUiBundle": [self.Key(ui)]}), [{"guid": ui, "name": "", "id": 0}])
+
+    def test_intro_entries_come_from_the_client_alone(self):
+        ui = "46e14df6-fb8f-4f66-9463-e23b9e19e48e"
+        self.assertEqual(self.client_rows("intro", {"keen::FbUiBundle": [self.Key(ui)]}), [{"guid": ui, "name": "", "id": 0}])
+
+    def test_map_marker_looks_entries_are_the_kinds_ids_from_the_client_alone(self):
+        """The kinds of the marker registry's list (mapMarkers.values) by their own 32-bit id members, in the list's order; the
+        resource's bytes as the game lays them out (its list's header at 16 of the root, 80-byte kinds, markerId at 16)."""
+        import struct
+
+        class Type:
+            def __init__(self, name, size):
+                self.name, self.size = name, size
+
+        class G:
+            def resolved(self, t):
+                return t
+
+            def inner(self, t):
+                return Type("keen::MapMarkerType", 80) if t.name == "keen::BlobArray<keen::MapMarkerType>" else None
+
+            def get(self, name):
+                return Type(name, 0)
+
+        g = G()
+        ids = [0x5f4e9d84, 0x1095684e, 0xa17072be]
+        blob = bytearray(0x40 + 80 * len(ids))
+        struct.pack_into("<iI", blob, 16, 0x40 - 16, len(ids))
+        for i, k in enumerate(ids):
+            struct.pack_into("<I", blob, 0x40 + 80 * i + 16, k)
+        guid = "d165e819-f603-42a3-8f7d-827e9e8cb97a"
+        src = self.Src({"keen::MapMarkerRegistryResource": [self.Key(guid)]}, {guid: bytes(blob)})
+        src.g = g
+        src.need = lambda name: Type(name, 24)
+        paths = {("keen::MapMarkerRegistryResource", "mapMarkers.values"): (16, Type("keen::BlobArray<keen::MapMarkerType>", 8)),
+                 ("keen::MapMarkerType", "markerId"): (16, Type("keen::MapMarkerTypeId", 4))}
+        src.path = lambda t, dotted: paths[(t.name, dotted)]
+        re_ = self.entries_module()
+        self.assertNotIn("mapMarkerLooks", re_.client_registries(src, "server"))
+        self.assertEqual(src.asked, [])
+        got = re_.client_registries(src, "client")["mapMarkerLooks"]
+        self.assertEqual(got, [{"guid": "", "name": "", "id": k} for k in ids])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
