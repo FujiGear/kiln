@@ -416,6 +416,47 @@ public sealed unsafe class ThemeTests : IDisposable
         }
     }
 
+    // A mod asking for ever new paths (kiln.ui.theme keeps 4096, then answers Missing) does not grow ArtAt's cache past
+    // that; a path past the bound still answers, and a known one is still the same object.
+    [Fact]
+    public void ArtAt_keeps_at_most_as_many_paths_as_the_native_side()
+    {
+        _quiet = true;
+        try
+        {
+            var known = UiGameLook.ArtAt("menu.kept")!;
+            for (var i = 0; i < UiGameLook.MaxPaths + 50; i++)
+                Assert.Equal(UiArtState.Missing, UiGameLook.ArtAt("menu.generated" + i.ToString(CultureInfo.InvariantCulture))!.State);
+            Assert.True(UiGameLook.PathCacheCount <= UiGameLook.MaxPaths, $"{UiGameLook.PathCacheCount} paths kept");
+            Assert.Same(known, UiGameLook.ArtAt("menu.kept"));
+            Assert.Equal("menu.past", UiGameLook.ArtAt("menu.past")!.Path);
+        }
+        finally
+        {
+            _quiet = false;
+            UiGameLook.ResetPathsForTests();  // the other tests' paths are cached again
+        }
+    }
+
+    // The token sets are compared by their bytes: a set made, then moved by a compacting collection, is still found.
+    [Fact]
+    public void A_token_set_survives_a_compacting_collection()
+    {
+        _quiet = true;
+        try
+        {
+            var a = UiGameLook.Tokens;
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            _ = new byte[64 * 1024];
+            Assert.Same(a, UiGameLook.Tokens);
+            Assert.Equal(0x102030ffu, a[UiToken.Panel].Rgba);
+        }
+        finally
+        {
+            _quiet = false;
+        }
+    }
+
     [Fact]
     public void A_changed_token_set_is_a_new_object_and_the_old_one_comes_back()
     {

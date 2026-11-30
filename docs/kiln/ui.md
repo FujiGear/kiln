@@ -2214,8 +2214,11 @@ system font, no sound.
   takes any texture field of the game's UI configuration (`"inputAssets.gamepadButtons.xbox.faceBottom"`). Draw art
   with `ui.NineSlice(art, x0, y0, x1, y1, tint)`: the corners keep their shape, and most of the game's shapes are white
   masks that `tint` colours. Your own PNG frames use `ui.NineSliceImage`. When `State` is not `Ready`, draw a flat
-  fallback. `UiGameLook.PadGlyph(UiPadFamily.PlayStation, UiPadButton.FaceBottom)` is the game's own picture of a
-  controller button, for every button of the Xbox, PlayStation and Switch families.
+  fallback. Pictures stay loaded for the session; Kiln keeps at most 4096 paths and 384 pictures, so ask for the pieces
+  you draw, not for every field. `UiGameLook.PadGlyph(UiPadFamily.PlayStation, UiPadButton.FaceBottom)` is the game's
+  own picture of a controller button, for every button of the Xbox, PlayStation and Switch families.
+  `UiPadFamily.Current` is the player's controller glyph setting; Kiln does not detect the controller's family yet, so
+  Automatic is Xbox.
 - **Sounds.** `UiGameLook.PlaySound(UiSound.Confirm)` plays the game's own UI sound on its UI scene. The player's UI
   volume and Kiln's sound switch apply, and hover has the game's 1-second cooldown.
 

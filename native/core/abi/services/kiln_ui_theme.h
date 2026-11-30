@@ -5,8 +5,8 @@
  * game files at run time, and where it cannot be read the UI stays usable (flat colours, the system font, silence).
  *
  * - Tokens (tokens, push_tokens): the design's colours, type styles, spacing and sizes (UI units), motion durations
- *   and easings as one object. Kiln's defaults; a mod may override them for what it draws (push_tokens, scoped to the
- *   callback that pushed them), and the player's settings (set_player) give the text scale, reduced motion and sound.
+ *   and easings as one object. Kiln's defaults; a mod may override them for what it draws (push_tokens until its pop),
+ *   and the player's settings (set_player) give the text scale, reduced motion and sound.
  * - Look (push_look): the tokens applied to Dear ImGui's style for plain ImGui windows: colours, square corners,
  *   paddings and sizes at the UI scale, the game's UI font at the body size. Popped with pop.
  * - Scale (scale): the game's own pixels per UI unit (its 1920x1080 canvas and UI-scale setting), read each UI frame,
@@ -372,9 +372,10 @@ enum {
  * previous section SHOULDER_LEFT, next SHOULDER_RIGHT, the triggers TRIGGER_*, move DPAD (or LEFT_STICK), scroll
  * RIGHT_STICK (the plain right stick, as plate 12 draws it; RIGHT_STICK_VERTICAL stays available), menu MENU, view VIEW.
  * The families have the values of kiln_ui_widgets.h's KILN_UI_PAD_GLYPHS_XBOX / _PLAYSTATION / _SWITCH (the player's glyph
- * setting); CURRENT (0, that header's AUTO) is the family the hints draw now. */
+ * setting); CURRENT (0, that header's AUTO) is the family the hints draw now: the player's glyph setting. Kiln does not
+ * detect the controller's family yet, so the setting's Automatic is Xbox. */
 enum {
-    KILN_UI_PAD_CURRENT = 0,        /* the family the hints draw now (kiln.ui.widgets' input snapshot; Xbox until it is known) */
+    KILN_UI_PAD_CURRENT = 0,        /* the family the hints draw now: the player's glyph setting (Automatic: Xbox) */
     KILN_UI_PAD_XBOX = 1,           /* xbox (= KILN_UI_PAD_GLYPHS_XBOX) */
     KILN_UI_PAD_PLAYSTATION = 2,    /* playstation (= KILN_UI_PAD_GLYPHS_PLAYSTATION) */
     KILN_UI_PAD_SWITCH = 3,         /* nintendoSwitch (= KILN_UI_PAD_GLYPHS_SWITCH) */
@@ -428,8 +429,9 @@ typedef struct KilnUiThemeApi {
     /* tokens: the tokens in effect (set out->size first): in a frame callback the innermost push_tokens, else Kiln's
      *   with the player's settings. Any thread. INVALID_ARGUMENT: NULL or too small. */
     KilnResult(KILN_CALL* tokens)(KilnUiTokens* out);
-    /* push_tokens: until the matching pop (or the end of the frame callback's frame) the masked entries replace the
-     *   tokens in effect: for this caller's drawing only. Inside a frame callback (WRONG_THREAD elsewhere). Depth 32. */
+    /* push_tokens: until the matching pop (or the end of the overlay frame: a push left open also applies to the frame
+     *   callbacks after it, so always pop) the masked entries replace the tokens in effect. Inside a frame callback
+     *   (WRONG_THREAD elsewhere). Depth 32. */
     KilnResult(KILN_CALL* push_tokens)(const KilnUiTokenOverride* override_);
     /* push_look: Dear ImGui's style from the tokens in effect at the UI scale (colours, square corners, paddings, the
      *   game's UI font at the body size and the text scale), for plain ImGui windows and widgets drawn until the
@@ -454,7 +456,8 @@ typedef struct KilnUiThemeApi {
     /* art: a KILN_UI_ART_* (set out->size first); art_path: any texture field of the game's UI configuration by its
      *   path ("menu.fancyBox.frameFull", "inputAssets.gamepadButtons.xbox.faceBottom"), a UiTexture or a
      *   UiNineSliceTexture; a path ending "#grey" is a desaturated copy (12 % saturation: the design's secondary stone).
-     *   The first ask starts the read (LOADING); later asks answer from the cache. Any thread.
+     *   The first ask starts the read (LOADING); later asks answer from the cache. Any thread. The pictures stay loaded for
+     *   the session: Kiln keeps at most 4096 paths and 384 pictures (past them a new one is MISSING / FAILED, logged once).
      *   NOT_FOUND: no such KILN_UI_ART_*. UNAVAILABLE: no drawing. */
     KilnResult(KILN_CALL* art)(uint32_t art, KilnUiArt* out);
     KilnResult(KILN_CALL* art_path)(KilnStr path, KilnUiArt* out);
@@ -466,10 +469,10 @@ typedef struct KilnUiThemeApi {
     void(KILN_CALL* preload)(void);
 
     /* sound: plays a KILN_UI_SOUND_* on the game's Ui scene through kiln.audio. KILN_OK: queued (it starts after the
-     *   game's next UI frame), or held back by its cooldown (hover: 1 s; focus, slider and typing: one per 60 ms), which
-     *   is silent on purpose. UNAVAILABLE: the player turned them off, kiln.audio is not there, or the game's
-     *   configuration does not name it (yet: the first ask starts the read). NOT_FOUND: no such KILN_UI_SOUND_*.
-     *   Any thread. */
+     *   game's next UI frame), or held back by its cooldown (hover: 1 s; focus and slider steps: one per 100 ms; typing:
+     *   one per 60 ms), which is silent on purpose. UNAVAILABLE: the player turned them off, kiln.audio is not there, or
+     *   the game's configuration does not name it (yet: the first ask starts the read). NOT_FOUND: no such
+     *   KILN_UI_SOUND_*. Any thread. */
     KilnResult(KILN_CALL* sound)(uint32_t sound);
 
     /* status: what was read (KilnUiThemeStatus; set out->size first). Any thread. */

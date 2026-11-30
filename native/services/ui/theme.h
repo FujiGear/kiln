@@ -19,8 +19,9 @@ namespace kui {
 
 // ---- theme.cpp ----
 const KilnUiThemeApi* theme_table();
-// The family KILN_UI_PAD_CURRENT means: kiln.ui.widgets (the last input device and the player's glyph setting, its
-// KILN_UI_PAD_GLYPHS_XBOX..SWITCH, the same values) calls it when that changes. Xbox until then. Any thread.
+// The family KILN_UI_PAD_CURRENT means: the player's glyph setting (kiln.ui.widgets' KILN_UI_PAD_GLYPHS_XBOX..SWITCH, the
+// same values), set by its set_glyphs and the input latch. Nothing detects the controller's family yet: Automatic and
+// "not set" are Xbox. Any thread.
 void theme_set_pad_family(uint32_t family);
 KilnUiTokens theme_tokens_now();            // the tokens in effect (render thread inside a frame: with the overrides)
 float theme_unit_pixels();                  // pixels per UI unit of the game-look UI now (render thread)

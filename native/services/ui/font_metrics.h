@@ -57,20 +57,23 @@ inline float em_height(const uint8_t* data, size_t n) {
 
 #ifdef IMGUI_VERSION  // with Dear ImGui (include imgui.h first)
 namespace kui {
-// The height in ems of an ImGui font's first source, 1 when unknown. Render thread (a small cache per font data).
+// The height in ems of an ImGui font's first source, 1 when unknown. Render thread (a small cache per font data, keyed by
+// its address and size: a mod's font freed and another loaded at the same address is another entry unless the sizes match).
 inline float font_em(const ImFont* font) {
     if (!font || font->Sources.Size == 0 || !font->Sources[0]) return 1.0f;
     struct Seen {
         const void* data;
+        int bytes;
         float em;
     };
     static thread_local Seen cache[32] = {};
     static thread_local unsigned next = 0;
     const ImFontConfig* src = font->Sources[0];
+    if (!src->FontData || src->FontDataSize <= 0) return 1.0f;
     for (const Seen& s : cache)
-        if (s.data && s.data == src->FontData) return s.em;
-    const float em = fontmetrics::em_height(static_cast<const uint8_t*>(src->FontData), src->FontData ? static_cast<size_t>(src->FontDataSize) : 0);
-    cache[next++ % 32] = {src->FontData, em > 0 ? em : 1.0f};
+        if (s.data == src->FontData && s.bytes == src->FontDataSize) return s.em;
+    const float em = fontmetrics::em_height(static_cast<const uint8_t*>(src->FontData), static_cast<size_t>(src->FontDataSize));
+    cache[next++ % 32] = {src->FontData, src->FontDataSize, em > 0 ? em : 1.0f};
     return em > 0 ? em : 1.0f;
 }
 }  // namespace kui

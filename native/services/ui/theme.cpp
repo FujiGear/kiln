@@ -445,7 +445,16 @@ void theme_make_style(const KilnUiTokens& t, float scale, float em, ImGuiStyle& 
     st.SeparatorTextPadding = ImVec2(m[KILN_UI_METRIC_SPACE_5] - 4, m[KILN_UI_METRIC_SPACE_1] - 1);
     st.ButtonTextAlign = ImVec2(0.5f, 0.5f);
     st.DisabledAlpha = 0.5f;
+    // ScaleAllSizes truncates: below scale 1 (1280x720, the Steam Deck's 1280x800: 0.667) a 1-unit line would be 0 and
+    // every border, separator and the text cursor vanish. A line the tokens draw stays at least one pixel.
+    float* lines[] = {&st.WindowBorderSize, &st.ChildBorderSize, &st.PopupBorderSize, &st.FrameBorderSize, &st.TabBorderSize,
+                      &st.TabBarBorderSize, &st.TabBarOverlineSize, &st.SeparatorTextBorderSize, &st.SeparatorSize,
+                      &st.InputTextCursorSize, &st.TreeLinesSize, &st.ImageBorderSize, &st.DragDropTargetBorderSize};
+    bool drawn[sizeof lines / sizeof lines[0]];
+    for (size_t i = 0; i < sizeof lines / sizeof lines[0]; ++i) drawn[i] = *lines[i] > 0;
     st.ScaleAllSizes(scale > 0 ? scale : 1.0f);
+    for (size_t i = 0; i < sizeof lines / sizeof lines[0]; ++i)
+        if (drawn[i] && *lines[i] < 1) *lines[i] = 1;
     st.FontSizeBase = body.size * em;
     st.FontScaleDpi = scale > 0 ? scale : 1.0f;
     st.FontScaleMain = t.text_scale;
