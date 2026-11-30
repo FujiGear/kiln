@@ -4,6 +4,7 @@
 // resource id (game_art.cpp reads them). Pure tables and the decoding of what a field holds; tests/theme_test.cpp checks
 // them. The paths are the game's own field names (docs: the reference pack's INDEX.md); nothing of the art is here.
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -91,9 +92,31 @@ inline constexpr const char* kSoundPaths[KILN_UI_SOUND_COUNT] = {
     "sounds.menu.sideMenuFadeOut",
 };
 
-// A path a caller may ask for: dotted identifiers ([A-Za-z0-9_] segments), at most 255 bytes. Kiln appends ".image" and
-// ".border.*" itself.
-inline bool valid_path(std::string_view p) {
+// A variant of a texture made when it is decoded (a path ending "#grey"): what a multiplying tint cannot do. "grey" keeps
+// 12 % of the colour's saturation (the design's secondary stone: CSS saturate(.12)).
+enum class Variant { none, grey };
+inline Variant variant_of(std::string_view p, std::string_view* field) {
+    const size_t hash = p.rfind('#');
+    if (field) *field = hash == std::string_view::npos ? p : p.substr(0, hash);
+    if (hash == std::string_view::npos) return Variant::none;
+    return p.substr(hash + 1) == "grey" ? Variant::grey : Variant::none;
+}
+// Applies a variant to RGBA8 pixels in place (straight alpha; the luma of Rec. 709 on the stored values).
+inline void apply_variant(Variant v, uint8_t* rgba, size_t pixels) {
+    if (v != Variant::grey) return;
+    for (size_t i = 0; i < pixels; ++i) {
+        uint8_t* p = rgba + i * 4;
+        const float y = 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2];
+        for (int k = 0; k < 3; ++k) p[k] = static_cast<uint8_t>(std::lround(std::clamp(y + 0.12f * (p[k] - y), 0.0f, 255.0f)));
+    }
+}
+
+// A path a caller may ask for: dotted identifiers ([A-Za-z0-9_] segments), at most 255 bytes, optionally ending in a
+// variant ("#grey"). Kiln appends ".image" and ".border.*" itself.
+inline bool valid_path(std::string_view full) {
+    std::string_view p;
+    const Variant v = variant_of(full, &p);
+    if (p.size() != full.size() && v == Variant::none) return false;  // an unknown variant
     if (p.empty() || p.size() > 255 || p.front() == '.' || p.back() == '.') return false;
     char prev = 0;
     for (char c : p) {

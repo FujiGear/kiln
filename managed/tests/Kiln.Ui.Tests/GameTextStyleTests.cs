@@ -90,9 +90,12 @@ public sealed unsafe class GameTextStyleTests : IDisposable
     {
         var type = StyleType;
         Assert.Equal(typeof(uint), Enum.GetUnderlyingType(type));
-        Assert.Equal(new[] { "None", "PlayerName", "MapPlayerName", "MapLabel", "PlaceName", "BossName", "Title", "Notice", "Hint" },
-            Enum.GetNames(type));
-        Assert.Equal(Enumerable.Range(0, 9).Select(i => (uint)i), Enum.GetValues(type).Cast<object>().Select(Convert.ToUInt32));
+        // the game's styles 0..8, then Kiln's game-look type scale 32..44 (kiln.ui.theme, KILN_TEXT_STYLE_UI_*)
+        Assert.Equal(new[] { "None", "PlayerName", "MapPlayerName", "MapLabel", "PlaceName", "BossName", "Title", "Notice", "Hint",
+            "UiScreenTitle", "UiWindowTitle", "UiSubsection", "UiListName", "UiBody", "UiControl", "UiSecondary", "UiCaption", "UiMark",
+            "UiTab", "UiButton", "UiKeycap", "UiPlaceholder" }, Enum.GetNames(type));
+        Assert.Equal(Enumerable.Range(0, 9).Concat(Enumerable.Range(32, 13)).Select(i => (uint)i),
+            Enum.GetValues(type).Cast<object>().Select(Convert.ToUInt32));
         var parameters = TextMethod.GetParameters();
         Assert.Equal(0f, parameters[4].DefaultValue);
         Assert.Equal(TextAlign.Left, parameters[5].DefaultValue);

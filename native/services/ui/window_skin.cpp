@@ -24,6 +24,7 @@
 
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "font_metrics.h"
 #include "game_art.h"
 #include "look_palette.h"
 #include "services/kiln_render.h"
@@ -84,7 +85,7 @@ ImVec2 text(ImDrawList* d, uint32_t style, float x, float y, std::string_view s,
     float w = 0, h = 0;
     if (styled_text(d, style, x, y, s.data(), s.size(), size, flags, &w, &h) != KILN_OK && d) {
         // no styled text (no game data at all): the current font
-        const float fs = size * (u > 0 ? u : 1);
+        const float fs = size * (u > 0 ? u : 1) * font_em(ImGui::GetFont());  // by the em, as styled text (font_metrics.h)
         const ImVec2 v = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0, s.data(), s.data() + s.size());
         float px = x, py = y;
         if (flags & KILN_RENDER_TEXT_CENTER_X) px -= v.x * 0.5f;
@@ -605,15 +606,19 @@ const KilnUiChromeApi* chrome_table() { return &kTable; }
 
 // The player's GAME look (style.cpp's g_game): kiln.ui.theme's tokens as ImGui's style at the scale the player chose (the
 // game's UI scale, or the display's DPI rule). Its palette (look_info's roles, Kiln's pages) stays the game's own colours,
-// which the tokens come from. Plain ImGui text in it takes the controls' size
-// (CONTROL, 21 units): mod windows sized for ImGui's 16-pixel default keep their contents in place, where the body's 24
-// would push them out; Kiln's own pages set their sizes themselves.
+// which the tokens come from. Plain ImGui text in it takes the controls' size (CONTROL, 21 units per em, as the design's
+// controls): mod windows laid out for ImGui's small default text keep more of their contents in place than at the body's
+// 24; Kiln's own pages set their sizes themselves. The game look's text and frame padding follow the em as push_look's.
 void skin_game_look(ImGuiStyle& st, float dpi_scale) {
     const KilnUiTokens t = theme_tokens_now();
     const bool match = g_match.load(std::memory_order_relaxed);
     const float s = skin::look_scale(match, dpi_scale, theme_unit_pixels());
-    theme_make_style(t, s, st);
-    st.FontSizeBase = t.type[theme::type_index(KILN_TEXT_STYLE_UI_CONTROL)].size;
+    // the game's regular face (else the overlay's default) sets how tall an em is for ImGui (font_metrics.h), as push_look
+    ImFont* font = style_font(KILN_UI_FONT_GAME);
+    ImGuiIO& io = ImGui::GetIO();
+    const float em = font_em(font ? font : io.FontDefault ? io.FontDefault : io.Fonts->Fonts.Size ? io.Fonts->Fonts[0] : nullptr);
+    theme_make_style(t, s, em, st);
+    st.FontSizeBase = t.type[theme::type_index(KILN_TEXT_STYLE_UI_CONTROL)].size * em;
     g_built = {s, t.revision, match, true};
 }
 
