@@ -223,19 +223,10 @@ test.describe("the save editor in Deck mode", () => {
     await expect(insp(page)).toContainText("Brazen Bull Helmet");
     await shot(page, "equipment");
     await pad(page, "a");
-    const before = await page.locator('.deck-editor .ke-insp [aria-label="+1"]').count();
-    expect(before).toBeGreaterThan(0);
-    await pad(page, "down");
-    await walk(page, "right", "value-Level", 3);
-    await pad(page, "a");
-    // The vendored catalog has an older cap for this helmet; only the byte bound limits edits.
-    await expect(num).toContainText("255");
-    await typeNumber(page, "35");
-    await expect(page.locator('[data-deck-id="value-Level"]')).toHaveText("35");
-    await expect(say(page)).toContainText("Not saved");
-    await pad(page, "x");
-    await expect(page.locator(".deck-toast")).toContainText("Saved");
-    await expect(page.locator('[data-deck-id="value-Level"]')).toHaveText("35");
+    // crafted armour has one level (30) plus its upgrades: the game resets any other, so the level is shown, not edited
+    await expect(insp(page).locator(".ke-level-fixed")).toHaveText("31");
+    await expect(insp(page)).toContainText("Fixed by the game: this item has one level (30), plus its upgrades.");
+    await expect(page.locator('.deck-editor [data-deck-id="value-Level"]')).toHaveCount(0);
   });
 
   test("the skill tree and knowledge with the pad", async ({ page }) => {

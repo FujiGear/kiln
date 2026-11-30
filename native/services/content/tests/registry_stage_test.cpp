@@ -3747,7 +3747,7 @@ int main(int argc, char** argv) {
     const std::pair<const char*, std::function<void()>> groups[] = {
         {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
         {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
-        
+
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},
         {"plan_cache_never_trusts_a_damaged_entry", [&] { plan_cache_never_trusts_a_damaged_entry(dir); }},

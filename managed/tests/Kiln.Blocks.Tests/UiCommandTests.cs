@@ -95,6 +95,34 @@ public sealed class UiCommandTests : IDisposable
         Assert.Equal(["ran hello as 7"], Last(a, 1).Output);
     }
 
+    // The same join as server windows' (0.2.0-dev.31.35, the owner's server): the Hello sent at the join never reached the
+    // player's game, which then waited "for the server's hello on kiln:ui-command" all session. It is said again, same
+    // nonce, until a message under that nonce shows the game has it.
+    [Fact]
+    public void A_hello_is_said_again_until_a_message_under_its_nonce_shows_the_game_has_it()
+    {
+        var a = new Conn("a");
+        var n = Join(a, 7);  // its first hello: lost on the way
+        List<string?> Hellos() => [.. _sent.Where(x => ReferenceEquals(x.Conn, a) && x.Msg is UiCommandWire.Hello).Select(x => ((UiCommandWire.Hello)x.Msg).Nonce)];
+        void Steps(int seconds)
+        {
+            for (var i = 0; i < seconds; i++)
+            {
+                _now += 1000;
+                _s.Sync([(a, new EntityId(7))]);
+            }
+        }
+        Steps(1);
+        Assert.Equal([n], Hellos());  // not every step
+        Steps(1);
+        Assert.Equal([n, n], Hellos());
+        Steps(28);  // 2 s, doubling, at most every 30 s: at 2, 6, 14 and 30 s
+        Assert.Equal(5, Hellos().Count);
+        Status(a, n, 1);  // the game has the nonce
+        Steps(120);
+        Assert.Equal(5, Hellos().Count);
+    }
+
     [Fact]
     public void Request_1_never_runs_again_after_70_later_replies()
     {

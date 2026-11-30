@@ -6,11 +6,13 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <map>
 #include <stdexcept>
 #include <string>
 
 #include "../registry/report.h"
+#include "../registry/report_writer.h"
 #include "../registry/status_fill.h"
 #include "services/kiln_registry.h"
 
@@ -465,6 +467,77 @@ int main(int argc, char** argv) {
         CHECK(again && again.get() == stage.get(), "refresh: other members: the stage text the file got, as it is (not read again, not parsed)");
         f.written(again, "k2");
         CHECK(!f.stale("k2"), "refresh: written, the file has them");
+    }
+
+    {
+        ReportWriter writer;
+        std::promise<void> busy, release;
+        auto released = release.get_future().share();
+        int stages = 0;
+        int stages_before_plan = -1;
+        std::function<void()> stage = [&] {
+            if (++stages < 8) writer.post(stage);
+        };
+        writer.post([&] { busy.set_value(); released.wait(); });
+        busy.get_future().wait();
+        writer.post(stage);
+        writer.post([&] { stages_before_plan = stages; }, ReportWriter::Job::Plan);
+        release.set_value();
+        writer.wait_idle();
+        CHECK(stages_before_plan == 1 && stages == 8, "continuous stage publishes cannot starve a queued plan");
+    }
+
+    {
+        ReportWriter writer;
+        std::promise<void> busy, release;
+        auto released = release.get_future().share();
+        std::vector<std::string> jobs;
+        writer.post([&] { busy.set_value(); released.wait(); });
+        busy.get_future().wait();
+        writer.post([&] { jobs.push_back("old stage"); });
+        GateRefresh state;
+        const auto named = std::make_shared<const std::string>(R"({"fields":[{"displayName":"Logs"}]})");
+        writer.post([&] {
+            jobs.push_back(state.latest_stage() == named ? "assets with names" : "assets lost names");
+        }, ReportWriter::Job::Assets);
+        writer.post([&] { jobs.push_back("plan"); }, ReportWriter::Job::Plan);
+        writer.post([&] { state.written(named, "old"); jobs.push_back("stage with names"); });
+        writer.post([&] { jobs.push_back("gate"); }, ReportWriter::Job::Gate);
+        release.set_value();
+        writer.wait_idle();
+        CHECK((jobs == std::vector<std::string>{"stage with names", "assets with names", "plan", "gate"}),
+              "an asset or Gate refresh cannot displace the newest stage report or each other");
+    }
+
+    {
+        const json bare = {{"format", 1}, {"fields", json::array({{{"registry", "items"}, {"id", kLogs}}})}};
+        const json extra = {{"assets", {{"text", std::string(64, 'x')}}}};
+        const std::string old_file = splice_members(bare.dump(1), extra);
+        json named = bare;
+        add_names(named, [](const auto&, const auto&, std::string* name, std::string* src) {
+            *name = std::string(130, '\\');
+            *src = "mod";
+            return true;
+        });
+        const std::string full_file = splice_members(named.dump(1), extra);
+        const auto fitted = fit_report_names(full_file, old_file.size());
+        CHECK(fitted.size() <= old_file.size() && json::parse(fitted) == json::parse(old_file),
+              "an escaped name must not make a report unreadable after the asset section is added");
+        const auto compact_size = json::parse(full_file).dump().size();
+        const auto exact = fit_report_names(full_file, compact_size);
+        CHECK(exact.size() == compact_size && json::parse(exact) == json::parse(full_file),
+              "an exactly fitting compact report keeps its names");
+        CHECK(fit_report_names(full_file, full_file.size()) == full_file, "a fitting report keeps its formatting and names");
+        CHECK(fit_report_names(full_file, 1) == full_file, "an already oversized report keeps all rows for file readers");
+    }
+
+    {
+        const char partial[] = {'A', '\0', '\0', '\0'};
+        const char unterminated[] = {'A', 'B', 'C', 'D'};
+        const char valid[] = "Café";
+        CHECK(!complete_name(partial, sizeof partial, 3) && !complete_name(unterminated, sizeof unterminated, 3),
+              "the callback's claimed name is fully written and NUL terminated");
+        CHECK(complete_name(valid, sizeof valid, sizeof valid - 1), "a complete UTF-8 name is accepted");
     }
 
     // ---- the refresh's cost (DESIGN 9.1; printed, loosely bounded: an ASan build): the Gate's members of a report with 10,000

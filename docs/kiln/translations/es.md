@@ -8,8 +8,15 @@ waiting for native speakers to check and improve them: [the review issue](https:
 
 Below: the choices the translation made, its glossary, and what a native speaker should look at first.
 
-Files: `launcher/src/i18n/es.json` (4,010 texts) and `runtime/locales/es.json` (805 texts). All translated.
-Plural forms written: `one`, `other`.
+**Review 1 (0.2.0-dev.32):** SantiagoAgudelo369 (native speaker, Colombia) answered the questions below on
+[#93](https://github.com/frostdev-ops/kiln/issues/93) (2026-11-29), and the files follow his answers now: *banear*,
+*Quitar* for Unload, *En vivo*, *Configuración*, counts after a colon, the sides with their article, *reporte*. The game
+terms were matched to Enshrouded's own Spanish texts (es-ES), read from the game's loca tables with Kiln's readers
+(tools/kfc): *el Velo*, *Vigor*, *Diseños*, *espacio*, *mesa de trabajo*, and the world settings' names. "Answered"
+under each question says what changed.
+
+Files: `launcher/src/i18n/es.json` (5,845 of 6,863 texts; newer ones show in English until translated) and
+`runtime/locales/es.json` (926 of 971). Plural forms written: `one`, `other`.
 
 ## Address form and style
 - Neutral international Spanish for Spain and Latin America (most players are in Mexico and Central America).
@@ -24,11 +31,11 @@ Plural forms written: `one`, `other`.
 |---|---|
 | mod / mods | mod / mods (el mod) |
 | profile | perfil |
-| runtime (the Runtime page) | runtime / Runtime (kept) |
+| runtime (the Runtime page) | runtime / Runtime (kept; review 1: fine) |
 | loader | cargador |
 | engine | motor |
 | modpack | modpack |
-| launcher | launcher (kept) |
+| launcher | launcher (kept; review 1: players say *el launcher*) |
 | server / dedicated server | servidor / servidor dedicado |
 | world | mundo |
 | save (noun); Saves page | partida guardada; Partidas |
@@ -39,9 +46,14 @@ Plural forms written: `one`, `other`.
 | build (game or Kiln build) | build (kept) |
 | update | actualización / actualizar |
 | report / support report | informe / informe de soporte |
+| issue (GitHub) | reporte (review 1: *incidencia* is Spain's word) |
 | log | registro |
 | crash (label) | fallo; crash reports = informes de fallos |
-| settings | Ajustes |
+| settings (the launcher's and Kiln's, a mod's, Steam's) | Configuración (review 1; was Ajustes); one setting: opción; a list of settings: opciones |
+| the game's own settings (its menu, its graphics and world settings) | ajustes (the game's word: "Ajustes", "Ajustes del juego") |
+| configs (the mods' config files; tab and menu labels) | Configs (so they never read like Configuración; "Config." was short for it); in sentences configuraciones |
+| live (admin pages) | en vivo (review 1; was en directo) |
+| Unload (a mod in a running server) | Quitar (review 1; was Descargar, the word for download) |
 | Library | Biblioteca |
 | Community | Comunidad |
 | cook (mod content) | procesar / procesado |
@@ -52,21 +64,25 @@ Plural forms written: `one`, `other`.
 | player | jugador |
 | admin | administrador (badges: admin) |
 | God mode | Modo dios |
-| kick / ban | expulsar / vetar |
+| kick / ban | expulsar / banear (review 1; was vetar) |
 | waypoint | punto de ruta |
 | spawn / respawn | generar / reaparecer |
 | tombstone / grave | lápida / tumba |
 | item / creature | objeto / criatura |
 | crafting station | estación de fabricación |
 | the Flame / Flame Altar | la Llama / Altar de la Llama |
-| the Shroud | la Bruma |
-| Embervale | Embervale (kept) |
-| survivors | supervivientes |
+| the Shroud | el Velo (the game's word; was la Bruma) |
+| Embervale | Valle Ascua (the game's word) |
+| survivors | supervivientes (the game's word; review 1: LatAm says sobrevivientes, but the game's wins) |
+| stamina | vigor (the game's word; was aguante) |
+| slot (backpack, bars) | espacio (the game's word; was casilla) |
+| blueprints | diseños (the game's word; was planos) |
+| workbench | mesa de trabajo (the game's word; was banco de trabajo) |
 | base | base |
 | buffs / perks / skills | efectos / ventajas / habilidades |
 | loot / stack | botín / pila |
 | talent tree / respec | árbol de talentos / reasignar |
-| Gem Forge / gem slot | Forja de gemas / ranura de gema |
+| Gem Forge / gem slot | Forja de gemas / espacio de gema (the game's words) |
 | creative mode | modo creativo |
 | guided checks | pruebas guiadas (BIEN / FALLO / OMITIDA) |
 | toast | aviso |
@@ -77,7 +93,6 @@ Plural forms written: `one`, `other`.
 | readout (graphics) | indicador |
 | vanilla | vanilla (kept) |
 | drop-in folders | carpetas drop-in |
-| issue (GitHub) | incidencia |
 | sign in | iniciar sesión |
 | endorsements (Nexus) | recomendaciones |
 
@@ -86,28 +101,46 @@ shroudlink, Shroudtopia, Ember, Steam, Proton, Wine, Discord, Nexus Mods, GitHub
 FSR and XeSS are never called DLSS, and the upscaler texts never say "desbloquear".
 
 ## Please check
-- **Game terms.** I could not read the game's own es-es texts, so these are best guesses: la Bruma (Shroud), Altar de
-  la Llama, supervivientes, Embervale (kept), estación de fabricación, and the game settings names in the admin pages
-  ("Aguante", "Calor corporal", "Penalización por inanición", "Ventajas", "Bonificación de amenaza"). In the creative menu:
-  "Recorrido" (Journey), "Mochila" (backpack), "Casilla", "Planos" (blueprints), "Banco de trabajo". Please match them to
-  the game's Spanish menus.
-- **"Flame" alone.** It is either the loader's name (kept) or the game's Flame ("la Llama"). Please check the
-  places where it appears.
-- **Steam menu names.** These guess Steam's Spanish UI: "Propiedades", "Opciones de lanzamiento" (Spain may show
-  "Parámetros de lanzamiento"), "Archivos instalados", "Verificar la integridad de los archivos del juego",
-  "Añadir un juego ajeno a Steam a mi biblioteca", and Steam Deck "Energía", "Cambiar a Escritorio".
-- **cook = "procesar".** "cocinar" (Unreal's word) was the other choice. "procesar" reads clearer to players.
-- **runtime and launcher kept in English.** "entorno de ejecución" was too long for labels. Is "el runtime" fine?
-- **ban = "vetar".** "banear" is common among gamers and may read more natural.
-- **Unload = "Descargar".** This is the same word as download (servers page, "¿Descargar {name}?"). Is it confusing?
-- **Talents.** "Unlock ({0})" became "Obtener ({0})" so that it does not say "desbloquear". Respec is "Reasignar".
-- **DLSS mode names.** "Rendimiento / Equilibrado / Calidad / Ultrarrendimiento / Ultracalidad". Please compare them
-  with NVIDIA's official Spanish names.
-- **`catalog.sf.other_side` / `eml_other_side`** (game). These read "solo en {sides}". If `{sides}` is a bare word like
-  "client", it may need an article.
-- **Counts without plural keys in English.** These use "(s)" forms: "valor(es) cambiado(s)", "cambio(s)", "error(es)",
-  "línea(s)".
-- **Search examples** in `admin.items.typeTwo` are now Spanish words ("madera, espada, bruma"). Whether they match depends
+Answered in review 1 (SantiagoAgudelo369 on #93, and the game's own es-ES texts); open questions are marked **Open**.
+
+- **Game terms.** Answered from the game's loca tables (Enshrouded's es-ES texts, read with Kiln's tools/kfc):
+  the Shroud is **el Velo** (in 577 of the game's Spanish texts; "la Bruma" is gone), Stamina **Vigor** (was "Aguante"),
+  Blueprints **Diseños** (was "Planos"), a backpack or bar slot **espacio** (was "Casilla"), the workbench **mesa de
+  trabajo** (was "banco de trabajo"), Embervale **Valle Ascua** (no Kiln text uses it yet). The game agrees with Altar de
+  la Llama, supervivientes, Calor corporal, Mochila and estación de fabricación (it says both "estaciones de
+  fabricación" and "mesas de creación"). World settings named as in the game: Tiempo en el Velo, Vigor, Vigor / Daño /
+  Salud de los enemigos, Daño / Salud de los jefes, Daño de extracción, XP de extracción, Duración de ventajas de la
+  comida, Mantener progreso, Poco común. "Penalización por inanición", "Ventajas" and "Bonificación de amenaza" have no
+  label of the same English in the game and stay. "Recorrido" (Journey) is Kiln's own creative-menu word and stays.
+- **"Flame" alone.** **Open**: it is either the loader's name (kept) or the game's Flame ("la Llama").
+- **Steam menu names.** **Open** (the reviewer did not check them): these guess Steam's Spanish UI: "Propiedades",
+  "Opciones de lanzamiento" (Spain may show "Parámetros de lanzamiento"), "Archivos instalados", "Verificar la
+  integridad de los archivos del juego", "Añadir un juego ajeno a Steam a mi biblioteca", and Steam Deck "Energía",
+  "Cambiar a Escritorio".
+- **cook = "procesar".** Answered: good; "cocinar" would puzzle anyone who does not know Unreal. Kept.
+- **runtime and launcher kept in English.** Answered: fine, players say *el launcher* daily and *el runtime* is
+  understood. Kept.
+- **ban = "vetar".** Answered: players say **banear** ("lo banearon del servidor"); *vetar* sounds like politics. Now
+  "expulsar y banear", "Cuentas baneadas".
+- **Unload = "Descargar".** Answered: confusing next to download. Now **Quitar** ("¿Quitar {name}?", "Quitar y volver a
+  cargar desde el disco"; the state word "quitado"; "Un comando lo quitó de la memoria").
+- **Talents.** **Open**: "Unlock ({0})" became "Obtener ({0})" so that it does not say "desbloquear". Respec is
+  "Reasignar".
+- **DLSS mode names.** **Open** (not checked by the reviewer): "Rendimiento / Equilibrado / Calidad /
+  Ultrarrendimiento / Ultracalidad". Please compare them with NVIDIA's official Spanish names.
+- **`catalog.sf.other_side` / `eml_other_side`** (game). Answered: `{sides}` was the bare English word ("solo en
+  client"). Each side now has its own text (`catalog.sf.side_client` "el cliente", `catalog.sf.side_server` "el
+  servidor"), so the texts read "Solo se ejecuta en el cliente.", "ShroudForge solo lo ejecuta en el cliente y el
+  servidor."
+- **Counts without plural keys in English.** Answered: "(s)" is understandable but clunky; the count goes after a colon
+  now: "Aplicado. Valores cambiados: {n}", "Cambios: {n}", "Plantillas: {n}", ", errores: {count}", "(líneas
+  antiguas sin dibujar: {count}; ...)".
+- **Regional words** (review 1, most players are in Mexico and Central America): **En vivo** (not "En directo"),
+  **Configuración** (not "Ajustes"; one setting is "opción"; the game's own settings keep its word "ajustes", so they
+  match its menus), **reporte** for a GitHub issue (not "incidencia"). "supervivientes" stays: it is the game's word.
+  With Configuración for settings, the Configs labels (the mods' config files) say **Configs**, so the two never read
+  alike.
+- **Search examples** in `admin.items.typeTwo` are Spanish words ("madera, espada, velo"). Whether they match depends
   on the language the item names are searched in.
 - **Placeholder names.** `servers.list.namePlaceholder` "Ember Isles" became "Islas de Ascuas". The map credit
   "Enshrouded Interactive Map" stays in English as a title.
@@ -117,8 +150,9 @@ FSR and XeSS are never called DLSS, and the upscaler texts never say "desbloquea
 
 ## Labels longer than English
 On/Off became Activado/Desactivado, and Lit became Encendido. Backups became "Copias de seguridad" in titles (short nav
-label: "Copias"). Live became "En directo", Frame cap "Límite de fotogramas" and Render size "Tamaño de renderizado".
+label: "Copias"). Live became "En vivo", Frame cap "Límite de fotogramas" and Render size "Tamaño de renderizado".
 Spanish has no shorter natural words for these. All of them are under about 2.5 times the English length. Where room
-was tight I shortened: "Config." (Configs), "Predet." (Default column), "Duración de bonif. de comida", "Releer archivo",
-"Paso máx.". The Deck's bulk switches "Shown on ({count})" and "All on ({count})" became actions ("Activar visibles",
-"Activar todos"). Please confirm that wording.
+was tight I shortened: "Predet." (Default column), "Releer archivo", "Paso máx." (review 1: "Config." became "Configs",
+and "Duración de bonif. de comida" the game's own "Duración de ventajas de la comida"). The Deck's bulk switches "Shown on ({count})" and "All on ({count})" became actions ("Activar visibles",
+"Activar todos"). Review 1: the longer labels are the natural words, the shortened ones read fine, and "Activar
+visibles" / "Activar todos" is clear.

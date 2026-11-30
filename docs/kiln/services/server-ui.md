@@ -105,6 +105,16 @@ off}; `List` S→C (the windows `Visible` lets this player see: id, mod, title);
 window, revision, button, values, secrets}; `Reply` S→C {nonce, id, ok, message}; `Hint` S→C {nonce, window, text}. A
 window on the wire is `<mod id>/<window id>`. Nothing names a player, an account or an admin flag.
 
+A Hello the game has not answered is said again under the same nonce: 2 s after the first, doubling to every 30 s, until
+a HelloAck comes (a game with server windows off never answers, so it keeps hearing it every 30 s). A Hello sent at the
+join can be lost before the player's game takes it: 0.2.0-dev.31.33 to 31.35 sent it once, and such a player saw "No
+server windows here" for the whole session. The game answers the same Hello again with the same answer (same key), for
+the case where its answer was the one lost. `kiln:ui-command` says its Hello again the same way, until a request, cancel
+or status under that nonce arrives. kiln.log on the server: "the game of <entity> did not answer its hello in 2 s: said
+again" once per connection, and "the game of <entity> answered its hello: server windows on/off there" when it does (the
+first 100 such lines: they have a budget of their own, apart from the lines that say why a message was refused). The same
+nonce with another server key is not that Hello: the game changes nothing and does not answer it.
+
 ### Every message is checked on the server
 
 - The player comes from the connection; a new association (connection, player) gets a new nonce. A message under another

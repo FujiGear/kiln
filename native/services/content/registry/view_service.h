@@ -37,8 +37,12 @@ using Budget = rbytes::Budget;
 // Codex R4-02: a list's elements handed over one at a time as they are read (column, elements): false stops the read.
 using Each = rbytes::Each;
 
+// Changed discards the tentative values and budgets. Ok and Failed commit the decoding budget.
+enum class StreamResult { Ok, Failed, Changed };
+
 struct ServiceEnv {
-    // The game's resources are resident (the registry stage ran); false + *why while they are not.
+    // The game's resources are resident and the caller can enter views. Checked before taking a view lock.
+    // False + *why when the call is unavailable.
     std::function<bool(std::string* why)> ready;
     // Every struct type of the game's reflection that has at least one resource: qualified name and hash.
     std::function<std::vector<std::pair<std::string, uint32_t>>(std::string* why)> resource_types;
@@ -66,16 +70,16 @@ struct ServiceEnv {
     // index, in the list's order; rest "" each element whole; "$type" each variant element's qualified type, null for an empty
     // one), as a read of the list whole gives each element's, without reading the elements' other members, one value per element.
     // rest is a dotted member path (no brackets). Codex R4-02: each value is handed to each as it is made (rbytes::column's
-    // streaming read), never a list of them: false from each stops the read (false, *why ""). budget: the values' in all. Unset:
+    // streaming read), never a list of them: false from each stops the read (Failed, *why ""). budget: the values' in all. Unset:
     // the list read whole through member and each element's member picked out of it.
-    std::function<bool(const KilnAssetKey& key, const std::string& type, const std::string& list, const std::string& rest, const Each& each,
-                       std::string* why, Budget* budget)>
+    std::function<StreamResult(const KilnAssetKey& key, const std::string& type, const std::string& list, const std::string& rest, const Each& each,
+                               std::string* why, Budget* budget)>
         column;
     // Codex R4-02: the member at path as member gives it, a list's elements handed to each one at a time as they are made (each as
     // the list read whole holds it): *listed true; a member that is no list (or that the read makes no list of) is *out, *listed
-    // false (rbytes::elements). false from each stops the read (false, *why ""). Unset: member, the list then converted whole.
-    std::function<bool(const KilnAssetKey& key, const std::string& type, const std::string& path, const Each& each, json* out, bool* listed,
-                       std::string* why, Budget* budget)>
+    // false (rbytes::elements). false from each stops the read (Failed, *why ""). Unset: member, the list then converted whole.
+    std::function<StreamResult(const KilnAssetKey& key, const std::string& type, const std::string& path, const Each& each, json* out, bool* listed,
+                               std::string* why, Budget* budget)>
         elements;
     // Codex R4-02: the kinds of value the member at path holds, by qualified type, from each variant's tag without making a value or a
     // name per element (rbytes::kinds): a list of variants each element's, one variant member its own; false + *why. The kind checks

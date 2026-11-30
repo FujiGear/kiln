@@ -17,7 +17,7 @@ import { t, useLanguage } from '../../i18n';
 import { dataHora } from '../src/i18n.js';
 import { EditorEnv } from '../kiln/env.jsx';
 import { useEditorArt } from '../kiln/art.js';
-import { canSave, canUndo, canRedo, undo, redo, historyTitle, startHistoryControls, discard, mutationsBlocked, openSave, readOnly, restoreBackup, saveModel, setModel, startSession, useSession } from '../kiln/session.js';
+import { canSave, canUndo, canRedo, undo, redo, historyTitle, levelResetNote, startHistoryControls, discard, mutationsBlocked, openSave, readOnly, restoreBackup, saveModel, setModel, startSession, useSession } from '../kiln/session.js';
 import { BACKUP_KIND, TABS, backupGroups, backupName, sayOf, useBusyEditorDialogs } from '../kiln/EditorApp.jsx';
 import Equipment from '../kiln/Equipment.jsx';
 import Inventory from '../kiln/Inventory.jsx';
@@ -79,7 +79,9 @@ export default function DeckEditor() {
   const go = (d) => pickTab(TABS[(at + d + TABS.length) % TABS.length][0]);
   const save = useCallback(async () => {
     const r = await saveModel();
-    if (r === 'saved') toast.ok(t('editor.page.saved'));
+    const resets = r === 'saved' && levelResetNote(useSession.getState().model);
+    if (resets) toast.info(t('editor.page.saved'), resets);
+    else if (r === 'saved') toast.ok(t('editor.page.saved'));
     if (r === 'skills') setTab('skills');
   }, []);
   const edit = model && !model.readOnly;

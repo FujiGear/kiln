@@ -4703,6 +4703,7 @@
     "tab": {
       "game": "Jogo",
       "proxy": "Proxy",
+      "launcher": "Launcher",
       "mods": "Mods do Kiln",
       "crash": "Travamentos",
       "ticks": "Estatísticas de tick",
@@ -6102,6 +6103,11 @@
       "opening": "Abrindo personagem…",
       "saved": "Salvo",
       "savedHint": "O save anterior está em Backups.",
+      "levelResets": {
+        "one": "Ao carregar o mundo, o jogo redefine o nível de {count} item: {items}.",
+        "other": "Ao carregar o mundo, o jogo redefine o nível de {count} itens: {items}."
+      },
+      "levelResetItem": "{item} {level} → {kept}",
       "gameOpenShort": "Jogo rodando: feche-o para salvar",
       "error": "Erro",
       "note": "Atenção",
@@ -6235,6 +6241,13 @@
         "one": "= base {base} + {count} melhoria",
         "other": "= base {base} + {count} melhorias"
       },
+      "levelFixed": "Definido pelo jogo: este item tem um só nível ({min}), mais as suas melhorias. Qualquer outro nível é redefinido ao carregar o mundo.",
+      "levelKept": "O jogo mantém os níveis {lo} a {hi}: a faixa deste item ({min} a {max}) mais as suas melhorias. Qualquer outro nível é redefinido ao carregar o mundo.",
+      "levelReset": "O nível {level} volta para {kept} ao carregar o mundo.",
+      "levelUseKept": "Usar {n}",
+      "levelModItem": "Um item de um mod: o editor não tem como saber quais níveis o jogo mantém para ele.",
+      "levelFixedPlain": "Definido pelo jogo: este item tem um só nível ({min}). Qualquer outro nível é redefinido ao carregar o mundo.",
+      "levelKeptPlain": "O jogo mantém os níveis {lo} a {hi} para este item. Qualquer outro nível é redefinido ao carregar o mundo.",
       "aboveItemMax": "acima do máximo deste item ({max}): o servidor corrige ao carregar, a menos que um mod tenha ampliado o limite",
       "upgradesHint": "A raridade define quantas melhorias o item aceita: nível máximo = nível base + raridade.",
       "invalidLevels": "Os níveis dos itens e as melhorias devem ser números inteiros de 0 a 255.",

@@ -767,6 +767,7 @@ Kiln.ImpactStartedEvent.Instance.get -> Kiln.ImpactInstance!
 Kiln.ImpactStartedEvent.Step.get -> ulong
 Kiln.ImpactStartedEvent.TemplateName.get -> string?
 Kiln.ImpactStartingEvent
+Kiln.ImpactStartingEvent.Cancel() -> void
 Kiln.ImpactStartingEvent.GetFloat(string! key) -> float?
 Kiln.ImpactStartingEvent.Impact.get -> Kiln.ImpactRef
 Kiln.ImpactStartingEvent.Instance.get -> Kiln.ImpactInstance!

@@ -577,8 +577,23 @@ client's store, the table on the core's seams). Not shown in a real game yet.
 - Per client, server side: token buckets of `messagesPerSecond` (default 200) and `bytesPerSecond` (default 512 KiB),
   each with a 2 s burst. Excess is dropped. `floodKickDrops` (default 2000) drops within 10 s kick the client.
   kiln.net adds its own per-peer cap underneath (2000 frames/s, 4 MiB/s) and bounded queues.
-- A frame the game refuses for now (its bandwidth budget) waits in kiln.net's retry queue, in order, for at most 2 s;
-  at most 8192 frames wait in all. Then `Send` reports it as not sent.
+- No frame is lost to the game's own receive loop any more (since 0.2.0-dev.32; the limits above still apply). Before, a
+  frame that arrived while the game's own receive loop ran was read and freed by the game: silently on a client, with
+  `Received invalid machine message on channel 'Debug'` in the server's game log. Nothing in Kiln counted it. Most of all
+  it hit the frames a server sends right after a client's handshake (the client is loading the world then), and a few
+  client-to-server frames per session. The fix is on the receiving side: a client on an older Kiln still loses
+  server-to-client frames that way, also on a server with this one.
+  kiln.net now reads its channel at the game's read too: `net: N Kiln frame(s) so far came while the game's client|server
+  loop ran: Kiln read them there` in kiln.log (the first, then every 1000th). A build without the sites logs `no hold on
+  channel 12` and behaves as before (docs/re/network.md "The game's loops read channel 12 too").
+- A frame the game refuses for now (its bandwidth budget) waits in the server's retry queue, in order behind that
+  peer's earlier frames, for at most 2 s; at most 8192 frames wait in all. `SendTo` has already returned true for a frame
+  that waits. If the game still refuses it after 2 s, or the peer is gone, the frame is dropped and the sender is not
+  told: it only counts in `NetworkStatus.SendFailures` and in the peer's "refused by the game" in kiln.log's traffic
+  line. `SendTo` returns false when the queue is full. On a client, `SendToServer`'s frames wait in its outbox (8192
+  frames, 32 MiB) until the game takes them, and are dropped at a disconnect; a full outbox makes it return false. So a
+  true result means queued, not delivered: a message that must arrive needs an answer from the other side and a resend
+  until it comes, as the server windows' hello does (`services/server-ui.md`).
 - Kiln pings Ready peers every 10 s (`NetPeer.RoundTrip`).
 - Shutdown (since 0.2.0-dev.31.13): once the game's shutdown begins (its `Trigger gameflow shutdown` line: Ctrl+C,
   the console's quit, a game client quitting), kiln.net sends nothing more, to any peer, and drops what waits; from the

@@ -614,6 +614,22 @@ fn a_pack_file_of_your_own_pack_offers_your_own_profile() {
     assert_eq!(studio::update_own_from(&dirs, &other.source.id, &built.file, None, &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
 }
 
+#[test]
+fn a_local_pack_cannot_borrow_another_packs_crucible_reference() {
+    let t = tmp("own-borrowed-reference");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let pack_id = "pck_studio";
+    studio::record_pending(&st.dir, studio::Published { pack: pack_id.into(), ..Default::default() }).unwrap();
+    let built = studio::build(&dirs, &st.dir, None, &mut NoProgress).unwrap();
+    let mut index = pack::inspect(&dirs, &built.file, None).unwrap().index;
+    index.crucible = Some(pack::CrucibleRef { pack: Some(pack_id.into()), version: None, slug: None, code: None });
+    assert!(studio::own_of(&dirs, None, &index).unwrap().is_some());
+
+    index.id = "some-other-pack".into();
+    assert!(studio::own_of(&dirs, None, &index).unwrap().is_none());
+}
+
 /// A pack file names any pack it likes (its id, a Crucible reference): another creator's "Ember run" built on their PC,
 /// with a mod this Library has never seen, is not the player's own pack, and Update your profile from the pack refuses
 /// it. Its mods would come in without the install's "runs code from other people" question.

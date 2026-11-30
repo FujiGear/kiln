@@ -1,5 +1,4 @@
 #nullable enable
-Kiln.ImpactStartingEvent.Cancel() -> void
 Kiln.CombatPreview
 Kiln.CombatPreviewContext
 Kiln.CombatPreviewContext.Actor.get -> Kiln.EntityId

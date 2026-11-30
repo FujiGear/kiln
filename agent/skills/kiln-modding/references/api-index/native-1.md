@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.32): part 1 of 3
+# Native ABI rows (mod API 0.2.33): part 1 of 3
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -113,11 +113,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_assets.h `KilnAssetsApi.loaded_snapshot` @232 `0.2.13` — since 0.2.0-dev.30.3 (check header.size >= offsetof(KilnAssetsApi, loaded_list) + sizeof(void*)) ----...
 - kiln_assets.h `KilnAssetsApi.loaded_list` @240 `0.2.13`
 - kiln_assets.h `KilnAssetsApi.loaded_scalar_compare_exchange` @248 `0.2.13` — since 0.2.0-dev.30.3 (check header.size >= offsetof(KilnAssetsApi, loaded_scalar_compare_exchange) +...
-- kiln_assets.h `KilnAssetsApi.loaded_scalar_compare_exchange_named` @256 `upcoming` — since 0.2.0-dev.32 (check header.size >= offsetof(KilnAssetsApi, loaded_write_records) + sizeof(void*)...
-- kiln_assets.h `KilnAssetsApi.loaded_write_records` @264 `upcoming`
-- kiln_assets.h `KilnAssetsApi.registry_json` @272 `upcoming` — since 0.2.0-dev.32 round 3 (check header.size >= offsetof(KilnAssetsApi, ref_remove) + sizeof(void*)): the...
-- kiln_assets.h `KilnAssetsApi.ref_declare` @280 `upcoming`
-- kiln_assets.h `KilnAssetsApi.ref_remove` @288 `upcoming`
+- kiln_assets.h `KilnAssetsApi.loaded_scalar_compare_exchange_named` @256 `0.2.33` — since 0.2.0-dev.32 (check header.size >= offsetof(KilnAssetsApi, loaded_write_records) + sizeof(void*)...
+- kiln_assets.h `KilnAssetsApi.loaded_write_records` @264 `0.2.33`
+- kiln_assets.h `KilnAssetsApi.registry_json` @272 `0.2.33` — since 0.2.0-dev.32 round 3 (check header.size >= offsetof(KilnAssetsApi, ref_remove) + sizeof(void*)): the...
+- kiln_assets.h `KilnAssetsApi.ref_declare` @280 `0.2.33`
+- kiln_assets.h `KilnAssetsApi.ref_remove` @288 `0.2.33`
 
 ## services/kiln_assets_vfx.h — service `kiln.assets.vfx`
 ### KilnAssetsVfxApi — 32 bytes
@@ -183,11 +183,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_build.h `KilnBuildApi.block_at` @160 `0.2.15` — Since 0.2.0-dev.30.6: raw info succeeds with unknown optional metadata/provenance (-1). find_wall...
 - kiln_build.h `KilnBuildApi.find_wall` @168 `0.2.15`
 - kiln_build.h `KilnBuildApi.break_box` @176 `0.2.15`
-- kiln_build.h `KilnBuildApi.write_by` @184 `upcoming` — since 0.2.0-dev.32 (the Gate; check header.size): write, shape, prop_place, prop_remove and break_box for...
-- kiln_build.h `KilnBuildApi.shape_by` @192 `upcoming`
-- kiln_build.h `KilnBuildApi.prop_place_by` @200 `upcoming`
-- kiln_build.h `KilnBuildApi.prop_remove_by` @208 `upcoming`
-- kiln_build.h `KilnBuildApi.break_box_by` @216 `upcoming`
+- kiln_build.h `KilnBuildApi.write_by` @184 `0.2.33` — since 0.2.0-dev.32 (the Gate; check header.size): write, shape, prop_place, prop_remove and break_box for...
+- kiln_build.h `KilnBuildApi.shape_by` @192 `0.2.33`
+- kiln_build.h `KilnBuildApi.prop_place_by` @200 `0.2.33`
+- kiln_build.h `KilnBuildApi.prop_remove_by` @208 `0.2.33`
+- kiln_build.h `KilnBuildApi.break_box_by` @216 `0.2.33`
 
 ## services/kiln_camera.h — service `kiln.camera`
 ### KilnCameraApi — 88 bytes
@@ -223,9 +223,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_chat.h `KilnChatApi.status` @56
 - kiln_chat.h `KilnChatApi.inject` @64 — Tests and tools: queue 'text' as if the player with connection handle 'connection' (0 = nobody) had sent it.
 - kiln_chat.h `KilnChatApi.last_line` @72 — Newest inbox line: info and a copy of its text (NUL-terminated, cut to 'capacity').
-- kiln_chat.h `KilnChatApi.send_by` @80 `upcoming` — since 0.2.0-dev.32 (the Gate, lane G10): the same calls owned by the caller's KilnOwner.
-- kiln_chat.h `KilnChatApi.say_by` @88 `upcoming`
-- kiln_chat.h `KilnChatApi.inject_by` @96 `upcoming`
+- kiln_chat.h `KilnChatApi.send_by` @80 `0.2.33` — since 0.2.0-dev.32 (the Gate, lane G10): the same calls owned by the caller's KilnOwner.
+- kiln_chat.h `KilnChatApi.say_by` @88 `0.2.33`
+- kiln_chat.h `KilnChatApi.inject_by` @96 `0.2.33`
 
 ## services/kiln_client.h — service `kiln.client`
 ### KilnClientApi — 80 bytes
@@ -267,10 +267,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_combat.h `KilnCombatApi.attribute_set` @104 `0.2.0` — Sets a pair's current value, clamped to [min, max] (min: the pair's minimum attribute, else 0), through...
 - kiln_combat.h `KilnCombatApi.attribute_add` @112 `0.2.0` — Adds 'delta' (negative to spend) to a pair's current value, clamped like attribute_set.
 - kiln_combat.h `KilnCombatApi.hold_filter` @120 `0.2.2` — since 0.2.0-dev.27 (appended; check header.size >= offsetof(KilnCombatApi, hold_filter) + sizeof(void*))...
-- kiln_combat.h `KilnCombatApi.set_health_by` @128 `upcoming` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnCombatApi...
-- kiln_combat.h `KilnCombatApi.heal_by` @136 `upcoming`
-- kiln_combat.h `KilnCombatApi.attribute_set_by` @144 `upcoming`
-- kiln_combat.h `KilnCombatApi.attribute_add_by` @152 `upcoming`
+- kiln_combat.h `KilnCombatApi.set_health_by` @128 `0.2.33` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnCombatApi...
+- kiln_combat.h `KilnCombatApi.heal_by` @136 `0.2.33`
+- kiln_combat.h `KilnCombatApi.attribute_set_by` @144 `0.2.33`
+- kiln_combat.h `KilnCombatApi.attribute_add_by` @152 `0.2.33`
 
 ## services/kiln_combat_hostility.h — service `kiln.combat.hostility`
 ### KilnCombatHostilityApi — 72 bytes
@@ -398,8 +398,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.target_prefer` @312 — Holds 'target' as the creature's combat target for 'seconds': the game keeps a target while its next...
 - kiln_creatures.h `KilnCreaturesApi.villager_brain` @320 `0.2.30` — A villager's enemy brain on (on 1) or off (0) as a layer of 'owner': on while any owner wants it on and no...
 - kiln_creatures.h `KilnCreaturesApi.villager_brains_status` @328 `0.2.30` — The gate's state and counters.
-- kiln_creatures.h `KilnCreaturesApi.gate_set` @336 `upcoming` — since 0.2.0-dev.32 round 3 (the Gate; check header.size >= offsetof(KilnCreaturesApi, gate_below) +...
-- kiln_creatures.h `KilnCreaturesApi.gate_below` @344 `upcoming` — The value beneath the Gate's layer: the top owner layer, else the value before the first change, else the...
+- kiln_creatures.h `KilnCreaturesApi.gate_set` @336 `0.2.33` — since 0.2.0-dev.32 round 3 (the Gate; check header.size >= offsetof(KilnCreaturesApi, gate_below) +...
+- kiln_creatures.h `KilnCreaturesApi.gate_below` @344 `0.2.33` — The value beneath the Gate's layer: the top owner layer, else the value before the first change, else the...
 
 ## services/kiln_decisions.h — service `kiln.decisions`
 ### KilnDecisionsApiV1 — 192 bytes
@@ -425,7 +425,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_decisions.h `KilnDecisionsApiV1.window_wanted` @160 `0.2.4` — Core only, after the last Pre subscriber of a step: nonzero when the step needs window_begin and...
 - kiln_decisions.h `KilnDecisionsApiV1.window_faulted` @168 `0.2.4` — Core only: a window call of this service faulted ('code' is the exception code); the core makes no further...
 - kiln_decisions.h `KilnDecisionsApiV1.is_stopped` @176 `0.2.4` — Any thread, lock-free.
-- kiln_decisions.h `KilnDecisionsApiV1.answer_by` @184 `upcoming` — ======== appended since 0.2.0-dev.32 (the Gate, lane G10).
+- kiln_decisions.h `KilnDecisionsApiV1.answer_by` @184 `0.2.33` — ======== appended since 0.2.0-dev.32 (the Gate, lane G10).
 
 ## services/kiln_eml.h — service `kiln.eml`
 ### KilnEmlApi — 40 bytes
@@ -548,27 +548,27 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_gate.h — service `kiln.gate`
 ### KilnGateApi — 200 bytes
-- kiln_gate.h `KilnGateApi.status` @8 `upcoming` — where one world's Gate stands (set out->size and out->world_kind).
-- kiln_gate.h `KilnGateApi.resolve` @16 `upcoming` — a text ref -> its field (out, size set by the caller) and, when the ref names a key, the key (key_out may...
-- kiln_gate.h `KilnGateApi.read` @24 `upcoming` — a scalar field's value as mods see it (resolved: the Gate's writes and holds included)
-- kiln_gate.h `KilnGateApi.read_json` @32 `upcoming` — any field by text ref, as JSON (lists, ids, enums by name)
-- kiln_gate.h `KilnGateApi.write` @40 `upcoming` — queue one write; *ticket (never 0) names it in result() and notices
-- kiln_gate.h `KilnGateApi.hold` @48 `upcoming` — hold a field; *out: the hold's handle (release); *ticket (may be NULL): its first application's result.
-- kiln_gate.h `KilnGateApi.release` @56 `upcoming` — end a hold (removal: KILN_GATE_REMOVAL_DEFAULT = the hold's own; REVERT; KEEP).
-- kiln_gate.h `KilnGateApi.set_removal` @64 `upcoming` — change the removal choice for a field the owner wrote or holds
-- kiln_gate.h `KilnGateApi.result` @72 `upcoming` — a ticket's result (out->size set).
-- kiln_gate.h `KilnGateApi.txn_begin` @80 `upcoming` — several writes in one turn, all or nothing: writes with KilnGateWrite.txn = *txn wait until txn_commit...
-- kiln_gate.h `KilnGateApi.txn_commit` @88 `upcoming`
-- kiln_gate.h `KilnGateApi.txn_abort` @96 `upcoming`
-- kiln_gate.h `KilnGateApi.frame_open` @104 `upcoming` — per-frame reads, no copies ---- frame_open: a lease on one world's live state (out->size set), on that...
-- kiln_gate.h `KilnGateApi.frame_component` @112 `upcoming`
-- kiln_gate.h `KilnGateApi.frame_close` @120 `upcoming`
-- kiln_gate.h `KilnGateApi.raw_read` @128 `upcoming` — n bytes of game memory by text ref (raw[...] form, or "sym:..."/"addr:..." alone) or, with ref empty, by...
-- kiln_gate.h `KilnGateApi.event_write` @136 `upcoming` — per-cast writes from inside an event's dispatch ---- event_context: what the event handler received (the...
-- kiln_gate.h `KilnGateApi.journal_json` @144 `upcoming` — journal_json: one field's journal (base, last, writers, holds, the game's coalesced changes); for a...
-- kiln_gate.h `KilnGateApi.report_json` @152 `upcoming`
-- kiln_gate.h `KilnGateApi.subscribe` @160 `upcoming` — results as notices (mask: bit (1u \<\< outcome); KILN_GATE_NOTICE_ALL_OWNERS), on the world's thread in Pre....
-- kiln_gate.h `KilnGateApi.unsubscribe` @168 `upcoming`
-- kiln_gate.h `KilnGateApi.request` @176 `upcoming` — a client's write request for a server-owned field (write() on a client does this itself): sent to the...
-- kiln_gate.h `KilnGateApi.declare_generation` @184 `upcoming` — declare_generation: plugins and native mods say which generation they are (KILN_GATE_GEN_*); others are...
-- kiln_gate.h `KilnGateApi.bind_foreign` @192 `upcoming`
+- kiln_gate.h `KilnGateApi.status` @8 `0.2.33` — where one world's Gate stands (set out->size and out->world_kind).
+- kiln_gate.h `KilnGateApi.resolve` @16 `0.2.33` — a text ref -> its field (out, size set by the caller) and, when the ref names a key, the key (key_out may...
+- kiln_gate.h `KilnGateApi.read` @24 `0.2.33` — a scalar field's value as mods see it (resolved: the Gate's writes and holds included)
+- kiln_gate.h `KilnGateApi.read_json` @32 `0.2.33` — any field by text ref, as JSON (lists, ids, enums by name)
+- kiln_gate.h `KilnGateApi.write` @40 `0.2.33` — queue one write; *ticket (never 0) names it in result() and notices
+- kiln_gate.h `KilnGateApi.hold` @48 `0.2.33` — hold a field; *out: the hold's handle (release); *ticket (may be NULL): its first application's result.
+- kiln_gate.h `KilnGateApi.release` @56 `0.2.33` — end a hold (removal: KILN_GATE_REMOVAL_DEFAULT = the hold's own; REVERT; KEEP).
+- kiln_gate.h `KilnGateApi.set_removal` @64 `0.2.33` — change the removal choice for a field the owner wrote or holds
+- kiln_gate.h `KilnGateApi.result` @72 `0.2.33` — a ticket's result (out->size set).
+- kiln_gate.h `KilnGateApi.txn_begin` @80 `0.2.33` — several writes in one turn, all or nothing: writes with KilnGateWrite.txn = *txn wait until txn_commit...
+- kiln_gate.h `KilnGateApi.txn_commit` @88 `0.2.33`
+- kiln_gate.h `KilnGateApi.txn_abort` @96 `0.2.33`
+- kiln_gate.h `KilnGateApi.frame_open` @104 `0.2.33` — per-frame reads, no copies ---- frame_open: a lease on one world's live state (out->size set), on that...
+- kiln_gate.h `KilnGateApi.frame_component` @112 `0.2.33`
+- kiln_gate.h `KilnGateApi.frame_close` @120 `0.2.33`
+- kiln_gate.h `KilnGateApi.raw_read` @128 `0.2.33` — n bytes of game memory by text ref (raw[...] form, or "sym:..."/"addr:..." alone) or, with ref empty, by...
+- kiln_gate.h `KilnGateApi.event_write` @136 `0.2.33` — per-cast writes from inside an event's dispatch ---- event_context: what the event handler received (the...
+- kiln_gate.h `KilnGateApi.journal_json` @144 `0.2.33` — journal_json: one field's journal (base, last, writers, holds, the game's coalesced changes); for a...
+- kiln_gate.h `KilnGateApi.report_json` @152 `0.2.33`
+- kiln_gate.h `KilnGateApi.subscribe` @160 `0.2.33` — results as notices (mask: bit (1u \<\< outcome); KILN_GATE_NOTICE_ALL_OWNERS), on the world's thread in Pre....
+- kiln_gate.h `KilnGateApi.unsubscribe` @168 `0.2.33`
+- kiln_gate.h `KilnGateApi.request` @176 `0.2.33` — a client's write request for a server-owned field (write() on a client does this itself): sent to the...
+- kiln_gate.h `KilnGateApi.declare_generation` @184 `0.2.33` — declare_generation: plugins and native mods say which generation they are (KILN_GATE_GEN_*); others are...
+- kiln_gate.h `KilnGateApi.bind_foreign` @192 `0.2.33`

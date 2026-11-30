@@ -3,7 +3,8 @@
 // server run there, and so does the end-of-dispatch drain NetEngine raises), except the completion of an async handler, which
 // only queues itself for the next drain.
 //  - Identity: a connection's player is the one the game gave the connection (NetPeer.Player), never a message field. Each
-//    association (connection, player) gets a fresh nonce in a Hello; a request under another nonce never runs.
+//    association (connection, player) gets a fresh nonce in a Hello, said again until a message under it arrives (a Hello
+//    at the join can be lost); a request under another nonce never runs.
 //  - Replay: per nonce a high-water id. A new id above it advances it before any admission check; an id at or below it is a
 //    duplicate (same SHA-256 of the line: the record's current state again), a conflict (another line: ProtocolConflict,
 //    never run), or forgotten (ReplayExpired: never run). The last 64 final replies are kept for 120 s.
@@ -30,6 +31,10 @@ internal sealed class UiServerCommands
     internal int MaxActivePerPeer = 64, MaxActive = 512, MaxStartsPerDrain = 16, MaxRunningPerPeer = 2, MaxRunning = 16;
     internal int CachedReplies = 64;
     internal long CacheMs = 120_000, QueueMs = 5_000, BudgetMs = 45_000;
+    /// <summary>A Hello is said again (same nonce) until a message under its nonce shows the game has it: this long after
+    /// the first, doubling up to the most. A Hello sent at the join can be lost before the player's game takes it
+    /// (0.2.0-dev.31.35, a real client on a dedicated server: the game waited for it all session).</summary>
+    internal long HelloAgainMs = 2_000, HelloAgainMaxMs = 30_000;
 
     // ---- seams ----
     /// <summary>Milliseconds.</summary>
@@ -88,7 +93,8 @@ internal sealed class UiServerCommands
         public readonly LinkedList<Rec> Finals = new();  // the cached final replies, oldest first
         public ulong HighWater;
         public int Running;
-        public bool HelloSent, Retired;
+        public bool HelloSent, Heard, Retired;
+        public long HelloAt, HelloEvery;
         public int Active => Queue.Count + Running;
     }
 
@@ -143,7 +149,7 @@ internal sealed class UiServerCommands
         {
             if (p.Player == player)
             {
-                if (!p.HelloSent) p.HelloSent = Send(connection, new UiCommandWire.Hello(p.Nonce));
+                if (!p.Heard) SayHello(p);
                 return p.Nonce;
             }
             Retire(connection, stillConnected: true);
@@ -152,8 +158,20 @@ internal sealed class UiServerCommands
         p = new Peer(connection, player, UiCommandWire.NewNonce(), new Bucket(RequestsPerSecond, RequestBurst, now), new Bucket(StatusPerSecond, StatusBurst, now));
         _peers[connection] = p;
         _order.Add(p);
-        p.HelloSent = Send(connection, new UiCommandWire.Hello(p.Nonce));
+        SayHello(p);
         return p.Nonce;
+    }
+
+    // Until it went out once: every call (each server step). After: again until the game is heard under the nonce, 2 s
+    // after the first, doubling to every 30 s. The game keeps its ids for a Hello it has (same nonce).
+    private void SayHello(Peer p)
+    {
+        var now = Clock();
+        if (p.HelloSent && now - p.HelloAt < p.HelloEvery) return;
+        if (!Send(p.Connection, new UiCommandWire.Hello(p.Nonce))) return;
+        p.HelloEvery = p.HelloSent ? Math.Min(p.HelloEvery * 2, HelloAgainMaxMs) : HelloAgainMs;
+        p.HelloSent = true;
+        p.HelloAt = now;
     }
 
     /// <summary>The connection is gone, or its player is (another character, a world change).</summary>
@@ -198,6 +216,7 @@ internal sealed class UiServerCommands
             if (p.Requests.Take(Clock())) Reply(p, UiCommandWire.NonceOk(m.Nonce) ? m.Nonce : "", id, UiCommandState.Final, false, UiCommandCode.AssociationChanged, "not this connection's current hello: nothing was run", [], false);
             return;
         }
+        p.Heard = true;  // the game has this hello
         var line = m.Line ?? "";
         if (id <= p.HighWater)
         {
@@ -233,6 +252,7 @@ internal sealed class UiServerCommands
     {
         if (!_peers.TryGetValue(connection, out var p) || !UiCommandWire.TryParseId(m.Id, out var id)) return;
         if (m.Nonce != p.Nonce || !p.Status.Take(Clock())) return;
+        p.Heard = true;
         if (!p.Records.TryGetValue(id, out var r))
         {
             Reply(p, p.Nonce, id, UiCommandState.Final, false, UiCommandCode.UnknownRequest, "the server has no such request to cancel", [], false);
@@ -258,6 +278,7 @@ internal sealed class UiServerCommands
     {
         if (!_peers.TryGetValue(connection, out var p) || !UiCommandWire.TryParseId(m.Id, out var id)) return;
         if (m.Nonce != p.Nonce || !p.Status.Take(Clock())) return;
+        p.Heard = true;
         if (p.Records.TryGetValue(id, out var r)) Answer(p, r);
         else if (id <= p.HighWater) Reply(p, p.Nonce, id, UiCommandState.Final, false, UiCommandCode.ReplayExpired, "the server no longer remembers this request: whether it ran is unknown", [], false);
         else Reply(p, p.Nonce, id, UiCommandState.Final, false, UiCommandCode.UnknownRequest, "the server has no such request", [], false);

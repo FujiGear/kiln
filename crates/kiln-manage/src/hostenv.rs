@@ -12,6 +12,10 @@
 //! So a program of the host is started through [`command`] (or a `Command` passed to [`clean`]): every entry under
 //! `$APPDIR` is taken out of every variable, a variable left empty is removed, and the AppImage's own variables
 //! (`APPDIR`, `APPIMAGE`, `ARGV0`, `OWD`) do not go along. Outside an AppImage (`APPDIR` unset) nothing changes.
+//!
+//! The desktop's opener (xdg-open, kde-open, gio, gdbus: the launcher's "Open folder", "Open", links) goes through
+//! [`desktop_command`]: the session's environment as it was before the AppImage started, as far as it can be told
+//! (kiln#164), and a working folder outside the AppImage's mount.
 use std::ffi::{OsStr, OsString};
 use std::process::Command;
 
@@ -78,10 +82,8 @@ where
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
     let vars: Vec<(OsString, OsString)> = vars.into_iter().collect();
     let mut out = launcher_only_removals(&vars);
-    let Some(appdir) = vars.iter().find(|(k, _)| k == "APPDIR").map(|(_, v)| v.as_bytes().to_vec()) else { return out };
-    let appdir: &[u8] = match appdir.strip_suffix(b"/") { Some(s) => s, None => &appdir };
-    if appdir.is_empty() { return out; }
-    let inside = |entry: &[u8]| entry.strip_prefix(appdir).is_some_and(|rest| rest.is_empty() || rest[0] == b'/');
+    let Some(appdir) = appdir_of(&vars) else { return out };
+    let inside = |entry: &[u8]| under(entry, &appdir);
     for (name, value) in &vars {
         if out.iter().any(|(k, _)| k == name) {
             continue;  // a software-mode variable already removed
@@ -128,17 +130,163 @@ pub fn clean(cmd: &mut Command) -> &mut Command {
     clean_with(cmd, std::env::vars_os())
 }
 
-/// A `Command` for a program of the host (the desktop's opener, Steam, Wine, SteamCMD, tar, ssh, an archive tool):
-/// it inherits this process's environment without the AppImage's entries.
+/// A `Command` for a program of the host (Steam, Wine, SteamCMD, tar, ssh, an archive tool): it inherits this
+/// process's environment without the AppImage's entries. The desktop's opener: [`desktop_command`].
 pub fn command<S: AsRef<OsStr>>(program: S) -> Command {
     let mut cmd = Command::new(program);
     clean(&mut cmd);
     cmd
 }
 
+/// The variables a desktop gives the program it starts, for its first window only (Wayland's xdg-activation token, the
+/// X11 startup id): the launcher's own, used once by its window.
+#[cfg(unix)]
+const START_TOKENS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
+
+/// What the AppImage's start sets that is no path, so [`changes`] cannot tell it from the host's: the GTK hook
+/// (apprun-hooks/linuxdeploy-plugin-gtk.sh) sets `GTK_THEME` to `$APPIMAGE_GTK_THEME`, by default `Adwaita:light` or
+/// `Adwaita:dark` after the desktop's colour scheme; AppRun sets `PYTHONDONTWRITEBYTECODE=1`.
+#[cfg(unix)]
+fn appimage_values(vars: &[(OsString, OsString)]) -> Vec<(OsString, Option<OsString>)> {
+    let get = |name: &str| vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_os_str());
+    let mut out = Vec::new();
+    if let Some(theme) = get("GTK_THEME")
+        && (theme == "Adwaita:light" || theme == "Adwaita:dark" || get("APPIMAGE_GTK_THEME").is_some_and(|t| t == theme))
+    {
+        out.push((OsString::from("GTK_THEME"), None));
+    }
+    if get("PYTHONDONTWRITEBYTECODE").is_some_and(|v| v == "1") {
+        out.push((OsString::from("PYTHONDONTWRITEBYTECODE"), None));
+    }
+    out
+}
+
+/// `XDG_DATA_DIRS` as the session had it before the AppImage started: the GTK hook writes `$APPDIR/usr/share:/usr/share:`
+/// in front of it and AppRun `$APPDIR/usr/share/:` in front of that. [`changes`] takes the `$APPDIR` entries out and
+/// keeps the hook's `/usr/share`, which moves the system's folder ahead of the session's (Flatpak's exports, the
+/// desktop's own): the list a program sees is no longer the session's (KDE keeps its application cache per list). The
+/// hook's pair is exactly `$APPDIR/usr/share` followed by `/usr/share`; any other `/usr/share` is the session's. None:
+/// no such pair (nothing to change beyond [`changes`]); Some(None): the session had no list.
+#[cfg(unix)]
+fn session_data_dirs(vars: &[(OsString, OsString)], appdir: &[u8]) -> Option<Option<OsString>> {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let value = vars.iter().find(|(k, _)| k == "XDG_DATA_DIRS")?.1.as_bytes();
+    let entries: Vec<&[u8]> = value.split(|b| *b == b':').collect();
+    let hook = [appdir, b"/usr/share"].concat();
+    let at = entries.windows(2).position(|w| w[0] == hook.as_slice() && w[1] == b"/usr/share")?;
+    let mut kept: Vec<&[u8]> = entries.iter().enumerate().filter(|(i, e)| *i != at && *i != at + 1 && !under(e, appdir)).map(|(_, e)| *e).collect();
+    while kept.last().is_some_and(|e| e.is_empty()) { kept.pop(); }
+    while kept.first().is_some_and(|e| e.is_empty()) { kept.remove(0); }
+    Some((!kept.is_empty()).then(|| OsString::from_vec(kept.join(&b':'))))
+}
+
+/// An entry is the AppImage's when it is `$APPDIR` or lies under it (`appdir` without a trailing `/`).
+#[cfg(unix)]
+fn under(entry: &[u8], appdir: &[u8]) -> bool {
+    entry.strip_prefix(appdir).is_some_and(|rest| rest.is_empty() || rest[0] == b'/')
+}
+
+/// `$APPDIR` without a trailing `/`; None outside an AppImage (unset or empty).
+#[cfg(unix)]
+fn appdir_of(vars: &[(OsString, OsString)]) -> Option<Vec<u8>> {
+    use std::os::unix::ffi::OsStrExt;
+    let v = vars.iter().find(|(k, _)| k == "APPDIR")?.1.as_bytes();
+    let v = v.strip_suffix(b"/").unwrap_or(v);
+    (!v.is_empty()).then(|| v.to_vec())
+}
+
+/// [`changes`] for the desktop's opener (xdg-open, kde-open, gio, gdbus: what shows a folder, a file or a link in
+/// the player's own programs), kiln#164: the program the desktop then starts (the file manager, through KDE's
+/// launcher or D-Bus) gets the session's environment, not one the AppImage made. On top of [`changes`]:
+/// - `XDG_DATA_DIRS` as the session had it (see [`session_data_dirs`]);
+/// - the AppImage's values that are no paths: the GTK hook's `GTK_THEME`, AppRun's `PYTHONDONTWRITEBYTECODE`;
+/// - the launcher's start-up token (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`, in and outside an AppImage): the
+///   desktop gave it to the launcher's window, for one use.
+#[cfg(unix)]
+pub fn desktop_changes<I>(vars: I) -> Vec<(OsString, Option<OsString>)>
+where
+    I: IntoIterator<Item = (OsString, OsString)>,
+{
+    let vars: Vec<(OsString, OsString)> = vars.into_iter().collect();
+    let mut out = changes(vars.iter().cloned());
+    let mut put = |name: OsString, value: Option<OsString>| {
+        out.retain(|(k, _)| *k != name);
+        out.push((name, value));
+    };
+    for t in START_TOKENS {
+        if vars.iter().any(|(k, _)| k == t) {
+            put(OsString::from(t), None);
+        }
+    }
+    if let Some(appdir) = appdir_of(&vars) {
+        for (name, value) in appimage_values(&vars) {
+            put(name, value);
+        }
+        if let Some(dirs) = session_data_dirs(&vars, &appdir) {
+            put(OsString::from("XDG_DATA_DIRS"), dirs);
+        }
+    }
+    out
+}
+
+/// Windows has no AppImage: nothing to change.
+#[cfg(not(unix))]
+pub fn desktop_changes<I>(_vars: I) -> Vec<(OsString, Option<OsString>)>
+where
+    I: IntoIterator<Item = (OsString, OsString)>,
+{
+    Vec::new()
+}
+
+/// Where the desktop's opener starts: AppRun starts the launcher in `$APPDIR/usr`, inside the AppImage's mount (gone
+/// when the launcher quits); an opener there would start the file manager there. Then `$HOME` (`/` without one). None:
+/// `cwd` is the host's, nothing changes.
+#[cfg(unix)]
+pub fn desktop_dir(cwd: &std::path::Path, vars: &[(OsString, OsString)]) -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let appdir = appdir_of(vars)?;
+    if !under(cwd.as_os_str().as_bytes(), &appdir) {
+        return None;
+    }
+    let home = vars.iter().find(|(k, _)| k == "HOME").map(|(_, v)| std::path::PathBuf::from(v)).filter(|h| h.is_absolute());
+    Some(home.unwrap_or_else(|| std::path::PathBuf::from("/")))
+}
+
+#[cfg(not(unix))]
+pub fn desktop_dir(_cwd: &std::path::Path, _vars: &[(OsString, OsString)]) -> Option<std::path::PathBuf> {
+    None
+}
+
+/// Applies [`desktop_changes`] of `vars` and [`desktop_dir`] of `cwd` to `cmd`.
+pub fn desktop_clean_with<'a, I>(cmd: &'a mut Command, vars: I, cwd: &std::path::Path) -> &'a mut Command
+where
+    I: IntoIterator<Item = (OsString, OsString)>,
+{
+    let vars: Vec<(OsString, OsString)> = vars.into_iter().collect();
+    for (name, value) in desktop_changes(vars.iter().cloned()) {
+        match value {
+            Some(v) => cmd.env(name, v),
+            None => cmd.env_remove(name),
+        };
+    }
+    if let Some(dir) = desktop_dir(cwd, &vars) {
+        cmd.current_dir(dir);
+    }
+    cmd
+}
+
+/// A `Command` for the desktop's opener (xdg-open, kde-open, gio, gdbus): see [`desktop_changes`] and [`desktop_dir`].
+pub fn desktop_command<S: AsRef<OsStr>>(program: S) -> Command {
+    let mut cmd = Command::new(program);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    desktop_clean_with(&mut cmd, std::env::vars_os(), &cwd);
+    cmd
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use std::path::{Path, PathBuf};
 
     fn vars(list: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
         list.iter().map(|(k, v)| (OsString::from(k), OsString::from(v))).collect()
@@ -304,6 +452,112 @@ mod tests {
         }
         // the player's own value: no list, nothing changes
         assert!(changes(vars(&[("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1")])).is_empty());
+    }
+
+    /// kiln#164 (Bazzite KDE, the AppImage from the start menu: "Open folder" did nothing). The desktop's opener gets
+    /// what [`changes`] gives every host program, and the session's environment back where the AppImage's start left
+    /// more: the GTK hook's `/usr/share` in front of XDG_DATA_DIRS, its GTK_THEME, AppRun's PYTHONDONTWRITEBYTECODE,
+    /// and the launcher's own start-up token. The values are the ones the shipped AppImage's AppRun, AppRun.wrapped and
+    /// apprun-hooks/linuxdeploy-plugin-gtk.sh write (0.2.0-dev.29.23, read from its squashfs).
+    #[test]
+    fn the_desktop_opener_gets_the_sessions_environment_back() {
+        let mut env = seen();
+        env.extend(vars(&[
+            ("GTK_THEME", "Adwaita:dark"),
+            ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("XDG_ACTIVATION_TOKEN", "kwin-1234"),
+            ("DESKTOP_STARTUP_ID", "kwin-1234"),
+            ("GTK_DATA_PREFIX", A),
+            ("GIO_MODULE_DIR", "/tmp/.mount_Kiln LMJEMBn//usr/lib/gio/modules"),
+            ("XDG_CURRENT_DESKTOP", "KDE"),
+        ]));
+        let c = desktop_changes(env.clone());
+        // everything changes() does, the same way
+        for (name, value) in changes(env.clone()) {
+            if name != "XDG_DATA_DIRS" {
+                assert_eq!(of(&c, name.to_str().unwrap()), Some(&value), "{name:?}");
+            }
+        }
+        // the hook wrote "$APPDIR/usr/share:/usr/share:" before the session's list, AppRun "$APPDIR/usr/share/:" before
+        // that: the session's own list comes back as it was, in its order
+        assert_eq!(of(&c, "XDG_DATA_DIRS"), Some(&set("/usr/local/share/:/usr/share/")));
+        assert_eq!(of(&changes(env.clone()), "XDG_DATA_DIRS"), Some(&set("/usr/share:/usr/local/share/:/usr/share/")), "changes() as before");
+        for name in ["GTK_THEME", "PYTHONDONTWRITEBYTECODE", "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID", "GTK_DATA_PREFIX", "GIO_MODULE_DIR"] {
+            assert_eq!(of(&c, name), Some(&None), "{name}");
+        }
+        assert_eq!(of(&c, "XDG_CURRENT_DESKTOP"), None, "the session's desktop stays");
+        assert_eq!(of(&c, "HOME"), None);
+        assert_eq!(c.iter().filter(|(k, _)| k == "XDG_DATA_DIRS").count(), 1, "once");
+    }
+
+    /// The session had no XDG_DATA_DIRS: the opener gets none either (the spec's /usr/local/share:/usr/share), not
+    /// the hook's lone /usr/share. A theme the player chose for the AppImage (APPIMAGE_GTK_THEME) is the AppImage's too.
+    #[test]
+    fn the_desktop_opener_without_a_session_list_and_with_the_players_appimage_theme() {
+        let c = desktop_changes(vars(&[
+            ("APPDIR", A),
+            ("XDG_DATA_DIRS", "/tmp/.mount_Kiln LMJEMBn/usr/share/:/tmp/.mount_Kiln LMJEMBn/usr/share:/usr/share:"),
+            ("APPIMAGE_GTK_THEME", "Breeze"),
+            ("GTK_THEME", "Breeze"),
+        ]));
+        assert_eq!(of(&c, "XDG_DATA_DIRS"), Some(&None));
+        assert_eq!(of(&c, "GTK_THEME"), Some(&None));
+    }
+
+    /// Outside an AppImage the opener's environment is the session's: only a start-up token the launcher was given goes
+    /// (it was the launcher window's, for one use); a GTK_THEME, XDG_DATA_DIRS with /usr/share first, or
+    /// PYTHONDONTWRITEBYTECODE the player has are theirs. Inside one, a /usr/share that is not the hook's stays.
+    #[test]
+    fn the_desktop_opener_keeps_what_is_the_players() {
+        let own = vars(&[
+            ("GTK_THEME", "Adwaita:dark"),
+            ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("XDG_DATA_DIRS", "/usr/share:/usr/local/share"),
+            ("XDG_ACTIVATION_TOKEN", "kwin-1"),
+        ]);
+        let c = desktop_changes(own.clone());
+        assert_eq!(c, vec![(OsString::from("XDG_ACTIVATION_TOKEN"), None)]);
+        assert!(desktop_changes(vars(&[("HOME", "/home/p")])).is_empty());
+        let c = desktop_changes(vars(&[
+            ("APPDIR", A),
+            ("XDG_DATA_DIRS", "/usr/share:/tmp/.mount_Kiln LMJEMBn/usr/share:/usr/local/share"),
+            ("GTK_THEME", "Breeze-Dark"),
+        ]));
+        assert_eq!(of(&c, "XDG_DATA_DIRS"), Some(&set("/usr/share:/usr/local/share")), "only the hook's own pair is the AppImage's");
+        assert_eq!(of(&c, "GTK_THEME"), None, "not the hook's Adwaita, no APPIMAGE_GTK_THEME: the player's own");
+    }
+
+    /// AppRun starts the launcher in $APPDIR/usr (the sandbox probe in a player's launcher.log looked for
+    /// "/tmp/.mount_kiln_lKoobjE/usr/././/bin/bwrap"): the desktop's opener starts in the home folder instead, never
+    /// inside the AppImage's mount (gone when the launcher quits). A working folder of the host stays as it is.
+    #[test]
+    fn the_desktop_opener_starts_outside_the_appimage() {
+        let env = seen();
+        assert_eq!(desktop_dir(Path::new("/tmp/.mount_Kiln LMJEMBn/usr"), &env), Some(PathBuf::from("/home/player")));
+        assert_eq!(desktop_dir(Path::new("/tmp/.mount_Kiln LMJEMBn"), &env), Some(PathBuf::from("/home/player")));
+        assert_eq!(desktop_dir(Path::new("/tmp/.mount_Kiln LMJEMBn2"), &env), None, "a sibling with the same prefix is the host's");
+        assert_eq!(desktop_dir(Path::new("/home/player/Games"), &env), None);
+        let no_home: Vec<_> = env.iter().filter(|(k, _)| k != "HOME").cloned().collect();
+        assert_eq!(desktop_dir(Path::new("/tmp/.mount_Kiln LMJEMBn/usr"), &no_home), Some(PathBuf::from("/")));
+        assert_eq!(desktop_dir(Path::new("/tmp/.mount_Kiln LMJEMBn/usr"), &vars(&[("HOME", "/home/p")])), None, "no AppImage");
+    }
+
+    /// A real start: the opener's child sees the session's values, not the AppImage's, and starts in $HOME.
+    #[test]
+    fn a_desktop_command_runs_with_the_cleaned_environment() {
+        let home = std::env::temp_dir();
+        let mut env = seen();
+        env.retain(|(k, _)| k != "HOME");
+        env.push(("HOME".into(), home.clone().into()));
+        env.push(("GTK_THEME".into(), "Adwaita:light".into()));
+        let mut cmd = Command::new("/bin/sh");
+        for (k, v) in &env {
+            cmd.env(k, v);
+        }
+        desktop_clean_with(&mut cmd, env.clone(), Path::new("/tmp/.mount_Kiln LMJEMBn/usr"));
+        let out = cmd.arg("-c").arg("printf '%s|%s|%s|%s' \"${GTK_THEME-unset}\" \"${XDG_DATA_DIRS-unset}\" \"${APPDIR-unset}\" \"$(pwd -P)\"").output().unwrap();
+        let home = home.canonicalize().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), format!("unset|/usr/local/share/:/usr/share/|unset|{}", home.display()));
     }
 
     /// A command built for the host carries the removals, and the caller's own `env` after it wins.

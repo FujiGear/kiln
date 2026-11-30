@@ -181,6 +181,7 @@ void StoreMutex::lock() {
     }
     const int64_t t0 = now_us();
     m_.lock();
+    ++acquisitions_;
     tl_since = now_us();
     tl_hold_phase = tl_phase;
     tl_depth = 1;
@@ -194,7 +195,7 @@ void StoreMutex::lock() {
 
 bool StoreMutex::try_lock() {
     if (!m_.try_lock()) return false;
-    if (tl_depth++ == 0) tl_since = now_us(), tl_hold_phase = tl_phase;
+    if (tl_depth++ == 0) ++acquisitions_, tl_since = now_us(), tl_hold_phase = tl_phase;
     return true;
 }
 

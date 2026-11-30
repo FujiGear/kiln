@@ -579,6 +579,65 @@ public sealed class VillagerHoldTests
     }
 
     [Fact]
+    public void RenewingTheSameHoldKeepsTheReturnInFlightAndTheNextReturnDue()
+    {
+        var (g, h) = Held(Basement);
+        g.GameTeleports(HisHome);
+        Look(g, h);
+        h.Start(V(), Basement, TimeSpan.FromMinutes(10));
+        Assert.Empty(g.GoTos);
+        g.Lands(Basement);
+        Look(g, h);
+
+        g.GameTeleports(HisHome);
+        Look(g, h);
+        Assert.Single(g.Returns);
+        h.Start(V(), Basement, TimeSpan.FromMinutes(10));
+        Look(g, h, 8);
+        Assert.Equal([Basement, Basement], g.Returns);
+    }
+
+    [Fact]
+    public void FrequentRenewalDoesNotPostponeTheRecoveryPoll()
+    {
+        var (g, h) = Held(Basement);
+        g.GameTeleports(HisHome);
+        Look(g, h);
+        g.Lands(Basement);
+        Look(g, h);
+
+        g.GameTeleports(HisHome);
+        Look(g, h);
+        Assert.Single(g.Returns);
+        for (var i = 0; i < 20; i++)
+        {
+            g.Now += VillagerHolds.PumpMs / 2;
+            h.Start(V(), Basement, TimeSpan.FromMinutes(10));
+            h.Pump();
+        }
+        Assert.Equal([Basement, Basement], g.Returns);
+    }
+
+    [Fact]
+    public void ARenewalThatSendsItsGoToStartsTheResendPaceAgain()
+    {
+        // off the spot by a chat: the hold's GoTo 4 s after the start, then every 4 s
+        var (g, h) = Held(Basement);
+        g.Positions[E] = Basement with { X = Basement.X + 12 };
+        Look(g, h, 4);
+        Assert.Single(g.GoTos);
+        Look(g, h, 3);
+        // the same spot again (Living Legends' next station cycle) sends its GoTo: the next one waits the full 4 s, as
+        // a first hold's does, not the second left of the hold it renews
+        h.Start(V(), Basement, TimeSpan.FromMinutes(10));
+        Assert.Equal(2, g.GoTos.Count);
+        Look(g, h, 3);
+        Assert.Equal(2, g.GoTos.Count);
+        Look(g, h);
+        Assert.Equal(3, g.GoTos.Count);
+    }
+
+    [Fact]
     public void WhereKilnsTeleportLandedCountsAsTheSpot()
     {
         var (g, h) = Held(Basement);
@@ -591,7 +650,7 @@ public sealed class VillagerHoldTests
         Assert.Single(g.Moved);
         // the same spot again (Living Legends' next station cycle): the landing still counts
         h.Start(V(), Basement, TimeSpan.FromMinutes(10));
-        g.GoTos.Clear();
+        Assert.Empty(g.GoTos);
         Look(g, h, 10);
         Assert.Empty(g.GoTos);
         // off it by a chat: walked back to the spot itself
@@ -639,5 +698,147 @@ public sealed class VillagerHoldTests
         Look(g2, h2);
         Assert.Equal([Spot], g2.Returns);
     }
-}
 
+    // ---- fix-hold-walk (dev.32): INT3g's lab saw a HoldAt villager idle at home, 7 m from his spot, for 2 min. Its cause was
+    // the lab's set-up (the spot 46 m up in the air in a new world; out/fix-hold-walk); these pin Kiln's side of it, and
+    // the unstuck step near a home, which shows the same symptom in a real game ----
+
+    // INT3g's lab: his home, the spot 7 m off it (home + 5, 0, +5), a second villager of the same pump held by a Follow
+    private static readonly WorldPosition LabHome = new(3806, 835, 1504), LabSpot = new(3811, 835, 1509);
+    private static readonly EntityId Follower = new(43);
+    private const uint FollowerNpc = 0xe66c53b5;
+
+    private static (Game G, VillagerHolds H) HeldAtTheLabSpot()
+    {
+        var g = new Game { Home = LabHome };
+        g.Positions[E] = LabHome;
+        g.States[E] = VillagerState.Idle;
+        g.Teleports[E] = 3;
+        g.Positions[Follower] = LabHome with { X = LabHome.X + 2 };
+        g.States[Follower] = VillagerState.Idle;
+        var h = g.Holds();
+        h.Start(V(), LabSpot, TimeSpan.FromMinutes(10));
+        h.Retain(Follower, FollowerNpc, VillagerHolds.ForFollow);
+        return (g, h);
+    }
+
+    [Fact]
+    public void IdleOffHisSpotHeGetsTheGoToEveryFourSecondsForTheWholeHold()
+    {
+        // guard (the managed half of INT3g's lab, pumped every server step for its 125 s): the GoTo at HoldAt, then one every
+        // ResendMs while he stands Idle off the spot; nothing else (no teleport moved him, so no event and no return)
+        var (g, h) = HeldAtTheLabSpot();
+        var start = g.Now;
+        while (g.Now - start < 125_000)
+        {
+            g.Now += 16;
+            h.Pump();
+        }
+        Assert.All(g.GoTos, x => Assert.Equal((Npc, LabSpot), x));
+        Assert.Equal(1 + 125_000 / (int)VillagerHolds.ResendMs, g.GoTos.Count);
+        Assert.Empty(g.Moved);
+        Assert.Empty(g.Returns);
+        Assert.True(h.IsHeld(E));
+        // and while the game's GoTo walks him (Roam) nothing is sent
+        g.GoTos.Clear();
+        g.States[E] = VillagerState.Roam;
+        Look(g, h, 20);
+        Assert.Empty(g.GoTos);
+    }
+
+    [Fact]
+    public void TheUnstuckStepsTeleportsNearHisHomeTakeHimToHisSpotToo()
+    {
+        // his walk to a spot 7 m from home makes no headway from the start: the game's unstuck step teleports him where he
+        // stands, then home, then to his bed, each a few centimetres or metres off. No teleport moved him 4 m, so Kiln saw
+        // none, sent the GoTo again every 4 s (each one continues the steps) and he stood at home for the whole hold
+        var (g, h) = HeldAtTheLabSpot();
+        g.GoTos.Clear();
+        Look(g, h, 2);
+        g.GameTeleports(LabHome with { X = LabHome.X + 0.2 });  // the first: where he stands
+        Look(g, h);
+        Assert.Empty(g.Moved);                                   // one alone is no move: a walk held up a moment goes on
+        Assert.Empty(g.Returns);
+        g.GameTeleports(LabHome);                                // the second: home, 0.2 m off
+        Look(g, h);
+        var m = Assert.Single(g.Moved);
+        Assert.Equal(VillagerHoldMove.Home, m.Reason);
+        Assert.Equal(LabSpot, m.Spot);
+        Assert.Equal(LabHome, m.To);
+        Assert.True(m.Return);
+        Assert.Equal([LabSpot], g.Returns);                      // the engine's teleport to his spot
+        g.Lands(LabSpot);
+        Look(g, h, 10);
+        Assert.Single(g.Moved);
+        Assert.Single(g.Returns);
+        Assert.True(h.IsHeld(E));
+        Assert.Empty(g.Released);
+    }
+
+    [Fact]
+    public void TwoOfTheStepsTeleportsBetweenTwoLooksCountAsTwo()
+    {
+        var (g, h) = HeldAtTheLabSpot();
+        Look(g, h);
+        g.GameTeleports(LabHome with { X = LabHome.X + 0.1 });   // in place, then home within one second
+        g.GameTeleports(LabHome);
+        Look(g, h);
+        Assert.Equal(VillagerHoldMove.Home, Assert.Single(g.Moved).Reason);
+        Assert.Equal([LabSpot], g.Returns);
+        // the counter is a byte: 255 -> 1 is two more as well
+        var (g2, h2) = HeldAtTheLabSpot();
+        g2.Teleports[E] = 255;
+        h2.Start(V(), new WorldPosition(3830, 835, 1509), TimeSpan.FromMinutes(10));  // another spot: read afresh
+        Look(g2, h2);
+        g2.Positions[E] = LabHome with { Z = LabHome.Z + 0.3 };
+        g2.Teleports[E] = 1;
+        Look(g2, h2);
+        Assert.Single(g2.Moved);
+    }
+
+    [Fact]
+    public void AStepTeleportThenHisArrivalStartsTheCountAgain()
+    {
+        // the game's steps go back to 0 when a walk reaches its target: so does Kiln's count
+        var (g, h) = HeldAtTheLabSpot();
+        var onTheWay = LabHome with { X = LabHome.X + 2 };
+        g.Positions[E] = onTheWay;
+        Look(g, h);
+        g.GameTeleports(onTheWay with { Z = onTheWay.Z + 0.3 });  // held up a moment
+        Look(g, h);
+        g.Positions[E] = LabSpot with { X = LabSpot.X - 1 };       // walked on and arrived
+        Look(g, h, 3);
+        g.Positions[E] = onTheWay;                                 // a neighbour's call took him off it again
+        Look(g, h);
+        g.GameTeleports(onTheWay with { Z = onTheWay.Z - 0.3 });  // the first of a new run
+        Look(g, h);
+        Assert.Empty(g.Moved);
+        Assert.Empty(g.Returns);
+        // a teleport on the spot is none of them
+        var (g2, h2) = HeldAtTheLabSpot();
+        g2.Positions[E] = LabSpot;
+        Look(g2, h2);
+        g2.GameTeleports(LabSpot with { X = LabSpot.X + 0.5 });
+        Look(g2, h2);
+        g2.Positions[E] = onTheWay;
+        Look(g2, h2);
+        g2.GameTeleports(onTheWay with { Z = onTheWay.Z + 0.2 });
+        Look(g2, h2);
+        Assert.Empty(g2.Moved);
+    }
+
+    [Fact]
+    public void RenewingTheSameHoldKeepsTheStepsCounted()
+    {
+        // R5-04's renewal (Living Legends' next station cycle) carries the count over, as the game's steps carry over
+        var (g, h) = HeldAtTheLabSpot();
+        Look(g, h);
+        g.GameTeleports(LabHome with { X = LabHome.X + 0.2 });
+        Look(g, h);
+        h.Start(V(), LabSpot, TimeSpan.FromMinutes(10));
+        g.GameTeleports(LabHome);
+        Look(g, h);
+        Assert.Single(g.Moved);
+        Assert.Equal([LabSpot], g.Returns);
+    }
+}

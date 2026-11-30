@@ -22,6 +22,9 @@ pub enum LogKind {
     Sigdb,
     Crash,
     Other,
+    /// The launcher's own `<data>/logs/launcher.log` (kiln#164): the launcher lists it with a game's logs; never a file
+    /// of a game folder.
+    Launcher,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

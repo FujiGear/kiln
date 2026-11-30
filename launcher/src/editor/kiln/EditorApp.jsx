@@ -10,7 +10,7 @@ import { Undo2, Redo2 } from 'lucide-react';
 import { api } from '../src/platform.js';
 import { t, useLanguage } from '../../i18n';
 import { dataHora, definirIdioma, assinarIdioma } from '../src/i18n.js';
-import { canSave, canUndo, canRedo, undo, redo, historyTitle, startHistoryControls, discard, mutationsBlocked, openSave, readOnly, restoreBackup, saveModel, setModel, setStatus, startSession, useSession } from './session.js';
+import { canSave, canUndo, canRedo, undo, redo, historyTitle, levelResetNote, startHistoryControls, discard, mutationsBlocked, openSave, readOnly, restoreBackup, saveModel, setModel, setStatus, startSession, useSession } from './session.js';
 import Equipment from './Equipment.jsx';
 import Inventory from './Inventory.jsx';
 import Storage, { StorageRestoreWarning } from './Storage.jsx';
@@ -90,7 +90,10 @@ export default function EditorApp() {
   const browse = async () => { const path = await api.browseSave(); if (path) open(path); };
   const save = async () => {
     const r = await saveModel();
-    if (r === 'saved') toast.ok(t('editor.page.saved'), t('editor.page.savedHint'));
+    // a saved level the game resets when it makes the item (kiln/levels.js) is said, never a silent "Saved"
+    const resets = r === 'saved' && levelResetNote(useSession.getState().model);
+    if (resets) toast.info(t('editor.page.saved'), `${resets} ${t('editor.page.savedHint')}`);
+    else if (r === 'saved') toast.ok(t('editor.page.saved'), t('editor.page.savedHint'));
     if (r === 'skills') setTab('skills');
   };
   const ok = canSave(s);

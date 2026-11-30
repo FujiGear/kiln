@@ -15,8 +15,8 @@
 //  - Since 0.2.0-dev.32 (Living Legends #44): the game's own unstuck step teleports a villager whose walk makes no
 //    headway (in place, then home, then to his bed), whatever holds him, and a spot his walk cannot reach makes every
 //    resent GoTo such a walk. Kiln sees a teleport of a held villager (his TeleportCount changed, or a jump) that took him
-//    off his spot, posts VillagerHoldMovedEvent, and takes him back to the spot with the engine's teleport unless a
-//    handler said no.
+//    off his spot (since fix-hold-walk also the second of the step's small ones in a row: a spot near his home), posts
+//    VillagerHoldMovedEvent, and takes him back to the spot with the engine's teleport unless a handler said no.
 // Evidence: docs/re/creatures.md §18 (the worker, the interrupt pass, the way home, the unstuck step). Docs:
 // docs/kiln/services/npcs.md.
 using System.Runtime.InteropServices;
@@ -46,7 +46,8 @@ public sealed partial class Villager
     /// villager takes it.</para>
     /// <para>The game's unstuck step (since 0.2.0-dev.32, mod API 0.2.33): a villager whose walk makes no headway for about
     /// a second (a spot his walk cannot reach, behind a wall, in a cellar) is teleported by the game, in place, then home,
-    /// then to his bed. When a teleport takes a held villager off the spot, Kiln posts
+    /// then to his bed. When a teleport takes a held villager off the spot, or two of the step's teleports in a row leave
+    /// him off it (a spot near his home, where "home" moves him only a few metres), Kiln posts
     /// <see cref="VillagerHoldMovedEvent"/> and then takes him back to the spot with the engine's teleport (at most once
     /// every 10 s), unless a handler set <see cref="VillagerHoldMovedEvent.Return"/> to false; the hold goes on either
     /// way. Where that teleport lands (the game's ground search) counts as the spot from then on.</para>
@@ -120,8 +121,16 @@ internal sealed class VillagerHolds
     public const long PumpMs = 1000, ResendMs = 4000;
     public static readonly TimeSpan MaxHold = TimeSpan.FromDays(1);
     /// <summary>Since 0.2.0-dev.32 (Living Legends #44): a teleport that moves a held villager less than this (the unstuck
-    /// step's first teleport, where he stands) is no move.</summary>
+    /// step's first teleport, where he stands) is no move by itself; see <see cref="StuckTeleports"/>.</summary>
     public const double MovedMetres = Villagers.HoldRadius;
+    /// <summary>Since 0.2.0-dev.32 (fix-hold-walk): this many of the game's teleports off the spot since he last stood on it,
+    /// each less than <see cref="MovedMetres"/>, are a move too. The unstuck step acts only on a walk that makes no headway,
+    /// and its steps (in place, home, his bed) go back to the start only when a walk arrives: a spot near his home makes
+    /// its "home" a few metres or centimetres, so none moved him 4 m and he would stand at home for the whole hold, every
+    /// resent GoTo feeding the steps. One alone stays no move: a walk held up a moment goes on and arrives. (A spot with
+    /// no path node near it, in the air or in rock, is another thing: the game's walk ends at once where he stands, no
+    /// teleport, nothing for Kiln to see; fix-hold-walk's lab, out/fix-hold-walk.)</summary>
+    public const int StuckTeleports = 2;
     /// <summary>Without his TeleportCount: more than this between two looks at most <see cref="JumpMs"/> apart is a
     /// teleport (a villager walks a few metres a second, also with a speed factor).</summary>
     public const double JumpMetres = 12;
@@ -194,6 +203,7 @@ internal sealed class VillagerHolds
         public WorldPosition? Landing; // where that teleport landed, when the ground search put him off the spot
         public bool ReturnDue;         // a move Kiln takes him back from, waiting for ReturnMs
         public long NextReturnMs;
+        public int Stuck;              // since fix-hold-walk: the game's small teleports off the spot since he stood on it
     }
 
     private sealed class Held
@@ -244,18 +254,26 @@ internal sealed class VillagerHolds
         End(v.Entity);
         var now = Clock();
         var mod = CurrentMod();
+        var at = PositionOf(v.Entity);
         var spot = new Spot
         {
             V = v, At = target, UntilMs = hold == Timeout.InfiniteTimeSpan ? long.MaxValue : now + (long)hold.TotalMilliseconds,
-            NextMs = now + PumpMs, ResendAtMs = now + ResendMs, Mod = mod,
-            Last = PositionOf(v.Entity), LastMs = now, Teleports = TeleportsOf(v.Entity),
+            NextMs = again?.NextMs ?? now + PumpMs, ResendAtMs = again?.ResendAtMs ?? now + ResendMs, Mod = mod,
+            Last = again?.Last ?? at, LastMs = again?.LastMs ?? now,
+            Teleports = again is null ? TeleportsOf(v.Entity) : again.Teleports,
             Landing = again?.Landing, NextReturnMs = again?.NextReturnMs ?? 0, Moving = again?.Moving,
+            ReturnDue = again?.ReturnDue ?? false, Stuck = again?.Stuck ?? 0,
         };
         Retain(v.Entity, v.NpcId, ForSpot);
         _held[v.Entity].Spot = spot;
         if (mod != null && _hooked.Add(mod)) mod.Retiring += () => Retire(mod);
         Reach(spot);
-        SendGoTo(v.NpcId, target);
+        if (spot.Moving is null && !spot.ReturnDue &&
+            !(spot.Landing is { } landing && at is { } current && On(current, landing)))
+        {
+            SendGoTo(v.NpcId, target);
+            spot.ResendAtMs = now + ResendMs;  // a GoTo sent here starts the resend pace again, as a first hold's does
+        }
     }
 
     private int _stopHooked;
@@ -422,6 +440,7 @@ internal sealed class VillagerHolds
             if (On(at, s.At) || (s.Landing is { } l && On(at, l)))
             {
                 s.ReturnDue = false;
+                s.Stuck = 0;  // there: as the game's steps start again once a walk arrives
                 if (On(at, s.At)) s.Landing = null;
                 continue;
             }
@@ -473,14 +492,18 @@ internal sealed class VillagerHolds
         var count = TeleportsOf(e);
         var last = s.Last;
         var jumped = last is { } p && count is null && s.Teleports is null && now - s.LastMs <= JumpMs && p.DistanceTo(at) > JumpMetres;
-        var teleported = count is { } c && s.Teleports is { } t ? c != t : jumped;
+        // the teleports since the last look (TeleportCount.counter is a byte: it wraps)
+        var teleports = count is { } c && s.Teleports is { } t ? (c - t) & 0xff : jumped ? 1 : 0;
         s.Teleports = count;
         s.Last = at;
         s.LastMs = now;
-        // a teleport that left him on the spot (or where Kiln's landed him), or barely moved him, is none of this
-        if (!teleported || last is not { } from || from.DistanceTo(at) < MovedMetres || On(at, s.At) ||
-            (s.Landing is { } l && On(at, l)))
-            return true;
+        // a teleport that left him on the spot (or where Kiln's landed him) is none of this
+        if (teleports == 0 || last is not { } from || On(at, s.At) || (s.Landing is { } l && On(at, l))) return true;
+        // one that barely moved him (the unstuck step's teleport where he stands, or to a home or bed a few metres off) is
+        // none by itself: his walk to the spot made no headway, and the second such since he last stood on the spot is a
+        // move (since fix-hold-walk: a spot near his home, where "home" moved him a few centimetres)
+        if (from.DistanceTo(at) < MovedMetres && (s.Stuck += teleports) < StuckTeleports) return true;
+        s.Stuck = 0;
         var home = HomeOf(s.V);
         var reason = home is { } hp && hp.DistanceTo(at) <= HomeMetres ? VillagerHoldMove.Home : VillagerHoldMove.Elsewhere;
         // a spot beyond a leash Kiln could not widen (NoWiden): the game's way home would take him straight back, so

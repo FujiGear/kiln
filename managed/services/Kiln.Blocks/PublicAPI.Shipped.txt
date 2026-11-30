@@ -2622,6 +2622,8 @@ Kiln.NpcControl.MoveTo(Kiln.WorldPosition to, bool run = false) -> void
 Kiln.NpcControl.Name.get -> string!
 Kiln.NpcControl.PerceptionPolicy.get -> Kiln.NpcPerceptionPolicy!
 Kiln.NpcControl.PerceptionStats.get -> Kiln.NpcPerceptionStats!
+Kiln.NpcControl.Pet.get -> Kiln.PetSnapshot?
+Kiln.NpcControl.PetOwner.get -> Kiln.EntityId
 Kiln.NpcControl.Pose(Kiln.AnimState! state) -> void
 Kiln.NpcControl.Position.get -> Kiln.WorldPosition?
 Kiln.NpcControl.Seen.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
@@ -2634,6 +2636,40 @@ Kiln.NpcControl.View.get -> Kiln.NpcView!
 Kiln.NpcEffectOn
 Kiln.NpcEffectOn.Self = 1 -> Kiln.NpcEffectOn
 Kiln.NpcEffectOn.Target = 0 -> Kiln.NpcEffectOn
+Kiln.NpcLineContext
+Kiln.NpcLineContext.<Clone>$() -> Kiln.NpcLineContext!
+Kiln.NpcLineContext.Deconstruct(out Kiln.EntityId Npc, out Kiln.EntityId Player, out Kiln.NpcLineKind Kind, out int Opens, out int Last, out int Lines) -> void
+Kiln.NpcLineContext.Equals(Kiln.NpcLineContext? other) -> bool
+Kiln.NpcLineContext.Kind.get -> Kiln.NpcLineKind
+Kiln.NpcLineContext.Kind.init -> void
+Kiln.NpcLineContext.Last.get -> int
+Kiln.NpcLineContext.Last.init -> void
+Kiln.NpcLineContext.Lines.get -> int
+Kiln.NpcLineContext.Lines.init -> void
+Kiln.NpcLineContext.Npc.get -> Kiln.EntityId
+Kiln.NpcLineContext.Npc.init -> void
+Kiln.NpcLineContext.NpcLineContext(Kiln.EntityId Npc, Kiln.EntityId Player, Kiln.NpcLineKind Kind, int Opens, int Last, int Lines) -> void
+Kiln.NpcLineContext.Opens.get -> int
+Kiln.NpcLineContext.Opens.init -> void
+Kiln.NpcLineContext.Player.get -> Kiln.EntityId
+Kiln.NpcLineContext.Player.init -> void
+Kiln.NpcLineKind
+Kiln.NpcLineKind.Farewell = 1 -> Kiln.NpcLineKind
+Kiln.NpcLineKind.Greeting = 0 -> Kiln.NpcLineKind
+Kiln.NpcLineKind.MenuLine = 2 -> Kiln.NpcLineKind
+Kiln.NpcLines
+Kiln.NpcLines.Clear() -> void
+Kiln.NpcLines.Kind.get -> Kiln.NpcLineKind
+Kiln.NpcLines.ModId.get -> string!
+Kiln.NpcLines.Mode.get -> Kiln.SpeechMode
+Kiln.NpcLines.Npc.get -> Kiln.EntityId
+Kiln.NpcLines.Pick.get -> Kiln.SpeechPick!
+Kiln.NpcLines.Pick.set -> void
+Kiln.NpcLines.Priority.get -> int
+Kiln.NpcLines.Priority.set -> void
+Kiln.NpcLines.Refresh() -> void
+Kiln.NpcLines.Replace(System.Collections.Generic.IEnumerable<Kiln.UiText!>! lines) -> Kiln.SpeechResult!
+Kiln.NpcLines.Replace(params string![]! lines) -> Kiln.SpeechResult!
 Kiln.NpcMotionBinding
 Kiln.NpcMotionBinding.<Clone>$() -> Kiln.NpcMotionBinding!
 Kiln.NpcMotionBinding.Deconstruct(out Kiln.NpcMotionRole Role, out int Variant, out Kiln.AnimState! State, out System.Guid? InteractionKey) -> void
@@ -2735,14 +2771,53 @@ Kiln.NpcPlace.Once.get -> bool
 Kiln.NpcPlace.Once.init -> void
 Kiln.NpcSpeech
 Kiln.NpcSpeech.Clear() -> void
+Kiln.NpcSpeech.Kind.get -> Kiln.NpcLineKind
 Kiln.NpcSpeech.ModId.get -> string!
 Kiln.NpcSpeech.Mode.get -> Kiln.SpeechMode
 Kiln.NpcSpeech.Npc.get -> Kiln.EntityId
+Kiln.NpcSpeech.Pick.get -> Kiln.SpeechPick!
+Kiln.NpcSpeech.Pick.set -> void
 Kiln.NpcSpeech.Priority.get -> int
 Kiln.NpcSpeech.Priority.set -> void
+Kiln.NpcSpeech.Refresh() -> void
 Kiln.NpcSpeech.Replace(System.Collections.Generic.IEnumerable<Kiln.UiText!>! lines) -> Kiln.SpeechResult!
 Kiln.NpcSpeech.Replace(params string![]! lines) -> Kiln.SpeechResult!
 Kiln.NpcSpeech.Suppress() -> Kiln.SpeechResult!
+Kiln.NpcTopic
+Kiln.NpcTopic.<Clone>$() -> Kiln.NpcTopic!
+Kiln.NpcTopic.Close.get -> bool
+Kiln.NpcTopic.Close.init -> void
+Kiln.NpcTopic.Equals(Kiln.NpcTopic? other) -> bool
+Kiln.NpcTopic.Hint.get -> Kiln.NpcTopicHint
+Kiln.NpcTopic.Hint.init -> void
+Kiln.NpcTopic.Id.get -> string!
+Kiln.NpcTopic.Label.get -> Kiln.UiText!
+Kiln.NpcTopic.NpcTopic(string! id, Kiln.UiText! label) -> void
+Kiln.NpcTopic.NpcTopic(string! id, string! label) -> void
+Kiln.NpcTopic.OnPick.get -> System.Action<Kiln.NpcTopicContext!>?
+Kiln.NpcTopic.OnPick.init -> void
+Kiln.NpcTopic.Reply.get -> Kiln.UiText?
+Kiln.NpcTopic.Reply.init -> void
+Kiln.NpcTopicContext
+Kiln.NpcTopicContext.ModId.get -> string!
+Kiln.NpcTopicContext.Npc.get -> Kiln.EntityId
+Kiln.NpcTopicContext.Player.get -> Kiln.EntityId
+Kiln.NpcTopicContext.Reply(Kiln.UiText! text) -> Kiln.SpeechResult!
+Kiln.NpcTopicContext.Reply(string! text) -> Kiln.SpeechResult!
+Kiln.NpcTopicContext.Topic.get -> Kiln.NpcTopic!
+Kiln.NpcTopicHint
+Kiln.NpcTopicHint.Attention = 2 -> Kiln.NpcTopicHint
+Kiln.NpcTopicHint.Hint = 1 -> Kiln.NpcTopicHint
+Kiln.NpcTopicHint.MainQuest = 3 -> Kiln.NpcTopicHint
+Kiln.NpcTopicHint.None = 0 -> Kiln.NpcTopicHint
+Kiln.NpcTopics
+Kiln.NpcTopics.Add(Kiln.NpcTopic! topic) -> Kiln.SpeechResult!
+Kiln.NpcTopics.Clear() -> void
+Kiln.NpcTopics.List.get -> System.Collections.Generic.IReadOnlyList<Kiln.NpcTopic!>!
+Kiln.NpcTopics.ModId.get -> string!
+Kiln.NpcTopics.Npc.get -> Kiln.EntityId
+Kiln.NpcTopics.Remove(string! id) -> Kiln.SpeechResult!
+Kiln.NpcTopics.Set(params Kiln.NpcTopic![]! topics) -> Kiln.SpeechResult!
 Kiln.Npcs
 Kiln.ObjectiveBlock
 Kiln.ObjectiveBlock.<Clone>$() -> Kiln.ObjectiveBlock!
@@ -2918,6 +2993,30 @@ Kiln.PerkRef.PerkRef() -> void
 Kiln.PerkRef.PerkRef(string? Value) -> void
 Kiln.PerkRef.Value.get -> string?
 Kiln.PerkRef.Value.init -> void
+Kiln.PetBlock
+Kiln.PetBlock.<Clone>$() -> Kiln.PetBlock!
+Kiln.PetBlock.Creature.get -> Kiln.PartRef<Kiln.CreatureBlock!>!
+Kiln.PetBlock.Creature.init -> void
+Kiln.PetBlock.Downed.get -> Kiln.PetDownedPolicy!
+Kiln.PetBlock.Downed.init -> void
+Kiln.PetBlock.Equals(Kiln.PetBlock? other) -> bool
+Kiln.PetBlock.Hud.get -> Kiln.PetHudPolicy!
+Kiln.PetBlock.Hud.init -> void
+Kiln.PetBlock.Level.get -> Kiln.PetLevelPolicy!
+Kiln.PetBlock.Level.init -> void
+Kiln.PetBlock.Limits.get -> Kiln.PetLimits!
+Kiln.PetBlock.Limits.init -> void
+Kiln.PetBlock.Movement.get -> Kiln.PetMovementPolicy!
+Kiln.PetBlock.Movement.init -> void
+Kiln.PetBlock.Name.get -> string?
+Kiln.PetBlock.Name.init -> void
+Kiln.PetBlock.PetBlock() -> void
+Kiln.PetBlock.Revive.get -> Kiln.ReviveBlock!
+Kiln.PetBlock.Revive.init -> void
+Kiln.PetBlock.Targets.get -> Kiln.PetTargetPolicy!
+Kiln.PetBlock.Targets.init -> void
+Kiln.PetBlock.Was.get -> string?
+Kiln.PetBlock.Was.init -> void
 Kiln.Place
 Kiln.Place.Category.get -> string!
 Kiln.Place.Contains(Kiln.WorldPosition position) -> bool
@@ -3330,6 +3429,35 @@ Kiln.RetargetPose.At.init -> void
 Kiln.RetargetPose.Deconstruct(out string! Animation, out double At) -> void
 Kiln.RetargetPose.Equals(Kiln.RetargetPose? other) -> bool
 Kiln.RetargetPose.RetargetPose(string! Animation, double At = 0) -> void
+Kiln.ReviveBlock
+Kiln.ReviveBlock.<Clone>$() -> Kiln.ReviveBlock!
+Kiln.ReviveBlock.Allowed.get -> bool
+Kiln.ReviveBlock.Allowed.init -> void
+Kiln.ReviveBlock.CancelOnMovement.get -> bool
+Kiln.ReviveBlock.CancelOnMovement.init -> void
+Kiln.ReviveBlock.CancelOnObservedOwnerDamage.get -> bool
+Kiln.ReviveBlock.CancelOnObservedOwnerDamage.init -> void
+Kiln.ReviveBlock.ChannelDuration.get -> System.TimeSpan
+Kiln.ReviveBlock.ChannelDuration.init -> void
+Kiln.ReviveBlock.Cost.get -> Kiln.ReviveCostBlock?
+Kiln.ReviveBlock.Cost.init -> void
+Kiln.ReviveBlock.Equals(Kiln.ReviveBlock? other) -> bool
+Kiln.ReviveBlock.HealthFraction.get -> double
+Kiln.ReviveBlock.HealthFraction.init -> void
+Kiln.ReviveBlock.MaxOwnerDisplacement.get -> double
+Kiln.ReviveBlock.MaxOwnerDisplacement.init -> void
+Kiln.ReviveBlock.RangeMeters.get -> double
+Kiln.ReviveBlock.RangeMeters.init -> void
+Kiln.ReviveBlock.ReviveBlock() -> void
+Kiln.ReviveCostBlock
+Kiln.ReviveCostBlock.<Clone>$() -> Kiln.ReviveCostBlock!
+Kiln.ReviveCostBlock.Count.get -> int
+Kiln.ReviveCostBlock.Count.init -> void
+Kiln.ReviveCostBlock.Deconstruct(out Kiln.ItemRef Item, out int Count) -> void
+Kiln.ReviveCostBlock.Equals(Kiln.ReviveCostBlock? other) -> bool
+Kiln.ReviveCostBlock.Item.get -> Kiln.ItemRef
+Kiln.ReviveCostBlock.Item.init -> void
+Kiln.ReviveCostBlock.ReviveCostBlock(Kiln.ItemRef Item, int Count = 1) -> void
 Kiln.RewardBlock
 Kiln.RewardBlock.<Clone>$() -> Kiln.RewardBlock!
 Kiln.RewardBlock.Equals(Kiln.RewardBlock? other) -> bool
@@ -3789,6 +3917,7 @@ Kiln.SpeechMode
 Kiln.SpeechMode.Game = 0 -> Kiln.SpeechMode
 Kiln.SpeechMode.Replace = 2 -> Kiln.SpeechMode
 Kiln.SpeechMode.Suppress = 1 -> Kiln.SpeechMode
+Kiln.SpeechPick
 Kiln.SpeechResult
 Kiln.SpeechResult.<Clone>$() -> Kiln.SpeechResult!
 Kiln.SpeechResult.Deconstruct(out bool Ok, out string? Reason) -> void
@@ -4557,6 +4686,52 @@ Kiln.TalkGoal.Node.init -> void
 Kiln.TalkGoal.Npc.get -> string!
 Kiln.TalkGoal.Npc.init -> void
 Kiln.TalkGoal.TalkGoal() -> void
+Kiln.TamingBlock
+Kiln.TamingBlock.<Clone>$() -> Kiln.TamingBlock!
+Kiln.TamingBlock.Creatures.get -> System.Collections.Generic.IReadOnlyList<Kiln.PartRef<Kiln.CreatureBlock!>!>!
+Kiln.TamingBlock.Creatures.init -> void
+Kiln.TamingBlock.Equals(Kiln.TamingBlock? other) -> bool
+Kiln.TamingBlock.HoldRefunds.get -> System.TimeSpan
+Kiln.TamingBlock.HoldRefunds.init -> void
+Kiln.TamingBlock.InactivityTimeout.get -> System.TimeSpan
+Kiln.TamingBlock.InactivityTimeout.init -> void
+Kiln.TamingBlock.MaxAttemptDuration.get -> System.TimeSpan
+Kiln.TamingBlock.MaxAttemptDuration.init -> void
+Kiln.TamingBlock.Pet.get -> Kiln.PartRef<Kiln.PetBlock!>?
+Kiln.TamingBlock.Pet.init -> void
+Kiln.TamingBlock.RangeMeters.get -> double
+Kiln.TamingBlock.RangeMeters.init -> void
+Kiln.TamingBlock.Refund.get -> Kiln.TamingRefundPolicy
+Kiln.TamingBlock.Refund.init -> void
+Kiln.TamingBlock.RemoveTarget.get -> bool
+Kiln.TamingBlock.RemoveTarget.init -> void
+Kiln.TamingBlock.RequireThresholdUntilCommit.get -> bool
+Kiln.TamingBlock.RequireThresholdUntilCommit.init -> void
+Kiln.TamingBlock.Steps.get -> System.Collections.Generic.IReadOnlyList<Kiln.TamingStepBlock!>!
+Kiln.TamingBlock.Steps.init -> void
+Kiln.TamingBlock.SummonPet.get -> bool
+Kiln.TamingBlock.SummonPet.init -> void
+Kiln.TamingBlock.TamingBlock() -> void
+Kiln.TamingBlock.Was.get -> string?
+Kiln.TamingBlock.Was.init -> void
+Kiln.TamingStepBlock
+Kiln.TamingStepBlock.<Clone>$() -> Kiln.TamingStepBlock!
+Kiln.TamingStepBlock.AllowBreak.get -> bool?
+Kiln.TamingStepBlock.AllowBreak.init -> void
+Kiln.TamingStepBlock.Count.get -> int?
+Kiln.TamingStepBlock.Count.init -> void
+Kiln.TamingStepBlock.Equals(Kiln.TamingStepBlock? other) -> bool
+Kiln.TamingStepBlock.Item.get -> Kiln.ItemRef?
+Kiln.TamingStepBlock.Item.init -> void
+Kiln.TamingStepBlock.Kind.get -> string!
+Kiln.TamingStepBlock.Kind.init -> void
+Kiln.TamingStepBlock.MaxHealthFraction.get -> double?
+Kiln.TamingStepBlock.MaxHealthFraction.init -> void
+Kiln.TamingStepBlock.Steps.get -> int?
+Kiln.TamingStepBlock.Steps.init -> void
+Kiln.TamingStepBlock.TamingStepBlock() -> void
+Kiln.TamingStepBlock.Wear.get -> int?
+Kiln.TamingStepBlock.Wear.init -> void
 Kiln.TemplateRef
 Kiln.TemplateRef.Deconstruct(out string! Value) -> void
 Kiln.TemplateRef.Equals(Kiln.TemplateRef other) -> bool
@@ -5766,6 +5941,8 @@ const Kiln.Crafting.SourcesCapability = "crafting.sources" -> string!
 const Kiln.Notices.Capability = "ui.notices" -> string!
 const Kiln.Notices.MaxTextBytes = 512 -> int
 const Kiln.Notices.PerPlayerBurst = 4 -> int
+const Kiln.NpcTopic.MaxIdLength = 64 -> int
+const Kiln.NpcTopics.MaxTopics = 16 -> int
 const Kiln.Places.Capability = "world.places" -> string!
 const Kiln.Stations.ControlCapability = "stations.control" -> string!
 const Kiln.Stations.CraftSourcesCapability = "stations.craft_sources" -> string!
@@ -6208,6 +6385,10 @@ override Kiln.NpcBodyBuildChangedEvent.ToString() -> string!
 override Kiln.NpcBodyBuildResult.Equals(object? obj) -> bool
 override Kiln.NpcBodyBuildResult.GetHashCode() -> int
 override Kiln.NpcBodyBuildResult.ToString() -> string!
+override Kiln.NpcLineContext.Equals(object? obj) -> bool
+override Kiln.NpcLineContext.GetHashCode() -> int
+override Kiln.NpcLineContext.ToString() -> string!
+override Kiln.NpcLines.ToString() -> string!
 override Kiln.NpcMotionBinding.Equals(object? obj) -> bool
 override Kiln.NpcMotionBinding.GetHashCode() -> int
 override Kiln.NpcMotionBinding.ToString() -> string!
@@ -6224,6 +6405,11 @@ override Kiln.NpcPlace.Equals(object? obj) -> bool
 override Kiln.NpcPlace.GetHashCode() -> int
 override Kiln.NpcPlace.ToString() -> string!
 override Kiln.NpcSpeech.ToString() -> string!
+override Kiln.NpcTopic.Equals(object? obj) -> bool
+override Kiln.NpcTopic.GetHashCode() -> int
+override Kiln.NpcTopic.ToString() -> string!
+override Kiln.NpcTopicContext.ToString() -> string!
+override Kiln.NpcTopics.ToString() -> string!
 override Kiln.ObjectiveBlock.Equals(object? obj) -> bool
 override Kiln.ObjectiveBlock.GetHashCode() -> int
 override Kiln.ObjectiveBlock.ToString() -> string!
@@ -6244,6 +6430,9 @@ override Kiln.PerkBlock.GetHashCode() -> int
 override Kiln.PerkBlock.ToString() -> string!
 override Kiln.PerkRef.GetHashCode() -> int
 override Kiln.PerkRef.ToString() -> string!
+override Kiln.PetBlock.Equals(object? obj) -> bool
+override Kiln.PetBlock.GetHashCode() -> int
+override Kiln.PetBlock.ToString() -> string!
 override Kiln.Place.ToString() -> string!
 override Kiln.PlaceBlock.Equals(object? obj) -> bool
 override Kiln.PlaceBlock.GetHashCode() -> int
@@ -6314,6 +6503,12 @@ override Kiln.RetargetBlock.ToString() -> string!
 override Kiln.RetargetPose.Equals(object? obj) -> bool
 override Kiln.RetargetPose.GetHashCode() -> int
 override Kiln.RetargetPose.ToString() -> string!
+override Kiln.ReviveBlock.Equals(object? obj) -> bool
+override Kiln.ReviveBlock.GetHashCode() -> int
+override Kiln.ReviveBlock.ToString() -> string!
+override Kiln.ReviveCostBlock.Equals(object? obj) -> bool
+override Kiln.ReviveCostBlock.GetHashCode() -> int
+override Kiln.ReviveCostBlock.ToString() -> string!
 override Kiln.RewardBlock.Equals(object? obj) -> bool
 override Kiln.RewardBlock.GetHashCode() -> int
 override Kiln.RewardBlock.ToString() -> string!
@@ -6452,6 +6647,7 @@ override Kiln.SpawnBlock.ToString() -> string!
 override Kiln.SpawnShape.Equals(object? obj) -> bool
 override Kiln.SpawnShape.GetHashCode() -> int
 override Kiln.SpawnShape.ToString() -> string!
+override Kiln.SpeechPick.ToString() -> string!
 override Kiln.SpeechResult.Equals(object? obj) -> bool
 override Kiln.SpeechResult.GetHashCode() -> int
 override Kiln.SpeechResult.ToString() -> string!
@@ -6564,6 +6760,12 @@ override Kiln.TalentTreeBlock.ToString() -> string!
 override Kiln.TalkGoal.Equals(object? obj) -> bool
 override Kiln.TalkGoal.GetHashCode() -> int
 override Kiln.TalkGoal.ToString() -> string!
+override Kiln.TamingBlock.Equals(object? obj) -> bool
+override Kiln.TamingBlock.GetHashCode() -> int
+override Kiln.TamingBlock.ToString() -> string!
+override Kiln.TamingStepBlock.Equals(object? obj) -> bool
+override Kiln.TamingStepBlock.GetHashCode() -> int
+override Kiln.TamingStepBlock.ToString() -> string!
 override Kiln.TemplateRef.GetHashCode() -> int
 override Kiln.TemplateRef.ToString() -> string!
 override Kiln.TerrainBrushBlock.Equals(object? obj) -> bool
@@ -7410,6 +7612,8 @@ static Kiln.NpcBodies.Status(Kiln.BlockHandle<Kiln.NpcBlock!>! npc) -> Kiln.NpcB
 static Kiln.NpcBodies.Status(string! qualifiedBlockKey) -> Kiln.NpcBodyBuildResult!
 static Kiln.NpcBodyBuildResult.operator !=(Kiln.NpcBodyBuildResult? left, Kiln.NpcBodyBuildResult? right) -> bool
 static Kiln.NpcBodyBuildResult.operator ==(Kiln.NpcBodyBuildResult? left, Kiln.NpcBodyBuildResult? right) -> bool
+static Kiln.NpcLineContext.operator !=(Kiln.NpcLineContext? left, Kiln.NpcLineContext? right) -> bool
+static Kiln.NpcLineContext.operator ==(Kiln.NpcLineContext? left, Kiln.NpcLineContext? right) -> bool
 static Kiln.NpcMotionBinding.operator !=(Kiln.NpcMotionBinding? left, Kiln.NpcMotionBinding? right) -> bool
 static Kiln.NpcMotionBinding.operator ==(Kiln.NpcMotionBinding? left, Kiln.NpcMotionBinding? right) -> bool
 static Kiln.NpcMotionsBlock.operator !=(Kiln.NpcMotionsBlock? left, Kiln.NpcMotionsBlock? right) -> bool
@@ -7420,14 +7624,21 @@ static Kiln.NpcPerceptionStats.operator !=(Kiln.NpcPerceptionStats? left, Kiln.N
 static Kiln.NpcPerceptionStats.operator ==(Kiln.NpcPerceptionStats? left, Kiln.NpcPerceptionStats? right) -> bool
 static Kiln.NpcPlace.operator !=(Kiln.NpcPlace? left, Kiln.NpcPlace? right) -> bool
 static Kiln.NpcPlace.operator ==(Kiln.NpcPlace? left, Kiln.NpcPlace? right) -> bool
+static Kiln.NpcTopic.operator !=(Kiln.NpcTopic? left, Kiln.NpcTopic? right) -> bool
+static Kiln.NpcTopic.operator ==(Kiln.NpcTopic? left, Kiln.NpcTopic? right) -> bool
 static Kiln.Npcs.Available.get -> bool
 static Kiln.Npcs.CanSpeak(Kiln.EntityId npc) -> bool
+static Kiln.Npcs.Farewells(Kiln.EntityId npc) -> Kiln.NpcLines!
 static Kiln.Npcs.IsSaying(Kiln.EntityId npc) -> bool
+static Kiln.Npcs.MenuLine(Kiln.EntityId npc) -> Kiln.NpcLines!
+static Kiln.Npcs.MenuSay(Kiln.EntityId npc, Kiln.EntityId player, Kiln.UiText! text) -> Kiln.SpeechResult!
+static Kiln.Npcs.MenuSay(Kiln.EntityId npc, Kiln.EntityId player, string! text) -> Kiln.SpeechResult!
 static Kiln.Npcs.Say(Kiln.EntityId npc, Kiln.UiText! text, System.TimeSpan duration, Kiln.SayOptions? options = null) -> Kiln.SpeechResult!
 static Kiln.Npcs.Say(Kiln.EntityId npc, string! text, System.TimeSpan duration, Kiln.SayOptions? options = null) -> Kiln.SpeechResult!
 static Kiln.Npcs.Speech(Kiln.EntityId npc) -> Kiln.NpcSpeech!
 static Kiln.Npcs.SpeechOf(Kiln.EntityId npc) -> Kiln.SpeechMode
 static Kiln.Npcs.StopSaying(Kiln.EntityId npc) -> void
+static Kiln.Npcs.Topics(Kiln.EntityId npc) -> Kiln.NpcTopics!
 static Kiln.ObjectiveBlock.operator !=(Kiln.ObjectiveBlock? left, Kiln.ObjectiveBlock? right) -> bool
 static Kiln.ObjectiveBlock.operator ==(Kiln.ObjectiveBlock? left, Kiln.ObjectiveBlock? right) -> bool
 static Kiln.OnHitBlock.operator !=(Kiln.OnHitBlock? left, Kiln.OnHitBlock? right) -> bool
@@ -7448,6 +7659,8 @@ static Kiln.PerkRef.implicit operator Kiln.PerkRef(Kiln.BlockHandle<Kiln.PerkBlo
 static Kiln.PerkRef.implicit operator Kiln.PerkRef(string? value) -> Kiln.PerkRef
 static Kiln.PerkRef.operator !=(Kiln.PerkRef left, Kiln.PerkRef right) -> bool
 static Kiln.PerkRef.operator ==(Kiln.PerkRef left, Kiln.PerkRef right) -> bool
+static Kiln.PetBlock.operator !=(Kiln.PetBlock? left, Kiln.PetBlock? right) -> bool
+static Kiln.PetBlock.operator ==(Kiln.PetBlock? left, Kiln.PetBlock? right) -> bool
 static Kiln.PlaceBlock.operator !=(Kiln.PlaceBlock? left, Kiln.PlaceBlock? right) -> bool
 static Kiln.PlaceBlock.operator ==(Kiln.PlaceBlock? left, Kiln.PlaceBlock? right) -> bool
 static Kiln.PlacedDelivery.operator !=(Kiln.PlacedDelivery? left, Kiln.PlacedDelivery? right) -> bool
@@ -7526,6 +7739,10 @@ static Kiln.RetargetBlock.operator !=(Kiln.RetargetBlock? left, Kiln.RetargetBlo
 static Kiln.RetargetBlock.operator ==(Kiln.RetargetBlock? left, Kiln.RetargetBlock? right) -> bool
 static Kiln.RetargetPose.operator !=(Kiln.RetargetPose? left, Kiln.RetargetPose? right) -> bool
 static Kiln.RetargetPose.operator ==(Kiln.RetargetPose? left, Kiln.RetargetPose? right) -> bool
+static Kiln.ReviveBlock.operator !=(Kiln.ReviveBlock? left, Kiln.ReviveBlock? right) -> bool
+static Kiln.ReviveBlock.operator ==(Kiln.ReviveBlock? left, Kiln.ReviveBlock? right) -> bool
+static Kiln.ReviveCostBlock.operator !=(Kiln.ReviveCostBlock? left, Kiln.ReviveCostBlock? right) -> bool
+static Kiln.ReviveCostBlock.operator ==(Kiln.ReviveCostBlock? left, Kiln.ReviveCostBlock? right) -> bool
 static Kiln.RewardBlock.operator !=(Kiln.RewardBlock? left, Kiln.RewardBlock? right) -> bool
 static Kiln.RewardBlock.operator ==(Kiln.RewardBlock? left, Kiln.RewardBlock? right) -> bool
 static Kiln.RoamBlock.operator !=(Kiln.RoamBlock? left, Kiln.RoamBlock? right) -> bool
@@ -7632,6 +7849,10 @@ static Kiln.SpawnShape.Shell(float radius) -> Kiln.SpawnShape!
 static Kiln.SpawnShape.Sphere(float radius, float? inner = null) -> Kiln.SpawnShape!
 static Kiln.SpawnShape.operator !=(Kiln.SpawnShape? left, Kiln.SpawnShape? right) -> bool
 static Kiln.SpawnShape.operator ==(Kiln.SpawnShape? left, Kiln.SpawnShape? right) -> bool
+static Kiln.SpeechPick.By(System.Func<Kiln.NpcLineContext!, int>! choose) -> Kiln.SpeechPick!
+static Kiln.SpeechPick.InOrder.get -> Kiln.SpeechPick!
+static Kiln.SpeechPick.Random.get -> Kiln.SpeechPick!
+static Kiln.SpeechPick.Seeded(int seed) -> Kiln.SpeechPick!
 static Kiln.SpeechResult.operator !=(Kiln.SpeechResult? left, Kiln.SpeechResult? right) -> bool
 static Kiln.SpeechResult.operator ==(Kiln.SpeechResult? left, Kiln.SpeechResult? right) -> bool
 static Kiln.SpellBlock.operator !=(Kiln.SpellBlock? left, Kiln.SpellBlock? right) -> bool
@@ -7747,6 +7968,14 @@ static Kiln.TalentTreeBlock.operator !=(Kiln.TalentTreeBlock? left, Kiln.TalentT
 static Kiln.TalentTreeBlock.operator ==(Kiln.TalentTreeBlock? left, Kiln.TalentTreeBlock? right) -> bool
 static Kiln.TalkGoal.operator !=(Kiln.TalkGoal? left, Kiln.TalkGoal? right) -> bool
 static Kiln.TalkGoal.operator ==(Kiln.TalkGoal? left, Kiln.TalkGoal? right) -> bool
+static Kiln.TamingBlock.operator !=(Kiln.TamingBlock? left, Kiln.TamingBlock? right) -> bool
+static Kiln.TamingBlock.operator ==(Kiln.TamingBlock? left, Kiln.TamingBlock? right) -> bool
+static Kiln.TamingStepBlock.Feed(Kiln.ItemRef item, int count = 1) -> Kiln.TamingStepBlock!
+static Kiln.TamingStepBlock.Native(int steps = 1) -> Kiln.TamingStepBlock!
+static Kiln.TamingStepBlock.Tool(Kiln.ItemRef item, int wear = 1, bool allowBreak = false) -> Kiln.TamingStepBlock!
+static Kiln.TamingStepBlock.Weaken(double maxHealthFraction) -> Kiln.TamingStepBlock!
+static Kiln.TamingStepBlock.operator !=(Kiln.TamingStepBlock? left, Kiln.TamingStepBlock? right) -> bool
+static Kiln.TamingStepBlock.operator ==(Kiln.TamingStepBlock? left, Kiln.TamingStepBlock? right) -> bool
 static Kiln.TemplateRef.implicit operator Kiln.TemplateRef(System.Guid guid) -> Kiln.TemplateRef
 static Kiln.TemplateRef.implicit operator Kiln.TemplateRef(string! value) -> Kiln.TemplateRef
 static Kiln.TemplateRef.operator !=(Kiln.TemplateRef left, Kiln.TemplateRef right) -> bool

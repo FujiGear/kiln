@@ -4703,6 +4703,7 @@
     "tab": {
       "game": "Spiel",
       "proxy": "Proxy",
+      "launcher": "Launcher",
       "mods": "Kiln-Mods",
       "crash": "Abstürze",
       "ticks": "Tick-Werte",
@@ -6102,6 +6103,11 @@
       "opening": "Charakter wird geöffnet…",
       "saved": "Gespeichert",
       "savedHint": "Der vorherige Spielstand liegt in den Sicherungen.",
+      "levelResets": {
+        "one": "Beim Laden der Welt setzt das Spiel die Stufe von {count} Gegenstand zurück: {items}.",
+        "other": "Beim Laden der Welt setzt das Spiel die Stufe von {count} Gegenständen zurück: {items}."
+      },
+      "levelResetItem": "{item} {level} → {kept}",
       "gameOpenShort": "Spiel läuft: Zum Speichern schließen",
       "error": "Fehler",
       "note": "Achtung",
@@ -6235,6 +6241,13 @@
         "one": "= Basis {base} + {count} Verbesserung",
         "other": "= Basis {base} + {count} Verbesserungen"
       },
+      "levelFixed": "Vom Spiel festgelegt: Dieser Gegenstand hat eine Stufe ({min}), plus seine Verbesserungen. Jede andere Stufe setzt das Spiel beim Laden der Welt zurück.",
+      "levelKept": "Das Spiel behält die Stufen {lo} bis {hi}: der Bereich dieses Gegenstands ({min} bis {max}) plus seine Verbesserungen. Jede andere Stufe setzt es beim Laden der Welt zurück.",
+      "levelReset": "Stufe {level} wird beim Laden der Welt auf {kept} zurückgesetzt.",
+      "levelUseKept": "{n} nehmen",
+      "levelModItem": "Ein Gegenstand aus einer Mod: Der Editor kann nicht wissen, welche Stufen das Spiel für ihn behält.",
+      "levelFixedPlain": "Vom Spiel festgelegt: Dieser Gegenstand hat eine Stufe ({min}). Jede andere Stufe setzt das Spiel beim Laden der Welt zurück.",
+      "levelKeptPlain": "Das Spiel behält für diesen Gegenstand die Stufen {lo} bis {hi}. Jede andere Stufe setzt es beim Laden der Welt zurück.",
       "aboveItemMax": "über dem Maximum dieses Gegenstands ({max}): Der Server begrenzt es beim Laden, außer eine Mod hat den Bereich erweitert",
       "upgradesHint": "Die Seltenheit legt fest, wie viele Verbesserungen der Gegenstand annimmt: Höchststufe = Basisstufe + Seltenheit.",
       "invalidLevels": "Gegenstandsstufen und Verbesserungen müssen ganze Zahlen von 0 bis 255 sein.",
