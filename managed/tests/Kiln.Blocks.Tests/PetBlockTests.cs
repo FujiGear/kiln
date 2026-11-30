@@ -128,6 +128,21 @@ public sealed class PetBlockTests : IDisposable
         Assert.Equal("pets-e:inline-pet.creature", inline["creature"]!.GetValue<string>());
     }
 
+    // owner 11-29 (display names): a pet whose definition gives no name is named by its creature block: the block's Name,
+    // else one made from its block name, never the block name as it stands
+    [Fact]
+    public void A_creature_block_names_a_pet_by_its_Name_else_by_one_made_from_its_block_name()
+    {
+        var mod = Mod("pets-names");
+        Compiler.Define(mod, "shadow-wolf", new CreatureBlock { Body = Bodies.Vukah });
+        Compiler.Define(mod, "fang", new CreatureBlock { Body = Bodies.Vukah, Name = "Nightfang" });
+        var ctx = new BlockContext(mod, "names");
+        var (_, plain) = PetCompiler.CreatureOf(ctx, "shadow-wolf", "a.creature", "creature");
+        Assert.Equal(("Shadow Wolf", DisplayNameSource.Derived), (plain!.DisplayName, plain.NameSource));   // red: "shadow-wolf"
+        var (_, named) = PetCompiler.CreatureOf(ctx, "fang", "b.creature", "creature");
+        Assert.Equal(("Nightfang", DisplayNameSource.Mod), (named!.DisplayName, named.NameSource));
+    }
+
     [Fact]
     public void A_name_that_is_no_creature_is_refused()
     {

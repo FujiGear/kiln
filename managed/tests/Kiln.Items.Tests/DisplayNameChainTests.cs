@@ -216,6 +216,23 @@ public sealed class DisplayNameChainTests : IDisposable
     }
 
     [Fact]
+    public void A_cost_receipt_names_its_item_and_no_item_is_Nothing()
+    {
+        // owner 11-29: every type that names a game thing has DisplayName, never null or empty (dev.32's CostReceipt)
+        GameTextStore.UseSource(new ScriptedTexts { Why = GameTextStore.ServerReason });
+        GameLanguageSource.Override = () => "en-us";
+        var paid = new CostReceipt(Copper, 3, 3, true);
+        Assert.Equal("Copper Ore", paid.DisplayName);
+        Assert.Equal(DisplayNameSource.Catalog, paid.DisplayNameSource);
+        Assert.Equal("Item 00001234", (paid with { Item = new ItemId(0x1234) }).DisplayName);
+        Assert.Equal(DisplayNameSource.Derived, (paid with { Item = new ItemId(0x1234) }).DisplayNameSource);
+        var none = new CostReceipt(ItemId.None, 0, 0, false);
+        Assert.Equal("Nothing", none.DisplayName);
+        Assert.Equal(DisplayNameSource.Derived, none.DisplayNameSource);
+        Assert.Equal(new CostReceipt(Copper, 3, 3, true), paid);       // a name is no part of a receipt's identity
+    }
+
+    [Fact]
     public void Kiln_Api_names_items_through_Kiln_Items()
     {
         // what Kiln.Players' PlayerItem uses: DisplayNames.Item finds Kiln.Items' ItemNames by reflection
