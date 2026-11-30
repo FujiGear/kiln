@@ -5,19 +5,25 @@
 #                               [--language TAG --locales DIR]  (Kiln's texts in that language, e.g. zh-CN with a stub
 #                               translation in DIR; the game's own fonts are read with game_fonts.py, outside the
 #                               tree: the default group's (Cyrillic, Thai) and a Chinese, Japanese or Korean group's)
-#   tools/ui-preview/preview.sh --plates [--plate ID] [--no-game] [--report-only]
+#   tools/ui-preview/preview.sh --plates [--plate ID] [--no-game] [--report-only] [--require OWNER]
 #                               the visual gate (README.md "Plates"): one scene per plate of the approved design, drawn
 #                               with kiln.ui.theme / kiln.ui.widgets over the render harness's game data (or its
 #                               placeholders), scored against the plates by compare.py: $KILN_OUT/preview/plates/report.md
+#                               (--require C2: a region plates.json gives to C2 that the scene leaves not implemented fails)
 # (--no-game-font also leaves the game's colours out: the game look is then its neutral stand-in)
-# Output: $KILN_OUT/preview/*.png (KILN_OUT default: <repo>/.out). Builds the shim and the preview app first.
+# Output: $KILN_OUT/preview/*.png (KILN_OUT default: <repo>/.out). Builds the shim and the preview app first; one run at a
+# time per KILN_OUT (a second one waits).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 : "${KILN_OUT:=$repo/.out}"
 out=$KILN_OUT/preview
 mkdir -p "$out" "$KILN_OUT/ui-preview"
-font="" scene="" size="" scale=1 gamefont=1 checkz=0 checktext=0 language="" locales="" plates=0 plate="" reportonly=0
+if command -v flock >/dev/null; then  # the objects, the app and the plates' outputs are shared by runs on this KILN_OUT
+  exec 9>>"$KILN_OUT/ui-preview/.lock"
+  flock -n 9 || { echo "preview: another preview run uses $KILN_OUT; waiting for it" >&2; flock 9; }
+fi
+font="" scene="" size="" scale=1 gamefont=1 checkz=0 checktext=0 language="" locales="" plates=0 plate="" reportonly=0 require=()
 while (($#)); do
   case $1 in
     --font) font=$2; shift 2 ;;
@@ -33,6 +39,7 @@ while (($#)); do
     --plate) plates=1; plate=$2; shift 2 ;;
     --no-game) gamefont=0; shift ;;
     --report-only) reportonly=1; shift ;;
+    --require) require+=(--require "$2"); shift 2 ;;
     *) echo "unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -70,6 +77,12 @@ rm -f "$b/style.o"  # (built as ui-style.o now)
 objs=()
 for f in "${srcs[@]}"; do objs+=("$b/ui-$f.o"); done
 g++ -shared -pthread "$b/shim.o" "$b/theme_shim.o" "${objs[@]}" "$b/bc7decomp.o" "$b/rgbcx.o" "$b"/imgui*.o -lz -o "$b/libkiln_ui_preview.so"
+# theme_shim.cpp asks for kui::widgets_table() weakly (null = no widget set): when the tree has widgets*.cpp, one of them
+# must define it, or every widget region would quietly read "not implemented"
+if [[ ${#srcs[@]} -gt 5 ]] && command -v nm >/dev/null && ! nm -D --defined-only "$b/libkiln_ui_preview.so" | grep -q ' _ZN3kui13widgets_tableEv$'; then
+  echo "preview: the tree has ${srcs[*]:5} but none defines kui::widgets_table() (kiln.ui.widgets would read as absent)" >&2
+  exit 1
+fi
 
 pgame=$gamefont
 ((plates)) && gamefont=0  # the plates take the theme's game data instead (below)
@@ -102,7 +115,16 @@ if [[ $gamefont == 1 && ( -z $userfont || $lid != 0 ) ]]; then
 fi
 
 gamefont=$pgame
-dotnet build "$here/Kiln.Ui.Preview/Kiln.Ui.Preview.csproj" --artifacts-path "$KILN_OUT/dotnet" -v q -nologo | grep -E "error|Error" || true
+# a failed build stops here: the previous build's app (and Kiln.Ui) must never draw this tree's plates (9>&-: the build
+# servers dotnet leaves running must not hold the run lock)
+blog=$KILN_OUT/ui-preview/dotnet-build.log
+if ! dotnet build "$here/Kiln.Ui.Preview/Kiln.Ui.Preview.csproj" --artifacts-path "$KILN_OUT/dotnet" -v q -nologo >"$blog" 2>&1 9>&-; then
+  grep -E "error" "$blog" | sort -u >&2 || cat "$blog" >&2
+  echo "preview: the preview app did not build (log: $blog)" >&2
+  exit 1
+fi
+warnings=$(grep -E ": warning " "$blog" | sort -u | wc -l)
+((warnings == 0)) || echo "preview: the preview app built with $warnings warnings (log: $blog)" >&2
 app=$KILN_OUT/dotnet/bin/Kiln.Ui.Preview/debug/Kiln.Ui.Preview.dll
 
 if ((plates)); then
@@ -122,14 +144,16 @@ if ((plates)); then
   sel=()
   [[ -n $plate ]] && sel=(--only "$plate")
   mapfile -t psizes < <(python3 -I "$here/compare.py" --plates "$here/plates.json" --sizes "${sel[@]}")
-  ((${#psizes[@]})) || { echo "plates: no plate $plate in plates.json" >&2; exit 2; }
+  ((${#psizes[@]})) || { echo "plates: no plate $plate in plates.json (or plates.json is not valid)" >&2; exit 2; }
+  # this run's id goes into every status.json: a picture an earlier run left (a scene that crashed this time) fails
+  run="$(date +%s%N)-$$"
   for s in "${psizes[@]}"; do
-    args=(--shim "$b/libkiln_ui_preview.so" --out "$pout" --size "$s" --plates "$here/plates.json" "${data[@]}")
+    args=(--shim "$b/libkiln_ui_preview.so" --out "$pout" --size "$s" --plates "$here/plates.json" --run-id "$run" "${data[@]}")
     [[ -n $plate ]] && args+=(--scene "$plate")
-    dotnet "$app" "${args[@]}" || true
+    dotnet "$app" "${args[@]}" 9>&- || echo "plates: the $s run ended with $? (its plates count as not rendered)" >&2
   done
-  cmp=(python3 -I "$here/compare.py" --plates "$here/plates.json" --renders "$pout")
-  cmp+=("${sel[@]}")
+  cmp=(python3 -I "$here/compare.py" --plates "$here/plates.json" --renders "$pout" --run-id "$run")
+  cmp+=("${sel[@]}" "${require[@]}")
   ((reportonly)) && cmp+=(--report-only)
   exec "${cmp[@]}"
 fi

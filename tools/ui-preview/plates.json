@@ -1,11 +1,13 @@
 {
- "about": "The design's plates and the regions the visual gate scores (tools/ui-preview/README.md 'Plates'). rect: [x0, y0, x1, y1] in the plate's pixels; owner: the lane that draws it (PLAN.md section 3). An implemented region passes when its colour score (mean CIE76 delta E after a Gaussian blur of `blur` pixels at 1080p) is at most `limit` and its structure score (edge difference 0..1 after `structure_blur`) at most `structure_limit`; a region may set its own `limit` / `structure_limit`. With the harness's placeholders instead of the game's data the limits are `limit` x `placeholder_factor` and `structure_limit` + `placeholder_structure`.",
+ "about": "The design's plates and the regions the visual gate scores (tools/ui-preview/README.md 'Plates'). rect: [x0, y0, x1, y1] in the plate's pixels; owner: the lane that draws it (PLAN.md section 3). An implemented region passes when its colour score (mean CIE76 delta E after a Gaussian blur of `blur` pixels at 1080p) is at most `limit` and its structure score (edge difference 0..1 after `structure_blur`) at most `structure_limit` and its coverage (the share of the plate's edges the render has in the same place, 0..1) at least `coverage_min`; a region may set its own `limit` / `structure_limit` / `coverage_min`. With the harness's placeholders instead of the game's data the limits are `limit` x `placeholder_factor`, `structure_limit` + `placeholder_structure` and `coverage_min` - `placeholder_coverage`.",
  "plates_dir": "/mnt/Dongus/kiln-wave/dev32/out/kiln-ui-mock/renders",
  "mock_dir": "/mnt/Dongus/kiln-wave/dev32/out/kiln-ui-mock",
  "limit": 6.0,
  "structure_limit": 0.55,
+ "coverage_min": 0.6,
  "placeholder_factor": 1.5,
  "placeholder_structure": 0.1,
+ "placeholder_coverage": 0.1,
  "blur": 2.0,
  "structure_blur": 3.0,
  "plates": [

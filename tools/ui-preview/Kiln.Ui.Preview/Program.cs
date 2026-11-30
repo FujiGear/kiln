@@ -111,7 +111,7 @@ internal static unsafe class Program
         UiEngine.EnsureStarted();
         Samples.RegisterExtras();
 
-        if (plates is not null) return Plates.Run(plates, outDir, w, h, only);
+        if (plates is not null) return Plates.Run(plates, outDir, w, h, only, Arg("--run-id"));
         if (only is "checks") return RenderChecks(outDir, suffix, w, h);
         if (args.Contains("--check-z")) return CheckZ(lib, Path.Combine(work, "check-z"));
         if (args.Contains("--check-text"))

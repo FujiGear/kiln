@@ -89,8 +89,9 @@ internal static unsafe class PlateScenes
     private static void ModWindow(PlateRun r)
     {
         var t = PlatesWidgets.T;
-        var rows = PlatesWidgets.Has(nameof(PlatesWidgets.Table.ListRow));
-        var buttons = PlatesWidgets.Has(nameof(PlatesWidgets.Table.Button));
+        var place = PlatesWidgets.Has(nameof(PlatesWidgets.Table.Place));
+        var rows = place && PlatesWidgets.Has(nameof(PlatesWidgets.Table.ListRow));
+        var buttons = place && PlatesWidgets.Has(nameof(PlatesWidgets.Table.Button));
         var win = Ui.Window("Flame Altars", ui =>
         {
             using var look = ui.TokenLook();
@@ -279,7 +280,10 @@ internal static unsafe class PlateScenes
         var rows = t == null ? [] : Rows(t);
         var region = r.Spec.Regions.ToDictionary(x => x.Name);
         var have = new bool[rows.Length];
-        for (var i = 0; i < rows.Length; i++) have[i] = PlatesWidgets.Has(rows[i].Member);
+        var place = PlatesWidgets.Has(nameof(PlatesWidgets.Table.Place));
+        for (var i = 0; i < rows.Length; i++)
+            have[i] = place && PlatesWidgets.Has(rows[i].Member)
+                && (rows[i].Member != nameof(PlatesWidgets.Table.ListBegin) || PlatesWidgets.Has(nameof(PlatesWidgets.Table.ListEnd)));
         var labels = new[]
         {
             "Primary button", "Secondary button", "Destructive button", "Toggle · off", "Toggle · on", "Checkbox · clear", "Checkbox · checked",
@@ -329,7 +333,8 @@ internal static unsafe class PlateScenes
         });
         for (var i = 0; i < rows.Length; i++)
             if (!have[i]) r.NotImplemented(rows[i].Region, $"kiln.ui.widgets has no {rows[i].Member} yet ({region[rows[i].Region].Owner})");
-        foreach (var name in region.Keys.Skip(rows.Length)) r.NotImplemented(name, "no widget call for this row");
+        foreach (var name in region.Keys.Except(rows.Select(x => x.Region)))
+            r.NotImplemented(name, t == null ? "kiln.ui.widgets is not linked into the preview (widgets: false)" : "no widget call for this row");
         if (t == null) r.Notes.Add("kiln.ui.widgets is not in this tree (no widgets table): every row is not implemented");
         r.Settle();
         if (!have.Any(h => h)) return;
