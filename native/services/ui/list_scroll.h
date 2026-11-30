@@ -23,6 +23,9 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "services/kiln_ui_theme.h"
+#include "services/kiln_ui_widgets.h"
+
 namespace kui::lists {
 
 inline constexpr float kCutSlack = 1.0f;         // a scroll within this of an end is at that end (library.js: top > 1)
@@ -284,6 +287,37 @@ inline size_t hint_keep_from(const float* widths, const bool* joined, size_t n, 
         keep = start;
     }
     return keep;
+}
+
+// ---- the hint bar's pad glyphs (kiln.ui.theme pad_glyph: the game's own button pictures) ----
+
+// The game's button picture a hint action shows (KILN_UI_PAD_*), -1 for none: the face buttons by position, the shoulders
+// for the sections, Move the d-pad, Scroll the right stick's up-down picture.
+inline int32_t hint_pad_button(uint32_t action) {
+    switch (action) {
+        case KILN_UI_HINT_CONFIRM: return KILN_UI_PAD_FACE_BOTTOM;
+        case KILN_UI_HINT_BACK: return KILN_UI_PAD_FACE_RIGHT;
+        case KILN_UI_HINT_ALT: return KILN_UI_PAD_FACE_LEFT;
+        case KILN_UI_HINT_SEARCH: return KILN_UI_PAD_FACE_TOP;
+        case KILN_UI_HINT_PREV: return KILN_UI_PAD_SHOULDER_LEFT;
+        case KILN_UI_HINT_NEXT: return KILN_UI_PAD_SHOULDER_RIGHT;
+        case KILN_UI_HINT_LT: return KILN_UI_PAD_TRIGGER_LEFT;
+        case KILN_UI_HINT_RT: return KILN_UI_PAD_TRIGGER_RIGHT;
+        case KILN_UI_HINT_MOVE: return KILN_UI_PAD_DPAD;
+        case KILN_UI_HINT_SCROLL: return KILN_UI_PAD_RSTICK_VERTICAL;
+        case KILN_UI_HINT_MENU: return KILN_UI_PAD_MENU;
+        case KILN_UI_HINT_VIEW: return KILN_UI_PAD_VIEW;
+        default: return -1;
+    }
+}
+// pad_glyph's family for the widgets' glyph family (KilnUiWidgetsInput.glyphs, KILN_UI_PAD_GLYPHS_*): Xbox unless it says
+// PlayStation or Switch.
+inline uint32_t pad_family(uint32_t glyphs) {
+    switch (glyphs) {
+        case KILN_UI_PAD_GLYPHS_PLAYSTATION: return KILN_UI_PAD_PLAYSTATION;
+        case KILN_UI_PAD_GLYPHS_SWITCH: return KILN_UI_PAD_SWITCH;
+        default: return KILN_UI_PAD_XBOX;
+    }
 }
 
 // ---- the hint bar's key caps ----

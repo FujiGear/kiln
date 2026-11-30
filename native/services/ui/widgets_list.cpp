@@ -90,11 +90,12 @@ inline ImU32 im(uint32_t rgba, float alpha) {
     return IM_COL32(rgba >> 24, (rgba >> 16) & 0xffu, (rgba >> 8) & 0xffu, static_cast<int>(a + 0.5f));
 }
 
-// A kiln.ui image (a mod icon, an item icon, an emblem) fitted into a box, its aspect kept (object-fit: contain).
-void image_fit(KilnHandle image, float x0, float y0, float x1, float y1, float alpha) {
-    if (!image || x1 <= x0 || y1 <= y0) return;
+// A kiln.ui image (a mod icon, an item icon, an emblem, a pad glyph) fitted into a box, its aspect kept (object-fit:
+// contain). False: nothing drawn (no image, or not uploaded yet).
+bool image_fit(KilnHandle image, float x0, float y0, float x1, float y1, float alpha) {
+    if (!image || x1 <= x0 || y1 <= y0) return false;
     uint32_t iw = 0, ih = 0;
-    if (!image_size(image, &iw, &ih) || !iw || !ih) return;
+    if (!image_size(image, &iw, &ih) || !iw || !ih) return false;
     const float bw = x1 - x0, bh = y1 - y0, k = std::min(bw / static_cast<float>(iw), bh / static_cast<float>(ih));
     const float w = static_cast<float>(iw) * k, h = static_cast<float>(ih) * k;
     const float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
@@ -105,7 +106,7 @@ void image_fit(KilnHandle image, float x0, float y0, float x1, float y1, float a
     d.x1 = d.x0 + std::round(w), d.y1 = d.y0 + std::round(h);
     d.tint = 0xffffff00u | static_cast<uint32_t>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
     d.flags = KILN_UI_NINE_STRETCH;
-    theme_table()->nine_slice(image, &d);
+    return theme_table()->nine_slice(image, &d) == KILN_OK;
 }
 
 // The surface under a list at screen height y: the list book's gradient (LIST_TOP to LIST_BOTTOM) over the window the
@@ -894,8 +895,7 @@ struct HintLook {
     std::string_view caps[6];
     float cap_w[6] = {};
     size_t ncaps = 0;
-    char path[96] = {};
-    bool art = false;           // the pad glyph's art is there
+    KilnHandle glyph = 0;       // the pad glyph: the game's picture (kiln.ui.theme pad_glyph) when it is there
     float glyph_w = 0, glyph_h = 0;
     float label_w = 0, label_h = 0, gap = 0;
     float w = 0, h = 0;
@@ -925,16 +925,16 @@ HintLook measure_hint(const w::Env& e, const KilnUiHint& h, const KilnUiWidgetsI
     } else {
         k.glyph_h = std::round(w::px(e, ws::geo::kPadGlyph));
         k.glyph_w = k.glyph_h;
-        if (ws::hint_art_path(k.path, sizeof k.path, h.action, in.glyphs)) {
-            KilnUiArt a{};
-            a.size = sizeof a;
-            if (art_lookup(k.path, std::strlen(k.path), &a) == KILN_OK && a.state == KILN_UI_ART_READY && a.width && a.height) {
-                k.art = true;  // the glyph's own shape: shoulder buttons are wider than face buttons
-                k.glyph_w = std::round(k.glyph_h * std::clamp(static_cast<float>(a.width) / static_cast<float>(a.height), 0.5f, 2.5f));
-            }
-        } else if (!ws::hint_pad_text(h.action, in.glyphs)[0]) {
-            k.glyph_w = k.glyph_h = 0;
-        }
+        const int32_t button = L::hint_pad_button(h.action);
+        KilnUiArt a{};
+        a.size = sizeof a;
+        if (button < 0) {
+            k.glyph_w = k.glyph_h = 0;  // an action with no button: its words only
+        } else if (theme_table()->pad_glyph(L::pad_family(in.glyphs), static_cast<uint32_t>(button), &a) == KILN_OK &&
+                   a.state == KILN_UI_ART_READY && a.image && a.width && a.height) {
+            k.glyph = a.image;  // the glyph's own shape: shoulder buttons are wider than face buttons
+            k.glyph_w = std::round(k.glyph_h * std::clamp(static_cast<float>(a.width) / static_cast<float>(a.height), 0.5f, 2.5f));
+        }  // else the art is missing (or still loading): the fallback circle with the button's name
     }
     if (h.label.len && h.label.ptr) w::measure(e, KILN_TEXT_STYLE_UI_CONTROL, h.label.ptr, h.label.len, 0, &k.label_w, &k.label_h);
     k.gap = k.glyph_w > 0 && k.label_w > 0 ? std::round(w::px(e, ws::geo::kHintGap)) : 0;
@@ -1005,7 +1005,7 @@ uint32_t draw_hint(const w::Env& e, const KilnUiHint& h, const HintLook& k, cons
         }
     } else if (k.glyph_w > 0) {
         const float y0 = std::round(mid - k.glyph_h * 0.5f);
-        if (!k.art || !w::art_at(d, e, k.path, gx, y0, gx + k.glyph_w, y0 + k.glyph_h, 0xffffffffu, a)) {
+        if (!image_fit(k.glyph, gx, y0, gx + k.glyph_w, y0 + k.glyph_h, a)) {  // the art missing: a circle and the name
             const char* word = ws::hint_pad_text(h.action, in.glyphs);
             d->AddCircleFilled(ImVec2(gx + k.glyph_w * 0.5f, mid), k.glyph_h * 0.42f, im(tok(e, KILN_UI_TOKEN_KEYCAP), a));
             w::text(d, e, KILN_TEXT_STYLE_UI_KEYCAP, gx + k.glyph_w * 0.5f, mid, word, std::strlen(word), tok(e, KILN_UI_TOKEN_KEYCAP_INK), a,
