@@ -493,7 +493,9 @@ docs/re/admin-protect.md 4).
   a target nor keep them, and such a creature's buffs and debuffs (poison, burning, acid, frost, its Shroud) are not
   applied to them; traps and hazards still hurt, and docs/kiln/services/combat.md "Shelter" says what else is left (a
   debuff from before, the fog zones' drain of the Shroud timer). Players stepping out, leaving the game, a zone's calm turned off or removed, and a Kiln.Admin
-  reload or unload let go of them (Kiln also ends a mod's shelters when it unloads). Bosses are covered; spawners are not
+  reload or unload let go of them (Kiln also ends a mod's shelters when it unloads). A player Kiln stopped sheltering on
+  its own while they stayed inside (their entity gone for a moment, the server world closing) is sheltered again at the
+  next pass (`Combat.IsSheltered`). Bosses are covered; spawners are not
   (deny `spawn` covers them); pets, mounts and Living Legends villagers, player hits on creatures, PvP, falls, drowning
   and the Shroud are unchanged. Without `combat.shelter` (a Kiln without `Combat.Shelter`, or a game build where it is
   off) calm does nothing: `calmActive: false` and `calmReason` says why. Where the row is on but its text says

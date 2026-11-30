@@ -15,5 +15,7 @@ internal static partial class Ops
         public string? Reason => Available ? null : Capabilities.Why(ShelterCapability);
 
         public IDisposable Shelter(EntityId player) => Combat.Shelter(player);
+
+        public bool IsSheltered(EntityId player) => Combat.IsSheltered(player);
     }
 }

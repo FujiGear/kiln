@@ -15,22 +15,35 @@ internal sealed class ShelterFake : IShelter
     public bool Throws;
     public readonly Dictionary<EntityId, int> Held = [];
     public int Calls;
+    // per player: bumped when the native side ends every hold on them, so the handles from before do nothing
+    private readonly Dictionary<EntityId, int> _epoch = [];
 
     public IDisposable Shelter(EntityId player)
     {
         Calls++;
         if (Throws) throw new KilnUnavailableException("combat.shelter", "no shelter (test)");
         Held[player] = Held.GetValueOrDefault(player) + 1;
-        return new Hold(this, player);
+        return new Hold(this, player, _epoch.GetValueOrDefault(player));
     }
 
-    private sealed class Hold(ShelterFake f, EntityId e) : IDisposable
+    public bool IsSheltered(EntityId player) => Held.ContainsKey(player);
+
+    /// <summary>kiln.combat.shelter ends every hold on the player on its own (the entity gone at a scan, the server world
+    /// closing): Combat.IsSheltered is false, and disposing an ended hold does nothing.</summary>
+    public void EndNative(EntityId player)
+    {
+        Held.Remove(player);
+        _epoch[player] = _epoch.GetValueOrDefault(player) + 1;
+    }
+
+    private sealed class Hold(ShelterFake f, EntityId e, int epoch) : IDisposable
     {
         private bool _done;
         public void Dispose()
         {
             if (_done) return;
             _done = true;
+            if (f._epoch.GetValueOrDefault(e) != epoch) return;
             if (--f.Held[e] == 0) f.Held.Remove(e);
         }
     }
@@ -166,6 +179,40 @@ public sealed class ZoneEffectsTests : AdminTest
         Ops.ZonesRemove(J.O("""{"name":"Haven"}"""), Log);
         Ops.CalmStep([P(A, Ann, 0)]);
         Assert.Empty(_shelter.Held);
+    }
+
+    [Fact]
+    public void A_hold_the_native_side_ended_is_taken_again_at_the_next_calm_pass()
+    {
+        Ops.ZonesAdd(J.O("""{"name":"Haven","x":0,"y":0,"z":0,"radius":10,"deny":[],"calm":true}"""), Log);
+        _fx.CalmStep([P(A, Ann, 0), P(B, Bo, 1)], anyCalm: true);
+        Assert.Equal(2, _shelter.Held.Count);
+        var calls = _shelter.Calls;
+        // kiln.combat.shelter ended A's holds on its own (the entity gone at a scan, or the server world closed and a new one
+        // runs with A at the same id): Kiln.Admin still has A's handle, but A is no longer sheltered
+        _shelter.EndNative(A);
+        Assert.False(_shelter.IsSheltered(A));
+        _fx.CalmStep([P(A, Ann, 0), P(B, Bo, 1)], anyCalm: true);
+        Assert.Equal(1, _shelter.Held[A]);  // held again, once
+        Assert.Equal(1, _shelter.Held[B]);  // B's hold untouched
+        Assert.Equal(calls + 1, _shelter.Calls);
+        Assert.True(_fx.IsSheltered(A));
+        _fx.CalmStep([P(A, Ann, 0), P(B, Bo, 1)], anyCalm: true);
+        Assert.Equal(calls + 1, _shelter.Calls);  // sheltered: nothing more reaches Kiln
+        // stepping out lets go of the new hold
+        _fx.CalmStep([P(A, Ann, 30), P(B, Bo, 1)], anyCalm: true);
+        Assert.False(_shelter.Held.ContainsKey(A));
+        // a hold taken again that fails says why and is tried again at the next pass
+        _shelter.EndNative(B);
+        _shelter.Throws = true;
+        _fx.CalmStep([P(B, Bo, 1)], anyCalm: true);
+        Assert.Empty(_shelter.Held);
+        Assert.False(_fx.IsSheltered(B));
+        Assert.NotNull(_fx.LastError);
+        _shelter.Throws = false;
+        _fx.CalmStep([P(B, Bo, 1)], anyCalm: true);
+        Assert.Equal(1, _shelter.Held[B]);
+        Assert.Null(_fx.LastError);
     }
 
     [Fact]

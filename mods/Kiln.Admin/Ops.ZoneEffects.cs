@@ -15,6 +15,9 @@ internal interface IShelter
     string? Reason { get; }
     /// <summary>Shelters the player until the handle is disposed.</summary>
     IDisposable Shelter(EntityId player);
+    /// <summary>The player is sheltered now (any hold): false once kiln.combat.shelter ended the holds on its own (the
+    /// entity gone at a scan, the server world closing), whatever handles a caller still has.</summary>
+    bool IsSheltered(EntityId player);
 }
 
 /// <summary>Kiln.Combat's health reads and heals as heal zones use them (tests use a fake).</summary>
@@ -29,8 +32,9 @@ internal interface IZoneHeal
 /// loop like the heal aura (Ops.Powers.cs): every <see cref="HealEverySteps"/> steps each living player below their
 /// maximum inside a heal zone regains that zone's percent of it (the highest rate where zones overlap, never the sum),
 /// through Combat.Heal, never reviving anyone. Calm shelters each player inside a calm zone (<see cref="IShelter"/>) and
-/// lets them go when they step out, leave, or the zone goes; it runs in the PvP pass every 10 steps, which works out each
-/// player's zones (Ops.Pvp.cs PvpStep), and uses the same inside test.</summary>
+/// lets them go when they step out, leave, or the zone goes; a held player the native side no longer shelters (it ends
+/// holds on its own: the entity gone, the server world closing) is sheltered again at the next pass. It runs in the PvP
+/// pass every 10 steps, which works out each player's zones (Ops.Pvp.cs PvpStep), and uses the same inside test.</summary>
 internal sealed class ZoneEffects(IShelter shelter, IZoneHeal heal, Func<WorldPosition, bool> calmAt, Func<WorldPosition, double?> healAt)
 {
     /// <summary>2 s at the server's 24.5 steps a second, as the heal aura.</summary>
@@ -46,8 +50,8 @@ internal sealed class ZoneEffects(IShelter shelter, IZoneHeal heal, Func<WorldPo
     public int Sheltered => _held.Count;
     public bool IsSheltered(EntityId player) => _held.ContainsKey(player);
 
-    /// <summary>The calm pass: shelters the players inside a calm zone, lets go of everyone else. With no calm zone, or
-    /// no shelter here, nobody is held.</summary>
+    /// <summary>The calm pass: shelters the players inside a calm zone, lets go of everyone else, and shelters again a
+    /// held player inside whom Kiln no longer shelters. With no calm zone, or no shelter here, nobody is held.</summary>
     public void CalmStep(IReadOnlyList<PvpPlayer> players, bool anyCalm)
     {
         if (!anyCalm || !shelter.Available)
@@ -63,6 +67,9 @@ internal sealed class ZoneEffects(IShelter shelter, IZoneHeal heal, Func<WorldPo
             seen.Add(p.Entity);
             if (_held.TryGetValue(p.Entity, out var h) && h.Steam != p.SteamId) Release(p.Entity);  // the entity id is someone else's now
             var inside = p.Position is { } pos && calmAt(pos);
+            // kiln.combat.shelter ended the hold on its own (the entity gone at a scan, the server world closing and a new
+            // one running with the player at the same id): the handle is dead, so it goes and the player is held again
+            if (inside && _held.ContainsKey(p.Entity) && !shelter.IsSheltered(p.Entity)) Release(p.Entity);
             if (inside == _held.ContainsKey(p.Entity)) continue;
             if (!inside)
             {
