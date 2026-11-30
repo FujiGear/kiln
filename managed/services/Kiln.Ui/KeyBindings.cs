@@ -444,17 +444,7 @@ public static class KeyBindings
     public static bool Rebind(string id, string key) => KeyChord.TryParse(key, out var c) && Rebind(id, c);
 
     /// <summary>Sets the key of <paramref name="id"/> and saves keybinds.json, like <see cref="Rebind(string, string)"/> with a chord already parsed.</summary>
-    public static bool Rebind(string id, KeyChord key)
-    {
-        if (id == MenuId && (MouseKeys.IsWheel(key.VirtualKey) || key.IsPad)) return false;  // kiln.ui's menu key: keys and buttons
-        Load();
-        var b = Find(id);
-        lock (Lock) _saved[id] = key.ToString();
-        if (b != null) b.Key = key;
-        if (id == MenuId) UiEngine.ApplyMenuKey(key);
-        Save();
-        return b != null || id == MenuId;
-    }
+    public static bool Rebind(string id, KeyChord key) => Set(id, key, saveNow: true);
 
     /// <summary>Puts <paramref name="id"/> back on its default key and saves keybinds.json.</summary>
     public static void Reset(string id)
@@ -462,6 +452,32 @@ public static class KeyBindings
         var b = Find(id);
         if (b != null) Rebind(id, b.Default);
         else if (id == MenuId) Rebind(id, MenuDefault);
+    }
+
+    /// <summary>The Kiln menu's Keys page (0.2.0-dev.32.2): <see cref="Rebind(string, KeyChord)"/> with the key in use at
+    /// once and keybinds.json written on a worker (<see cref="SaveSoon"/>), so neither a press on the window thread nor a
+    /// click on the render thread waits for the disk.</summary>
+    internal static bool RebindSoon(string id, KeyChord key) => Set(id, key, saveNow: false);
+
+    /// <summary><see cref="Reset"/> as <see cref="RebindSoon"/> does it.</summary>
+    internal static void ResetSoon(string id)
+    {
+        var b = Find(id);
+        if (b != null) RebindSoon(id, b.Default);
+        else if (id == MenuId) RebindSoon(id, MenuDefault);
+    }
+
+    private static bool Set(string id, KeyChord key, bool saveNow)
+    {
+        if (id == MenuId && (MouseKeys.IsWheel(key.VirtualKey) || key.IsPad)) return false;  // kiln.ui's menu key: keys and buttons
+        Load();
+        var b = Find(id);
+        lock (Lock) _saved[id] = key.ToString();
+        if (b != null) b.Key = key;
+        if (id == MenuId) UiEngine.ApplyMenuKey(key);
+        if (saveNow) Save();
+        else SaveSoon();
+        return b != null || id == MenuId;
     }
 
     internal static readonly KeyChord MenuDefault = new(0x2D, KeyMods.None);  // Insert
@@ -534,25 +550,62 @@ public static class KeyBindings
         }
     }
 
+    private static readonly object SaveLock = new();  // one writer at a time; each writes the newest bindings
+    private static int _saveQueued;
+
     internal static void Save()
     {
         var path = FilePath;
         if (path is null) return;
+        lock (SaveLock)
+        {
+            try
+            {
+                Dictionary<string, string> copy;
+                lock (Lock) copy = new Dictionary<string, string>(_saved);
+                var o = new JsonObject
+                {
+                    ["comment"] = "Kiln key bindings: id -> key (F8, Ctrl+K, Shift+Mouse4, Ctrl+WheelUp, None). Edited by the Kiln menu (Keys).",
+                    ["bindings"] = new JsonObject(copy.OrderBy(kv => kv.Key).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
+                };
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                WriteAtomic(path, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+            }
+            catch (Exception e)
+            {
+                UiEngine.Log(LogLevel.Warn, $"saving {path}: {e.Message}");
+            }
+        }
+    }
+
+    /// <summary>keybinds.json written on a worker soon (one write for any number of changes meanwhile; each write takes the
+    /// bindings as they are when it starts, so the last one is the newest).</summary>
+    internal static void SaveSoon()
+    {
+        if (Interlocked.Exchange(ref _saveQueued, 1) != 0) return;
+        ThreadPool.UnsafeQueueUserWorkItem(static _ =>
+        {
+            Volatile.Write(ref _saveQueued, 0);  // a change from now on asks again
+            Save();
+        }, null);
+    }
+
+    /// <summary>Replaces <paramref name="path"/> with <paramref name="text"/> in one step: written beside it first, then moved
+    /// over it, so a crash mid-write never leaves a cut file (the same text format as before).</summary>
+    internal static void WriteAtomic(string path, string text)
+    {
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, text);
         try
         {
-            Dictionary<string, string> copy;
-            lock (Lock) copy = new Dictionary<string, string>(_saved);
-            var o = new JsonObject
-            {
-                ["comment"] = "Kiln key bindings: id -> key (F8, Ctrl+K, Shift+Mouse4, Ctrl+WheelUp, None). Edited by the Kiln menu (Keys).",
-                ["bindings"] = new JsonObject(copy.OrderBy(kv => kv.Key).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
-            };
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+            File.Move(tmp, path, overwrite: true);
         }
-        catch (Exception e)
+        catch
         {
-            UiEngine.Log(LogLevel.Warn, $"saving {path}: {e.Message}");
+            try { File.Delete(tmp); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            throw;
         }
     }
 }

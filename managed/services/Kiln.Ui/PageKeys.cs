@@ -30,6 +30,23 @@ internal sealed class PageKeys : IKilnPage
     private string? _captureCell;      // the cell that started the capture (focus goes back to it)
     private int _builtCount = -1;
     private long _builtStamp;
+    // what each row draws every frame, made when the bindings change (no string building per frame): its controls' ids and
+    // focus keys, its key's face in words, the actions it shares its key with
+    private Dictionary<string, RowText> _text = new(StringComparer.Ordinal);
+    private (long Stamp, float Scale, uint Revision) _columnsOf = (0, -1, 0);
+    private (float Keyboard, float Controller) _columns;
+
+    private sealed class RowText(KeyAction a, IReadOnlyList<KeyAction> shared)
+    {
+        public readonly string HitK = "##kiln.keys." + a.Id + ".k", HitC = "##kiln.keys." + a.Id + ".c";
+        public readonly string CellK = CellKey(a.Id, KeyDevice.Keyboard), CellC = CellKey(a.Id, KeyDevice.Controller);
+        public readonly string Face = a.Key.IsNone ? "" : a.Key.IsPad ? KeysModel.PadWords(a.Key) : KeyLayout.Show(a.Key);
+        public readonly IReadOnlyList<KeyAction> Shared = shared;
+    }
+
+    private static readonly RowText NoText = new(new KeyAction("", "", "", KeyChord.None, KeyChord.None, false, false), []);
+
+    private RowText TextOf(KeyAction a) => _text.TryGetValue(a.Id, out var t) ? t : NoText;
 
     public ShellSection Section => ShellSection.Keys;
 
@@ -42,12 +59,18 @@ internal sealed class PageKeys : IKilnPage
         var all = KeyBindings.All;
         var stamp = 0L;
         foreach (var b in all) stamp = stamp * 31 + b.Key.GetHashCode() + (b.Enabled ? 1 : 0) + b.Description.GetHashCode();
-        stamp = stamp * 31 + KeyBindings.MenuKey.GetHashCode() + KilnText.Generation;
+        // the keyboard layout names punctuation keys (KeyLayout): a switch of layouts shows at once
+        stamp = (stamp * 31 + KeyBindings.MenuKey.GetHashCode() + KilnText.Generation) * 31 + KeyLayout.Stamp().GetHashCode();
         if (all.Count == _builtCount && stamp == _builtStamp) return;
         _builtCount = all.Count;
         _builtStamp = stamp;
         _groups = KeysModel.Build(all, KeyBindings.MenuKey, KilnText.T("keyspage.kiln"), KilnText.T("keyspage.menu"));
         _clashes = KeysModel.Clashes(_groups);
+        var text = new Dictionary<string, RowText>(StringComparer.Ordinal);
+        foreach (var g in _groups)
+            foreach (var a in g.Actions)
+                text.TryAdd(a.Id, new RowText(a, KeysModel.SharedWith(a, _clashes)));
+        _text = text;
     }
 
     /// <summary>Tests and the preview: the bindings read again now.</summary>
@@ -185,12 +208,16 @@ internal sealed class PageKeys : IKilnPage
         }
     }
 
+    // The new key (the window thread's press, or the render thread's look at a shoulder button let go): in use now,
+    // keybinds.json written on a worker (KeyBindings.RebindSoon). A binding that went while the page listened (its mod
+    // unloaded) gets nothing: keybinds.json would keep a key for a binding nobody has.
     private void Apply(string id, KeyChord chord)
     {
+        if (id != KeyBindings.MenuId && KeyBindings.Find(id) is null) return;
         var shown = chord.IsPad ? KeysModel.PadWords(chord) : KeyLayout.Show(chord);
-        if (KeyBindings.Rebind(id, chord))
+        if (KeyBindings.RebindSoon(id, chord))
             Hud.Toast(KilnText.T("keyspage.toast.bound", ("action", _captureName), ("key", shown)), ToastKind.Success, 2.5);
-        else
+        else if (id == KeyBindings.MenuId)
             Hud.Toast(KilnText.T(chord.IsPad ? "keys.toast.pad_menu" : "keys.toast.wheel_menu", ("key", shown)), ToastKind.Warning, 4);
     }
 
@@ -199,9 +226,12 @@ internal sealed class PageKeys : IKilnPage
     /// <summary>Each frame the page draws (also the tests' frame): the capture box stays armed while this page draws
     /// (UiEngine drops it otherwise), a shoulder button let go alone binds it, and the page holds the shell's keys while it
     /// listens and for two frames after: kiln.ui hands every Escape (and the pad's B) to ImGui too, even the one that
-    /// cancelled the capture, so the shell must not also go Back on it, nor Q / E switch sections.</summary>
+    /// cancelled the capture, so the shell must not also go Back on it, nor Q / E switch sections. The capture ends when the
+    /// shell's confirmation comes up (the next key is the confirmation's) and when its binding went (its mod unloaded).</summary>
     internal void Tick(ShellPageContext ctx)
     {
+        if (Capture.Armed && (ctx.ModalUp || Capture.Id is not { } waiting || (waiting != KeyBindings.MenuId && KeyBindings.Find(waiting) is null)))
+            StopCapture();
         if (Capture.Armed && UiEngine.CaptureId != BoxId)
         {
             // the box went (the menu closed, a text field took the keyboard) or a press ended it
@@ -323,17 +353,22 @@ internal sealed class PageKeys : IKilnPage
     // columns grow to the widest key in the list (KeysModel.Columns), the action's name takes the rest and is cut with "…"
     private (float Ctrl0, float Ctrl1, float Key0, float Key1) Columns(SystemDraw d, float x0, float x1)
     {
-        float widestKey = 0, widestPad = 0;
-        foreach (var g in _groups)
-            foreach (var a in g.Actions)
-            {
-                var k = a.On(KeyDevice.Keyboard);
-                if (!k.IsNone) widestKey = Math.Max(widestKey, d.Measure(KeyLayout.Show(k), GameTextStyle.UiKeycap).W / d.S + 12);
-                var p = a.On(KeyDevice.Controller);
-                if (!p.IsNone && KeysModel.Glyph(p) is null)
-                    widestPad = Math.Max(widestPad, d.Measure(KeysModel.PadWords(p), GameTextStyle.UiControl, 19).W / d.S);
-            }
-        var (keyW, padW) = KeysModel.Columns(widestKey, widestPad, (x1 - x0) / d.S);
+        // measured again only when the bindings, the scale or the type change (not each frame)
+        if (_columnsOf != (_builtStamp, d.S, d.T.Revision))
+        {
+            _columnsOf = (_builtStamp, d.S, d.T.Revision);
+            float widestKey = 0, widestPad = 0;
+            foreach (var g in _groups)
+                foreach (var a in g.Actions)
+                {
+                    if (a.Key.IsNone) continue;
+                    var face = TextOf(a).Face;
+                    if (!a.Key.IsPad) widestKey = Math.Max(widestKey, d.Measure(face, GameTextStyle.UiKeycap).W / d.S + 12);
+                    else if (KeysModel.Glyph(a.Key) is null) widestPad = Math.Max(widestPad, d.Measure(face, GameTextStyle.UiControl, 19).W / d.S);
+                }
+            _columns = (widestKey, widestPad);
+        }
+        var (keyW, padW) = KeysModel.Columns(_columns.Keyboard, _columns.Controller, (x1 - x0) / d.S);
         var ctrl1 = x1 - d.U(10);
         var ctrl0 = ctrl1 - d.U(padW);
         var key1 = ctrl0 - d.U(12);
@@ -344,7 +379,7 @@ internal sealed class PageKeys : IKilnPage
         float ctrl0, float ctrl1, bool first)
     {
         var h = d.U(76);
-        var shared = KeysModel.SharedWith(a, _clashes);
+        var shared = TextOf(a).Shared;
         var visible = y + h > view0 && y < view1;
         var cellH = d.U(44);
         var cy0 = y + (h - cellH) / 2;
@@ -387,13 +422,15 @@ internal sealed class PageKeys : IKilnPage
     // One binding cell (style.css .binding): the key cap or the controller glyph, "Unbound", or "Listening…" while it waits.
     private bool Cell(SystemDraw d, KeyAction a, KeyDevice device, float x0, float y0, float x1, float y1, bool visible, bool first)
     {
-        var key = CellKey(a.Id, device);
+        var text = TextOf(a);
+        var keyboard = device == KeyDevice.Keyboard;
+        var key = keyboard ? text.CellK : text.CellC;
         var accepts = a.Accepts(device);
         var focusNow = _pendingFocus == key || d.Ctx.WantsFocus(key) || (_restoreCell && _captureCell == key) ||
-                       (first && device == KeyDevice.Keyboard && d.Ctx.WantsDefaultFocus());
+                       (first && keyboard && d.Ctx.WantsDefaultFocus());
         if (_pendingFocus == key) _pendingFocus = null;
         if (_restoreCell && _captureCell == key && !Capture.Armed) _restoreCell = false;
-        var (clicked, item) = d.Hit("##kiln.keys." + a.Id + (device == KeyDevice.Keyboard ? ".k" : ".c"), x0, y0, x1, y1, focusNow, !accepts);
+        var (clicked, item) = d.Hit(keyboard ? text.HitK : text.HitC, x0, y0, x1, y1, focusNow, !accepts);
         if (item.Focused)
         {
             d.Ctx.Focused(key);
@@ -405,7 +442,9 @@ internal sealed class PageKeys : IKilnPage
             }
         }
         var listening = Capture.Armed && Capture.Id == a.Id && Capture.Device == device;
-        if (clicked && accepts && !d.Ctx.ModalUp && !UiEngine.CaptureJustEnded(BoxId))
+        // a refused Enter, Space or A reaches ImGui's navigation too, which activates the listening cell: not the player's
+        // click that stops listening (the capture keeps waiting for the other device's press, as the inspector says)
+        if (clicked && accepts && !d.Ctx.ModalUp && !UiEngine.CaptureJustEnded(BoxId) && !(listening && Capture.RefusedJustNow))
         {
             _selected = a.Id;
             if (listening) StopCapture();
@@ -434,12 +473,13 @@ internal sealed class PageKeys : IKilnPage
             d.Text(cx, cy - th / 2, d.Fit(t, GameTextStyle.UiControl, 19, x1 - x0 - d.U(12)), GameTextStyle.UiControl, 19, UiToken.Muted, TextAlign.Center);
             return item.Focused;
         }
-        KeyFace(d, a.On(device), cx, cy, x1 - x0 - d.U(12));
+        var k = a.On(device);
+        KeyFace(d, k, k.IsNone ? "" : text.Face, cx, cy, x1 - x0 - d.U(12));
         return item.Focused;
     }
 
-    // The face of a key: a key cap, a controller glyph, words for a combination, or "Unbound".
-    private static void KeyFace(SystemDraw d, KeyChord k, float cx, float cy, float room)
+    // The face of a key (its words: face): a key cap, a controller glyph, words for a combination, or "Unbound".
+    private static void KeyFace(SystemDraw d, KeyChord k, string face, float cx, float cy, float room)
     {
         if (k.IsNone)
         {
@@ -451,12 +491,11 @@ internal sealed class PageKeys : IKilnPage
         if (k.IsPad)
         {
             if (KeysModel.Glyph(k) is { } g && PadGlyph(d, g, cx - d.U(16), cy - d.U(16), d.U(32))) return;
-            var w = KeysModel.PadWords(k);
-            var (_, th) = d.Measure(w, GameTextStyle.UiControl, 19);
-            d.Text(cx, cy - th / 2, d.Fit(w, GameTextStyle.UiControl, 19, room), GameTextStyle.UiControl, 19, UiToken.Ink, TextAlign.Center);
+            var (_, th) = d.Measure(face, GameTextStyle.UiControl, 19);
+            d.Text(cx, cy - th / 2, d.Fit(face, GameTextStyle.UiControl, 19, room), GameTextStyle.UiControl, 19, UiToken.Ink, TextAlign.Center);
             return;
         }
-        Keycap(d, KeyLayout.Show(k), cx, cy, room);
+        Keycap(d, face, cx, cy, room);
     }
 
     /// <summary>A keyboard key cap centred on (cx, cy) (style.css kbd: the cream cap, its darker lower edge); answers its width.</summary>
@@ -550,10 +589,15 @@ internal sealed class PageKeys : IKilnPage
         }
         var y = d.InfoTop(r, "icons.genericIcons.edit", KilnText.T("keyspage.info.caption"), heading);
         y += d.Paragraph(x0, y, x1 - x0, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 4, lineGap: 1.36f) + d.U(12);
+        // a binding has one key (keybinds.json): the other device's key it has now goes when this one is bound
+        if (listening is not null && !listening.Key.IsNone && listening.Key.IsPad != (Capture.Device == KeyDevice.Controller))
+            y += d.Paragraph(x0, y, x1 - x0, KilnText.T("keyspage.info.replaces", ("key", TextOf(listening).Face)), GameTextStyle.UiSecondary, 19,
+                UiToken.Sub, maxLines: 2) + d.U(8);
         if (listening is not null && Capture.Refusal is { } why)
         {
             y += d.Paragraph(x0, y, x1 - x0, KilnText.T(why), GameTextStyle.UiSecondary, 19, UiToken.Warn, maxLines: 2) + d.U(8);
         }
+        y += d.U(SystemDraw.InfoSectionGap);
         if (_raw && (listening ?? a) is { } shown)
         {
             var (_, rh) = d.Measure("A", GameTextStyle.UiSecondary, 17);
@@ -562,9 +606,9 @@ internal sealed class PageKeys : IKilnPage
         }
         // the clashes: of the action shown, or all of them
         y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
-        var bottomRoom = r.Bottom - d.U(30) - Buttons(a, listening is not null) * d.U(49 + 15);
+        var bottomRoom = d.FootBottom(r) - Buttons(a, listening is not null) * d.U(49 + 15);
         // the clash of the action shown, else every clash (both affected actions of each)
-        var rows = (listening ?? a) is { } one && KeysModel.SharedWith(one, _clashes) is { Count: > 0 } s
+        var rows = (listening ?? a) is { } one && TextOf(one).Shared is { Count: > 0 } s
             ? (IReadOnlyList<KeyAction>)[one, .. s]
             : _clashes.Values.SelectMany(l => l).ToArray();
         if (rows.Count == 0)
@@ -643,7 +687,7 @@ internal sealed class PageKeys : IKilnPage
             var (_, th) = d.Measure("A", GameTextStyle.UiBody, 22);
             var ask = KilnText.T("keyspage.reset_group_ask", ("owner", group));
             var lines = d.Wrap(ask, GameTextStyle.UiBody, 22, r.Right - d.U(35) - x0);
-            var ty = r.Bottom - d.U(30) - 2 * step - lines.Length * th * 1.3f;
+            var ty = d.FootBottom(r) - 2 * step - lines.Length * th * 1.3f;
             d.Paragraph(x0, ty, r.Right - d.U(35) - x0, ask, GameTextStyle.UiBody, 22, UiToken.Ink);
             var focus = _focusConfirm;
             _focusConfirm = false;
@@ -659,13 +703,13 @@ internal sealed class PageKeys : IKilnPage
             if (a.Changed)
                 list.Add((KilnText.T("keyspage.reset") + "##kiln.keys.reset", UiButtonKind.Secondary, () =>
                 {
-                    KeyBindings.Reset(a.Id);
+                    KeyBindings.ResetSoon(a.Id);
                     UiGameLook.PlaySound(UiSound.Confirm);
                 }, false));
             if (!a.Menu && !a.Key.IsNone)
                 list.Add((KilnText.T("keyspage.unbind") + "##kiln.keys.unbind", UiButtonKind.Secondary, () => Unbind(a), false));
             if (GroupOf(a.Id) is { AnyChanged: true } g)
-                list.Add((KilnText.T("keyspage.reset_owner", ("owner", g.Name)) + "##kiln.keys.resetowner", UiButtonKind.Secondary, () =>
+                list.Add((TextFit.NoId(KilnText.T("keyspage.reset_owner", ("owner", g.Name))) + "##kiln.keys.resetowner", UiButtonKind.Secondary, () =>
                 {
                     _confirmGroup = g.Name;
                     _focusConfirm = true;
@@ -673,12 +717,12 @@ internal sealed class PageKeys : IKilnPage
             list.Add(((_raw ? KilnText.T("keyspage.hide_raw") : KilnText.T("keyspage.show_raw")) + "##kiln.keys.raw", UiButtonKind.Secondary,
                 () => _raw = !_raw, false));
         }
-        var y = r.Bottom - d.U(30) - list.Count * step + d.U(15);
+        var y = d.FootBottom(r) - list.Count * step + d.U(15);
         foreach (var (label, kind, act, focus) in list)
         {
             d.At(x0, y);
+            if (focus) ui.FocusKeyboardHere();  // the next control: the safe answer
             if (ui.ActionButton(label, kind, new UiWidgetOptions { DefaultFocus = focus })) act();
-            if (focus) ui.FocusKeyboardHere(-1);
             y += step;
         }
     }
@@ -687,7 +731,7 @@ internal sealed class PageKeys : IKilnPage
     {
         if (a.Menu) return;
         if (Capture.Armed) StopCapture();
-        KeyBindings.Rebind(a.Id, KeyChord.None);
+        KeyBindings.RebindSoon(a.Id, KeyChord.None);
         UiGameLook.PlaySound(UiSound.Confirm);
     }
 
@@ -697,7 +741,7 @@ internal sealed class PageKeys : IKilnPage
         _restoreCell = true;
         if (_groups.FirstOrDefault(g => g.Name == group) is not { } g) return;
         foreach (var a in g.Actions)
-            if (a.Changed) KeyBindings.Reset(a.Id);
+            if (a.Changed) KeyBindings.ResetSoon(a.Id);
         UiGameLook.PlaySound(UiSound.Confirm);
         Hud.Toast(KilnText.T("keyspage.toast.reset", ("owner", group)), ToastKind.Success, 2.5);
     }

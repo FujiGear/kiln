@@ -791,6 +791,7 @@
       "rebind": "Rebind action",
       "press_key": "Press a keyboard key to bind “{action}”.",
       "press_pad": "Press a controller button to bind “{action}”.",
+      "replaces": "An action has one key: the new one replaces {key}.",
       "line": "{owner} · Default: {default}",
       "menu_line": "{owner} · Default: {default}. On a controller the Kiln menu opens from the pause menu.",
       "shared": "Shared bindings",

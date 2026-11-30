@@ -187,7 +187,22 @@ internal sealed class KeyCapture
     private string? _id;
     private KeyDevice _device;
     private uint _held;      // LB, RB, LT or RT went down in the Controller column: held for a combination, or alone on release
+    private long _heldAt;    // when (Clock) it went down
+    private bool _heldSeen;  // the render thread's view of the buttons showed it held since
     private string? _refusal;
+    private long _refusedAt = long.MinValue;
+
+    /// <summary>How long a shoulder button the render thread never saw held waits before it counts as let go (a tap shorter
+    /// than a frame): the press comes from the game's controller poll, the render thread's view of the buttons is latched
+    /// once a frame, so a press can be newer than the view the page reads.</summary>
+    internal const int UnseenReleaseMs = 250;
+
+    /// <summary>How long after a refused press the page ignores an activation of the listening cell (the refused Enter, Space
+    /// or A reaches ImGui's navigation too).</summary>
+    internal const int RefusedMs = 300;
+
+    /// <summary>Milliseconds, monotonic (the tests set it).</summary>
+    internal Func<long> Clock { get; init; } = static () => Environment.TickCount64;
 
     /// <summary>The binding waiting for its key, or null.</summary>
     public string? Id
@@ -215,6 +230,17 @@ internal sealed class KeyCapture
 
     public bool Armed => Id is not null;
 
+    /// <summary>A press was refused within the last <see cref="RefusedMs"/>.</summary>
+    public bool RefusedJustNow
+    {
+        get
+        {
+            long at;
+            lock (_lock) at = _refusedAt;
+            return at != long.MinValue && Clock() - at < RefusedMs;
+        }
+    }
+
     public void Arm(string id, KeyDevice device)
     {
         lock (_lock)
@@ -223,6 +249,7 @@ internal sealed class KeyCapture
             _device = device;
             _held = 0;
             _refusal = null;
+            _refusedAt = long.MinValue;
         }
     }
 
@@ -233,6 +260,7 @@ internal sealed class KeyCapture
             _id = null;
             _held = 0;
             _refusal = null;
+            _refusedAt = long.MinValue;
         }
     }
 
@@ -260,6 +288,8 @@ internal sealed class KeyCapture
             if (PadKeys.ModOf(vk) != KeyMods.None)
             {
                 _held = vk;
+                _heldAt = Clock();
+                _heldSeen = false;
                 return CaptureStep.Wait;
             }
             chord = new KeyChord(vk, mods & PadKeys.Mods);
@@ -268,14 +298,21 @@ internal sealed class KeyCapture
     }
 
     /// <summary>The render thread's look at the controller (the capture box sees no releases): the shoulder button or trigger
-    /// held last, let go with no other button pressed meanwhile, binds that button with the ones still held.</summary>
+    /// held last, let go with no other button pressed meanwhile, binds that button with the ones still held. A button this
+    /// view has not shown held yet is not let go (the view can be older than the press) until <see cref="UnseenReleaseMs"/>
+    /// passed.</summary>
     public bool Released(PadButtons heldNow, out KeyChord chord)
     {
         chord = KeyChord.None;
         lock (_lock)
         {
             if (_id is null || _held == 0) return false;
-            if ((heldNow & ButtonOf(_held)) != 0) return false;
+            if ((heldNow & ButtonOf(_held)) != 0)
+            {
+                _heldSeen = true;
+                return false;
+            }
+            if (!_heldSeen && Clock() - _heldAt < UnseenReleaseMs) return false;
             var mods = KeyMods.None;
             if ((heldNow & PadButtons.LB) != 0) mods |= KeyMods.PadLB;
             if ((heldNow & PadButtons.RB) != 0) mods |= KeyMods.PadRB;
@@ -307,6 +344,7 @@ internal sealed class KeyCapture
     private CaptureStep Refuse(string why)
     {
         _refusal = why;
+        _refusedAt = Clock();
         return CaptureStep.Refused;
     }
 }
