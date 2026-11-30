@@ -65,6 +65,54 @@ var homes = _cfg.Value.MaxHomes;                    // always the current value 
   copy of the mod still has that side hard keeps its own value for a `[Synced]` entry the server holds past it (the
   server's value is in `ConfigSyncedEvent.Errors`, docs/kiln/sync.md).
 
+## Swatches, item slots and units (Kiln's settings form)
+Since 0.2.0-dev.32.2 (mod API 0.2.35) three tags let Kiln's in-game Settings form show a setting as what it means
+instead of a drop-down of names or a bare number. They are display only: the file, its comments, the schema snapshot and
+every value stay exactly as without them (an enum is still written by its name).
+
+```csharp
+public enum CompassColour { [Swatch("#F5C558")] Gold, [Swatch("#93CDDB")] Frost, [Swatch("#BE9CDB")] Heather }
+
+public enum Offering
+{
+    [ItemIcon("Material_T1_Flame_Essence_Spark")] Spark,
+    [ItemIcon("Material_T1_Resin")] Resin,
+    [ItemIcon("0x6f0139e1")] Amber,             // an item id works too
+}
+
+public sealed class AltarSettings
+{
+    [Comment("The colour of your altar marker on the compass.")]
+    public CompassColour CompassColour { get; set; } = CompassColour.Gold;     // a row of colour swatches
+
+    [Comment("The offering the altar ledger tracks.")]
+    public Offering TrackedOffering { get; set; } = Offering.Spark;            // a row of item slots
+
+    [Range(40, 240, 10, Unit = "m")]
+    public int TrackingRadius { get; set; } = 160;                             // the slider reads "180 m"
+}
+```
+- `[Swatch("#RRGGBB")]` on every option of an enum: the setting is a row of colour swatches, the chosen option's name
+  written under the setting's name. `[ItemIcon("debug name or id")]` on every option: a row of the game's item slots
+  with each item's icon (tinted by its rarity when Kiln knows it), each option named by its item in the player's
+  language. The item is a debug name as `Items.Lookup` takes it (`"Material_T1_Resin"`) or an id (`"0xf4f57bb1"`).
+- Only a fully tagged enum gets the tiles: a mix, an untagged option, a colour that is not `#RRGGBB` or an item Kiln does
+  not know keeps the drop-down, and a warning in the log names the mod, the entry and the option. Nothing is thrown into
+  your load. The tiles take at most the drop-down's width and wrap to a second line; more than two lines of them (about
+  18 swatches or 14 item slots at 1080p) is a drop-down again. Left / Right move between tiles, Enter or A picks one; one
+  pick is one Undo step; a server-locked setting shows its tiles disabled. Kiln's side panel lists the options with the
+  same swatches or icons.
+- `Unit = "m"` on `[Range]` of an int or float entry: the slider, the value, the default, the range and the step show it
+  after the number with a no-break space ("180 m"); `"%"` and `"°"` follow the number directly ("85%"). At most 12
+  characters; a longer one is ignored with a warning.
+- Code that reads `ConfigEntry` sees them as `ConfigEntry.OptionColors` and `ConfigEntry.OptionItems` (one per option,
+  in the order of `Options`, null for an option without one; empty when no option has one) and `ConfigEntry.Unit`.
+  The old config page (`Ui.AddConfigPage` screens) and the launcher's offline editor ignore them.
+- They are `[Experimental("KILNX033")]` with the rest of the in-game UI rebuild: opt in with
+  `<NoWarn>$(NoWarn);KILNX033</NoWarn>` ([analyzers.md](modding/analyzers.md#kilnx033)). A mod built with them needs mod
+  API 0.2.35 (the SDK writes it into `kiln.mod.json`): an older Kiln refuses the mod at load instead of failing on the
+  attributes. Without the tags nothing changes for your mod.
+
 ## The file
 Commented JSONC, written from the schema: each entry has its comment and a meta line (`Default`, `Range`, options,
 "Requires a restart", "Synced to clients"). On every load Kiln keeps the user's values, clamps out-of-range numbers
