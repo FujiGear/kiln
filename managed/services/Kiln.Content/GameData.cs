@@ -189,7 +189,7 @@ public enum GameDataSection
     Skills = 6,
     /// <summary>Items, for paths kiln.content's flat schema does not have (config values, lists).</summary>
     Items = 7,
-    /// <summary>The world's resident balancing table, by <c>Balance</c> or its resource GUID.</summary>
+    /// <summary>The world's resident balancing table, by <c>Balance</c> or its resource GUID. Since 0.2.0-dev.32.2.</summary>
     Balance = 8,
 }
 
