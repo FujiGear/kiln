@@ -646,7 +646,9 @@ pub struct OpenedFile {
 /// "Open <file>" (the Settings window's Open shroudtopia.json / extended.mod.json; kiln#164 follow-up, 0.2.0-dev.32.1):
 /// the file in the desktop's default app for its type (Linux xdg-open, kde-open/kde-open5 on KDE, gio open; Windows
 /// ShellExecuteEx "open"; macOS open), and when none took it, shown selected in its folder as `app_open_path` shows it.
-/// A folder, or a file that is gone (its nearest folder), opens as with `app_open_path`. Errors as `app_open_path`.
+/// A folder, or a file that is gone (its nearest folder), opens as with `app_open_path`. Errors as `app_open_path`, and
+/// `refused` for a file that is not a settings or text file (reveal::opens_in_app: the path comes from the window, and
+/// the desktop's "open" would run a program, script or shortcut).
 #[tauri::command]
 pub async fn app_open_file(path: String, base: Option<String>) -> Result<OpenedFile, Error> {
     tauri::async_runtime::spawn_blocking(move || crate::reveal::open(base.as_deref(), &path, crate::reveal::Ask::Open))

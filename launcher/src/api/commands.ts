@@ -1453,7 +1453,8 @@ export interface OpenedFile {
 }
 /** "Open <file>": the file in the desktop's default app for its type (Linux xdg-open, kde-open, gio; Windows
  *  ShellExecute; macOS open); when no app takes it, shown selected in its folder (`shownInFolder`). A folder, or a file
- *  that is gone, opens as with appOpenPath. */
+ *  that is gone, opens as with appOpenPath. Settings and text files only (.json, .txt, .ini, ...): anything else is
+ *  refused (never a program, script or shortcut). */
 export const appOpenFile = (path: string, base?: string) => call<OpenedFile>("app_open_file", { path, base });
 export const appOpenUrl = (url: string) => call<null>("app_open_url", { url });
 /** "Open in Discord": a discord.com link in the Discord app when this PC has it, else (or in Game Mode) in the browser;

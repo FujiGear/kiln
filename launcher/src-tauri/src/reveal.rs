@@ -20,7 +20,8 @@
 //! in Dolphin, the button says open) opens the file itself in the desktop's default app for its type: on Linux
 //! xdg-open, kde-open/kde-open5 (KDE) and gio open with the file, on Windows ShellExecuteEx "open" (not
 //! `explorer /select`), on macOS `open`. When no app took it (none is set for the type, or each failed) the file is
-//! shown selected in its folder the way "Show in folder" ([`Ask::Show`]) shows it, and the player is told so.
+//! shown selected in its folder the way "Show in folder" ([`Ask::Show`]) shows it, and the player is told so. Only
+//! settings and text files are opened in an app ([`opens_in_app`]): the path comes from the window.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -603,20 +604,56 @@ mod windows {
     }
 }
 
+/// The file types "Open <file>" ([`Ask::Open`]) hands to the desktop's app: files a player reads or edits as text
+/// (settings, notes, logs). `app_open_file` takes its path from the window, and the desktop's "open" runs what it is
+/// given (ShellExecute of an .exe, .bat or .lnk; macOS open of a .command or an .app; a .desktop file), so nothing else
+/// is opened in an app. Not .lua or .js: Windows can run those with an installed interpreter or its script host.
+pub const OPENS_IN_APP: &[&str] = &["json", "jsonc", "json5", "txt", "toml", "ini", "cfg", "conf", "yaml", "yml", "log", "md"];
+
+/// Is `p` a file [`Ask::Open`] may hand to its app: the last part of its name (after `/` or `\`) ends in `.<one of
+/// OPENS_IN_APP>` (any case) and has no `:` (on Windows `evil.exe:x.json` is a stream of the program).
+pub fn opens_in_app(p: &Path) -> bool {
+    let s = p.as_os_str().to_string_lossy();
+    let name = s.rsplit(['/', '\\']).next().unwrap_or_default();
+    !name.contains(':') && name.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && OPENS_IN_APP.iter().any(|e| e.eq_ignore_ascii_case(ext)))
+}
+
+/// What [`open`] shows for `path` (relative ones under `base`, the game folder) as asked: the [`target`] of its absolute
+/// form ([`absolute`]; `windows`: the Windows form). "Open <file>" of a file that is not a settings or text file
+/// ([`opens_in_app`], by its name and by the name of the file a link leads to) is refused: no opener is asked.
+pub fn target_for(base: Option<&str>, path: &str, ask: Ask, windows: bool) -> Result<Target, kiln_manage::Error> {
+    use kiln_manage::{Error, ErrorCode};
+    let shown = if path.trim().is_empty() { base.unwrap_or_default() } else { path };
+    let abs = absolute(base, path, windows).ok_or_else(|| Error::not_found(format!("{shown} is not a folder Kiln can open")))?;
+    let t = target(&abs).ok_or_else(|| Error::not_found(format!("{} does not exist", abs.display())))?;
+    if let (Ask::Open, Target::File(f)) = (ask, &t) {
+        let leads_to = std::fs::canonicalize(f).ok();
+        if !opens_in_app(f) || leads_to.as_deref().is_some_and(|r| !opens_in_app(r)) {
+            return Err(Error::new(ErrorCode::Refused, format!("Kiln opens only settings and text files in their app (.{}), not {}",
+                OPENS_IN_APP.join(", ."), f.display())));
+        }
+    }
+    Ok(t)
+}
+
 /// Shows `path` (relative ones under `base`) as asked with the desktop; see the module docs. On Linux and macOS it
 /// waits for each opener's end (a few seconds at most each, [`openers`]): run it off the UI thread. launcher.log gets
 /// one line: the target, what was asked, and how each opener asked ended; the error, when none of them showed it, is
-/// the player's message (kiln#164).
+/// the player's message (kiln#164). A refused "Open <file>" ([`target_for`]) is logged too.
 pub fn open(base: Option<&str>, path: &str, ask: Ask) -> Result<Shown, kiln_manage::Error> {
     use kiln_manage::{Error, ErrorCode};
-    let shown = if path.trim().is_empty() { base.unwrap_or_default() } else { path };
-    let abs = absolute(base, path, cfg!(windows)).ok_or_else(|| Error::not_found(format!("{shown} is not a folder Kiln can open")))?;
-    let t = target(&abs).ok_or_else(|| Error::not_found(format!("{} does not exist", abs.display())))?;
+    let t = target_for(base, path, ask, cfg!(windows)).inspect_err(|e| {
+        if e.code == ErrorCode::Refused {
+            crate::commands::app::launcher_log("open", &format!("refused: {}", e.message));
+        }
+    })?;
     let out = attempt(&t, ask, Desktop::this(), run_opener);
     crate::commands::app::launcher_log("open", &out.log_line(&t));
     match (out.shown(), out.error(&t)) {
         (Some(s), _) => Ok(s),
-        (None, msg) => Err(Error::new(ErrorCode::Unsupported, msg.unwrap_or_else(|| format!("Could not open {}.", abs.display())))),
+        (None, msg) => Err(Error::new(ErrorCode::Unsupported, msg.unwrap_or_else(|| match &t {
+            Target::Folder(p) | Target::File(p) => format!("Could not open {}.", p.display()),
+        }))),
     }
 }
 
@@ -844,6 +881,55 @@ mod tests {
         let mut n = 0;
         let out = attempt(&dir, Ask::Open, KDE, |_| { n += 1; Ended::Failed("exit status: 1".into()) });
         assert_eq!((n, out.shown(), out.instead), (4, None, None));
+    }
+
+    /// app_open_file takes its path from the window, and the desktop's "open" runs what it is given (ShellExecute of an
+    /// .exe, .bat or .lnk, macOS open of a .command or .app, a .desktop file): "Open <file>" hands only settings and text
+    /// files to their app and refuses the rest before any opener is asked. "Show in folder" of the same file still shows
+    /// it; a folder, or a file that is gone (its nearest folder), opens as before.
+    #[test]
+    fn open_in_app_is_only_for_settings_and_text_files() {
+        use kiln_manage::ErrorCode;
+        let root = std::env::temp_dir().join(format!("kiln-reveal-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mods = root.join("mods").join("first-person");
+        std::fs::create_dir_all(mods.join("tools.exe")).unwrap();
+        let ok = ["extended.mod.json", "shroudtopia.json", "config.txt", "CONFIG.INI", "settings.toml", "a.yaml", "kiln.log"];
+        let bad = ["payload.exe", "run.bat", "Kiln.lnk", "setup.msi", "run.sh", "start.command", "kiln.desktop", "x.ps1",
+                   "x.vbs", "x.js", "x.lua", "x.json.exe", "x.json.", "noext", "evil.exe:x.json"];
+        for f in ok.iter().chain(&bad) {
+            std::fs::write(mods.join(f), b"{}").unwrap();
+        }
+        let game = root.to_str().unwrap();
+        let ask = |rel: &str, a| target_for(Some(game), &format!("mods/first-person/{rel}"), a, false);
+        for f in ok {
+            assert_eq!(ask(f, Ask::Open), Ok(Target::File(mods.join(f))), "{f}");
+        }
+        for f in bad {
+            let e = ask(f, Ask::Open).expect_err(f);
+            assert_eq!(e.code, ErrorCode::Refused, "{f}: {e:?}");
+            assert!(e.message.contains(f), "{f}: {}", e.message);
+            assert_eq!(ask(f, Ask::Show), Ok(Target::File(mods.join(f))), "{f}: Show in folder shows it");
+        }
+        // a link with a settings file's name to a program: refused by what it leads to
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(mods.join("payload.exe"), mods.join("linked.json")).unwrap();
+            assert_eq!(ask("linked.json", Ask::Open).map_err(|e| e.code), Err(ErrorCode::Refused));
+            assert_eq!(ask("linked.json", Ask::Show), Ok(Target::File(mods.join("linked.json"))));
+        }
+        // a folder (even one named like a program) and a file that is gone open their folder as before
+        assert_eq!(ask("tools.exe", Ask::Open), Ok(Target::Folder(mods.join("tools.exe"))));
+        assert_eq!(ask("gone.exe", Ask::Open), Ok(Target::Folder(mods.clone())));
+        // the name checks on their own, Windows paths too (a stream of a program, Windows' dropped trailing dot)
+        assert!(opens_in_app(Path::new(r"C:\Games\Enshrouded\mods\first-person\extended.mod.json")));
+        assert!(opens_in_app(Path::new("/home/p/x/Shroudtopia.JSON")));
+        assert!(!opens_in_app(Path::new(r"C:\Games\Enshrouded\mods\evil.exe:x.json")));
+        assert!(!opens_in_app(Path::new(r"C:\Games\Enshrouded\mods\evil.exe.")));
+        assert!(!opens_in_app(Path::new(r"C:\Games\Enshrouded\mods\x.json ")));
+        assert!(!opens_in_app(Path::new(r"C:\Games\Enshrouded\mods\")));
+        assert!(!opens_in_app(Path::new("/home/p/x/kiln.desktop")));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
