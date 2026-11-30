@@ -816,7 +816,8 @@ internal static partial class KilnShell
         if (selected)
         {
             ui.DrawRect(UiLayer.Window, x, y, x + w, y + h, C(UiToken.Selected));
-            var band = UiGameLook.Art(UiArt.RowBand);
+            // the mock's band: the selected bar's gold at a third, fading out to the right (style.css .navrow.selected:before)
+            var band = UiGameLook.Art(UiArt.GradientRight);
             if (band is { State: UiArtState.Ready }) ui.NineSlice(band, x, y, x + w, y + h, C(UiToken.SelectedBar, 0.33f), UiLayer.Window, Stretched);
             ui.DrawRect(UiLayer.Window, x, y, x + 3 * s, y + h, C(UiToken.SelectedBar));
         }
