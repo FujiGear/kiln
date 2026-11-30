@@ -297,6 +297,47 @@ class Types(Base):
         self.assertEqual(len(sr), 1)
         self.assertIn("SetRarity(EntityId player, ItemRarity rarity, bool force = false) -> bool` `0.2.15` — Sets the rarity", sr[0])
 
+    def test_unshipped_lines_are_upcoming_while_the_mod_api_is_a_released_one(self):
+        """Codex R3-09: between releases Kiln.Mods.ApiVersion is still the released mod API (the ledger has rows of it). A line
+        of Unshipped.txt, or a native row the ledger lacks, is in no release yet: the MDK of that mod API does not have it, so
+        the index must not show it as that API (dev.32's NpcLineKind read 0.2.31, 31.34's API, a compile error for a mod built
+        with 31.34's MDK). It reads `upcoming` until the release raises ApiVersion (api-gate.sh bump-api), then that one."""
+        with tempfile.TemporaryDirectory() as tmp:
+            r = Repo(tmp, ledger={("Kiln.Items", "static Kiln.Items.Available.get -> bool"): ("0.2.0-dev.31", "0.2.15")})
+            files = r.generate()
+            items = files["Items.md"].split("\n")
+            self.assertIn("## UpgradeInfo `upcoming` — What an upgrade costs.", items)
+            self.assertIn("- `Cost { get; } -> int` — The cost.", items)                       # as its type: no mark
+            up = [l for l in items if "UpgradeRarity" in l][0]
+            self.assertTrue(up.startswith("- `static UpgradeRarity(EntityId player) -> ItemRarity` `upcoming` — Moves the item"), up)
+            sr = [l for l in items if "SetRarity" in l][0]
+            self.assertIn("bool force = false) -> bool` `upcoming` — Sets the rarity", sr)
+            # the one entry a release with that mod API shipped keeps it
+            self.assertIn("- `static Available { get; } -> bool` `0.2.15` — True when the native service is loaded: `kiln.items`.", items)
+            shown = [l for name, f in files.items() if name != "INDEX.md" for l in f.split("\n") if "`0.2.15`" in l]  # INDEX: an example
+            self.assertEqual(shown, ["- `static Available { get; } -> bool` `0.2.15` — True when the native service is loaded: `kiln.items`."])
+            n = files["native.md"]
+            self.assertIn("- kiln_items.h `KilnItemsApi.upgrade` @48 `upcoming` — a \\< b", n)       # a row the ledger lacks
+            self.assertIn("- kiln_items.h `KilnItemsApi.give` @16 `0.2.3` — Gives items to a player.", n)
+            # the titles still name the runtime's mod API; the legend says what upcoming is
+            self.assertIn("# Native ABI rows (mod API 0.2.15)", n)
+            idx = files["INDEX.md"]
+            self.assertIn("# Kiln mod API index (mod API 0.2.15)", idx)
+            self.assertIn("`upcoming`: in no stable release yet", idx)
+            # the release raises the mod API: the same lines read the new one
+            r.write("managed/Kiln.Api/Mods.cs", 'public const string ApiVersion = "0.2.16";\n')
+            files = r.generate()
+            self.assertIn("## UpgradeInfo `0.2.16` — What an upgrade costs.", files["Items.md"])
+            self.assertIn("- kiln_items.h `KilnItemsApi.upgrade` @48 `0.2.16` — a \\< b", files["native.md"])
+            self.assertFalse([l for f in files.values() for l in f.split("\n") if re.search(r" `upcoming`( — |$)", l)])  # no mark
+
+    def test_a_property_shipped_before_one_of_its_accessors_keeps_its_first_mod_api(self):
+        """An overload group or a property takes its first mod API: `upcoming` sorts after every released one."""
+        self.assertEqual(min(["upcoming", "0.2.12", "0.2.15"], key=ai.since_key), "0.2.12")
+        self.assertEqual(min(["upcoming", "<=0.2.1"], key=ai.since_key), "<=0.2.1")
+        self.assertEqual(ai.mark("upcoming", "0.2.12"), "upcoming")
+        self.assertEqual(ai.mark("upcoming", "upcoming"), "")
+
     def test_a_type_of_the_oldest_record_has_no_mark(self):
         a = self.files["Api.md"]
         self.assertIn("## EntityId — An entity.\n", a)

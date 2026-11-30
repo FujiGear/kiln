@@ -217,10 +217,12 @@ def load(root):
             errors += check_instance(d, name)
             walk(reg, d.get("fields") or {}, "", "now", None, False, errors, known)
             errors += check_instance_fields(reg)
+            errors += check_gate_cs_names(reg)
         elif reg.assets:
             errors += check_assets(d, name)
             walk(reg, d.get("fields") or {}, "", None, None, False, errors, known)
             errors += check_assets_fields(reg)
+            errors += check_gate_cs_names(reg)
         else:
             reg.guide, guide_errs = read_guide(root, name)
             errors += guide_errs
@@ -721,10 +723,11 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
     if not isinstance(fields, dict) or not fields:
         errors.append(f"{reg.name}.{prefix or '(root)'}: fields must be a non-empty object")
         return
-    # the C# properties of one type (this object's fields): a csName names no other one
+    # the C# properties of one type (this object's fields): a csName names no other one (a definitions registry's Kiln.Registry
+    # type; Kiln.Gate's generated classes name a field's GateField after its key: check_gate_cs_names checks those)
     props = {}
     for key, spec in fields.items():
-        if NAME.match(key) and isinstance(spec, dict):
+        if NAME.match(key) and isinstance(spec, dict) and not (reg.instance or reg.assets):
             name = str(spec.get("csName") or pascal(key))
             if name in props:
                 errors.append(f"{reg.name}.{prefix}{key}: csName {name} is the C# property of {reg.name}.{prefix}{props[name]} too")
@@ -2330,16 +2333,10 @@ def render_gate_cs_action(reg, a, spec):
     return lines
 
 
-def render_gate_cs(reg):
-    xid = reg.doc.get("experimentalId")
-    exp = f'[global::System.Diagnostics.CodeAnalysis.Experimental("{xid}")]\n' if reg.doc.get("stability") == "experimental" and xid else ""
-    lines = [CS_HEADER.format(src=reg.src).rstrip("\n"), "#nullable enable", "namespace Kiln;", ""]
-    lines += summary(reg.doc.get("doc", reg.name) + f" The Gate's instance registry {reg.name}: one value per {reg.doc['key']} key.", "")
-    lines.append(f"{exp}public static class {reg.type_name}")
-    lines.append("{")
-    lines.append(f"    /// <summary>The registry's name: <c>{xml(reg.name)}</c>.</summary>")
-    lines.append(f"    public const string Name = {json.dumps(reg.name)};")
-    # nested static classes for struct paths ("attributes.stamina" -> Attributes.Stamina; a struct's csName names its class)
+def gate_cs_tree(reg):
+    """Kiln.Gate's class of an instance registry as render_gate_cs writes it: (tree, class_name). tree: the fields by struct path
+    ({"health": Row, "attributes": {"stamina": Row}}); class_name: each struct path's nested static class ("attributes" ->
+    Attributes; a struct's csName names its class). check_gate_cs_names checks these very names."""
     tree, class_name = {}, {}
     for r in gate_fields(reg):
         node, fields = tree, reg.doc.get("fields") or {}
@@ -2350,6 +2347,66 @@ def render_gate_cs(reg):
             fields = spec.get("fields") or {}
             node = node.setdefault(part, {})
         node[parts[-1]] = r
+    return tree, class_name
+
+
+def scope_name_errors(cls, members):
+    """The members one C# class declares (cls: its dotted name in Kiln; members: [(who, C# name, what it is)] in the order the
+    generator writes them): a name once in the class (CS0102), and never the class's own (CS0542)."""
+    errs, seen, own = [], {}, cls.rsplit(".", 1)[-1]
+    for who, name, what in members:
+        if name == own:
+            errs.append(f"{who}: Kiln.{cls}.{name} has the name of the class it is in (CS0542): rename it (a struct: its csName; "
+                        f"the registry's class: its typeName)")
+        elif name in seen:
+            errs.append(f"{who}: Kiln.{cls}.{name} is also {seen[name]} (a C# class declares a name once, CS0102): rename one "
+                        f"(a struct: its csName)")
+        else:
+            seen[name] = what
+    return errs
+
+
+def check_gate_cs_names(reg):
+    """Codex R3-08: the members of Kiln.Gate's generated class, by the names the generator gives them, in each C# scope: an
+    instance registry's class (the Name constant, each field's GateField, each struct's nested class, each action's builder) and
+    each nested class (its fields and structs); an asset registry's class (Name and each field's GateField). The sibling-field
+    csName check (walk) alone let a root struct renamed Name through, and the generated C# did not compile."""
+    const = (reg.name, "Name", "the registry's Name constant")
+    if reg.assets:
+        return scope_name_errors(reg.type_name, [const] + [(f"{reg.name}.{r.path}", pascal(r.path),
+                                                            f"the GateField of {reg.name}.{r.path}") for r in gate_fields(reg)])
+    tree, class_name = gate_cs_tree(reg)
+    errs = []
+
+    def scope(node, cls, prefix, extra):
+        members = []
+        for key, v in node.items():
+            q = f"{reg.name}.{prefix}{key}"
+            if isinstance(v, dict):
+                members.append((q, class_name[prefix + key], f"the nested class of {q}"))
+            else:
+                members.append((q, pascal(key), f"the GateField of {q}"))
+        errs.extend(scope_name_errors(cls, ([const] if not prefix else []) + members + extra))
+        for key, v in node.items():
+            if isinstance(v, dict):
+                scope(v, f"{cls}.{class_name[prefix + key]}", prefix + key + ".", [])
+
+    actions = reg.doc.get("actions")
+    scope(tree, reg.type_name, "", [(f"{reg.name} action {a}", pascal(a), f"the builder of the action {a}")
+                                    for a in (actions if isinstance(actions, dict) else {})])
+    return errs
+
+
+def render_gate_cs(reg):
+    xid = reg.doc.get("experimentalId")
+    exp = f'[global::System.Diagnostics.CodeAnalysis.Experimental("{xid}")]\n' if reg.doc.get("stability") == "experimental" and xid else ""
+    lines = [CS_HEADER.format(src=reg.src).rstrip("\n"), "#nullable enable", "namespace Kiln;", ""]
+    lines += summary(reg.doc.get("doc", reg.name) + f" The Gate's instance registry {reg.name}: one value per {reg.doc['key']} key.", "")
+    lines.append(f"{exp}public static class {reg.type_name}")
+    lines.append("{")
+    lines.append(f"    /// <summary>The registry's name: <c>{xml(reg.name)}</c>.</summary>")
+    lines.append(f"    public const string Name = {json.dumps(reg.name)};")
+    tree, class_name = gate_cs_tree(reg)
 
     def emit(node, indent, prefix=""):
         for key, v in node.items():

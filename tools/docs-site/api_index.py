@@ -21,7 +21,9 @@ Inputs, nothing else:
       proven API: counted in INDEX.md), compiler-made record members and object overrides
   the XML doc files of a Release build of those projects (--xml DIR; without it the generator builds them, see --build-dir)
   managed/api-history.tsv, the "since" ledger (tools/release/api-gate.sh history): the mod API of the release that first
-      shipped an entry; a line still in Unshipped.txt carries the upcoming mod API (Kiln.Mods.ApiVersion, managed/Kiln.Api/Mods.cs);
+      shipped an entry; a line still in Unshipped.txt (a native row the ledger lacks) carries the mod API of the release that
+      will ship it: Kiln.Mods.ApiVersion (managed/Kiln.Api/Mods.cs) once that release raised it (no ledger row has it yet), else
+      `upcoming` (between releases ApiVersion is the released mod API, whose MDK has none of those lines);
       no mark = the mod API 0.2.1 or older; a member shows a mark only when it differs from its type's
 Same inputs, same bytes: everything is sorted, no date, no path, no host.
 
@@ -892,7 +894,23 @@ def signature(m):
     return "%s%s%s -> %s" % (pre, name, " = " + m.value if m.value is not None else "", m.ret)
 
 
+UPCOMING = "upcoming"          # the mark of an entry in no stable release yet while Kiln.Mods.ApiVersion is a released one
+
+
+def unshipped_api(api, ledger_managed, ledger_native):
+    """The mod API an entry in no stable release yet carries (a line of Unshipped.txt, a native row without a ledger row; a
+    beta does not promote its lines, so they stay there): api (Kiln.Mods.ApiVersion) once the release that ships it raised it
+    (tools/release/api-gate.sh bump-api: no ledger row has that version yet), else UPCOMING: between releases ApiVersion is
+    still the released mod API, and that release's MDK has none of these entries (Codex R3-09: dev.32's NpcLineKind read
+    0.2.31, 31.34's mod API, a compile error with 31.34's MDK)."""
+    released = set(ledger_managed.values()) | set(ledger_native.values())
+    return UPCOMING if api in released else api
+
+
 def since_key(v):
+    """The order of marks: the oldest record (<=X), then mod APIs by number, then UPCOMING (after every released one)."""
+    if v == UPCOMING:
+        return (2, [])
     return (0 if v.startswith("<=") else 1, [int(x) for x in re.findall(r"\d+", v)])
 
 
@@ -1063,8 +1081,9 @@ def table_rows(body):
     return out
 
 
-def native_files(tree, ledger_native, upcoming):
-    """-> ({file: text}, tables, rows): native.md, or native.md as the map of native-<n>.md."""
+def native_files(tree, ledger_native, upcoming, api=None):
+    """-> ({file: text}, tables, rows): native.md, or native.md as the map of native-<n>.md. upcoming: the mark of a row the
+    ledger lacks (unshipped_api); api: the runtime's mod API, the title's (default: upcoming)."""
     root = tree.root
     manifest = {}
     if (root / MANIFEST).is_file():
@@ -1098,9 +1117,10 @@ def native_files(tree, ledger_native, upcoming):
         sections.append((rel, "\n".join(out) + "\n"))
     head = ("The function tables of native/core/abi/kiln_api.h and native/core/abi/services/*.h, one line per row: header, "
             "`Table.row`, @byte offset in the table (crates/sfi/kiln-abi/abi-manifest.json), the mod API that added it (no mark: "
-            "0.2.0 or older), the comment directly above the row or after it (no comment: the header says no more). "
+            "0.2.0 or older; `upcoming`: in no stable release yet), the comment directly above the row or after it (no comment: the "
+            "header says no more). "
             "Pages: docs/kiln/services/NAME.md. Generated: do not edit.")
-    title = "Native ABI rows (mod API %s)" % upcoming
+    title = "Native ABI rows (mod API %s)" % (api or upcoming)
     total = sum(nbytes(s) for _, s in sections)
     if total <= WHOLE_MAX:
         return {"native.md": "# %s\n\n%s\n\n%s" % (title, head, "".join(s for _, s in sections))}, tables, rows
@@ -1124,8 +1144,9 @@ def generate(root, xml_dir, services=None):
     """-> {file name: text} of the whole index. services: the SERVICES table (tests give their own)."""
     services = SERVICES if services is None else services
     tree = Tree(root)
-    upcoming = tree.api_version()
+    api = tree.api_version()
     ledger_managed, ledger_native = tree.ledger()
+    upcoming = unshipped_api(api, ledger_managed, ledger_native)
     projects = tree.projects()
     names = {a for a, _ in projects}
     for asm in sorted(names - set(services)):
@@ -1145,20 +1166,22 @@ def generate(root, xml_dir, services=None):
         fs = assembly_files(asm, folder, types) if any(not t.empty for t in types.values()) else {}
         files.update(fs)
         info.append((asm, nt, nm, sorted(fs)))
-    nfiles, ntab, nrows = native_files(tree, ledger_native, upcoming)
+    nfiles, ntab, nrows = native_files(tree, ledger_native, upcoming, api)
     files.update(nfiles)
-    files["INDEX.md"] = index_text(upcoming, info, experimental, ntab, nrows, files, sorted(nfiles), services)
+    files["INDEX.md"] = index_text(api, info, experimental, ntab, nrows, files, sorted(nfiles), services)
     return {name: text.rstrip("\n") + "\n" for name, text in files.items()}
 
 
-def index_text(upcoming, info, experimental, ntab, nrows, files, native, services):
-    out = ["# Kiln mod API index (mod API %s)" % upcoming, "",
+def index_text(api, info, experimental, ntab, nrows, files, native, services):
+    out = ["# Kiln mod API index (mod API %s)" % api, "",
            "Every public type and member of the mod API, one line each, to grep: a name (`BlockAt`), a word of what it does "
            "(`refusal`), a mod API (`0.2.15` finds what that release added). Then open that assembly's file: its name is the "
            "`KilnServices` entry (`Items.md` needs `<KilnServices>Items</KilnServices>`; `Api.md` needs none). A file that was too "
            "large is a map (`Blocks.md`) of its parts (`Blocks-items.md`).", "",
            "- Type: `## Name `mod API` — first sentence of its XML doc`. Member: `- `signature` `mod API` — first sentence`. "
-           "A member shows a mod API only when it differs from its type's; no mark at all: mod API 0.2.1 or older. "
+           "A member shows a mod API only when it differs from its type's; no mark at all: mod API 0.2.1 or older; "
+           "`upcoming`: in no stable release yet (the MDK of the mod API above does not have it; a beta's may), the release "
+           "that ships it gives it its mod API. "
            "`enum:` lists a whole enum's values. A property is one line (`{ get; init; }`).",
            "- Names are short: `Kiln.` and `System.` left out, `!` (not null) too. Extension members (`Is.InCombat`, `Act.Flee`) are "
            "listed under the static class that declares them, written on their receiver.",

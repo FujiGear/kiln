@@ -26,7 +26,7 @@
 ## DirHashException — A folder cannot be hashed (symlink inside, bad name, two names equal after NFC, not a folder).
 - `DirHashException(string message)`
 
-## GateRequestEvent `0.2.31` — Server: a client asked the server's Gate to write a server-owned field (channel `kiln:gate`).
+## GateRequestEvent `upcoming` — Server: a client asked the server's Gate to write a server-owned field (channel `kiln:gate`).
 - `Accept() -> void` — Accepts the request: the server's Gate writes it under the calling mod's owner.
 - `AcceptedBy { get; } -> string?` — The mod that accepted the request (null: none yet).
 - `Arguments { get; } -> string?` — An action's arguments or a list op, as JSON; null when there are none.
@@ -45,10 +45,10 @@
 - `TargetsSender { get; } -> bool` — The key is the sender's own player entity, or its character.
 - `Value { get; } -> object?` — The value: a `Boolean`, a `Int64`, a `Double` (time values: seconds), or null (an action, or a list op in...
 
-## GateRequestKind `0.2.31` — What a client asked for.
+## GateRequestKind `upcoming` — What a client asked for.
 enum: Once, Action
 
-## GateRequestOp `0.2.31` — How a once write combines with the field's value.
+## GateRequestOp `upcoming` — How a once write combines with the field's value.
 enum: Set, Add, Mul
 
 ## `INetMessage<TSelf>` — A message body type with its own codec (Forge: a message class with encode/decode).
@@ -224,7 +224,7 @@ enum: Connecting, Ready, Vanilla, Rejected, Closed
 - `static RefreshRequired() -> void` — Server side: hash the required mods again now (they are refreshed when the mod list changes and every 60 s anyway).
 - `static Rejected -> Action<string, IReadOnlyList<string>>?` — Client: the server refused this client (reason, details).
 - `static ReloadConfig() -> void` — Re-reads `kiln/config/network.json`.
-- `static ReplaySync { get; set; } -> bool` `0.2.31` — Effect replay sync (0.2.0-dev.32), on this server: a joining Kiln client opts in every ShroudForge or EML package...
+- `static ReplaySync { get; set; } -> bool` `upcoming` — Effect replay sync (0.2.0-dev.32), on this server: a joining Kiln client opts in every ShroudForge or EML package...
 - `static Server { get; } -> NetPeer?` — Client side: the server connection, null when not in a game.
 - `static ServerAdvert { get; } -> NetServerAdvert?` — Client side: what the server sent in its REJECT/WELCOME (null before an answer).
 - `static ServerHasKiln { get; } -> bool` — Client side: connected to a server that speaks Kiln (handshake done).
@@ -251,7 +251,7 @@ enum: Connecting, Ready, Vanilla, Rejected, Closed
 - `ModSync { get; init; } -> ModSyncPolicy` — What to do with clients that lack a required (`side: both`) mod.
 - `ModSyncStated { get; init; } -> bool` — `network.json` sets `NetworkConfig.ModSync`.
 - `OptionalMods { get; init; } -> IReadOnlyList<string>` — `side: both` mods that clients may lack.
-- `ReplaySync { get; init; } -> bool` `0.2.31` — Effect replay sync (0.2.0-dev.32): a joining Kiln client opts in, in its own opt-in file, every ShroudForge or EML...
+- `ReplaySync { get; init; } -> bool` `upcoming` — Effect replay sync (0.2.0-dev.32): a joining Kiln client opts in, in its own opt-in file, every ShroudForge or EML...
 - `RequireKiln { get; init; } -> bool` — Refuse every client without Kiln, whatever `NetworkConfig.ModSync` says.
 - `ServerId { get; init; } -> string?` — The server's stable id (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`) sent to clients in REJECT/WELCOME.
 - `ServerName { get; init; } -> string?` — The server's name sent to clients.
