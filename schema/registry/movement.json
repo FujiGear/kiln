@@ -19,12 +19,12 @@
       "type": "struct",
       "applies": "now",
       "typeName": "MovementStepHeight",
-      "doc": "How high a step a character walks up without jumping, in metres. Read at every step of the character's movement, also by characters already in the world.",
+      "doc": "The character's step heights, in metres: one over the terrain and built blocks, one over placed objects. Read at every step of the character's movement, also by characters already in the world.",
       "fields": {
         "voxels": {
           "type": "float",
           "ops": "number",
-          "doc": "On the terrain and built blocks (the world's voxels): how far below the character the ground may be and still count as near, and the step the character is snapped down or up. The game's own is 0.9 m.",
+          "doc": "On the terrain and built blocks (the world's voxels): ground within this distance below the character counts as near, and the collision step settles a grounded character onto ground within it. The game's own is 0.9 m.",
           "joinedClient": "now",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
@@ -33,7 +33,7 @@
         "props": {
           "type": "float",
           "ops": "number",
-          "doc": "On placed objects (props: furniture, crates, a station). The game's own is 0.51 m.",
+          "doc": "On placed objects (props: furniture, crates, a station): the collision step's check of placed objects takes it. The game's own is 0.51 m.",
           "joinedClient": "now",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,

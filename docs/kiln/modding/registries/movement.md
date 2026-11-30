@@ -20,15 +20,15 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 
 Groups of fields:
 
-- `stepHeight`: How high a step a character walks up without jumping, in metres. Read at every step of the character's movement, also by characters already in the world.
+- `stepHeight`: The character's step heights, in metres: one over the terrain and built blocks, one over placed objects. Read at every step of the character's movement, also by characters already in the world.
 - `fallDamage`: How long a fall must be to hurt, in metres. A fall between start and lethal costs that share of the character's maximum health ((distance - start) / (lethal - start)); a start at or above lethal turns fall damage off. Read at every landing.
 - `slope`: Which ground is too steep to stand on, in degrees. A character takes these when it is made (each time a player joins a world), so they apply from the next start, and every player needs the same ones.
 - `slide`: Values the template carries for sliding. No game code reads them on this game build (the game's slide uses fixed numbers of its own), so edits of them stay refused.
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
-| `stepHeight.voxels` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | On the terrain and built blocks (the world's voxels): how far below the character the ground may be and still count as near, and the step the character is snapped down or up. The game's own is 0.9 m. |
-| `stepHeight.props` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | On placed objects (props: furniture, crates, a station). The game's own is 0.51 m. |
+| `stepHeight.voxels` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | On the terrain and built blocks (the world's voxels): ground within this distance below the character counts as near, and the collision step settles a grounded character onto ground within it. The game's own is 0.9 m. |
+| `stepHeight.props` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | On placed objects (props: furniture, crates, a station): the collision step's check of placed objects takes it. The game's own is 0.51 m. |
 | `fallDamage.start` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | The shortest fall that hurts. The game's own is 8 m. |
 | `fallDamage.lethal` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | The shortest fall that kills. The game's own is 16 m. |
 | `discoveryRange` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | How much of the map a player's game reveals around the character as it moves: the diameter of the revealed circle, in metres (the game's own 300 reveals 150 m around the character). Read by the player's own game every frame; the map it revealed stays revealed. A dedicated server never reads it: the content sync brings a server's value to Kiln players. |
@@ -142,5 +142,7 @@ players need the same ones:
   `slope.slidingMaterial` count as 2.
 - Kiln's `NoFallDamage` rule and invulnerability cancel a fall whatever these distances say; Kiln's creative map reveal widens the
   revealed range further while it is on.
+- Which part of the game's collision lets a character walk up a step of this height is not traced to the instruction: the
+  values are read at every step (the near-ground test, the ground settling, the check of placed objects).
 - Not yet seen in a real game: a character stepping higher, a fall at the new distances, a map revealed at the new range, sliding at
   the new angles (a playerless lab moves no character).

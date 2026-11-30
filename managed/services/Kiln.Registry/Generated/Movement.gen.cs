@@ -29,7 +29,7 @@ public sealed partial class MovementEntry : IRegistryEntry
     /// a read throws <see cref="KilnUnavailableException"/> before the views open (inside GameStart). Since 0.2.0-dev.32.</summary>
     public RegistryViewEntry Template => RegistryViews.EntryOf("movement", Id);
 
-    /// <summary>How high a step a character walks up without jumping, in metres. Read at every step of the character's movement, also by characters already in the world.</summary>
+    /// <summary>The character's step heights, in metres: one over the terrain and built blocks, one over placed objects. Read at every step of the character's movement, also by characters already in the world.</summary>
     public MovementStepHeight StepHeight => new(_c, _i);
 
     /// <summary>How long a fall must be to hurt, in metres. A fall between start and lethal costs that share of the character's maximum health ((distance - start) / (lethal - start)); a start at or above lethal turns fall damage off. Read at every landing.</summary>
@@ -46,7 +46,7 @@ public sealed partial class MovementEntry : IRegistryEntry
     public MovementSlide Slide => new(_c, _i);
 }
 
-/// <summary>How high a step a character walks up without jumping, in metres. Read at every step of the character's movement, also by characters already in the world.</summary>
+/// <summary>The character's step heights, in metres: one over the terrain and built blocks, one over placed objects. Read at every step of the character's movement, also by characters already in the world.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/movement.md")]
 public sealed partial class MovementStepHeight
 {
@@ -54,11 +54,11 @@ public sealed partial class MovementStepHeight
     private readonly int _i;
     internal MovementStepHeight(IRegistryCells cells, int index) { _c = cells; _i = index; }
 
-    /// <summary>On the terrain and built blocks (the world's voxels): how far below the character the ground may be and still count as near, and the step the character is snapped down or up. The game's own is 0.9 m.</summary>
+    /// <summary>On the terrain and built blocks (the world's voxels): ground within this distance below the character counts as near, and the collision step settles a grounded character onto ground within it. The game's own is 0.9 m.</summary>
     [RegistryField("movement.stepHeight.voxels", RegistryApplies.Now, JoinedClient = "now")]
     public double Voxels { get => RegistryCells.Double(_c, MovementFields.StepHeightVoxels, _i); set => RegistryCells.Set(_c, MovementFields.StepHeightVoxels, _i, value); }
 
-    /// <summary>On placed objects (props: furniture, crates, a station). The game's own is 0.51 m.</summary>
+    /// <summary>On placed objects (props: furniture, crates, a station): the collision step's check of placed objects takes it. The game's own is 0.51 m.</summary>
     [RegistryField("movement.stepHeight.props", RegistryApplies.Now, JoinedClient = "now")]
     public double Props { get => RegistryCells.Double(_c, MovementFields.StepHeightProps, _i); set => RegistryCells.Set(_c, MovementFields.StepHeightProps, _i, value); }
 }
