@@ -160,7 +160,7 @@ if ! dotnet build "$here/Kiln.Ui.Preview/Kiln.Ui.Preview.csproj" --artifacts-pat
   echo "preview: the preview app did not build (log: $blog)" >&2
   exit 1
 fi
-warnings=$(grep -E ": warning " "$blog" | sort -u | wc -l)
+warnings=$({ grep -E ": warning " "$blog" || true; } | sort -u | wc -l)  # (no match: grep's 1 would end the script)
 ((warnings == 0)) || echo "preview: the preview app built with $warnings warnings (log: $blog)" >&2
 app=$KILN_OUT/dotnet/bin/Kiln.Ui.Preview/debug/Kiln.Ui.Preview.dll
 if ((buildonly)); then echo "preview: built $b/libkiln_ui_preview.so and $app"; exit 0; fi
