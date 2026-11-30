@@ -93,6 +93,6 @@ players need the same ones:
 - Kiln's `NoFallDamage` rule and invulnerability cancel a fall whatever these distances say; Kiln's creative map reveal widens the
   revealed range further while it is on.
 - Which part of the game's collision lets a character walk up a step of this height is not traced to the instruction: the
-  values are read at every step (the near-ground test, the ground settling, the check of placed objects).
+  values are read at every step (the check of the terrain and of placed objects, the ground settling).
 - Not yet seen in a real game: a character stepping higher, a fall at the new distances, a map revealed at the new range, sliding at
   the new angles (a playerless lab moves no character).

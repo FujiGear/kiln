@@ -325,11 +325,16 @@ displacements masked):
   `if start < lethal and distance >= start: pct += clamp((distance - start) / (lethal - start), 0, 1)`; `start >= lethal`
   gives no fall damage at all ([combat.md](combat.md), "Fall damage"). The server's infliction decides the health; a player's
   game runs the same programs for its own prediction (descriptor flags 0).
-- `maxStepHeightVoxels`: `locomotion_state` (S `0x1e0240` / C `0x440980`): `isNearGround = results set and groundDistance <
-  maxStepHeightVoxels` (`DynamicLocomotion +0xe1`, against `MovementCollider +0x34`); the actor collider step (S `0x95890` /
-  C `0x283ba0`, `resolve_actor_collider`): the ground snap below a grounded character (`+8` against the gap). Both every step.
+- `maxStepHeightVoxels`: the actor collider step (S `0x95890` / C `0x283ba0`, called by `resolve_actor_collider`'s update
+  S `0x8fd10` with the iterator's template slots, `Locomotion` then `MovementColliderConfig` in name order): its voxel query
+  builder S `0x3a410` / C `0x21d160` (`movss xmm0, [rdx+8]`, collision mask 1), called at S `0x95d7e` / C `0x28408e`, and the
+  ground snap below a grounded character (S `0x9782e` / C `0x285b3e`, `+8` against the gap, when actor flag 0 is set and
+  S `0x94a720` / C `0xea34d0` holds; else a value of the step's own). Every step. Review (0.2.0-dev.32.1): `locomotion_state`'s `isNearGround = groundDistance < maxStepHeightVoxels` (S `0x1e0ad9` /
+  C `0x441219`, `DynamicLocomotion +0xe1`) is **dead code** on both exes: its guard calls S `0x1c5bf0` / C `0x426410`, which
+  is `xor al, al; ret` (always false), so that read never runs.
 - `maxStepHeightProps`: the collider step's query builder S `0x3a210` / C `0x21cf60` (`movss xmm0, [rdx+0xc]`, the collision
-  mask `0x50003`), called from the collider step (S `0x95dd6`) with the template's `MovementColliderConfig`. Every step.
+  mask `0x50003`), called from the collider step (S `0x95dd6` / C `0x2840e6`) with the template's `MovementColliderConfig`
+  (`[rbp-0x28]`, the iterator's second template slot). Every step.
 - `discoveryRange`: the client program `fog_of_war` (C update `0x30c670`, no update in the server exe) passes it to
   `FogDiscover` every frame; the radius in texels is `range x 0.125 x 0.5`, so the value is the revealed circle's
   **diameter** ([creative-mode-146.md](creative-mode-146.md), "1. Map reveal"). A dedicated server never reads it.

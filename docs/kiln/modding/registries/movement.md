@@ -27,7 +27,7 @@ Groups of fields:
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
-| `stepHeight.voxels` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | On the terrain and built blocks (the world's voxels): ground within this distance below the character counts as near, and the collision step settles a grounded character onto ground within it. The game's own is 0.9 m. |
+| `stepHeight.voxels` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | On the terrain and built blocks (the world's voxels): the collision step's check of the terrain takes it, and the step settles a grounded character onto ground within it. The game's own is 0.9 m. |
 | `stepHeight.props` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | On placed objects (props: furniture, crates, a station): the collision step's check of placed objects takes it. The game's own is 0.51 m. |
 | `fallDamage.start` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | The shortest fall that hurts. The game's own is 8 m. |
 | `fallDamage.lethal` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | The shortest fall that kills. The game's own is 16 m. |
@@ -143,6 +143,6 @@ players need the same ones:
 - Kiln's `NoFallDamage` rule and invulnerability cancel a fall whatever these distances say; Kiln's creative map reveal widens the
   revealed range further while it is on.
 - Which part of the game's collision lets a character walk up a step of this height is not traced to the instruction: the
-  values are read at every step (the near-ground test, the ground settling, the check of placed objects).
+  values are read at every step (the check of the terrain and of placed objects, the ground settling).
 - Not yet seen in a real game: a character stepping higher, a fall at the new distances, a map revealed at the new range, sliding at
   the new angles (a playerless lab moves no character).

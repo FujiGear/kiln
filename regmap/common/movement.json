@@ -20,7 +20,7 @@
       "read": "now",
       "backend": "live",
       "clientNeeds": true,
-      "evidence": "docs/re/players.md, the movement registry: every program of both catalogs that names MovementColliderConfig names it tpl only (the template's own bytes, docs/re/world.md Template data); locomotion_state (S 0x1e0240 / C 0x440980) compares it with the ground's distance at every step (isNearGround), the actor collider step (S 0x95890 / C 0x283ba0) snaps a grounded character by it; a player's game predicts its own character with the same programs"
+      "evidence": "docs/re/players.md, the movement registry: every program of both catalogs that names MovementColliderConfig names it tpl only (the template's own bytes, docs/re/world.md Template data); the actor collider step (S 0x95890 / C 0x283ba0) reads it at every step: its voxel query (S 0x3a410 / C 0x21d160, +8) and the snap of a grounded character onto the ground (S 0x9782e / C 0x285b3e); locomotion_state's near-ground test of it (S 0x1e0ad9) is dead code (its guard S 0x1c5bf0 / C 0x426410 always returns false); a player's game predicts its own character with the same programs"
     },
     "stepHeight.props": {
       "paths": [

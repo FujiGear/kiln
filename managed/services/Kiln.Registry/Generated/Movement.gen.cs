@@ -54,7 +54,7 @@ public sealed partial class MovementStepHeight
     private readonly int _i;
     internal MovementStepHeight(IRegistryCells cells, int index) { _c = cells; _i = index; }
 
-    /// <summary>On the terrain and built blocks (the world's voxels): ground within this distance below the character counts as near, and the collision step settles a grounded character onto ground within it. The game's own is 0.9 m.</summary>
+    /// <summary>On the terrain and built blocks (the world's voxels): the collision step's check of the terrain takes it, and the step settles a grounded character onto ground within it. The game's own is 0.9 m.</summary>
     [RegistryField("movement.stepHeight.voxels", RegistryApplies.Now, JoinedClient = "now")]
     public double Voxels { get => RegistryCells.Double(_c, MovementFields.StepHeightVoxels, _i); set => RegistryCells.Set(_c, MovementFields.StepHeightVoxels, _i, value); }
 
