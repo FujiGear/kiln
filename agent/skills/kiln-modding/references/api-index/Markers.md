@@ -105,12 +105,17 @@ enum: Local, ServerBroadcast, ServerTarget, Received
 - `Position { get; init; } -> WorldPosition` — Where it is, in metres: x and z in [-1000, 12000], y in [-1000, 5000].
 - `Priority { get; init; } -> int` — Higher first when a surface has no room, in [-32768, 32767].
 - `Rgba { get; init; } -> uint` — Colour of the compass glyph, the world label and a custom-pin map icon, 0xRRGGBBAA (other map icons keep the game's...
+- `ShowIcon { get; init; } -> bool` `upcoming` — Whether the world label draws its diamond (default true).
 - `Surfaces { get; init; } -> MarkerSurface` — Where it is shown (default map and compass).
 - `Text { get; init; } -> string` — The text drawn on the compass and world surfaces, and with `MarkerMapLabel.NativeTooltip` in the map's tooltip: at...
+- `TextStyle { get; init; } -> MarkerTextStyle` `upcoming` — The world label's named game text style.
 - `ToJson() -> string` — This marker as one JSON object in the form `MarkerSpec.FromJson` reads: every field written, the icon as its...
 
 ## MarkerSurface `0.2.17` — Where a marker is shown.
 enum: Map, Compass, World
+
+## MarkerTextStyle `upcoming` — Named game text appearances for a marker's world label.
+enum: None, PlayerName, MapPlayerName, MapLabel, PlaceName, BossName, Title, Notice, Hint
 
 ## MarkerVisibilityChangedEvent `0.2.17` — A marker's admission changed on this client: which of its requested surfaces it has now and why not the others.
 - `After { get; } -> MarkerSurface` — The surfaces it has now.
