@@ -197,7 +197,7 @@ internal static class SettingsOwners
             fields.Add(new SettingField
             {
                 Key = "look.look", Label = KilnText.T("settingspage.kiln.look"), Description = KilnText.T("settingspage.kiln.look_about"),
-                Section = look, Kind = SettingKind.Choice, Value = LookPage.IdOf(cur), Default = d.Look,
+                Section = look, Kind = SettingControl.Choice, Value = LookPage.IdOf(cur), Default = d.Look,
                 Choices = ids.Zip(labels, (i, l) => new SettingChoice(i, l)).ToArray(), RawId = "kiln.json · ui.look",
             });
             if (cur.Kind == UiLook.Translucent)
@@ -232,14 +232,14 @@ internal static class SettingsOwners
             fields.Add(new SettingField
             {
                 Key = "look.glyphs", Label = KilnText.T("settingspage.kiln.glyphs"), Description = KilnText.T("settingspage.kiln.glyphs_about"),
-                Section = feel, Kind = SettingKind.Choice, Value = cur.Glyphs, Default = d.Glyphs, RawId = "kiln.json · ui.glyphs",
+                Section = feel, Kind = SettingControl.Choice, Value = cur.Glyphs, Default = d.Glyphs, RawId = "kiln.json · ui.glyphs",
                 Choices = LookSettings.GlyphFamilies.Select(g => new SettingChoice(g, KilnText.T("settingspage.kiln.glyph." + g))).ToArray(),
             });
             var (langLabels, langIds) = LanguagePage.Choices(cur.Language);
             fields.Add(new SettingField
             {
                 Key = "look.language", Label = KilnText.T("settingspage.kiln.language"), Description = KilnText.T("settings.language.saved"),
-                Section = KilnText.T("settingspage.kiln.language_caption"), Kind = SettingKind.Choice, Value = cur.Language,
+                Section = KilnText.T("settingspage.kiln.language_caption"), Kind = SettingControl.Choice, Value = cur.Language,
                 Default = KilnText.Auto, Choices = langIds.Zip(langLabels, (i, l) => new SettingChoice(i, l)).ToArray(),
                 RawId = "kiln.json · ui.language",
             });
@@ -259,14 +259,14 @@ internal static class SettingsOwners
         private static SettingField Percent(string key, string label, string about, string section, float value, float def, double min, double max,
             string raw) => new()
         {
-            Key = key, Label = KilnText.T(label), Description = KilnText.T(about), Section = section, Kind = SettingKind.Slider,
+            Key = key, Label = KilnText.T(label), Description = KilnText.T(about), Section = section, Kind = SettingControl.Slider,
             Value = (double)MathF.Round(value * 100), Default = (double)MathF.Round(def * 100), Min = min, Max = max, Step = 5, Unit = "%",
             RawId = "kiln.json · " + raw, LiveDrag = true,
         };
 
         private static SettingField Toggle(string key, string label, string about, string section, bool value, bool def, string raw) => new()
         {
-            Key = key, Label = KilnText.T(label), Description = KilnText.T(about), Section = section, Kind = SettingKind.Toggle,
+            Key = key, Label = KilnText.T(label), Description = KilnText.T(about), Section = section, Kind = SettingControl.Toggle,
             Value = value, Default = def, RawId = "kiln.json · " + raw,
         };
 
@@ -311,26 +311,26 @@ internal static class SettingsOwners
             fields.Add(new SettingField
             {
                 Key = "gfx.cap", Label = KilnText.T("graphics.cap.on"), Description = KilnText.T("graphics.cap.hint"), Section = cap,
-                Kind = SettingKind.Toggle, Value = cur.FpsCap > 0, Default = d.FpsCap > 0, RawId = "kiln.json · graphics.fpsCap",
+                Kind = SettingControl.Toggle, Value = cur.FpsCap > 0, Default = d.FpsCap > 0, RawId = "kiln.json · graphics.fpsCap",
             });
             if (cur.FpsCap > 0)
                 fields.Add(new SettingField
                 {
                     Key = "gfx.fps", Label = KilnText.T("graphics.cap.fps"), Description = KilnText.T("graphics.cap.hint"), Section = cap,
-                    Kind = SettingKind.Slider, Value = (double)cur.FpsCap, Default = 60.0, Min = GraphicsSettings.MinFps, Max = 360, Step = 1,
+                    Kind = SettingControl.Slider, Value = (double)cur.FpsCap, Default = 60.0, Min = GraphicsSettings.MinFps, Max = 360, Step = 1,
                     RawId = "kiln.json · graphics.fpsCap",
                 });
             var dlss = KilnText.T("graphics.dlss.caption");
             fields.Add(new SettingField
             {
                 Key = "gfx.preset", Label = KilnText.T("graphics.dlss.preset"), Description = KilnText.T("graphics.dlss.preset_hint"),
-                Section = dlss, Kind = SettingKind.Choice, Value = cur.DlssPreset, Default = d.DlssPreset, RawId = "kiln.json · graphics.dlssPreset",
+                Section = dlss, Kind = SettingControl.Choice, Value = cur.DlssPreset, Default = d.DlssPreset, RawId = "kiln.json · graphics.dlssPreset",
                 Choices = GraphicsSettings.Presets.Select(p => new SettingChoice(p, p == "default" ? KilnText.T("settingspage.graphics.preset_default") : p)).ToArray(),
             });
             fields.Add(new SettingField
             {
                 Key = "gfx.scale", Label = KilnText.T("graphics.dlss.scale"), Description = KilnText.T("graphics.dlss.scale_hint"),
-                Section = dlss, Kind = SettingKind.Choice, Value = GraphicsSettings.ScaleName(cur.DlssScale), Default = GraphicsSettings.ScaleName(d.DlssScale),
+                Section = dlss, Kind = SettingControl.Choice, Value = GraphicsSettings.ScaleName(cur.DlssScale), Default = GraphicsSettings.ScaleName(d.DlssScale),
                 RawId = "kiln.json · graphics.dlssScale",
                 Choices =
                 [
@@ -353,7 +353,7 @@ internal static class SettingsOwners
             fields.Add(new SettingField
             {
                 Key = "gfx.upscaler", Label = KilnText.T("graphics.upscaler.choice"), Description = KilnText.T("graphics.upscaler.hint"),
-                Section = up, Kind = SettingKind.Choice, Value = choice, Default = UpscalerId(d.Upscaler), RawId = "kiln.json · graphics.upscaler",
+                Section = up, Kind = SettingControl.Choice, Value = choice, Default = UpscalerId(d.Upscaler), RawId = "kiln.json · graphics.upscaler",
                 RequiresRestart = true,
                 // until the next start the game's own FSR 3 runs (GraphicsPage.RestartLine says when)
                 Active = GraphicsPage.RestartLine(cur, now) is not null ? UpscalerId(UpscalerChoice.Game) : choice,
@@ -367,7 +367,7 @@ internal static class SettingsOwners
                 fields.Add(new SettingField
                 {
                     Key = "gfx.amd", Label = KilnText.T("graphics.upscaler.amd_mode"), Description = KilnText.T("graphics.upscaler.amd_hint"),
-                    Section = up, Kind = SettingKind.Choice, Value = ((int)cur.AmdUpscaler).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    Section = up, Kind = SettingControl.Choice, Value = ((int)cur.AmdUpscaler).ToString(System.Globalization.CultureInfo.InvariantCulture),
                     Default = ((int)d.AmdUpscaler).ToString(System.Globalization.CultureInfo.InvariantCulture), RawId = "kiln.json · graphics.amdUpscaler",
                     Choices =
                     [
@@ -378,7 +378,7 @@ internal static class SettingsOwners
             fields.Add(new SettingField
             {
                 Key = "gfx.readout", Label = KilnText.T("graphics.readout.on"), Description = KilnText.T("graphics.readout.hint"),
-                Section = KilnText.T("graphics.readout.caption"), Kind = SettingKind.Toggle, Value = cur.Readout, Default = d.Readout,
+                Section = KilnText.T("graphics.readout.caption"), Kind = SettingControl.Toggle, Value = cur.Readout, Default = d.Readout,
                 RawId = "kiln.json · graphics.readout",
             });
             return new SettingsOwner(GraphicsId, KilnText.T("settingspage.graphics.name"), SettingsOwnerKind.Graphics, fields);
@@ -388,7 +388,7 @@ internal static class SettingsOwners
 
         private static SettingField Scale(string key, string label, string section, float value, float def) => new()
         {
-            Key = key, Label = label, Description = KilnText.T("graphics.dlss.scale_hint"), Section = section, Kind = SettingKind.Slider,
+            Key = key, Label = label, Description = KilnText.T("graphics.dlss.scale_hint"), Section = section, Kind = SettingControl.Slider,
             Value = (double)MathF.Round(value * 100), Default = (double)MathF.Round(def * 100), Min = 33, Max = 100, Step = 1, Unit = "%",
             LiveDrag = true, RawId = "kiln.json · graphics." + key[4..],
         };

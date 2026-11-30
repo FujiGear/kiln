@@ -548,14 +548,14 @@ internal sealed partial class PageSettings : IKilnPage
         UiWidgetState st;
         switch (f.Kind)
         {
-            case SettingKind.Toggle:
+            case SettingControl.Toggle:
             {
                 var v = shown is true;
                 if (ui.Toggle(id, ref v)) _editor.Change(_target, owner.Id, f, v, false, ctx.NowMs);
                 st = ui.LastWidget;
                 break;
             }
-            case SettingKind.Slider:
+            case SettingControl.Slider:
             {
                 var v = (float)(shown is double d ? d : 0);
                 var changed = ui.ValueSlider(id, ref v, (float)f.Min, (float)f.Max, (float)f.Step, SettingsText.SliderFormat(f));
@@ -565,7 +565,7 @@ internal sealed partial class PageSettings : IKilnPage
                 if (st.Cancelled) _editor.Cancel(_target, owner.Id, f.Key);
                 break;
             }
-            case SettingKind.Choice:
+            case SettingControl.Choice:
             {
                 var i = f.ChoiceIndex(shown);
                 if (ui.Dropdown(id, ref i, SettingsDraw.Labels(f)) && i >= 0 && i < f.Choices.Count)
@@ -594,9 +594,9 @@ internal sealed partial class PageSettings : IKilnPage
     {
         switch (f.Kind)
         {
-            case SettingKind.Toggle: return 84 * s;
-            case SettingKind.Slider: return 218 * s;
-            case SettingKind.Choice:
+            case SettingControl.Toggle: return 84 * s;
+            case SettingControl.Slider: return 218 * s;
+            case SettingControl.Choice:
             {
                 var widest = 0f;
                 foreach (var c in f.Choices) widest = Math.Max(widest, ui.MeasureStyledText(c.Label, GameTextStyle.UiControl).Width);
@@ -608,8 +608,8 @@ internal sealed partial class PageSettings : IKilnPage
 
     private static float ControlHeight(SettingField f) => f.Kind switch
     {
-        SettingKind.Toggle => 40,
-        SettingKind.Slider => 36,
+        SettingControl.Toggle => 40,
+        SettingControl.Slider => 36,
         _ => 47,
     };
 

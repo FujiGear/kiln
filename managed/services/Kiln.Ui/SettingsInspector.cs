@@ -19,12 +19,12 @@ internal static class SettingsFacts
         if (f.Default is not null) pairs.Add((KilnText.T("settingspage.inspector.default"), SettingsText.Value(f, f.Default)));
         switch (f.Kind)
         {
-            case SettingKind.Slider:
+            case SettingControl.Slider:
                 pairs.Add((KilnText.T("settingspage.inspector.range"), SettingsText.Range(f)));
                 if (f.Step > 0) pairs.Add((KilnText.T("settingspage.inspector.increment"), SettingsText.Number(f, f.Step)));
                 break;
-            case SettingKind.Choice:
-            case SettingKind.Toggle:
+            case SettingControl.Choice:
+            case SettingControl.Toggle:
                 pairs.Add((KilnText.T("settingspage.inspector.choices"), SettingsText.ChoiceList(f)));
                 break;
             default:
@@ -143,7 +143,7 @@ internal sealed class SettingsInspector
             y = py + 30 * s;
         }
         if (f.Error is { } error) y = SettingsDraw.Paragraph(ui, t, error, GameTextStyle.UiSecondary, UiToken.Bad, x0, y + 12 * s, w, s);
-        if (f.Kind == SettingKind.Slider && f.Editable && (f.SoftMin || f.SoftMax)) y = Exact(ui, ctx, t, owner, f, shown, apply, typed, x0, w, y);
+        if (f.Kind == SettingControl.Slider && f.Editable && (f.SoftMin || f.SoftMax)) y = Exact(ui, ctx, t, owner, f, shown, apply, typed, x0, w, y);
 
         if (_raw && f.RawId.Length > 0) y = SettingsDraw.Paragraph(ui, t, f.RawId, GameTextStyle.UiSecondary, UiToken.Muted, x0, y + 18 * s, w, s);
         End(ui, x0, y, s);

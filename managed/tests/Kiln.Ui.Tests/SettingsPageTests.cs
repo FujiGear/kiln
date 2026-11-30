@@ -100,7 +100,7 @@ public sealed class TextTests
     [Fact]
     public void Numbers_ranges_and_the_slider_format_carry_the_unit()
     {
-        var f = new SettingField { Key = "r", Label = "Radius", Kind = SettingKind.Slider, Min = 40, Max = 240, Step = 10, Unit = " m" };
+        var f = new SettingField { Key = "r", Label = "Radius", Kind = SettingControl.Slider, Min = 40, Max = 240, Step = 10, Unit = " m" };
         Assert.Equal("180 m", SettingsText.Number(f, 180));
         Assert.Equal("40–240 m", SettingsText.Range(f));
         Assert.Equal("%.0f m", SettingsText.SliderFormat(f));
@@ -115,13 +115,13 @@ public sealed class TextTests
     [Fact]
     public void A_value_in_words()
     {
-        var toggle = new SettingField { Key = "t", Label = "T", Kind = SettingKind.Toggle };
+        var toggle = new SettingField { Key = "t", Label = "T", Kind = SettingControl.Toggle };
         Assert.Equal("On", SettingsText.Value(toggle, true));
         Assert.Equal("Off", SettingsText.Value(toggle, false));
         Assert.Equal("Off · On", SettingsText.ChoiceList(toggle));
         var choice = new SettingField
         {
-            Key = "c", Label = "C", Kind = SettingKind.Choice,
+            Key = "c", Label = "C", Kind = SettingControl.Choice,
             Choices = [new("NearestAltar", "Nearest altar"), new("PinnedAltar", "Pinned altar")],
         };
         Assert.Equal("Pinned altar", SettingsText.Value(choice, "pinnedaltar"));
@@ -144,7 +144,7 @@ public sealed class ModelTests
 {
     private static SettingField F(string key, object? value, object? def, string? locked = null, bool restart = false, object? active = null) => new()
     {
-        Key = key, Label = key, Kind = value is bool ? SettingKind.Toggle : value is double ? SettingKind.Slider : SettingKind.Text,
+        Key = key, Label = key, Kind = value is bool ? SettingControl.Toggle : value is double ? SettingControl.Slider : SettingControl.Text,
         Value = value, Default = def, Locked = locked, RequiresRestart = restart, Active = active,
     };
 
@@ -213,7 +213,7 @@ public sealed class ModelTests
 
     private static readonly SettingField Radius = new()
     {
-        Key = "radius", Label = "Tracking radius", Kind = SettingKind.Slider, Value = 160.0, Default = 160.0, Min = 40, Max = 240, Step = 10,
+        Key = "radius", Label = "Tracking radius", Kind = SettingControl.Slider, Value = 160.0, Default = 160.0, Min = 40, Max = 240, Step = 10,
     };
 
     [Fact]
@@ -221,7 +221,7 @@ public sealed class ModelTests
     {
         var e = new SettingsEditor();
         var s = new Store();
-        var pins = new SettingField { Key = "pins", Label = "Show altar pins", Kind = SettingKind.Toggle, Value = true, Default = true };
+        var pins = new SettingField { Key = "pins", Label = "Show altar pins", Kind = SettingControl.Toggle, Value = true, Default = true };
         Assert.False(e.History.CanUndo("altars"));
         e.Change(s, "altars", pins, false, false, 0);
         Assert.Equal(false, s.Values["altars/pins"]);
@@ -289,7 +289,7 @@ public sealed class ModelTests
         var e = new SettingsEditor();
         var s = new Store();
         e.Change(s, "altars", Radius, 200.0, true, 0);
-        var pins = new SettingField { Key = "pins", Label = "Pins", Kind = SettingKind.Toggle, Value = true, Default = true };
+        var pins = new SettingField { Key = "pins", Label = "Pins", Kind = SettingControl.Toggle, Value = true, Default = true };
         e.Change(s, "altars", pins, false, false, 10);
         Assert.Equal([("radius", (object)200.0), ("pins", false)], s.Sets);
         Assert.Equal(2, e.History.Count("altars"));
@@ -314,10 +314,10 @@ public sealed class ModelTests
         SettingField[] fields =
         [
             Radius with { Value = 180.0 },
-            new() { Key = "pins", Label = "Pins", Kind = SettingKind.Toggle, Value = false, Default = true },
-            new() { Key = "limit", Label = "World altar limit", Kind = SettingKind.Slider, Value = 6.0, Default = 4.0, Locked = "Server-locked" },
-            new() { Key = "note", Label = "Note", Kind = SettingKind.Text, Value = "hi", Default = null },
-            new() { Key = "mode", Label = "Mode", Kind = SettingKind.Choice, Value = "a", Default = "a" },
+            new() { Key = "pins", Label = "Pins", Kind = SettingControl.Toggle, Value = false, Default = true },
+            new() { Key = "limit", Label = "World altar limit", Kind = SettingControl.Slider, Value = 6.0, Default = 4.0, Locked = "Server-locked" },
+            new() { Key = "note", Label = "Note", Kind = SettingControl.Text, Value = "hi", Default = null },
+            new() { Key = "mode", Label = "Mode", Kind = SettingControl.Choice, Value = "a", Default = "a" },
         ];
         Assert.Equal(["radius", "pins"], SettingsEditor.ResetPlan(fields).Select(f => f.Key));
         Assert.Equal(2, e.Reset(s, "altars", fields, 0));
@@ -349,7 +349,7 @@ public sealed class ModelTests
         Assert.Null(SettingsFacts.Pending(radius with { Value = 160.0 }));
         var light = new SettingField
         {
-            Key = "light", Label = "Lantern light", Kind = SettingKind.Choice, Value = "MoonWhite", Default = "WarmAmber", Who = SettingWho.Server,
+            Key = "light", Label = "Lantern light", Kind = SettingControl.Choice, Value = "MoonWhite", Default = "WarmAmber", Who = SettingWho.Server,
             Choices = [new("WarmAmber", "Warm amber"), new("MoonWhite", "Moon white"), new("ShroudBlue", "Shroud blue")],
         };
         Assert.Equal([("Current", "Moon white"), ("Default", "Warm amber"), ("Choices", "Warm amber · Moon white · Shroud blue")],
@@ -419,22 +419,22 @@ public sealed class SourceTests : IDisposable
         Assert.Equal(SettingsOwnerKind.Mod, o.Kind);
         Assert.Equal(7, o.Fields.Count);
         var pins = Field("mapAndCompass.showAltarPins");
-        Assert.Equal(("Show altar pins", "Map and compass", SettingKind.Toggle, (object?)true, (object?)true),
+        Assert.Equal(("Show altar pins", "Map and compass", SettingControl.Toggle, (object?)true, (object?)true),
             (pins.Label, pins.Section, pins.Kind, pins.Value, pins.Default));
         Assert.Equal("Mark your pinned Flame Altar on the compass.", pins.Description);
         var radius = Field("mapAndCompass.trackingRadius");
-        Assert.Equal((SettingKind.Slider, 40.0, 240.0, 10.0, 0, true), (radius.Kind, radius.Min, radius.Max, radius.Step, radius.Digits, radius.RequiresRestart));
+        Assert.Equal((SettingControl.Slider, 40.0, 240.0, 10.0, 0, true), (radius.Kind, radius.Min, radius.Max, radius.Step, radius.Digits, radius.RequiresRestart));
         Assert.Equal(160.0, radius.Value);
         Assert.False(radius.RestartPending);
         var priority = Field("mapAndCompass.pinPriority");
-        Assert.Equal(SettingKind.Choice, priority.Kind);
+        Assert.Equal(SettingControl.Choice, priority.Kind);
         Assert.Equal(["Nearest altar", "Highest level", "Pinned altar"], priority.Choices.Select(c => c.Label));
         Assert.Equal("NearestAltar", priority.Value);
         var glow = Field("glowStrength");
-        Assert.Equal((SettingKind.Slider, 0.05, 2, "General"), (glow.Kind, glow.Step, glow.Digits, glow.Section));  // not under "Map and compass"
+        Assert.Equal((SettingControl.Slider, 0.05, 2, "General"), (glow.Kind, glow.Step, glow.Digits, glow.Section));  // not under "Map and compass"
         Assert.True(Field("ledgerPages").SoftMax);
         var refresh = Field("refresh");
-        Assert.Equal((SettingKind.Text, "30s"), (refresh.Kind, refresh.Value));
+        Assert.Equal((SettingControl.Text, "30s"), (refresh.Kind, refresh.Value));
         Assert.Contains("duration", refresh.Hint);
         Assert.Equal("Well met", Field("greeting").Value);
         Assert.Equal(_file.Id + " · mapAndCompass.trackingRadius", radius.RawId);  // the raw id, for "# Show raw ID" only
@@ -611,7 +611,7 @@ public sealed class SourceTests : IDisposable
         finally { HostAccess.Current = previous; }
         var kiln = SettingsOwners.Source("kiln")!.Owner();
         var blur = kiln.Fields.Single(f => f.Key == "backdrop-client/blurBehindMenus");
-        Assert.Equal(("Blur behind menus", "Appearance", SettingKind.Choice), (blur.Label, blur.Section, blur.Kind));
+        Assert.Equal(("Blur behind menus", "Appearance", SettingControl.Choice), (blur.Label, blur.Section, blur.Kind));
         Assert.Equal(["On", "Dim only", "Off"], blur.Choices.Select(c => c.Label));
         Assert.Single(kiln.Fields, f => f.Key == "backdrop-client/blurBehindMenus");  // not again under "Backdrop"
         Assert.True(kiln.Fields.ToList().FindIndex(f => f.Key == "backdrop-client/blurBehindMenus") <

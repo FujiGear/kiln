@@ -18,7 +18,7 @@ using System.Text;
 namespace Kiln;
 
 /// <summary>How a setting is edited (the form's visual pickers).</summary>
-internal enum SettingKind
+internal enum SettingControl
 {
     /// <summary>The game's switch (bool).</summary>
     Toggle = 0,
@@ -53,7 +53,7 @@ internal enum SettingsMarker
     NeedsRestart = 2,
 }
 
-/// <summary>One choice of a <see cref="SettingKind.Choice"/> field: the value stored and the words shown.</summary>
+/// <summary>One choice of a <see cref="SettingControl.Choice"/> field: the value stored and the words shown.</summary>
 internal readonly record struct SettingChoice(string Value, string Label);
 
 /// <summary>One setting as the form shows it. Values are bool (Toggle), double (Slider), string (Choice: a choice's
@@ -72,7 +72,7 @@ internal sealed record SettingField
     /// <summary>The caption of the group it starts or belongs to; null: the owner's first, uncaptioned group.</summary>
     public string? Section { get; init; }
 
-    public SettingKind Kind { get; init; }
+    public SettingControl Kind { get; init; }
 
     public object? Value { get; init; }
 
@@ -477,9 +477,9 @@ internal static class SettingsText
     /// <summary>A value in words: On / Off, a number, a choice's words, a text.</summary>
     public static string Value(SettingField f, object? v) => f.Kind switch
     {
-        SettingKind.Toggle => v is true ? KilnText.T("settingspage.on") : KilnText.T("settingspage.off"),
-        SettingKind.Slider => v is double d ? Number(f, d) : "",
-        SettingKind.Choice => f.ChoiceIndex(v) is var i and >= 0 ? f.Choices[i].Label : Humanize(v as string),
+        SettingControl.Toggle => v is true ? KilnText.T("settingspage.on") : KilnText.T("settingspage.off"),
+        SettingControl.Slider => v is double d ? Number(f, d) : "",
+        SettingControl.Choice => f.ChoiceIndex(v) is var i and >= 0 ? f.Choices[i].Label : Humanize(v as string),
         _ => v as string ?? "",
     };
 
@@ -493,7 +493,7 @@ internal static class SettingsText
     }
 
     /// <summary>The choices in words, "A · B · C" (a toggle's: Off · On).</summary>
-    public static string ChoiceList(SettingField f) => f.Kind == SettingKind.Toggle
+    public static string ChoiceList(SettingField f) => f.Kind == SettingControl.Toggle
         ? KilnText.T("settingspage.off") + " · " + KilnText.T("settingspage.on")
         : string.Join(" · ", f.Choices.Select(c => c.Label));
 
@@ -597,7 +597,7 @@ internal static class ConfigFields
         var label = SettingsText.Humanize(e.Path);
         var locked = e.FromServer ? KilnText.T("settingspage.locked.server") : readOnly is null ? null : KilnText.T("settingspage.locked.server_config");
         var who = e.FromServer || readOnly is not null ? SettingWho.Server : f.Kind == ConfigKind.Server ? SettingWho.Host : SettingWho.Player;
-        var step = kind == SettingKind.Slider ? e.Step ?? (e.Type == "int" ? 1 : 0) : 0;
+        var step = kind == SettingControl.Slider ? e.Step ?? (e.Type == "int" ? 1 : 0) : 0;
         var digits = e.Type == "int" ? 0 : step > 0 ? SettingsText.DigitsOf(step) : Span(e) >= 100 ? 0 : Span(e) >= 10 ? 1 : 2;
         var shown = locked is null ? ConfigScreens.Shown(f, e) : ConfigScreens.Display(e, e.Value);
         return new SettingField
@@ -617,7 +617,7 @@ internal static class ConfigFields
             SoftMin = e.SoftMin,
             SoftMax = e.SoftMax,
             Digits = digits,
-            Choices = kind == SettingKind.Choice ? e.Options.Select(o => new SettingChoice(o, SettingsText.Humanize(o))).ToArray() : [],
+            Choices = kind == SettingControl.Choice ? e.Options.Select(o => new SettingChoice(o, SettingsText.Humanize(o))).ToArray() : [],
             Locked = locked,
             Who = who,
             Error = ConfigScreens.ErrorOf(f, e.Path) is { } refused ? SettingsText.Reason(refused, f.Id, e.Path, label) : null,
@@ -635,21 +635,21 @@ internal static class ConfigFields
 
     /// <summary>The picker for an entry (ConfigScreens' rules): bool a toggle; a number with a range a slider (a whole
     /// number over at most 100 000); an enum a choice; anything else a text.</summary>
-    public static SettingKind KindOf(ConfigEntry e) => e.Type switch
+    public static SettingControl KindOf(ConfigEntry e) => e.Type switch
     {
-        "bool" => SettingKind.Toggle,
-        "int" when e.Min is { } lo && e.Max is { } hi && hi - lo <= 100_000 => SettingKind.Slider,
-        "float" when e.Min is not null && e.Max is not null => SettingKind.Slider,
-        "enum" when e.Options.Count > 0 => SettingKind.Choice,
-        _ => SettingKind.Text,
+        "bool" => SettingControl.Toggle,
+        "int" when e.Min is { } lo && e.Max is { } hi && hi - lo <= 100_000 => SettingControl.Slider,
+        "float" when e.Min is not null && e.Max is not null => SettingControl.Slider,
+        "enum" when e.Options.Count > 0 => SettingControl.Choice,
+        _ => SettingControl.Text,
     };
 
     /// <summary>A config value (as ConfigScreens.Display makes it) as the field's value.</summary>
-    public static object? ToSetting(ConfigEntry e, SettingKind kind, object? v) => kind switch
+    public static object? ToSetting(ConfigEntry e, SettingControl kind, object? v) => kind switch
     {
-        SettingKind.Toggle => v is true,
-        SettingKind.Slider => v is null ? 0.0 : Convert.ToDouble(v, CultureInfo.InvariantCulture),
-        SettingKind.Choice => e.Options.FirstOrDefault(o => string.Equals(o, v?.ToString(), StringComparison.OrdinalIgnoreCase)) ?? v?.ToString() ?? "",
+        SettingControl.Toggle => v is true,
+        SettingControl.Slider => v is null ? 0.0 : Convert.ToDouble(v, CultureInfo.InvariantCulture),
+        SettingControl.Choice => e.Options.FirstOrDefault(o => string.Equals(o, v?.ToString(), StringComparison.OrdinalIgnoreCase)) ?? v?.ToString() ?? "",
         _ => v as string ?? ConfigScreens.Show(e, v),
     };
 
@@ -657,12 +657,12 @@ internal static class ConfigFields
     /// an enum's name, or text for ConfigFile.TrySet to read.</summary>
     public static object FromSetting(ConfigEntry e, object value) => KindOf(e) switch
     {
-        SettingKind.Toggle => value is true,
-        SettingKind.Slider when e.Type == "int" => Math.Round(Convert.ToDouble(value, CultureInfo.InvariantCulture)) is var d &&
+        SettingControl.Toggle => value is true,
+        SettingControl.Slider when e.Type == "int" => Math.Round(Convert.ToDouble(value, CultureInfo.InvariantCulture)) is var d &&
                                                    d >= int.MinValue && d <= int.MaxValue
             ? (int)d
             : d.ToString("R", CultureInfo.InvariantCulture),  // a long entry past a soft side: as text, which TrySet reads
-        SettingKind.Slider => ConfigScreens.SliderValue(e, Convert.ToDouble(value, CultureInfo.InvariantCulture)),
+        SettingControl.Slider => ConfigScreens.SliderValue(e, Convert.ToDouble(value, CultureInfo.InvariantCulture)),
         _ => value as string ?? Convert.ToString(value, CultureInfo.InvariantCulture) ?? "",
     };
 
