@@ -28,10 +28,12 @@ internal static unsafe class WidgetsNative
     // KilnUiRow.row_flags
     public const uint RowChevron = 1, RowSmallIcon = 2;
 
-    // KilnUiWidgetsInput.flags / .device / glyphs
+    // KilnUiWidgetsInput.flags (KILN_UI_INPUT_*) / .device (KILN_UI_DEVICE_*)
     public const uint InputLive = 1, InputPadConnected = 2, InputPointerMoved = 4, InputTextActive = 8;
     public const uint DeviceKeyboard = 0, DeviceGamepad = 1;
-    public const uint GlyphsAuto = 0, GlyphsXbox = 1;
+
+    // controller glyph families: KilnUiWidgetsInput.glyphs / .glyph_setting, set_glyphs (KILN_UI_PAD_GLYPHS_*)
+    public const uint PadGlyphsAuto = 0, PadGlyphsXbox = 1, PadGlyphsPlayStation = 2, PadGlyphsSwitch = 3;
 
     // KilnUiWidgetsInput.pad_held (KILN_UI_PAD_*)
     public const uint PadA = 1u << 0, PadB = 1u << 1, PadX = 1u << 2, PadY = 1u << 3, PadLB = 1u << 4, PadRB = 1u << 5,

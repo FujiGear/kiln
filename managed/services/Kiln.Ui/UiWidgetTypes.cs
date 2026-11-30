@@ -461,9 +461,9 @@ public static unsafe class UiWidgets
         get
         {
             var t = WidgetsNative.T;
-            var i = new WidgetsNative.Input { Size = (uint)sizeof(WidgetsNative.Input), Glyphs = WidgetsNative.GlyphsXbox };
+            var i = new WidgetsNative.Input { Size = (uint)sizeof(WidgetsNative.Input), Glyphs = WidgetsNative.PadGlyphsXbox };
             if (t == null || t->GetInput(&i) != 0)
-                i = new WidgetsNative.Input { Size = (uint)sizeof(WidgetsNative.Input), Glyphs = WidgetsNative.GlyphsXbox };
+                i = new WidgetsNative.Input { Size = (uint)sizeof(WidgetsNative.Input), Glyphs = WidgetsNative.PadGlyphsXbox };
             return From(i);
         }
     }
@@ -477,8 +477,8 @@ public static unsafe class UiWidgets
 
     internal static UiWidgetInput From(in WidgetsNative.Input i)
     {
-        var glyphs = i.Glyphs is >= 1 and <= 3 ? (UiGlyphFamily)i.Glyphs : UiGlyphFamily.Xbox;
-        var setting = i.GlyphSetting <= 3 ? (UiGlyphFamily)i.GlyphSetting : UiGlyphFamily.Auto;
+        var glyphs = i.Glyphs is >= WidgetsNative.PadGlyphsXbox and <= WidgetsNative.PadGlyphsSwitch ? (UiGlyphFamily)i.Glyphs : UiGlyphFamily.Xbox;
+        var setting = i.GlyphSetting <= WidgetsNative.PadGlyphsSwitch ? (UiGlyphFamily)i.GlyphSetting : UiGlyphFamily.Auto;
         return new UiWidgetInput(i.Device == WidgetsNative.DeviceGamepad ? UiInputDevice.Gamepad : UiInputDevice.KeyboardMouse,
             glyphs, setting, (i.Flags & WidgetsNative.InputLive) != 0, (i.Flags & WidgetsNative.InputPadConnected) != 0,
             (i.Flags & WidgetsNative.InputPointerMoved) != 0, (i.Flags & WidgetsNative.InputTextActive) != 0, i.LeftTrigger,
