@@ -43,10 +43,10 @@ internal static class GateGeneration
     internal static bool AtLeastSwitch(Ver v) => v.CompareTo(Parse(SwitchApi)!.Value) >= 0;
 
     /// <summary>stage_generation.h parse_ver: <c>1</c>, <c>1.2</c>, <c>1.2.3</c>, wildcard parts, <c>-pre</c>, <c>+build</c>; null when
-    /// it is not one.</summary>
+    /// it is not one. The text is trimmed first (string.Trim), as SemVersion.TryParse trims it (Codex R4-08: <c>&gt;=\u00a00.2.33</c>).</summary>
     internal static Ver? Parse(string text)
     {
-        var s = text;
+        var s = text.Trim();
         var plus = s.IndexOf('+');
         if (plus >= 0) s = s[..plus];
         var pre = false;
@@ -77,13 +77,14 @@ internal static class GateGeneration
 
     /// <summary>stage_generation.h range_floor: the lowest version a range admits, by its text (bare versions, comparators,
     /// ^ ~ =, hyphen ranges, wildcards, Maven intervals, || alternatives): the smallest over the alternatives of the largest
-    /// lower bound in each; an exclusive lower bound counts as its version. Null: not a range these rules read.</summary>
+    /// lower bound in each; an exclusive lower bound counts as its version. Each alternative and each version is trimmed as
+    /// VersionRange.TryParse trims it (string.Trim: Unicode whitespace too). Null: not a range these rules read.</summary>
     internal static Ver? Floor(string text)
     {
         Ver? floor = null;
         foreach (var raw in text.Split("||"))
         {
-            var alt = raw.Trim(' ', '\t', '\r', '\n');
+            var alt = raw.Trim();
             if (alt.Length == 0) return null;
             var lo = new Ver(0, 0, 0, false);
             if (alt[0] is '[' or '(')
@@ -98,7 +99,7 @@ internal static class GateGeneration
                     if (close < 0) return null;
                     var inner = alt[(at + 1)..close];
                     var comma = inner.IndexOf(',');
-                    var a = (comma < 0 ? inner : inner[..comma]).Trim(' ', '\t', '\r', '\n');
+                    var a = (comma < 0 ? inner : inner[..comma]).Trim();
                     var v = new Ver(0, 0, 0, false);
                     if (a.Length > 0)
                     {

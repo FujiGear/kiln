@@ -216,7 +216,7 @@ bool pin_definition(const EntryRef& ref, const json& body, std::string* why) {
 
 std::string version_of(const fs::path& dir) {
     const auto text = read_whole(dir / L"kiln.mod.json");
-    const json j = text ? json::parse(*text, nullptr, false, true) : json();
+    const json j = text ? registry::gate::parse_manifest(*text) : json();  // as Kiln.Host reads it (Codex R4-08)
     return j.is_object() && j.contains("version") && j["version"].is_string() ? j["version"].get<std::string>() : std::string();
 }
 

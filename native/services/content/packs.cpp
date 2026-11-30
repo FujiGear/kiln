@@ -882,7 +882,8 @@ std::vector<PackFile> discover_packs(std::string* signature) {
         std::string id = folder;
         bool ok = false;
         const std::string mt = read_file(d / "kiln.mod.json", &ok);
-        json m = json::parse(mt, nullptr, false, true);
+        // as Kiln.Host reads it (comments, trailing commas; Codex R4-08): the id, version and side the Host loads the mod by
+        json m = registry::gate::parse_manifest<json>(mt);
         if (!m.is_discarded() && m.is_object() && m.contains("id") && m["id"].is_string()) id = m["id"].get<std::string>();
         std::string version, side = "server";
         if (!m.is_discarded() && m.is_object() && m.contains("version") && m["version"].is_string()) version = m["version"].get<std::string>();

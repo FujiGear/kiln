@@ -32,13 +32,17 @@ public sealed class GateGenerationTests
         var cases = Cases();
         Assert.Equal(GateGeneration.SwitchApi, cases["switchApi"]!.GetValue<string>());
         var n = 0;
+        var wrong = new List<string>();
         foreach (var c in cases["cases"]!.AsArray())
         {
             if (c!["manifest"] is not { } manifest) continue;  // native.json cases: kiln-manage and the core read those
-            var m = Manifest.Parse(manifest.ToJsonString());
-            Assert.True(GateGeneration.Of(m) == c["generation"]!.GetValue<int>(), $"case \"{c["name"]}\": generation {GateGeneration.Of(m)}");
+            // a string is the file's text, parsed as it is (Codex R4-08: a trailing comma or a comment survives); an object is serialized
+            var text = manifest is JsonValue v && v.TryGetValue<string>(out var s) ? s : manifest.ToJsonString();
+            var got = GateGeneration.Of(Manifest.Parse(text));
+            if (got != c["generation"]!.GetValue<int>()) wrong.Add($"case \"{c["name"]}\": generation {got}");
             n++;
         }
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
         Assert.True(n >= 20, $"{n} manifest cases");
     }
 

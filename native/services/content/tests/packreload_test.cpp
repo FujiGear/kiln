@@ -883,11 +883,40 @@ void gate_packs() {
     fs::remove_all(g_root);
 }
 
+// Codex R4-08: folder discovery reads kiln.mod.json as Kiln.Host and kiln-manage do (comments, trailing commas, whitespace trimmed as
+// string.Trim and str::trim trim it). A data-only pack whose kilnBuild has a trailing comma, or no-break spaces around its api, is
+// found by its own id (not its folder's name), with its version and side, and is generation 1: here (packs.cpp discover_packs) and
+// for the stage's folder fallback and kiln.assets (kiln::boot::mod_id_of, then stage_generation.h).
+void gate_discovery_spellings() {
+    setup();
+    write(mod_dir("comma-folder") / "kiln.mod.json",
+          "{\"id\": \"commapack\", \"version\": \"1.0.0\", \"apiVersion\": \">=0.2\", \"side\": \"both\",\n"
+          " \"kilnBuild\": {\"version\": \"0.2.0-dev\", \"api\": \"0.2.33\",}, // built by hand\n}\n");
+    pack("comma-folder", "a.json", R"({"format": 1, "items": {"Stone": {"maxStackSize": 25}}})");
+    write(mod_dir("nbsp-folder") / "kiln.mod.json",
+          "{\"id\": \"nbsppack\", \"version\": \"1.0.0\", \"apiVersion\": \">=0.2\", \"kilnBuild\": {\"version\": \"0.2.0-dev\", \"api\": \"\xC2\xA0"
+          "0.2.33\xC2\xA0\"}}");
+    pack("nbsp-folder", "a.json", R"({"format": 1, "items": {"Wood": {"maxStackSize": 30}}})");
+    std::string sig;
+    const std::vector<PackFile> files = discover_packs(&sig);
+    check(std::any_of(files.begin(), files.end(), [](const PackFile& f) { return f.mod == "commapack" && f.version == "1.0.0" && f.side == "both"; }) &&
+              std::none_of(files.begin(), files.end(), [](const PackFile& f) { return f.mod == "comma-folder"; }),
+          "R4-08: a manifest with a trailing comma names its pack by its own id, version and side (not the folder's name)");
+    check(packs_generation("commapack") == 1, "R4-08: a trailing comma in kilnBuild: generation 1, as Kiln.Host and kiln-manage say");
+    check(packs_generation("nbsppack") == 1, "R4-08: no-break spaces around kilnBuild.api: generation 1, as Kiln.Host and kiln-manage say");
+    check(sig.find("M:comma-folder|commapack|1.0.0|both|gate1;") != std::string::npos && sig.find("M:nbsp-folder|nbsppack|1.0.0|server|gate1;") != std::string::npos,
+          ("R4-08: the scan's signature has both mods by id and generation: " + sig).c_str());
+    check(kiln::boot::mod_id_of(mod_dir("comma-folder")) == "commapack" && kiln::boot::mod_id_of(mod_dir("nbsp-folder")) == "nbsppack",
+          "R4-08: the folders' ids as the stage's folder fallback and kiln.assets find them (kiln::boot::mod_id_of)");
+    fs::remove_all(g_root);
+}
+
 }  // namespace
 
 int main() {
     modified_follows_registry_layers();
     gate_packs();
+    gate_discovery_spellings();
     run();
     if (failures) std::printf("packreload-test: %d check(s) FAILED\n", failures);
     else std::printf("packreload-test: all checks passed\n");

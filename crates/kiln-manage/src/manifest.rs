@@ -875,8 +875,9 @@ pub const GATE_SWITCH_API: &str = "0.2.33";
 /// A version as the rules compare it: (major, minor, patch, release?) — a pre-release below its release; wildcards read 0.
 type GateVer = (u64, u64, u64, bool);
 
+/// The text is trimmed first (str::trim), as SemVersion::try_parse trims it (Codex R4-08: `>=\u{a0}0.2.33`).
 fn gate_ver(text: &str) -> Option<GateVer> {
-    let mut s = text.split('+').next().unwrap_or("");
+    let mut s = text.trim().split('+').next().unwrap_or("");
     let mut release = true;
     if let Some(dash) = s.find('-') {
         if dash + 1 >= s.len() {
@@ -910,13 +911,13 @@ fn gate_ver(text: &str) -> Option<GateVer> {
 
 /// The lowest version a range admits, by its text: the smallest over the || alternatives of the largest lower bound in each
 /// (bare versions, comparators, ^ ~ =, hyphen ranges, wildcards, Maven intervals; an exclusive lower bound counts as its
-/// version). None: not a range these rules read.
+/// version). Each alternative and each version is trimmed as VersionRange::try_parse trims it (str::trim: Unicode whitespace
+/// too). None: not a range these rules read.
 fn gate_floor(text: &str) -> Option<GateVer> {
     const OPS: [&str; 7] = [">=", "<=", ">", "<", "=", "^", "~"];
-    let ws: &[char] = &[' ', '\t', '\r', '\n'];
     let mut floor: Option<GateVer> = None;
     for raw in text.split("||") {
-        let alt = raw.trim_matches(ws);
+        let alt = raw.trim();
         if alt.is_empty() {
             return None;
         }
@@ -935,7 +936,7 @@ fn gate_floor(text: &str) -> Option<GateVer> {
                 }
                 let close = at + alt[at..].find([']', ')'])?;
                 let inner = &alt[at + 1..close];
-                let a = inner.split(',').next().unwrap_or("").trim_matches(ws);
+                let a = inner.split(',').next().unwrap_or("").trim();
                 let v = if a.is_empty() { (0, 0, 0, true) } else { gate_ver(a)? };
                 if low.is_none_or(|l| v < l) {
                     low = Some(v);
@@ -1363,16 +1364,22 @@ mod tests {
             serde_json::from_str(include_str!("../../../native/services/content/tests/gate_generation_cases.json")).unwrap();
         assert_eq!(cases["switchApi"], GATE_SWITCH_API);
         let mut n = 0;
+        let mut wrong = Vec::new();
         for c in cases["cases"].as_array().unwrap() {
             let want = c["generation"].as_u64().unwrap() as u8;
+            // a string is the file's text, read as it is (Codex R4-08: a trailing comma or a comment survives); an object is serialized
+            let text = |v: &serde_json::Value| v.as_str().map_or_else(|| v.to_string(), str::to_string);
             let got = if let Some(m) = c.get("manifest") {
-                gate_generation(&m.to_string())
+                gate_generation(&text(m))
             } else {
-                native_gate_generation(&c["native"].to_string())
+                native_gate_generation(&text(&c["native"]))
             };
-            assert_eq!(got.as_ref().ok(), Some(&want), "case {}: {got:?}", c["name"]);
+            if got.as_ref().ok() != Some(&want) {
+                wrong.push(format!("case {}: {got:?}", c["name"]));
+            }
             n += 1;
         }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
         assert!(n >= 25, "{n} cases");
     }
 
