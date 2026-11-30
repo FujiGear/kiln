@@ -36,10 +36,27 @@ public enum GateArgType
 }
 
 /// <summary>One argument of an action, as its registry declares it.</summary>
+/// <param name="Name">The argument's name in the arguments object (<c>amount</c>).</param>
+/// <param name="Type">What the argument holds.</param>
+/// <param name="Required">The call is refused without it.</param>
+/// <param name="Min">The smallest number it takes; null for no lower bound.</param>
+/// <param name="Max">The largest number it takes; null for no upper bound.</param>
+/// <param name="Values">The values an <see cref="GateArgType.Enum"/> argument takes; empty for other types.</param>
+/// <param name="Doc">What the argument does, in its registry's words.</param>
 [Experimental("KILNX032")]
 public sealed record GateActionArg(string Name, GateArgType Type, bool Required, double? Min, double? Max, IReadOnlyList<string> Values, string Doc);
 
 /// <summary>One action of the catalog: <c>creatureState.damage</c>, its key, its arguments and its receipt's fields.</summary>
+/// <param name="Name">The action's catalog name, registry and action: <c>creatureState.damage</c>.</param>
+/// <param name="Registry">The registry it belongs to (<c>creatureState</c>).</param>
+/// <param name="Action">The action's name within its registry (<c>damage</c>).</param>
+/// <param name="Key">The kind of key a call names (an entity, a character, an inventory's holder, the world, ...).</param>
+/// <param name="ClientOwned">The action runs on the client's side, not the server's.</param>
+/// <param name="Pending">The game finishes it in a later step: a call's result is <see cref="GateOutcome.Pending"/> first, then
+/// the answer.</param>
+/// <param name="Receipt">The receipt's fields as a JSON object (<c>{"entity": "key"}</c>); empty when it gives no receipt.</param>
+/// <param name="Arguments">The arguments it takes.</param>
+/// <param name="Doc">What the action does, in its registry's words.</param>
 [Experimental("KILNX032")]
 public sealed record GateActionInfo(string Name, string Registry, string Action, GateKeyKind Key, bool ClientOwned, bool Pending,
     string Receipt, IReadOnlyList<GateActionArg> Arguments, string Doc)
@@ -133,6 +150,8 @@ public sealed class GateArgs
 }
 
 /// <summary>An action's outcome with its receipt: what the game did (<c>{"entity": "e:9120.1"}</c>, <c>{"given": 5}</c>).</summary>
+/// <param name="Result">The call's outcome, as for a write.</param>
+/// <param name="Receipt">The receipt as JSON; null when the call did not run or the action gives none.</param>
 [Experimental("KILNX032")]
 public sealed record GateActionResult(GateResult Result, string? Receipt) : IKilnResult
 {

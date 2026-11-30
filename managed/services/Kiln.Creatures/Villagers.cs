@@ -321,4 +321,3 @@ public sealed record VillagerFollowOptions
     /// target is farther than <see cref="StartDistance"/>).</summary>
     public bool ReAim { get; init; } = true;
 }
-

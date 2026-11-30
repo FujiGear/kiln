@@ -116,8 +116,8 @@ int main() {
         // limits (owner 2026-11-27), the others 0.1.0; dev.32's skills, stations, buffs, abilities and storage take no raw game
         // paths (raw: refused), and limits are Kiln's hooks (no raw game path)
         // round 3 (the Gate, G11): items 0.1.6, balance and creatures 0.1.2, perks 0.1.1 (added and traced fields); the materials
-        // registries take no raw game paths; G11b: items 0.1.7 (toolWear); G6b: skills 0.1.2 (links writable); EMBER Q2: balance
-        // 0.1.3 (its aliases)
+        // registries take no raw game paths; G11b: items 0.1.7 (toolWear); G6b (37749683): skills 0.1.2 (skills.links of game
+        // nodes writable); EMBER Q2: balance 0.1.3 (its aliases)
         CHECK(r.version == (n == "items" ? "0.1.7" : n == "balance" ? "0.1.3" : n == "buffs" || n == "creatures" || n == "skills" ? "0.1.2"
                             : n == "abilities" || n == "impacts" || n == "difficulty" || n == "perks" ? "0.1.1" : "0.1.0") &&
               r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&

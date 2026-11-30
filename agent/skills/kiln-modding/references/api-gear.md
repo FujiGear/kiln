@@ -153,4 +153,3 @@ gives the same bytes.
 - A server and a player on dev.31 still join each other: the join compares the boot content of the mod, and the registry's own
   part counts registry edits only. Not seen in a real game: gear rules through the registry on a client, tooltip numbers, durability,
   socket and unlock-cost behaviour in play. Pages `docs/kiln/modding/gear-rules.md` (a walkthrough), `docs/kiln/services/content.md` "Gear rules on the registry".
-

@@ -24,6 +24,7 @@ Kiln.SettingFlags.DocumentedRange = 8 -> Kiln.SettingFlags
 Kiln.SettingFlags.Live = 1 -> Kiln.SettingFlags
 Kiln.SettingFlags.NextEvent = 4 -> Kiln.SettingFlags
 Kiln.SettingFlags.None = 0 -> Kiln.SettingFlags
+Kiln.SettingFlags.OutsideGameRange = 128 -> Kiln.SettingFlags
 Kiln.SettingFlags.PlayersRead = 2 -> Kiln.SettingFlags
 Kiln.SettingFlags.Unknown = 16 -> Kiln.SettingFlags
 Kiln.SettingFlags.Verified = 64 -> Kiln.SettingFlags
@@ -57,6 +58,7 @@ Kiln.SettingInfo.Offset.get -> int
 Kiln.SettingInfo.Offset.init -> void
 Kiln.SettingInfo.Options.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.SettingInfo.Options.init -> void
+Kiln.SettingInfo.OutsideGameRange.get -> bool
 Kiln.SettingInfo.PlayersRead.get -> bool
 Kiln.SettingInfo.SettingInfo(int Index, string! Name, string! Group, Kiln.SettingKind Kind, Kiln.SettingFlags Flags, string! Effect, object! Value, object! Initial, object? Default, double Min, double Max, System.Collections.Generic.IReadOnlyList<string!>! Options, int Offset) -> void
 Kiln.SettingInfo.Value.get -> object!

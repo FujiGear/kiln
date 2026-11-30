@@ -1340,7 +1340,16 @@ of 51 m: Kiln's own layer reads 256 m). The leash was not what took him home. Wh
   reads `TeleportCount.counter`; a change that moved him at least 4 m and off his spot posts `VillagerHoldMovedEvent`
   (`Home` when he is within 4 m of his home) and, unless a handler says no, Kiln's own engine teleport takes him back to
   the spot (at most once every 10 s); where it lands counts as the spot, so no new walk feeds the steps. Without a
-  readable counter, a jump of more than 12 m between two looks counts.
+  readable counter, a jump of more than 12 m between two looks counts. Since fix-hold-walk (0.2.0-dev.32) the second of
+  the step's teleports since he last stood on his spot counts too when each moved him less than 4 m: for a spot near
+  his home, step 2's "home" is where he stands already, so before that he stood at home for the whole hold, no event.
+  **Not the unstuck step: a spot with no path node near it [lab].** The INT3g lab's held villager idle at home 7 m from
+  his spot (0.2.0-dev.32) was its set-up: in a new world (3806, 835, 1504) is about 46 m above a steep slope (ground
+  ~789 there), so the summoned villager fell to the ground and the spot (his home + 5, 0, +5) hung 46 m up in the air.
+  fix-hold-walk's lab replayed it: every GoTo Kiln sent (1 + one every 4 s) took him into Roam for about a second and
+  the walk ended where he stood (the nearest node), `TeleportCount` never changed (no unstuck step: a walk that arrives
+  resets it), so no event. On the ground beside him the same villager walked 8.1 m to a spot the game's path search
+  reaches, in 4 s, and stayed (out/fix-hold-walk/lab/run1).
 
 **FinishTask's teleport (the same reading).** `ActiveNpcStateSaved.teleportPositionAfterFinishing` (`+0x18`, a
 `WorldPosition`) is written by the Sleep state alone (`0x1fe02d`: where he stood when he got into bed, before the teleport

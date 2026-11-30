@@ -505,7 +505,7 @@ enum: Death, TargetSelected, TargetLost, IsFinished, TargetUnreachable, TargetOu
 ## Villager — One friendly NPC.
 - `Entity { get; } -> EntityId` — The villager's entity.
 - `Follow(EntityId target, double distance = 4, double catchUp = 40) -> void` — Keeps walking after `target` (a GoTo when it is farther than `distance` + 2 m; since 0.2.0-dev.32, while it walks...
-- `FollowWith(EntityId target, VillagerFollowOptions options) -> void` `upcoming` — `Villager.Follow` with options (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #45): how close he keeps, when he...
+- `FollowWith(EntityId target, VillagerFollowOptions options) -> void` `0.2.33` — `Villager.Follow` with options (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #45): how close he keeps, when he...
 - `GoTo(WorldPosition target) -> void` — Walks to `target` (the game's GoToPosition).
 - `HoldAt(WorldPosition spot, TimeSpan hold) -> void` `0.2.30` — Walks to `spot` (the game's GoTo) and keeps it there for `hold`, counted from this call (`Timeout.InfiniteTimeSpan`...
 - `Home { get; } -> WorldPosition?` `0.2.30` — Its home: where the game takes it back to and keeps it near, and what its bed must be near (the game's...
@@ -622,17 +622,17 @@ enum: GoHome, Recover, StayDown
 ## VillagerFightStyle `0.2.30` — How a villager fights: one of the player's own melee move sets, merged into his animation graph by his villager combat block (`VillagerCombatBlock.Styles`).
 enum: Unarmed, SwordAndShield, Greatsword, Hammer, DualDaggers
 
-## VillagerFollowOptions `upcoming` — How a villager follows (`Villager.FollowWith`).
+## VillagerFollowOptions `0.2.33` — How a villager follows (`Villager.FollowWith`).
 - `CatchUp { get; init; } -> double` — Beyond this he is teleported next to the target with the engine's teleport (metres; 0 or less: never; default 40).
 - `static readonly Default -> VillagerFollowOptions` — Follow's defaults: 4 m, a catch-up beyond 40 m, setting off beyond 6 m, aimed again while he walks.
 - `Distance { get; init; } -> double` — How close he keeps (metres, 1 or more; default 4): he walks after the target until he is this near.
 - `ReAim { get; init; } -> bool` — While he walks, his GoTo is aimed again at where the target is now (default true; since 0.2.0-dev.32, Follow too)...
 - `StartDistance { get; init; } -> double?` — He sets off once the target is farther than this (metres, at least `VillagerFollowOptions.Distance`); null...
 
-## VillagerHoldMove `upcoming` — Where the game took a held villager (`VillagerHoldMovedEvent.Reason`).
+## VillagerHoldMove `0.2.33` — Where the game took a held villager (`VillagerHoldMovedEvent.Reason`).
 enum: Home, Elsewhere
 
-## VillagerHoldMovedEvent `upcoming` — A teleport took a villager Kiln holds at a spot (`Villager.HoldAt`) off it: mostly the game's own unstuck step, which teleports a villager whose walk makes no headway...
+## VillagerHoldMovedEvent `0.2.33` — A teleport took a villager Kiln holds at a spot (`Villager.HoldAt`) off it: mostly the game's own unstuck step, which teleports a villager whose walk makes no headway...
 - `From { get; } -> WorldPosition` — Where he stood at Kiln's look before (up to about a second before the teleport).
 - `Owner { get; } -> ModInfo?` — The mod whose hold it is (null: none, Kiln's own).
 - `Reason { get; } -> VillagerHoldMove` — Where that is: home, or somewhere else.

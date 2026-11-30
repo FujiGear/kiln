@@ -1,1 +1,311 @@
 #nullable enable
+Kiln.Map
+Kiln.MapActionRequest
+Kiln.MapActionRequest.<Clone>$() -> Kiln.MapActionRequest!
+Kiln.MapActionRequest.AccountId.get -> ulong
+Kiln.MapActionRequest.AccountId.init -> void
+Kiln.MapActionRequest.Action.get -> string!
+Kiln.MapActionRequest.Action.init -> void
+Kiln.MapActionRequest.Argument.get -> string?
+Kiln.MapActionRequest.Argument.init -> void
+Kiln.MapActionRequest.Deconstruct(out string! Action, out string! Mod, out Kiln.EntityId Player, out string! PlayerName, out ulong AccountId, out Kiln.WorldPosition Position, out Kiln.MapMarkerRef? Marker, out string? Argument) -> void
+Kiln.MapActionRequest.Equals(Kiln.MapActionRequest? other) -> bool
+Kiln.MapActionRequest.FindGround(double fromHeight = 1500) -> Kiln.WorldPosition?
+Kiln.MapActionRequest.FindGroundAsync(double fromHeight = 1500, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.WorldPosition?>!
+Kiln.MapActionRequest.Height.get -> double?
+Kiln.MapActionRequest.Height.init -> void
+Kiln.MapActionRequest.Hosted.get -> bool
+Kiln.MapActionRequest.Hosted.init -> void
+Kiln.MapActionRequest.MapActionRequest(string! Action, string! Mod, Kiln.EntityId Player, string! PlayerName, ulong AccountId, Kiln.WorldPosition Position, Kiln.MapMarkerRef? Marker, string? Argument) -> void
+Kiln.MapActionRequest.Marker.get -> Kiln.MapMarkerRef?
+Kiln.MapActionRequest.Marker.init -> void
+Kiln.MapActionRequest.Mod.get -> string!
+Kiln.MapActionRequest.Mod.init -> void
+Kiln.MapActionRequest.Player.get -> Kiln.EntityId
+Kiln.MapActionRequest.Player.init -> void
+Kiln.MapActionRequest.PlayerName.get -> string!
+Kiln.MapActionRequest.PlayerName.init -> void
+Kiln.MapActionRequest.Position.get -> Kiln.WorldPosition
+Kiln.MapActionRequest.Position.init -> void
+Kiln.MapActionRequest.TimeLeft.get -> System.TimeSpan
+Kiln.MapActionResult
+Kiln.MapActionResult.<Clone>$() -> Kiln.MapActionResult!
+Kiln.MapActionResult.Deconstruct(out Kiln.MapActionStatus Status, out string? Reason) -> void
+Kiln.MapActionResult.Equals(Kiln.MapActionResult? other) -> bool
+Kiln.MapActionResult.MapActionResult(Kiln.MapActionStatus Status, string? Reason) -> void
+Kiln.MapActionResult.Message.get -> string?
+Kiln.MapActionResult.Message.init -> void
+Kiln.MapActionResult.Ok.get -> bool
+Kiln.MapActionResult.Reason.get -> string?
+Kiln.MapActionResult.Reason.init -> void
+Kiln.MapActionResult.Status.get -> Kiln.MapActionStatus
+Kiln.MapActionResult.Status.init -> void
+Kiln.MapActionStatus
+Kiln.MapActionStatus.Failed = 2 -> Kiln.MapActionStatus
+Kiln.MapActionStatus.Ok = 0 -> Kiln.MapActionStatus
+Kiln.MapActionStatus.Refused = 1 -> Kiln.MapActionStatus
+Kiln.MapActions
+Kiln.MapButton
+Kiln.MapButton.Back = 4 -> Kiln.MapButton
+Kiln.MapButton.Forward = 5 -> Kiln.MapButton
+Kiln.MapButton.Left = 1 -> Kiln.MapButton
+Kiln.MapButton.Middle = 3 -> Kiln.MapButton
+Kiln.MapButton.Right = 2 -> Kiln.MapButton
+Kiln.MapClick
+Kiln.MapClick.<Clone>$() -> Kiln.MapClick!
+Kiln.MapClick.Button.get -> Kiln.MapButton
+Kiln.MapClick.Button.init -> void
+Kiln.MapClick.Deconstruct(out Kiln.MapButton Button, out Kiln.KeyMods Mods, out System.Numerics.Vector2 Pixel, out Kiln.WorldPosition Position, out Kiln.MapMarkerRef? Marker, out Kiln.MapView! View) -> void
+Kiln.MapClick.Equals(Kiln.MapClick? other) -> bool
+Kiln.MapClick.Height.get -> double?
+Kiln.MapClick.Height.init -> void
+Kiln.MapClick.MapClick(Kiln.MapButton Button, Kiln.KeyMods Mods, System.Numerics.Vector2 Pixel, Kiln.WorldPosition Position, Kiln.MapMarkerRef? Marker, Kiln.MapView! View) -> void
+Kiln.MapClick.Marker.get -> Kiln.MapMarkerRef?
+Kiln.MapClick.Marker.init -> void
+Kiln.MapClick.Mods.get -> Kiln.KeyMods
+Kiln.MapClick.Mods.init -> void
+Kiln.MapClick.OnGround.get -> bool
+Kiln.MapClick.OpenedMenu.get -> bool
+Kiln.MapClick.OpenedMenu.init -> void
+Kiln.MapClick.Pixel.get -> System.Numerics.Vector2
+Kiln.MapClick.Pixel.init -> void
+Kiln.MapClick.Position.get -> Kiln.WorldPosition
+Kiln.MapClick.Position.init -> void
+Kiln.MapClick.ReachedGame.get -> bool
+Kiln.MapClick.ReachedGame.init -> void
+Kiln.MapClick.View.get -> Kiln.MapView!
+Kiln.MapClick.View.init -> void
+Kiln.MapEntryState
+Kiln.MapEntryState.Deconstruct(out bool Visible, out bool Enabled, out string? Reason) -> void
+Kiln.MapEntryState.Enabled.get -> bool
+Kiln.MapEntryState.Enabled.init -> void
+Kiln.MapEntryState.Equals(Kiln.MapEntryState other) -> bool
+Kiln.MapEntryState.MapEntryState() -> void
+Kiln.MapEntryState.MapEntryState(bool Visible, bool Enabled, string? Reason) -> void
+Kiln.MapEntryState.Reason.get -> string?
+Kiln.MapEntryState.Reason.init -> void
+Kiln.MapEntryState.Visible.get -> bool
+Kiln.MapEntryState.Visible.init -> void
+Kiln.MapGameMenu
+Kiln.MapGameMenuBinding
+Kiln.MapGameMenuBinding.Dispose() -> void
+Kiln.MapGameMenuBinding.Ok.get -> bool
+Kiln.MapGameMenuBinding.Reason.get -> string?
+Kiln.MapGameMenuBinding.Trigger.get -> Kiln.MapTrigger!
+Kiln.MapGameMenuOpening
+Kiln.MapGameMenuOpening.Cancel() -> void
+Kiln.MapGameMenuOpening.Cancelled.get -> bool
+Kiln.MapGameMenuOpening.CancelledBy.get -> string?
+Kiln.MapGameMenuOpening.Click.get -> Kiln.MapClick!
+Kiln.MapMarkerKind
+Kiln.MapMarkerKind.Kiln = 0 -> Kiln.MapMarkerKind
+Kiln.MapMarkerRef
+Kiln.MapMarkerRef.<Clone>$() -> Kiln.MapMarkerRef!
+Kiln.MapMarkerRef.Deconstruct(out string! Id, out string! Owner, out Kiln.MarkerSource Source, out Kiln.MarkerIcon Icon, out Kiln.WorldPosition Position) -> void
+Kiln.MapMarkerRef.Equals(Kiln.MapMarkerRef? other) -> bool
+Kiln.MapMarkerRef.Icon.get -> Kiln.MarkerIcon
+Kiln.MapMarkerRef.Icon.init -> void
+Kiln.MapMarkerRef.Id.get -> string!
+Kiln.MapMarkerRef.Id.init -> void
+Kiln.MapMarkerRef.IsOwnedBy(string! modId) -> bool
+Kiln.MapMarkerRef.Kind.get -> Kiln.MapMarkerKind
+Kiln.MapMarkerRef.Kind.init -> void
+Kiln.MapMarkerRef.MapMarkerRef(string! Id, string! Owner, Kiln.MarkerSource Source, Kiln.MarkerIcon Icon, Kiln.WorldPosition Position) -> void
+Kiln.MapMarkerRef.Owner.get -> string!
+Kiln.MapMarkerRef.Owner.init -> void
+Kiln.MapMarkerRef.Position.get -> Kiln.WorldPosition
+Kiln.MapMarkerRef.Position.init -> void
+Kiln.MapMarkerRef.Source.get -> Kiln.MarkerSource
+Kiln.MapMarkerRef.Source.init -> void
+Kiln.MapMenu
+Kiln.MapMenuEntry
+Kiln.MapMenuEntry.<Clone>$() -> Kiln.MapMenuEntry!
+Kiln.MapMenuEntry.Action.get -> string?
+Kiln.MapMenuEntry.Action.init -> void
+Kiln.MapMenuEntry.Argument.get -> string?
+Kiln.MapMenuEntry.Argument.init -> void
+Kiln.MapMenuEntry.Children.get -> System.Collections.Generic.IReadOnlyList<Kiln.MapMenuEntry!>?
+Kiln.MapMenuEntry.Children.init -> void
+Kiln.MapMenuEntry.Deconstruct(out string! Label, out System.Action<Kiln.MapClick!>? OnSelect) -> void
+Kiln.MapMenuEntry.Equals(Kiln.MapMenuEntry? other) -> bool
+Kiln.MapMenuEntry.Group.get -> string?
+Kiln.MapMenuEntry.Group.init -> void
+Kiln.MapMenuEntry.Label.get -> string!
+Kiln.MapMenuEntry.Label.init -> void
+Kiln.MapMenuEntry.LabelKey.get -> string?
+Kiln.MapMenuEntry.LabelKey.init -> void
+Kiln.MapMenuEntry.MapMenuEntry(string! Label, System.Action<Kiln.MapClick!>? OnSelect = null) -> void
+Kiln.MapMenuEntry.OnResult.get -> System.Action<Kiln.MapActionResult!>?
+Kiln.MapMenuEntry.OnResult.init -> void
+Kiln.MapMenuEntry.OnSelect.get -> System.Action<Kiln.MapClick!>?
+Kiln.MapMenuEntry.OnSelect.init -> void
+Kiln.MapMenuEntry.Order.get -> int
+Kiln.MapMenuEntry.Order.init -> void
+Kiln.MapMenuEntry.Scope.get -> Kiln.MapScope!
+Kiln.MapMenuEntry.Scope.init -> void
+Kiln.MapMenuEntry.State.get -> System.Func<Kiln.MapClick!, Kiln.MapEntryState>?
+Kiln.MapMenuEntry.State.init -> void
+Kiln.MapMenuRegistration
+Kiln.MapMenuRegistration.Dispose() -> void
+Kiln.MapMenuRegistration.Ok.get -> bool
+Kiln.MapMenuRegistration.Reason.get -> string?
+Kiln.MapPermission
+Kiln.MapPermission.MapPermission(Kiln.MapPermission! original) -> void
+Kiln.MapRect
+Kiln.MapRect.Bottom.get -> float
+Kiln.MapRect.Center.get -> System.Numerics.Vector2
+Kiln.MapRect.Contains(System.Numerics.Vector2 point) -> bool
+Kiln.MapRect.Deconstruct(out float X, out float Y, out float Width, out float Height) -> void
+Kiln.MapRect.Equals(Kiln.MapRect other) -> bool
+Kiln.MapRect.Height.get -> float
+Kiln.MapRect.Height.init -> void
+Kiln.MapRect.IsEmpty.get -> bool
+Kiln.MapRect.MapRect() -> void
+Kiln.MapRect.MapRect(float X, float Y, float Width, float Height) -> void
+Kiln.MapRect.Right.get -> float
+Kiln.MapRect.Width.get -> float
+Kiln.MapRect.Width.init -> void
+Kiln.MapRect.X.get -> float
+Kiln.MapRect.X.init -> void
+Kiln.MapRect.Y.get -> float
+Kiln.MapRect.Y.init -> void
+Kiln.MapScope
+Kiln.MapScope.<Clone>$() -> Kiln.MapScope!
+Kiln.MapScope.Equals(Kiln.MapScope? other) -> bool
+Kiln.MapScope.Icon.get -> Kiln.MarkerIcon
+Kiln.MapScope.IdPrefix.get -> string?
+Kiln.MapScope.Matches(Kiln.MapClick! click, string? modId) -> bool
+Kiln.MapTrigger
+Kiln.MapTrigger.<Clone>$() -> Kiln.MapTrigger!
+Kiln.MapTrigger.Equals(Kiln.MapTrigger? other) -> bool
+Kiln.MapTrigger.IsNever.get -> bool
+Kiln.MapTrigger.Matches(Kiln.MapButton button, Kiln.KeyMods mods) -> bool
+Kiln.MapTrigger.Mods.get -> Kiln.KeyMods?
+Kiln.MapView
+Kiln.MapView.<Clone>$() -> Kiln.MapView!
+Kiln.MapView.AgeMilliseconds.get -> long
+Kiln.MapView.Center.get -> Kiln.WorldPosition
+Kiln.MapView.ClientSize.get -> System.Numerics.Vector2
+Kiln.MapView.Equals(Kiln.MapView? other) -> bool
+Kiln.MapView.Frame.get -> ulong
+Kiln.MapView.GameCursor.get -> Kiln.WorldPosition?
+Kiln.MapView.HasVisibleFrame.get -> bool
+Kiln.MapView.InMenuTab.get -> bool
+Kiln.MapView.IsOnMap(System.Numerics.Vector2 pixel) -> bool
+Kiln.MapView.IsVisible(Kiln.WorldPosition world) -> bool
+Kiln.MapView.MetresPerPixel.get -> double
+Kiln.MapView.MetresToPixels(double metres) -> float
+Kiln.MapView.PixelsPerMetre.get -> double
+Kiln.MapView.ScreenToWorld(System.Numerics.Vector2 pixel) -> Kiln.WorldPosition
+Kiln.MapView.TryScreenToWorld(System.Numerics.Vector2 pixel, out Kiln.WorldPosition world) -> bool
+Kiln.MapView.Visible.get -> Kiln.MapRect
+Kiln.MapView.WorldDepth.get -> double
+Kiln.MapView.WorldRect.get -> Kiln.MapRect
+Kiln.MapView.WorldToScreen(Kiln.WorldPosition world) -> System.Numerics.Vector2
+Kiln.MapView.WorldWidth.get -> double
+Kiln.MapView.Zoom.get -> double
+[KILNX001]Kiln.MapActionsLab
+[KILNX001]static Kiln.MapActionsLab.Enabled.get -> bool
+[KILNX001]static Kiln.MapActionsLab.Submit(Kiln.EntityId player, string! mod, string! action, Kiln.WorldPosition at, Kiln.MapMarkerRef? marker = null, string? argument = null) -> System.Threading.Tasks.Task<Kiln.MapActionResult!>!
+abstract Kiln.MapPermission.<Clone>$() -> Kiln.MapPermission!
+abstract Kiln.MapPermission.Check(Kiln.MapActionRequest! request) -> string?
+const Kiln.MapActions.MaxActionsPerMod = 64 -> int
+const Kiln.MapActions.MaxArgumentBytes = 512 -> int
+const Kiln.MapMenu.MaxEntries = 128 -> int
+const Kiln.MapMenu.MaxEntriesPerMod = 32 -> int
+const Kiln.MapMenu.MaxRegistrationsPerMod = 64 -> int
+override Kiln.MapActionRequest.Equals(object? obj) -> bool
+override Kiln.MapActionRequest.GetHashCode() -> int
+override Kiln.MapActionRequest.ToString() -> string!
+override Kiln.MapActionResult.Equals(object? obj) -> bool
+override Kiln.MapActionResult.GetHashCode() -> int
+override Kiln.MapActionResult.ToString() -> string!
+override Kiln.MapClick.Equals(object? obj) -> bool
+override Kiln.MapClick.GetHashCode() -> int
+override Kiln.MapClick.ToString() -> string!
+override Kiln.MapEntryState.GetHashCode() -> int
+override Kiln.MapMarkerRef.Equals(object? obj) -> bool
+override Kiln.MapMarkerRef.GetHashCode() -> int
+override Kiln.MapMarkerRef.ToString() -> string!
+override Kiln.MapMenuEntry.Equals(object? obj) -> bool
+override Kiln.MapMenuEntry.GetHashCode() -> int
+override Kiln.MapMenuEntry.ToString() -> string!
+override Kiln.MapPermission.Equals(object? obj) -> bool
+override Kiln.MapPermission.GetHashCode() -> int
+override Kiln.MapPermission.ToString() -> string!
+override Kiln.MapRect.GetHashCode() -> int
+override Kiln.MapScope.Equals(object? obj) -> bool
+override Kiln.MapScope.GetHashCode() -> int
+override Kiln.MapScope.ToString() -> string!
+override Kiln.MapTrigger.Equals(object? obj) -> bool
+override Kiln.MapTrigger.GetHashCode() -> int
+override Kiln.MapTrigger.ToString() -> string!
+override Kiln.MapView.Equals(object? obj) -> bool
+override Kiln.MapView.GetHashCode() -> int
+override Kiln.MapView.ToString() -> string!
+static Kiln.Map.Available.get -> bool
+static Kiln.Map.Clicked -> System.Action<Kiln.MapClick!>?
+static Kiln.Map.IsOpen.get -> bool
+static Kiln.Map.View.get -> Kiln.MapView?
+static Kiln.MapActionRequest.operator !=(Kiln.MapActionRequest? left, Kiln.MapActionRequest? right) -> bool
+static Kiln.MapActionRequest.operator ==(Kiln.MapActionRequest? left, Kiln.MapActionRequest? right) -> bool
+static Kiln.MapActionResult.Done(string? message = null) -> Kiln.MapActionResult!
+static Kiln.MapActionResult.Fail(string! reason) -> Kiln.MapActionResult!
+static Kiln.MapActionResult.Refuse(string! reason) -> Kiln.MapActionResult!
+static Kiln.MapActionResult.operator !=(Kiln.MapActionResult? left, Kiln.MapActionResult? right) -> bool
+static Kiln.MapActionResult.operator ==(Kiln.MapActionResult? left, Kiln.MapActionResult? right) -> bool
+static Kiln.MapActions.Handle(string! id, Kiln.MapPermission! permission, System.Func<Kiln.MapActionRequest!, Kiln.MapActionResult!>! handler) -> System.IDisposable!
+static Kiln.MapActions.Handle(string! id, Kiln.MapPermission! permission, System.Func<Kiln.MapActionRequest!, System.Threading.Tasks.Task<Kiln.MapActionResult!>!>! handler) -> System.IDisposable!
+static Kiln.MapActions.Run(string! id, Kiln.MapClick! click, string? argument = null) -> System.Threading.Tasks.Task<Kiln.MapActionResult!>!
+static Kiln.MapClick.operator !=(Kiln.MapClick? left, Kiln.MapClick? right) -> bool
+static Kiln.MapClick.operator ==(Kiln.MapClick? left, Kiln.MapClick? right) -> bool
+static Kiln.MapEntryState.Disabled(string! reason) -> Kiln.MapEntryState
+static Kiln.MapEntryState.Hidden.get -> Kiln.MapEntryState
+static Kiln.MapEntryState.Shown.get -> Kiln.MapEntryState
+static Kiln.MapEntryState.operator !=(Kiln.MapEntryState left, Kiln.MapEntryState right) -> bool
+static Kiln.MapEntryState.operator ==(Kiln.MapEntryState left, Kiln.MapEntryState right) -> bool
+static Kiln.MapGameMenu.Opening -> System.Action<Kiln.MapGameMenuOpening!>?
+static Kiln.MapGameMenu.Rebind(Kiln.MapTrigger! trigger) -> Kiln.MapGameMenuBinding!
+static Kiln.MapGameMenu.SetBy.get -> string?
+static Kiln.MapGameMenu.Trigger.get -> Kiln.MapTrigger?
+static Kiln.MapMarkerRef.operator !=(Kiln.MapMarkerRef? left, Kiln.MapMarkerRef? right) -> bool
+static Kiln.MapMarkerRef.operator ==(Kiln.MapMarkerRef? left, Kiln.MapMarkerRef? right) -> bool
+static Kiln.MapMenu.Add(Kiln.MapMenuEntry! entry) -> Kiln.MapMenuRegistration!
+static Kiln.MapMenu.AddProvider(Kiln.MapScope! scope, System.Func<Kiln.MapClick!, System.Collections.Generic.IEnumerable<Kiln.MapMenuEntry!>?>! entries) -> Kiln.MapMenuRegistration!
+static Kiln.MapMenu.Close() -> void
+static Kiln.MapMenu.IsOpen.get -> bool
+static Kiln.MapMenuEntry.operator !=(Kiln.MapMenuEntry? left, Kiln.MapMenuEntry? right) -> bool
+static Kiln.MapMenuEntry.operator ==(Kiln.MapMenuEntry? left, Kiln.MapMenuEntry? right) -> bool
+static Kiln.MapPermission.Admin.get -> Kiln.MapPermission!
+static Kiln.MapPermission.AllOf(params Kiln.MapPermission![]! all) -> Kiln.MapPermission!
+static Kiln.MapPermission.AnyOf(params Kiln.MapPermission![]! any) -> Kiln.MapPermission!
+static Kiln.MapPermission.AnyPlayer.get -> Kiln.MapPermission!
+static Kiln.MapPermission.Custom(System.Func<Kiln.MapActionRequest!, string?>! check) -> Kiln.MapPermission!
+static Kiln.MapPermission.MarkerOwner(System.Func<Kiln.MapActionRequest!, Kiln.EntityId?>! ownerOf) -> Kiln.MapPermission!
+static Kiln.MapPermission.Node(string! node) -> Kiln.MapPermission!
+static Kiln.MapPermission.operator !=(Kiln.MapPermission? left, Kiln.MapPermission? right) -> bool
+static Kiln.MapPermission.operator ==(Kiln.MapPermission? left, Kiln.MapPermission? right) -> bool
+static Kiln.MapRect.operator !=(Kiln.MapRect left, Kiln.MapRect right) -> bool
+static Kiln.MapRect.operator ==(Kiln.MapRect left, Kiln.MapRect right) -> bool
+static Kiln.MapScope.AnyMarker.get -> Kiln.MapScope!
+static Kiln.MapScope.Anywhere.get -> Kiln.MapScope!
+static Kiln.MapScope.Ground.get -> Kiln.MapScope!
+static Kiln.MapScope.MarkerIcon(Kiln.MarkerIcon icon) -> Kiln.MapScope!
+static Kiln.MapScope.MarkersOf(string! modId, string? idPrefix = null) -> Kiln.MapScope!
+static Kiln.MapScope.OwnMarkers(string? idPrefix = null) -> Kiln.MapScope!
+static Kiln.MapScope.operator !=(Kiln.MapScope? left, Kiln.MapScope? right) -> bool
+static Kiln.MapScope.operator ==(Kiln.MapScope? left, Kiln.MapScope? right) -> bool
+static Kiln.MapTrigger.Never.get -> Kiln.MapTrigger!
+static Kiln.MapTrigger.RightClick.get -> Kiln.MapTrigger!
+static Kiln.MapTrigger.RightClickWith(Kiln.KeyMods mods) -> Kiln.MapTrigger!
+static Kiln.MapTrigger.operator !=(Kiln.MapTrigger? left, Kiln.MapTrigger? right) -> bool
+static Kiln.MapTrigger.operator ==(Kiln.MapTrigger? left, Kiln.MapTrigger? right) -> bool
+static Kiln.MapView.operator !=(Kiln.MapView? left, Kiln.MapView? right) -> bool
+static Kiln.MapView.operator ==(Kiln.MapView? left, Kiln.MapView? right) -> bool
+virtual Kiln.MapPermission.EqualityContract.get -> System.Type!
+virtual Kiln.MapPermission.Equals(Kiln.MapPermission? other) -> bool
+virtual Kiln.MapPermission.PrintMembers(System.Text.StringBuilder! builder) -> bool
+~override Kiln.MapEntryState.Equals(object obj) -> bool
+~override Kiln.MapEntryState.ToString() -> string
+~override Kiln.MapRect.Equals(object obj) -> bool
+~override Kiln.MapRect.ToString() -> string

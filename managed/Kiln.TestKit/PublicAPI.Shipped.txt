@@ -902,9 +902,15 @@ Kiln.TestKit.HarnessNpcBodies.Ready(string! mod, string! npc, System.Guid templa
 Kiln.TestKit.HarnessNpcBodies.Removed(string! mod, string! npc, ulong generation = 0) -> void
 Kiln.TestKit.HarnessNpcSpeech
 Kiln.TestKit.HarnessNpcSpeech.Calls.get -> int
+Kiln.TestKit.HarnessNpcSpeech.FarewellsOf(Kiln.EntityId npc, string! language = "en-us") -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.TestKit.HarnessNpcSpeech.LinesOf(Kiln.EntityId npc, string! language = "en-us") -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.TestKit.HarnessNpcSpeech.MenuLinesOf(Kiln.EntityId npc, string! language = "en-us") -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.TestKit.HarnessNpcSpeech.ModeOf(Kiln.EntityId npc) -> Kiln.SpeechMode
+Kiln.TestKit.HarnessNpcSpeech.PickOf(Kiln.EntityId npc, Kiln.NpcLineKind kind = Kiln.NpcLineKind.Greeting) -> string?
+Kiln.TestKit.HarnessNpcSpeech.PickTopic(Kiln.EntityId npc, string! topicId, Kiln.EntityId player) -> bool
+Kiln.TestKit.HarnessNpcSpeech.RepliesTo(Kiln.EntityId player, string! language = "en-us") -> System.Collections.Generic.IReadOnlyList<(Kiln.EntityId Npc, string! Text)>!
 Kiln.TestKit.HarnessNpcSpeech.Saying(Kiln.EntityId npc, string! language = "en-us") -> string?
+Kiln.TestKit.HarnessNpcSpeech.TopicsOf(Kiln.EntityId npc, string! language = "en-us") -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.TestKit.HarnessOutlines
 Kiln.TestKit.HarnessOutlines.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeOutline!>!
 Kiln.TestKit.HarnessOutlines.Despawn(Kiln.EntityId entity) -> int
@@ -917,6 +923,13 @@ Kiln.TestKit.HarnessOutlines.SetState(Kiln.WorldOutline! outline, Kiln.OutlineSt
 Kiln.TestKit.HarnessOutlines.Setting.get -> Kiln.TestKit.FakeOutlineSetting
 Kiln.TestKit.HarnessOutlines.Setting.set -> void
 Kiln.TestKit.HarnessOutlines.Showing(Kiln.EntityId entity) -> Kiln.TestKit.FakeOutline?
+Kiln.TestKit.HarnessPets
+Kiln.TestKit.HarnessPets.Bodies.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityRef>!
+Kiln.TestKit.HarnessPets.Down(Kiln.PetId pet) -> void
+Kiln.TestKit.HarnessPets.HostilePairs.get -> System.Collections.Generic.IReadOnlyList<(Kiln.CharacterKey A, Kiln.CharacterKey B)>!
+Kiln.TestKit.HarnessPets.Join(Kiln.CharacterKey character, Kiln.WorldPosition at = default(Kiln.WorldPosition), int level = 10) -> Kiln.PlayerRef
+Kiln.TestKit.HarnessPets.Leave(Kiln.CharacterKey character) -> void
+Kiln.TestKit.HarnessPets.Of(Kiln.CharacterKey character) -> System.Collections.Generic.IReadOnlyList<Kiln.PetSnapshot!>!
 Kiln.TestKit.HarnessPlayerStorage
 Kiln.TestKit.HarnessPlayerStorage.Apply(Kiln.TestKit.FakePlayer! player) -> void
 Kiln.TestKit.HarnessPlayerStorage.Capture(Kiln.TestKit.FakePlayer! player, ulong witness) -> ulong
@@ -1025,6 +1038,15 @@ Kiln.TestKit.HarnessStorageRecord.Level.get -> int
 Kiln.TestKit.HarnessStorageRecord.Level.init -> void
 Kiln.TestKit.HarnessStorageRecord.Slot.get -> int
 Kiln.TestKit.HarnessStorageRecord.Slot.init -> void
+Kiln.TestKit.HarnessTaming
+Kiln.TestKit.HarnessTaming.Count(Kiln.PlayerRef player, Kiln.ItemId item) -> int
+Kiln.TestKit.HarnessTaming.Give(Kiln.PlayerRef player, Kiln.ItemId item, int count) -> Kiln.ItemSelection!
+Kiln.TestKit.HarnessTaming.Hurt(Kiln.EntityRef creature, double healthFraction) -> void
+Kiln.TestKit.HarnessTaming.Join(Kiln.CharacterKey character, Kiln.WorldPosition at = default(Kiln.WorldPosition)) -> Kiln.PlayerRef
+Kiln.TestKit.HarnessTaming.Leave(Kiln.PlayerRef player) -> void
+Kiln.TestKit.HarnessTaming.NativeStep(Kiln.EntityRef creature) -> void
+Kiln.TestKit.HarnessTaming.Place(string! creature, Kiln.WorldPosition at, double healthFraction = 1, bool nativeTameable = false) -> Kiln.EntityRef
+Kiln.TestKit.HarnessTaming.Remove(Kiln.EntityRef creature) -> void
 Kiln.TestKit.HarnessTasks
 Kiln.TestKit.HarnessTasks.Live.get -> int
 Kiln.TestKit.HarnessTasks.Settle(int maxSteps = 1000, System.TimeSpan? timeout = null) -> int
@@ -1207,6 +1229,7 @@ Kiln.TestKit.KilnHarness.NpcBodies.get -> Kiln.TestKit.HarnessNpcBodies!
 Kiln.TestKit.KilnHarness.NpcSpeech.get -> Kiln.TestKit.HarnessNpcSpeech!
 Kiln.TestKit.KilnHarness.OnMainThread(System.Action! work) -> void
 Kiln.TestKit.KilnHarness.Outlines.get -> Kiln.TestKit.HarnessOutlines!
+Kiln.TestKit.KilnHarness.Pets.get -> Kiln.TestKit.HarnessPets!
 Kiln.TestKit.KilnHarness.PlayerStorage.get -> Kiln.TestKit.HarnessPlayerStorage!
 Kiln.TestKit.KilnHarness.Players.get -> Kiln.TestKit.HarnessPlayers!
 Kiln.TestKit.KilnHarness.Programs.get -> Kiln.TestKit.HarnessPrograms!
@@ -1231,6 +1254,7 @@ Kiln.TestKit.KilnHarness.StateDirectory.get -> string!
 Kiln.TestKit.KilnHarness.Step(int steps = 1) -> void
 Kiln.TestKit.KilnHarness.StepUntil(System.Func<bool>! condition, int maxSteps = 1000, System.TimeSpan pace = default(System.TimeSpan)) -> int
 Kiln.TestKit.KilnHarness.Stop(string! reason = "SIGINT") -> void
+Kiln.TestKit.KilnHarness.Taming.get -> Kiln.TestKit.HarnessTaming!
 Kiln.TestKit.KilnHarness.Tasks.get -> Kiln.TestKit.HarnessTasks!
 Kiln.TestKit.KilnHarness.Terrain.get -> Kiln.TestKit.HarnessTerrain!
 Kiln.TestKit.KilnHarness.Time.get -> Kiln.TestKit.HarnessTime!
@@ -1398,8 +1422,33 @@ Kiln.TestKit.Xunit.KilnTestSuite<TMod>.KilnTest(string! name) -> void
 Kiln.TestKit.Xunit.KilnTestSuite<TMod>.KilnTestSuite() -> void
 [KILNX031]Kiln.TestKit.HarnessRegistry
 [KILNX031]Kiln.TestKit.HarnessRegistry.Author(Kiln.TestKit.ModHandle! mod, Kiln.RegistryEntryPoint point = Kiln.RegistryEntryPoint.GameStart, Kiln.RegistryPhase phase = Kiln.RegistryPhase.Alter, Kiln.RegistryWorld? world = null) -> string?
+[KILNX031]Kiln.TestKit.HarnessRegistry.Reauthors.get -> System.Collections.Generic.IReadOnlyList<string!>!
+[KILNX031]Kiln.TestKit.HarnessRegistry.Refused.get -> string?
+[KILNX031]Kiln.TestKit.HarnessRegistry.RunReauthored(Kiln.TestKit.ModHandle! mod, bool offTick = true, Kiln.RegistryPhase phase = Kiln.RegistryPhase.Alter, Kiln.RegistryWorld? world = null) -> string?
 [KILNX031]Kiln.TestKit.HarnessRegistry.Seed(string! registry, string! id, string! field, string! valueJson) -> void
+[KILNX031]Kiln.TestKit.HarnessViews
+[KILNX031]Kiln.TestKit.HarnessViews.Add(string! view, string! id, object! members, bool stable = false) -> Kiln.TestKit.HarnessViews!
+[KILNX031]Kiln.TestKit.HarnessViews.Calls.get -> int
 [KILNX031]Kiln.TestKit.KilnHarness.Registry.get -> Kiln.TestKit.HarnessRegistry!
+[KILNX031]Kiln.TestKit.KilnHarness.Views.get -> Kiln.TestKit.HarnessViews!
+[KILNX032]Kiln.TestKit.HarnessGate
+[KILNX032]Kiln.TestKit.HarnessGate.Get<T>(Kiln.GateField<T>! field, Kiln.GateKey key) -> T?
+[KILNX032]Kiln.TestKit.HarnessGate.Holds.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.HarnessGateHold!>!
+[KILNX032]Kiln.TestKit.HarnessGate.Refuse<T>(Kiln.GateField<T>! field, string? reason) -> void
+[KILNX032]Kiln.TestKit.HarnessGate.Set<T>(Kiln.GateField<T>! field, Kiln.GateKey key, T value) -> void
+[KILNX032]Kiln.TestKit.HarnessGate.Writes.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.HarnessGateWrite!>!
+[KILNX032]Kiln.TestKit.HarnessGateHold
+[KILNX032]Kiln.TestKit.HarnessGateHold.Field.get -> string!
+[KILNX032]Kiln.TestKit.HarnessGateHold.Key.get -> string!
+[KILNX032]Kiln.TestKit.HarnessGateHold.Kind.get -> Kiln.GateHoldKind
+[KILNX032]Kiln.TestKit.HarnessGateHold.Max.get -> Kiln.GateValue
+[KILNX032]Kiln.TestKit.HarnessGateHold.Value.get -> Kiln.GateValue
+[KILNX032]Kiln.TestKit.HarnessGateWrite
+[KILNX032]Kiln.TestKit.HarnessGateWrite.Field.get -> string!
+[KILNX032]Kiln.TestKit.HarnessGateWrite.Key.get -> string!
+[KILNX032]Kiln.TestKit.HarnessGateWrite.Op.get -> Kiln.GateOp
+[KILNX032]Kiln.TestKit.HarnessGateWrite.Value.get -> Kiln.GateValue
+[KILNX032]Kiln.TestKit.KilnHarness.Gate.get -> Kiln.TestKit.HarnessGate!
 const Kiln.TestKit.FakeCrosshair.Session = 1 -> uint
 const Kiln.TestKit.FakePhysicsCookHost.PendingReason = "game test pending: 16e-cc16e" -> string!
 const Kiln.TestKit.HarnessSpawn.PickupTemplate = "Base_LootPickup_Generic_Gravity" -> string!
@@ -1572,6 +1621,7 @@ static Kiln.TestKit.FakeWorldSlot.operator ==(Kiln.TestKit.FakeWorldSlot left, K
 static Kiln.TestKit.FakeWorldWrite.operator !=(Kiln.TestKit.FakeWorldWrite? left, Kiln.TestKit.FakeWorldWrite? right) -> bool
 static Kiln.TestKit.FakeWorldWrite.operator ==(Kiln.TestKit.FakeWorldWrite? left, Kiln.TestKit.FakeWorldWrite? right) -> bool
 static Kiln.TestKit.HarnessModValues.Character(int n) -> Kiln.CharacterKey
+static Kiln.TestKit.HarnessPets.Character(int n) -> Kiln.CharacterKey
 static Kiln.TestKit.HarnessStorageCopy.operator !=(Kiln.TestKit.HarnessStorageCopy? left, Kiln.TestKit.HarnessStorageCopy? right) -> bool
 static Kiln.TestKit.HarnessStorageCopy.operator ==(Kiln.TestKit.HarnessStorageCopy? left, Kiln.TestKit.HarnessStorageCopy? right) -> bool
 static Kiln.TestKit.HarnessStorageRecord.operator !=(Kiln.TestKit.HarnessStorageRecord left, Kiln.TestKit.HarnessStorageRecord right) -> bool

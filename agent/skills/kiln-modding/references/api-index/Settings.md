@@ -15,7 +15,7 @@
 - `Name { get; } -> string` — The setting (enshrouded_server.json key).
 
 ## SettingFlags — What Kiln knows about when a change takes effect.
-enum: None, Live, PlayersRead, NextEvent, DocumentedRange, Unknown, Changed, Verified, OutsideGameRange `upcoming`
+enum: None, Live, PlayersRead, NextEvent, DocumentedRange, Unknown, Changed, Verified, OutsideGameRange `0.2.33`
 
 ## SettingInfo — One game setting with its current value.
 - `SettingInfo(int Index, string Name, string Group, SettingKind Kind, SettingFlags Flags, string Effect, object Value, object Initial, object? Default, double Min, double Max, IReadOnlyList<string> Options, int Offset)`
@@ -33,7 +33,7 @@ enum: None, Live, PlayersRead, NextEvent, DocumentedRange, Unknown, Changed, Ver
 - `Name { get; init; } -> string` — The `enshrouded_server.json` key, like `"enemyDamageFactor"`.
 - `Offset { get; init; } -> int` — The setting's byte offset in the game's settings block (for diagnostics).
 - `Options { get; init; } -> IReadOnlyList<string>` — The option names of an enum setting, in the game's order; empty for the other kinds.
-- `OutsideGameRange { get; } -> bool` `upcoming` — True when the value is outside `SettingInfo.Min`..`SettingInfo.Max`, the game's own range...
+- `OutsideGameRange { get; } -> bool` `0.2.33` — True when the value is outside `SettingInfo.Min`..`SettingInfo.Max`, the game's own range...
 - `PlayersRead { get; } -> bool` — True when players' games read it too (`SettingFlags.PlayersRead`).
 - `Value { get; init; } -> object` — The current value, as `Settings.Get` returns it.
 

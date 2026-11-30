@@ -1,13 +1,13 @@
-# Native ABI rows (mod API 0.2.32): part 2 of 3
+# Native ABI rows (mod API 0.2.33): part 2 of 3
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
 ## services/kiln_gate_actions.h — service `kiln.gate.actions`
 ### KilnGateActionsApi — 40 bytes
-- kiln_gate_actions.h `KilnGateActionsApi.catalog_json` @8 `upcoming` — every action of every registered binder, as JSON: [{"action": "creatureState.damage", "ref"...
-- kiln_gate_actions.h `KilnGateActionsApi.find` @16 `upcoming` — one action by name ("creatureState.damage") or, with name empty, by its field handle (out->size set).
-- kiln_gate_actions.h `KilnGateActionsApi.receipt_json` @24 `upcoming` — one call's receipt as JSON (what the game did), kept as long as the ticket's result (10 minutes, or until...
-- kiln_gate_actions.h `KilnGateActionsApi.records_json` @32 `upcoming` — the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep"...
+- kiln_gate_actions.h `KilnGateActionsApi.catalog_json` @8 `0.2.33` — every action of every registered binder, as JSON: [{"action": "creatureState.damage", "ref"...
+- kiln_gate_actions.h `KilnGateActionsApi.find` @16 `0.2.33` — one action by name ("creatureState.damage") or, with name empty, by its field handle (out->size set).
+- kiln_gate_actions.h `KilnGateActionsApi.receipt_json` @24 `0.2.33` — one call's receipt as JSON (what the game did), kept as long as the ticket's result (10 minutes, or until...
+- kiln_gate_actions.h `KilnGateActionsApi.records_json` @32 `0.2.33` — the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep"...
 
 ## services/kiln_gemcraft.h — service `kiln.gemcraft`
 ### KilnGemcraftApi — 120 bytes
@@ -68,16 +68,16 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_hooks.h `KilnHooksApi.code_state` @304 `0.2.11`
 - kiln_hooks.h `KilnHooksApi.open_module` @312 `0.2.11` — ======== hooks inside other modules (since 0.2.0-dev.29.19): check header.size covers each member ========...
 - kiln_hooks.h `KilnHooksApi.module_scan` @320 `0.2.11`
-- kiln_hooks.h `KilnHooksApi.write_owned` @328 `upcoming` — ======== the Native tier through the Gate (since 0.2.0-dev.32): check header.size covers each member...
-- kiln_hooks.h `KilnHooksApi.read_owned` @336 `upcoming`
-- kiln_hooks.h `KilnHooksApi.note_owned` @344 `upcoming` — note_owned (since 0.2.0-dev.32 round 3, lane G5b): n bytes the caller ALREADY wrote at addr for 'owner'...
+- kiln_hooks.h `KilnHooksApi.write_owned` @328 `0.2.33` — ======== the Native tier through the Gate (since 0.2.0-dev.32): check header.size covers each member...
+- kiln_hooks.h `KilnHooksApi.read_owned` @336 `0.2.33`
+- kiln_hooks.h `KilnHooksApi.note_owned` @344 `0.2.33` — note_owned (since 0.2.0-dev.32 round 3, lane G5b): n bytes the caller ALREADY wrote at addr for 'owner'...
 
 ## services/kiln_item_costs.h — service `kiln.item_costs`
 ### KilnItemCostsApi — 40 bytes
-- kiln_item_costs.h `KilnItemCostsApi.submit` @8 `upcoming` — Queues one cost; *ticket = its ticket (never 0).
-- kiln_item_costs.h `KilnItemCostsApi.peek` @16 `upcoming` — The receipt now (QUEUED until it ran).
-- kiln_item_costs.h `KilnItemCostsApi.acknowledge` @24 `upcoming` — The owner has the receipt: it is let go (its request id stays closed).
-- kiln_item_costs.h `KilnItemCostsApi.status` @32 `upcoming` — What can be submitted now, and the counters.
+- kiln_item_costs.h `KilnItemCostsApi.submit` @8 `0.2.33` — Queues one cost; *ticket = its ticket (never 0).
+- kiln_item_costs.h `KilnItemCostsApi.peek` @16 `0.2.33` — The receipt now (QUEUED until it ran).
+- kiln_item_costs.h `KilnItemCostsApi.acknowledge` @24 `0.2.33` — The owner has the receipt: it is let go (its request id stays closed).
+- kiln_item_costs.h `KilnItemCostsApi.status` @32 `0.2.33` — What can be submitted now, and the counters.
 
 ## services/kiln_items.h — service `kiln.items`
 ### KilnItemsApi — 400 bytes
@@ -129,7 +129,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items.h `KilnItemsApi.container_rename` @368 `0.2.13` — Checks the request now and queues the rename for the next Pre, where it runs through the game's own rename.
 - kiln_items.h `KilnItemsApi.rename_status` @376 `0.2.13` — any thread
 - kiln_items.h `KilnItemsApi.give_equip` @384 `0.2.15` — Since 0.2.0-dev.30.6; appended at 384, table end 392.
-- kiln_items.h `KilnItemsApi.gear_scale_by` @392 `upcoming` — since 0.2.0-dev.32 (check header.size): gear_scale with the caller's owner (the Gate, lane G8): the scales...
+- kiln_items.h `KilnItemsApi.gear_scale_by` @392 `0.2.33` — since 0.2.0-dev.32 (check header.size): gear_scale with the caller's owner (the Gate, lane G8): the scales...
 
 ## services/kiln_items_inventory_kinds.h — service `kiln.items.inventory_kinds`
 ### KilnItemsInventoryKindsApi — 16 bytes
@@ -155,12 +155,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_labbot.h — service `kiln.labbot`
 ### KilnLabBotApi — 56 bytes
-- kiln_labbot.h `KilnLabBotApi.status` @8 `upcoming` — Any thread.
-- kiln_labbot.h `KilnLabBotApi.join` @16 `upcoming` — Starts a bot's join; *out_id names it.
-- kiln_labbot.h `KilnLabBotApi.leave` @24 `upcoming` — Ends the bot's game (KILN_LABBOT_LEAVE_*): a logout unless DROP.
-- kiln_labbot.h `KilnLabBotApi.info` @32 `upcoming` — Any thread.
-- kiln_labbot.h `KilnLabBotApi.list` @40 `upcoming` — Every remembered bot (live ones and the last LEFT/FAILED of each slot), newest first; *count = how many...
-- kiln_labbot.h `KilnLabBotApi.input` @48 `upcoming` — since dev.32 labbot-2: check header.size ---- Sets parts of the bot's client input (KILN_LABBOT_INPUT_*)...
+- kiln_labbot.h `KilnLabBotApi.status` @8 `0.2.33` — Any thread.
+- kiln_labbot.h `KilnLabBotApi.join` @16 `0.2.33` — Starts a bot's join; *out_id names it.
+- kiln_labbot.h `KilnLabBotApi.leave` @24 `0.2.33` — Ends the bot's game (KILN_LABBOT_LEAVE_*): a logout unless DROP.
+- kiln_labbot.h `KilnLabBotApi.info` @32 `0.2.33` — Any thread.
+- kiln_labbot.h `KilnLabBotApi.list` @40 `0.2.33` — Every remembered bot (live ones and the last LEFT/FAILED of each slot), newest first; *count = how many...
+- kiln_labbot.h `KilnLabBotApi.input` @48 `0.2.33` — since dev.32 labbot-2: check header.size ---- Sets parts of the bot's client input (KILN_LABBOT_INPUT_*)...
 
 ## services/kiln_launch.h — service `kiln.launch`
 ### KilnLaunchApi — 24 bytes
@@ -173,7 +173,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_map.h — service `kiln.map`
 ### KilnMapApi — 16 bytes
-- kiln_map.h `KilnMapApi.view` @8 `upcoming` — The view of the last completed UI frame (out->size set first).
+- kiln_map.h `KilnMapApi.view` @8 `0.2.33` — The view of the last completed UI frame (out->size set first).
 
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
 ### KilnMarkersApi — 144 bytes
@@ -209,7 +209,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_markers_map.h — service `kiln.markers.map`
 ### KilnMarkersMapApi — 16 bytes
-- kiln_markers_map.h `KilnMarkersMapApi.rows` @8 `upcoming`
+- kiln_markers_map.h `KilnMarkersMapApi.rows` @8 `0.2.33`
 
 ## services/kiln_mod_values.h — service `kiln.mod-values`
 ### KilnModValuesApi — 72 bytes
@@ -269,12 +269,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_npcspeech.h `KilnNpcSpeechApi.text` @24 `0.2.23` — The texts of a loca tag: "text" or {"en": "...", "de": "..."} ("*" = every language), UTF-8 JSON.
 - kiln_npcspeech.h `KilnNpcSpeechApi.clear_all` @32 `0.2.23` — Ends every override and Say (a world's end, a reset).
 - kiln_npcspeech.h `KilnNpcSpeechApi.status` @40 `0.2.23` — Any thread.
-- kiln_npcspeech.h `KilnNpcSpeechApi.set_lines` @48 `upcoming` — since 0.2.0-dev.32 (appended; check header.size >= offsetof(KilnNpcSpeechApi, dialog_status) +...
-- kiln_npcspeech.h `KilnNpcSpeechApi.next` @56 `upcoming` — PICK_HOST lines: the index (0..n-1) the next open of that kind shows, or KILN_SPEECH_LINE_GAME; it stays...
-- kiln_npcspeech.h `KilnNpcSpeechApi.events` @64 `upcoming` — Up to max events since the last call, oldest first (*n of them).
-- kiln_npcspeech.h `KilnNpcSpeechApi.dialog_status` @72 `upcoming` — Any thread.
-- kiln_npcspeech.h `KilnNpcSpeechApi.menu_say` @80 `upcoming` — One text (a tag) in the speech box of the NPC's dialogue menu on this game: now if it is open, else when...
-- kiln_npcspeech.h `KilnNpcSpeechApi.topics` @88 `upcoming` — The NPC's Kiln topics (0..KILN_SPEECH_MAX_TOPICS; replaces the last call's, n 0 clears): rows after the...
+- kiln_npcspeech.h `KilnNpcSpeechApi.set_lines` @48 `0.2.33` — since 0.2.0-dev.32 (appended; check header.size >= offsetof(KilnNpcSpeechApi, dialog_status) +...
+- kiln_npcspeech.h `KilnNpcSpeechApi.next` @56 `0.2.33` — PICK_HOST lines: the index (0..n-1) the next open of that kind shows, or KILN_SPEECH_LINE_GAME; it stays...
+- kiln_npcspeech.h `KilnNpcSpeechApi.events` @64 `0.2.33` — Up to max events since the last call, oldest first (*n of them).
+- kiln_npcspeech.h `KilnNpcSpeechApi.dialog_status` @72 `0.2.33` — Any thread.
+- kiln_npcspeech.h `KilnNpcSpeechApi.menu_say` @80 `0.2.33` — One text (a tag) in the speech box of the NPC's dialogue menu on this game: now if it is open, else when...
+- kiln_npcspeech.h `KilnNpcSpeechApi.topics` @88 `0.2.33` — The NPC's Kiln topics (0..KILN_SPEECH_MAX_TOPICS; replaces the last call's, n 0 clears): rows after the...
 
 ## services/kiln_pacing.h — service `kiln.pacing`
 ### KilnPacingApi — 48 bytes
@@ -286,19 +286,19 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_pets.h — service `kiln.pets`
 ### KilnPetsApi — 112 bytes
-- kiln_pets.h `KilnPetsApi.bind` @8 `upcoming` — A guard row for a body the owner bound in kiln.creature_control.
-- kiln_pets.h `KilnPetsApi.activate` @16 `upcoming` — A staging row becomes a pet's guarded body (its final lease is Active).
-- kiln_pets.h `KilnPetsApi.inspect_body` @24 `upcoming` — The row now.
-- kiln_pets.h `KilnPetsApi.collect_dirty` @32 `upcoming` — Up to 'capacity' rows with DownPending or ProtectionLost, oldest latch first; *needs_rescan = 1 when more...
-- kiln_pets.h `KilnPetsApi.retire_binding` @40 `upcoming` — The owner destroyed the body: its row goes (the broker keeps its root denied for the world epoch).
-- kiln_pets.h `KilnPetsApi.death_policy` @48 `upcoming` — kiln.decisions' native death guard: KILN_DEATH_GUARD_SKIP (1) for a guarded body (latching DownPending...
-- kiln_pets.h `KilnPetsApi.hit_policy` @56 `upcoming` — The pet target rule for one hit: KILN_PET_HIT_DENY (1) denies the whole hit before ApplyHit (no health...
-- kiln_pets.h `KilnPetsApi.involved` @64 `upcoming` — 1 when the entity is a guarded pet body of this world epoch (kiln.combat asks before it reads anything).
-- kiln_pets.h `KilnPetsApi.set_owner_entity` @72 `upcoming` — The owner's player entity changed (a login): owner heals and hostile pairs follow it.
-- kiln_pets.h `KilnPetsApi.set_hostile` @80 `upcoming` — Declares (on 1) or ends (on 0) a consensual hostility between two player entities, for pets of the...
-- kiln_pets.h `KilnPetsApi.withdraw` @88 `upcoming` — Two-phase protection loss, phase 1: every row is marked ProtectionLost at once (and stays guarded); new...
-- kiln_pets.h `KilnPetsApi.state_publish` @96 `upcoming` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnPetsApi, state_noted) +...
-- kiln_pets.h `KilnPetsApi.state_noted` @104 `upcoming`
+- kiln_pets.h `KilnPetsApi.bind` @8 `0.2.33` — A guard row for a body the owner bound in kiln.creature_control.
+- kiln_pets.h `KilnPetsApi.activate` @16 `0.2.33` — A staging row becomes a pet's guarded body (its final lease is Active).
+- kiln_pets.h `KilnPetsApi.inspect_body` @24 `0.2.33` — The row now.
+- kiln_pets.h `KilnPetsApi.collect_dirty` @32 `0.2.33` — Up to 'capacity' rows with DownPending or ProtectionLost, oldest latch first; *needs_rescan = 1 when more...
+- kiln_pets.h `KilnPetsApi.retire_binding` @40 `0.2.33` — The owner destroyed the body: its row goes (the broker keeps its root denied for the world epoch).
+- kiln_pets.h `KilnPetsApi.death_policy` @48 `0.2.33` — kiln.decisions' native death guard: KILN_DEATH_GUARD_SKIP (1) for a guarded body (latching DownPending...
+- kiln_pets.h `KilnPetsApi.hit_policy` @56 `0.2.33` — The pet target rule for one hit: KILN_PET_HIT_DENY (1) denies the whole hit before ApplyHit (no health...
+- kiln_pets.h `KilnPetsApi.involved` @64 `0.2.33` — 1 when the entity is a guarded pet body of this world epoch (kiln.combat asks before it reads anything).
+- kiln_pets.h `KilnPetsApi.set_owner_entity` @72 `0.2.33` — The owner's player entity changed (a login): owner heals and hostile pairs follow it.
+- kiln_pets.h `KilnPetsApi.set_hostile` @80 `0.2.33` — Declares (on 1) or ends (on 0) a consensual hostility between two player entities, for pets of the...
+- kiln_pets.h `KilnPetsApi.withdraw` @88 `0.2.33` — Two-phase protection loss, phase 1: every row is marked ProtectionLost at once (and stays guarded); new...
+- kiln_pets.h `KilnPetsApi.state_publish` @96 `0.2.33` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnPetsApi, state_noted) +...
+- kiln_pets.h `KilnPetsApi.state_noted` @104 `0.2.33`
 
 ## services/kiln_playeranim.h — service `kiln.playeranim`
 ### KilnPlayerAnimApi — 128 bytes
@@ -387,8 +387,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.path_cancel` @32 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_poll` @40 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_retire` @48 `0.2.3`
-- kiln_queries.h `KilnQueriesApi.ray_voxels_by` @56 `upcoming` — since 0.2.0-dev.32 (the Gate, lane G10).
-- kiln_queries.h `KilnQueriesApi.entities_by` @64 `upcoming`
+- kiln_queries.h `KilnQueriesApi.ray_voxels_by` @56 `0.2.33` — since 0.2.0-dev.32 (the Gate, lane G10).
+- kiln_queries.h `KilnQueriesApi.entities_by` @64 `0.2.33`
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes
@@ -402,19 +402,19 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry.h `KilnRegistryApi.report_json` @64 `0.2.17` — The body of state/registry.json for the current generation (schema/state-registry.schema.json): every...
 - kiln_registry.h `KilnRegistryApi.subscribe_ready` @72 `0.2.17` — fn runs at START, on the stage thread right after the stage, and at each WORLDLOAD (each application of...
 - kiln_registry.h `KilnRegistryApi.unsubscribe` @80 `0.2.17` — Removes a subscription of subscribe_stage or subscribe_ready.
-- kiln_registry.h `KilnRegistryApi.set_names` @88 `upcoming` — The names state/registry.json gives its rows (fields, conflicts, refused, added, removed: "displayName"...
+- kiln_registry.h `KilnRegistryApi.set_names` @88 `0.2.33` — The names state/registry.json gives its rows (fields, conflicts, refused, added, removed: "displayName"...
 
 ## services/kiln_registry_declared.h — service `kiln.registry.declared`
 ### KilnRegistryDeclaredApi — 80 bytes
-- kiln_registry_declared.h `KilnRegistryDeclaredApi.declare` @8 `upcoming` — Declares a registry from its schema document, as owner's mod (a native mod's or a plugin's owner...
-- kiln_registry_declared.h `KilnRegistryDeclaredApi.entries` @16 `upcoming` — A binder registry's entries, {"\<kiln id>": {"\<field>": \<value>, ...}}, replacing the ones given before...
-- kiln_registry_declared.h `KilnRegistryDeclaredApi.resolved_json` @24 `upcoming` — One declared registry's resolved values: {"registry", "generation", "backend", "staged", "entries"...
-- kiln_registry_declared.h `KilnRegistryDeclaredApi.read` @32 `upcoming` — One value as JSON. view: KILN_REGISTRY_VIEW_BASE (0) or KILN_REGISTRY_VIEW_RESOLVED (2).
-- kiln_registry_declared.h `KilnRegistryDeclaredApi.change` @40 `upcoming` — A live change of declared registries after the stage: one IR document of owner's mod (kiln.registry's edit...
-- kiln_registry_declared.h `KilnRegistryDeclaredApi.revert` @48 `upcoming`
-- kiln_registry_declared.h `KilnRegistryDeclaredApi.subscribe` @56 `upcoming` — fn gets a declared registry's resolved values at the stage's end and after every change ("*": every...
-- kiln_registry_declared.h `KilnRegistryDeclaredApi.unsubscribe` @64 `upcoming`
-- kiln_registry_declared.h `KilnRegistryDeclaredApi.list_json` @72 `upcoming` — Every declaration: [{"registry", "declaredBy", "source", "backend", "schema"}], and the refused ones.
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.declare` @8 `0.2.33` — Declares a registry from its schema document, as owner's mod (a native mod's or a plugin's owner...
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.entries` @16 `0.2.33` — A binder registry's entries, {"\<kiln id>": {"\<field>": \<value>, ...}}, replacing the ones given before...
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.resolved_json` @24 `0.2.33` — One declared registry's resolved values: {"registry", "generation", "backend", "staged", "entries"...
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.read` @32 `0.2.33` — One value as JSON. view: KILN_REGISTRY_VIEW_BASE (0) or KILN_REGISTRY_VIEW_RESOLVED (2).
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.change` @40 `0.2.33` — A live change of declared registries after the stage: one IR document of owner's mod (kiln.registry's edit...
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.revert` @48 `0.2.33`
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.subscribe` @56 `0.2.33` — fn gets a declared registry's resolved values at the stage's end and after every change ("*": every...
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.unsubscribe` @64 `0.2.33`
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.list_json` @72 `0.2.33` — Every declaration: [{"registry", "declaredBy", "source", "backend", "schema"}], and the refused ones.
 
 ## services/kiln_registry_live.h — service `kiln.registry.live`
 ### KilnRegistryLiveApi — 56 bytes
@@ -427,13 +427,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_registry_view.h — service `kiln.registry.view`
 ### KilnRegistryViewApi — 64 bytes
-- kiln_registry_view.h `KilnRegistryViewApi.views_json` @8 `upcoming` — Every view: {"format": 1, "views": [{"name", "tier": "stable" | "advanced", "fields": n, "registry"?...
-- kiln_registry_view.h `KilnRegistryViewApi.fields_json` @16 `upcoming` — One view's fields: {"view", "tier", "fields": [{"path", "type": "int" | "float" | "bool" | "enum" |...
-- kiln_registry_view.h `KilnRegistryViewApi.read` @24 `upcoming` — One field of one entry, as JSON.
-- kiln_registry_view.h `KilnRegistryViewApi.select` @32 `upcoming` — The ids a selector names, as a JSON array in the view's order: an id, a case-insensitive glob over ids...
-- kiln_registry_view.h `KilnRegistryViewApi.entry_json` @40 `upcoming` — Every field of one entry: {"view", "id", "tier", "fields": {"\<path>": value}, "refused": {"\<path>"...
-- kiln_registry_view.h `KilnRegistryViewApi.kind_fields_json` @48 `upcoming` — (since 0.2.0-dev.32 J1d; header.size >= 56) The fields of one kind of a variant field, kind =...
-- kiln_registry_view.h `KilnRegistryViewApi.read_many_json` @56 `upcoming` — (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each...
+- kiln_registry_view.h `KilnRegistryViewApi.views_json` @8 `0.2.33` — Every view: {"format": 1, "views": [{"name", "tier": "stable" | "advanced", "fields": n, "registry"?...
+- kiln_registry_view.h `KilnRegistryViewApi.fields_json` @16 `0.2.33` — One view's fields: {"view", "tier", "fields": [{"path", "type": "int" | "float" | "bool" | "enum" |...
+- kiln_registry_view.h `KilnRegistryViewApi.read` @24 `0.2.33` — One field of one entry, as JSON.
+- kiln_registry_view.h `KilnRegistryViewApi.select` @32 `0.2.33` — The ids a selector names, as a JSON array in the view's order: an id, a case-insensitive glob over ids...
+- kiln_registry_view.h `KilnRegistryViewApi.entry_json` @40 `0.2.33` — Every field of one entry: {"view", "id", "tier", "fields": {"\<path>": value}, "refused": {"\<path>"...
+- kiln_registry_view.h `KilnRegistryViewApi.kind_fields_json` @48 `0.2.33` — (since 0.2.0-dev.32 J1d; header.size >= 56) The fields of one kind of a variant field, kind =...
+- kiln_registry_view.h `KilnRegistryViewApi.read_many_json` @56 `0.2.33` — (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each...
 
 ## services/kiln_render.h — service `kiln.render`
 ### KilnRenderApi — 152 bytes
@@ -491,7 +491,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_repl.h `KilnReplNetApi.schema_decode` @120 `0.2.17` — Decodes length bytes into out (zeroed first; out_size at least the schema's size).
 - kiln_repl.h `KilnReplNetApi.schema_encode` @128 `0.2.17`
 - kiln_repl.h `KilnReplNetApi.peers` @136 `0.2.17` — Each machine's peer as the last Pre saw it (kiln_repl.h "Machines and peers"): out_peers[m] the peer...
-- kiln_repl.h `KilnReplNetApi.message_inject_by` @144 `upcoming` — since 0.2.0-dev.32 (the Gate, lane G10).
+- kiln_repl.h `KilnReplNetApi.message_inject_by` @144 `0.2.33` — since 0.2.0-dev.32 (the Gate, lane G10).
 
 ## services/kiln_routines.h — service `kiln.routines`
 ### KilnRoutinesApi — 112 bytes
@@ -519,7 +519,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_rules.h `KilnRulesApi.map_reveal` @48 `0.2.0` — since 0.2.0-dev.16 (check header.size): client only.
 - kiln_rules.h `KilnRulesApi.creative` @56 `0.2.0`
 - kiln_rules.h `KilnRulesApi.noclip` @64 `0.2.2` — since 0.2.0-dev.27 (check header.size): what the NoClip hook did for 'entity' (a player or one of the...
-- kiln_rules.h `KilnRulesApi.set_by` @72 `upcoming` — since 0.2.0-dev.32 (check header.size): 'set' with the caller's owner (the Gate, lane G8): each rule it...
+- kiln_rules.h `KilnRulesApi.set_by` @72 `0.2.33` — since 0.2.0-dev.32 (check header.size): 'set' with the caller's owner (the Gate, lane G8): each rule it...
 
 ## services/kiln_saves.h — service `kiln.saves`
 ### KilnSavesApi — 72 bytes
@@ -530,7 +530,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_saves.h `KilnSavesApi.path` @40 — any thread.
 - kiln_saves.h `KilnSavesApi.set_pump_interval` @48 — Also call the pump every 'steps' server-world steps in Pre, with kind 0 (0 = only for events).
 - kiln_saves.h `KilnSavesApi.stage_progress` @56 `0.2.4` — Appended v1 (0.2.0-dev.29.3; check header.size, and KILN_SAVES_CAN_STAGE_BARRIER in status.features).
-- kiln_saves.h `KilnSavesApi.gate_table` @64 `upcoming` — Appended (0.2.0-dev.32, the Gate; check header.size).
+- kiln_saves.h `KilnSavesApi.gate_table` @64 `0.2.33` — Appended (0.2.0-dev.32, the Gate; check header.size).
 
 ## services/kiln_screen.h — service `kiln.screen`
 ### KilnScreenApi — 56 bytes
