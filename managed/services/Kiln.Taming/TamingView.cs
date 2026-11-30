@@ -15,7 +15,17 @@ namespace Kiln;
 /// <param name="Item">The item.</param>
 /// <param name="Taken">Items taken, or durability units for a tool.</param>
 /// <param name="State">Committed or uncertain.</param>
-public sealed record TamingCostView(ItemId Item, int Taken, CostState State);
+public sealed record TamingCostView(ItemId Item, int Taken, CostState State)
+{
+    /// <summary>The name players see for <see cref="Item"/>, as <c>ItemInfo.DisplayName</c> gives it on this side (a game
+    /// client: the game's text in its language), else Kiln's shipped name, the mod's name or one made from its id; "Nothing"
+    /// for no item. Never null or empty. Since 0.2.0-dev.32.</summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public string DisplayName => Item.IsNone ? DisplayNames.NoItem : ItemNames.Of(Item).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from (<see cref="DisplayNameSource.Derived"/> for no item). Since
+    /// 0.2.0-dev.32.</summary>
+    public DisplayNameSource DisplayNameSource => Item.IsNone ? DisplayNameSource.Derived : ItemNames.Of(Item).Source;
+}
 
 /// <summary>One attempt in its owner's view. Since 0.2.0-dev.32.</summary>
 public sealed record TamingAttemptView

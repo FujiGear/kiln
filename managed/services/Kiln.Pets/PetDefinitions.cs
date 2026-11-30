@@ -233,7 +233,7 @@ public sealed record PetDefinition
     /// flight.</summary>
     public required string Creature { get; init; }
     /// <summary>The name owners read (1 to 64 UTF-8 bytes), as a <c>PetBlock</c>'s <c>Name</c> is; null: the creature's own.
-    /// A pet's resolved name is <see cref="PetSnapshot.Label"/>.</summary>
+    /// A pet's resolved name is <see cref="PetSnapshot.DisplayName"/>.</summary>
     public string? Name { get; init; }
     /// <summary>Its level and size.</summary>
     public PetLevelPolicy Level { get; init; } = new();

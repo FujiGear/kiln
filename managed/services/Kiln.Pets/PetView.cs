@@ -22,8 +22,25 @@ public sealed record PetViewEntry
     public PetId Id { get; init; }
     /// <summary>The id of its definition (<c>my-mod:hound</c>).</summary>
     public string Definition { get; init; } = "";
-    /// <summary>The name its owner reads (at most 64 bytes).</summary>
+    /// <summary>The name its owner reads, as the server sends it (at most 64 bytes): the same name as <see cref="DisplayName"/>.
+    /// Kept beside it; show <see cref="DisplayName"/>, which is never empty. A server before 0.2.0-dev.32's final release sends
+    /// a pet whose definition has no name with its definition id here.</summary>
     public string Label { get; init; } = "";
+    /// <summary>The name players see for the pet, never null or empty, as the server named it
+    /// (<see cref="PetSnapshot.DisplayName"/>: its definition's name, else its creature's, else one made from the definition
+    /// id). It is <see cref="Label"/> when that has a name (an empty label, or one that is the definition id itself, from a
+    /// server before 0.2.0-dev.32's final release, gives the name made from <see cref="Definition"/>: <c>my-mod:hound</c> is
+    /// "Hound"). Since 0.2.0-dev.32.</summary>
+    /// <remarks>Any thread.</remarks>
+    public string DisplayName => PetNames.Shown(Label, Definition);
+    /// <summary>Where <see cref="DisplayName"/> comes from, as the server sends it (<see cref="PetSnapshot.DisplayNameSource"/>;
+    /// <see cref="DisplayNameSource.Derived"/> from a server before 0.2.0-dev.32's final release). Since 0.2.0-dev.32.</summary>
+    public DisplayNameSource DisplayNameSource
+    {
+        get => PetNames.ShownSource(Label, Definition, _displayNameSource);
+        init => _displayNameSource = value;
+    }
+    private readonly DisplayNameSource _displayNameSource;
     /// <summary>Alive or down.</summary>
     public PetLife Life { get; init; }
     /// <summary>Where it is: no body, a live body or a recovery anchor.</summary>
@@ -94,6 +111,10 @@ internal static class PetViewCodec
     public const int MaxBytes = 64 * 1024, MaxEntries = 128, MaxEntryBytes = 384, MaxLabelBytes = 64, MaxDefinitionBytes = 128;
 
     private const byte HasBody = 1, HasAnchor = 2, HasRevive = 4, Bar = 8, Marker = 16;
+    // the label's DisplayNameSource (0..3) in bits 5 and 6 of the flags (since 0.2.0-dev.32's final release): a reader that
+    // knows no such bits ignores them, and a writer that sets none says Derived
+    private const int SourceShift = 5;
+    private const byte SourceMask = 3 << SourceShift;
 
     // a duration on the wire: whole milliseconds, 0..uint.MaxValue
     private static uint Ms(TimeSpan t) => (uint)Math.Clamp(Math.Floor(t.TotalMilliseconds), 0, uint.MaxValue);
@@ -117,7 +138,7 @@ internal static class PetViewCodec
             Str(e, x.Label, MaxLabelBytes);
             e.Byte((byte)x.Life).Byte((byte)x.Presence).Byte((byte)x.Transition).Byte((byte)x.RequestedOrder);
             var flags = (byte)((x.Body is not null ? HasBody : 0) | (x.RecoveryAnchor is not null ? HasAnchor : 0) | (x.ReviveRequest is not null ? HasRevive : 0) |
-                               (x.ShowBar ? Bar : 0) | (x.ShowMarker ? Marker : 0));
+                               (x.ShowBar ? Bar : 0) | (x.ShowMarker ? Marker : 0) | (((int)x.DisplayNameSource << SourceShift) & SourceMask));
             e.Byte(flags);
             if (x.Body is { } b) e.UInt32(b.NetworkEntityId).UInt64(b.BodyGeneration);
             if (x.RecoveryAnchor is { } a) e.Double(a.X).Double(a.Y).Double(a.Z);
@@ -203,7 +224,8 @@ internal static class PetViewCodec
                 if (!er.End) { error = "entry has trailing bytes"; return null; }
                 list.Add(new PetViewEntry
                 {
-                    Id = new PetId(id), Definition = def, Label = label, Life = (PetLife)life, Presence = (PetPresence)presence,
+                    Id = new PetId(id), Definition = def, Label = label, DisplayNameSource = (DisplayNameSource)((flags & SourceMask) >> SourceShift),
+                    Life = (PetLife)life, Presence = (PetPresence)presence,
                     Transition = (PetTransition)transition, RequestedOrder = (PetOrder)order, Body = body, RecoveryAnchor = anchor, Level = level,
                     Current = cur, Maximum = max, ReviveRequest = revive, ReviveElapsed = TimeSpan.FromMilliseconds(elapsed), ReviveDuration = TimeSpan.FromMilliseconds(duration),
                     StateRevision = state, DurableRevision = durable, ShowBar = (flags & Bar) != 0, ShowMarker = (flags & Marker) != 0,

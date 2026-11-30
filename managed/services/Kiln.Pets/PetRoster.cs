@@ -45,11 +45,19 @@ internal sealed class PetRecord
     public PetBody? Decor;                   // a downed pet's decorative body (PetDownedOutcome.Body), session only
     public object? Session;                  // the follower's / the broker's own state (packages 3, 4)
 
-    public string Label => Snapshot?.DisplayName ?? PetsRuntime.Definition(Definition)?.DisplayName ?? Definition;
+    /// <summary>The pet's name for players (PetNames: the definition's Name, else its creature's, else made from the
+    /// definition id), from the definition a live body or a running operation uses, else the one defined now.</summary>
+    public (string Name, DisplayNameSource Source) DisplayName => PetNames.Of(Snapshot ?? PetsRuntime.Definition(Definition), Definition);
 
-    public PetSnapshot View(ulong epoch) => new()
+    public PetSnapshot View(ulong epoch)
     {
-        Id = Id, Owner = Owner, Definition = Definition, Label = Label,
+        var (name, source) = DisplayName;
+        return View(name, source);
+    }
+
+    private PetSnapshot View(string name, DisplayNameSource source) => new()
+    {
+        Id = Id, Owner = Owner, Definition = Definition, Label = name, DisplayNameSource = source,
         WorldEpoch = Body?.WorldEpoch ?? 0, BodyGeneration = Body?.Generation ?? 0, Body = Body?.Entity ?? EntityRef.None,
         Life = Life, Presence = Presence, Transition = Transition, WantsSummoned = WantsSummoned, RequestedOrder = Order,
         RequestedTarget = Target, DownedBody = Decor?.Entity ?? EntityRef.None, RecoveryAnchor = Presence == PetPresence.RecoveryAnchor || (Life == PetLife.Downed && Anchor is not null) ? Anchor : null,
@@ -176,7 +184,8 @@ internal sealed partial class PetRoster
             var hud = (p.Snapshot ?? PetsRuntime.Definition(p.Definition))?.Hud ?? new PetHudPolicy();
             list.Add(new PetViewEntry
             {
-                Id = p.Id, Definition = p.Definition, Label = v.Label, Life = v.Life, Presence = v.Presence, Transition = v.Transition,
+                Id = p.Id, Definition = p.Definition, Label = v.Label, DisplayNameSource = v.DisplayNameSource, Life = v.Life,
+                Presence = v.Presence, Transition = v.Transition,
                 Body = p.Body is { } b ? new PetBodyViewKey(b.Entity.Id.Value, b.Generation) : null,
                 RecoveryAnchor = v.Presence == PetPresence.RecoveryAnchor ? v.RecoveryAnchor : null, RequestedOrder = v.RequestedOrder,
                 Level = v.Level, Current = v.Health, Maximum = v.HealthMax, ReviveRequest = v.ReviveRequest,

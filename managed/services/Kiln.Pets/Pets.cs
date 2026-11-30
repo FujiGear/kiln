@@ -40,7 +40,7 @@ namespace Kiln;
 /// if (given.Ok)
 /// {
 ///     PetResult out1 = await Pets.Summon(player, given.Pet!.Id, PetRequest.New());   // player: the same player, as a PlayerRef
-///     Log.Info(out1.Ok ? $"{out1.Pet!.Label} is out" : $"refused: {out1.Reason}");
+///     Log.Info(out1.Ok ? $"{out1.Pet!.DisplayName} is out" : $"refused: {out1.Reason}");
 /// }
 /// </code>
 /// </example>
@@ -126,7 +126,7 @@ public static partial class Pets
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <example><code>
     /// foreach (PetSnapshot p in Pets.Of(owner))
-    ///     Log.Info($"{p.Label} ({p.Definition}): {p.Life}, {p.Presence}, {p.Health}/{p.HealthMax}");
+    ///     Log.Info($"{p.DisplayName} ({p.Definition}): {p.Life}, {p.Presence}, {p.Health}/{p.HealthMax}");
     /// </code></example>
     /// <seealso cref="Get"/>
     [ServerOnly, TickThreadOnly, RequiresCapability(Caps.Records)]
@@ -162,7 +162,7 @@ public static partial class Pets
     /// <exception cref="KilnUnavailableException"><c>pets.records</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <example><code>
-    /// if (Pets.Get(pet) is { Life: PetLife.Downed } downed) Log.Info($"{downed.Label} is down: revive it next to its anchor");
+    /// if (Pets.Get(pet) is { Life: PetLife.Downed } downed) Log.Info($"{downed.DisplayName} is down: revive it next to its anchor");
     /// </code></example>
     /// <seealso cref="Of(CharacterKey)"/>
     [ServerOnly, TickThreadOnly, RequiresCapability(Caps.Records)]

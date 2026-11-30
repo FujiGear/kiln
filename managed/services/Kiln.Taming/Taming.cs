@@ -51,7 +51,7 @@ namespace Kiln;
 /// var choices = Taming.Choices(player, p.Id);
 /// if (choices.Ok &amp;&amp; choices.Choices.Count > 0)
 ///     r = await Taming.Advance(player, p.Id, TamingRequest.New(choices.Token), choices.Choices[0].Selection);
-/// if (r.Ok &amp;&amp; r.Progress?.State == TamingState.Committed) Log.Info($"tamed: {r.Pet?.Label}");
+/// if (r.Ok &amp;&amp; r.Progress?.State == TamingState.Committed) Log.Info($"tamed: {r.Pet?.DisplayName}");
 /// </code>
 /// </example>
 /// <seealso cref="TamingDefinition"/>
@@ -322,7 +322,7 @@ public static class Taming
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <example><code>
     /// var choices = Taming.Choices(player, p.Id);
-    /// foreach (var c in choices.Choices) Log.Info($"can pay from: {c.Label}");
+    /// foreach (var c in choices.Choices) Log.Info($"can pay from: {c.DisplayName} x{c.Selection.ExpectedCount}");
     /// if (choices.Truncated) Log.Info("and more: the first 256 are listed");
     /// </code></example>
     /// <seealso cref="Advance"/>

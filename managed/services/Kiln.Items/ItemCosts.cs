@@ -142,6 +142,14 @@ public enum CostRefusal
 /// <param name="Committed">True when it happened (state <see cref="CostState.Committed"/>).</param>
 public sealed record CostReceipt(ItemId Item, int Requested, int Taken, bool Committed)
 {
+    /// <summary>The name players see for <see cref="Item"/>, as <see cref="ItemInfo.DisplayName"/> gives it (the game's text,
+    /// Kiln's shipped name, the mod's name, else one made from its debug name or id); "Nothing" for no item. Never null or
+    /// empty. Since 0.2.0-dev.32.</summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public string DisplayName => Item.IsNone ? DisplayNames.NoItem : ItemNames.Of(Item).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from (<see cref="DisplayNameSource.Derived"/> for no item). Since
+    /// 0.2.0-dev.32.</summary>
+    public DisplayNameSource DisplayNameSource => Item.IsNone ? DisplayNameSource.Derived : ItemNames.Of(Item).Source;
     /// <summary>The request id the cost ran under (one debit per id).</summary>
     public Guid RequestId { get; init; }
     /// <summary>kiln.item_costs' ticket (0: the cost never reached it).</summary>

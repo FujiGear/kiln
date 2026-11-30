@@ -367,6 +367,9 @@ Kiln.PetSnapshot.BodyGeneration.get -> ulong
 Kiln.PetSnapshot.BodyGeneration.init -> void
 Kiln.PetSnapshot.Definition.get -> string!
 Kiln.PetSnapshot.Definition.init -> void
+Kiln.PetSnapshot.DisplayName.get -> string!
+Kiln.PetSnapshot.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.PetSnapshot.DisplayNameSource.init -> void
 Kiln.PetSnapshot.DurableRevision.get -> ulong
 Kiln.PetSnapshot.DurableRevision.init -> void
 Kiln.PetSnapshot.Equals(Kiln.PetSnapshot? other) -> bool
@@ -435,6 +438,9 @@ Kiln.PetViewEntry.Current.get -> int
 Kiln.PetViewEntry.Current.init -> void
 Kiln.PetViewEntry.Definition.get -> string!
 Kiln.PetViewEntry.Definition.init -> void
+Kiln.PetViewEntry.DisplayName.get -> string!
+Kiln.PetViewEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.PetViewEntry.DisplayNameSource.init -> void
 Kiln.PetViewEntry.DurableRevision.get -> ulong
 Kiln.PetViewEntry.DurableRevision.init -> void
 Kiln.PetViewEntry.Equals(Kiln.PetViewEntry? other) -> bool

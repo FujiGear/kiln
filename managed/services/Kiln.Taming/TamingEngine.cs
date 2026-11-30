@@ -1024,14 +1024,29 @@ internal sealed class TamingEngine
                 truncated = true;   // the first 256 are listed, and the answer says there were more (never a refusal)
                 break;
             }
-            var label = $"{s.Slot} x{s.Count}";
-            list.Add(new TamingItemChoice(ItemSelection.Of(a.OwnerEntity, s), label.Length > 64 ? label[..64] : label));
+            var selection = ItemSelection.Of(a.OwnerEntity, s);
+            list.Add(new TamingItemChoice(selection, ChoiceLabel(s.DisplayName, selection.ExpectedCount)));
         }
         return new(true, null, TokenOf(a), list) { Truncated = truncated };
     }
 
     /// <summary>The most choices <see cref="Choices"/> lists.</summary>
     internal const int MaxChoices = 256;
+
+    /// <summary>A choice's menu text: the item's display name and the count ("Cat Food Bait x4"), at most 64 characters (a
+    /// long name loses its end, never the count, and is never cut inside a surrogate pair).</summary>
+    internal static string ChoiceLabel(string name, int count)
+    {
+        var tail = $" x{count}";
+        var room = Math.Max(0, 64 - tail.Length);
+        if (name.Length > room)
+        {
+            var n = room;
+            if (n > 0 && char.IsHighSurrogate(name[n - 1])) n--;
+            name = name[..n].TrimEnd();
+        }
+        return name + tail;
+    }
 
     private static TamingToken TokenOf(Attempt a) => new(a.Challenge, a.Revision, a.Completed);
 
