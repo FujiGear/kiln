@@ -138,6 +138,29 @@ pub fn matching(r: &kiln_manage::report::Report) -> Option<kiln_manage::communit
     kiln_manage::community::known::best(&list, r, kiln_manage::util::now_unix()).cloned()
 }
 
+/// Sends a prepared report without a Discord sign-in (community/anon.rs): the same zip and words, never the session.
+/// The zip goes to the team or nowhere (never on the public post). The report is then followed on this PC.
+pub fn send_anonymous(app: &tauri::AppHandle, prepared: &str, draft: &ReportDraft, notify: bool) -> Result<crate::community::anon::ReportView, Error> {
+    let mut d = draft.checked()?;
+    if d.zip == ZipAudience::Public {
+        return Err(Error::invalid("Without a Discord sign-in the zip goes to the Kiln team or nowhere.").with_detail(serde_json::json!({ "kind": "zip" })));
+    }
+    d.zip = if d.zip == ZipAudience::None { ZipAudience::None } else { ZipAudience::Team };
+    let (wire, bytes, name) = {
+        let map = PREPARED.lock().unwrap();
+        let p = map.get(prepared).filter(|p| p.at.elapsed() < KEEP)
+            .ok_or_else(|| Error::new(ErrorCode::NotFound, "This report was prepared too long ago. Open Send to Kiln support again.").with_detail(serde_json::json!({ "kind": "not_found" })))?;
+        let bytes = if d.zip == ZipAudience::None { p.alone.clone() } else { p.zip.clone() };
+        (post::wire(&d, p.from, p.known.as_deref()), bytes, p.name.clone())
+    };
+    let with = if d.zip == ZipAudience::None { Attachment::ReportJson(&bytes) } else { Attachment::Zip(&name, &bytes) };
+    let sent = crate::commands::community::relay_open(|r| r.report_anonymous(wire, with))?;
+    let view = crate::community::anon::keep(app, sent, notify)?;
+    PREPARED.lock().unwrap().remove(prepared);
+    crate::commands::app::launcher_log("community", &format!("support report sent to Kiln support without Discord (zip: {})", if d.zip == ZipAudience::None { "not sent" } else { "team" }));
+    Ok(view)
+}
+
 /// Sends a prepared report with the player's draft. The prepared report stays until it is sent, so a refusal (offline,
 /// too many, too big) can be tried again with the same zip and words.
 pub fn send(prepared: &str, draft: &ReportDraft) -> Result<SupportPost, Error> {

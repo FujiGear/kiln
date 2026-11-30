@@ -46,10 +46,15 @@ pub struct CommunityEvent {
     pub url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// A reply to a report sent without Discord (community/anon.rs): its own notify switch, not the setting's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub anonymous: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub notify: bool,
 }
 
 pub(crate) fn emit_changed(app: &AppHandle) {
-    let _ = app.emit(EVENT, CommunityEvent { kind: "changed", post: None, title: None, url: None, by: None });
+    let _ = app.emit(EVENT, CommunityEvent { kind: "changed", post: None, title: None, url: None, by: None, anonymous: false, notify: false });
 }
 
 /// How the relay answered last.
@@ -220,8 +225,10 @@ pub async fn community_status(app: AppHandle) -> Result<CommunityStatus, Error> 
     blocking(move || {
         let (d, s) = settings()?;
         let kept = if s.shown { stored(&d, &s) } else { None };
-        // signed in with the page shown: the posts are read every 5 minutes from now on (community/posts.rs)
-        if kept.is_some() {
+        // signed in with the page shown, or a report sent without Discord: the posts and those reports are read every 5
+        // minutes from now on (community/posts.rs)
+        let reports = s.shown && crate::community::anon::any();
+        if kept.is_some() || reports {
             crate::community::posts::start(&app);
         }
         let mut h = HUB.lock().unwrap();
@@ -239,7 +246,7 @@ pub async fn community_status(app: AppHandle) -> Result<CommunityStatus, Error> 
             relay: if h.reach == Reach::Down { "down" } else { "ok" },
             presence: crate::community::presence::status(&s),
             notify: s.notify,
-            unread: if kept.is_some() { h.posts.iter().map(|p| p.unread).sum() } else { 0 },
+            unread: (if kept.is_some() { h.posts.iter().map(|p| p.unread).sum::<u32>() } else { 0 }) + (if reports { crate::community::anon::unread() } else { 0 }),
             posts_as_of: h.posts_at.clone(),
         })
     })
@@ -428,7 +435,7 @@ pub(crate) fn refresh_posts(app: &AppHandle) -> Result<Vec<SupportPost>, Error> 
     let fresh = crate::community::posts::new_replies(&before, &posts);
     for p in &fresh {
         let by = p.last_reply.as_ref().map(|r| r.name.clone());
-        let _ = app.emit(EVENT, CommunityEvent { kind: "reply", post: Some(p.id.clone()), title: Some(p.title.clone()), url: Some(p.url.clone()), by: by.clone() });
+        let _ = app.emit(EVENT, CommunityEvent { kind: "reply", post: Some(p.id.clone()), title: Some(p.title.clone()), url: Some(p.url.clone()), by: by.clone(), anonymous: false, notify: s.notify });
         if s.notify {
             crate::community::posts::notify(app, p);
         }
@@ -475,6 +482,11 @@ pub(crate) fn relay_call<T>(f: impl FnOnce(&Relay) -> Result<T, Error>) -> Resul
     call(true, f)
 }
 
+/// A call without the session (reports sent without Discord and their replies): refused too while the page is hidden.
+pub(crate) fn relay_open<T>(f: impl FnOnce(&Relay) -> Result<T, Error>) -> Result<T, Error> {
+    call(false, f)
+}
+
 pub(crate) fn account() -> Option<Account> {
     HUB.lock().unwrap().account.clone()
 }
@@ -512,6 +524,55 @@ pub async fn community_report_send(app: AppHandle, prepared: String, draft: kiln
     let _ = blocking({ let app = app.clone(); move || refresh_posts(&app) }).await;
     emit_changed(&app);
     Ok(post)
+}
+
+/// Sends a prepared report without a Discord sign-in (community/anon.rs): the post names nobody, the Kiln team's
+/// replies come back to this launcher. `notify`: a desktop notification for each new reply.
+#[tauri::command]
+pub async fn community_report_send_anonymous(app: AppHandle, prepared: String, draft: kiln_manage::community::ReportDraft, notify: bool) -> Result<crate::community::anon::ReportView, Error> {
+    let r = blocking({ let app = app.clone(); move || crate::community::report::send_anonymous(&app, &prepared, &draft, notify) }).await?;
+    emit_changed(&app);
+    Ok(r)
+}
+
+/// The reports sent without Discord, as last read (no request).
+#[tauri::command]
+pub async fn community_reports(app: AppHandle) -> Result<Vec<crate::community::anon::ReportView>, Error> {
+    blocking(move || {
+        if settings()?.1.shown && crate::community::anon::any() {
+            crate::community::posts::start(&app);
+        }
+        crate::community::anon::list()
+    })
+    .await
+}
+
+/// The reports sent without Discord, fresh from the relay (the page asks when it opens; the launcher every 5 minutes).
+#[tauri::command]
+pub async fn community_reports_refresh(app: AppHandle) -> Result<Vec<crate::community::anon::ReportView>, Error> {
+    blocking(move || crate::community::anon::refresh(&app)).await
+}
+
+#[tauri::command]
+pub async fn community_report_seen(app: AppHandle, id: String) -> Result<Vec<crate::community::anon::ReportView>, Error> {
+    blocking(move || crate::community::anon::seen(&app, &id)).await
+}
+
+#[tauri::command]
+pub async fn community_report_notify(app: AppHandle, id: String, on: bool) -> Result<Vec<crate::community::anon::ReportView>, Error> {
+    blocking(move || crate::community::anon::set_notify(&app, &id, on)).await
+}
+
+/// "Delete my post" for a report sent without Discord (the relay deletes it on Discord).
+#[tauri::command]
+pub async fn community_report_delete(app: AppHandle, id: String) -> Result<Vec<crate::community::anon::ReportView>, Error> {
+    blocking(move || crate::community::anon::delete(&app, &id)).await
+}
+
+/// "Remove from this list": no request; the post stays on Discord.
+#[tauri::command]
+pub async fn community_report_forget(app: AppHandle, id: String) -> Result<Vec<crate::community::anon::ReportView>, Error> {
+    blocking(move || crate::community::anon::forget(&app, &id)).await
 }
 
 #[tauri::command]
