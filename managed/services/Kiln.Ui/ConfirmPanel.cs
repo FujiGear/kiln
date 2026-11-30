@@ -416,7 +416,8 @@ internal static class ConfirmPanel
     private const float TitleGap = 22, TitleSize = 38, BodyGap = 12, BodySize = 23, ActionsGap = 24, ActionsPad = 19, ButtonH = 52;
     private const float ButtonMinW = 170, ButtonPadX = 30, ButtonGap = 12, Margin = 40;
 
-    private const uint WindowFlags = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7) | (1u << 8);
+    private const uint WindowFlags = ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoScrollbar |
+        ImGuiFlags.NoScrollWithMouse | ImGuiFlags.NoCollapse | ImGuiFlags.NoBackground | ImGuiFlags.NoSavedSettings;
     private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
     private static readonly List<UiHint> HintsBuffer = [];
 

@@ -601,8 +601,8 @@ internal static partial class KilnShell
             if (appearing && interactive) ui.FocusNextWindow();  // keyboard and controller go to the shell when it appears
             using var pad = ui.PushVar(UiStyleVar.WindowPadding, 0, 0);
             using var border = ui.PushVar(UiStyleVar.WindowBorderSize, 0);
-            // closing: no mouse (1 << 9), no keyboard / controller navigation nor focus (NoNavInputs 1 << 16, NoNavFocus 1 << 17)
-            var flags = ModManagerChrome.PageFlags(appearing) | (interactive ? 0u : (1u << 9) | (1u << 16) | (1u << 17));
+            // closing: no mouse, no keyboard / controller navigation nor focus (ImGuiFlags.NoInputs)
+            var flags = ModManagerChrome.PageFlags(appearing) | (interactive ? 0u : ImGuiFlags.NoInputs);
             var began = ui.BeginWindowNoClose("Kiln###kiln.shell", flags);
             try
             {

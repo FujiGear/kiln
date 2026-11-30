@@ -1101,7 +1101,9 @@ internal static unsafe class UiEngine
         {
             if (p.ModId != modId) continue;
             var looks = ui.LookDepth;
-            if (!UiModCalls.Invoke(p.Owner, p.Draw, ui, $"config page {modId}") && Fault(p.Draw, p.Owner, $"config page {modId}"))
+            // an older mod's page in the look, scale and text size it had in 0.2.0-dev.32.1, as in the mod manager's details
+            // (UiWindowChrome.InvokeModPage): inside the Settings form's token look, too
+            if (!UiWindowChrome.InvokeModPage(ui, p.Owner, p.Draw, $"config page {modId}") && Fault(p.Draw, p.Owner, $"config page {modId}"))
                 p.H.Dispose();
             ui.RestoreLooks(looks);
         }

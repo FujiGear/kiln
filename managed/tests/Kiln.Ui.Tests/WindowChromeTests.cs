@@ -434,6 +434,37 @@ public sealed unsafe class WindowChromeTests : IDisposable
     }
 
     [Fact]
+    public void An_older_mods_page_in_the_settings_form_sees_what_the_mod_managers_details_give_it()
+    {
+        UiWindowChrome.LookOverride = UiLook.Game;
+        var old = Mod("old-pages", new Version(0, 2, 34));
+        var ui = new UiDraw();
+        ui.Frame = new UiNative.Frame { DpiScale = 1.25f, Number = 13 };
+        _scale = 1.25f;  // the classic look is at the DPI scale: the Ui.Scale its page had in 0.2.0-dev.32.1
+        var seen = new List<(float Scale, ModContext? Mod)>();
+        var previous = HostAccess.Current;
+        HostAccess.Current = old;
+        IDisposable page;
+        try { page = UiEngine.AddConfigPage("old-pages", d => seen.Add((d.Scale, ModContext.CurrentMod))); }
+        finally { HostAccess.Current = previous; }
+        try
+        {
+            UiEngine.DrawConfig(ui, "old-pages", 1, (_, _, _) => { });  // the mod manager's details (the 32.1 config screen)
+            using (ui.TokenLook()) UiEngine.DrawConfigPages(ui, "old-pages");  // the Settings form, in the token look
+            Assert.Equal(2, seen.Count);
+            Assert.Equal(seen[0], seen[1]);
+            Assert.Equal(1.25f, seen[1].Scale);
+            Assert.Same(old, seen[1].Mod);
+            Assert.Equal(new uint[] { 2, 2 }, Classic);  // the classic player's look both times
+            Assert.Equal(0, ui.LookDepth);
+        }
+        finally
+        {
+            page.Dispose();
+        }
+    }
+
+    [Fact]
     public void The_scale_switch_goes_to_kiln_ui_once_per_change()
     {
         UiWindowChrome.MatchOverride = true;
