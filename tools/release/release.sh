@@ -70,9 +70,11 @@
 #   into Shipped.txt in the working tree (to commit). The builds get the full version (VERSION in the export).
 # The agent API index (agent/skills/kiln-modding/references/api-index/, tools/docs-site/api_index.py), before the export: regenerated
 #   from the checked-out tree (its PublicAPI record, the XML docs of a Release build in $work/api-index, KILN_API_XML=DIR to use
-#   docs built elsewhere, and managed/api-history.tsv). A release exports a commit, so when the index changed the release stops at
-#   once and says to commit it; run again then. After the promote below it is generated once more from the same XML docs and goes
-#   into the same closing commit as the API record and the ledger. Test builds (--beta, --worktree, --launcher-only) skip both.
+#   docs built elsewhere, and managed/api-history.tsv) in the release form: --release-api with the commit's mod API, so the lines
+#   this release ships carry it (a plain checkout shows them `upcoming`: Codex R4-09). A release exports a commit, so when the index
+#   changed the release stops at once and says to commit it; run again then. After the promote below it is generated once more
+#   from the same XML docs, in the plain form (the ledger has the release's rows then), and goes into the same closing commit as
+#   the API record and the ledger. Test builds (--beta, --worktree, --launcher-only) skip both.
 # The stage/bundle gate (tools/release/test_stage_bundle.py), right after kilnctl is built: stage.sh's sigdb/regmap step
 #   and every component's manifest entry judged by this run's real `kilnctl bundle create` before the long stage
 #   (tools/check.sh runs the same gate, with the real kilnctl only when one is built); a skipped kilnctl case fails it.
@@ -243,10 +245,12 @@ if ((!launcher_only)) && ((!worktree)) && [[ $channel != beta ]] && [[ -f $repo/
     die "the working tree has uncommitted changes in the API inputs or the agent API index (git status): a release builds a commit, commit them first"
   else
     api_index_xml=${KILN_API_XML:-$work/api-index/artifacts/bin}
+    # the release form: the mod API this release ships (its unshipped lines carry it; Codex R4-09)
+    api_release=$("$here/api-gate.sh" api-version "$commit") || die "no mod API in $commit's managed/Kiln.Api/Mods.cs"
     if [[ -n ${KILN_API_XML:-} ]]; then
-      quiet low python3 -I "$repo/tools/docs-site/api_index.py" --xml "$KILN_API_XML"
+      quiet low python3 -I "$repo/tools/docs-site/api_index.py" --xml "$KILN_API_XML" --release-api "$api_release"
     else
-      quiet low python3 -I "$repo/tools/docs-site/api_index.py" --build-dir "$work/api-index"
+      quiet low python3 -I "$repo/tools/docs-site/api_index.py" --build-dir "$work/api-index" --release-api "$api_release"
     fi
     if [[ -n $(git -C "$repo" status --porcelain -- "$api_index") ]]; then
       git -C "$repo" status --short -- "$api_index" | head -20 | tee -a "$log"
@@ -1103,7 +1107,8 @@ elif ((!checks)) || printf '%s\n' "${results[@]}" | grep -q '^FAIL'; then
 else
   step "API record: Unshipped.txt lines into Shipped.txt"
   if "$here/api-gate.sh" promote --if-same-as "$full" --release "$version" 2>&1 | tee -a "$log"; then
-    # the index again, with the ledger's new rows (the same bytes when the API version is the one the Unshipped lines carried)
+    # the index again, with the ledger's new rows, in the plain form: the same lines and marks as the release form, without its
+    # INDEX.md line (the closing commit holds the plain form again)
     if [[ -n $api_index_xml ]]; then
       python3 -I "$repo/tools/docs-site/api_index.py" --xml "$api_index_xml" >>"$log" 2>&1 ||
         note "API index: not regenerated after the promote (see the log); run python3 -I tools/docs-site/api_index.py --xml $api_index_xml"

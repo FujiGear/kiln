@@ -4,6 +4,7 @@
 
   python3 -I tools/docs-site/api_index.py [--xml DIR] [--out DIR] [--tree DIR]        write the index
   python3 -I tools/docs-site/api_index.py --check [--xml DIR]                         exit 1 when the committed index is stale
+  python3 -I tools/docs-site/api_index.py --release-api X.Y.Z [--check] ...           the release form (release.sh, see below)
 
 It writes agent/skills/kiln-modding/references/api-index/ (a skill folder an agent greps for a name or a word of a
 summary; SKILL.md, step "Find or check an API"):
@@ -21,10 +22,14 @@ Inputs, nothing else:
       proven API: counted in INDEX.md), compiler-made record members and object overrides
   the XML doc files of a Release build of those projects (--xml DIR; without it the generator builds them, see --build-dir)
   managed/api-history.tsv, the "since" ledger (tools/release/api-gate.sh history): the mod API of the release that first
-      shipped an entry; a line still in Unshipped.txt (a native row the ledger lacks) carries the mod API of the release that
-      will ship it: Kiln.Mods.ApiVersion (managed/Kiln.Api/Mods.cs) once that release raised it (no ledger row has it yet), else
-      `upcoming` (between releases ApiVersion is the released mod API, whose MDK has none of those lines);
+      shipped an entry; a line still in Unshipped.txt (a native row the ledger lacks) is `upcoming`: in no stable release yet;
       no mark = the mod API 0.2.1 or older; a member shows a mark only when it differs from its type's
+  --release-api X.Y.Z, only for the release being built (release.sh passes it): its Kiln.Mods.ApiVersion (managed/Kiln.Api/
+      Mods.cs, which it must equal). Until that release is promoted (no ledger row has X.Y.Z yet), the lines still in
+      Unshipped.txt are what it ships, so they carry X.Y.Z instead of `upcoming`, and INDEX.md says it is that release's form.
+      The tree alone can't say which unshipped lines a release ships (Codex R4-09: dev.32 with the tagged 31.35 merged in had
+      ApiVersion 0.2.32 and no ledger row of it, and showed its own NpcLineKind at 0.2.32, which 31.35 does not have), so a
+      plain checkout marks every one `upcoming`.
 Same inputs, same bytes: everything is sorted, no date, no path, no host.
 
 --xml DIR: where the compiled XML docs are: DIR/<Assembly>.xml (a pack stage, managed/Kiln.Sdk/pack.sh's mdk-stage), or
@@ -33,7 +38,9 @@ Same inputs, same bytes: everything is sorted, no date, no path, no host.
   (Release) runs into --build-dir (default $KILN_OUT/api-index, $KILN_OUT as in tools/check.sh: <tree>/native/build); this
   wave runs that as `tools/slot python3 -I tools/docs-site/api_index.py`.
 --check: generates the files in memory (nothing is written) and compares them with --out; prints what differs and exits 1 on
-  any difference, a missing file or an extra one. tools/check.sh runs it on the build it has made anyway (stage `index`);
+  any difference, a missing file or an extra one. Without --release-api it compares with the form the committed INDEX.md says it
+  is: a release's (made by release.sh's --release-api X.Y.Z, between its step "agent API index" and the promote) while X.Y.Z is
+  still the tree's ApiVersion, else the plain one. tools/check.sh runs it on the build it has made anyway (stage `index`);
   release.sh runs the generator before its export.
 Exit codes: 0 ok, 1 stale (--check), 2 bad input or a failed build.
 Tests: python3 -I tools/docs-site/test_api_index.py
@@ -894,17 +901,31 @@ def signature(m):
     return "%s%s%s -> %s" % (pre, name, " = " + m.value if m.value is not None else "", m.ret)
 
 
-UPCOMING = "upcoming"          # the mark of an entry in no stable release yet while Kiln.Mods.ApiVersion is a released one
+UPCOMING = "upcoming"          # the mark of an entry in no stable release yet
+# INDEX.md's line of a release's form (--release-api); --check reads it back (RELEASE_RE)
+RELEASE_LINE = ("- This copy is the release form for mod API {api} (`api_index.py --release-api {api}`, as release.sh runs it): an "
+                "entry in no earlier release carries {api}, the release it ships in, instead of `upcoming`.")
+RELEASE_RE = re.compile(r"^- This copy is the release form for mod API (\S+) \(`api_index\.py --release-api ", re.M)
 
 
-def unshipped_api(api, ledger_managed, ledger_native):
-    """The mod API an entry in no stable release yet carries (a line of Unshipped.txt, a native row without a ledger row; a
-    beta does not promote its lines, so they stay there): api (Kiln.Mods.ApiVersion) once the release that ships it raised it
-    (tools/release/api-gate.sh bump-api: no ledger row has that version yet), else UPCOMING: between releases ApiVersion is
-    still the released mod API, and that release's MDK has none of these entries (Codex R3-09: dev.32's NpcLineKind read
-    0.2.31, 31.34's mod API, a compile error with 31.34's MDK)."""
+def unshipped_api(release_api, ledger_managed, ledger_native):
+    """The mark of an entry in no stable release yet (a line of Unshipped.txt, a native row without a ledger row; a beta does
+    not promote its lines, so they stay there): UPCOMING, but release_api (--release-api, only release.sh passes it: the mod
+    API of the release being built) while that release is not promoted (no ledger row has it yet): its unshipped lines are the
+    ones it ships. Promoted, they have their ledger rows, and what is still unshipped is later: UPCOMING again.
+    Codex R3-09: between releases Kiln.Mods.ApiVersion is the released mod API (dev.32's NpcLineKind read 0.2.31, 31.34's, a
+    compile error with 31.34's MDK). Codex R4-09: "no ledger row has ApiVersion" is no proof of a release either: dev.32 with the
+    tagged 31.35 merged in (ApiVersion 0.2.32, its rows not promoted yet) read NpcLineKind 0.2.32, which 31.35 does not have."""
+    if release_api is None:
+        return UPCOMING
     released = set(ledger_managed.values()) | set(ledger_native.values())
-    return UPCOMING if api in released else api
+    return UPCOMING if release_api in released else release_api
+
+
+def release_claim(index_text):
+    """The mod API whose release form a committed INDEX.md says it is (RELEASE_LINE), or None."""
+    m = RELEASE_RE.search(index_text or "")
+    return m.group(1) if m else None
 
 
 def since_key(v):
@@ -1140,13 +1161,16 @@ def kb(n):
     return "%d KB" % -(-n // 1024)
 
 
-def generate(root, xml_dir, services=None):
-    """-> {file name: text} of the whole index. services: the SERVICES table (tests give their own)."""
+def generate(root, xml_dir, services=None, release_api=None):
+    """-> {file name: text} of the whole index. services: the SERVICES table (tests give their own). release_api: --release-api
+    (unshipped_api), the tree's Kiln.Mods.ApiVersion or a Problem."""
     services = SERVICES if services is None else services
     tree = Tree(root)
     api = tree.api_version()
+    if release_api is not None and release_api != api:
+        raise Problem(f"--release-api {release_api} is not this tree's mod API ({MODS_CS} says {api}): a release passes its own")
     ledger_managed, ledger_native = tree.ledger()
-    upcoming = unshipped_api(api, ledger_managed, ledger_native)
+    upcoming = unshipped_api(release_api, ledger_managed, ledger_native)
     projects = tree.projects()
     names = {a for a, _ in projects}
     for asm in sorted(names - set(services)):
@@ -1168,11 +1192,12 @@ def generate(root, xml_dir, services=None):
         info.append((asm, nt, nm, sorted(fs)))
     nfiles, ntab, nrows = native_files(tree, ledger_native, upcoming, api)
     files.update(nfiles)
-    files["INDEX.md"] = index_text(api, info, experimental, ntab, nrows, files, sorted(nfiles), services)
+    files["INDEX.md"] = index_text(api, info, experimental, ntab, nrows, files, sorted(nfiles), services,
+                                   release=None if upcoming == UPCOMING else upcoming)
     return {name: text.rstrip("\n") + "\n" for name, text in files.items()}
 
 
-def index_text(api, info, experimental, ntab, nrows, files, native, services):
+def index_text(api, info, experimental, ntab, nrows, files, native, services, release=None):
     out = ["# Kiln mod API index (mod API %s)" % api, "",
            "Every public type and member of the mod API, one line each, to grep: a name (`BlockAt`), a word of what it does "
            "(`refusal`), a mod API (`0.2.15` finds what that release added). Then open that assembly's file: its name is the "
@@ -1183,6 +1208,7 @@ def index_text(api, info, experimental, ntab, nrows, files, native, services):
            "`upcoming`: in no stable release yet (the MDK of the mod API above does not have it; a beta's may), the release "
            "that ships it gives it its mod API. "
            "`enum:` lists a whole enum's values. A property is one line (`{ get; init; }`).",
+           *([RELEASE_LINE.format(api=release)] if release else []),
            "- Names are short: `Kiln.` and `System.` left out, `!` (not null) too. Extension members (`Is.InCombat`, `Act.Flee`) are "
            "listed under the static class that declares them, written on their receiver.",
            "- Left out: experimental API (`[Experimental(\"KILNX0nn\")]`: lab and test members, API not proven in a client yet), "
@@ -1282,15 +1308,23 @@ def main(argv=None):
     ap.add_argument("--xml", default=os.environ.get("KILN_API_XML"), help="the compiled XML docs (see the module doc)")
     ap.add_argument("--build-dir", help="where the XML build goes without --xml (default: $KILN_OUT/api-index)")
     ap.add_argument("--check", action="store_true", help="compare with the committed index; exit 1 when it differs")
+    ap.add_argument("--release-api", metavar="X.Y.Z", help="the release form: the mod API of the release being built (release.sh)")
     a = ap.parse_args(argv)
     root = Path(a.tree).resolve()
     out = Path(a.out) if a.out else root / INDEX_DIR
+    release, claimed = a.release_api, None
     try:
+        if a.check and release is None and (out / "INDEX.md").is_file():
+            # a release commit holds its release form (release.sh's step "agent API index") until the promote: checked as that
+            # form while the tree's ApiVersion is the one it names; anything else is checked as the plain form
+            claimed = release_claim((out / "INDEX.md").read_text(encoding="utf-8"))
+            if claimed is not None and claimed == Tree(root).api_version():
+                release = claimed
         xml_dir = a.xml
         if not xml_dir:
             kiln_out = Path(os.environ.get("KILN_OUT") or root / "native" / "build")
             xml_dir = build_xml(root, a.build_dir or kiln_out / "api-index")
-        files = generate(root, xml_dir)
+        files = generate(root, xml_dir, release_api=release)
     except (Problem, ET.ParseError, OSError) as e:
         print(f"api-index: {e}", file=sys.stderr)
         return 2
@@ -1302,8 +1336,13 @@ def main(argv=None):
             print("\n".join("  " + l for l in bad[:60]))
             print("api-index: regenerate and commit it: python3 -I tools/docs-site/api_index.py --xml %s, then git add -A -- %s "
                   "(new and removed parts too) and commit" % (xml_dir, INDEX_DIR))
+            if claimed is not None:
+                print("api-index: the committed INDEX.md says it is the release form for mod API %s; only release.sh makes that form "
+                      "(--release-api), so regenerate it without" % claimed)
             return 1
-        print("api-index: %d files, %s, current" % (len(files), total))
+        form = release_claim(files["INDEX.md"])
+        form = ", the release form for mod API %s" % form if form else ""
+        print("api-index: %d files, %s, current%s" % (len(files), total, form))
         return 0
     write(out, files)
     print("api-index: %d files, %s, in %s" % (len(files), total, out))
