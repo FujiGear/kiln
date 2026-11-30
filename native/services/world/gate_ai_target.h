@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -436,6 +437,9 @@ class Backend {
     Host h_;
     std::atomic<uint64_t> epoch_{1};
     mutable std::mutex mu_;
+    // Gate keys (including stamped/generation keys) and internal cells name the same physical target components.
+    // Serialize their receipts per creature and world, not merely per logical cell; old-world work cannot block a new one.
+    std::set<std::pair<uint64_t, uint64_t>> busy_entities_;
     uint64_t revision_ = 0;
     std::map<Id, std::shared_ptr<Cell>> cells_;
     // Kiln's own writers (mu_): one cell per entity of the current epoch (internal_epoch_), and the shelter claims live
@@ -663,7 +667,7 @@ class Backend {
     }
     bool reserve(Work &w) {
         std::lock_guard l(mu_);
-        if (w.cell->busy)
+        if (w.cell->busy || !busy_entities_.emplace(w.epoch, w.key.a).second)
             return false;
         w.cell->busy = true;
         w.reserved = true;
@@ -671,8 +675,10 @@ class Backend {
     }
     void unreserve(Work &w) {
         std::lock_guard l(mu_);
-        if (w.reserved)
+        if (w.reserved) {
+            busy_entities_.erase({w.epoch, w.key.a});
             w.cell->busy = false, w.reserved = false;
+        }
     }
     KilnResult submit(Work &w, gateframe::FrameFieldDoneFn done, void *ctx) {
         if (!h_.submit)

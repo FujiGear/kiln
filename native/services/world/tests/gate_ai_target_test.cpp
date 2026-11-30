@@ -987,6 +987,13 @@ void test_prefer_two_owners_share_the_timer() {
     check(f.selected() == 300 && f.timer() == 0, "test_prefer_two_owners_share_the_timer: the last claim lets it go");
 }
 void test_prefer_and_gate_pins() {
+    Fixture ordered;
+    ordered.prefer(601, 300);  // an internal-cell pair is inflight, not applied yet
+    ordered.immediate = true;
+    ordered.call(KILN_GATE_EFFECT_APPLY, 200, {hold(1, "a", 200)});
+    check(ordered.selected() == 100 && ordered.waiting.size() == 1,
+          "test_prefer_and_gate_pins: a Gate cell cannot apply ahead of an inflight internal cell of the same creature");
+    ordered.flush();
     Fixture f;
     auto a = hold(1, "a", 200);
     f.call(KILN_GATE_EFFECT_APPLY, 200, {a});

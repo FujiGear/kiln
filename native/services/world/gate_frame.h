@@ -587,11 +587,12 @@ private:
         return enqueue(p.release(), out);
     }
 
-    // the cell (field and key) of p still has work waiting in the backlog
+    // The cell still has older work waiting. All ai.target keys of one creature (internal b=0, generation, stamp)
+    // name the same physical selection/timer; other frame fields retain their original keyed-cell scheduling.
     bool cell_waiting(const Pending& p) const {
         for (const Pending* waiting : backlog_)
             if (waiting->field == p.field && waiting->key.kind == p.key.kind && waiting->key.a == p.key.a &&
-                waiting->key.b == p.key.b)
+                (p.field == kAiTarget || waiting->key.b == p.key.b))
                 return true;
         return false;
     }

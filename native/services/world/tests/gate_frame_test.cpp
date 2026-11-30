@@ -438,6 +438,35 @@ KilnResult prefer_through(Fixture& f, KilnOwner owner, uint32_t creature, uint32
     if (rc != KILN_OK || !work) return rc;
     return f.b->internal(GF::kAiTarget, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature, 0}, work);
 }
+void test_ai_target_internal_backlog_key_aliases() {
+    Fixture f; target_entities(f);
+    const auto owner = f.mod("ordered-preferrer");
+    f.world.max_open = 1;
+    f.put(f.mod("filler"), GF::kScaleX, 12, 3);
+    f.g->turn(KILN_WORLD_SERVER, ++f.steps);
+    prefer_through(f, owner, 11, 200);  // internal work uses key b = 0, waiting behind the full tracked queue
+    check(f.b->waiting() == 1 && f.world.target(11) == 0,
+          "test_ai_target_internal_backlog_key_aliases: the older internal preference waits in the common backlog");
+    const auto key = Creatures::key(11, f.world.ents.at(11).gen);  // a Gate key of that same creature with a generation
+    KilnGateBindWrite w{};
+    w.bind = KILN_GATE_BIND_ONCE, w.field = GF::kAiTarget, w.step = f.steps;
+    w.value = vi(300), w.source = ks("ordered Gate write");
+    KilnGateBindEffect e{};
+    e.size = sizeof e, e.event = KILN_GATE_EFFECT_APPLY, e.flags = KILN_GATE_EFFECT_F_WRITE_SCALAR;
+    e.session = f.world.session, e.mod = ks("ordered-gate"), e.expected = vi(0);
+    KilnGateResult out{};
+    out.size = sizeof out, out.outcome = KILN_GATE_APPLIED;
+    f.world.in_writes = true;
+    const auto& d = f.b->desc();
+    d.owned_effect(d.user, &key, &w, &e, &out);
+    check(f.world.target(11) == 0 && f.b->waiting() == 2,
+          "test_ai_target_internal_backlog_key_aliases: a generation key cannot bypass older unversioned work of its creature");
+    f.world.in_writes = false;
+    ticks(f, 8);
+    check(f.world.target(11) == 300,
+          "test_ai_target_internal_backlog_key_aliases: the newer Gate write applies after the older internal preference");
+}
+
 void test_ai_target_internal_prefer_noted_keep() {
     Fixture f; target_entities(f);
     const auto m = f.mod("preferrer");
@@ -884,6 +913,7 @@ int main() {
     test_ai_target_owner_removal_keep_drift_reload();
     test_ai_target_after_programs_and_world_change();
     test_ai_target_internal_forget_noted_keep();
+    test_ai_target_internal_backlog_key_aliases();
     test_ai_target_internal_prefer_noted_keep();
     test_extra_frame_field_dispatch();
     test_extra_frame_field_shared_backlog();
