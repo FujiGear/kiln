@@ -13,7 +13,7 @@ import type {
 } from "./commands";
 import type { SfBackend, SfBackendCard, SfBackendPreview, SfResolution, SfSetting } from "./commands";
 import type { Preflight, StartWarning } from "./commands";
-import type { DataRestoreBase, EngineStatus } from "./commands";
+import type { DataRestoreBase, EngineStatus, OpenedFile } from "./commands";
 import { adminMockHandlers } from "../admin/mock";
 import { serverMockHandlers, webPanelMockHooks } from "../pages/servers/mockServers";
 import { updateMockHandlers } from "./mockUpdate";
@@ -86,6 +86,8 @@ const commandCalls: string[] = [];
 /** report_save's `exclude` each time ("What's in this report"; tests: `__kilnMock.reportSaves()`). */
 const reportSaves: string[][] = [];
 const openedPaths: string[] = [];
+/** Each file app_open_file was asked to open in its app ("Open <file>"; tests: `__kilnMock.openedFiles()`). */
+const openedFiles: string[] = [];
 /** "Remove its settings too": each mod whose settings went ("<kind>/<id>"; tests: `__kilnMock.settingsRemoved()`). */
 const settingsRemoved: string[] = [];
 /** library_remove's `settings` / library_remove_settings (kiln_manage::mod_settings::remove): refused while the Library
@@ -1158,8 +1160,13 @@ const tickStats = Array.from({ length: 40 }, (_, i) => JSON.stringify({
 const logFiles: Record<string, string[]> = {
   "kiln/logs/kiln.log": KILN_LOG, "kiln/logs/proxy.log": PROXY_LOG, "enshrouded.log": GAME_LOG, "kiln/logs/tick-stats.jsonl": tickStats,
   "kiln/logs/mods/new-items.log": ["[I] new-items: 14 items registered", "[I] new-items: loot tables patched"],
+  // the launcher's own log (<data>/logs/launcher.log, kiln#164): the Logs page's Launcher tab
+  "launcher.log": [
+    "2026-11-29T08:52:55Z update: Kiln Launcher 0.2.0-dev (mock), channel dev, automatic checks on",
+    "2026-11-29T08:53:20Z open: the folder /home/player/.local/share/Steam/steamapps/common/Enshrouded/mods/first-person: xdg-open: opened",
+  ],
 };
-const kindOf = (n: string): LogFile["kind"] => (n.endsWith("proxy.log") ? "proxy" : n.includes("/mods/") ? "mod" : n.startsWith("kiln/") ? "kiln" : "game");
+const kindOf = (n: string): LogFile["kind"] => (n === "launcher.log" ? "launcher" : n.endsWith("proxy.log") ? "proxy" : n.includes("/mods/") ? "mod" : n.startsWith("kiln/") ? "kiln" : "game");
 const follows = new Map<string, ReturnType<typeof setInterval>>();
 let subSeq = 0;
 const mockReportFindings: ReportFinding[] = [
@@ -1410,6 +1417,8 @@ const handlers: Record<string, Handler> = {
     return (settings = next);
   },
   app_open_path: (a) => { openedPaths.push(S(a.path)); return null; },
+  // the browser has no desktop apps: always "opened" (a test plans `{ shownInFolder: true }` with planCommand)
+  app_open_file: (a): OpenedFile => { openedFiles.push(S(a.path)); return { shownInFolder: false }; },
   app_open_url: (a) => { if (!S(a.url).startsWith("https://")) reject("refused", "Only https links open."); openedUrls.push(S(a.url)); return null; },
   // the Discord app is "installed" with ?discordapp=1 (kiln_manage::community::open: the app link, else the web link)
   app_open_discord: (a) => {
@@ -1973,7 +1982,8 @@ const handlers: Record<string, Handler> = {
   logs_list: (a) => {
     const t = a.target as LogTarget;
     const base = "game" in t ? gameOf(t.game).path : server.dir;
-    return Object.entries(logFiles).map(([name, lines]): LogFile => ({ name, path: `${base}/${name}`, size: lines.join("\n").length, modified: now(), kind: kindOf(name) }));
+    return Object.entries(logFiles).map(([name, lines]): LogFile => ({ name, path: name === "launcher.log" ? `${assets.root}/logs/launcher.log` : `${base}/${name}`,
+      size: lines.join("\n").length, modified: now(), kind: kindOf(name) }));
   },
   logs_read: (a) => {
     const lines = logFiles[S(a.file)] ?? reject("not_found", `No log ${S(a.file)}.`);
@@ -2788,6 +2798,7 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   /** Each report_save's `exclude`, in order. */
   reportSaves: () => reportSaves.map((x) => [...x]),
   openedPaths: () => [...openedPaths],
+  openedFiles: () => [...openedFiles],
   settingsRemoved: () => [...settingsRemoved],
   configsCleared: () => [...configsCleared],
   /** One more config file in a target's folder (tests: a long Configs list); `mod`: the mod its snapshot names. */

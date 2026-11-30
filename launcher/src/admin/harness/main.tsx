@@ -5,15 +5,18 @@
 //   ?kap=  the KAP socket's base URL; the transport connects to <kap>/<server id> (default ws(s)://<this host>/kap)
 //   window.__kilnHarnessHost  a test's host (configureAdmin's `host`, as Kilnwarden passes its own), set before the page
 //          loads (tests/admin-map-noart.spec.ts); none: no host
+//   window.__kilnHarnessProtect  true: setProtectFeaturesShown(true), as Kilnwarden's web entry calls it (the zones'
+//          kinds, presets and base fields; tests/admin-zone-presets.spec.ts)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
-import { AdminConfigsPage, AdminRoutes, ConfirmHost, Toaster, configureAdmin, createWebSocketTransport, type AdminHost } from "../web";
+import { AdminConfigsPage, AdminRoutes, ConfirmHost, Toaster, configureAdmin, createWebSocketTransport, setProtectFeaturesShown, type AdminHost } from "../web";
 
 const kap = new URLSearchParams(location.search).get("kap") ?? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/kap`;
 const host = (window as unknown as { __kilnHarnessHost?: Partial<AdminHost> }).__kilnHarnessHost;
 configureAdmin({ transport: createWebSocketTransport({ url: (serverId) => `${kap}/${encodeURIComponent(serverId)}` }), host });
+if ((window as unknown as { __kilnHarnessProtect?: boolean }).__kilnHarnessProtect) setProtectFeaturesShown(true);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

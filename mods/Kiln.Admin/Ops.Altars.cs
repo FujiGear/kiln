@@ -52,6 +52,28 @@ internal static partial class Ops
             limits?.FlameLevel ?? Optional(() => WorldProgress.Flame?.Level), limits?.EffectiveCount, limits?.EffectiveSizes));
     }
 
+    /// <summary>altars_list's rows by entity, for bases_list (K4); null when they cannot be read here.</summary>
+    internal static IReadOnlyDictionary<uint, JsonObject>? AltarFactsNow()
+    {
+        try
+        {
+            return AltarRows(AltarsNow());
+        }
+        catch (Exception e) when (e is AdminError or KilnUnavailableException or InvalidOperationException or NotSupportedException
+            or FileNotFoundException or FileLoadException or TypeLoadException or MissingMethodException)
+        {
+            return null;
+        }
+    }
+
+    internal static Dictionary<uint, JsonObject> AltarRows(JsonObject altarsList)
+    {
+        var rows = new Dictionary<uint, JsonObject>();
+        foreach (var a in altarsList["altars"]?.AsArray() ?? [])
+            if (a is JsonObject o && o["entity"] is JsonValue v && v.TryGetValue<uint>(out var e)) rows.TryAdd(e, o);
+        return rows;
+    }
+
     /// <summary>Every altar of every base now (Kiln.Blocks; null where kiln.stations reads nothing here).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static IReadOnlyList<AltarBase>? AltarBasesNow()

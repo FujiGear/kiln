@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$KILN_OUT/content-tests
 mkdir -p "$out"
 echo "== registry-report-test (host)"
-g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -I"$here/../../../third_party" -I"$here/../../../core/abi" \
+g++ -std=c++20 -pthread -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -I"$here/../../../third_party" -I"$here/../../../core/abi" \
     "$here/registry_report_test.cpp" "$here/../registry/ir.cpp" "$here/../registry/compose.cpp" "$here/../registry/report.cpp" \
     -o "$out/registry-report-test"
 "$out/registry-report-test" "$out/registry-report.json"

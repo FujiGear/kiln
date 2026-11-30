@@ -153,7 +153,7 @@ public sealed record CombatStatus(bool Health, bool Hits, bool Deaths, bool Hold
 /// <see cref="EntityDropsEvent"/>; <see cref="CombatChangedEvent"/> for health set and god mode.
 /// </summary>
 [ServerOnly]
-public static unsafe class Combat
+public static unsafe partial class Combat
 {
     private sealed class Pending
     {

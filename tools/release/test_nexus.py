@@ -681,6 +681,45 @@ class NexusTests(unittest.TestCase):
             self.assertEqual(code, 2, out + err)
             self.assertIn("does not take a bundle folder", err)
 
+    def test_the_sdk_file_carries_the_debug_helper_unpacked_and_no_archive(self):
+        # 0.2.0-dev.32's SDK file was refused: sdk/ holds kiln-debug-inspect-<v>.zip and kiln-mcp-data-<v>.zip. The helper
+        # goes in as sdk/tools/debug-inspect/ (where kiln looks next to itself); the MCP data stays out (kiln mcp
+        # downloads it); the nupkgs and the vsix are archives Nexus takes
+        v = "0.2.0-dev.9"
+        rel = self.release(v)
+        helper = b"MZ" + os.urandom(500)
+        manifest = b'{"format":1,"helper":"win-x64/kiln.exe","sha256":"00","kiln":"0.2.0-dev.9"}\n'
+        extra = {
+            f"sdk/kiln-debug-inspect-{v}.zip": zip_bytes({"tools/debug-inspect/manifest.json": manifest,
+                                                          "tools/debug-inspect/win-x64/kiln.exe": helper}),
+            f"sdk/kiln-mcp-data-{v}.zip": zip_bytes({"bundle.json": b"{}"}),
+            "sdk/kiln-vscode-0.1.0.vsix": zip_bytes({"extension/package.json": b"{}"}),
+            "sdk/tools/debug-inspect/manifest.json": manifest,
+            "sdk/tools/debug-inspect/win-x64/kiln.exe": helper,
+        }
+        for name, data in extra.items():
+            os.makedirs(os.path.dirname(os.path.join(rel, name)), exist_ok=True)
+            with open(os.path.join(rel, name), "wb") as f:
+                f.write(data)
+        code, out, err = self.run_nexus(rel, "--only", "sdk")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("sdk/tools/debug-inspect/win-x64/kiln.exe", out)
+        self.assertNotIn("kiln-mcp-data", out)
+        code, out, err = self.run_nexus(rel, "--only", "sdk", "--publish")
+        self.assertEqual(code, 0, out + err)
+        files = self.zip_of("kiln-sdk")
+        self.assertEqual(sorted(files), ["Kiln.Sdk.0.2.0.nupkg", "README.txt", "kiln", "kiln-vscode-0.1.0.vsix",
+                                         "tools/debug-inspect/manifest.json", "tools/debug-inspect/win-x64/kiln.exe"])
+        self.assertEqual(files["tools/debug-inspect/win-x64/kiln.exe"], helper)
+        self.assertEqual(files["tools/debug-inspect/manifest.json"], manifest)
+        # the helper's zip without the folder it is made from: refused, not an SDK file without kiln debug's helper
+        rel = self.release("0.2.0-dev.10")
+        with open(os.path.join(rel, "sdk", "kiln-debug-inspect-0.2.0-dev.10.zip"), "wb") as f:
+            f.write(extra[f"sdk/kiln-debug-inspect-{v}.zip"])
+        with self.assertRaises(nexus.Fail) as e:
+            nexus.make_zip(rel, "sdk", "0.2.0-dev.10", self.tmp)
+        self.assertIn("tools/debug-inspect", str(e.exception))
+
     def test_a_nexus_zip_with_an_archive_inside_is_never_uploaded(self):
         # the SDK zip with a zip among sdk/'s files
         rel = self.release("0.2.0-dev.9")

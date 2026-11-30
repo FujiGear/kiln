@@ -4,8 +4,10 @@
 // review Q1: a late rebuild's JSON and file took 87 ms at 10,000 bound fields and 370 ms at 40,000 on the tick).
 // Header-only, without windows.h (host test: tests/registry_stage_review_test.cpp).
 #pragma once
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <exception>
 #include <functional>
 #include <mutex>
@@ -16,6 +18,7 @@ namespace kc::registry {
 
 class ReportWriter {
 public:
+    enum class Job { Stage, Plan, Assets, Gate };
     using Fail = std::function<void(const char* what)>;
     explicit ReportWriter(Fail fail = {}) : fail_(std::move(fail)) {}
     ReportWriter(const ReportWriter&) = delete;
@@ -30,23 +33,24 @@ public:
         }
         if (thread_.joinable()) thread_.join();
     }
-    // Runs fn on the thread; returns at once. Every fn writes the newest report (Runner's write_live_report), so a newer fn
-    // replaces one that has not started: a writer that falls behind writes the newest report once, never each in turn.
-    void post(std::function<void()> fn) {
+    // Coalesce jobs of the same kind in arrival order, so a busy stage cannot starve plans or refreshes.
+    void post(std::function<void()> fn, Job job = Job::Stage) {
         std::lock_guard lock(mu_);
-        pending_ = std::move(fn);
+        const auto queued = std::find_if(pending_.begin(), pending_.end(), [job](const auto& item) { return item.kind == job; });
+        if (queued == pending_.end()) pending_.push_back({job, std::move(fn)});
+        else queued->fn = std::move(fn);
         if (!thread_.joinable()) thread_ = std::thread([this] { run(); });
         cv_.notify_all();
     }
     // Waits until nothing is pending or running (tests).
     void wait_idle() {
         std::unique_lock lock(mu_);
-        idle_cv_.wait(lock, [this] { return !pending_ && !running_; });
+        idle_cv_.wait(lock, [this] { return pending_.empty() && !running_; });
     }
     // The same for at most `max`; false: something is still pending or running (kiln.content's exit step, which has 3 s).
     bool flush(std::chrono::milliseconds max) {
         std::unique_lock lock(mu_);
-        return idle_cv_.wait_for(lock, max, [this] { return !pending_ && !running_; });
+        return idle_cv_.wait_for(lock, max, [this] { return pending_.empty() && !running_; });
     }
     size_t runs() const {
         std::lock_guard lock(mu_);
@@ -54,13 +58,17 @@ public:
     }
 
 private:
+    struct Pending {
+        Job kind;
+        std::function<void()> fn;
+    };
     void run() {
         std::unique_lock lock(mu_);
         for (;;) {
-            cv_.wait(lock, [this] { return bool(pending_) || stopping_; });
-            if (!pending_) return;  // stopping, nothing pending
-            std::function<void()> fn = std::move(pending_);
-            pending_ = nullptr;
+            cv_.wait(lock, [this] { return !pending_.empty() || stopping_; });
+            if (pending_.empty()) return;  // stopping, nothing pending
+            auto fn = std::move(pending_.front().fn);
+            pending_.pop_front();
             running_ = true;
             lock.unlock();
             try {
@@ -73,14 +81,14 @@ private:
             lock.lock();
             running_ = false;
             ++runs_;
-            if (!pending_) idle_cv_.notify_all();
+            if (pending_.empty()) idle_cv_.notify_all();
         }
     }
     Fail fail_;
     mutable std::mutex mu_;
     std::condition_variable cv_, idle_cv_;
     std::thread thread_;
-    std::function<void()> pending_;
+    std::deque<Pending> pending_;
     bool running_ = false, stopping_ = false;
     size_t runs_ = 0;
 };

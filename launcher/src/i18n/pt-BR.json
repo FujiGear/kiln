@@ -207,6 +207,7 @@
       "radiusRange": "Raio: de 1 a 2000 m.",
       "pickDeny": "Escolha o que a zona recusa: {actions}.",
       "ownersMax": "No máximo 64 donos.",
+      "healRange": "Cura: de {min} a {max} % da vida de um jogador a cada 2 s.",
       "centreFromMap": "Centro tirado do mapa",
       "centreFromMapDetail": "Dê um nome à zona e escolha o que ela recusa.",
       "saved": "{name} salva",
@@ -257,7 +258,47 @@
       "addOwner": "Adicionar um dono pelo SteamID64",
       "adminsToo": "Admins também podem agir dentro",
       "saveZone": "Salvar zona",
-      "addZone": "Adicionar zona"
+      "addZone": "Adicionar zona",
+      "pvp": {
+        "safe": "Zona segura",
+        "arena": "Zona PvP"
+      },
+      "kind": {
+        "label": "Tipo de zona",
+        "pvpText": "Os jogadores podem lutar entre si aqui. Nada mais muda.",
+        "safeBoth": "Sem PvP. Cura os jogadores dentro; os inimigos os deixam em paz.",
+        "safeHeal": "Sem PvP. Cura os jogadores dentro.",
+        "safeCalm": "Sem PvP. Os inimigos deixam em paz os jogadores dentro.",
+        "safePlain": "Sem PvP: os jogadores não podem se ferir aqui.",
+        "custom": "Personalizada",
+        "customText": "Escolha você o que a zona recusa, de quem ela é e todo o resto.",
+        "advanced": "Avançado…"
+      },
+      "fx": {
+        "title": "Para os jogadores dentro",
+        "heal": "Curar os jogadores dentro",
+        "healHint": "{n} % da vida deles a cada 2 s",
+        "healRate": "Vida recuperada a cada 2 s",
+        "calm": "Os inimigos deixam os jogadores em paz",
+        "calmHint": "Os chefes também. Os inimigos continuam surgindo.",
+        "calmOff": "No momento os inimigos não são mantidos longe aqui.",
+        "calmOffWhy": "No momento os inimigos não são mantidos longe aqui: {reason}",
+        "heals": "cura",
+        "healsRate": "cura {n} %",
+        "calms": "tranquila",
+        "calmIdle": "tranquila (não funciona)",
+        "followsBase": "segue uma base",
+        "refuses": "recusa {deny}",
+        "refusesNothing": "Nada"
+      },
+      "pvpNote": {
+        "off": "O PvP está desligado neste servidor, então ninguém pode lutar aqui ainda.",
+        "offAsk": "O PvP está desligado neste servidor, então ninguém pode lutar aqui ainda. Um admin pode permitir na página “{page}”.",
+        "allow": "Permitir PvP nas zonas PvP",
+        "allowed": "O PvP agora é permitido nas zonas PvP.",
+        "everywhere": "O PvP está ligado em todo lugar, então esta zona não muda nada agora. Ela conta quando o PvP está em “{mode}”.",
+        "unavailable": "Não é possível ligar o PvP aqui: {reason}"
+      }
     },
     "history": {
       "waypointName": "Nomes de pontos de referência: de 1 a 40 caracteres.",
@@ -629,7 +670,11 @@
       "showEnemies": "Mostrar inimigos a até 80 m de cada jogador (pergunta ao servidor a cada 5 s)",
       "route": "Rota",
       "clearRoute": "Limpar rota",
-      "routeEmpty": "Clique em um marcador ou no mapa e escolha “Rota …” para medir a distância de um jogador ou de um ponto."
+      "routeEmpty": "Clique em um marcador ou no mapa e escolha “Rota …” para medir a distância de um jogador ou de um ponto.",
+      "altarOfBase": "{base} · altar {n} de {of}",
+      "showBase": "Mostrar base",
+      "altarsOther": "Outros Altares da Chama",
+      "dragHandle": "Ou arraste a alça no mapa."
     },
     "pick": {
       "rawToggle": "Avançado: colar um id bruto",
@@ -1239,6 +1284,17 @@
       "what": "O quê",
       "checkMore": "Verificar…",
       "noNodes": "Nenhum nó registrado"
+    },
+    "bases": {
+      "altarsCount": {
+        "one": "{count} altar",
+        "other": "{count} altares"
+      },
+      "altarsOf": "Altares da Chama de {name}",
+      "altarN": "Altar da Chama {n}/{of}",
+      "altarLevel": "Nível {level}",
+      "altarsNoList": "As posições e os níveis vêm com a lista de Altares da Chama: é preciso Kiln {version} ou mais novo no servidor e um cargo que possa lê-la.",
+      "sortByName": "Ordenar por nome"
     }
   },
   "deck": {
@@ -3407,6 +3463,9 @@
     "ownFolder": "Esta é a sua própria pasta, não uma cópia que o Kiln colocou: o Kiln muda só a configuração que você mudar aqui.",
     "none": "Sem configurações.",
     "openFile": "Abrir {file}",
+    "showInFolder": "Mostrar na pasta",
+    "shownInFolder": "Nenhum app abriu {file}, então ele é mostrado na pasta dele",
+    "noAppHint": "Para abrir {file} daqui, escolha um app padrão para esse tipo de arquivo nas configurações do sistema.",
     "noFileYet": "{file} ainda não existe: o Shroudtopia o cria na primeira inicialização do jogo com este perfil, ou quando você muda uma configuração aqui.",
     "notInGame": "O {file} que o ShroudForge usa ainda não está na pasta de mods do jogo: ele estará lá quando este perfil estiver ativo no jogo.",
     "titleOf": "Configurações de {name}",
@@ -4703,6 +4762,7 @@
     "tab": {
       "game": "Jogo",
       "proxy": "Proxy",
+      "launcher": "Launcher",
       "mods": "Mods do Kiln",
       "crash": "Travamentos",
       "ticks": "Estatísticas de tick",
@@ -6102,6 +6162,11 @@
       "opening": "Abrindo personagem…",
       "saved": "Salvo",
       "savedHint": "O save anterior está em Backups.",
+      "levelResets": {
+        "one": "Ao carregar o mundo, o jogo redefine o nível de {count} item: {items}.",
+        "other": "Ao carregar o mundo, o jogo redefine o nível de {count} itens: {items}."
+      },
+      "levelResetItem": "{item} {level} → {kept}",
       "gameOpenShort": "Jogo rodando: feche-o para salvar",
       "error": "Erro",
       "note": "Atenção",
@@ -6235,6 +6300,13 @@
         "one": "= base {base} + {count} melhoria",
         "other": "= base {base} + {count} melhorias"
       },
+      "levelFixed": "Definido pelo jogo: este item tem um só nível ({min}), mais as suas melhorias. Qualquer outro nível é redefinido ao carregar o mundo.",
+      "levelKept": "O jogo mantém os níveis {lo} a {hi}: a faixa deste item ({min} a {max}) mais as suas melhorias. Qualquer outro nível é redefinido ao carregar o mundo.",
+      "levelReset": "O nível {level} volta para {kept} ao carregar o mundo.",
+      "levelUseKept": "Usar {n}",
+      "levelModItem": "Um item de um mod: o editor não tem como saber quais níveis o jogo mantém para ele.",
+      "levelFixedPlain": "Definido pelo jogo: este item tem um só nível ({min}). Qualquer outro nível é redefinido ao carregar o mundo.",
+      "levelKeptPlain": "O jogo mantém os níveis {lo} a {hi} para este item. Qualquer outro nível é redefinido ao carregar o mundo.",
       "aboveItemMax": "acima do máximo deste item ({max}): o servidor corrige ao carregar, a menos que um mod tenha ampliado o limite",
       "upgradesHint": "A raridade define quantas melhorias o item aceita: nível máximo = nível base + raridade.",
       "invalidLevels": "Os níveis dos itens e as melhorias devem ser números inteiros de 0 a 255.",

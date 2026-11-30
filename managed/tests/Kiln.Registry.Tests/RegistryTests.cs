@@ -190,7 +190,7 @@ public class RegistryTests
     {
         // dev.32 J1c: an item's impact configs as items fields (a gem's damage and debuff duration, the buff a food gives, the bonus
         // of food and gear, a potion's restore), items 0.1.3; an impact's sphere radius and gravity factor, impacts 0.1.1
-        Assert.Equal("0.1.7", RegistrySchema.Versions["items"]);  // 0.1.4: the amounts of the buffs items apply; 0.1.5: bonus.fellDamage (TM2); 0.1.6: G11's read-only fields; 0.1.7: toolWear (G11b)
+        Assert.Equal("0.1.9", RegistrySchema.Versions["items"]);  // 0.1.4: the amounts of the buffs items apply; 0.1.5: bonus.fellDamage (TM2); 0.1.6: G11's read-only fields; 0.1.7: toolWear (G11b); 0.1.8: EMBER Q1a (glider, altarSlot, placed materials); 0.1.9: EMBER #10 (ammunition)
         foreach (var f in new[] { "items.gem.damage", "items.gem.debuffDuration", "items.buff.duration", "items.bonus.health", "items.bonus.stamina",
                                   "items.bonus.mana", "items.bonus.healthRegen", "items.bonus.staminaRegen", "items.bonus.manaRegen",
                                   "items.bonus.meleeDamage", "items.bonus.rangedDamage", "items.bonus.magicDamage", "items.restore.health",
@@ -209,6 +209,27 @@ public class RegistryTests
         Assert.Equal(typeof(ItemGem), typeof(ItemEntry).GetProperty("Gem")!.PropertyType);
         Assert.Equal(typeof(double), typeof(ImpactEntry).GetProperty("Radius")!.PropertyType);
         Assert.Equal(typeof(double), typeof(ImpactEntry).GetProperty("Gravity")!.PropertyType);
+    }
+
+    [Fact]
+    public void MovementRegistryIsTyped()
+    {
+        // 0.2.0-dev.32.1: the player templates' movement values (Jace's report, Appendix A "Player"): the step heights, the fall
+        // damage distances and the discovery range now (read at use from the template), the slope angles at restart (taken when a
+        // character is made), the steep floor angle and the slide values cautious (no game code reads them)
+        Assert.Equal(typeof(RegistryEntries<MovementEntry>), typeof(RegistryStage).GetProperty("Movement")!.PropertyType);
+        Assert.Equal("0.1.0", RegistrySchema.Versions["movement"]);
+        foreach (var f in new[] { "movement.stepHeight.voxels", "movement.stepHeight.props", "movement.fallDamage.start", "movement.fallDamage.lethal",
+                                  "movement.discoveryRange" })
+            Assert.Equal(RegistryApplies.Now, RegistrySchema.Find(f)!.Applies);
+        foreach (var f in new[] { "movement.slope.steepFloor", "movement.slope.sliding", "movement.slope.fallDamage", "movement.slope.slidingMaterial" })
+            Assert.Equal(RegistryApplies.Restart, RegistrySchema.Find(f)!.Applies);
+        Assert.Equal(RegistryApplies.WorldLoad, RegistrySchema.Find("movement.slide.maxUphillSpeed")!.Applies);
+        Assert.Equal(typeof(double), typeof(MovementStepHeight).GetProperty("Voxels")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(MovementEntry).GetProperty("DiscoveryRange")!.PropertyType);
+        Assert.NotNull(typeof(MovementSlope).GetProperty("Sliding")!.SetMethod);
+        Assert.Equal(typeof(MovementFallDamage), typeof(MovementEntry).GetProperty("FallDamage")!.PropertyType);
+        Assert.False(RegistrySchema.Find("movement.fallDamage.start")!.ReadOnly);
     }
 
     [Fact]
@@ -374,6 +395,33 @@ public class RegistryTests
         Assert.Equal("flameLevelMax", RegistrySchema.Find("balance.altarsPerFlameLevel")!.LengthField);
         Assert.Equal(RegistryOps.Indexed, RegistrySchema.Find("balance.altarsPerFlameLevel")!.Ops);
         Assert.True(RegistrySchema.Find("balance.flameLevelMax")!.ReadOnly);
+    }
+
+    // EMBER Q2: balance's other names (its page's "Other names"): playerLevelMax is xpCurve.levelMax, shroudTime is fogResistance;
+    // both names reach the same cells, and RegistrySchema.Find reads the other name as the field
+    [Fact]
+    public void BalanceAliasesAreTheSameFields()
+    {
+        var c = new FakeCells();
+        var b = new BalanceEntry(RegistryId.Game("balance"), c);
+        b.PlayerLevelMax = 120;
+        b.ShroudTime.Base = 300;
+        b.ShroudTime.PerFlameLevel = 30;
+        Assert.Equal(new[]
+        {
+            $"set {BalanceFields.XpCurveLevelMax:x8}[-1] = 120",
+            $"set {BalanceFields.FogResistanceBase:x8}[-1] = 300",
+            $"set {BalanceFields.FogResistancePerFlameLevel:x8}[-1] = 30",
+        }, c.Edits);
+        Assert.Equal(120, b.XpCurve.LevelMax);
+        Assert.Equal(300, b.FogResistance.Base);
+        Assert.Same(RegistrySchema.Find("balance.xpCurve.levelMax"), RegistrySchema.Find("balance.playerLevelMax"));
+        Assert.Same(RegistrySchema.Find("balance.fogResistance.base"), RegistrySchema.Find("balance.shroudTime.base"));
+        Assert.Same(RegistrySchema.Find("balance.fogResistance.perFlameLevel"), RegistrySchema.Find("balance.shroudTime.perFlameLevel"));
+        Assert.Null(RegistrySchema.Find("balance.shroudTime"));  // a struct is no field, under either name
+        Assert.Equal("0.1.4", RegistrySchema.Versions["balance"]);  // 0.1.4: EMBER Q1a (gemSalvage, fishing)
+        // one property per field carries its [RegistryField]: the other name's property does not
+        Assert.Null(typeof(BalanceEntry).GetProperty(nameof(BalanceEntry.PlayerLevelMax))!.GetCustomAttribute<RegistryFieldAttribute>());
     }
 
     [Fact]

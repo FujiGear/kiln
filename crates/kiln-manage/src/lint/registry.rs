@@ -58,12 +58,34 @@ fn fields() -> &'static Fields {
             include_str!("../../../../schema/registry/materials.json"),
             include_str!("../../../../schema/registry/terrainMaterials.json"),
             include_str!("../../../../schema/registry/spawns.json"),
+            // 0.2.0-dev.32.1: the player templates' movement values
+            include_str!("../../../../schema/registry/movement.json"),
         ] {
             let doc: serde_json::Value = serde_json::from_str(text).expect("shipped registry schema");
-            visit(&mut fields, doc["registry"].as_str().expect("registry name"), "", &doc["fields"], false);
+            let registry = doc["registry"].as_str().expect("registry name");
+            visit(&mut fields, registry, "", &doc["fields"], false);
+            aliases(&mut fields, registry, &doc["aliases"]);
         }
         fields
     })
+}
+
+/// A schema's other names of fields ("aliases", 0.2.0-dev.32.1, EMBER Q2: balance.playerLevelMax is xpCurve.levelMax,
+/// shroudTime.base is fogResistance.base): Kiln reads an edit naming one as that field, so it asks of a joined client what the
+/// field asks. A leaf alias names one field; a struct alias every leaf of a struct at the root, under its own name.
+fn aliases(out: &mut Fields, registry: &str, aliases: &serde_json::Value) {
+    for (alias, a) in aliases.as_object().into_iter().flatten() {
+        let Some(of) = a["of"].as_str() else { continue };
+        let under = format!("{of}.");
+        let rows: Vec<(String, Option<u8>)> = out
+            .iter()
+            .filter(|((r, path), _)| r == registry && (path == of || path.starts_with(&under)))
+            .map(|((_, path), need)| (format!("{alias}{}", &path[of.len()..]), *need))
+            .collect();
+        for (path, need) in rows {
+            out.entry((registry.into(), path)).or_insert(need);
+        }
+    }
 }
 
 /// What a field's edit asks of a joined client (its "joinedClient"): 0 none, 1 Kiln, 2 the mod; None: no claim (read-only,

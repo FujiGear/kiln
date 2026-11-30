@@ -22,7 +22,10 @@ Files (each a zip: Nexus takes archives; the zip keeps the AppImage's executable
   server            optional  "Kiln server pack"          runtime/kiln-server-<v>.zip as it is (no zip around it: it is
                                                           the archive server owners unzip into the server folder);
                                                           skipped for a folder without it (releases before the pack)
-  sdk               optional  "Kiln SDK (mod authors)"    nupkgs, kiln, kiln.exe, the VS Code extension
+  sdk               optional  "Kiln SDK (mod authors)"    nupkgs, kiln, kiln.exe, the VS Code extension and kiln debug's
+                                                          Windows helper as sdk/tools/debug-inspect/ (unpacked: never
+                                                          kiln-debug-inspect-<v>.zip); never kiln-mcp-data-<v>.zip
+                                                          (kiln mcp downloads it)
 The launchers are always the Nexus build: the same launcher without its self-update (Nexus Mods does not allow
 programs that update themselves); a folder without nexus/ is refused. Their zips and the SDK's carry nexus/README.txt
 (no self-update, new versions on the Kiln page), never the folder's README.txt. A new launcher version archives the
@@ -211,9 +214,23 @@ def members(folder, kind, version):
         return [(server_pack(folder, version), None, False)]
     if kind == "sdk":
         # the files at sdk/'s top only: sdk/feed/ (the NuGet feed, served from frostdev.io) and sdk/api/ (the API
-        # reference, ~1,300 files) are folders for a web server, not for the zip
-        return [(os.path.join(sdk, n), None, n == "kiln") for n in sorted(os.listdir(sdk))
-                if os.path.isfile(os.path.join(sdk, n))] + [(readme, "README.txt", False)]
+        # reference, ~1,300 files) are folders for a web server, not for the zip. No archive goes in (0.2.0-dev.32's SDK
+        # file was refused for two): kiln debug's helper goes in as the folder its zip is made from,
+        # sdk/tools/debug-inspect/ (where kiln looks next to itself), and the MCP data zip stays out (kiln mcp downloads it
+        # into the data folder's cache; GitHub and frostdev.io carry it)
+        left_out = {f"kiln-debug-inspect-{version}.zip", f"kiln-mcp-data-{version}.zip"}
+        out = [(os.path.join(sdk, n), None, n == "kiln") for n in sorted(os.listdir(sdk))
+               if os.path.isfile(os.path.join(sdk, n)) and n not in left_out]
+        helper = os.path.join(sdk, "tools", "debug-inspect")
+        if os.path.isfile(os.path.join(helper, "manifest.json")):
+            for root, dirs, names in os.walk(helper):
+                dirs.sort()
+                out += [(os.path.join(root, n), os.path.relpath(os.path.join(root, n), sdk).replace(os.sep, "/"), False)
+                        for n in sorted(names)]
+        elif os.path.isfile(os.path.join(sdk, f"kiln-debug-inspect-{version}.zip")):
+            raise Fail(f"sdk/kiln-debug-inspect-{version}.zip without sdk/tools/debug-inspect/manifest.json: the SDK file "
+                       "carries the helper's folder, never its zip (Nexus cannot scan an archive inside an archive)")
+        return out + [(readme, "README.txt", False)]
     raise Fail(f"unknown kind {kind}")
 
 

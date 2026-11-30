@@ -280,17 +280,19 @@ impl Tool {
 /// - Windows: by its path, which the held handle (shared for reading only) keeps from being written, renamed or deleted
 ///   until the process has started.
 /// - Elsewhere (macOS, where no game runs): by its path; the hash was checked just before.
+/// - Either way it is a program of the host: it gets the launcher's environment without the AppImage's entries
+///   (crate::hostenv, kiln#164).
 fn start_command(exe: &Path, held: &std::fs::File, elf: bool) -> std::process::Command {
     #[cfg(target_os = "linux")]
     if elf {
         use std::os::fd::AsRawFd as _;
         use std::os::unix::process::CommandExt as _;
-        let mut cmd = std::process::Command::new(format!("/proc/self/fd/{}", held.as_raw_fd()));
+        let mut cmd = crate::hostenv::command(format!("/proc/self/fd/{}", held.as_raw_fd()));
         cmd.arg0(exe);
         return cmd;
     }
     let _ = (held, elf);
-    std::process::Command::new(exe)
+    crate::hostenv::command(exe)
 }
 
 /// Opens the helper for reading. Windows: shared for reading only, so it cannot be written, renamed or deleted while

@@ -929,6 +929,10 @@ KilnResult KILN_CALL t_apply_json(KilnOwner owner, KilnStr text, KilnStr source,
     if (!text.ptr) return KILN_ERR_INVALID_ARGUMENT;
     if (!tick()) return KILN_ERR_WRONG_THREAD;
     if (!g_ready.load()) return KILN_ERR_UNAVAILABLE;
+    // this application's own cost for its line (the "since boot" counters are the whole process's; EMBER #3)
+    const auto t0 = std::chrono::steady_clock::now();
+    const WriteStats w0 = write_stats();
+    const uint64_t f0 = store_flush_count();
     ApplyResult r;
     std::string src = str(source);
     if (src.empty()) src = owner_label(owner);
@@ -960,8 +964,11 @@ KilnResult KILN_CALL t_apply_json(KilnOwner owner, KilnStr text, KilnStr source,
     copy_out(apply_result_json(r), report, cap, len);
     if (!ok) return KILN_ERR_INVALID_ARGUMENT;
     const WriteStats ws = write_stats();
-    LOGI("%s: %u change(s), %zu error(s) (writes since boot: %llu writable, %llu read-only pages, %llu VirtualProtect pairs)",
-         src.c_str(), r.applied, r.errors.size(), (unsigned long long)ws.direct, (unsigned long long)ws.unprotected,
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    LOGI("%s: %u change(s), %zu error(s) in %.1f ms: %llu write batch(es), %llu VirtualProtect pair(s) (writes since boot: %llu writable, "
+         "%llu read-only pages, %llu VirtualProtect pairs)",
+         src.c_str(), r.applied, r.errors.size(), ms, (unsigned long long)(store_flush_count() - f0),
+         (unsigned long long)(ws.protect_calls - w0.protect_calls), (unsigned long long)ws.direct, (unsigned long long)ws.unprotected,
          (unsigned long long)ws.protect_calls);
     for (size_t i = 0; i < r.errors.size() && i < 8; ++i) LOGW("%s: %s", src.c_str(), r.errors[i].c_str());
     return KILN_OK;

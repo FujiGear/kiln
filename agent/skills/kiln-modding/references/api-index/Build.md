@@ -170,7 +170,7 @@ enum: Write, Dig, Add, Flatten, Smooth, Paint, Replace, Paste, PlaceProp, Remove
 - `Code { get; } -> int` — The kiln.build result code behind the failure; 0 when the exception did not come from one.
 
 ## BuildFlags — How a Kiln edit may act.
-enum: None, RespectZones, InBases, AllowAltars, Unloaded, DryRun, Transient
+enum: None, RespectZones, InBases, AllowAltars, Unloaded, DryRun, Transient, GameSave `upcoming`
 
 ## BuildOptions — Optional settings of an edit.
 - `Actor { get; init; } -> EntityId` — The player the edit is for (zones with `BuildFlags.RespectZones`, journal owner, events); none = Kiln itself.

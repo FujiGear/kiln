@@ -92,7 +92,9 @@ export function installCreatures(w: MockWorld) {
       const raid = { zone: null, place: null, everyMinutes: null, ...r };
       const i = raids.findIndex((x) => x.id === raid.id);
       if (i >= 0) raids[i] = raid; else raids.push(raid);
-      return raidsList();
+      // a raid on a calm zone is kept, with a warning (Kiln.Admin Ops.Raids.cs, 0.2.0-dev.32.1)
+      const calm = raid.zone ? (w.zones as Any[]).find((z) => z.name.toLowerCase() === String(raid.zone).toLowerCase() && z.calm) : null;
+      return calm ? { ...raidsList(), warning: `zone '${calm.name}' is a calm zone: the raid's creatures leave the players inside it alone` } : raidsList();
     },
     op_raids_remove: (req: Obj) => { const i = raids.findIndex((x) => x.id === req.id); if (i >= 0) raids.splice(i, 1); return raidsList(); },
     op_raid_launch: (req: Obj) => {

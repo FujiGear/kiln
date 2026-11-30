@@ -27,7 +27,7 @@
   },
   "$defs": {
     "select": {
-      "description": "Which entries: an id, a case-insensitive glob over ids (game:material_*), or an old debug-name selector, as a plain string or as {\"id\": ...}; the object form also takes where: conditions on the entry's fields; has / hasNot: traits.",
+      "description": "Which entries: an id, a case-insensitive glob over ids (game:material_*), or an old debug-name selector, as a plain string or as {\"id\": ...}; the object form also takes where: conditions on the entry's fields; has / hasNot: traits, and in the registries whose entries are templates the template's components as component:<kind> (the kind's name in the template view, component:inventoryCraftingStock).",
       "anyOf": [
         {
           "type": "string",
@@ -197,7 +197,15 @@
             "restore.health",
             "restore.mana",
             "restore.healthShare",
-            "restore.manaGain"
+            "restore.manaGain",
+            "glider.acceleration",
+            "glider.dragForward",
+            "glider.dragSideways",
+            "glider.dragVertical",
+            "glider.yawSpeed",
+            "glider.pitchSpeed",
+            "glider.rollSpeed",
+            "altarSlot"
           ]
         },
         "fieldIndexed": {
@@ -1090,7 +1098,36 @@
             "unlockCost.advanced",
             "unlockCost.advancedFrom",
             "salvage.start",
-            "salvage.end"
+            "salvage.end",
+            "gemSalvage",
+            "fishing.veryEasy.advancedMinigame",
+            "fishing.veryEasy.fewerRounds",
+            "fishing.veryEasy.rodStrength",
+            "fishing.veryEasy.rodEndurance",
+            "fishing.veryEasy.quickTimeEvents",
+            "fishing.easy.advancedMinigame",
+            "fishing.easy.fewerRounds",
+            "fishing.easy.rodStrength",
+            "fishing.easy.rodEndurance",
+            "fishing.easy.quickTimeEvents",
+            "fishing.normal.advancedMinigame",
+            "fishing.normal.fewerRounds",
+            "fishing.normal.rodStrength",
+            "fishing.normal.rodEndurance",
+            "fishing.normal.quickTimeEvents",
+            "fishing.hard.advancedMinigame",
+            "fishing.hard.fewerRounds",
+            "fishing.hard.rodStrength",
+            "fishing.hard.rodEndurance",
+            "fishing.hard.quickTimeEvents",
+            "fishing.veryHard.advancedMinigame",
+            "fishing.veryHard.fewerRounds",
+            "fishing.veryHard.rodStrength",
+            "fishing.veryHard.rodEndurance",
+            "fishing.veryHard.quickTimeEvents",
+            "playerLevelMax",
+            "shroudTime.base",
+            "shroudTime.perFlameLevel"
           ]
         },
         "fieldIndexed": {
@@ -3165,6 +3202,63 @@
         }
       }
     },
+    "movement": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "stepHeight.voxels",
+            "stepHeight.props",
+            "fallDamage.start",
+            "fallDamage.lethal",
+            "discoveryRange",
+            "slope.steepFloor",
+            "slope.sliding",
+            "slope.fallDamage",
+            "slope.slidingMaterial",
+            "slide.downhillFactor",
+            "slide.downhillAcceleration",
+            "slide.lateralAcceleration",
+            "slide.uphillAcceleration",
+            "slide.maxUphillSpeed"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the movement registry (docs/kiln/modding/registries/movement.md).",
+          "properties": {
+            "registry": {
+              "const": "movement"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/movement/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          }
+        }
+      }
+    },
     "declared": {
       "type": "object",
       "additionalProperties": false,
@@ -3280,6 +3374,9 @@
         },
         {
           "$ref": "#/$defs/spawns/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/movement/$defs/edit"
         },
         {
           "$ref": "#/$defs/declared"

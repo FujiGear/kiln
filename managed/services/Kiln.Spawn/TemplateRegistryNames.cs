@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The names of the registries keyed by templates (creatures, impacts, storage, spawns; arsenals and drop tables, which are
+// The names of the registries keyed by templates (creatures, impacts, storage, spawns, movement; arsenals and drop tables, which are
 // named after a template that uses them) and of the template view's entries (since 0.2.0-dev.32, lane displayname-reg;
 // docs/kiln/modding/display-names.md): a Kiln id is the template's debug name in lower case (game:template_<first 8 hex
 // digits of its GUID> without one, game:<name>~<GUID8> for a later template of a name already held), and the name is
@@ -11,7 +11,7 @@ namespace Kiln;
 internal static class TemplateRegistryNames
 {
     /// <summary>The registries and views whose entries are templates, or named after one.</summary>
-    internal static readonly string[] Registries = ["creatures", "impacts", "storage", "spawns", "arsenals", "drops", "template"];
+    internal static readonly string[] Registries = ["creatures", "impacts", "storage", "spawns", "movement", "arsenals", "drops", "template"];  // movement: 0.2.0-dev.32.1
 
     /// <summary>Puts the resolvers into Kiln.Api's table (Kiln.Spawn's start; Kiln.Api's DisplayNames.Entry before it).</summary>
     internal static void Register()

@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+// Items.Transfers over a made-up kiln.items v3 table (EMBER #1): Available follows kiln.items' live answer (a server-world
+// transaction that did not check out turns the hooks off until a restart, and Available said true all the same), the
+// sort's keep (SortKeepsAvailable, TransferKinds.Sort) and what the rules hand kiln.items. The hooks themselves are
+// native/services/items/tests/move_test.cpp (the fake inventory world) and xfer_logic_test.cpp (the decisions).
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Kiln;
+using Xunit;
+
+namespace Kiln.ItemsTests;
+
+// swaps Items' table for a made-up one: never at the same time as another test that does
+[Collection("items table")]
+public sealed unsafe class TransferRulesTests : IDisposable
+{
+    private sealed class Backend(params string[] features) : IKilnBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => features.Contains(name);
+        public nint Service(string name, uint minVersion) => 0;
+        public void Log(ulong owner, LogLevel level, string text) { }
+    }
+
+    private static byte _hooks = 1;
+    private static uint _reserved = 1;
+    private static string _detail = "";
+    private static readonly List<ItemsNative.TransferRule> Rules = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Move(ulong owner, ItemsNative.MoveRequest* request,
+        delegate* unmanaged[Cdecl]<ItemsNative.MoveResult*, void*, void> callback, void* user, ulong* ticket) => ItemsNative.InvalidArgument;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Status2(ItemsNative.Status2* s)
+    {
+        s->TransferHooks = _hooks;
+        s->Reserved = _reserved;
+        var bytes = System.Text.Encoding.UTF8.GetBytes(_detail);
+        for (var i = 0; i < bytes.Length && i < 159; i++) s->Detail[i] = bytes[i];
+        return ItemsNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int RuleAdd(ulong owner, ItemsNative.TransferRule* rule, ulong* handle)
+    {
+        Rules.Add(*rule);
+        *handle = (ulong)Rules.Count;
+        return ItemsNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int End(ulong handle) => ItemsNative.Ok;
+
+    private static readonly BindingFlags Statics = BindingFlags.Static | BindingFlags.NonPublic;
+    private readonly FieldInfo[] _fields = new[] { "_table", "_v3" }.Select(n => typeof(Items).GetField(n, Statics)!).ToArray();
+    private readonly object?[] _previous;
+    private readonly IKilnBackend _was = Kiln.Backend.Current;
+    private readonly ItemsNative.TableV3* _t;
+
+    private static readonly SlotId Locked = SlotId.Of(new EntityId(4001), 5);
+    private static readonly EntityId Chest = new(5000);
+
+    public TransferRulesTests()
+    {
+        _previous = _fields.Select(f => f.GetValue(null)).ToArray();
+        _t = (ItemsNative.TableV3*)NativeMemory.AllocZeroed((nuint)sizeof(ItemsNative.TableV3));
+        _t->V2.V1.Header = new ServiceHeader { Size = (uint)sizeof(ItemsNative.TableV3), Version = 3 };
+        _t->Move = &Move;
+        _t->GetStatus2 = &Status2;
+        _t->TransferRuleAdd = &RuleAdd;
+        _t->TransferEnd = &End;
+        _fields[0].SetValue(null, Pointer.Box(_t, typeof(ItemsNative.Table*)));
+        _fields[1].SetValue(null, null);
+        Kiln.Backend.Current = new Backend("items.transfer", "items.transaction");
+        (_hooks, _reserved, _detail) = (1, ItemsNative.HasCheckedMove | ItemsNative.HasSortKeep, "");
+        Rules.Clear();
+    }
+
+    public void Dispose()
+    {
+        Kiln.Backend.Current = _was;
+        for (var i = 0; i < _fields.Length; i++) _fields[i].SetValue(null, _previous[i]);
+        NativeMemory.Free(_t);
+    }
+
+    [Fact]
+    public void Available_is_false_once_kiln_items_turned_the_hooks_off_and_the_status_says_why()
+    {
+        Assert.True(Items.Transfers.Available);
+        // EMBER #1: kiln.items turned its hooks off (a server-world transaction that did not check out); Available said
+        // true all the same, and Keep went on returning rules that did nothing
+        (_hooks, _detail) = (0, "the transfer hooks pass through until a restart: a server-world transaction did not check out (its Inventory accessor is not the world's Inventory component type)");
+        Assert.False(Items.Transfers.Available);
+        Assert.False(Items.Transfers.SortKeepsAvailable);
+        Assert.Contains("Inventory accessor", Items.Transfers.Status()!.Detail);
+    }
+
+    [Fact]
+    public void SortKeepsAvailable_reads_kiln_items_sort_bit()
+    {
+        Assert.True(Items.Transfers.SortKeepsAvailable);
+        _reserved = ItemsNative.HasCheckedMove;  // a build without the sort's hook points, or a Kiln before 0.2.0-dev.32.1
+        Assert.False(Items.Transfers.SortKeepsAvailable);
+        Assert.True(Items.Transfers.Available);  // quick stack and move all still keep
+    }
+
+    [Fact]
+    public void A_keep_rule_covers_the_sort_by_default_and_the_sort_kind_is_its_own_bit()
+    {
+        // native: KILN_TRANSFER_SORT 4, KILN_ITEMS_HAS_SORT_KEEP 0x02
+        Assert.Equal((4, 4u, 2u), ((int)TransferKinds.Sort, ItemsNative.TransferSort, ItemsNative.HasSortKeep));
+        using var any = Items.Transfers.Keep(Locked);
+        using var sort = Items.Transfers.Keep(Locked, TransferKinds.Sort);
+        using var item = Items.Transfers.KeepItem(new ItemId(0x1111), Chest, TransferKinds.QuickStack | TransferKinds.Sort);
+        Assert.Equal(new uint[] { 3, 4, 5 }, Rules.Select(r => r.Kinds).ToArray());
+        Assert.Equal((ItemsNative.RuleKeepSlot, Locked.Value), (Rules[1].Type, Rules[1].Slot));
+    }
+
+    [Fact]
+    public void A_deny_of_the_sort_alone_is_refused_at_the_call()
+    {
+        var e = Assert.Throws<ArgumentException>(() => Items.Transfers.Deny(Chest, TransferKinds.Sort));
+        Assert.Equal("kinds", e.ParamName);
+        Assert.Empty(Rules);
+        using var deny = Items.Transfers.Deny(Chest, TransferKinds.QuickStack | TransferKinds.Sort);  // the sort's bit is ignored by a deny
+        Assert.Single(Rules);
+    }
+}

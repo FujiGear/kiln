@@ -199,6 +199,23 @@ void own_mod_models(const std::filesystem::path& root) {
     std::ofstream(mf) << json{{"entries", json::array()}};
     fs::last_write_time(mf, stamp + std::chrono::seconds(1));
     check(!accepted(own), "hot reload removes a model declaration from the cache");
+
+    // review of Codex R5-06: a kiln.mod.json saved as UTF-16 LE with its BOM (PowerShell 5's `>` and Out-File), JSONC, is
+    // the mod Kiln.Host loads (File.ReadAllText): its folder is found by that id, as the registry's discovery finds it
+    const std::string wide_guid = "71111111-2222-4333-8444-555555555555";
+    {
+        const auto folder = root / "wide-folder";
+        fs::create_directories(folder / "assets");
+        const std::string text = "{\"id\": \"wide\", \"name\": \"Wide\", // saved by a shell\n \"version\": \"1.0.0\",}";
+        std::string bytes = "\xff\xfe";
+        for (char c : text) bytes += c, bytes += '\0';
+        std::ofstream(folder / "kiln.mod.json", std::ios::binary) << bytes;
+        std::ofstream(folder / "assets/assets.json")
+            << json{{"entries", json::array({json{{"kind", "resource"}, {"type", "keen::RenderModel"}, {"guid", wide_guid}}})}};
+    }
+    const std::string wide = "wide";
+    set_kitbash_mod(&wide);
+    check(accepted(wide_guid), "a UTF-16 kiln.mod.json with its BOM names its mod's folder (its declared model is accepted)");
     g_api = nullptr;
 }
 }

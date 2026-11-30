@@ -623,11 +623,38 @@ pub async fn app_locales() -> Result<LocaleFiles, Error> {
     crate::state::blocking(|| Ok(read_locales(&crate::state::dirs()?.root.join("locales")))).await
 }
 
-/// Opens a folder, or shows a file selected in its folder. `path` relative (a found mod's game-relative path) is under
-/// `base` (the game folder); a path that is gone opens its nearest existing parent folder (reveal.rs).
+/// "Open folder", "Show in folder": opens a folder, or shows a file selected in its folder. `path` relative (a found
+/// mod's game-relative path) is under `base` (the game folder); a path that is gone opens its nearest existing parent
+/// folder (reveal.rs). On Linux it answers when the desktop's opener has ended (a few seconds at most), with its error
+/// when none showed it (kiln#164).
 #[tauri::command]
 pub async fn app_open_path(path: String, base: Option<String>) -> Result<(), Error> {
-    crate::reveal::open(base.as_deref(), &path)
+    tauri::async_runtime::spawn_blocking(move || crate::reveal::open(base.as_deref(), &path, crate::reveal::Ask::Show).map(|_| ()))
+        .await
+        .map_err(|e| Error::new(ErrorCode::Internal, format!("worker failed: {e}")))?
+}
+
+/// What "Open <file>" did (`app_open_file`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedFile {
+    /// No app opened the file (none is set for its type, or each opener failed): it is shown selected in its folder
+    /// instead, and the front end says so.
+    pub shown_in_folder: bool,
+}
+
+/// "Open <file>" (the Settings window's Open shroudtopia.json / extended.mod.json; kiln#164 follow-up, 0.2.0-dev.32.1):
+/// the file in the desktop's default app for its type (Linux xdg-open, kde-open/kde-open5 on KDE, gio open; Windows
+/// ShellExecuteEx "open"; macOS open), and when none took it, shown selected in its folder as `app_open_path` shows it.
+/// A folder, or a file that is gone (its nearest folder), opens as with `app_open_path`. Errors as `app_open_path`, and
+/// `refused` for a file that is not a settings or text file (reveal::opens_in_app: the path comes from the window, and
+/// the desktop's "open" would run a program, script or shortcut).
+#[tauri::command]
+pub async fn app_open_file(path: String, base: Option<String>) -> Result<OpenedFile, Error> {
+    tauri::async_runtime::spawn_blocking(move || crate::reveal::open(base.as_deref(), &path, crate::reveal::Ask::Open))
+        .await
+        .map_err(|e| Error::new(ErrorCode::Internal, format!("worker failed: {e}")))?
+        .map(|s| OpenedFile { shown_in_folder: s == crate::reveal::Shown::InFolder })
 }
 
 #[tauri::command]
@@ -711,7 +738,7 @@ fn discord_scheme_registered() -> bool {
 fn open_checked(target: &std::ffi::OsStr) -> Result<(), Error> {
     #[cfg(not(windows))]
     {
-        let mut child = kiln_manage::hostenv::command("xdg-open").arg(target)
+        let mut child = kiln_manage::hostenv::desktop_command("xdg-open").arg(target)
             .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
             .spawn().map_err(|e| Error::new(ErrorCode::Unsupported, format!("could not open it: {e}")))?;
         let until = std::time::Instant::now() + std::time::Duration::from_secs(3);

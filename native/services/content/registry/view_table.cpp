@@ -17,6 +17,7 @@
 #include "services/kiln_types.h"
 #include "stage.h"
 #include "view_service.h"
+#include "view_snapshot.h"
 
 namespace kc::registry::views {
 
@@ -52,24 +53,18 @@ bool list_keys(uint32_t type, std::vector<KilnAssetKey>* out) {
     return true;
 }
 
-// Codex R4-02: a resource's bytes copied under the store lock, for a read that hands each value over as it is made (column,
-// elements): a batch converts and charges each value before the next is read, and a conversion may list another view (its own
-// reads take the store lock after a listing's lock) or derive a kind's catalog, so none runs under the store lock. Every offset in
-// the bytes is self-relative: rbytes reads the copy as it reads the resident resource (the registry's model reads copies too).
-bool copy_of(const KilnAssetKey& key, std::vector<uint8_t>* out, std::string* why) {
-    const KilnAssetsApi* a = assets();
-    if (!a) return *why = "kiln.assets is not available", false;
-    std::lock_guard lock(store_mutex());  // never a half-written slot of a pack application
-    const void* p = nullptr;
-    size_t n = 0;
-    if (a->resource_data(&key, &p, &n) != KILN_OK || !p) return *why = "the resource is not resident", false;
-    out->assign(static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n);
-    return true;
+ResourceSpan borrow_resource(const KilnAssetsApi& a, const KilnAssetKey& key, std::string* why) {
+    ResourceSpan span;
+    if (a.resource_data(&key, &span.data, &span.size) != KILN_OK || !span.data)
+        return *why = "the resource is not resident", ResourceSpan{};
+    return span;
 }
 
 ServiceEnv make_env() {
     ServiceEnv e;
     e.ready = [](std::string* why) {
+        // A reentrant pack callback must not take a view lock while its caller still owns the store.
+        if (store_locked_here()) return *why = "registry views are unavailable while this thread holds the content store lock", false;
         const auto p = stage::runner().phase();
         if (p == stage::Phase::Start || p == stage::Phase::WorldLoad) return assets() != nullptr || (*why = "kiln.assets does not serve the game's resources here", false);
         return *why = "the game's resources are not loaded yet (views open once Kiln's registry stage has run)", false;
@@ -147,19 +142,25 @@ ServiceEnv make_env() {
     // handed over as it is made (a batch converts and charges it before the next is read)
     e.column = [](const KilnAssetKey& key, const std::string& type, const std::string& list, const std::string& rest, const Each& each,
                   std::string* why, Budget* budget) {
-        std::vector<uint8_t> bytes;
-        rbytes::Node root;
-        if (!copy_of(key, &bytes, why) || !rbytes::root(bytes.data(), bytes.size(), type, &root, why)) return false;
-        return rbytes::column(root, list, rest, each, why, budget);  // the copy: each value converted with the store lock released
+        const KilnAssetsApi* a = assets();
+        if (!a) return *why = "kiln.assets is not available", StreamResult::Failed;
+        const auto decode = [&](const rbytes::Node& root, const Each& emit, json*, bool*, std::string* error, Budget* guard) {
+            return rbytes::column(root, list, rest, emit, error, guard);
+        };
+        json unused;
+        bool listed = false;
+        return stream_resource(store_mutex(), [&](auto* error) { return borrow_resource(*a, key, error); }, type, decode, each, &unused,
+                               &listed, why, budget);
     };
-    // Codex R4-02: a list read whole, one element at a time (rbytes::elements), from a copy as the column's
     e.elements = [](const KilnAssetKey& key, const std::string& type, const std::string& path, const Each& each, json* out, bool* listed,
                     std::string* why, Budget* budget) {
-        *listed = false;
-        std::vector<uint8_t> bytes;
-        rbytes::Node root;
-        if (!copy_of(key, &bytes, why) || !rbytes::root(bytes.data(), bytes.size(), type, &root, why)) return false;
-        return rbytes::elements(root, path, each, out, listed, why, budget);
+        const KilnAssetsApi* a = assets();
+        if (!a) return *why = "kiln.assets is not available", StreamResult::Failed;
+        const auto decode = [&](const rbytes::Node& root, const Each& emit, json* value, bool* is_list, std::string* error, Budget* guard) {
+            return rbytes::elements(root, path, emit, value, is_list, error, guard);
+        };
+        return stream_resource(store_mutex(), [&](auto* error) { return borrow_resource(*a, key, error); }, type, decode, each, out, listed, why,
+                               budget);
     };
     // Codex R4-02: the kinds a member holds, from the variants' tags (rbytes::kinds)
     e.kinds = [](const KilnAssetKey& key, const std::string& type, const std::string& path, std::unordered_map<std::string, uint32_t>* held,

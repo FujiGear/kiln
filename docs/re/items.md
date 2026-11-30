@@ -247,6 +247,50 @@ docs/kiln/services/content.md "Rarity, level and perks of new gear").
 `PerkContainerNew` unchanged, after a restart under a one-level definition. The clamp above fits, but its other write (attribute
 `0x638a979a`) did not show in `Level`'s second slot (still 55), so which function did it was not confirmed.
 
+### Levels the game keeps (the Save Editor's rule; report KR-G6JR, 2026-11-30) **[dis] [data] [rt]**
+A player set custom levels on crafted armour and eternal spells in the Save Editor (Kiln 31.29); the editor saved them and
+the game reset them at once. Server 26430253 `f0d824be…` and client 26430625 `5d9ef2f1…` (the player's build), static reads
+of the exes only; listings in `dev32/out/fix-save-levels/re/` (`srv_rebalance.asm`, `cli_rebalance.asm`).
+- **The rule** is `rebalance_perks_and_level` (`0x1acba0` [`0x40b8a0`]), the same code in both exes: current = Level's
+  `0x724bf568` value (`r12d`), unlocked = `PerkContainerNew.unlockedPerks`; `base = current - unlocked` (unsigned `sub`),
+  `cmp base, ItemInfo+0x674; jb` → minLevel, else `cmova` maxLevel (`+0x678`); **level = unlocked + clamp(base, minLevel,
+  maxLevel)** (`0x1ace43`..`0x1ace65` [`0x40bb43`..]). Only when that differs from the current value it writes current
+  (`0x1acee8`) and Level's second slot (`0x638a979a`) = availablePerks + the unclamped base (`0x1acf6b`): that is why the lab
+  above saw the second slot stay. Then it adds `PideRebalanced` (`0xD0E95C4A`, a 1-byte tag, `0x1acfb4`). A level below
+  the upgrades wraps (unsigned) and ends at maxLevel + upgrades.
+- **The upgrades count only for a type with perks** (review of this section, 2026-11-30): `unlocked` (`sil`) is zeroed at
+  `0x1accbf` [`0x40b9bf`] and only set from the perk containers after `cmp dword [ItemInfo+0x658], 0; je 0x1acdfc`
+  (`perkIds[0]`, `0x1acccb`..`0x1accdb` [`0x40b9cb`..`0x40b9db`]); with `perkIds[0]` empty it stays 0, so **level =
+  clamp(current, minLevel, maxLevel)** whatever `PerkContainerNew` holds. 70 HasPIDE types with a level have no perks
+  (Equipment 29: starter armour, the Wooden Shield; WeaponGem 29; Weapons 7: the torches, the `_Craft` T0 weapons;
+  BuildTools 4, Tools 1: the stone tools, rakes, the water pump). The game's own saves hold no upgrades for them as far as
+  seen (the editor's `data/item-extras.json`, read from real saves: torches and the wooden rake without them; createPide
+  adds `PerkContainerNew` only for a set `perkReferences[rarity]`, section 10); the Save Editor's new items do (`newEntry`
+  gives shields, armour, weapons and tools an upgrade slot). The editor reads a type's perks from its `data/item-stats.json`
+  (`p`): of the catalog's HasPIDE types with a level, the 1,231 with `perkIds[0]` all have `p[0]`, the 69 without have
+  no `p` and the water pump has no entry (counted as without perks: no `p`).
+- **When:** for every item entity with `ItemState` and without `PideRebalanced`. A character's gear is a new entity at every
+  join: the character file's item record (Record56, docs/re/player-storage.md: count, level, slot, upgrades max/applied,
+  item, durability, liquid, appearance, socket) has no `PideRebalanced`, so the saved level is re-levelled as the character
+  joins; a world's chest items after a load as section 20's control boot showed (**[rt]**: a 10..10 armour piece saved at 40
+  read 10). The join's page builder (`0x7b1ea0`) reads no level range: of the exe's instructions that read `+0x674`/`+0x678`
+  of an `ItemInfo`, only createPide (`0x1b1983`, `0x1b1a64`) and this function clamp; `0x936580`/`0x9365c0` are getters
+  of the type's level (an Opt of minLevel), `0x7ac350` fills a new Level's second slot with maxLevel, the rest are other
+  structs' fields.
+- **The data** (Kiln's KFC reader, tools/kfc, every `keen::ItemInfo` of the client's `enshrouded.kfc`, part 0: 4,268 items;
+  script `dev32/out/fix-save-levels/scripts/item_levels.py`): every one of the 52 eternal spells and arrows
+  (`Ammo_*_Eternal*`, HasPIDE, stack 1) has ONE level (`Ammo_T7_Spell_Fire_Ball_lvl45_Eternal` 45..45); of 600 HasPIDE
+  `Armor_*` pieces 585 have one level (the Brazen Bull set 30..30) and 15 loot pieces 30..55. By category (HasPIDE): Equipment
+  686 one level, 23 ranges, 154 no level (min 0: no `Level` component); Weapons 165 one level, 332 ranges; Ammunition 52 one
+  level; Tools 8 and BuildTools 12 one level; WeaponGem 29 ranges (1..105). The ranges: 1..55 (340), 1..105 (29), 30..55 (15).
+- **The Save Editor's catalog** (`launcher/src/editor/data/items.json`, upstream 1.0.2) has the same `minLevel`/`maxLevel` as
+  the game for all 4,261 items both have (0 differences); the game has 7 the catalog lacks (six `Craft_Weapon_T*_Lore_*_ministory_33`
+  and a hair colour icon). So the editor applies this rule from its catalog (`launcher/src/editor/kiln/levels.js`).
+- **Not known / guessed:** a mod can change an item's range (data packs, `GearStats`); the editor cannot see that and uses
+  the game's own range. Whether a socketed gem's PIDE (the 5 socket bytes' level) goes through the same function was not
+  traced (it needs `ItemState`), so the editor leaves socket levels at the byte bound. Not watched in a real game: the reset
+  of an edited character's gear at its join (inferred from the code and the record format, and the player's report).
+
 ### Rarity rolls at creation (kiln.items v8, package P5) **[dis]**
 Server 26430253 `f0d824be…`, client 26430625 `5d9ef2f1…` in brackets; listing `dev29/out/eq-p5/scratch/srv_createpide.asm`.
 - createPide's sixth argument (`[rbp+0x108]`, the stack slot at entry `rsp+0x30`) points at the op's optionals: `+0` OptU32 level
@@ -431,6 +475,37 @@ PASS move all by the game's function: All Done 280 item(s) in 8 stack(s) 1127 ->
 PASS native handler: it moved a stack itself first (4 of 0x95c119cb), the game moved the rest: 32 items in all, B 60 -> 92
 PASS native handler: cancel: the game's move all did not run; only the handler's own move happened (4 items, canceled 1, A 275 -> 271)
 ```
+**A hosting client runs the transfer twice (EMBER #1, 0.2.0-dev.32.1) [dis].** `inventory_actions` is a predicted program
+(descriptor flags `0x200`, docs/re/player-state.md), and the client exe's copy of the transfer handler calls quick stack
+and move all as the server's does (C `0x3fd924` quick stack `0x413c90`, C `0x3fdc96` move all `0x414410`; S `0x19ec04` /
+`0x19ef76`). So in a world a player hosts the hooks see the player's transfer in the server world and again as the
+prediction, in one process; the prediction's storage kind byte (`storage + 8`) is not 0 (0 server, 1 prediction, 2
+client: docs/re/network.md). Up to 0.2.0-dev.32 `access_from_tx` refused it like a broken layout and the hooks latched
+off. Since then another world's transaction passes through and only a server-world one that does not check out turns
+them off (xfer_logic.h `world_check`, `tx_action`).
+
+**The sort (`gameplay/InventorySort`, S `0x19f360` / C `0x3fe080`, the SortInventoryAction handler; EMBER #1) [dis].**
+Structurally the same function on both exes (591 instructions, only displacements differ). `(rcx ProgramContext, rdx the
+program's accessor block: [rdx+0x10] PlayerInput, target at +0x74)`, r14 = rdx for the whole function. It builds its own
+transaction in its frame (`rbp+0xeb0`: ctor `0x3ed10`, init `0x1b9300` from a setup block at `rbp+0x60` that has **no Fuel
+and no AttributeRegistry**, so kiln.items reads it with `access_from_tx_reads`), then:
+1. the target's page list (`0x19c340` → records `{u32 entity, u8 kind}`); for each page of kind 4 that is not one of a
+   player's two action-bar pages (`SlotSelection +0xa0/+0xa4`) and has an Inventory, the record pointer goes into an
+   array at `rbp-0x48` (`{data, count @-0x40, capacity @-0x38, grow @-0x30}`), and each of its 8 slots is taken in the
+   transaction (`0x19f760`: `edx = dil` the index, `ecx = ebx` the page entity, slot id `0x926ad0` = entity | index << 32,
+   takeFromSlot `0x1b9620`; a failed or empty take branches to `0x19f88a`, the next slot). Selection tracking remembers
+   the item and pide of the selected and equipped slots it takes;
+2. the taken stacks (24-byte records `{item, count, pide, ItemInfo*}` at `rbp+0x280`) are ordered (`0x19d4c0`) and
+   adjacent stacks of one item merged up to the max stack;
+3. stack i is put (`0x1b79f0`) into page `i >> 3`, slot `i & 7` of the array (`0x19faf4..0x19fb32`: r15 = i, the slot id
+   in rax after `0x926ad0` at `0x19fb0c`, then copied to r8 and rsi), the selection follows its stack (`0x95ac20` after the
+   commit), and the transaction commits (`0x1af860`) or, on any put error, rolls back (`0x1b7310`).
+kiln.items' three mid hooks: `items/SortTxReady` (`0x19f632`, after the init: reads the target and the rules' kept slots),
+`items/SortTake` (`0x19f760`: a kept slot's take is skipped, rip = `items/SortTakeNext` `0x19f88a`), `items/SortPut`
+(`0x19fb11`: rax = the r15-th slot that is not kept). Puts never exceed the free slots (only the slots taken come back,
+merged), a kept stack is never in the array, and the selection of a kept slot is never retracked, so it stays on that slot.
+Pinned by `native/services/items/tests/sort_keep_sigdb_test.py`. Not run in a game yet.
+
 Not known: what the client shows after a server-side move while the player's window is open (the game's own drag is predicted by the
 client, a server move is not); the meaning of move all's `mode` (kiln.items passes 1 as the game's own caller does for a client
 action); how quick stack's `feedback` reaches the client; whether anything in a real player's tx (operator, events) changes
@@ -1040,3 +1115,58 @@ clamps health the way taking gear off does), so no saves check.
 **Multiplayer.** The effects run on the server (gem programs, buffs, attributes); the tooltip rows are the client's own copy:
 a Kiln client gets the registry's values through kiln.gamedata's content sync, a vanilla client shows the game's numbers
 (`joinedClient` now, as the costs).
+
+## 24. Removing gear into a named cell, and why a swap breaks a later step (dev.32, GitHub issue 168; server 26430253 `f0d824be…`) **[dis]**
+
+Static reading with capstone of a read-only copy of the server exe (no game, server or save was run). What
+`kiln.items.layout` (native/services/items/layout.h) rests on.
+
+**The game's unequip of gear** (UnequipItem `0x1b9b80`, the branch for an item whose EquipLocationKind is not 4, i.e. not
+selected in place): `0x1b5a50(out, ..., category 4)` finds the first free cell of a Generic link (a pure search: it queues
+nothing; none: 0x11 and, with tx flag 0x04, an InventoryFull event), then at `0x1b9dc0` SelectEquipment
+`0x1b28f0(out, tx, remove 1, player, SlotSelection*, slot, cell, ItemInfo*, pide)` with the cell the qword at
+`.rdata 0xbe6218` holds, which is 0 (the "none" slot id; the in-place branch at `0x1b9d0b` passes the same constant), then
+at `0x1b9de3` the slot transfer `0x1b4550(out, tx, dst = the free cell, src = the equipment cell, mode 0)`; for an item with
+its own inventory (flag 4: the backpack) a move all follows. So "unequip into cell X" is the same two calls in the same
+order with X as the destination; kiln.items' layouts make exactly those (`setexec.cpp` `g_remove`).
+
+**The game's equip of gear** (EquipItem `0x1b4e70`, kind 2): the destination is the cell the slot's selection names now
+(`0x936d80(slot, SlotSelection)`), or, when it names none, the first free cell of an Equipment link (`0x1b5a50` with the
+link category); then the slot transfer (`0x1b53de`, dst = that cell, src = the source) and SelectEquipment with remove 0,
+that cell and the stack's pide (`0x1b5422`). A slot whose selection still names its cell (an unequip queued in the same
+transaction is written only at the commit) is filled into that cell; an occupied cell makes the transfer a swap.
+
+**The commit's "selection follows the stack" pass** (InventoryCommit `0x1af860`, first loop over the ops, jump table at
+`0x1b09c0`: op 0 create, 1 and 6 `0x1af9c4`, 2 and 3 `0x1afdf3`, 4 `0x1b022e`, 5 `0x1b0110`, 7 `0x1b030b`):
+- op 4 (a stack leaves a cell): when the cell is the one the player's SlotSelection names **now** for the item type's own
+  slot (`0x936290(ItemInfo+0x104)`, then `0x936d80`), it records {slot, cell} in a local list (`rbp+0x70`, count `rbp+0x78`);
+- op 5 (a stack arrives: ItemState.containedInSlotId and OwnerRelationship written) then walks **every** remap pair of
+  the transaction (`tx+0x6918`, 16-byte entries, count `tx+0x6920`) against every recorded {slot, cell} and re-points that
+  slot along the pair (`0x95ac20`), at every op 5;
+- op 7 sets the selection to op.cell (`0x95ac20(op+0x27, SlotSelection, op+0)`) and the pide's IsEquipped bit (cleared when
+  op.cell is 0).
+So a swap (equip into an occupied slot: the worn item leaves the selected cell, recorded) is right only while no later op 5
+runs: any later transfer re-points the swapped slot to the cell the old item went to. That is the rollback matrix of
+equipment sets (section above: "a swap followed by another equip, by a second swap or by a removal left the swapped slot's
+selection pointing at the backpack slot the old item went to"), and why sets refuse `UnsupportedSwaps`. The game's own
+unequip queues its op 7 (remove) **before** its transfer, so when the item's op 4 runs the selection is already 0 and
+nothing is recorded: removals never re-point anything, before or after other steps.
+
+**What a layout therefore does:** removals in the game's own order into named cells; fills only into slots that are empty at
+that moment (never a swap); slots empty at the start filled first (so the free equipment cell EquipItem picks is never one
+a later fill still needs); an item that must return into the cell its replacement leaves passes through a free named cell
+by the slot transfer, after its own op 7. No op 4 of a layout leaves a cell that a selection names at that point, so the
+pass records nothing. The executor still compares the terminal state (a slot pointing at the wrong cell is
+`Indeterminate` / InvariantFailure), so a game update that changed this pass is caught, never silently kept.
+
+**Slots and cells a layout leaves out (review).** EquipItem asks `EquipLocationKind` first (`0x1b4fbd`): for kind 4 (the
+EquipmentSlotTypes 1-12 and 36, section 22: the ranged weapon's RangeWeapon 5, arrows 6, spells 7, bait 8) with
+`EquipInPlaceOwned(cell)` true (`0x1b4fdb`: a cell of the player's own inventories) it only queues SelectEquipment with that
+cell (`0x1b5011`) and moves nothing; otherwise (`0x1b501b`) it moves the stack into the cell the slot's selection names, or
+the first free cell of a link of category 4 (Generic, `0x1b5059` with `bl` = the kind). Neither is a fill into the slot's
+own cell, so the ranged weapon slot (12) is left out of layouts with 14-16. And a cell a selection names (an item selected
+where it lies, also an empty one a spent stack left) is never a layout cell: an item moved there would be what that slot
+holds after the commit (the terminal check failed on it: `Indeterminate`). Read from the lane's listing of `0x1b4e70`
+(out/next-enhok/scratch/equip_1b4e70.asm of the dev.32 wave); not run.
+
+**Not shown:** a run in the game (no lab); the second commit loop (`0x1afd1c..`) was not read in full; the client's view.

@@ -32,14 +32,21 @@ const TType* type_named(const std::string& n) {
     return nullptr;
 }
 bool leaf_of(const TType* t, Field* f) {
+    if (t == &u32t) return f->bytes = 4, f->vt = KILN_CV_INT, true;  // EMBER #22: a struct element's id
     if (t != &f32) return false;
     f->bytes = 4, f->vt = KILN_CV_FLOAT;
     return true;
 }
-bool parse_leaf(const Field&, const gjson& v, const uint8_t*, uint8_t* out, bool* reset, std::string* err) {
+bool parse_leaf(const Field& f, const gjson& v, const uint8_t*, uint8_t* out, bool* reset, std::string* err) {
     if (!v.is_number()) return *err = "not a number", false;
-    const float x = v.get<float>();
-    std::memcpy(out, &x, 4);
+    if (f.vt == KILN_CV_INT) {
+        if (!v.is_number_integer() || v.get<int64_t>() < 0) return *err = "not a whole number", false;
+        const uint32_t x = v.get<uint32_t>();
+        std::memcpy(out, &x, 4);
+    } else {
+        const float x = v.get<float>();
+        std::memcpy(out, &x, 4);
+    }
     *reset = false;
     return true;
 }
@@ -417,6 +424,66 @@ void clear_and_replace() {
     check(!boot_replace(Root::Plain, &holder, "items", {gjson(1)}, &r2, &n, &err) && err.find("not a list of numbers") != std::string::npos,
           "a list of structs takes no values");
 }
+// EMBER #22: "remove" takes the elements of a list that match out of it: a list of structs by the values of their members
+// ("where"), a list of numbers by value ("values"); the elements after a removed one move up, and what they point at (a
+// list inside an element) stays theirs.
+void remove_by_condition() {
+    // holder: steps (floats) at +0, items at +8; three Items at 0x40 (ids 1, 2, 3), their tags lists at 0x80 / 0x90 / 0xa0
+    std::vector<uint8_t> b(0xb0, 0);
+    put<int32_t>(b, 0, 0x30);
+    put<uint32_t>(b, 4, 3);
+    put<float>(b, 0x30, 6.5f);
+    put<float>(b, 0x34, 1.0f);
+    put<float>(b, 0x38, 6.5f);
+    put<int32_t>(b, 8, 0x40 - 8);
+    put<uint32_t>(b, 12, 3);
+    for (uint32_t i = 0; i < 3; ++i) {
+        const size_t e = 0x40 + i * 16, tags = 0x80 + i * 16;
+        put<uint32_t>(b, e, i + 1);
+        put<int32_t>(b, e + 8, static_cast<int32_t>(tags - (e + 8)));
+        put<uint32_t>(b, e + 12, 2);
+        put<float>(b, tags, 10.0f * (i + 1));
+        put<float>(b, tags + 4, 10.0f * (i + 1) + 1);
+    }
+    auto ids = [](const std::vector<uint8_t>& c) {
+        std::vector<uint32_t> out;
+        const size_t l = 8 + at<int32_t>(c, 8);
+        for (uint32_t i = 0; i < at<uint32_t>(c, 12); ++i) out.push_back(at<uint32_t>(c, l + i * 16));
+        return out;
+    };
+    auto first_tag = [](const std::vector<uint8_t>& c, uint32_t i) {
+        const size_t e = 8 + at<int32_t>(c, 8) + i * 16;
+        return at<float>(c, e + 8 + at<int32_t>(c, e + 8));
+    };
+    size_t n = 0;
+    std::string err;
+    auto c = b;
+    check(boot_remove(Root::Plain, &holder, "items", gjson::parse(R"({"id": 2})"), {}, &c, &n, &err) && n == 1, "the element with id 2 removed");
+    check(ids(c) == std::vector<uint32_t>{1, 3}, "ids 1 and 3 stay, in their order");
+    check(first_tag(c, 0) == 10.0f && first_tag(c, 1) == 30.0f, "each element that moved still reads its own tags");
+    auto none = b;
+    check(boot_remove(Root::Plain, &holder, "items", gjson::parse(R"({"id": 9})"), {}, &none, &n, &err) && n == 0 && none == b,
+          "no element matches: nothing changes, no error");
+    auto all = b;
+    check(boot_remove(Root::Plain, &holder, "items", gjson::parse(R"({"id": 1})"), {}, &all, &n, &err) && n == 1, "the first one");
+    check(boot_remove(Root::Plain, &holder, "items", gjson::parse(R"({"id": 2})"), {}, &all, &n, &err) && n == 1, "then the next");
+    check(boot_remove(Root::Plain, &holder, "items", gjson::parse(R"({"id": 3})"), {}, &all, &n, &err) && n == 1 && at<uint32_t>(all, 12) == 0,
+          "the last one: an empty list");
+    auto s = b;
+    check(boot_remove(Root::Plain, &holder, "steps", gjson(), {gjson(6.5)}, &s, &n, &err) && n == 2, "a list of numbers by value: both 6.5");
+    check(floats_of(s) == std::vector<float>{1.0f}, "1 stays");
+    auto bad = b;
+    check(!boot_remove(Root::Plain, &holder, "items", gjson::parse(R"({"weight": 2})"), {}, &bad, &n, &err) && err.find("weight") != std::string::npos,
+          "a member the elements do not have is refused");
+    check(!boot_remove(Root::Plain, &holder, "items", gjson(), {gjson(1)}, &bad, &n, &err) && err.find("where") != std::string::npos,
+          "a list of structs is matched by where, not by values");
+    check(!boot_remove(Root::Plain, &holder, "steps", gjson::parse(R"({"id": 1})"), {}, &bad, &n, &err) && err.find("values") != std::string::npos,
+          "a list of numbers is matched by values, not by where");
+    check(!boot_remove(Root::Plain, &holder, "items", gjson::parse(R"({"id": "x"})"), {}, &bad, &n, &err), "a value that does not fit is refused");
+    check(!boot_remove(Root::Plain, &holder, "scalar", gjson(), {gjson(1)}, &bad, &n, &err) && err.find("not a list") != std::string::npos,
+          "a scalar is no list");
+    check(bad == b, "every refusal leaves the bytes as they were");
+}
 }  // namespace
 
 int main() {
@@ -428,6 +495,7 @@ int main() {
         append();
         copy_components();
         clear_and_replace();
+        remove_by_condition();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "bootstruct-test: FAIL after %d checks: %s\n", checks, e.what());
         return 1;

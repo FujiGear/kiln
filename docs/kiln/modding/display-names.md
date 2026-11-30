@@ -36,6 +36,40 @@ The names are worked out each time they are read, from tables Kiln reads in the 
 read of a game client's texts or of the game's buff and skill lists starts the read and answers with the next source
 meanwhile (a fraction of a second). Keep a name per frame, not per call, when you draw many.
 
+## The item the game shows
+
+Since 0.2.0-dev.32.1 Kiln knows the item the game shows in a slot. A building tool's slot holds the shape or brush last picked
+with it (the Construction Hammer's slot holds e.g. "Single Terrain Block 0,5m"), and the game names and draws that slot as
+the tool (client 26430625's item view, `docs/re/building.md` "In an inventory"). By the item's flags, the first that matches:
+
+| Flag | Shown as |
+|---|---|
+| IsBlueprint (building and terrain shapes, the hammers) | Construction Hammer (`Tool_Quickbuilder_Hammer`) |
+| IsBuildingOvergrowthTool (Overgrowth brushes, the tools) | Overgrowth Tool (`Tool_Building_Overgrowth`) |
+| IsBuildingDecayTool (Decay shapes, the tools) | Decay Tool (`Tool_Building_Decay`) |
+| IsBuildingScrewdriverTool (Sparkworks logic items) | Sparkworks Tool (`Tool_Building_Screwdriver`) |
+| IsNpc (villagers) | Summoning Staff (`NpcSummoner_Intro`) |
+
+The improved tools and a mod's clones of a shape are shown as the tool too, as the game shows them.
+
+**Two kinds of name.** `DisplayName` names the item itself; for what a player sees in a slot use `InventorySlot.DisplayName`
+or `InventorySlot.ShownItem`.
+
+| Names what a player sees in a slot or a hand (the tool) | Names the item itself (the shape) |
+|---|---|
+| `InventorySlot.DisplayName`, `InventorySlot.ShownItem` | `ItemInfo.DisplayName` (and `Label`), `Items.DisplayName(id)` |
+| `PlayerItem.DisplayName` (held, worn, used items) | `Items.DisplayNameIn`, `Items.Description` |
+| `Items.ShownAs(item)`, `ItemInfo.ShownAs` (the item, not a name) | the items, loot, stations and itemInfo registries' entries |
+| `ui.ItemIconAsShown`, `ui.ItemIconTrimmedAsShown`, `Ui.ItemImageAsShown` | `ui.ItemIcon`, `ui.ItemIconTrimmed`, `Ui.ItemImage` |
+
+So every shape keeps a name of its own in catalogs, item search, the admin Content page and the launcher's Conflicts rows,
+while a mod's inventory window shows the hammer as the hammer. The shown item's name by id is
+`Items.DisplayName(Items.ShownAs(item))`; its description `Items.Description(Items.ShownAs(item))`. Give, take and move the item
+itself (`InventorySlot.Item`). Icons: [ui.md](../ui.md).
+
+The flags come from the world's item registry on the host and from the item's own game data on a client that joined
+another's world (a kiln.content item's from kiln.content's listing of it), so every player sees the same answer.
+
 ## Made from the debug name
 
 `DisplayNames.FromDebugName(debugName)` turns a game debug name into words:
@@ -99,7 +133,8 @@ other `DisplayName`:
 | Type | Sources, in order |
 |---|---|
 | `ItemInfo` | the game's text of the item's name tag, Kiln's catalog, the mod's name, derived from `Name` (`Label` is the same) |
-| `InventorySlot`, `StationStack`, `PlayerItem` | as `ItemInfo.DisplayName` ("Empty" for an empty slot, "Nothing" for no item: never empty) |
+| `InventorySlot`, `PlayerItem` | as `ItemInfo.DisplayName`, of the item the game shows in the slot or hand (since 0.2.0-dev.32.1: [The item the game shows](#the-item-the-game-shows)); "Empty" for an empty slot, "Nothing" for no item: never empty |
+| `StationStack` | as `ItemInfo.DisplayName` ("Nothing" for no item: never empty) |
 | `CreatureTemplate`, `TemplateInfo` | Kiln's catalog, derived from `Name` |
 | `CreatureInfo`, `EntityInfo`, `TrackedEntity` | the template's `DisplayName`, derived from the template name, the entity id |
 | `EntityBuff`, `PlayerBuff` (and `DisplayNameIn`) | the game's text of the buff's name tag, "Buff 1a2b3c4d" (a mod's buff clone has no Mod step here: its `GameDataEntry` has) |
@@ -117,6 +152,7 @@ other `DisplayName`:
 | `PlacedProp`, `SchematicProp` | the name of the item it gives back, its template's `DisplayName`, derived from the template name |
 | `PetSnapshot`, `PetViewEntry` (since 0.2.0-dev.32) | a pet is a mod's thing: its definition's `Name` (Mod), else its creature's name (a game creature's `CreatureTemplate.DisplayName`: Kiln's catalog, else derived from the template name; a creature block's `Name`, else derived from its block name), else derived from the definition id (`my-mod:hound` is "Hound"). `Label` is the same name. The owner's game gets the server's name and source on `kiln:pets` |
 | `TamingItemChoice`, `TamingCostView`, `CostReceipt` (since 0.2.0-dev.32) | as `ItemInfo.DisplayName` ("Nothing" for no item); `TamingItemChoice.Label` leads with it ("Cat Food Bait x4") |
+| `SpellCombatPreview` (`StaffDisplayName`, `SpellDisplayName`), `PreviewEffect` (since 0.2.0-dev.32.1) | the staff, the spell and the gem as `ItemInfo.DisplayName`; a perk as its `GameDataEntry` (the game's text, a clone's mod name); the inputs that are not game things (the caster's attributes, talents and effects, the neutral target) are words, always `Derived` |
 | `TamingAttemptView` (since 0.2.0-dev.32 final) | the target's name on the server when the attempt began (`CreatureInfo.DisplayName`: Kiln's catalog, else derived from the template name), sent on `kiln:taming` v2; from a server that sends v1, derived from the target's entity id |
 | Registry entries (since 0.2.0-dev.32 final): every `Kiln.Registry` entry type, `RegistryEntry` and `IRegistryEntry` | by the registry's rule, which [its page](registries/README.md) states under Ids ("Names"); the table below. An id the registry's service does not know: derived from the id |
 | `RegistryViewEntry`, `RegistryViewSnapshot` (since 0.2.0-dev.32 final) | a stable view's entry: its registry entry's name; the `template` view's (also an entry's `Template`): the template's; the `perk` view's: the perk's; another advanced view's: derived from its id |
@@ -142,7 +178,7 @@ name made from the id: its part after the colon, without a clash suffix (`my-mod
 | Registries (and views) | Named by | From |
 |---|---|---|
 | items, loot, stations, the `itemInfo` view | Kiln.Items | the item's name (`ItemInfo.DisplayName`), by the world's item list, else the catalog Kiln ships (a game client in another's world); a station without an item: its workshop's text |
-| creatures, impacts, storage, spawns, arsenals, drops, the `template` view | Kiln.Spawn | the template's name (`TemplateInfo.DisplayName`: Kiln's catalog, else derived from the template's debug name); an arsenal or drop table: the template it is named after |
+| creatures, impacts, storage, spawns, movement (since 0.2.0-dev.32.1), arsenals, drops, the `template` view | Kiln.Spawn | the template's name (`TemplateInfo.DisplayName`: Kiln's catalog, else derived from the template's debug name); an arsenal or drop table: the template it is named after |
 | recipes, perks, buffs, materials, terrainMaterials, the `perk` view | Kiln.Content | a recipe's first result's name, else its text; a perk's or buff's game text, else a clone's mod name; a material's `VoxelMaterial.DisplayName`. kiln.content's recipe and perk lists are the game thread's: read there once when a name is first asked for, so the very first read of a recipe or perk off the game's thread is made from its id |
 | skills | Kiln.Api | the game's text of the node's name, else "Skill 4475e8dd" |
 | balance, world, difficulty, limits, lootRules | Kiln.Registry | the registry's name as words ("Loot Rules"): one entry, no game thing |

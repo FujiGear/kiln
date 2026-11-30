@@ -2,6 +2,8 @@
 // kiln.net's outbound side (outbound.h).
 #include "outbound.h"
 
+#include <algorithm>
+
 namespace knet {
 
 bool Outbound::begin_shutdown(size_t* dropped) {
@@ -61,13 +63,14 @@ Outbound::Flush Outbound::flush(uint64_t now_ms, const SendFn& send, const DropF
     }
     std::deque<Pending> keep;
     bool blocked = false;
+    std::vector<uint32_t> stuck;  // peers refused since the stuck bound or longer: only their own frames wait
     for (auto& p : work) {
         if (!server_open()) {  // the shutdown began (or the world stopped) while this flush ran: nothing more goes out
             ++f.dropped;
             dropped(p.peer);
             continue;
         }
-        if (!blocked) {
+        if (!blocked && std::find(stuck.begin(), stuck.end(), p.peer) == stuck.end()) {
             const Sent s = send(p.peer, p.data.data(), p.data.size());
             if (s == Sent::Ok) {
                 ++f.sent;
@@ -78,7 +81,10 @@ Outbound::Flush Outbound::flush(uint64_t now_ms, const SendFn& send, const DropF
                 dropped(p.peer);
                 continue;
             }
-            blocked = true;  // keep order: everything after waits too
+            // keep order: a fresh refusal (the game's budget for this step) holds everything after it; one refused
+            // since the stuck bound holds only its peer's later frames (a frozen client), the others' go on
+            if (now_ms - p.since >= stuck_ms_) stuck.push_back(p.peer);
+            else blocked = true;
         }
         if (now_ms - p.since > max_age_ms_) {
             ++f.dropped;
@@ -102,6 +108,38 @@ Outbound::Flush Outbound::flush(uint64_t now_ms, const SendFn& send, const DropF
     f.dropped += closed.size();
     for (uint32_t peer : closed) dropped(peer);
     return f;
+}
+
+void DropLog::add(uint32_t peer, size_t frames) {
+    if (!frames) return;
+    std::lock_guard<std::mutex> lk(mu_);
+    Peer& p = peers_[peer];
+    p.pending += frames;
+    p.total += frames;
+}
+
+std::vector<DropLog::Line> DropLog::due(uint64_t now_ms) {
+    std::vector<Line> out;
+    std::lock_guard<std::mutex> lk(mu_);
+    for (auto& [peer, p] : peers_) {
+        if (!p.pending || (p.logged && now_ms - p.last < every_ms_)) continue;
+        out.push_back(Line{peer, p.pending, p.total});
+        p.pending = 0;
+        p.last = now_ms;
+        p.logged = true;
+    }
+    return out;
+}
+
+DropLog::Line DropLog::take(uint32_t peer) {
+    std::lock_guard<std::mutex> lk(mu_);
+    Line l{peer, 0, 0};
+    const auto it = peers_.find(peer);
+    if (it == peers_.end()) return l;
+    l.frames = it->second.pending;
+    l.total = it->second.total;
+    peers_.erase(it);
+    return l;
 }
 
 }  // namespace knet

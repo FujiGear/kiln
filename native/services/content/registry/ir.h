@@ -113,6 +113,10 @@ struct RegistrySpec {
     // as its new name, through every later step too. Old names are never reused (ids.lock.json), so this is right whatever
     // schema version the edit was written for; a name the schema has is never renamed.
     std::vector<Migration> migrations;
+    // Other names of fields (the schema's "aliases", EMBER Q2, since 0.2.0-dev.32.1): another name -> the field's path
+    // ("playerLevelMax" -> "xpCurve.levelMax", "shroudTime.base" -> "fogResistance.base"). parse_batch reads an edit naming
+    // one as the field, always (no step needed); nothing after it sees the other name.
+    std::map<std::string, std::string> aliases;
     bool add = true, remove = true;
     // why entries are not added / not removed (the schema's entry.addDoc / removeDoc, dev.32 R3c): the refusal names it
     std::string add_doc, remove_doc;

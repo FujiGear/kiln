@@ -116,9 +116,10 @@ int main() {
         // limits (owner 2026-11-27), the others 0.1.0; dev.32's skills, stations, buffs, abilities and storage take no raw game
         // paths (raw: refused), and limits are Kiln's hooks (no raw game path)
         // round 3 (the Gate, G11): items 0.1.6, balance and creatures 0.1.2, perks 0.1.1 (added and traced fields); the materials
-        // registries take no raw game paths; G11b: items 0.1.7 (toolWear)
-        CHECK(r.version == (n == "items" ? "0.1.7" : n == "buffs" || n == "balance" || n == "creatures" ? "0.1.2"
-                            : n == "abilities" || n == "impacts" || n == "skills" || n == "difficulty" || n == "perks" ? "0.1.1" : "0.1.0") &&
+        // registries take no raw game paths; G11b: items 0.1.7 (toolWear); G6b (37749683): skills 0.1.2 (skills.links of game
+        // nodes writable); EMBER Q2: balance 0.1.3 (its aliases); EMBER Q1a: items 0.1.8, balance 0.1.4 (added fields)
+        CHECK(r.version == (n == "items" ? "0.1.9" : n == "balance" ? "0.1.4" : n == "buffs" || n == "creatures" || n == "skills" ? "0.1.2"
+                            : n == "abilities" || n == "impacts" || n == "difficulty" || n == "perks" ? "0.1.1" : "0.1.0") &&
               r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&
                         n != "terrainMaterials"));
     }
@@ -135,6 +136,26 @@ int main() {
     CHECK(xp && xp->type == FieldType::List && xp->ops == FieldOps::Indexed && xp->fixed_length == 5);
     CHECK(s.registry("balance")->field("altarsPerFlameLevel")->ops == FieldOps::Indexed && s.registry("balance")->field("flameLevelMax")->read_only);
     CHECK(s.registry("drops")->field("entries")->element == FieldType::Struct && s.registry("drops")->field("entries[0].count.min"));
+
+    // ---- EMBER Q2: balance's other names (the schema's aliases): playerLevelMax is xpCurve.levelMax, shroudTime fogResistance
+    {
+        const RegistrySpec& bal = *s.registry("balance");
+        CHECK(bal.aliases.size() == 3 && bal.aliases.at("playerLevelMax") == "xpCurve.levelMax" &&
+              bal.aliases.at("shroudTime.base") == "fogResistance.base" && bal.aliases.at("shroudTime.perFlameLevel") == "fogResistance.perFlameLevel");
+        size_t others = 0;
+        for (const auto& [n, r] : s.registries) others += n == "balance" ? 0 : r.aliases.size();
+        CHECK(others == 0);
+        std::vector<Refusal> rf;
+        const Batch named = batch(s, "ember", "alter", R"([
+            {"registry": "balance", "select": "game:balance", "field": "playerLevelMax", "op": 120},
+            {"registry": "balance", "select": "game:balance", "field": "shroudTime.base", "op": {"mul": 2}},
+            {"registry": "balance", "select": "game:balance", "field": "shroudTime.perFlameLevel", "op": {"add": 30}}])", &rf);
+        CHECK(rf.empty() && named.edits.size() == 3 && named.edits[0].field == "xpCurve.levelMax" && named.edits[1].field == "fogResistance.base" &&
+              named.edits[2].field == "fogResistance.perFlameLevel" && named.migrated.empty());
+        const Batch old = batch(s, "ember", "alter", R"([{"registry": "balance", "select": "game:balance", "field": "xpCurve.levelMax", "op": 120},
+            {"registry": "balance", "select": "game:balance", "field": "fogResistance.base", "op": {"mul": 2}}])", &rf);
+        CHECK(rf.empty() && old.edits.size() == 2 && old.edits[0].field == "xpCurve.levelMax");  // the old names keep working
+    }
 
     // ---- dev.32: buffs and abilities (gamedata registries: scalar fields, no raw paths, no entry add/remove)
     {
@@ -341,7 +362,7 @@ int main() {
     meta.regmap = {"server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "regmap/server/f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2.json", true};
     meta.order = {{"newstuff", "1.0.0", ""}, {"tuner", "1.0.0", ""}, {"remover", "1.0.0", ""}};
     const json doc = report_json(s, r, meta);
-    CHECK(doc["schema"]["registrySchema"] == 1 && doc["schema"]["registries"]["items"] == "0.1.7" && doc["schema"]["registries"].size() == s.registries.size() &&
+    CHECK(doc["schema"]["registrySchema"] == 1 && doc["schema"]["registries"]["items"] == "0.1.9" && doc["schema"]["registries"].size() == s.registries.size() &&
           doc["schema"]["registries"]["creatures"] == "0.1.2" && doc["schema"]["registries"]["randomLoot"] == "0.1.0" &&  // creatures: TAME's fields, G11's sight
           doc["schema"]["registries"]["materials"] == "0.1.0" && doc["schema"]["registries"]["spawns"] == "0.1.0" &&      // round 3 (G11)
           doc["schema"]["registries"]["lootRules"] == "0.1.0");

@@ -57,28 +57,29 @@ struct Registry {
 inline constexpr uint32_t kRegistrySchema = 1;
 
 inline constexpr Registry kRegistries[] = {
-    {1, "items", "0.1.7", true, true, "hidden", true, 0, 65, 4096u, "", "GameStart only. Retains records and usable saved copies in inventory, equipment and containers; hides random loot and dependent recipes, and disables direct-drop slots without resizing. Whole removal is refused for unproven drop/recipe dependencies, missing group metadata or a group with no surviving spawnable stack. Removal wins later registry chance/weight conflicts."},
-    {2, "recipes", "0.1.0", true, true, "hidden", true, 65, 10, 4096u, "", "GameStart only. Hides the recipe from station lists and the all-recipes/crafting view. Keeps the recipe record, id lookup and already-running crafts."},
-    {3, "loot", "0.1.0", true, true, "disabled", true, 75, 6, 4096u, "GameStart only. Makes an item the same mod adds (items add, the same id) drop as random loot like another item: its labels, rarities and where it drops, with the stack sizes given. Loot entries need random loot of new items on the build (content.loot_new).", "GameStart only. Excludes the entry from random-loot candidates, retaining its record and item. Recipes, direct drops and already-owned copies are unchanged."},
-    {4, "drops", "0.1.0", true, false, "", true, 81, 6, 4096u, "", ""},
-    {5, "balance", "0.1.2", true, false, "", true, 87, 43, 4096u, "", ""},
-    {6, "arsenals", "0.1.0", true, false, "", true, 130, 6, 4096u, "", ""},
-    {7, "creatures", "0.1.2", true, true, "", true, 136, 45, 4096u, "GameStart only. A copy of a game creature's template (its components, behaviour, loot and values) under the mod's id, made by kiln.gamedata's template clones; the fields given are the entry's own. A copy of another added creature is refused. Template clones a mod makes through kiln.gamedata or a block are entries of their mod too.", ""},
-    {8, "perks", "0.1.1", true, true, "", true, 181, 25, 4096u, "GameStart only. A copy of a game perk under the mod's id (kiln.gamedata's perk clones); items name it in their perks. The clones of perks a mod makes through kiln.gamedata or a perk block are entries of their mod too.", ""},
-    {9, "skills", "0.1.2", true, true, "", false, 206, 8, 4096u, "GameStart only. A node of the game's tree like a game node (its effect, kind, class and levels) under the mod's id, made by Kiln's skill tree service (kiln.skills) and built into the tree when a world loads; links (given at the add, else the like node's) name the nodes it is unlocked from. Every character's save stays valid with or without the mod (a node that is gone is taken off before the game checks the tree). A node like a root is refused: a mod's node is never a new root.", "A game node is never removed: a character whose save holds it, or a node it links to, would get the game's free reset of the whole tree at the next join."},
-    {10, "stations", "0.1.0", true, true, "", false, 214, 2, 4096u, "GameStart only. A crafting station of the mod's own like a game station, placed by the item given in item (an item a mod adds): the recipes that name it as their station are its recipes (a workshop of the mod's own). The game reads its stations once at start, so an added station is there from the next start a mod's recipe names it.", "A station is never removed: every placed one in a saved world names it. Hide its recipes instead (recipes remove with where station)."},
-    {11, "abilities", "0.1.1", true, true, "", false, 216, 9, 4096u, "GameStart only. A copy of a game ability's timed sequence under the mod's id (kiln.gamedata's sequence clones); the fields given are the entry's own. Sequence clones a mod makes through kiln.gamedata or an ability block are entries of their mod too.", "Abilities are never removed: items and creatures play them by their sequences."},
-    {12, "buffs", "0.1.2", true, true, "", false, 225, 7, 4096u, "GameStart only. A copy of a game buff's record (its program, configs and look) under the mod's id, made by kiln.gamedata's buff clones (they take a record of the process's buff room). Buff clones a mod makes through kiln.gamedata or a status block are entries of their mod too.", "Buffs are never removed: a character's save and a running effect name a buff by its id."},
-    {13, "difficulty", "0.1.1", true, false, "", true, 232, 54, 4096u, "", ""},
-    {14, "world", "0.1.0", true, false, "", true, 286, 14, 4096u, "", ""},
-    {15, "limits", "0.1.0", true, false, "", false, 300, 2, 4096u, "", ""},
-    {16, "lootRules", "0.1.0", true, false, "", true, 302, 5, 4096u, "", ""},
-    {17, "randomLoot", "0.1.0", true, false, "", true, 307, 16, 16384u, "", ""},
-    {18, "impacts", "0.1.1", true, true, "", true, 323, 5, 4096u, "GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.", "Impacts are never removed: an ability or item that spawns one names it."},
-    {19, "storage", "0.1.0", true, false, "", false, 328, 3, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
-    {20, "materials", "0.1.0", true, false, "", false, 331, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
-    {21, "terrainMaterials", "0.1.0", true, false, "", false, 336, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
-    {22, "spawns", "0.1.0", true, false, "", true, 341, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
+    {1, "items", "0.1.9", true, true, "hidden", true, 0, 76, 4096u, "", "GameStart only. Retains records and usable saved copies in inventory, equipment and containers; hides random loot and dependent recipes, and disables direct-drop slots without resizing. Whole removal is refused for unproven drop/recipe dependencies, missing group metadata or a group with no surviving spawnable stack. Removal wins later registry chance/weight conflicts."},
+    {2, "recipes", "0.1.0", true, true, "hidden", true, 76, 10, 4096u, "", "GameStart only. Hides the recipe from station lists and the all-recipes/crafting view. Keeps the recipe record, id lookup and already-running crafts."},
+    {3, "loot", "0.1.0", true, true, "disabled", true, 86, 6, 4096u, "GameStart only. Makes an item the same mod adds (items add, the same id) drop as random loot like another item: its labels, rarities and where it drops, with the stack sizes given. Loot entries need random loot of new items on the build (content.loot_new).", "GameStart only. Excludes the entry from random-loot candidates, retaining its record and item. Recipes, direct drops and already-owned copies are unchanged."},
+    {4, "drops", "0.1.0", true, false, "", true, 92, 6, 4096u, "", ""},
+    {5, "balance", "0.1.4", true, false, "", true, 98, 69, 4096u, "", ""},
+    {6, "arsenals", "0.1.0", true, false, "", true, 167, 6, 4096u, "", ""},
+    {7, "creatures", "0.1.2", true, true, "", true, 173, 45, 4096u, "GameStart only. A copy of a game creature's template (its components, behaviour, loot and values) under the mod's id, made by kiln.gamedata's template clones; the fields given are the entry's own. A copy of another added creature is refused. Template clones a mod makes through kiln.gamedata or a block are entries of their mod too.", ""},
+    {8, "perks", "0.1.1", true, true, "", true, 218, 25, 4096u, "GameStart only. A copy of a game perk under the mod's id (kiln.gamedata's perk clones); items name it in their perks. The clones of perks a mod makes through kiln.gamedata or a perk block are entries of their mod too.", ""},
+    {9, "skills", "0.1.2", true, true, "", false, 243, 8, 4096u, "GameStart only. A node of the game's tree like a game node (its effect, kind, class and levels) under the mod's id, made by Kiln's skill tree service (kiln.skills) and built into the tree when a world loads; links (given at the add, else the like node's) name the nodes it is unlocked from. Every character's save stays valid with or without the mod (a node that is gone is taken off before the game checks the tree). A node like a root is refused: a mod's node is never a new root.", "A game node is never removed: a character whose save holds it, or a node it links to, would get the game's free reset of the whole tree at the next join."},
+    {10, "stations", "0.1.0", true, true, "", false, 251, 2, 4096u, "GameStart only. A crafting station of the mod's own like a game station, placed by the item given in item (an item a mod adds): the recipes that name it as their station are its recipes (a workshop of the mod's own). The game reads its stations once at start, so an added station is there from the next start a mod's recipe names it.", "A station is never removed: every placed one in a saved world names it. Hide its recipes instead (recipes remove with where station)."},
+    {11, "abilities", "0.1.1", true, true, "", false, 253, 9, 4096u, "GameStart only. A copy of a game ability's timed sequence under the mod's id (kiln.gamedata's sequence clones); the fields given are the entry's own. Sequence clones a mod makes through kiln.gamedata or an ability block are entries of their mod too.", "Abilities are never removed: items and creatures play them by their sequences."},
+    {12, "buffs", "0.1.2", true, true, "", false, 262, 7, 4096u, "GameStart only. A copy of a game buff's record (its program, configs and look) under the mod's id, made by kiln.gamedata's buff clones (they take a record of the process's buff room). Buff clones a mod makes through kiln.gamedata or a status block are entries of their mod too.", "Buffs are never removed: a character's save and a running effect name a buff by its id."},
+    {13, "difficulty", "0.1.1", true, false, "", true, 269, 54, 4096u, "", ""},
+    {14, "world", "0.1.0", true, false, "", true, 323, 14, 4096u, "", ""},
+    {15, "limits", "0.1.0", true, false, "", false, 337, 2, 4096u, "", ""},
+    {16, "lootRules", "0.1.0", true, false, "", true, 339, 5, 4096u, "", ""},
+    {17, "randomLoot", "0.1.0", true, false, "", true, 344, 16, 16384u, "", ""},
+    {18, "impacts", "0.1.1", true, true, "", true, 360, 5, 4096u, "GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.", "Impacts are never removed: an ability or item that spawns one names it."},
+    {19, "storage", "0.1.0", true, false, "", false, 365, 3, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
+    {20, "materials", "0.1.0", true, false, "", false, 368, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {21, "terrainMaterials", "0.1.0", true, false, "", false, 373, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {22, "spawns", "0.1.0", true, false, "", true, 378, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
+    {45, "movement", "0.1.0", true, false, "", true, 388, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
 };
 
 inline constexpr Field kFields[] = {
@@ -147,6 +148,17 @@ inline constexpr Field kFields[] = {
     {0x0001003eu, "items", "equipSlot", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "none|meleeWeapon|tool|buildTool|midRangeWeapon|rangeWeapon|arrow|spell|fishingBait|terrainMaterial|wallMaterial|roofMaterial|overgrowthMaterial|head|chest|hands|legs|feet|shield|bodyHead|bodyHair|bodyEyebrows|bodyBeard|bodyNeck|bodyCollar|bodyChest|bodyWaist|bodyCrotch|bodyUpperArms|bodyLowerArms|bodyHands|bodyUpperLegs|bodyLowerLegs|bodyFeet|hookShot|glider|consumable|ring|backpack", "", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x0001003fu, "items", "placedTemplate", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "templates", "", true, Applies::Now, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00010040u, "items", "visualTemplate", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "templates", "", true, Applies::Now, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00010042u, "items", "glider.acceleration", Kind::Float, Kind::Float, true, true, -1000.0, 1000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m/s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00010043u, "items", "glider.dragForward", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00010044u, "items", "glider.dragSideways", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00010045u, "items", "glider.dragVertical", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00010046u, "items", "glider.yawSpeed", Kind::Float, Kind::Float, true, true, -3600.0, 3600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "deg/s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00010047u, "items", "glider.pitchSpeed", Kind::Float, Kind::Float, true, true, -3600.0, 3600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "deg/s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00010048u, "items", "glider.rollSpeed", Kind::Float, Kind::Float, true, true, -3600.0, 3600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "deg/s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00010049u, "items", "altarSlot", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x0001004au, "items", "placedMaterial", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "materials", "", true, Applies::Now, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0001004bu, "items", "placedTerrain", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "terrainMaterials", "", true, Applies::Now, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0001004cu, "items", "ammunition", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "none|arrow|spell|fishingBait", "", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00020001u, "recipes", "inputs", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 32u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00020002u, "recipes", "inputs[].item", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "inputs", false, Applies::Now, Ops::Set, "", "", true, 0u, "", 0, Side::Both, "now"},
     {0x00020003u, "recipes", "inputs[].category", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "inputCategories", "inputs", false, Applies::Now, Ops::Set, "", "", true, 0u, "", 0, Side::Both, "now"},
@@ -212,6 +224,32 @@ inline constexpr Field kFields[] = {
     {0x00050028u, "balance", "gear.armorGradient", Kind::Float, Kind::Float, true, true, 0.0, 100000.0, 0u, "", "", "", true, Applies::Restart, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x0005002au, "balance", "salvage.start", Kind::Int, Kind::Int, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x0005002bu, "balance", "salvage.end", Kind::Int, Kind::Int, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x0005002cu, "balance", "gemSalvage", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x0005002du, "balance", "fishing.veryEasy.advancedMinigame", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x0005002eu, "balance", "fishing.veryEasy.fewerRounds", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x0005002fu, "balance", "fishing.veryEasy.rodStrength", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050030u, "balance", "fishing.veryEasy.rodEndurance", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050031u, "balance", "fishing.veryEasy.quickTimeEvents", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050032u, "balance", "fishing.easy.advancedMinigame", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050033u, "balance", "fishing.easy.fewerRounds", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050034u, "balance", "fishing.easy.rodStrength", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050035u, "balance", "fishing.easy.rodEndurance", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050036u, "balance", "fishing.easy.quickTimeEvents", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050037u, "balance", "fishing.normal.advancedMinigame", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050038u, "balance", "fishing.normal.fewerRounds", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050039u, "balance", "fishing.normal.rodStrength", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x0005003au, "balance", "fishing.normal.rodEndurance", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x0005003bu, "balance", "fishing.normal.quickTimeEvents", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x0005003cu, "balance", "fishing.hard.advancedMinigame", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x0005003du, "balance", "fishing.hard.fewerRounds", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x0005003eu, "balance", "fishing.hard.rodStrength", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x0005003fu, "balance", "fishing.hard.rodEndurance", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050040u, "balance", "fishing.hard.quickTimeEvents", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050041u, "balance", "fishing.veryHard.advancedMinigame", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050042u, "balance", "fishing.veryHard.fewerRounds", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050043u, "balance", "fishing.veryHard.rodStrength", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050044u, "balance", "fishing.veryHard.rodEndurance", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050045u, "balance", "fishing.veryHard.quickTimeEvents", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x00060001u, "arsenals", "attacks", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 256u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00060002u, "arsenals", "attacks[].chance", Kind::Float, Kind::Float, true, true, 0.0, 1.0, 0u, "", "", "attacks", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00060003u, "arsenals", "attacks[].threat", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "attacks", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
@@ -433,6 +471,20 @@ inline constexpr Field kFields[] = {
     {0x00160008u, "spawns", "timeout.max", Kind::Time, Kind::Time, true, true, 0.0, 86400.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00160009u, "spawns", "respawn", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x0016000au, "spawns", "despawnRange", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x002d0001u, "movement", "stepHeight.voxels", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x002d0002u, "movement", "stepHeight.props", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x002d0003u, "movement", "fallDamage.start", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x002d0004u, "movement", "fallDamage.lethal", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x002d0005u, "movement", "discoveryRange", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x002d0006u, "movement", "slope.steepFloor", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "unknown"},
+    {0x002d0007u, "movement", "slope.sliding", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x002d0008u, "movement", "slope.fallDamage", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x002d0009u, "movement", "slope.slidingMaterial", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x002d000au, "movement", "slide.downhillFactor", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
+    {0x002d000bu, "movement", "slide.downhillAcceleration", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
+    {0x002d000cu, "movement", "slide.lateralAcceleration", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
+    {0x002d000du, "movement", "slide.uphillAcceleration", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
+    {0x002d000eu, "movement", "slide.maxUphillSpeed", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "m/s", "", false, 0u, "", 0, Side::Both, "unknown"},
 };
 
 // The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest
@@ -449,6 +501,22 @@ struct Rename {
 
 inline constexpr Rename kRenames[] = {
     {nullptr, nullptr, nullptr, false, nullptr, nullptr},
+};
+
+// Other names of fields (the schemas' "aliases", EMBER Q2, since 0.2.0-dev.32.1): an edit naming one is read as the field
+// before it is checked and matched (ir.cpp parse_batch); reports, registry.json and conflicts name the field. The last
+// row is empty (registry nullptr).
+struct Alias {
+    const char* registry;
+    const char* alias;     // the other name ("playerLevelMax", "shroudTime.base")
+    const char* field;     // the field's path ("xpCurve.levelMax", "fogResistance.base")
+};
+
+inline constexpr Alias kAliases[] = {
+    {"balance", "playerLevelMax", "xpCurve.levelMax"},
+    {"balance", "shroudTime.base", "fogResistance.base"},
+    {"balance", "shroudTime.perFlameLevel", "fogResistance.perFlameLevel"},
+    {nullptr, nullptr, nullptr},
 };
 
 // Field ids by name: <registry>_<path> with '.' as '_' and '[]' left out.
@@ -518,6 +586,17 @@ inline constexpr uint32_t items_category = 0x0001003du;
 inline constexpr uint32_t items_equipSlot = 0x0001003eu;
 inline constexpr uint32_t items_placedTemplate = 0x0001003fu;
 inline constexpr uint32_t items_visualTemplate = 0x00010040u;
+inline constexpr uint32_t items_glider_acceleration = 0x00010042u;
+inline constexpr uint32_t items_glider_dragForward = 0x00010043u;
+inline constexpr uint32_t items_glider_dragSideways = 0x00010044u;
+inline constexpr uint32_t items_glider_dragVertical = 0x00010045u;
+inline constexpr uint32_t items_glider_yawSpeed = 0x00010046u;
+inline constexpr uint32_t items_glider_pitchSpeed = 0x00010047u;
+inline constexpr uint32_t items_glider_rollSpeed = 0x00010048u;
+inline constexpr uint32_t items_altarSlot = 0x00010049u;
+inline constexpr uint32_t items_placedMaterial = 0x0001004au;
+inline constexpr uint32_t items_placedTerrain = 0x0001004bu;
+inline constexpr uint32_t items_ammunition = 0x0001004cu;
 inline constexpr uint32_t recipes_inputs = 0x00020001u;
 inline constexpr uint32_t recipes_inputs_item = 0x00020002u;
 inline constexpr uint32_t recipes_inputs_category = 0x00020003u;
@@ -583,6 +662,32 @@ inline constexpr uint32_t balance_gear_armorOffset = 0x00050027u;
 inline constexpr uint32_t balance_gear_armorGradient = 0x00050028u;
 inline constexpr uint32_t balance_salvage_start = 0x0005002au;
 inline constexpr uint32_t balance_salvage_end = 0x0005002bu;
+inline constexpr uint32_t balance_gemSalvage = 0x0005002cu;
+inline constexpr uint32_t balance_fishing_veryEasy_advancedMinigame = 0x0005002du;
+inline constexpr uint32_t balance_fishing_veryEasy_fewerRounds = 0x0005002eu;
+inline constexpr uint32_t balance_fishing_veryEasy_rodStrength = 0x0005002fu;
+inline constexpr uint32_t balance_fishing_veryEasy_rodEndurance = 0x00050030u;
+inline constexpr uint32_t balance_fishing_veryEasy_quickTimeEvents = 0x00050031u;
+inline constexpr uint32_t balance_fishing_easy_advancedMinigame = 0x00050032u;
+inline constexpr uint32_t balance_fishing_easy_fewerRounds = 0x00050033u;
+inline constexpr uint32_t balance_fishing_easy_rodStrength = 0x00050034u;
+inline constexpr uint32_t balance_fishing_easy_rodEndurance = 0x00050035u;
+inline constexpr uint32_t balance_fishing_easy_quickTimeEvents = 0x00050036u;
+inline constexpr uint32_t balance_fishing_normal_advancedMinigame = 0x00050037u;
+inline constexpr uint32_t balance_fishing_normal_fewerRounds = 0x00050038u;
+inline constexpr uint32_t balance_fishing_normal_rodStrength = 0x00050039u;
+inline constexpr uint32_t balance_fishing_normal_rodEndurance = 0x0005003au;
+inline constexpr uint32_t balance_fishing_normal_quickTimeEvents = 0x0005003bu;
+inline constexpr uint32_t balance_fishing_hard_advancedMinigame = 0x0005003cu;
+inline constexpr uint32_t balance_fishing_hard_fewerRounds = 0x0005003du;
+inline constexpr uint32_t balance_fishing_hard_rodStrength = 0x0005003eu;
+inline constexpr uint32_t balance_fishing_hard_rodEndurance = 0x0005003fu;
+inline constexpr uint32_t balance_fishing_hard_quickTimeEvents = 0x00050040u;
+inline constexpr uint32_t balance_fishing_veryHard_advancedMinigame = 0x00050041u;
+inline constexpr uint32_t balance_fishing_veryHard_fewerRounds = 0x00050042u;
+inline constexpr uint32_t balance_fishing_veryHard_rodStrength = 0x00050043u;
+inline constexpr uint32_t balance_fishing_veryHard_rodEndurance = 0x00050044u;
+inline constexpr uint32_t balance_fishing_veryHard_quickTimeEvents = 0x00050045u;
 inline constexpr uint32_t arsenals_attacks = 0x00060001u;
 inline constexpr uint32_t arsenals_attacks_chance = 0x00060002u;
 inline constexpr uint32_t arsenals_attacks_threat = 0x00060003u;
@@ -804,6 +909,20 @@ inline constexpr uint32_t spawns_timeout_min = 0x00160007u;
 inline constexpr uint32_t spawns_timeout_max = 0x00160008u;
 inline constexpr uint32_t spawns_respawn = 0x00160009u;
 inline constexpr uint32_t spawns_despawnRange = 0x0016000au;
+inline constexpr uint32_t movement_stepHeight_voxels = 0x002d0001u;
+inline constexpr uint32_t movement_stepHeight_props = 0x002d0002u;
+inline constexpr uint32_t movement_fallDamage_start = 0x002d0003u;
+inline constexpr uint32_t movement_fallDamage_lethal = 0x002d0004u;
+inline constexpr uint32_t movement_discoveryRange = 0x002d0005u;
+inline constexpr uint32_t movement_slope_steepFloor = 0x002d0006u;
+inline constexpr uint32_t movement_slope_sliding = 0x002d0007u;
+inline constexpr uint32_t movement_slope_fallDamage = 0x002d0008u;
+inline constexpr uint32_t movement_slope_slidingMaterial = 0x002d0009u;
+inline constexpr uint32_t movement_slide_downhillFactor = 0x002d000au;
+inline constexpr uint32_t movement_slide_downhillAcceleration = 0x002d000bu;
+inline constexpr uint32_t movement_slide_lateralAcceleration = 0x002d000cu;
+inline constexpr uint32_t movement_slide_uphillAcceleration = 0x002d000du;
+inline constexpr uint32_t movement_slide_maxUphillSpeed = 0x002d000eu;
 }  // namespace field
 
 }  // namespace kc::registry::gen

@@ -67,6 +67,7 @@ internal static class CombatStartup
         // server's rates even when none of its mods touched Kiln.ActionSpeed
         SpeedCaps.Rows.Ensure();
         HostilityCaps.Rows.Ensure();  // player against player (since 0.2.0-dev.31.33): combat.pvp, combat.pvp.masks
+        ShelterCaps.Rows.Ensure();    // Combat.Shelter (0.2.0-dev.32.1): combat.shelter, lowered without its table
         try
         {
             ActionSpeedRelay.Start();

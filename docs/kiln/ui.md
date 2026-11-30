@@ -1103,6 +1103,12 @@ if (img != null && ui.ImageButton("pick", img, 40 * ui.Scale, 40 * ui.Scale)) Pi
   `Texts` for the language, else `DisplayName`). The first call reads the game's texts in the background (a fraction of a
   second): until then, and on a dedicated server (whose data has no texts), it answers the English name Kiln ships. Stations
   and recipes: `Stations.WorkshopName`, `Stations.RecipeName` ([services/stations.md](services/stations.md)).
+- **As the game shows it** (since 0.2.0-dev.32.1): a building tool's slot holds the shape or brush last picked with it (the
+  Construction Hammer's slot holds e.g. "Single Terrain Block"), and the game draws and names the tool there. `ItemIcon`
+  draws the item it is given; for an item as a slot holds it use `ui.ItemIconAsShown(item)`, `ui.ItemIconTrimmedAsShown(item,
+  size)` or `Ui.ItemImageAsShown(item)` (any image draw), which draw `Items.ShownAs(item)`. `InventorySlot.DisplayName`
+  names that item; `Items.DisplayName` and `ItemInfo.DisplayName` name the item itself (the shape), as catalogs and search
+  do ([display-names.md](modding/display-names.md#the-item-the-game-shows)).
 - Not square (a few lore items: 360x388): the picture keeps its shape inside the square.
 - **Trimmed** (since 0.2.0-dev.29.16): the game's icons sit small in the middle of a wide transparent margin, so at 32-40
   pixels the art fills only part of the box. The `...Trimmed` calls draw only the art, as large as fits:

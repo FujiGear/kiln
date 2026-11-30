@@ -808,6 +808,7 @@ Kiln.StateCondition.WasHookshotTargetRecently = 20 -> Kiln.StateCondition
 Kiln.Villager
 Kiln.Villager.Entity.get -> Kiln.EntityId
 Kiln.Villager.Follow(Kiln.EntityId target, double distance = 4, double catchUp = 40) -> void
+Kiln.Villager.FollowWith(Kiln.EntityId target, Kiln.VillagerFollowOptions! options) -> void
 Kiln.Villager.GoTo(Kiln.WorldPosition target) -> void
 Kiln.Villager.HoldAt(Kiln.WorldPosition spot, System.TimeSpan hold) -> void
 Kiln.Villager.Home.get -> Kiln.WorldPosition?
@@ -974,6 +975,30 @@ Kiln.VillagerFightStyle.Greatsword = 2 -> Kiln.VillagerFightStyle
 Kiln.VillagerFightStyle.Hammer = 3 -> Kiln.VillagerFightStyle
 Kiln.VillagerFightStyle.SwordAndShield = 1 -> Kiln.VillagerFightStyle
 Kiln.VillagerFightStyle.Unarmed = 0 -> Kiln.VillagerFightStyle
+Kiln.VillagerFollowOptions
+Kiln.VillagerFollowOptions.<Clone>$() -> Kiln.VillagerFollowOptions!
+Kiln.VillagerFollowOptions.CatchUp.get -> double
+Kiln.VillagerFollowOptions.CatchUp.init -> void
+Kiln.VillagerFollowOptions.Distance.get -> double
+Kiln.VillagerFollowOptions.Distance.init -> void
+Kiln.VillagerFollowOptions.Equals(Kiln.VillagerFollowOptions? other) -> bool
+Kiln.VillagerFollowOptions.ReAim.get -> bool
+Kiln.VillagerFollowOptions.ReAim.init -> void
+Kiln.VillagerFollowOptions.StartDistance.get -> double?
+Kiln.VillagerFollowOptions.StartDistance.init -> void
+Kiln.VillagerFollowOptions.VillagerFollowOptions() -> void
+Kiln.VillagerHoldMove
+Kiln.VillagerHoldMove.Elsewhere = 1 -> Kiln.VillagerHoldMove
+Kiln.VillagerHoldMove.Home = 0 -> Kiln.VillagerHoldMove
+Kiln.VillagerHoldMovedEvent
+Kiln.VillagerHoldMovedEvent.From.get -> Kiln.WorldPosition
+Kiln.VillagerHoldMovedEvent.Owner.get -> Kiln.ModInfo?
+Kiln.VillagerHoldMovedEvent.Reason.get -> Kiln.VillagerHoldMove
+Kiln.VillagerHoldMovedEvent.Return.get -> bool
+Kiln.VillagerHoldMovedEvent.Return.set -> void
+Kiln.VillagerHoldMovedEvent.Spot.get -> Kiln.WorldPosition
+Kiln.VillagerHoldMovedEvent.To.get -> Kiln.WorldPosition
+Kiln.VillagerHoldMovedEvent.Villager.get -> Kiln.Villager!
 Kiln.VillagerRanges
 Kiln.VillagerRanges.<Clone>$() -> Kiln.VillagerRanges!
 Kiln.VillagerRanges.Bed.get -> double
@@ -1092,6 +1117,10 @@ override Kiln.VillagerFightOrder.Watch.<Clone>$() -> Kiln.VillagerFightOrder.Wat
 override Kiln.VillagerFightOrder.Watch.Equals(object? obj) -> bool
 override Kiln.VillagerFightOrder.Watch.GetHashCode() -> int
 override Kiln.VillagerFightOrder.Watch.ToString() -> string!
+override Kiln.VillagerFollowOptions.Equals(object? obj) -> bool
+override Kiln.VillagerFollowOptions.GetHashCode() -> int
+override Kiln.VillagerFollowOptions.ToString() -> string!
+override Kiln.VillagerHoldMovedEvent.ToString() -> string!
 override Kiln.VillagerRanges.Equals(object? obj) -> bool
 override Kiln.VillagerRanges.GetHashCode() -> int
 override Kiln.VillagerRanges.ToString() -> string!
@@ -1215,6 +1244,8 @@ static Kiln.VillagerFightOrder.Watch.operator !=(Kiln.VillagerFightOrder.Watch? 
 static Kiln.VillagerFightOrder.Watch.operator ==(Kiln.VillagerFightOrder.Watch? left, Kiln.VillagerFightOrder.Watch? right) -> bool
 static Kiln.VillagerFightOrder.operator !=(Kiln.VillagerFightOrder? left, Kiln.VillagerFightOrder? right) -> bool
 static Kiln.VillagerFightOrder.operator ==(Kiln.VillagerFightOrder? left, Kiln.VillagerFightOrder? right) -> bool
+static Kiln.VillagerFollowOptions.operator !=(Kiln.VillagerFollowOptions? left, Kiln.VillagerFollowOptions? right) -> bool
+static Kiln.VillagerFollowOptions.operator ==(Kiln.VillagerFollowOptions? left, Kiln.VillagerFollowOptions? right) -> bool
 static Kiln.VillagerRanges.operator !=(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool
 static Kiln.VillagerRanges.operator ==(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool
 static Kiln.Villagers.AppearedOrPresent -> System.Action<Kiln.Villager!>!
@@ -1228,6 +1259,7 @@ static Kiln.Villagers.Of(Kiln.EntityId entity) -> Kiln.Villager?
 static Kiln.Villagers.Watch(Kiln.EntityId entity) -> void
 static readonly Kiln.GuardOptions.Default -> Kiln.GuardOptions!
 static readonly Kiln.GuardOptions.EventOnly -> Kiln.GuardOptions!
+static readonly Kiln.VillagerFollowOptions.Default -> Kiln.VillagerFollowOptions!
 virtual Kiln.VillagerFightOrder.EqualityContract.get -> System.Type!
 virtual Kiln.VillagerFightOrder.Equals(Kiln.VillagerFightOrder? other) -> bool
 virtual Kiln.VillagerFightOrder.PrintMembers(System.Text.StringBuilder! builder) -> bool

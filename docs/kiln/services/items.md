@@ -7,7 +7,7 @@ entity, and the change is replicated and saved like a vanilla one. Evidence and 
 
 | Layer | Where |
 |---|---|
-| Symbols | `sigdb/symbols/server.d/items.json` (features `items.transaction`, `items.program`, `items.read`, `items.catalog`, `items.scan`, `items.recipe`, `items.fuel`, `items.pide_options`, `items.move`, `items.transfer`, `items.names`, `items.rename`, `items.instances`, `items.equip`, `items.gear`, `items.gear.rolls`); `sigdb/symbols/server.d/dev29-10-equipment-sets.json` (`items.equip_sets`, used by the client unchanged) |
+| Symbols | `sigdb/symbols/server.d/items.json` (features `items.transaction`, `items.program`, `items.read`, `items.catalog`, `items.scan`, `items.recipe`, `items.fuel`, `items.pide_options`, `items.move`, `items.transfer`, `items.transfer.sort`, `items.names`, `items.rename`, `items.instances`, `items.equip`, `items.gear`, `items.gear.rolls`); `sigdb/symbols/server.d/dev29-10-equipment-sets.json` (`items.equip_sets`, used by the client unchanged) |
 | C table | `native/core/abi/services/kiln_items.h` (`kiln.items` v6: v1 + water + moves, container names, transfer rules and events + item instances + equip and unequip + equipment sets) |
 | Native | `native/services/items/` → `kiln/services/kiln-items.dll` |
 | Managed | `managed/services/Kiln.Items/` → `kiln/host/Kiln.Items.dll` (namespace `Kiln`, class `Items`) |
@@ -199,6 +199,16 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
   `DisplayName`, else its base item's name). On a dedicated server (no texts in its data), and until the game's texts are read
   (the first call starts that in the background), the English name Kiln ships. Null for an id Kiln knows no name of
   (`ItemInfo.DisplayName` is never null: it ends with a name made from the debug name). Icons: `Ui.ItemImage` ([ui.md](../ui.md#item-icons-and-names)).
+- **The item itself, or what a slot shows** (since 0.2.0-dev.32.1): `DisplayName` names the item itself; for what a player sees
+  in a slot use `InventorySlot.DisplayName` / `InventorySlot.ShownItem`. A building tool's slot holds the shape or brush last
+  picked with it (the Construction Hammer's slot holds e.g. `Blueprint_Terrain_05m`), and the game names and draws that slot
+  as the tool. `Items.ShownAs(item)` and `ItemInfo.ShownAs` give the item shown (a shape: the Construction Hammer; a Decay
+  shape: the Decay Tool; an Overgrowth brush: the Overgrowth Tool; a Sparkworks item: the Sparkworks Tool; a villager: the
+  Summoning Staff); `InventorySlot.DisplayName`, `InventorySlot.ShownItem` and `PlayerItem.DisplayName` follow it, and
+  `ui.ItemIconAsShown(item)` draws it. `ItemInfo.DisplayName`, `Items.DisplayName`, `DisplayNameIn`, `Description` and the
+  registries' entry names keep the item's own name, so every shape stays apart in catalogs and search; the shown item's name
+  by id is `Items.DisplayName(Items.ShownAs(item))`. Give, take and move `InventorySlot.Item`. Table and sources:
+  [display names](../modding/display-names.md#the-item-the-game-shows).
 - Descriptions and names in a chosen language (since 0.2.0-dev.31.13, mod API 0.2.22; any side, any thread, never waits):
   `Items.Description(item)` / `Items.DescriptionIn(item, language)` (the description without markup),
   `Items.DisplayNameIn(item, language)` and `Items.TextTags(item)` (the loca tag ids of the item type's name, caption,
@@ -314,6 +324,31 @@ transaction, in the step it runs, so nothing changes between the check and the m
 - Tests: `native/services/items/tests/move_test.cpp` (`checked_move_test`), `managed/tests/Kiln.Items.Tests/CheckedMoveTests.cs`;
   the game's side: Flamebound Ledger's lab fixture (a deposit into a magic chest, a stale drag refused, a withdraw into an
   exact bag slot, a request sent twice moving once). The guide: [modding/inventory.md](../modding/inventory.md#checked-moves).
+
+**Transfer rules in a world a player hosts, and in the game's sort** (0.2.0-dev.32.1, EMBER #1, thanks JaceTheGrayOne).
+- A hosting client runs a player's quick stack and move all twice in one process: in its server world, the real one, and as
+  its own prediction (`inventory_actions` is a predicted program, docs/re/player-state.md). Up to 0.2.0-dev.32 the hooks took
+  the prediction's transaction (its storage is not the server world's) for a layout they did not know, logged "the game's
+  transaction does not match the layout kiln.items knows" and passed every transfer through from then on, while
+  `Items.Transfers.Available` stayed true. Now another world's copy passes through untouched and the hooks stay on; the
+  server world's transfer keeps, denies and reports as on a dedicated server. Only a server-world transaction that does not
+  check out turns them off (until a restart): kiln.log and `Items.Transfers.Status().Detail` name the check (the ProgramContext,
+  the job, the storage, the item registry or which accessor), `status2.transfer_hooks` is 0, `Items.Transfers.Available` is
+  false (read live) and the `items.transfer` row says why within 25 steps; a new rule, handler or report listener is then
+  refused (`KILN_ERR_UNAVAILABLE`).
+- The game's sort (Sort Inventory) leaves the stacks of `Keep` and `KeepItem` rules in their slots and puts nothing over them
+  (feature `items.transfer.sort`: three mid hooks in the sort handler, installed with the transfer hooks; docs/re/items.md
+  section 13). The default `TransferKinds.Any` covers the sort, so rules written before keep working there; `TransferKinds.Sort`
+  (native `KILN_TRANSFER_SORT`, 4) is the sort alone. `Deny` does not stop a sort (it moves nothing in or out;
+  `ContainerActionEvent` cancels one) and refuses the sort's bit alone. No `InventoryTransferEvent`, report or handler call
+  for a sort. `Items.Transfers.SortKeepsAvailable` (native: `KILN_ITEMS_HAS_SORT_KEEP` in `status2.reserved`) says whether
+  a sort keeps them on this build. Another world's sort is left alone too.
+- Tests: `native/services/items/tests/xfer_logic_test.cpp` (the world check, the failed check's words, which slots a sort
+  keeps and where its stacks go: host, no Wine), `move_test.cpp` (the prediction world's copy and a broken layout against the
+  fake inventory world), `sort_keep_sigdb_test.py` (the sort's three sites, their registers and the skip target on both
+  exes), `managed/tests/Kiln.Items.Tests/TransferRulesTests.cs`. Not seen in a real game yet: what the host's own screen shows
+  for the prediction's copy that the server's answer corrects (the same as a joined player on a dedicated server), and a
+  sort with a kept slot.
 
 C (header size >= `sizeof(KilnItemsApi)` of v3): `move` (a `KilnItemsMoveRequest`: STACK, QUICK_STACK or MOVE_ALL; callback with a
 `KilnItemsMoveResult` and its ledger, tick thread Pre), `container_name` (tick thread), `transfer_rule` / `transfer_listen` /
@@ -817,6 +852,95 @@ real runs.
   world stops while it waits, the 250-step timeout, a set from a native caller, derived stats and set bonuses read per
   program boundary (chapter 10 §8: no attribute snapshot was taken), a fault of the game inside the transaction (only the
   host test injects one).
+
+## Equipment layouts (kiln.items.layout, since 0.2.0-dev.32.1)
+A player's worn gear **and** the player's own backpack and [PlayerStorage](player-storage.md) cells changed together in
+**one inventory transaction**: a saved loadout swapped in one action, also with a full backpack, every removed piece
+going to an exact cell you name, the same item entities (gems, durability, level, perks) moving. Either every slot and
+cell is as the layout says, or nothing changed; the one exception is `Indeterminate` (below). Thanks **Enhok**
+([#168](https://github.com/frostdev-ops/kiln/issues/168), on top of #128's storage). Capability `items.equip_layouts`
+(Kiln.Items' row: `items.equip_sets` plus the layout table; the game's selection removal and slot transfer, feature
+`items.give_equip`). C: `native/core/abi/services/kiln_items_layout.h` (`kiln.items.layout` v1, `apply`, `status`).
+
+```csharp
+var book = spellbook;                                     // a PlayerStorage of this mod
+var scope = Items.ScopeOf(player)!;                       // this session of the player
+var r = await Items.EquipLayout(player, new GearLayout(scope, [
+    // the worn helmet returns into the cell the crown comes from (an exchange), the second ring likewise
+    GearLayoutSlot.Replace(EquipmentSlot.ArmourHead, helm, book.Slot(player, 0), crown, book.Slot(player, 0)),
+    GearLayoutSlot.Replace(EquipmentSlot.Ring0, ringA, book.Slot(player, 1), ringB, book.Slot(player, 1)),
+    GearLayoutSlot.Clear(EquipmentSlot.Shield, shield, book.Slot(player, 7)),   // an explicit clear into a free cell
+]));
+if (r.Indeterminate) Log.Warn($"read the gear back first: {r.Reason}");
+else if (!r.Ok) Log.Info($"{r.Status}: {r.Reason}");         // nothing changed
+```
+
+| Member | Side, thread | What |
+|---|---|---|
+| `Items.EquipLayout(player, layout, options)` → `Task<GearLayoutResult>` | `[ServerOnly][TickThreadOnly]` | checks the layout now, queues it; the transaction runs a step or two later (`EquipOptions.DryRun`: run and roll back) |
+| `Items.ScopeOf(player)` → `EquipmentSetScope?` | `[ServerOnly][TickThreadOnly]` | this process, server world and session of the player (also for a set built by hand) |
+| `GearLayoutSlot.Replace / Fill / Clear / Empty` | value | a gear slot: what it holds now (`Worn`, none: empty) and where that goes (`ReturnTo`), what it gets (`Incoming`, none: left empty) and from where (`Source`); `Empty` is an expectation only |
+| `GearLayout(scope, slots, expectEmpty)` | value | up to 20 gear slots and up to 32 cells that must be empty now |
+| `GearLayoutResult` (`IKilnResult`) | value | `Status`, `Reason` (it starts with its code: `Stale: ...`, `NoRoom: ...`, `Filtered: ...`, `NotHere: ...`), `Ticket`, `Decision`, `DryRun`, `Committed`, `FailedStep`, `GameError`, `Slots` (one `EquipmentSlotChange` per slot a commit changed), `Cells` (one `GearLayoutCellChange` per backpack or storage cell), `Ok`, `Indeterminate` |
+
+| `GearLayoutStatus` | Ok | Means |
+|---|---|---|
+| `Done` | yes | every slot and cell as asked, in one committed transaction |
+| `NoChange` | yes | every entry is an expectation only, and holds |
+| `Simulated` | yes | a dry run: run, rolled back, compared equal |
+| `Canceled` | no | a `PlayerEquippingEvent` handler canceled it |
+| `Stale` | no | a slot or cell does not hold what the layout expects (a **stale cell**), the inventory or a storage changed between the check and the transaction, or the scope is another session's |
+| `Refused` | no | `NotHere` (a cell that is not the player's own backpack or storage, an equipment page, the action bar), `SlotType`, `Filtered` (a storage's filter refuses what would land there), `NoRoom` (an exchange and no free named cell to pass through), `UnsupportedInventory`, `TooManySteps`, the game refused a step (`FailedStep`, `GameError`), the commit's guards; after a transaction: rolled back and compared equal |
+| `CommitRolledBack` | no | the game's commit rolled back by itself; compared equal |
+| `Dropped` | no | never ran (the world stopped, the mod unloaded first, 250 steps) |
+| `Indeterminate` | no | **the indeterminate result**: neither as asked nor as before after the transaction, or the game faulted inside it. Read the gear and the storages back before retrying; sets, layouts and single equips are off until the server, or the hosting player's game, restarts (`EquipmentSetFaultedEvent`) |
+| `Unavailable` | no | nothing changed: layouts went off after the call, the game faulted in a read before the transaction (sets and layouts then off), or a storage the layout names cannot be changed now |
+
+The rules:
+- **Gear slots only.** Vanity, armour, the rings, the shield, the hook, the glider. Not the ranged weapon, arrow, spell
+  and bait slots (the game selects those items where they lie, its equip moves nothing into the slot, so a layout's moves
+  do not apply: use `Items.Equip` or `PlayerStorage.Activate`), not the backpack (its contents move with it). A slot
+  outside the layout's set is an `ArgumentException`. Every item is one with its own item entity, named
+  by its `ItemInstanceRef` with its kiln.items stamp (`Items.Read`, `Items.Equipped`, a storage read, a capture).
+- **Explicit expectations.** Each named slot must hold its `Worn` item (or nothing), each `Source` cell its `Incoming`
+  item, each `ReturnTo` cell must be empty or be the `Source` of an item the layout equips, each `ExpectEmpty` cell empty.
+  They are checked at the call and again inside the transaction's program against the state it starts from, together with
+  a byte comparison of the player's inventory tree and every storage the layout names; any difference is `Stale` and
+  nothing runs. Slots the layout leaves out and cells it does not name stay as they are (checked after the commit).
+- **Cells.** A backpack cell (a Generic page of the player's own inventory tree, the worn bag's pages included; not an
+  equipment page, not an action bar) or a cell of one of the player's own storages (`PlayerStorage.Slot`), never a cell an
+  equipment slot selects (an arrow, spell, bait or ranged weapon selected where it lies, also a spent stack's empty cell:
+  what lands there would be what that slot holds; `NotHere`). What lands in a storage cell must pass that storage's filter,
+  as every add into storage. A storage that cannot be changed now (player storage persistence unavailable, or the storage
+  going away) is `Unavailable`, checked at the call and again inside the transaction's program, as a single equip from a
+  storage cell; cells of more than 8 storages: `Refused` (`UnsupportedInventory`).
+- **Exchanges.** An item that returns into the cell its replacement comes from (the A -> B -> A case) passes through one
+  free cell the layout names: an `ExpectEmpty` cell, or a `ReturnTo` cell that is still empty because its own item comes
+  last. That cell is empty again (or holds its own item) at the end. Without one: `NoRoom`, before anything changes.
+- **The steps are the game's own** (docs/re/items.md section 24): a removal is what the game's unequip does (its selection
+  removal, then its slot transfer), only into the named cell instead of the first free backpack cell; a fill is the game's
+  equip into a slot that is empty at that moment (never a swap, which is what an equipment set must refuse after another
+  step); a pass through a cell is the game's slot transfer. Slots empty at the start are filled first, cycles of exchanges
+  run before the plain moves.
+- **The transaction** is an equipment set's (above): one `PlayerEquippingEvent` for the whole layout (`SetEquipmentChange`
+  with what each slot gets), FIFO with the player's equips and sets, the player's session checked again, every step staged on
+  one transaction, the terminal state compared. After a refusal, a dry run or a commit that rolled back by itself: the
+  canonical model of the player's tree and storages, and every byte of the equip program's seven components of every entity
+  of them (the storage holders, pages and items included). After a commit: every named slot and cell as asked, everything
+  else as before, every stack, item entity, stamp and owner conserved. A committed layout posts `EquipmentSetChangedEvent`
+  with the slots it changed and is noted to the Gate (inventoryState `equip` / `unequip` per slot, source
+  `Items.EquipLayout`, under the asking mod).
+- **Saving together.** The worn gear is saved with the character; a storage's contents by Kiln.Saves, each copy paired with a
+  witness (xxh3-64) of the character's inventory captured in the same save. Both halves of a layout are in the game's state
+  from the same step on, so the next save captures them together. To verify after a rejoin: `PlayerStorage.Status` ->
+  `Paired` true means the storage copy chosen matched the character the game loaded (`Revision` names the copy); false is
+  the unpaired fallback the [player storage](player-storage.md) page describes (an old backup, an offline edit). Kiln does
+  not hold the game's save open for a layout.
+- **Session only.** The scope is this process, this server world and this life of the player; a layout of another is `Stale`.
+
+What a real game must still show (not run in a lab): the layout on a real player's character (the gear on the model, the
+HUD), a joined client's view of it, the save after it and the storage pairing after a rejoin, and the game's commit of
+removals into storage cells (the static reading of section 24, not a lab's rollback matrix).
 
 ## Gear: rarity, enhancements, level (v8, since 0.2.0-dev.30)
 

@@ -203,6 +203,34 @@ public sealed class BaseTests : AdminTest
     }
 
     [Fact]
+    public void Bases_list_altars_carry_pos_level_and_name_from_the_altar_list()
+    {
+        // K4 (Kilnwarden kw-zones): each altar line of a base names the altar, its level and where it stands, from what
+        // altars_list reads (keyed by the altar's entity)
+        _world.Bases![0] = BaseWorldFake.Base(A1, 300, new WorldPosition(0, 0, 0), new WorldPosition(40, 30, 40), (A2, 301));
+        _world.Altars = new Dictionary<uint, JsonObject>
+        {
+            [300] = J.O("""{"entity":300,"pos":{"x":20,"y":5,"z":20},"level":3,"name":"Brannoc's hall","abandoned":false}"""),
+            [301] = J.O("""{"entity":301,"pos":{"x":30,"y":5,"z":10},"level":null,"abandoned":false}"""),
+        };
+        Assert.True(_guard.Sync());
+        var altars = Assert.Single(_guard.ToJson())!["altars"]!.AsArray();
+        Assert.Equal(2, altars.Count);
+        var first = altars[0]!;
+        Assert.Equal((300u, A1.ToString(), "Brannoc's hall", 3), (first["entity"]!.GetValue<uint>(), first["id"]!.GetValue<string>(),
+            first["name"]!.GetValue<string>(), first["level"]!.GetValue<int>()));
+        Assert.Equal(20, first["pos"]!["x"]!.GetValue<double>());
+        var second = altars[1]!;
+        Assert.Equal(30, second["pos"]!["x"]!.GetValue<double>());
+        Assert.Null(second["name"]);
+        Assert.Null(second["level"]);
+        // the altar list not readable here (no kiln.build): the lines are as before, entity and id only
+        _world.Altars = null;
+        var plain = _guard.ToJson()[0]!["altars"]![0]!.AsObject();
+        Assert.Equal(["entity", "id"], plain.Select(kv => kv.Key));
+    }
+
+    [Fact]
     public void The_ops_list_and_set_bases_and_base_zones_follow()
     {
         Ops.DataDirectory = Dir;

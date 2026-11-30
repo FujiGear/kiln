@@ -183,7 +183,7 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
     }
     if (out->entries.kind == EntryKind::Single && !is_hex_guid(out->entries.resource_guid)) errs->push_back(r + ": entries.resourceGuid is the one resource's GUID");
     static const char* const rkeys[] = {"paths", "conv", "values", "formula", "config", "read", "backend", "clientNeeds", "state", "reason", "evidence", "resize",
-                                        "programs", "meaning", "meaningReason", "needs"};
+                                        "programs", "meaning", "meaningReason", "needs", "numRange"};
     const json rows = doc.value("rows", json::object());
     for (const auto& [field, j] : rows.items()) {
         const std::string q = r + "." + field;
@@ -273,6 +273,17 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
         // dev.32 G6b: read-only, or live (a link taken away; one added is kiln.skills' at the start)
         if (row.conv == "nodeLinks" && (row.paths.size() != 2 || (row.backend != Backend::None && row.backend != Backend::Live)))
             errs->push_back(q + ": a nodeLinks row names the entry's two lists of link ids (incoming, outgoing), read-only or live"), ok = false;
+        // EMBER Q1a: a ref row whose one path is a whole number ("numRange": [lo, hi]), read-only (a write would have to keep the
+        // reference that goes with the number in step); regmap_check.py checks the same
+        if (j.contains("numRange")) {
+            const json& nr = j["numRange"];
+            const bool shape = nr.is_array() && nr.size() == 2 && nr[0].is_number_unsigned() && nr[1].is_number_unsigned() &&
+                               nr[0].get<uint64_t>() <= nr[1].get<uint64_t>() && nr[1].get<uint64_t>() <= 0xffffffffull;
+            if (row.conv != "ref" || !shape || row.paths.size() != 1 || row.backend != Backend::None)
+                errs->push_back(q + ": numRange is [lo, hi] (whole numbers from 0, lo <= hi) on a read-only ref row with one path, the number"), ok = false;
+            else
+                row.num_range = true, row.num_lo = nr[0].get<uint32_t>(), row.num_hi = nr[1].get<uint32_t>();
+        }
         if (j.contains("needs")) {
             if (!j["needs"].is_array() || row.conv != "hasComponent") errs->push_back(q + ": needs is a hasComponent row's list of component types"), ok = false;
             else

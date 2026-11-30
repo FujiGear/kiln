@@ -176,9 +176,15 @@ fn act_late(m: &Message, a: Action, main_thread: bool) -> bool {
     match a {
         Action::OpenLogs => {
             let logs = crate::state::dirs().ok().or_else(crate::folder::found_dirs).map(|d| d.logs());
-            match logs.map(|l| crate::reveal::open(None, &l.display().to_string())) {
-                Some(Ok(())) => {}
-                Some(Err(e)) => log(&format!("could not open the log folder: {}", e.message)),
+            // reveal::open waits for the desktop's opener (a few seconds at most): never on the GTK main thread
+            match logs {
+                Some(l) => {
+                    let _ = std::thread::Builder::new().name("open-logs".into()).spawn(move || {
+                        if let Err(e) = crate::reveal::open(None, &l.display().to_string(), crate::reveal::Ask::Show) {
+                            log(&format!("could not open the log folder: {}", e.message));
+                        }
+                    });
+                }
                 None => log("could not open the log folder: no data folder"),
             }
             true

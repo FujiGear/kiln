@@ -331,11 +331,12 @@ void config_types() {
 // {canReceiveAreaDeposit bool} (0xe41a0d1f), FuelCraftingStock {} (0x560461c1), Health {value u32} (0x48ea1d2f)
 void template_types() {
     using namespace kc::gd;
-    static TType u8, b8, u32, str, comp, setup, stock, fuel, health, var, list, tmpl;
+    static TType u8, b8, u32, f32, str, comp, setup, stock, fuel, health, slopedef, slope, var, list, tmpl;
     auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
     u8.name = u8.brief = "uint8", u8.kind = K_U8, u8.size = 1;
     b8.name = b8.brief = "bool", b8.kind = K_BOOL, b8.size = 1;
     u32.name = u32.brief = "uint32", u32.kind = K_U32, u32.size = 4;
+    f32.name = f32.brief = "float32", f32.kind = K_F32, f32.size = 4;
     str.name = str.brief = "keen::BlobString", str.kind = K_BLOBSTRING, str.size = 8;
     comp.name = "keen::ecs::Component", comp.brief = "Component", comp.kind = K_STRUCT, comp.size = 0;
     auto component = [&](TType& t, const char* brief, uint32_t hash, uint32_t size, std::vector<TField> fields) {
@@ -348,6 +349,11 @@ void template_types() {
     component(stock, "InventoryCraftingStock", 0xe41a0d1fu, 1, {{"canReceiveAreaDeposit", rec(b8), 0}});
     component(fuel, "FuelCraftingStock", 0x560461c1u, 1, {});
     component(health, "Health", 0x48ea1d2fu, 4, {{"value", rec(u32), 0}});
+    // 0.2.0-dev.32.1 (the movement registry): a player template's slope angles, a struct of four floats inside the component
+    slopedef.name = "keen::SlopeDefinition", slopedef.brief = "SlopeDefinition", slopedef.kind = K_STRUCT, slopedef.size = 16;
+    slopedef.fields = {{"steepFloorAngle", rec(f32), 0}, {"slidingAngle", rec(f32), 4}, {"fallDamageAngle", rec(f32), 8}, {"slidingMaterialMinAngle", rec(f32), 12}};
+    named()[slopedef.name] = &slopedef;
+    component(slope, "SlopeConfig", 0x013eaa80u, 32, {{"slopeDefinition", rec(slopedef), 0}});
     named()[comp.name] = &comp;
     var.name = var.brief = "keen::BlobVariant<keen::ecs::Component>", var.kind = K_BLOBVAR, var.size = 12, var.inner_rec = rec(comp);
     list.name = list.brief = "keen::BlobArray<keen::BlobVariant<keen::ecs::Component>>", list.kind = K_BLOBARRAY, list.size = 8, list.inner_rec = rec(var);

@@ -1,122 +1,109 @@
-const Kiln.ItemCosts.MaxCount = 100000 -> int
-const Kiln.ItemCosts.MaxWear = 32767 -> int
-const Kiln.ItemCosts.StacksCapability = "items.costs.exact" -> string!
-const Kiln.ItemCosts.WearCapability = "items.costs.wear" -> string!
-Kiln.CostDisposition
-Kiln.CostDisposition.Exact = 1 -> Kiln.CostDisposition
-Kiln.CostDisposition.ModifiedByOtherMod = 3 -> Kiln.CostDisposition
-Kiln.CostDisposition.None = 0 -> Kiln.CostDisposition
-Kiln.CostDisposition.Partial = 4 -> Kiln.CostDisposition
-Kiln.CostDisposition.WearWaivedByWorld = 2 -> Kiln.CostDisposition
-Kiln.CostKind
-Kiln.CostKind.GearRestore = 4 -> Kiln.CostKind
-Kiln.CostKind.GearWear = 2 -> Kiln.CostKind
-Kiln.CostKind.StackRefund = 3 -> Kiln.CostKind
-Kiln.CostKind.StackTake = 1 -> Kiln.CostKind
-Kiln.CostReceipt
-Kiln.CostReceipt.<Clone>$() -> Kiln.CostReceipt!
-Kiln.CostReceipt.Committed.get -> bool
-Kiln.CostReceipt.Committed.init -> void
-Kiln.CostReceipt.CostReceipt(Kiln.ItemId Item, int Requested, int Taken, bool Committed) -> void
-Kiln.CostReceipt.Deconstruct(out Kiln.ItemId Item, out int Requested, out int Taken, out bool Committed) -> void
-Kiln.CostReceipt.Disposition.get -> Kiln.CostDisposition
-Kiln.CostReceipt.Disposition.init -> void
-Kiln.CostReceipt.DisplayName.get -> string!
-Kiln.CostReceipt.DisplayNameSource.get -> Kiln.DisplayNameSource
-Kiln.CostReceipt.DurabilityAfter.get -> int?
-Kiln.CostReceipt.DurabilityAfter.init -> void
-Kiln.CostReceipt.DurabilityBefore.get -> int?
-Kiln.CostReceipt.DurabilityBefore.init -> void
-Kiln.CostReceipt.Equals(Kiln.CostReceipt? other) -> bool
-Kiln.CostReceipt.Item.get -> Kiln.ItemId
-Kiln.CostReceipt.Item.init -> void
-Kiln.CostReceipt.Kind.get -> Kiln.CostKind
-Kiln.CostReceipt.Kind.init -> void
-Kiln.CostReceipt.NativeTicket.get -> ulong
-Kiln.CostReceipt.NativeTicket.init -> void
-Kiln.CostReceipt.Reason.get -> string!
-Kiln.CostReceipt.Reason.init -> void
-Kiln.CostReceipt.RefundOf.get -> System.Guid?
-Kiln.CostReceipt.RefundOf.init -> void
-Kiln.CostReceipt.Refusal.get -> Kiln.CostRefusal
-Kiln.CostReceipt.Refusal.init -> void
-Kiln.CostReceipt.RequestId.get -> System.Guid
-Kiln.CostReceipt.RequestId.init -> void
-Kiln.CostReceipt.Requested.get -> int
-Kiln.CostReceipt.Requested.init -> void
-Kiln.CostReceipt.Selection.get -> Kiln.ItemSelection?
-Kiln.CostReceipt.Selection.init -> void
-Kiln.CostReceipt.State.get -> Kiln.CostState
-Kiln.CostReceipt.Step.get -> ulong
-Kiln.CostReceipt.Step.init -> void
-Kiln.CostReceipt.WorldEpoch.get -> ulong
-Kiln.CostReceipt.WorldEpoch.init -> void
-Kiln.CostReceipt.Taken.get -> int
-Kiln.CostReceipt.Taken.init -> void
-Kiln.CostReceipt.Uncertain.get -> bool
-Kiln.CostReceipt.Uncertain.init -> void
-Kiln.CostRefusal
-Kiln.CostRefusal.Broken = 5 -> Kiln.CostRefusal
-Kiln.CostRefusal.Busy = 13 -> Kiln.CostRefusal
-Kiln.CostRefusal.Full = 10 -> Kiln.CostRefusal
-Kiln.CostRefusal.GameRefused = 6 -> Kiln.CostRefusal
-Kiln.CostRefusal.NoRoom = 7 -> Kiln.CostRefusal
-Kiln.CostRefusal.None = 0 -> Kiln.CostRefusal
-Kiln.CostRefusal.NotAStack = 2 -> Kiln.CostRefusal
-Kiln.CostRefusal.NotGear = 3 -> Kiln.CostRefusal
-Kiln.CostRefusal.NothingToRefund = 16 -> Kiln.CostRefusal
-Kiln.CostRefusal.AlreadyRefunded = 17 -> Kiln.CostRefusal
-Kiln.CostRefusal.NotRun = 9 -> Kiln.CostRefusal
-Kiln.CostRefusal.RequestClosed = 12 -> Kiln.CostRefusal
-Kiln.CostRefusal.RequestConflict = 11 -> Kiln.CostRefusal
-Kiln.CostRefusal.StaleSelection = 1 -> Kiln.CostRefusal
-Kiln.CostRefusal.StaleSession = 15 -> Kiln.CostRefusal
-Kiln.CostRefusal.WorldEnded = 8 -> Kiln.CostRefusal
-Kiln.CostRefusal.WouldBreak = 4 -> Kiln.CostRefusal
-Kiln.CostRefusal.WrongWorld = 14 -> Kiln.CostRefusal
-Kiln.CostState
-Kiln.CostState.Committed = 1 -> Kiln.CostState
-Kiln.CostState.Refused = 0 -> Kiln.CostState
-Kiln.CostState.Uncertain = 2 -> Kiln.CostState
-Kiln.ItemCostSettledEvent
-Kiln.ItemCostSettledEvent.Origin.get -> string!
-Kiln.ItemCostSettledEvent.Receipt.get -> Kiln.CostReceipt!
-Kiln.ItemCosts
-Kiln.ItemSelection
-Kiln.ItemSelection.<Clone>$() -> Kiln.ItemSelection!
-Kiln.ItemSelection.Deconstruct(out Kiln.EntityRef InventoryOwner, out Kiln.SlotId Slot, out Kiln.ItemId ExpectedItem, out int ExpectedCount, out Kiln.ItemInstanceRef Instance) -> void
-Kiln.ItemSelection.Equals(Kiln.ItemSelection? other) -> bool
-Kiln.ItemSelection.ExpectedCount.get -> int
-Kiln.ItemSelection.ExpectedCount.init -> void
-Kiln.ItemSelection.ExpectedItem.get -> Kiln.ItemId
-Kiln.ItemSelection.ExpectedItem.init -> void
-Kiln.ItemSelection.Instance.get -> Kiln.ItemInstanceRef
-Kiln.ItemSelection.Instance.init -> void
-Kiln.ItemSelection.InventoryOwner.get -> Kiln.EntityRef
-Kiln.ItemSelection.InventoryOwner.init -> void
-Kiln.ItemSelection.IsStack.get -> bool
-Kiln.ItemSelection.ItemSelection(Kiln.EntityRef InventoryOwner, Kiln.SlotId Slot, Kiln.ItemId ExpectedItem, int ExpectedCount, Kiln.ItemInstanceRef Instance) -> void
-Kiln.ItemSelection.Slot.get -> Kiln.SlotId
-Kiln.ItemSelection.Slot.init -> void
-override Kiln.CostReceipt.Equals(object? obj) -> bool
-override Kiln.CostReceipt.GetHashCode() -> int
-override Kiln.CostReceipt.ToString() -> string!
-override Kiln.ItemCostSettledEvent.ToString() -> string!
-override Kiln.ItemSelection.Equals(object? obj) -> bool
-override Kiln.ItemSelection.GetHashCode() -> int
-override Kiln.ItemSelection.ToString() -> string!
-static Kiln.CostReceipt.operator !=(Kiln.CostReceipt? left, Kiln.CostReceipt? right) -> bool
-static Kiln.CostReceipt.operator ==(Kiln.CostReceipt? left, Kiln.CostReceipt? right) -> bool
-static Kiln.ItemCosts.Check(Kiln.ItemSelection! selection, int amount, bool allowBreak = false) -> string?
-static Kiln.ItemCosts.Choose(Kiln.EntityRef owner, Kiln.ItemId item, int count = 1) -> Kiln.ItemSelection?
-static Kiln.ItemCosts.Refund(Kiln.CostReceipt! receipt, System.Guid requestId) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
-static Kiln.ItemCosts.Refund(Kiln.CostReceipt! receipt, System.Guid requestId, Kiln.EntityRef holder) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
-static Kiln.ItemCosts.StacksAvailable.get -> bool
-static Kiln.ItemCosts.Take(Kiln.ItemSelection! selection, int count, System.Guid requestId) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
-static Kiln.ItemCosts.Wear(Kiln.ItemSelection! selection, int units, System.Guid requestId, bool allowBreak = false) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
-static Kiln.ItemCosts.WearAvailable.get -> bool
-static Kiln.ItemSelection.Of(Kiln.EntityRef owner, Kiln.InventorySlot! slot) -> Kiln.ItemSelection!
-static Kiln.ItemSelection.operator !=(Kiln.ItemSelection? left, Kiln.ItemSelection? right) -> bool
-static Kiln.ItemSelection.operator ==(Kiln.ItemSelection? left, Kiln.ItemSelection? right) -> bool
-Kiln.ItemsResult.Ok.get -> bool
-Kiln.ItemsResult.Reason.get -> string?
+#nullable enable
+Kiln.InventorySlot.ShownItem.get -> Kiln.ItemId
+Kiln.ItemInfo.ShownAs.get -> Kiln.ItemId
+Kiln.TransferKinds.Sort = 4 -> Kiln.TransferKinds
+static Kiln.Items.ShownAs(Kiln.ItemId item) -> Kiln.ItemId
+static Kiln.Items.Transfers.SortKeepsAvailable.get -> bool
+Kiln.GearLayout
+Kiln.GearLayoutCellChange
+Kiln.GearLayoutCellChange.After.get -> Kiln.EquipmentSlotValue!
+Kiln.GearLayoutCellChange.After.init -> void
+Kiln.GearLayoutCellChange.Before.get -> Kiln.EquipmentSlotValue!
+Kiln.GearLayoutCellChange.Before.init -> void
+Kiln.GearLayoutCellChange.Cell.get -> Kiln.SlotId
+Kiln.GearLayoutCellChange.Cell.init -> void
+Kiln.GearLayoutCellChange.<Clone>$() -> Kiln.GearLayoutCellChange!
+Kiln.GearLayoutCellChange.Deconstruct(out Kiln.SlotId Cell, out Kiln.EquipmentSlotValue! Before, out Kiln.EquipmentSlotValue! After) -> void
+Kiln.GearLayoutCellChange.Equals(Kiln.GearLayoutCellChange? other) -> bool
+Kiln.GearLayoutCellChange.GearLayoutCellChange(Kiln.SlotId Cell, Kiln.EquipmentSlotValue! Before, Kiln.EquipmentSlotValue! After) -> void
+Kiln.GearLayout.<Clone>$() -> Kiln.GearLayout!
+Kiln.GearLayout.Deconstruct(out Kiln.EquipmentSetScope! Scope, out System.Collections.Generic.IReadOnlyList<Kiln.GearLayoutSlot!>! Slots, out System.Collections.Generic.IReadOnlyList<Kiln.SlotId>? ExpectEmpty) -> void
+Kiln.GearLayout.Equals(Kiln.GearLayout? other) -> bool
+Kiln.GearLayout.GearLayout(Kiln.EquipmentSetScope! Scope, System.Collections.Generic.IReadOnlyList<Kiln.GearLayoutSlot!>! Slots, System.Collections.Generic.IReadOnlyList<Kiln.SlotId>? ExpectEmpty = null) -> void
+Kiln.GearLayout.ExpectEmpty.get -> System.Collections.Generic.IReadOnlyList<Kiln.SlotId>!
+Kiln.GearLayout.ExpectEmpty.init -> void
+Kiln.GearLayoutResult
+Kiln.GearLayoutResult.Cells.get -> System.Collections.Generic.IReadOnlyList<Kiln.GearLayoutCellChange!>!
+Kiln.GearLayoutResult.Cells.init -> void
+Kiln.GearLayoutResult.<Clone>$() -> Kiln.GearLayoutResult!
+Kiln.GearLayoutResult.Committed.get -> bool
+Kiln.GearLayoutResult.Committed.init -> void
+Kiln.GearLayoutResult.Decision.get -> Kiln.DecisionId?
+Kiln.GearLayoutResult.Decision.init -> void
+Kiln.GearLayoutResult.Deconstruct(out Kiln.GearLayoutStatus Status, out string? Reason, out Kiln.EntityId Player, out ulong Ticket, out Kiln.DecisionId? Decision, out bool DryRun, out bool Committed, out int? FailedStep, out int GameError, out System.Collections.Generic.IReadOnlyList<Kiln.EquipmentSlotChange!>! Slots, out System.Collections.Generic.IReadOnlyList<Kiln.GearLayoutCellChange!>! Cells) -> void
+Kiln.GearLayoutResult.DryRun.get -> bool
+Kiln.GearLayoutResult.DryRun.init -> void
+Kiln.GearLayoutResult.Equals(Kiln.GearLayoutResult? other) -> bool
+Kiln.GearLayoutResult.GearLayoutResult(Kiln.GearLayoutStatus Status, string? Reason, Kiln.EntityId Player, ulong Ticket, Kiln.DecisionId? Decision, bool DryRun, bool Committed, int? FailedStep, int GameError, System.Collections.Generic.IReadOnlyList<Kiln.EquipmentSlotChange!>! Slots, System.Collections.Generic.IReadOnlyList<Kiln.GearLayoutCellChange!>! Cells) -> void
+Kiln.GearLayoutResult.FailedStep.get -> int?
+Kiln.GearLayoutResult.FailedStep.init -> void
+Kiln.GearLayoutResult.GameError.get -> int
+Kiln.GearLayoutResult.GameError.init -> void
+Kiln.GearLayoutResult.Indeterminate.get -> bool
+Kiln.GearLayoutResult.Ok.get -> bool
+Kiln.GearLayoutResult.Player.get -> Kiln.EntityId
+Kiln.GearLayoutResult.Player.init -> void
+Kiln.GearLayoutResult.Reason.get -> string?
+Kiln.GearLayoutResult.Reason.init -> void
+Kiln.GearLayoutResult.Slots.get -> System.Collections.Generic.IReadOnlyList<Kiln.EquipmentSlotChange!>!
+Kiln.GearLayoutResult.Slots.init -> void
+Kiln.GearLayoutResult.Status.get -> Kiln.GearLayoutStatus
+Kiln.GearLayoutResult.Status.init -> void
+Kiln.GearLayoutResult.Ticket.get -> ulong
+Kiln.GearLayoutResult.Ticket.init -> void
+Kiln.GearLayout.Scope.get -> Kiln.EquipmentSetScope!
+Kiln.GearLayout.Scope.init -> void
+Kiln.GearLayoutSlot
+Kiln.GearLayoutSlot.<Clone>$() -> Kiln.GearLayoutSlot!
+Kiln.GearLayoutSlot.Deconstruct(out Kiln.EquipmentSlot Slot, out Kiln.ItemInstanceRef Worn, out Kiln.SlotId ReturnTo, out Kiln.ItemInstanceRef Incoming, out Kiln.SlotId Source) -> void
+Kiln.GearLayoutSlot.Equals(Kiln.GearLayoutSlot? other) -> bool
+Kiln.GearLayoutSlot.GearLayoutSlot(Kiln.EquipmentSlot Slot, Kiln.ItemInstanceRef Worn, Kiln.SlotId ReturnTo, Kiln.ItemInstanceRef Incoming, Kiln.SlotId Source) -> void
+Kiln.GearLayoutSlot.Incoming.get -> Kiln.ItemInstanceRef
+Kiln.GearLayoutSlot.Incoming.init -> void
+Kiln.GearLayoutSlot.ReturnTo.get -> Kiln.SlotId
+Kiln.GearLayoutSlot.ReturnTo.init -> void
+Kiln.GearLayout.Slots.get -> System.Collections.Generic.IReadOnlyList<Kiln.GearLayoutSlot!>!
+Kiln.GearLayout.Slots.init -> void
+Kiln.GearLayoutSlot.Slot.get -> Kiln.EquipmentSlot
+Kiln.GearLayoutSlot.Slot.init -> void
+Kiln.GearLayoutSlot.Source.get -> Kiln.SlotId
+Kiln.GearLayoutSlot.Source.init -> void
+Kiln.GearLayoutSlot.Worn.get -> Kiln.ItemInstanceRef
+Kiln.GearLayoutSlot.Worn.init -> void
+Kiln.GearLayoutStatus
+Kiln.GearLayoutStatus.Canceled = 3 -> Kiln.GearLayoutStatus
+Kiln.GearLayoutStatus.CommitRolledBack = 6 -> Kiln.GearLayoutStatus
+Kiln.GearLayoutStatus.Done = 0 -> Kiln.GearLayoutStatus
+Kiln.GearLayoutStatus.Dropped = 7 -> Kiln.GearLayoutStatus
+Kiln.GearLayoutStatus.Indeterminate = 8 -> Kiln.GearLayoutStatus
+Kiln.GearLayoutStatus.NoChange = 1 -> Kiln.GearLayoutStatus
+Kiln.GearLayoutStatus.Refused = 5 -> Kiln.GearLayoutStatus
+Kiln.GearLayoutStatus.Simulated = 2 -> Kiln.GearLayoutStatus
+Kiln.GearLayoutStatus.Stale = 4 -> Kiln.GearLayoutStatus
+Kiln.GearLayoutStatus.Unavailable = 9 -> Kiln.GearLayoutStatus
+override Kiln.GearLayoutCellChange.Equals(object? obj) -> bool
+override Kiln.GearLayoutCellChange.GetHashCode() -> int
+override Kiln.GearLayoutCellChange.ToString() -> string!
+override Kiln.GearLayout.Equals(object? obj) -> bool
+override Kiln.GearLayout.GetHashCode() -> int
+override Kiln.GearLayoutResult.Equals(object? obj) -> bool
+override Kiln.GearLayoutResult.GetHashCode() -> int
+override Kiln.GearLayoutResult.ToString() -> string!
+override Kiln.GearLayoutSlot.Equals(object? obj) -> bool
+override Kiln.GearLayoutSlot.GetHashCode() -> int
+override Kiln.GearLayoutSlot.ToString() -> string!
+override Kiln.GearLayout.ToString() -> string!
+static Kiln.GearLayoutCellChange.operator !=(Kiln.GearLayoutCellChange? left, Kiln.GearLayoutCellChange? right) -> bool
+static Kiln.GearLayoutCellChange.operator ==(Kiln.GearLayoutCellChange? left, Kiln.GearLayoutCellChange? right) -> bool
+static Kiln.GearLayout.operator !=(Kiln.GearLayout? left, Kiln.GearLayout? right) -> bool
+static Kiln.GearLayout.operator ==(Kiln.GearLayout? left, Kiln.GearLayout? right) -> bool
+static Kiln.GearLayoutResult.operator !=(Kiln.GearLayoutResult? left, Kiln.GearLayoutResult? right) -> bool
+static Kiln.GearLayoutResult.operator ==(Kiln.GearLayoutResult? left, Kiln.GearLayoutResult? right) -> bool
+static Kiln.GearLayoutSlot.Clear(Kiln.EquipmentSlot slot, Kiln.ItemInstanceRef worn, Kiln.SlotId returnTo) -> Kiln.GearLayoutSlot!
+static Kiln.GearLayoutSlot.Empty(Kiln.EquipmentSlot slot) -> Kiln.GearLayoutSlot!
+static Kiln.GearLayoutSlot.Fill(Kiln.EquipmentSlot slot, Kiln.ItemInstanceRef incoming, Kiln.SlotId source) -> Kiln.GearLayoutSlot!
+static Kiln.GearLayoutSlot.operator !=(Kiln.GearLayoutSlot? left, Kiln.GearLayoutSlot? right) -> bool
+static Kiln.GearLayoutSlot.operator ==(Kiln.GearLayoutSlot? left, Kiln.GearLayoutSlot? right) -> bool
+static Kiln.GearLayoutSlot.Replace(Kiln.EquipmentSlot slot, Kiln.ItemInstanceRef worn, Kiln.SlotId returnTo, Kiln.ItemInstanceRef incoming, Kiln.SlotId source) -> Kiln.GearLayoutSlot!
+static Kiln.Items.EquipLayout(Kiln.EntityId player, Kiln.GearLayout! layout, Kiln.EquipOptions options = Kiln.EquipOptions.None) -> System.Threading.Tasks.Task<Kiln.GearLayoutResult!>!
+static Kiln.Items.ScopeOf(Kiln.EntityId player) -> Kiln.EquipmentSetScope?

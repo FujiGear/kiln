@@ -670,6 +670,57 @@ void data_only_start_reads_what_it_changes(const std::string& dir) {
     check(served.count(g(100)) && served.count(g(600)) && !live.partial_base, "a registry user's start reads the whole base at the stage");
 }
 
+// Review of jace-b1 (EMBER #10): a data-only start's component selectors ("component:<kind>") select over the traits its part read;
+// the first use composes the same edits over the whole base, which must hold the same component traits, or a hasNot takes every
+// template (a live field written where the start did not) and a has none.
+std::vector<stage::Env::DataFile> component_sections(const Schema& schema) {
+    return stage::read_sections("compmod", "1.0.0",
+                                {{"content/c.json", R"({"registry": {"alter": [
+                                    {"registry": "storage", "select": {"id": "*", "hasNot": ["component:lockable"]}, "field": "areaDeposit", "op": true},
+                                    {"registry": "storage", "select": {"id": "*", "has": ["component:lockable"]}, "field": "craftingStock", "op": false}]}})"}},
+                                schema);
+}
+void data_only_component_selectors_over_the_whole_base(const std::string& dir) {
+    TreeView view = world();
+    auto chest = [&](int n, const std::string& name, bool locked) {
+        json comps = json::array({{{"$type", "InventorySetup"}}, {{"$type", "InventoryCraftingStock"}, {"canReceiveAreaDeposit", false}}});
+        if (locked) comps.push_back({{"$type", "Lockable"}});
+        view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", comps}});
+    };
+    chest(410, "Chest_Magic", false);
+    chest(411, "Chest_Locked", true);
+    Files files;
+    {  // the build's first start writes its id table
+        stage::Runner first(env_of(&view, &files, dir, &no_sections));
+        first.run({});
+        first.finish({});
+    }
+    stage::Env e = env_of(&view, &files, dir, &component_sections);
+    e.prepare_live = true;
+    stage::Runner r(std::move(e));
+    stage::LiveHandoff live;
+    r.set_live([&live](const stage::LiveHandoff& h) { live = h; });
+    r.run({});
+    r.finish({});
+    auto picks = [](const Result& res, const std::string& field) {
+        std::set<std::string> ids;
+        for (const auto& [ref, f] : res.fields)
+            if (ref.registry == "storage" && ref.field == field) ids.insert(ref.id);
+        return ids;
+    };
+    check(live.partial_base && bool(live.prepare), "a data-only start: the whole base waits for a first use");
+    check(picks(*live.result, "areaDeposit") == std::set<std::string>{"game:chest_magic"} &&
+              picks(*live.result, "craftingStock") == std::set<std::string>{"game:chest_locked"},
+          "the start: hasNot lockable takes the magic chest, has lockable the locked one");
+    stage::LiveData data;
+    std::string why;
+    check(live.prepare(&data, &why), "a first use prepares the whole base: " + why);
+    check(picks(data.result, "areaDeposit") == std::set<std::string>{"game:chest_magic"},
+          "the first use over the whole base: hasNot lockable still takes the magic chest only (not the locked one)");
+    check(picks(data.result, "craftingStock") == std::set<std::string>{"game:chest_locked"},
+          "the first use over the whole base: has lockable still takes the locked chest");
+}
+
 }  // namespace
 namespace kc::registry::stage {
 std::string cache_family(const Env& env, const map::RegMap& rm, const model::Need& need);
@@ -884,6 +935,70 @@ void bridge_has_component(const std::string& dir) {
         const std::vector<uint8_t> was = b;
         const Wrote w = set(&b, true);
         check(w.n == 0 && w.out.size() == 1 && w.out[0].ok && b == was, "already crafting stock: ok, nothing written");
+    }
+}
+
+// ---- 0.2.0-dev.32.1 (the movement registry): a player template's slope angles are restart fields of the boot back-end: a scalar
+// inside a template's component (SlopeConfig.slopeDefinition.slidingAngle) is written on the start's copy, a value or a relative op
+// over what the copy holds, its neighbours kept; the value the template has writes nothing ----
+void bridge_template_scalar(const std::string& dir) {
+    kc::rbtest::template_types();
+    std::vector<std::string> errs;
+    map::RegMap rm;
+    check(map::load_dir(dir, "server", "", &rm, &errs), "the regmap loads");
+    const map::RegistryMap& reg = rm.registries.at("movement");
+    const Schema schema = generated_schema();
+    constexpr uint32_t SLOPE = 0x013eaa80u, HEALTH = 0x48ea1d2fu;
+    auto player = [=] {  // a player template: its slope config's data is the first component's, at 48 (16-aligned after two list entries)
+        std::vector<uint8_t> b = kc::rbtest::template_bytes({{SLOPE, 32, 0}, {HEALTH, 4, 9}});
+        const float angles[4] = {45, 55, 65, 10};
+        std::memcpy(b.data() + 48, angles, sizeof angles);
+        return b;
+    };
+    auto angle = [](const std::vector<uint8_t>& b, int i) {
+        float f;
+        std::memcpy(&f, b.data() + 48 + 4 * i, 4);
+        return f;
+    };
+    auto set = [&](std::vector<uint8_t>* b, const char* field, Op op, std::vector<stage::BootOutcome>* out, std::vector<std::string>* notes) {
+        stage::BootResource rb;
+        rb.key = key_of(g(601), "keen::ecs::TemplateResource");
+        rb.type = "keen::ecs::TemplateResource";
+        ChainRow c;
+        c.kind = WriterKind::Registry, c.mod = "climber";
+        c.op = op;
+        rb.fields.push_back({{"movement", "game:1_player", field}, &reg, &reg.rows.at(field), *schema.registry("movement")->field(field), {c}});
+        return boothook::write(rb.key, rb.type, b, rb, out, notes);
+    };
+    {
+        std::vector<uint8_t> b = player();
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        Op op;
+        op.set = true, op.value = Value::number(65);
+        const size_t n = set(&b, "slope.sliding", op, &out, &notes);
+        check(n == 1 && out.size() == 1 && out[0].ok && angle(b, 1) == 65.0f, "the player slides from 65 degrees: " + (out.empty() ? std::string() : out[0].why));
+        check(angle(b, 0) == 45.0f && angle(b, 2) == 65.0f && angle(b, 3) == 10.0f && b[80] == 9, "the other angles and components stay");
+        check(!notes.empty() && notes[0].find("movement") != std::string::npos, "kiln.log's line names the registry field");
+    }
+    {
+        std::vector<uint8_t> b = player();
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        Op op;
+        op.mul = 1.5;
+        const size_t n = set(&b, "slope.fallDamage", op, &out, &notes);
+        check(n == 1 && out[0].ok && angle(b, 2) == 97.5f, "a relative op over the copy's value: 65 x 1.5 = " + std::to_string(angle(b, 2)));
+    }
+    {
+        std::vector<uint8_t> b = player();
+        const std::vector<uint8_t> was = b;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        Op op;
+        op.set = true, op.value = Value::number(10);
+        const size_t n = set(&b, "slope.slidingMaterial", op, &out, &notes);
+        check(n == 0 && out[0].ok && b == was, "the value the template has: ok, nothing written");
     }
 }
 
@@ -3747,7 +3862,7 @@ int main(int argc, char** argv) {
     const std::pair<const char*, std::function<void()>> groups[] = {
         {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
         {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
-        
+
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},
         {"plan_cache_never_trusts_a_damaged_entry", [&] { plan_cache_never_trusts_a_damaged_entry(dir); }},
@@ -3758,7 +3873,7 @@ int main(int argc, char** argv) {
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
         {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"plan_cache_keeps_each_rows_generation_and_game_base", [&] { plan_cache_keeps_each_rows_generation_and_game_base(dir); }}, {"plan_cache_keeps_a_raw_map_keys_chain", [&] { plan_cache_keeps_a_raw_map_keys_chain(dir); }}, {"plan_cache_keeps_a_raw_members_chain", [&] { plan_cache_keeps_a_raw_members_chain(dir); }},
         {"plan_cache_keys_each_mods_generation", [&] { plan_cache_keys_each_mods_generation(dir); }},
-        {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
+        {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"bridge_template_scalar", [&] { bridge_template_scalar(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},
@@ -3786,6 +3901,7 @@ int main(int argc, char** argv) {
         {"per_entry_detail_at_debug", [&] { per_entry_detail_at_debug(dir); }},
         {"generations_from_the_order", [&] { generations_from_the_order(dir); }},
         {"data_only_start_reads_what_it_changes", [&] { data_only_start_reads_what_it_changes(dir); }},
+        {"data_only_component_selectors_over_the_whole_base", [&] { data_only_component_selectors_over_the_whole_base(dir); }},
         {"partial_caches_are_bounded", [&] { partial_caches_are_bounded(dir); }},
         {"declared_live_item_references", [&] { declared_live_item_references(dir); }},
         {"declared_live_load_order", [&] { declared_live_load_order(dir); }},

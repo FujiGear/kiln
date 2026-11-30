@@ -55,6 +55,7 @@
 #include "log_level.h"
 #include "own_skip.h"
 #include "sf_internal.h"
+#include "startup_pass.h"
 #include "contract.h"
 #include "kfc_host.h"
 #include "services/kiln_eml.h"
@@ -244,6 +245,15 @@ std::string read_text(const std::filesystem::path& p) {
     std::ifstream in(p, std::ios::binary);
     if (!in) return {};
     return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+// A file's text, std::nullopt only when it is not there ("" when it is there but could not be read: startup_pass.h
+// must not take an unreadable record for no record).
+std::optional<std::string> read_text_if_there(const std::filesystem::path& p) {
+    std::error_code ec;
+    const bool there = std::filesystem::exists(p, ec);
+    if (!ec && !there) return std::nullopt;
+    return read_text(p);
 }
 
 // A bundled DLL alone must not take EML-only installations away from kiln-eml's private/profile roots.
@@ -1064,7 +1074,12 @@ void KILN_CALL on_ready(void*) {
     start_helper_processes(g_game, g_server, chosen->version, installed.version);
     set_status("menu", helper_menu());
     set_status("menuKey", helper_menu_key(g_game));
+    // startup_pass.h: ShroudForge's record of its pass before the call (a pass rewrites it, a reuse leaves it), and the
+    // second of the call (a pass of this start ends after it; used only when the record before cannot be read)
+    const auto state_json = sf_directory(g_game, "state", "shroudforge") / L"state.json";
+    const auto state_before = read_text_if_there(state_json);
     const auto t0 = std::chrono::steady_clock::now();
+    const auto started = static_cast<int64_t>(std::time(nullptr));
     bool prepared = false;
     invoke(prepare, &prepared, g_game.wstring().c_str());
     const double prep_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -1088,6 +1103,18 @@ void KILN_CALL on_ready(void*) {
     // only that the record describes the game data of this start; whether any asset mod applied is the record's own
     // "status" ("applied" or "failed"), which a reader checks beside it.
     set_status("startupPrepared", true);
+    // Which of those it was, from the record against the one before the call (startup_pass.h): kiln.log says whether the
+    // pass ran in this start or this start reuses the game data of an earlier start's pass, and since when;
+    // "startupPass" (ran, reused, none, unknown) and "startupPassAt" (the pass's end, unix seconds) say it to the
+    // launcher and the support report.
+    {
+        const auto view = [](const std::optional<std::string>& s) { return s ? std::optional<std::string_view>(*s) : std::nullopt; };
+        const auto state_after = read_text_if_there(state_json);
+        const auto pass = startup_pass::classify(view(state_before), view(state_after), started);
+        logf(KILN_LOG_INFO, "%s", startup_pass::line(pass, prep_ms).c_str());
+        set_status("startupPass", startup_pass::word(pass.kind));
+        set_status("startupPassAt", pass.completed_at > 0 ? nlohmann::json(pass.completed_at) : nlohmann::json());
+    }
     // Both DLLs and ABI were validated together before startup preparation.
 
     if (g_kfc) {

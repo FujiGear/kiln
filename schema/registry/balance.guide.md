@@ -11,6 +11,10 @@ table once. Edits use the same shape as every registry ([items](items.md#edit-it
 - `flameLevelMax` and `gear.*` are read-only (Kiln's gear formulas follow them).
 - `salvage.start` and `salvage.end` (since round 3): what a salvage (an item's Trash) gives back per unlocked upgrade, as a multiple
   of the upgrade's cost, at level 0 and at level 100. `unlockCost.item` (the rune an upgrade costs and a salvage gives) is read-only.
+- `gemSalvage` and `fishing.<difficulty>.*` (since 0.2.0-dev.32.1): what recycling a gem gives back (a share of its upgrades'
+  cost), and the fishing fight for each value of the world setting `fishingDifficulty` (`veryEasy`, `easy`, `normal`, `hard`,
+  `veryHard`): `"field": "fishing.normal.rodStrength", "op": {"mul": 1.5}`. The game reads both at use (each recycle, each
+  bite), but they go through the start's write like the table's other fields.
 - An older data pack's `gearRules` (durability, rarity durability, socket chance, unlock cost) is a **front-end** of this registry
   since 0.2.0-dev.32: Kiln writes its values through this registry's mapping when that gives the game the same bytes
   ([older paths as front-ends](README.md#older-paths-as-front-ends-020-dev32);
@@ -81,3 +85,9 @@ change a value. `gear.*` is server-only (read-only).
   a shorter `buildzoneSizesPerAltarLevel` is refused.
 - The game's code allows at most 16 altars whatever `altarsPerFlameLevel` says; [limits](limits.md) (`maxAltars`) raises that.
 - Not yet seen in a real game: the level cap and experience values in a client's UI after a join, and the base limits past 16.
+- Not yet seen in a real game: gem recycling and a fishing fight after an edit of `gemSalvage` or `fishing.*` (traced in the game's
+  code only).
+- Every field applies at the next start, though the game reads most of them at each use (the level cap every step, the
+  experience curve at each level, the skill points at each unlock, the altars at each placement, the Shroud timer every
+  step, the upgrade costs, durability and socket chances when an item is made or upgraded: docs/re/content.md section 15
+  traces each). Kiln has no live back-end for the balance table yet; when it has one, these fields can apply at once.

@@ -64,8 +64,40 @@ internal static class DefinedNames
         return Volatile.Read(ref _descriptions) is { } f ? f(id, language) : null;
     }
 
+    /// <summary>Tests: what Kiln.Content would answer for a new item's GUID.</summary>
+    internal static Func<uint, Guid?>? GuidOverride;
+
+    private static Func<uint, Guid?>? _guids;
+    private static int _guidsTried;
+
+    /// <summary>A new item's GUID, the GUID of its ItemInfo resource (Kiln.Content's <c>ContentNames.GuidOf</c>, since
+    /// 0.2.0-dev.32.1: ShownItems reads its flags on a client), or null. Never waits.</summary>
+    public static Guid? GuidOf(uint id)
+    {
+        if (GuidOverride is { } o) return o(id);
+        if (Interlocked.Exchange(ref _guidsTried, 1) == 0)
+        {
+            try
+            {
+                var m = Type.GetType("Kiln.ContentNames, Kiln.Content")?.GetMethod("GuidOf",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                    [typeof(uint)]);
+                if (m != null) Volatile.Write(ref _guids, m.CreateDelegate<Func<uint, Guid?>>());
+            }
+            catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
+                                           or MemberAccessException)
+            {
+                Backend.Current.Log(0, LogLevel.Debug, $"Kiln.Items: new items' GUIDs are not available: {e.Message}");
+            }
+        }
+        return Volatile.Read(ref _guids) is { } f ? f(id) : null;
+    }
+
     internal static void ResetForTests()
     {
+        GuidOverride = null;
+        _guids = null;
+        _guidsTried = 0;
         Override = null;
         _content = null;
         _tried = 0;

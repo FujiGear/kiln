@@ -12,6 +12,8 @@
 //    one it only had from the application before comes off too and applies again with the packs from before
 //  - one waiting for its service: forgotten
 //  - another owner's rollback, and after gd_pack_unmark: nothing is journaled or touched
+//  - EMBER #3: an item config path (gd_item_path, the content sync's item values) flushes the store before it resolves only
+//    when a change that can move a path is pending (store_layout_pending), not once per value
 // gdundo_test.sh builds and runs it.
 #include <windows.h>
 
@@ -49,6 +51,8 @@ inline long long _InterlockedExchange64(volatile long long* p, long long v) {
 // ============================================================================================= the fake game =====
 namespace fake {
 std::vector<std::string> lines;
+int flushes = 0;              // store_flush calls (EMBER #3)
+bool layout_pending = false;  // what store_layout_pending answers
 std::map<KilnOwner, std::string> labels;
 struct Call {
     std::string what, section, owner, source, json;
@@ -134,7 +138,14 @@ std::string data_dir() { return "/nonexistent/kiln/data"; }
 PhaseTimer::PhaseTimer(Phase) {}
 PhaseTimer::~PhaseTimer() {}
 bool store_drop(KilnOwner, uintptr_t) { return false; }
-size_t store_flush(std::string*) { return 0; }
+size_t store_flush(std::string*) {
+    ++fake::flushes;
+    fake::layout_pending = false;
+    return 0;
+}
+bool store_layout_pending() { return fake::layout_pending; }
+StoreLeafPuts::StoreLeafPuts() {}
+StoreLeafPuts::~StoreLeafPuts() {}
 void StoreMutex::lock() { m_.lock(); }
 void StoreMutex::unlock() { m_.unlock(); }
 bool StoreMutex::try_lock() { return m_.try_lock(); }
@@ -444,8 +455,32 @@ void registry_slot_refusals() {
     check(slot.addr == 0, "no slot is made");
 }
 
+// EMBER #3 (a joining game froze 7 to 8.5 s applying 10,997 content changes): gd_item_path flushed the store before every item
+// config value it resolved, so each value of the content sync's "items" section was a write batch of its own (two VirtualQuery
+// and two VirtualProtect calls on the game's read-only item memory, on the main thread). A pending value moves no path; only
+// a pending list header, drop or revert can, and only then does it flush now.
+void item_path_flush() {
+    kc::gd::GRegistry& items = kc::gd::greg(KILN_GD_ITEMS);
+    const kc::gd::TType* was = items.type;
+    items.type = &kc::gd::g_list;  // kiln.gamedata knows the item type (resolve, faked here, finds no path)
+    kc::Entry e;
+    e.id = 0x1234, e.name = "Weapon_Test", e.addr = 0x7000;
+    std::string err;
+    fake::flushes = 0;
+    fake::layout_pending = false;
+    for (int i = 0; i < 2000; ++i) kc::gd_item_path(kA, 1, e, "impactValues.ManaCost", kc::gjson(i), "server sync", &err);
+    check(fake::flushes == 0, "2000 item config values with only values pending: no flush (" + std::to_string(fake::flushes) + ")");
+    fake::layout_pending = true;  // a list header or a drop waits
+    kc::gd_item_path(kA, 1, e, "impactValues.ManaCost", kc::gjson(1), "server sync", &err);
+    check(fake::flushes == 1 && !fake::layout_pending, "a pending layout change: flushed before the path is resolved");
+    kc::gd_item_path(kA, 1, e, "impactValues.ManaCost", kc::gjson(2), "server sync", &err);
+    check(fake::flushes == 1, "and not again for the next value");
+    items.type = was;
+}
+
 int main() {
     run();
+    item_path_flush();
     journal_cost();
     value_slot_absent();
     registry_slot_refusals();

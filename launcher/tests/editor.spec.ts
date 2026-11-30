@@ -148,34 +148,66 @@ test("a save makes one Kiln backup of the save before it", async ({ page }) => {
   await expect(dlg.locator(".ke-bk-row > .k-sc")).toHaveText(["Kiln backup", "Game's copy", "Game's copy"]);
 });
 
-test("item level input and upgrades fit the save byte and round-trip through Save", async ({ page }) => {
+// The game re-levels every item it makes from a save: upgrades + its type's level range (kiln/levels.js, report KR-G6JR).
+test("a loot weapon's level stays within the levels the game keeps and round-trips through Save", async ({ page }) => {
   await open(page);
   await page.getByRole("button", { name: "Action bar slot 1: Eclipsed Blade", exact: true }).click();
   const level = page.locator('.ke-insp input[aria-label="Level"]');
-  await expect(level).toHaveAttribute("max", "255");
+  await expect(level).toHaveAttribute("max", "57");
+  await expect(page.locator(".ke-insp")).toContainText("The game keeps levels 3 to 57: this item's range (1 to 55) plus its upgrades.");
   await level.fill("256");
   await level.press("Enter"); // complete values are committed while typing; blur/Enter normalize the text draft
-  await expect(level).toHaveValue("255");
+  await expect(level).toHaveValue("57");
   await level.press("ArrowUp");
-  await expect(level).toHaveValue("255");
+  await expect(level).toHaveValue("57");
   await page.getByRole("group", { name: "Upgrades", exact: true }).getByRole("button", { name: "4", exact: true }).click();
-  await expect(level).toHaveValue("255");
+  await expect(level).toHaveValue("59");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(say(page)).not.toContainText("Changes not saved");
   // Save reloads the serialized bytes: a truncated byte would now show zero.
-  await expect(level).toHaveValue("255");
+  await expect(level).toHaveValue("59");
 });
 
-test("a Brazen Bull Helmet can be edited to level 35 despite the old catalog range", async ({ page }) => {
+test("crafted armour keeps its one level: shown with the rule, no field; upgrades still move it", async ({ page }) => {
   await open(page);
   await page.getByRole("tab", { name: "Equipment", exact: true }).click();
   await page.getByRole("button", { name: /Brazen Bull Helmet/ }).click();
-  const level = page.locator('.ke-insp input[aria-label="Level"]');
-  await level.fill("35");
-  await expect(level).toHaveValue("35");
+  const insp = page.locator(".ke-insp");
+  await expect(insp.locator('input[aria-label="Level"]')).toHaveCount(0);
+  await expect(insp.locator(".ke-level-fixed")).toHaveText("31");
+  await expect(insp).toContainText("Fixed by the game: this item has one level (30), plus its upgrades. Any other level is reset when the world loads.");
+  await insp.getByRole("group", { name: "Upgrades", exact: true }).getByRole("button", { name: "3", exact: true }).click();
+  await expect(insp.locator(".ke-level-fixed")).toHaveText("33");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(say(page)).not.toContainText("Changes not saved");
-  await expect(level).toHaveValue("35");
+  await expect(insp.locator(".ke-level-fixed")).toHaveText("33");
+});
+
+test("a saved level the game resets: the item warns and offers the kept level, Save says it (no silent Saved)", async ({ page }) => {
+  await open(page);
+  // a level an older editor wrote: the Brazen Bull Helmet (one level, 30, and 1 upgrade) at 40
+  await page.evaluate(async () => {
+    const path = "/src/editor/kiln/session.js";
+    const { useSession, setModel } = await import(path);
+    const m = useSession.getState().model;
+    setModel({ ...m, equipment: m.equipment.map((e: { itemId: number }) => (e.itemId === 63209182 ? { ...e, level: 40 } : e)) });
+  });
+  await page.getByRole("tab", { name: "Equipment", exact: true }).click();
+  await page.getByRole("button", { name: /Brazen Bull Helmet/ }).click();
+  const insp = page.locator(".ke-insp");
+  await expect(insp.locator(".ke-level-fixed")).toHaveText("40");
+  await expect(insp).toContainText("Level 40 is reset to 31 when the world loads.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const toast = page.locator(".k-toast").filter({ hasText: "When the world loads" });
+  await expect(toast).toContainText("Saved");
+  await expect(toast).toContainText("When the world loads, the game resets the level of 1 item: Brazen Bull Helmet 40 → 31.");
+  await expect(insp.locator(".ke-level-fixed")).toHaveText("40"); // what was saved, as saved
+  await insp.getByRole("button", { name: "Use 31", exact: true }).click();
+  await expect(insp.locator(".ke-level-fixed")).toHaveText("31");
+  await expect(insp).not.toContainText("is reset to");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(say(page)).not.toContainText("Changes not saved");
+  await expect(page.locator(".k-toast").filter({ hasText: "The save before it is in Backups." }).filter({ hasNotText: "When the world loads" })).toHaveCount(1);
 });
 
 test("an open character without changes is read again once the game has written its save", async ({ page }) => {

@@ -123,6 +123,12 @@ struct Engine {
     QuickStackFn quick_stack = nullptr;      // features items.move (quick stack by a mod), items.transfer (hook)
     MoveAllFn move_all = nullptr;
     uintptr_t area_deposit = 0;        // feature items.transfer: only checked, never called or hooked
+    // feature items.transfer.sort (EMBER #1): three sites in the game's sort (gameplay/InventorySort) where kiln.items
+    // keeps the stacks of transfer keep rules in place; frame offsets (from rbp) of its transaction and page array, and
+    // the program context word holding PlayerInput (r14 + sort_input; the target at + sort_target)
+    uintptr_t sort_ready = 0, sort_take = 0, sort_take_next = 0, sort_put = 0;
+    int64_t sort_tx = 0, sort_pages = 0, sort_input = 0, sort_target = 0;
+    bool sort_ok = false;
     uintptr_t set_string = 0;          // feature items.names
     uintptr_t add_component = 0;       // features items.names (the lab's self-test) and items.rename: the rename handler's AddComponent
     uintptr_t write_component_tick = 0;  // feature items.rename: the rename handler's tracked write (WriteOther, the world's tracker)
@@ -357,10 +363,15 @@ uint32_t read_slots(const Access& a, KilnEntity e, KilnItemsSlot* out, uint32_t 
 // game's own): the accessors are words of the transaction (docs/re/items.md section 3). Checks them once against the
 // world's component map; false when they do not hold (the hooks then do nothing but pass through).
 bool access_from_tx(void* tx, Access* a);
+// The same with why it did not hold (xfer_logic.h TxCheck): another world's transaction (a hosting client's prediction
+// or client world runs the player's transfer too) is no broken layout (EMBER #1).
+struct TxWhy;
+bool access_from_tx(void* tx, Access* a, TxWhy* why);
 // GitHub #147: the reads of a server-world transaction whose program declares no Fuel (interaction_attempt's lock
 // payment): ctx, items and the InventorySetup / Inventory accessors, checked against the registry, the server world only.
 // The other accessors are copied as the transaction holds them (0 when it has none). For read_pages / setup_flags only.
 bool access_from_tx_reads(void* tx, Access* a);
+bool access_from_tx_reads(void* tx, Access* a, TxWhy* why);  // with why it did not hold (the game's sort: EMBER #1)
 
 // Runs a move request inside the program update: validates, builds a transaction, moves, commits (or rolls back for
 // a dry run), and fills the result including the ledger. Guarded: false on a fault.

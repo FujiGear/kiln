@@ -70,6 +70,11 @@ struct Row {
     // a hasComponent row (dev.32 R3c, storage.craftingStock): the components a template must hold to be given its component
     // ("needs": an inventory for the crafting stock); the boot back-end refuses the entry otherwise
     std::vector<std::string> needs;
+    // a ref row whose one path is a whole number, not a reference (EMBER Q1a, items.placedMaterial / placedTerrain:
+    // "numRange": [lo, hi]): a number in it names the entry whose 32-bit id is the number minus lo, 0 (the game's empty cell)
+    // and any other none; read-only
+    bool num_range = false;
+    uint32_t num_lo = 0, num_hi = 0;
     RowState state = RowState::Mapped;
 };
 

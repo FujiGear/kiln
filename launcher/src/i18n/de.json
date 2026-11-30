@@ -207,6 +207,7 @@
       "radiusRange": "Radius: 1 bis 2000 m.",
       "pickDeny": "Wähle, was die Zone verweigert: {actions}.",
       "ownersMax": "Höchstens 64 Besitzer.",
+      "healRange": "Heilung: {min} bis {max} % des Lebens eines Spielers alle 2 s.",
       "centreFromMap": "Mitte von der Karte übernommen",
       "centreFromMapDetail": "Gib der Zone einen Namen und wähle, was sie verweigert.",
       "saved": "{name} gespeichert",
@@ -257,7 +258,47 @@
       "addOwner": "Besitzer per SteamID64 hinzufügen",
       "adminsToo": "Auch Admins dürfen darin handeln",
       "saveZone": "Zone speichern",
-      "addZone": "Zone hinzufügen"
+      "addZone": "Zone hinzufügen",
+      "pvp": {
+        "safe": "Sichere Zone",
+        "arena": "PvP-Zone"
+      },
+      "kind": {
+        "label": "Art der Zone",
+        "pvpText": "Spieler dürfen hier gegeneinander kämpfen. Sonst ändert sich nichts.",
+        "safeBoth": "Kein PvP. Heilt Spieler darin; Gegner lassen sie in Ruhe.",
+        "safeHeal": "Kein PvP. Heilt Spieler darin.",
+        "safeCalm": "Kein PvP. Gegner lassen Spieler darin in Ruhe.",
+        "safePlain": "Kein PvP: Spieler können einander hier nicht verletzen.",
+        "custom": "Benutzerdefiniert",
+        "customText": "Lege selbst fest, was die Zone verweigert, wem sie gehört und alles Weitere.",
+        "advanced": "Erweitert…"
+      },
+      "fx": {
+        "title": "Für Spieler darin",
+        "heal": "Spieler darin heilen",
+        "healHint": "{n} % ihres Lebens alle 2 s",
+        "healRate": "Zurückgewonnenes Leben alle 2 s",
+        "calm": "Gegner lassen Spieler in Ruhe",
+        "calmHint": "Auch Bosse. Gegner erscheinen weiterhin.",
+        "calmOff": "Gegner werden hier gerade nicht ferngehalten.",
+        "calmOffWhy": "Gegner werden hier gerade nicht ferngehalten: {reason}",
+        "heals": "heilt",
+        "healsRate": "heilt {n} %",
+        "calms": "ruhig",
+        "calmIdle": "ruhig (wirkt nicht)",
+        "followsBase": "folgt einer Basis",
+        "refuses": "verweigert {deny}",
+        "refusesNothing": "Nichts"
+      },
+      "pvpNote": {
+        "off": "PvP ist auf diesem Server aus, also kann hier noch niemand kämpfen.",
+        "offAsk": "PvP ist auf diesem Server aus, also kann hier noch niemand kämpfen. Ein Admin kann es auf der Seite „{page}“ erlauben.",
+        "allow": "PvP in PvP-Zonen erlauben",
+        "allowed": "PvP ist jetzt in PvP-Zonen erlaubt.",
+        "everywhere": "PvP ist überall an, also ändert diese Zone gerade nichts. Sie zählt, wenn PvP auf „{mode}“ steht.",
+        "unavailable": "PvP lässt sich hier nicht einschalten: {reason}"
+      }
     },
     "history": {
       "waypointName": "Wegpunktnamen: 1 bis 40 Zeichen.",
@@ -629,7 +670,11 @@
       "showEnemies": "Gegner im Umkreis von 80 m um jeden Spieler zeigen (fragt den Server alle 5 s)",
       "route": "Route",
       "clearRoute": "Route löschen",
-      "routeEmpty": "Klicke auf einen Marker oder die Karte und wähle „Route …“, um die Entfernung von einem Spieler oder Punkt zu messen."
+      "routeEmpty": "Klicke auf einen Marker oder die Karte und wähle „Route …“, um die Entfernung von einem Spieler oder Punkt zu messen.",
+      "altarOfBase": "{base} · Altar {n} von {of}",
+      "showBase": "Basis zeigen",
+      "altarsOther": "Weitere Flammenaltäre",
+      "dragHandle": "Oder ziehe den Griff auf der Karte."
     },
     "pick": {
       "rawToggle": "Erweitert: rohe ID einfügen",
@@ -1239,6 +1284,17 @@
       "what": "Was",
       "checkMore": "Prüfen…",
       "noNodes": "Keine Knoten angemeldet"
+    },
+    "bases": {
+      "altarsCount": {
+        "one": "{count} Altar",
+        "other": "{count} Altäre"
+      },
+      "altarsOf": "Flammenaltäre von {name}",
+      "altarN": "Flammenaltar {n}/{of}",
+      "altarLevel": "Stufe {level}",
+      "altarsNoList": "Positionen und Stufen kommen mit der Liste der Flammenaltäre: Sie braucht Kiln {version} oder neuer auf dem Server und eine Rolle, die sie lesen darf.",
+      "sortByName": "Nach Name sortieren"
     }
   },
   "deck": {
@@ -3407,6 +3463,9 @@
     "ownFolder": "Das ist dein eigener Ordner, keine Kopie, die Kiln abgelegt hat: Kiln ändert nur die Einstellung, die du hier änderst.",
     "none": "Keine Einstellungen.",
     "openFile": "{file} öffnen",
+    "showInFolder": "Im Ordner zeigen",
+    "shownInFolder": "Keine App hat {file} geöffnet, daher wird die Datei in ihrem Ordner gezeigt",
+    "noAppHint": "Um {file} von hier aus zu öffnen, lege in den Systemeinstellungen eine Standard-App für diesen Dateityp fest.",
     "noFileYet": "{file} gibt es noch nicht: Shroudtopia legt die Datei beim ersten Spielstart mit diesem Profil an, oder wenn du hier eine Einstellung änderst.",
     "notInGame": "Die {file}, mit der ShroudForge läuft, liegt noch nicht im Mods-Ordner des Spiels: Sie ist dort, sobald dieses Profil im Spiel aktiv ist.",
     "titleOf": "Einstellungen von {name}",
@@ -4703,6 +4762,7 @@
     "tab": {
       "game": "Spiel",
       "proxy": "Proxy",
+      "launcher": "Launcher",
       "mods": "Kiln-Mods",
       "crash": "Abstürze",
       "ticks": "Tick-Werte",
@@ -6102,6 +6162,11 @@
       "opening": "Charakter wird geöffnet…",
       "saved": "Gespeichert",
       "savedHint": "Der vorherige Spielstand liegt in den Sicherungen.",
+      "levelResets": {
+        "one": "Beim Laden der Welt setzt das Spiel die Stufe von {count} Gegenstand zurück: {items}.",
+        "other": "Beim Laden der Welt setzt das Spiel die Stufe von {count} Gegenständen zurück: {items}."
+      },
+      "levelResetItem": "{item} {level} → {kept}",
       "gameOpenShort": "Spiel läuft: Zum Speichern schließen",
       "error": "Fehler",
       "note": "Achtung",
@@ -6235,6 +6300,13 @@
         "one": "= Basis {base} + {count} Verbesserung",
         "other": "= Basis {base} + {count} Verbesserungen"
       },
+      "levelFixed": "Vom Spiel festgelegt: Dieser Gegenstand hat eine Stufe ({min}), plus seine Verbesserungen. Jede andere Stufe setzt das Spiel beim Laden der Welt zurück.",
+      "levelKept": "Das Spiel behält die Stufen {lo} bis {hi}: der Bereich dieses Gegenstands ({min} bis {max}) plus seine Verbesserungen. Jede andere Stufe setzt es beim Laden der Welt zurück.",
+      "levelReset": "Stufe {level} wird beim Laden der Welt auf {kept} zurückgesetzt.",
+      "levelUseKept": "{n} nehmen",
+      "levelModItem": "Ein Gegenstand aus einer Mod: Der Editor kann nicht wissen, welche Stufen das Spiel für ihn behält.",
+      "levelFixedPlain": "Vom Spiel festgelegt: Dieser Gegenstand hat eine Stufe ({min}). Jede andere Stufe setzt das Spiel beim Laden der Welt zurück.",
+      "levelKeptPlain": "Das Spiel behält für diesen Gegenstand die Stufen {lo} bis {hi}. Jede andere Stufe setzt es beim Laden der Welt zurück.",
       "aboveItemMax": "über dem Maximum dieses Gegenstands ({max}): Der Server begrenzt es beim Laden, außer eine Mod hat den Bereich erweitert",
       "upgradesHint": "Die Seltenheit legt fest, wie viele Verbesserungen der Gegenstand annimmt: Höchststufe = Basisstufe + Seltenheit.",
       "invalidLevels": "Gegenstandsstufen und Verbesserungen müssen ganze Zahlen von 0 bis 255 sein.",

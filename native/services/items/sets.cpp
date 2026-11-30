@@ -201,6 +201,16 @@ bool guarded_read(SnapReader* r, const SetLayout* l, uint32_t player, SetModel* 
     }
 }
 
+bool guarded_read_roots(SnapReader* r, const SetLayout* l, uint32_t player, const std::vector<uint32_t>& roots, SetModel* m, SnapStatus* st,
+                        unsigned long* code) {
+    __try {
+        *st = read_model_roots(*r, *l, player, roots, m);
+        return true;
+    } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 void copy_reason(KilnSetSnapshotV1* out, bool tail, uint32_t refusal, const char* fmt, uint32_t x = 0) {
     if (!tail) return;
     out->refusal = refusal;
@@ -407,6 +417,57 @@ KilnResult sets_status(KilnSetStatusV1* out) {
     std::lock_guard lock(g_mu);
     out->snapshots = static_cast<uint32_t>(g_store.size());
     out->captured = g_captured;
+    return KILN_OK;
+}
+
+// ---- kiln.items.layout: the layout's model (the player's tree and the storages it names), in Pre or Post ----
+
+KilnResult layout_capture(KilnOwner owner, uint32_t player, const std::vector<uint32_t>& roots, const KilnEventEntityKey& identity,
+                          uint64_t world_epoch, const uint8_t session[16], SnapEntry* out, SnapStatus* shape, char* why, size_t cap) {
+    *shape = SnapStatus::Ok;
+    why[0] = 0;
+    if (!sets_available(why, cap)) return KILN_ERR_UNAVAILABLE;
+    KilnWindowStateV1 w{};
+    w.size = sizeof w;
+    if (sets_clock()->get(&w) != KILN_OK || w.world_epoch == 0) return KILN_ERR_UNAVAILABLE;
+    if (!kiln_window_world_safe(&w, GetCurrentThreadId())) return KILN_ERR_WRONG_THREAD;
+    const uintptr_t world = items_server_world();
+    if (!world) return KILN_ERR_UNAVAILABLE;
+    if (std::memcmp(w.process_session, session, 16) != 0) return std::snprintf(why, cap, "the layout was made in another process"), KILN_ERR_NOT_FOUND;
+    if (w.world_epoch != world_epoch) return std::snprintf(why, cap, "the layout was made in another server world"), KILN_ERR_NOT_FOUND;
+    KilnEventEntityKey key{};
+    double at[3] = {};
+    uint32_t has = 0;
+    const KilnResult rc = sets_decisions()->resolve_entity(player, &key, at, &has);
+    if (rc == KILN_ERR_WRONG_THREAD) return rc;
+    if (rc != KILN_OK) return std::snprintf(why, cap, "no player %u with an identity kiln.decisions can tell apart", player), KILN_ERR_NOT_FOUND;
+    // the fields Kiln.Items' EquipmentSetScope carries (its EventEntityKey keeps the spawn-time flag, not the session flag)
+    const bool same = key.entity == identity.entity && ((key.flags ^ identity.flags) & KILN_EVENT_KEY_SPAWN_TIME) == 0 &&
+                      key.spawn_time == identity.spawn_time && key.life_serial == identity.life_serial && key.player_handle == identity.player_handle &&
+                      key.joined_step == identity.joined_step;
+    if (!same)
+        return std::snprintf(why, cap, "player %u is not the session the layout was made for (the player left or rejoined since)", player), KILN_ERR_NOT_FOUND;
+    const SetLayout* l = layout(why, cap);
+    if (!l) return KILN_ERR_UNAVAILABLE;
+    PreReader reader(world, *l);
+    SnapEntry& e = *out;
+    e = SnapEntry{};
+    SnapStatus st = SnapStatus::Ok;
+    unsigned long code = 0;
+    if (!guarded_read_roots(&reader, l, player, roots, &e.model, &st, &code)) {
+        LOGE("equipment layouts: reading entity %u's inventory and storages faulted (0x%08lx)", player, code);
+        std::snprintf(why, cap, "reading the inventory of entity %u faulted (see kiln.log)", player);
+        return KILN_ERR_INTERNAL;
+    }
+    if (st != SnapStatus::Ok) return *shape = st, std::snprintf(why, cap, "%s", snap_status_text(st)), KILN_OK;  // a result: refused
+    e.owner = owner;
+    e.captured_step = w.step;
+    e.stamp_epoch = instances_epoch();
+    std::memcpy(e.prefix.session, w.process_session, 16);
+    e.prefix.world_epoch = w.world_epoch;
+    e.prefix.player = player;
+    e.prefix.identity = key;
+    encode(e.prefix, e.model, &e.bytes);
     return KILN_OK;
 }
 

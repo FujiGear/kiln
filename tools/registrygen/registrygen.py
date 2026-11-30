@@ -228,6 +228,7 @@ def load(root):
             errors += guide_errs
             errors += check_registry(d, name)
             walk(reg, d.get("fields") or {}, "", None, None, False, errors, known)
+            errors += check_aliases(reg)
         regs[name] = reg
     errors += check_lengths(regs)
     errors += check_type_names(regs)
@@ -420,6 +421,7 @@ def game_names(root, regs):
     for reg in regs.values():
         for r in reg.rows:
             kiln.update(p for p in r.path.replace("[]", "").split("."))
+        kiln.update(a for a in (reg.doc.get("aliases") or {}) if isinstance(a, str))  # an alias is a Kiln name (EMBER Q2)
     words = set()
     for p in sorted((Path(root) / "regmap" / "common").glob("*.json")):
         try:
@@ -472,7 +474,7 @@ def check_registry(d, name):
     for k in need:
         if k not in d:
             errs.append(f"{name}: \"{k}\" is missing")
-    allowed = set(need) | {"$schema", "experimentalId", "traits", "typeName", "editsPerCall", "kind"}
+    allowed = set(need) | {"$schema", "experimentalId", "traits", "typeName", "editsPerCall", "kind", "aliases"}
     if d.get("kind", "definitions") not in ("definitions", "instance", "assets"):
         errs.append(f"{name}: kind is definitions or instance, or assets (the Gate's asset registry)")
     for k in d:
@@ -515,6 +517,67 @@ def check_registry(d, name):
             errs.append(f"{name}: entry.{k} is a text")
     if d.get("raw") not in ("allowed", "refused"):
         errs.append(f"{name}: raw is allowed or refused")
+    return errs
+
+
+def alias_rows(reg):
+    """(alias path, field path) for every name the schema's "aliases" give (EMBER Q2, 0.2.0-dev.32.1): a leaf alias names one
+    scalar field ("playerLevelMax" -> "xpCurve.levelMax"), a struct alias every leaf of a struct at the root under its own
+    name ("shroudTime.base" -> "fogResistance.base"). Kiln reads an edit naming one as the field (ir.cpp parse_batch,
+    RegistrySchema.Find); reports and conflicts name the field."""
+    out = []
+    aliases = reg.doc.get("aliases")
+    if not isinstance(aliases, dict):
+        return out
+    for alias, a in aliases.items():
+        of = a.get("of") if isinstance(a, dict) else None
+        if not isinstance(of, str):
+            continue
+        if any(r.path == of for r in reg.rows):
+            out.append((alias, of))
+        else:
+            out += [(alias + r.path[len(of):], r.path) for r in reg.rows if r.path.startswith(of + ".")]
+    return out
+
+
+def check_aliases(reg):
+    """A registry's "aliases": {"<name>": {"of": <field or root struct>, "doc": <why the other name>, "since": <version>}}."""
+    aliases = reg.doc.get("aliases")
+    if aliases is None:
+        return []
+    if not isinstance(aliases, dict):
+        return [f"{reg.name}: aliases is an object (an alias's name: its field)"]
+    errs = []
+    roots, paths = set(reg.doc.get("fields") or {}), {r.path for r in reg.rows}
+    for alias, a in aliases.items():
+        where = f"{reg.name}: alias {alias!r}"
+        if not NAME.match(alias):
+            errs.append(f"{where}: an alias is one lower camel case name (no dots), at the registry's root")
+            continue
+        if alias in roots or alias in paths:
+            errs.append(f"{where}: the registry already has a field of that name")
+            continue
+        if not isinstance(a, dict) or set(a) - {"of", "doc", "since"} or not isinstance(a.get("of"), str) or \
+                not isinstance(a.get("doc"), str) or not a["doc"].strip() or not isinstance(a.get("since"), str):
+            errs.append(f"{where}: an alias is {{\"of\": <a field or a struct at the root>, \"doc\": <why the other name>, "
+                        f"\"since\": <the schema version that added it>}}")
+            continue
+        of = a["of"]
+        leaf = [r for r in reg.rows if r.path == of]
+        under = [r for r in reg.rows if r.path.startswith(of + ".")]
+        if not leaf and not under:
+            errs.append(f"{where}: of names no field or struct of {reg.name} ({of})")
+        elif any(r.kind in ("list", "map") or r.list_path for r in leaf + under) or "[" in of:
+            errs.append(f"{where}: of ({of}) is a list, a map or inside a list: an alias names a scalar field or a struct of them")
+        elif under and "." in of:
+            errs.append(f"{where}: a struct alias names a struct at the registry's root, not {of}")
+        if vtuple(a["since"]) > vtuple(reg.version):
+            errs.append(f"{where}: since {a['since']} is after the schema's version {reg.version}")
+    seen = set()
+    for p, _ in alias_rows(reg):
+        if p in paths or p in seen:
+            errs.append(f"{reg.name}: the alias path {p} is a field's own name, or given twice")
+        seen.add(p)
     return errs
 
 
@@ -1100,6 +1163,9 @@ def transition(model, lock):
                 if add or brk:
                     changed = True
                     pending.append(f"{r.qualified}: changed ({'; '.join(add + brk)}): run tools/registrygen/registrygen.py lock")
+        for p, _ in alias_rows(reg):  # EMBER Q2: an alias is a name too, and a retired name is never used again
+            if p in retired:
+                refuse.append(f"{name}.{p}: the alias reuses a name retired in {retired[p].get('retiredIn')}: never reused")
         for path in sorted(fields):
             if path not in new_names:
                 refuse.append(f"{name}.{path}: in ids.lock.json but not in the schema: removed without being retired "
@@ -1392,6 +1458,21 @@ def render_native(model, lock):
             for old in sorted(renames):
                 out.append(f"    {{{cstr(name)}, {cstr(frm)}, {cstr(to)}, {kind}, {cstr(old)}, {cstr(renames[old])}}},")
     out += ["    {nullptr, nullptr, nullptr, false, nullptr, nullptr},",
+            "};", "",
+            "// Other names of fields (the schemas' \"aliases\", EMBER Q2, since 0.2.0-dev.32.1): an edit naming one is read as the field",
+            "// before it is checked and matched (ir.cpp parse_batch); reports, registry.json and conflicts name the field. The last",
+            "// row is empty (registry nullptr).",
+            "struct Alias {",
+            "    const char* registry;",
+            "    const char* alias;     // the other name (\"playerLevelMax\", \"shroudTime.base\")",
+            "    const char* field;     // the field's path (\"xpCurve.levelMax\", \"fogResistance.base\")",
+            "};",
+            "",
+            "inline constexpr Alias kAliases[] = {"]
+    for reg in ordered(model, lock):
+        for alias, field in alias_rows(reg):
+            out.append(f"    {{{cstr(reg.name)}, {cstr(alias)}, {cstr(field)}}},")
+    out += ["    {nullptr, nullptr, nullptr},",
             "};", "", "// Field ids by name: <registry>_<path> with '.' as '_' and '[]' left out.", "namespace field {"]
     for reg, r in rows:
         out.append(f"inline constexpr uint32_t {r.registry}_{ident(r.path)} = 0x{field_id(lock, r):08x}u;")
@@ -1454,12 +1535,12 @@ class CsWriter:
     def fid(self, row):
         return f"{self.fields_class}.{pascal(row.path.replace('[]', ' ').replace('.', ' '))}"
 
-    def prop(self, row, name, indent):
+    def prop(self, row, name, indent, doc=None):
         marker = f', JoinedClient = "{row.spec["joinedClient"]}"' if "joinedClient" in row.spec else ""
         if row.spec.get("tier") == "raw":
             marker += ", Raw = true"
         attr = f'{indent}[RegistryField("{row.qualified}", RegistryApplies.{pascal(row.applies)}{marker})]'
-        doc = summary(row.spec.get("doc"), indent)
+        doc = summary(doc or row.spec.get("doc"), indent)
         fid = self.fid(row)
         if row.kind == "map":  # dev.32 R2d: a raw map, by key (RegistryRawMap, hand-written)
             return doc + [attr, f"{indent}public RegistryRawMap {name} => new(_c, {fid}, _i);"]
@@ -1581,10 +1662,27 @@ class CsWriter:
                 self.struct_class(el, self.tree(spec["of"].get("fields", {}), path + "[]."), spec.get("doc"), True)
         return out
 
+    def alias_members(self):
+        """EMBER Q2: an alias's property on the entry, the same cells as its field's (a struct alias: the struct's class)."""
+        out = []
+        for alias, a in (self.reg.doc.get("aliases") or {}).items():
+            row = self.rows.get(a["of"])
+            same = "The same field as" if row is not None else "The same fields as"
+            doc = f"{a['doc']} {same} {a['of']}: an edit through either name is the one edit. Since schema {a['since']}."
+            out.append("")
+            if row is not None:
+                # the field's [RegistryField] stays on its own property: one property per field (an alias is no field)
+                out += [x for x in self.prop(row, pascal(alias), "    ", doc=doc) if not x.lstrip().startswith("[RegistryField(")]
+                continue
+            spec = self.reg.doc["fields"][a["of"]]
+            out += summary(doc, "    ")
+            out.append(f"    public {spec.get('typeName') or self.reg.type_name + pascal(a['of'])} {pascal(alias)} => new(_c, _i);")
+        return out
+
     def render(self):
         reg = self.reg
         entry = f"{reg.type_name}Entry"
-        body = self.members(self.tree(reg.doc["fields"], ""), "    ")
+        body = self.members(self.tree(reg.doc["fields"], ""), "    ") + self.alias_members()
         lines = [CS_HEADER.format(src=reg.src).rstrip("\n"), "#nullable enable", "namespace Kiln.Registry;", ""]
         lines += summary(f"An entry of the {reg.name} registry. {reg.doc.get('doc')}", "")
         ex = experimental(reg)
@@ -1674,7 +1772,11 @@ def render_cs_catalog(model, lock):
               "    private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()",
               "    {"] + vers + ["    };", "",
               "    private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()",
-              "    {"] + caps + ["    };", "}"]
+              "    {"] + caps + ["    };", "",
+              "    // EMBER Q2: the other names of fields (the schemas' \"aliases\"): Find reads one as its field",
+              "    private static readonly global::System.Collections.Generic.Dictionary<string, string> s_aliases = new()",
+              "    {"] + [f'        ["{reg.name}.{alias}"] = "{reg.name}.{field}",' for reg in ordered(model, lock)
+                         for alias, field in alias_rows(reg)] + ["    };", "}"]
     return "\n".join(lines) + "\n"
 
 
@@ -1742,7 +1844,7 @@ def render_section(model, lock):
     defs = {
         # the parser's two forms (ir.cpp selector_of, the IR's schema): a plain string is {"id": <it>}
         "select": {
-            "description": "Which entries: an id, a case-insensitive glob over ids (game:material_*), or an old debug-name selector, as a plain string or as {\"id\": ...}; the object form also takes where: conditions on the entry's fields; has / hasNot: traits.",
+            "description": "Which entries: an id, a case-insensitive glob over ids (game:material_*), or an old debug-name selector, as a plain string or as {\"id\": ...}; the object form also takes where: conditions on the entry's fields; has / hasNot: traits, and in the registries whose entries are templates the template's components as component:<kind> (the kind's name in the template view, component:inventoryCraftingStock).",
             "anyOf": [
                 {"type": "string", "minLength": 1},
                 {"type": "object", "additionalProperties": False, "required": ["id"],
@@ -1775,6 +1877,7 @@ def render_section(model, lock):
     for reg in ordered(model, lock):
         name = reg.name
         writable = [r.path for r in reg.rows if not r.read_only and r.ops != "indexed" and r.kind != "map"]
+        writable += [alias for alias, field in alias_rows(reg) if field in writable]  # EMBER Q2: an alias is the field
         indexed = [re.escape(r.path).replace(r"\[\]", r"\[([0-9]+|\*)\]") for r in reg.rows if not r.read_only and "[]" in r.path]
         indexed += [re.escape(r.path) + r"\[([0-9]+|\*)\]" for r in reg.rows if r.kind == "list" and not r.read_only]
         # a field of fixed length takes only indexed edits: "xpPerLevel[2]"
@@ -1976,12 +2079,31 @@ def render_doc(model, lock, reg):
         out.append(f"| {code(r.path)} | {type_text(r)} | {r.applies} | {ops} | {lr['fields'][r.path]['since']} | "
                    f"{mapping_text(rows_map, r.path)} | {r.spec.get('joinedClient', 'unknown')} | {about} |")
     out.append("")
+    aliases = d.get("aliases") or {}
+    if aliases:  # EMBER Q2
+        given = alias_rows(reg)
+        out += ["## Other names", "",
+                "An edit may name these fields by another name too. Kiln reads it as the field: the stage, its conflicts, kiln.log and "
+                f"registry.json name the field, an edit naming one field by both names is refused, and in C# the {code(reg.type_name + 'Entry')} "
+                "property of the other name is the field's. A Kiln whose schema of this registry is older than the name's Since does not know it.", "",
+                "| Name | Is | Since | Why |", "|---|---|---|---|"]
+        for alias, a in aliases.items():
+            leaves = [p for p, _ in given if p.startswith(alias + ".")]
+            what = code(a["of"]) + (f" ({', '.join(code(p) for p in leaves)})" if leaves else "")
+            out.append(f"| {code(alias)} | {what} | {a['since']} | {a['doc'].replace('|', '/')} |")
+        out.append("")
     traits = d.get("traits") or {}
+    templates = template_entries(model.root, reg.name)
     if traits:
         out += ["## Traits", "", f"Selectors ask for these with {code('has')} / {code('hasNot')}.", "",
                 "| Trait | Means |", "|---|---|"]
         out += [f"| {code(k)} | {v} |" for k, v in traits.items()]
         out.append("")
+    if templates:  # EMBER #10 (0.2.0-dev.32.1): a template entry's components, by their kind in the template view
+        out += ["## Components", "",
+                f"Each entry is a template, so a selector's {code('has')} / {code('hasNot')} also name the components its template holds or "
+                f"lacks, as {code('component:<kind>')} with the kind's Kiln name from the {code('template')} view ([views](views.md)): "
+                f"{code('"has": ["component:inventoryCraftingStock"]')}. A kind no template holds selects nothing (since 0.2.0-dev.32.1).", ""]
     e = d["entry"]
     out += ["## Entries", ""]
     out.append(f"- Add (stage add, id {code('<your mod id>:<name>')}): {'yes' if e.get('add') else 'no'}." +

@@ -331,32 +331,52 @@ public static class DisplayNames
 
     // ---- items (Kiln.Items), for the types of services that do not reference it ------------------------------------
 
-    /// <summary>Tests: what Kiln.Items would answer.</summary>
+    /// <summary>Tests: what Kiln.Items would answer for the item itself (and for the item shown, without
+    /// <see cref="ItemAsShownOverride"/>).</summary>
     internal static Func<uint, string?, (string Name, DisplayNameSource Source)?>? ItemOverride;
 
-    private static Func<uint, string?, (string Name, DisplayNameSource Source)?>? _items;
+    /// <summary>Tests: what Kiln.Items would answer for the item a slot or a hand shows (<see cref="ItemAsShown"/>).</summary>
+    internal static Func<uint, string?, (string Name, DisplayNameSource Source)?>? ItemAsShownOverride;
+
+    private static Func<uint, string?, (string Name, DisplayNameSource Source)?>? _items, _itemsShown;
     private static int _itemsTried;
 
     /// <summary>An item's name as <c>ItemInfo.DisplayName</c> gives it (Kiln.Items' chain: the game's text, Kiln's shipped name,
-    /// the mod's name), else derived from <paramref name="debugName"/> (else <c>item_&lt;id&gt;</c>). Kiln.Items is found by
-    /// reflection: the services that name items without referencing it (Kiln.Players' PlayerItem) use this.</summary>
+    /// the mod's name), else derived from <paramref name="debugName"/> (else <c>item_&lt;id&gt;</c>). It names the item itself
+    /// (a placed prop's item, a voxel material's label), never the building tool a slot shows for it: for what sits in a
+    /// slot or a hand use <see cref="ItemAsShown"/>. Kiln.Items is found by reflection: the services that name items without
+    /// referencing it (Kiln.Build's props, Kiln.Content's voxel materials) use this.</summary>
     internal static (string Name, DisplayNameSource Source) Item(uint id, string? debugName, string? language = null)
     {
-        if (id != 0 && ItemLookup(id, language) is { } known) return known;
+        if (id != 0 && ItemLookup(id, language, shown: false) is { } known) return known;
         return (Derived(debugName, id == 0 ? null : $"item_{id:x8}"), DisplayNameSource.Derived);
     }
 
-    private static (string Name, DisplayNameSource Source)? ItemLookup(uint id, string? language)
+    /// <summary>The name players see for an item in a slot or a hand (since 0.2.0-dev.32.1): as <see cref="Item"/>, of the item
+    /// the game shows for it (Kiln.Items' <c>Items.ShownAs</c>: a building tool's slot holds the shape or brush last picked
+    /// with it and is named as the tool), as <c>InventorySlot.DisplayName</c> gives it. Kiln.Players' <c>PlayerItem</c> (a held,
+    /// worn or used item) uses this.</summary>
+    internal static (string Name, DisplayNameSource Source) ItemAsShown(uint id, string? debugName, string? language = null)
     {
+        if (id != 0 && ItemLookup(id, language, shown: true) is { } known) return known;
+        return (Derived(debugName, id == 0 ? null : $"item_{id:x8}"), DisplayNameSource.Derived);
+    }
+
+    private static (string Name, DisplayNameSource Source)? ItemLookup(uint id, string? language, bool shown)
+    {
+        if (shown && ItemAsShownOverride is { } so) return so(id, language);
         if (ItemOverride is { } o) return o(id, language);
         if (Interlocked.Exchange(ref _itemsTried, 1) == 0)
         {
             try
             {
-                var m = Type.GetType("Kiln.ItemNames, Kiln.Items")?.GetMethod("Known",
-                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                    [typeof(uint), typeof(string)]);
-                if (m != null) Volatile.Write(ref _items, m.CreateDelegate<Func<uint, string?, (string, DisplayNameSource)?>>());
+                const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public |
+                                                           System.Reflection.BindingFlags.NonPublic;
+                var names = Type.GetType("Kiln.ItemNames, Kiln.Items");
+                if (names?.GetMethod("KnownAsShown", Any, [typeof(uint), typeof(string)]) is { } a)
+                    Volatile.Write(ref _itemsShown, a.CreateDelegate<Func<uint, string?, (string, DisplayNameSource)?>>());
+                if (names?.GetMethod("Known", Any, [typeof(uint), typeof(string)]) is { } m)
+                    Volatile.Write(ref _items, m.CreateDelegate<Func<uint, string?, (string, DisplayNameSource)?>>());
             }
             catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
                                            or MemberAccessException or BadImageFormatException)
@@ -366,7 +386,9 @@ public static class DisplayNames
         }
         try
         {
-            return Volatile.Read(ref _items) is { } f ? f(id, language) : null;
+            // a Kiln.Items without the shown chain (never in one release): the item's own name
+            var f = shown ? Volatile.Read(ref _itemsShown) ?? Volatile.Read(ref _items) : Volatile.Read(ref _items);
+            return f is { } call ? call(id, language) : null;
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
         {
@@ -434,7 +456,8 @@ public static class DisplayNames
     internal delegate (string Name, DisplayNameSource Source)? EntryResolver(string id);
 
     // the resolvers, by registry or view name (one namespace: a view never has a registry's name unless it is that registry's)
-    private static readonly Dictionary<string, EntryResolver> EntryResolvers = new(StringComparer.Ordinal);
+    private sealed record EntryRegistration(EntryResolver Resolve);
+    private static readonly Dictionary<string, EntryRegistration> EntryResolvers = new(StringComparer.Ordinal);
 
     // The services whose start registers a registry's resolver (ServiceTick.AutoStart starts them at the first service tick):
     // asked once for a registry that has none yet (a read before that tick: a GameStart registry callback), so a name never
@@ -449,6 +472,7 @@ public static class DisplayNames
         ["impacts"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
         ["storage"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
         ["spawns"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
+        ["movement"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),  // 0.2.0-dev.32.1 (review-movement)
         ["arsenals"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
         ["drops"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
         ["template"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
@@ -482,7 +506,7 @@ public static class DisplayNames
         ArgumentNullException.ThrowIfNull(resolver);
         lock (EntryCache)
         {
-            EntryResolvers[registry] = resolver;
+            EntryResolvers[registry] = new EntryRegistration(resolver);
             foreach (var key in EntryCache.Keys.Where(k => k.Registry == registry).ToArray()) EntryCache.Remove(key);
         }
     }
@@ -497,17 +521,17 @@ public static class DisplayNames
         if (string.IsNullOrEmpty(id)) return (Unnamed, DisplayNameSource.Derived);
         registry ??= "";
         var now = EntryClock();
-        EntryResolver? resolver;
+        EntryRegistration? registration;
         lock (EntryCache)
         {
             if (EntryCache.TryGetValue((registry, id), out var known) &&
                 (known.Source == DisplayNameSource.Game || now - known.At < EntryRetryMs))
                 return (known.Name, known.Source);
-            EntryResolvers.TryGetValue(registry, out resolver);
+            EntryResolvers.TryGetValue(registry, out registration);
         }
-        if (resolver is null && StartProvider(registry))
-            lock (EntryCache) EntryResolvers.TryGetValue(registry, out resolver);
-        resolver ??= BuiltIn(registry);
+        if (registration is null && StartProvider(registry))
+            lock (EntryCache) EntryResolvers.TryGetValue(registry, out registration);
+        var resolver = registration?.Resolve ?? BuiltIn(registry);
         (string Name, DisplayNameSource Source)? found = null;
         if (resolver is not null)
         {
@@ -524,6 +548,8 @@ public static class DisplayNames
         var answer = found is { } f && Clean(f.Name) is { } name ? (name, f.Source) : (FromId(id), DisplayNameSource.Derived);
         lock (EntryCache)
         {
+            EntryResolvers.TryGetValue(registry, out var current);
+            if (!ReferenceEquals(registration, current)) return answer;
             if (EntryCache.Count >= MaxEntryCache) EntryCache.Clear();
             EntryCache[(registry, id)] = (answer.Item1, answer.Item2, now);
         }
@@ -634,6 +660,7 @@ public static class DisplayNames
     {
         EnglishOverride = null;
         ItemOverride = null;
+        ItemAsShownOverride = null;
         ResourceTagOverride = null;
         lock (ResourceTags) ResourceTags.Clear();
         GameNameTags.Buffs.ResetForTests();

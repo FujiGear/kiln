@@ -434,11 +434,34 @@ public static unsafe partial class Items
     /// </remarks>
     public static class Transfers
     {
-        /// <summary>True when the hooks can be installed on this game build (capability <c>items.transfer</c>).</summary>
-        public static bool Available => Can(Caps.Transfer);
+        /// <summary>True when the rules work here: the hooks can be installed on this game build (capability
+        /// <c>items.transfer</c>) and kiln.items has not turned them off. They go off, until the game restarts, when a
+        /// server-world transaction of the game's quick stack or move all does not have the layout kiln.items knows
+        /// (<see cref="Status"/>'s <c>Detail</c> names the check that failed; since 0.2.0-dev.32.1 the capability row says it
+        /// too). A hosting client's own copy of a player's transfer (its prediction) is no such transaction: since
+        /// 0.2.0-dev.32.1 the rules work in a world a player hosts (before, the first such transfer turned them off while this
+        /// stayed true). Read live.</summary>
+        public static bool Available => Can(Caps.Transfer) && Status3()?.TransferHooks != false;
+
+        /// <summary>True when the game's sort (Sort Inventory) leaves the stacks of <see cref="Keep"/> and
+        /// <see cref="KeepItem"/> rules in place here: the stack stays in its slot and the sort puts nothing over it (feature
+        /// <c>items.transfer.sort</c>; since 0.2.0-dev.32.1, an older Kiln answers false and its sort ignores keep rules).
+        /// Only when <see cref="Available"/>. Read live.</summary>
+        public static bool SortKeepsAvailable => Can(Caps.Transfer) && SortKeepsReported();
+
+        private static bool SortKeepsReported()
+        {
+            var t = V3;
+            if (t == null) return false;
+            ItemsNative.Status2 status = default;
+            status.Size = (uint)sizeof(ItemsNative.Status2);
+            return t->GetStatus2(&status) == ItemsNative.Ok && status.TransferHooks != 0 && (status.Reserved & ItemsNative.HasSortKeep) != 0;
+        }
 
         /// <summary>The stack in <paramref name="slot"/> stays where it is while it lies in the source inventory of a
-        /// transfer (a locked slot). Dispose the rule to end it; so does the mod's unload.</summary>
+        /// transfer (a locked slot), and in its slot when the game sorts that inventory (<see cref="TransferKinds.Sort"/>,
+        /// part of the default <see cref="TransferKinds.Any"/>; where <see cref="SortKeepsAvailable"/>). An empty slot keeps
+        /// nothing: a sort may put a stack into it. Dispose the rule to end it; so does the mod's unload.</summary>
         /// <exception cref="NotSupportedException">The hooks are not available on this build.</exception>
         [RequiresCapability(Caps.Transfer)]
         public static TransferRule Keep(SlotId slot, TransferKinds kinds = TransferKinds.Any)
@@ -450,8 +473,9 @@ public static unsafe partial class Items
             }, $"keep {slot}");
         }
 
-        /// <summary>Stacks of <paramref name="item"/> stay in the source inventory of a transfer; with
-        /// <paramref name="owner"/> only when that entity's inventory is the source.</summary>
+        /// <summary>Stacks of <paramref name="item"/> stay in the source inventory of a transfer, and in their slots when
+        /// the game sorts that inventory (as <see cref="Keep"/>); with <paramref name="owner"/> only when that entity's
+        /// inventory is the source or the one sorted.</summary>
         [RequiresCapability(Caps.Transfer)]
         public static TransferRule KeepItem(ItemId item, EntityId owner = default, TransferKinds kinds = TransferKinds.Any)
         {
@@ -463,11 +487,14 @@ public static unsafe partial class Items
         }
 
         /// <summary>A transfer into or out of <paramref name="container"/> does not run (the caller is told it moved
-        /// nothing).</summary>
+        /// nothing). A sort moves nothing in or out: a deny does not stop it (<c>ContainerActionEvent</c>, Kiln.Gameplay,
+        /// cancels one), and <see cref="TransferKinds.Sort"/> alone is an <see cref="ArgumentException"/>.</summary>
         [RequiresCapability(Caps.Transfer)]
         public static TransferRule Deny(EntityId container, TransferKinds kinds = TransferKinds.Any)
         {
             if (container.IsNone) throw new ArgumentException("no entity", nameof(container));
+            if (kinds == TransferKinds.Sort)
+                throw new ArgumentException("a sort moves nothing into or out of a container: a deny takes quick stack or move all", nameof(kinds));
             return Add(new ItemsNative.TransferRule
             {
                 Type = ItemsNative.RuleDeny, Kinds = (uint)kinds, Entity = container.Value,
@@ -717,8 +744,16 @@ public enum TransferKinds
     QuickStack = 1,
     /// <summary>Move all.</summary>
     MoveAll = 2,
-    /// <summary>Both kinds.</summary>
+    /// <summary>Quick stack and move all, and for <see cref="Items.Transfers.Keep"/> and <see cref="Items.Transfers.KeepItem"/>
+    /// also the game's sort (since 0.2.0-dev.32.1): a keep rule written before <see cref="Sort"/> existed keeps its stack in
+    /// place in a sort too. Every kind, the default of every rule.</summary>
     Any = 3,
+    /// <summary>The game's sort of an inventory (Sort Inventory), since 0.2.0-dev.32.1: a <see cref="Items.Transfers.Keep"/>
+    /// or <see cref="Items.Transfers.KeepItem"/> stack stays in its slot and nothing is sorted over it, where
+    /// <see cref="Items.Transfers.SortKeepsAvailable"/>. A sort moves nothing in or out, so <see cref="Items.Transfers.Deny"/>
+    /// does not take it alone (<see cref="ArgumentException"/>). No <see cref="InventoryTransferEvent"/> is posted for a
+    /// sort. An older Kiln refuses a rule with it (<see cref="ArgumentException"/>).</summary>
+    Sort = 4,
 }
 
 /// <summary>What a client's <c>inventoryTransferAction</c> asks for (<see cref="Items.Transfers.ParseAction"/>).</summary>

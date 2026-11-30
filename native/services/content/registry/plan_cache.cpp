@@ -482,6 +482,7 @@ std::string schema_digest(const Schema& schema) {
         s += json({name, reg.version, reg.add, reg.remove, reg.raw, reg.edits_per_call}).dump() + "\n";
         for (const auto& [fname, f] : reg.fields) spec_digest(&s, f);
         for (const Migration& m : reg.migrations) s += json({m.from, m.to, m.ids, m.fields}).dump() + "\n";
+        if (!reg.aliases.empty()) s += "aliases " + json(reg.aliases).dump() + "\n";  // EMBER Q2: what an edit's names mean
     }
     return sha_hex(s);
 }

@@ -389,6 +389,9 @@ typedef struct KilnItemsCheckedMoveRequest {
 
 /* KilnItemsStatus2.reserved bits. Older runtimes report zero and refuse the checked request flag. */
 #define KILN_ITEMS_HAS_CHECKED_MOVE 0x01u
+/* Since 0.2.0-dev.32.1 (EMBER #1): the game's sort (Sort Inventory) leaves the stacks of KEEP_SLOT and KEEP_ITEM rules in
+ * place on this build (feature items.transfer.sort; its hooks go in with the transfer hooks). Unset: a sort ignores them. */
+#define KILN_ITEMS_HAS_SORT_KEEP 0x02u
 
 /* One piece of the ledger: `amount` of `item` left `from_slot` and arrived in `to_slot`. Gear (a stack with an item
  * entity) moves whole: `pide` is the item entity that moved with it (the same entity before and after). */
@@ -457,7 +460,13 @@ typedef void(KILN_CALL* KilnItemsMoveDoneFn)(const KilnItemsMoveResult* result, 
 enum {
     KILN_TRANSFER_QUICK_STACK = 1u,
     KILN_TRANSFER_MOVE_ALL = 2u,
-    KILN_TRANSFER_ANY = 3u,
+    KILN_TRANSFER_ANY = 3u,     /* quick stack and move all; as a rule's kinds also the sort (every rule made before
+                                   KILN_TRANSFER_SORT existed keeps its stacks in place in a sort) */
+    KILN_TRANSFER_SORT = 4u,    /* since 0.2.0-dev.32.1 (EMBER #1), rules only: the game's sort of an inventory (Sort
+                                   Inventory). KEEP_SLOT and KEEP_ITEM stacks stay in their slots and nothing is sorted
+                                   over them (KILN_ITEMS_HAS_SORT_KEEP); a DENY with only this bit is INVALID_ARGUMENT (a
+                                   sort moves nothing in or out). No event, report or handler call: they stay quick
+                                   stack and move all. An older kiln.items refuses the bit (INVALID_ARGUMENT) */
 };
 
 /* KilnItemsTransferEvent.flags, KilnItemsTransferReport.flags */
@@ -514,7 +523,7 @@ enum {
 typedef struct KilnItemsTransferRule {
     uint32_t size;      /* sizeof(KilnItemsTransferRule) */
     uint32_t type;      /* KILN_TRANSFER_* above */
-    uint32_t kinds;     /* mask of KILN_TRANSFER_* kinds it applies to (0 = both) */
+    uint32_t kinds;     /* mask of KILN_TRANSFER_* kinds it applies to (0 = every kind, the sort included) */
     KilnEntity entity;  /* see type */
     KilnItemId item;    /* KEEP_ITEM */
     uint32_t reserved;  /* 0 */
@@ -542,7 +551,9 @@ typedef struct KilnItemsStatus2 {
     uint32_t size;               /* in: sizeof(KilnItemsStatus2) */
     uint8_t moves;               /* 1: move works (feature items.move; the program runs) */
     uint8_t names;               /* 1: container_name works (feature items.names) */
-    uint8_t transfer_hooks;      /* 1: the quick-stack / move-all hooks can be installed (feature items.transfer) */
+    uint8_t transfer_hooks;      /* 1: the quick-stack / move-all hooks can be installed (feature items.transfer); 0
+                                    after a transaction of the server world did not check out (they pass through until a
+                                    restart; detail names the check) */
     uint8_t hooks_installed;     /* 1: they are installed (something was registered once) */
     uint32_t rules;              /* active rules */
     uint32_t handlers;           /* active handlers */

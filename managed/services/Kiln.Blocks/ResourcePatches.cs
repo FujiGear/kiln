@@ -71,13 +71,22 @@ public sealed record ResourcePatchBlock : IBlock
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? Clear { get; init; }
 
+    /// <summary>List path to the elements taken out of it: those whose members have the values of
+    /// <see cref="ResourceListRemove.Where"/> (a list of structs or variants: <c>"impactValues.simple"</c> by its
+    /// <c>configId</c>), or, in a list of numbers, bools or enum members, those equal to one of
+    /// <see cref="ResourceListRemove.Values"/>. The elements left keep their order; none matching changes nothing. The path
+    /// names one list: <c>[i]</c> on the way is fine, <c>[*]</c> is not. Made after <see cref="Clear"/>, before
+    /// <see cref="Replace"/> and <see cref="Append"/>. Since 0.2.0-dev.32.1.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, ResourceListRemove>? Remove { get; init; }
+
     /// <summary>List path to the values it holds afterwards, exactly: a list of numbers, bools or enum members, as long
     /// as the values given. Made after <see cref="Clear"/>, before <see cref="Append"/>. Since mod API 0.2.9.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, ResourceListReplace>? Replace { get; init; }
 
     internal bool HasWork => Set.Count > 0 || RemoveComponents?.Count > 0 || AddComponents?.Count > 0 || Append?.Count > 0 ||
-                             CopyComponents?.Count > 0 || Clear?.Count > 0 || Replace?.Count > 0;
+                             CopyComponents?.Count > 0 || Clear?.Count > 0 || Replace?.Count > 0 || Remove?.Count > 0;
 
     /// <summary>What kiln.content would refuse in the patch's shape that Kiln.Blocks can see first; null when nothing.</summary>
     internal string? Problem()
@@ -94,6 +103,15 @@ public sealed record ResourcePatchBlock : IBlock
             if (replace is null || replace.Values is null || replace.Values.Count == 0) return $"replace \"{path}\": no values (Clear empties a list)";
             if (replace.Values.Any(v => v.IsChange))
                 return $"replace \"{path}\": a value is a number, a bool or an enum member's name, not a change of the game's value ({{ mul, add, min, max }})";
+        }
+        foreach (var (path, remove) in Remove ?? [])
+        {
+            var where = remove?.Where is { Count: > 0 };
+            var values = remove?.Values is { Count: > 0 };
+            if (string.IsNullOrEmpty(path)) return "remove: a list path is empty";
+            if (where == values) return $"remove \"{path}\": name the elements by their members (Where) or by value (Values), one of them";
+            if ((remove!.Where?.Values.Any(v => v.IsChange) ?? false) || (remove.Values?.Any(v => v.IsChange) ?? false))
+                return $"remove \"{path}\": a value is a number, a bool or an enum member's name, not a change of the game's value ({{ mul, add, min, max }})";
         }
         if (Clear?.Any(string.IsNullOrEmpty) == true) return "clear: a list path is empty";
         foreach (var (name, list) in new[] { ("removeComponents", RemoveComponents), ("addComponents", AddComponents) })
@@ -118,6 +136,21 @@ public sealed record ResourceListAppend
     /// <summary>Only a value greater than the list's last (the last one added counts) is added: a sorted list stays sorted,
     /// and values the game's list already reaches are left out.</summary>
     public bool AboveLast { get; init; }
+}
+
+/// <summary>Which elements a resource patch takes out of a list (<see cref="ResourcePatchBlock.Remove"/>): by their members'
+/// values, or by value. Give one of the two. Since 0.2.0-dev.32.1.</summary>
+public sealed record ResourceListRemove
+{
+    /// <summary>Member name to value: an element whose members all have these values is taken out (a list of structs, or of
+    /// variants: an element holding a type without the member is no match). <c>"a.b"</c> names a member of a member,
+    /// <c>"$type"</c> the type a variant holds by its last name. Values are plain.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, ResourceValue>? Where { get; init; }
+
+    /// <summary>In a list of numbers, bools or enum members: an element equal to one of these is taken out. Values are plain.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ResourceValue>? Values { get; init; }
 }
 
 /// <summary>The values a list holds after a resource patch (<see cref="ResourcePatchBlock.Replace"/>). Since mod API 0.2.9.</summary>

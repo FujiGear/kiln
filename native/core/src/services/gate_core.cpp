@@ -9,8 +9,8 @@
 // once it casts it), an entity query the origins it read. It belongs to the step the world was in when it began: a raw
 // read's is the step its thread read before it counted (or took its slot), a lease's its own, a query's when it charges.
 // The Gate keeps one count C per (owner, world, step) (OwnerRec::frame_reads for the step now, frame_earlier for others):
-//  1. C = the reads of the step that answered, + (strict) the raw reads of it still in their copy. A raw read answers when
-//     its copy does; a lease read and a query's reads when they are made. A refused or failed read never answers.
+//  1. C = the reads of the step that answered, + (strict) the raw and shared-count lease reads still in flight. A raw read answers when
+//     its copy does; a lease read when the component is found and a query's reads when they are made. A refused or failed read never answers.
 //  2. Strict: a charge of n is admitted only when C + n <= B (room first). A refused charge is in no count, so it holds no
 //     slot; its n reads count past the budget, once, when it is refused.
 //  3. Soft: a read counts once it answered, never before: nothing is reserved and nothing given back. A strict raw read
@@ -4647,38 +4647,55 @@ KilnResult Gate::frame_component(KilnGateFrame* frame, KilnEntity entity, uint32
     if ((frame->reserved[1] & 0xffffff0000000000ull) != kLeaseMagic || (frame->reserved[1] & 0xffffffffffull) != (W.step & 0xffffffffffull))
         return KILN_ERR_REVOKED;  // closed, or from another step
     if (!env_.on_world_thread(env_.user, wk)) return KILN_ERR_WRONG_THREAD;  // a lease is the world thread's
-    if (frame->reads_left) {
-        --frame->reads_left;  // the fast path: a counter in the lease
-    } else {
-        // the lease's share is spent: settle it with the owner, then count this read against the owner's step budget
-        const KilnOwner owner = frame->reserved[0] & ((1ull << 40) - 1);
-        bool over = false, warn = false;
-        {
-            std::lock_guard l(impl_->omu);
-            Impl::OwnerRec* o = impl_->owner_locked(owner);
-            if (!o || o->revoked) return KILN_ERR_REVOKED;
-            impl_->frame_at(*o, wk, W.step);
-            // the lease's reads so far are made; this one, strict, only with room (Codex R4-01: a refused read takes no
-            // slot, it is counted past the budget only)
-            impl_->count_reads(*o, wk, o->frame_reads[wk], lease_used(frame));
-            const bool refused = impl_->cfg.frame_hard && o->frame_reads[wk] >= impl_->cfg.frame_reads;
-            if (refused)
-                impl_->refuse_reads(*o, wk, 1);
-            else
-                impl_->count_reads(*o, wk, o->frame_reads[wk], 1);
-            frame->reserved[0] = owner;  // share 0 from here: every further read comes this way
-            over = refused || o->frame_reads[wk] > impl_->cfg.frame_reads;
-            if (over && !o->frame_warned[wk]) o->frame_warned[wk] = warn = true;
-        }
-        if (warn)
-            impl_->log(KILN_LOG_WARN, "gate: " + impl_->snap(owner).label + " read more than " +
-                                          std::to_string(impl_->cfg.frame_reads) + " components in one step (frame budget" +
-                                          (impl_->cfg.frame_hard ? ", strict: refused" : ", soft: counted") + ")");
-        if (over && impl_->cfg.frame_hard) return KILN_ERR_UNAVAILABLE;
-    }
     const KilnGateFrameBackend* fb = impl_->frame_cached.load(std::memory_order_acquire);
     if (!fb) return KILN_ERR_UNAVAILABLE;
-    return fb->component(fb->user, wk, entity, component_hash, out, size);
+    if (frame->reads_left) {
+        const KilnResult rc = fb->component(fb->user, wk, entity, component_hash, out, size);
+        if (rc == KILN_OK) --frame->reads_left;
+        return rc;
+    }
+
+    // The lease's share is spent. Settle the reads it answered, then use the shared count for this lookup.
+    const KilnOwner owner = frame->reserved[0] & ((1ull << 40) - 1);
+    const uint64_t step = W.step.load();
+    const bool strict = impl_->cfg.frame_hard;
+    bool refused = false, warn = false;
+    {
+        std::lock_guard l(impl_->omu);
+        Impl::OwnerRec* o = impl_->owner_locked(owner);
+        if (!o || o->revoked) return KILN_ERR_REVOKED;
+        impl_->frame_at(*o, wk, step);
+        impl_->count_reads(*o, wk, o->frame_reads[wk], lease_used(frame));
+        frame->reserved[0] = owner;
+        refused = strict && o->frame_reads[wk] >= impl_->cfg.frame_reads;
+        if (refused) {
+            impl_->refuse_reads(*o, wk, 1);
+            if (!o->frame_warned[wk]) o->frame_warned[wk] = warn = true;
+        } else if (strict) {
+            impl_->count_reads(*o, wk, o->frame_reads[wk], 1);
+        }
+    }
+
+    const KilnResult rc = refused ? KILN_ERR_UNAVAILABLE : fb->component(fb->user, wk, entity, component_hash, out, size);
+    const bool settle = strict ? rc != KILN_OK : rc == KILN_OK;
+    if (!refused && settle) {
+        std::lock_guard l(impl_->omu);
+        if (auto it = impl_->owners.find(owner); it != impl_->owners.end()) {
+            auto& o = it->second;
+            auto& count = impl_->step_count(o, wk, step);
+            if (strict) {
+                impl_->uncount_read(o, wk, count);
+            } else {
+                impl_->count_reads(o, wk, count, 1);
+                if (count > impl_->cfg.frame_reads && !o.frame_warned[wk]) o.frame_warned[wk] = warn = true;
+            }
+        }
+    }
+    if (warn)
+        impl_->log(KILN_LOG_WARN, "gate: " + impl_->snap(owner).label + " read more than " +
+                                      std::to_string(impl_->cfg.frame_reads) + " components in one step (frame budget" +
+                                      (strict ? ", strict: refused" : ", soft: counted") + ")");
+    return rc;
 }
 void Gate::frame_close(KilnGateFrame* frame) {
     if (!frame || frame->size < sizeof(KilnGateFrame) || (frame->reserved[1] & 0xffffff0000000000ull) != kLeaseMagic) return;

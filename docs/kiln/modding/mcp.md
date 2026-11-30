@@ -86,7 +86,9 @@ release's `sdk/` folder, next to `kiln`):
 `sdk/`). Where `kiln mcp` finds its bundle: `--data <zip or folder>`, `$KILN_MCP_DATA`, the bundle next to the `kiln`
 executable (`kiln-mcp-data-<this Kiln's version>.zip`, else the newest there), `<Kiln data folder>/cache/mcp/`, else it
 downloads `https://frostdev.io/kiln/downloads/<version>/sdk/kiln-mcp-data-<version>.zip` (or the hosted server's
-current one, `https://frostdev.io/kiln/mcp/data.zip`) once into that cache. `--offline` never downloads.
+current one, `https://frostdev.io/kiln/mcp/data.zip`) once into that cache. `--offline` never downloads. The SDK file
+on Nexus Mods does not carry the bundle (Nexus cannot scan an archive inside an archive), so a `kiln` from it downloads
+it on first use, or takes the zip from the GitHub release with `--data`.
 
 ## Running the hosted kind yourself
 

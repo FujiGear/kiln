@@ -1171,7 +1171,9 @@ export interface LogFile {
   path: string;
   size: number;
   modified: string;
-  kind: "kiln" | "proxy" | "mod" | "game" | "sigdb" | "crash" | "other";
+  /** "launcher": the launcher's own `<data>/logs/launcher.log`, named "launcher.log" (kiln#164: the Logs page's
+   *  Launcher tab); listed with every target's logs, read and followed by that name. */
+  kind: "kiln" | "proxy" | "mod" | "game" | "sigdb" | "crash" | "other" | "launcher";
 }
 export interface LogChunk {
   file: string;
@@ -1440,9 +1442,20 @@ export interface ModpackInstallResult {
 export const appInfo = () => call<AppInfo>("app_info");
 export const appSettingsGet = () => call<LauncherSettings>("app_settings_get");
 export const appSettingsSet = (settings: LauncherSettings) => call<LauncherSettings>("app_settings_set", { settings });
-/** Opens a folder, or shows a file selected in its folder. A relative `path` (a found mod's) is under `base`, the game
- *  folder: the backend joins and normalises it for Explorer (never `${base}/${path}` here). */
+/** "Open folder", "Show in folder": opens a folder, or shows a file selected in its folder. A relative `path` (a found
+ *  mod's) is under `base`, the game folder: the backend joins and normalises it for Explorer (never `${base}/${path}` here). */
 export const appOpenPath = (path: string, base?: string) => call<null>("app_open_path", { path, base });
+/** What "Open <file>" did (app_open_file). */
+export interface OpenedFile {
+  /** No app opened the file (none is set for its type here, or each opener failed): it is shown selected in its folder
+   *  instead. Say so: the button promised the file. */
+  shownInFolder: boolean;
+}
+/** "Open <file>": the file in the desktop's default app for its type (Linux xdg-open, kde-open, gio; Windows
+ *  ShellExecute; macOS open); when no app takes it, shown selected in its folder (`shownInFolder`). A folder, or a file
+ *  that is gone, opens as with appOpenPath. Settings and text files only (.json, .txt, .ini, ...): anything else is
+ *  refused (never a program, script or shortcut). */
+export const appOpenFile = (path: string, base?: string) => call<OpenedFile>("app_open_file", { path, base });
 export const appOpenUrl = (url: string) => call<null>("app_open_url", { url });
 /** "Open in Discord": a discord.com link in the Discord app when this PC has it, else (or in Game Mode) in the browser;
  *  `fallback` is the web link to open instead of `url` then (default: `url`). Answers where it opened. */
@@ -2534,7 +2547,7 @@ export const dataFolderRestart = () => call<null>("data_folder_restart");
 /** Every command name (the Rust side registers the same list; mock.ts answers or rejects each). */
 export const COMMANDS = [
   "snapshot_status", "snapshot_continue",
-  "app_info", "app_settings_get", "app_settings_set", "app_open_path", "app_open_url", "app_open_discord", "task_list", "task_get", "task_cancel",
+  "app_info", "app_settings_get", "app_settings_set", "app_open_path", "app_open_file", "app_open_url", "app_open_discord", "task_list", "task_get", "task_cancel",
   "game_list", "game_detect", "game_add", "game_remove", "game_status", "game_start_get", "game_start_set",
   "runtime_list", "runtime_import", "runtime_status", "runtime_install", "runtime_uninstall", "runtime_rollback", "runtime_classify",
   "profile_list", "profile_get", "profile_create", "profile_save", "profile_delete", "profile_resolve", "profile_activate",
@@ -2544,7 +2557,7 @@ export const COMMANDS = [
   "launch_play", "launch_state", "launch_prestart", "launch_begin", "launch_progress", "launch_end",
   "logs_list", "logs_read", "logs_follow", "logs_unfollow", "logs_crash_reports",
   "registry_report_read",
-  "registry_rollback",
+  "registry_rollback", "registry_replay_opt_ins", "registry_replay_opt",
   "saves_list", "saves_backups", "saves_backup", "saves_restore", "saves_delete",
   "editor_list_saves", "editor_file_info", "editor_read_file", "editor_zstd_decompress", "editor_zstd_compress",
   "editor_game_running", "editor_backup_file", "editor_write_save", "editor_list_backups", "editor_restore_backup", "editor_open_backups",

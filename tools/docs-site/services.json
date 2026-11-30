@@ -529,6 +529,10 @@
           "members": 2
         },
         {
+          "name": "combat.shelter",
+          "members": 1
+        },
+        {
           "name": "kiln.decisions",
           "members": 7
         }
@@ -807,8 +811,12 @@
           "members": 3
         },
         {
+          "name": "items.equip_layouts",
+          "members": 1
+        },
+        {
           "name": "items.equip_sets",
-          "members": 4
+          "members": 5
         },
         {
           "name": "items.fuel",

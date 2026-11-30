@@ -873,11 +873,13 @@ class Repository(unittest.TestCase):
         # since dev.32 round 2 (magnitude, tick.interval, length), buffs 0.1.2 since R2d (configs, the raw map: an added field);
         # skills 0.1.1 since dev.32 R3c (amount, amountPerLevel and links added), 0.1.2 since G6b (links writable); difficulty 0.1.1 since OWNER-CALLS (bounds reach
         # their value type's own limits: a wider range); round 3 (the Gate, G11): balance 0.1.2 (salvage, unlockCost.item), items
-        # 0.1.6 (category, equipSlot, placedTemplate, visualTemplate: read-only fields added); G11b: items 0.1.7 (toolWear added)
+        # 0.1.6 (category, equipSlot, placedTemplate, visualTemplate: read-only fields added); G11b: items 0.1.7 (toolWear added);
+        # EMBER Q2: balance 0.1.3 (aliases playerLevelMax and shroudTime: other names, additive); EMBER Q1a: items 0.1.8 (glider,
+        # altarSlot, placedMaterial, placedTerrain added), balance 0.1.4 (gemSalvage, fishing added); EMBER #10: items 0.1.9 (ammunition)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.2", "drops": "0.1.0", "items": "0.1.7", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
+                         {"balance": "0.1.4", "drops": "0.1.0", "items": "0.1.9", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
                           "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
@@ -988,7 +990,7 @@ class Repository(unittest.TestCase):
                 "bonus.fellDamage": "float"}  # TM2 (owner): the Fog Elixir's damage against the Fell, items 0.1.5
         self.assertEqual({k: items[k].kind for k in want}, want)
         self.assertTrue(all(items[k].applies == "now" and not items[k].read_only for k in want))
-        self.assertEqual(m.registries["items"].version, "0.1.7")
+        self.assertEqual(m.registries["items"].version, "0.1.9")
 
     def test_round3_g11_registries_and_fields(self):
         """Round 3 (the Gate, G11): the spawns registry; the materials registries (building and terrain materials: hardness, health, breaks and
@@ -1033,6 +1035,76 @@ class Repository(unittest.TestCase):
         self.assertTrue(all(f.applies == "now" and not f.read_only and f.spec["joinedClient"] == "serverOnly" for f in sp.rows))
         self.assertEqual(rows["spawns.timeout.min"].kind, "time")
 
+    def test_ember_q1a_item_and_balance_fields(self):
+        """EMBER Q1a (dev.32 jace-b1): the glider's flight values, whether a placed item takes an altar slot and the material a
+        block or terrain item places (items 0.1.8); gem salvage and the fishing fight per difficulty (balance 0.1.4). The game
+        reads each at use (the glide step and actor_rotation every step, the prop placement, the gem recycle, the bite), so the
+        items fields apply now; the balance ones go through the boot back-end (restart) with their read time traced."""
+        m = rg.load(REPO)
+        self.assertEqual(m.errors, [])
+        self.assertEqual((m.registries["items"].version, m.registries["balance"].version), ("0.1.9", "0.1.4"))  # items 0.1.9: EMBER #10
+        rows = {f.qualified: f for r in m.registries.values() for f in r.rows}
+        glider = ("acceleration", "dragForward", "dragSideways", "dragVertical", "yawSpeed", "pitchSpeed", "rollSpeed")
+        for k in glider:
+            r = rows["items.glider." + k]
+            self.assertEqual((r.kind, r.applies, r.read_only, r.spec["joinedClient"]), ("float", "now", False, "now"), k)
+        for k in ("dragForward", "dragSideways", "dragVertical"):  # a negative drag grows the speed each step without end
+            self.assertEqual(rows["items.glider." + k].spec["min"], 0, k)
+        self.assertEqual((rows["items.altarSlot"].kind, rows["items.altarSlot"].applies, rows["items.altarSlot"].read_only), ("bool", "now", False))
+        for k, reg in (("placedMaterial", "materials"), ("placedTerrain", "terrainMaterials")):
+            r = rows["items." + k]
+            self.assertEqual((r.kind, r.spec["registry"], r.read_only, r.spec.get("optional")), ("ref", reg, True, True), k)
+        self.assertEqual((rows["balance.gemSalvage"].kind, rows["balance.gemSalvage"].applies), ("float", "restart"))
+        for d in ("veryEasy", "easy", "normal", "hard", "veryHard"):
+            got = {k: rows[f"balance.fishing.{d}.{k}"].kind for k in ("advancedMinigame", "fewerRounds", "rodStrength", "rodEndurance", "quickTimeEvents")}
+            self.assertEqual(got, {"advancedMinigame": "bool", "fewerRounds": "int", "rodStrength": "float", "rodEndurance": "float",
+                                   "quickTimeEvents": "float"}, d)
+            self.assertEqual(rows[f"balance.fishing.{d}.fewerRounds"].spec["max"], 255, d)  # one byte in the game
+        common = REPO / "regmap" / "common"
+        items = json.loads((common / "items.json").read_text(encoding="utf-8"))["rows"]
+        balance = json.loads((common / "balance.json").read_text(encoding="utf-8"))["rows"]
+        for k in glider + ("altarSlot",):
+            row = items["glider." + k if k != "altarSlot" else k]
+            self.assertEqual((row["read"], row["backend"], row.get("clientNeeds")), ("now", "live", True), k)
+        self.assertEqual((items["placedMaterial"]["numRange"], items["placedTerrain"]["numRange"]), ([128, 255], [0, 127]))
+        self.assertEqual((balance["gemSalvage"]["read"], balance["gemSalvage"]["backend"]), ("now", "boot"))
+        self.assertEqual(balance["fishing.hard.rodStrength"]["paths"], ["fishingDifficultySettings.settingsPerDifficulty[3].rodStrengthFactor"])
+
+    def test_ember_10_ammunition_and_component_selectors(self):
+        """EMBER #10 (dev.32 jace-b1): items.ammunition, read-only, the kind of ammunition an item is or shoots (items 0.1.9); a
+        selector's has / hasNot name a template's components ("component:<kind>") in the registries whose entries are templates,
+        and the data section's schema and the registries' pages say so."""
+        m = rg.load(REPO)
+        self.assertEqual(m.errors, [])
+        self.assertEqual(m.registries["items"].version, "0.1.9")
+        ammo = {f.path: f for f in m.registries["items"].rows}["ammunition"]
+        self.assertEqual((ammo.kind, ammo.read_only, ammo.applies, ammo.spec["values"], ammo.spec["typeName"]),
+                         ("enum", True, "now", ["none", "arrow", "spell", "fishingBait"], "RegistryAmmunition"))
+        row = json.loads((REPO / "regmap" / "common" / "items.json").read_text(encoding="utf-8"))["rows"]["ammunition"]
+        self.assertEqual((row["paths"], row["backend"], row["values"]["none"]), (["ammunitionType"], "none", "Invalid"))
+        section = json.loads((REPO / "schema" / "registry-section.schema.json").read_text(encoding="utf-8"))
+        self.assertIn("component:<kind>", json.dumps(section))
+        for reg in ("storage", "creatures", "impacts", "spawns"):
+            page = (REPO / "docs" / "kiln" / "modding" / "registries" / f"{reg}.md").read_text(encoding="utf-8")
+            self.assertIn("component:", page, reg)
+
+    def test_ember_6_balance_read_times_are_traced(self):
+        """EMBER #6 (dev.32 jace-b1): the game reads these balance fields from the resident table at each use (getters that take
+        the BalancingRegistry and read the member at each call: docs/re/content.md section 15), so their rows say read now; they
+        still bind through the boot back-end (applies restart) until the table has a live back-end. The untraced ones stay
+        restart."""
+        rows = json.loads((REPO / "regmap" / "common" / "balance.json").read_text(encoding="utf-8"))["rows"]
+        traced = ["xpPerLevel", "xpCurve.start", "xpCurve.end", "xpCurve.levelMax", "xpCurve.seed", "xpCurve.fromKnowledge", "levelCap",
+                  "skillPointsPerLevel", "altarsPerFlameLevel", "fogResistance.base", "fogResistance.perFlameLevel", "durability.start",
+                  "durability.growth", "unlockCost.seed", "unlockCost.creep", "unlockCost.weapons", "unlockCost.armor", "unlockCost.rings",
+                  "salvage.start", "salvage.end", "gemSalvage"]
+        traced += [f"{k}.{r}" for k in ("rarityDurability", "socketChance") for r in ("common", "uncommon", "rare", "epic", "legendary")]
+        for k in traced:
+            self.assertEqual((rows[k]["read"], rows[k]["backend"]), ("now", "boot"), k)
+            self.assertIn("docs/re/content.md section", rows[k]["evidence"], k)
+        for k in ("waterSourcesPerFlameLevel", "buildzoneSizesPerAltarLevel", "unlockCost.advanced", "unlockCost.advancedFrom"):
+            self.assertEqual(rows[k]["read"], "restart", k)
+
     def test_review_g11_spawns_max_alive_zero_is_no_limit(self):
         """Review of G11: a spawner's maxEntitiesAlive 0 is the game's "no limit" (random_spawner skips its alive cap when the
         byte is 0: server f0d824be 0x14010466b), and 583 of the 606 natural spawners hold 0 (every wolf den among them). So
@@ -1047,6 +1119,45 @@ class Repository(unittest.TestCase):
         self.assertNotIn("spawner.MaxAlive = Math.Min(spawner.MaxAlive, 2);", guide)  # a 0 (no limit) would stay 0
         readme = (REPO / "docs" / "kiln" / "modding" / "registries" / "README.md").read_text(encoding="utf-8")
         self.assertNotIn("`maxAlive: 0` stops", readme)
+
+    def test_movement_registry(self):
+        """0.2.0-dev.32.1 (owner 11-30 1:47 am, the first of four new registries; Jace's report, Appendix A "Player"): the player
+        templates' movement values. The three templates with a player's locomotion are its entries (key templates). The step
+        heights, the fall damage distances and the map discovery range are read from the template at use (live, now); the slope
+        angles are copied when a character is made (boot, restart, in the join's comparison); the steep floor angle and the slide
+        values are read by no game code (cautious, unproven). Ranges are the storage's own (a 32-bit float), no caps of Kiln's."""
+        m = rg.load(REPO)
+        self.assertEqual(m.errors, [])
+        mv = m.registries["movement"]
+        self.assertEqual((mv.version, mv.doc["stability"], mv.doc["experimentalId"], mv.doc["entry"]["add"], mv.doc["entry"]["remove"],
+                          mv.doc["typeName"]), ("0.1.0", "experimental", "KILNX031", False, False, "Movement"))
+        self.assertTrue(mv.doc["ids"].get("names"))
+        rows = {f.path: f for f in mv.rows}
+        self.assertEqual(sorted(rows), ["discoveryRange", "fallDamage.lethal", "fallDamage.start", "slide.downhillAcceleration",
+                                        "slide.downhillFactor", "slide.lateralAcceleration", "slide.maxUphillSpeed", "slide.uphillAcceleration",
+                                        "slope.fallDamage", "slope.sliding", "slope.slidingMaterial", "slope.steepFloor",
+                                        "stepHeight.props", "stepHeight.voxels"])
+        flt = 3.4028234663852886e+38
+        for f, r in rows.items():
+            self.assertEqual((r.kind, r.read_only, r.spec["min"], r.spec["max"]), ("float", False, -flt, flt), f)
+        for f in ("stepHeight.voxels", "stepHeight.props", "fallDamage.start", "fallDamage.lethal", "discoveryRange"):
+            self.assertEqual((rows[f].applies, rows[f].spec["joinedClient"], rows[f].spec["unit"]), ("now", "now", "m"), f)
+        for f in ("slope.sliding", "slope.fallDamage", "slope.slidingMaterial"):
+            self.assertEqual((rows[f].applies, rows[f].spec["joinedClient"], rows[f].spec["unit"]), ("restart", "restart", "degrees"), f)
+        self.assertEqual((rows["slope.steepFloor"].applies, rows["slope.steepFloor"].spec["joinedClient"]), ("restart", "unknown"))
+        for f in ("downhillFactor", "downhillAcceleration", "lateralAcceleration", "uphillAcceleration", "maxUphillSpeed"):
+            self.assertEqual((rows["slide." + f].applies, rows["slide." + f].spec["joinedClient"]), ("worldLoad", "unknown"), f)
+        self.assertIn("diameter", rows["discoveryRange"].spec["doc"])
+        regmap = json.loads((REPO / "regmap" / "common" / "movement.json").read_text(encoding="utf-8"))
+        self.assertEqual((regmap["entries"]["key"], regmap["entries"]["withComponent"]), ("templates", ["PlayerLocomotion"]))
+        for f in ("slope.steepFloor",) + tuple("slide." + x for x in ("downhillFactor", "downhillAcceleration", "lateralAcceleration",
+                                                                        "uphillAcceleration", "maxUphillSpeed")):
+            self.assertEqual((regmap["rows"][f]["state"], regmap["rows"][f]["read"]), ("unproven", "unknown"), f)
+            self.assertIn("no game code reads", regmap["rows"][f]["reason"])
+        for f in ("slope.sliding", "slope.fallDamage", "slope.slidingMaterial"):
+            self.assertEqual((regmap["rows"][f]["backend"], regmap["rows"][f].get("clientNeeds")), ("boot", True), f)
+        for f in ("stepHeight.voxels", "stepHeight.props", "fallDamage.start", "fallDamage.lethal", "discoveryRange"):
+            self.assertEqual((regmap["rows"][f]["backend"], regmap["rows"][f]["read"], regmap["rows"][f].get("clientNeeds")), ("live", "now", True), f)
 
 
 # dev.32 R2d (owner 11-27: "Add an open raw map too"): a raw map field, every config of an entry by the game's config id. Its
@@ -1133,6 +1244,104 @@ class RawMaps(unittest.TestCase):
             self.assertIn("raw tier", md)
             hints = out["managed/Kiln.Analyzers/src/Kiln.Analyzers/RegistryHints.g.cs"]
             self.assertNotIn("things.configs", hints)  # KILN124 points at the stable tier: never at a raw map
+        finally:
+            t.close()
+
+
+
+class Aliases(unittest.TestCase):
+    """EMBER Q2 (0.2.0-dev.32.1): a registry's other names of fields (schema "aliases"). A leaf alias names one scalar field, a
+    struct alias every leaf of a struct at the registry's root under its own name. registrygen checks them and carries them
+    into every output: kiln.content's table (ir.cpp reads an alias as its field), the data section's field names, a C#
+    property, RegistrySchema.Find and the registry's page."""
+
+    @staticmethod
+    def schema(**extra):
+        s = copy.deepcopy(MINI)
+        s["aliases"] = {"bigness": {"of": "size", "doc": "Size by another word.", "since": "0.1.0"},
+                        "pieces": {"of": "parts", "doc": "Parts by another word.", "since": "0.1.0"}}
+        s["aliases"].update(extra)
+        return s
+
+    def errors_of(self, schema):
+        t = Tree(schema)
+        try:
+            return rg.load(t.root).errors
+        finally:
+            t.close()
+
+    def test_aliases_reach_every_output(self):
+        t = Tree(self.schema())
+        try:
+            model = rg.load(t.root)
+            self.assertEqual(model.errors, [])
+            rg.update_lock(t.root)
+            lock = t.lock()
+            self.assertEqual(rg.alias_rows(model.registries["things"]), [("bigness", "size"), ("pieces.a", "parts.a"), ("pieces.b", "parts.b")])
+            native = rg.render_native(model, lock)
+            for row in ('{"things", "bigness", "size"},', '{"things", "pieces.a", "parts.a"},', '{"things", "pieces.b", "parts.b"},'):
+                self.assertIn(row, native)
+            self.assertIn("inline constexpr Alias kAliases[] = {", native)
+            names = json.loads(rg.render_section(model, lock))["$defs"]["things"]["$defs"]["field"]["enum"]
+            for n in ("size", "bigness", "pieces.a", "pieces.b"):
+                self.assertIn(n, names)
+            cs = rg.CsWriter(model, lock, model.registries["things"]).render()
+            self.assertIn("    public int Bigness { get => RegistryCells.Int(_c, ThingFields.Size, _i); set => RegistryCells.Set(_c, ThingFields.Size, _i, value); }", cs)
+            self.assertIn("    public ThingParts Pieces => new(_c, _i);", cs)
+            self.assertIn("Size by another word.", cs)
+            self.assertEqual(cs.count('[RegistryField("things.size", RegistryApplies.WorldLoad)]'), 1)  # the field's own property only
+            cat = rg.render_cs_catalog(model, lock)
+            self.assertIn('["things.bigness"] = "things.size",', cat)
+            self.assertIn('["things.pieces.a"] = "things.parts.a",', cat)
+            doc = rg.render_doc(model, lock, model.registries["things"])
+            self.assertIn("## Other names", doc)
+            self.assertIn("| `bigness` | `size` | 0.1.0 | Size by another word. |", doc)
+            self.assertIn("| `pieces` | `parts` (`pieces.a`, `pieces.b`) | 0.1.0 | Parts by another word. |", doc)
+        finally:
+            t.close()
+
+    def test_a_registry_without_aliases_has_none(self):
+        t = Tree()
+        try:
+            model = rg.load(t.root)
+            rg.update_lock(t.root)
+            native = rg.render_native(model, t.lock())
+            self.assertIn("inline constexpr Alias kAliases[] = {\n    {nullptr, nullptr, nullptr},\n};", native)
+            self.assertNotIn("## Other names", rg.render_doc(model, t.lock(), model.registries["things"]))
+            self.assertIn("s_aliases = new()\n    {\n    };", rg.render_cs_catalog(model, t.lock()))
+        finally:
+            t.close()
+
+    def test_bad_aliases_are_refused(self):
+        cases = {
+            "one lower camel case name": {"big.ness": {"of": "size", "doc": "x", "since": "0.1.0"}},
+            "already has a field of that name": {"color": {"of": "size", "doc": "x", "since": "0.1.0"}},
+            "names no field or struct": {"nothing": {"of": "nowhere", "doc": "x", "since": "0.1.0"}},
+            "a scalar field or a struct of them": {"labels": {"of": "tags", "doc": "x", "since": "0.1.0"}},
+            "a scalar field or a struct of them ": {"count": {"of": "rows[].n", "doc": "x", "since": "0.1.0"}},
+            "an alias is {": {"plain": "size"},
+            "an alias is {\"of\"": {"nodoc": {"of": "size", "since": "0.1.0"}},
+            "is after the schema's version": {"later": {"of": "size", "doc": "x", "since": "0.2.0"}},
+        }
+        for why, alias in cases.items():
+            s = copy.deepcopy(MINI)
+            s["aliases"] = alias
+            errs = self.errors_of(s)
+            self.assertTrue(any(why.strip() in e for e in errs), f"{why}: {errs}")
+        s = copy.deepcopy(MINI)
+        s["aliases"] = ["size"]
+        self.assertTrue(any("aliases is an object" in e for e in self.errors_of(s)))
+
+    def test_an_alias_never_reuses_a_retired_name(self):
+        t = Tree()
+        try:
+            rg.update_lock(t.root)
+            lock = t.lock()
+            lock["registries"]["things"]["retired"]["bigness"] = {"id": 99, "since": "0.1.0", "retiredIn": "0.2.0"}
+            (t.root / "schema" / "registry" / "ids.lock.json").write_text(json.dumps(lock))
+            t.write(self.schema())
+            refuse, _ = rg.transition(rg.load(t.root), rg.read_lock(t.root))
+            self.assertTrue(any("bigness" in e and "retired" in e for e in refuse), refuse)
         finally:
             t.close()
 

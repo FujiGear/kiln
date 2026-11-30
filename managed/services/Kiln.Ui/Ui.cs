@@ -344,7 +344,9 @@ public sealed unsafe partial class UiDraw
     /// and cached; while it loads, and for an id that is no item, a neutral placeholder of the same size is drawn, so the
     /// layout never jumps. A picture that is not square keeps its shape inside the square.
     /// </summary>
-    /// <remarks>Never throws for a bad or unknown id. On a dedicated server, or without the overlay, nothing is drawn.</remarks>
+    /// <remarks>Never throws for a bad or unknown id. On a dedicated server, or without the overlay, nothing is drawn. It
+    /// draws this very item: for a slot's item, which the game may show as its building tool, use
+    /// <see cref="ItemIconAsShown"/>.</remarks>
     public void ItemIcon(ItemId item, float size = 0)
     {
         var s = size > 0 ? size : 64 * Scale;
@@ -364,6 +366,20 @@ public sealed unsafe partial class UiDraw
         var s = size > 0 ? size : 64 * Scale;
         ItemIconBox(item, s, s, trim: true);
     }
+
+    /// <summary>
+    /// Draws the icon the game shows for <paramref name="item"/> (since 0.2.0-dev.32.1): <see cref="ItemIcon(ItemId, float)"/>
+    /// of <see cref="Items.ShownAs"/>. For an item as a slot holds it: a building tool's slot holds the shape or brush last
+    /// picked with it, and the game draws the tool there (the Construction Hammer, not "Single Terrain Block").
+    /// </summary>
+    /// <example><c>ui.ItemIconAsShown(slot.Item, 40 * ui.Scale);</c></example>
+    public void ItemIconAsShown(ItemId item, float size = 0) => ItemIcon(Items.ShownAs(item), size);
+
+    /// <summary>
+    /// <see cref="ItemIconTrimmed(ItemId, float)"/> of the item the game shows for <paramref name="item"/>
+    /// (<see cref="Items.ShownAs"/>; since 0.2.0-dev.32.1), as <see cref="ItemIconAsShown"/>.
+    /// </summary>
+    public void ItemIconTrimmedAsShown(ItemId item, float size) => ItemIconTrimmed(Items.ShownAs(item), size);
 
     /// <summary>
     /// An item icon's button scrolled out of its window (GitHub issue #138): its icon is neither read nor asked for, and the
@@ -981,6 +997,14 @@ public static unsafe partial class Ui
     /// past that, and loaded again when drawn. See also <see cref="UiDraw.ItemIconTrimmed"/> (only the art).</remarks>
     [AnyThread]
     public static UiImage? ItemImage(ItemId item) => ItemIcons.View(item);
+
+    /// <summary>
+    /// <see cref="ItemImage"/> of the item the game shows for <paramref name="item"/> (<see cref="Items.ShownAs"/>; since
+    /// 0.2.0-dev.32.1): for an item as a slot holds it, whose icon the game draws as its building tool when it is a tool's
+    /// shape or brush. Works with every image draw (Image, ImageTrimmed, ImageButton, RenderDraw.Image).
+    /// </summary>
+    [AnyThread]
+    public static UiImage? ItemImageAsShown(ItemId item) => ItemIcons.View(Items.ShownAs(item));
 
     /// <summary>Whether <see cref="ItemImage"/> draws the game's icons here (a game client whose overlay draws, with this
     /// Kiln's kiln.ui and kiln.assets). False: item images draw the placeholder, or nothing on a server. Since

@@ -71,6 +71,33 @@ public sealed class RegistryEntryNamesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_replaced_resolver_cannot_put_its_answer_back_into_the_cache()
+    {
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        const string id = "game:perk_damage_ice";
+        DisplayNames.RegisterEntries("perks", _ =>
+        {
+            entered.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+            return ("Old Ice Damage", DisplayNameSource.Game);
+        });
+        var old = Task.Run(() => DisplayNames.Entry("perks", id));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            DisplayNames.RegisterEntries("perks", _ => ("Ice Damage", DisplayNameSource.Game));
+            Assert.Equal("Ice Damage", DisplayNames.Entry("perks", id).Name);
+        }
+        finally
+        {
+            release.Set();
+            await old;
+        }
+        Assert.Equal("Ice Damage", DisplayNames.Entry("perks", id).Name);
+    }
+
+    [Fact]
     public void A_known_name_is_kept_and_a_made_one_is_asked_again_later()
     {
         var calls = 0;
@@ -165,6 +192,36 @@ public sealed class RegistryEntryNamesTests : IDisposable
         Assert.Equal(("Storage 24 Magic (T1)", DisplayNameSource.Derived), DisplayNames.Entry("storage", "game:prop_decoration_t1_storage_24_magic"));
         Assert.Equal(("Wolf", DisplayNameSource.Catalog), DisplayNames.Entry("template", "game:enemy_wildbeast_wolf"));
         Assert.Equal(("Arsenal 1a2b3c4d", DisplayNameSource.Derived), DisplayNames.Entry("arsenals", "game:arsenal_1a2b3c4d"));
+    }
+
+    // 0.2.0-dev.32.1: the movement registry's entries are the player templates, named as every template registry's
+    [Fact]
+    public void Movement_entries_are_named_after_their_player_template()
+    {
+        var player = new TemplateInfo(Guid.Parse("c3db66d6-89a5-4a6c-a8e3-d9a1f6009812"), "1_Player", "Player", TemplateKind.Other, true, true);
+        TemplateRegistryNames.ListOverride = () => [player];
+        TemplateRegistryNames.Register();
+        Assert.Contains("movement", TemplateRegistryNames.Registries);
+        Assert.Equal(("Player", DisplayNameSource.Catalog), DisplayNames.Entry("movement", "game:1_player"));
+    }
+
+    // review-movement: a name read before Kiln.Spawn's start makes Kiln.Api start Kiln.Spawn's resolvers itself, for every
+    // registry Kiln.Spawn names (movement was missing from that table: its entries were named from the id until some other
+    // template registry's name was read)
+    [Fact]
+    public void Every_template_registry_starts_Kiln_Spawn_s_names_when_one_is_read_first()
+    {
+        var player = new TemplateInfo(Guid.Parse("c3db66d6-89a5-4a6c-a8e3-d9a1f6009812"), "1_Player", "Player", TemplateKind.Other, true, true);
+        foreach (var registry in TemplateRegistryNames.Registries)
+        {
+            DisplayNames.ResetForTests();  // no resolver registered yet, and the providers enabled
+            DisplayNames.EnglishOverride = _ => null;
+            DisplayNames.EntryClock = () => _now;
+            TemplateRegistryNames.ResetForTests();
+            TemplateRegistryNames.ListOverride = () => [player];
+            var (name, source) = DisplayNames.Entry(registry, "game:1_player");
+            Assert.Equal((registry, "Player", DisplayNameSource.Catalog), (registry, name, source));
+        }
     }
 
     [Fact]

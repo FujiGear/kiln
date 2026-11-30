@@ -400,15 +400,21 @@ internal static class CommandTree
         }
     }
 
-    /// <summary>"&lt;amount&gt;: whole number 1..1000" for every argument (help detail).</summary>
-    public static IReadOnlyList<string> Arguments(LiteralNode root)
+    /// <summary>"&lt;amount&gt;: whole number 1..1000" for every argument visible to <paramref name="source"/> (help
+    /// detail): a branch the source may not use is left out with its arguments, as <see cref="Usage"/> leaves out its
+    /// lines (null: every argument).</summary>
+    public static IReadOnlyList<string> Arguments(LiteralNode root, CommandSource? source)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var list = new List<string>();
         void Visit(CommandNode n)
         {
             if (n is ArgumentNode a && seen.Add(a.Name)) list.Add($"<{a.Name}>: {a.Type.Describe()}{(a.Description is { Length: > 0 } d ? " - " + d : "")}");
-            foreach (var c in n.ChildList) Visit(c);
+            foreach (var c in n.ChildList)
+            {
+                if (source is not null && !Permitted(source, c)) continue;
+                Visit(c);
+            }
         }
         Visit(root);
         return list;

@@ -91,6 +91,13 @@ Layouts used for lists (all from reflection at run time):
   re-checks the region (`VirtualQuery`: committed, read-only, private), makes it `PAGE_READWRITE`, copies, restores.
   Image, mapped and other memory is refused. **[rt]** BigStacks: "2252 change(s) … (writes since boot: 0 writable,
   2257 read-only pages, 746 VirtualProtect pairs)", about 16 ms once at world load.
+- One write batch per applied document (since 0.2.0-dev.32.1, EMBER #3): an item config value of an `items` rule
+  (`"impactValues.ManaCost": 5`, what a content state carries for kiln.gamedata's item values) used to flush the store
+  before it was resolved, so each value was a batch of its own on the main thread (EMBER's report on 0.2.0-dev.29.17: a
+  joining game froze 7.2 to 8.5 s on 10,997 changes; "2583 change(s) ... 2310 VirtualProtect pairs" took 3.4 s). Now it flushes first only when a change that can
+  move a path is pending (a list header, a reset; `store_layout_pending`), and the values land with the document's
+  one flush, neighbouring pages sharing a pair. kiln.log's apply line gives the application's own cost: `server sync:
+  N change(s), 0 error(s) in X ms: B write batch(es), P VirtualProtect pair(s) (writes since boot: ...)`.
 - Recipe lists of a different length: the BlobArray header (8 bytes in the RecipeInfo) is pointed at a copy in
   Kiln's memory, allocated within 2 GB of the recipe so the self-relative i32 offset reaches it (§10). The RecipeInfo
   keeps its address, so the registry map and the workshop lists need no change; revert = the original 8 bytes.
@@ -729,6 +736,70 @@ kiln.content key it by `registry/element_num.h` (FNV-1a 32 of its resource's GUI
   there yet. The icon (`iconImage`) waits for the assets registry (lane G12).
 - **`items.fuel.burnTime`** stays as section 11 found it (no reader of `fuelSetup.burnTime` in either exe): unproven with
   that reason. Making it read-only would take the C# setter dev.31 shipped away, so the row keeps its traced reason.
+
+## 14. EMBER's fields: the glider, the altar slot, the placed material, gem salvage, fishing (0.2.0-dev.32.1, lane jace-b1; server f0d824be, build 26430253) **[dis] [refl] [data]**
+Method: capstone over every `.pdata` function of the server exe and a linear sweep of the `.text` between them (leaf functions
+have no unwind data: the balancing table's getters are such leaves), memory operands at the members' displacements
+(`keen::ItemInfo` layout `0x07009d37`, `EquipmentSetup` at `+0x104`; `keen::BalancingTable` `0xe9f12710`), each hit read in its
+function. Both exes resolve every row (`regmap_check.py --exe`, server and client).
+- **Glider** (`equipment.gliderConfig` `+0x4c0`, 32 bytes: accelerationForward, airResistanceLongitudinal / Lateral / Vertical,
+  yaw / pitch / roll angle speed, updraftStrengthChargeStartValue). The glide step (`0x1d2320`; reads at `0x1d2930` `+0x4c0`,
+  `0x1d2b5b` `+0x4c4`, `0x1d29e3` `+0x4c8`, `0x1d2ae6` `+0x4cc`) and `actor_rotation` (`0x815e0` `+0x4d0`, `0x8163b`/`0x8189e`
+  `+0x4d4`, `0x818f1` `+0x4d8`) read the flown glider's ItemInfo at every step (section 7 of docs/re/rules.md); both programs
+  run in a client's prediction. `0x918abf` reads all seven too (not traced further). `items.glider.*`: read now, live,
+  clientNeeds. The drag rule `v *= 1 - min(1, |v| k dt)` grows the speed at every step for a negative k: the fields start at 0.
+- **Altar slot** (`equipment.requiresAltarSlot` `+0x427`, a bool). `player_building_place_prop` (`0xc6280`) tests it at each
+  placement (`0xc6641`) and, when set, calls the altar count `0x93dea0` (the seam `limits.maxAltars` hooks); a cursor
+  function copies it with the item's other placement flags (`0x9aac4`, beside `+0x425`, `+0x426`, `+0x410`; its caller not
+  traced). `items.altarSlot`:
+  read now, live, clientNeeds.
+- **Placed material** (`equipment.voxelData.placeVoxelMaterialId` `+0x454`, one byte; `placeVoxelMaterial` `+0x444`, the
+  material's GUID from the world's `materialGuids`). The cell an item places: 128..212 a building material (absolute; the
+  materials registry's id is the cell minus 128), 1..116 a terrain material (the terrainMaterials registry's id is the cell).
+  Many readers test the byte against `0x80` (`0x9ce6a`). `items.placedMaterial` and `items.placedTerrain`: read-only refs over
+  the byte (`numRange` [128, 255] and [0, 127]); a write would have to keep the GUID in step.
+- **Gem salvage** (`gemCrafting.salvageGainPercentage` `+0x210`, 0.5). The Gem Forge's Recycle (`0x144f9a`) calls
+  `0x939060` (`0x145059`) with the gem's level, its max level and the BalancingRegistry; it reads the table at the registry's
+  `+0x20` (null: 0): `maxUpgradeCost` `+0x200`, `increasePerLevelPercentage` `+0x20c`, and `salvageGainPercentage` (`0x9390f5`)
+  at each recycle. `balance.gemSalvage`: read now (bound at the start, the table's other fields' back-end).
+- **Fishing** (`fishingDifficultySettings.settingsPerDifficulty[5]` `+0x250`, 16 bytes each: isAdvancedMinigameSupported,
+  reduceNumberOfRoundsBy u8, rod strength, rod endurance and quick-time factors; the index is `keen::ecs::GenericDifficulty`
+  VeryEasy 0 .. VeryHard 4). `0x9375b0`, called from `server_player_fishing` (`0x1550ee`), copies element
+  `GameSettings+0x2f` (the world's fishingDifficulty) out of the table at the BalancingRegistry's `+0x20`
+  (`(d + 0x25) * 16`), or `{1, 1.0, 1.0, 1.0}` without a table, at each call. `balance.fishing.<difficulty>.*`: read now.
+  The game's own: very easy 1.5 / 1.5 / 1.5 with no harder fight; easy 6 rounds fewer and 1.25; normal 1 / 1 / 1.25; hard
+  0.9 / 1 / 1; very hard 0.9 / 0.8 / 0.8.
+- **Ammunition** (`ItemInfo.ammunitionType` `+0xcd`, `keen::AmmunitionType` Invalid 0, Arrow 1, Spell 2, FishingBait 3) **[data]**:
+  the kind an ammunition item is and the kind a weapon or rod shoots (`Weapon_T1_2H_Bow_02` Arrow, `Weapon_T2_2H_Staff_01` Spell,
+  `Ammo_T1_Arrow_Flare_lvl10` Arrow, `Material_T1_Fire_Fly_FishingBait` FishingBait). `items.ammunition`: read-only (EMBER #10).
+
+## 15. When the game reads the balancing table (EMBER #6, 0.2.0-dev.32.1, lane jace-b1; server f0d824be) **[dis]**
+Method: section 14's index (every `.pdata` function and the leaf functions between them), each function that loads a pointer
+from `[X+0x20]` (the BalancingRegistry's table: the resident `keen::BalancingTable` resource's data, section 13) and reads a
+member through it; then each such getter's callers. The getters are small leaves in `0x91e000..0x945000` that take the
+registry, return the game's default when the table is missing, and read the member at each call: nothing is copied into a
+cache of their own. So a write into the resident table changes the next use.
+
+| Kiln field | getter (member) | its callers: when |
+|---|---|---|
+| `levelCap` | `0x940570` (`playerLevelCap` +0x10) | `player_level` (`0xd3c34`): every step |
+| `xpPerLevel`, `xpCurve.*` | XpForLevel `0x93e900` (+0x1d8, +0x74, +0x78, +0x0c, +0xd4, +0x80) | `player_level` every step, the admin set-level `0xbc0ff` |
+| `xpCurve.levelMax` | also `0x91e710`, `0x91ea30` | each new impact (`0x190f39`, `0x191cfa`): docs/re/progression.md 2 |
+| `skillPointsPerLevel` | `0x944aa0` (+0xb4) | SkillPointsTotal `0xaa810`: each skill unlock (`0xbbc60`) and tree check (`0xe00b0`) |
+| `altarsPerFlameLevel` | `0x93dea0` (`[+0x1b8][level]`, capped at 16) | each placement (`player_building_place_prop` and two more placement paths) |
+| `fogResistance.*` | `0x91f430` (+0x64, +0x68) | `fog_power_max_scaling` (`0x56aa0`): every step |
+| `durability.*`, `rarityDurability.*` | `0x933160` (+0x220..+0x230, +0x234, +0x238) | `0x579fb` (not named) |
+| `socketChance.*` | `0x939130` (`gemSlotProbability` +0x1ec, 20 bytes) | createPide (`0x1b1d17`): each new item |
+| `unlockCost.seed`, `.creep`, `.weapons`, `.armor`, `.rings` | `0x93fa30` / `0x93f990` | the Trash (`0x93baf1`), the upgrade (`0x93fb86`) |
+| `salvage.*` | `0x93fb40` (+0xe8, +0xec) | `inventory_actions` (`0x1a0d45`): each Trash (section 13) |
+| `gemSalvage`, `fishing.*` | `0x939060`, `0x9375b0` | each gem recycle, each bite (section 14) |
+
+Not traced: `unlockCost.advanced` / `.advancedFrom` (+0x120, +0x124: three readers, `0x368020`, `0x36a1d0`, `0x36c180`, callers
+not followed), `waterSourcesPerFlameLevel` (a read at `0x21f90e`), `buildzoneSizesPerAltarLevel` (no read through the
+registry's pointer found: the zone's size may be copied when an altar is placed or raised). Their regmap rows keep `read:
+restart`. Every row above says `read: now`; they still bind through the boot back-end (the table is written at the start,
+applies restart): Kiln has no live back-end for the balancing table yet (a store kind for its one resident resource, and the
+content sync of its values to joined clients, which read the same getters for their UI and the local player's prediction).
 
 ## Boot consumer ordering (dev.28; server 26430253 / client 26430625)
 

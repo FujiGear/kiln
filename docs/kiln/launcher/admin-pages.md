@@ -41,12 +41,55 @@ nowhere in the Kiln Launcher (owner, 2026-11-29; the host decides which pages it
 |---|---|---|
 | `spawners` (`AdminSpawnersPage`) | persistent spawners (what, where: a place or a position, count, level/health/damage, respawn delay, activation radius, spread, on/off) with live status (alive, player near, next respawn, refusals); places (save at a player or coordinates, note, teleport a player there, remove); Summon now with level, health and damage; `PlacesCard` and `SummonCard` are exported for other pages | spawners_list, spawners_set, spawners_remove, spawners_reset, places_list, places_set, places_remove, creature_spawn, creature_catalog, teleport; topic `spawners` |
 | `raids` (`AdminRaidsPage`) | running raids (phase, alive/total, time left, stop), raids (group, target zone or place, schedule, only while a player is there, warning, launch now), group templates (lines: what, count, level/health/damage, loot) with launch now at a target | groups_list, groups_set, groups_remove, raids_list, raids_set, raids_remove, raid_launch, raid_stop, zones_list, places_list; topic `raids` |
-| `teams` (`AdminTeamsPage`) | teams (name, colour, members, leaders, friendly fire, who made it), PvP (off / everywhere / only in arenas, players may make teams, the players now: safe, arena or open, can be hit), the `/team` chat commands | teams_list, teams_set, teams_remove, teams_member, pvp_get, pvp_set |
-| `bases` (`AdminBasesPage`) | bases (name, altars, owner team or players, founder, protection: build, private kinds, item moves, altar actions, admins), locked objects (by entity or template and position, what they refuse, owner, slots, label, found or missing), chest labels; `LockObjectCard` and `ChestLabelCard` are exported for the world chests view and the map | bases_list, bases_set, teams_list, objects_list, objects_protect, objects_remove, chest_label |
+| `teams` (`AdminTeamsPage`) | teams (name, colour, members, leaders, friendly fire, who made it), PvP (off / everywhere / PvP zones only, players may make teams, the players now: in a safe zone, in a PvP zone or open, can be hit), the `/team` chat commands | teams_list, teams_set, teams_remove, teams_member, pvp_get, pvp_set |
+| `bases` (`AdminBasesPage`) | bases (name, altars, owner team or players, founder, protection: build, private kinds, item moves, altar actions, admins), locked objects (by entity or template and position, what they refuse, owner, slots, label, found or missing), chest labels; `LockObjectCard` and `ChestLabelCard` are exported for the world chests view and the map. Since 0.2.0-dev.32.1 a base's row opens to each of its Flame Altars (below) | bases_list, bases_set, teams_list, altars_list, objects_list, objects_protect, objects_remove, chest_label |
 
 On Kilnwarden the Zones page also shows (only after the host calls `setProtectFeaturesShown(true)` from
-`src/admin/api/protect-admin.ts`): safe and arena zones, zones that follow a base, the kinds a zone's open/loot/move
-denies cover, and the `transfer` and `altar` actions. The Kiln Launcher's Zones page is unchanged.
+`src/admin/api/protect-admin.ts`): safe and PvP zones (`pvp: "arena"`), zones that follow a base, the kinds a zone's
+open/loot/move denies cover, and the `transfer` and `altar` actions. The Kiln Launcher's Zones page is unchanged.
+
+**Zone presets and a base's Flame Altars (0.2.0-dev.32.1, AlphaNovaLight; Kilnwarden only).** Behind the same
+switch (`useProtectFeatures()`):
+
+- **The kinds of zone** (`src/admin/pages/zones/ZoneKinds.tsx`, rules in `src/admin/zones.ts`). The map's "New zone
+  here…" asks for a name and a radius (the map's handle), then two tiles and a small "Advanced…" (the form as it was:
+  the checkboxes and "Owners…"). **PvP zone** sends `deny: []`, no owners, `allowAdmins: true`, `kinds` and `base` null
+  and `pvp: "arena"`: players may fight there and nothing else changes. **Safe zone** sends the same with `pvp: "safe"`
+  and, each by a switch on the tile, `heal: 4` (percent of a player's health every 2 s) and `calm: true`. The switches
+  exist only for the effects `gameplay_status.zoneEffects` lists; an effect it does not list is never sent. The circle
+  being drawn takes the tile's colour. The Zones page's "Add a zone" starts with the same tiles and a third, "Custom"
+  (the full form, which also has the heal rate, 1 to 25, and calm); a preset asks for a name, a radius and a centre
+  only. A changed zone opens on its tile when it is exactly a preset, else as the full form without the tiles (so
+  picking a preset never drops a zone's refusals or owners). A changed zone is sent whole, as `zones_list` gave it
+  with the form's changes (an older Kiln.Admin needs the centre, radius and deny list); the radius box shows whole
+  metres, and a save that leaves it so sends the zone's own radius back. No "A zone without owners?" question for a zone that
+  refuses nothing.
+- **The PvP tile's note** reads `pvp_get`: with PvP off, "Allow PvP in PvP zones" asks the Teams page's question
+  ("Turn PvP on (PvP zones only)?": PvP goes on for the whole server) and then sends `pvp_set {mode: "arenas"}`. It is a
+  sensitive op in Kilnwarden: without a recent proof the gate answers `reauth_required`, the panel's own KAP socket
+  opens its identity prompt, and the button is pressed again (as on the Teams page; no host seam of its own). Where the
+  session has no `pvp_set` the note says an admin can; with PvP everywhere it says the zone matters only in "PvP zones
+  only".
+- **A zone's kind is shown**: in the Zones table (PvP zone / Safe zone, "Heals 4 %", "Calm", and "Calm (not working)"
+  with the server's `calmReason` where `calmActive` is false), in the map's popup and Live tab ("PvP zone · 40 m",
+  "Safe zone · heals · calm · 60 m") and by colour on the map (PvP ember, safe green, any other protection zone blue).
+  A zone that follows a base has no "Change the radius…".
+- **A base's Flame Altars** (`src/admin/map/altars.ts` `baseAltarLines`). On the Bases page the "2 altars" button opens
+  the row to one line per altar: its name or "Flame Altar 2/2", a level pill, its position, "Abandoned", and "Show on
+  the map" (opens the map there, turns its Flame Altars on if they were off, and flashes the pin). The lines are `bases_list`'s altars joined to `altars_list` by
+  entity; without `altars_list` (a role the host does not open it to, a Kiln older than 0.2.0-dev.31.32) they are what
+  `bases_list` itself says of each altar (pos, level and name since this patch), else the names with a hint. On the
+  map the pins name their base where it has more than one altar ("Brannoc's hall · altar 2 of 2"), the Live tab lists
+  the altars by base, and "Show base" fits the base's box.
+- **Test ids**: `zone-kind-pvp`, `zone-kind-safe`, `zone-kind-advanced` (the map's "Advanced…" and the page's "Custom"),
+  `zone-safe-heal`, `zone-safe-calm` (each wraps its switch), `zone-pvp-mode-note` (`data-mode`: off, everywhere,
+  unavailable), `zone-calm-note`; `base-expand-<key>`, `base-altars-<key>`, `base-altar-<entity>-show`,
+  `base-altars-hint`; `map-base-<key>` (the Live tab's group). `<key>` is `bases_list`'s `key`.
+- The web harness switches the feature on with `window.__kilnHarnessProtect = true` (as Kilnwarden's web entry calls
+  `setProtectFeaturesShown(true)`). Tests: `unit/admin-zone-presets.test.ts`, `unit/admin-base-altars.test.ts`,
+  `unit/admin-mock-zones.test.ts` (the mock keeps Kiln.Admin's contract), `tests/admin-zone-presets.spec.ts`,
+  `tests/admin-base-altars.spec.ts`, and the goldens of `tests/admin-zone-goldens.spec.ts` (1440 and 390 px, no game
+  art).
 
 Their typed calls, limits and the topic hook (`useAdminTopic`) are in `src/admin/api/creatures-admin.ts`
 (`CREATURES_ADMIN_PAGES`, `CREATURES_ADMIN_OPS`, `CREATURES_ADMIN_TOPICS`, for `catalog.ts`'s host gate) and in

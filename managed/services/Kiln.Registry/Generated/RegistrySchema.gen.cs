@@ -75,6 +75,17 @@ public static partial class RegistrySchema
         new(0x0001003e, "items.equipSlot", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, new[] { "none", "meleeWeapon", "tool", "buildTool", "midRangeWeapon", "rangeWeapon", "arrow", "spell", "fishingBait", "terrainMaterial", "wallMaterial", "roofMaterial", "overgrowthMaterial", "head", "chest", "hands", "legs", "feet", "shield", "bodyHead", "bodyHair", "bodyEyebrows", "bodyBeard", "bodyNeck", "bodyCollar", "bodyChest", "bodyWaist", "bodyCrotch", "bodyUpperArms", "bodyLowerArms", "bodyHands", "bodyUpperLegs", "bodyLowerLegs", "bodyFeet", "hookShot", "glider", "consumable", "ring", "backpack" }, null, null, null, true, false, 0, null, 0, "0.1.6") { JoinedClient = "serverOnly" },
         new(0x0001003f, "items.placedTemplate", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, null, "templates", null, null, true, true, 0, null, 0, "0.1.6") { JoinedClient = "serverOnly" },
         new(0x00010040, "items.visualTemplate", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, null, "templates", null, null, true, true, 0, null, 0, "0.1.6") { JoinedClient = "serverOnly" },
+        new(0x00010042, "items.glider.acceleration", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -1000.0, 1000.0, 0, null, null, "m/s", null, false, false, 0, null, 0, "0.1.8") { JoinedClient = "now" },
+        new(0x00010043, "items.glider.dragForward", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.8") { JoinedClient = "now" },
+        new(0x00010044, "items.glider.dragSideways", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.8") { JoinedClient = "now" },
+        new(0x00010045, "items.glider.dragVertical", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.8") { JoinedClient = "now" },
+        new(0x00010046, "items.glider.yawSpeed", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -3600.0, 3600.0, 0, null, null, "deg/s", null, false, false, 0, null, 0, "0.1.8") { JoinedClient = "now" },
+        new(0x00010047, "items.glider.pitchSpeed", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -3600.0, 3600.0, 0, null, null, "deg/s", null, false, false, 0, null, 0, "0.1.8") { JoinedClient = "now" },
+        new(0x00010048, "items.glider.rollSpeed", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -3600.0, 3600.0, 0, null, null, "deg/s", null, false, false, 0, null, 0, "0.1.8") { JoinedClient = "now" },
+        new(0x00010049, "items.altarSlot", RegistryFieldType.Bool, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.8") { JoinedClient = "now" },
+        new(0x0001004a, "items.placedMaterial", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, null, "materials", null, null, true, true, 0, null, 0, "0.1.8") { JoinedClient = "serverOnly" },
+        new(0x0001004b, "items.placedTerrain", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, null, "terrainMaterials", null, null, true, true, 0, null, 0, "0.1.8") { JoinedClient = "serverOnly" },
+        new(0x0001004c, "items.ammunition", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, new[] { "none", "arrow", "spell", "fishingBait" }, null, null, null, true, false, 0, null, 0, "0.1.9") { JoinedClient = "serverOnly" },
         new(0x00020001, "recipes.inputs", RegistryFieldType.List, RegistryFieldType.Struct, RegistryApplies.Now, RegistryOps.List, null, null, 32, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
         new(0x00020002, "recipes.inputs[].item", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, "items", null, null, false, true, 0, null, 0, "0.1.0") { JoinedClient = "now" },
         new(0x00020003, "recipes.inputs[].category", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, "inputCategories", null, null, false, true, 0, null, 0, "0.1.0") { JoinedClient = "now" },
@@ -140,6 +151,32 @@ public static partial class RegistrySchema
         new(0x00050028, "balance.gear.armorGradient", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.None, 0.0, 100000.0, 0, null, null, null, null, true, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x0005002a, "balance.salvage.start", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.2") { JoinedClient = "restart" },
         new(0x0005002b, "balance.salvage.end", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.2") { JoinedClient = "restart" },
+        new(0x0005002c, "balance.gemSalvage", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x0005002d, "balance.fishing.veryEasy.advancedMinigame", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x0005002e, "balance.fishing.veryEasy.fewerRounds", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x0005002f, "balance.fishing.veryEasy.rodStrength", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050030, "balance.fishing.veryEasy.rodEndurance", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050031, "balance.fishing.veryEasy.quickTimeEvents", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050032, "balance.fishing.easy.advancedMinigame", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050033, "balance.fishing.easy.fewerRounds", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050034, "balance.fishing.easy.rodStrength", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050035, "balance.fishing.easy.rodEndurance", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050036, "balance.fishing.easy.quickTimeEvents", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050037, "balance.fishing.normal.advancedMinigame", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050038, "balance.fishing.normal.fewerRounds", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050039, "balance.fishing.normal.rodStrength", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x0005003a, "balance.fishing.normal.rodEndurance", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x0005003b, "balance.fishing.normal.quickTimeEvents", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x0005003c, "balance.fishing.hard.advancedMinigame", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x0005003d, "balance.fishing.hard.fewerRounds", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x0005003e, "balance.fishing.hard.rodStrength", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x0005003f, "balance.fishing.hard.rodEndurance", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050040, "balance.fishing.hard.quickTimeEvents", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050041, "balance.fishing.veryHard.advancedMinigame", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050042, "balance.fishing.veryHard.fewerRounds", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050043, "balance.fishing.veryHard.rodStrength", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050044, "balance.fishing.veryHard.rodEndurance", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
+        new(0x00050045, "balance.fishing.veryHard.quickTimeEvents", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "restart" },
         new(0x00060001, "arsenals.attacks", RegistryFieldType.List, RegistryFieldType.Struct, RegistryApplies.Now, RegistryOps.List, null, null, 256, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x00060002, "arsenals.attacks[].chance", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x00060003, "arsenals.attacks[].threat", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
@@ -361,6 +398,20 @@ public static partial class RegistrySchema
         new(0x00160008, "spawns.timeout.max", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 86400.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x00160009, "spawns.respawn", RegistryFieldType.Bool, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x0016000a, "spawns.despawnRange", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 10000.0, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x002d0001, "movement.stepHeight.voxels", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
+        new(0x002d0002, "movement.stepHeight.props", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
+        new(0x002d0003, "movement.fallDamage.start", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
+        new(0x002d0004, "movement.fallDamage.lethal", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
+        new(0x002d0005, "movement.discoveryRange", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
+        new(0x002d0006, "movement.slope.steepFloor", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "degrees", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
+        new(0x002d0007, "movement.slope.sliding", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "degrees", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
+        new(0x002d0008, "movement.slope.fallDamage", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "degrees", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
+        new(0x002d0009, "movement.slope.slidingMaterial", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "degrees", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
+        new(0x002d000a, "movement.slide.downhillFactor", RegistryFieldType.Float, null, RegistryApplies.WorldLoad, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
+        new(0x002d000b, "movement.slide.downhillAcceleration", RegistryFieldType.Float, null, RegistryApplies.WorldLoad, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
+        new(0x002d000c, "movement.slide.lateralAcceleration", RegistryFieldType.Float, null, RegistryApplies.WorldLoad, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
+        new(0x002d000d, "movement.slide.uphillAcceleration", RegistryFieldType.Float, null, RegistryApplies.WorldLoad, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
+        new(0x002d000e, "movement.slide.maxUphillSpeed", RegistryFieldType.Float, null, RegistryApplies.WorldLoad, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "m/s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
     };
 
     /// <summary>The registries of one entry (game:balance, ...): their entry is named after the registry.</summary>
@@ -368,11 +419,11 @@ public static partial class RegistrySchema
 
     private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()
     {
-        ["items"] = "0.1.7",
+        ["items"] = "0.1.9",
         ["recipes"] = "0.1.0",
         ["loot"] = "0.1.0",
         ["drops"] = "0.1.0",
-        ["balance"] = "0.1.2",
+        ["balance"] = "0.1.4",
         ["arsenals"] = "0.1.0",
         ["creatures"] = "0.1.2",
         ["perks"] = "0.1.1",
@@ -390,6 +441,7 @@ public static partial class RegistrySchema
         ["materials"] = "0.1.0",
         ["terrainMaterials"] = "0.1.0",
         ["spawns"] = "0.1.0",
+        ["movement"] = "0.1.0",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -416,5 +468,14 @@ public static partial class RegistrySchema
         ["materials"] = 4096,
         ["terrainMaterials"] = 4096,
         ["spawns"] = 4096,
+        ["movement"] = 4096,
+    };
+
+    // EMBER Q2: the other names of fields (the schemas' "aliases"): Find reads one as its field
+    private static readonly global::System.Collections.Generic.Dictionary<string, string> s_aliases = new()
+    {
+        ["balance.playerLevelMax"] = "balance.xpCurve.levelMax",
+        ["balance.shroudTime.base"] = "balance.fogResistance.base",
+        ["balance.shroudTime.perFlameLevel"] = "balance.fogResistance.perFlameLevel",
     };
 }

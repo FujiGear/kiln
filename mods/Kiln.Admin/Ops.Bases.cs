@@ -184,6 +184,9 @@ internal interface IBaseWorld
     IReadOnlyList<BaseInfo>? All();
     WorldPosition? PositionOf(EntityId entity);
     string? NameOf(BaseInfo b);
+    /// <summary>altars_list's rows (Ops.Altars.cs) by the altar's entity, for bases_list's altar lines (pos, level, name);
+    /// null when they cannot be read here (no kiln.build).</summary>
+    IReadOnlyDictionary<uint, JsonObject>? AltarFacts() => null;
 }
 
 /// <summary>Keeps a protection zone on each protected base's box (spec 1.5): made, moved when the base changes
@@ -330,10 +333,22 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
         a.Name == b.Name && a.Shape == b.Shape && a.Min == b.Min && a.Max == b.Max && a.Deny == b.Deny && a.Kinds == b.Kinds &&
         a.AllowAdmins == b.AllowAdmins && a.AllowedSteamIds.SequenceEqual(b.AllowedSteamIds);
 
+    /// <summary>A base's altar: entity and id, plus altars_list's pos, level and name (K4) where that list has the altar.</summary>
+    private static JsonObject AltarLine(BaseAltar a, IReadOnlyDictionary<uint, JsonObject>? facts)
+    {
+        var o = new JsonObject { ["entity"] = a.Entity.Value, ["id"] = a.Id.ToString() };
+        if (facts is null || !facts.TryGetValue(a.Entity.Value, out var f)) return o;
+        o["pos"] = f["pos"]?.DeepClone();
+        o["level"] = f["level"]?.DeepClone();
+        if (f["name"] is { } n) o["name"] = n.DeepClone();
+        return o;
+    }
+
     public JsonArray ToJson()
     {
         var list = new JsonArray();
         var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var facts = _bases.Count > 0 ? world.AltarFacts() : null;
         foreach (var b in _bases)
         {
             var r = store.Of(b);
@@ -343,7 +358,7 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
             list.Add(new JsonObject
             {
                 ["id"] = b.Id.ToString(), ["present"] = true, ["key"] = key,
-                ["altars"] = new JsonArray([.. b.Altars.Select(a => (JsonNode)new JsonObject { ["entity"] = a.Entity.Value, ["id"] = a.Id.ToString() })]),
+                ["altars"] = new JsonArray([.. b.Altars.Select(a => (JsonNode)AltarLine(a, facts))]),
                 ["min"] = Ops.Pos(b.Min), ["max"] = Ops.Pos(b.Max), ["name"] = world.NameOf(b),
                 ["team"] = r?.Team, ["players"] = new JsonArray([.. (r?.Players ?? []).Select(p => (JsonNode)p.ToString(CultureInfo.InvariantCulture))]),
                 ["founder"] = founder?.ToString(CultureInfo.InvariantCulture),
@@ -374,6 +389,7 @@ internal static partial class Ops
         public IReadOnlyList<BaseInfo>? All() => Kiln.Bases.Available ? Kiln.Bases.All : null;
         public WorldPosition? PositionOf(EntityId entity) => Spawn.Inspect(entity)?.Position;
         public string? NameOf(BaseInfo b) => b.Name;
+        public IReadOnlyDictionary<uint, JsonObject>? AltarFacts() => AltarFactsNow();
     }
 
     internal static BaseProtector RegisterBases(Bridge bridge, Logger log, TeamStore teams, IBaseWorld? world = null, Func<long>? unixMs = null)

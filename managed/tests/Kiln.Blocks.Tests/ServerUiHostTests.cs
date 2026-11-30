@@ -26,6 +26,8 @@ public sealed class ServerUiHostTests
     private Func<ServerUiSubmit, ValueTask<ServerUiReply>>? _onSubmit;
     private ServerPage _page;
     private readonly ServerUiHost.Entry _entry;
+    private int _lostHellos, _lostAcks;  // messages that "went out" (Send said true) and never arrived
+    private readonly List<ServerUiWire.HelloAck> _acks = [];
 
     private sealed class Peer(string name, uint entity, ulong steam)
     {
@@ -50,6 +52,11 @@ public sealed class ServerUiHostTests
         };
         _host.Send = (conn, msg) =>
         {
+            if (msg is ServerUiWire.Hello && _lostHellos > 0)
+            {
+                _lostHellos--;
+                return true;
+            }
             var p = _peers[conn];
             var bytes = ServerUiWire.Encode(msg);
             _wire.Add(Encoding.UTF8.GetString(bytes));
@@ -118,7 +125,8 @@ public sealed class ServerUiHostTests
             _wire.Add(Encoding.UTF8.GetString(bytes));
             switch (msg)
             {
-                case ServerUiWire.HelloAck: _host.OnHelloAck(p, ServerUiWire.Decode<ServerUiWire.HelloAck>(bytes)); break;
+                case ServerUiWire.HelloAck ack when _lostAcks > 0: _acks.Add(ack); _lostAcks--; break;  // went out, never reached the server
+                case ServerUiWire.HelloAck ack: _acks.Add(ack); _host.OnHelloAck(p, ServerUiWire.Decode<ServerUiWire.HelloAck>(bytes)); break;
                 case ServerUiWire.Open: _host.OnOpen(p, ServerUiWire.Decode<ServerUiWire.Open>(bytes)); break;
                 case ServerUiWire.Close: _host.OnClose(p, ServerUiWire.Decode<ServerUiWire.Close>(bytes)); break;
                 case ServerUiWire.Submit: _host.OnSubmit(p, ServerUiWire.Decode<ServerUiWire.Submit>(bytes)); break;
@@ -481,6 +489,113 @@ public sealed class ServerUiHostTests
     }
 
     // ---- the player's switch, withdrawal, hints ----------------------------------------------------------------------
+
+    // The owner's own server, 0.2.0-dev.31.35 (2026-11-30): the Hello went out once, at the join, and never reached the
+    // player's game; the connection kept that one association, so the Server section said "no server windows here" for the
+    // whole session. A Hello the game did not answer is said again under the same nonce until it answers.
+    private void Steps(Peer p, int seconds)
+    {
+        for (var i = 0; i < seconds; i++)
+        {
+            _now += 1000;
+            _host.Sync([(p, p.Player)]);
+            p.Client.Pump();
+        }
+    }
+
+    private static int Hellos(Peer p) => p.FromServer.Count(m => m is ServerUiWire.Hello);
+
+    [Fact]
+    public void A_hello_that_never_reached_the_game_is_said_again_until_the_game_answers()
+    {
+        _lostHellos = 1;
+        var a = Join("A", 1, 76561198000000001);
+        Assert.False(a.Client.ServerOffers);
+        Assert.False(_host.CanShow(a.Player));
+        Steps(a, 1);
+        Assert.False(a.Client.ServerOffers);  // not every step: 2 s after the first
+        Steps(a, 1);
+        Assert.True(a.Client.ServerOffers);
+        Assert.True(_host.CanShow(a.Player));
+        Assert.Single(a.Client.Windows);
+        Assert.Equal(1, Hellos(a));
+        Assert.Contains(_log, l => l.Text.Contains("said again", StringComparison.Ordinal));
+        Steps(a, 120);
+        Assert.Equal(1, Hellos(a));  // answered: never again
+        Assert.Equal(_host.NonceOf(a), a.Client.Binding() is { } b ? Convert.ToHexStringLower(b.Nonce) : null);
+    }
+
+    [Fact]
+    public void A_game_that_does_not_answer_hears_the_same_hello_again_less_and_less_often()
+    {
+        var off = Join("Off", 1, 76561198000000001, allowed: false);  // server windows off: it never answers
+        var nonce = _host.NonceOf(off);
+        Steps(off, 120);
+        // at 0 s, then 2, 6, 14, 30, 60, 90 and 120 s: every 2 s at first, doubling, at most every 30 s
+        Assert.Equal(8, Hellos(off));
+        Assert.All(off.FromServer.OfType<ServerUiWire.Hello>(), h => Assert.Equal(nonce, h.Nonce));
+        Assert.False(_host.CanShow(off.Player));
+        off.Client.Allowed = () => true;  // the player turns them on: its game answers the hello it kept
+        off.Client.Pump();
+        Assert.True(_host.CanShow(off.Player));
+    }
+
+    [Fact]
+    public void A_game_whose_answer_was_lost_answers_the_same_hello_again_with_the_same_key()
+    {
+        _lostAcks = 1;
+        var a = Join("A", 1, 76561198000000001);
+        Assert.False(_host.CanShow(a.Player));
+        Steps(a, 2);
+        Assert.True(_host.CanShow(a.Player));
+        Assert.Equal(2, _acks.Count);
+        Assert.Equal(_acks[0], _acks[1]);  // the same nonce and key: the server still has the seals' key it will use
+        Assert.Single(a.Client.Windows);
+        Open(a);
+        Assert.True(CreateWith(a, "pw-after-a-lost-answer"));
+        _host.Drain();
+        Assert.Equal("pw-after-a-lost-answer", Assert.Single(_opened).Secret);
+        Steps(a, 120);
+        Assert.Equal(2, _acks.Count);  // answered and heard: no more hellos, no more answers
+    }
+
+    // Review of the resend: only the same Hello (same nonce AND the key this game took) is answered again. The same nonce
+    // with another key is not this server's hello: as before the resend, it changes nothing and gets no answer.
+    [Fact]
+    public void The_same_nonce_with_another_key_is_not_answered_again_and_the_key_stays()
+    {
+        var a = Join("A", 1, 76561198000000001);
+        Assert.Single(_acks);
+        var before = a.Client.Binding()!.Value.KeyId;
+        var other = new byte[32];
+        X25519.NewPrivateKey(other);
+        var otherPublic = new byte[32];
+        X25519.PublicKey(other, otherPublic);
+        a.Client.OnHello(new ServerUiWire.Hello(_host.NonceOf(a), Convert.ToHexStringLower(otherPublic), Convert.ToHexStringLower(ServerUiWire.KeyId(otherPublic))));
+        a.Client.Pump();
+        Assert.Single(_acks);
+        Assert.Equal(before, a.Client.Binding()!.Value.KeyId);
+        Assert.True(a.Client.Available);
+    }
+
+    // Review of the resend: a hello line per join must never use up the notes of refused or odd messages (one budget for
+    // the server's life), or a busy server stops saying why it refused anything after a few dozen joins.
+    [Fact]
+    public void Hello_lines_do_not_use_up_the_notes_of_refused_messages()
+    {
+        _lostHellos = 60;  // every first hello lost: a "said again" and an "answered" line for each of 60 players
+        var players = new List<Peer>();
+        for (uint i = 1; i <= 60; i++) players.Add(Join("P" + i, i, 76561198000000000UL + i));
+        for (var s = 0; s < 3; s++)
+        {
+            _now += 1000;
+            _host.Sync([.. players.Select(p => ((object)p, p.Player))]);
+            foreach (var p in players) p.Client.Pump();
+        }
+        Assert.All(players, p => Assert.True(_host.CanShow(p.Player)));
+        _host.OnSubmit(players[0], new ServerUiWire.Submit(_host.NonceOf(players[0]), "not-an-id", _entry.Key, "1", "plain", null, null));
+        Assert.Contains(_log, l => l.Text.Contains("a submit with a bad id", StringComparison.Ordinal));
+    }
 
     [Fact]
     public void A_player_with_server_windows_off_never_answers_and_turning_them_off_closes_what_is_open()

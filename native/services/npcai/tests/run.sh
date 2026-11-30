@@ -11,3 +11,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
     -I"$here/stubs" -I"$here/../../../core/abi" "$here/shield_test.cpp" -o "$KILN_OUT/npcai-tests/shield-test"
 "$KILN_OUT/npcai-tests/shield-test"
+# sheltered players (0.2.0-dev.32.1, kiln.combat.shelter): a player kiln.combat shelters is no enemy's hostile target
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
+    -I"$here/stubs" -I"$here/../../../core/abi" "$here/shelter_test.cpp" -o "$KILN_OUT/npcai-tests/shelter-test"
+"$KILN_OUT/npcai-tests/shelter-test"

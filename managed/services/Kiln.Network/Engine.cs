@@ -176,6 +176,7 @@ internal static class NetEngine
             ch.Closed = true;
             Open_.Remove(ch);
         }
+        NetChannelReady.Closed(ch);
         Log(LogLevel.Info, $"channel {ch.Name} closed");
         OnChannelsChanged();
     }
@@ -246,11 +247,13 @@ internal static class NetEngine
         // Server role: tell Ready clients (on the tick thread; from elsewhere the next server tick does it).
         if (Game.IsTickThread) BroadcastChannelTable();
         else lock (Lock) _tableDirty = true;
-        // Client role: tell the server which channels we have now.
+        // Client role: tell the server which channels we have now. In a world this game hosts, a channel it opened reaches its own
+        // server at once (RemapClientChannels); the HELLO goes first, so the server knows it before any message on it.
         if (_link is { State: NetPeerState.Ready } link)
         {
-            RemapClientChannels(link);
+            var added = RemapClientChannels(link);
             SendHello(link, update: true);
+            NetChannelReady.Later(link, added);  // at the next client tick: the opener adds its Ready handler first
         }
     }
 
@@ -263,10 +266,11 @@ internal static class NetEngine
         foreach (var p in ServerPeers())
         {
             if (p.State != NetPeerState.Ready) continue;
-            RemapServerChannels(p);
+            var added = RemapServerChannels(p);
             var w = Wire.Begin(Wire.Type.Channels, 256);
             Wire.WriteChannels(w, table);
             SendFrame(p.Id, w.WrittenSpan, p);
+            NetChannelReady.Later(p, added);  // at the next server tick (this may run inside Network.Channel)
         }
     }
 
@@ -512,8 +516,9 @@ internal static class NetEngine
                 NetAdmission.RefusePeer(p, dropped, "kiln.network");
                 return;
             }
-            RemapServerChannels(p);
+            var reannounced = RemapServerChannels(p);
             SendWelcome(p, hello.Nonce, p.Warnings);
+            NetChannelReady.Raise(p, reannounced);
             return;
         }
         if (p.State == NetPeerState.Rejected) return;
@@ -655,7 +660,7 @@ internal static class NetEngine
             return;
         }
         p.State = NetPeerState.Ready;
-        RemapServerChannels(p);
+        var reach = RemapServerChannels(p);
         SendWelcome(p, hello.Nonce, warnings);
         NetAdmission.Joined(p);  // OnJoin deciders, before it is let in (under "hold all")
         if (p.State != NetPeerState.Ready) return;
@@ -666,6 +671,7 @@ internal static class NetEngine
         Log(LogLevel.Info, $"{p.Name} (0x{p.Id:x}) joined with Kiln {hello.KilnVersion}: {hello.Mods.Count} mod(s), " +
                            $"{p.Channels.Count} shared channel(s){(warnings.Count > 0 ? $", {warnings.Count} warning(s): " + string.Join("; ", warnings.Take(4)) : "")}{bootNote}");
         if (Events.HasSubscribers<NetPeerReadyEvent>()) Events.Post(new NetPeerReadyEvent(p));
+        NetChannelReady.Raise(p, reach);
     }
 
     /// <summary>A refused hello's reason: the mods it lacks as before, then, for a mod whose boot content differs, what to do about it
@@ -696,12 +702,45 @@ internal static class NetEngine
         }
     }
 
-    private static void RemapServerChannels(NetPeer p)
+    /// <summary>The channels this server shares with <paramref name="p"/> again; returns the ones it did not share before. The game of
+    /// the player hosting this world is this process: it has every channel open here, before its HELLO says so (EMBER #5).</summary>
+    private static List<NetChannel> RemapServerChannels(NetPeer p)
     {
+        var before = p.Channels.Keys.ToHashSet(StringComparer.Ordinal);
         p.Channels.Clear();
+        var hostsOwnGame = IsHostsOwnGame(p);
+        var added = new List<NetChannel>();
         foreach (var ch in AllChannels())
-            if (p.Declared.TryGetValue(ch.Name, out var v) && v == ch.Version) p.Channels[ch.Name] = ch.ServerId;
+            if (hostsOwnGame || (p.Declared.TryGetValue(ch.Name, out var v) && v == ch.Version))
+            {
+                p.Channels[ch.Name] = ch.ServerId;
+                if (!before.Contains(ch.Name)) added.Add(ch);
+            }
+        return added;
     }
+
+    /// <summary>Tests: whether this process hosts the world its client role is in (null: Kiln.Client says).</summary>
+    internal static bool? TestHosting;
+
+    /// <summary>A client game that hosts its world: its server is this process (Kiln.Client), the same channels and ids.</summary>
+    internal static bool HostingHere
+    {
+        get
+        {
+            if (TestHosting is { } t) return t;
+            try
+            {
+                return Kiln.Client.IsClient && Kiln.Client.IsHosting;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>Server role: <paramref name="p"/> is the game of the player hosting this world (its machine slot 0, this process).</summary>
+    internal static bool IsHostsOwnGame(NetPeer p) => !p.IsLab && !p.IsServer && (p.Id & 0x7F) == 0 && HostingHere;
 
     private static void SendWelcome(NetPeer p, uint nonce, IReadOnlyList<string> warnings)
     {
@@ -806,6 +845,7 @@ internal static class NetEngine
     private static void ServerTick(in TickInfo tick)
     {
         if (_tableDirty) BroadcastChannelTable();
+        NetChannelReady.RaisePending(server: true);
         if (KicksPending) RunDueKicks(DateTime.UtcNow);
         if (NetAdmission.StepNeeded) AdmissionStep();  // every step while a requirement can hold a peer
         if (AfterServerDispatch is { } after)
@@ -979,6 +1019,7 @@ internal static class NetEngine
     private static void ClientTimers()
     {
         if (_link is not { } link) return;
+        NetChannelReady.RaisePending(server: false);
         var now = DateTime.UtcNow;
         if (link.State == NetPeerState.Connecting && now >= link.NextHelloAt)
         {
@@ -1065,7 +1106,7 @@ internal static class NetEngine
                     else if (replayError is not null) Log(LogLevel.Warn, "effect replay sync: " + replayError);
                 }
                 _serverTable = w.Channels.ToList();
-                RemapClientChannels(link);
+                var added = RemapClientChannels(link);  // none the first time: the link is not Ready yet
                 link.State = NetPeerState.Ready;
                 _serverAdvert = NetAdvertise.Parse(w.Properties, w.KilnVersion);
                 if (first)
@@ -1074,21 +1115,26 @@ internal static class NetEngine
                                        (w.Warnings.Count > 0 ? "; " + string.Join("; ", w.Warnings.Take(4)) : ""));
                     LastServer.Record(_serverAdvert.Present ? "welcome" : "vanilla", null, _serverAdvert, w.KilnVersion);
                     ServerReadyHandlers.Raise(h => h(link), "Network.ServerReady");
+                    added = AllChannels().Where(c => link.Channels.ContainsKey(c.Name)).ToList();
                 }
+                NetChannelReady.Raise(link, added);  // after Network.ServerReady: each channel that reaches the server now
                 break;
             }
             case Wire.Type.Channels:
             {
+                List<NetChannel> added;
                 try
                 {
                     var r = new NetReader(frame[Wire.HeaderSize..]);
                     _serverTable = Wire.ReadChannels(ref r);
-                    RemapClientChannels(link);
+                    added = RemapClientChannels(link);
                 }
                 catch (Exception e)
                 {
                     Log(LogLevel.Warn, $"bad channel table: {e.Message}");
+                    break;
                 }
+                NetChannelReady.Raise(link, added);
                 break;
             }
             case Wire.Type.Reject:
@@ -1118,17 +1164,35 @@ internal static class NetEngine
         if (!_clientTickHooked) ClientTimers();
     }
 
-    private static void RemapClientChannels(NetPeer link)
+    /// <summary>The channels this game shares with its server again; returns the ones it did not share before. In a world this game
+    /// hosts the server is this process: every channel open here is the server's too, under its own id, at once, without
+    /// waiting for the server's channel table (before 0.2.0-dev.32.1 a channel opened after the WELCOME reached the hosted server
+    /// only once a CHANNELS frame arrived, which the game's own receive loop could free; EMBER #5).</summary>
+    private static List<NetChannel> RemapClientChannels(NetPeer link)
     {
+        var before = link.Channels.Keys.ToHashSet(StringComparer.Ordinal);
         link.Channels.Clear();
         link.ChannelNames.Clear();
-        foreach (var e in _serverTable)
+        if (HostingHere)
         {
-            var ch = ByName(e.Name);
-            if (ch is null || ch.Version != e.Version) continue;
-            link.Channels[e.Name] = e.Id;
-            link.ChannelNames[e.Id] = e.Name;
+            // this process's own table (the server's copy could still name a channel closed and opened again under an older id)
+            foreach (var ch in AllChannels())
+            {
+                link.Channels[ch.Name] = ch.ServerId;
+                link.ChannelNames[ch.ServerId] = ch.Name;
+            }
         }
+        else
+        {
+            foreach (var e in _serverTable)
+            {
+                var ch = ByName(e.Name);
+                if (ch is null || ch.Version != e.Version) continue;
+                link.Channels[e.Name] = e.Id;
+                link.ChannelNames[e.Id] = e.Name;
+            }
+        }
+        return link.State == NetPeerState.Ready ? AllChannels().Where(c => link.Channels.ContainsKey(c.Name) && !before.Contains(c.Name)).ToList() : [];
     }
 
     // ------------------------------------------------------------------------------------------------------------

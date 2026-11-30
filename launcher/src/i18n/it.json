@@ -207,6 +207,7 @@
       "radiusRange": "Raggio: da 1 a 2000 m.",
       "pickDeny": "Scegli cosa rifiuta la zona: {actions}.",
       "ownersMax": "Al massimo 64 proprietari.",
+      "healRange": "Cura: da {min} a {max} % della salute di un giocatore ogni 2 s.",
       "centreFromMap": "Centro preso dalla mappa",
       "centreFromMapDetail": "Dai un nome alla zona e scegli cosa rifiuta.",
       "saved": "{name} salvata",
@@ -257,7 +258,47 @@
       "addOwner": "Aggiungi un proprietario per SteamID64",
       "adminsToo": "Anche gli admin possono agire all'interno",
       "saveZone": "Salva zona",
-      "addZone": "Aggiungi zona"
+      "addZone": "Aggiungi zona",
+      "pvp": {
+        "safe": "Zona sicura",
+        "arena": "Zona PvP"
+      },
+      "kind": {
+        "label": "Tipo di zona",
+        "pvpText": "Qui i giocatori possono combattere tra loro. Nient'altro cambia.",
+        "safeBoth": "Niente PvP. Cura i giocatori all'interno; i nemici li lasciano in pace.",
+        "safeHeal": "Niente PvP. Cura i giocatori all'interno.",
+        "safeCalm": "Niente PvP. I nemici lasciano in pace i giocatori all'interno.",
+        "safePlain": "Niente PvP: qui i giocatori non possono ferirsi a vicenda.",
+        "custom": "Personalizzata",
+        "customText": "Scegli tu cosa rifiuta la zona, di chi è e tutto il resto.",
+        "advanced": "Avanzate…"
+      },
+      "fx": {
+        "title": "Per i giocatori all'interno",
+        "heal": "Cura i giocatori all'interno",
+        "healHint": "{n} % della loro salute ogni 2 s",
+        "healRate": "Salute recuperata ogni 2 s",
+        "calm": "I nemici lasciano in pace i giocatori",
+        "calmHint": "Anche i boss. I nemici continuano a comparire.",
+        "calmOff": "Al momento i nemici non vengono tenuti lontani qui.",
+        "calmOffWhy": "Al momento i nemici non vengono tenuti lontani qui: {reason}",
+        "heals": "cura",
+        "healsRate": "cura {n} %",
+        "calms": "tranquilla",
+        "calmIdle": "tranquilla (non attiva)",
+        "followsBase": "segue una base",
+        "refuses": "rifiuta {deny}",
+        "refusesNothing": "Niente"
+      },
+      "pvpNote": {
+        "off": "Il PvP è disattivato su questo server, quindi qui non può ancora combattere nessuno.",
+        "offAsk": "Il PvP è disattivato su questo server, quindi qui non può ancora combattere nessuno. Un admin può consentirlo nella pagina “{page}”.",
+        "allow": "Consenti il PvP nelle zone PvP",
+        "allowed": "Ora il PvP è consentito nelle zone PvP.",
+        "everywhere": "Il PvP è attivo ovunque, quindi ora questa zona non cambia nulla. Conta quando il PvP è impostato su “{mode}”.",
+        "unavailable": "Qui il PvP non può essere attivato: {reason}"
+      }
     },
     "history": {
       "waypointName": "Nomi dei waypoint: da 1 a 40 caratteri.",
@@ -629,7 +670,11 @@
       "showEnemies": "Mostra i nemici entro 80 m da ogni giocatore (chiede al server ogni 5 s)",
       "route": "Percorso",
       "clearRoute": "Cancella percorso",
-      "routeEmpty": "Clicca un indicatore o la mappa e scegli “Percorso …” per misurare la distanza da un giocatore o da un punto."
+      "routeEmpty": "Clicca un indicatore o la mappa e scegli “Percorso …” per misurare la distanza da un giocatore o da un punto.",
+      "altarOfBase": "{base} · altare {n} di {of}",
+      "showBase": "Mostra base",
+      "altarsOther": "Altri Altari della Fiamma",
+      "dragHandle": "Oppure trascina la maniglia sulla mappa."
     },
     "pick": {
       "rawToggle": "Avanzato: incolla un id grezzo",
@@ -1239,6 +1284,17 @@
       "what": "Cosa",
       "checkMore": "Verifica…",
       "noNodes": "Nessun nodo registrato"
+    },
+    "bases": {
+      "altarsCount": {
+        "one": "{count} altare",
+        "other": "{count} altari"
+      },
+      "altarsOf": "Altari della Fiamma di {name}",
+      "altarN": "Altare della Fiamma {n}/{of}",
+      "altarLevel": "Livello {level}",
+      "altarsNoList": "Posizioni e livelli arrivano con l'elenco degli Altari della Fiamma: servono Kiln {version} o successivo sul server e un ruolo che possa leggerlo.",
+      "sortByName": "Ordina per nome"
     }
   },
   "deck": {
@@ -3407,6 +3463,9 @@
     "ownFolder": "Questa è una tua cartella, non una copia messa da Kiln: Kiln cambia solo l'impostazione che modifichi qui.",
     "none": "Nessuna impostazione.",
     "openFile": "Apri {file}",
+    "showInFolder": "Mostra nella cartella",
+    "shownInFolder": "Nessuna app ha aperto {file}, quindi è mostrato nella sua cartella",
+    "noAppHint": "Per aprire {file} da qui, scegli un'app predefinita per questo tipo di file nelle impostazioni di sistema.",
     "noFileYet": "{file} non esiste ancora: Shroudtopia lo crea al primo avvio del gioco con questo profilo, o quando cambi un'impostazione qui.",
     "notInGame": "Il {file} usato da ShroudForge non è ancora nella cartella mods del gioco: ci sarà quando questo profilo sarà attivo nel gioco.",
     "titleOf": "Impostazioni di {name}",
@@ -4703,6 +4762,7 @@
     "tab": {
       "game": "Gioco",
       "proxy": "Proxy",
+      "launcher": "Launcher",
       "mods": "Mod Kiln",
       "crash": "Crash",
       "ticks": "Statistiche tick",
@@ -6102,6 +6162,11 @@
       "opening": "Apertura del personaggio…",
       "saved": "Salvato",
       "savedHint": "Il salvataggio precedente è in Backup.",
+      "levelResets": {
+        "one": "Al caricamento del mondo, il gioco reimposta il livello di {count} oggetto: {items}.",
+        "other": "Al caricamento del mondo, il gioco reimposta il livello di {count} oggetti: {items}."
+      },
+      "levelResetItem": "{item} {level} → {kept}",
       "gameOpenShort": "Gioco in esecuzione: chiudilo per salvare",
       "error": "Errore",
       "note": "Attenzione",
@@ -6235,6 +6300,13 @@
         "one": "= base {base} + {count} potenziamento",
         "other": "= base {base} + {count} potenziamenti"
       },
+      "levelFixed": "Fissato dal gioco: questo oggetto ha un solo livello ({min}), più i suoi potenziamenti. Ogni altro livello viene reimpostato al caricamento del mondo.",
+      "levelKept": "Il gioco mantiene i livelli da {lo} a {hi}: l'intervallo di questo oggetto (da {min} a {max}) più i suoi potenziamenti. Ogni altro livello viene reimpostato al caricamento del mondo.",
+      "levelReset": "Il livello {level} torna a {kept} al caricamento del mondo.",
+      "levelUseKept": "Usa {n}",
+      "levelModItem": "Un oggetto di una mod: l'editor non può sapere quali livelli il gioco mantiene per esso.",
+      "levelFixedPlain": "Fissato dal gioco: questo oggetto ha un solo livello ({min}). Ogni altro livello viene reimpostato al caricamento del mondo.",
+      "levelKeptPlain": "Il gioco mantiene i livelli da {lo} a {hi} per questo oggetto. Ogni altro livello viene reimpostato al caricamento del mondo.",
       "aboveItemMax": "oltre il massimo di questo oggetto ({max}): il server lo riduce al caricamento, a meno che una mod non ne abbia allargato l'intervallo",
       "upgradesHint": "La rarità decide quanti potenziamenti prende l'oggetto: livello massimo = livello base + rarità.",
       "invalidLevels": "I livelli degli oggetti e i potenziamenti devono essere numeri interi da 0 a 255.",

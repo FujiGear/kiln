@@ -16,6 +16,7 @@
 #include "../msgcore.h"
 #include "../repl.h"
 #include "services/kiln_repl.h"
+#include "../../../core/src/hooks_protect_internal.h"
 
 namespace repl {
 const KilnApi* g_api = nullptr;
@@ -238,6 +239,21 @@ void counts() {
 }
 
 // ---- the receive dispatch site ----
+// kiln.hooks' hook on a dispatch site: a 5-byte jump stays, a 14-byte one (no memory near the game) is refused, it would
+// cover the channel-0 case right after the site's jmp rcx (client 0x874f7e + 13 = 0x874f8b)
+void rx_jump() {
+    const uint8_t near_jump[6] = {0xE9, 0x10, 0x20, 0x30, 0x40, 0x8B};
+    const uint8_t far_jump[6] = {0xFF, 0x25, 0, 0, 0, 0};
+    const uint8_t untouched[6] = {0x41, 0x8B, 0x8C, 0x86, 0x10, 0x20};    // mov ecx, [r14 + rax*4 + table]: nothing written
+    const uint8_t other_ff[6] = {0xFF, 0x25, 0x10, 0, 0, 0};              // jmp [rip + 0x10]: not kiln.hooks' long jump
+    CHECK(rx_jump_bytes(near_jump) == 5 && rx_jump_bytes(far_jump) == 14 && rx_jump_bytes(untouched) == 0 && rx_jump_bytes(other_ff) == 0);
+    CHECK(rx_jump_ok(near_jump));
+    CHECK(!rx_jump_ok(far_jump));
+    CHECK(!rx_jump_ok(untouched) && !rx_jump_ok(other_ff));
+    CHECK(kRxJumpRoom == 12 && !rx_jump_ok(far_jump, 13) && rx_jump_ok(far_jump, 14));   // the 13-byte machine sites too
+    CHECK(rx_jump_ok(near_jump, 5) && !rx_jump_ok(near_jump, 4));
+}
+
 void rx_site() {
     alignas(16) uint8_t frame[0x100] = {};
     uint8_t msg[16] = {1, 2, 3, 4, 5, 6, 7, 8};
@@ -292,6 +308,118 @@ using TestCommitFn = void (*)(uintptr_t, uint64_t*);
 TestAlloc* alloc_original(TestAlloc* out, uintptr_t, uintptr_t, const void*) { return out; }
 void commit_original(uintptr_t, uint64_t*) {}
 
+// The same refusal in messages.cpp, over a fake kiln.hooks that keeps every detour it writes (as kiln.hooks does): with
+// no memory near the game at `far_site` its jump there is 14 bytes (it covers 17), elsewhere 5 (over the 8-byte mov).
+// Before its first hook on a site kiln.repl protects the byte 12 past it (kiln.internal.hooks), so the 14-byte jump is
+// refused before a byte is written; without that protection the jump that landed is found after the fact (the
+// detour stays, the side goes off). Either way that side's receive is off and the hook that met it gets
+// KILN_ERR_UNAVAILABLE; 5-byte jumps stay.
+namespace jumps {
+uintptr_t far_site = 0;
+int installs = 0, refusals = 0, revokes = 0, asked = 0;
+KilnHandle revoked[8]{};
+KilnCodeRange guarded[8]{};
+int nguarded = 0;
+KilnResult protect_rc = KILN_OK;
+bool serve_internal = true;
+KilnHooksApi hooks{};
+KilnHooksInternalApi internal{};
+
+bool read_site(uintptr_t site, void* out, size_t n) {
+    static const uint8_t near_jump[6] = {0xE9, 1, 2, 3, 4, 0x8B}, far_jump[6] = {0xFF, 0x25, 0, 0, 0, 0};
+    std::memcpy(out, site == far_site ? far_jump : near_jump, n < 6 ? n : 6);
+    return true;
+}
+const void* service(KilnStr name, uint32_t) {
+    if (std::string_view(name.ptr, name.len) == KILN_HOOKS_INTERNAL_SERVICE) return serve_internal ? &internal : nullptr;
+    return &hooks;
+}
+void reset(uintptr_t far, bool serve, KilnResult rc) {
+    far_site = far;
+    serve_internal = serve;
+    protect_rc = rc;
+    installs = refusals = revokes = asked = nguarded = 0;
+}
+}  // namespace jumps
+
+void rx_jump_refusal() {
+    using namespace jumps;
+    hooks.header = {sizeof hooks, KILN_HOOKS_VERSION};
+    hooks.mid2 = [](KilnOwner, uintptr_t target, const KilnHookOrder*, KilnMidFn, void*, KilnHandle* out) -> KilnResult {
+        const uintptr_t footprint = target == far_site ? 17 : 8;
+        for (int k = 0; k < nguarded; ++k)
+            if (guarded[k].address < target + footprint && target < guarded[k].address + guarded[k].size) {
+                ++refusals;  // kiln.hooks: over protected code, nothing written
+                return KILN_ERR_UNAVAILABLE;
+            }
+        ++installs;
+        *out = target;
+        return KILN_OK;
+    };
+    hooks.revoke = [](KilnHandle h) -> KilnResult {
+        revoked[revokes++ & 7] = h;
+        return KILN_OK;
+    };
+    internal.header = {sizeof internal, KILN_HOOKS_INTERNAL_VERSION};
+    internal.protect_code_ranges = [](uint64_t, const KilnCodeRange* r, size_t n, KilnStr reason) -> KilnResult {
+        ++asked;
+        if (n != 1 || !reason.len || protect_rc != KILN_OK) return n != 1 ? KILN_ERR_INVALID_ARGUMENT : protect_rc;
+        guarded[nguarded++ & 7] = r[0];
+        return KILN_OK;
+    };
+    static KilnApi api{};
+    api.size = sizeof api;
+    api.on_tick_thread = [] { return true; };
+    api.service = &service;
+    api.feature = [](KilnStr) { return true; };
+    api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
+        const std::string_view n(name.ptr, name.len);
+        *out = n == "repl/ServerMachineDispatch" ? 0x100 : n == "repl/ServerPlayerDispatch" ? 0x200 : 1;
+        return KILN_OK;
+    };
+    api.constant = [](KilnStr, int64_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    const auto pass = [](const KilnReplMessage*, void*) -> int32_t { return KILN_REPL_PASS; };
+    repl::g_api = &api;
+    repl::t_read_site = &read_site;
+    KilnHandle h = 0, h2 = 0;
+
+    // protected first: the 14-byte jump at the machine site is refused before it is written
+    reset(0x100, true, KILN_OK);
+    repl::messages_start();
+    CHECK(repl::messages_caps() & KILN_REPL_NET_CAP_MESSAGES_RECEIVE);
+    CHECK(repl::t_message_hook(0, 21, KILN_REPL_RECEIVE, pass, nullptr, &h) == KILN_ERR_UNAVAILABLE && h == 0);
+    CHECK(asked == 1 && nguarded == 1 && guarded[0].address == 0x100 + kRxJumpRoom && guarded[0].size == 1);
+    CHECK(refusals == 1 && installs == 0 && revokes == 0);           // nothing written, nothing to take out
+    CHECK(!(repl::messages_caps() & KILN_REPL_NET_CAP_MESSAGES_RECEIVE));
+    CHECK(repl::t_message_hook(0, 21, KILN_REPL_RECEIVE, pass, nullptr, &h2) == KILN_ERR_UNAVAILABLE);
+    repl::messages_pre();
+    CHECK(refusals == 1 && installs == 0 && revokes == 0);
+
+    // memory near the game: both sites protected and hooked with 5-byte jumps, which stay
+    reset(0, true, KILN_OK);
+    repl::messages_start();
+    CHECK(repl::t_message_hook(0, 21, KILN_REPL_RECEIVE, pass, nullptr, &h) == KILN_OK && h != 0);
+    CHECK(installs == 2 && refusals == 0 && revokes == 0 && nguarded == 2 && guarded[1].address == 0x200 + kRxJumpRoom);
+    CHECK(repl::messages_caps() & KILN_REPL_NET_CAP_MESSAGES_RECEIVE);
+    CHECK(repl::messages_remove(h) == KILN_OK);
+    repl::messages_pre();
+    CHECK(installs == 2 && revokes == 2);
+
+    // the byte could not be protected (not the game's own any more, or no kiln.internal.hooks): the 14-byte jump lands,
+    // is found, and the side goes off
+    for (const bool serve : {true, false}) {
+        reset(0x100, serve, KILN_ERR_UNAVAILABLE);
+        repl::messages_start();
+        CHECK(repl::t_message_hook(0, 21, KILN_REPL_RECEIVE, pass, nullptr, &h) == KILN_ERR_UNAVAILABLE && h == 0);
+        CHECK(asked == (serve ? 1 : 0) && nguarded == 0);
+        CHECK(installs == 1 && revokes == 1 && revoked[0] == 0x100);   // in, found, its link out; the player site never tried
+        CHECK(!(repl::messages_caps() & KILN_REPL_NET_CAP_MESSAGES_RECEIVE));
+        repl::messages_pre();
+        CHECK(installs == 1 && revokes == 1);
+    }
+    reset(0, false, KILN_OK);
+}
+
 void player_socket_peer() {
     static TestAllocFn alloc = nullptr;
     static TestCommitFn commit = nullptr;
@@ -321,7 +449,9 @@ void player_socket_peer() {
     static KilnApi api{};
     api.size = sizeof api;
     api.on_tick_thread = [] { return true; };
-    api.service = [](KilnStr, uint32_t) -> const void* { return &hooks; };
+    api.service = [](KilnStr name, uint32_t) -> const void* {
+        return std::string_view(name.ptr, name.len) == KILN_HOOKS_INTERNAL_SERVICE ? nullptr : &hooks;
+    };
     api.feature = [](KilnStr) { return true; };
     api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         const std::string_view n(name.ptr, name.len);
@@ -346,6 +476,7 @@ void player_socket_peer() {
         return KILN_ERR_NOT_FOUND;
     };
     repl::g_api = &api;
+    repl::t_read_site = &jumps::read_site;  // 5-byte jumps
     repl::messages_start();
     KilnHandle handle = 0;
     KilnReplMessage observed{};
@@ -710,7 +841,9 @@ int main() {
     schemas();
     counts();
     rx_site();
+    rx_jump();
     chain();
+    rx_jump_refusal();
     player_socket_peer();
     std::printf("repl-msg-test: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

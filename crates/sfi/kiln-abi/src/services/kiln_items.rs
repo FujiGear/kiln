@@ -73,6 +73,7 @@ pub const KILN_ITEMS_GEM_SLOT_ANY: i32 = 1024;
 pub const KILN_ITEMS_GIVE_EQUIP_DRY_RUN: u32 = 2;
 pub const KILN_ITEMS_GIVE_EQUIP_TAKE: u32 = 4;
 pub const KILN_ITEMS_HAS_CHECKED_MOVE: u32 = 1;
+pub const KILN_ITEMS_HAS_SORT_KEEP: u32 = 2;
 pub const KILN_ITEMS_INSTANCES_EXHAUSTED: i32 = 2;
 pub const KILN_ITEMS_INSTANCES_ON: i32 = 1;
 pub const KILN_ITEMS_INSTANCE_DURABILITY: i32 = 32;
@@ -201,6 +202,7 @@ pub const KILN_TRANSFER_KEEP_ITEM: i32 = 2;
 pub const KILN_TRANSFER_KEEP_SLOT: i32 = 1;
 pub const KILN_TRANSFER_MOVE_ALL: i32 = 2;
 pub const KILN_TRANSFER_QUICK_STACK: i32 = 1;
+pub const KILN_TRANSFER_SORT: i32 = 4;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
