@@ -95,12 +95,15 @@ uintptr_t KILN_CALL singleton(uintptr_t,KilnStr name) {
     return std::string_view(name.ptr,name.len)=="PlayerBasesSystemServer"?reinterpret_cast<uintptr_t>(fixture::bases):0;
 }
 KilnResult KILN_CALL session(KilnSessionInfo* info) {info->state=KILN_SESSION_DEDICATED;return KILN_OK;}
+// No other service here: the core always fills KilnApi::service, and since G10 (bca9d15b) t_add_source / t_remove_source
+// note their call to the worldState hub through it (gate_noted), so a fake KilnApi without it called address 0.
+const void* KILN_CALL service(KilnStr,uint32_t) {return nullptr;}
 }
 int main() {
     using namespace kitems;
     int checks=0,failed=0;
 #define CHECK(x) do {++checks;if(!(x)){++failed;std::printf("FAIL %d %s\n",__LINE__,#x);}}while(0)
-    KilnApi api{}; api.session=&session;api.on_tick_thread=&tick_thread;api.singleton=&singleton; g_api=&api;
+    KilnApi api{}; api.session=&session;api.on_tick_thread=&tick_thread;api.singleton=&singleton;api.service=&service; g_api=&api;
     G.read=G.craft_ok=G.registered_ok=G.outputs_ok=true;G.base_at=&base_at;G.base_stock=&base_stock;G.pay=&pay;G.recipe_paid=0x1234;
     E.get_component=&component;H_FACTORY=99;
     uint8_t infos[0xa0*2]={};wr(infos,0,uint32_t{1});infos[0x9d]=2;
