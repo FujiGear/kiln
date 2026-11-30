@@ -194,6 +194,17 @@ public sealed class RegistryEntryNamesTests : IDisposable
         Assert.Equal(("Arsenal 1a2b3c4d", DisplayNameSource.Derived), DisplayNames.Entry("arsenals", "game:arsenal_1a2b3c4d"));
     }
 
+    // 0.2.0-dev.32.1: the movement registry's entries are the player templates, named as every template registry's
+    [Fact]
+    public void Movement_entries_are_named_after_their_player_template()
+    {
+        var player = new TemplateInfo(Guid.Parse("c3db66d6-89a5-4a6c-a8e3-d9a1f6009812"), "1_Player", "Player", TemplateKind.Other, true, true);
+        TemplateRegistryNames.ListOverride = () => [player];
+        TemplateRegistryNames.Register();
+        Assert.Contains("movement", TemplateRegistryNames.Registries);
+        Assert.Equal(("Player", DisplayNameSource.Catalog), DisplayNames.Entry("movement", "game:1_player"));
+    }
+
     [Fact]
     public void A_template_id_not_in_the_index_reads_the_templates_again_at_most_once_a_minute()
     {
