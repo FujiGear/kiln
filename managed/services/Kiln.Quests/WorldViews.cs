@@ -178,7 +178,8 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
     // first entry listed was taken, which need not be part 0, and a GUID with no part 0 was a template).
     // Codex R3-06: a view of more entries than one batch reads (65,536, every part counted: a bigger catalog, a mod's many
     // templates) refuses that one call, and the map threw (the world index had no templates, where the per-GUID map of before read
-    // them): then every part 0 GUID is named by guid: instead, a page of them a call, in kiln.assets' order
+    // them): then every part 0 GUID is named by guid: instead, a page of them a call, in kiln.assets' order (Codex R4-07: none, an
+    // empty map, when kiln.assets lists no part 0 template key)
     private (Dictionary<Guid, string> Ids, Dictionary<string, Guid> Guids) Map()
     {
         lock (_gate)
@@ -198,14 +199,12 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
                     if (row.Missing is null && Guid.TryParse(row.Guid, out var g) && !only.TryAdd(g, row.Id)) only[g] = null;
                 parts = whole.Where(g => only.TryGetValue(g, out var id) && id is null).ToList();
             }
-            else if (whole.Count > 0)
-            {
-                parts = whole;   // each by guid: (the entry that names it), in pages
-                every = $"; every entry in one call was refused: {why}";
-            }
             else
             {
-                throw new InvalidDataException($"the {TemplateView} view's entries did not read ({why})");
+                // each by guid: (the entry that names it), in pages. Codex R4-07: none when kiln.assets' listing (a failed one throws)
+                // has no part 0 template key: the template set is empty, however many later parts refused the one call
+                parts = whole;
+                every = $"; every entry in one call was refused: {why}";
             }
             var size = Math.Clamp(mapPage, 1, RegistryReads.MaxManyIds);
             for (var at = 0; at < parts.Count; at += size)
