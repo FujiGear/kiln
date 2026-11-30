@@ -873,6 +873,14 @@ def cases(client, server):
             # exclusive sharing: desc+0x17 bit 0 picks CONCURRENT; the targets' word 0x004c leaves +0x17 zero
             self.assertEqual((code[0x30B].mnemonic, code[0x30B].op_str), ("test", "byte ptr [rdi + 0x17], r12b"))
 
+        def test_3_documented_live_client_limits(self):
+            page = (ROOT / "docs/kiln/ui.md").read_text().split("## The player's character in a window", 1)[1].split("## Radial wheel", 1)[0]
+            notes = (ROOT / "docs/kiln/release-notes/0.2.0-dev.32.next-char-preview.md").read_text()
+            for text in (page, notes):
+                self.assertIn("half-rate", text)
+                self.assertIn("another thread", text)
+                self.assertIn("not", text.lower())
+
         def test_3_constants(self):
             self.need_resolution()
             for name, value in CONSTANTS_3.items():

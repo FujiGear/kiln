@@ -1182,7 +1182,7 @@ preview = null;
   `Unavailable` where there is no backend. Drawing a preview that is not `Ready` draws nothing; its place in the layout is
   kept.
 - **Sizes and cost**: 1 to 4096 pixels each way; `UiCharacterPreview.Resize` keeps the object. No preview, no work at all.
-  Each preview renders the character once a frame into its own pictures (two of its size, in the game's own format) and
+  Each preview renders the character at most once a frame into its own pictures (two of its size, in the game's own format) and
   runs its own animation graph. Up to eight previews draw at once; more wait (`Detail` says so) until one is disposed.
   Create, resize, read and dispose on any thread; draw inside Kiln's UI and render callbacks only. Mod unload disposes a
   mod's previews.
@@ -1197,9 +1197,13 @@ engine, a fake GPU and the real bookkeeping; nothing of it has rendered in a run
   equipment screen; a wide or square one may crop or leave space; the picture is not letterboxed.
 - **Colour, alpha and format**: the picture's pixel format is the one the game picks for its own preview (often RGBA8, in
   HDR another); whether its colours, gamma and background transparency look right in Kiln's overlay.
-- **Animation**: the character idles with the game's own animation graph for previews, not the gameplay pose; whether it
-  animates smoothly at your frame rate (a frame the overlay still reads is skipped, never drawn over).
-- **GPU cost**: one more character render per preview per frame, at the size asked for.
+- **Animation**: the character idles with the game's own animation graph for previews, not the gameplay pose. Reuse
+  waits for both engine frames and the overlay's last read, and never overwrites the newest published picture. Skipped
+  recording stages can therefore produce half-rate animation (or slower); its actual smoothness has not been measured.
+- **Present thread**: if the game presents on another thread than the one that recorded the preview, the preview is not
+  drawn: the required submit-before-sampling order is not proven there. Kiln logs why once; the capability can still be
+  available because the Vulkan overlay itself initialized. That case has not been tested in a running game.
+- **GPU cost**: up to one more character render per preview per frame, at the size asked for.
 - **Next to the game's own screens**: the equipment and character customization screens keep their own preview; Kiln's
   is a separate instance. Both open together has not been seen.
 - **Windows and Proton**: the same Vulkan path; seen on neither.
