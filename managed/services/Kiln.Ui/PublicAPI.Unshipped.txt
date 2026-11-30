@@ -1,4 +1,24 @@
 #nullable enable
+Kiln.RenderDraw.Image(Kiln.UiCharacterPreview! preview, float x0, float y0, float x1, float y1, Kiln.Color? tint = null) -> void
+Kiln.UiCharacterPreview
+Kiln.UiCharacterPreview.Detail.get -> string!
+Kiln.UiCharacterPreview.Dispose() -> void
+Kiln.UiCharacterPreview.Frame.get -> ulong
+Kiln.UiCharacterPreview.Height.get -> int
+Kiln.UiCharacterPreview.Reason.get -> uint
+Kiln.UiCharacterPreview.Resize(int width, int height) -> void
+Kiln.UiCharacterPreview.Session.get -> ulong
+Kiln.UiCharacterPreview.State.get -> Kiln.UiCharacterPreviewState
+Kiln.UiCharacterPreview.Width.get -> int
+Kiln.UiCharacterPreviewState
+Kiln.UiCharacterPreviewState.Waiting = 0 -> Kiln.UiCharacterPreviewState
+Kiln.UiCharacterPreviewState.Ready = 1 -> Kiln.UiCharacterPreviewState
+Kiln.UiCharacterPreviewState.Ended = 2 -> Kiln.UiCharacterPreviewState
+Kiln.UiCharacterPreviewState.Failed = 3 -> Kiln.UiCharacterPreviewState
+Kiln.UiCharacterPreviewState.Unavailable = 4 -> Kiln.UiCharacterPreviewState
+Kiln.UiDraw.Image(Kiln.UiCharacterPreview! preview, float width = 0, float height = 0) -> void
+const Kiln.Ui.CharacterPreviewCapability = "ui.character_preview" -> string!
+static Kiln.Ui.CreateCharacterPreview(int width, int height) -> Kiln.UiCharacterPreview!
 Kiln.UiDraw.ItemIconAsShown(Kiln.ItemId item, float size = 0) -> void
 Kiln.UiDraw.ItemIconTrimmedAsShown(Kiln.ItemId item, float size) -> void
 static Kiln.Ui.ItemImageAsShown(Kiln.ItemId item) -> Kiln.UiImage?

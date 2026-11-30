@@ -234,6 +234,17 @@ public sealed unsafe partial class UiDraw
 
     // ---- images, more widgets, looks ----
 
+    /// <summary>Draws a character preview through its kiln.ui image, or nothing before a frame exists. 0 dimensions
+    /// select its requested size scaled by Scale, like the UiImage overload. Since 0.2.0-dev.32.2.</summary>
+    public void Image(UiCharacterPreview preview, float width = 0, float height = 0)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        if (!UiNative.HasGameUi) return;
+        var handle = preview.ImageHandle;
+        if (handle == 0) return;
+        T->Image(handle, width > 0 ? width : preview.Width * Scale, height > 0 ? height : preview.Height * Scale);
+    }
+
     /// <summary>Draws an image (<see cref="Ui.LoadImage(byte[])"/>, or an item's icon from <see cref="Ui.ItemImage"/>); 0 = its
     /// own size (scaled by <see cref="Scale"/>).</summary>
     public void Image(UiImage image, float width = 0, float height = 0)

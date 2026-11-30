@@ -458,6 +458,16 @@ public sealed unsafe class RenderDraw
         return (w, h);
     }
 
+    /// <summary>A character preview stretched over the rectangle through its kiln.ui image handle, or nothing before
+    /// a completed frame exists. Same UVs and tint as the UiImage overload. Since 0.2.0-dev.32.2.</summary>
+    public void Image(UiCharacterPreview preview, float x0, float y0, float x1, float y1, Color? tint = null)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        if (T == null) return;
+        var handle = preview.ImageHandle;
+        if (handle != 0) T->Image(handle, x0, y0, x1, y1, 0, 0, 1, 1, (tint ?? Color.White).Rgba);
+    }
+
     /// <summary>An image (<see cref="Ui.LoadImage(string)"/>, a PNG in your mod, or an item's icon from <see cref="Ui.ItemImage"/>)
     /// stretched over the rectangle. It shows from the frame after it was loaded (an item's icon: its placeholder until then).</summary>
     public void Image(UiImage image, float x0, float y0, float x1, float y1, Color? tint = null)

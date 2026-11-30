@@ -86,6 +86,7 @@ internal static unsafe class UiCaps
                     "kiln.render has no outlines (v1: an older kiln-core)");
         }
         ReportThroughWalls();
+        ReportCharacterPreview();
     }
 
     /// <summary>ui.world_outline.through_walls (0.2.0-dev.30.5): Kiln.Ui's own row for OutlineOptions.ThroughWalls. Kiln.Ui draws
@@ -110,6 +111,16 @@ internal static unsafe class UiCaps
     {
         var (ok, reason, why) = ThroughWallsState();
         Capabilities.Report(Ui.World.ThroughWallsCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
+    }
+
+    private static void ReportCharacterPreview()
+    {
+        var status = PreviewNative.ReadStatus();
+        var installed = status is { Installed: not 0 };
+        var detail = status is { } s ? PreviewNative.DetailOf(in s) : "kiln.preview is missing or incomplete";
+        Capabilities.Report(Ui.CharacterPreviewCapability, installed ? CapabilityState.Available : CapabilityState.Unavailable,
+            installed ? CapabilityReason.None : CapabilityReason.ServiceMissing,
+            installed ? "" : string.IsNullOrEmpty(detail) ? PreviewNative.NoBackend : detail);
     }
 
     // kiln.ui's screen answers "unavailable" exactly when the game-UI integration is off (feature or frame hook)

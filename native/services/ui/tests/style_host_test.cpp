@@ -300,6 +300,26 @@ static std::vector<uint8_t> icon_px(int w, int h, int x0, int y0, int x1, int y1
     return px;
 }
 static void images() {
+    // A preview's stable UI-image handle is a real record, but stays pixel/texture/descriptor-free and draws nothing.
+    const KilnHandle preview = kui::image_create_preview(4, 120, 240);
+    CHECK(preview != 0 && kui::g_images.at(preview)->preview && kui::g_images.at(preview)->rgba.empty());
+    uint32_t pw = 0, ph = 0;
+    CHECK(kui::image_size(preview, &pw, &ph) && pw == 120 && ph == 240);
+    kui::image_preview_resize(preview, 240, 480);
+    CHECK(kui::image_size(preview, &pw, &ph) && pw == 240 && ph == 480);
+    frame([&] {
+        ImGui::Begin("preview");
+        const int vertices = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+        kui::image_draw(preview, 120, 240);
+        CHECK(ImGui::GetWindowDrawList()->VtxBuffer.Size == vertices);
+        ImTextureRef texture;
+        CHECK(!kui::image_texture(preview, &texture)); // kiln.render's existing path also draws nothing
+        ImGui::End();
+    });
+    CHECK(kui::g_images.at(preview)->tex == nullptr); // style frame did not try uploading an empty RGBA buffer
+    const auto pending = kui::g_img_dead.size();
+    kui::image_free(preview);
+    CHECK(kui::g_img_dead.size() == pending && !kui::g_images.count(preview));
     // a 64 x 64 icon whose art is 32 x 48 at (16, 8); one with no art at all; a PNG-less 37 x 23 opaque one
     const auto art = icon_px(64, 64, 16, 8, 48, 56);
     const KilnHandle icon = kui::image_load_rgba(3, art.data(), 64, 64);

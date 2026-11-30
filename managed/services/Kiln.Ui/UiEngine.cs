@@ -78,6 +78,7 @@ internal static unsafe class UiEngine
     private static UiWindow[] _windows = [];
     private static UiScreen[] _screens = [];
     private static readonly List<UiImage> Images = new();
+    private static readonly List<UiCharacterPreview> Previews = new();
     internal static long ScreenOrder;
     private static HudLine[] _hud = [];
     private static (string ModId, Action<UiDraw> Draw, ModContext? Owner, Handle H)[] _configPages = [];
@@ -194,6 +195,25 @@ internal static unsafe class UiEngine
         return ss.Where(s => s.IsOpen && !s.Disposed).OrderBy(s => s.OpenedAt).ToArray();
     }
 
+    internal static void TrackPreview(UiCharacterPreview preview)
+    {
+        try
+        {
+            UiModCalls.Watch(preview.Owner);
+            lock (Previews)
+            {
+                UiModCalls.RequireAlive(preview.Owner);
+                Previews.RemoveAll(p => p.Disposed);
+                Previews.Add(preview);
+            }
+        }
+        catch
+        {
+            preview.Dispose(); // allocation raced owner retirement: never orphan the native handle
+            throw;
+        }
+    }
+
     public static void TrackImage(UiImage img)
     {
         try
@@ -302,6 +322,13 @@ internal static unsafe class UiEngine
             Images.RemoveAll(i => ReferenceEquals(i.Owner, mod));
         }
         foreach (var i in imgs) i.Dispose();
+        UiCharacterPreview[] previews;
+        lock (Previews)
+        {
+            previews = Previews.Where(p => ReferenceEquals(p.Owner, mod)).ToArray();
+            Previews.RemoveAll(p => ReferenceEquals(p.Owner, mod));
+        }
+        foreach (var p in previews) p.Dispose();
         UiWheel.RemoveOwnedBy(mod);
         UiThemes.RemoveOwnedBy(mod);
         Ui.Menus.RemoveOwnedBy(mod);

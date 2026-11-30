@@ -35,6 +35,7 @@
 #include "text_style.h"
 #include "image_budget.h"
 #include "image_rect.h"
+#include "character_preview.h"
 #include "look_palette.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_types.h"
@@ -1172,6 +1173,7 @@ struct Image {
     bool dead;
     bool failed = false;  // uploaded without a descriptor set (image_budget.h): never drawn
     img::Rect opaque{};   // its opaque bounds, found when loaded (image_rect.h): trimmed draws, image_opaque_rect
+    bool preview = false; // kiln.preview's image-source record: never upload an empty pixel buffer
 };
 std::mutex g_img_mu;
 std::unordered_map<KilnHandle, Image*> g_images;
@@ -1484,6 +1486,24 @@ static bool image_room_locked() {
     return false;
 }
 
+// A kiln.preview image is a real image-table record, but has no pixels or GPU resource until a backend publishes one.
+KilnHandle image_create_preview(KilnOwner owner, uint32_t w, uint32_t h) {
+    auto* image = new Image{next_handle(), owner, nullptr, {}, static_cast<int>(w), static_cast<int>(h), true, false};
+    image->preview = true;
+    std::lock_guard lk(g_img_mu);
+    g_images[image->handle] = image;
+    return image->handle;
+}
+
+void image_preview_resize(KilnHandle h, uint32_t w, uint32_t height) {
+    std::lock_guard lk(g_img_mu);
+    const auto it = g_images.find(h);
+    if (it != g_images.end() && it->second->preview) {
+        it->second->w = static_cast<int>(w);
+        it->second->h = static_cast<int>(height);
+    }
+}
+
 KilnHandle image_load(KilnOwner owner, const void* png, size_t len) {
     if (!png || len < 8 || len > (64u << 20)) return 0;
     {
@@ -1627,7 +1647,8 @@ void image_free(KilnHandle h) {
     auto it = g_images.find(h);
     if (it == g_images.end()) return;
     it->second->dead = true;
-    g_img_dead.push_back(it->second);
+    if (it->second->preview && !it->second->tex) delete it->second; // no GPU use to drain, even if the overlay never draws
+    else g_img_dead.push_back(it->second);
     g_images.erase(it);
 }
 

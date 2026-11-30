@@ -46,6 +46,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/image_re
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" -I"$here/../../../core/abi" \
     "$here/outline_test.cpp" -o "$out/outline_test"
 "$out/outline_test"
+# kiln.preview's pure lifetime core and NULL-backend service: Linux host only, no game/GPU/Wine.
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/../../../core/abi" \
+    "$here/character_preview_test.cpp" -o "$out/character_preview_test"
+"$out/character_preview_test"
 # Game text styles: pure byte-fixture decode, UTF-8 casing, tracking, scaling and ordered draw passes.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \
     "$here/text_style_test.cpp" -o "$out/text_style_test"
