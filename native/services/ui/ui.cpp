@@ -33,6 +33,7 @@
 #include "ini_file.h"
 #include "draw_slots.h"
 #include "ui_text.h"
+#include "theme.h"
 
 namespace kui {
 
@@ -903,6 +904,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->register_service(owner, KilnStr{KILN_UI_BLOCKS_SERVICE, sizeof(KILN_UI_BLOCKS_SERVICE) - 1}, &kBlocksTable);
     // input a plugin owns from press to release, and the controllers' view (0.2.0-dev.31.13, input_own.cpp)
     api->register_service(owner, KilnStr{KILN_UI_INPUT_SERVICE, sizeof(KILN_UI_INPUT_SERVICE) - 1}, input_table());
+    // the game-look UI's foundation: tokens, scale, the game's art and sounds (kiln_ui_theme.h, theme.cpp)
+    api->register_service(owner, KilnStr{KILN_UI_THEME_SERVICE, sizeof(KILN_UI_THEME_SERVICE) - 1}, theme_table());
     const auto result = api->register_service(owner, KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, &kTable);
     if (!overlay_drawing_on()) report_drawing_off(g_overlay_reason);
     return result;

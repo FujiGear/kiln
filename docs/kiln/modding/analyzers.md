@@ -930,6 +930,24 @@ new; the registry stage that reads and edits through them is not wired yet. The 
 A registry leaves experimental when its schema is marked stable; until then field names and types can still change. The
 guide: [registries/README.md](registries/README.md).
 
+<a id="kilnx033"></a>
+## KILNX033: the game-look UI foundation
+**What.** The code uses the foundation of Kiln's game-look UI (Kiln.Ui): `UiGameLook` (tokens, the one UI scale, the
+game's UI art by field name, the game's UI sounds), `UiTokens` / `UiTokenOverride`, `UiDraw.TokenOverride`,
+`UiDraw.TokenLook`, `UiDraw.NineSlice`, `UiDraw.NineSliceImage`, `UiDraw.StyledText`, the `GameTextStyle.Ui*` type styles
+and `UiFont.GameItalic` / `GameBoldItalic`. They are `[Experimental("KILNX033")]` while the in-game UI redesign lands:
+names and token sets can still change.
+
+**Since when.** 0.2.0-dev.32.2.
+
+**Fix.** Opt in once in the mod's project file:
+
+```xml
+<PropertyGroup>
+  <NoWarn>$(NoWarn);KILNX033</NoWarn>
+</PropertyGroup>
+```
+
 ---
 
 <a id="kiln194"></a>
