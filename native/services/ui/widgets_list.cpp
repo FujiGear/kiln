@@ -930,7 +930,7 @@ HintLook measure_hint(const w::Env& e, const KilnUiHint& h, const KilnUiWidgetsI
         a.size = sizeof a;
         if (button < 0) {
             k.glyph_w = k.glyph_h = 0;  // an action with no button: its words only
-        } else if (theme_table()->pad_glyph(L::pad_family(in.glyphs), static_cast<uint32_t>(button), &a) == KILN_OK &&
+        } else if (theme_table()->pad_glyph(L::kHintPadFamily, static_cast<uint32_t>(button), &a) == KILN_OK &&
                    a.state == KILN_UI_ART_READY && a.image && a.width && a.height) {
             k.glyph = a.image;  // the glyph's own shape: shoulder buttons are wider than face buttons
             k.glyph_w = std::round(k.glyph_h * std::clamp(static_cast<float>(a.width) / static_cast<float>(a.height), 0.5f, 2.5f));

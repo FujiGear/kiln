@@ -239,6 +239,14 @@ void scene_library_draw(int which, const LibraryScene& sc) {
     };
     LW()->place(LX(72 + 360), LY(996), LX(1848), LY(1080));  // the footer's free part: 360 units past the inset
     LW()->hint_bar(sc.pad ? pad : kb, sc.pad ? 8 : 7);
+    if (sc.pad)  // the pad glyphs are asked for by the hint bar's first frame: the picture waits for them
+        for (const KilnUiHint& h : pad) {
+            KilnUiArt a{};
+            a.size = sizeof a;
+            const int32_t b = L::hint_pad_button(h.action);
+            if (b >= 0 && T()->pad_glyph(L::kHintPadFamily, static_cast<uint32_t>(b), &a) == KILN_OK && a.state == KILN_UI_ART_LOADING)
+                g_scene_loading = true;
+        }
 
     // the library book: the list surface's gradient, its edge
     ImGui::SetCursorScreenPos(ImVec2(LX(356), LY(154)));

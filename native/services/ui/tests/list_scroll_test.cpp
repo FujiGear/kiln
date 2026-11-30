@@ -338,22 +338,24 @@ static void legends() {
     CHECK(uv[1] == 0 && uv[7] == 0 && uv[3] == 1 && uv[5] == 1);  // left corners at the apex edge
 }
 
-// The hint bar's pad glyphs are the game's pictures by button (kiln.ui.theme pad_glyph), mapped from the hint actions as
-// kiln_ui_theme.h documents.
+// The hint bar's pad glyphs are the game's pictures by button (kiln.ui.theme pad_glyph, the current family), mapped from
+// the hint actions as kiln_ui_theme.h documents.
 static void pad_glyphs() {
     CHECK(L::hint_pad_button(KILN_UI_HINT_CONFIRM) == KILN_UI_PAD_FACE_BOTTOM && L::hint_pad_button(KILN_UI_HINT_BACK) == KILN_UI_PAD_FACE_RIGHT);
     CHECK(L::hint_pad_button(KILN_UI_HINT_ALT) == KILN_UI_PAD_FACE_LEFT && L::hint_pad_button(KILN_UI_HINT_SEARCH) == KILN_UI_PAD_FACE_TOP);
     CHECK(L::hint_pad_button(KILN_UI_HINT_PREV) == KILN_UI_PAD_SHOULDER_LEFT && L::hint_pad_button(KILN_UI_HINT_NEXT) == KILN_UI_PAD_SHOULDER_RIGHT);
     CHECK(L::hint_pad_button(KILN_UI_HINT_LT) == KILN_UI_PAD_TRIGGER_LEFT && L::hint_pad_button(KILN_UI_HINT_RT) == KILN_UI_PAD_TRIGGER_RIGHT);
-    CHECK(L::hint_pad_button(KILN_UI_HINT_MOVE) == KILN_UI_PAD_DPAD && L::hint_pad_button(KILN_UI_HINT_SCROLL) == KILN_UI_PAD_RSTICK_VERTICAL);
+    CHECK(L::hint_pad_button(KILN_UI_HINT_MOVE) == KILN_UI_PAD_DPAD && L::hint_pad_button(KILN_UI_HINT_SCROLL) == KILN_UI_PAD_RIGHT_STICK);  // plate 12: the plain stick
     CHECK(L::hint_pad_button(KILN_UI_HINT_MENU) == KILN_UI_PAD_MENU && L::hint_pad_button(KILN_UI_HINT_VIEW) == KILN_UI_PAD_VIEW);
     // every action has a picture, nothing past them does
     for (uint32_t a = 0; a < KILN_UI_HINT_COUNT; ++a)
         CHECK(L::hint_pad_button(a) >= 0 && L::hint_pad_button(a) < KILN_UI_PAD_BUTTON_COUNT);
     CHECK(L::hint_pad_button(KILN_UI_HINT_COUNT) == -1 && L::hint_pad_button(0xffffffffu) == -1);
-    CHECK(L::pad_family(KILN_UI_PAD_GLYPHS_XBOX) == KILN_UI_PAD_XBOX && L::pad_family(KILN_UI_PAD_GLYPHS_PLAYSTATION) == KILN_UI_PAD_PLAYSTATION);
-    CHECK(L::pad_family(KILN_UI_PAD_GLYPHS_SWITCH) == KILN_UI_PAD_SWITCH && L::pad_family(KILN_UI_PAD_GLYPHS_AUTO) == KILN_UI_PAD_XBOX);
-    CHECK(L::pad_family(99) == KILN_UI_PAD_XBOX);
+    // the hints ask for the family drawn now (pad_glyph resolves it); the two headers' family numbers agree
+    constexpr auto u = [](auto v) { return static_cast<uint32_t>(v); };
+    static_assert(u(KILN_UI_PAD_CURRENT) == u(KILN_UI_PAD_GLYPHS_AUTO) && u(KILN_UI_PAD_XBOX) == u(KILN_UI_PAD_GLYPHS_XBOX) &&
+                  u(KILN_UI_PAD_PLAYSTATION) == u(KILN_UI_PAD_GLYPHS_PLAYSTATION) && u(KILN_UI_PAD_SWITCH) == u(KILN_UI_PAD_GLYPHS_SWITCH));
+    CHECK(L::kHintPadFamily == KILN_UI_PAD_CURRENT);
 }
 
 int main() {

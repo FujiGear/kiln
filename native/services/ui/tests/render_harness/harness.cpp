@@ -211,17 +211,22 @@ void frame(F scene) {
     update_textures(ImGui::GetDrawData());
 }
 
+// A scene's own art that is still loading this frame (art asked for by path, such as the hint bar's pad glyphs: the theme's
+// counts cover Kiln's names only). The scene sets it each frame; render() waits for it too.
+bool g_scene_loading = false;
+
 // Runs frames until the game data the scene uses is in (fonts, art), then the last frame into the picture.
 template <class F>
 void render(F scene) {
     const uint64_t start = kui::now_ms();
     for (int i = 0; i < 2000; ++i) {
+        g_scene_loading = false;
         frame(scene);
         KilnUiThemeStatus st{};
         st.size = sizeof st;
         T()->status(&st);
         const bool fonts = (st.game_fonts & 1) || G().fonts.empty();
-        const bool art = st.data_state == 3 || (st.art_ready + st.art_missing >= KILN_UI_ART_COUNT);
+        const bool art = st.data_state == 3 || (st.art_ready + st.art_missing >= KILN_UI_ART_COUNT && !g_scene_loading);
         if (fonts && art && i > 12) break;
         if (kui::now_ms() - start > 20000) {
             std::fprintf(stderr, "harness: game data still loading after 20 s; rendering what there is\n");
