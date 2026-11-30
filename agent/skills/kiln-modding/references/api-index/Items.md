@@ -436,7 +436,7 @@ enum: Unknown, Player, Npc, PlayerStorage, ProductionStation, BaseStorage
 - `InventorySlot(SlotId Slot, ItemId Item, int Count, EntityId ItemEntity, int Level, ItemRarity? Rarity, InventoryCategory Category, int Link, bool IsGear, bool IsEquipped, bool IsBroken, ushort ItemState)`
 - `Category { get; init; } -> InventoryCategory` — The category of the inventory link the slot sits in.
 - `Count { get; init; } -> int` — How many of it are in the slot.
-- `DisplayName { get; } -> string` `0.2.32` — The name players see for the slot's item, as `ItemInfo.DisplayName` gives it; "Empty" for a slot without an item.
+- `DisplayName { get; } -> string` `0.2.32` — The name players see in the slot: the `ItemInfo.DisplayName` chain's name of `InventorySlot.ShownItem` (since...
 - `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `InventorySlot.DisplayName` comes from (`DisplayNameSource.Derived` for an empty slot too).
 - `IsBroken { get; init; } -> bool` — True when the item is broken (no durability left).
 - `IsEmpty { get; } -> bool` — True when the slot holds no item or a count of 0.
@@ -449,6 +449,7 @@ enum: Unknown, Player, Npc, PlayerStorage, ProductionStation, BaseStorage
 - `Link { get; init; } -> int` — The index of that link in the owner's inventory setup.
 - `Rarity { get; init; } -> ItemRarity?` — The item's rarity; null when the game reports none for the slot.
 - `Ref { get; init; } -> ItemInstanceRef` — The item in this slot as one particular item, with the stamp kiln.items gave it at this read: equal to the `Ref` of...
+- `ShownItem { get; } -> ItemId` `upcoming` — The item the game shows in this slot (since 0.2.0-dev.32): `InventorySlot.Item`, except in a building tool's slot...
 - `Slot { get; init; } -> SlotId` — The slot (inventory entity and index).
 
 ## InventorySnapshotToken `0.2.4` — An opaque snapshot of a player's inventory that a set change is checked against (kiln.items keeps the snapshot; this is its name).
@@ -516,6 +517,7 @@ enum: Customization, Equipment, Weapons, Tools, Instrument, FishingRod, BuildToo
 - `MaxStack { get; init; } -> int` — How many fit in one stack.
 - `Name { get; init; } -> string` — The game's debug name, e.g. `Material_T1_Wood_Logs`.
 - `Rarity { get; init; } -> ItemRarity` — The item definition's rarity.
+- `ShownAs { get; } -> ItemId` `upcoming` — The item the game shows for this one in an inventory, a tooltip and the hotbar (since 0.2.0-dev.32): `ItemInfo.Id`...
 
 ## ItemInstanceExtensions — Where an `ItemInstanceRef` is (capability `items.instances`).
 - `static Location(this ItemInstanceRef item) -> ItemLocation?` — Where the item is now; null when it is gone or the ref is stale (the id now names another item entity).
@@ -600,6 +602,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static SetPower(ItemInstanceRef item, double scale) -> GearValuesResult` `0.2.12` — Multiplies one item's power: the damage of its swings, shots and casts (the game computes an item's power when an...
 - `static SetRarity(ItemInstanceRef item, ItemRarity rarity, GearWriteOptions? options = null) -> Task<GearResult>` `0.2.12` — Sets an item's rarity in place: the same item entity, its item data and affixes stay on it.
 - `static SetToolWearPerDebit(ItemId tool, int perDebit) -> ToolWearResult` `0.2.3` — Sets what each of the game's debits costs `tool`: a hit that debits the weapon, a projectile spawned with it.
+- `static ShownAs(ItemId item) -> ItemId` `upcoming` — The item the game shows for `item` in an inventory, a tooltip and the hotbar (since 0.2.0-dev.32): the item itself...
 - `static Status() -> ItemsServiceStatus?` — The service's state, or null when it is not loaded.
 - `static Status3() -> ItemsV3Status?` — The v3 parts' state (moves, names, transfer hooks, counters), or null on an older runtime.
 - `static Take(EntityId target, ItemId item, int count = 1, SlotId? from = null, bool exactSlot = false, EntityId? itemEntity = null, bool dryRun = false) -> Task<ItemsResult>` — Takes `count` x `item` out of `target`'s inventory, all or nothing.
