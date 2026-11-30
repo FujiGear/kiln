@@ -24,6 +24,7 @@ public sealed unsafe class ThemeTests : IDisposable
     private static ulong _lastImage;
     private static (uint Style, float X, float Y, string Text, float Size, uint Flags, uint Layer) _lastText;
     private static bool _pushOk = true;
+    private static bool _quiet;  // the fake records nothing (the allocation test measures Kiln.Ui's side only)
 
     public ThemeTests() => Install(present: true);
 
@@ -77,7 +78,7 @@ public sealed unsafe class ThemeTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Tokens(ThemeNative.Tokens* t)
     {
-        Calls.Add("tokens");
+        if (!_quiet) Calls.Add("tokens");
         var d = UiGameLook.Defaults();
         d.Colors[(int)UiToken.Panel] = 0x102030ff;
         d.TextScale = 1.2f;
@@ -148,7 +149,7 @@ public sealed unsafe class ThemeTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int ArtPath(NativeStr path, ThemeNative.Art* a)
     {
-        Calls.Add("art_path " + Str(path));
+        if (!_quiet) Calls.Add("art_path " + Str(path));
         a->State = 0;
         return 0;
     }
@@ -177,7 +178,7 @@ public sealed unsafe class ThemeTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int PadGlyph(uint family, uint button, ThemeNative.Art* a)
     {
-        Calls.Add($"pad {family} {button}");
+        if (!_quiet) Calls.Add($"pad {family} {button}");
         if (family >= 3 || button >= 25) return 2;
         a->State = 2;
         a->Image = 7000 + family * 100 + button;
@@ -377,6 +378,61 @@ public sealed unsafe class ThemeTests : IDisposable
         Assert.Equal((64, 64), (lb.Width, lb.Height));
         Assert.Contains("pad 1 4", Calls);
         Assert.Null(UiGameLook.PadGlyph((UiPadFamily)3, UiPadButton.FaceBottom));
+    }
+
+    // Pages read tokens, the scale and art every frame: in a steady state that allocates nothing.
+    [Fact]
+    public void Per_frame_reads_allocate_nothing()
+    {
+        void ReadAll()
+        {
+            var t = UiGameLook.Tokens;
+            _ = t[UiToken.Gold];
+            _ = t.Metric(UiMetric.LibraryRow);
+            _ = t.TypeOf(GameTextStyle.UiBody);
+            _ = UiGameLook.Scale;
+            _ = UiGameLook.Art(UiArt.Button);
+            _ = UiGameLook.Art(UiArt.FrameFull);
+            _ = UiGameLook.PadGlyph(UiPadFamily.Xbox, UiPadButton.ShoulderLeft);
+            _ = UiGameLook.ArtAt("inputAssets.mouseHints.left");
+        }
+        _quiet = true;
+        try
+        {
+            for (var i = 0; i < 10; i++) ReadAll();  // warm: the first reads make the cached objects
+            var first = UiGameLook.Tokens;
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1000; i++) ReadAll();
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(0, allocated);
+            Assert.Same(first, UiGameLook.Tokens);                         // the same set: the same object
+            Assert.Same(UiGameLook.Art(UiArt.Button), UiGameLook.Art(UiArt.Button));
+        }
+        finally
+        {
+            _quiet = false;
+        }
+    }
+
+    [Fact]
+    public void A_changed_token_set_is_a_new_object_and_the_old_one_comes_back()
+    {
+        _quiet = true;
+        try
+        {
+            var a = UiGameLook.Tokens;
+            Install(present: false);  // the defaults: another set
+            var b = UiGameLook.Tokens;
+            Assert.NotSame(a, b);
+            Assert.NotEqual(a[UiToken.Panel], b[UiToken.Panel]);
+            Install(present: true);
+            _quiet = true;
+            Assert.Same(a, UiGameLook.Tokens);  // still among the thread's recent sets
+        }
+        finally
+        {
+            _quiet = false;
+        }
     }
 
     private static string? FindHeader()

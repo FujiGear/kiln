@@ -256,6 +256,14 @@ public sealed unsafe class UiTokens
 
     internal UiTokens(in ThemeNative.Tokens t) => _t = t;
 
+    internal ReadOnlySpan<byte> Bytes
+    {
+        get
+        {
+            fixed (ThemeNative.Tokens* p = &_t) return new ReadOnlySpan<byte>(p, sizeof(ThemeNative.Tokens));
+        }
+    }
+
     /// <summary>A colour token.</summary>
     public Color this[UiToken token]
     {
@@ -694,7 +702,8 @@ public static unsafe class UiGameLook
     public static bool Available => ThemeNative.Available;
 
     /// <summary>The tokens in effect (any thread; inside a draw callback with its <see cref="UiDraw.TokenOverride"/>).
-    /// Kiln's defaults when kiln.ui.theme is not here.</summary>
+    /// Kiln's defaults when kiln.ui.theme is not here. Cheap to ask every frame: it allocates nothing while the tokens are
+    /// one of the last few sets this thread saw (a player setting or an override makes a new set once).</summary>
     [AnyThread]
     public static UiTokens Tokens
     {
@@ -703,7 +712,31 @@ public static unsafe class UiGameLook
             var t = new ThemeNative.Tokens { Size = (uint)sizeof(ThemeNative.Tokens) };
             var table = ThemeNative.T;
             if (table == null || table->GetTokens(&t) != 0) t = Defaults();
-            return new UiTokens(t);
+            return TokenCache.Get(t);
+        }
+    }
+
+    // The token sets a thread saw last, compared by content (744 bytes): a frame's draws alternate between a few sets (the
+    // default, a window's override), so each is made once, not per call.
+    private static class TokenCache
+    {
+        private const int Slots = 6;
+        [ThreadStatic] private static UiTokens?[]? _sets;
+        [ThreadStatic] private static int _next;
+
+        public static UiTokens Get(in ThemeNative.Tokens t)
+        {
+            var sets = _sets ??= new UiTokens?[Slots];
+            fixed (ThemeNative.Tokens* p = &t)
+            {
+                var now = new ReadOnlySpan<byte>(p, sizeof(ThemeNative.Tokens));
+                foreach (var s in sets)
+                    if (s != null && now.SequenceEqual(s.Bytes)) return s;
+            }
+            var made = new UiTokens(t);
+            sets[_next] = made;
+            _next = (_next + 1) % Slots;
+            return made;
         }
     }
 
@@ -727,9 +760,9 @@ public static unsafe class UiGameLook
     public static UiGameArt? Art(UiArt art)
     {
         var table = ThemeNative.T;
-        if (table == null) return null;
+        if (table == null || (uint)art >= (uint)ArtCache.Length) return null;
         var a = new ThemeNative.Art { Size = (uint)sizeof(ThemeNative.Art) };
-        return table->GetArt((uint)art, &a) == 0 ? Wrap(a, art.ToString()) : null;
+        return table->GetArt((uint)art, &a) == 0 ? Cached(ref ArtCache[(int)art], a, ArtNames[(int)art]) : null;
     }
 
     /// <summary>Any texture field of the game's UI configuration by its path, a UiTexture or a UiNineSliceTexture
@@ -742,7 +775,14 @@ public static unsafe class UiGameLook
         var table = ThemeNative.T;
         if (table == null) return null;
         var a = new ThemeNative.Art { Size = (uint)sizeof(ThemeNative.Art) };
-        return table->GetArtPath(Utf8.Of(path), &a) == 0 ? Wrap(a, path) : null;
+        if (table->GetArtPath(Utf8.Of(path), &a) != 0) return null;
+        lock (PathCache)
+        {
+            PathCache.TryGetValue(path, out var cached);
+            var art = Cached(ref cached, a, path);
+            if (!ReferenceEquals(art, cached) || !PathCache.ContainsKey(path)) PathCache[path] = art;
+            return art;
+        }
     }
 
     /// <summary>The game's own picture of a controller button for a family: what its hint bars show. Every button
@@ -752,8 +792,10 @@ public static unsafe class UiGameLook
     {
         var table = ThemeNative.T;
         if (table == null || table->Header.Size < (uint)sizeof(ThemeNative.Table) || table->GetPadGlyph == null) return null;
+        if ((uint)family >= 3 || (uint)button >= 25) return null;
         var a = new ThemeNative.Art { Size = (uint)sizeof(ThemeNative.Art) };
-        return table->GetPadGlyph((uint)family, (uint)button, &a) == 0 ? Wrap(a, $"{family}.{button}") : null;
+        var i = (int)family * 25 + (int)button;
+        return table->GetPadGlyph((uint)family, (uint)button, &a) == 0 ? Cached(ref PadCache[i], a, PadNames[i]) : null;
     }
 
     /// <summary>Plays one of the game's own UI sounds on its Ui scene (the player's UI volume applies). False when the
@@ -785,6 +827,27 @@ public static unsafe class UiGameLook
         var p = new ThemeNative.Player { Size = (uint)sizeof(ThemeNative.Player), TextScale = textScale, Sounds = sounds ? 1u : 0u,
             ReducedMotion = reducedMotion ? 1u : 0u };
         return table->SetPlayer(&p) == 0;
+    }
+
+    // One UiGameArt per field, made again only when what the native side answers changes (loading to ready), so asking
+    // every frame allocates nothing. Reference writes are atomic: a race makes an equal object twice, nothing worse.
+    private static readonly UiGameArt?[] ArtCache = new UiGameArt?[Enum.GetValues<UiArt>().Length];
+    private static readonly string[] ArtNames = Enum.GetNames<UiArt>();
+    private static readonly UiGameArt?[] PadCache = new UiGameArt?[3 * 25];
+    private static readonly string[] PadNames = Enumerable.Range(0, 3 * 25)
+        .Select(i => $"{(UiPadFamily)(i / 25)}.{(UiPadButton)(i % 25)}").ToArray();
+    private static readonly Dictionary<string, UiGameArt> PathCache = new(StringComparer.Ordinal);
+
+    private static UiGameArt Cached(ref UiGameArt? slot, in ThemeNative.Art a, string path)
+    {
+        var c = Volatile.Read(ref slot);
+        fixed (ThemeNative.Art* p = &a)
+            if (c != null && (uint)c.State == Math.Min(a.State, 3u) && c.Handle == (a.State == 2 ? a.Image : 0) && c.Width == (int)a.Width &&
+                c.Height == (int)a.Height && c.Border == (p->Border[0], p->Border[1], p->Border[2], p->Border[3]))
+                return c;
+        var made = Wrap(a, path);
+        Volatile.Write(ref slot, made);
+        return made;
     }
 
     private static UiGameArt Wrap(in ThemeNative.Art a, string path)
