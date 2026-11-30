@@ -329,6 +329,9 @@ internal static unsafe class UiEngine
         lock (Toasts) demand += (uint)Toasts.Count;
         demand += (uint)FrameHandlers.Count;
         demand += SfiSafetyNotice.Demand;
+        // kiln.screen's backdrop, asked for by Kiln.Ui: one more frame after the last window or the menu closes, which lets go of it
+        // (kiln.ui draws no frame without demand, and the backdrop would stay on the world with nothing open)
+        if (UiBackdrop.Holding) demand++;
         demand += (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
         var hover = (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
         if (hover != _lastHover && UiNative.HasGameUi)
@@ -373,11 +376,13 @@ internal static unsafe class UiEngine
         // the Kiln menu: inside the game's main menu (the game page), or the full-display mod manager over the game; an
         // older kiln.ui without the layout calls keeps the small window
         var page = _pageHost ? GamePageHost.Read() ?? default : default;
+        var host = MenuHosts.Choose(f.MenuOpen != 0, page);
+        UiBackdrop.Frame(WantsBackdrop(host));  // the world behind Kiln's menu and windows, before anything is drawn
         ShroudlinkMenu.BeginFrame();
         var menuCompleted = false;
         try
         {
-            switch (MenuHosts.Choose(f.MenuOpen != 0, page))
+            switch (host)
             {
                 case MenuHost.GamePage:
                     GamePageHost.Draw(ui, page);
@@ -565,13 +570,23 @@ internal static unsafe class UiEngine
         if (!open) w.SetOpenFromUi(false);
     }
 
+    /// <summary>Kiln's menu over the game, a screen that dims its background or a window that takes input is open: the world behind
+    /// is calmed (UiBackdrop).</summary>
+    internal static bool WantsBackdrop(MenuHost host)
+    {
+        if (host == MenuHost.Standalone) return true;
+        lock (Lock) return UiBackdrop.Wanted(_windows, _screens);
+    }
+
     internal static void DrawScreens(UiDraw ui)
     {
         UiScreen[] ss;
         lock (Lock) ss = _screens;
         var open = ss.Where(s => s.IsOpen && !s.Disposed).OrderBy(s => s.OpenedAt).ToArray();
         if (open.Length == 0) return;
-        if (open.Any(s => s.Options.DimBackground))
+        // Kiln's plain layer where the backdrop is not drawn (UiBackdrop.FlatDim), and always behind a screen of a mod made before the
+        // backdrop that dims its background (as it was made)
+        if (open.Any(s => s.Options.DimBackground && (UiBackdrop.FlatDim || UiBackdrop.KeepsOwnDim(s))))
         {
             // a full-screen, input-less window behind the screens, in the player's look (lighter when it is translucent)
             ui.NextWindowPos(0, 0, 1);
