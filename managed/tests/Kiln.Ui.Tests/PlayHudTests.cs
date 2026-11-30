@@ -69,12 +69,26 @@ public sealed unsafe class PlayHudTests : IDisposable
         { GameUiState.Play, HudScreen.InGameMenu },
         { GameUiState.Play, HudScreen.Backpack },
         { GameUiState.Play, HudScreen.PlayerCrafting },
+        { GameUiState.Play, HudScreen.StationBasedCrafting },
+        { GameUiState.Play, HudScreen.NpcCrafting },
+        { GameUiState.Play, HudScreen.FactoryCrafting },
+        { GameUiState.Play, HudScreen.Character },
+        { GameUiState.Play, HudScreen.CharacterCustomization },
+        { GameUiState.Play, HudScreen.Journal },
+        { GameUiState.Play, HudScreen.SkillTree },
+        { GameUiState.Play, HudScreen.SkillTreeRespec },
         { GameUiState.Play, HudScreen.StorageChest },
+        { GameUiState.Play, HudScreen.ReadOnlyLootChest },
+        { GameUiState.Play, HudScreen.CommerceProductChest },
         { GameUiState.Play, HudScreen.NpcDialog },
         { GameUiState.Play, HudScreen.SystemMenu },
         { GameUiState.Play, HudScreen.SettingsMenu },
+        { GameUiState.Preload, HudScreen.Invalid },
         { GameUiState.PreGame, HudScreen.Invalid },
         { GameUiState.Load, HudScreen.Invalid },
+        { GameUiState.LoreIntro, HudScreen.Invalid },
+        { GameUiState.LoreOutro, HudScreen.Invalid },
+        { GameUiState.Credits, HudScreen.Invalid },
     };
 
     [Theory]
@@ -93,6 +107,9 @@ public sealed unsafe class PlayHudTests : IDisposable
         Assert.Equal(0, hidden);
         Assert.Equal(measured, measuredHidden);  // a layout computed from it does not change
         Assert.Equal(4, DrawAll(ev, ev.Draw).Submitted);
+        var always = new HudLine("fps", HudAnchor.TopLeft, null);
+        var hudOnly = new HudLine("hp", HudAnchor.TopLeft, null) { PlayHudOnly = true };
+        Assert.Equal([always], UiEngine.HudShown([always, hudOnly], ev.Screen));
     }
 
     public static TheoryData<GameUiState, HudScreen> Drawn => new()
