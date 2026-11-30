@@ -862,6 +862,7 @@ public sealed class DisableAsksTests : IDisposable
         ConfirmPanel.Choose(false);  // Keep enabled
         Assert.Equal(0, switched);
         PageMods.AskThen(PageMods.ModAsk.Disable, "Busy Hands", () => switched++);
+        Assert.NotNull(ConfirmPanel.Current);  // the panel shows it (as its frame does), then the player answers
         ConfirmPanel.Choose(true);   // Disable mod
         Assert.Equal(1, switched);
     }

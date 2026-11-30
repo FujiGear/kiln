@@ -9,7 +9,7 @@ using System.Runtime.CompilerServices;
 
 namespace Kiln.UiPreview;
 
-internal static class PlatesConfirm
+internal static unsafe class PlatesConfirm
 {
     [ModuleInitializer]
     internal static void Register() => PlateScenes.Use("confirm", "C5", Scene);

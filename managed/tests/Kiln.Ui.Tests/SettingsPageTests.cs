@@ -1062,6 +1062,7 @@ public sealed class ResetAsksTests : IDisposable
         ConfirmPanel.Choose(false);
         Assert.Equal(0, reset);
         page.AskReset("Flame Altars", () => reset++);
+        Assert.NotNull(ConfirmPanel.Current);  // the panel shows it (as its frame does), then the player answers
         ConfirmPanel.Choose(true);
         Assert.Equal(1, reset);
     }
