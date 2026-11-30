@@ -78,6 +78,20 @@ public sealed class VillagerFollowAimTests
     }
 
     [Fact]
+    public void A_standing_target_whose_position_drifts_a_little_does_not_restart_the_path()
+    {
+        // a standing player's (or creature's) position moves by a hair from one look to the next: no new walk each time
+        var (w, f, v) = Setup();
+        f.Follow(v, Player, 1, 40, owner: null);
+        Look(w, f, 0, 10);
+        for (var i = 1; i <= 6; i++) Look(w, f, 7.2, 10 + (i % 2 == 0 ? 0.001 : 0.02));
+        Assert.Single(GoTos(w));
+        // a real step on (more than a drift, less than ReAimMetres) at his aim, the target still beyond distance: aimed again
+        Look(w, f, 7.2, 11);
+        Assert.Equal($"goto 2001 {At(11)}", GoTos(w)[^1]);
+    }
+
+    [Fact]
     public void He_is_aimed_again_at_most_every_half_second()
     {
         var (w, f, v) = Setup();

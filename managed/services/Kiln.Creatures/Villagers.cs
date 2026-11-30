@@ -314,8 +314,9 @@ public sealed record VillagerFollowOptions
     public double? StartDistance { get; init; }
 
     /// <summary>While he walks, his GoTo is aimed again at where the target is now (default true; since 0.2.0-dev.32, Follow
-    /// too): when the target has gone on 2 m from his last aim, or he reaches his aim while the target is still farther
-    /// than <see cref="Distance"/>, at most every half second, so he does not stop at an old point and wait. Each one is
+    /// too): when the target has gone on 2 m from his last aim, or he reaches his aim while the target, half a metre or
+    /// more from it, is still farther than <see cref="Distance"/>, at most every half second, so he does not stop at an
+    /// old point and wait (a target that stands gets no new walk). Each one is
     /// the game's GoTo and a new path for him. False: the follow of before 0.2.0-dev.32 (a GoTo once a second while the
     /// target is farther than <see cref="StartDistance"/>).</summary>
     public bool ReAim { get; init; } = true;
