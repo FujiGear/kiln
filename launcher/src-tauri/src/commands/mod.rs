@@ -82,6 +82,7 @@ pub const NAMES: &[&str] = &[
     "notices_shown",
     "library_list",
     "library_detect",
+    "library_icon",
     "library_import",
     "library_remove",
     "library_remove_many",

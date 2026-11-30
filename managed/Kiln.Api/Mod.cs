@@ -121,6 +121,14 @@ public sealed record ModInfo(string Id, string Name, string Version, string Dire
     /// its own Steam peer message leases (<c>SteamMessages.Open</c> in Kiln.Network refuses every other mod). Since
     /// 0.2.0-dev.30.3.</summary>
     public bool SteamMessages { get; init; }
+
+    /// <summary>The full path of the icon the mod's <c>kiln.mod.json</c> names (<c>"icon"</c>, a PNG in the mod folder:
+    /// 256 x 256 px, sRGB, the silhouette inside the middle 214 x 214 px); null when it names none or a path Kiln does not
+    /// read (a warning in kiln.log says why). Whether the file is there and readable is not checked here: Kiln.Ui's
+    /// <c>ModIcons</c> reads it and gives the default emblem of the mod's engine for a missing or unreadable file, as
+    /// Kiln's menus and the launcher show it. Since 0.2.0-dev.32.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033")]
+    public string? Icon { get; init; }
 }
 
 /// <summary>Everything a mod gets from Kiln. One per loaded mod instance.</summary>

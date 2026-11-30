@@ -3131,6 +3131,17 @@ pub fn path_of(dirs: &DataDirs, r: &LibraryRef) -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// A library entry's own icon (crate::mod_icons: the file its manifest names, else `mod-icon.png` in its folder) as PNG
+/// bytes; None when it has none Kiln can show (the launcher then shows its engine's default emblem). A plugin, one DLL,
+/// has none.
+pub fn icon_of(dirs: &DataDirs, r: &LibraryRef) -> Result<Option<Vec<u8>>> {
+    if r.kind == ModKind::Plugin {
+        return Ok(None);
+    }
+    let dir = path_of(dirs, r)?;
+    Ok(crate::mod_icons::read(r.kind.as_str(), &dir))
+}
+
 #[cfg(test)]
 #[path = "library_restore_tests.rs"]
 mod library_restore_tests;

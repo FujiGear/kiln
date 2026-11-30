@@ -108,6 +108,7 @@ rules! {
     NOT_PNG = "KL503", "not-png", Error, "an icon or texture that is not a PNG";
     BLOB_SIZE = "KL504", "blob-size", Error, "a blob override whose file length differs from its hash's size";
     PATCH_OFFSET = "KL505", "patch-offset", Error, "a patch offset past the end of the resource";
+    MOD_ICON = "KL506", "mod-icon", Warning, "a mod icon that is not a 256 x 256 sRGB PNG with transparency, or one Kiln would not read";
     COOK_BASE = "KL510", "cook-base", Error, "a cook step's base is not an input of the right type";
     COOK_INPUT = "KL511", "cook-input", Error, "an @input reference to no input";
     COOK_UNLISTED = "KL512", "cook-unlisted", Warning, "a cook output assets.json does not serve";

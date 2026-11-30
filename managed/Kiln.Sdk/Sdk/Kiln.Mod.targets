@@ -94,6 +94,15 @@
     <None Update="kiln.programs.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The mod's icon (docs/kiln/modding/mod-icons.md): a mod-icon.png beside the project file is copied into the mod folder,
+       where Kiln's menus and the launcher find it by its name (256 x 256 sRGB, the silhouette inside the middle 214 x 214 px).
+       KilnIcon names another PNG instead, as a path relative to the project folder that is also its path in the mod folder:
+       it is written into kiln.mod.json as "icon" and copied too. -->
+  <ItemGroup>
+    <None Update="mod-icon.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="$(KilnIcon)" CopyToOutputDirectory="PreserveNewest" Condition="'$(KilnIcon)' != ''" />
+  </ItemGroup>
+
   <UsingTask TaskName="Kiln.Sdk.KilnManifest" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
   <UsingTask TaskName="Kiln.Sdk.KilnManifest" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
   <UsingTask TaskName="Kiln.Sdk.KilnDebugSession" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
@@ -170,6 +179,7 @@
     <KilnManifest Source="$(KilnManifestSource)" Output="$(IntermediateOutputPath)kiln.mod.json"
                   Id="$(KilnModId)" Name="$(KilnModName)" Version="$(Version)" ApiVersion="$(KilnApiVersion)" Side="$(KilnSide)" Clients="$(KilnClients)" ClientsFallback="$(_KilnClientsFallback)" AssemblyPath="$(TargetPath)" BlocksDirectory="$(MSBuildProjectDirectory)/blocks"
                   Authors="$(_KilnAuthors)" Description="$(Description)" License="$(PackageLicenseExpression)" Url="$(PackageProjectUrl)"
+                  Icon="$(KilnIcon)" ProjectDirectory="$(MSBuildProjectDirectory)"
                   EntryAssembly="$(TargetFileName)" EntryType="$(KilnEntryType)" Boot="$(KilnBoot)" Advanced="$(KilnAdvanced)" SteamMessages="$(KilnSteamMessages)"
                   Features="$(KilnFeatures)" Exports="$(KilnExports)" Dependencies="@(KilnDependency)"
                   LoadBefore="@(KilnLoadBefore)" LoadAfter="@(KilnLoadAfter)" Incompatible="@(KilnIncompatible)"

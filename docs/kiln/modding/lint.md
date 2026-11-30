@@ -916,6 +916,16 @@ assets/assets.json:6:30: error KL505: offset 96 + 16 bytes runs past the end of 
 ```
 Fix: correct the offset, or re-cook the resource.
 
+### KL506 mod-icon
+Warning. The icon `kiln.mod.json` names (`"icon"`, [manifest.md](manifest.md#icon)) is not what Kiln's menus and the
+launcher are made for: a 256 x 256 px sRGB PNG with transparency. It is not square or not 256 px, tagged linear, has no
+alpha, has 16 bits a channel, or is one Kiln does not read at all (over 1024 px a side or over 2 MiB: the mod then shows
+its engine's default emblem). A missing file is [KL501](#kl501-file-missing), a file that isn't a PNG [KL503](#kl503-not-png).
+```text
+kiln.mod.json:6:11: warning KL506: icon.png: it is 512 x 512 px: make it 256 x 256 (lists draw it at 56 units, the detail larger)
+```
+Fix: export the icon as a 256 x 256 sRGB PNG with a transparent background, the silhouette inside the middle 214 x 214 px.
+
 ### KL510 cook-base
 Error. A step's `base` is not one of the recipe's inputs, or is an input of the wrong type. The cook stops there.
 ```text

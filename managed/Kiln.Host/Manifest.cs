@@ -90,6 +90,7 @@ internal sealed class Manifest
         "steamMessages",  // 0.2.0-dev.30.3: the mod opens its own Steam peer message leases (Kiln.Network's SteamMessages)
         "systems",  // dev.29 06a: {"replaces": [program names]}, a declaration for tools (Kiln.Systems); the host only accepts it
         "views",  // 0.2.0-dev.32: "prepare" (default) or "advanced" (the mod reads only advanced registry views)
+        "icon",  // 0.2.0-dev.32 UI: the mod's icon, a PNG in the mod folder (ParseIcon)
     ];
 
     /// <summary>A component's short name, as kiln.world takes it in <c>"writes"</c>.</summary>
@@ -163,6 +164,11 @@ internal sealed class Manifest
     /// <summary>Where the author publishes new versions (<c>"updates"</c>); null when absent or not readable (a warning
     /// says why). Read and kept for the tools outside the game; the mod loads the same with or without it.</summary>
     public ManifestUpdates? Updates { get; init; }
+
+    /// <summary><c>"icon"</c> as written: the mod's icon, a PNG path relative to the mod folder (<c>icon.png</c>,
+    /// <c>icons/mod.png</c>; <see cref="ParseIcon"/>). Null when absent or not readable (a warning says why): the menus and
+    /// the launcher then show the default emblem of the mod's engine. Never decides whether the mod loads.</summary>
+    public string? Icon { get; init; }
 
     /// <summary>Non-fatal findings (unknown keys, odd values).</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
@@ -315,6 +321,10 @@ internal sealed class Manifest
             var (updates, updatesError) = ParseUpdates(root);
             if (updatesError is not null)
                 warnings.Add($"\"updates\" is not read, so Kiln cannot look for new versions of this mod (the mod loads): {updatesError}");
+            // nor is "icon": a mod without a readable one shows its engine's default emblem
+            var (icon, iconError) = ParseIcon(root);
+            if (iconError is not null)
+                warnings.Add(IconWarning(iconError));
 
             return new Manifest
             {
@@ -348,6 +358,7 @@ internal sealed class Manifest
                 Writes = writes,
                 WritesError = writesError,
                 Updates = updates,
+                Icon = icon,
                 Warnings = warnings,
             };
         }
@@ -404,6 +415,64 @@ internal sealed class Manifest
             names.Add(name);
         }
         return ([.. names.Distinct(StringComparer.Ordinal)], null);
+    }
+
+    /// <summary>The longest <c>"icon"</c> path, in characters.</summary>
+    public const int MaxIconPath = 200;
+
+    /// <summary>The warning for an <c>"icon"</c> that is not read.</summary>
+    internal static string IconWarning(string why) =>
+        $"\"icon\" is not read, so Kiln shows the default emblem for this mod (the mod loads): {why}";
+
+    /// <summary>"icon": a PNG in the mod folder, written relative to it with '/' between folders (<c>icon.png</c>,
+    /// <c>icons/mod.png</c>). Each name starts with a letter, digit, '_' or '-' and holds only those and '.' (so no '..',
+    /// no hidden file, no drive or root), at most <see cref="MaxIconPath"/> characters, ending in .png. Absent or null:
+    /// no icon and no finding. Anything else: no icon and the reason (the same rules, order and texts as
+    /// kiln_manage::manifest::parse_icon; schema/fixtures/manifest/icon-*.json holds the cases both readers are tested on).
+    /// Whether the file is there and is a 256 x 256 PNG is for kiln lint and the readers of the file (ModIcons).</summary>
+    internal static (string? Icon, string? Error) ParseIcon(JsonElement root)
+    {
+        if (!root.TryGetProperty("icon", out var v) || v.ValueKind == JsonValueKind.Null) return (null, null);
+        if (v.ValueKind != JsonValueKind.String) return (null, "it must be a string, the path of a PNG in the mod folder");
+        string? path;
+        try
+        {
+            path = v.GetString();
+        }
+        catch (InvalidOperationException)
+        {
+            path = null;  // half a surrogate pair: no path
+        }
+        if (path is null) return (null, "it is not text");
+        return IsIconPath(path, out var why) ? (path, null) : (null, why);
+    }
+
+    /// <summary>The rule of <see cref="ParseIcon"/> over one path; <paramref name="why"/> says what is wrong.</summary>
+    internal static bool IsIconPath(string path, out string why)
+    {
+        why = "";
+        if (path.Length == 0 || path.Length > MaxIconPath)
+        {
+            why = $"it must be 1 to {MaxIconPath} characters";
+            return false;
+        }
+        foreach (var name in path.Split('/'))
+        {
+            var ok = name.Length > 0 && (char.IsAsciiLetterOrDigit(name[0]) || name[0] is '_' or '-');
+            foreach (var c in name)
+                ok &= char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-';
+            if (!ok)
+            {
+                why = $"'{path}' is not a path in the mod folder such as icon.png or icons/mod.png ('/' between names of letters, digits, '.', '_' and '-'; no name starts with '.')";
+                return false;
+            }
+        }
+        if (!path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+        {
+            why = $"'{path}' must name a .png file";
+            return false;
+        }
+        return true;
     }
 
     /// <summary>"updates": a tagged union by <c>provider</c>, each provider with its own closed set of properties. Absent
