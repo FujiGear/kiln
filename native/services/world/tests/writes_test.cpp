@@ -54,6 +54,8 @@ void check(bool ok, const char* what) {
 struct FakeStore final : WriteStore {
     std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> blocks;
     int reads = 0, marks = 0, formula_runs = 0, changes = 0;
+    std::map<uint32_t, int> component_marks;
+    uint32_t fault_mark_component = 0;
     bool fault_read = false, fault_mark = false, fault_formulas = false, fault_change = false, move_on_mark = false;
     std::vector<uint8_t> moved;
     bool read(uint32_t entity, const WriteType& type, const uint8_t** data, uint32_t* size) override {
@@ -69,9 +71,10 @@ struct FakeStore final : WriteStore {
     }
     bool mark(uint32_t entity, const WriteType& type, uint8_t** data, uint32_t* size) override {
         ++marks;
+        ++component_marks[type.hash];
         *data = nullptr;
         *size = 0;
-        if (fault_mark) return false;
+        if (fault_mark || type.hash == fault_mark_component) return false;
         auto at = blocks.find({entity, type.hash});
         if (at == blocks.end()) return true;
         if (move_on_mark) {
@@ -375,6 +378,210 @@ void one_write() {
     check(write_run(job, &fuel, KILN_WORLD_WRITES_READY, store), "an attribute write is held too");
     job = job_of(20, fuel.hash, 8, std::vector<uint8_t>(4, 0), KILN_WORLD_WRITE_VERIFY);
     check(!write_run(job, &fuel, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_UNCHANGED, "an unchanged write needs no check");
+}
+
+// A pair prepares both copies and marks both components before either block can change.
+void pair_writes() {
+    WriteType a, b;
+    a.name = "SelectedTargets";
+    a.hash = write_hash(a.name);
+    a.state = KILN_WORLD_WRITES_READY;
+    b.name = "DynamicAggro";
+    b.hash = write_hash(b.name);
+    b.state = KILN_WORLD_WRITES_READY;
+    const std::vector<uint8_t> before_a{1, 2, 3, 4}, before_b{5, 6, 7};
+    const std::vector<uint8_t> after_a{9, 2, 3, 4}, after_b{5, 8, 7};
+    FakeStore store;
+    WritePairJob job;
+    uint32_t seen = 0;
+    auto reset = [&] {
+        store = FakeStore{};
+        store.blocks[{7, a.hash}] = before_a;
+        store.blocks[{7, b.hash}] = before_b;
+        job = WritePairJob{};
+        job.entity = 7;
+        job.component_a = a.hash;
+        job.component_b = b.hash;
+        job.has_generation = true;
+        job.generation = 7;
+        job.mod = "alpha";
+        job.change = [](uint8_t* a, uint32_t a_size, uint8_t* b, uint32_t b_size, void* user) -> bool {
+            *static_cast<uint32_t*>(user) = a_size * 100 + b_size;
+            a[0] = 9;
+            b[1] = 8;
+            return true;
+        };
+        seen = 0;
+        job.user = &seen;
+    };
+    auto run = [&] { write_run_pair(job, &a, a.state, &b, b.state, store); };
+    auto untouched = [&] { return store.blocks.at({7, a.hash}) == before_a && store.blocks.at({7, b.hash}) == before_b; };
+    auto snapshots = [&] {
+        return job.read && job.before_a == before_a && job.after_a == before_a && job.before_b == before_b && job.after_b == before_b;
+    };
+    int previous_checks = checks, previous_failures = failures;
+    auto report = [&](const char* name) {
+        std::printf("world pair writes: %s: %d checks, %d failures\n", name, checks - previous_checks, failures - previous_failures);
+        previous_checks = checks;
+        previous_failures = failures;
+    };
+
+    reset();
+    store.blocks.erase({7, a.hash});
+    run();
+    check(job.status == KILN_WORLD_WRITE_NO_COMPONENT && job.reason.find(a.name) != std::string::npos && !job.read,
+          "pair missing A: no component, naming A");
+    check(store.blocks.size() == 1 && store.blocks.at({7, b.hash}) == before_b && store.marks == 0 && seen == 0,
+          "pair missing A: B untouched, no mark or callback");
+    report("missing A");
+
+    reset();
+    store.blocks.erase({7, b.hash});
+    run();
+    check(job.status == KILN_WORLD_WRITE_NO_COMPONENT && job.reason.find(b.name) != std::string::npos && !job.read,
+          "pair missing B: no component, naming B");
+    check(store.blocks.size() == 1 && store.blocks.at({7, a.hash}) == before_a && store.marks == 0 && seen == 0,
+          "pair missing B: A untouched, no mark or callback");
+    report("missing B");
+
+    reset();
+    store.fault_mark_component = b.hash;
+    run();
+    check(job.status == KILN_WORLD_WRITE_FAULTED && !job.reason.empty(), "pair mark B faults: faulted with a reason");
+    check(untouched() && store.marks == 2 && store.component_marks[a.hash] == 1 && store.component_marks[b.hash] == 1,
+          "pair mark B faults: A was marked first, neither component was written");
+    check(snapshots(), "pair mark B faults: both results still describe the original bytes");
+    report("mark B faults");
+
+    reset();
+    store.move_on_mark = true;
+    run();
+    check(job.status == KILN_WORLD_WRITE_FAULTED && job.reason.find("another block") != std::string::npos,
+          "pair marked block differs: faulted, naming another block");
+    check(untouched() && store.moved == before_a && store.marks == 1 && snapshots(),
+          "pair marked block differs: originals and returned block untouched, B not marked");
+    report("marked block differs");
+
+    for (bool absent : {false, true}) {
+        reset();
+        if (absent) store.no_gen.insert(7);
+        else store.gens[7] = 8;
+        run();
+        check(job.status == KILN_WORLD_WRITE_NO_COMPONENT && job.reason == write_replaced(7),
+              "pair generation changed or missing: same lifetime refusal as a single write");
+        check(untouched() && store.reads == 0 && store.marks == 0 && seen == 0 && !job.read,
+              "pair generation changed or missing: neither component read, marked or written");
+    }
+    report("generation changed or missing");
+
+    reset();
+    job.lost = true;
+    run();
+    check(job.status == KILN_WORLD_WRITE_NO_COMPONENT && job.reason == write_lost(7, a.name),
+          "pair lost: same lost-entity refusal as a single write");
+    check(untouched() && store.reads == 0 && store.marks == 0 && seen == 0 && !job.read,
+          "pair lost: no read, callback, mark or write");
+    report("lost");
+
+    reset();
+    job.component_b = a.hash;
+    write_run_pair(job, &a, a.state, &a, a.state, store);
+    check(job.status == KILN_WORLD_WRITE_REFUSED && job.reason == "the two components must differ",
+          "pair same component twice: refused with the specified reason");
+    check(untouched() && store.reads == 0 && store.marks == 0 && seen == 0, "pair same component twice: refused before any access");
+    report("same component twice");
+
+    for (WriteType* attribute : {&a, &b}) {
+        reset();
+        attribute->flags = KILN_WORLD_WROTE_ATTRIBUTE;
+        run();
+        attribute->flags = 0;
+        check(job.status == KILN_WORLD_WRITE_REFUSED && job.reason == "attributes are not supported in a pair write",
+              "pair attribute A or B: refused with the specified reason");
+        check(untouched() && store.reads == 0 && store.marks == 0 && store.formula_runs == 0 && seen == 0,
+              "pair attribute A or B: neither component accessed or formulas run");
+    }
+    report("attribute type");
+
+    reset();
+    job.change = [](uint8_t* a, uint32_t, uint8_t* b, uint32_t, void*) -> bool { a[0] = 99; b[0] = 99; return false; };
+    run();
+    check(job.status == KILN_WORLD_WRITE_REFUSED && !job.reason.empty(), "pair change returns false: refused with a reason");
+    check(untouched() && store.marks == 0 && snapshots(), "pair change returns false: only copies changed, both before/after equal");
+    report("change returns false");
+
+    reset();
+    job.change = [](uint8_t*, uint32_t, uint8_t*, uint32_t, void*) -> bool { return true; };
+    run();
+    check(job.status == KILN_WORLD_WRITE_UNCHANGED && job.reason.empty(), "pair unchanged: unchanged without a refusal");
+    check(untouched() && store.marks == 0 && snapshots(), "pair unchanged: both snapshots right and nothing marked");
+    report("unchanged");
+
+    reset();
+    store.fault_change = true;  // internal C++ callback, not the store's guarded mod-callback path
+    run();
+    check(job.status == KILN_WORLD_WRITE_DONE && job.reason.empty() && seen == 403 && store.changes == 0,
+          "pair success: direct callback gets both live sizes and user data");
+    check(store.blocks.at({7, a.hash}) == after_a && store.blocks.at({7, b.hash}) == after_b,
+          "pair success: both prepared copies written");
+    check(store.marks == 2 && store.component_marks[a.hash] == 1 && store.component_marks[b.hash] == 1,
+          "pair success: each component marked exactly once");
+    check(job.read && job.before_a == before_a && job.after_a == after_a && job.before_b == before_b && job.after_b == after_b,
+          "pair success: before and after right for both components");
+    report("success");
+
+    for (uint32_t large : {a.hash, b.hash}) {
+        reset();
+        store.blocks[{7, large}].resize(kWriteMaxComponent + 1);
+        const auto before = store.blocks;
+        run();
+        check(job.status == KILN_WORLD_WRITE_OUT_OF_RANGE && job.reason.find(large == a.hash ? a.name : b.name) != std::string::npos,
+              "pair oversize A or B: out of range, naming the component");
+        check(store.blocks == before && store.marks == 0 && seen == 0 && !job.read,
+              "pair oversize A or B: no callback, mark or bytes written");
+    }
+    report("oversize");
+
+    for (bool first : {true, false}) {
+        for (uint32_t state : {KILN_WORLD_WRITES_NOT_DECLARED, KILN_WORLD_WRITES_NOT_LISTED, KILN_WORLD_WRITES_UNKNOWN,
+                               KILN_WORLD_WRITES_OVER_LIMIT, KILN_WORLD_WRITES_PENDING, KILN_WORLD_WRITES_OFF,
+                               KILN_WORLD_WRITES_LIST_REFUSED}) {
+            reset();
+            const WriteType* refused = state == KILN_WORLD_WRITES_NOT_DECLARED ? nullptr : (first ? &a : &b);
+            write_run_pair(job, first ? refused : &a, first ? state : a.state, first ? &b : refused, first ? b.state : state, store);
+            const bool never = state == KILN_WORLD_WRITES_PENDING || state == KILN_WORLD_WRITES_OFF;
+            check(job.status == (never ? KILN_WORLD_WRITE_DROPPED : KILN_WORLD_WRITE_NOT_DECLARED) &&
+                  job.reason == write_refusal(state, refused ? refused->name : "", job.mod),
+                  "pair type A or B not ready: same status and refusal as a single write");
+            check(untouched() && store.reads == 0 && store.marks == 0 && seen == 0, "pair type A or B not ready: no access");
+        }
+    }
+    report("types known and ready");
+
+    reset();
+    store.fault_read = true;
+    run();
+    check(job.status == KILN_WORLD_WRITE_FAULTED && !job.reason.empty(), "pair read faults: faulted with a reason");
+    check(untouched() && store.marks == 0 && seen == 0 && !job.read, "pair read faults: no callback, mark or write");
+    report("read faults");
+
+    for (bool first : {true, false}) {
+        reset();
+        job.user = &first;
+        job.change = [](uint8_t* a, uint32_t, uint8_t* b, uint32_t, void* user) -> bool {
+            if (*static_cast<bool*>(user)) a[0] = 9;
+            else b[1] = 8;
+            return true;
+        };
+        run();
+        check(job.status == KILN_WORLD_WRITE_DONE && store.component_marks[a.hash] == 1 && store.component_marks[b.hash] == 1,
+              "pair only one changes: still marks both components before committing");
+        check(job.read && job.before_a == before_a && job.before_b == before_b &&
+              job.after_a == (first ? after_a : before_a) && job.after_b == (first ? before_b : after_b) &&
+              store.blocks.at({7, a.hash}) == job.after_a && store.blocks.at({7, b.hash}) == job.after_b,
+              "pair only one changes: both snapshots and live blocks right");
+    }
+    report("only one component changes");
 }
 
 int g_delivered = 0;
@@ -1083,6 +1290,7 @@ int main(int argc, char** argv) {
     const nlohmann::json abi_fx = nlohmann::json::parse(abi_in);
     declarations();
     one_write();
+    pair_writes();
     queue();
     saturation();
     saturation_during_delivery();

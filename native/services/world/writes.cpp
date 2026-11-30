@@ -637,6 +637,49 @@ bool writes_now(uint32_t entity, uint32_t component, KilnWorldChangeFn change, v
     return true;
 }
 
+// The synchronous pair counterpart: both components use this update's tracked access, without a queued variant.
+bool writes_now_pair(uint32_t entity, uint32_t component_a, uint32_t component_b, WritePairChangeFn change,
+                     void* user, uint32_t* status) {
+    if (!t_in_writes || !t_now || !change || !entity) return false;
+    *status = KILN_WORLD_WRITE_DROPPED;
+    if (g_broken.load(std::memory_order_relaxed) || !prepare(*t_now)) return true;
+    WritePairJob job;
+    job.owner = g_owner;
+    job.entity = entity;
+    job.component_a = component_a;
+    job.component_b = component_b;
+    job.change = change;
+    job.user = user;
+    job.epoch = g_epoch.load();
+    WriteType a, b;
+    uint32_t state_a = 0, state_b = 0;
+    const bool known_a = g_types.lookup({}, component_a, &a, &state_a);
+    const bool known_b = g_types.lookup({}, component_b, &b, &state_b);
+    EngineStore& store = *t_now->store;
+    store.before_size = 0;
+    write_run_pair(job, known_a ? &a : nullptr, state_a, known_b ? &b : nullptr, state_b, store);
+    // mark B replaced the store's single watcher scratch buffer. Restore each changed component's own snapshot.
+    store.before_size = 0;
+    if (job.status == KILN_WORLD_WRITE_DONE) {
+        auto tell = [&](const WriteType& type, const std::vector<uint8_t>& before, const std::vector<uint8_t>& after) {
+            const auto* t = g_changes.load(std::memory_order_acquire);
+            if (before == after || before.size() > KILN_WATCH_MAX_BYTES || !kiln_component_watched(t, entity, watched_index(type.name))) return;
+            WriteJob changed;
+            changed.owner = job.owner;
+            changed.entity = job.entity;
+            changed.component = type.hash;
+            changed.mod = job.mod;
+            std::memcpy(store.before, before.data(), before.size());
+            store.before_size = static_cast<uint32_t>(before.size());
+            tell_changes(changed, type, store);
+        };
+        tell(a, job.before_a, job.after_a);
+        tell(b, job.before_b, job.after_b);
+    }
+    *status = job.status;
+    return true;
+}
+
 namespace {
 KilnResult submit_into(WriteQueue& queue, KilnOwner owner, const KilnWorldWriteRequest* r, uint64_t* out);
 }

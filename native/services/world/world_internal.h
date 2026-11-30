@@ -277,6 +277,9 @@ bool seh_write_cb(KilnWorldWriteFn fn, const KilnWorldWriteResult* result, void*
 // Inside this thread's write-program update: one read-modify-write of `component` now (the Gate's frame holds at the
 // after-programs point). False: not inside an update.
 bool writes_now(uint32_t entity, uint32_t component, KilnWorldChangeFn change, void* user, uint32_t* status);
+using WritePairChangeFn = bool (*)(uint8_t* a, uint32_t a_size, uint8_t* b, uint32_t b_size, void* user);
+bool writes_now_pair(uint32_t entity, uint32_t component_a, uint32_t component_b, WritePairChangeFn change,
+                     void* user, uint32_t* status);
 // The Gate's frame writes into their own tracked-write queue, run after the old paths' requests (writes.cpp)
 KilnResult gate_write_submit(const KilnWorldWriteRequest* r, uint64_t* out);
 void gate_frame_init();                    // on_ready: the frame kind, the frame back-end, the teleport action

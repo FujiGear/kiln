@@ -272,6 +272,24 @@ struct WriteJob {
     std::string reason;
 };
 
+using WritePairChangeFn = bool (*)(uint8_t* a, uint32_t a_size, uint8_t* b, uint32_t b_size, void* user);
+struct WritePairJob {
+    KilnOwner owner = 0;
+    uint32_t entity = 0;
+    uint32_t component_a = 0, component_b = 0;
+    WritePairChangeFn change = nullptr;
+    void* user = nullptr;
+    std::string mod;
+    uint64_t epoch = 0;
+    bool lost = false;
+    bool has_generation = false;
+    uint64_t generation = 0;
+    uint32_t status = KILN_WORLD_WRITE_DROPPED;
+    std::string reason;
+    bool read = false;
+    std::vector<uint8_t> before_a, after_a, before_b, after_b;
+};
+
 // What the write program can do with one component of one entity. writes.cpp: the engine; the tests: a map.
 struct WriteStore {
     // The component as it is now, read-only. False: reading faulted. *data null: the entity has none.
@@ -428,6 +446,75 @@ inline bool write_run(WriteJob& job, const WriteType* type, uint32_t state, Writ
     job.after.assign(block + job.offset, block + job.offset + job.length);
     job.status = KILN_WORLD_WRITE_DONE;
     return (job.flags & KILN_WORLD_WRITE_VERIFY) != 0 && type->writers > 0;
+}
+
+// Target selection lives in SelectedTargets and its timer/aggro in DynamicAggro: two queued writes could half-apply.
+// Prepare both components, mark both through tracked access, then commit either block's bytes.
+inline void write_run_pair(WritePairJob& job, const WriteType* a, uint32_t state_a, const WriteType* b,
+                           uint32_t state_b, WriteStore& store) {
+    auto fail = [&](uint32_t status, std::string reason) {
+        job.status = status;
+        job.reason = std::move(reason);
+    };
+    for (const auto& [type, state] : {std::pair{a, state_a}, std::pair{b, state_b}}) {
+        if (!type || state != KILN_WORLD_WRITES_READY) {
+            const bool never = state == KILN_WORLD_WRITES_PENDING || state == KILN_WORLD_WRITES_OFF;
+            fail(never ? KILN_WORLD_WRITE_DROPPED : KILN_WORLD_WRITE_NOT_DECLARED,
+                 write_refusal(state, type ? std::string_view(type->name) : std::string_view(), job.mod));
+            return;
+        }
+    }
+    if (job.component_a == job.component_b) return fail(KILN_WORLD_WRITE_REFUSED, "the two components must differ");
+    if (a->attribute() || b->attribute()) return fail(KILN_WORLD_WRITE_REFUSED, "attributes are not supported in a pair write");
+    if (job.lost) return fail(KILN_WORLD_WRITE_NO_COMPONENT, write_lost(job.entity, a->name));
+    if (job.has_generation) {
+        uint64_t now = 0;
+        if (!store.generation(job.entity, &now) || now != job.generation)
+            return fail(KILN_WORLD_WRITE_NO_COMPONENT, write_replaced(job.entity));
+    }
+    const uint8_t* now_a = nullptr;
+    const uint8_t* now_b = nullptr;
+    uint32_t size_a = 0, size_b = 0;
+    if (!store.read(job.entity, *a, &now_a, &size_a)) return fail(KILN_WORLD_WRITE_FAULTED, "reading the first component faulted");
+    if (!now_a || size_a == 0)
+        return fail(KILN_WORLD_WRITE_NO_COMPONENT, write_text("entity %u has no %s (or does not exist)", job.entity, a->name.c_str()));
+    if (!store.read(job.entity, *b, &now_b, &size_b)) return fail(KILN_WORLD_WRITE_FAULTED, "reading the second component faulted");
+    if (!now_b || size_b == 0)
+        return fail(KILN_WORLD_WRITE_NO_COMPONENT, write_text("entity %u has no %s (or does not exist)", job.entity, b->name.c_str()));
+    for (const auto& [type, size] : {std::pair{a, size_a}, std::pair{b, size_b}}) {
+        if (size > kWriteMaxComponent)
+            return fail(KILN_WORLD_WRITE_OUT_OF_RANGE, write_text("%s is %u bytes; a change callback takes components up to %u (write a field instead)",
+                                                                  type->name.c_str(), size, kWriteMaxComponent));
+    }
+    job.before_a.assign(now_a, now_a + size_a);
+    job.after_a = job.before_a;
+    job.before_b.assign(now_b, now_b + size_b);
+    job.after_b = job.before_b;
+    job.read = true;
+    std::vector<uint8_t> next_a = job.before_a, next_b = job.before_b;
+    // Internal C++, not a mod callback: do not route this through store.change.
+    if (!job.change(next_a.data(), size_a, next_b.data(), size_b, job.user))
+        return fail(KILN_WORLD_WRITE_REFUSED, "the change callback returned false; the components are as they were");
+    if (std::memcmp(next_a.data(), now_a, size_a) == 0 && std::memcmp(next_b.data(), now_b, size_b) == 0) {
+        job.status = KILN_WORLD_WRITE_UNCHANGED;
+        return;
+    }
+    uint8_t* block_a = nullptr;
+    uint8_t* block_b = nullptr;
+    uint32_t marked_a = 0, marked_b = 0;
+    if (!store.mark(job.entity, *a, &block_a, &marked_a))
+        return fail(KILN_WORLD_WRITE_FAULTED, "the game's tracked write faulted; nothing was written");
+    if (block_a != now_a || marked_a != size_a)
+        return fail(KILN_WORLD_WRITE_FAULTED, "the game's tracked write returned another block than the read; nothing was written");
+    if (!store.mark(job.entity, *b, &block_b, &marked_b))
+        return fail(KILN_WORLD_WRITE_FAULTED, "the game's tracked write faulted; nothing was written");
+    if (block_b != now_b || marked_b != size_b)
+        return fail(KILN_WORLD_WRITE_FAULTED, "the game's tracked write returned another block than the read; nothing was written");
+    std::memcpy(block_a, next_a.data(), size_a);
+    std::memcpy(block_b, next_b.data(), size_b);
+    job.after_a = std::move(next_a);
+    job.after_b = std::move(next_b);
+    job.status = KILN_WORLD_WRITE_DONE;
 }
 
 // The check one step later, after the game's programs ran once more: are the written bytes still there?
