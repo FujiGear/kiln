@@ -31,9 +31,8 @@ internal static unsafe class PlatesSystemPages
         Catalog(r);
         Fixture();
         setup?.Invoke(r);
-        KilnShell.Request(section);
-        r.Menu = true;
-        r.Settle();
+        Plates.Mouse(-1000, -1000, 0);
+        PlatesShell.Open(r, section);  // the shell as the plates show it (header meta, the frames its icons need)
     }
 
     // the design's 46-mod profile, as PlateScenes reads it for the shell plates
