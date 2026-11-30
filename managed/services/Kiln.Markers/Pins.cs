@@ -495,6 +495,8 @@ internal static unsafe class PinEvents
     private static readonly object SubscribeLock = new();
     private static ulong _subscription;
     private static long _subscribedEpoch = -1;
+    private static ulong _owner;
+    private static long _ownerEpoch = -1;
 
     /// <summary>Subscribes to kiln.pins once per process (again under a new registry binding: the test kit's next harness).
     /// Not subscribed while kiln.pins says no (a dedicated server): the next Subscribe asks again.</summary>
@@ -506,10 +508,17 @@ internal static unsafe class PinEvents
         lock (SubscribeLock)
         {
             if (_subscription != 0 && _subscribedEpoch == epoch) return;
-            var owner = Backend.Current.OwnerCreate("kiln.pins");
-            if (owner == 0) return;  // no core in this process
+            // One process owner per binding, including while Subscribe is unavailable. OwnerCreate allocates a new
+            // native row on every call: retrying must not leak another owner each time a mod subscribes in menus/server.
+            if (_ownerEpoch != epoch)
+            {
+                _owner = 0;
+                _ownerEpoch = epoch;
+            }
+            if (_owner == 0) _owner = Backend.Current.OwnerCreate("kiln.pins");
+            if (_owner == 0) return;  // no core in this process
             ulong h = 0;
-            if (t->Subscribe(owner, &OnEvent, null, &h) != PinsNative.Ok) return;
+            if (t->Subscribe(_owner, &OnEvent, null, &h) != PinsNative.Ok) return;
             _subscription = h;
             _subscribedEpoch = epoch;
         }
@@ -522,6 +531,8 @@ internal static unsafe class PinEvents
         {
             _subscription = 0;
             _subscribedEpoch = -1;
+            _owner = 0;
+            _ownerEpoch = -1;
         }
         Handlers.Clear();
     }
