@@ -17,17 +17,33 @@ use kfc::reflection::{LookupKey, TypeRegistry};
 use kfc::resource::value::{ConversionOptions, Value};
 
 use super::model::{self, MaterialSlot, RenderModelInfo, TextureInfo};
-use super::{Inputs, Source, TEXTURE_SIDE, Target, raster};
+use super::{Inputs, Source, Style, TEXTURE_SIDE, Target, pose, raster};
 
 const TEMPLATE: &str = "keen::ecs::TemplateResource";
 const RENDER_MODEL: &str = "keen::RenderModel";
 const MATERIAL: &str = "keen::RenderMaterialResource";
+// Kiln: the pack style's pose (pose.rs)
+const HIERARCHY: &str = "keen::ModelHierarchyResource";
+const GRAPH: &str = "keen::anim_graph::runtime_graph::AnimationGraphResource2_0";
+const ANIMATION: &str = "keen::JointAnimation";
 
 /// A render model's records, read for its inputs and kept for drawing it.
 struct Records {
     info: RenderModelInfo,
     /// Per material slot: the slot, its material's flags, and its albedo texture.
     materials: Vec<(MaterialSlot, Vec<String>, Option<TextureInfo>)>,
+    /// Kiln: in the pack style, the model's skeleton and the idle animation to pose it with.
+    pose: Option<PoseRecords>,
+}
+
+/// Kiln: what posing a model reads.
+struct PoseRecords {
+    /// None when it could not be read (the note says why).
+    hierarchy: Option<pose::Hierarchy>,
+    /// The animation, and the hierarchy it was made for when that is not the model's.
+    animation: Option<(pose::Animation, Option<pose::Hierarchy>)>,
+    /// Why the model is drawn in its bind pose, when it is.
+    note: Option<String>,
 }
 
 /// The game's archive, opened read-only.
@@ -171,13 +187,141 @@ fn material(
     }
 }
 
+impl Archive {
+    /// Kiln: the pack style's pose records for a model of `info` played by `template` (None: a model named alone),
+    /// and their bytes for the records' hash. A pose that cannot be read is no error: the model is drawn in its bind
+    /// pose and the note says why.
+    fn pose_records(
+        &mut self,
+        info: &RenderModelInfo,
+        template: Option<&serde_json::Value>,
+    ) -> Result<(Option<PoseRecords>, Option<String>, Vec<Vec<u8>>), String> {
+        let Some(hierarchy_guid) = info.hierarchy.clone() else { return Ok((None, None, Vec::new())) };
+        let read = self.record(HIERARCHY, &hierarchy_guid).and_then(|(record, bytes)| {
+            pose::parse_hierarchy(&record).map(|h| (h, bytes)).map_err(|e| format!("hierarchy {hierarchy_guid}: {e}"))
+        });
+        let (hierarchy, bytes) = match read {
+            Ok(found) => found,
+            Err(e) => {
+                let note = Some(format!("drawn in its bind pose: {e}"));
+                return Ok((Some(PoseRecords { hierarchy: None, animation: None, note }), None, Vec::new()));
+            }
+        };
+        let mut parts = vec![bytes];
+        let bind = |note: String, parts| {
+            Ok((Some(PoseRecords { hierarchy: Some(hierarchy.clone()), animation: None, note: Some(note) }), None, parts))
+        };
+        let Some(graph_guid) = template.and_then(pose::template_graph) else {
+            return bind("no animation graph: drawn in its bind pose".into(), parts);
+        };
+        let (graph, bytes) = match self.record(GRAPH, &graph_guid) {
+            Ok(found) => found,
+            Err(e) => return bind(format!("drawn in its bind pose: {e}"), parts),
+        };
+        parts.push(bytes);
+        let Some(clip) = pose::idle_clip(&graph) else {
+            return bind(format!("graph {graph_guid} plays no idle clip: drawn in its bind pose"), parts);
+        };
+        let (record, bytes) = match self.record(ANIMATION, &clip.animation) {
+            Ok(found) => found,
+            Err(e) => return bind(format!("drawn in its bind pose: {e}"), parts),
+        };
+        parts.push(bytes);
+        let animation = match pose::parse_animation(&record) {
+            Ok(a) => a,
+            Err(e) => return bind(format!("animation {}: {e}: drawn in its bind pose", clip.animation), parts),
+        };
+        let mut other = None;
+        if animation.hierarchy_hash != pose::hierarchy_hash(&hierarchy.names) {
+            if let Some(guid) = graph.get("hierarchy").and_then(serde_json::Value::as_str) {
+                if let Ok((record, bytes)) = self.record(HIERARCHY, guid) {
+                    parts.push(bytes);
+                    other = pose::parse_hierarchy(&record).ok();
+                }
+            }
+        }
+        let name = format!("{} ({})", clip.animation, clip.states.join("/"));
+        Ok((Some(PoseRecords { hierarchy: Some(hierarchy), animation: Some((animation, other)), note: None }), Some(name), parts))
+    }
+}
+
+/// Kiln: a texture drawn in grey, to be coloured: its visible texels' mean chroma (the largest channel less the
+/// smallest) is under 12 of 255.
+fn greyscale(texture: &raster::Texture) -> bool {
+    let (mut sum, mut n) = (0u64, 0u64);
+    for p in texture.rgba.chunks_exact(4).filter(|p| p[3] >= 128) {
+        sum += (p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2])) as u64;
+        n += 1;
+    }
+    n > 0 && sum < 12 * n
+}
+
+/// Kiln: poses the decoded meshes (record meshes `from`) for the pack style. On a failure the meshes stay in the bind
+/// pose and a note says why.
+fn pose_meshes(
+    meshes: &mut Vec<raster::Mesh>,
+    from: &[usize],
+    info: &RenderModelInfo,
+    blob: &[u8],
+    records: &PoseRecords,
+    notes: &mut Vec<String>,
+) {
+    if let Some(note) = &records.note {
+        notes.push(note.clone());
+    }
+    let (Some((animation, other)), Some(h)) = (&records.animation, &records.hierarchy) else { return };
+    let posed = || -> Result<(Vec<raster::Mesh>, usize), String> {
+        let frame = pose::first_frame(animation)?;
+        let (map, rotations_only) = pose::joint_map(h, animation, other.as_ref())
+            .ok_or("the idle animation is for another skeleton")?;
+        let (locals, moved) = pose::posed_locals(h, &frame, &map, rotations_only);
+        let globals = pose::globals(h, &locals);
+        let skins = from.iter().map(|&i| model::decode_mesh_skin(info, blob, i)).collect::<Result<Vec<_>, _>>()?;
+        if skins.iter().all(Option::is_none) {
+            return Err("the model has no skinning data".into());
+        }
+        // A joint parked further than this from its parent and left alone by the animation is hidden.
+        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        for p in meshes.iter().flat_map(|m| &m.positions) {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        let size = (0..3).map(|k| hi[k] - lo[k]).fold(0.0f32, f32::max);
+        let hidden = pose::detached_joints(h, &moved, 0.3 * size);
+        let mut out = meshes.clone();
+        let before: usize = out.iter().map(|m| m.triangles.len()).sum();
+        let dropped = pose::skin_meshes(&mut out, &skins, h, &info.skinning_map, &globals, &hidden)?;
+        if dropped * 5 > before * 2 {
+            // Hiding would take most of the model: something else is parked there. Keep everything.
+            let mut kept = meshes.clone();
+            pose::skin_meshes(&mut kept, &skins, h, &info.skinning_map, &globals, &vec![false; hidden.len()])?;
+            return Ok((kept, 0));
+        }
+        Ok((out, dropped))
+    };
+    match posed() {
+        Ok((posed, dropped)) => {
+            *meshes = posed;
+            if dropped > 0 {
+                notes.push(format!("{dropped} triangles of parked attachments hidden"));
+            }
+        }
+        Err(e) => notes.push(format!("drawn in its bind pose: {e}")),
+    }
+}
+
 impl Source for Archive {
-    fn inputs(&mut self, target: &Target) -> Result<Inputs, String> {
+    fn inputs(&mut self, target: &Target, style: Style) -> Result<Inputs, String> {
+        let mut template_record = None;
         let model_guid = match target {
             Target::Model(guid) => guid.clone(),
             Target::Template(guid) => {
                 let (template, _) = self.record(TEMPLATE, guid)?;
-                model::template_model(&template).map_err(|e| format!("template {guid}: {e}"))?
+                let model = model::template_model(&template).map_err(|e| format!("template {guid}: {e}"))?;
+                template_record = Some(template);
+                model
             }
         };
         let (record, record_bytes) = self.record(RENDER_MODEL, &model_guid)?;
@@ -203,20 +347,26 @@ impl Source for Archive {
             materials.push((slot.clone(), flags, albedo));
             material_bytes.push(bytes);
         }
+        let (pose, pose_name, pose_bytes) = match style {
+            Style::Emf => (None, None, Vec::new()),
+            Style::Pack => self.pose_records(&info, template_record.as_ref())?,
+        };
         let mut parts: Vec<&[u8]> = vec![&record_bytes];
         parts.extend(material_bytes.iter().map(Vec::as_slice));
+        parts.extend(pose_bytes.iter().map(Vec::as_slice));
         let inputs = Inputs {
             model: model_guid.clone(),
             name: info.debug_name.clone(),
             render_data: info.render_data.to_string(),
             albedo: materials.iter().map(|(_, _, t)| t.as_ref().map(|t| t.content.to_string())).collect(),
             records: fnv64(&parts),
+            pose: pose_name,
         };
-        self.records.insert(model_guid, Records { info, materials });
+        self.records.insert(model_guid, Records { info, materials, pose });
         Ok(inputs)
     }
 
-    fn model(&mut self, inputs: &Inputs) -> Result<(raster::Model, Vec<String>), String> {
+    fn model(&mut self, inputs: &Inputs, style: Style) -> Result<(raster::Model, Vec<String>), String> {
         let records = self
             .records
             .remove(&inputs.model)
@@ -228,14 +378,27 @@ impl Source for Archive {
             .read_content(&hash)
             .map_err(|e| format!("{}: render data: {e}", inputs.name))?
             .ok_or_else(|| format!("{}: its render data {hash} is not in the game's archive", inputs.name))?;
-        let (meshes, mut notes) = model::decode_lod0(&records.info, &blob).map_err(|e| format!("{}: {e}", inputs.name))?;
+        let (mut meshes, from, mut notes) =
+            model::decode_lod0_meshes(&records.info, &blob).map_err(|e| format!("{}: {e}", inputs.name))?;
         let mut read = |texture: &TextureInfo, pick| self.read_level(texture, pick);
-        let materials = records
+        let materials: Vec<raster::Material> = records
             .materials
             .iter()
             .enumerate()
             .map(|(i, (slot, flags, albedo))| material(i, slot, flags, albedo.as_ref(), &mut read, &mut notes))
             .collect();
+        if style == Style::Pack {
+            // Vertex colours colour alpha-tested cards drawn in grey (fur and hair tufts); elsewhere they are masks
+            // (a robe's (3, 3, 3) would draw it black).
+            for mesh in &mut meshes {
+                if !materials.get(mesh.material).is_some_and(|m| m.alpha_cut && m.texture.as_ref().is_some_and(greyscale)) {
+                    mesh.colors.clear();
+                }
+            }
+            if let Some(pose) = &records.pose {
+                pose_meshes(&mut meshes, &from, &records.info, &blob, pose, &mut notes);
+            }
+        }
         Ok((raster::Model { meshes, materials }, notes))
     }
 }
@@ -296,6 +459,18 @@ mod tests {
     }
 
     #[test]
+    fn grey_cards_are_coloured_by_their_vertices_coloured_ones_are_not() {
+        let tex = |rgba: [u8; 4]| raster::Texture { width: 2, height: 2, rgba: rgba.repeat(4) };
+        assert!(greyscale(&tex([200, 200, 196, 255])));
+        assert!(!greyscale(&tex([200, 120, 90, 255])));
+        // Clear texels do not count; a texture with none visible is not one to colour.
+        let mut holes = tex([200, 120, 90, 0]);
+        holes.rgba[..4].copy_from_slice(&[90, 90, 90, 255]);
+        assert!(greyscale(&holes));
+        assert!(!greyscale(&tex([200, 200, 200, 0])));
+    }
+
+    #[test]
     fn a_one_range_albedo_is_read_and_decoded_at_256_px() {
         let texture = bc7_albedo(1024, 1398128, vec![(0, 1398128)]);
         let mut asked = Vec::new();
@@ -328,26 +503,26 @@ mod tests {
     fn the_game_wolf_is_found_by_template_and_by_model() {
         let Some(game) = game_dir() else { return };
         let mut archive = Archive::open(&game, "enshrouded").unwrap();
-        let by_template = archive.inputs(&Target::Template(WOLF_TEMPLATE.into())).unwrap();
-        let by_model = archive.inputs(&Target::Model(WOLF_MODEL.into())).unwrap();
+        let by_template = archive.inputs(&Target::Template(WOLF_TEMPLATE.into()), Style::Emf).unwrap();
+        let by_model = archive.inputs(&Target::Model(WOLF_MODEL.into()), Style::Emf).unwrap();
         assert_eq!(by_template, by_model);
         assert_eq!(by_model.model, WOLF_MODEL);
         assert_eq!(by_model.name, "char_enemy_wolf_01");
         assert_eq!(by_model.albedo.len(), 2);
         assert!(by_model.albedo.iter().all(Option::is_some), "{:?}", by_model.albedo);
         assert_eq!(by_model.records.len(), 16);
-        let error = archive.inputs(&Target::Model("00000000-1111-2222-3333-444444444444".into())).unwrap_err();
+        let error = archive.inputs(&Target::Model("00000000-1111-2222-3333-444444444444".into()), Style::Emf).unwrap_err();
         assert!(error.contains("00000000-1111-2222-3333-444444444444"), "{error}");
         // A template's GUID is not a render model's.
-        assert!(archive.inputs(&Target::Model(WOLF_TEMPLATE.into())).is_err());
+        assert!(archive.inputs(&Target::Model(WOLF_TEMPLATE.into()), Style::Emf).is_err());
     }
 
     #[test]
     fn the_game_wolf_decodes_with_its_textures() {
         let Some(game) = game_dir() else { return };
         let mut archive = Archive::open(&game, "enshrouded").unwrap();
-        let inputs = archive.inputs(&Target::Model(WOLF_MODEL.into())).unwrap();
-        let (model, notes) = archive.model(&inputs).unwrap();
+        let inputs = archive.inputs(&Target::Model(WOLF_MODEL.into()), Style::Emf).unwrap();
+        let (model, notes) = archive.model(&inputs, Style::Emf).unwrap();
         assert!(notes.is_empty(), "{notes:?}");
         assert_eq!(model.meshes.iter().map(|m| m.positions.len()).collect::<Vec<_>>(), [4170, 6287]);
         assert_eq!(model.materials.len(), 2);
@@ -362,6 +537,34 @@ mod tests {
         let fur = model.materials[1].texture.as_ref().unwrap();
         let clear = fur.rgba.chunks(4).filter(|p| p[3] < 128).count();
         assert!(clear > 1000 && clear < 256 * 256 - 1000, "the fur texture has holes and strands: {clear} clear");
+    }
+
+    /// The blacksmith Oswald: the template that plays his idle animation.
+    const BLACKSMITH_TEMPLATE: &str = "c313f0a8-ed2e-444e-8384-a540f6bbd98e";
+
+    fn width(model: &raster::Model) -> f32 {
+        let xs = model.meshes.iter().flat_map(|m| m.triangles.iter().flatten().map(|&i| m.positions[i as usize][0]));
+        let (lo, hi) = xs.fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        hi - lo
+    }
+
+    #[test]
+    fn the_game_blacksmith_is_drawn_in_his_idle_pose() {
+        let Some(game) = game_dir() else { return };
+        let mut archive = Archive::open(&game, "enshrouded").unwrap();
+        let target = Target::Template(BLACKSMITH_TEMPLATE.into());
+        let emf = archive.inputs(&target, Style::Emf).unwrap();
+        assert_eq!(emf.pose, None);
+        let (bind, _) = archive.model(&emf, Style::Emf).unwrap();
+        let pack = archive.inputs(&target, Style::Pack).unwrap();
+        let pose = pack.pose.clone().expect("a pose");
+        assert!(pose.to_ascii_lowercase().contains("idle"), "{pose}");
+        assert_ne!(emf.records, pack.records, "the pose's records are in the hash");
+        let (posed, notes) = archive.model(&pack, Style::Pack).unwrap();
+        assert!(!notes.iter().any(|n| n.contains("bind pose")), "{notes:?}");
+        // In the bind pose his arms are out and the hammer stands beside him; in his idle he holds it.
+        let (b, p) = (width(&bind), width(&posed));
+        assert!(p < 0.8 * b, "posed {p} m wide, bind {b} m");
     }
 
     /// Draws the game's wolf through the whole request path into EMF_PORTRAIT_OUT (or a folder in %TEMP%), outside

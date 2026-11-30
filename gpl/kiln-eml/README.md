@@ -838,5 +838,14 @@ The renderer accepts these only when Wine is present, the entry has the mount-po
 the volume API confirms that exact directory as the volume root. Data-backed junctions and symbolic links remain
 refused, as do links inside the cache; the cache itself must be a regular directory.
 
+An item may also name a `style`: `"emf"` (the default, EMF 0.6.0's drawing) or `"pack"`, Kiln's drawing for the
+public asset pack (`tools/gameart-cdn`, `pack --kinds creatures`). The pack style (`portraits/pose.rs`, Kiln's own
+code) poses a template's model in the first frame of the idle animation its animation graph plays (the skeleton's
+default pose is the bind pose, arms out), hides joints the animation leaves parked far from the body (a weapon beside
+the bind pose), colours only grey alpha-tested cards (fur and hair tufts) by their vertex colours (elsewhere they are
+masks), and frames the body, letting a thin spike or wing tip run off the edge. Its index records the style and
+`PACK_RENDERER`; an EMF-style index is written as before, so existing caches stay current. A pose that cannot be read
+draws the bind pose with a note; the reply names the animation and states drawn (`pose`).
+
 Focused checks: `cargo test --release -p kiln-eml --lib portrait`. Optional read-only archive tests take
 `EMF_PORTRAIT_GAME=<game folder>` and `EMF_PORTRAIT_OUT=<output folder>`. Keep their output outside the game.

@@ -22,6 +22,7 @@
 
 pub mod game;
 pub mod model;
+pub mod pose;
 pub mod raster;
 
 use std::path::Path;
@@ -39,8 +40,30 @@ pub const MAX_KEY: usize = 64;
 pub const TEXTURE_SIDE: u32 = 256;
 /// How frames are drawn: a change here draws every portrait again.
 pub const RENDERER: u32 = 1;
+/// Kiln: how the pack style draws (pose, colours, framing): a change here draws every pack-style portrait again.
+pub const PACK_RENDERER: u32 = 1;
 /// The index file beside the frames.
 pub const INDEX: &str = "index.json";
+
+/// Kiln: how an item is drawn (its `style`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Style {
+    /// EMF 0.6.0's drawing: the model as stored (the bind pose), its vertex colours on every surface, all of it in
+    /// the frame. The default.
+    #[default]
+    Emf,
+    /// Kiln's asset pack (tools/gameart-cdn): a template's model in the first frame of its idle animation (pose.rs),
+    /// joints the animation leaves parked far from the body hidden, vertex colours only on grey alpha-tested cards (fur
+    /// and hair tufts: elsewhere they are masks, not colours), and framed by its body (raster::Framing).
+    Pack,
+}
+
+impl Style {
+    fn is_emf(&self) -> bool {
+        *self == Style::Emf
+    }
+}
 
 /// What an item asks to draw.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,16 +85,21 @@ pub struct Inputs {
     pub render_data: String,
     /// Per material slot, the content hash of the albedo texture drawn (null: none).
     pub albedo: Vec<Option<String>>,
-    /// A hash of the records' bytes: the render model's and its materials'.
+    /// A hash of the records' bytes: the render model's and its materials' (Kiln: and in the pack style, the
+    /// pose's: the hierarchy, the graph and the animation).
     pub records: String,
+    /// Kiln: the pose drawn in the pack style: the animation's GUID and the graph's states on the way (None: the
+    /// bind pose).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pose: Option<String>,
 }
 
 /// Where models come from: the game's archive, or a fake in tests.
 pub trait Source {
     /// Resolves the target and reads what drawing it depends on, without reading the render data or textures.
-    fn inputs(&mut self, target: &Target) -> Result<Inputs, String>;
+    fn inputs(&mut self, target: &Target, style: Style) -> Result<Inputs, String>;
     /// The model to draw, and notes on what was left out (a mesh in another format, a texture not decoded).
-    fn model(&mut self, inputs: &Inputs) -> Result<(raster::Model, Vec<String>), String>;
+    fn model(&mut self, inputs: &Inputs, style: Style) -> Result<(raster::Model, Vec<String>), String>;
 }
 
 /// The request (`emf_content_portraits`'s JSON).
@@ -122,6 +150,9 @@ pub struct ItemReply {
     pub size: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Kiln: the pose drawn (pack style), as Inputs::pose.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pose: Option<String>,
     /// What was left out of the drawing.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -180,6 +211,7 @@ struct Item {
     target: Target,
     frames: u32,
     size: u32,
+    style: Style,
 }
 
 fn guid_text(item: &Value, name: &str) -> Result<Option<String>, String> {
@@ -222,11 +254,18 @@ fn check_item(item: &Value, earlier: &[(String, String)]) -> Result<Item, String
         (Some(_), Some(_)) => return Err("the item names both a model and a template: give one".into()),
         (None, None) => return Err("the item names no model and no template".into()),
     };
+    let style = match item.get("style") {
+        None | Some(Value::Null) => Style::Emf,
+        Some(Value::String(s)) if s == "emf" => Style::Emf,
+        Some(Value::String(s)) if s == "pack" => Style::Pack,
+        Some(other) => return Err(format!("style must be \"emf\" or \"pack\", not {other}")),
+    };
     Ok(Item {
         key,
         target,
         frames: whole(item, "frames", DEFAULT_FRAMES, 1..=raster::MAX_FRAMES)?,
         size: whole(item, "size", DEFAULT_SIZE, raster::MIN_SIZE..=raster::MAX_SIZE)?,
+        style,
     })
 }
 
@@ -239,6 +278,16 @@ struct Index {
     /// The template the item named, if it named one.
     template: Option<String>,
     inputs: Inputs,
+    /// Kiln: the style, written only when it is not EMF's (so an index EMF's drawing wrote stays current).
+    #[serde(default, skip_serializing_if = "Style::is_emf")]
+    style: Style,
+    /// Kiln: PACK_RENDERER in the pack style, else 0 (not written).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    style_renderer: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 fn frame_name(i: usize) -> String {
@@ -389,17 +438,23 @@ fn write_portrait(
 /// Draws one item unless it is current.
 fn draw_item<S: Source>(source: &mut S, item: &Item, cache_dir: &Path) -> Result<(Status, Inputs, Vec<String>), String> {
     crate::portrait_export::safe_item(&cache_dir.join(&item.key))?;
-    let inputs = source.inputs(&item.target)?;
+    let inputs = source.inputs(&item.target, item.style)?;
     let template = match &item.target {
         Target::Template(t) => Some(t.clone()),
         Target::Model(_) => None,
     };
-    let index = Index { renderer: RENDERER, frames: item.frames, size: item.size, template, inputs };
+    let style_renderer = if item.style == Style::Pack { PACK_RENDERER } else { 0 };
+    let index =
+        Index { renderer: RENDERER, frames: item.frames, size: item.size, template, inputs, style: item.style, style_renderer };
     if is_current(&cache_dir.join(&item.key), &index) {
         return Ok((Status::Current, index.inputs, Vec::new()));
     }
-    let (model, notes) = source.model(&index.inputs)?;
-    let frames = raster::render_turntable(&model, &raster::View::new(item.frames, item.size))?;
+    let (model, notes) = source.model(&index.inputs, item.style)?;
+    let mut view = raster::View::new(item.frames, item.size);
+    if item.style == Style::Pack {
+        view.framing = raster::Framing::Body;
+    }
+    let frames = raster::render_turntable(&model, &view)?;
     let pngs = frames.iter().map(raster::encode_png);
     write_portrait(cache_dir, &item.key, pngs, &index, &|from, to| std::fs::rename(from, to))?;
     Ok((Status::Drawn, index.inputs, notes))
@@ -407,7 +462,7 @@ fn draw_item<S: Source>(source: &mut S, item: &Item, cache_dir: &Path) -> Result
 
 fn failed(key: Option<String>, error: String) -> ItemReply {
     ItemReply { key, status: Status::Failed, model: None, name: None, frames: None, size: None, error: Some(error),
-        notes: Vec::new() }
+        pose: None, notes: Vec::new() }
 }
 
 /// Runs the request: checks it, opens the game's archive with `open(game_dir, file_name)` once when an item needs
@@ -503,6 +558,7 @@ pub fn run<S: Source>(request: Request, file_name: &str, open: impl FnOnce(&Path
                     frames: Some(item.frames),
                     size: Some(item.size),
                     error: None,
+                    pose: inputs.pose,
                     notes,
                 });
             }
@@ -584,7 +640,7 @@ mod tests {
     }
 
     impl Source for Fake {
-        fn inputs(&mut self, target: &Target) -> Result<Inputs, String> {
+        fn inputs(&mut self, target: &Target, style: Style) -> Result<Inputs, String> {
             self.calls.inputs.set(self.calls.inputs.get() + 1);
             let guid = match target {
                 Target::Model(g) => g.clone(),
@@ -600,10 +656,11 @@ mod tests {
                 render_data: format!("render-{guid}-{}", self.edition),
                 albedo: vec![Some(format!("albedo-{guid}-{}", self.edition))],
                 records: format!("records-{}", self.edition),
+                pose: (style == Style::Pack).then(|| "idle-anim (Idle)".to_string()),
             })
         }
 
-        fn model(&mut self, inputs: &Inputs) -> Result<(raster::Model, Vec<String>), String> {
+        fn model(&mut self, inputs: &Inputs, _style: Style) -> Result<(raster::Model, Vec<String>), String> {
             self.calls.models.set(self.calls.models.get() + 1);
             if self.broken.as_deref() == Some("panic") && inputs.model == BOAR {
                 panic!("the boar's texture decoder fell over");
@@ -804,8 +861,9 @@ mod tests {
             render_data: "render".into(),
             albedo: vec![None],
             records: "records".into(),
+            pose: None,
         };
-        Index { renderer: RENDERER, frames, size: 32, template: None, inputs }
+        Index { renderer: RENDERER, frames, size: 32, template: None, inputs, style: Style::Emf, style_renderer: 0 }
     }
 
     fn new_pngs(frames: usize) -> impl Iterator<Item = Result<Vec<u8>, String>> {
@@ -1050,6 +1108,42 @@ mod tests {
             assert_eq!(reply.code, BAD_REQUEST);
             assert!(reply.message.contains(word), "{}", reply.message);
         }
+    }
+
+    #[test]
+    fn the_pack_style_is_its_own_drawing_and_emfs_index_is_unchanged() {
+        let cache = TempDir::new("style");
+        let emf = json!([{"key": "wolf", "model": WOLF, "frames": 1, "size": 16}]);
+        run_fake(&cache, emf.clone(), 1, None);
+        let index = index_of(&cache.0.join("wolf"));
+        assert!(index.get("style").is_none(), "EMF's index has no style: {index}");
+        assert!(index["inputs"].get("pose").is_none(), "nor a pose: {index}");
+        let pack = json!([{"key": "wolf", "model": WOLF, "frames": 1, "size": 16, "style": "pack"}]);
+        let run = run_fake(&cache, pack.clone(), 1, None);
+        assert_eq!(run.reply.items[0].status, Status::Drawn, "another style draws again");
+        assert_eq!(run.reply.items[0].pose.as_deref(), Some("idle-anim (Idle)"));
+        let index = index_of(&cache.0.join("wolf"));
+        assert_eq!(index["style"], "pack");
+        assert_eq!(index["style_renderer"], PACK_RENDERER);
+        assert_eq!(index["inputs"]["pose"], "idle-anim (Idle)");
+        assert_eq!(run_fake(&cache, pack, 1, None).reply.items[0].status, Status::Current);
+        assert_eq!(run_fake(&cache, emf, 1, None).reply.items[0].status, Status::Drawn, "and back");
+        let bad = run_fake(&cache, json!([{"key": "boar", "model": BOAR, "style": "posed"}]), 1, None);
+        assert!(bad.reply.items[0].error.as_deref().unwrap().contains("style"));
+    }
+
+    #[test]
+    fn an_index_written_before_styles_is_still_current() {
+        // dev.31's index.json: no style, no pose.
+        let cache = TempDir::new("oldindex");
+        let items = json!([{"key": "wolf", "model": WOLF, "frames": 2, "size": 16}]);
+        run_fake(&cache, items.clone(), 1, None);
+        let folder = cache.0.join("wolf");
+        let old = json!({"renderer": RENDERER, "frames": 2, "size": 16, "template": null, "inputs": {
+            "model": WOLF, "name": "wolf", "render_data": format!("render-{WOLF}-1"),
+            "albedo": [format!("albedo-{WOLF}-1")], "records": "records-1"}});
+        std::fs::write(folder.join(INDEX), serde_json::to_vec_pretty(&old).unwrap()).unwrap();
+        assert_eq!(run_fake(&cache, items, 1, None).reply.items[0].status, Status::Current);
     }
 
     #[test]
