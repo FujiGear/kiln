@@ -602,6 +602,16 @@ void test_target_lifetime_and_revision() {
     check(stale_cleanup.selected() == 300 && stale_cleanup.results.back().outcome == KILN_GATE_REFUSED,
           "test_target_lifetime_and_revision: an earlier removal decision cannot overwrite a later committed owner "
           "while awaiting its receipt");
+    Fixture aba_cleanup;
+    aba_cleanup.call(KILN_GATE_EFFECT_APPLY, 200);
+    aba_cleanup.flush();
+    aba_cleanup.call(KILN_GATE_EFFECT_APPLY, 300, {}, KILN_GATE_EFFECT_F_WRITE_SCALAR, "b");
+    aba_cleanup.call(KILN_GATE_EFFECT_APPLY, 200, {}, KILN_GATE_EFFECT_F_WRITE_SCALAR, "c");
+    aba_cleanup.call(KILN_GATE_EFFECT_END_ONCE, 100);
+    aba_cleanup.flush();
+    check(aba_cleanup.selected() == 200 && aba_cleanup.counter() == 3 &&
+              aba_cleanup.results.back().outcome == KILN_GATE_REFUSED,
+          "review: a removal decision cannot overwrite a later owner after selection returns to the same id");
     const auto memory = newer.store.reads, life = newer.store.lifetime_reads;
     newer.call(KILN_GATE_EFFECT_KEY_GONE, 300, {}, KILN_GATE_EFFECT_F_NO_MEMORY);
     newer.flush();

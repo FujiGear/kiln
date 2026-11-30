@@ -133,6 +133,7 @@ class Backend {
         Lifetime source_life{}, target_life{}, before_life{}, after_life{};
         uint32_t before_id = 0, after_id = 0;
         std::vector<uint8_t> before_a, after_a, before_b, after_b;
+        std::vector<Guard> decision_guards;
         bool prepared = false, reserved = false;
         uint32_t failure = KILN_GATE_REFUSED;
         gateframe::FrameFieldDoneFn done = nullptr;
@@ -286,6 +287,16 @@ class Backend {
             (!w->source_life.generation || (k->b && k->b <= UINT32_MAX && k->b != w->source_life.generation))) {
             refuse(out, KILN_GATE_DROPPED, "gate:stale_key: ai.target source lifetime changed");
             return KILN_OK;
+        }
+        if ((w->event == KILN_GATE_EFFECT_END_HOLD || w->event == KILN_GATE_EFFECT_END_ONCE) &&
+            (w->flags & KILN_GATE_EFFECT_F_WRITE_SCALAR)) {
+            uint32_t n = 0;
+            const uint8_t *p = h_.component ? h_.component(h_.user, static_cast<uint32_t>(k->a), kSelected, &n) : nullptr;
+            if (!p || n != aitarget::kSelectedTargetsSize) {
+                refuse(out, KILN_GATE_DROPPED, "gate:stale_key: ai.target removal selection is unavailable");
+                return KILN_OK;
+            }
+            selection_guards(w->decision_guards, std::vector<uint8_t>(p, p + n));
         }
         for (uint32_t i = 0; i < effect->hold_count; ++i) {
             const auto &h = effect->holds[i];
@@ -470,10 +481,11 @@ class Backend {
         w.applied_holds = w.holds_revision == w.cell->hold_revision ? w.holds : w.cell->desired;
         const bool cleanup = w.event == KILN_GATE_EFFECT_END_HOLD || w.event == KILN_GATE_EFFECT_END_ONCE;
         const bool keep = w.removal == KILN_GATE_REMOVAL_KEEP;
-        // Record guards follow legitimate Gate transitions. The scalar decision does not: a removal queued behind
-        // another owner's write must still compare against the value the core read when it chose this proposal.
+        // Record guards follow legitimate Gate transitions. A queued removal decision does not: preserve its own
+        // selection dependencies, including the counter, so a later owner's transition back to the same id is not ABA.
         if (cleanup && (w.flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) &&
-            (w.expected.type != KILN_CV_INT || w.expected.i != w.before_id))
+            (w.expected.type != KILN_CV_INT || w.expected.i != w.before_id ||
+             !guards_match(w.decision_guards, w.before_a, w.before_b)))
             return fail(w, KILN_GATE_REFUSED, "gate:drifted: ai.target scalar removal decision was superseded");
         bool owned_selection = false;
         if (cleanup) {
