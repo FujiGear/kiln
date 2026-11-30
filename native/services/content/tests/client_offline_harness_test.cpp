@@ -28,6 +28,7 @@
 namespace kc::rbtest {  // registry_model_fakes.cpp: the client's UI bundle (the game's member names) in a compact layout, and its bytes
 extern const char* const kUiOptions[29];
 std::vector<uint8_t> ui_bundle_bytes();
+std::vector<uint8_t> fog_bytes();
 }
 
 namespace {
@@ -323,6 +324,29 @@ void proves_difficulty_ui_offline(const fs::path& dir) {
     check(d["read"].size() == 9 && d["read"][0] == 0.25 && d["probe"][0] != 0.25 && d["allowed"].size() == 1 && d["allowed"][0][1] == 4,
           "a list's sample: its element 0's four bytes: " + d.dump());
 }
+
+void proves_fog_offline(const fs::path& dir) {
+    json types = json::array({T("keen::float32", 10, 4), T("keen::float", 17, 4, "keen::float32"), T("keen::uint32", 6, 4),
+                                     T("keen::Color", 17, 4, "keen::uint32"),
+                                     T("keen::VolumetricFog3Material", 18, 12, nullptr, json::array({F("extinction", "keen::float", 0), F("albedoColor", "keen::Color", 4),
+                                                                                                     F("densityScale", "keen::float", 8)})),
+                                     T("keen::VolumetricFog3MaterialWithNoiseBlend", 18, 16, "keen::VolumetricFog3Material",
+                                       json::array({F("noiseBlend", "keen::float", 12)})),
+                                     T("keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", 19, 80, "keen::VolumetricFog3MaterialWithNoiseBlend"),
+                                     T("keen::VolumetricFog3BarrierMaterial", 18, 24, nullptr, json::array({F("extinction", "keen::float", 0), F("albedoColor", "keen::Color", 4),
+                                                                                                            F("scatterBoost", "keen::float", 8)})),
+                                     T("keen::VolumetricFog3Resource", 18, 280, nullptr, json::array({
+                                         F("materials", "keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", 0x30), F("rainExtinction", "keen::float", 0x80),
+                                         F("snowExtinction", "keen::float", 0x84), F("blizzardExtinction", "keen::float", 0x88),
+                                         F("heightFogMaterial", "keen::VolumetricFog3Material", 0x8c), F("dangerousBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xe0),
+                                         F("deadlyBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xf8)}))});
+    types[6]["count"] = 5;
+    const std::vector<uint8_t> b = kc::rbtest::fog_bytes();
+    const json req = look_request(dir, "fog", types, "55ea8659-a6c6-400f-9734-2b392524400c", "keen::VolumetricFog3Resource", std::string(b.begin(), b.end()));
+    const auto by = proves_shipped(dir, "fog", req, 17, {"height.density", "height.extinction"});
+    check(by.at("fog.deadly.density")["allowed"] == json::array({json::array({0x58, 4})}), "deadly is the array's element 2: " + by.at("fog.deadly.density").dump());
+    check(by.at("fog.barrier.dangerous")["allowed"] == json::array({json::array({0xe0, 4})}), "a barrier's extinction: " + by.at("fog.barrier.dangerous").dump());
+}
 }  // namespace
 
 int main() {
@@ -334,7 +358,8 @@ int main() {
                                                                        {"proves_a_client_local_live_row_through_its_lifted_conversion",
                                                                         proves_a_client_local_live_row_through_its_lifted_conversion},
                                                                        {"an_identity_that_does_not_hold_refuses_the_proof", an_identity_that_does_not_hold_refuses_the_proof},
-                                                                       {"proves_difficulty_ui_offline", proves_difficulty_ui_offline}};
+                                                                       {"proves_difficulty_ui_offline", proves_difficulty_ui_offline},
+                                                                       {"proves_fog_offline", proves_fog_offline}};
     for (const auto& [name, fn] : groups) {
         try {
             fn(dir);

@@ -186,3 +186,59 @@
 [KILNX031]Kiln.Registry.DifficultyUiEntry.BodyHeat.get -> Kiln.Registry.RegistryValueList<double>!
 [KILNX031]Kiln.Registry.DifficultyUiEntry.FlameLevelFogRemoval.get -> Kiln.Registry.RegistryValueList<double>!
 [KILNX031]Kiln.Registry.RegistryStage.DifficultyUi.get -> Kiln.Registry.DifficultyUiEntry!
+[KILNX031]Kiln.Registry.FogEntry
+[KILNX031]Kiln.Registry.FogEntry.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.FogEntry.Registry.get -> string!
+[KILNX031]Kiln.Registry.FogEntry.DisplayName.get -> string!
+[KILNX031]Kiln.Registry.FogEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+[KILNX031]Kiln.Registry.FogEntry.Decorative.get -> Kiln.Registry.FogDecorative!
+[KILNX031]Kiln.Registry.FogEntry.Dangerous.get -> Kiln.Registry.FogDangerous!
+[KILNX031]Kiln.Registry.FogEntry.Deadly.get -> Kiln.Registry.FogDeadly!
+[KILNX031]Kiln.Registry.FogEntry.Cloud.get -> Kiln.Registry.FogCloud!
+[KILNX031]Kiln.Registry.FogEntry.Trees.get -> Kiln.Registry.FogTrees!
+[KILNX031]Kiln.Registry.FogEntry.Weather.get -> Kiln.Registry.FogWeather!
+[KILNX031]Kiln.Registry.FogEntry.Barrier.get -> Kiln.Registry.FogBarrier!
+[KILNX031]Kiln.Registry.FogEntry.Height.get -> Kiln.Registry.FogHeight!
+[KILNX031]Kiln.Registry.FogDecorative
+[KILNX031]Kiln.Registry.FogDecorative.Density.get -> double
+[KILNX031]Kiln.Registry.FogDecorative.Density.set -> void
+[KILNX031]Kiln.Registry.FogDecorative.Extinction.get -> double
+[KILNX031]Kiln.Registry.FogDecorative.Extinction.set -> void
+[KILNX031]Kiln.Registry.FogDangerous
+[KILNX031]Kiln.Registry.FogDangerous.Density.get -> double
+[KILNX031]Kiln.Registry.FogDangerous.Density.set -> void
+[KILNX031]Kiln.Registry.FogDangerous.Extinction.get -> double
+[KILNX031]Kiln.Registry.FogDangerous.Extinction.set -> void
+[KILNX031]Kiln.Registry.FogDeadly
+[KILNX031]Kiln.Registry.FogDeadly.Density.get -> double
+[KILNX031]Kiln.Registry.FogDeadly.Density.set -> void
+[KILNX031]Kiln.Registry.FogDeadly.Extinction.get -> double
+[KILNX031]Kiln.Registry.FogDeadly.Extinction.set -> void
+[KILNX031]Kiln.Registry.FogCloud
+[KILNX031]Kiln.Registry.FogCloud.Density.get -> double
+[KILNX031]Kiln.Registry.FogCloud.Density.set -> void
+[KILNX031]Kiln.Registry.FogCloud.Extinction.get -> double
+[KILNX031]Kiln.Registry.FogCloud.Extinction.set -> void
+[KILNX031]Kiln.Registry.FogTrees
+[KILNX031]Kiln.Registry.FogTrees.Density.get -> double
+[KILNX031]Kiln.Registry.FogTrees.Density.set -> void
+[KILNX031]Kiln.Registry.FogTrees.Extinction.get -> double
+[KILNX031]Kiln.Registry.FogTrees.Extinction.set -> void
+[KILNX031]Kiln.Registry.FogWeather
+[KILNX031]Kiln.Registry.FogWeather.Rain.get -> double
+[KILNX031]Kiln.Registry.FogWeather.Rain.set -> void
+[KILNX031]Kiln.Registry.FogWeather.Snow.get -> double
+[KILNX031]Kiln.Registry.FogWeather.Snow.set -> void
+[KILNX031]Kiln.Registry.FogWeather.Blizzard.get -> double
+[KILNX031]Kiln.Registry.FogWeather.Blizzard.set -> void
+[KILNX031]Kiln.Registry.FogBarrier
+[KILNX031]Kiln.Registry.FogBarrier.Dangerous.get -> double
+[KILNX031]Kiln.Registry.FogBarrier.Dangerous.set -> void
+[KILNX031]Kiln.Registry.FogBarrier.Deadly.get -> double
+[KILNX031]Kiln.Registry.FogBarrier.Deadly.set -> void
+[KILNX031]Kiln.Registry.FogHeight
+[KILNX031]Kiln.Registry.FogHeight.Density.get -> double
+[KILNX031]Kiln.Registry.FogHeight.Density.set -> void
+[KILNX031]Kiln.Registry.FogHeight.Extinction.get -> double
+[KILNX031]Kiln.Registry.FogHeight.Extinction.set -> void
+[KILNX031]Kiln.Registry.RegistryStage.Fog.get -> Kiln.Registry.FogEntry!

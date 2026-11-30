@@ -5171,6 +5171,66 @@
         }
       }
     },
+    "fog": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "decorative.density",
+            "decorative.extinction",
+            "dangerous.density",
+            "dangerous.extinction",
+            "deadly.density",
+            "deadly.extinction",
+            "cloud.density",
+            "cloud.extinction",
+            "trees.density",
+            "trees.extinction",
+            "weather.rain",
+            "weather.snow",
+            "weather.blizzard",
+            "barrier.dangerous",
+            "barrier.deadly",
+            "height.density",
+            "height.extinction"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the fog registry (docs/kiln/modding/registries/fog.md).",
+          "properties": {
+            "registry": {
+              "const": "fog"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/fog/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          }
+        }
+      }
+    },
     "declared": {
       "type": "object",
       "additionalProperties": false,
@@ -5292,6 +5352,9 @@
         },
         {
           "$ref": "#/$defs/difficultyUi/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/fog/$defs/edit"
         },
         {
           "$ref": "#/$defs/declared"

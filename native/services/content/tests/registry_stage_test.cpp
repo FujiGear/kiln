@@ -516,6 +516,17 @@ void difficulty_ui_stage(const std::string& dir) {
                       });
 }
 
+void fog_stage(const std::string& dir) {
+    client_look_stage(dir, "fog", "game:fog", "deadly.density", 0.8, 0.9, "keen::VolumetricFog3Resource", [](TreeView& v) {
+        json materials = json::array();
+        for (int i = 0; i < 5; ++i) materials.push_back({{"extinction", 0.5}, {"densityScale", 0.4}, {"noiseBlend", 0.0}});
+        v.add("keen::VolumetricFog3Resource", "55ea8659-a6c6-400f-9734-2b392524400c",
+              {{"materials", materials}, {"rainExtinction", 0.00095}, {"snowExtinction", 0.0018}, {"blizzardExtinction", 0.0018},
+               {"heightFogMaterial", {{"extinction", 0.15}, {"densityScale", 0.0012}}}, {"dangerousBarrierFogMaterial", {{"extinction", 0.35}}},
+               {"deadlyBarrierFogMaterial", {{"extinction", 0.5}}}});
+    });
+}
+
 void client_only_report_is_additive() {
     const Schema schema = generated_schema(); Result result; ReportMeta meta;
     Refusal bad{"bad", "content/bad.json", Stage::Alter, 7, "existing refusal", "", "balance", "game:balance", "levelCap"};
@@ -4135,7 +4146,7 @@ int main(int argc, char** argv) {
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
         {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
-        {"difficulty_ui_stage", [&] { difficulty_ui_stage(dir); }}, {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
+        {"difficulty_ui_stage", [&] { difficulty_ui_stage(dir); }}, {"fog_stage", [&] { fog_stage(dir); }}, {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
 
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},

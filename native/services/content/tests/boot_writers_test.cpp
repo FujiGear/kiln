@@ -30,6 +30,8 @@ extern const char* const kUiOptions[29];
 void ui_bundle_types();
 std::vector<uint8_t> ui_bundle_bytes();
 std::vector<float> ui_steps(size_t i);
+void fog_types();  // keen::VolumetricFog3Resource in the game's layout, and its shipped values
+std::vector<uint8_t> fog_bytes();
 }
 
 namespace {
@@ -334,6 +336,31 @@ void difficulty_ui_lists() {
               "difficultyUi on the server: not written: " + (out.empty() ? std::string() : out[0].why));
     }
 }
+
+// fog: a named material is its element of the game's static array (deadly = element 2), a barrier group's value its own member;
+// each write changes only that float's four bytes
+void fog_writes() {
+    kc::rbtest::fog_types();
+    const map::RegistryMap reg = shipped("fog");
+    const Schema schema = generated_schema();
+    const RegistrySpec& rs = schema.registries.at("fog");
+    const std::vector<uint8_t> base = kc::rbtest::fog_bytes();
+    const char* type = "keen::VolumetricFog3Resource";
+    for (const auto& [field, at, value] : std::vector<std::tuple<std::string, size_t, float>>{
+             {"deadly.density", 0x58, 0.8f}, {"decorative.extinction", 0x30, 0.25f}, {"trees.density", 0x78, 0.2f}, {"weather.blizzard", 0x88, 0.01f},
+             {"barrier.deadly", 0xf8, 0.9f}}) {
+        stage::BootResource rb;
+        rb.type = type, rb.side = "client";
+        rb.fields.push_back({FieldRef{"fog", "game:fog", field}, &reg, &reg.rows.at(field), rs.fields.at(field), {set_row(Value::number(value))}});
+        std::vector<uint8_t> copy = base;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        boothook::write(rb.key, type, &copy, rb, &out, &notes);
+        const auto [first, last, n] = changed(base, copy);
+        check(out.size() == 1 && out[0].ok && n > 0 && first >= at && last < at + 4 && f32_at(copy, at) == value,
+              "fog." + field + ": only its own four bytes at its member (" + (out.empty() ? std::string() : out[0].why) + ")");
+    }
+}
 }  // namespace
 
 int main() {
@@ -341,6 +368,7 @@ int main() {
         array_entries();
         single_unchanged();
         difficulty_ui_lists();
+        fog_writes();
     } catch (const std::exception& e) {
         std::printf("FAIL exception: %s\n", e.what());
         ++failures;

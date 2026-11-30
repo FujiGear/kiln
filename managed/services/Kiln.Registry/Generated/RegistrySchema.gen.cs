@@ -441,10 +441,27 @@ public static partial class RegistrySchema
         new(0x002f001b, "difficultyUi.starvingTime", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "min", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
         new(0x002f001c, "difficultyUi.bodyHeat", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
         new(0x002f001d, "difficultyUi.flameLevelFogRemoval", RegistryFieldType.List, RegistryFieldType.Float, RegistryApplies.Restart, RegistryOps.List, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00300001, "fog.decorative.density", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00300002, "fog.decorative.extinction", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00300003, "fog.dangerous.density", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00300004, "fog.dangerous.extinction", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00300005, "fog.deadly.density", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00300006, "fog.deadly.extinction", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00300007, "fog.cloud.density", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00300008, "fog.cloud.extinction", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00300009, "fog.trees.density", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x0030000a, "fog.trees.extinction", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x0030000b, "fog.weather.rain", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x0030000c, "fog.weather.snow", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x0030000d, "fog.weather.blizzard", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x0030000e, "fog.barrier.dangerous", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x0030000f, "fog.barrier.deadly", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00300010, "fog.height.density", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
+        new(0x00300011, "fog.height.extinction", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
     };
 
     /// <summary>The registries of one entry (game:balance, ...): their entry is named after the registry.</summary>
-    internal static bool IsSingleton(string registry) => registry is "balance" or "difficulty" or "world" or "limits" or "lootRules" or "difficultyUi";
+    internal static bool IsSingleton(string registry) => registry is "balance" or "difficulty" or "world" or "limits" or "lootRules" or "difficultyUi" or "fog";
 
     private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()
     {
@@ -472,6 +489,7 @@ public static partial class RegistrySchema
         ["spawns"] = "0.1.0",
         ["movement"] = "0.1.0",
         ["difficultyUi"] = "0.1.0",
+        ["fog"] = "0.1.0",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -500,6 +518,7 @@ public static partial class RegistrySchema
         ["spawns"] = 4096,
         ["movement"] = 4096,
         ["difficultyUi"] = 4096,
+        ["fog"] = 4096,
     };
 
     // EMBER Q2: the other names of fields (the schemas' "aliases"): Find reads one as its field

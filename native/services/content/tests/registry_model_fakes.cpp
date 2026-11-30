@@ -446,6 +446,43 @@ std::vector<uint8_t> ui_bundle_bytes() {
     }
     return b;
 }
+// ---- the client's fog resource (keen::VolumetricFog3Resource, rlooks section 1) in the game's own layout (280 bytes): five fog
+// materials {extinction +0, albedoColor +4, densityScale +8 of the base keen::VolumetricFog3Material, noiseBlend +12} in a static
+// array at 0x30, the weather's extinctions at 0x80/0x84/0x88, the height fog's material at 0x8c and the two barrier materials
+// {extinction +0, ...} at 0xe0 and 0xf8; the shipped values (decorative 0.1/0.3 ... trees 0.015/0.1)
+constexpr size_t kFogSize = 280;
+void fog_types() {
+    using namespace kc::gd;
+    static TType f32, flt, u32, color, mat, blend, mats, barrier, fog;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    f32.name = f32.brief = "keen::float32", f32.kind = K_F32, f32.size = 4;
+    flt.name = "keen::float", flt.brief = "float", flt.kind = K_TYPEDEF, flt.size = 4, flt.inner_rec = rec(f32);
+    u32.name = u32.brief = "keen::uint32", u32.kind = K_U32, u32.size = 4;
+    color.name = "keen::Color", color.brief = "Color", color.kind = K_TYPEDEF, color.size = 4, color.inner_rec = rec(u32);
+    mat.name = "keen::VolumetricFog3Material", mat.brief = "VolumetricFog3Material", mat.kind = K_STRUCT, mat.size = 12;
+    mat.fields = {{"extinction", rec(flt), 0}, {"albedoColor", rec(color), 4}, {"densityScale", rec(flt), 8}};
+    blend.name = "keen::VolumetricFog3MaterialWithNoiseBlend", blend.brief = "VolumetricFog3MaterialWithNoiseBlend", blend.kind = K_STRUCT, blend.size = 16;
+    blend.inner_rec = rec(mat), blend.fields = mat.fields, blend.fields.push_back({"noiseBlend", rec(flt), 12});
+    mats.name = mats.brief = "keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", mats.kind = K_ARRAY, mats.size = 80, mats.count = 5;
+    mats.inner_rec = rec(blend);
+    barrier.name = "keen::VolumetricFog3BarrierMaterial", barrier.brief = "VolumetricFog3BarrierMaterial", barrier.kind = K_STRUCT, barrier.size = 24;
+    barrier.fields = {{"extinction", rec(flt), 0}, {"albedoColor", rec(color), 4}, {"scatterBoost", rec(flt), 8}};
+    fog.name = "keen::VolumetricFog3Resource", fog.brief = "VolumetricFog3Resource", fog.kind = K_STRUCT, fog.size = kFogSize;
+    fog.fields = {{"detailNoiseMorphSpeed", rec(flt), 0x1c}, {"materials", rec(mats), 0x30}, {"rainExtinction", rec(flt), 0x80},
+                  {"snowExtinction", rec(flt), 0x84}, {"blizzardExtinction", rec(flt), 0x88}, {"heightFogMaterial", rec(mat), 0x8c},
+                  {"heightFogScaleHeight", rec(flt), 0xa4}, {"dangerousBarrierFogMaterial", rec(barrier), 0xe0},
+                  {"deadlyBarrierFogMaterial", rec(barrier), 0xf8}, {"barrierDetailNoiseMorphSpeed", rec(flt), 0x114}};
+    named()[fog.name] = &fog;
+}
+std::vector<uint8_t> fog_bytes() {
+    std::vector<uint8_t> b(kFogSize, 0);
+    auto f = [&](size_t at, float v) { std::memcpy(b.data() + at, &v, 4); };
+    const float ext[5] = {0.1f, 0.35f, 0.5f, 0.5f, 0.015f}, den[5] = {0.3f, 1.0f, 0.4f, 1.0f, 0.1f}, blend[5] = {0.5f, 0, 0, 1.0f, 0};
+    for (size_t i = 0; i < 5; ++i) f(0x30 + 16 * i, ext[i]), f(0x38 + 16 * i, den[i]), f(0x3c + 16 * i, blend[i]), b[0x34 + 16 * i] = 0x7f;
+    f(0x1c, 0.1f), f(0x80, 0.00095f), f(0x84, 0.0018f), f(0x88, 0.0018f), f(0x8c, 0.15f), f(0x94, 0.0012f), f(0xa4, 50.0f);
+    f(0xe0, 0.35f), f(0xf8, 0.5f), f(0x114, 0.3f);
+    return b;
+}
 }  // namespace rbtest
 }  // namespace kc
 

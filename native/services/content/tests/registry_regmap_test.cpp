@@ -416,6 +416,7 @@ int main(int argc, char** argv) {
     // ---- the client-looks registries' shipped mappings (0.2.0-dev.32.2)
     if (argc > 1) {
         client_look_map(argv[1], "difficultyUi", 29, {"durability", "worldRefreshTime"});
+        client_look_map(argv[1], "fog", 17, {"height.density", "height.extinction"});
     }
     // ---- the repository's regmap: every file loads, every row routes as the schema says, the records are whole
     if (argc > 1) {

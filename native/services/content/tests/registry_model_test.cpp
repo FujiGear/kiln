@@ -31,6 +31,8 @@ extern const char* const kUiOptions[29];
 void ui_bundle_types();
 std::vector<uint8_t> ui_bundle_bytes();
 std::vector<float> ui_steps(size_t i);
+void fog_types();
+std::vector<uint8_t> fog_bytes();
 }
 }  // namespace kc
 
@@ -574,6 +576,26 @@ void difficulty_ui_model(const std::string& dir) {
         bool same = v->list.size() == want.size();
         for (size_t k = 0; same && k < want.size(); ++k) same = v->list[k] == Value::number(want[k]);
         check(same, std::string(kc::rbtest::kUiOptions[i]) + ": the bytes' steps in their order: " + v->to_json().dump());
+    }
+    check(c.m->take_notes().empty(), "no note on the client");
+}
+
+void fog_model(const std::string& dir) {
+    kc::rbtest::fog_types();
+    const std::string guid = "55ea8659-a6c6-400f-9734-2b392524400c";
+    client_look_server_side(dir, "fog", guid, "keen::VolumetricFog3Resource", kc::rbtest::fog_bytes());
+    ClientLook c(dir, "client", guid, "keen::VolumetricFog3Resource", kc::rbtest::fog_bytes());
+    check(ids_of(*c.m, "fog") == "game:fog", "one entry on the client: " + ids_of(*c.m, "fog"));
+    std::string why;
+    // each named material is its element of the game's array (decorative 0 .. trees 4), never another's
+    for (const auto& [field, want] : std::vector<std::pair<std::string, float>>{
+             {"decorative.extinction", 0.1f}, {"decorative.density", 0.3f}, {"dangerous.extinction", 0.35f}, {"dangerous.density", 1.0f},
+             {"deadly.extinction", 0.5f}, {"deadly.density", 0.4f}, {"cloud.extinction", 0.5f}, {"cloud.density", 1.0f},
+             {"trees.extinction", 0.015f}, {"trees.density", 0.1f}, {"weather.rain", 0.00095f}, {"weather.snow", 0.0018f},
+             {"weather.blizzard", 0.0018f}, {"barrier.dangerous", 0.35f}, {"barrier.deadly", 0.5f}, {"height.extinction", 0.15f},
+             {"height.density", 0.0012f}}) {
+        const auto v = c.m->value("fog", 0, field, &why);
+        check(v && *v == Value::number(want), "fog." + field + ": " + (v ? v->to_json().dump() : why));
     }
     check(c.m->take_notes().empty(), "no note on the client");
 }
@@ -1336,7 +1358,7 @@ int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
     const std::pair<const char*, void (*)(const std::string&)> groups[] = {
-        {"difficulty_ui_model", difficulty_ui_model}, {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
+        {"difficulty_ui_model", difficulty_ui_model}, {"fog_model", fog_model}, {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},

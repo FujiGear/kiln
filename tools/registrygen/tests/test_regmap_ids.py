@@ -249,6 +249,11 @@ class Entries(unittest.TestCase):
         self.assertEqual(self.client_rows("difficultyUi", keys), [{"guid": ui, "name": "", "id": 0}])
         self.assertEqual(self.client_rows("difficultyUi", {}), [], "no bundle on this build: no entry, never an invented one")
 
+    def test_fog_entries_come_from_the_client_alone(self):
+        fog = "55ea8659-a6c6-400f-9734-2b392524400c"
+        keys = {"keen::VolumetricFog3Resource": [self.Key(fog)], "keen::FbUiBundle": [self.Key("46e14df6-fb8f-4f66-9463-e23b9e19e48e")]}
+        self.assertEqual(self.client_rows("fog", keys), [{"guid": fog, "name": "", "id": 0}])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

@@ -81,6 +81,7 @@ inline constexpr Registry kRegistries[] = {
     {22, "spawns", "0.1.0", true, false, "", true, 378, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
     {45, "movement", "0.1.0", true, false, "", true, 388, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
     {47, "difficultyUi", "0.1.0", true, false, "", true, 402, 29, 4096u, "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.", "The menu reads every slider's steps: one cannot be removed (an empty list is an edit of its steps)."},
+    {48, "fog", "0.1.0", true, false, "", true, 431, 17, 4096u, "The game has one fog setting: a mod changes its values, it cannot add another.", "The game's renderer needs its fog setting: it cannot be removed."},
 };
 
 inline constexpr Field kFields[] = {
@@ -515,6 +516,23 @@ inline constexpr Field kFields[] = {
     {0x002f001bu, "difficultyUi", "starvingTime", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "min", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x002f001cu, "difficultyUi", "bodyHeat", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x002f001du, "difficultyUi", "flameLevelFogRemoval", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300001u, "fog", "decorative.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300002u, "fog", "decorative.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300003u, "fog", "dangerous.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300004u, "fog", "dangerous.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300005u, "fog", "deadly.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300006u, "fog", "deadly.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300007u, "fog", "cloud.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300008u, "fog", "cloud.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300009u, "fog", "trees.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030000au, "fog", "trees.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030000bu, "fog", "weather.rain", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030000cu, "fog", "weather.snow", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030000du, "fog", "weather.blizzard", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030000eu, "fog", "barrier.dangerous", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030000fu, "fog", "barrier.deadly", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300010u, "fog", "height.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300011u, "fog", "height.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
 };
 
 // The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest
@@ -982,6 +1000,23 @@ inline constexpr uint32_t difficultyUi_dropAmount = 0x002f001au;
 inline constexpr uint32_t difficultyUi_starvingTime = 0x002f001bu;
 inline constexpr uint32_t difficultyUi_bodyHeat = 0x002f001cu;
 inline constexpr uint32_t difficultyUi_flameLevelFogRemoval = 0x002f001du;
+inline constexpr uint32_t fog_decorative_density = 0x00300001u;
+inline constexpr uint32_t fog_decorative_extinction = 0x00300002u;
+inline constexpr uint32_t fog_dangerous_density = 0x00300003u;
+inline constexpr uint32_t fog_dangerous_extinction = 0x00300004u;
+inline constexpr uint32_t fog_deadly_density = 0x00300005u;
+inline constexpr uint32_t fog_deadly_extinction = 0x00300006u;
+inline constexpr uint32_t fog_cloud_density = 0x00300007u;
+inline constexpr uint32_t fog_cloud_extinction = 0x00300008u;
+inline constexpr uint32_t fog_trees_density = 0x00300009u;
+inline constexpr uint32_t fog_trees_extinction = 0x0030000au;
+inline constexpr uint32_t fog_weather_rain = 0x0030000bu;
+inline constexpr uint32_t fog_weather_snow = 0x0030000cu;
+inline constexpr uint32_t fog_weather_blizzard = 0x0030000du;
+inline constexpr uint32_t fog_barrier_dangerous = 0x0030000eu;
+inline constexpr uint32_t fog_barrier_deadly = 0x0030000fu;
+inline constexpr uint32_t fog_height_density = 0x00300010u;
+inline constexpr uint32_t fog_height_extinction = 0x00300011u;
 }  // namespace field
 
 }  // namespace kc::registry::gen

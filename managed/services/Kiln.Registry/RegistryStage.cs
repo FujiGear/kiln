@@ -148,6 +148,10 @@ public sealed class RegistryStage
     /// slider offers, client-authored. Restart fields: editable only at game start, applied on each player's own game, never sent or
     /// compared at the join (a dedicated server skips them). Since 0.2.0-dev.32.2.</summary>
     public DifficultyUiEntry DifficultyUi { get { Context.Ensure(); return new(new("game:difficulty_ui"), Cells("difficultyUi", "game:difficulty_ui")); } }
+    /// <summary>How the world's volumetric fog looks on this player's game (game:fog): the five fog materials' density and extinction,
+    /// the weather's and the Shroud barriers' extinctions; client-authored. Restart fields: editable only at game start, applied on
+    /// each player's own game, never sent or compared at the join (a dedicated server skips them). Since 0.2.0-dev.32.2.</summary>
+    public FogEntry Fog { get { Context.Ensure(); return new(new("game:fog"), Cells("fog", "game:fog")); } }
     /// <summary>Limits the game's code holds as fixed numbers (the most Flame Altars, the gifting distance): Kiln answers the game's
     /// check with them through hooks of its own. Restart fields: editable only at game start.</summary>
     public LimitsEntry Limits { get { Context.Ensure(); return new(new("game:limits"), Cells("limits", "game:limits")); } }

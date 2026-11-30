@@ -1214,6 +1214,27 @@ class Repository(unittest.TestCase):
         readme = (REPO / "docs" / "kiln" / "modding" / "registries" / "README.md").read_text(encoding="utf-8")
         self.assertNotIn("`maxAlive: 0` stops", readme)
 
+    def test_fog_registry(self):
+        """48: the world's volumetric fog (rlooks sections 1 and 4): one client-only entry, five named materials (each its element of
+        the game's array, never by position in Kiln's names) with density and extinction, the weather's and the barriers' extinctions;
+        the height fog's two values unproven (the game overwrites them every frame)."""
+        reg, rows, mapping = self.client_look(
+            "fog", "Fog", 48,
+            {"kind": "single", "resourceType": "keen::VolumetricFog3Resource", "resourceGuid": "55ea8659-a6c6-400f-9734-2b392524400c",
+             "unnamed": "fog", "side": "client"}, unproven=("height.density", "height.extinction"))
+        paths = {f"{m}.{k}": [f"materials[{i}].{g}"] for i, m in enumerate(("decorative", "dangerous", "deadly", "cloud", "trees"))
+                 for k, g in (("density", "densityScale"), ("extinction", "extinction"))}
+        paths.update({"weather.rain": ["rainExtinction"], "weather.snow": ["snowExtinction"], "weather.blizzard": ["blizzardExtinction"],
+                      "barrier.dangerous": ["dangerousBarrierFogMaterial.extinction"], "barrier.deadly": ["deadlyBarrierFogMaterial.extinction"],
+                      "height.density": ["heightFogMaterial.densityScale"], "height.extinction": ["heightFogMaterial.extinction"]})
+        self.assertEqual({p: mapping["rows"][p]["paths"] for p in mapping["rows"]}, paths)
+        flt = 3.4028234663852886e+38
+        for name, r in rows.items():
+            self.assertEqual((r.kind, r.ops, r.spec["min"], r.spec["max"], mapping["rows"][name]["conv"]), ("float", "number", -flt, flt, "float"), name)
+        self.assertTrue(rg.singleton(reg))
+        self.assertIn("replaces", mapping["rows"]["height.density"]["reason"])
+        self.assertNotIn("height", [p.split(".")[0] for p in rows if rows[p].spec.get("readOnly")])
+
     def test_movement_registry(self):
         """0.2.0-dev.32.1 (owner 11-30 1:47 am, the first of four new registries; Jace's report, Appendix A "Player"): the player
         templates' movement values. The three templates with a player's locomotion are its entries (key templates). The step

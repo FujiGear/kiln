@@ -240,6 +240,23 @@ public class RegistryTests
     }
 
     [Fact]
+    public void FogRegistryIsTyped()
+    {
+        // 48: the world's volumetric fog on each player's own game: five named materials, the weather's and the barriers' extinctions,
+        // the height fog's two values (refused: the game overwrites them)
+        Assert.Equal(typeof(FogEntry), typeof(RegistryStage).GetProperty("Fog")!.PropertyType);
+        ClientLook("fog", 17);
+        Assert.Equal(typeof(FogDeadly), typeof(FogEntry).GetProperty("Deadly")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(FogDeadly).GetProperty("Density")!.PropertyType);
+        var cells = new FakeCells();
+        var fog = new FogEntry(RegistryId.Game("fog"), cells);
+        Assert.Equal(("fog", "Fog", DisplayNameSource.Derived), (fog.Registry, fog.DisplayName, fog.DisplayNameSource));
+        fog.Deadly.Density = 0.8;
+        fog.Barrier.Dangerous = 0.5;
+        Assert.Equal([$"set {FogFields.DeadlyDensity:x8}[-1] = 0.8", $"set {FogFields.BarrierDangerous:x8}[-1] = 0.5"], cells.Edits);
+    }
+
+    [Fact]
     public void MovementRegistryIsTyped()
     {
         // 0.2.0-dev.32.1: the player templates' movement values (Jace's report, Appendix A "Player"): the step heights, the fall

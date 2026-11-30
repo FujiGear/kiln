@@ -430,6 +430,7 @@ fn registry_only_clients_guidance_tracks_the_edited_fields() {
     // authors it, so it asks for the mod on every client (a side-client look pack gets no advice)
     check("client-look-menu", "kiln", "difficultyUi", "enemyDamage", Some("mod"));
     check("good-client-look-menu", "mod", "difficultyUi", "dayTime", None);
+    check("client-look-fog", "none", "fog", "deadly.density", Some("mod"));
 }
 
 // G13: Kiln's own declared registries are in KL213's table; a pack that edits another linted mod's declared registry gets the

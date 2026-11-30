@@ -1230,6 +1230,28 @@ class ClientLooksDifficultyUi(ClientLooks):
         self.client_only("difficultyUi", UI_BASE + UI_DIFFICULTY + [bundle], ("keen::FbUiDifficultyOptionValues", "dayTime"))
 
 
+FOG = [T("keen::float32", 10, 4), T("keen::float", 17, 4, inner="keen::float32"), T("keen::uint32", 6, 4), T("keen::Color", 17, 4, inner="keen::uint32"),
+       T("keen::VolumetricFog3Material", 18, 12, fields=[("extinction", "keen::float", 0), ("albedoColor", "keen::Color", 4), ("densityScale", "keen::float", 8)]),
+       T("keen::VolumetricFog3MaterialWithNoiseBlend", 18, 16, inner="keen::VolumetricFog3Material", fields=[("noiseBlend", "keen::float", 12)]),
+       T("keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", 19, 80, inner="keen::VolumetricFog3MaterialWithNoiseBlend", count=5),
+       T("keen::VolumetricFog3BarrierMaterial", 18, 24, fields=[("extinction", "keen::float", 0), ("albedoColor", "keen::Color", 4)]),
+       T("keen::VolumetricFog3Resource", 18, 280, fields=[
+           ("materials", "keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", 0x30), ("rainExtinction", "keen::float", 0x80),
+           ("snowExtinction", "keen::float", 0x84), ("blizzardExtinction", "keen::float", 0x88), ("heightFogMaterial", "keen::VolumetricFog3Material", 0x8c),
+           ("dangerousBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xe0), ("deadlyBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xf8)])]
+
+
+class ClientLooksFog(ClientLooks):
+    def test_fog_rows_are_the_clients(self):
+        root = self.client_only("fog", FOG, ("keen::VolumetricFog3Resource", "snowExtinction"))
+        # a material named past the game's five is refused, never wrapped onto another
+        fewer = copy.deepcopy(FOG)
+        fewer[6] = T("keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,4>", 19, 64, inner="keen::VolumetricFog3MaterialWithNoiseBlend", count=4)
+        fewer[8]["fields"][0]["type"] = fewer[6]["name"]
+        bad = rc.check(root, rc.TypeDb.from_refl({"types": fewer, "side": "client"}))
+        self.assertTrue(any("fog.trees" in e for e in bad.errors), bad.errors)
+
+
 class Repository(unittest.TestCase):
     def test_committed_records_are_bound_to_the_trees_common(self):
         self.assertEqual(rc.record_problems(REPO), [])
