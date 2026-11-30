@@ -130,11 +130,15 @@ int main() {
     style.fill = 0x123456ffu; style.shadow = true; style.shadow_color = 0x224466ffu;
     style.shadow_x = 2; style.shadow_y = 3; style.outline = true; style.outline_color = 0x667788ffu;
     ImFont* font = ImGui::GetFont();
+    // styles are sized by the em, as the game sizes text: the style's units times the font's height in ems (font_metrics.h)
+    const float em = kui::font_em(font);
     auto styled = vertices([&] { assert(kTable.text_styled(1, 100, 200, "ab", 0, KILN_RENDER_TEXT_CENTER_X) == KILN_OK); });
     assert(kui::pushed_face == KILN_UI_FONT_GAME_BOLD && ImGui::GetFont() == font); // push/pop balanced
     assert(styled.size() == 80); // two glyphs, ten complete passes, four vertices per glyph
     assert(styled[0].col == col(style.shadow_color) && styled[8].col == col(style.outline_color) && styled[72].col == col(style.fill));
-    const auto plan = kui::textstyle::build(1, style, {100, 200, 0, 1920, 1080, ImGui::GetFontSize(), KILN_RENDER_TEXT_CENTER_X}, "ab",
+    kui::textstyle::Input styled_in{100, 200, 0, 1920, 1080, ImGui::GetFontSize(), KILN_RENDER_TEXT_CENTER_X};
+    styled_in.unit_pixels = em;  // 1 pixel per unit at 1920x1080, times the em
+    const auto plan = kui::textstyle::build(1, style, styled_in, "ab",
         [&](uint32_t, float pixels, const char* text, size_t n) { return font->CalcTextSizeA(pixels, FLT_MAX, 0, text, text + n).x; });
     auto expected = vertices([&] {
         for (size_t i = 0; i < plan.count; ++i) for (const auto& g : plan.glyphs) {
@@ -162,9 +166,9 @@ int main() {
     for (const float pixels : {0.125f, 65536.0f}) {
         const auto extreme = vertices([&] { assert(kTable.text_styled(1, 100, 200, "A", pixels, 0) == KILN_OK); });
         assert(extreme.size() == 4);
-        auto* baked = font->GetFontBaked(std::clamp(pixels, 1.0f, 512.0f));
+        auto* baked = font->GetFontBaked(std::clamp(pixels * em, 1.0f, 512.0f));
         const auto* glyph = baked->FindGlyph('A');
-        const float scale = pixels / baked->Size;
+        const float scale = pixels * em / baked->Size;
         assert(extreme[0].pos.x == 100 + glyph->X0 * scale && extreme[0].pos.y == 200 + glyph->Y0 * scale);
         assert(extreme[2].pos.x == 100 + glyph->X1 * scale && extreme[2].pos.y == 200 + glyph->Y1 * scale);
         for (const auto& v : extreme) assert(std::isfinite(v.pos.x) && std::isfinite(v.pos.y));

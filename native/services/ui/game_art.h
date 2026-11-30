@@ -92,6 +92,19 @@ inline constexpr const char* kSoundPaths[KILN_UI_SOUND_COUNT] = {
     "sounds.menu.sideMenuFadeOut",
 };
 
+// The game's controller glyphs: inputAssets.gamepadButtons.<family>.<button> (KILN_UI_PAD_FAMILY x KILN_UI_PAD_*).
+inline constexpr const char* kPadFamilies[KILN_UI_PAD_FAMILY_COUNT] = {"xbox", "playstation", "nintendoSwitch"};
+inline constexpr const char* kPadButtons[KILN_UI_PAD_BUTTON_COUNT] = {
+    "faceBottom", "faceRight", "faceLeft", "faceTop", "shoulderLeftUpper", "shoulderRightUpper", "shoulderLeftLower",
+    "shoulderRightLower", "systemLeft", "systemRight", "dpad", "dpadUp", "dpadDown", "dpadLeft", "dpadRight", "dpadVertical",
+    "dpadHorizontal", "leftStick", "leftStickPress", "leftStickDirectionalVertical", "leftStickDirectionalHorizontal",
+    "rightStick", "rightStickPress", "rightStickDirectionalVertical", "rightStickDirectionalHorizontal",
+};
+inline std::string pad_path(uint32_t family, uint32_t button) {
+    if (family >= KILN_UI_PAD_FAMILY_COUNT || button >= KILN_UI_PAD_BUTTON_COUNT) return {};
+    return std::string("inputAssets.gamepadButtons.") + kPadFamilies[family] + "." + kPadButtons[button];
+}
+
 // A variant of a texture made when it is decoded (a path ending "#grey"): what a multiplying tint cannot do. "grey" keeps
 // 12 % of the colour's saturation (the design's secondary stone: CSS saturate(.12)).
 enum class Variant { none, grey };
