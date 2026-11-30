@@ -391,29 +391,26 @@ internal static partial class KilnShell
         _ => "xbox",
     };
 
-    // The B button went down since the last frame (ImGui's GamepadB; else kiln.ui.input's view of the game's poll), and
-    // which controller buttons are held now (the snapshot's, else the poll's).
+    // The B button went down this frame, from one source only (two would see one press on different frames): ImGui's
+    // GamepadB on a kiln.ui with the Back claim (it has that key), else kiln.ui.input's view of the game's poll. Also which
+    // controller buttons are held now (the input snapshot's when live, else the poll's), for the device in use.
     private static bool PadBackPressed(UiDraw ui, in UiWidgetInput input)
     {
-        if (input.Live)
-        {
-            var heldNow = (uint)input.PadHeld | (input.RightStick.Length() > 0.5f ? 1u << 31 : 0);
-            var b = ui.KeyPressed(UiKey.GamepadB) || (input.PadHeld.HasFlag(PadButtons.B) && (_padHeld & (uint)PadButtons.B) == 0);
-            _padHeld = heldNow;
-            return b;
-        }
-        if (!PadInput.Available) return ui.KeyPressed(UiKey.GamepadB);
+        bool imgui;
+        unsafe { imgui = UiNative.ClaimBackSlot != null; }
         uint held = 0;
-        var down = false;
-        for (var i = 0; i < 4; i++)
-        {
-            var st = PadInput.Read(i);
-            if (!st.Connected) continue;
-            held |= (uint)st.Buttons | (st.LeftStick.Length() > 0.5f || st.RightStick.Length() > 0.5f ? 1u << 31 : 0);
-            if (st.IsDown(PadButtons.B) && (_padHeld & (uint)PadButtons.B) == 0) down = true;
-        }
+        var polled = false;
+        if (input.Live) held = (uint)input.PadHeld | (input.RightStick.Length() > 0.5f ? 1u << 31 : 0);
+        else if (PadInput.Available)
+            for (var i = 0; i < 4; i++)
+            {
+                var st = PadInput.Read(i);
+                if (!st.Connected) continue;
+                held |= (uint)st.Buttons | (st.LeftStick.Length() > 0.5f || st.RightStick.Length() > 0.5f ? 1u << 31 : 0);
+            }
+        polled = (held & (uint)PadButtons.B) != 0 && (_padHeld & (uint)PadButtons.B) == 0;
         _padHeld = held;
-        return down || ui.KeyPressed(UiKey.GamepadB);
+        return imgui ? ui.KeyPressed(UiKey.GamepadB) : polled;
     }
 
     // ---- drawing ----
@@ -819,7 +816,8 @@ internal static partial class KilnShell
         if (selected)
         {
             ui.DrawRect(UiLayer.Window, x, y, x + w, y + h, C(UiToken.Selected));
-            var band = UiGameLook.Art(UiArt.RowBand);
+            // the mock's band: the selected bar's gold at a third, fading out to the right (style.css .navrow.selected:before)
+            var band = UiGameLook.Art(UiArt.GradientRight);
             if (band is { State: UiArtState.Ready }) ui.NineSlice(band, x, y, x + w, y + h, C(UiToken.SelectedBar, 0.33f), UiLayer.Window, Stretched);
             ui.DrawRect(UiLayer.Window, x, y, x + 3 * s, y + h, C(UiToken.SelectedBar));
         }
@@ -916,7 +914,9 @@ internal static partial class KilnShell
             }
             return (back, step);
         }
-        // until kiln.ui.widgets is here: the same bar drawn by the shell
+        // until kiln.ui.widgets is here: the same bar drawn by the shell.
+        // TODO(integration): lane B2's hint_bar (dev32/ui-b2 04f32511) does this layout, the Sections pair, the "+" caps and
+        // the arrow caps itself; once it is in the tree this fallback (Hint, HintWidth, Keycap, Glyph) is a duplicate and goes.
         var x = w - L.Inset;
         for (var i = bar.Count - 1; i >= 0; i--)
         {
@@ -997,10 +997,29 @@ internal static partial class KilnShell
         float h = 23 * s, y = cy - h / 2, rad = _t.Metric(UiMetric.KeycapRadius) * s;
         ui.DrawRect(UiLayer.Window, x, y, x + w, y + h, C(UiToken.KeycapShade, ink), rad);
         ui.DrawRect(UiLayer.Window, x, y, x + w, y + h - 2 * s, C(UiToken.Keycap, ink), rad);
+        if (cap is "\u2191" or "\u2193")
+        {
+            // the game's font has no arrows: the game's triangle mask, pointing up or down, in the legend's ink
+            var tri = UiGameLook.Art(UiArt.Triangle);
+            float a = 9 * s, ax = x + (w - a) / 2, ay = y + (h - 2 * s - a) / 2;
+            if (tri is { State: UiArtState.Ready } &&
+                ui.NineSlice(tri, ax, ay, ax + a, ay + a, C(UiToken.KeycapInk, ink), UiLayer.Window, cap == "\u2193" ? FlippedY : Stretched))
+                return w;
+            var up = cap == "\u2191";  // flat: a stepped triangle of three bars
+            for (var i = 0; i < 3; i++)
+            {
+                var row = up ? i : 2 - i;
+                float half = (1 + row) * 1.5f * s, by = ay + i * 3 * s;
+                ui.DrawRect(UiLayer.Window, x + w / 2 - half, by, x + w / 2 + half, by + 3 * s, C(UiToken.KeycapInk, ink));
+            }
+            return w;
+        }
         var (tw, th) = ui.MeasureStyledText(cap, GameTextStyle.UiKeycap);
         Text(ui, x + (w - tw) / 2, y + (h - 2 * s - th) / 2, cap, GameTextStyle.UiKeycap);
         return w;
     }
+
+    private static readonly UiNineSliceOptions FlippedY = new() { Stretch = true, FlipY = true };
 
     // A controller glyph from the game's own input art for the family in use; a key cap with its letters where it is missing.
     private static void Glyph(UiDraw ui, ShellHintAction a, float x, float cy, float s, float ink)

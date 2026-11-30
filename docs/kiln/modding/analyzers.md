@@ -931,12 +931,13 @@ A registry leaves experimental when its schema is marked stable; until then fiel
 guide: [registries/README.md](registries/README.md).
 
 <a id="kilnx033"></a>
-## KILNX033: the game-look UI foundation
-**What.** The code uses the foundation of Kiln's game-look UI (Kiln.Ui): `UiGameLook` (tokens, the one UI scale, the
-game's UI art by field name, the game's UI sounds), `UiTokens` / `UiTokenOverride`, `UiDraw.TokenOverride`,
-`UiDraw.TokenLook`, `UiDraw.NineSlice`, `UiDraw.NineSliceImage`, `UiDraw.StyledText`, the `GameTextStyle.Ui*` type styles
-and `UiFont.GameItalic` / `GameBoldItalic`. They are `[Experimental("KILNX033")]` while the in-game UI redesign lands:
-names and token sets can still change.
+## KILNX033: the in-game UI rebuild
+**What.** The code uses the API of Kiln's rebuilt in-game UI (the game's own look), for example its foundation in
+Kiln.Ui: `UiGameLook` (tokens, the one UI scale, the game's UI art by field name, the game's UI sounds), `UiTokens`,
+`UiTokenOverride`, `UiDraw.TokenOverride`, `UiDraw.TokenLook`, `UiDraw.NineSlice`, `UiDraw.NineSliceImage`,
+`UiDraw.StyledText`, the type styles `GameTextStyle.UiScreenTitle` to `GameTextStyle.UiPlaceholder` and
+`UiFont.GameItalic` / `GameBoldItalic`. They are `[Experimental("KILNX033")]` while the rebuild lands (mod icons and the
+widget set carry the same id): names and token sets can still change.
 
 **Since when.** 0.2.0-dev.32.2.
 
