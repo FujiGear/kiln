@@ -1015,4 +1015,116 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         Assert.Equal(applies, _applies);
         Assert.Contains(peer.Id, BalanceNotSynchronizedPeers());
     }
+
+    // ---- lb-sync: live-balance's per-peer exports on 0.2.0-dev.32.1's Deliveries (a delivery carries the export it sends) ----
+
+    /// <summary>This connection's delivery (ContentSync.Deliveries, by peer id), or null.</summary>
+    private static ContentSync.Delivery? DeliveryOf(NetPeer peer)
+    {
+        var all = (System.Collections.IDictionary)typeof(ContentSync).GetField("Deliveries", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        return all[peer.Id] is ContentSync.Delivery d && ReferenceEquals(d.Peer, peer) ? d : null;
+    }
+
+    [Fact]
+    public void A_peer_without_balance_support_answers_the_document_without_balance_it_was_sent()
+    {
+        _balanceReady = false;
+        var peer = Join();
+        _registryExport = BalanceState();
+        Round(25);
+        var ack = Assert.Single(Acks());
+        Assert.Equal(0, ack.Result);
+        Assert.NotEqual(ContentSync.Serving!.Value.StateId, ack.StateId);  // it applied the document without balance, not the served one
+        Assert.True(DeliveryOf(peer) is { Answered: true, Applied: true } d && d.StateId == ack.StateId, "its answer delivered that document");
+        Assert.Null(ContentSync.AckedStateOf(peer));  // applied, but its balance is not synchronized
+        var parts = PartsSent();
+        Later(11);   // past the wait for an answer (AnswerWaitHeld)
+        Round(50);
+        Later(46);   // and past AnswerWaitOlder
+        Round(75);
+        Assert.Equal(parts, PartsSent());  // answered: never sent again
+        Assert.Single(Acks());
+    }
+
+    [Fact]
+    public void An_answer_counts_for_the_document_its_delivery_sent_even_after_the_peer_announces_balance()
+    {
+        _balanceReady = false;
+        var peer = Join();
+        _registryExport = BalanceState();
+        ServerTick(25);  // the document without balance goes to it
+        var sent = DeliveryOf(peer)!.StateId;
+        Assert.NotEqual(ContentSync.Serving!.Value.StateId, sent);
+        // its HELLO update (contentBalance: 1) reaches the server before its answer of that document
+        peer.Properties = new Dictionary<string, string>(peer.Properties) { [ContentSync.BalanceProperty] = "1" };
+        _loop.Pump();
+        ClientTick();
+        _loop.Pump();
+        Assert.Equal(sent, Assert.Single(Acks()).StateId);
+        Assert.True(DeliveryOf(peer) is { Answered: true, Applied: true } d && d.StateId == sent, "the answer counts for the delivery it answers");
+        Round(26);  // now capable: the document with balance goes to it, and its answer acks the served state
+        Assert.Empty(BalanceNotSynchronizedPeers());
+        Assert.Equal(ContentSync.Serving!.Value.StateId, ContentSync.AckedStateOf(peer));
+        Assert.Contains(AppliedDocuments, j => JsonNode.Parse(j)!["balance"] is not null);
+    }
+
+    [Fact]
+    public void A_peer_whose_balance_is_not_synchronized_is_not_acked_although_it_applied_the_document_it_has()
+    {
+        _balanceReady = false;
+        var peer = Join();
+        _registryExport = State(1);
+        Round(25);
+        var applied = ContentSync.Serving!.Value.StateId;
+        Assert.Equal(applied, ContentSync.AckedStateOf(peer));  // no balance changes on the server: no mismatch
+        var parts = PartsSent();
+
+        // the server gets balance changes: its document without balance is still the one this peer applied
+        var withBalance = JsonNode.Parse(_registryExport)!.AsObject();
+        withBalance["balance"] = new JsonObject { [BalanceGuid] = new JsonObject { ["playerLevelCap"] = 60 } };
+        withBalance["@fields"] = 2;
+        _registryExport = withBalance.ToJsonString();
+        Swap(typeof(ContentSync), "_exportAt", DateTime.MinValue);  // the periodic export
+        Round(50);
+        Assert.NotEqual(applied, ContentSync.Serving!.Value.StateId);
+        Assert.Contains(peer.Id, BalanceNotSynchronizedPeers());
+        Assert.Equal(parts, PartsSent());  // nothing new goes to it
+        Assert.True(DeliveryOf(peer) is { Applied: true } d && d.StateId == applied);
+        Assert.Null(ContentSync.AckedStateOf(peer));
+
+        // the balance changes go again: the same document, acked again without a send
+        _registryExport = State(1);
+        Swap(typeof(ContentSync), "_exportAt", DateTime.MinValue);
+        Round(75);
+        Assert.Empty(BalanceNotSynchronizedPeers());
+        Assert.Equal(applied, ContentSync.AckedStateOf(peer));
+        Assert.Equal(parts, PartsSent());
+    }
+
+    [Fact]
+    public void A_connection_drop_clears_its_delivery_and_its_balance_flag()
+    {
+        _balanceReady = false;
+        var peer = Join();
+        _registryExport = BalanceState();
+        Round(25);
+        Assert.Contains(peer.Id, BalanceNotSynchronizedPeers());
+        Assert.NotNull(DeliveryOf(peer));
+
+        NetEngine.OnPeer(NetNative.PeerServer, false);
+        NetEngine.OnPeer(Peer, false);
+        ServerTick(26);
+        Assert.Empty(BalanceNotSynchronizedPeers());
+        Assert.Null(DeliveryOf(peer));
+        Assert.Null(ContentSync.AckedStateOf(peer));
+
+        // the same id joins again, with native balance now: that connection starts with nothing acked and nothing flagged
+        _balanceReady = true;
+        var returning = Join();
+        Assert.Null(ContentSync.AckedStateOf(returning));
+        Round(27);
+        Assert.Empty(BalanceNotSynchronizedPeers());
+        Assert.Equal(ContentSync.Serving!.Value.StateId, ContentSync.AckedStateOf(returning));
+        Assert.Null(ContentSync.AckedStateOf(peer));
+    }
 }

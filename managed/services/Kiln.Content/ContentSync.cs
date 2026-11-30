@@ -207,7 +207,7 @@ public static unsafe class ContentSync
     private static ulong _owner;
 
     // ---- server role (tick thread) ----
-    private sealed class Export
+    internal sealed class Export
     {
         public required uint StateId;   // what clients see: the document's hash (another value when it is not sent)
         public required uint RawId;     // the document's hash
@@ -259,12 +259,16 @@ public static unsafe class ContentSync
     private const int PartsPerTick = 48;  // per peer and server tick (~1 s): about 380 KB/s with 8 KB parts
 
     /// <summary>One state toward one connection (the <see cref="NetPeer"/> object: the game gives a peer id to the next
-    /// connection again): when its parts last all went to kiln.net, how often, what the peer asked for since, and whether it
-    /// answered it (any answer: its game has the state whole).</summary>
-    internal sealed class Delivery(NetPeer peer, uint stateId)
+    /// connection again): the export it carries, when its parts last all went to kiln.net, how often, what the peer asked for
+    /// since, and whether it answered it (any answer: its game has the state whole).</summary>
+    internal sealed class Delivery(NetPeer peer, Export served)
     {
         public readonly NetPeer Peer = peer;
-        public readonly uint StateId = stateId;
+        public readonly uint StateId = served.StateId;
+        /// <summary>The export this delivery sends: the one <c>ExportFor(Peer)</c> chose (the whole document, or the one without
+        /// balance for a peer without <c>contentBalance: 1</c>), its latest build of this state. Its answer is checked against
+        /// this one, not the global export nor the one the peer would get now (live-balance on 0.2.0-dev.32.1's deliveries).</summary>
+        public Export Served = served;
         public DateTime HandedAt;
         public int Sends;
         public int Requests;
@@ -311,12 +315,21 @@ public static unsafe class ContentSync
         get { lock (Sent) return _status with { BalanceNotSynchronizedPeers = BalanceUnsynced.Keys.ToArray() }; }
     }
 
-    /// <summary>The content state id a peer acknowledged last, or null (Kiln.Replication's item remap: a peer that has not
-    /// acked the state served now lacks its Kiln-only items).</summary>
+    /// <summary>The content state id this connection applied (its delivery answered as applied), or null (Kiln.Replication's
+    /// item remap: a peer that has not acked the state served now lacks its Kiln-only items). Null too while this connection's
+    /// balance is not synchronized (<see cref="ContentSyncStatus.BalanceNotSynchronizedPeers"/>): what it applied lacks the
+    /// server's balance changes.</summary>
     internal static uint? AckedStateOf(NetPeer peer)
     {
-        lock (Sent) return Deliveries.TryGetValue(peer.Id, out var d) && ReferenceEquals(d.Peer, peer) && d.Applied ? d.StateId : null;
+        lock (Sent) return BalanceUnsyncedLocked(peer) ? null : AppliedStateLocked(peer);
     }
+
+    /// <summary>The state this connection's delivery was answered as applied, balance or not. Under the Sent lock.</summary>
+    private static uint? AppliedStateLocked(NetPeer peer) =>
+        Deliveries.TryGetValue(peer.Id, out var d) && ReferenceEquals(d.Peer, peer) && d.Applied ? d.StateId : null;
+
+    /// <summary>Whether this connection (not an earlier one under its id) is flagged balance-unsynchronized. Under the Sent lock.</summary>
+    private static bool BalanceUnsyncedLocked(NetPeer peer) => BalanceUnsynced.TryGetValue(peer.Id, out var p) && ReferenceEquals(p, peer);
 
     /// <summary>Server side: the content state being served, or null when none is (not a server, nothing exported yet):
     /// its id (the document's hash, as clients see it), its field count, the uncompressed document's length in bytes and
@@ -592,7 +605,7 @@ public static unsafe class ContentSync
                 {
                     BalanceUnsynced.Remove(p.Id);
                     Sent[p.Id] = e.StateId;  // the host's own client shares this process's registries
-                    DeliveryLocked(p, e.StateId, Clock()).Answered = true;
+                    DeliveryLocked(p, e, Clock()).Answered = true;
                     continue;
                 }
                 if (BalanceUnsupported(p))
@@ -620,18 +633,22 @@ public static unsafe class ContentSync
         BalanceWarned.Clear();
     }
 
-    /// <summary>The delivery of state <paramref name="stateId"/> to this connection, made when there is none. A new connection
-    /// under a peer id an earlier one had starts over: what kiln.net took for the earlier one is not this one's. Under the Sent
-    /// lock.</summary>
-    private static Delivery DeliveryLocked(NetPeer p, uint stateId, DateTime now)
+    /// <summary>The delivery of export <paramref name="e"/> (its state) to this connection, made when there is none. A new
+    /// connection under a peer id an earlier one had starts over: what kiln.net took for the earlier one is not this one's. Under
+    /// the Sent lock.</summary>
+    private static Delivery DeliveryLocked(NetPeer p, Export e, DateTime now)
     {
-        if (Deliveries.TryGetValue(p.Id, out var d) && ReferenceEquals(d.Peer, p) && d.StateId == stateId) return d;
+        if (Deliveries.TryGetValue(p.Id, out var d) && ReferenceEquals(d.Peer, p) && d.StateId == e.StateId)
+        {
+            d.Served = e;  // the same document; a later build of it may count more Kiln-only templates
+            return d;
+        }
         if (d is not null && !ReferenceEquals(d.Peer, p))
         {
             Sent.Remove(p.Id);
             Sending.Remove(p.Id);
         }
-        return Deliveries[p.Id] = new Delivery(p, stateId) { HandedAt = now };
+        return Deliveries[p.Id] = new Delivery(p, e) { HandedAt = now };
     }
 
     /// <summary>One server tick of the served state <paramref name="e"/> toward <paramref name="p"/>: its next parts until
@@ -639,7 +656,7 @@ public static unsafe class ContentSync
     /// came in time (at most <see cref="MaxSends"/> sends). Under the Sent lock, tick thread.</summary>
     private static void DeliverLocked(NetPeer p, Export e, DateTime now)
     {
-        var d = DeliveryLocked(p, e.StateId, now);
+        var d = DeliveryLocked(p, e, now);
         if (d.Answered)
         {
             Sending.Remove(p.Id);
@@ -1053,10 +1070,14 @@ public static unsafe class ContentSync
 
     private static void OnAck(AckMsg a, NetContext ctx)
     {
-        if (_export is not { } current || current.StateId != a.StateId) return;
+        Export current;
         lock (Sent)
         {
-            if (!Deliveries.TryGetValue(ctx.Sender.Id, out var d) || !ReferenceEquals(d.Peer, ctx.Sender) || d.StateId != a.StateId) return;
+            // An answer of this connection's delivery, checked against the export that delivery carries (the per-peer one: with
+            // or without balance) while it is still served; not the global export, nor the one the peer would get now.
+            if (!Deliveries.TryGetValue(ctx.Sender.Id, out var d) || !ReferenceEquals(d.Peer, ctx.Sender) || d.StateId != a.StateId ||
+                !ServedNow(d.Served)) return;
+            current = d.Served;
             d.Answered = true;
             if (a.Result != AckDeferred) d.Applied = a.Result is 0 or 2 || OlderClientAppliedWhole(a, ctx.Sender);
         }
@@ -1068,7 +1089,7 @@ public static unsafe class ContentSync
         }
         var what = a.Result switch
         {
-            0 => BalanceUnsupported(ctx.Sender) ? "applied (balance omitted)" : "applied", 1 => "FAILED", 2 => "skipped (hosting)", 3 => "refused", AckDeferred => "received while joining (applied once its world runs)",
+            0 => _export is { } full && full.StateId != current.StateId ? "applied (balance omitted)" : "applied", 1 => "FAILED", 2 => "skipped (hosting)", 3 => "refused", AckDeferred => "received while joining (applied once its world runs)",
             _ => $"result {a.Result}",
         };
         Log(a.Result is 0 or 2 or AckDeferred ? LogLevel.Info : LogLevel.Warn,
@@ -1099,8 +1120,16 @@ public static unsafe class ContentSync
     private static void ClearAcked(uint stateId, uint templates)
     {
         foreach (var p in Network.Peers)
-            if (p.State == NetPeerState.Ready && AckedStateOf(p) == stateId) NetEngine.PeerHasDefinitions(p, templates);
+        {
+            if (p.State != NetPeerState.Ready) continue;
+            uint? applied;
+            lock (Sent) applied = AppliedStateLocked(p);  // a peer without balance applied its document too: it has its templates
+            if (applied == stateId) NetEngine.PeerHasDefinitions(p, templates);
+        }
     }
+
+    /// <summary>Whether <paramref name="e"/>'s state is one served now: the whole document or the one without balance.</summary>
+    private static bool ServedNow(Export e) => e.StateId == _export?.StateId || e.StateId == _withoutBalance?.StateId;
 
     // ------------------------------------------------------------------------------------------------- client ----
 
