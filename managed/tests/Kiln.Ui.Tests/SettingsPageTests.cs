@@ -918,3 +918,85 @@ public sealed class GameLookSettingsTests : IDisposable
         Assert.Equal(LookSettings.Default, PlayerLook.Parse(text));
     }
 }
+
+// Back inside an owner's form, on top of the Kiln shell's own hold (UiWidgets.HeldBack: a game-look widget that had the press):
+// the exact value being typed (Esc cancels only the edit), then the inspector (the focus goes back to the field it explains),
+// then the form (the directory), then the directory (the rail), then the shell closes. The real UiDraw wrapper over a fake
+// kiln.ui.widgets text field that answers the result bits the test scripts; ShellKeys.Press and the page's Back as
+// KilnShell.Input and DoBack run them.
+[Collection(UiSerial.Name)]
+public sealed unsafe class BackOrderTests : IDisposable
+{
+    private static uint _answer;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static uint TextField(NativeStr id, NativeStr label, byte* buf, nuint cap, NativeStr placeholder, uint flags, NativeStr error) =>
+        _answer;
+
+    private readonly IKilnBackend _previous;
+    private readonly WidgetsNative.Table* _table;
+    private readonly UiDraw _ui = new();
+
+    public BackOrderTests()
+    {
+        _previous = Backend.Current;
+        FakeUiTable.Install();
+        _table = (WidgetsNative.Table*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table));
+        _table->Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table), Version = 1 };
+        _table->TextField = &TextField;
+        FakeUiTable.Other[WidgetsNative.Service] = (nint)_table;
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        ThemeNative.ResetForTests();
+        WidgetsNative.ResetForTests();
+        _ui.Frame.Number = 5000;  // past any frame another test noted widgets in
+    }
+
+    public void Dispose()
+    {
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        ThemeNative.ResetForTests();
+        WidgetsNative.ResetForTests();
+        FakeUiTable.Free();
+        System.Runtime.InteropServices.NativeMemory.Free(_table);
+    }
+
+    // One frame with Esc: the inspector's exact-value field answers `answer`, then the shell's keys and Back as it runs them
+    private ShellBackStep Esc(ShellNav nav, ShellPageContext ctx, PageSettings page, uint answer)
+    {
+        _ui.Frame.Number++;
+        _answer = answer;
+        var exact = "250";
+        _ui.TextBox("##exact", ref exact, "", 32);
+        var (back, _) = ShellKeys.Press(_ui.FrameNumber, pageHolds: false, pageHeld: false, modal: false, claimed: true, gameDialogWas: false,
+            escape: true, padB: false, backClicked: false, queued: 0, lb: false, rb: false, stepClicked: false);
+        return back ? nav.Back(modalTookIt: false, pageTookIt: page.Back(ctx), navVisible: true) : ShellBackStep.None;
+    }
+
+    [Fact]
+    public void Esc_goes_from_the_exact_value_to_the_inspector_the_form_the_directory_the_rail_then_closes()
+    {
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav);
+        var page = new PageSettings();
+        nav.Push("owner:kiln");
+        page.Inspected = "look.size";
+        page.Inspector.HasFocus = true;                       // the exact value's field has the focus
+        _ui.Frame.Number++;
+        _answer = WidgetsNative.Active | WidgetsNative.Focused;
+        var typed = "250";
+        _ui.TextBox("##exact", ref typed, "", 32);              // being typed in
+        Assert.Equal(ShellBackStep.None, Esc(nav, ctx, page, WidgetsNative.Cancelled | WidgetsNative.Focused));  // the edit only
+        Assert.Equal("owner:kiln", nav.Route);
+        Assert.True(page.Inspector.HasFocus);
+        Assert.Equal(ShellBackStep.Page, Esc(nav, ctx, page, WidgetsNative.Focused));   // the inspector: back to its field
+        Assert.Equal("owner:kiln", nav.Route);
+        Assert.False(page.Inspector.HasFocus);
+        Assert.Equal(ShellBackStep.Popped, Esc(nav, ctx, page, 0));                     // the form: the directory
+        Assert.Equal("", nav.Route);
+        Assert.Equal(ShellBackStep.ToRail, Esc(nav, ctx, page, 0));                     // the directory: the rail
+        Assert.Equal(ShellBackStep.Close, Esc(nav, ctx, page, 0));                      // the rail: the shell closes
+    }
+}

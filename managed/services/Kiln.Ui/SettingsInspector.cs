@@ -98,9 +98,12 @@ internal sealed class SettingsInspector
         var top = panel.WindowY - p.ScrollY;
 
         // the motif: the game's cogwheel, a rule under it (style.css .motif)
-        var cog = UiGameLook.ArtAt("icons.genericIcons.settings");
+        // (Kiln's own cogwheel where this game build lacks the art or it does not load: never a blank)
+        var cog = UiGameLook.ArtAt(SettingsIcons.CogPath);
         if (cog is { State: UiArtState.Ready })
             ui.NineSlice(cog, x0, top + 46 * s, x0 + 61 * s, top + 107 * s, t[UiToken.CaptionGold], UiLayer.Window, Stretched);
+        else if (cog is not { State: UiArtState.Loading })
+            SettingsIcons.Cogwheel(ui, x0 + 30.5f * s, top + 76.5f * s, 61 * s, t[UiToken.CaptionGold]);
         ui.DrawRect(UiLayer.Window, x0, top + 127 * s, x1, top + 128 * s, t[UiToken.Divider].WithAlpha(150));
         float y;
         if (f is null)

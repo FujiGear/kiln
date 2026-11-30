@@ -12,8 +12,6 @@
 // Back leaves the form for the directory with the owner's row focused again (the shell's focus memory). Where kiln.ui has no
 // game-look widgets (an older kiln-ui.dll) today's Settings page is drawn instead. The model is SettingsForm.cs, the sources
 // KilnSettingsPage.cs. Render thread.
-using System.Reflection;
-
 #pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
@@ -306,6 +304,15 @@ internal sealed partial class PageSettings : IKilnPage
         };
         var clicked = ui.ListRow("##" + key, row, new UiWidgetOptions { Selected = selected });
         var st = ui.LastWidget;
+        if (row.Icon is null && st.MaxY > st.MinY)
+        {
+            // no picture (this game build lacks the art, it did not load): Kiln's glyph in the row's icon slot (kiln.ui.widgets'
+            // list row: 13 units in, the theme's list-icon size in a 2-unit frame, centred on the row)
+            var t = UiGameLook.Tokens;
+            var s = ctx.Scale;
+            float box = (t.Metric(UiMetric.ListIcon) + 4) * s, bx = st.MinX + 13 * s, by = (st.MinY + st.MaxY - box) / 2;
+            SettingsIcons.Fallback(ui, o, bx + 8 * s, by + 8 * s, bx + box - 8 * s, by + box - 8 * s, t[UiToken.CaptionGold]);
+        }
         if (st.Focused) ctx.Focused(key);
         if (!clicked) return;
         if (index >= 0) _list.Selected = index;
@@ -583,7 +590,10 @@ internal sealed partial class PageSettings : IKilnPage
                 break;
             }
         }
-        if (st.Active) ctx.HoldKeys();  // typing, a drag, an open list: Q / E and the shell's keys stay with it
+        // typing (a text, a slider's number: its "e" too) keeps the letter keys from the shell's Q / E; Back and the section keys
+        // while a widget holds the press (a drag, an open list, an edit Esc / B cancels) the shell leaves alone by itself
+        // (UiWidgets.HeldBack)
+        if (st.Active && f.Kind is SettingControl.Text or SettingControl.Slider) ctx.HoldKeys();
         if (st.Focused) ctx.Focused(key);
         return (st.Focused, st.Hovered);
     }
@@ -818,13 +828,16 @@ internal static class SettingsDraw
 }
 
 /// <summary>The directory's icons: Kiln's mark, the game's cogwheel for Graphics, each mod's icon (the modicons lane's
-/// ModIcons, found at run time so this page builds without it; none until it is there).</summary>
+/// ModIcons: its own picture or its engine's default emblem), and Kiln's own glyph where a picture is not there (this game
+/// build lacks the art, it does not load: never a blank slot, as the shell draws its icons).</summary>
 internal static class SettingsIcons
 {
+    /// <summary>The game's cogwheel (the reference pack's INDEX.md: textures/07-icons/cogwheel.png), Graphics' icon and the
+    /// inspector's motif.</summary>
+    internal const string CogPath = "icons.genericIcons.settings";
+
     private static UiImage? _mark, _cog;
-    private static bool _markTried;
-    private static Func<string, UiImage?>? _modIcon;
-    private static bool _modIconTried;
+    private static bool _markTried, _cogSaid;
     private static readonly Dictionary<string, (UiImage? Image, long At)> ModImages = new(StringComparer.Ordinal);
 
     public static UiImage? Of(SettingsOwner o) => o.Kind switch
@@ -853,47 +866,67 @@ internal static class SettingsIcons
         return _mark;
     }
 
-    // the game's own cogwheel (icons.genericIcons.settings), read at run time; Kiln.Ui never frees game art
+    // the game's own cogwheel, read at run time; Kiln.Ui never frees game art
     private static UiImage? Cog()
     {
         if (_cog is not null) return _cog;
-        if (UiGameLook.ArtAt("icons.genericIcons.settings") is not { State: UiArtState.Ready } art || art.Handle == 0) return null;
+        var art = UiGameLook.ArtAt(CogPath);
+        if (art is not { State: UiArtState.Ready } || art.Handle == 0)
+        {
+            if (art is not { State: UiArtState.Loading } && !_cogSaid)
+            {
+                _cogSaid = true;
+                UiEngine.Log(LogLevel.Info, $"the game's icon {CogPath} is {(art is null ? "not available" : art.State == UiArtState.Missing ? "not in this game build" : "not readable")}: Settings draws Kiln's own glyph there");
+            }
+            return null;
+        }
         return _cog = new UiImage { Handle = art.Handle, Width = art.Width, Height = art.Height };
+    }
+
+    /// <summary>Kiln's glyph in an icon slot whose picture is not there (<paramref name="o"/>'s kind: a cog for Graphics, the
+    /// ember diamond for Kiln and a mod), in <paramref name="tint"/>, inside x0..x1 / y0..y1.</summary>
+    public static void Fallback(UiDraw ui, SettingsOwner o, float x0, float y0, float x1, float y1, Color tint)
+    {
+        float size = Math.Min(x1 - x0, y1 - y0), u = size / 26f, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, t = Math.Max(1, 2 * u);
+        if (o.Kind == SettingsOwnerKind.Graphics)
+        {
+            Cogwheel(ui, cx, cy, size, tint);
+            return;
+        }
+        // the ember diamond over a base (the shell's world glyph): the game's diamond mask, else a small square
+        float h = 7 * u;
+        if (UiGameLook.Art(UiArt.Diamond) is { State: UiArtState.Ready } art)
+            ui.NineSlice(art, cx - h, cy - 2 * u - h, cx + h, cy - 2 * u + h, tint, UiLayer.Window, Stretched);
+        else ui.DrawRect(UiLayer.Window, cx - h * 0.72f, cy - 2 * u - h * 0.72f, cx + h * 0.72f, cy - 2 * u + h * 0.72f, tint);
+        ui.DrawRect(UiLayer.Window, cx - 8 * u, cy + 8 * u, cx + 8 * u, cy + 8 * u + t, tint);
+    }
+
+    private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
+
+    /// <summary>Kiln's cogwheel (a ring and its hub, as the shell's Settings glyph), <paramref name="size"/> across.</summary>
+    public static void Cogwheel(UiDraw ui, float cx, float cy, float size, Color tint)
+    {
+        float u = size / 26f, t = Math.Max(1, 2 * u);
+        ui.DrawRect(UiLayer.Window, cx - 8 * u, cy - 8 * u, cx + 8 * u, cy + 8 * u, tint, 8 * u, t);
+        ui.DrawRect(UiLayer.Window, cx - 3 * u, cy - 3 * u, cx + 3 * u, cy + 3 * u, tint, 3 * u);
     }
 
     private static UiImage? Mod(string modId)
     {
-        if (!_modIconTried)
-        {
-            _modIconTried = true;
-            _modIcon = FindModIcons();
-        }
-        if (_modIcon is null) return null;
         var now = Environment.TickCount64;
         if (ModImages.TryGetValue(modId, out var c) && now - c.At < 2000) return c.Image;
         UiImage? image = null;
-        try { image = _modIcon(modId); }
+        try
+        {
+            // the mod's folder from Kiln's mod list, else from the Mods page's catalog (a mod of another engine, the preview),
+            // so its own icon or its engine's emblem shows
+            var (engine, folder) = FolderOf(modId);
+            image = ModIcons.Texture(ModIcons.For(engine, folder));
+        }
         catch (Exception e) { UiEngine.Log(LogLevel.Debug, $"settings: {modId}'s icon: {e.Message}"); }
+        if (ModImages.Count > 512) ModImages.Clear();
         ModImages[modId] = (image, now);
         return image;
-    }
-
-    // ModIcons.For(engine, folder) -> ModIcon, ModIcons.Texture(ModIcon) -> UiImage? (lane modicons, 0.2.0-dev.32.2): the mod's
-    // folder from Kiln's mod list, else from the Mods page's catalog (a mod of another engine, the preview), so its own icon or
-    // its engine's emblem shows
-    private static Func<string, UiImage?>? FindModIcons()
-    {
-        var type = typeof(SettingsIcons).Assembly.GetType("Kiln.ModIcons");
-        const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
-        var forFolder = type?.GetMethod("For", Any, [typeof(string), typeof(string)]);
-        var tex = type?.GetMethods(Any).FirstOrDefault(m => m.Name == "Texture" && m.GetParameters().Length == 1 && forFolder is not null &&
-                                                            m.GetParameters()[0].ParameterType == forFolder.ReturnType);
-        if (forFolder is null || tex is null) return null;
-        return id =>
-        {
-            var (engine, folder) = FolderOf(id);
-            return tex.Invoke(null, [forFolder.Invoke(null, [engine, folder])]) as UiImage;
-        };
     }
 
     private static (string Engine, string? Folder) FolderOf(string modId)
