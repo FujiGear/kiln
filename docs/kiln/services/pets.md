@@ -546,8 +546,8 @@ never to all): at most 5 per second while something changed, one a second as a k
 increasing sequence. Each entry's name is the pet's `DisplayName` as the server made it (`PetViewEntry.Label` carries
 it, and its `DisplayNameSource` rides in bits 5-6 of the entry's flags, bits a reader before them ignores; a view from
 a server before dev.32's final release, which labelled a pet whose definition has no name with its definition id, shows
-the name made from the definition id instead). The client takes only the current session's increasing sequences (a delayed packet of an old
-connection never wins), goes Stale after 3 s without one (the bar hides), and clears on disconnect.
+the name made from the definition id instead). The client takes only the current session's increasing sequences (a
+delayed packet of an old connection never wins), goes Stale after 3 s without one (the bar hides), and clears on disconnect.
 
 ```csharp
 [ClientOnly] public static class PetsClient {
