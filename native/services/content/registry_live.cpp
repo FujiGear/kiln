@@ -174,6 +174,7 @@ struct LiveState {
     std::map<uintptr_t, LayerEval> read_stack_evals;  // the same for the stack band (generation-1 rows, the Gate)
     const Entry* initializing_entry = nullptr; // unpublished, private clone; store_mutex protects this scoped override
     const Schema* initializing_schema = nullptr;
+    const registry::json* initializing_values = nullptr;  // all requested first values, before any scalar is written
     registry::EntryRef initializing_ref;
     std::map<uintptr_t, std::pair<uint8_t, LayerEval>> initialize_evals;
     // dev.32 LOOT-2: a turn prepared off the world thread (registry_live_prepare) binds and evaluates into its own containers.
@@ -610,7 +611,10 @@ bool save_check(const std::shared_ptr<Binding>& b, const Value& under, const Val
         if (other && below_band(b->band, b->entry.addr + other->offset, other->bytes, bytes)) {
             Value bound = Value::number(as_double(decode(*other, bytes)));
             const registry::FieldRef ref{b->ref.registry, b->ref.id, sibling};
-            if (const auto it = g.in->result.fields.find(ref); it != g.in->result.fields.end()) {
+            if (g.initializing_values) {
+                if (const auto it = g.initializing_values->find(sibling); it != g.initializing_values->end())
+                    bound = registry::saves::of_json(*it);
+            } else if (const auto it = g.in->result.fields.find(ref); it != g.in->result.fields.end()) {
                 std::vector<ChainRow> rows;
                 for (const auto& row : it->second.chain)
                     if (row.kind == registry::WriterKind::Registry && row.generation == b->band) rows.push_back(row);
@@ -3786,11 +3790,13 @@ bool registry_live_initialize_entry(uint32_t kind, const Entry& entry, const std
         std::string reason = std::move(g.read_reason);
         std::map<registry::FieldRef, LiveField> fields = std::move(g.read_fields);
         ~Restore() {
-            g.initializing_entry = nullptr; g.initializing_schema = nullptr; g.initializing_ref = {}; g.initialize_evals.clear();
+            g.initializing_entry = nullptr; g.initializing_schema = nullptr; g.initializing_values = nullptr;
+            g.initializing_ref = {}; g.initialize_evals.clear();
             g.reading = false; g.read_reason = std::move(reason); g.read_fields = std::move(fields);
         }
     } restore;
-    g.reading = true; g.initializing_entry = &entry; g.initializing_schema = native_schema; g.initializing_ref = {registry, id};
+    g.reading = true; g.initializing_entry = &entry; g.initializing_schema = native_schema; g.initializing_values = &fields;
+    g.initializing_ref = {registry, id};
     const auto* rs = g.in->schema->registry(registry);
     if (!rs) return *why = "no stable registry " + registry, false;
     std::vector<std::pair<std::string, Value>> values;
