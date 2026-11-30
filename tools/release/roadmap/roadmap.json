@@ -4454,7 +4454,7 @@
       "version": "0.2.0-dev.32",
       "status": "next",
       "title": "Pets, taming and more registries",
-      "summary": "Kiln makes pets and taming possible for mods, and adds registries for creatures, spells, buffs, perks, stations, skills, world rules, limits and loot.",
+      "summary": "Kiln provides the framework for pet, taming, NPC dialogue and world-map mods, adds registries for creatures, spells, buffs, perks, stations, skills, world rules, limits, loot, materials and spawners, and sends every live change a mod makes through the Gate: saved with the world, named after its mod and undone when the mod goes.",
       "features": [
         {
           "title": "Pets for mods",
@@ -4526,6 +4526,58 @@
           "title": "Wildlife and farm pets",
           "text": "Wildlife and farm animals can be pets, pets can have brains of their own, and a mod can choose a downed body for its pets.",
           "area": "content"
+        },
+        {
+          "title": "The Gate: mod changes saved, owned and undone",
+          "text": "Values mods hold or write on creatures, characters, gear and the world are saved with the world, named after their mod on the Conflicts page and undone when the mod is removed, also EMF, SET, Shroudtopia and Greeneye mods' changes. The mods you play today keep their numbers.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
+          "title": "Materials, spawners, sight and taming on the registries",
+          "text": "Building and terrain materials, natural spawners, tool wear, enemy sight, which animals are tameable and the bait they like, skill-tree links, appended drop stacks and the game's texts join the registries, and mods can add creatures, buffs, perks, abilities, skill nodes and crafting stations.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Registries of your own",
+          "text": "Mods declare registries that other mods' data packs edit, with every writer shown in Conflicts. Kiln's own loot tables, rarity rolls, station menus, player rules and gem sockets are such registries.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Names instead of ids",
+          "text": "The Conflicts page and the admin pickers show the names players see (\"Wood Logs\"), with the id on hover, and every registry entry, pet and taming choice has a DisplayName.",
+          "area": "launcher",
+          "gamePending": true
+        },
+        {
+          "title": "Your own packs open as your profile",
+          "text": "Opening a pack you made in Pack Studio offers Play your profile and Update your profile from the pack instead of a second copy (thanks AlphaNovaLight).",
+          "area": "launcher",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Save Editor keeps the game's item levels",
+          "text": "The Save Editor only sets item levels the game keeps when the world loads, and marks a saved level the game would reset with a one-click fix.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Messages at the join and server windows",
+          "text": "Kiln messages sent right after a player joins are no longer lost, and server windows say their first message again until the player's game answers.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Villager holds and follows",
+          "text": "A villager held at a spot comes back to it after the game's own unstuck teleport, and followers keep walking with you (thanks Marshall, Living Legends).",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     },

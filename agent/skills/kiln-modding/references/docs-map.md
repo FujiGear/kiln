@@ -216,7 +216,7 @@ dev.31+ (pages in the repository's `docs/kiln/`):
 | Survivors, villager routines, NPC bodies | `services/survivors.md`, `services/routines.md`, `modding/npc-blocks.md` |
 | NPC speech bubbles: Say, Suppress, Replace (`Kiln.Npcs`, dev.31.16+) | `services/npc-speech.md` |
 
-dev.32+ (pages in the repository's `docs/kiln/`; new surface on the dev.32 betas: mod API 0.2.27 in beta 1, 0.2.29 in beta 2):
+dev.32+ (pages in the repository's `docs/kiln/`; mod API 0.2.33 in the release, 0.2.27 in beta 1, 0.2.29 in beta 2):
 
 | Question | Page |
 |---|---|
@@ -233,6 +233,8 @@ dev.32+ (pages in the repository's `docs/kiln/`; new surface on the dev.32 betas
 | Effect replay of ShroudForge and EML packages; the hosted journal | `modding/registries/README.md` "Effect replay", `shroudforge-compat.md` |
 | Analyzer hints that name a registry field (KILN124, KILN125), KILN122, KILN123 | `modding/analyzers.md` |
 | World-map clicks, a right-click menu on the map, map actions with your permission check, the map view (`Kiln.Map`, kiln#154; dev.32 beta 2) | `services/map.md` |
+| Live writes, holds, actions, keys, transactions and client requests through the Gate (`Kiln.Gate`, KILNX032); built for the Gate (`"gate": 1`, generation 1); removal, revert and the journal | `services/gate.md`, `network.md` "The Gate in multiplayer" |
+| A registry of your own that other mods edit (`registries/<name>.json`, `Registries.Declare`, `ChangeDeclared`); Kiln's `kiln:rarityRolls`, `kiln:lootTables`, `kiln:stationMenus`, `kiln:playerRules`, `kiln:gemSockets` | `modding/registries/declared.md` |
 | New capability rows (`pets.*`, `taming.*`, `items.costs.*`, `npcspeech.*`, `map.*`) | `services/caps.md` |
 
 dev.32+ samples: PetsSample, TamingSample, HungryCrafter, RegistryEdits, SpellRegistry, MapActionsSample (beta 2).
