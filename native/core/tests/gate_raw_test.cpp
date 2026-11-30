@@ -967,6 +967,228 @@ void test_read_scratch_and_destination() {
     check(left() == 100 - 3, "strict budget: only the 3 reads that answered are counted (97 left)");
 }
 
+// ---- fix-read-perf: classify_live (raw_read_path.h), the page check without VirtualQuery's walk -------------------------
+// A model of Windows' pages behind the back-end's live classification: eight pages of one private allocation, each
+// committed or not, readable or no-access, guarded, executable, in the working set or not (trimmed), and an image or not
+// (another module mapped at addresses a freed allocation had). ws is QueryWorkingSetEx as win1 answers it (valid only in
+// the working set, never for a guard, no-access or uncommitted page; prot and shared then); query is VirtualQuery (the run
+// of pages like the asked one, and its allocation unless it is an image or free); copy is the guarded copy (it brings a
+// trimmed page back into the working set; touching a guard page clears its PAGE_GUARD and faults). Windows' own pages
+// are hooks_gate_test.exe's.
+struct LivePages {
+    static constexpr size_t kPage = kiln::hooks::kPageSize, kCount = 8;
+    struct Page {
+        bool allocated = true, committed = true, readable = true, guard = false, exec = false, resident = true, image = false;
+    };
+    alignas(4096) uint8_t mem[kPage * kCount] = {};
+    Page page[kCount];
+    int queries = 0, ws_calls = 0, guard_touches = 0;
+    bool ws_fails = false;        // the QueryWorkingSetEx call fails
+    bool ws_valid_guard = false;  // a hypothetical Windows that says valid (with PAGE_GUARD) for a guard page
+    uint64_t gen = 1;             // the module count (a module loaded or went: it moves)
+    uintptr_t query_below = 0;    // Wine's short runs
+    kiln::hooks::RegionTypes<16> types;
+    KilnGateRawBackend backend{};
+    uintptr_t at(size_t p, size_t off = 0) const { return reinterpret_cast<uintptr_t>(mem) + p * kPage + off; }
+    bool inside(uintptr_t a) const { return a >= at(0) && a < at(kCount); }
+    size_t index(uintptr_t a) const { return (a - at(0)) / kPage; }
+    static bool same(const Page& x, const Page& y) {
+        return x.allocated == y.allocated && x.committed == y.committed && x.readable == y.readable && x.guard == y.guard &&
+               x.exec == y.exec && x.image == y.image;
+    }
+    bool ws(uintptr_t first, size_t count, kiln::hooks::PageNow* out) {
+        ++ws_calls;
+        if (ws_fails) return false;
+        for (size_t i = 0; i < count; ++i) {
+            const uintptr_t a = first + i * kPage;
+            out[i] = {};
+            if (!inside(a)) continue;
+            const Page& g = page[index(a)];
+            if (g.guard && ws_valid_guard && g.committed) {
+                out[i] = {true, 0x104, false};  // PAGE_READWRITE | PAGE_GUARD
+                continue;
+            }
+            if (!g.allocated || !g.committed || !g.readable || g.guard || !g.resident) continue;
+            out[i] = {true, g.exec ? 0x20u : 0x04u, g.image};  // an image's untouched pages are shared
+        }
+        return true;
+    }
+    uint32_t query(uintptr_t a, uintptr_t* lo, uintptr_t* hi, kiln::hooks::Queried* q) {
+        ++queries;
+        if (!inside(a)) return *lo = a, *hi = a + kPage, KILN_GATE_RAW_UNMAPPED;
+        const size_t p = index(a);
+        size_t n = p + 1;
+        while (n < kCount && same(page[n], page[p])) ++n;
+        *lo = at(p), *hi = at(n);
+        const Page& g = page[p];
+        if (g.image) return KILN_GATE_RAW_OTHER_IMAGE;  // module_at keeps it in the module table
+        if (g.allocated) q->alloc = at(0), q->kind = kiln::hooks::RegionKind::private_memory;
+        if (!g.allocated || !g.committed || !g.readable || g.guard) return KILN_GATE_RAW_UNMAPPED;
+        return g.exec ? KILN_GATE_RAW_OTHER_IMAGE : KILN_GATE_RAW_GAME_DATA;
+    }
+    bool copy(void* dst, uintptr_t src, size_t n) {
+        auto* d = static_cast<uint8_t*>(dst);
+        for (size_t i = 0; i < n; ++i) {
+            if (!inside(src + i)) return false;
+            Page& g = page[index(src + i)];
+            if (g.guard) return ++guard_touches, g.guard = false, false;  // STATUS_GUARD_PAGE_VIOLATION: the guard is gone
+            if (!g.allocated || !g.committed || !g.readable) return false;
+            g.resident = true;  // a soft fault brings it back
+            d[i] = mem[src + i - at(0)];
+        }
+        return true;
+    }
+    uint32_t classify(uintptr_t a, size_t n) {
+        const uintptr_t stop = a + n;
+        return kiln::hooks::classify_span(a, n, [&](uintptr_t cur, uintptr_t* end) {
+            return kiln::hooks::classify_live(
+                cur, stop, end, types, gen, query_below,
+                [this](uintptr_t f, size_t c, kiln::hooks::PageNow* o) { return ws(f, c, o); },
+                [this](uintptr_t x, uintptr_t* lo, uintptr_t* hi, kiln::hooks::Queried* q) { return query(x, lo, hi, q); });
+        });
+    }
+    void build() {
+        for (size_t i = 0; i < sizeof mem; ++i) mem[i] = static_cast<uint8_t>(i * 7 + 1);
+        backend.size = sizeof backend;
+        backend.user = this;
+        backend.classify = [](void* u, uintptr_t a, size_t n) -> uint32_t { return static_cast<LivePages*>(u)->classify(a, n); };
+        backend.read = [](void* u, uintptr_t a, void* out, size_t n) -> KilnResult {
+            auto* m = static_cast<LivePages*>(u);
+            auto copy = [m](void* d, uintptr_t s, size_t k) { return m->copy(d, s, k); };
+            auto put = [](void* d, const unsigned char* t, size_t k) { return std::memcpy(d, t, k), true; };
+            return out && n && kiln::hooks::copy_whole(out, a, n, copy, put, kiln::hooks::heap_scratch) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+        };
+        backend.write = [](void*, uintptr_t, const void*, size_t) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    }
+};
+
+void test_read_live_pages() {
+    Fixture f;
+    auto pages = std::make_unique<LivePages>();
+    LivePages& p = *pages;
+    p.build();
+    f.g->register_raw(f.svc, &p.backend);
+    const KilnOwner o = f.core.make("mod:old");
+    uint8_t b[16];
+    auto read = [&](uintptr_t a, size_t n) {
+        std::memset(b, 0xee, sizeof b);
+        return f.g->raw_read(o, KilnStr{nullptr, 0}, a, b, n);
+    };
+    auto untouched = [&] { return std::all_of(std::begin(b), std::end(b), [](uint8_t x) { return x == 0xee; }); };
+    auto holds = [&](uintptr_t a, size_t n) { return std::memcmp(b, reinterpret_cast<const void*>(a), n) == 0; };
+    f.turn();
+    // the first read asks VirtualQuery (the allocation is not an image); the next ones only the pages they touch
+    int ok = 0;
+    for (int i = 0; i < 10; ++i) ok += read(p.at(0, 8 * i), 8) == KILN_OK && holds(p.at(0, 8 * i), 8);
+    check(ok == 10 && p.queries == 1 && p.ws_calls == 9, "ten reads of one page: one VirtualQuery, then one QueryWorkingSetEx a read");
+    // every change since is seen at the next read: refused, nothing copied, no guard page ever touched
+    p.page[0].guard = true;
+    check(read(p.at(0, 8), 8) == KILN_ERR_UNAVAILABLE && untouched() && read(p.at(0, 8), 8) == KILN_ERR_UNAVAILABLE && untouched() &&
+              p.page[0].guard,
+          "a guard page since: refused twice, nothing copied, PAGE_GUARD kept");
+    p.page[0].guard = false;
+    p.page[1].readable = false;
+    check(read(p.at(1, 16), 8) == KILN_ERR_UNAVAILABLE && untouched(), "no-access since: refused, nothing copied");
+    p.page[1].readable = true, p.page[1].committed = false;
+    check(read(p.at(1, 16), 8) == KILN_ERR_UNAVAILABLE && untouched(), "decommitted since: refused, nothing copied");
+    p.page[1].committed = true;
+    // a region split: the middle page of three made no-access; the pages beside it still read without VirtualQuery
+    check(read(p.at(2, 8), 8) == KILN_OK && read(p.at(4, 8), 8) == KILN_OK, "pages 2 and 4 read");
+    p.page[3].readable = false;
+    int q0 = p.queries;
+    check(read(p.at(2, 8), 8) == KILN_OK && holds(p.at(2, 8), 8) && read(p.at(4, 8), 8) == KILN_OK && holds(p.at(4, 8), 8) && p.queries == q0,
+          "page 3 made no-access since: pages 2 and 4 still read, no VirtualQuery");
+    check(read(p.at(3, 8), 8) == KILN_ERR_UNAVAILABLE && untouched(), "...page 3 is refused");
+    check(read(p.at(3) - 4, 8) == KILN_ERR_UNAVAILABLE && untouched() && read(p.at(4) - 4, 8) == KILN_ERR_UNAVAILABLE && untouched(),
+          "...a read running into it from either side is refused, nothing copied");
+    p.page[3].readable = true;
+    check(read(p.at(3) - 4, 8) == KILN_OK && holds(p.at(3) - 4, 8), "readable again: a read across the boundary reads");
+    // a read across a page boundary whose second page turned guard: never touched
+    p.page[5].guard = true;
+    check(read(p.at(5) - 4, 8) == KILN_ERR_UNAVAILABLE && untouched() && p.page[5].guard, "the second page a guard page since: refused, PAGE_GUARD kept");
+    p.page[5].guard = false;
+    // trimmed (out of the working set): asked of VirtualQuery, read, back in the working set
+    p.page[6].resident = false;
+    q0 = p.queries;
+    check(read(p.at(6, 8), 8) == KILN_OK && holds(p.at(6, 8), 8) && p.queries == q0 + 1 && p.page[6].resident,
+          "a trimmed page: one VirtualQuery, read, back in the working set");
+    check(read(p.at(6, 16), 8) == KILN_OK && p.queries == q0 + 1, "...the next read asks only the page");
+    p.page[6].resident = false, p.page[6].guard = true;
+    check(read(p.at(6, 8), 8) == KILN_ERR_UNAVAILABLE && untouched() && p.page[6].guard, "a trimmed page made a guard page since: refused, PAGE_GUARD kept");
+    p.page[6].guard = false;
+    // a QueryWorkingSetEx that says valid for a guard page (no Windows seen does): its PAGE_GUARD flag still refuses it
+    p.ws_valid_guard = true, p.page[7].guard = true;
+    check(read(p.at(7, 8), 8) == KILN_ERR_UNAVAILABLE && untouched() && p.page[7].guard, "a guard page reported valid with PAGE_GUARD: refused, kept");
+    p.ws_valid_guard = false, p.page[7].guard = false;
+    // a failed QueryWorkingSetEx: VirtualQuery, as before
+    p.ws_fails = true;
+    q0 = p.queries;
+    check(read(p.at(7, 8), 8) == KILN_OK && p.queries == q0 + 1, "QueryWorkingSetEx failing: VirtualQuery answers");
+    p.ws_fails = false;
+    // freed since: refused (and the allocation forgotten), then allocated again as a guard page: never touched
+    for (auto& g : p.page) g.allocated = false, g.committed = false;
+    check(read(p.at(0, 8), 8) == KILN_ERR_UNAVAILABLE && untouched(), "the allocation freed since: refused");
+    for (auto& g : p.page) g.allocated = true, g.committed = true, g.guard = true;
+    check(read(p.at(0, 8), 8) == KILN_ERR_UNAVAILABLE && untouched() && p.page[0].guard, "...its addresses a guard page now: refused, kept");
+    for (auto& g : p.page) g.guard = false;
+    check(p.guard_touches == 0, "no read touched a guard page");
+}
+
+// the class's name: game data, another module's when executable now, an image asked again when the memory turned shared,
+// everything asked again when a module loaded or went; Wine's short runs go to VirtualQuery; a long span in batches
+void test_read_live_classes() {
+    auto pages = std::make_unique<LivePages>();
+    LivePages& p = *pages;
+    p.build();
+    check(p.classify(p.at(0, 8), 8) == KILN_GATE_RAW_GAME_DATA && p.queries == 1, "private read/write memory: game data (one VirtualQuery)");
+    check(p.classify(p.at(0, 8), 8) == KILN_GATE_RAW_GAME_DATA && p.queries == 1 && p.ws_calls == 1, "...again: the page only");
+    p.page[0].exec = true;
+    check(p.classify(p.at(0, 8), 8) == KILN_GATE_RAW_OTHER_IMAGE && p.queries == 1, "made executable since: another module's (the page's protection now)");
+    p.page[0].exec = false;
+    check(p.classify(p.at(0, 4090), 12) == KILN_GATE_RAW_GAME_DATA, "a span over two pages: game data");
+    p.page[1].exec = true;
+    check(p.classify(p.at(0, 4090), 12) == KILN_GATE_RAW_OTHER_IMAGE, "...its second page executable: the more restrictive class");
+    p.page[1].exec = false;
+    // an image mapped where the private allocation was (another module's): its pages are shared, so asked again
+    for (auto& g : p.page) g.image = true;
+    const int q0 = p.queries;
+    check(p.classify(p.at(2, 8), 8) == KILN_GATE_RAW_OTHER_IMAGE && p.queries == q0 + 1, "an image where private memory was: asked again, another module's");
+    for (auto& g : p.page) g.image = false;
+    check(p.classify(p.at(2, 8), 8) == KILN_GATE_RAW_GAME_DATA, "private again: game data");
+    // a module loaded or went: what the thread remembered is dropped
+    const int q1 = p.queries;
+    p.classify(p.at(2, 8), 8);
+    check(p.queries == q1, "known memory: no VirtualQuery");
+    ++p.gen;
+    p.classify(p.at(2, 8), 8);
+    check(p.queries == q1 + 1, "a module loaded since: asked again once");
+    // Wine: a run shorter than query_below goes to VirtualQuery
+    p.query_below = uintptr_t{32} << 20;
+    const int q2 = p.queries, w2 = p.ws_calls;
+    p.classify(p.at(2, 8), 8);
+    p.classify(p.at(2, 8), 8);
+    check(p.queries == q2 + 2 && p.ws_calls == w2, "Wine, a short run: VirtualQuery each time, no QueryWorkingSetEx");
+    p.query_below = 0;
+    // a span over every page: one QueryWorkingSetEx call per kPageBatch pages, the most restrictive class
+    const int w3 = p.ws_calls;
+    check(p.classify(p.at(0), LivePages::kCount * LivePages::kPage) == KILN_GATE_RAW_GAME_DATA && p.ws_calls - w3 <= 2,
+          "eight pages: game data from one call (kPageBatch 16)");
+    p.page[6].readable = false;
+    check(p.classify(p.at(0), LivePages::kCount * LivePages::kPage) == KILN_GATE_RAW_UNMAPPED, "...one of them no-access: unmapped");
+    p.page[6].readable = true;
+    // RegionTypes: one allocation's runs merge; a freed allocation is forgotten
+    kiln::hooks::RegionTypes<2> t;
+    t.put(0x10000, 0x12000, true);
+    t.put(0x10000, 0x18000, true);
+    const auto* e = t.find(0x17000, 0);
+    check(e && e->lo == 0x10000 && e->hi == 0x18000 && e->priv, "RegionTypes: the same allocation keeps its longer run");
+    t.drop(0x11000);
+    check(!t.find(0x11000, 0), "...dropped when VirtualQuery finds it free or an image");
+    t.put(0x20000, 0x21000, false), t.put(0x30000, 0x31000, false), t.put(0x40000, 0x41000, false);
+    check(!t.find(0x20000, 0) && t.find(0x40000, 0), "...the oldest entry makes room");
+    check(!t.find(0x40000, 7), "...and a new module count drops everything");
+}
+
 // Codex R3-02: the strict budget checks for a free slot before a read takes one. Budget 1: worker A takes the slot and its
 // copy is held, then fails; worker B, tried while A holds the slot, is refused and counted only past the budget. Once A's
 // failed copy gave its slot back, a valid read answers (it was refused: B's refused try had taken a slot of its own, so
@@ -1587,6 +1809,8 @@ int main() {
     test_read_batches();
     test_read_page_changes();
     test_read_scratch_and_destination();
+    test_read_live_pages();
+    test_read_live_classes();
     test_strict_slot_refund();
     test_strict_refused_query();
     test_soft_refund_keeps_others();

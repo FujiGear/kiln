@@ -8,7 +8,9 @@
 //  - classify: the game exe's sections (code, read-only data, data), Kiln's own images (kiln-core.dll, kiln-*.dll) and
 //    other modules' images (a cached, sorted module table: no system call for an address it knows), committed private
 //    and mapped memory (game data; executable memory outside any module is "another module's"), and unmapped, no-access
-//    and guard pages. A range across several classes takes the most restrictive one;
+//    and guard pages. A range across several classes takes the most restrictive one. Memory outside the images is asked
+//    about at every call, page by page (QueryWorkingSetEx; VirtualQuery for a page outside the working set: fix-read-perf,
+//    raw_read_path.h classify_live);
 //  - resolve: "sym:<sigdb name>[+|-<offset>]:<bytes>" through sigdb (Kiln's definitions, then the mod fragment the name's
 //    "<modid>/" prefix names). A game path ("game:<view>/<id>/<member path>") is a definitions edit, the registry IR's raw
 //    form (kiln.content), never an address here: NOT_FOUND;
@@ -197,8 +199,67 @@ bool module_at(uintptr_t a, Module* out) {
     return true;
 }
 
-// the class of the region holding `a` (not the exe's, not a cached module's) from one VirtualQuery: [*lo, *hi) its region
-uint32_t classify_queried(uintptr_t a, uintptr_t* lo, uintptr_t* hi) {
+// ---- module loads and unloads (fix-read-perf) ----------------------------------------------------------------------------
+// A count that moves whenever the loader maps or unmaps a module (LdrRegisterDllNotification): what a thread remembers
+// about memory outside the modules (the region types below, module_caller's code outside any module) is dropped then, as
+// an image can take addresses that were something else. 0 while the loader does not tell (nothing is remembered then).
+std::atomic<uint64_t> g_module_gen{1};
+std::atomic<bool> g_module_watch{false};
+
+void CALLBACK on_module_change(ULONG, const void*, void*) { g_module_gen.fetch_add(1, std::memory_order_acq_rel); }
+
+// once, outside every lock of this file (the loader takes its own lock to register; the callback only counts)
+void watch_modules() {
+    static std::atomic<bool> asked{false};
+    if (asked.load(std::memory_order_acquire) || asked.exchange(true)) return;
+    using Callback = void(CALLBACK*)(ULONG, const void*, void*);
+    using Register = LONG(NTAPI*)(ULONG, Callback, void*, void**);
+    const auto reg = reinterpret_cast<Register>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification"));
+    static void* cookie = nullptr;  // kept: kiln-core is never unloaded
+    if (reg && reg(0, &on_module_change, nullptr, &cookie) >= 0) g_module_watch.store(true, std::memory_order_release);
+    else KLOG_W("hooks: no module load notifications: the Native tier asks the system about memory outside the modules more often");
+}
+
+uint64_t module_gen() { return g_module_watch.load(std::memory_order_acquire) ? g_module_gen.load(std::memory_order_acquire) : 0; }
+
+// ---- the page check (fix-read-perf, raw_read_path.h classify_live) ---------------------------------------------------------
+using NtQueryVm = LONG(NTAPI*)(HANDLE, PVOID, ULONG, PVOID, SIZE_T, PSIZE_T);
+constexpr ULONG kMemoryWorkingSetExInformation = 4;
+struct WorkingSetEx {  // PSAPI_WORKING_SET_EX_INFORMATION
+    void* address;
+    ULONG_PTR flags;   // Valid:1, ShareCount:3, Win32Protection:11, Shared:1, ...
+};
+
+NtQueryVm nt_query_vm() {
+    static const NtQueryVm f = reinterpret_cast<NtQueryVm>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryVirtualMemory"));
+    return f;
+}
+
+// QueryWorkingSetEx for `count` pages from `first`, one system call: ~0.28 µs on Windows for any region size (VirtualQuery
+// walks the region: 0.55 ms at the start of a 344 MB one); ~2 µs under Wine (one pread of /proc/self/pagemap)
+bool pages_now(uintptr_t first, size_t count, PageNow* out) {
+    const NtQueryVm q = nt_query_vm();
+    if (!q || !count || count > kPageBatch) return false;
+    WorkingSetEx w[kPageBatch];
+    for (size_t i = 0; i < count; ++i) w[i] = WorkingSetEx{reinterpret_cast<void*>(first + i * kPageSize), 0};
+    if (q(GetCurrentProcess(), nullptr, kMemoryWorkingSetExInformation, w, count * sizeof w[0], nullptr) < 0) return false;
+    for (size_t i = 0; i < count; ++i) {
+        const ULONG_PTR f = w[i].flags;
+        out[i] = PageNow{(f & 1) != 0, static_cast<uint32_t>((f >> 4) & 0x7FF), ((f >> 15) & 1) != 0};
+    }
+    return true;
+}
+
+// Under Wine VirtualQuery walks a byte per page (8 at a time: ~10 µs at the start of a 344 MB region) and its
+// QueryWorkingSetEx costs about two VirtualQuery calls of a short run: a run shorter than this is asked of VirtualQuery
+uintptr_t query_below() {
+    static const uintptr_t below = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") ? uintptr_t{32} << 20 : 0;
+    return below;
+}
+
+// the class of the region holding `a` (not the exe's, not a cached module's) from one VirtualQuery: [*lo, *hi) its region;
+// *q: the allocation it is in when that is not an image (RegionTypes)
+uint32_t classify_queried(uintptr_t a, uintptr_t* lo, uintptr_t* hi, Queried* q) {
     MEMORY_BASIC_INFORMATION mbi{};
     if (!VirtualQuery(reinterpret_cast<const void*>(a), &mbi, sizeof mbi)) return *lo = a, *hi = a + 4096, KILN_GATE_RAW_UNMAPPED;
     if (mbi.Type == MEM_IMAGE) {
@@ -208,6 +269,10 @@ uint32_t classify_queried(uintptr_t a, uintptr_t* lo, uintptr_t* hi) {
     *lo = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
     *hi = *lo + mbi.RegionSize;
     if (*hi <= a) *hi = a + 1;
+    if (mbi.State != MEM_FREE && (mbi.Type == MEM_PRIVATE || mbi.Type == MEM_MAPPED)) {
+        q->alloc = reinterpret_cast<uintptr_t>(mbi.AllocationBase);
+        q->kind = mbi.Type == MEM_PRIVATE ? RegionKind::private_memory : RegionKind::mapped;
+    }
     if (mbi.State != MEM_COMMIT || !mbi.Protect || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return KILN_GATE_RAW_UNMAPPED;
     if (mbi.Type == MEM_IMAGE) return KILN_GATE_RAW_OTHER_IMAGE;  // an image module_at could not read the header of
     if (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))
@@ -215,8 +280,8 @@ uint32_t classify_queried(uintptr_t a, uintptr_t* lo, uintptr_t* hi) {
     return KILN_GATE_RAW_GAME_DATA;        // the heap, resource memory, ECS chunks, mapped views
 }
 
-// the class of the region `a` starts and where that region ends
-uint32_t classify_one(uintptr_t a, uintptr_t* end) {
+// the class of the region `a` starts and where that region ends (`stop`: the end of the span asked about)
+uint32_t classify_one(uintptr_t a, uintptr_t stop, uintptr_t* end) {
     const uintptr_t base = image().base;
     if (base && a >= base && a < base + image().size) {
         std::call_once(g_exe_once, load_exe_sections);
@@ -227,14 +292,20 @@ uint32_t classify_one(uintptr_t a, uintptr_t* end) {
     uintptr_t lo = 0, hi = 0;
     bool kiln = false;
     if (cached_module(a, &lo, &hi, &kiln)) return *end = hi, kiln ? KILN_GATE_RAW_KILN_IMAGE : KILN_GATE_RAW_OTHER_IMAGE;
-    // one VirtualQuery at the time of the call (before fix-step-perf: two, module_at's and this one's). Codex R2-01: never
-    // remembered between reads (raw_read_path.h): the page may be a guard page, no-access or decommitted by the next read
-    return classify_now(a, end, classify_queried);
+    // Asked at the time of the call, never remembered between reads (Codex R2-01: the page may be a guard page, no-access
+    // or decommitted by the next read). fix-read-perf: QueryWorkingSetEx on the pages the read touches, not VirtualQuery's
+    // walk of the whole region; VirtualQuery when a page is not in the working set (raw_read_path.h classify_live)
+    thread_local RegionTypes<16> t_types;
+    watch_modules();
+    return classify_live(a, stop, end, t_types, module_gen(), query_below(), pages_now, classify_queried);
 }
 
 }  // namespace
 
-uint32_t raw_classify(uintptr_t a, size_t n) { return classify_span(a, n, classify_one); }
+uint32_t raw_classify(uintptr_t a, size_t n) {
+    const uintptr_t stop = a + n;
+    return classify_span(a, n, [stop](uintptr_t cur, uintptr_t* end) { return classify_one(cur, stop, end); });
+}
 
 // "sym:<name>[+|-<offset>]:<bytes>" -> address and length
 bool raw_symbol_ref(std::string_view ref, uintptr_t* address, size_t* n) {
@@ -312,6 +383,10 @@ bool gate_ready() {
     if (!in || !gate::table() || in->header.version != KILN_GATE_INTERNAL_VERSION ||
         in->header.size < offsetof(KilnGateInternalApi, register_raw) + sizeof(in->register_raw) || !in->register_raw)
         return false;
+    // the read path's lookups in ntdll, made here (boot end) before any read can classify, outside every lock of this file
+    watch_modules();
+    (void)nt_query_vm();
+    (void)query_below();
     std::lock_guard l(g_reg_mu);
     if (g_registered.load(std::memory_order_relaxed)) return true;
     if (!g_owner) g_owner = reg::owner_create("kiln.hooks");
@@ -336,12 +411,25 @@ std::unordered_map<uintptr_t, std::unique_ptr<Caller>> g_by_module;   // module 
 std::unordered_map<KilnOwner, std::unique_ptr<Caller>> g_by_owner;
 
 // Callers are never removed, so a thread keeps the last one it found (fix-step-perf: a lookup per call, without the
-// table's lock or a copy of the module's name, for the modules and owners that call every step or every hook)
+// table's lock or a copy of the module's name, for the modules and owners that call every step or every hook). Code
+// outside any module (JIT: a managed mod calling KilnApi.world) has no range to keep: fix-read-perf keeps the thread's last
+// few such return addresses instead (each cost a VirtualQuery: 49,611 calls in one player's session). Both are dropped when
+// a module loads or goes (module_gen): an image can take addresses that were JIT code or another module's.
 Caller& module_caller(const void* return_address) {
     thread_local uintptr_t t_lo = 0, t_hi = 0;
     thread_local Caller* t_last = nullptr;
+    thread_local uint64_t t_gen = 0;
+    thread_local std::array<uintptr_t, 8> t_outside{};
+    thread_local size_t t_next = 0;
+    thread_local Caller* t_unknown = nullptr;
     const uintptr_t a = reinterpret_cast<uintptr_t>(return_address);
+    watch_modules();
+    const uint64_t gen = module_gen();
+    if (gen != t_gen) t_gen = gen, t_last = nullptr, t_outside = {}, t_unknown = nullptr;
     if (t_last && a >= t_lo && a < t_hi) return *t_last;
+    if (t_unknown && a && gen)
+        for (const uintptr_t x : t_outside)
+            if (x == a) return *t_unknown;
     uintptr_t lo = 0, hi = 0;
     bool kiln = false;
     if (a && cached_module(a, &lo, &hi, &kiln)) {
@@ -368,7 +456,8 @@ Caller& module_caller(const void* return_address) {
         std::unique_lock l(g_callers_mu);
         found = g_by_module.emplace(key, std::move(c)).first->second.get();
     }
-    if (known) t_lo = m.lo, t_hi = m.hi, t_last = found;  // code outside any module is looked up again (it has no range)
+    if (known) t_lo = m.lo, t_hi = m.hi, t_last = found;
+    else if (a && gen) t_outside[t_next++ % t_outside.size()] = a, t_unknown = found;  // code outside any module
     return *found;
 }
 
