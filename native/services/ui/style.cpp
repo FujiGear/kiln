@@ -32,6 +32,7 @@
 #include "font_budget.h"
 #include "font_group.h"
 #include "text_glyphs.h"
+#include "text_style.h"
 #include "image_budget.h"
 #include "image_rect.h"
 #include "look_palette.h"
@@ -68,6 +69,8 @@ float g_scale = 1.0f;
 // ---- the game's colours (read on a worker; look_palette.h) ----
 std::atomic<int> g_colors_state{0};  // 0 not asked (or to try again), 1 loading, 2 read (to apply), 3 applied, 4 the stand-in for good
 look::Palette g_read_pal;            // the worker's result (published by state 2)
+textstyle::Cache g_read_text_styles; // same bundle read, published by the same state 2 release
+textstyle::Cache g_text_styles;      // render thread only, adopted with the palette before NewFrame
 std::string g_colors_note;
 
 // ---- the player's look and the game palette in use (any thread, under g_look_mu) ----
@@ -513,6 +516,32 @@ bool field_offset(const KilnTypesApi* tp, const KilnType* type, const char* path
     return false;
 }
 
+// Same worker-side bundle read as the palette. All offsets (including activeProperties and contextual sizes) come
+// from reflection; an unavailable path or bad record leaves that style as NONE, never guessed game data.
+textstyle::Cache read_text_styles(const KilnTypesApi* tp, const KilnType* bundle, const std::vector<uint8_t>& res) {
+    textstyle::Cache styles;
+    auto size = [&](const char* path) {
+        uint64_t at = 0;
+        float units = -1;
+        if (field_offset(tp, bundle, path, &at) && textstyle::fits(at, sizeof units, res.size()))
+            std::memcpy(&units, res.data() + at, sizeof units);
+        return units;
+    };
+    const float small = size("fontSizes.small"), caps_xlarge = size("fontSizes.caps_xlarge");
+    for (uint32_t id = 1; id < textstyle::kStyleCount; ++id) {
+        const std::string base = std::string("namedStyles.") + textstyle::kStylePaths[id] + ".";
+        textstyle::Layout layout;
+        for (size_t f = 0; f < textstyle::kFieldCount; ++f) {
+            uint64_t at = 0;
+            if (field_offset(tp, bundle, (base + textstyle::kFields[f].path).c_str(), &at)) layout.offset[f] = at;
+        }
+        auto style = textstyle::decode(res.data(), res.size(), layout);
+        textstyle::context_size(style, id, small, caps_xlarge);
+        styles[id] = style;
+    }
+    return styles;
+}
+
 // The game's colours and font are read on one worker, at the first frame in a game-based look (or the first window that
 // asks for the game's look or font). A resource the game has not listed yet (a frame drawn before its UI data loaded) is
 // asked again 5 seconds later, at most kDataTries times in all; any other failure is final.
@@ -569,6 +598,7 @@ void load_game_colors() {
         std::memcpy(&abgr, res.data() + offs[i], 4);
         colors[i] = look::from_keen(abgr);
     }
+    g_read_text_styles = read_text_styles(tp, bundle, res);
     bool used = false;
     g_read_pal = look::game(colors, have, &used);
     char b[160];
@@ -1187,6 +1217,14 @@ bool theme_push(KilnHandle h) {
     return true;
 }
 
+const textstyle::Style& style_text(uint32_t id) {
+    if (id > KILN_TEXT_STYLE_NONE && id < textstyle::kStyleCount) {
+        ensure_game_data();
+        return g_text_styles[id];
+    }
+    return g_text_styles[KILN_TEXT_STYLE_NONE];
+}
+
 bool style_push_font(uint32_t font) {
     ImFont* f = nullptr;
     if (font == KILN_UI_FONT_DEFAULT) {
@@ -1360,6 +1398,7 @@ void style_frame_begin() {
             std::lock_guard lk(g_look_mu);
             g_game_pal = g_read_pal;
         }
+        g_text_styles = g_read_text_styles;
         g_colors_state = 3;
         stale();
         logf(KILN_LOG_INFO, "ui: the game's UI colours loaded (%s)", g_colors_note.c_str());

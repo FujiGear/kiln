@@ -9,7 +9,7 @@ compass, waypoints). Since 0.2.0-dev.30.3 a mod can also outline an entity's mod
 | Layer | Where |
 |---|---|
 | C# | `managed/services/Kiln.Ui/Render.cs` (`RenderFrameEvent`, `RenderDraw`, `WorldDraw`, `RenderCamera`, `Render`), `RenderDispatch.cs`; outlines: `UiWorldOutline.cs` (`Ui.World`, `WorldOutline`, `OutlineOptions`) |
-| C table | `native/core/abi/services/kiln_render.h` (`kiln.render` v2: v1's drawing and camera, outlines appended in 0.2.0-dev.30.3), registered by `kiln-ui.dll` |
+| C table | `native/core/abi/services/kiln_render.h` (`kiln.render` v4: drawing and camera, outlines appended in 0.2.0-dev.30.3, game-style text in 0.2.0-dev.32.2), registered by `kiln-ui.dll` |
 | Native | `native/services/ui/render.cpp`, projection `render_math.h`; outlines `outline.cpp`, `outline_core.h` |
 | Camera hook | `sigdb/symbols/client.d/render.json` (feature `render.camera`); RE: [../re/client-render.md](../re/client-render.md#the-camera) |
 | Outline hooks | `sigdb/symbols/client.d/outline.json` (feature `ui.world_outline`); RE: [../re/client-render.md](../re/client-render.md#highlight-groups-outlines) |
@@ -148,6 +148,54 @@ static void on_frame(const KilnUiFrame* f, void* user) {
 }
 ```
 `camera(KilnRenderCamera*)` and `world_to_screen` work on any thread.
+
+### Native game-style text
+
+**Since 0.2.0-dev.32.2.** `kiln.render` v4 appends one member to the existing table (160 bytes, offset 152).
+This is a native drawing API only; it does not change markers, managed APIs or network formats.
+
+```c
+KilnResult (*text_styled)(uint32_t style, float x, float y, const char* text, float size_units, uint32_t flags);
+```
+
+Check `r->header.size >= offsetof(KilnRenderApi, text_styled) + sizeof(void*)` and `r->text_styled` before calling it,
+just as for other appended members. Call it inside a `kiln.ui` frame callback, with NUL-terminated UTF-8 text and `x`, `y`
+in screen pixels. The eight styles take the game's own regular/bold face, colours, uppercase, tracking, outline and shadow
+from its UI bundle; Kiln reads and caches them on the same worker as the game palette, never during drawing.
+
+| Style (`KILN_TEXT_STYLE_` prefix) | ID | Appearance | Default size in UI units |
+|---|---|---|---|
+| `PLAYER_NAME` | 1 | HUD player name | Bundle's small font size |
+| `MAP_PLAYER_NAME` | 2 | Map player name | Stored style size |
+| `MAP_LABEL` | 3 | Map marker label | Stored style size |
+| `PLACE_NAME` | 4 | Map location name | Stored style size |
+| `BOSS_NAME` | 5 | HUD boss name | Stored style size |
+| `TITLE` | 6 | Menu title | Bundle's caps-extra-large font size |
+| `NOTICE` | 7 | HUD celebration headline | Stored style size |
+| `HINT` | 8 | Menu button hint | Bundle's small font size |
+
+`size_units <= 0` selects that default; a positive value overrides it. Pixel size is
+`size_units * min(viewport_width / 1920, viewport_height / 1080)`. It is **not** multiplied by Kiln's `dpi_scale` or player
+look scale. A 24-unit style is 24 pixels at 1920×1080 and 32 pixels at 2560×1440. Tracking adds `spacing * pixel_size`
+between glyphs, using the same advances in alignment and drawing. Uppercasing covers ASCII and Latin-1 letters only;
+other scripts are left unchanged.
+
+Only `KILN_RENDER_TEXT_CENTER_X`, `CENTER_Y` and `RIGHT` affect styled text (`RIGHT` wins over `CENTER_X`). `SHADOW` and
+`OUTLINE` flags are ignored: the style decides. Drawing order is shadow in its own colour at its offset scaled by the
+viewport ratio, then outline, then fill. **Approximations:** outline uses eight copies at ±1 pixel and diagonals,
+regardless of the game's stored `outlineSize`; this is not the game's outline shader. No italic font is selected.
+Inactive properties use plain defaults: white fill, no outline/shadow, regular face, unchanged case, zero tracking, and
+current font size if no size is active (except the three contextual defaults above).
+
+`NONE` (0), an unknown ID, or a style not yet readable uses the existing plain `text` call with white fill and **no flags**.
+In that fallback, positive size is the existing call's pixel size (capped at 512), non-positive size selects its current
+font size, and alignment is not applied. `KILN_OK` includes this fallback and empty text; `KILN_ERR_WRONG_THREAD` means
+outside a frame, and `KILN_ERR_INVALID_ARGUMENT` means NULL text or invalid/non-finite coordinates or size.
+
+```c
+if (r->header.size >= offsetof(KilnRenderApi, text_styled) + sizeof(void*) && r->text_styled)
+    r->text_styled(KILN_TEXT_STYLE_TITLE, f->width * 0.5f, 80, "Welcome", 0, KILN_RENDER_TEXT_CENTER_X);
+```
 
 ## Outlines (since 0.2.0-dev.30.3)
 Client only. `Ui.World.Outline` lights an entity's model with the game's own highlight, the outline the game draws

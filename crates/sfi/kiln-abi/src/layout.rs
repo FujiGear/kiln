@@ -4866,7 +4866,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderOutlineStatus, sets) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderOutlineStatus, steps) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderOutlineStatus, detail) == 48);
-    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderApi>() == 152);
+    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderApi>() == 160);
     assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, status) == 8);
@@ -4887,6 +4887,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, outline_remove) == 128);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, outline_clear) == 136);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, outline_status) == 144);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, text_styled) == 152);
     assert!(core::mem::size_of::<crate::services::kiln_repl::KilnReplPeerStats>() == 120);
     assert!(core::mem::align_of::<crate::services::kiln_repl::KilnReplPeerStats>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplPeerStats, size) == 0);

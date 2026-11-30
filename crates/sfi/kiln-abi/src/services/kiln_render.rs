@@ -25,7 +25,16 @@ pub const KILN_RENDER_TEXT_CENTER_Y: i32 = 8;
 pub const KILN_RENDER_TEXT_OUTLINE: i32 = 2;
 pub const KILN_RENDER_TEXT_RIGHT: i32 = 16;
 pub const KILN_RENDER_TEXT_SHADOW: i32 = 1;
-pub const KILN_RENDER_VERSION: u32 = 3;
+pub const KILN_RENDER_VERSION: u32 = 4;
+pub const KILN_TEXT_STYLE_BOSS_NAME: i32 = 5;
+pub const KILN_TEXT_STYLE_HINT: i32 = 8;
+pub const KILN_TEXT_STYLE_MAP_LABEL: i32 = 3;
+pub const KILN_TEXT_STYLE_MAP_PLAYER_NAME: i32 = 2;
+pub const KILN_TEXT_STYLE_NONE: i32 = 0;
+pub const KILN_TEXT_STYLE_NOTICE: i32 = 7;
+pub const KILN_TEXT_STYLE_PLACE_NAME: i32 = 4;
+pub const KILN_TEXT_STYLE_PLAYER_NAME: i32 = 1;
+pub const KILN_TEXT_STYLE_TITLE: i32 = 6;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -124,4 +133,5 @@ pub struct KilnRenderApi {
     pub outline_remove: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub outline_clear: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub outline_status: Option<unsafe extern "C" fn(*mut KilnRenderOutlineStatus) -> KilnResult>,
+    pub text_styled: Option<unsafe extern "C" fn(u32, f32, f32, *const core::ffi::c_char, f32, u32) -> KilnResult>,
 }

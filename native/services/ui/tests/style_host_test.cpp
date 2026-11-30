@@ -93,8 +93,29 @@ static FakeType tGlobals{"keen::FbUiGlobalColors", 0x20, 5, KILN_TYPE_STRUCT, nu
                          {{"attentionColor", &tUiColor, 0x0}, {"warningColor", &tUiColor, 0x8}}};
 static FakeType tUiBundle{"keen::UiBundle", 0x10, 6, KILN_TYPE_STRUCT, nullptr, {{"characterStyles", &tFloat, 0}}};
 static const uint32_t kBundleHash = look::fnv1a("keen::FbUiBundle");
-static FakeType tBundle{"keen::FbUiBundle", 0x400, kBundleHash, KILN_TYPE_STRUCT, &tUiBundle,
-                        {{"logos", &tFloat, 0x10}, {"menu", &tMenu, 0x100}, {"globalColors", &tGlobals, 0x300}}};
+static FakeType tBool{"keen::bool", 1, 7, KILN_TYPE_BOOL, nullptr, {}};
+static FakeType tFloat2{"keen::float2", 8, 8, KILN_TYPE_STRUCT, nullptr, {}};
+static FakeType tActive{"keen::UiCharacterStyleActivePropertyFlags", 8, 9, KILN_TYPE_STRUCT, nullptr,
+    {{"font", &tBool, 0}, {"size", &tBool, 1}, {"tracking", &tBool, 2}, {"variant", &tBool, 3},
+     {"uppercase", &tBool, 4}, {"color", &tBool, 5}, {"outline", &tBool, 6}, {"dropShadow", &tBool, 7}}};
+static FakeType tCharacterStyle{"keen::UiCharacterStyle", 88, 10, KILN_TYPE_STRUCT, nullptr,
+    {{"activeProperties", &tActive, 8}, {"fontSize", &tFloat, 0x20}, {"spacing", &tFloat, 0x24},
+     {"bold", &tBool, 0x28}, {"uppercase", &tBool, 0x2a}, {"color", &tUiColor, 0x2c}, {"outline", &tBool, 0x34},
+     {"outlineColor", &tUiColor, 0x38}, {"outlineSize", &tFloat, 0x40}, {"dropShadow", &tBool, 0x44},
+     {"dropShadowColor", &tUiColor, 0x48}, {"dropShadowOffset", &tFloat2, 0x50}}};
+static FakeType tHudStyles{"keen::FbUiHudCharacterStyles", 1936, 11, KILN_TYPE_STRUCT, nullptr,
+    {{"playerName", &tCharacterStyle, 0x370}, {"bossName", &tCharacterStyle, 0x420}, {"celebrationMain", &tCharacterStyle, 0}}};
+static FakeType tMenuStyles{"keen::FbUiMenuCharacterStyles", 528, 12, KILN_TYPE_STRUCT, nullptr,
+    {{"header1", &tCharacterStyle, 0x58}, {"buttonHint", &tCharacterStyle, 0x160}}};
+static FakeType tMapStyles{"keen::FbUiMapCharacterStyles", 440, 13, KILN_TYPE_STRUCT, nullptr,
+    {{"playerName", &tCharacterStyle, 0}, {"locationName", &tCharacterStyle, 0x58}, {"markerLabel", &tCharacterStyle, 0x108}}};
+static FakeType tNamedStyles{"keen::FbUiCharacterStyles", 5632, 14, KILN_TYPE_STRUCT, nullptr,
+    {{"hud", &tHudStyles, 0x9a0}, {"menu", &tMenuStyles, 0x1130}, {"map", &tMapStyles, 0x1340}}};
+static FakeType tFontSizes{"keen::FbUiFontSizes", 44, 15, KILN_TYPE_STRUCT, nullptr,
+    {{"small", &tFloat, 0xc}, {"caps_xlarge", &tFloat, 0x28}}};
+static FakeType tBundle{"keen::FbUiBundle", 81976, kBundleHash, KILN_TYPE_STRUCT, &tUiBundle,
+    {{"logos", &tFloat, 0x10}, {"menu", &tMenu, 0x100}, {"globalColors", &tGlobals, 0x300},
+     {"fontSizes", &tFontSizes, 0x10b90}, {"namedStyles", &tNamedStyles, 0x10bbc}}};
 
 const KilnType* KILN_CALL ty_by_name(KilnStr n) {
     const std::string s(n.ptr, n.len);
@@ -127,7 +148,7 @@ KilnResult KILN_CALL ty_field(const KilnType* type, uint32_t i, KilnTypeField* o
 }
 
 // ---- a fake kiln.assets: one bundle resource with synthetic colours (keen::Color: A B G R from the high byte) ----
-static std::vector<uint8_t> g_bundle(0x500, 0);
+static std::vector<uint8_t> g_bundle(81976, 0);
 static uint32_t keen_of(uint32_t rgba) {
     return static_cast<uint32_t>(look::ch(rgba, 0)) << 24 | look::ch(rgba, 8) << 16 | look::ch(rgba, 16) << 8 | look::ch(rgba, 24);
 }
@@ -404,6 +425,22 @@ static void images() {
 int main() {
     pure();
 
+    // Named styles are read with the palette on that same worker, never from the frame callback.
+    const size_t style_at[] = {0, 0x118cc, 0x11efc, 0x12004, 0x11f54, 0x1197c, 0x11d44, 0x1155c, 0x11e4c};
+    auto put_float = [](size_t at, float v) { std::memcpy(g_bundle.data() + at, &v, 4); };
+    put_float(0x10b9c, 18); put_float(0x10bb8, 46);
+    for (uint32_t id = 1; id <= 8; ++id) {
+        const size_t at = style_at[id];
+        std::memset(g_bundle.data() + at + 8, 1, 8);
+        put_float(at + 0x20, 99); put_float(at + 0x24, 0.125f);
+        g_bundle[at + 0x28] = 1; g_bundle[at + 0x2a] = 1;
+        put_color(at + 0x2c, 0x12345678u);
+        g_bundle[at + 0x34] = 1; put_color(at + 0x38, 0xaabbccddu);
+        g_bundle[at + 0x44] = 1; put_color(at + 0x48, 0x22334455u);
+        put_float(at + 0x50, 2); put_float(at + 0x54, -3);
+    }
+    g_bundle[style_at[KILN_TEXT_STYLE_MAP_LABEL] + 13] = 0; // inactive fill is white
+
     put_color(0x100 + 0x10, kLabel);
     put_color(0x100 + 0x18, kIdle);
     put_color(0x100 + 0x20, kTile);
@@ -446,6 +483,7 @@ int main() {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     CHECK(!info().game_colors && g_lists.load() == 1);
+    for (uint32_t id = 1; id <= 8; ++id) CHECK(!kui::style_text(id).available);
     for (int n = 0; n < 2000 && !info().game_colors; ++n) {
         frame();
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -458,6 +496,29 @@ int main() {
     CHECK(i.roles[KILN_UI_ROLE_TEXT] == look::with_alpha(look::scaled(kLabel, 0.933f, 0.918f, 0.886f), 0xFF));
     CHECK(i.roles[KILN_UI_ROLE_WARNING] == kWarning);
     CHECK(i.roles[KILN_UI_ROLE_OK] == look::neutral()[KILN_UI_ROLE_OK]);
+    CHECK(!kui::style_text(0).available && !kui::style_text(9).available);
+    for (uint32_t id = 1; id <= 8; ++id) {
+        const auto& st = kui::style_text(id);
+        CHECK(st.available && st.bold && st.uppercase && st.outline && st.shadow);
+        CHECK(near(st.size_units, id == 1 || id == 8 ? 18 : id == 6 ? 46 : 99));
+        CHECK(st.fill == (id == KILN_TEXT_STYLE_MAP_LABEL ? 0xffffffffu : 0x12345678u));
+        CHECK(st.outline_color == 0xaabbccddu && st.shadow_color == 0x22334455u);
+    }
+    CHECK(g_lists == 2); // reading cached styles does not do resource I/O
+    // Paths really are reflected: move a style and the contextual sizes, then decode a fresh worker result.
+    const auto original_bundle = g_bundle;
+    tBundle.fields.back().offset += 0x100;
+    std::memmove(g_bundle.data() + 0x11f4c, g_bundle.data() + 0x11e4c, 88); // shifted HINT
+    tFontSizes.fields[0].offset = 0x10; put_float(0x10ba0, 19);
+    kui::load_game_colors();
+    CHECK(kui::g_colors_state == 2 && near(kui::style_text(8).size_units, 18)); // worker cannot alter the published cache
+    frame();
+    CHECK(near(kui::style_text(8).size_units, 19));
+    tBundle.fields.back().offset -= 0x100;
+    tFontSizes.fields[0].offset = 0xc;
+    g_bundle = original_bundle;
+    kui::load_game_colors(); frame();
+    CHECK(near(kui::style_text(8).size_units, 18));
     frame([] {
         // windows that push nothing: the player's look (the game's)
         CHECK(same(ImGui::GetStyle().Colors[ImGuiCol_CheckMark], kOutline));
