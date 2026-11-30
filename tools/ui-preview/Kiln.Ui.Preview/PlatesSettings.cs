@@ -162,7 +162,7 @@ internal static unsafe class PlatesSettings
         if (r.MockDir.Length == 0) r.Notes.Add("the mock's folder is not here: the fixture mods have no icons of their own");
     }
 
-    private static void Scene(PlateRun r, string? owner, string? inspected)
+    internal static void Scene(PlateRun r, string? owner, string? inspected)
     {
         Fixture(r);
         var page = KilnShell.Provided(ShellSection.Settings) as PageSettings;
