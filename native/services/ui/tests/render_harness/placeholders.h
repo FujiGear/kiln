@@ -73,7 +73,7 @@ inline Art placeholder_art(const std::string& path) {
         });
         return p.done(0, 0, 0, 0);
     }
-    if (has("backgroundShape") || has("basicWidgetBackground") || has("roundedBoxSmall") && !has("Outline")) {  // filled masks
+    if (has("backgroundShape") || has("basicWidgetBackground") || (has("roundedBoxSmall") && !has("Outline"))) {  // filled masks
         Painter p(128, 128);
         const float rad = has("roundedBox") ? 18.f : 4.f;
         p.fill([&](float, float, float x, float y, float* c) { white(1 - smooth(-1, 1, box_sd(x, y, 64, 64, 62, 62, rad)), c); });

@@ -476,6 +476,10 @@ internal static unsafe class UiEngine
     /// <summary>The id of the armed capture box, or null.</summary>
     internal static string? CaptureId => _box?.Id;
 
+    /// <summary>A "press a key" waits (the Keys tab's rebind or a capture box): its key, Escape and B are its own (the Kiln
+    /// shell's pages hold the keys meanwhile, so the press that ends it is not also Back).</summary>
+    internal static bool WaitsForKey => _remapping is not null || _box is not null;
+
     /// <summary>The armed box <paramref name="id"/> was drawn this frame.</summary>
     internal static void CaptureDrawn(string id)
     {

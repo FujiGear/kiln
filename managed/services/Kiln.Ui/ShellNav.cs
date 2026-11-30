@@ -199,6 +199,14 @@ internal sealed class ShellNav
     /// <summary>The shell reports that the rail has the focus (its entry for <paramref name="s"/>).</summary>
     public void RailFocused(ShellSection s) => Zone = ShellZone.Rail;
 
+    /// <summary>The shell saw the focus leave the rail (into a page that does not report its focus: today's pages; a click
+    /// in the page): the focus is in the page again, so Back steps to the rail before it closes. Nothing while the rail is
+    /// still to take an asked focus.</summary>
+    public void LeftRail()
+    {
+        if (Zone == ShellZone.Rail && !RailFocusWanted) Zone = ShellZone.Content;
+    }
+
     /// <summary>The control remembered for a section and route, or null.</summary>
     public string? Remembered(ShellSection s, string route) => _focus.TryGetValue((s, route), out var k) ? k : null;
 
@@ -317,6 +325,9 @@ internal sealed class ShellMotion
         _t0 = nowMs;
         State = t.Motion(UiMotion.CloseMs) > 0 && _from > 0 ? Phase.Closing : Phase.Closed;
     }
+
+    /// <summary>Closed at once, no motion (the shell turned itself off).</summary>
+    public void Stop() => State = Phase.Closed;
 
     /// <summary>The section changed at <paramref name="nowMs"/>: the content settles from the side.</summary>
     public void SectionChanged(double nowMs) => _sectionT0 = nowMs;

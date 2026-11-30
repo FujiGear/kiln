@@ -1469,9 +1469,11 @@ internal static class ShroudForgeMenu
     }
 
     /// <summary>The page shows ShroudForge's mods, or will at its next frame: a press before the page drew a frame finds its
-    /// request still pending, which is the ShroudForge page too.</summary>
+    /// request still pending, which is the ShroudForge page too. In the Kiln shell open on another section (Settings ...)
+    /// the page is not shown, whatever it showed last: the press goes to ShroudForge.</summary>
     private static bool ShowsShroudForge(ModManagerPage page) =>
-        page.PendingRequest == "shroudforge" || page.PendingRequest is null && page.Section == ModManagerSection.Mods && page.Filter.Kind == "shroudforge";
+        page.PendingRequest == "shroudforge" || page.PendingRequest is null && !KilnShell.OpenElsewhere(ShellSection.Mods) &&
+        page.Section == ModManagerSection.Mods && page.Filter.Kind == "shroudforge";
 
     public static void Open(string? mod = null)
     {

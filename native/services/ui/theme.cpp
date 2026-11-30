@@ -19,6 +19,7 @@
 
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "font_metrics.h"
 #include "game_art.h"
 #include "nine_slice.h"
 #include "services/kiln_audio.h"
@@ -152,12 +153,16 @@ bool KILN_CALL t_push_look(uint32_t) {
     sync_frame();
     if (g_stack.size() >= kMaxDepth) return false;
     const KilnUiTokens t = current();
+    // the game's regular face, else the overlay's default: its em sets the body text's ImGui size
+    ImFont* font = style_font(KILN_UI_FONT_GAME);
+    ImFont* sized = font ? font : ImGui::GetIO().FontDefault ? ImGui::GetIO().FontDefault : ImGui::GetIO().Fonts->Fonts.Size ? ImGui::GetIO().Fonts->Fonts[0] : nullptr;
+    const float em = font_em(sized);
     ImGuiStyle st;
-    theme_make_style(t, theme_unit_pixels(), st);
+    theme_make_style(t, theme_unit_pixels(), em, st);
     uint32_t roles[16];
     theme::roles(t, roles);
     const size_t depth = style_depth();
-    style_push_custom(st, style_font(KILN_UI_FONT_GAME), t.type[theme::type_index(KILN_TEXT_STYLE_UI_BODY)].size, roles);
+    style_push_custom(st, font, t.type[theme::type_index(KILN_TEXT_STYLE_UI_BODY)].size * em, roles);
     g_stack.push_back({true, depth, t});
     return true;
 }
@@ -331,7 +336,8 @@ float theme_unit_pixels() {
 }
 
 // Dear ImGui's style from the tokens at `scale` pixels per unit: square corners, opaque surfaces, the design's paddings.
-void theme_make_style(const KilnUiTokens& t, float scale, ImGuiStyle& st) {
+void theme_make_style(const KilnUiTokens& t, float scale, float em, ImGuiStyle& st) {
+    if (!(em > 0)) em = 1.0f;
     st = ImGuiStyle();
     ImGui::StyleColorsDark(&st);
     const uint32_t* c = t.colors;
@@ -409,9 +415,10 @@ void theme_make_style(const KilnUiTokens& t, float scale, ImGuiStyle& st) {
     st.TabBarOverlineSize = m[KILN_UI_METRIC_FOCUS_WIDTH];
     st.WindowTitleAlign = ImVec2(0.0f, 0.5f);
     st.WindowMenuButtonPosition = ImGuiDir_None;
-    // a control's height: one control line plus the frame padding twice (47 units with the 21-unit control text)
+    // a control's height: ImGui's frame is the font's height (the body's em times the font's height in ems) plus the
+    // frame padding twice: 47 units
     const KilnUiTypeToken& body = t.type[theme::type_index(KILN_TEXT_STYLE_UI_BODY)];
-    const float pad_y = std::max(2.0f, (m[KILN_UI_METRIC_CONTROL_HEIGHT] - body.size * 1.26f) * 0.5f);
+    const float pad_y = std::max(2.0f, (m[KILN_UI_METRIC_CONTROL_HEIGHT] - body.size * em) * 0.5f);
     st.FramePadding = ImVec2(m[KILN_UI_METRIC_SPACE_3] + 1, pad_y);
     st.ItemSpacing = ImVec2(m[KILN_UI_METRIC_SPACE_3], m[KILN_UI_METRIC_SPACE_2]);
     st.ItemInnerSpacing = ImVec2(m[KILN_UI_METRIC_SPACE_2], m[KILN_UI_METRIC_SPACE_1] + 2);
@@ -425,7 +432,7 @@ void theme_make_style(const KilnUiTokens& t, float scale, ImGuiStyle& st) {
     st.ButtonTextAlign = ImVec2(0.5f, 0.5f);
     st.DisabledAlpha = 0.5f;
     st.ScaleAllSizes(scale > 0 ? scale : 1.0f);
-    st.FontSizeBase = body.size;
+    st.FontSizeBase = body.size * em;
     st.FontScaleDpi = scale > 0 ? scale : 1.0f;
     st.FontScaleMain = t.text_scale;
 }

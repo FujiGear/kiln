@@ -66,6 +66,41 @@ internal readonly record struct ShellLayout(float Scale, float Inset, PageRect H
         return new ShellLayout(s, inset * s, new PageRect(0, 0, width, headerH * s), new PageRect(0, height - footerH * s, width, footerH * s),
             new PageRect(inset * s, y0 * s, railW * s, (y1 - y0) * s), new PageRect(cx * s, y0 * s, cw * s, (y1 - y0) * s));
     }
+
+    /// <summary>The rail's parts top to bottom, in units (KilnShell.Rail; style.css .nav): the caption block over the rows, a
+    /// row, the Developer caption's block before Tools, the active profile's block at the foot.</summary>
+    internal const float RailTop = 80, RailRow = 66, RailDeveloper = 84, RailProfile = 90;
+
+    /// <summary>How the rail's <paramref name="rows"/> fit a rail <paramref name="height"/> units tall: the factor on their
+    /// heights (1; less on a canvas shorter than about 926 units, a large Kiln size, so the last row never runs into the
+    /// hint bar) and whether the active profile has room at its foot (else it is left out, never drawn over the rows).</summary>
+    public static (float Rows, bool Profile) RailFit(float height, int rows, bool developer)
+    {
+        var need = RailTop + Math.Max(0, rows) * RailRow + (developer ? RailDeveloper : 0);
+        if (!(height > 0)) return (0, false);
+        return (Math.Min(1, height / need), height >= need + RailProfile);
+    }
+}
+
+/// <summary>Who gets this frame's keys in the shell, without drawing (KilnShell's Body and Input; tests use it).</summary>
+internal static class ShellKeys
+{
+    /// <summary>The letters a page may read this frame (<see cref="ShellPageContext.Letter"/>): none while the shell's modal
+    /// is up (a confirmation traps the input: S behind it must not open a mod's settings).</summary>
+    public static int ForPage(int letters, bool modal) => modal ? 0 : letters;
+
+    /// <summary>The sections to step this frame: Q / E queued by the window thread, LB / RB, the Sections hint. None while the
+    /// modal is up or the page holds the keys this frame (a text field, a capture, the pad's letter board).</summary>
+    public static int Steps(int queued, bool lb, bool rb, bool hintClicked, bool modal, bool pageHolds) =>
+        modal || pageHolds ? 0 : queued + (rb ? 1 : 0) - (lb ? 1 : 0) + (hintClicked ? 1 : 0);
+
+    /// <summary>Back this frame: the Back hint was clicked, or Escape / B went down while the shell holds kiln.ui's Back claim
+    /// (<paramref name="claimed"/>; without it kiln.ui has them) and nothing else had that press: not a page that held the
+    /// keys last frame (<paramref name="pageHeld"/>: the text field Escape left, the capture Escape or B cancelled on the window
+    /// thread; kiln.ui puts every Escape into ImGui's keys) or holds them now (<paramref name="pageHolds"/>), and not the game's
+    /// error popup over its main-menu page last frame (<paramref name="gameDialogWas"/>: the press closed it).</summary>
+    public static bool Back(bool hintClicked, bool claimed, bool pageHeld, bool pageHolds, bool gameDialogWas, bool escape, bool padB) =>
+        hintClicked || (claimed && !pageHeld && !pageHolds && !gameDialogWas && (escape || padB));
 }
 
 /// <summary>The full-screen Kiln menu: header, section rail, hint bar, motion, sounds, backdrop, navigation.</summary>
@@ -110,6 +145,13 @@ internal static partial class KilnShell
 
     private static bool _padBack, _heldKeysBefore;  // this frame's B press; the page held the keys last frame (a text field)
     private static bool _started, _claimed, _closeAsked, _appearing, _navVisible, _disabled, _visibleWas;
+    // the shell asked the game to leave its main-menu page; frames since (the page shows until the game's next UI frame)
+    private static bool _leaving;
+    private static int _leavingFrames;
+    private const int LeaveFrames = 60;
+    // the game's error popup over its main-menu page this frame; it was there last frame (this frame's Escape / B closed it)
+    private static bool _gameDialog, _backMuted;
+    private static bool _modalSaid;  // a throwing confirmation was logged
     private static MenuHost _lastHost = MenuHost.Standalone;
     private static string _glyphs = "xbox";
     private static uint _padHeld;
@@ -122,12 +164,19 @@ internal static partial class KilnShell
     internal static bool Visible => Motion.Visible;
 
     /// <summary>Frames the shell needs drawn (kiln.ui's demand): 1 while visible, so the closing motion and a re-open after a
-    /// native close still get frames.</summary>
-    internal static uint Demand => Motion.Visible || _open ? 1u : 0u;
+    /// native close still get frames; 0 once it turned itself off.</summary>
+    internal static uint Demand => !_disabled && (Motion.Visible || _open) ? 1u : 0u;
 
     /// <summary>The shell can draw here: kiln.ui with the layout calls and kiln.ui.theme (else UiEngine keeps the old hosts:
     /// an older kiln.ui, or the shell turned itself off after a fault).</summary>
     internal static bool Usable(UiDraw ui) => !_disabled && ui.HasLayout && UiGameLook.Available;
+
+    /// <summary>The shell is open on a section other than <paramref name="s"/> (any thread: ShroudForge's F9 shows ShroudForge
+    /// then instead of closing).</summary>
+    internal static bool OpenElsewhere(ShellSection s) => _open && Nav.Section != s;
+
+    /// <summary>This frame's tokens (today's pages inside the shell read them; one read a frame).</summary>
+    internal static UiTokens TokensNow => _t;
 
     /// <summary>Opens the Kiln menu on <paramref name="section"/>, with <paramref name="target"/> for its page
     /// (<see cref="IKilnPage.Open"/>). Any thread.</summary>
@@ -186,13 +235,25 @@ internal static partial class KilnShell
         return false;
     }
 
-    /// <summary>Tests: the window thread's view of an open shell and of the page holding the keys.</summary>
-    internal static void SetForTests(bool open, bool holdKeys = false)
+    /// <summary>Tests: the window thread's view of an open shell and of the page holding the keys; with
+    /// <paramref name="section"/>, the model open there.</summary>
+    internal static void SetForTests(bool open, bool holdKeys = false, ShellSection? section = null)
     {
         _open = open;
         _holdKeys = holdKeys;
+        if (section is { } s) Nav.Open(s);
+        else if (!open) Nav.Close();
         Interlocked.Exchange(ref _steps, 0);
         Interlocked.Exchange(ref _letters, 0);
+    }
+
+    /// <summary>Tests: the shell closed, on and back on Mods.</summary>
+    internal static void ResetForTests()
+    {
+        _disabled = _leaving = _gameDialog = _backMuted = false;
+        SetForTests(open: true, section: ShellSection.Mods);
+        SetForTests(open: false);
+        Motion.Stop();
     }
 
     /// <summary>Tests: what the window thread queued (section steps, letters) since the last call.</summary>
@@ -210,12 +271,26 @@ internal static partial class KilnShell
         }
         catch (Exception e)
         {
-            // never a broken menu: the old hosts from now on (kiln.log says why)
-            _disabled = true;
-            _open = false;
-            UiEngine.Log(LogLevel.Error, "the Kiln menu's shell failed and is off for this session: " + e);
-            UiEngine.Recount();
+            TurnOff(e);
         }
+    }
+
+    /// <summary>The shell failed: off for this session, so the old hosts draw the menu from the next frame (UiEngine asks
+    /// <see cref="Usable"/>), with the menu still open as it was. Nothing of the shell's stays: no frames asked (Demand), no
+    /// keys taken (Key), the model closed (the confirmation goes back to its own host); its Back claim lapses by itself
+    /// (500 ms). Logged once: the shell is never asked again.</summary>
+    internal static void TurnOff(Exception e)
+    {
+        _disabled = true;
+        _open = false;
+        _holdKeys = false;
+        _leaving = false;
+        Nav.Close();
+        Motion.Stop();
+        Interlocked.Exchange(ref _steps, 0);
+        Interlocked.Exchange(ref _letters, 0);
+        UiEngine.Log(LogLevel.Error, "the Kiln menu's shell failed and is off for this session (the previous menu takes over): " + e);
+        UiEngine.Recount();
     }
 
     private static void FrameCore(UiDraw ui, MenuHost host, in MenuPageView page)
@@ -229,11 +304,21 @@ internal static partial class KilnShell
         }
         var input = UiWidgets.Input;
         if (host != MenuHost.GamePage) GamePageHost.NotShown();
+        // after the shell asked the game to leave its main-menu page, the page shows until the game's next UI frame: that is
+        // no reason to open the shell again (a give-up after LeaveFrames, should the game not leave)
+        if (_leaving && (host != MenuHost.GamePage || ++_leavingFrames > LeaveFrames)) _leaving = false;
         var nativeOpen = host != MenuHost.None;
         if (nativeOpen) _lastHost = host;
         var padBack = _padBack = PadBackPressed(ui, input);
         _heldKeysBefore = _holdKeys;
-        if (nativeOpen && !Nav.IsOpen) OpenNow(now, host);
+        // the game's error popup over its page last frame: this frame's Escape / B closed it (the game had them), not Back
+        _backMuted = _gameDialog;
+        _gameDialog = host == MenuHost.GamePage && page.ErrorPopup;
+        if (nativeOpen && !Nav.IsOpen)
+        {
+            if (_leaving) GamePageHost.ShellFrame(page, out _);  // the page's watchdog: a host is here while it leaves
+            else OpenNow(now, host);
+        }
         else if (!nativeOpen && Nav.IsOpen)
         {
             // kiln.ui closed the menu: its key, code, the game page left; or, on a kiln-ui.dll without the Back claim (or
@@ -277,7 +362,8 @@ internal static partial class KilnShell
         Nav.Open(want?.Section);
         Motion.Open(now, _t);
         _open = true;
-        _closeAsked = false;
+        _closeAsked = _leaving = false;
+        _holdKeys = _heldKeysBefore = false;  // what a page held when the shell last closed is gone
         _appearing = true;
         _railHover = _railFocus = -1;
         if (host != MenuHost.GamePage) UiGameLook.PlaySound(UiSound.Open);  // the game plays its own for its page
@@ -291,13 +377,19 @@ internal static partial class KilnShell
         Nav.Close();
         Motion.Close(now, _t);
         _open = false;
+        _holdKeys = false;
         Volatile.Write(ref _request, null);
         Interlocked.Exchange(ref _steps, 0);
         if (_lastHost != MenuHost.GamePage) UiGameLook.PlaySound(UiSound.Close);
         if (asked)
         {
             _closeAsked = true;
-            if (_lastHost == MenuHost.GamePage) GamePageHost.Leave();
+            if (_lastHost == MenuHost.GamePage)
+            {
+                GamePageHost.Leave();
+                _leaving = true;
+                _leavingFrames = 0;
+            }
             else Ui.MenuOpen = false;
         }
         UiEngine.Recount();
@@ -306,23 +398,61 @@ internal static partial class KilnShell
     // B / Esc / the Back hint: the modal, the page, the route, the rail, then close (the caller closes on Close).
     private static ShellBackStep DoBack(double now)
     {
-        var modal = Modal;
-        var modalTook = modal is { Active: true } && Safe(() => modal.Back(), "the confirmation's Back");
-        var page = PageFor(Nav.Section);
-        var pageTook = !modalTook && Safe(() => page.Back(Ctx), "a page's Back");
+        var modal = ActiveModal();
+        var modalTook = false;
+        if (modal is not null)
+        {
+            try { modalTook = modal.Back(); }
+            catch (Exception e) { ModalFault(null, "Back", e); }  // never a Back that is stuck behind it
+        }
+        var section = Nav.Section;
+        var page = PageFor(section);
+        var pageTook = false;
+        if (!modalTook)
+        {
+            try { pageTook = page.Back(Ctx); }
+            catch (Exception e) { PageFault(section, page, "Back", e); }
+        }
         var step = Nav.Back(modalTook, pageTook, _navVisible);
         if (ShellNav.Unwound(step)) UiGameLook.PlaySound(UiSound.Back);
         return step;
     }
 
-    private static bool Safe(Func<bool> f, string what)
+    // The shell's modal when it shows something now (a modal whose state throws counts as none).
+    private static IShellModal? ActiveModal()
     {
-        try { return f(); }
+        var m = Modal;
+        if (m is null) return null;
+        try { return m.Active ? m : null; }
         catch (Exception e)
         {
-            UiEngine.Log(LogLevel.Error, $"{what} threw: {e.Message}");
-            return false;
+            ModalFault(null, "Active", e);
+            return null;
         }
+    }
+
+    // A confirmation that throws: logged once for the session, and the question it shows answered with its safe choice
+    // (cancel), so none waits for an answer nobody can give.
+    private static void ModalFault(IShellModal? cancel, string what, Exception e)
+    {
+        if (!_modalSaid)
+        {
+            _modalSaid = true;
+            UiEngine.Log(LogLevel.Error, $"the Kiln menu's confirmation threw ({what}; said once): {e}");
+        }
+        if (cancel is null) return;
+        try { cancel.Back(); }
+        catch (Exception) { }  // said above
+    }
+
+    // A page lane's page that throws (in any member): today's page takes its section over for the session, at its root
+    // (the routes were the faulted page's), logged once. Today's own pages do not throw here (ShellLegacyPage).
+    private static void PageFault(ShellSection section, IKilnPage page, string what, Exception e)
+    {
+        if (page is ShellLegacyPage || Faulted[(int)section]) return;
+        Faulted[(int)section] = true;
+        if (Nav.Section == section) Nav.PopToRoot();
+        UiEngine.Log(LogLevel.Error, $"the Kiln menu's {section} page threw ({what}) and is replaced by the previous one for this session: {e}");
     }
 
     // A request from code (Request) or the old Mods request (ShroudForge's F9: ModManagerHost.Page.Request).
@@ -347,7 +477,10 @@ internal static partial class KilnShell
         if (section != Nav.Section && Nav.Go(section, ShellEntry.Requested)) SectionChanged(now);
         if (target is null) return;
         var page = PageFor(section);
-        if (!Safe(() => page.Open(target, Ctx), "a page's Open")) UiEngine.Log(LogLevel.Debug, $"the {section} page does not know '{target}'");
+        var known = false;
+        try { known = page.Open(target, Ctx); }
+        catch (Exception e) { PageFault(section, page, "Open", e); }
+        if (!known) UiEngine.Log(LogLevel.Debug, $"the {section} page does not know '{target}'");
     }
 
     private static void Go(ShellSection section, double now)
@@ -435,7 +568,8 @@ internal static partial class KilnShell
             if (appearing && interactive) ui.FocusNextWindow();  // keyboard and controller go to the shell when it appears
             using var pad = ui.PushVar(UiStyleVar.WindowPadding, 0, 0);
             using var border = ui.PushVar(UiStyleVar.WindowBorderSize, 0);
-            var flags = ModManagerChrome.PageFlags(appearing) | (interactive ? 0u : (1u << 9) | (1u << 18) | (1u << 19));
+            // closing: no mouse (1 << 9), no keyboard / controller navigation nor focus (NoNavInputs 1 << 16, NoNavFocus 1 << 17)
+            var flags = ModManagerChrome.PageFlags(appearing) | (interactive ? 0u : (1u << 9) | (1u << 16) | (1u << 17));
             var began = ui.BeginWindowNoClose("Kiln###kiln.shell", flags);
             try
             {
@@ -457,6 +591,9 @@ internal static partial class KilnShell
         var s = L.Scale;
         var section = Nav.Section;
         var page = PageFor(section);
+        // a confirmation up as the frame starts traps the keys: the page behind it reads no letters (and no section keys or
+        // Back: Input), and is told so for the controller buttons it reads itself
+        var trapped = ActiveModal() is not null;
         using (Fade(ui, alpha))
         {
             Header(ui, L, dy);
@@ -471,19 +608,37 @@ internal static partial class KilnShell
         Ctx.NavVisible = _navVisible;
         Ctx.NowMs = now;
         Ctx.BeginFrame(Nav.TakeEntry());
-        Ctx.SetLetters(Interlocked.Exchange(ref _letters, 0));
+        Ctx.ModalUp = trapped;
+        Ctx.SetLetters(ShellKeys.ForPage(Interlocked.Exchange(ref _letters, 0), trapped));
         using (Fade(ui, alpha * sa)) DrawPage(ui, page, section);
         Nav.EndFrame();
+        page = PageFor(section);  // today's page, when the page lane's faulted while drawing
         // the confirmation over everything (lane C5), with its own hints
-        var modal = Modal is { Active: true } m ? m : null;
+        var modal = ActiveModal();
         if (modal is not null)
         {
             try { modal.Draw(ui, Ctx); }
-            catch (Exception e) { UiEngine.Log(LogLevel.Error, "the confirmation threw: " + e.Message); }
+            catch (Exception e) { ModalFault(modal, "Draw", e); }
         }
         PageHints.Clear();
-        if (modal is not null) Safe(() => { modal.Hints(PageHints); return true; }, "the confirmation's hints");
-        else Safe(() => { page.Hints(PageHints, Ctx); return true; }, "a page's hints");
+        if (modal is not null)
+        {
+            try { modal.Hints(PageHints); }
+            catch (Exception e)
+            {
+                PageHints.Clear();
+                ModalFault(null, "Hints", e);
+            }
+        }
+        else
+        {
+            try { page.Hints(PageHints, Ctx); }
+            catch (Exception e)
+            {
+                PageHints.Clear();
+                PageFault(section, page, "Hints", e);
+            }
+        }
         bool back, step;
         using (Fade(ui, alpha)) (back, step) = Footer(ui, L, dy, modal is not null, interactive);
         _holdKeys = Ctx.HoldsKeys;
@@ -501,24 +656,22 @@ internal static partial class KilnShell
         catch (Exception e)
         {
             if (page is ShellLegacyPage) throw;  // today's page: the shell as a whole steps aside (Frame)
-            Faulted[(int)section] = true;  // the redesign's page: today's page takes the section over
-            UiEngine.Log(LogLevel.Error, $"the Kiln menu's {section} page threw and is replaced by the previous one for this session: {e}");
+            PageFault(section, page, "Draw", e);  // the redesign's page: today's page takes the section over
         }
     }
 
     // Shell keys after the page drew (it may hold them): Q / E, LB / RB, Back from the window thread or the Back hint.
     private static void Input(UiDraw ui, double now, bool modal, bool backClicked, bool stepClicked)
     {
-        var steps = Interlocked.Exchange(ref _steps, 0);
+        var queued = Interlocked.Exchange(ref _steps, 0);
         var lb = ui.KeyPressed(UiKey.GamepadLB, claim: true);
         var rb = ui.KeyPressed(UiKey.GamepadRB, claim: true);
-        if (!modal && !Ctx.HoldsKeys)
-        {
-            steps += (rb ? 1 : 0) - (lb ? 1 : 0) + (stepClicked ? 1 : 0);
-            if (steps != 0 && Nav.Step(steps)) SectionChanged(now);
-        }
-        // B / Esc while the shell holds the claim (kiln.ui leaves them to it), not when a text field took Escape
-        var back = backClicked || (_claimed && !_heldKeysBefore && (ui.KeyPressed(UiKey.Escape) || _padBack));
+        var steps = ShellKeys.Steps(queued, lb, rb, stepClicked, modal, Ctx.HoldsKeys);
+        if (steps != 0 && Nav.Step(steps)) SectionChanged(now);
+        // B / Esc while the shell holds the claim (kiln.ui leaves them to it), not a press a text field, a capture or the
+        // game's error popup had
+        var escape = ui.KeyPressed(UiKey.Escape);
+        var back = ShellKeys.Back(backClicked, _claimed, _heldKeysBefore, Ctx.HoldsKeys, _backMuted, escape, _padBack);
         if (back && DoBack(now) == ShellBackStep.Close) CloseNow(now, asked: true);
         if (Ctx.Requested is { } go) Navigate(go.Section, go.Target, now);
         if (Ctx.CloseRequested && Nav.IsOpen) CloseNow(now, asked: true);
@@ -540,10 +693,9 @@ internal static partial class KilnShell
     private static UiTokenScope Fade(UiDraw ui, float a)
     {
         if (a >= 0.999f) return default;
-        var baseTokens = UiGameLook.Tokens;
         foreach (var k in AllTokens)
         {
-            var c = baseTokens[k];
+            var c = _t[k];
             FadeOverride.SetColor(k, c.WithAlpha((byte)Math.Clamp(MathF.Round(c.A * a), 0, 255)));
         }
         return ui.TokenOverride(FadeOverride);
@@ -715,8 +867,20 @@ internal static partial class KilnShell
         return x;
     }
 
-    // The connection in a player's words: a server Kiln speaks with, a vanilla one, a refusal, joining; hosting.
+    private static (string? Words, UiToken Ink) _connection;
+    private static double _connectionAt = double.NegativeInfinity;
+
+    // The connection in a player's words, read twice a second (Network.Status builds its peer lists each time it is asked).
     private static (string? Words, UiToken Ink) Connection()
+    {
+        var now = Clock.Elapsed.TotalMilliseconds;
+        if (now - _connectionAt < 500) return _connection;
+        _connectionAt = now;
+        return _connection = ConnectionNow();
+    }
+
+    // The connection in a player's words: a server Kiln speaks with, a vanilla one, a refusal, joining; hosting.
+    private static (string? Words, UiToken Ink) ConnectionNow()
     {
         try
         {
@@ -762,8 +926,14 @@ internal static partial class KilnShell
         float x0 = r.X, y0 = r.Y + dy, x1 = r.Right, y1 = r.Bottom + dy;
         ui.DrawRect(UiLayer.Window, x0, y0, x1, y1, C(UiToken.Rail));
         ui.DrawRect(UiLayer.Window, x0, y0, x1, y0 + 1 * s, C(UiToken.Divider));
-        Text(ui, x0 + 24 * s, y0 + 31 * s, KilnText.T("shell.rail.game_menu"), GameTextStyle.UiCaption, 15);
-        var y = y0 + 80 * s;
+        // the rows' heights give way on a short canvas (a large Kiln size), the profile only shows with room for it
+        var rows = 0;
+        for (var i = 0; i < ShellNav.Count; i++)
+            if (Nav.IsListed((ShellSection)i)) rows++;
+        var (fit, profile) = ShellLayout.RailFit((y1 - y0) / s, rows, Nav.IsListed(ShellSection.Tools));
+        var v = fit * s;  // pixels per unit down the rail
+        Text(ui, x0 + 24 * s, y0 + 31 * v, KilnText.T("shell.rail.game_menu"), GameTextStyle.UiCaption, 15);
+        var y = y0 + ShellLayout.RailTop * v;
         var hover = -1;
         var focus = -1;
         for (var i = 0; i < ShellNav.Count; i++)
@@ -772,24 +942,26 @@ internal static partial class KilnShell
             if (!Nav.IsListed(sec)) continue;
             if (sec == ShellSection.Tools)
             {
-                var ly = y + 22 * s;
+                var ly = y + 22 * v;
                 ui.DrawRect(UiLayer.Window, x0 + 24 * s, ly, x1 - 24 * s, ly + 1 * s, C(UiToken.Rule));
-                Text(ui, x0 + 24 * s, ly + 22 * s, KilnText.T("shell.rail.developer"), GameTextStyle.UiCaption, 15);
-                y = ly + 62 * s;
+                Text(ui, x0 + 24 * s, ly + 22 * v, KilnText.T("shell.rail.developer"), GameTextStyle.UiCaption, 15);
+                y = ly + (ShellLayout.RailDeveloper - 22) * v;
             }
-            var (hovered, focused) = RailRow(ui, sec, x0, y, x1 - x0, 66 * s, s, interactive, now);
+            var (hovered, focused) = RailRow(ui, sec, x0, y, x1 - x0, ShellLayout.RailRow * v, s, interactive, now);
             if (hovered) hover = i;
             if (focused) focus = i;
-            y += 66 * s;
+            y += ShellLayout.RailRow * v;
         }
         if (interactive)
         {
             if (hover >= 0 && hover != _railHover) UiGameLook.PlaySound(UiSound.Hover);
             if (focus >= 0 && focus != _railFocus && _navVisible) UiGameLook.PlaySound(UiSound.Focus);
+            // the focus left the rail (into a page that does not report its focus, or a click there): Back steps to the rail again
+            if (focus < 0 && _railFocus >= 0) Nav.LeftRail();
         }
         _railHover = hover;
         _railFocus = focus;
-        Profile(ui, x0, x1, y1, s);
+        if (profile) Profile(ui, x0, x1, y1, s);
     }
 
     private static (bool Hovered, bool Focused) RailRow(UiDraw ui, ShellSection sec, float x, float y, float w, float h, float s,
@@ -816,7 +988,8 @@ internal static partial class KilnShell
         if (selected)
         {
             ui.DrawRect(UiLayer.Window, x, y, x + w, y + h, C(UiToken.Selected));
-            var band = UiGameLook.Art(UiArt.RowBand);
+            // the mock's band: the selected bar's gold at a third, fading out to the right (style.css .navrow.selected:before)
+            var band = UiGameLook.Art(UiArt.GradientRight);
             if (band is { State: UiArtState.Ready }) ui.NineSlice(band, x, y, x + w, y + h, C(UiToken.SelectedBar, 0.33f), UiLayer.Window, Stretched);
             ui.DrawRect(UiLayer.Window, x, y, x + 3 * s, y + h, C(UiToken.SelectedBar));
         }
@@ -837,11 +1010,12 @@ internal static partial class KilnShell
         var (_, th) = ui.MeasureStyledText(name, GameTextStyle.UiBody, 26);
         Text(ui, x + 67 * s, cy - th / 2, name, GameTextStyle.UiBody, 26, ink);
         var badge = 0;
-        try { badge = PageFor(sec).Badge; }
-        catch (Exception) { }
+        var page = PageFor(sec);
+        try { badge = page.Badge; }
+        catch (Exception e) { PageFault(sec, page, "Badge", e); }
         if (badge > 0)
         {
-            var t = badge > 99 ? "99+" : badge.ToString(System.Globalization.CultureInfo.CurrentCulture);
+            var t = BadgeText(sec, badge);
             var (_, bh) = ui.MeasureStyledText(t, GameTextStyle.UiSecondary, 18);
             Text(ui, x + w - 24 * s, cy - bh / 2, t, GameTextStyle.UiSecondary, 18, UiToken.Warn, TextAlign.Right);
         }
@@ -855,6 +1029,21 @@ internal static partial class KilnShell
             else Go(sec, now);
         }
         return (hovered, focused);
+    }
+
+    private static readonly int[] BadgeShown = new int[ShellNav.Count];
+    private static readonly string?[] BadgeTexts = new string?[ShellNav.Count];
+
+    // A rail entry's number as text, made again only when it changes (not a string a frame).
+    private static string BadgeText(ShellSection sec, int n)
+    {
+        var i = (int)sec;
+        if (BadgeTexts[i] is not { } text || BadgeShown[i] != n)
+        {
+            BadgeShown[i] = n;
+            BadgeTexts[i] = text = n > 99 ? "99+" : n.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        }
+        return text;
     }
 
     private static string? _profileLine;
@@ -898,15 +1087,16 @@ internal static partial class KilnShell
         Text(ui, L.Inset + 18 * s, cy - lh / 2, line, GameTextStyle.UiSecondary, 18, UiToken.Sub);
         var words = new ShellHintWords(KilnText.T("shell.hints.sections"), KilnText.T("shell.hints.move"), KilnText.T("shell.hints.choose"),
             KilnText.T("shell.hints.back"));
-        var bar = ShellHints.Compose(Devices.Device, PageHints, words, modal);
+        var bar = Bar;
+        ShellHints.ComposeInto(bar, Devices.Device, PageHints, words, modal);  // the same lists every frame
         bool back = false, step = false;
         if (UiWidgets.Available)
         {
             // kiln.ui.widgets' hint bar, right-aligned in the bar's free part: the last device's key caps or glyphs
-            var owner = ShellHints.ToWidgets(bar, WidgetHints);
+            ShellHints.ToWidgetsInto(bar, WidgetHints, WidgetOwners);
             ui.PlaceNextWidget(L.Inset + 360 * s, y0, w - L.Inset, y1);
             var hit = ui.HintBar(WidgetHints);
-            if (interactive && hit >= 0 && owner[hit] is var k && k >= 0)
+            if (interactive && hit >= 0 && hit < WidgetOwners.Count && WidgetOwners[hit] is var k && k >= 0)
             {
                 back = bar[k].Action == ShellHintAction.Back;
                 step = bar[k].With == ShellHintAction.Next;
@@ -930,7 +1120,9 @@ internal static partial class KilnShell
         return (back, step);
     }
 
+    private static readonly List<ShellHint> Bar = [];
     private static readonly List<UiHint> WidgetHints = [];
+    private static readonly List<int> WidgetOwners = [];
 
     private static bool Pad => Devices.Device == ShellDevice.Gamepad;
 

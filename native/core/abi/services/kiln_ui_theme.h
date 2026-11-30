@@ -409,7 +409,8 @@ typedef struct KilnUiThemeApi {
 
     /* art: a KILN_UI_ART_* (set out->size first); art_path: any texture field of the game's UI configuration by its
      *   path ("menu.fancyBox.frameFull", "inputAssets.gamepadButtons.xbox.faceBottom"), a UiTexture or a
-     *   UiNineSliceTexture. The first ask starts the read (LOADING); later asks answer from the cache. Any thread.
+     *   UiNineSliceTexture; a path ending "#grey" is a desaturated copy (12 % saturation: the design's secondary stone).
+     *   The first ask starts the read (LOADING); later asks answer from the cache. Any thread.
      *   NOT_FOUND: no such KILN_UI_ART_*. UNAVAILABLE: no drawing. */
     KilnResult(KILN_CALL* art)(uint32_t art, KilnUiArt* out);
     KilnResult(KILN_CALL* art_path)(KilnStr path, KilnUiArt* out);
