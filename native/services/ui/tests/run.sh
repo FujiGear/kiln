@@ -160,6 +160,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 # sound cooldowns (theme_tokens.h, ui_scale.h, nine_slice.h, game_art.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/theme_test.cpp" -o "$out/theme_test"
 "$out/theme_test"
+# kiln.ui.widgets' scroll list rules: rows in view, "12-19 of 46", the rail and thumb, cut fades, the selection-follow
+# rule, key steps, the right stick, positions kept per id (list_scroll.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/list_scroll_test.cpp" -o "$out/list_scroll_test"
+"$out/list_scroll_test"
 # which of the game's fonts gives the overlay a Chinese, Japanese or Korean language's glyphs (font_group.h), made-up data
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/font_group_test.cpp" -o "$out/font_group_test"
 "$out/font_group_test"

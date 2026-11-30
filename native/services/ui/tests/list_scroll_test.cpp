@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: MIT
+// kiln.ui.widgets' scroll list rules (list_scroll.h), no ImGui and no game: the rows in view and the range counter
+// ("12–19 of 46", plates 01 and 15), the rail (hidden when the rows fit, thumb length and its 36-unit minimum, position,
+// the drag's inverse, a press on the rail), the cut fades, the selection-follow rule, revealing a row, key steps, the
+// right stick, positions kept per id, and the meter and hint bar's small rules.
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+#include "../list_scroll.h"
+
+static int g_fail = 0, g_checks = 0;
+#define CHECK(cond)                                                     \
+    do {                                                                \
+        ++g_checks;                                                     \
+        if (!(cond)) {                                                  \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            ++g_fail;                                                   \
+        }                                                               \
+    } while (0)
+
+static bool near(float a, float b, float eps = 1e-3f) { return std::fabs(a - b) <= eps; }
+
+namespace L = kui::lists;
+
+// The library of plates 01 and 15: 46 mods, 82-unit rows, a viewport of 513 units (the list window between the state
+// tabs and the list foot at 1920x1080, 3 units of padding off).
+static const L::Geometry kLibrary{46, 82, 513};
+
+static void geometry() {
+    CHECK(near(L::content(kLibrary), 46 * 82));
+    CHECK(near(L::scroll_max(kLibrary), 46 * 82 - 513));
+    CHECK(L::clamp_scroll(kLibrary, -5) == 0 && near(L::clamp_scroll(kLibrary, 1e9f), L::scroll_max(kLibrary)));
+    CHECK(L::clamp_scroll(kLibrary, NAN) == 0 && L::clamp_scroll(kLibrary, INFINITY) == 0);
+    CHECK(!L::fits(kLibrary));
+    // a short list fits: no rail, nothing to scroll; within the 1-unit slack counts as fitting (library.js: max <= 1)
+    CHECK(L::fits({5, 82, 513}) && L::scroll_max({5, 82, 513}) == 0);
+    CHECK(L::fits({1, 82, 81.5f}) && !L::fits({1, 82, 80}));
+    // nonsense geometry is empty, never a crash or a NaN
+    CHECK(L::content({3, 0, 100}) == 0 && L::content({3, NAN, 100}) == 0 && L::scroll_max({3, 82, NAN}) == 0);
+    CHECK(L::content({3, -1, 100}) == 0 && L::fits({3, -1, 100}));
+}
+
+static void range() {
+    // plate 01: the top of the list: rows 1-7 intersect (the seventh, Trail Rations, cut at the bottom), 1-6 fully
+    L::Range r = L::visible(kLibrary, 0);
+    CHECK(r.first == 0 && r.last == 6 && r.first_full == 0 && r.last_full == 5);
+    CHECK(L::range_text(r, 46) == "1\xE2\x80\x93" "7 of 46");
+    // plate 15: scrolled so 5 units of row 12 show above Quiet Embers (row 13): "12–19 of 46", rows 13-18 fully
+    r = L::visible(kLibrary, 979);
+    CHECK(r.first == 11 && r.last == 18 && r.first_full == 12 && r.last_full == 17);
+    CHECK(L::range_text(r, 46) == "12\xE2\x80\x93" "19 of 46");
+    // every scroll that gives "12-19" is between 963 and 984 (exclusive), and nowhere else
+    for (float s = 900; s < 1060; s += 0.5f) {
+        const L::Range q = L::visible(kLibrary, s);
+        const bool twelve = q.first == 11 && q.last == 18;
+        CHECK(twelve == (s > 963 + 0.01f && s < 984 - 0.01f));
+    }
+    // a row exactly at the edge is in view, the one before it is not (no row with zero pixels showing)
+    r = L::visible(kLibrary, 82 * 3);
+    CHECK(r.first == 3 && r.first_full == 3);
+    r = L::visible({10, 50, 200}, 0);  // exactly four rows: no fifth with no pixels
+    CHECK(r.first == 0 && r.last == 3 && r.first_full == 0 && r.last_full == 3);
+    // float noise on a boundary does not count a row with no pixels
+    r = L::visible({10, 50, 200}, 50.004f);
+    CHECK(r.first == 1 && r.last == 4 && r.first_full == 1 && r.last_full == 4);
+    // the bottom: the last row's bottom at the viewport's bottom
+    r = L::visible(kLibrary, L::scroll_max(kLibrary));
+    CHECK(r.last == 45 && r.last_full == 45 && r.first == 39 && r.first_full == 40);
+    CHECK(L::range_text(r, 46) == "40\xE2\x80\x93" "46 of 46");
+    // a viewport shorter than a row: one or two rows in view, none fully
+    r = L::visible({46, 82, 60}, 41);
+    CHECK(r.first == 0 && r.last == 1 && r.first_full == -1 && r.last_full == -1);
+    // a short list: every row, fully
+    r = L::visible({3, 82, 513}, 50);
+    CHECK(r.first == 0 && r.last == 2 && r.first_full == 0 && r.last_full == 2);
+    // nothing: no rows, no viewport
+    r = L::visible({0, 82, 513}, 0);
+    CHECK(r.first == -1 && r.last == -1 && r.first_full == -1);
+    CHECK(L::range_text(r, 0) == "0 of 0");
+    r = L::visible({46, 82, 0}, 0);
+    CHECK(r.first == -1 && L::range_text(r, 46) == "0 of 46");
+    // one row in view reads "a–a"
+    CHECK(L::range_text(L::visible({46, 82, 82}, 82 * 4), 46) == "5\xE2\x80\x93" "5 of 46");
+}
+
+static void rail() {
+    const float track = 507, min_thumb = 36;  // the rail: the list window less its 3-unit margins
+    // no rail when every row fits
+    CHECK(!L::thumb({5, 82, 513}, 0, track, min_thumb).shown);
+    CHECK(!L::thumb(kLibrary, 0, 0, min_thumb).shown);
+    // length: viewport over content times the rail (507 * 513 / 3772 = 68.95), at the top at scroll 0, at the bottom at max
+    L::Thumb t = L::thumb(kLibrary, 0, track, min_thumb);
+    CHECK(t.shown && near(t.h, track * 513 / (46 * 82.0f)) && t.y == 0);
+    t = L::thumb(kLibrary, L::scroll_max(kLibrary), track, min_thumb);
+    CHECK(near(t.y + t.h, track));
+    // halfway down the range is halfway along the travel
+    t = L::thumb(kLibrary, L::scroll_max(kLibrary) * 0.5f, track, min_thumb);
+    CHECK(near(t.y, (track - t.h) * 0.5f));
+    // the 36-unit minimum for a very long list, and never longer than the rail
+    t = L::thumb({4000, 82, 513}, 0, track, min_thumb);
+    CHECK(near(t.h, 36));
+    t = L::thumb({4000, 82, 513}, 1e9f, track, min_thumb);
+    CHECK(near(t.y, track - 36));
+    t = L::thumb({7, 82, 513}, 0, 20, min_thumb);
+    CHECK(t.shown && near(t.h, 20) && t.y == 0);
+    // dragging maps the travel onto the whole range: the inverse of thumb()
+    t = L::thumb(kLibrary, 979, track, min_thumb);
+    CHECK(near(L::scroll_from_thumb(kLibrary, track, t.h, t.y), 979, 0.05f));
+    CHECK(L::scroll_from_thumb(kLibrary, track, t.h, -40) == 0);
+    CHECK(near(L::scroll_from_thumb(kLibrary, track, t.h, track), L::scroll_max(kLibrary)));
+    CHECK(L::scroll_from_thumb(kLibrary, track, t.h, NAN) == 0);
+    // a thumb as long as the rail (no travel): top or bottom only
+    CHECK(L::scroll_from_thumb(kLibrary, 20, 20, 0) == 0 && near(L::scroll_from_thumb(kLibrary, 20, 20, 5), L::scroll_max(kLibrary)));
+    // the grab: on the thumb where it was pressed, on the rail its middle (the thumb jumps under the pointer)
+    t = L::thumb(kLibrary, 0, track, min_thumb);
+    CHECK(near(L::grab_offset(10, t), 10));
+    CHECK(near(L::grab_offset(300, t), t.h * 0.5f));
+    // a press on the rail at y: the thumb's middle goes to y
+    const float y = 300, s = L::scroll_from_thumb(kLibrary, track, t.h, y - L::grab_offset(y, t));
+    const L::Thumb after = L::thumb(kLibrary, s, track, min_thumb);
+    CHECK(near(after.y + after.h * 0.5f, y, 0.05f));
+}
+
+static void fades() {
+    // the top of the list: a fade at the bottom only; the end: at the top only; in between: both
+    L::Cuts c = L::cuts(kLibrary, 0);
+    CHECK(!c.top && c.bottom);
+    c = L::cuts(kLibrary, L::scroll_max(kLibrary));
+    CHECK(c.top && !c.bottom);
+    c = L::cuts(kLibrary, 979);
+    CHECK(c.top && c.bottom);
+    // within a unit of an end counts as the end (library.js: top > 1, top < max - 1)
+    CHECK(!L::cuts(kLibrary, 0.9f).top && L::cuts(kLibrary, 1.1f).top);
+    CHECK(!L::cuts(kLibrary, L::scroll_max(kLibrary) - 0.9f).bottom);
+    // rows that fit: no fades
+    c = L::cuts({5, 82, 513}, 0);
+    CHECK(!c.top && !c.bottom);
+    // the mask: 0.09 at the edge, 1 from 17 units in, linear between
+    CHECK(near(L::fade_alpha(0, 17), 0.09f) && near(L::fade_alpha(17, 17), 1) && near(L::fade_alpha(40, 17), 1));
+    CHECK(near(L::fade_alpha(8.5f, 17), 0.545f));
+    CHECK(near(L::fade_alpha(-3, 17), 0.09f) && L::fade_alpha(5, 0) == 1 && L::fade_alpha(NAN, 17) == 1);
+}
+
+static void selection() {
+    // plate 15: Lantern Keeper (row 15, index 14) fully visible at scroll 979: it stays selected
+    L::Range r = L::visible(kLibrary, 979);
+    CHECK(L::follow(14, r) == 14);
+    // the wheel carries it over the top cut: the first fully visible row
+    r = L::visible(kLibrary, 979 + 3 * 82);
+    CHECK(L::follow(14, r) == r.first_full && r.first_full == 15);
+    // ... over the bottom cut: the last fully visible row
+    r = L::visible(kLibrary, 0);
+    CHECK(L::follow(14, r) == 5);
+    // partly visible at a cut counts as out (the selection is kept fully visible)
+    r = L::visible(kLibrary, 979);
+    CHECK(L::follow(11, r) == 12 && L::follow(18, r) == 17);
+    // no selection stays none; no fully visible row leaves it alone
+    CHECK(L::follow(-1, r) == -1);
+    CHECK(L::follow(3, L::visible({46, 82, 60}, 41)) == 3);
+    // a selection past a shrunk list's end: its last row; none in an empty list
+    CHECK(L::clamp_selected(50, 46) == 45 && L::clamp_selected(3, 0) == -1 && L::clamp_selected(-1, 46) == -1);
+
+    // reveal: the least movement that shows the row fully
+    CHECK(near(L::reveal(kLibrary, 979, 14), 979));  // already fully visible: unchanged
+    CHECK(near(L::reveal(kLibrary, 979, 11), 11 * 82));  // partly cut at the top: its top at the top
+    CHECK(near(L::reveal(kLibrary, 979, 18), 19 * 82 - 513));  // cut at the bottom: its bottom at the bottom
+    CHECK(near(L::reveal(kLibrary, 0, 45), L::scroll_max(kLibrary)));
+    CHECK(near(L::reveal(kLibrary, 979, -1), 979) && near(L::reveal(kLibrary, 979, 46), 979));
+    CHECK(near(L::reveal({46, 82, 60}, 0, 3), 3 * 82));  // a row taller than the viewport: its top
+    {
+        const L::Range after = L::visible(kLibrary, L::reveal(kLibrary, 979, 18));
+        CHECK(after.last_full == 18);
+    }
+
+    // keys: arrows one row, pages the fully visible rows less one, Home / End, clamped
+    r = L::visible(kLibrary, 979);  // 6 fully visible rows: a page is 5
+    CHECK(L::moved(14, L::Move::down, 46, r) == 15 && L::moved(14, L::Move::up, 46, r) == 13);
+    CHECK(L::moved(14, L::Move::page_down, 46, r) == 19 && L::moved(14, L::Move::page_up, 46, r) == 9);
+    CHECK(L::moved(14, L::Move::home, 46, r) == 0 && L::moved(14, L::Move::end, 46, r) == 45);
+    CHECK(L::moved(45, L::Move::down, 46, r) == 45 && L::moved(0, L::Move::up, 46, r) == 0);  // the key is not the list's
+    CHECK(L::moved(43, L::Move::page_down, 46, r) == 45);
+    CHECK(L::moved(-1, L::Move::down, 46, r) == 12);  // nothing selected: the first fully visible row
+    CHECK(L::moved(-1, L::Move::down, 46, L::visible({46, 82, 60}, 41)) == 0);
+    CHECK(L::moved(3, L::Move::down, 0, r) == -1);
+    CHECK(L::moved(3, L::Move::page_down, 46, L::visible({46, 82, 60}, 41)) == 4);  // a page is at least one row
+    CHECK(L::moved(14, L::Move::none, 46, r) == 14 && L::moved(60, L::Move::none, 46, r) == 45);
+    // a step down from the last fully visible row reveals the next by scrolling one row's overhang
+    {
+        const int32_t to = L::moved(17, L::Move::down, 46, r);
+        const float s = L::reveal(kLibrary, 979, to);
+        const L::Range after = L::visible(kLibrary, s);
+        CHECK(to == 18 && after.last_full == 18 && L::follow(to, after) == to);
+    }
+}
+
+static void stick() {
+    // full tilt up: toward the first row at 14 rows a second; a small tilt is slower than linear; the dead centre none
+    CHECK(near(L::stick_scroll(1, 1.0f / 60, 82), -14 * 82 / 60.0f, 0.01f));
+    CHECK(near(L::stick_scroll(-1, 1.0f / 60, 82), 14 * 82 / 60.0f, 0.01f));
+    CHECK(std::fabs(L::stick_scroll(0.3f, 1.0f / 60, 82)) < 0.3f * std::fabs(L::stick_scroll(1, 1.0f / 60, 82)));
+    CHECK(L::stick_scroll(0, 1.0f / 60, 82) == 0);
+    // a long frame moves at most 0.1 s worth; nonsense moves nothing
+    CHECK(near(L::stick_scroll(-1, 5, 82), 14 * 82 * 0.1f, 0.01f));
+    CHECK(L::stick_scroll(NAN, 0.016f, 82) == 0 && L::stick_scroll(1, -1, 82) == 0 && L::stick_scroll(1, 0.016f, 0) == 0);
+    CHECK(near(L::stick_scroll(3, 0.1f, 82), L::stick_scroll(1, 0.1f, 82)));
+}
+
+static void positions() {
+    L::Positions p(3);
+    L::Position& a = p.use(1, 10);
+    CHECK(a.fresh && a.scroll_units == 0 && a.selected == -1);
+    a.scroll_units = 979;
+    a.fresh = false;
+    p.use(2, 11);
+    p.use(3, 12);
+    // a return from another section: the same id finds its position
+    CHECK(p.find(1) && p.find(1)->scroll_units == 979 && !p.find(1)->fresh);
+    p.use(1, 13);  // used again: 2 is now the oldest
+    p.use(4, 14);  // past the cap: the least recently used goes
+    CHECK(p.size() == 3 && p.find(2) == nullptr && p.find(1) && p.find(3) && p.find(4));
+    CHECK(p.find(4)->fresh);
+    p.clear();
+    CHECK(p.size() == 0 && p.find(1) == nullptr);
+    L::Positions zero(0);  // a cap of 0 still keeps one
+    zero.use(9, 1);
+    CHECK(zero.size() == 1);
+}
+
+static void others() {
+    CHECK(L::meter_fill(0.5f) == 0.5f && L::meter_fill(-1) == 0 && L::meter_fill(7) == 1 && L::meter_fill(NAN) == 0);
+    // hint bar: 26 apart, from the cursor or ending at the rectangle's right edge (the shell's footer)
+    const float w[3] = {100, 60, 80};
+    float x[3];
+    float total = L::hint_positions(w, 3, 26, 10, 1000, false, x);
+    CHECK(near(total, 292) && x[0] == 10 && x[1] == 136 && x[2] == 222);
+    total = L::hint_positions(w, 3, 26, 10, 1000, true, x);
+    CHECK(near(x[2] + w[2], 1000) && near(x[0], 708));
+    const float neg[2] = {-5, 40};
+    L::hint_positions(neg, 2, 26, 0, 100, false, x);
+    CHECK(x[0] == 0 && x[1] == 26);
+    CHECK(L::hint_positions(w, 0, 26, 0, 100, true, x) == 0);
+}
+
+int main() {
+    geometry();
+    range();
+    rail();
+    fades();
+    selection();
+    stick();
+    positions();
+    others();
+    std::printf("list_scroll_test: %d checks, %d failed\n", g_checks, g_fail);
+    return g_fail ? 1 : 0;
+}
