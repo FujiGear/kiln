@@ -1040,10 +1040,18 @@ void test_outside_hookers() {
 
 // the Native tier's cost (printed, loosely bounded: Wine on a loaded build machine): an old read and write through the
 // tier against the plain bodies, read_owned, and a Gate turn recording 1,000 noted writes
-void test_cost(const Mod& mod, const Mod& own) {
+// The Native tier's cost, run twice: before any module unloaded, and after test_module_unload left a tombstone live
+// (review-mu: a lookup that finds a module in the table, a "table hit", must not pay for live tombstones). Table hits:
+// raw_classify and read_owned in a DLL's image, KilnApi.world from two modules in turn (each call misses the thread's
+// memory of its last module and asks the table).
+struct Cost {
+    double image_classify = 0, image_read = 0, world_two = 0;
+};
+Cost g_cost_before;
+void test_cost(const Mod& mod, const Mod& own, const Mod& plug, bool after_unload) {
     auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096 * 4, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     const auto p = reinterpret_cast<uintptr_t>(page);
-    const KilnOwner o = kiln::reg::owner_create("mod:old");
+    static const KilnOwner o = kiln::reg::owner_create("mod:old");
     auto ns = [](auto&& f, int n) {
         LARGE_INTEGER fq, a, b;
         QueryPerformanceFrequency(&fq);
@@ -1070,13 +1078,31 @@ void test_cost(const Mod& mod, const Mod& own) {
     const double world_jit = ns([&](int) { kiln::hooks::native_world(jit + 16, KILN_WORLD_SERVER); }, 20000);
     const double world_mod = ns([&](int) { kiln::hooks::native_world(mod.code(), KILN_WORLD_SERVER); }, 20000);
     VirtualFree(jit, 0, MEM_RELEASE);
-    char line[500];
+    // table hits
+    const auto code = reinterpret_cast<uintptr_t>(mod.code());
+    uint64_t w = 0;
+    Cost c;
+    c.image_classify = ns([&](int i) { kiln::hooks::raw_classify(code + (i % 32) * 8, 8); }, 20000);
+    c.image_read = ns([&](int i) { H->read_owned(o, code + (i % 32) * 8, &w, 8); }, 20000);
+    c.world_two = ns([&](int i) { kiln::hooks::native_world(i % 2 ? plug.code() : mod.code(), KILN_WORLD_SERVER); }, 20000);
+    char line[700];
     std::snprintf(line, sizeof line,
                   "old read: %.0f ns plain, %.0f ns through the tier; read_owned %.0f ns; old write: %.0f ns plain, %.0f ns "
                   "through the tier; the turn recording 1,000 noted writes: %.0f us; KilnApi.world %.0f ns from JIT code, %.0f ns "
-                  "from a module",
-                  plain_read, tier_read, owned_read, plain_write, tier_write, turn_us, world_jit, world_mod);
-    check(tier_read < 200000 && tier_write < 200000, "the Native tier's cost", line);
+                  "from a module; table hits (%zu tombstones live): raw_classify in a DLL's image %.0f ns, read_owned there %.0f ns, "
+                  "KilnApi.world from two modules in turn %.0f ns",
+                  plain_read, tier_read, owned_read, plain_write, tier_write, turn_us, world_jit, world_mod,
+                  kiln::hooks::module_tombstones(), c.image_classify, c.image_read, c.world_two);
+    if (!after_unload) {
+        g_cost_before = c;
+        check(tier_read < 200000 && tier_write < 200000 && kiln::hooks::module_tombstones() == 0, "the Native tier's cost", line);
+    } else {
+        const Cost& b0 = g_cost_before;
+        check(tier_read < 200000 && tier_write < 200000 && kiln::hooks::module_tombstones() > 0 &&
+                  c.image_classify < 2 * b0.image_classify + 50 && c.image_read < 2 * b0.image_read + 50 &&
+                  c.world_two < 2 * b0.world_two + 50,
+              "...after an unload (a tombstone live): table hits cost what they did", line);
+    }
     VirtualFree(page, 0, MEM_RELEASE);
 }
 
@@ -1120,8 +1146,9 @@ int main() {
     test_patches(mod);
     test_views_report(mod);
     test_outside_hookers();
-    test_cost(mod, own);
+    test_cost(mod, own, plug, false);
     test_module_unload();
+    test_cost(mod, own, plug, true);  // a tombstone live now (review-mu)
     test_image_over_private();  // last: module_at keeps the unmapped image in its table (no loader notification tells)
     std::printf("hooks_gate_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

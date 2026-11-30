@@ -249,7 +249,8 @@ uint32_t classify_live(uintptr_t a, uintptr_t stop, uintptr_t* end, RegionTypes<
 // range clears its tombstone, and the new module is added the normal way. At most kTombs tombstones live; the oldest whose
 // image is gone makes room (review-mu: a FreeLibrary that unloads a module's dependencies tells them all before it unmaps
 // the module itself), the oldest only when every image is still mapped (that drops only the guard against an add, never
-// brings an entry back); while none lives a lookup pays one relaxed load for them. Every load and unload moves the generation (RegionTypes and module_caller's memory go with it).
+// brings an entry back). A lookup that finds a module pays nothing for them (review-mu): no entry is ever kept under one.
+// Every load and unload moves the generation (RegionTypes and module_caller's memory go with it).
 constexpr uint32_t kDllLoaded = 1, kDllUnloaded = 2;  // LDR_DLL_NOTIFICATION_REASON_LOADED, _UNLOADED
 
 // `Mod`: lo, hi (its image) and kiln (Kiln's own image), and whatever else the caller keeps (hooks_gate.cpp: the file name)
@@ -258,14 +259,18 @@ class ModuleTable {
 public:
     enum class Added : uint8_t { kept, tombstoned, moved };
 
-    // `f(module)` for the module whose image holds `a`, under the table's shared lock (f copies what it needs); false: none
+    // `f(module)` for the module whose image holds `a`, under the table's shared lock (f copies what it needs); false: none.
+    // No tombstone is looked at (review-mu: the read path's table hit, 0.2.0-dev.32's 5 FPS bug): an unload removed what its
+    // tombstone covers and add() keeps nothing over one. KILN_DEBUG and the host test count an entry found under a live
+    // tombstone (broken(): never), and answer it as a release build would
     template <class F>
     bool find(uintptr_t a, F&& f) const {
         std::shared_lock l(mu_);
         auto it = std::upper_bound(mods_.begin(), mods_.end(), a, [](uintptr_t x, const Mod& m) { return x < m.lo; });
         if (it == mods_.begin() || a >= std::prev(it)->hi) return false;
-        // an unload removed what its tombstone covers and no add over one is kept: never true, checked all the same
-        if (live_.load(std::memory_order_relaxed) && entombed_locked(a, a + 1)) return false;
+#if defined(KILN_DEBUG) || defined(KILN_RAW_READ_HOST_TEST)
+        if (live_.load(std::memory_order_relaxed) && entombed_locked(a, a + 1)) broken_.fetch_add(1, std::memory_order_relaxed);
+#endif
         f(*std::prev(it));
         return true;
     }
@@ -315,6 +320,9 @@ public:
         return mods_.size();
     }
     size_t tombstones() const { return live_.load(std::memory_order_relaxed); }
+    // entries find() met under a live tombstone (KILN_DEBUG and the host test only; 0 otherwise): a table that kept an add it
+    // had to refuse
+    size_t broken() const { return broken_.load(std::memory_order_relaxed); }
     bool entombed(uintptr_t a) const {
         std::shared_lock l(mu_);
         return entombed_locked(a, a + 1);
@@ -363,6 +371,7 @@ private:
     std::array<Tomb, kTombs> tombs_{};
     std::atomic<size_t> live_{0};   // tombstones in use
     std::atomic<uint64_t> gen_{1};
+    mutable std::atomic<size_t> broken_{0};
 };
 
 // module_at: the module whose image holds `a`, the table's, else `ask(a, &m)`'s (the system now: VirtualQuery and the

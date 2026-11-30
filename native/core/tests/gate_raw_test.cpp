@@ -8,6 +8,8 @@
 // recorded at the next turn, reverted at removal, a patch closed when the back-end restored it). module-unload: the module
 // table forgets a module the loader unloads (a tombstone until a module loads there), reads in its old range asked of the
 // system, module_caller's memory dropped. Run by test-gate-raw.sh (ASan/UBSan).
+// raw_read_path.h ModuleTable counts an entry found under a live tombstone (broken()), as a KILN_DEBUG build does
+#define KILN_RAW_READ_HOST_TEST 1
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -1732,7 +1734,9 @@ void test_module_concurrency() {
     }
     stop = true;
     for (auto& t : readers) t.join();
-    check(stale == 0, "300 unloads under four readers: no entry for an unmapped image, then or later (" + std::to_string(stale) + ")");
+    check(stale == 0 && L.table.broken() == 0, "300 unloads under four readers: no entry for an unmapped image, then or later (" +
+                                                   std::to_string(stale) + "), none found under a tombstone (" +
+                                                   std::to_string(L.table.broken()) + ")");
     check(wrong == 0 && checked > 1000, "...every class asked while the pages held still was theirs (" + std::to_string(wrong) + " of " +
                                             std::to_string(checked.load()) + " wrong)");
 }

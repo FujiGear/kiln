@@ -343,6 +343,8 @@ uint32_t raw_classify(uintptr_t a, size_t n) {
     return classify_span(a, n, [stop](uintptr_t cur, uintptr_t* end) { return classify_one(cur, stop, end); });
 }
 
+size_t module_tombstones() { return g_table.tombstones(); }
+
 // "sym:<name>[+|-<offset>]:<bytes>" -> address and length
 bool raw_symbol_ref(std::string_view ref, uintptr_t* address, size_t* n) {
     if (ref.rfind("sym:", 0) != 0) return false;
