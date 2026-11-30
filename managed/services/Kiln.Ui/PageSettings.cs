@@ -689,7 +689,7 @@ internal static class SettingsIcons
     private static bool _markTried;
     private static Func<string, UiImage?>? _modIcon;
     private static bool _modIconTried;
-    private static readonly Dictionary<string, (UiImage? Image, long At)> Mods = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (UiImage? Image, long At)> ModImages = new(StringComparer.Ordinal);
 
     public static UiImage? Of(SettingsOwner o) => o.Kind switch
     {
@@ -734,23 +734,40 @@ internal static class SettingsIcons
         }
         if (_modIcon is null) return null;
         var now = Environment.TickCount64;
-        if (Mods.TryGetValue(modId, out var c) && now - c.At < 2000) return c.Image;
+        if (ModImages.TryGetValue(modId, out var c) && now - c.At < 2000) return c.Image;
         UiImage? image = null;
         try { image = _modIcon(modId); }
         catch (Exception e) { UiEngine.Log(LogLevel.Debug, $"settings: {modId}'s icon: {e.Message}"); }
-        Mods[modId] = (image, now);
+        ModImages[modId] = (image, now);
         return image;
     }
 
-    // ModIcons.Of(modId) -> ModIcon, ModIcons.Texture(ModIcon) -> UiImage? (lane modicons, 0.2.0-dev.32.2)
+    // ModIcons.For(engine, folder) -> ModIcon, ModIcons.Texture(ModIcon) -> UiImage? (lane modicons, 0.2.0-dev.32.2): the mod's
+    // folder from Kiln's mod list, else from the Mods page's catalog (a mod of another engine, the preview), so its own icon or
+    // its engine's emblem shows
     private static Func<string, UiImage?>? FindModIcons()
     {
         var type = typeof(SettingsIcons).Assembly.GetType("Kiln.ModIcons");
-        var of = type?.GetMethod("Of", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof(string)]);
-        var tex = type?.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
-            .FirstOrDefault(m => m.Name == "Texture" && m.GetParameters().Length == 1 && of is not null &&
-                                 m.GetParameters()[0].ParameterType == of.ReturnType);
-        if (of is null || tex is null) return null;
-        return id => tex.Invoke(null, [of.Invoke(null, [id])]) as UiImage;
+        const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+        var forFolder = type?.GetMethod("For", Any, [typeof(string), typeof(string)]);
+        var tex = type?.GetMethods(Any).FirstOrDefault(m => m.Name == "Texture" && m.GetParameters().Length == 1 && forFolder is not null &&
+                                                            m.GetParameters()[0].ParameterType == forFolder.ReturnType);
+        if (forFolder is null || tex is null) return null;
+        return id =>
+        {
+            var (engine, folder) = FolderOf(id);
+            return tex.Invoke(null, [forFolder.Invoke(null, [engine, folder])]) as UiImage;
+        };
+    }
+
+    private static (string Engine, string? Folder) FolderOf(string modId)
+    {
+        try
+        {
+            if (Mods.Get(modId)?.Directory is { Length: > 0 } dir) return ("kiln", dir);
+        }
+        catch (Exception) { }
+        var row = ModCatalog.Snapshot(TimeSpan.FromSeconds(30)).Mods.FirstOrDefault(m => m.Id == modId);
+        return (row?.Engine ?? "kiln", row?.Folder);
     }
 }

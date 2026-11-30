@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MIT
+// The Settings plates (02 the directory, 16 a mod's form with the radius inspected, 17 a mod's action row, 08 the form at
+// 4K) drawn by lane C3's page (managed/services/Kiln.Ui/PageSettings.cs) inside C1's shell, over the design's review
+// profile: Flame Altars, Hearth & Home, Cartographer's Journal and Lantern Keeper get the mock's settings (settings.js) as
+// typed configs, Flame Altars with its radius saved for the next launch, Hearth & Home with one preference changed, Lantern
+// Keeper with its action row. Replaces the baseline scenes of PlatesScenes.cs when the preview starts (its own file, so the
+// two lanes' files never meet). Kiln's own owners show what Kiln has: more settings than the mock's illustrative counts.
+using System.Runtime.CompilerServices;
+
+#pragma warning disable CA2255 // the preview's own start: its scene table gets the Settings scenes
+
+namespace Kiln.UiPreview;
+
+internal static class PlatesSettings
+{
+    [ModuleInitializer]
+    internal static void Register()
+    {
+        PlateScenes.All["settings"] = r => Scene(r, null, null);
+        PlateScenes.All["focused-setting"] = r => Scene(r, "flame-altars", "flame-altars/mapAndCompass.trackingRadius");
+        PlateScenes.All["settings-4k"] = r => Scene(r, "flame-altars", "flame-altars/mapAndCompass.trackingRadius");
+        PlateScenes.All["mod-actions"] = r => Scene(r, "lantern-keeper", "lantern-keeper/waylights.lanternLight");
+    }
+
+    // ---- the mock's settings (settings.js), as the mods would declare them ----
+
+    public enum PinPriority { NearestAltar, HighestLevel, PinnedAltar }
+    public enum CompassColour { Gold, Frost, Heather, Leaf }
+    public enum Offering { Spark, Ember, Amber, Shroudlight }
+
+    public sealed class AltarMap
+    {
+        [Comment("Mark your pinned Flame Altar on the compass.")]
+        public bool ShowAltarPins { get; set; } = true;
+
+        [Comment("Choose how far from a Flame Altar its compass pin remains visible. The ledger reads this distance when the game starts.")]
+        [Range(40, 240, 10), RequiresRestart]
+        public int TrackingRadius { get; set; } = 160;
+
+        [Comment("Choose which pin takes priority when more than one altar is in range.")]
+        public PinPriority PinPriority { get; set; } = PinPriority.NearestAltar;
+    }
+
+    public sealed class AltarLooks
+    {
+        [Comment("Choose the colour of your altar marker on the compass.")]
+        public CompassColour CompassColour { get; set; } = CompassColour.Gold;
+
+        [Comment("Choose the offering to track in the altar ledger.")]
+        public Offering TrackedOffering { get; set; } = Offering.Spark;
+
+        [Comment("The host sets how many Flame Altars the world can hold. Embervale currently allows six.")]
+        [Range(1, 12)]
+        public int WorldAltarLimit { get; set; } = 6;
+    }
+
+    public sealed class AltarConfig
+    {
+        public AltarMap MapAndCompass { get; set; } = new();
+        public AltarLooks AppearanceAndOfferings { get; set; } = new();
+    }
+
+    public enum SettlementOrder { ByName, ByRegion }
+
+    public sealed class HearthLedger
+    {
+        [Comment("Show the name of each settlement beside its ledger entry.")]
+        public bool SettlementNames { get; set; } = true;
+
+        [Comment("Choose how settlements are ordered when you open the ledger.")]
+        public SettlementOrder SortSettlements { get; set; } = SettlementOrder.ByName;
+    }
+
+    public sealed class HearthConfig
+    {
+        public HearthLedger SettlementLedger { get; set; } = new();
+    }
+
+    public enum JournalOrder { ByRegion, MostRecent }
+
+    public sealed class JournalLandmarks
+    {
+        [Comment("Display your field notes beside discovered landmarks.")]
+        public bool ShowFieldNotes { get; set; } = true;
+
+        [Comment("Choose how to group the landmarks in your journal.")]
+        public JournalOrder JournalOrder { get; set; } = JournalOrder.ByRegion;
+    }
+
+    public sealed class JournalConfig
+    {
+        public JournalLandmarks Landmarks { get; set; } = new();
+    }
+
+    public enum LanternLight { WarmAmber, MoonWhite, ShroudBlue }
+
+    public sealed class LanternWaylights
+    {
+        [Comment("Choose the light used for newly placed lanterns. Existing lanterns keep their colour until you relight them.")]
+        public LanternLight LanternLight { get; set; } = LanternLight.WarmAmber;
+
+        [Comment("Light your waylights automatically as the sun sets.")]
+        public bool KindleAtDusk { get; set; } = true;
+    }
+
+    public sealed class LanternConfig
+    {
+        public LanternWaylights Waylights { get; set; } = new();
+    }
+
+    private static readonly Dictionary<string, ModContext> Contexts = [];
+    private static IDisposable? _actions;
+    private static string _relit = "Moon white";
+
+    private static ConfigFile Register<T>(string id, string name, string folder) where T : class, new()
+    {
+        if (Config.Find(id) is { } done) return done;
+        if (!Contexts.TryGetValue(id, out var mod))
+            Contexts[id] = mod = HostAccess.CreateContext(new ModInfo(id, name, "1.0.0", folder) { Side = ModSide.Both }, (ulong)(900 + Contexts.Count), folder);
+        var outer = HostAccess.Current;
+        HostAccess.Current = mod;
+        try { return Config.Register<T>(); }
+        finally { HostAccess.Current = outer; }
+    }
+
+    private static void Fixture(PlateRun r)
+    {
+        var root = Path.Combine(r.Work, "session");
+        var kilnMods = PlatesFixture.Write(root, r.MockDir);
+        ModCatalog.Sources = () => new CatalogSources
+        {
+            KilnRoot = Path.Combine(root, "kiln"), KilnMods = () => kilnMods, Side = "client", ProcessStartUtc = DateTime.UtcNow.AddMinutes(-5),
+        };
+        ModCatalog.WaitForSnapshot();
+        var altars = Register<AltarConfig>("flame-altars", "Flame Altars", root);
+        var hearth = Register<HearthConfig>("hearth-and-home", "Hearth & Home", root);
+        Register<JournalConfig>("cartographers-journal", "Cartographer’s Journal", root);
+        var lanterns = Register<LanternConfig>("lantern-keeper", "Lantern Keeper", root);
+        // the review profile opens mid-session: one radius saved for the next launch, one personal preference
+        altars.TrySet("mapAndCompass.trackingRadius", 180, out _);
+        hearth.TrySet("settlementLedger.sortSettlements", "ByRegion", out _);
+        lanterns.TrySet("waylights.lanternLight", r.Spec.Scene == "mod-actions" ? "MoonWhite" : "WarmAmber", out _);
+        _actions ??= Ui.AddSettingsActions("lantern-keeper", new UiSettingsActions
+        {
+            Caption = "Lantern Keeper actions",
+            Description = "Relight the three nearby lanterns with your chosen light.",
+            Buttons =
+            [
+                new("Apply to lanterns", () => _relit = "Moon white") { Kind = UiButtonKind.Primary },
+                new("Restore lanterns", () => _relit = "Warm amber"),
+            ],
+            Status = () => "Nearby lanterns · " + _relit,
+        });
+        SettingsOwners.GraphicsListed = true;  // the shim has no graphics tools: list Graphics as a game client does
+        if (r.MockDir.Length == 0) r.Notes.Add("the mock's folder is not here: the fixture mods have no icons of their own");
+    }
+
+    private static void Scene(PlateRun r, string? owner, string? inspected)
+    {
+        Fixture(r);
+        var page = KilnShell.Provided(ShellSection.Settings) as PageSettings;
+        if (page is null)
+        {
+            r.NotImplementedAll("the Settings page (PageSettings) is not in this tree");
+            r.Settle();
+            return;
+        }
+        page.Query = "";
+        page.Inspected = inspected;
+        KilnShell.Nav.Open(ShellSection.Settings);
+        KilnShell.Nav.PopToRoot();
+        KilnShell.Request(ShellSection.Settings, owner is null ? null : "owner:" + owner);
+        r.Menu = true;
+        Plates.Mouse(-1000, -1000, 0);  // the pointer away: the inspector shows the field the plate inspects
+        if (!UiWidgets.Available) r.NotImplementedAll("kiln.ui.widgets is not in this tree: the page draws today's Settings");
+        r.Settle(6);
+    }
+}

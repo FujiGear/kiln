@@ -144,17 +144,18 @@ public sealed class PageTests
             var s = (ShellSection)i;
             var page = KilnShell.PageFor(s);
             Assert.Equal(s, page.Section);
-            // no page lane has landed on this branch: today's page hosts the section
-            Assert.Null(KilnShell.Provided(s));
-            Assert.IsType<ShellLegacyPage>(page);
+            // a section no page lane has landed for is hosted by today's page
+            if (KilnShell.Provided(s) is { } provided) Assert.Same(provided, page);
+            else Assert.IsType<ShellLegacyPage>(page);
         }
+        Assert.IsType<PageSettings>(KilnShell.Provided(ShellSection.Settings));  // lane C3
     }
 
     [Fact]
     public void TodaysPagesLeaveBackToTheShellAndKnowNoTargets()
     {
         var ctx = new ShellPageContext(new ShellNav());
-        var page = KilnShell.PageFor(ShellSection.Settings);
+        var page = ShellLegacyPages.For(ShellSection.Settings);
         Assert.False(page.Back(ctx));
         Assert.False(page.Open("owner:kiln", ctx));
         Assert.Equal(0, page.Badge);
