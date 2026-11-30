@@ -15,3 +15,335 @@ Kiln.HudLine.PlayHudOnly.get -> bool
 Kiln.HudLine.PlayHudOnly.set -> void
 Kiln.RenderFrameEvent.PlayHud.get -> Kiln.RenderDraw!
 Kiln.RenderFrameEvent.PlayHudShown.get -> bool
+[KILNX033]Kiln.GameTextStyle.UiBody = 36 -> Kiln.GameTextStyle
+[KILNX033]Kiln.GameTextStyle.UiButton = 42 -> Kiln.GameTextStyle
+[KILNX033]Kiln.GameTextStyle.UiCaption = 39 -> Kiln.GameTextStyle
+[KILNX033]Kiln.GameTextStyle.UiControl = 37 -> Kiln.GameTextStyle
+[KILNX033]Kiln.GameTextStyle.UiKeycap = 43 -> Kiln.GameTextStyle
+[KILNX033]Kiln.GameTextStyle.UiListName = 35 -> Kiln.GameTextStyle
+[KILNX033]Kiln.GameTextStyle.UiMark = 40 -> Kiln.GameTextStyle
+[KILNX033]Kiln.GameTextStyle.UiPlaceholder = 44 -> Kiln.GameTextStyle
+[KILNX033]Kiln.GameTextStyle.UiScreenTitle = 32 -> Kiln.GameTextStyle
+[KILNX033]Kiln.GameTextStyle.UiSecondary = 38 -> Kiln.GameTextStyle
+[KILNX033]Kiln.GameTextStyle.UiSubsection = 34 -> Kiln.GameTextStyle
+[KILNX033]Kiln.GameTextStyle.UiTab = 41 -> Kiln.GameTextStyle
+[KILNX033]Kiln.GameTextStyle.UiWindowTitle = 33 -> Kiln.GameTextStyle
+[KILNX033]Kiln.UiArt
+[KILNX033]Kiln.UiArt.Attention = 49 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.Button = 7 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.ButtonDestructive = 10 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.ButtonGlow = 8 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.ButtonOrnament = 9 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.ButtonPlain = 11 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.ButtonPlainDestructive = 13 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.ButtonPlainGlow = 12 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.Card = 42 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.CardOutline = 43 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.Circle = 35 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.CircleOutline = 36 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.Diamond = 37 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.Frame = 1 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.FrameFull = 0 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.FrameMinimal = 3 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.FrameSimple = 2 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.GlowLarge = 28 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.GlowSmall = 27 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.GradientBottom = 25 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.GradientRight = 24 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.Hairline = 31 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.HairlineVertical = 32 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.Headline = 44 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.HoldFill = 48 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.HoldRing = 47 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.InnerGlow = 26 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.PanelPattern = 6 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.PanelShape = 4 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.PanelShapeFull = 5 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.ProgressBar = 46 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.ProgressTrack = 45 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.RoundedBox = 33 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.RoundedOutline = 34 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.RowBand = 23 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.ScrollThumb = 19 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.ScrollTrack = 20 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.Separator = 29 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.SeparatorLeft = 30 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.SliderKnob = 17 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.SliderLine = 18 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.Slot = 40 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.SlotOutline = 41 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.SoftGlow = 39 -> Kiln.UiArt
+[KILNX033]Kiln.UiArtState
+[KILNX033]Kiln.UiArtState.Failed = 3 -> Kiln.UiArtState
+[KILNX033]Kiln.UiArtState.Loading = 1 -> Kiln.UiArtState
+[KILNX033]Kiln.UiArtState.Missing = 0 -> Kiln.UiArtState
+[KILNX033]Kiln.UiArtState.Ready = 2 -> Kiln.UiArtState
+[KILNX033]Kiln.UiArt.TabBand = 22 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.TabGlow = 21 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.ToggleGlow = 16 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.ToggleOff = 15 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.ToggleOn = 14 -> Kiln.UiArt
+[KILNX033]Kiln.UiArt.Triangle = 38 -> Kiln.UiArt
+[KILNX033]Kiln.UiDraw.MeasureStyledText(string! text, Kiln.GameTextStyle style, float size = 0) -> (float Width, float Height)
+[KILNX033]Kiln.UiDraw.NineSliceImage(Kiln.UiImage! image, float x0, float y0, float x1, float y1, Kiln.UiNineSliceOptions! options, Kiln.Color? tint = null, Kiln.UiLayer layer = Kiln.UiLayer.Window) -> bool
+[KILNX033]Kiln.UiDraw.NineSlice(Kiln.UiGameArt! art, float x0, float y0, float x1, float y1, Kiln.Color? tint = null, Kiln.UiLayer layer = Kiln.UiLayer.Window, Kiln.UiNineSliceOptions? options = null) -> bool
+[KILNX033]Kiln.UiDraw.StyledText(float x, float y, string! text, Kiln.GameTextStyle style, float size = 0, Kiln.TextAlign align = Kiln.TextAlign.Left, Kiln.UiLayer layer = Kiln.UiLayer.Window) -> void
+[KILNX033]Kiln.UiDraw.TokenLook() -> Kiln.UiTokenScope
+[KILNX033]Kiln.UiDraw.TokenOverride(Kiln.UiTokenOverride! changes) -> Kiln.UiTokenScope
+[KILNX033]Kiln.UiEase
+[KILNX033]Kiln.UiEase.Close = 1 -> Kiln.UiEase
+[KILNX033]Kiln.UiEase.Linear = 2 -> Kiln.UiEase
+[KILNX033]Kiln.UiEase.Press = 3 -> Kiln.UiEase
+[KILNX033]Kiln.UiEase.Standard = 0 -> Kiln.UiEase
+[KILNX033]Kiln.UiFace
+[KILNX033]Kiln.UiFace.Bold = 1 -> Kiln.UiFace
+[KILNX033]Kiln.UiFace.BoldItalic = 3 -> Kiln.UiFace
+[KILNX033]Kiln.UiFace.Italic = 2 -> Kiln.UiFace
+[KILNX033]Kiln.UiFace.Regular = 0 -> Kiln.UiFace
+[KILNX033]Kiln.UiFont.GameBoldItalic = 4 -> Kiln.UiFont
+[KILNX033]Kiln.UiFont.GameItalic = 3 -> Kiln.UiFont
+[KILNX033]Kiln.UiGameArt
+[KILNX033]Kiln.UiGameArt.Border.get -> (float Left, float Top, float Right, float Bottom)
+[KILNX033]Kiln.UiGameArt.Height.get -> int
+[KILNX033]Kiln.UiGameArt.Path.get -> string!
+[KILNX033]Kiln.UiGameArt.State.get -> Kiln.UiArtState
+[KILNX033]Kiln.UiGameArt.UiGameArt() -> void
+[KILNX033]Kiln.UiGameArt.Width.get -> int
+[KILNX033]Kiln.UiGameLook
+[KILNX033]Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.ButtonEdge = 27 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.ButtonHeight = 17 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.ControlHeight = 16 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.CornerRadius = 21 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.CutFade = 23 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.FocusOffset = 19 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.FocusWidth = 18 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.FooterHeight = 15 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.FrameEdge = 26 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.Gutter = 7 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.Hairline = 30 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.HeaderHeight = 14 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.KeycapRadius = 20 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.LibraryRow = 12 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.ListIcon = 24 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.OuterInset = 9 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.PanelPadding = 6 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.PropertyRow = 13 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.RailGap = 8 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.ScrollbarWidth = 25 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.ScrollMinThumb = 22 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.SelectedBar = 28 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.SidebarRow = 11 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.SidebarWidth = 10 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.Space1 = 0 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.Space2 = 1 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.Space3 = 2 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.Space4 = 3 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.Space5 = 4 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.Space6 = 5 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMetric.WorkMaxWidth = 29 -> Kiln.UiMetric
+[KILNX033]Kiln.UiMotion
+[KILNX033]Kiln.UiMotion.CloseMs = 1 -> Kiln.UiMotion
+[KILNX033]Kiln.UiMotion.HoverMs = 3 -> Kiln.UiMotion
+[KILNX033]Kiln.UiMotion.HoverSoundMs = 8 -> Kiln.UiMotion
+[KILNX033]Kiln.UiMotion.NoticeHoldMs = 6 -> Kiln.UiMotion
+[KILNX033]Kiln.UiMotion.NoticeInMs = 5 -> Kiln.UiMotion
+[KILNX033]Kiln.UiMotion.NoticeOutMs = 7 -> Kiln.UiMotion
+[KILNX033]Kiln.UiMotion.NoticeTravel = 12 -> Kiln.UiMotion
+[KILNX033]Kiln.UiMotion.OpenMs = 0 -> Kiln.UiMotion
+[KILNX033]Kiln.UiMotion.OpenTravel = 9 -> Kiln.UiMotion
+[KILNX033]Kiln.UiMotion.PressMs = 4 -> Kiln.UiMotion
+[KILNX033]Kiln.UiMotion.PressTravel = 11 -> Kiln.UiMotion
+[KILNX033]Kiln.UiMotion.SectionMs = 2 -> Kiln.UiMotion
+[KILNX033]Kiln.UiMotion.SectionTravel = 10 -> Kiln.UiMotion
+[KILNX033]Kiln.UiNineSliceOptions
+[KILNX033]Kiln.UiNineSliceOptions.Border.get -> (float Left, float Top, float Right, float Bottom)
+[KILNX033]Kiln.UiNineSliceOptions.Border.init -> void
+[KILNX033]Kiln.UiNineSliceOptions.Edge.get -> (float Left, float Top, float Right, float Bottom)
+[KILNX033]Kiln.UiNineSliceOptions.Edge.init -> void
+[KILNX033]Kiln.UiNineSliceOptions.FlipX.get -> bool
+[KILNX033]Kiln.UiNineSliceOptions.FlipX.init -> void
+[KILNX033]Kiln.UiNineSliceOptions.FlipY.get -> bool
+[KILNX033]Kiln.UiNineSliceOptions.FlipY.init -> void
+[KILNX033]Kiln.UiNineSliceOptions.NoCenter.get -> bool
+[KILNX033]Kiln.UiNineSliceOptions.NoCenter.init -> void
+[KILNX033]Kiln.UiNineSliceOptions.Scale.get -> float
+[KILNX033]Kiln.UiNineSliceOptions.Scale.init -> void
+[KILNX033]Kiln.UiNineSliceOptions.Source.get -> (float U0, float V0, float U1, float V1)
+[KILNX033]Kiln.UiNineSliceOptions.Source.init -> void
+[KILNX033]Kiln.UiNineSliceOptions.Stretch.get -> bool
+[KILNX033]Kiln.UiNineSliceOptions.Stretch.init -> void
+[KILNX033]Kiln.UiNineSliceOptions.UiNineSliceOptions() -> void
+[KILNX033]Kiln.UiScaleInfo
+[KILNX033]Kiln.UiScaleInfo.CanvasHeight.get -> float
+[KILNX033]Kiln.UiScaleInfo.CanvasHeight.init -> void
+[KILNX033]Kiln.UiScaleInfo.CanvasWidth.get -> float
+[KILNX033]Kiln.UiScaleInfo.CanvasWidth.init -> void
+[KILNX033]Kiln.UiScaleInfo.Deconstruct(out float Scale, out float PixelsPerUnit, out float GameScale, out float PlayerScale, out float TextScale, out float CanvasWidth, out float CanvasHeight, out bool FromGame) -> void
+[KILNX033]Kiln.UiScaleInfo.Equals(Kiln.UiScaleInfo other) -> bool
+[KILNX033]Kiln.UiScaleInfo.FromGame.get -> bool
+[KILNX033]Kiln.UiScaleInfo.FromGame.init -> void
+[KILNX033]Kiln.UiScaleInfo.GameScale.get -> float
+[KILNX033]Kiln.UiScaleInfo.GameScale.init -> void
+[KILNX033]Kiln.UiScaleInfo.PixelsPerUnit.get -> float
+[KILNX033]Kiln.UiScaleInfo.PixelsPerUnit.init -> void
+[KILNX033]Kiln.UiScaleInfo.PlayerScale.get -> float
+[KILNX033]Kiln.UiScaleInfo.PlayerScale.init -> void
+[KILNX033]Kiln.UiScaleInfo.Scale.get -> float
+[KILNX033]Kiln.UiScaleInfo.Scale.init -> void
+[KILNX033]Kiln.UiScaleInfo.TextScale.get -> float
+[KILNX033]Kiln.UiScaleInfo.TextScale.init -> void
+[KILNX033]Kiln.UiScaleInfo.UiScaleInfo(float Scale, float PixelsPerUnit, float GameScale, float PlayerScale, float TextScale, float CanvasWidth, float CanvasHeight, bool FromGame) -> void
+[KILNX033]Kiln.UiScaleInfo.UiScaleInfo() -> void
+[KILNX033]Kiln.UiSound
+[KILNX033]Kiln.UiSound.Back = 4 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.Cancel = 5 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.Click = 2 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.Close = 8 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.Confirm = 3 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.Error = 6 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.Focus = 1 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.Hover = 0 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.Notice = 13 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.Open = 7 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.Pane = 10 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.SideIn = 16 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.SideOut = 17 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.Slider = 12 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.Tab = 9 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.TextDelete = 15 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.TextEnter = 14 -> Kiln.UiSound
+[KILNX033]Kiln.UiSound.Toggle = 11 -> Kiln.UiSound
+[KILNX033]Kiln.UiToken
+[KILNX033]Kiln.UiToken.Bad = 27 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Badge = 44 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Bar = 9 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.ButtonLabel = 29 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.CaptionGold = 38 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Destructive = 31 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.DestructiveLabel = 30 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Divider = 41 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Edge = 10 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Ember = 23 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Field = 7 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.FieldEdge = 11 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.FocusFill = 20 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.FocusInk = 21 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.FocusSub = 22 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Gold = 18 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Hover = 13 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.HoverControl = 14 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Info = 25 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Ink = 0 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Keycap = 35 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.KeycapInk = 36 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.KeycapShade = 37 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.ListBottom = 6 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.ListTop = 5 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Muted = 2 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Ok = 24 -> Kiln.UiToken
+[KILNX033]Kiln.UiTokenOverride
+[KILNX033]Kiln.UiTokenOverride.SetColor(Kiln.UiToken token, Kiln.Color color) -> Kiln.UiTokenOverride!
+[KILNX033]Kiln.UiTokenOverride.SetMetric(Kiln.UiMetric metric, float units) -> Kiln.UiTokenOverride!
+[KILNX033]Kiln.UiTokenOverride.SetMotion(Kiln.UiMotion motion, float value) -> Kiln.UiTokenOverride!
+[KILNX033]Kiln.UiTokenOverride.SetType(Kiln.GameTextStyle style, Kiln.UiTypeToken type) -> Kiln.UiTokenOverride!
+[KILNX033]Kiln.UiTokenOverride.UiTokenOverride() -> void
+[KILNX033]Kiln.UiToken.Panel = 3 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.PanelDark = 4 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Pattern = 28 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Placeholder = 40 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Rail = 8 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Rule = 12 -> Kiln.UiToken
+[KILNX033]Kiln.UiTokens
+[KILNX033]Kiln.UiTokenScope
+[KILNX033]Kiln.UiTokenScope.Dispose() -> void
+[KILNX033]Kiln.UiTokenScope.Pushed.get -> bool
+[KILNX033]Kiln.UiTokenScope.UiTokenScope() -> void
+[KILNX033]Kiln.UiToken.Scrim = 32 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.ScrollThumb = 45 -> Kiln.UiToken
+[KILNX033]Kiln.UiTokens.Ease(Kiln.UiEase ease, float elapsedMs, float durationMs) -> float
+[KILNX033]Kiln.UiToken.Selected = 15 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.SelectedBar = 16 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.SliderFill = 39 -> Kiln.UiToken
+[KILNX033]Kiln.UiTokens.Metric(Kiln.UiMetric metric) -> float
+[KILNX033]Kiln.UiTokens.Motion(Kiln.UiMotion motion) -> float
+[KILNX033]Kiln.UiTokens.Overridden.get -> bool
+[KILNX033]Kiln.UiTokens.ReducedMotion.get -> bool
+[KILNX033]Kiln.UiTokens.Revision.get -> uint
+[KILNX033]Kiln.UiTokens.SoundsOff.get -> bool
+[KILNX033]Kiln.UiTokens.TextScale.get -> float
+[KILNX033]Kiln.UiTokens.this[Kiln.UiToken token].get -> Kiln.Color
+[KILNX033]Kiln.UiTokens.TypeOf(Kiln.GameTextStyle style) -> Kiln.UiTypeToken
+[KILNX033]Kiln.UiToken.Sub = 1 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.TabRule = 19 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Toast = 42 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.ToastEdge = 43 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Tooltip = 33 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.TooltipEdge = 34 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Trim = 17 -> Kiln.UiToken
+[KILNX033]Kiln.UiToken.Warn = 26 -> Kiln.UiToken
+[KILNX033]Kiln.UiTypeToken
+[KILNX033]Kiln.UiTypeToken.Color.get -> Kiln.UiToken
+[KILNX033]Kiln.UiTypeToken.Color.init -> void
+[KILNX033]Kiln.UiTypeToken.Deconstruct(out float Size, out float Tracking, out float LineHeight, out Kiln.UiFace Face, out bool Uppercase, out Kiln.UiToken Color) -> void
+[KILNX033]Kiln.UiTypeToken.Equals(Kiln.UiTypeToken other) -> bool
+[KILNX033]Kiln.UiTypeToken.Face.get -> Kiln.UiFace
+[KILNX033]Kiln.UiTypeToken.Face.init -> void
+[KILNX033]Kiln.UiTypeToken.LineHeight.get -> float
+[KILNX033]Kiln.UiTypeToken.LineHeight.init -> void
+[KILNX033]Kiln.UiTypeToken.Size.get -> float
+[KILNX033]Kiln.UiTypeToken.Size.init -> void
+[KILNX033]Kiln.UiTypeToken.Tracking.get -> float
+[KILNX033]Kiln.UiTypeToken.Tracking.init -> void
+[KILNX033]Kiln.UiTypeToken.UiTypeToken(float Size, float Tracking, float LineHeight, Kiln.UiFace Face, bool Uppercase, Kiln.UiToken Color) -> void
+[KILNX033]Kiln.UiTypeToken.UiTypeToken() -> void
+[KILNX033]Kiln.UiTypeToken.Uppercase.get -> bool
+[KILNX033]Kiln.UiTypeToken.Uppercase.init -> void
+~[KILNX033]override Kiln.UiScaleInfo.Equals(object obj) -> bool
+[KILNX033]override Kiln.UiScaleInfo.GetHashCode() -> int
+~[KILNX033]override Kiln.UiScaleInfo.ToString() -> string
+~[KILNX033]override Kiln.UiTypeToken.Equals(object obj) -> bool
+[KILNX033]override Kiln.UiTypeToken.GetHashCode() -> int
+~[KILNX033]override Kiln.UiTypeToken.ToString() -> string
+[KILNX033]static Kiln.UiGameLook.ArtAt(string! path) -> Kiln.UiGameArt?
+[KILNX033]static Kiln.UiGameLook.Art(Kiln.UiArt art) -> Kiln.UiGameArt?
+[KILNX033]static Kiln.UiGameLook.Available.get -> bool
+[KILNX033]static Kiln.UiGameLook.PlaySound(Kiln.UiSound sound) -> bool
+[KILNX033]static Kiln.UiGameLook.Preload() -> void
+[KILNX033]static Kiln.UiGameLook.Scale.get -> Kiln.UiScaleInfo
+[KILNX033]static Kiln.UiGameLook.Tokens.get -> Kiln.UiTokens!
+[KILNX033]static Kiln.UiScaleInfo.operator !=(Kiln.UiScaleInfo left, Kiln.UiScaleInfo right) -> bool
+[KILNX033]static Kiln.UiScaleInfo.operator ==(Kiln.UiScaleInfo left, Kiln.UiScaleInfo right) -> bool
+[KILNX033]static Kiln.UiTypeToken.operator !=(Kiln.UiTypeToken left, Kiln.UiTypeToken right) -> bool
+[KILNX033]static Kiln.UiTypeToken.operator ==(Kiln.UiTypeToken left, Kiln.UiTypeToken right) -> bool
+[KILNX033]Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.Dpad = 10 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.DpadDown = 12 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.DpadHorizontal = 16 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.DpadLeft = 13 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.DpadRight = 14 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.DpadUp = 11 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.DpadVertical = 15 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.FaceBottom = 0 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.FaceLeft = 2 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.FaceRight = 1 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.FaceTop = 3 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.LeftStick = 17 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.LeftStickHorizontal = 20 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.LeftStickPress = 18 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.LeftStickVertical = 19 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.Menu = 9 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.RightStick = 21 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.RightStickHorizontal = 24 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.RightStickPress = 22 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.RightStickVertical = 23 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.ShoulderLeft = 4 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.ShoulderRight = 5 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.TriggerLeft = 6 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.TriggerRight = 7 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.View = 8 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadFamily
+[KILNX033]Kiln.UiPadFamily.PlayStation = 1 -> Kiln.UiPadFamily
+[KILNX033]Kiln.UiPadFamily.Switch = 2 -> Kiln.UiPadFamily
+[KILNX033]Kiln.UiPadFamily.Xbox = 0 -> Kiln.UiPadFamily
+[KILNX033]static Kiln.UiGameLook.PadGlyph(Kiln.UiPadFamily family, Kiln.UiPadButton button) -> Kiln.UiGameArt?

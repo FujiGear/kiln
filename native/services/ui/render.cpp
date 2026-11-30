@@ -17,7 +17,9 @@
 #include "imgui.h"
 #include "imgui_internal.h" // the same UTF-8 decoder as AddText, including malformed input's fallback glyph
 #include "render_math.h"
+#include "font_metrics.h"
 #include "text_style.h"
+#include "theme.h"
 #include "text_glyphs.h"
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"  // safetyhook::Context: the camera hook's register view
@@ -319,34 +321,9 @@ KilnResult KILN_CALL t_text_styled(uint32_t id, float x, float y, const char* te
     if (!in_frame()) return KILN_ERR_WRONG_THREAD;
     const size_t len = std::strlen(text);
     if (!len) return KILN_OK;
-    const auto& style = style_text(id);
-    if (id == KILN_TEXT_STYLE_NONE || id >= textstyle::kStyleCount || !style.available) {
+    ImDrawList* d = dl();
+    if (!d || styled_text(d, id, x, y, text, len, size_units, flags, nullptr, nullptr) != KILN_OK)
         t_text(x, y, 0xffffffffu, size_units, 0, {text, len});
-        return KILN_OK;
-    }
-    note_text(text, len);
-    KilnUiStatus viewport{};
-    viewport.size = sizeof viewport;
-    vk_status(&viewport);
-    bool pushed = style_push_font(style.bold ? KILN_UI_FONT_GAME_BOLD : KILN_UI_FONT_GAME);
-    if (!pushed && style.bold) pushed = style_push_font(KILN_UI_FONT_GAME);
-    ImFont* font = ImGui::GetFont();
-    const textstyle::Input input{x, y, size_units, static_cast<float>(viewport.width), static_cast<float>(viewport.height),
-                                ImGui::GetFontSize(), flags};
-    const auto plan = textstyle::build(id, style, input, {text, len}, [&](uint32_t, float pixels, const char* glyph, size_t bytes) {
-        const float bake = text_bake_pixels(pixels);
-        return font->CalcTextSizeA(bake, FLT_MAX, 0.0f, glyph, glyph + bytes).x * (pixels / bake);
-    });
-    if (ImDrawList* d = dl()) {
-        for (size_t i = 0; i < plan.count; ++i) {
-            const auto& pass = plan.passes[i];
-            for (const auto& glyph : plan.glyphs) {
-                const char* begin = plan.text.data() + glyph.at;
-                styled_glyph(d, font, plan.pixels, ImVec2(pass.x + glyph.x, pass.y + glyph.y), col(pass.color), begin, glyph.bytes);
-            }
-        }
-    }
-    if (pushed) ImGui::PopFont();
     return KILN_OK;
 }
 
@@ -404,6 +381,61 @@ bool render_install() {
     if (g_cam_on) logf(KILN_LOG_INFO, "render: camera hooked (read only)");
     else logf(KILN_LOG_ERROR, "render: hooking the camera failed: world positions do not work");
     return g_cam_on;
+}
+
+// A kiln.render text style on `d` (null: measured only): the game's styles (style.cpp's cache) and Kiln's game-look type
+// scale (KILN_TEXT_STYLE_UI_*, resolved by kiln.ui.theme). KILN_ERR_NOT_FOUND: NONE, unknown or not available (the caller
+// draws its plain text). t_text_styled and kiln.ui.theme's text draw with it.
+KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char* text, size_t len, float size_units,
+                       uint32_t flags, float* w, float* h) {
+    if (w) *w = 0;
+    if (h) *h = 0;
+    if (!text || !len) return KILN_OK;
+    textstyle::Style style;
+    float unit_pixels = 0;
+    if (textstyle::is_ui_style(id)) {
+        textstyle::UiResolved r;
+        const auto resolve = textstyle::ui_resolver();
+        if (!resolve || !resolve(id, &r) || !r.style.available) return KILN_ERR_NOT_FOUND;
+        style = r.style;
+        unit_pixels = r.unit_pixels;
+    } else {
+        if (id == KILN_TEXT_STYLE_NONE || id >= textstyle::kStyleCount) return KILN_ERR_NOT_FOUND;
+        style = style_text(id);
+        if (!style.available) return KILN_ERR_NOT_FOUND;
+    }
+    if (d) note_text(text, len);
+    KilnUiStatus viewport{};
+    viewport.size = sizeof viewport;
+    vk_status(&viewport);
+    // the style's face; a missing italic falls back to its upright face, a missing bold to regular
+    bool pushed = style_push_font(textstyle::face_of(style));
+    if (!pushed && style.italic) pushed = style_push_font(style.bold ? KILN_UI_FONT_GAME_BOLD : KILN_UI_FONT_GAME);
+    if (!pushed && style.bold) pushed = style_push_font(KILN_UI_FONT_GAME);
+    ImFont* font = ImGui::GetFont();
+    textstyle::Input input{x, y, size_units, static_cast<float>(viewport.width), static_cast<float>(viewport.height),
+                           ImGui::GetFontSize(), flags};
+    // every style is sized by the em, as the game sizes its text (font_metrics.h); ImGui sizes by the font's height. Kiln's
+    // styles use kiln.ui.theme's UI scale, the game's styles min(width / 1920, height / 1080)
+    const float base = unit_pixels > 0 ? unit_pixels : std::min(viewport.width / 1920.0f, viewport.height / 1080.0f);
+    input.unit_pixels = base > 0 ? base * font_em(font) : 0;
+    const auto plan = textstyle::build(id, style, input, {text, len}, [&](uint32_t, float pixels, const char* glyph, size_t bytes) {
+        const float bake = text_bake_pixels(pixels);
+        return font->CalcTextSizeA(bake, FLT_MAX, 0.0f, glyph, glyph + bytes).x * (pixels / bake);
+    });
+    if (d) {
+        for (size_t i = 0; i < plan.count; ++i) {
+            const auto& pass = plan.passes[i];
+            for (const auto& glyph : plan.glyphs) {
+                const char* begin = plan.text.data() + glyph.at;
+                styled_glyph(d, font, plan.pixels, ImVec2(pass.x + glyph.x, pass.y + glyph.y), col(pass.color), begin, glyph.bytes);
+            }
+        }
+    }
+    if (w) *w = plan.width;
+    if (h) *h = plan.height;
+    if (pushed) ImGui::PopFont();
+    return KILN_OK;
 }
 
 const void* render_table() { return &kTable; }

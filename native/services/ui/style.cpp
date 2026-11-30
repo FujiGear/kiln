@@ -30,9 +30,11 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "font_budget.h"
+#include "font_metrics.h"
 #include "font_group.h"
 #include "text_glyphs.h"
 #include "text_style.h"
+#include "theme.h"
 #include "image_budget.h"
 #include "image_rect.h"
 #include "look_palette.h"
@@ -130,8 +132,11 @@ ImFont* mod_font(KilnHandle h) {
 std::atomic<int> g_font_state{0};  // 0 not asked (or to try again), 1 loading, 2 bytes ready, 3 added, 4 failed
 std::vector<uint8_t> g_font_bytes;  // kept alive for the atlas (FontDataOwnedByAtlas = false)
 std::vector<uint8_t> g_bold_bytes;  // the same group's bold face (empty when it has none)
+std::vector<uint8_t> g_italic_bytes, g_bold_italic_bytes;  // its italic faces (kiln.ui.theme's type scale; empty: none)
 ImFont* g_game_font = nullptr;
 ImFont* g_game_bold = nullptr;
+ImFont* g_game_italic = nullptr;
+ImFont* g_game_bold_italic = nullptr;
 std::string g_font_note;
 
 // ---- the game's font of a Chinese, Japanese or Korean language group (font_group.h) ----
@@ -643,7 +648,7 @@ void load_game_font() {
     if (!fonts.count || fonts.count > 64) return fail("no fonts in UiFontResource");
     // the default group (isDefaultLanguageGroup +0x14), else the first; its first glyph set without variants, and its
     // first bold one (keen::UiFontVariantMask: bit 0 Bold, bit 1 Italic; 26430625: fonts 0 and 24)
-    uint32_t font_index = 0, bold_index = UINT32_MAX;
+    uint32_t font_index = 0, bold_index = UINT32_MAX, italic_index = UINT32_MAX, bold_italic_index = UINT32_MAX;
     const size_t gbase = 8 + static_cast<size_t>(groups.off);
     size_t pick = SIZE_MAX;
     for (uint32_t i = 0; i < groups.count && i < 64; ++i) {
@@ -667,7 +672,9 @@ void load_game_font() {
                 regular = true;
             }
             if (res[s + 0x10] == 1 && bold_index == UINT32_MAX) std::memcpy(&bold_index, res.data() + s, 4);  // bold only
-            if (regular && bold_index != UINT32_MAX) break;
+            if (res[s + 0x10] == 2 && italic_index == UINT32_MAX) std::memcpy(&italic_index, res.data() + s, 4);  // italic
+            if (res[s + 0x10] == 3 && bold_italic_index == UINT32_MAX) std::memcpy(&bold_italic_index, res.data() + s, 4);
+            if (regular && bold_index != UINT32_MAX && italic_index != UINT32_MAX && bold_italic_index != UINT32_MAX) break;
         }
     }
     if (font_index >= fonts.count) font_index = 0;
@@ -686,10 +693,14 @@ void load_game_font() {
     std::vector<uint8_t> ttf = ttf_of(font_index);
     if (ttf.empty()) return fail("font blob unreadable");
     if (bold_index != UINT32_MAX && bold_index != font_index) g_bold_bytes = ttf_of(bold_index);
+    if (italic_index != UINT32_MAX && italic_index != font_index) g_italic_bytes = ttf_of(italic_index);
+    if (bold_italic_index != UINT32_MAX && bold_italic_index != font_index) g_bold_italic_bytes = ttf_of(bold_italic_index);
     g_font_bytes.swap(ttf);
-    char b[128];
-    std::snprintf(b, sizeof b, "font %u of %u, %zu bytes; bold %s; read in %llu ms", font_index, fonts.count, g_font_bytes.size(),
-                  g_bold_bytes.empty() ? "none" : std::to_string(bold_index).c_str(),
+    char b[192];
+    std::snprintf(b, sizeof b, "font %u of %u, %zu bytes; bold %s, italic %s, bold italic %s; read in %llu ms", font_index,
+                  fonts.count, g_font_bytes.size(), g_bold_bytes.empty() ? "none" : std::to_string(bold_index).c_str(),
+                  g_italic_bytes.empty() ? "none" : std::to_string(italic_index).c_str(),
+                  g_bold_italic_bytes.empty() ? "none" : std::to_string(bold_italic_index).c_str(),
                   static_cast<unsigned long long>(now_ms() - started));
     g_font_note = b;
     g_font_state = 2;
@@ -918,11 +929,18 @@ void merge_into(const std::vector<std::shared_ptr<GroupFont>>& layer, std::vecto
     for (ImFont* f : into)
         if (f == target) return;
     ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+    // the target's height in ems: a merged face is scaled to the same em (the game's glyph sets have scale 1 and the game
+    // sizes by the em; ImGui would size each face by its own height: Noto Serif is 1.36 ems tall, Harmonique 1.2)
+    const ImFontConfig* tsrc = target->Sources.Size ? target->Sources[0] : nullptr;
+    const float target_em = tsrc && tsrc->FontData ? fontmetrics::em_height(static_cast<const uint8_t*>(tsrc->FontData),
+                                                                            static_cast<size_t>(tsrc->FontDataSize)) : 0.0f;
     for (const auto& g : layer) {
         ImFontConfig cfg;
         cfg.MergeMode = true;
         cfg.DstFont = target;
         cfg.FontDataOwnedByAtlas = false;
+        const float em = fontmetrics::em_height(g->bytes.data(), g->bytes.size());
+        if (em > 0 && target_em > 0) cfg.ExtraSizeScale = em / target_em;
         cfg.GlyphExcludeRanges = g->exclude.empty() ? nullptr : g->exclude.data();
         std::snprintf(cfg.Name, sizeof cfg.Name, "game font %u (%s)", g->index, what);
         atlas->AddFontFromMemoryTTF(g->bytes.data(), static_cast<int>(g->bytes.size()), 0.0f, &cfg);  // 0: the target's size
@@ -938,6 +956,8 @@ void each_target(F&& f) {
     if (io.Fonts->Fonts.Size > 0) f(io.Fonts->Fonts[0]);
     f(g_game_font);
     f(g_game_bold);
+    f(g_game_italic);
+    f(g_game_bold_italic);
 }
 
 // Each frame (render thread, before NewFrame, before update_group_fonts): the default group's fonts read once (asked again
@@ -1231,13 +1251,46 @@ bool style_push_font(uint32_t font) {
         ImGuiIO& io = ImGui::GetIO();
         f = !g_stack.empty() && g_stack.back().look_font ? g_stack.back().look_font
             : io.FontDefault ? io.FontDefault : (io.Fonts->Fonts.Size > 0 ? io.Fonts->Fonts[0] : nullptr);
-    } else if (font == KILN_UI_FONT_GAME || font == KILN_UI_FONT_GAME_BOLD) {
-        ensure_game_font();
-        f = font == KILN_UI_FONT_GAME ? g_game_font : g_game_bold;
+    } else {
+        f = style_font(font);
     }
     if (!f) return false;
     ImGui::PushFont(f, 0.0f);  // the current size
     return true;
+}
+
+// ---- for kiln.ui.theme (theme.h) ----
+ImFont* style_font(uint32_t font) {
+    switch (font) {
+        case KILN_UI_FONT_GAME: ensure_game_font(); return g_game_font;
+        case KILN_UI_FONT_GAME_BOLD: ensure_game_font(); return g_game_bold;
+        case KILN_UI_FONT_GAME_ITALIC: ensure_game_font(); return g_game_italic;
+        case KILN_UI_FONT_GAME_BOLD_ITALIC: ensure_game_font(); return g_game_bold_italic;
+        default: return nullptr;
+    }
+}
+
+uint32_t style_game_faces() {
+    return (g_game_font ? 1u << KILN_UI_FACE_REGULAR : 0u) | (g_game_bold ? 1u << KILN_UI_FACE_BOLD : 0u) |
+           (g_game_italic ? 1u << KILN_UI_FACE_ITALIC : 0u) | (g_game_bold_italic ? 1u << KILN_UI_FACE_BOLD_ITALIC : 0u);
+}
+
+void style_push_custom(const ImGuiStyle& st, ImFont* font, float font_size_base, const uint32_t roles[16]) {
+    look::Palette pal;
+    for (int i = 0; i < 16; ++i) pal[i] = roles[i];
+    Pushed p{ImGui::GetStyle(), false, font, pal};
+    ImGui::GetStyle() = st;
+    ImFont* f = font ? font : ImGui::GetIO().FontDefault;
+    if (!f && ImGui::GetIO().Fonts->Fonts.Size > 0) f = ImGui::GetIO().Fonts->Fonts[0];
+    if (f) {
+        ImGui::PushFont(f, font_size_base > 0 ? font_size_base : 0.0f);
+        p.font = true;
+    }
+    g_stack.push_back(p);
+}
+
+bool bundle_field_offset(const KilnTypesApi* tp, const KilnType* type, const char* path, uint64_t* out) {
+    return tp && type && path && out && field_offset(tp, type, path, out);
 }
 
 bool style_push_font_handle(KilnHandle h) {
@@ -1251,8 +1304,8 @@ void style_pop() {
     if (g_stack.empty()) return;
     Pushed p = g_stack.back();
     g_stack.pop_back();
+    ImGui::GetStyle() = p.saved;  // first: the font popped back to takes the restored style's font scales
     if (p.font) ImGui::PopFont();
-    ImGui::GetStyle() = p.saved;
 }
 
 size_t style_depth() { return g_stack.size(); }
@@ -1414,6 +1467,16 @@ void style_frame_begin() {
             std::snprintf(bold.Name, sizeof bold.Name, "Enshrouded UI bold (game data)");
             g_game_bold = io.Fonts->AddFontFromMemoryTTF(g_bold_bytes.data(), static_cast<int>(g_bold_bytes.size()), 17.0f, &bold);
         }
+        // the italic faces (kiln.ui.theme's type scale: placeholders, muted notes)
+        auto face = [&](std::vector<uint8_t>& bytes, const char* name) -> ImFont* {
+            if (!g_game_font || bytes.empty()) return nullptr;
+            ImFontConfig c;
+            c.FontDataOwnedByAtlas = false;
+            std::snprintf(c.Name, sizeof c.Name, "%s", name);
+            return io.Fonts->AddFontFromMemoryTTF(bytes.data(), static_cast<int>(bytes.size()), 17.0f, &c);
+        };
+        g_game_italic = face(g_italic_bytes, "Enshrouded UI italic (game data)");
+        g_game_bold_italic = face(g_bold_italic_bytes, "Enshrouded UI bold italic (game data)");
         g_font_state = g_game_font ? 3 : 4;
         stale();
         logf(g_game_font ? KILN_LOG_INFO : KILN_LOG_WARN, "ui: the game's UI font %s (%s)", g_game_font ? "loaded" : "rejected by ImGui",

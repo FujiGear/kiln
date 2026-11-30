@@ -27,6 +27,7 @@ struct Style {
     bool available = false;
     float size_units = 0, spacing = 0;
     bool bold = false, uppercase = false, outline = false, shadow = false;
+    bool italic = false;  // Kiln's type styles only (KILN_TEXT_STYLE_UI_*): the game's italic faces
     uint32_t fill = 0xffffffffu, outline_color = 0, shadow_color = 0;
     float shadow_x = 0, shadow_y = 0;
 };
@@ -60,7 +61,7 @@ inline Style decode(const uint8_t* data, size_t len, const Layout& l) {
     auto color = [&](Field f) { uint32_t v; std::memcpy(&v, data + l.offset[f], 4); return look::from_keen(v); };
     if (bit(kActiveSize)) s.size_units = number(kSize);
     if (bit(kActiveTracking)) s.spacing = number(kSpacing);
-    s.bold = bit(kActiveVariant) && bit(kBold); // italic has no exposed face and is deliberately ignored
+    s.bold = bit(kActiveVariant) && bit(kBold); // the game's italic variant is not read (Kiln's UI_* styles have italic)
     s.uppercase = bit(kActiveUppercase) && bit(kUppercase);
     if (bit(kActiveColor)) s.fill = color(kColor);
     s.outline = bit(kActiveOutline) && bit(kOutline);
@@ -123,7 +124,26 @@ inline std::string uppercase(std::string_view text) {
 struct Input {
     float x, y, size_units, width, height, default_pixels;
     uint32_t flags;
+    float unit_pixels = 0;  // pixels per UI unit (Kiln's type styles: kiln.ui.theme's UI scale); 0: min(width / 1920, height / 1080)
 };
+
+// Kiln's game-look type scale (KILN_TEXT_STYLE_UI_FIRST..LAST, kiln.ui.theme): resolved by theme.cpp from the design
+// tokens in effect (a mod's push_tokens included) into a style and the UI scale. Unset (a host test, an older theme):
+// those ids draw plain.
+inline constexpr bool is_ui_style(uint32_t id) { return id >= KILN_TEXT_STYLE_UI_FIRST && id <= KILN_TEXT_STYLE_UI_LAST; }
+struct UiResolved {
+    Style style;
+    float unit_pixels = 0;
+};
+using UiResolver = bool (*)(uint32_t id, UiResolved* out);
+inline UiResolver& ui_resolver() {
+    static UiResolver r = nullptr;
+    return r;
+}
+// The game face a style draws with: KILN_UI_FONT_GAME, _BOLD, _ITALIC or _BOLD_ITALIC.
+inline uint32_t face_of(const Style& s) {
+    return s.italic ? (s.bold ? KILN_UI_FONT_GAME_BOLD_ITALIC : KILN_UI_FONT_GAME_ITALIC) : (s.bold ? KILN_UI_FONT_GAME_BOLD : KILN_UI_FONT_GAME);
+}
 enum class PassKind { shadow, outline, fill };
 struct Pass { PassKind kind; float x, y; uint32_t color; };
 struct Glyph { size_t at, bytes; float x, y; };
@@ -142,7 +162,7 @@ struct Plan {
 template<class Measure>
 Plan build(uint32_t id, const Style& style, const Input& in, std::string_view text, Measure measure) {
     Plan p;
-    p.plain = id == KILN_TEXT_STYLE_NONE || id >= kStyleCount || !style.available;
+    p.plain = id == KILN_TEXT_STYLE_NONE || (id >= kStyleCount && !is_ui_style(id)) || !style.available;
     p.text = !p.plain && style.uppercase ? uppercase(text) : std::string(text);
     if (p.text.empty()) return p;
     if (p.plain) {
@@ -150,10 +170,10 @@ Plan build(uint32_t id, const Style& style, const Input& in, std::string_view te
         p.passes[p.count++] = {PassKind::fill, std::floor(in.x), std::floor(in.y), 0xffffffffu};
         return p; // render.cpp delegates this case to the existing text call with no flags
     }
-    const float scale = std::min(in.width / 1920.0f, in.height / 1080.0f);
+    const float scale = in.unit_pixels > 0 ? in.unit_pixels : std::min(in.width / 1920.0f, in.height / 1080.0f);
     const float units = in.size_units > 0 ? in.size_units : style.size_units;
     p.pixels = units > 0 ? units * scale : in.default_pixels;
-    p.face = style.bold ? KILN_UI_FONT_GAME_BOLD : KILN_UI_FONT_GAME;
+    p.face = face_of(style);
     p.tracking = style.spacing * p.pixels;
     if (!std::isfinite(p.pixels) || p.pixels <= 0 || !std::isfinite(p.tracking) || scale <= 0) return p;
     float x = 0, y = 0;

@@ -80,6 +80,24 @@ enum {
     KILN_TEXT_STYLE_TITLE = 6,
     KILN_TEXT_STYLE_NOTICE = 7,
     KILN_TEXT_STYLE_HINT = 8,
+    /* Kiln's game-look type scale (kiln.ui.theme, experimental): the design's styles in the game's faces, sized in UI
+     * units at the UI scale (kiln_ui_theme.h KilnUiScale) and the player's text scale; a mod's push_tokens changes them
+     * for its own drawing. Older kiln.render draws them as NONE. */
+    KILN_TEXT_STYLE_UI_FIRST = 32,
+    KILN_TEXT_STYLE_UI_SCREEN_TITLE = 32,  /* 46, bold capitals, tracked 0.035 em */
+    KILN_TEXT_STYLE_UI_WINDOW_TITLE = 33,  /* 43, bold: window and detail titles */
+    KILN_TEXT_STYLE_UI_SUBSECTION = 34,    /* 30, bold */
+    KILN_TEXT_STYLE_UI_LIST_NAME = 35,     /* 25, bold: a row's name */
+    KILN_TEXT_STYLE_UI_BODY = 36,          /* 24, regular */
+    KILN_TEXT_STYLE_UI_CONTROL = 37,       /* 21, regular: values, choices, hints */
+    KILN_TEXT_STYLE_UI_SECONDARY = 38,     /* 18, regular, secondary colour */
+    KILN_TEXT_STYLE_UI_CAPTION = 39,       /* 16, bold capitals, tracked 0.095 em */
+    KILN_TEXT_STYLE_UI_MARK = 40,          /* 14, bold capitals, tracked 0.095 em, gold */
+    KILN_TEXT_STYLE_UI_TAB = 41,           /* 18, bold capitals, tracked 0.045 em */
+    KILN_TEXT_STYLE_UI_BUTTON = 42,        /* 21, bold, the buttons' cream */
+    KILN_TEXT_STYLE_UI_KEYCAP = 43,        /* 15, bold, dark: a key cap's legend */
+    KILN_TEXT_STYLE_UI_PLACEHOLDER = 44,   /* 22, italic: an empty field's hint */
+    KILN_TEXT_STYLE_UI_LAST = 44,
 };
 
 typedef struct KilnRenderCamera {
@@ -232,9 +250,9 @@ typedef struct KilnRenderApi {
 
     /* ---- styled text (v4, since 0.2.0-dev.32.2; inside a frame callback) ----
      * Check header.size >= offsetof(KilnRenderApi, text_styled) + sizeof(void*) before using this tail.
-     * text: NUL-terminated UTF-8. size_units <= 0 selects the style's default; pixels = units *
-     * min(viewport_width / 1920, viewport_height / 1080), without Kiln's dpi_scale. PLAYER_NAME and HINT use the
-     * bundle's small size; TITLE uses caps_xlarge; the others use the stored style size.
+     * text: NUL-terminated UTF-8. size_units <= 0 selects the style's default; the size is the font's em, as the game
+     * sizes its text: units * min(viewport_width / 1920, viewport_height / 1080) pixels per em, without Kiln's dpi_scale.
+     * PLAYER_NAME and HINT use the bundle's small size; TITLE uses caps_xlarge; the others use the stored style size.
      * Only CENTER_X, CENTER_Y and RIGHT are used (RIGHT wins). The style supplies regular/bold game face, uppercase
      * (ASCII + Latin-1 letters), tracking, fill, shadow and outline. Shadow is drawn first at its scaled offset, then
      * eight outline copies at +/-1 px including diagonals, then fill. Outline thickness is a 1 px approximation

@@ -156,6 +156,13 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/menu_foo
 # built-in English against runtime/locales/en.json
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" "$here/ui_text_test.cpp" -o "$out/ui_text_test"
 "$out/ui_text_test" "$here/../../../../runtime/locales/en.json"
+# kiln.ui.theme's pure rules: design tokens, overrides, easing, the one UI scale, nine-slice maths, art and sound tables,
+# sound cooldowns (theme_tokens.h, ui_scale.h, nine_slice.h, game_art.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/theme_test.cpp" -o "$out/theme_test"
+"$out/theme_test"
+# the offline render harness's check on its placeholders (no game data; render_harness/README.md): the theme service, the
+# scale from a game canvas, every art name and sound resolved, the four faces, sounds through a fake kiln.audio
+bash "$here/render_harness/run.sh" --check --no-game
 # which of the game's fonts gives the overlay a Chinese, Japanese or Korean language's glyphs (font_group.h), made-up data
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/font_group_test.cpp" -o "$out/font_group_test"
 "$out/font_group_test"
