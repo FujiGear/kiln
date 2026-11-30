@@ -32,6 +32,10 @@ internal static class CommandIndexNetwork
                     .Register<CommandIndexReply>(2, CommandIndexReply.Encode, CommandIndexReply.Decode,
                         (m, ctx) => Receive(m, ctx.Sender), NetDirection.ToClient);
             }
+            catch (Exception e)
+            {
+                Backend.Current.Log(0, LogLevel.Warn, "command index channel unavailable: " + e.GetType().Name);
+            }
             finally { ModContext.CurrentMod = owner; }
         }
     }
@@ -132,6 +136,19 @@ internal static class CommandIndexNetwork
             cut |= result.Length > count;
             return result.Take(count).Select(v => Text(v, max)).ToArray();
         }
+        // Usage is actionable (Copy/Use). Omit a line that cannot be transmitted
+        // intact rather than turning a truncated literal into a different command.
+        string[] Usage(IEnumerable<string> values)
+        {
+            var result = new List<string>();
+            foreach (var value in values)
+            {
+                if (result.Count == 12) { cut = true; break; }
+                var safe = Text(value, 256);
+                if (safe == value) result.Add(value);
+            }
+            return result.ToArray();
+        }
         var args = new List<CommandIndexArgument>();
         void Walk(CommandNode node, bool optional)
         {
@@ -149,7 +166,7 @@ internal static class CommandIndexNetwork
         if (c.Tree is { } tree) Walk(tree, false);
         var entry = new CommandIndexEntry(Text(c.Name, 48), Texts(c.Aliases, 8, 48), Text(c.Description, 256),
             Text(c.Owner, 64), Text(Commands.OwnerDisplayName(c), 64),
-            Texts(c.Tree is { } root ? CommandTree.Usage(root, source) : c.UsageLines, 12, 256), args.ToArray());
+            Usage(c.Tree is { } root ? CommandTree.Usage(root, source) : c.UsageLines), args.ToArray());
         truncated |= cut;
         return entry;
     }
