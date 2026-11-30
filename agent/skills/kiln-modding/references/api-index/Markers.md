@@ -89,6 +89,13 @@ enum: None, NativeTooltip
 - `static IsReady { get; } -> bool` — Whether the catalog has warmed up.
 - `static Resolve(string name) -> MarkerIconResult` — The icon a name names: its canonical key (`type:ffe5e444`) or an exact alias (`well_plant`).
 
+## Markers.Pins `upcoming` — The current player's own map pins: the pins the game saves with the character (not Kiln's session markers).
+- `static CreateAsync(PinSpec spec) -> Task<PinResult>` — Queues a new pin for the player; it is made at a later client step, before the game's map copies its pins.
+- `static RemoveAsync(PinId id) -> Task<PinResult>` — Queues the removal of one of the player's pins by its id; it runs at a later client step, after Kiln has checked...
+- `static Snapshot() -> IReadOnlyList<Pin>` — A copy of the player's own pins now (the copy of the last client step), in the game's list order.
+- `static Status { get; } -> PinsStatus` — kiln.pins' state now: what works (`PinsStatus.Capabilities`) and why not (`PinsStatus.Detail`).
+- `static Subscribe(Action<PinEvent> handler) -> IDisposable` — Calls `handler` with each change of the player's pins, once per client step after the game's update, on the client's...
+
 ## MarkerSource `0.2.17` — Whose record a marker is.
 enum: Local, ServerBroadcast, ServerTarget, Received
 
@@ -136,3 +143,60 @@ enum: None, PlayerName, MapPlayerName, MapLabel, PlaceName, BossName, Title, Not
 
 ## MarkerVisibilityReason `0.2.17` — Why a requested surface of a marker is or is not admitted (`MarkerVisibilityChangedEvent`).
 enum: Ready, MapCapacity, SurfaceBudget, CameraUnavailable, BehindCamera, OutOfRange, FollowMissing, AnchorEnded, WorldInactive, CapabilityOff, SourceStale, InvalidPosition, Removed, NotRequested
+
+## Pin `upcoming` — One of the player's own map pins, copied: immutable and safe to keep (its `Pin.Id` goes stale with its character or session).
+- `Pin(PinId Id, WorldPosition Position, uint Type, PinColour Colour, string Name)`
+- `Colour { get; init; } -> PinColour` — Its colour scheme.
+- `DisplayName { get; } -> string` — The text to show for the pin: its `Pin.Name`, or `"Map pin"` when that is empty or only white space.
+- `Id { get; init; } -> PinId` — Kiln's id of the pin, for `Pins.RemoveAsync`.
+- `Name { get; init; } -> string` — The name the player gave it (the UTF-8 of its up to 128 bytes, an embedded zero kept); may be empty.
+- `Position { get; init; } -> WorldPosition` — Where it is, in metres: the game's signed 32.32 fixed point / 2^32 (exact within +/-2^21 m, the nearest double beyond).
+- `Type { get; init; } -> uint` — The game's marker-type id of its icon (as `MarkerIcon.Id`).
+
+## PinCapabilities `upcoming` — What kiln.pins can do in this process now (`PinsStatus.Capabilities`).
+enum: None, Read, Events, Create, Remove
+
+## PinColour `upcoming` — A pin's colour: the game's 8 pin colour schemes, by the game's names (its "Red" looks pale pink, its "Blue" pale lavender, its "Yellow" gold, its "Black" grey...
+enum: White, Red, Green, Blue, Yellow, Purple, Turquoise, Black
+
+## PinEvent `upcoming` — One change of the player's own pins, sampled once per client step (an add and remove inside one step is not seen).
+- `PinEvent(PinEventKind Kind, ulong Sequence, Pin? Before, Pin? After)`
+- `After { get; init; } -> Pin?` — The pin after: for `PinEventKind.Added`; null otherwise.
+- `Before { get; init; } -> Pin?` — The pin before: for `PinEventKind.Removed`; null otherwise.
+- `Kind { get; init; } -> PinEventKind` — What changed.
+- `Sequence { get; init; } -> ulong` — kiln.pins' rising sequence number of the change (process-wide, never 0).
+
+## PinEventKind `upcoming` — What a `PinEvent` reports.
+enum: Added, Changed, Removed, Reset
+
+## PinId `upcoming` — The id of one of the player's own map pins (`Pin.Id`): Kiln's epoch and serial, never the game's pool slot.
+- `PinId()`
+- `PinId(ulong Value)`
+- `Value { get; init; } -> ulong` — The id as kiln.pins gives it (`epoch << 32 | serial`); 0 names no pin.
+
+## PinResult `upcoming` — What became of a pin request, by Kiln's error rule: a refusal comes back here with `PinResult.Ok` false and a `PinResult.Reason`, never as an exception.
+- `PinResult(PinResultStatus Status, Pin? Pin, string? Reason, uint NativeResult)`
+- `NativeResult { get; init; } -> uint` — The game's own answer to a create (0 accepted, 0x27 its list is full); 0 when the game was not called...
+- `Ok { get; } -> bool` — True when `PinResult.Status` is `PinResultStatus.Accepted`.
+- `OutcomeUncertain { get; } -> bool` — True when a fault stopped the game's call (`PinResult.NativeResult` is `UInt32.MaxValue`): it may have applied in part.
+- `Pin { get; init; } -> Pin?` — Accepted: the created pin, or the removed pin as it was; null otherwise.
+- `Reason { get; init; } -> string?` — Why not, starting with the status' name (`NotFound: ...`); null when `PinResult.Ok`.
+- `Status { get; init; } -> PinResultStatus` — How it ended.
+
+## PinResultStatus `upcoming` — How a pin request ended (`PinResult.Status`).
+enum: Accepted, NotFound, Full, NotReady, Cancelled, GameRefused, QueueFull, Unavailable, Invalid
+
+## PinSpec `upcoming` — A pin to create (`Pins.CreateAsync`).
+- `PinSpec(WorldPosition Position, uint Type, PinColour Colour = PinColour.White, string Name = "")`
+- `Colour { get; init; } -> PinColour` — Its colour scheme (White by default).
+- `Name { get; init; } -> string` — Its name: at most 128 bytes of UTF-8; may be empty (the game shows its own label then).
+- `Position { get; init; } -> WorldPosition` — Where, in metres: finite and in [-2^31, 2^31) (signed 32.32 fixed point holds no more), rounded to the nearest 2^-32 m.
+- `Type { get; init; } -> uint` — The game's marker-type id of its icon: a type of the game's marker-type list (with or without an icon image, e.g. a...
+
+## PinsStatus `upcoming` — kiln.pins' state (`Pins.Status`).
+- `PinsStatus(PinCapabilities Capabilities, uint Epoch, int Count, ulong Sequence, string Detail)`
+- `Capabilities { get; init; } -> PinCapabilities` — What works now; `PinCapabilities.None` on a dedicated server, without kiln.pins, in menus and before the character's...
+- `Count { get; init; } -> int` — Pins in the current copy; 0 while `PinCapabilities.Read` is off.
+- `Detail { get; init; } -> string` — Why a capability is off; empty when all four are on.
+- `Epoch { get; init; } -> uint` — The current id epoch (a new one per character, session or reload); 0 without a current character.
+- `Sequence { get; init; } -> ulong` — The last change's sequence number (`PinEvent.Sequence`); 0 before any.

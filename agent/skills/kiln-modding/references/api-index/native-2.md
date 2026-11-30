@@ -317,6 +317,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pets.h `KilnPetsApi.state_publish` @96 `0.2.33` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnPetsApi, state_noted) +...
 - kiln_pets.h `KilnPetsApi.state_noted` @104 `0.2.33`
 
+## services/kiln_pins.h — service `kiln.pins`
+### KilnPinsApi — 56 bytes
+- kiln_pins.h `KilnPinsApi.status` @8 `upcoming` — UNAVAILABLE on a dedicated server or with no supported personal-pin capability; fills diagnostics for a...
+- kiln_pins.h `KilnPinsApi.snapshot` @16 `upcoming` — Copies one consistent published snapshot. *count is the total required, not the number copied.
+- kiln_pins.h `KilnPinsApi.subscribe` @24 `upcoming` — No initial replay: obtain the initial state from snapshot.
+- kiln_pins.h `KilnPinsApi.unsubscribe` @32 `upcoming` — Waits for a callback running elsewhere; inside its own callback, removes it without waiting on itself.
+- kiln_pins.h `KilnPinsApi.create` @40 `upcoming` — Both queue calls copy their inputs and return immediately.
+- kiln_pins.h `KilnPinsApi.remove` @48 `upcoming`
+
 ## services/kiln_playeranim.h — service `kiln.playeranim`
 ### KilnPlayerAnimApi — 128 bytes
 - kiln_playeranim.h `KilnPlayerAnimApi.state` @8 `0.2.1` — KILN_PA_*
